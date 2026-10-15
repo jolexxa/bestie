@@ -217,7 +217,8 @@ void _splitTurn(
         into.add(
           ToolActivityTimelineItem(
             id: '${turn.id}#tool-${block.toolCall.id}',
-            timestamp: turn.timestamp,
+            timestamp: block.stat.endedAt,
+            stat: block.stat,
             toolCall: block.toolCall,
             result: result,
             labelTemplate: block.labelTemplate,

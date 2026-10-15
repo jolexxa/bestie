@@ -20,6 +20,8 @@ import 'package:tool_protocol/tool_protocol.dart'
         DiffHunk,
         DiffLine,
         DiffLineKind,
+        ExitContribution,
+        ExitedWithCode,
         FileDiff,
         SourceContribution,
         ToolCallCanceled,
@@ -140,6 +142,7 @@ ToolActivityTimelineItem _tool({
 }) => ToolActivityTimelineItem(
   id: 't1',
   timestamp: _t0,
+  stat: BlockStat(startedAt: _t0, endedAt: _t0),
   toolCall: ToolCallDefault(
     id: 'tc1',
     name: 'calculator',
@@ -233,6 +236,37 @@ void main() {
       });
     });
 
+    test('shows how the command ended on the meta line', () async {
+      await testNocterm('tool exit detail', (tester) async {
+        await tester.pumpComponent(
+          _themed(
+            MessageDetailsPane(
+              selected: ToolActivityTimelineItem(
+                id: 't1',
+                timestamp: _t0,
+                stat: BlockStat(startedAt: _t0, endedAt: _t0),
+                toolCall: const ToolCallDefault(
+                  id: 'tc1',
+                  name: 'bash',
+                  arguments: {'command': 'false'},
+                ),
+                result: const ToolCallFailed(
+                  callId: 'tc1',
+                  toolName: 'bash',
+                  message: 'Exited with code 1.',
+                  contributions: [ExitContribution(status: ExitedWithCode(1))],
+                  elapsedMs: 35,
+                ),
+              ),
+            ),
+          ),
+        );
+
+        expect(tester.terminalState, containsText('35ms'));
+        expect(tester.terminalState, containsText('exit 1'));
+      });
+    });
+
     test('labels a failed tool result as an error', () async {
       await testNocterm('tool error detail', (tester) async {
         await tester.pumpComponent(
@@ -263,6 +297,7 @@ void main() {
       final item = ToolActivityTimelineItem(
         id: 't1',
         timestamp: _t0,
+        stat: BlockStat(startedAt: _t0, endedAt: _t0),
         toolCall: const ToolCallDefault(
           id: 'tc1',
           name: 'calculator',
@@ -289,6 +324,7 @@ void main() {
       final item = ToolActivityTimelineItem(
         id: 't1',
         timestamp: _t0,
+        stat: BlockStat(startedAt: _t0, endedAt: _t0),
         toolCall: const ToolCallDefault(
           id: 'tc1',
           name: 'bash',
@@ -350,6 +386,7 @@ void main() {
                   toolName: 'bash',
                   succeeded: true,
                   body: 'the whole output',
+                  contributions: [],
                   outstanding: 0,
                 ),
               ),
@@ -551,6 +588,7 @@ void main() {
                   toolName: 'Research',
                   succeeded: true,
                   body: 'the findings',
+                  contributions: [],
                   outstanding: 0,
                 ),
               ),

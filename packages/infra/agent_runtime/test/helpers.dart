@@ -60,7 +60,14 @@ TranscriptEntry assistantEntry({
     if (text.isNotEmpty)
       TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: text),
     for (final call in toolCalls)
-      TranscriptToolCallBlock(id: TranscriptBlockId.v7(), toolCall: call),
+      TranscriptToolCallBlock(
+        id: TranscriptBlockId.v7(),
+        stat: BlockStat(
+          startedAt: DateTime.utc(2026),
+          endedAt: DateTime.utc(2026),
+        ),
+        toolCall: call,
+      ),
   ],
 );
 

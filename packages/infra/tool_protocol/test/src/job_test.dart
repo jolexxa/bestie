@@ -17,6 +17,22 @@ void main() {
       expect(outcome.message, 'failed');
       expect(outcome.content, 'partial');
     });
+
+    test('a completed job never goes to the background', () async {
+      final job = Job.done('done');
+      const stillWaiting = 'still waiting';
+
+      expect(
+        await Future.any([job.inBackground, Future.value(stillWaiting)]),
+        stillWaiting,
+      );
+    });
+
+    test('stopping a completed job changes nothing', () async {
+      final job = Job.done('done')..stop();
+
+      expect((await job.settled as JobSucceeded).content, 'done');
+    });
   });
 
   group('CallIdMinter', () {

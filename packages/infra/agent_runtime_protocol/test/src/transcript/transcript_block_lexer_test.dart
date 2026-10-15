@@ -306,6 +306,10 @@ void main() {
           ),
           agent.TranscriptToolCallBlock(
             id: agent.TranscriptBlockId.v7(),
+            stat: agent.BlockStat(
+              startedAt: DateTime.utc(2026),
+              endedAt: DateTime.utc(2026),
+            ),
             toolCall: const agent.ToolCallDefault(
               id: 'call',
               name: 'tool',

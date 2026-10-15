@@ -12,6 +12,7 @@ export 'package:agentic_terminal/agentic_terminal.dart'
         ProcessUnknown,
         SpawnFailure;
 
+export 'src/session/process_exit_status.dart';
 export 'src/session/recorded_shell.dart';
 export 'src/session/shell_session.dart';
 export 'src/session/shell_session_input.dart';

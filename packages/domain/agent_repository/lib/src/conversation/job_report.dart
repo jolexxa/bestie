@@ -13,6 +13,7 @@ final class DeliveredJobReport with DeliveredJobReportMappable {
     required this.toolName,
     required this.succeeded,
     required this.body,
+    required this.contributions,
     required this.outstanding,
     this.labelTemplate = '',
     this.labelArguments = const {},
@@ -41,6 +42,7 @@ final class DeliveredJobReport with DeliveredJobReportMappable {
         JobFailed(:final message, :final content) =>
           content.isEmpty ? message : '$message\n\n$content',
       },
+      contributions: report.outcome.contributions,
       outstanding: report.outstanding,
       labelTemplate: template,
       labelArguments: labelArgumentsFor(template, report.arguments),
@@ -51,6 +53,10 @@ final class DeliveredJobReport with DeliveredJobReportMappable {
   final String toolName;
   final bool succeeded;
   final String body;
+
+  /// What the job produced besides [body], shown to the user only.
+  final List<Contribution> contributions;
+
   final int outstanding;
 
   /// Label template for this report, or empty when its tool declares none.

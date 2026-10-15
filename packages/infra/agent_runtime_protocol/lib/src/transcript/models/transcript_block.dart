@@ -57,11 +57,15 @@ final class TranscriptToolCallBlock extends TranscriptBlock
   const TranscriptToolCallBlock({
     required super.id,
     required this.toolCall,
-    super.stat,
+    required this.stat,
     this.labelTemplate,
-  });
+  }) : super(stat: stat);
 
   final ToolCall toolCall;
+
+  /// Timing and token facts for the model's writing of the call.
+  @override
+  final BlockStat stat;
 
   /// Denormalized activity-stub label template for the call's terminal state,
   /// resolved from the tool definition at commit. Null for legacy blocks and

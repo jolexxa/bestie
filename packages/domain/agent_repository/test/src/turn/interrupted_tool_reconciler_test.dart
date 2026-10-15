@@ -8,6 +8,10 @@ TranscriptEntry _call(String id, {String name = 'search'}) => TranscriptEntry(
   blocks: [
     TranscriptToolCallBlock(
       id: TranscriptBlockId.v7(),
+      stat: BlockStat(
+        startedAt: DateTime.utc(2026),
+        endedAt: DateTime.utc(2026),
+      ),
       toolCall: ToolCallDefault(id: id, name: name, arguments: const {}),
     ),
   ],

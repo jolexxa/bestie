@@ -62,6 +62,24 @@ void main() {
       expect(restored.type, 'created');
       expect(restored, contribution);
     });
+
+    for (final status in const <ExitStatus>[
+      ExitedWithCode(3),
+      KilledBySignal(9),
+      ExitUnreported(),
+    ]) {
+      test('round-trips a $status exit through json under its own type', () {
+        final contribution = ExitContribution(status: status);
+
+        final json = contribution.toMap();
+        final restored = ContributionMapper.fromMap(json);
+
+        expect(json['type'], 'exit');
+        expect(restored, isA<ExitContribution>());
+        expect(restored.type, 'exit');
+        expect(restored, contribution);
+      });
+    }
   });
 
   group('JobBackgrounded', () {
@@ -112,6 +130,25 @@ void main() {
 
       expect((outcome as JobFailed).content, 'partial');
     });
+
+    test('retains contributions on a failed outcome', () async {
+      const exit = ExitContribution(status: ExitedWithCode(1));
+      final outcome = await Job.failed(
+        'failed',
+        contributions: [exit],
+      ).settled;
+
+      expect(outcome.contributions, [exit]);
+    });
+
+    test('a canceled outcome keeps what the work produced', () {
+      const exit = ExitContribution(status: KilledBySignal(15));
+
+      expect(
+        const JobCanceled('stopped', contributions: [exit]).contributions,
+        [exit],
+      );
+    });
   });
 
   group('ToolCallResponse', () {
@@ -125,6 +162,79 @@ void main() {
       expect(response.callId, 'call');
       expect(response.toolName, 'shell');
       expect(response.modelText, 'working');
+    });
+
+    test('a failure keeps what the call produced for the user', () {
+      const exit = ExitContribution(status: ExitedWithCode(2));
+      const response = ToolCallFailed(
+        callId: 'call',
+        toolName: 'shell',
+        message: 'Exited with code 2.',
+        contributions: [exit],
+      );
+
+      final restored = ToolCallResponseMapper.fromMap(response.toMap());
+
+      expect(restored.contributions, [exit]);
+      expect(restored.modelText, isNot(contains('exit')));
+    });
+
+    test('a canceled call produced nothing for the user', () {
+      const response = ToolCallCanceled(
+        callId: 'call',
+        toolName: 'shell',
+        message: 'stopped',
+      );
+
+      expect(response.contributions, isEmpty);
+    });
+  });
+
+  group('JobReport', () {
+    JobReport reportWith({required int outstanding}) => JobReport(
+      conversationId: 'conversation',
+      agentId: 'agent',
+      callId: 'call-1',
+      toolName: 'bash',
+      arguments: const {'command': 'ls'},
+      outcome: const JobSucceeded('done'),
+      outstanding: outstanding,
+    );
+
+    test('addresses the agent that started its call', () {
+      final report = reportWith(outstanding: 2);
+
+      expect(report.conversationId, 'conversation');
+      expect(report.agentId, 'agent');
+      expect(report.callId, 'call-1');
+      expect(report.toolName, 'bash');
+      expect(report.arguments, {'command': 'ls'});
+      expect(report.outstanding, 2);
+    });
+  });
+
+  group('ToolCallInvocation', () {
+    ToolCallInvocation invocationWith({required int maxOutputChars}) =>
+        ToolCallInvocation(
+          conversationId: 'conversation',
+          agentId: 'agent',
+          callId: 'call-1',
+          toolName: 'bash',
+          outputPath: 'out/call-1',
+          maxOutputChars: maxOutputChars,
+          arguments: const {'command': 'ls'},
+        );
+
+    test('carries the call, where it may write, and its allowance', () {
+      final invocation = invocationWith(maxOutputChars: 640);
+
+      expect(invocation.conversationId, 'conversation');
+      expect(invocation.agentId, 'agent');
+      expect(invocation.callId, 'call-1');
+      expect(invocation.toolName, 'bash');
+      expect(invocation.outputPath, 'out/call-1');
+      expect(invocation.maxOutputChars, 640);
+      expect(invocation.arguments, {'command': 'ls'});
     });
   });
 }

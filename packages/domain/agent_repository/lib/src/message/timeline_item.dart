@@ -112,11 +112,15 @@ final class ToolActivityTimelineItem extends ActivityStubTimelineItem {
   const ToolActivityTimelineItem({
     required super.id,
     required super.timestamp,
+    required this.stat,
     required this.toolCall,
     this.result,
     this.labelTemplate,
     super.running,
   });
+
+  /// Timing and tokens for how long it took the model to generate this block.
+  final BlockStat stat;
 
   final ToolCall toolCall;
 

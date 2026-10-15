@@ -236,7 +236,14 @@ void main() {
             id: TranscriptBlockId.v7(),
             text: 'partial, finalized',
           ),
-          TranscriptToolCallBlock(id: TranscriptBlockId.v7(), toolCall: call),
+          TranscriptToolCallBlock(
+            id: TranscriptBlockId.v7(),
+            stat: BlockStat(
+              startedAt: DateTime.utc(2026),
+              endedAt: DateTime.utc(2026),
+            ),
+            toolCall: call,
+          ),
         ],
       );
       final projection = projector.apply(
@@ -262,6 +269,10 @@ void main() {
         blocks: [
           TranscriptToolCallBlock(
             id: TranscriptBlockId.v7(),
+            stat: BlockStat(
+              startedAt: DateTime.utc(2026),
+              endedAt: DateTime.utc(2026),
+            ),
             toolCall: call,
           ),
         ],

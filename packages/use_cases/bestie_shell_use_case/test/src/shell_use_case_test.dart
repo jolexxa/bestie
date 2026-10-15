@@ -600,7 +600,9 @@ void main() {
 
       shell.exiting.complete(const ProcessExited(0));
 
-      expect(await job.settled, _succeeded('hello'));
+      final outcome = await job.settled;
+      expect(outcome, _succeeded('hello'));
+      expect(outcome, _exited(const ExitedWithCode(0)));
     });
 
     test('records from the moment the shell opens', () async {
@@ -683,10 +685,9 @@ void main() {
 
       shell.exiting.complete(const ProcessExited(2));
 
-      expect(
-        await job.settled,
-        _failed(message: contains('code 2'), content: 'hello'),
-      );
+      final outcome = await job.settled;
+      expect(outcome, _failed(message: contains('code 2'), content: 'hello'));
+      expect(outcome, _exited(const ExitedWithCode(2)));
     });
 
     test('reports the signal that killed the command', () async {
@@ -695,7 +696,9 @@ void main() {
 
       shell.exiting.complete(const ProcessSignaled(9));
 
-      expect(await job.settled, _failed(message: contains('signal 9')));
+      final outcome = await job.settled;
+      expect(outcome, _failed(message: contains('signal 9')));
+      expect(outcome, _exited(const KilledBySignal(9)));
     });
 
     test('reports a shell that ended without saying how', () async {
@@ -704,10 +707,18 @@ void main() {
 
       shell.exiting.complete(const ProcessSupervisorLost());
 
-      expect(
-        await job.settled,
-        _failed(message: contains('without reporting')),
-      );
+      final outcome = await job.settled;
+      expect(outcome, _failed(message: contains('without reporting')));
+      expect(outcome, _exited(const ExitUnreported()));
+    });
+
+    test('keeps an undecodable exit status as one it cannot report', () async {
+      final shell = liveShell();
+      final job = await useCaseWith().respond(_invocation());
+
+      shell.exiting.complete(const ProcessUnknown());
+
+      expect(await job.settled, _exited(const ExitUnreported()));
     });
 
     test('reports a refused spawn rather than waiting on it', () async {
@@ -715,10 +726,12 @@ void main() {
 
       final job = await useCaseWith().respond(_invocation());
 
+      final outcome = await job.settled;
       expect(
-        await job.settled,
+        outcome,
         _failed(message: allOf(contains('posix_spawnp'), contains('boom'))),
       );
+      expect(outcome.contributions, isEmpty, reason: 'nothing ran');
     });
 
     test('settles from a session that came to rest before it looked', () async {
@@ -955,13 +968,16 @@ void main() {
     });
 
     test('reports how a backgrounded command failed, output still kept', () {
+      final report = reportOf(exit: const ProcessExited(2));
+
       expect(
-        reportOf(exit: const ProcessExited(2)),
+        report,
         _failed(
           message: contains('code 2'),
           content: allOf(contains('5 chars.'), isNot(contains('hello'))),
         ),
       );
+      expect(report, _exited(const ExitedWithCode(2)));
     });
 
     test('reports a backgrounded command that printed nothing', () {
@@ -1001,7 +1017,9 @@ void main() {
       final job = await useCaseWith().respond(_invocation());
       job.stop();
 
-      expect(await job.settled, _canceled('half done'));
+      final outcome = await job.settled;
+      expect(outcome, _canceled('half done'));
+      expect(outcome.contributions, isEmpty, reason: 'it never exited');
       verify(() => repository.close('shell:0')).called(1);
     });
 
@@ -1358,6 +1376,13 @@ Matcher _succeeded(Object content) => isA<JobSucceeded>().having(
   (outcome) => outcome.content,
   'content',
   content,
+);
+
+/// An outcome that kept how its process ended, and only that, for the user.
+Matcher _exited(ExitStatus status) => isA<JobOutcome>().having(
+  (outcome) => outcome.contributions,
+  'contributions',
+  [ExitContribution(status: status)],
 );
 
 /// A failure whose message and content match what they were given.

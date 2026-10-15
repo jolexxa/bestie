@@ -82,6 +82,10 @@ void main() {
         ToolActivityTimelineItem(
           id: 't1',
           timestamp: DateTime.utc(2026),
+          stat: BlockStat(
+            startedAt: DateTime.utc(2026),
+            endedAt: DateTime.utc(2026),
+          ),
           toolCall: const ToolCallDefault(
             id: 'tc1',
             name: 'calculator',
@@ -111,6 +115,7 @@ void main() {
         toolName: 'subagent',
         succeeded: true,
         body: 'done',
+        contributions: [],
         outstanding: 0,
         labelTemplate: r'Subagent finished: ${title}',
         labelArguments: {'title': 'Research'},
@@ -128,6 +133,7 @@ void main() {
         toolName: 'shell',
         succeeded: true,
         body: 'done',
+        contributions: [],
         outstanding: 0,
       );
 

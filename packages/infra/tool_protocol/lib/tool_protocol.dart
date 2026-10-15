@@ -5,6 +5,7 @@ export 'src/call_id_minter.dart';
 export 'src/coerce_arguments.dart';
 export 'src/excerpt.dart';
 export 'src/models/contribution.dart';
+export 'src/models/exit_status.dart';
 export 'src/models/file_diff.dart';
 export 'src/models/job.dart';
 export 'src/models/job_backgrounded.dart';

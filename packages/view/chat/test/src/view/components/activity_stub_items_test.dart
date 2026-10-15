@@ -133,6 +133,7 @@ void main() {
     }) => ToolActivityTimelineItem(
       id: 't1',
       timestamp: _t0,
+      stat: BlockStat(startedAt: _t0, endedAt: _t0),
       toolCall: ToolCallDefault(
         id: 'tc1',
         name: 'calculator',
@@ -262,6 +263,7 @@ void main() {
               ToolActivityTimelineItem(
                 id: 't1',
                 timestamp: _t0,
+                stat: BlockStat(startedAt: _t0, endedAt: _t0),
                 toolCall: const ToolCallDefault(
                   id: 'tc1',
                   name: 'bash',
@@ -294,6 +296,7 @@ void main() {
               ToolActivityTimelineItem(
                 id: 't1',
                 timestamp: _t0,
+                stat: BlockStat(startedAt: _t0, endedAt: _t0),
                 toolCall: const ToolCallDefault(
                   id: 'tc1',
                   name: 'subagent',
@@ -334,6 +337,7 @@ void main() {
       toolName: 'bash',
       succeeded: succeeded,
       body: 'done',
+      contributions: const [],
       outstanding: 0,
     );
 
@@ -410,6 +414,7 @@ void main() {
                   toolName: 'subagent',
                   succeeded: true,
                   body: 'done',
+                  contributions: [],
                   outstanding: 0,
                   labelTemplate: r'Subagent finished: ${title}',
                   labelArguments: {'title': 'Research'},
@@ -435,6 +440,7 @@ void main() {
                   toolName: 'subagent',
                   succeeded: false,
                   body: 'x',
+                  contributions: [],
                   outstanding: 0,
                   labelTemplate: r'Subagent failed: ${title}',
                   labelArguments: {'title': 'Lookup'},
@@ -460,6 +466,7 @@ void main() {
                   toolName: 'shell',
                   succeeded: true,
                   body: 'done',
+                  contributions: [],
                   outstanding: 0,
                 ),
               ),

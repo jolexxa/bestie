@@ -12,7 +12,12 @@ import 'package:tool_protocol/tool_protocol.dart'
         DiffHunk,
         DiffLine,
         DiffLineKind,
+        ExitContribution,
+        ExitStatus,
+        ExitUnreported,
+        ExitedWithCode,
         FileDiff,
+        KilledBySignal,
         SourceContribution,
         ToolCallCanceled,
         ToolCallDefault,
@@ -24,16 +29,33 @@ final _t0 = DateTime.utc(2026, 1, 1, 14, 30);
 ToolActivityTimelineItem _tool({
   Map<String, Object?> arguments = const {'expression': '2+2'},
   ToolCallResponse? result,
+  BlockStat? stat,
+  bool running = false,
 }) => ToolActivityTimelineItem(
   id: 't1',
   timestamp: _t0,
+  stat: stat ?? BlockStat(startedAt: _t0, endedAt: _t0),
   toolCall: ToolCallDefault(
     id: 'tc1',
     name: 'calculator',
     arguments: arguments,
   ),
   result: result,
+  running: running,
 );
+
+/// A shell call that ended with [status], as the strip reads it.
+List<String> _exitDisplays(ExitStatus status) => [
+  for (final measurement in _tool(
+    result: ToolCallFailed(
+      callId: 'tc1',
+      toolName: 'bash',
+      message: 'ended',
+      contributions: [ExitContribution(status: status)],
+    ),
+  ).asItemDetails.measurements)
+    measurement.displayAt(_t0),
+];
 
 /// The sections of type [T] across both tabs, counting a live section's
 /// fallback as one: it fills the same slot, just when the live body turns out
@@ -77,6 +99,7 @@ void main() {
           toolName: 'Research',
           succeeded: true,
           body: 'findings',
+          contributions: [],
           outstanding: 0,
         ),
       ),
@@ -303,6 +326,7 @@ void main() {
           toolName: 'bash',
           succeeded: true,
           body: 'output',
+          contributions: [],
           outstanding: 0,
         ),
       ).asItemDetails;
@@ -345,6 +369,7 @@ void main() {
           toolName: 'bash',
           succeeded: true,
           body: 'output',
+          contributions: [],
           outstanding: 0,
           labelTemplate: r'Finished: ${command}',
           labelArguments: {'command': 'sleep 30'},
@@ -548,6 +573,80 @@ void main() {
       expect(details.subtitle, 'lib/new.dart  +2, lib/a.dart  +1 −0');
     });
 
+    test('show the exit code on the meta line', () {
+      expect(_exitDisplays(const ExitedWithCode(3)), contains('exit 3'));
+    });
+
+    test('show the signal that killed the command on the meta line', () {
+      expect(_exitDisplays(const KilledBySignal(9)), contains('signal 9'));
+    });
+
+    test('admit an exit the shell never reported', () {
+      expect(_exitDisplays(const ExitUnreported()), contains('exit ?'));
+    });
+
+    test('hold no exit slot for a call with no process behind it', () {
+      final displays = [
+        for (final measurement in _tool(
+          result: const ToolCallSucceeded(
+            callId: 'tc1',
+            toolName: 'calculator',
+            content: '4',
+          ),
+        ).asItemDetails.measurements)
+          measurement.displayAt(_t0),
+      ];
+
+      expect(displays, isNot(contains(startsWith('exit'))));
+    });
+
+    test('count up from when the call was written while it runs', () {
+      final written = _t0.add(const Duration(seconds: 2));
+      final details = _tool(
+        stat: BlockStat(startedAt: _t0, endedAt: written),
+        running: true,
+      ).asItemDetails;
+
+      expect(
+        details.measurements.map(
+          (measurement) =>
+              measurement.displayAt(written.add(const Duration(seconds: 3))),
+        ),
+        contains('3.0s'),
+      );
+    });
+
+    test('cost what the model spent writing the call', () {
+      final displays = [
+        for (final measurement in _tool(
+          stat: BlockStat(
+            startedAt: _t0,
+            endedAt: _t0.add(const Duration(milliseconds: 500)),
+            tokenCount: 10,
+          ),
+        ).asItemDetails.measurements)
+          measurement.displayAt(_t0),
+      ];
+
+      expect(displays, contains('10 tok'));
+      expect(displays, contains('20.0 tok/s'));
+    });
+
+    test('still list the files a failed call changed', () {
+      const change = FileDiff(hunks: [], added: 1, removed: 0);
+      final details = _tool(
+        result: const ToolCallFailed(
+          callId: 'tc1',
+          toolName: 'edit',
+          message: 'boom',
+          contributions: [DiffContribution(path: 'lib/a.dart', diff: change)],
+        ),
+      ).asItemDetails;
+
+      expect(_sections<DiffSection>(details).single.path, 'lib/a.dart');
+      expect(details.subtitle, 'Failed');
+    });
+
     test('carry no subtitle when nothing was changed', () {
       final details = _tool(
         result: const ToolCallSucceeded(
@@ -620,6 +719,47 @@ void main() {
         ).asItemDetails,
       ).single;
       expect(facts.facts.map((f) => f.label), ['Model', 'Provider', 'Context']);
+    });
+
+    test('a settled job shows how its process ended', () {
+      final displays = [
+        for (final measurement in BackgroundJobTimelineItem(
+          id: 'j1',
+          timestamp: _t0,
+          job: const JobInBackground(callId: 'tc1', toolName: 'bash'),
+          settled: const DeliveredJobReport(
+            callId: 'tc1',
+            toolName: 'bash',
+            succeeded: false,
+            body: 'Exited with code 4.',
+            contributions: [ExitContribution(status: ExitedWithCode(4))],
+            outstanding: 0,
+          ),
+        ).asItemDetails.measurements)
+          measurement.displayAt(_t0),
+      ];
+
+      expect(displays, contains('exit 4'));
+    });
+
+    test('a job report shows how its process ended', () {
+      final displays = [
+        for (final measurement in JobReportTimelineItem(
+          id: 's1',
+          timestamp: _t0,
+          report: const DeliveredJobReport(
+            callId: 'tc1',
+            toolName: 'bash',
+            succeeded: false,
+            body: 'Killed by signal 9.',
+            contributions: [ExitContribution(status: KilledBySignal(9))],
+            outstanding: 0,
+          ),
+        ).asItemDetails.measurements)
+          measurement.displayAt(_t0),
+      ];
+
+      expect(displays, contains('signal 9'));
     });
 
     test('a running background job says so, and offers its shell', () {
@@ -778,6 +918,7 @@ void main() {
             toolName: 'Research',
             succeeded: true,
             body: 'findings',
+            contributions: [],
             outstanding: 0,
           ),
         ).asItemDetails.provenance,

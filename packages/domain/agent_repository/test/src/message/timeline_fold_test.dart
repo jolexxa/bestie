@@ -22,6 +22,7 @@ MessageEntry _entry(
 
 TranscriptToolCallBlock _call() => TranscriptToolCallBlock(
   id: TranscriptBlockId.v7(),
+  stat: BlockStat(startedAt: DateTime.utc(2026), endedAt: DateTime.utc(2026)),
   toolCall: const ToolCallDefault(id: 'call', name: 'search', arguments: {}),
 );
 
@@ -53,6 +54,38 @@ void main() {
     expect(items[0], isA<ReasoningStubTimelineItem>());
     expect((items[1] as ToolActivityTimelineItem).result?.modelText, 'ok');
     expect((items[2] as MessageTimelineItem).text, 'answer');
+  });
+
+  test('stamps each call with when and how the model wrote it', () {
+    // The turn's timestamp is when it began; a call's own stat says when
+    // it was actually emitted, which is what a reader wants to see.
+    TranscriptToolCallBlock callAt(String id, DateTime endedAt) =>
+        TranscriptToolCallBlock(
+          id: TranscriptBlockId.v7(),
+          stat: BlockStat(
+            startedAt: endedAt.subtract(const Duration(seconds: 1)),
+            endedAt: endedAt,
+            tokenCount: 12,
+          ),
+          toolCall: ToolCallDefault(
+            id: id,
+            name: 'search',
+            arguments: const {},
+          ),
+        );
+    final first = _time.add(const Duration(seconds: 5));
+    final second = _time.add(const Duration(seconds: 9));
+
+    final items = foldTimeline([
+      _entry('assistant', [callAt('one', first), callAt('two', second)]),
+    ]).cast<ToolActivityTimelineItem>();
+
+    expect(items.map((item) => item.timestamp), [first, second]);
+    expect(items.map((item) => item.stat.tokenCount), [12, 12]);
+    expect(
+      items.first.stat.startedAt,
+      first.subtract(const Duration(seconds: 1)),
+    );
   });
 
   test('marks unresolved tool calls as running only for a live turn', () {
@@ -121,6 +154,7 @@ void main() {
             toolName: 'shell',
             succeeded: true,
             body: 'done',
+            contributions: [],
             outstanding: 0,
           ),
         ],
@@ -147,6 +181,7 @@ void main() {
           toolName: 'bash',
           succeeded: true,
           body: 'done',
+          contributions: const [],
           outstanding: 0,
         ),
       ],
@@ -187,6 +222,10 @@ void main() {
 
     TranscriptToolCallBlock call(String id) => TranscriptToolCallBlock(
       id: TranscriptBlockId.v7(),
+      stat: BlockStat(
+        startedAt: DateTime.utc(2026),
+        endedAt: DateTime.utc(2026),
+      ),
       toolCall: ToolCallDefault(id: id, name: 'bash', arguments: const {}),
     );
 

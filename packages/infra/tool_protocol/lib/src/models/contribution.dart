@@ -1,4 +1,5 @@
 import 'package:dart_mappable/dart_mappable.dart';
+import 'package:tool_protocol/src/models/exit_status.dart';
 import 'package:tool_protocol/src/models/file_diff.dart';
 
 part 'contribution.mapper.dart';
@@ -56,4 +57,16 @@ final class CreatedFileContribution extends Contribution
 
   @override
   String get type => 'created';
+}
+
+/// How the process behind a call ended.
+@MappableClass(discriminatorValue: 'exit')
+final class ExitContribution extends Contribution
+    with ExitContributionMappable {
+  const ExitContribution({required this.status});
+
+  final ExitStatus status;
+
+  @override
+  String get type => 'exit';
 }

@@ -18,6 +18,7 @@ class ToolCallResponseMapper extends ClassMapperBase<ToolCallResponse> {
       ToolCallSucceededMapper.ensureInitialized();
       ToolCallFailedMapper.ensureInitialized();
       ToolCallCanceledMapper.ensureInitialized();
+      ContributionMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -35,6 +36,10 @@ class ToolCallResponseMapper extends ClassMapperBase<ToolCallResponse> {
     'toolName',
     _$toolName,
   );
+  static List<Contribution> _$contributions(ToolCallResponse v) =>
+      v.contributions;
+  static const Field<ToolCallResponse, List<Contribution>> _f$contributions =
+      Field('contributions', _$contributions, opt: true, def: const []);
   static int? _$elapsedMs(ToolCallResponse v) => v.elapsedMs;
   static const Field<ToolCallResponse, int> _f$elapsedMs = Field(
     'elapsedMs',
@@ -46,6 +51,7 @@ class ToolCallResponseMapper extends ClassMapperBase<ToolCallResponse> {
   final MappableFields<ToolCallResponse> fields = const {
     #callId: _f$callId,
     #toolName: _f$toolName,
+    #contributions: _f$contributions,
     #elapsedMs: _f$elapsedMs,
   };
 
@@ -225,6 +231,7 @@ abstract class ToolCallSucceededCopyWith<
   $Out
 >
     implements ToolCallResponseCopyWith<$R, $In, $Out> {
+  @override
   ListCopyWith<
     $R,
     Contribution,
@@ -517,6 +524,7 @@ class ToolCallFailedMapper extends SubClassMapperBase<ToolCallFailed> {
     if (_instance == null) {
       MapperContainer.globals.use(_instance = ToolCallFailedMapper._());
       ToolCallResponseMapper.ensureInitialized().addSubMapper(_instance!);
+      ContributionMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -546,6 +554,10 @@ class ToolCallFailedMapper extends SubClassMapperBase<ToolCallFailed> {
     opt: true,
     def: '',
   );
+  static List<Contribution> _$contributions(ToolCallFailed v) =>
+      v.contributions;
+  static const Field<ToolCallFailed, List<Contribution>> _f$contributions =
+      Field('contributions', _$contributions, opt: true, def: const []);
   static int? _$elapsedMs(ToolCallFailed v) => v.elapsedMs;
   static const Field<ToolCallFailed, int> _f$elapsedMs = Field(
     'elapsedMs',
@@ -559,6 +571,7 @@ class ToolCallFailedMapper extends SubClassMapperBase<ToolCallFailed> {
     #toolName: _f$toolName,
     #message: _f$message,
     #content: _f$content,
+    #contributions: _f$contributions,
     #elapsedMs: _f$elapsedMs,
   };
 
@@ -576,6 +589,7 @@ class ToolCallFailedMapper extends SubClassMapperBase<ToolCallFailed> {
       toolName: data.dec(_f$toolName),
       message: data.dec(_f$message),
       content: data.dec(_f$content),
+      contributions: data.dec(_f$contributions),
       elapsedMs: data.dec(_f$elapsedMs),
     );
   }
@@ -643,11 +657,19 @@ extension ToolCallFailedValueCopy<$R, $Out>
 abstract class ToolCallFailedCopyWith<$R, $In extends ToolCallFailed, $Out>
     implements ToolCallResponseCopyWith<$R, $In, $Out> {
   @override
+  ListCopyWith<
+    $R,
+    Contribution,
+    ContributionCopyWith<$R, Contribution, Contribution>
+  >
+  get contributions;
+  @override
   $R call({
     String? callId,
     String? toolName,
     String? message,
     String? content,
+    List<Contribution>? contributions,
     int? elapsedMs,
   });
   ToolCallFailedCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
@@ -664,11 +686,23 @@ class _ToolCallFailedCopyWithImpl<$R, $Out>
   late final ClassMapperBase<ToolCallFailed> $mapper =
       ToolCallFailedMapper.ensureInitialized();
   @override
+  ListCopyWith<
+    $R,
+    Contribution,
+    ContributionCopyWith<$R, Contribution, Contribution>
+  >
+  get contributions => ListCopyWith(
+    $value.contributions,
+    (v, t) => v.copyWith.$chain(t),
+    (v) => call(contributions: v),
+  );
+  @override
   $R call({
     String? callId,
     String? toolName,
     String? message,
     String? content,
+    List<Contribution>? contributions,
     Object? elapsedMs = $none,
   }) => $apply(
     FieldCopyWithData({
@@ -676,6 +710,7 @@ class _ToolCallFailedCopyWithImpl<$R, $Out>
       if (toolName != null) #toolName: toolName,
       if (message != null) #message: message,
       if (content != null) #content: content,
+      if (contributions != null) #contributions: contributions,
       if (elapsedMs != $none) #elapsedMs: elapsedMs,
     }),
   );
@@ -685,6 +720,7 @@ class _ToolCallFailedCopyWithImpl<$R, $Out>
     toolName: data.get(#toolName, or: $value.toolName),
     message: data.get(#message, or: $value.message),
     content: data.get(#content, or: $value.content),
+    contributions: data.get(#contributions, or: $value.contributions),
     elapsedMs: data.get(#elapsedMs, or: $value.elapsedMs),
   );
 
@@ -730,6 +766,10 @@ class ToolCallCanceledMapper extends SubClassMapperBase<ToolCallCanceled> {
     _$elapsedMs,
     opt: true,
   );
+  static List<Contribution> _$contributions(ToolCallCanceled v) =>
+      v.contributions;
+  static const Field<ToolCallCanceled, List<Contribution>> _f$contributions =
+      Field('contributions', _$contributions, mode: FieldMode.member);
 
   @override
   final MappableFields<ToolCallCanceled> fields = const {
@@ -737,6 +777,7 @@ class ToolCallCanceledMapper extends SubClassMapperBase<ToolCallCanceled> {
     #toolName: _f$toolName,
     #message: _f$message,
     #elapsedMs: _f$elapsedMs,
+    #contributions: _f$contributions,
   };
 
   @override

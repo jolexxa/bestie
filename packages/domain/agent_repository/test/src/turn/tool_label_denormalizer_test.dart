@@ -19,6 +19,7 @@ TranscriptEntry _entry(List<TranscriptBlock> blocks) => TranscriptEntry(
 
 TranscriptToolCallBlock _call() => TranscriptToolCallBlock(
   id: TranscriptBlockId.v7(),
+  stat: BlockStat(startedAt: DateTime.utc(2026), endedAt: DateTime.utc(2026)),
   toolCall: const ToolCallDefault(
     id: 'call',
     name: 'read_file',

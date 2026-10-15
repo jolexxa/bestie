@@ -12,6 +12,10 @@ void main() {
     test('round-trips the denormalized template', () {
       final block = TranscriptToolCallBlock(
         id: _id('01'),
+        stat: BlockStat(
+          startedAt: DateTime.utc(2026),
+          endedAt: DateTime.utc(2026),
+        ),
         toolCall: const ToolCallDefault(
           id: 'tc1',
           name: 'read_file',
@@ -32,6 +36,10 @@ void main() {
     test('reads legacy blocks persisted without a template', () {
       final block = TranscriptToolCallBlock(
         id: _id('02'),
+        stat: BlockStat(
+          startedAt: DateTime.utc(2026),
+          endedAt: DateTime.utc(2026),
+        ),
         toolCall: const ToolCallDefault(
           id: 'tc1',
           name: 'read_file',

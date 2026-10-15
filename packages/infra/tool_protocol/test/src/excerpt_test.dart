@@ -281,6 +281,66 @@ void main() {
     });
   });
 
+  group('places', () {
+    test('equal places hash alike', () {
+      expect(
+        const LinePlace(line: 2, into: 3).hashCode,
+        const LinePlace(line: 2, into: 3).hashCode,
+      );
+      expect(const CharPlace(5).hashCode, const CharPlace(5).hashCode);
+      expect(const BytePlace(5).hashCode, const BytePlace(5).hashCode);
+    });
+
+    test('a byte place is the origin only at zero', () {
+      expect(BytePlace.start.isOrigin, isTrue);
+      expect(const BytePlace(1).isOrigin, isFalse);
+    });
+
+    test('read as what they are', () {
+      expect(
+        '${const LinePlace(line: 2, into: 3)}',
+        'LinePlace(line: 2, into: 3)',
+      );
+      expect('${const CharPlace(5)}', 'CharPlace(5)');
+      expect('${const BytePlace(5)}', 'BytePlace(5)');
+    });
+  });
+
+  group('Excerpt constructors', () {
+    test('lines starts at the origin unless told otherwise', () {
+      final excerpt = Excerpt.lines('a\nb', extent: const LinePlace(line: 4));
+      final later = Excerpt.lines(
+        'c',
+        at: const LinePlace(line: 2),
+        extent: const LinePlace(line: 4),
+        anchor: Anchor.trailing,
+      );
+
+      expect(excerpt.start, LinePlace.start);
+      expect(excerpt.remaining, 3, reason: 'the line it stopped in counts');
+      expect(later.start, const LinePlace(line: 2));
+      expect(later.anchor, Anchor.trailing);
+    });
+
+    test('chars measures in code units from the given start', () {
+      final excerpt = Excerpt.chars('é', start: 3, total: 10);
+
+      expect(excerpt.start, const CharPlace(3));
+      expect(excerpt.next, const CharPlace(4));
+      expect(excerpt.remaining, 6);
+      expect(excerpt.anchor, Anchor.leading);
+    });
+
+    test('bytes measures in encoded bytes from the given start', () {
+      final excerpt = Excerpt.bytes('é', start: 3, total: 10);
+
+      expect(excerpt.start, const BytePlace(3));
+      expect(excerpt.next, const BytePlace(5));
+      expect(excerpt.remaining, 5);
+      expect(excerpt.anchor, Anchor.leading);
+    });
+  });
+
   group('clip', () {
     test('keeps text that already fits', () {
       expect(Excerpt.clip('abc', 5), 'abc');

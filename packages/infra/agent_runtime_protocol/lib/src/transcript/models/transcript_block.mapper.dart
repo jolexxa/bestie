@@ -653,11 +653,10 @@ class TranscriptToolCallBlockMapper
     'toolCall',
     _$toolCall,
   );
-  static BlockStat? _$stat(TranscriptToolCallBlock v) => v.stat;
+  static BlockStat _$stat(TranscriptToolCallBlock v) => v.stat;
   static const Field<TranscriptToolCallBlock, BlockStat> _f$stat = Field(
     'stat',
     _$stat,
-    opt: true,
   );
   static String? _$labelTemplate(TranscriptToolCallBlock v) => v.labelTemplate;
   static const Field<TranscriptToolCallBlock, String> _f$labelTemplate = Field(
@@ -764,13 +763,12 @@ abstract class TranscriptToolCallBlockCopyWith<
   @override
   TranscriptBlockIdCopyWith<$R, TranscriptBlockId, TranscriptBlockId> get id;
   ToolCallCopyWith<$R, ToolCall, ToolCall> get toolCall;
-  @override
-  BlockStatCopyWith<$R, BlockStat, BlockStat>? get stat;
+  BlockStatCopyWith<$R, BlockStat, BlockStat> get stat;
   @override
   $R call({
     TranscriptBlockId? id,
     ToolCall? toolCall,
-    BlockStat? stat,
+    covariant BlockStat? stat,
     String? labelTemplate,
   });
   TranscriptToolCallBlockCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
@@ -794,19 +792,19 @@ class _TranscriptToolCallBlockCopyWithImpl<$R, $Out>
   ToolCallCopyWith<$R, ToolCall, ToolCall> get toolCall =>
       $value.toolCall.copyWith.$chain((v) => call(toolCall: v));
   @override
-  BlockStatCopyWith<$R, BlockStat, BlockStat>? get stat =>
-      $value.stat?.copyWith.$chain((v) => call(stat: v));
+  BlockStatCopyWith<$R, BlockStat, BlockStat> get stat =>
+      $value.stat.copyWith.$chain((v) => call(stat: v));
   @override
   $R call({
     TranscriptBlockId? id,
     ToolCall? toolCall,
-    Object? stat = $none,
+    BlockStat? stat,
     Object? labelTemplate = $none,
   }) => $apply(
     FieldCopyWithData({
       if (id != null) #id: id,
       if (toolCall != null) #toolCall: toolCall,
-      if (stat != $none) #stat: stat,
+      if (stat != null) #stat: stat,
       if (labelTemplate != $none) #labelTemplate: labelTemplate,
     }),
   );

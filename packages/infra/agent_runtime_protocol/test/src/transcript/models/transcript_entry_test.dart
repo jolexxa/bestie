@@ -11,6 +11,10 @@ void main() {
       );
       final toolCall = TranscriptToolCallBlock(
         id: _blockId('0192f6e4-0000-7000-8000-000000000402'),
+        stat: BlockStat(
+          startedAt: DateTime.utc(2026),
+          endedAt: DateTime.utc(2026),
+        ),
         toolCall: const ToolCallDefault(
           id: 'call-1',
           name: 'search',

@@ -26,6 +26,8 @@ dependencies:
     path: ../../infra/process_host
   terminal_screen:
     path: ../../infra/terminal_screen
+  tool_protocol:
+    path: ../../infra/tool_protocol
   vt_parser:
     path: ../../infra/vt_parser
 

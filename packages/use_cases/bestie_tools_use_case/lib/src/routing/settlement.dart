@@ -69,6 +69,7 @@ final class Settlement {
       message:
           'Output was $length characters, over the '
           '${request.maxOutputChars} allowed. Request less at a time.',
+      contributions: response.contributions,
       elapsedMs: request.elapsedMs,
     );
   }
@@ -89,12 +90,14 @@ final class Settlement {
           contributions: contributions,
           elapsedMs: request.elapsedMs,
         ),
-        JobFailed(:final message, :final content) => ToolCallFailed(
-          callId: request.call.id,
-          toolName: request.call.name,
-          message: message,
-          content: content,
-          elapsedMs: request.elapsedMs,
-        ),
+        JobFailed(:final message, :final content, :final contributions) =>
+          ToolCallFailed(
+            callId: request.call.id,
+            toolName: request.call.name,
+            message: message,
+            content: content,
+            contributions: contributions,
+            elapsedMs: request.elapsedMs,
+          ),
       };
 }

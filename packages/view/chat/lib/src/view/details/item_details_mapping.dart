@@ -4,7 +4,15 @@ import 'package:bestie_chat_view/src/view/details/change_text.dart';
 import 'package:bestie_chat_view/src/view/details/item_details.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:tool_protocol/tool_protocol.dart'
-    show CreatedFileContribution, DiffContribution, SourceContribution;
+    show
+        Contribution,
+        CreatedFileContribution,
+        DiffContribution,
+        ExitContribution,
+        ExitUnreported,
+        ExitedWithCode,
+        KilledBySignal,
+        SourceContribution;
 
 /// Builds the details view of a timeline item. Pure — no theme, repositories,
 /// or clock — through fixed slots, so a new kind of row inherits the layout.
@@ -67,12 +75,14 @@ List<Measurement> _atWithCost(
       Measurement(
         value: stat.elapsedMs > 0 ? stat.elapsedMs.asDuration : null,
       ),
-    Measurement(value: stat.tokenCount?.toString(), unit: 'tok'),
-    Measurement(
-      value: stat.tokensPerSecond?.toStringAsFixed(1),
-      unit: 'tok/s',
-    ),
+    ..._cost(stat),
   ],
+];
+
+/// What the model spent producing a block.
+List<Measurement> _cost(BlockStat stat) => [
+  Measurement(value: stat.tokenCount?.toString(), unit: 'tok'),
+  Measurement(value: stat.tokensPerSecond?.toStringAsFixed(1), unit: 'tok/s'),
 ];
 
 ItemDetails _message(MessageTimelineItem item) {
@@ -120,6 +130,7 @@ ItemDetails _toolCallDraft(
 
 ItemDetails _tool(ToolActivityTimelineItem item, ActivityBadge? badge) {
   final result = item.result;
+  final contributions = result?.contributions ?? const [];
   return ItemDetails(
     title: item.toolCall.name,
     accent: badge?.accent ?? DetailAccent.normal,
@@ -131,7 +142,15 @@ ItemDetails _tool(ToolActivityTimelineItem item, ActivityBadge? badge) {
       ToolCallSucceeded() => _changeSummary(result),
       null => null,
     },
-    measurements: [..._at(item.timestamp), _elapsed(result)],
+    measurements: [
+      ..._at(item.timestamp),
+      if (item.running)
+        Measurement.running(item.stat.endedAt)
+      else
+        _elapsed(result),
+      ..._cost(item.stat),
+      ?_exit(contributions),
+    ],
     content: [
       LiveSection(
         item.toolCall.id,
@@ -152,9 +171,9 @@ ItemDetails _tool(ToolActivityTimelineItem item, ActivityBadge? badge) {
           null => null,
         },
       ),
-      ..._created(result),
-      ..._diffs(result),
-      ?_sources(result),
+      ..._created(contributions),
+      ..._diffs(contributions),
+      ?_sources(contributions),
     ],
     properties: [?_arguments(item.toolCall.arguments)],
   );
@@ -171,7 +190,10 @@ ItemDetails _backgroundJob(
     provenance: Provenance.tool,
     glyph: badge?.glyph,
     subtitle: settled == null ? 'Running in the background' : null,
-    measurements: _at(item.timestamp),
+    measurements: [
+      ..._at(item.timestamp),
+      ?_exit(settled?.contributions ?? const []),
+    ],
     content: [
       LiveSection(
         item.job.callId,
@@ -192,7 +214,7 @@ ItemDetails _jobReport(JobReportTimelineItem item, ActivityBadge? badge) {
     provenance: Provenance.harness,
     glyph: badge?.glyph,
     subtitle: report.succeeded ? null : 'Failed',
-    measurements: _at(item.timestamp),
+    measurements: [..._at(item.timestamp), ?_exit(report.contributions)],
     content: [_report(report.body, succeeded: report.succeeded)],
     properties: [?_arguments(report.labelArguments)],
   );
@@ -303,11 +325,19 @@ ItemDetails _notice(NoticeTimelineItem item) => ItemDetails(
 Measurement _elapsed(ToolCallResponse? result) =>
     Measurement(value: result?.elapsedMs?.asDuration);
 
-LinksSection? _sources(ToolCallResponse? result) {
-  if (result is! ToolCallSucceeded) return null;
+/// How the process behind the call ended, when one was recorded.
+Measurement? _exit(List<Contribution> contributions) =>
+    switch (contributions.whereType<ExitContribution>().firstOrNull?.status) {
+      ExitedWithCode(:final code) => Measurement(value: 'exit $code'),
+      KilledBySignal(:final signal) => Measurement(value: 'signal $signal'),
+      ExitUnreported() => const Measurement(value: 'exit ?'),
+      null => null,
+    };
+
+LinksSection? _sources(List<Contribution> contributions) {
   final seen = <String>{};
   final links = [
-    for (final contribution in result.contributions)
+    for (final contribution in contributions)
       if (contribution is SourceContribution && seen.add(contribution.url))
         DetailLink(url: contribution.url, title: contribution.title),
   ];
@@ -315,32 +345,30 @@ LinksSection? _sources(ToolCallResponse? result) {
 }
 
 /// Every file the call made, each as its text.
-List<CreatedFileSection> _created(ToolCallResponse? result) => [
-  if (result is ToolCallSucceeded)
-    for (final contribution in result.contributions)
-      if (contribution is CreatedFileContribution)
-        CreatedFileSection(
-          contribution.text,
-          path: contribution.path,
-          lines: contribution.lines,
-          truncated: contribution.truncated,
-        ),
+List<CreatedFileSection> _created(List<Contribution> contributions) => [
+  for (final contribution in contributions)
+    if (contribution is CreatedFileContribution)
+      CreatedFileSection(
+        contribution.text,
+        path: contribution.path,
+        lines: contribution.lines,
+        truncated: contribution.truncated,
+      ),
 ];
 
 /// Every file the call changed, each as its own diff.
-List<DiffSection> _diffs(ToolCallResponse? result) => [
-  if (result is ToolCallSucceeded)
-    for (final contribution in result.contributions)
-      if (contribution is DiffContribution)
-        DiffSection(contribution.diff, path: contribution.path),
+List<DiffSection> _diffs(List<Contribution> contributions) => [
+  for (final contribution in contributions)
+    if (contribution is DiffContribution)
+      DiffSection(contribution.diff, path: contribution.path),
 ];
 
 /// What a call that changed files did to them, or nothing for one that did
 /// not.
 String? _changeSummary(ToolCallSucceeded result) {
   final summaries = [
-    ..._created(result).map(createdSummary),
-    ..._diffs(result).map(diffSummary),
+    ..._created(result.contributions).map(createdSummary),
+    ..._diffs(result.contributions).map(diffSummary),
   ];
   return summaries.isEmpty ? null : summaries.join(', ');
 }

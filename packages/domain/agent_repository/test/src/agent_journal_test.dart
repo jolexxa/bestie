@@ -209,6 +209,7 @@ void main() {
               toolName: 'shell',
               succeeded: true,
               body: 'done',
+              contributions: [],
               outstanding: 1,
             ),
           ],

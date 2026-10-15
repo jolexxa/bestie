@@ -7,7 +7,11 @@ abstract interface class Job {
   factory Job.done(String content, {List<Contribution> contributions}) =
       _CompletedJob.succeeded;
 
-  factory Job.failed(String message, {String content}) = _CompletedJob.failed;
+  factory Job.failed(
+    String message, {
+    String content,
+    List<Contribution> contributions,
+  }) = _CompletedJob.failed;
 
   /// Asks the feature to stop this work. It is always fire-and-forget.
   void stop();
@@ -24,20 +28,22 @@ abstract interface class Job {
 
 /// The terminal outcome of a [Job].
 sealed class JobOutcome {
-  const JobOutcome();
+  const JobOutcome({this.contributions = const []});
+
+  /// What the work produced besides its answer, however it ended.
+  final List<Contribution> contributions;
 }
 
 /// Work completed successfully.
 base class JobSucceeded extends JobOutcome {
-  const JobSucceeded(this.content, {this.contributions = const []});
+  const JobSucceeded(this.content, {super.contributions});
 
   final String content;
-  final List<Contribution> contributions;
 }
 
 /// Work failed, optionally after producing output.
 base class JobFailed extends JobOutcome {
-  const JobFailed(this.message, {this.content = ''});
+  const JobFailed(this.message, {this.content = '', super.contributions});
 
   final String message;
   final String content;
@@ -45,7 +51,7 @@ base class JobFailed extends JobOutcome {
 
 /// Work was deliberately stopped.
 base class JobCanceled extends JobFailed {
-  const JobCanceled(super.message, {super.content});
+  const JobCanceled(super.message, {super.content, super.contributions});
 }
 
 final class _CompletedJob implements Job {
@@ -54,8 +60,15 @@ final class _CompletedJob implements Job {
     List<Contribution> contributions = const [],
   }) : _outcome = JobSucceeded(content, contributions: contributions);
 
-  _CompletedJob.failed(String message, {String content = ''})
-    : _outcome = JobFailed(message, content: content);
+  _CompletedJob.failed(
+    String message, {
+    String content = '',
+    List<Contribution> contributions = const [],
+  }) : _outcome = JobFailed(
+         message,
+         content: content,
+         contributions: contributions,
+       );
 
   final JobOutcome _outcome;
 

@@ -454,6 +454,52 @@ void main() {
       expect(response.message, contains('40 allowed'));
     });
 
+    test('keeps what a failed answer produced for the user', () async {
+      const exit = ExitContribution(status: ExitedWithCode(2));
+      final requests = StreamController<ToolCallRequest>();
+      final router = ToolRouter(
+        requester: _requesterFor(requests),
+        responders: [
+          _Responder((_) async => Job.failed('nope', contributions: [exit])),
+        ],
+      );
+      addTearDown(() async {
+        await requests.close();
+        await router.dispose();
+      });
+
+      final request = _request();
+      requests.add(request);
+      final response = await request.response;
+
+      expect(response, isA<ToolCallFailed>());
+      expect(response.contributions, [exit]);
+    });
+
+    test('keeps what an outgrown answer produced for the user', () async {
+      // The answer is replaced for the model; what the call did is not
+      // undone by that, so the user still gets to see it.
+      const exit = ExitContribution(status: ExitedWithCode(0));
+      final requests = StreamController<ToolCallRequest>();
+      final router = ToolRouter(
+        requester: _requesterFor(requests),
+        responders: [
+          _Responder((_) async => Job.done('x' * 41, contributions: [exit])),
+        ],
+      );
+      addTearDown(() async {
+        await requests.close();
+        await router.dispose();
+      });
+
+      final request = _request(maxOutputChars: 40);
+      requests.add(request);
+      final response = await request.response;
+
+      expect(response, isA<ToolCallFailed>());
+      expect(response.contributions, [exit]);
+    });
+
     test('passes an answer that exactly fills the room', () async {
       final requests = StreamController<ToolCallRequest>();
       final router = ToolRouter(

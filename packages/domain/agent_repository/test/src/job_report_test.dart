@@ -37,6 +37,15 @@ void main() {
     expect(failing(const JobFailed('could not start')).body, 'could not start');
   });
 
+  test('keeps what the job produced for the user, however it ended', () {
+    const exit = ExitContribution(status: ExitedWithCode(1));
+
+    expect(
+      failing(const JobFailed('exit 1', contributions: [exit])).contributions,
+      [exit],
+    );
+  });
+
   group('label stamping', () {
     const definition = ToolDefinition(
       name: 'subagent',

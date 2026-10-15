@@ -12,11 +12,16 @@ sealed class ToolCallResponse with ToolCallResponseMappable {
   const ToolCallResponse({
     required this.callId,
     required this.toolName,
+    this.contributions = const [],
     this.elapsedMs,
   });
 
   final String callId;
   final String toolName;
+
+  /// What the work produced besides its answer, however it ended.
+  final List<Contribution> contributions;
+
   final int? elapsedMs;
 
   /// Text a formatter or compatibility projection presents to the model.
@@ -35,12 +40,11 @@ base class ToolCallSucceeded extends ToolCallResponse
     required super.callId,
     required super.toolName,
     required this.content,
-    this.contributions = const [],
+    super.contributions,
     super.elapsedMs,
   });
 
   final String content;
-  final List<Contribution> contributions;
 }
 
 /// The call was answered, while its job continues independently.
@@ -64,6 +68,7 @@ final class ToolCallFailed extends ToolCallResponse
     required super.toolName,
     required this.message,
     this.content = '',
+    super.contributions,
     super.elapsedMs,
   });
 

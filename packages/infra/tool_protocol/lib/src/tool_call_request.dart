@@ -48,9 +48,6 @@ class ToolCallRequest {
   /// Resolves once someone above answers.
   Future<ToolCallResponse> get response => _completer.future;
 
-  /// Whether this request has already been answered.
-  bool get isAnswered => _completer.isCompleted;
-
   /// Answers with [response]. The first answer wins; later ones are dropped.
   void settle(ToolCallResponse response) {
     if (_completer.isCompleted) return;

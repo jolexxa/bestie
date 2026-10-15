@@ -18,6 +18,7 @@ class ContributionMapper extends ClassMapperBase<Contribution> {
       SourceContributionMapper.ensureInitialized();
       DiffContributionMapper.ensureInitialized();
       CreatedFileContributionMapper.ensureInitialized();
+      ExitContributionMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -522,5 +523,136 @@ class _CreatedFileContributionCopyWithImpl<$R, $Out>
   CreatedFileContributionCopyWith<$R2, CreatedFileContribution, $Out2>
   $chain<$R2, $Out2>(Then<$Out2, $R2> t) =>
       _CreatedFileContributionCopyWithImpl<$R2, $Out2>($value, $cast, t);
+}
+
+class ExitContributionMapper extends SubClassMapperBase<ExitContribution> {
+  ExitContributionMapper._();
+
+  static ExitContributionMapper? _instance;
+  static ExitContributionMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = ExitContributionMapper._());
+      ContributionMapper.ensureInitialized().addSubMapper(_instance!);
+      ExitStatusMapper.ensureInitialized();
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'ExitContribution';
+
+  static ExitStatus _$status(ExitContribution v) => v.status;
+  static const Field<ExitContribution, ExitStatus> _f$status = Field(
+    'status',
+    _$status,
+  );
+
+  @override
+  final MappableFields<ExitContribution> fields = const {#status: _f$status};
+
+  @override
+  final String discriminatorKey = 'type';
+  @override
+  final dynamic discriminatorValue = 'exit';
+  @override
+  late final ClassMapperBase superMapper =
+      ContributionMapper.ensureInitialized();
+
+  static ExitContribution _instantiate(DecodingData data) {
+    return ExitContribution(status: data.dec(_f$status));
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+
+  static ExitContribution fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<ExitContribution>(map);
+  }
+
+  static ExitContribution fromJson(String json) {
+    return ensureInitialized().decodeJson<ExitContribution>(json);
+  }
+}
+
+mixin ExitContributionMappable {
+  String toJson() {
+    return ExitContributionMapper.ensureInitialized()
+        .encodeJson<ExitContribution>(this as ExitContribution);
+  }
+
+  Map<String, dynamic> toMap() {
+    return ExitContributionMapper.ensureInitialized()
+        .encodeMap<ExitContribution>(this as ExitContribution);
+  }
+
+  ExitContributionCopyWith<ExitContribution, ExitContribution, ExitContribution>
+  get copyWith =>
+      _ExitContributionCopyWithImpl<ExitContribution, ExitContribution>(
+        this as ExitContribution,
+        $identity,
+        $identity,
+      );
+  @override
+  String toString() {
+    return ExitContributionMapper.ensureInitialized().stringifyValue(
+      this as ExitContribution,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return ExitContributionMapper.ensureInitialized().equalsValue(
+      this as ExitContribution,
+      other,
+    );
+  }
+
+  @override
+  int get hashCode {
+    return ExitContributionMapper.ensureInitialized().hashValue(
+      this as ExitContribution,
+    );
+  }
+}
+
+extension ExitContributionValueCopy<$R, $Out>
+    on ObjectCopyWith<$R, ExitContribution, $Out> {
+  ExitContributionCopyWith<$R, ExitContribution, $Out>
+  get $asExitContribution =>
+      $base.as((v, t, t2) => _ExitContributionCopyWithImpl<$R, $Out>(v, t, t2));
+}
+
+abstract class ExitContributionCopyWith<$R, $In extends ExitContribution, $Out>
+    implements ContributionCopyWith<$R, $In, $Out> {
+  ExitStatusCopyWith<$R, ExitStatus, ExitStatus> get status;
+  @override
+  $R call({ExitStatus? status});
+  ExitContributionCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  );
+}
+
+class _ExitContributionCopyWithImpl<$R, $Out>
+    extends ClassCopyWithBase<$R, ExitContribution, $Out>
+    implements ExitContributionCopyWith<$R, ExitContribution, $Out> {
+  _ExitContributionCopyWithImpl(super.value, super.then, super.then2);
+
+  @override
+  late final ClassMapperBase<ExitContribution> $mapper =
+      ExitContributionMapper.ensureInitialized();
+  @override
+  ExitStatusCopyWith<$R, ExitStatus, ExitStatus> get status =>
+      $value.status.copyWith.$chain((v) => call(status: v));
+  @override
+  $R call({ExitStatus? status}) =>
+      $apply(FieldCopyWithData({if (status != null) #status: status}));
+  @override
+  ExitContribution $make(CopyWithData data) =>
+      ExitContribution(status: data.get(#status, or: $value.status));
+
+  @override
+  ExitContributionCopyWith<$R2, ExitContribution, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  ) => _ExitContributionCopyWithImpl<$R2, $Out2>($value, $cast, t);
 }
 
