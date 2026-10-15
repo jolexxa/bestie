@@ -15,6 +15,7 @@ import 'package:path_plus/path_plus.dart';
 import 'package:provider_protocol/provider_protocol.dart'
     show ProviderModelLoading, ProviderModelMeasuring;
 import 'package:provider_repository/provider_repository.dart';
+import 'package:rxdart/rxdart.dart';
 import 'package:tool_protocol/tool_protocol.dart'
     show Job, ToolCallInvocation, ToolDefinitions, ToolResponder;
 
@@ -108,6 +109,18 @@ class ChatUseCase implements ToolResponder, CommandContribution {
         availability: _compactAvailability(),
         body: CommandFlow(invoke: _compactInvoke),
       ),
+      Command(
+        id: 'chat.modelView',
+        title: 'Toggle model view',
+        glyph: '◧',
+        shortcut: 'Ctrl+F',
+        description:
+            "Show the model's own input in the inspector, or the whole record",
+        group: 'Chat',
+        availability: alwaysAvailable(),
+        status: _modelViewStatus(),
+        body: CommandFlow(invoke: _modelViewInvoke),
+      ),
     ]);
   }
 
@@ -173,6 +186,10 @@ class ChatUseCase implements ToolResponder, CommandContribution {
   /// Fires with a model's default reasoning mode whenever a fresh runtime
   /// takes over.
   final _reasoningResetController = StreamController<String>.broadcast();
+
+  /// Whether the inspector shows the literal input the model received for a
+  /// row rather than the whole record of it.
+  final _modelView = BehaviorSubject<bool>.seeded(false);
 
   /// The session driving turns and mutations — always the primary.
   AgentSession get _primary => _agents.primary;
@@ -267,6 +284,10 @@ class ChatUseCase implements ToolResponder, CommandContribution {
   List<SubagentSummary> get subagents => _agents.subagents;
 
   // ── State ─────────────────────────────────────────────────
+
+  /// Whether the inspector shows the literal input the model received for a
+  /// row rather than the whole record of it, as it flips.
+  ValueStream<bool> get modelView => _modelView.stream;
 
   /// The PRIMARY's conversation state — drives turn-lifecycle transitions.
   ConversationState get conversationState => _primary.state;
@@ -514,6 +535,9 @@ class ChatUseCase implements ToolResponder, CommandContribution {
 
   void cancel() => _primary.cancel();
 
+  /// Flip the inspector between the model's own input and the whole record.
+  void toggleModelView() => _modelView.add(!_modelView.value);
+
   // ── Palette commands ─────────────────────────────────────
 
   bool get _turnInFlight =>
@@ -648,6 +672,15 @@ class ChatUseCase implements ToolResponder, CommandContribution {
         : const CommandRejected('compaction did not start');
   }
 
+  /// The palette row says when the inspector is on the model's input.
+  Stream<CommandStatus?> _modelViewStatus() =>
+      modelView.map(_modelViewRowStatus);
+
+  Future<CommandResult> _modelViewInvoke(Answers answers) async {
+    toggleModelView();
+    return const CommandRan();
+  }
+
   // ── Commands: reload pipeline ────────────────────────────
 
   /// Detaches the live runtime before a reconnect tears it down. The fresh
@@ -675,8 +708,12 @@ class ChatUseCase implements ToolResponder, CommandContribution {
     await _replacementController.close();
     await _rewindRequestController.close();
     await _reasoningResetController.close();
+    await _modelView.close();
   }
 }
+
+CommandStatus? _modelViewRowStatus(bool on) =>
+    on ? const CommandStatus([PaneSpan('● model view', PaneTone.info)]) : null;
 
 /// Room a read page holds back for the trailer naming its next cursor.
 const int _readTrailerChars = 128;

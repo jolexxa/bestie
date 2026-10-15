@@ -82,6 +82,7 @@ export 'src/runtime/models/submit_tool_results_result.dart'
         SubmitToolResultsAccepted,
         SubmitToolResultsRejected,
         SubmitToolResultsResult;
+export 'src/transcript/compaction_memory.dart' show composeCompactionMemoryText;
 export 'src/transcript/models/block_stat.dart' show BlockStat, MergedBlockStats;
 export 'src/transcript/models/transcript.dart' show Transcript;
 export 'src/transcript/models/transcript_block.dart'

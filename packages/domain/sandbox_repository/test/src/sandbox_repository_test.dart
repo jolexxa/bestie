@@ -195,7 +195,7 @@ void main() {
       () async {
         whenAcquire([acquired()]);
         final seen = <SandboxReadiness>[];
-        final sub = repository.readinessStream.listen(seen.add);
+        final sub = repository.readiness.listen(seen.add);
 
         repository.adopt(_planned('/ws'));
         await pumpEventQueue();
@@ -211,7 +211,7 @@ void main() {
       repository.adopt(_planned('/ws'));
       await pumpEventQueue();
 
-      expect(repository.readiness, isA<SandboxReady>());
+      expect(repository.readiness.value, isA<SandboxReady>());
     });
 
     test('refuses to acquire while the host is being checked', () async {
@@ -225,7 +225,7 @@ void main() {
 
       repository.adopt(_planned('/ws'));
       await pumpEventQueue();
-      expect(repository.readiness, isA<SandboxPreparingHost>());
+      expect(repository.readiness.value, isA<SandboxPreparingHost>());
       expect(
         await repository.acquire(_spec('/ws')),
         isA<SandboxInitializing>(),
@@ -233,7 +233,7 @@ void main() {
 
       checking.complete();
       await pumpEventQueue();
-      expect(repository.readiness, isA<SandboxReady>());
+      expect(repository.readiness.value, isA<SandboxReady>());
       expect(await repository.acquire(_spec('/ws')), isA<SandboxAcquired>());
       expect(repository.reclaimed, isTrue);
     });
@@ -247,7 +247,7 @@ void main() {
       repository.adopt(_planned('/ws'));
       await pumpEventQueue();
 
-      expect(repository.readiness, isA<SandboxAwaitingInitialization>());
+      expect(repository.readiness.value, isA<SandboxAwaitingInitialization>());
       verifyNever(() => guard.acquire(any()));
       expect(
         await repository.acquire(_spec('/ws')),
@@ -277,7 +277,7 @@ void main() {
       repository.adopt(_planned('/ws'));
       await pumpEventQueue();
       expect(
-        repository.readinessStream,
+        repository.readiness,
         emitsInOrder([
           isA<SandboxAwaitingInitialization>(),
           isA<SandboxPreparingHost>(),
@@ -288,7 +288,7 @@ void main() {
 
       await repository.initialize();
 
-      expect(repository.readiness, isA<SandboxReady>());
+      expect(repository.readiness.value, isA<SandboxReady>());
       expect(repository.reclaimed, isTrue);
       expect(await repository.acquire(_spec('/ws')), isA<SandboxAcquired>());
       verify(() => guard.acquire(any())).called(1);
@@ -303,7 +303,7 @@ void main() {
       await repository.initialize();
 
       expect(
-        repository.readiness,
+        repository.readiness.value,
         isA<SandboxInitializationFailed>().having(
           (r) => r.reason,
           'reason',
@@ -323,7 +323,7 @@ void main() {
       await repository.initialize();
 
       expect(
-        repository.readiness,
+        repository.readiness.value,
         const SandboxInitializationFailed('no acl'),
       );
       final decision = await repository.confine();
@@ -348,7 +348,7 @@ void main() {
 
       await repository.initialize();
 
-      expect(repository.readiness, isA<SandboxReady>());
+      expect(repository.readiness.value, isA<SandboxReady>());
     });
 
     test(
@@ -358,11 +358,14 @@ void main() {
         whenAcquire([acquired()]);
         repository.adopt(_planned('/ws'));
         await pumpEventQueue();
-        expect(repository.readiness, isA<SandboxAwaitingInitialization>());
+        expect(
+          repository.readiness.value,
+          isA<SandboxAwaitingInitialization>(),
+        );
 
         await repository.initialize();
 
-        expect(repository.readiness, isA<SandboxReady>());
+        expect(repository.readiness.value, isA<SandboxReady>());
         verify(() => guard.acquire(any())).called(1);
       },
     );
@@ -372,7 +375,7 @@ void main() {
 
       await repository.initialize();
 
-      expect(repository.readiness, isA<SandboxPreparingHost>());
+      expect(repository.readiness.value, isA<SandboxPreparingHost>());
       verifyNever(() => guard.acquire(any()));
     });
 
@@ -411,7 +414,10 @@ void main() {
 
         verify(() => guard.release(sandbox)).called(1);
         expect(repository.resets, 1);
-        expect(repository.readiness, isA<SandboxAwaitingInitialization>());
+        expect(
+          repository.readiness.value,
+          isA<SandboxAwaitingInitialization>(),
+        );
       },
     );
 
@@ -425,7 +431,7 @@ void main() {
 
       verify(() => guard.release(sandbox)).called(1);
       verify(() => guard.acquire(any())).called(2);
-      expect(repository.readiness, isA<SandboxReady>());
+      expect(repository.readiness.value, isA<SandboxReady>());
     });
 
     test('before adopt only resets the host', () async {
@@ -518,7 +524,7 @@ void main() {
       final acquisition = await repository.replan(_spec('/other'));
 
       expect(acquisition, isA<SandboxInitializing>());
-      expect(repository.readiness, isA<SandboxAwaitingInitialization>());
+      expect(repository.readiness.value, isA<SandboxAwaitingInitialization>());
       verifyNever(() => guard.acquire(any()));
     });
 

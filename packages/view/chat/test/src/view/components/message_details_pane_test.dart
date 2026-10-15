@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:agent_repository/agent_repository.dart';
 import 'package:bestie_chat_view/src/view/components/message_details_pane.dart';
 import 'package:bestie_chat_view/src/view/details/item_details.dart'
-    show DetailsTab;
+    show DetailsTab, DetailsView;
 import 'package:bestie_shell_use_case/bestie_shell_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:blocterm/blocterm.dart';
@@ -560,6 +560,58 @@ void main() {
 
         expect(tester.terminalState, containsText('Reasoning'));
         expect(tester.terminalState, containsText('thinking hard'));
+      }, size: const Size(40, 12));
+    });
+
+    test('model view draws the model text instead of the terminal', () async {
+      final session = _MockSurface();
+      when(() => session.changes).thenAnswer((_) => const Stream.empty());
+      when(() => session.screen).thenReturn(null);
+      when(() => session.exited).thenReturn(false);
+      final shell = _MockShellUseCase();
+      when(
+        () => shell.agentShellFor('tc1'),
+      ).thenAnswer((_) => Stream.value(AgentShellLive(session)));
+
+      await testNocterm('tool model view', (tester) async {
+        await tester.pumpComponent(
+          _themed(
+            MessageDetailsPane(selected: _tool(), view: DetailsView.model),
+            shell: shell,
+          ),
+        );
+        await tester.pump();
+
+        expect(tester.terminalState, isNot(containsText('Model input')));
+        expect(tester.terminalState, containsText('4'));
+        expect(tester.terminalState, isNot(containsText('Starting')));
+        verifyNever(() => shell.agentShellFor(any()));
+      });
+    });
+
+    test('flipping the view re-parks the scroll at the top', () async {
+      await testNocterm('details view reset', (tester) async {
+        await tester.pumpComponent(
+          _themed(MessageDetailsPane(selected: _answer(blocks: [_lines(30)]))),
+        );
+        for (var spin = 0; spin < 20; spin++) {
+          await wheelDown(tester, over: 6);
+        }
+        expect(tester.terminalState, containsText('line 30'));
+
+        await tester.pumpComponent(
+          _themed(
+            MessageDetailsPane(
+              selected: _answer(blocks: [_lines(30)]),
+              view: DetailsView.model,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(tester.terminalState, containsText('Bestie'));
+        expect(tester.terminalState, containsText('line 1'));
+        expect(tester.terminalState, isNot(containsText('line 30')));
       }, size: const Size(40, 12));
     });
 

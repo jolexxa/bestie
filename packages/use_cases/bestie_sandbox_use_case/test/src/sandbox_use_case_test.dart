@@ -6,6 +6,7 @@ import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/testing.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:process_host/process_host.dart';
+import 'package:rxdart/rxdart.dart';
 import 'package:sandbox/sandbox.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:test/test.dart';
@@ -41,10 +42,9 @@ void main() {
     config = FakeConfigRepository();
     when(() => sandboxes.adopt(any())).thenReturn(null);
     when(() => sandboxes.plan).thenReturn(const SandboxOff());
-    when(() => sandboxes.readiness).thenReturn(const SandboxReady());
     when(
-      () => sandboxes.readinessStream,
-    ).thenAnswer((_) => const Stream.empty());
+      () => sandboxes.readiness,
+    ).thenAnswer((_) => _seeded(const SandboxReady()));
   });
 
   SandboxUseCase useCaseWith({
@@ -165,7 +165,7 @@ void main() {
     }) async {
       final pending = useCase.respond(invocation(path));
       await pumpEventQueue();
-      final request = useCase.pendingWriteAccess!;
+      final request = useCase.pendingWriteAccess.value!;
       expect(request.reason, 'dart pub get keeps packages there');
       useCase.answerWriteAccess(request.id, allow: allow);
       return (await pending).settled;
@@ -208,7 +208,7 @@ void main() {
           contains('already allowed'),
         ),
       );
-      expect(useCase.pendingWriteAccess, isNull);
+      expect(useCase.pendingWriteAccess.value, isNull);
     });
 
     test('has nothing to ask for a directory already writable', () async {
@@ -218,7 +218,7 @@ void main() {
       final job = await useCase.respond(invocation('/work/build'));
 
       expect(await job.settled, isA<JobSucceeded>());
-      expect(useCase.pendingWriteAccess, isNull);
+      expect(useCase.pendingWriteAccess.value, isNull);
     });
 
     test('puts the normalized directory to the user', () async {
@@ -228,10 +228,13 @@ void main() {
       final pending = useCase.respond(invocation('~/.pub-cache/'));
       await pumpEventQueue();
 
-      expect(useCase.pendingWriteAccess?.path, '/home/cow/.pub-cache');
-      expect(useCase.pendingWriteAccess?.shownPath, '~/.pub-cache');
-      expect(useCase.pendingWriteAccess?.agentId, 'primary');
-      useCase.answerWriteAccess(useCase.pendingWriteAccess!.id, allow: false);
+      expect(useCase.pendingWriteAccess.value?.path, '/home/cow/.pub-cache');
+      expect(useCase.pendingWriteAccess.value?.shownPath, '~/.pub-cache');
+      expect(useCase.pendingWriteAccess.value?.agentId, 'primary');
+      useCase.answerWriteAccess(
+        useCase.pendingWriteAccess.value!.id,
+        allow: false,
+      );
       await pending;
     });
 
@@ -242,9 +245,12 @@ void main() {
       final pending = useCase.respond(invocation('../shared/cache'));
       await pumpEventQueue();
 
-      expect(useCase.pendingWriteAccess?.path, '/shared/cache');
-      expect(useCase.pendingWriteAccess?.shownPath, '/shared/cache');
-      useCase.answerWriteAccess(useCase.pendingWriteAccess!.id, allow: false);
+      expect(useCase.pendingWriteAccess.value?.path, '/shared/cache');
+      expect(useCase.pendingWriteAccess.value?.shownPath, '/shared/cache');
+      useCase.answerWriteAccess(
+        useCase.pendingWriteAccess.value!.id,
+        allow: false,
+      );
       await pending;
     });
 
@@ -264,7 +270,7 @@ void main() {
           reason: path,
         );
       }
-      expect(useCase.pendingWriteAccess, isNull);
+      expect(useCase.pendingWriteAccess.value, isNull);
     });
 
     test(
@@ -293,7 +299,7 @@ void main() {
             contains('/home/cow/.pub-cache'),
           ),
         );
-        expect(useCase.pendingWriteAccess, isNull);
+        expect(useCase.pendingWriteAccess.value, isNull);
       },
     );
 
@@ -305,6 +311,23 @@ void main() {
       await ask(useCase, '~/.pub-cache', allow: true);
 
       expect(config[_grantsKey], ['/home/cow/.cargo', '/home/cow/.pub-cache']);
+    });
+
+    test('a yes the host would not consent to reads as declined', () async {
+      final useCase = useCaseWith();
+      setup(useCase);
+      whenReplan(const SandboxConsentDeclined('/home/cow/.pub-cache'));
+
+      final outcome = await ask(useCase, '~/.pub-cache', allow: true);
+
+      expect(
+        outcome,
+        isA<JobFailed>().having(
+          (o) => o.message,
+          'message',
+          contains('consent declined for /home/cow/.pub-cache'),
+        ),
+      );
     });
 
     test('a yes the sandbox cannot be rebuilt around is still saved', () async {
@@ -343,7 +366,7 @@ void main() {
         ),
       );
       expect(await again.settled, isA<JobFailed>());
-      expect(useCase.pendingWriteAccess, isNull);
+      expect(useCase.pendingWriteAccess.value, isNull);
       expect(config[_grantsKey], isEmpty);
       verifyNever(() => sandboxes.replan(any()));
     });
@@ -357,12 +380,15 @@ void main() {
       await pumpEventQueue();
 
       expect(job.outcome, isA<JobCanceled>());
-      expect(useCase.pendingWriteAccess, isNull);
+      expect(useCase.pendingWriteAccess.value, isNull);
 
       final again = useCase.respond(invocation('~/.pub-cache'));
       await pumpEventQueue();
-      expect(useCase.pendingWriteAccess, isNotNull);
-      useCase.answerWriteAccess(useCase.pendingWriteAccess!.id, allow: false);
+      expect(useCase.pendingWriteAccess.value, isNotNull);
+      useCase.answerWriteAccess(
+        useCase.pendingWriteAccess.value!.id,
+        allow: false,
+      );
       await again;
     });
 
@@ -371,16 +397,22 @@ void main() {
       setup(useCase);
       whenReplan(SandboxAcquired(_FakeSandbox(), _enforcement));
       final seen = <String?>[];
-      final sub = useCase.pendingWriteAccessStream
+      final sub = useCase.pendingWriteAccess
           .map((request) => request?.path)
           .listen(seen.add);
 
       final first = useCase.respond(invocation('~/.pub-cache'));
       final second = useCase.respond(invocation('~/.cargo'));
       await pumpEventQueue();
-      useCase.answerWriteAccess(useCase.pendingWriteAccess!.id, allow: true);
+      useCase.answerWriteAccess(
+        useCase.pendingWriteAccess.value!.id,
+        allow: true,
+      );
       await pumpEventQueue();
-      useCase.answerWriteAccess(useCase.pendingWriteAccess!.id, allow: true);
+      useCase.answerWriteAccess(
+        useCase.pendingWriteAccess.value!.id,
+        allow: true,
+      );
       await Future.wait([first, second]);
       await pumpEventQueue();
 
@@ -389,15 +421,21 @@ void main() {
     });
   });
 
+  test('dispose closes what it publishes', () async {
+    final useCase = useCaseWith();
+
+    await useCase.dispose();
+
+    expect(await useCase.pendingWriteAccess.toList(), [null]);
+    expect(await useCase.writeGrantsForgotten.toList(), isEmpty);
+  });
+
   group('the sandbox commands', () {
-    late StreamController<SandboxReadiness> readiness;
+    late BehaviorSubject<SandboxReadiness> readiness;
 
     setUp(() {
-      readiness = StreamController<SandboxReadiness>.broadcast();
-      when(() => sandboxes.readiness).thenReturn(const SandboxReady());
-      when(
-        () => sandboxes.readinessStream,
-      ).thenAnswer((_) => readiness.stream);
+      readiness = BehaviorSubject.seeded(const SandboxReady());
+      when(() => sandboxes.readiness).thenAnswer((_) => readiness);
       when(() => sandboxes.reset()).thenAnswer((_) async {});
       when(
         () => sandboxes.replan(any()),
@@ -479,7 +517,7 @@ void main() {
     test('reset is rejected when invoked mid-initialization', () async {
       when(
         () => sandboxes.readiness,
-      ).thenReturn(const SandboxProvisioning());
+      ).thenAnswer((_) => _seeded(const SandboxProvisioning()));
       final useCase = useCaseWith();
       setup(useCase);
 
@@ -529,7 +567,7 @@ void main() {
     test('forget is rejected when invoked mid-initialization', () async {
       when(
         () => sandboxes.readiness,
-      ).thenReturn(const SandboxProvisioning());
+      ).thenAnswer((_) => _seeded(const SandboxProvisioning()));
       final useCase = useCaseWith();
       setup(useCase);
 
@@ -541,4 +579,10 @@ void main() {
       verifyNever(() => sandboxes.replan(any()));
     });
   });
+}
+
+BehaviorSubject<T> _seeded<T>(T value) {
+  final subject = BehaviorSubject<T>.seeded(value);
+  addTearDown(subject.close);
+  return subject;
 }

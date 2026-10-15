@@ -57,7 +57,7 @@ final class StatusBarLogic extends LogicBlock<StatusBarState> {
         ),
       )
       ..add(
-        _sandboxes.readinessStream.listen(
+        _sandboxes.readiness.listen(
           (readiness) => input(SandboxReadinessChanged(readiness)),
         ),
       )

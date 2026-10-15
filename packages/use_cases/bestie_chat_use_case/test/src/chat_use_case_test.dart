@@ -1246,6 +1246,26 @@ void main() {
       verify(() => agents.clearSettledSubagents()).called(1);
     });
 
+    group('modelView', () {
+      test('starts on the whole record', () {
+        expect(useCase.modelView.value, isFalse);
+      });
+
+      test('flips and announces each time', () async {
+        final changes = <bool>[];
+        final sub = useCase.modelView.listen(changes.add);
+        addTearDown(sub.cancel);
+
+        useCase.toggleModelView();
+        expect(useCase.modelView.value, isTrue);
+        useCase.toggleModelView();
+        expect(useCase.modelView.value, isFalse);
+        await Future<void>.delayed(Duration.zero);
+
+        expect(changes, [false, true, false]);
+      });
+    });
+
     // ── palette commands ────────────────────────────────────
 
     group('palette commands', () {
@@ -1275,8 +1295,65 @@ void main() {
             'chat.load',
             'chat.rewind',
             'chat.compact',
+            'chat.modelView',
           ]),
         );
+      });
+
+      group('model view', () {
+        Future<List<CommandStatus?>> statusesOf(Command command) async {
+          final statuses = <CommandStatus?>[];
+          final sub = command.status.listen(statuses.add);
+          addTearDown(sub.cancel);
+          await Future<void>.delayed(Duration.zero);
+          return statuses;
+        }
+
+        test('is always available', () async {
+          expect(
+            await firstGate(commandById('chat.modelView')),
+            isA<Available>(),
+          );
+        });
+
+        test('invoking it flips the view', () async {
+          expect(
+            await commandById(
+              'chat.modelView',
+            ).flow.invoke(const Answers.empty()),
+            isA<CommandRan>(),
+          );
+
+          expect(useCase.modelView.value, isTrue);
+        });
+
+        test('its row says nothing while the record is shown', () async {
+          expect(await statusesOf(commandById('chat.modelView')), [null]);
+        });
+
+        test('its row says so while the model view is on', () async {
+          final command = commandById('chat.modelView');
+          final statuses = await statusesOf(command);
+
+          useCase.toggleModelView();
+          await Future<void>.delayed(Duration.zero);
+
+          expect(statuses, hasLength(2));
+          expect(statuses.last?.spans.single.text, '● model view');
+          expect(statuses.last?.spans.single.tone, PaneTone.info);
+        });
+
+        test('its row clears again once the record is back', () async {
+          final command = commandById('chat.modelView');
+          useCase.toggleModelView();
+          final statuses = await statusesOf(command);
+
+          useCase.toggleModelView();
+          await Future<void>.delayed(Duration.zero);
+
+          expect(statuses.first, isNotNull);
+          expect(statuses.last, isNull);
+        });
       });
 
       group('rewind', () {

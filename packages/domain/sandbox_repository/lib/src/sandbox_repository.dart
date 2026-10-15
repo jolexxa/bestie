@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:intentions/intentions.dart';
 import 'package:logic_blocks/logic_blocks.dart';
 import 'package:meta/meta.dart';
-import 'package:rxdart/subjects.dart';
+import 'package:rxdart/rxdart.dart';
 import 'package:sandbox/sandbox.dart';
 import 'package:sandbox_repository/src/host_preparation.dart';
 import 'package:sandbox_repository/src/readiness/sandbox_readiness_host.dart';
@@ -42,11 +42,8 @@ class SandboxRepository {
   _Entry? _entry;
   SandboxPlan _plan = const SandboxOff();
 
-  /// Where startup stands right now.
-  SandboxReadiness get readiness => _readiness.value;
-
-  /// [readiness] as it moves, opening with the current value.
-  Stream<SandboxReadiness> get readinessStream => _readiness.stream;
+  /// Where startup stands, as it moves.
+  ValueStream<SandboxReadiness> get readiness => _readiness.stream;
 
   /// What was decided about confinement for this session: off until a plan
   /// is adopted, then the policy every program runs under, as last widened.

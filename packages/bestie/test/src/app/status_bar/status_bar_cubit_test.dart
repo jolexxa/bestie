@@ -9,6 +9,7 @@ import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
+import 'package:rxdart/rxdart.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:test/test.dart';
 
@@ -60,7 +61,7 @@ void main() {
     late StreamController<ProviderStatus> statuses;
     late StreamController<CreditsResult> credits;
     late StreamController<ConversationState> conversations;
-    late StreamController<SandboxReadiness> readiness;
+    late BehaviorSubject<SandboxReadiness> readiness;
     late StreamController<WriteGrantsForgotten> forgotten;
     late ConversationState primary;
 
@@ -71,16 +72,13 @@ void main() {
       statuses = StreamController<ProviderStatus>.broadcast();
       credits = StreamController<CreditsResult>.broadcast();
       conversations = StreamController<ConversationState>.broadcast();
-      readiness = StreamController<SandboxReadiness>.broadcast();
+      readiness = BehaviorSubject.seeded(const SandboxReady());
       forgotten = StreamController<WriteGrantsForgotten>.broadcast();
       primary = _idle;
       when(
         () => sandboxes.writeGrantsForgotten,
       ).thenAnswer((_) => forgotten.stream);
-      when(() => sandboxes.readiness).thenReturn(const SandboxReady());
-      when(
-        () => sandboxes.readinessStream,
-      ).thenAnswer((_) => readiness.stream);
+      when(() => sandboxes.readiness).thenAnswer((_) => readiness);
       when(() => providers.statusStream).thenAnswer((_) => statuses.stream);
       when(() => providers.creditsStream).thenAnswer((_) => credits.stream);
       when(
@@ -176,7 +174,7 @@ void main() {
     );
 
     test('opens on where the sandbox stands', () async {
-      when(() => sandboxes.readiness).thenReturn(const SandboxPreparingHost());
+      readiness.add(const SandboxPreparingHost());
       final cubit = build();
       expect(cubit.state.sandbox, isA<SandboxPreparingHost>());
       await cubit.close();
@@ -185,9 +183,7 @@ void main() {
     test(
       'follows the sandbox and announces it once when it comes up',
       () async {
-        when(
-          () => sandboxes.readiness,
-        ).thenReturn(const SandboxPreparingHost());
+        readiness.add(const SandboxPreparingHost());
         final cubit = build();
         final announcements = <SandboxBecameReady>[];
         final sub = cubit.outputsOf<SandboxBecameReady>().listen(

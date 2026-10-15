@@ -1,6 +1,6 @@
 import 'package:agent_repository/agent_repository.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
-    show TranscriptBlockLexer;
+    show TranscriptBlockLexer, composeCompactionMemoryText;
 import 'package:bestie_chat_view/src/view/details/activity_badge.dart';
 import 'package:bestie_chat_view/src/view/details/item_details.dart';
 import 'package:bestie_chat_view/src/view/details/item_details_mapping.dart';
@@ -943,4 +943,166 @@ void main() {
       );
     });
   });
+
+  group('model view', () {
+    const report = DeliveredJobReport(
+      callId: 'tc1',
+      toolName: 'bash',
+      succeeded: false,
+      body: 'Exited with code 4.',
+      contributions: [ExitContribution(status: ExitedWithCode(4))],
+      outstanding: 2,
+    );
+
+    List<TextSection> modelInputOf(TimelineItem item) => [
+      for (final section in item.detailsFor(DetailsView.model).content)
+        if (section is TextSection) section,
+    ];
+
+    test('the full view is the record', () {
+      final item = _tool(result: _succeeded('4'));
+
+      expect(
+        item.detailsFor(DetailsView.full).content.map(_shapeOf),
+        item.asItemDetails.content.map(_shapeOf),
+      );
+    });
+
+    test('keeps the spine and swaps only the content', () {
+      final item = _tool(result: _succeeded('4'));
+      final full = item.asItemDetails;
+      final model = item.detailsFor(DetailsView.model);
+
+      expect(model.title, full.title);
+      expect(
+        model.measurements.map((measurement) => measurement.displayAt(_t0)),
+        full.measurements.map((measurement) => measurement.displayAt(_t0)),
+      );
+      expect(model.properties.map(_shapeOf), full.properties.map(_shapeOf));
+      expect(model.glyph, full.glyph);
+    });
+
+    for (final (name, result) in [
+      ('succeeded', _succeeded('4')),
+      (
+        'failed',
+        const ToolCallFailed(
+          callId: 'tc1',
+          toolName: 'calculator',
+          message: 'boom',
+          content: 'partial',
+        ),
+      ),
+      (
+        'canceled',
+        const ToolCallCanceled(
+          callId: 'tc1',
+          toolName: 'calculator',
+          message: 'stopped',
+        ),
+      ),
+    ]) {
+      test('a $name tool call shows exactly what the model received', () {
+        final sections = modelInputOf(_tool(result: result));
+
+        expect(sections.single.text, result.modelText);
+        expect(sections.single.label, isNull);
+      });
+    }
+
+    test('a tool call holds no live body, so no terminal mounts', () {
+      final content = _tool(
+        result: _succeeded('4'),
+      ).detailsFor(DetailsView.model).content;
+
+      expect(content.whereType<LiveSection>(), isEmpty);
+    });
+
+    test('an unanswered tool call is empty, not absent', () {
+      expect(_tool().detailsFor(DetailsView.model).content, isEmpty);
+    });
+
+    test('a job report is the job tag the model was sent', () {
+      final sections = modelInputOf(
+        JobReportTimelineItem(id: 's1', timestamp: _t0, report: report),
+      );
+
+      expect(sections.single.text, composeJobReportText([report]));
+    });
+
+    test('a settled background job is its report as the model saw it', () {
+      final sections = modelInputOf(
+        BackgroundJobTimelineItem(
+          id: 'j1',
+          timestamp: _t0,
+          job: const JobInBackground(callId: 'tc1', toolName: 'bash'),
+          settled: report,
+        ),
+      );
+
+      expect(sections.single.text, composeJobReportText([report]));
+    });
+
+    test('a running background job has given the model nothing yet', () {
+      final content = BackgroundJobTimelineItem(
+        id: 'j1',
+        timestamp: _t0,
+        job: const JobInBackground(callId: 'tc1', toolName: 'bash'),
+      ).detailsFor(DetailsView.model).content;
+
+      expect(content, isEmpty);
+    });
+
+    test(
+      'a compaction is the framed summary, still streaming while it folds',
+      () {
+        final sections = modelInputOf(
+          CompactionMarkerTimelineItem(
+            id: 'c1',
+            timestamp: _t0,
+            summary: 'note',
+            summaryReasoning: 'why',
+            tokensBefore: 1234,
+            running: true,
+          ),
+        );
+
+        expect(sections.single.text, composeCompactionMemoryText('note'));
+        expect(sections.single.streaming, isTrue);
+      },
+    );
+
+    test('a message reads the same in both views', () {
+      final item = MessageTimelineItem(
+        id: 'm1',
+        role: Role.assistant,
+        timestamp: _t0,
+        blocks: [
+          TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: 'hi'),
+        ],
+      );
+
+      expect(
+        item.detailsFor(DetailsView.model).content.map(_shapeOf),
+        item.detailsFor(DetailsView.full).content.map(_shapeOf),
+      );
+    });
+  });
 }
+
+/// What a section is and says, since sections compare by identity.
+String _shapeOf(DetailSection section) => switch (section) {
+  TextSection(:final label, :final text) => 'text $label: $text',
+  LiveSection(:final key) => 'live $key',
+  FactsSection(:final facts) => [
+    for (final fact in facts) '${fact.label}=${fact.value}',
+  ].join(' '),
+  _ => '${section.runtimeType}',
+};
+
+ToolCallSucceeded _succeeded(String content) => ToolCallSucceeded(
+  callId: 'tc1',
+  toolName: 'calculator',
+  content: content,
+  elapsedMs: 35,
+);

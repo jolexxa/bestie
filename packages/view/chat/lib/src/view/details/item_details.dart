@@ -51,6 +51,17 @@ enum DetailsTab {
   details,
 }
 
+/// How much of a row the details pane shows: the whole record, or only what
+/// the model received.
+@model
+enum DetailsView {
+  /// Everything kept with the row — output, records, links, a terminal.
+  full,
+
+  /// The literal text the model was given for the row, never reconstructed.
+  model,
+}
+
 /// One reading on the measurement strip. [value] is null until known, but the
 /// slot is still drawn as `— t/s` so a later number fills a hole, not shifts.
 @model
@@ -218,4 +229,16 @@ final class ItemDetails {
 
   /// What the row output.
   final List<DetailSection> content;
+
+  /// The same row with [content] in place of its own.
+  ItemDetails withContent(List<DetailSection> content) => ItemDetails(
+    title: title,
+    accent: accent,
+    provenance: provenance,
+    glyph: glyph,
+    subtitle: subtitle,
+    measurements: measurements,
+    properties: properties,
+    content: content,
+  );
 }

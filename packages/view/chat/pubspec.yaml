@@ -44,6 +44,7 @@ dependencies:
     path: ../../domain/platform_repository
   provider_repository:
     path: ../../domain/provider_repository
+  rxdart: ^0.28.0
   sandbox_repository:
     path: ../../domain/sandbox_repository
   shell_repository:

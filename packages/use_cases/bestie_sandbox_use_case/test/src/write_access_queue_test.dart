@@ -18,22 +18,22 @@ void main() {
   tearDown(() => queue.dispose());
 
   test('opens empty', () {
-    expect(queue.current, isNull);
-    expect(queue.stream, emits(isNull));
+    expect(queue.head.value, isNull);
+    expect(queue.head, emits(isNull));
   });
 
   test('shows the first ask until it is answered, then the next', () async {
     final seen = <String?>[];
-    final sub = queue.stream.map((request) => request?.id).listen(seen.add);
+    final sub = queue.head.map((request) => request?.id).listen(seen.add);
 
     final first = queue.enqueue(_request('a'));
     final second = queue.enqueue(_request('b'));
-    expect(queue.current?.id, 'a');
+    expect(queue.head.value?.id, 'a');
 
     queue.answer('a', allow: true);
-    expect(queue.current?.id, 'b');
+    expect(queue.head.value?.id, 'b');
     queue.answer('b', allow: false);
-    expect(queue.current, isNull);
+    expect(queue.head.value, isNull);
 
     expect(await first, WriteAccessAnswer.allowed);
     expect(await second, WriteAccessAnswer.declined);
@@ -48,7 +48,7 @@ void main() {
     queue.withdraw('a');
 
     expect(await pending, WriteAccessAnswer.withdrawn);
-    expect(queue.current, isNull);
+    expect(queue.head.value, isNull);
   });
 
   test('withdrawing an ask behind the head leaves the head showing', () async {
@@ -57,7 +57,7 @@ void main() {
 
     queue.withdraw('b');
 
-    expect(queue.current?.id, 'a');
+    expect(queue.head.value?.id, 'a');
     expect(await second, WriteAccessAnswer.withdrawn);
     queue.answer('a', allow: true);
     expect(await first, WriteAccessAnswer.allowed);
@@ -68,6 +68,6 @@ void main() {
       ..answer('missing', allow: true)
       ..withdraw('missing');
 
-    expect(queue.current, isNull);
+    expect(queue.head.value, isNull);
   });
 }

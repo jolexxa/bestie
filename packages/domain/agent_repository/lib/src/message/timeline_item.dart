@@ -2,7 +2,12 @@ import 'package:agent_repository/src/conversation/job_in_background.dart';
 import 'package:agent_repository/src/conversation/job_report.dart';
 import 'package:agent_repository/src/message/model_snapshot.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
-    show BlockStat, Role, TranscriptBlock, TranscriptParagraphBlock;
+    show
+        BlockStat,
+        Role,
+        TranscriptBlock,
+        TranscriptParagraphBlock,
+        composeCompactionMemoryText;
 import 'package:intentions/intentions.dart';
 import 'package:tool_protocol/tool_protocol.dart'
     show ToolCall, ToolCallResponse;
@@ -193,7 +198,7 @@ final class ModelCardTimelineItem extends TimelineItem {
 /// The visible compaction frontier marker.
 @model
 final class CompactionMarkerTimelineItem extends TimelineItem with Prefillable {
-  const CompactionMarkerTimelineItem({
+  CompactionMarkerTimelineItem({
     required this.id,
     required this.timestamp,
     required this.summary,
@@ -223,6 +228,9 @@ final class CompactionMarkerTimelineItem extends TimelineItem with Prefillable {
 
   @override
   final double? prefillFraction;
+
+  /// What the model reads for this marker.
+  late final String modelText = composeCompactionMemoryText(summary);
 }
 
 /// One settled background job report, shown as a one-line stub in the chat

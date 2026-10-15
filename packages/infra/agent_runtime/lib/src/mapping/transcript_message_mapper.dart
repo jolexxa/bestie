@@ -34,7 +34,9 @@ final class TranscriptMessageMapper {
             ),
           );
           if (summary.isNotEmpty) {
-            messages.add(CompletionUserMessage(_framedSummary(summary)));
+            messages.add(
+              CompletionUserMessage(composeCompactionMemoryText(summary)),
+            );
           }
         case Role.user:
           messages.add(
@@ -89,10 +91,6 @@ final class TranscriptMessageMapper {
     TranscriptToolOutputBlock(:final text) => text,
     _ => '',
   };
-
-  static String _framedSummary(String summary) =>
-      'The conversation history before this point was compacted into the '
-      'following summary:\n\n<summary>\n$summary\n</summary>';
 
   static String _joinText(Iterable<String> parts) =>
       parts.where((text) => text.isNotEmpty).join();

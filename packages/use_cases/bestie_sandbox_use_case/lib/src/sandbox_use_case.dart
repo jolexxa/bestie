@@ -13,6 +13,7 @@ import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:intentions/intentions.dart';
 import 'package:path_plus/path_plus.dart';
+import 'package:rxdart/rxdart.dart';
 import 'package:sandbox/sandbox.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:tool_protocol/tool_protocol.dart';
@@ -57,17 +58,11 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   _Session? _session;
   int _asked = 0;
 
-  /// Where the session's sandbox stands since startup.
-  SandboxReadiness get readiness => sandboxes.readiness;
+  /// Where the session's sandbox stands since startup, as it moves.
+  ValueStream<SandboxReadiness> get readiness => sandboxes.readiness;
 
-  /// [readiness] as it moves, opening with the current value.
-  Stream<SandboxReadiness> get readinessStream => sandboxes.readinessStream;
-
-  /// The ask in front of the user, or null when there is none.
-  WriteAccessRequest? get pendingWriteAccess => _queue.current;
-
-  /// [pendingWriteAccess] as it moves, opening with the current value.
-  Stream<WriteAccessRequest?> get pendingWriteAccessStream => _queue.stream;
+  /// The ask in front of the user, or null when there is none, as it moves.
+  ValueStream<WriteAccessRequest?> get pendingWriteAccess => _queue.head;
 
   /// Each time the user takes back their write grants, once the sandbox has
   /// been rebuilt without them.
@@ -252,11 +247,7 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
     glyph: '⟲',
     description: 'Reverse every sandbox grant on this machine and rebuild',
     group: 'Sandbox',
-    availability: gatedAvailability(
-      () => readiness,
-      readinessStream,
-      _restingGate,
-    ),
+    availability: readiness.map(_restingGate),
     body: CommandFlow(
       invoke: _resetInvoke,
       running: sandboxModel == SandboxPlatformModel.windows
@@ -274,11 +265,7 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
         'Take back every directory beyond the workspace the agent was '
         'allowed to write to',
     group: 'Sandbox',
-    availability: gatedAvailability(
-      () => readiness,
-      readinessStream,
-      _restingGate,
-    ),
+    availability: readiness.map(_restingGate),
     body: CommandFlow(
       invoke: _forgetWriteGrantsInvoke,
       running: 'Rebuilding the sandbox…',
@@ -296,7 +283,7 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   };
 
   Future<CommandResult> _resetInvoke(Answers answers) async {
-    if (_restingGate(readiness) case Unavailable(:final reason)) {
+    if (_restingGate(readiness.value) case Unavailable(:final reason)) {
       return CommandRejected(reason);
     }
     await reset();
@@ -304,7 +291,7 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   }
 
   Future<CommandResult> _forgetWriteGrantsInvoke(Answers answers) async {
-    if (_restingGate(readiness) case Unavailable(:final reason)) {
+    if (_restingGate(readiness.value) case Unavailable(:final reason)) {
       return CommandRejected(reason);
     }
     final forgotten = _grants;

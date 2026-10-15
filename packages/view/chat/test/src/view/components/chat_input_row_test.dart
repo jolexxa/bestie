@@ -11,6 +11,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:platform_repository/platform_repository.dart';
 import 'package:provider_repository/provider_repository.dart';
+import 'package:rxdart/rxdart.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:test/test.dart';
 
@@ -34,12 +35,12 @@ ChatLogic _logic() {
   final provider = _MockProviderUseCase();
   final tools = _MockToolsUseCase();
   final sandbox = _MockSandboxUseCase();
-  when(() => sandbox.readiness).thenReturn(const SandboxReady());
-  when(() => sandbox.readinessStream).thenAnswer((_) => const Stream.empty());
-  when(() => sandbox.pendingWriteAccess).thenReturn(null);
   when(
-    () => sandbox.pendingWriteAccessStream,
-  ).thenAnswer((_) => const Stream.empty());
+    () => sandbox.readiness,
+  ).thenAnswer((_) => _seeded(const SandboxReady()));
+  when(
+    () => sandbox.pendingWriteAccess,
+  ).thenAnswer((_) => _seeded<WriteAccessRequest?>(null));
   const idle = ConversationIdle(
     timelineItems: <TimelineItem>[],
     conversationPhase: ConversationPhase.idle,
@@ -59,14 +60,20 @@ ChatLogic _logic() {
   ).thenAnswer((_) => const Stream.empty());
   when(() => useCase.rewindRequests).thenAnswer((_) => const Stream.empty());
   when(() => useCase.reasoningResets).thenAnswer((_) => const Stream.empty());
-  when(() => tools.activeJobCount).thenReturn(0);
-  when(() => tools.activeJobs).thenAnswer((_) => const Stream.empty());
+  when(() => useCase.modelView).thenAnswer((_) => _seeded(false));
+  when(() => tools.activeJobs).thenAnswer((_) => _seeded(0));
   return ChatLogic(
     useCase: useCase,
     providerUseCase: provider,
     toolsUseCase: tools,
     sandboxUseCase: sandbox,
   );
+}
+
+BehaviorSubject<T> _seeded<T>(T value) {
+  final subject = BehaviorSubject<T>.seeded(value);
+  addTearDown(subject.close);
+  return subject;
 }
 
 Future<void> _drag(NoctermTester tester, int fromX, int toX) async {

@@ -18,7 +18,7 @@ import 'package:bestie_chat_view/src/state/composer_mode.dart';
 import 'package:bestie_chat_view/src/state/selection/selection_position.dart';
 import 'package:bestie_chat_view/src/view/components/components.dart';
 import 'package:bestie_chat_view/src/view/details/item_details.dart'
-    show DetailsTab;
+    show DetailsTab, DetailsView;
 import 'package:bestie_chat_view/src/view/details/item_details_mapping.dart';
 import 'package:bestie_chat_view/src/workspace/shell_workspace.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_cubit.dart';
@@ -137,8 +137,10 @@ class _ChatPageState extends State<ChatPage> {
         // Details is the pane's default face, so the tab is left implicit.
         child: BlocBuilder<ChatCubit, ChatState>(
           bloc: _chatCubit,
-          builder: (context, state) =>
-              MessageDetailsPane(selected: state.selectedTimelineItem),
+          builder: (context, state) => MessageDetailsPane(
+            selected: state.selectedTimelineItem,
+            view: state.modelView ? DetailsView.model : DetailsView.full,
+          ),
         ),
       ),
     ],
@@ -438,6 +440,14 @@ class _ChatPageState extends State<ChatPage> {
         index: 2,
         onActivate: _chatCubit.clear,
       ),
+      KeyAction(
+        label: 'Full',
+        key: LogicalKey.keyF,
+        ctrl: true,
+        visible: false,
+        index: 3,
+        onActivate: _chatCubit.toggleModelView,
+      ),
       // ── Subagent column (zone pseudo-focus) ───────
       // Keys are consumed first by the zone's SelectableHandler; this entry
       // is a footer hint (and a harmless fallback if the binding is absent).
@@ -585,17 +595,16 @@ class _ChatPageState extends State<ChatPage> {
     return BlocBuilder<ChatCubit, ChatState>(
       builder: (context, state) {
         final theme = AppTheme.of(context);
-        final canCycleReasoning = state.canCycleReasoning;
-        final actions = _buildActions(
-          state: state,
-          canCycleReasoning: canCycleReasoning,
-        );
         return Builder(
           builder: (context) {
             final sizeClass = SizeClass.of(context);
             final showDetails = sizeClass.width == WidthClass.m;
             final showMascot =
                 showDetails && sizeClass.height == HeightClass.regular;
+            final actions = _buildActions(
+              state: state,
+              canCycleReasoning: state.canCycleReasoning,
+            );
             final chatList = _buildChatList(state);
             return Container(
               color: theme.background,

@@ -3,11 +3,9 @@ import 'package:agent_repository/agent_repository.dart'
 import 'package:bestie_chat_use_case/bestie_chat_use_case.dart'
     show ConversationReplacement;
 import 'package:bestie_chat_view/src/state/selection/selection_position.dart';
-import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
 import 'package:intentions/intentions.dart';
 import 'package:provider_repository/provider_repository.dart'
     show ProviderStatus;
-import 'package:sandbox_repository/sandbox_repository.dart';
 
 /// Inputs to the chat state machine.
 @model
@@ -175,13 +173,16 @@ final class SubagentsChanged extends ChatInput {
   final List<SubagentSummary> subagents;
 }
 
-/// The tool system's unsettled-job count changed — pushed in from the
-/// tools use case stream.
+/// A value the state reads live from a use case changed; repaint.
 @model
-final class ActiveJobsChanged extends ChatInput {
-  const ActiveJobsChanged(this.count);
+final class SourceChanged extends ChatInput {
+  const SourceChanged();
+}
 
-  final int count;
+/// Flip the details pane between the model's own input and the whole record.
+@model
+final class ToggleModelView extends ChatInput {
+  const ToggleModelView();
 }
 
 /// A fresh model took over, starting the chat in [mode].
@@ -217,27 +218,17 @@ final class ConversationStateChanged extends ChatInput {
   final ConversationState conversationState;
 }
 
-/// The sandbox's readiness moved.
-@model
-final class SandboxReadinessChanged extends ChatInput {
-  const SandboxReadinessChanged(this.readiness);
-
-  final SandboxReadiness readiness;
-}
-
 /// The user answered the sandbox gate.
 @model
 final class InitializeSandbox extends ChatInput {
   const InitializeSandbox();
 }
 
-/// The ask for write access in front of the user changed — pushed in from
-/// the sandbox use case stream.
+/// The ask for write access in front of the user changed, so keyboard focus
+/// starts over on deny.
 @model
 final class WriteAccessRequestChanged extends ChatInput {
-  const WriteAccessRequestChanged(this.request);
-
-  final WriteAccessRequest? request;
+  const WriteAccessRequestChanged();
 }
 
 /// The user answered the ask for write access in front of them.

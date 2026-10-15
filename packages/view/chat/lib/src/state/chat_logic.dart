@@ -43,8 +43,8 @@ sealed class ChatState extends StateLogic<ChatState> {
     on<StopHighlightedSubagent>(_onStopHighlightedSubagent);
     on<SelectSubagentRow>(_onSelectSubagentRow);
     on<SubagentsChanged>(_onSubagentsChanged);
-    on<ActiveJobsChanged>(_onActiveJobsChanged);
-    on<SandboxReadinessChanged>(_onSandboxReadinessChanged);
+    on<SourceChanged>(_onSourceChanged);
+    on<ToggleModelView>(_onToggleModelView);
     on<ReasoningReset>(_onReasoningReset);
     on<InitializeSandbox>(_onInitializeSandbox);
     on<WriteAccessRequestChanged>(_onWriteAccessRequestChanged);
@@ -110,10 +110,11 @@ sealed class ChatState extends StateLogic<ChatState> {
   bool get readonly => useCase.viewingSubagent;
 
   /// Where the sandbox stands.
-  SandboxReadiness get sandboxReadiness => data.sandboxReadiness;
+  SandboxReadiness get sandboxReadiness => sandboxUseCase.readiness.value;
 
   /// The agent's ask for write access awaiting the user.
-  WriteAccessRequest? get pendingWriteAccess => data.pendingWriteAccess;
+  WriteAccessRequest? get pendingWriteAccess =>
+      sandboxUseCase.pendingWriteAccess.value;
 
   /// Which answer to [pendingWriteAccess] keyboard focus rests on.
   WriteAccessChoice get writeAccessChoice => data.writeAccessChoice;
@@ -151,7 +152,11 @@ sealed class ChatState extends StateLogic<ChatState> {
   bool get canCycleReasoning => reasoningModes.length > 1;
 
   /// Unsettled tool jobs — drives the idle-state stop affordance.
-  int get activeJobs => data.activeJobs;
+  int get activeJobs => tools.activeJobs.value;
+
+  /// True while the details pane shows the model's own input rather than the
+  /// whole record.
+  bool get modelView => useCase.modelView.value;
 
   bool get loading => false;
   String? get error => null;
@@ -195,8 +200,7 @@ sealed class ChatState extends StateLogic<ChatState> {
     return toSelf();
   }
 
-  Transition _onSandboxReadinessChanged(SandboxReadinessChanged input) {
-    data.sandboxReadiness = input.readiness;
+  Transition _onSourceChanged(SourceChanged _) {
     output(const StateUpdated());
     return toSelf();
   }
@@ -206,10 +210,8 @@ sealed class ChatState extends StateLogic<ChatState> {
     return toSelf();
   }
 
-  Transition _onWriteAccessRequestChanged(WriteAccessRequestChanged input) {
-    data
-      ..pendingWriteAccess = input.request
-      ..writeAccessChoice = WriteAccessChoice.deny;
+  Transition _onWriteAccessRequestChanged(WriteAccessRequestChanged _) {
+    data.writeAccessChoice = WriteAccessChoice.deny;
     output(const StateUpdated());
     return toSelf();
   }
@@ -324,9 +326,8 @@ sealed class ChatState extends StateLogic<ChatState> {
     return _switchViewTo(_zone.value.selectedSessionId);
   }
 
-  Transition _onActiveJobsChanged(ActiveJobsChanged input) {
-    data.activeJobs = input.count;
-    output(const StateUpdated());
+  Transition _onToggleModelView(ToggleModelView _) {
+    useCase.toggleModelView();
     return toSelf();
   }
 
@@ -762,10 +763,8 @@ final class ChatLogic extends LogicBlock<ChatState> {
     ChatData? chatData,
   }) {
     set(
-      (chatData ??
-            (ChatData()..reasoningMode = _seedReasoningMode(providerUseCase)))
-        ..sandboxReadiness = sandboxUseCase.readiness
-        ..pendingWriteAccess = sandboxUseCase.pendingWriteAccess,
+      chatData ??
+          (ChatData()..reasoningMode = _seedReasoningMode(providerUseCase)),
     );
     set(useCase);
     set(providerUseCase);
@@ -796,6 +795,7 @@ final class ChatLogic extends LogicBlock<ChatState> {
   StreamSubscription<String>? _reasoningResetSub;
   StreamSubscription<List<SubagentSummary>>? _subagentsSub;
   StreamSubscription<int>? _activeJobsSub;
+  StreamSubscription<bool>? _modelViewSub;
   StreamSubscription<SandboxReadiness>? _sandboxSub;
   StreamSubscription<WriteAccessRequest?>? _writeAccessSub;
   LogicBlockBinding<SelectionState>? _selectionBinding;
@@ -834,17 +834,18 @@ final class ChatLogic extends LogicBlock<ChatState> {
     _subagentsSub = useCase.subagentSummariesStream.listen(
       (roster) => input(SubagentsChanged(roster)),
     );
-    final toolsUseCase = get<ToolsUseCase>();
-    get<ChatData>().activeJobs = toolsUseCase.activeJobCount;
-    _activeJobsSub = toolsUseCase.activeJobs.listen(
-      (count) => input(ActiveJobsChanged(count)),
+    _modelViewSub = useCase.modelView.listen(
+      (_) => input(const SourceChanged()),
+    );
+    _activeJobsSub = get<ToolsUseCase>().activeJobs.listen(
+      (_) => input(const SourceChanged()),
     );
     final sandboxUseCase = get<SandboxUseCase>();
-    _sandboxSub = sandboxUseCase.readinessStream.listen(
-      (readiness) => input(SandboxReadinessChanged(readiness)),
+    _sandboxSub = sandboxUseCase.readiness.listen(
+      (_) => input(const SourceChanged()),
     );
-    _writeAccessSub = sandboxUseCase.pendingWriteAccessStream.listen(
-      (request) => input(WriteAccessRequestChanged(request)),
+    _writeAccessSub = sandboxUseCase.pendingWriteAccess.listen(
+      (_) => input(const WriteAccessRequestChanged()),
     );
   }
 
@@ -862,6 +863,8 @@ final class ChatLogic extends LogicBlock<ChatState> {
     unawaited(_subagentsSub?.cancel());
     unawaited(_activeJobsSub?.cancel());
     _activeJobsSub = null;
+    unawaited(_modelViewSub?.cancel());
+    _modelViewSub = null;
     _providerSub = null;
     _conversationSub = null;
     _replacementSub = null;

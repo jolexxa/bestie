@@ -142,7 +142,7 @@ void main() {
   group('readiness gate', () {
     test('opens preparing the host, so acquire reports initializing', () async {
       final repo = repository();
-      expect(repo.readiness, isA<SandboxPreparingHost>());
+      expect(repo.readiness.value, isA<SandboxPreparingHost>());
       expect(await repo.acquire(_spec(_ws)), isA<SandboxInitializing>());
     });
 
@@ -152,7 +152,7 @@ void main() {
         final repo = repository()..adopt(_planned(_ws));
         await pumpEventQueue();
 
-        expect(repo.readiness, isA<SandboxAwaitingInitialization>());
+        expect(repo.readiness.value, isA<SandboxAwaitingInitialization>());
         verifyNever(
           () => guard.grantSharedRead(
             capabilitySid: any(named: 'capabilitySid'),
@@ -170,7 +170,7 @@ void main() {
       final repo = repository()..adopt(_planned(_ws));
       await pumpEventQueue();
 
-      expect(repo.readiness, isA<SandboxReady>());
+      expect(repo.readiness.value, isA<SandboxReady>());
       verify(() => guard.acquire(any())).called(1);
     });
 
@@ -185,7 +185,7 @@ void main() {
         final repo = repository()..adopt(_planned(_ws));
         await pumpEventQueue();
 
-        expect(repo.readiness, isA<SandboxAwaitingInitialization>());
+        expect(repo.readiness.value, isA<SandboxAwaitingInitialization>());
       },
     );
 
@@ -203,20 +203,20 @@ void main() {
       final initialized = repo.initialize();
       await pumpEventQueue();
 
-      expect(repo.readiness, isA<SandboxPreparingHost>());
+      expect(repo.readiness.value, isA<SandboxPreparingHost>());
       expect(await repo.acquire(_spec(_ws)), isA<SandboxInitializing>());
       verifyNever(() => guard.acquire(any()));
 
       walked.complete(null);
       await initialized;
-      expect(repo.readiness, isA<SandboxReady>());
+      expect(repo.readiness.value, isA<SandboxReady>());
     });
 
     test('provisions the workspace on initialize, ahead of the first '
         'command', () async {
       final repo = await readied();
 
-      expect(repo.readiness, isA<SandboxReady>());
+      expect(repo.readiness.value, isA<SandboxReady>());
       verify(() => guard.acquire(any())).called(1);
       expect(await repo.acquire(_spec(_ws)), isA<SandboxAcquired>());
       verifyNever(() => guard.acquire(any()));
@@ -233,7 +233,7 @@ void main() {
 
       final repo = await readied();
 
-      expect(repo.readiness, const SandboxInitializationFailed('denied'));
+      expect(repo.readiness.value, const SandboxInitializationFailed('denied'));
       verifyNever(() => guard.acquire(any()));
     });
   });
@@ -273,7 +273,7 @@ void main() {
 
       final repo = await readied();
 
-      expect(repo.readiness, isA<SandboxReady>());
+      expect(repo.readiness.value, isA<SandboxReady>());
       expect(order, ['ancestors', 'shared read']);
       verify(() => guard.grantAncestorListing([r'C:\Users'])).called(1);
     });
@@ -289,7 +289,7 @@ void main() {
       final repo = await readied();
 
       expect(
-        repo.readiness,
+        repo.readiness.value,
         isA<SandboxInitializationFailed>().having(
           (r) => r.reason,
           'reason',
@@ -316,7 +316,10 @@ void main() {
 
       final repo = await readied();
 
-      expect(repo.readiness, const SandboxInitializationFailed('helper died'));
+      expect(
+        repo.readiness.value,
+        const SandboxInitializationFailed('helper died'),
+      );
     });
 
     test('an unreadable DACL fails initialization with its reason', () async {
@@ -326,7 +329,10 @@ void main() {
 
       final repo = await readied();
 
-      expect(repo.readiness, const SandboxInitializationFailed('unreadable'));
+      expect(
+        repo.readiness.value,
+        const SandboxInitializationFailed('unreadable'),
+      );
     });
   });
 
@@ -633,7 +639,7 @@ void main() {
         ),
       ).called(1);
       expect(fs.file('/home/.bestie/sandboxes.json').existsSync(), isFalse);
-      expect(repo.readiness, isA<SandboxAwaitingInitialization>());
+      expect(repo.readiness.value, isA<SandboxAwaitingInitialization>());
     });
 
     test('with nothing recorded reverses nothing', () async {

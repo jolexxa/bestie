@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:bestie_sandbox_use_case/src/sandbox_use_case.dart';
 import 'package:bestie_sandbox_use_case/src/write_access_request.dart';
 import 'package:intentions/intentions.dart';
-import 'package:rxdart/subjects.dart';
+import 'package:rxdart/rxdart.dart';
 
 /// How an ask left the queue.
 enum WriteAccessAnswer {
@@ -26,11 +26,8 @@ final class WriteAccessQueue {
     null,
   );
 
-  /// The ask in front of the user, or null when there is none.
-  WriteAccessRequest? get current => _head.value;
-
-  /// [current] as it moves, opening with the current value.
-  Stream<WriteAccessRequest?> get stream => _head.stream;
+  /// The ask in front of the user, or null when there is none, as it moves.
+  ValueStream<WriteAccessRequest?> get head => _head.stream;
 
   /// Puts [request] in line and answers with how it left.
   Future<WriteAccessAnswer> enqueue(WriteAccessRequest request) {

@@ -72,15 +72,26 @@ void main() {
     requests.add(request);
     await request.response;
 
-    expect(useCase.activeJobCount, 1);
-    expect(counts, [1]);
+    expect(useCase.activeJobs.value, 1);
+    expect(counts, [0, 1]);
 
     job.complete(const JobSucceeded('finished'));
     await _pump();
     await _pump();
 
-    expect(useCase.activeJobCount, 0);
-    expect(counts, [1, 0]);
+    expect(useCase.activeJobs.value, 0);
+    expect(counts, [0, 1, 0]);
+  });
+
+  test('a late listener opens on the current count', () async {
+    final job = _BackgroundJob();
+    final useCase = useCaseWith([_Responder(_search, (_) async => job)]);
+
+    final request = _request(_search);
+    requests.add(request);
+    await request.response;
+
+    expect(useCase.activeJobs, emits(1));
   });
 
   test('stopJobs stops what is held and keeps serving the next call', () async {
@@ -155,8 +166,10 @@ void main() {
     final request = _request(_search);
     requests.add(request);
     await request.response;
+    final ended = expectLater(useCase.activeJobs, emitsThrough(emitsDone));
 
     await useCase.dispose();
+    await ended;
 
     expect(job.stops, 1);
   });

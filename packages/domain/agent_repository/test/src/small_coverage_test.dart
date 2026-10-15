@@ -15,6 +15,17 @@ void main() {
       );
       expect(item.childSelectionCount, 0);
     });
+
+    test('a compaction marker reads to the model as the framed summary', () {
+      final marker = CompactionMarkerTimelineItem(
+        id: 'c0',
+        timestamp: DateTime.utc(2025),
+        summary: 'We talked.',
+        tokensBefore: 10,
+      );
+      expect(marker.modelText, composeCompactionMemoryText('We talked.'));
+      expect(marker.modelText, contains('<summary>\nWe talked.\n</summary>'));
+    });
   });
 
   test('projects idle and in-progress conversation state fields', () {

@@ -19,12 +19,12 @@ import 'package:platform_repository/platform_repository.dart';
 /// One face of the row under the selection cursor — either its `{ }` inputs or
 /// its Details output, chosen by [tab]. Each face is a pinned tab in the
 /// workspace, so the pane draws exactly one of them.
-
 @view
 class MessageDetailsPane extends StatefulComponent {
   const MessageDetailsPane({
     required this.selected,
     this.tab = DetailsTab.details,
+    this.view = DetailsView.full,
     super.key,
   });
 
@@ -33,6 +33,10 @@ class MessageDetailsPane extends StatefulComponent {
 
   /// Which face of [selected] to draw — its inputs or its output.
   final DetailsTab tab;
+
+  /// How much of [selected] the Details face shows — the whole record, or
+  /// only what the model received.
+  final DetailsView view;
 
   @override
   State<MessageDetailsPane> createState() => _MessageDetailsPaneState();
@@ -54,18 +58,19 @@ class _MessageDetailsPaneState extends State<MessageDetailsPane>
   @override
   void didUpdateComponent(MessageDetailsPane oldComponent) {
     super.didUpdateComponent(oldComponent);
-    if (component.selected?.id != oldComponent.selected?.id) {
+    if (component.selected?.id != oldComponent.selected?.id ||
+        component.view != oldComponent.view) {
       _reset();
     }
     _syncClock();
   }
 
-  void _syncClock() => syncRunningClock(
-    running: component.selected?.asItemDetails.live ?? false,
-  );
+  ItemDetails? get _details => component.selected?.detailsFor(component.view);
+
+  void _syncClock() => syncRunningClock(running: _details?.live ?? false);
 
   void _reset() {
-    if (component.tab == DetailsTab.details && _streams(component.selected)) {
+    if (component.tab == DetailsTab.details && _streams) {
       _controller.enableAutoScroll();
     } else {
       _controller
@@ -74,11 +79,11 @@ class _MessageDetailsPaneState extends State<MessageDetailsPane>
     }
   }
 
-  bool _streams(TimelineItem? item) =>
-      item != null &&
-      item.asItemDetails.content.any(
+  bool get _streams =>
+      _details?.content.any(
         (section) => section is TextSection && section.streaming,
-      );
+      ) ??
+      false;
 
   @override
   void dispose() {
@@ -97,9 +102,8 @@ class _MessageDetailsPaneState extends State<MessageDetailsPane>
   @override
   Component build(BuildContext context) {
     final theme = AppTheme.of(context);
-    final selected = component.selected;
-    if (selected == null) return _nothingSelected(theme);
-    final details = selected.asItemDetails;
+    final details = _details;
+    if (details == null) return _nothingSelected(theme);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

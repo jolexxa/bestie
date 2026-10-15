@@ -21,6 +21,7 @@ import 'package:logic_blocks/logic_blocks.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
+import 'package:rxdart/rxdart.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:test/test.dart';
 
@@ -280,14 +281,12 @@ void main() {
       provider = _MockProviderUseCase();
       tools = _MockToolsUseCase();
       sandbox = _MockSandboxUseCase();
-      when(() => sandbox.readiness).thenReturn(const SandboxReady());
       when(
-        () => sandbox.readinessStream,
-      ).thenAnswer((_) => const Stream.empty());
-      when(() => sandbox.pendingWriteAccess).thenReturn(null);
+        () => sandbox.readiness,
+      ).thenAnswer((_) => _seeded(const SandboxReady()));
       when(
-        () => sandbox.pendingWriteAccessStream,
-      ).thenAnswer((_) => const Stream.empty());
+        () => sandbox.pendingWriteAccess,
+      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(null));
       data = ChatData();
       selectionLogic = SelectionLogic()
         ..start()
@@ -299,6 +298,7 @@ void main() {
       when(() => useCase.viewingSubagent).thenReturn(false);
       when(() => useCase.canRewind).thenReturn(true);
       when(tools.stopJobs).thenReturn(null);
+      when(() => tools.activeJobs).thenAnswer((_) => _seeded(0));
     });
 
     tearDown(() {
@@ -347,7 +347,7 @@ void main() {
       });
 
       test('stops background jobs on the way', () {
-        data.activeJobs = 2;
+        when(() => tools.activeJobs).thenAnswer((_) => _seeded(2));
 
         press(Duration.zero);
 
@@ -998,6 +998,12 @@ void main() {
         ..set<ChatUseCase>(useCase)
         ..set<SandboxUseCase>(sandbox);
       when(() => useCase.viewingSubagent).thenReturn(false);
+      when(
+        () => sandbox.readiness,
+      ).thenAnswer((_) => _seeded(const SandboxReady()));
+      when(
+        () => sandbox.pendingWriteAccess,
+      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(null));
       when(() => sandbox.initialize()).thenAnswer((_) async {});
       when(
         () => sandbox.answerWriteAccess(any(), allow: any(named: 'allow')),
@@ -1015,7 +1021,7 @@ void main() {
         SandboxProvisioning(),
         SandboxInitializationFailed('no'),
       ]) {
-        data.sandboxReadiness = readiness;
+        when(() => sandbox.readiness).thenAnswer((_) => _seeded(readiness));
         expect(
           state.composer,
           isA<SandboxGate>().having((g) => g.readiness, 'readiness', readiness),
@@ -1024,19 +1030,29 @@ void main() {
     });
 
     test('offers Enter at the gate only when there is something to do', () {
-      data.sandboxReadiness = const SandboxAwaitingInitialization();
+      when(
+        () => sandbox.readiness,
+      ).thenAnswer((_) => _seeded(const SandboxAwaitingInitialization()));
       expect((state.composer as SandboxGate).acceptsEnter, isTrue);
-      data.sandboxReadiness = const SandboxInitializationFailed('no');
+      when(
+        () => sandbox.readiness,
+      ).thenAnswer((_) => _seeded(const SandboxInitializationFailed('no')));
       expect((state.composer as SandboxGate).acceptsEnter, isTrue);
-      data.sandboxReadiness = const SandboxPreparingHost();
+      when(
+        () => sandbox.readiness,
+      ).thenAnswer((_) => _seeded(const SandboxPreparingHost()));
       expect((state.composer as SandboxGate).acceptsEnter, isFalse);
-      data.sandboxReadiness = const SandboxProvisioning();
+      when(
+        () => sandbox.readiness,
+      ).thenAnswer((_) => _seeded(const SandboxProvisioning()));
       expect((state.composer as SandboxGate).acceptsEnter, isFalse);
     });
 
     test('a read-only agent leaves the composer empty, gate or not', () {
       when(() => useCase.viewingSubagent).thenReturn(true);
-      data.sandboxReadiness = const SandboxAwaitingInitialization();
+      when(
+        () => sandbox.readiness,
+      ).thenAnswer((_) => _seeded(const SandboxAwaitingInitialization()));
 
       expect(state.composer, isA<ReadOnlyComposer>());
     });
@@ -1047,17 +1063,16 @@ void main() {
         ..set<ChatData>(data)
         ..set<ChatUseCase>(useCase)
         ..set<SandboxUseCase>(sandbox);
-      data.sandboxReadiness = const SandboxAwaitingInitialization();
+      when(
+        () => sandbox.readiness,
+      ).thenAnswer((_) => _seeded(const SandboxAwaitingInitialization()));
 
       expect(rewinding.composer, isA<RewindingComposer>());
     });
 
-    test('a readiness change is kept and shown', () {
-      state.handleInput(
-        const SandboxReadinessChanged(SandboxAwaitingInitialization()),
-      );
+    test('a change at a source is shown', () {
+      state.handleInput(const SourceChanged());
 
-      expect(state.sandboxReadiness, isA<SandboxAwaitingInitialization>());
       expect(ctx.outputs.whereType<StateUpdated>(), hasLength(1));
     });
 
@@ -1069,9 +1084,12 @@ void main() {
     });
 
     test('an ask for write access takes the composer over the gate', () {
-      data
-        ..sandboxReadiness = const SandboxProvisioning()
-        ..pendingWriteAccess = _writeAsk;
+      when(
+        () => sandbox.readiness,
+      ).thenAnswer((_) => _seeded(const SandboxProvisioning()));
+      when(
+        () => sandbox.pendingWriteAccess,
+      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(_writeAsk));
 
       expect(
         state.composer,
@@ -1085,7 +1103,9 @@ void main() {
 
     test('an ask for write access is put even while viewing a subagent', () {
       when(() => useCase.viewingSubagent).thenReturn(true);
-      data.pendingWriteAccess = _writeAsk;
+      when(
+        () => sandbox.pendingWriteAccess,
+      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(_writeAsk));
 
       expect(state.composer, isA<WriteAccessPrompt>());
     });
@@ -1096,23 +1116,33 @@ void main() {
         ..set<ChatData>(data)
         ..set<ChatUseCase>(useCase)
         ..set<SandboxUseCase>(sandbox);
-      data.pendingWriteAccess = _writeAsk;
+      when(
+        () => sandbox.pendingWriteAccess,
+      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(_writeAsk));
 
       expect(rewinding.composer, isA<RewindingComposer>());
     });
 
-    test('a change in the ask is kept and shown', () {
-      state.handleInput(const WriteAccessRequestChanged(_writeAsk));
+    test('a change in the ask is shown', () {
+      when(
+        () => sandbox.pendingWriteAccess,
+      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(_writeAsk));
+      state.handleInput(const WriteAccessRequestChanged());
       expect(state.pendingWriteAccess, _writeAsk);
       expect(ctx.outputs.whereType<StateUpdated>(), hasLength(1));
 
-      state.handleInput(const WriteAccessRequestChanged(null));
+      when(
+        () => sandbox.pendingWriteAccess,
+      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(null));
+      state.handleInput(const WriteAccessRequestChanged());
       expect(state.pendingWriteAccess, isNull);
       expect(state.composer, isA<Composing>());
     });
 
     test('answering the ask passes the answer to the sandbox', () {
-      data.pendingWriteAccess = _writeAsk;
+      when(
+        () => sandbox.pendingWriteAccess,
+      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(_writeAsk));
 
       state.handleInput(const AnswerWriteAccess(allow: true));
       verify(
@@ -1146,12 +1176,14 @@ void main() {
 
       state
         ..handleInput(const ToggleWriteAccessChoice())
-        ..handleInput(const WriteAccessRequestChanged(_writeAsk));
+        ..handleInput(const WriteAccessRequestChanged());
       expect(state.writeAccessChoice, WriteAccessChoice.deny);
     });
 
     test('confirming answers with whichever the focus rests on', () {
-      data.pendingWriteAccess = _writeAsk;
+      when(
+        () => sandbox.pendingWriteAccess,
+      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(_writeAsk));
 
       state.handleInput(const ConfirmWriteAccess());
       verify(
@@ -1553,14 +1585,12 @@ void main() {
       provider = _MockProviderUseCase();
       tools = _MockToolsUseCase();
       sandbox = _MockSandboxUseCase();
-      when(() => sandbox.readiness).thenReturn(const SandboxReady());
       when(
-        () => sandbox.readinessStream,
-      ).thenAnswer((_) => const Stream.empty());
-      when(() => sandbox.pendingWriteAccess).thenReturn(null);
+        () => sandbox.readiness,
+      ).thenAnswer((_) => _seeded(const SandboxReady()));
       when(
-        () => sandbox.pendingWriteAccessStream,
-      ).thenAnswer((_) => const Stream.empty());
+        () => sandbox.pendingWriteAccess,
+      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(null));
       when(() => provider.statusStream).thenAnswer((_) => const Stream.empty());
       when(
         () => useCase.conversationStream,
@@ -1578,8 +1608,63 @@ void main() {
         () => useCase.reasoningResets,
       ).thenAnswer((_) => const Stream.empty());
       when(() => useCase.addSystemMessage(any())).thenReturn(null);
-      when(() => tools.activeJobCount).thenReturn(0);
-      when(() => tools.activeJobs).thenAnswer((_) => const Stream.empty());
+      when(() => useCase.modelView).thenAnswer((_) => _seeded(false));
+      when(() => tools.activeJobs).thenAnswer((_) => _seeded(0));
+    });
+
+    test('reads the model view live and repaints when it flips', () async {
+      final modelView = _seeded(true);
+      when(() => provider.status).thenReturn(_unconfigured);
+      when(() => useCase.modelView).thenAnswer((_) => modelView);
+      final logic =
+          ChatLogic(
+              useCase: useCase,
+              providerUseCase: provider,
+              toolsUseCase: tools,
+              sandboxUseCase: sandbox,
+            )
+            ..start()
+            ..input(const Start());
+      addTearDown(
+        () => logic
+          ..stop()
+          ..dispose(),
+      );
+      final repaints = <ChatOutput>[];
+      final binding = logic.bind()..onOutput<StateUpdated>(repaints.add);
+      addTearDown(binding.dispose);
+
+      expect(logic.value.modelView, isTrue);
+
+      modelView.add(false);
+      await pumpEventQueue();
+
+      expect(logic.value.modelView, isFalse);
+      expect(repaints, isNotEmpty);
+    });
+
+    test('a toggle asks the use case and changes nothing itself', () {
+      when(() => provider.status).thenReturn(_unconfigured);
+      when(() => useCase.toggleModelView()).thenReturn(null);
+      final logic =
+          ChatLogic(
+              useCase: useCase,
+              providerUseCase: provider,
+              toolsUseCase: tools,
+              sandboxUseCase: sandbox,
+            )
+            ..start()
+            ..input(const Start());
+      addTearDown(
+        () => logic
+          ..stop()
+          ..dispose(),
+      );
+
+      logic.input(const ToggleModelView());
+
+      verify(() => useCase.toggleModelView()).called(1);
+      expect(logic.value.modelView, isFalse);
     });
 
     test('seeds the reasoning mode from the connected model', () {
@@ -1623,66 +1708,74 @@ void main() {
       expect(logic.get<ChatData>().reasoningMode, reasoningAuto);
     });
 
-    test('seeds and follows the sandbox readiness', () async {
-      final readiness = StreamController<SandboxReadiness>.broadcast();
-      addTearDown(readiness.close);
-      when(() => provider.status).thenReturn(_unconfigured);
-      when(
-        () => sandbox.readiness,
-      ).thenReturn(const SandboxAwaitingInitialization());
-      when(() => sandbox.readinessStream).thenAnswer((_) => readiness.stream);
+    test(
+      'reads the sandbox readiness live and repaints when it moves',
+      () async {
+        final readiness = _seeded<SandboxReadiness>(
+          const SandboxAwaitingInitialization(),
+        );
+        when(() => provider.status).thenReturn(_unconfigured);
+        when(() => sandbox.readiness).thenAnswer((_) => readiness);
 
-      final logic =
-          ChatLogic(
-              useCase: useCase,
-              providerUseCase: provider,
-              toolsUseCase: tools,
-              sandboxUseCase: sandbox,
-            )
-            ..start()
-            ..input(const Start());
-      expect(
-        logic.value.sandboxReadiness,
-        isA<SandboxAwaitingInitialization>(),
-      );
+        final logic =
+            ChatLogic(
+                useCase: useCase,
+                providerUseCase: provider,
+                toolsUseCase: tools,
+                sandboxUseCase: sandbox,
+              )
+              ..start()
+              ..input(const Start());
+        final repaints = <ChatOutput>[];
+        final binding = logic.bind()..onOutput<StateUpdated>(repaints.add);
+        addTearDown(binding.dispose);
+        expect(
+          logic.value.sandboxReadiness,
+          isA<SandboxAwaitingInitialization>(),
+        );
 
-      readiness.add(const SandboxReady());
-      await pumpEventQueue();
+        readiness.add(const SandboxReady());
+        await pumpEventQueue();
 
-      expect(logic.value.sandboxReadiness, isA<SandboxReady>());
-      logic
-        ..stop()
-        ..dispose();
-    });
+        expect(logic.value.sandboxReadiness, isA<SandboxReady>());
+        expect(repaints, isNotEmpty);
+        logic
+          ..stop()
+          ..dispose();
+      },
+    );
 
-    test('seeds and follows the ask for write access', () async {
-      final asks = StreamController<WriteAccessRequest?>.broadcast();
-      addTearDown(asks.close);
-      when(() => provider.status).thenReturn(_unconfigured);
-      when(() => sandbox.pendingWriteAccess).thenReturn(_writeAsk);
-      when(
-        () => sandbox.pendingWriteAccessStream,
-      ).thenAnswer((_) => asks.stream);
+    test(
+      'reads the ask for write access live and repaints when it moves',
+      () async {
+        final asks = _seeded<WriteAccessRequest?>(_writeAsk);
+        when(() => provider.status).thenReturn(_unconfigured);
+        when(() => sandbox.pendingWriteAccess).thenAnswer((_) => asks);
 
-      final logic =
-          ChatLogic(
-              useCase: useCase,
-              providerUseCase: provider,
-              toolsUseCase: tools,
-              sandboxUseCase: sandbox,
-            )
-            ..start()
-            ..input(const Start());
-      expect(logic.value.pendingWriteAccess, _writeAsk);
+        final logic =
+            ChatLogic(
+                useCase: useCase,
+                providerUseCase: provider,
+                toolsUseCase: tools,
+                sandboxUseCase: sandbox,
+              )
+              ..start()
+              ..input(const Start());
+        final repaints = <ChatOutput>[];
+        final binding = logic.bind()..onOutput<StateUpdated>(repaints.add);
+        addTearDown(binding.dispose);
+        expect(logic.value.pendingWriteAccess, _writeAsk);
 
-      asks.add(null);
-      await pumpEventQueue();
+        asks.add(null);
+        await pumpEventQueue();
 
-      expect(logic.value.pendingWriteAccess, isNull);
-      logic
-        ..stop()
-        ..dispose();
-    });
+        expect(logic.value.pendingWriteAccess, isNull);
+        expect(repaints, isNotEmpty);
+        logic
+          ..stop()
+          ..dispose();
+      },
+    );
 
     test('boots straight into the setup notice without a provider', () {
       when(() => provider.status).thenReturn(_unconfigured);
@@ -2031,4 +2124,10 @@ void main() {
       });
     });
   });
+}
+
+BehaviorSubject<T> _seeded<T>(T value) {
+  final subject = BehaviorSubject<T>.seeded(value);
+  addTearDown(subject.close);
+  return subject;
 }

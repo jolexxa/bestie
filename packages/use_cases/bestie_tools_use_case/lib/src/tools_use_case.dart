@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bestie_tools_use_case/src/routing/tool_router.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:intentions/intentions.dart';
+import 'package:rxdart/rxdart.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
 /// Feature use case for the tool system: it takes the calls a [ToolRequester]
@@ -18,6 +19,10 @@ class ToolsUseCase implements CommandContribution {
     required ToolRequester agents,
     required List<ToolResponder> responders,
   }) : _router = ToolRouter(requester: agents, responders: responders) {
+    _activeJobs = BehaviorSubject.seeded(_router.entries.length);
+    _jobsSub = _router.jobs
+        .map((entries) => entries.length)
+        .listen(_activeJobs.add);
     commands = List.unmodifiable([
       Command(
         id: 'tools.stopJobs',
@@ -26,38 +31,36 @@ class ToolsUseCase implements CommandContribution {
         shortcut: 'Esc',
         description: 'Cancel every background tool job',
         group: 'Tools',
-        availability: _stopJobsAvailability(),
+        availability: activeJobs.map(_gateOnJobs),
         body: CommandFlow(invoke: _stopAllJobs),
       ),
     ]);
   }
 
   final ToolRouter _router;
+  late final BehaviorSubject<int> _activeJobs;
+  late final StreamSubscription<int> _jobsSub;
 
   @override
   late final List<Command> commands;
 
-  /// How many jobs are unsettled, re-emitted whenever that changes.
-  Stream<int> get activeJobs => _router.jobs.map((entries) => entries.length);
-
-  /// The unsettled job count right now.
-  int get activeJobCount => _router.entries.length;
+  /// How many jobs are unsettled, as it changes.
+  ValueStream<int> get activeJobs => _activeJobs.stream;
 
   /// Stops every job, wherever it runs — pending-call and background alike.
   void stopJobs() => _router.stopAllJobs();
 
-  Future<void> dispose() => _router.dispose();
-
-  /// Seeds the current job count on listen, then follows every change, so
-  /// the palette gates the command correctly however late it subscribes.
-  Stream<Availability> _stopJobsAvailability() =>
-      gatedAvailability(() => activeJobCount, activeJobs, _gateOnJobs);
+  Future<void> dispose() async {
+    await _jobsSub.cancel();
+    await _activeJobs.close();
+    await _router.dispose();
+  }
 
   static Availability _gateOnJobs(int count) =>
       count > 0 ? const Available() : const Unavailable('no active jobs');
 
   Future<CommandResult> _stopAllJobs(Answers answers) async {
-    if (activeJobCount == 0) return const CommandRejected('no active jobs');
+    if (activeJobs.value == 0) return const CommandRejected('no active jobs');
     stopJobs();
     return const CommandRan();
   }

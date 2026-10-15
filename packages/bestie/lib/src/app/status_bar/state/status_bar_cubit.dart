@@ -27,7 +27,7 @@ class StatusBarCubit extends LogicBloc<StatusBarState> {
       ..onOutput<RefreshCreditsRequested>(
         (_) => unawaited(_providers.refreshCredits()),
       );
-    input(SandboxReadinessChanged(sandboxes.readiness));
+    input(SandboxReadinessChanged(sandboxes.readiness.value));
     input(ProviderStatusChanged(providers.status));
   }
 

@@ -17,7 +17,41 @@ import 'package:tool_protocol/tool_protocol.dart'
 /// Builds the details view of a timeline item. Pure — no theme, repositories,
 /// or clock — through fixed slots, so a new kind of row inherits the layout.
 extension TimelineItemDetails on TimelineItem {
-  ItemDetails get asItemDetails {
+  ItemDetails get asItemDetails => detailsFor(DetailsView.full);
+
+  /// The details of this item as [view] shows them: the whole record, or the
+  /// same spine over the text the model was given.
+  ItemDetails detailsFor(DetailsView view) => switch (view) {
+    DetailsView.full => _record,
+    DetailsView.model => switch (_modelInput) {
+      final content? => _record.withContent(content),
+      null => _record,
+    },
+  };
+
+  /// The literal text the model received for this row, or null when the
+  /// model read exactly what the record shows.
+  List<DetailSection>? get _modelInput => switch (this) {
+    ToolActivityTimelineItem(:final result) => [
+      if (result != null) _modelText(result.modelText),
+    ],
+    BackgroundJobTimelineItem(:final settled) => [
+      if (settled != null) _modelText(composeJobReportText([settled])),
+    ],
+    JobReportTimelineItem(:final report) => [
+      _modelText(composeJobReportText([report])),
+    ],
+    CompactionMarkerTimelineItem(:final modelText, :final running) => [
+      TextSection(modelText, streaming: running),
+    ],
+    MessageTimelineItem() ||
+    ReasoningStubTimelineItem() ||
+    ToolCallDraftTimelineItem() ||
+    ModelCardTimelineItem() ||
+    NoticeTimelineItem() => null,
+  };
+
+  ItemDetails get _record {
     final badge = ActivityBadge.fromTimelineItem(this);
     return switch (this) {
       final MessageTimelineItem item => _message(item),
@@ -32,6 +66,8 @@ extension TimelineItemDetails on TimelineItem {
     };
   }
 }
+
+TextSection _modelText(String text) => TextSection(text);
 
 /// Display name for a chat row's sender.
 String senderLabelFor(Role role) => switch (role) {
