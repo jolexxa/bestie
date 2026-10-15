@@ -16,10 +16,6 @@ import 'package:markdown_highlighted/markdown_highlighted.dart';
 import 'package:nocterm/nocterm.dart' hide MarkdownStyleSheet, MarkdownText;
 import 'package:platform_repository/platform_repository.dart';
 
-/// Columns the pane never shrinks below — room for a wrapped working directory
-/// in the terminal plus the rails either side of it.
-const int detailsPaneMinWidth = 26;
-
 /// One face of the row under the selection cursor — either its `{ }` inputs or
 /// its Details output, chosen by [tab]. Each face is a pinned tab in the
 /// workspace, so the pane draws exactly one of them.

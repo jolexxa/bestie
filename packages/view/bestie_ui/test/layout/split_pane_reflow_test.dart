@@ -2,6 +2,8 @@ import 'package:bestie_ui/bestie_ui.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:test/test.dart';
 
+const int _minPaneWidth = 20;
+
 const int _terminalWidth = 80;
 const int _terminalHeight = 12;
 
@@ -18,6 +20,8 @@ Component _themed(Component child) => AppTheme(
 /// to more as the pane narrows, so dragging the divider reflows the list.
 Component _chatShaped(ScrollController controller) => _themed(
   SplitPane(
+    minLeftWidth: _minPaneWidth,
+    minRightWidth: _minPaneWidth,
     left: ScrollableListShell(
       controller: controller,
       itemCount: 30,
@@ -92,6 +96,8 @@ final String _wall = List.generate(120, (index) {
 /// pane's web-fetch shape.
 Component _wallMessage(ScrollController controller) => _themed(
   SplitPane(
+    minLeftWidth: _minPaneWidth,
+    minRightWidth: _minPaneWidth,
     left: ScrollableListShell(
       controller: controller,
       itemCount: 16,
@@ -107,6 +113,8 @@ Component _wallMessage(ScrollController controller) => _themed(
 /// One long wrapping message trailed by short filler rows.
 Component _tallMessage(ScrollController controller) => _themed(
   SplitPane(
+    minLeftWidth: _minPaneWidth,
+    minRightWidth: _minPaneWidth,
     left: ScrollableListShell(
       controller: controller,
       itemCount: 16,

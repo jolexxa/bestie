@@ -585,11 +585,7 @@ class _ChatPageState extends State<ChatPage> {
   }) {
     if (!showDetailsPane) return chatList;
 
-    return SplitPane(
-      left: chatList,
-      right: detailsPane,
-      minRightWidth: detailsPaneMinWidth,
-    );
+    return SplitPane(left: chatList, right: detailsPane);
   }
 
   @override
@@ -602,9 +598,12 @@ class _ChatPageState extends State<ChatPage> {
           state: state,
           canCycleReasoning: canCycleReasoning,
         );
-        return LayoutBuilder(
-          builder: (context, constraints) {
-            final showDetails = SplitPane.fits(constraints);
+        return Builder(
+          builder: (context) {
+            final sizeClass = SizeClass.of(context);
+            final showDetails = sizeClass.width == WidthClass.m;
+            final showMascot =
+                showDetails && sizeClass.height == HeightClass.regular;
             final chatList = _buildChatList(state);
             return Container(
               color: theme.background,
@@ -689,7 +688,7 @@ class _ChatPageState extends State<ChatPage> {
                                       ],
                                     ),
                                   ),
-                                  if (showDetails)
+                                  if (showMascot)
                                     MascotStatusIndicator(
                                       key: _mascotKey,
                                       state: state,

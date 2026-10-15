@@ -4,6 +4,7 @@ import 'package:test/test.dart';
 
 const int _terminalWidth = 80;
 const int _terminalHeight = 24;
+const int _minPaneWidth = 20;
 
 // SplitPane opens at two thirds: left pane columns 0-52, so the column both
 // the scrollbar rail and the resize handle live on is 52.
@@ -22,6 +23,8 @@ Component _themed(Component child) => AppTheme(
 
 Component _split(ScrollController controller) => _themed(
   SplitPane(
+    minLeftWidth: _minPaneWidth,
+    minRightWidth: _minPaneWidth,
     left: AppScrollbar(
       controller: controller,
       thumbVisibility: true,

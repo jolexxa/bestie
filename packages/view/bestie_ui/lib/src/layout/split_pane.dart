@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:bestie_ui/legacy.dart';
 import 'package:bestie_ui/src/input/hoverable.dart';
+import 'package:bestie_ui/src/layout/layout_tokens.dart';
 import 'package:bestie_ui/src/layout/pane_resize_handle.dart';
 import 'package:bestie_ui/src/theme/app_theme.dart';
 import 'package:intentions/intentions.dart';
@@ -10,8 +11,6 @@ import 'package:nocterm/nocterm.dart';
 /// Split the panes started life with.
 const double _defaultFraction = 2 / 3;
 
-/// Neither pane may be dragged narrower than this unless told otherwise.
-const int defaultMinPaneWidth = 20;
 const String _panesOpen = '─►';
 const String _panesClosed = '◄─';
 
@@ -25,18 +24,10 @@ class SplitPane extends StatefulComponent {
   const SplitPane({
     required this.left,
     required this.right,
-    this.minLeftWidth = defaultMinPaneWidth,
-    this.minRightWidth = defaultMinPaneWidth,
+    this.minLeftWidth = chatMin,
+    this.minRightWidth = workspaceMin,
     super.key,
   });
-
-  /// Narrowest terminal width at which a page shows its details pane beside
-  /// its list; anything narrower gets the list alone.
-  static const double breakpoint = 61;
-
-  /// Whether [constraints] are wide enough to show both panes.
-  static bool fits(BoxConstraints constraints) =>
-      constraints.maxWidth >= breakpoint;
 
   final Component left;
   final Component right;

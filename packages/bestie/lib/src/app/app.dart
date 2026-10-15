@@ -5,6 +5,7 @@ import 'package:bestie/src/app/app_context.dart';
 import 'package:bestie/src/app/app_theme_provider.dart';
 import 'package:bestie/src/app/router/router_component.dart';
 import 'package:bestie/src/common/theme_effects/theme_effects_scope.dart';
+import 'package:bestie_ui/bestie_ui.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
@@ -72,7 +73,12 @@ class _BestieAppState extends State<BestieApp> {
   @override
   Component build(BuildContext context) {
     return const AppThemeProvider(
-      child: ThemeEffectsScope(child: Router()),
+      child: SizeClassProvider(
+        child: Directionality(
+          direction: TextDirection.ltr,
+          child: ThemeEffectsScope(child: Router()),
+        ),
+      ),
     );
   }
 }

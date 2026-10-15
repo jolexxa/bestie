@@ -29,6 +29,8 @@ Component _split() => _themed(
   const SplitPane(
     left: SizedBox.expand(child: Text('L')),
     right: SizedBox.expand(child: Text('R')),
+    minLeftWidth: _minPaneWidth,
+    minRightWidth: _minPaneWidth,
   ),
 );
 
@@ -36,9 +38,20 @@ Component _splitWithWideRight() => _themed(
   const SplitPane(
     left: SizedBox.expand(child: Text('L')),
     right: SizedBox.expand(child: Text('R')),
+    minLeftWidth: _minPaneWidth,
     minRightWidth: _wideRightMinimum,
   ),
 );
+
+Component _splitWithDefaults() => _themed(
+  const SplitPane(
+    left: SizedBox.expand(child: Text('L')),
+    right: SizedBox.expand(child: Text('R')),
+  ),
+);
+
+int _boundaryIn(NoctermTester tester, int width) =>
+    tester.terminalState.getTextAt(0, 0, length: width)!.indexOf('R');
 
 String? _toggleGlyphsAt(NoctermTester tester, int boundary) =>
     tester.terminalState.getTextAt(_toggleColumnFor(boundary), 0, length: 2);
@@ -66,17 +79,21 @@ Future<void> _dragBoundaryTo(
 
 void main() {
   group('SplitPane', () {
-    test('fits only at or above the breakpoint', () {
-      const breakpoint = SplitPane.breakpoint;
+    test('keeps chat and the workspace at their minimums by default', () async {
+      // Two thirds of M would leave the workspace short, so the split opens
+      // at the workspace's minimum and the drag runs between the two minimums.
+      final width = referenceM.width.toInt();
+      final widest = width - workspaceMin;
+      await testNocterm('default minimums', size: referenceM, (tester) async {
+        await tester.pumpComponent(_splitWithDefaults());
+        expect(_boundaryIn(tester, width), widest);
 
-      expect(
-        SplitPane.fits(const BoxConstraints(maxWidth: breakpoint)),
-        isTrue,
-      );
-      expect(
-        SplitPane.fits(const BoxConstraints(maxWidth: breakpoint - 1)),
-        isFalse,
-      );
+        await _dragBoundaryTo(tester, from: widest, to: 4);
+        expect(_boundaryIn(tester, width), chatMin);
+
+        await _dragBoundaryTo(tester, from: chatMin, to: width - 2);
+        expect(_boundaryIn(tester, width), widest);
+      });
     });
 
     test('splits two to one by default', () async {
