@@ -157,34 +157,18 @@ class _BannerBody extends StatelessComponent {
 BannerPalette _palette(AppThemeData theme, BannerStyle style) {
   switch (style) {
     case BannerStyle.normal:
-      return BannerPalette(
-        body: theme.primary,
-        gutter: theme.accent,
-        onBody: theme.onPrimary,
-      );
+      return BannerPalette.role(theme.accent);
     case BannerStyle.info:
-      return BannerPalette(
-        body: theme.info,
-        gutter: theme.infoAccent,
-        onBody: theme.onInfo,
-      );
+      return BannerPalette.role(theme.info);
     case BannerStyle.success:
-      return BannerPalette(
-        body: theme.success,
-        gutter: theme.successAccent,
-        onBody: theme.onSuccess,
-      );
+      return BannerPalette.role(theme.success);
     case BannerStyle.error:
-      return BannerPalette(
-        body: theme.error,
-        gutter: theme.errorAccent,
-        onBody: theme.onError,
-      );
+      return BannerPalette.role(theme.danger);
     case BannerStyle.muted:
       return BannerPalette(
-        body: theme.muted,
-        gutter: theme.mutedAccent,
-        onBody: theme.onMuted,
+        body: theme.surfaceOverlay,
+        gutter: theme.borderStrong,
+        onBody: theme.text,
       );
   }
 }

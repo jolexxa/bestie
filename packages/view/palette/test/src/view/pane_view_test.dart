@@ -4,6 +4,7 @@ import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
 import 'package:bestie_palette_view/bestie_palette_view.dart';
 import 'package:bestie_palette_view/src/view/pane_parts.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/legacy.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:nocterm/nocterm.dart';
@@ -137,7 +138,10 @@ void main() {
       expect(band, matches(RegExp(r'Close it to use …\s*│\s*$')));
       expect(band, isNot(contains('them here')));
       expect(tester.cell(89, 4)?.char, '│');
-      expect(tester.cell(band.indexOf('…'), 4)?.style.color, _theme.warning);
+      expect(
+        tester.cell(band.indexOf('…'), 4)?.style.color,
+        _theme.warning.text,
+      );
     }, size: _wide);
   });
 
@@ -213,12 +217,12 @@ void main() {
 
       // Status band: glyph, emphasised text, trailing text at the far end.
       expect(tester.cell(12, 4)?.char, '●');
-      expect(tester.cell(12, 4)?.style.color, _theme.success);
+      expect(tester.cell(12, 4)?.style.color, _theme.success.text);
       expect(tester.cell(14, 4)?.char, 'Q');
       expect(tester.cell(14, 4)?.style.color, _theme.onBackground);
       expect(tester.cell(14, 4)?.style.fontWeight, FontWeight.bold);
       expect(tester.cell(87, 4)?.char, 'e');
-      expect(tester.cell(87, 4)?.style.color, _theme.success);
+      expect(tester.cell(87, 4)?.style.color, _theme.success.text);
       expect(tester.cell(12, 5)?.style.backgroundColor, _theme.surface);
 
       // Group header with its count, straight under the band.
@@ -232,7 +236,7 @@ void main() {
 
       // First line: cursor, glyph, label, right-aligned trailing text.
       expect(tester.cell(11, 7)?.char, '▸');
-      expect(tester.cell(11, 7)?.style.color, _theme.info);
+      expect(tester.cell(11, 7)?.style.color, _theme.info.text);
       expect(tester.cell(13, 7)?.char, '◐');
       expect(tester.cell(13, 7)?.style.color, _theme.loading);
       final label = tester.cell(15, 7);
@@ -271,7 +275,7 @@ void main() {
       expect(tester.cell(13, 11)?.style.color, _theme.onSurface);
       expect(tester.cell(23, 11)?.char, '4');
       expect(tester.cell(32, 11)?.char, 'f');
-      expect(tester.cell(32, 11)?.style.color, _theme.success);
+      expect(tester.cell(32, 11)?.style.color, _theme.success.text);
 
       // A primary-tinted row at rest.
       final tinted = tester.cell(13, 12);
@@ -577,7 +581,7 @@ void main() {
       expect(tester.cell(14, 5)?.char, 'n');
       expect(tester.cell(14, 5)?.style.color, _theme.highVisibility);
       expect(tester.cell(63, 5)?.char, 'd');
-      expect(tester.cell(63, 5)?.style.color, _theme.warning);
+      expect(tester.cell(63, 5)?.style.color, _theme.warning.text);
       expect(tester.text(), contains('[esc] Back'));
     }, size: _narrow);
   });

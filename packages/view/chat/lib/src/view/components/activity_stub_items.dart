@@ -5,6 +5,7 @@ import 'package:bestie_chat_view/src/view/details/activity_badge.dart';
 import 'package:bestie_chat_view/src/view/details/detail_accent_theme.dart';
 import 'package:bestie_chat_view/src/view/details/item_details.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/legacy.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 

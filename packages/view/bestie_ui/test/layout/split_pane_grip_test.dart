@@ -116,7 +116,7 @@ void main() {
         expect(cellAt(_centerRow)?.char, isNot(grabGlyph));
         expect(cellAt(_offGripRow)?.char, railGlyph);
         expect(cellAt(5)?.char, gripHotGlyph);
-        expect(cellAt(5)?.style.color, appThemeDefault.info);
+        expect(cellAt(5)?.style.color, appThemeDefault.borderStrong);
         controller.dispose();
       });
     });

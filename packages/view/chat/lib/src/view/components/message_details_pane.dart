@@ -8,6 +8,7 @@ import 'package:bestie_chat_view/src/view/details/detail_section_rule.dart';
 import 'package:bestie_chat_view/src/view/details/item_details.dart';
 import 'package:bestie_chat_view/src/view/details/item_details_mapping.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/legacy.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:clock/clock.dart';
 import 'package:intentions/intentions.dart';

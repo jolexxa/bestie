@@ -65,8 +65,8 @@ class _TitleBandState extends State<TitleBand> with GlitterClock {
                   component.title,
                   font: const BlockFont(),
                   style: TextStyle(
-                    color: theme.onPrimary,
-                    backgroundColor: theme.primary,
+                    color: theme.accent.onSolid,
+                    backgroundColor: theme.accent.solid,
                   ),
                 ),
                 SizedBox(width: TitleBand.gap.toDouble()),
@@ -76,11 +76,11 @@ class _TitleBandState extends State<TitleBand> with GlitterClock {
                     component.version,
                     style: TextStyle(
                       color: Color.lerp(
-                        theme.onPrimary,
-                        theme.primary,
+                        theme.accent.onSolid,
+                        theme.accent.solid,
                         TitleBand.versionFade,
                       ),
-                      backgroundColor: theme.primary,
+                      backgroundColor: theme.accent.solid,
                     ),
                   ),
                 ),

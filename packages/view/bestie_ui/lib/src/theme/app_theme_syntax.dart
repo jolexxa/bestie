@@ -16,86 +16,86 @@ HighlightTheme syntaxThemeFor(AppThemeData appTheme) {
 
 final _cache = Expando<HighlightTheme>('appThemeSyntaxTheme');
 
-HighlightTheme _derive(AppThemeData t) {
+HighlightTheme _derive(AppThemeData theme) {
+  final keyword = TextStyle(
+    color: theme.codeKeyword,
+    fontWeight: FontWeight.bold,
+  );
+  final type = TextStyle(color: theme.codeType, fontStyle: FontStyle.italic);
+  final string = TextStyle(color: theme.success.text);
+  final name = TextStyle(color: theme.accent.text);
+  final comment = TextStyle(
+    color: theme.textFaint,
+    fontStyle: FontStyle.italic,
+  );
   return HighlightTheme(
-    background: t.surface,
-    fallback: TextStyle(color: t.onSurface),
+    background: theme.surfaceRaised,
+    fallback: TextStyle(color: theme.text),
     styles: {
-      // Keywords & control flow
-      'keyword': TextStyle(color: t.primary, fontWeight: FontWeight.bold),
-      'operator': TextStyle(color: t.onSurface),
-      'literal': TextStyle(color: t.accent),
-      'built_in': TextStyle(color: t.info),
-      'type': TextStyle(color: t.info, fontStyle: FontStyle.italic),
-
-      // Numbers / regex
-      'number': TextStyle(color: t.warning),
-      'regexp': TextStyle(color: t.error),
-
-      // Strings
-      'string': TextStyle(color: t.success),
-      'symbol': TextStyle(color: t.success),
-      'meta.string': TextStyle(color: t.success),
-
-      // Functions / classes / titles
-      'title': TextStyle(color: t.secondary),
-      'title.function': TextStyle(color: t.secondary),
-      'title.class': TextStyle(color: t.info, fontStyle: FontStyle.italic),
-      'class': TextStyle(color: t.info, fontStyle: FontStyle.italic),
-      'function': TextStyle(color: t.secondary),
-
-      // Params & variables
-      'params': TextStyle(color: t.warning, fontStyle: FontStyle.italic),
-      'variable': TextStyle(color: t.onSurface),
+      'keyword': keyword,
+      'meta.keyword': keyword,
       'variable.language': TextStyle(
-        color: t.primary,
+        color: theme.codeKeyword,
         fontStyle: FontStyle.italic,
       ),
-      'variable.constant': TextStyle(color: t.accent),
+      'operator': TextStyle(color: theme.text),
+      'variable': TextStyle(color: theme.text),
 
-      // Comments — use mutedAccent for contrast on light themes where `muted`
-      // sits too close to `surface`.
-      'comment': TextStyle(
-        color: t.mutedAccent,
+      'type': type,
+      'title.class': type,
+      'class': type,
+      'built_in': TextStyle(color: theme.codeType),
+
+      'number': TextStyle(color: theme.codeNumber),
+      'params': TextStyle(
+        color: theme.warning.text,
         fontStyle: FontStyle.italic,
       ),
-      'doctag': TextStyle(color: t.mutedAccent, fontWeight: FontWeight.bold),
-      'quote': TextStyle(color: t.mutedAccent, fontStyle: FontStyle.italic),
+      'regexp': TextStyle(color: theme.danger.text),
 
-      // Meta (preprocessor / decorators / annotations)
-      'meta': TextStyle(color: t.mutedAccent),
-      'meta.keyword': TextStyle(color: t.primary, fontWeight: FontWeight.bold),
+      'string': string,
+      'symbol': string,
+      'meta.string': string,
+      'attr': TextStyle(color: theme.success.text, fontStyle: FontStyle.italic),
+      'attribute': string,
+      'selector-id': string,
+      'selector-class': string,
+      'selector-pseudo': string,
 
-      // Markup / template
-      'section': TextStyle(color: t.secondary, fontWeight: FontWeight.bold),
-      'tag': TextStyle(color: t.primary),
-      'name': TextStyle(color: t.primary),
-      'attr': TextStyle(color: t.success, fontStyle: FontStyle.italic),
-      'attribute': TextStyle(color: t.success),
-      'bullet': TextStyle(color: t.primary),
+      'literal': name,
+      'variable.constant': name,
+      'title': name,
+      'title.function': name,
+      'function': name,
+      'section': TextStyle(
+        color: theme.accent.text,
+        fontWeight: FontWeight.bold,
+      ),
+      'tag': name,
+      'name': name,
+      'bullet': name,
+      'formula': name,
+      'selector-tag': name,
+      'selector-attr': name,
+      'template-tag': name,
+      'template-variable': name,
+
+      'comment': comment,
+      'doctag': TextStyle(color: theme.textFaint, fontWeight: FontWeight.bold),
+      'quote': comment,
+      'meta': TextStyle(color: theme.textMuted),
+
       'emphasis': const TextStyle(fontStyle: FontStyle.italic),
       'strong': const TextStyle(fontWeight: FontWeight.bold),
-      'formula': TextStyle(color: t.primary),
       'link': TextStyle(
-        color: t.info,
+        color: theme.info.text,
         decoration: TextDecoration.underline,
       ),
 
-      // CSS-ish selectors
-      'selector-tag': TextStyle(color: t.primary),
-      'selector-id': TextStyle(color: t.success),
-      'selector-class': TextStyle(color: t.success),
-      'selector-attr': TextStyle(color: t.primary),
-      'selector-pseudo': TextStyle(color: t.success),
-
-      // Templating
-      'template-tag': TextStyle(color: t.primary),
-      'template-variable': TextStyle(color: t.primary),
-
       // Diff scopes (when highlight.js detects a diff language; DiffView paints
       // its own colors).
-      'addition': TextStyle(color: t.success),
-      'deletion': TextStyle(color: t.error),
+      'addition': TextStyle(color: theme.diffAddedSign),
+      'deletion': TextStyle(color: theme.diffRemovedSign),
     },
   );
 }

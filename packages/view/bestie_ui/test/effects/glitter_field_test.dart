@@ -78,45 +78,37 @@ void main() {
   });
 
   test('palette is one hue in three tones', () {
-    expect(palette.fill, appThemeDefault.primary);
+    final accent = appThemeDefault.accent;
+    expect(palette.fill, accent.solid);
+    expect(palette.resting, Color.lerp(accent.solid, accent.onSolid, 0.3));
     expect(
       palette.rising,
-      Color.lerp(appThemeDefault.primary, appThemeDefault.onBackground, 0.5),
+      Color.lerp(accent.solid, appThemeDefault.text, 0.5),
     );
-    expect(palette.peak, appThemeDefault.onBackground);
+    expect(palette.peak, appThemeDefault.text);
     expect(palette.at(0), palette.resting);
     expect(palette.at(3), palette.peak);
     expect(palette, GlitterPalette.of(appThemeDefault));
     expect(palette.hashCode, GlitterPalette.of(appThemeDefault).hashCode);
   });
 
-  test('the secondary palette is the same three tones on secondary', () {
-    final accent = GlitterPalette.secondary(appThemeDefault);
-    expect(accent.fill, appThemeDefault.secondary);
+  test('the secondary palette is the same three tones on info', () {
+    final live = GlitterPalette.secondary(appThemeDefault);
     expect(
-      accent.resting,
-      Color.lerp(appThemeDefault.secondary, appThemeDefault.onSecondary, 0.3),
+      live,
+      GlitterPalette.role(appThemeDefault.info, text: appThemeDefault.text),
     );
-    expect(
-      accent.rising,
-      Color.lerp(appThemeDefault.secondary, appThemeDefault.onBackground, 0.5),
-    );
-    expect(accent.peak, appThemeDefault.onBackground);
-    expect(accent, isNot(palette));
+    expect(live.fill, appThemeDefault.info.solid);
+    expect(live, isNot(palette));
   });
 
-  test('the error palette is the same three tones on error', () {
+  test('the error palette is the same three tones on danger', () {
     final alarm = GlitterPalette.error(appThemeDefault);
-    expect(alarm.fill, appThemeDefault.error);
     expect(
-      alarm.resting,
-      Color.lerp(appThemeDefault.error, appThemeDefault.onError, 0.3),
+      alarm,
+      GlitterPalette.role(appThemeDefault.danger, text: appThemeDefault.text),
     );
-    expect(
-      alarm.rising,
-      Color.lerp(appThemeDefault.error, appThemeDefault.onBackground, 0.5),
-    );
-    expect(alarm.peak, appThemeDefault.onBackground);
+    expect(alarm.fill, appThemeDefault.danger.solid);
     expect(alarm, isNot(palette));
   });
 
@@ -139,7 +131,7 @@ void main() {
       );
       expect(
         tester.terminalState.getCellAt(3, 1)?.style.backgroundColor,
-        appThemeDefault.secondary,
+        appThemeDefault.info.solid,
       );
     });
   });

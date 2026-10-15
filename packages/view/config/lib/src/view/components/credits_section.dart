@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bestie_config_view/src/models/credits_document.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/legacy.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:intentions/intentions.dart';
 import 'package:markdown_highlighted/markdown_highlighted.dart';

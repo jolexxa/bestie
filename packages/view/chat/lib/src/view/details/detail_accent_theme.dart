@@ -1,5 +1,6 @@
 import 'package:bestie_chat_view/src/view/details/item_details.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/legacy.dart';
 import 'package:nocterm/nocterm.dart';
 
 /// Resolves a [DetailAccent] against the theme — the single place meaning
@@ -9,8 +10,8 @@ extension DetailAccentTheme on DetailAccent {
     DetailAccent.normal => theme.onBackground,
     DetailAccent.muted => theme.muted,
     DetailAccent.error => theme.error,
-    DetailAccent.success => theme.success,
-    DetailAccent.running => theme.info,
+    DetailAccent.success => theme.success.text,
+    DetailAccent.running => theme.info.text,
     DetailAccent.emphasis => theme.highVisibility,
   };
 }

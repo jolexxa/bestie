@@ -1,4 +1,5 @@
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/legacy.dart';
 import 'package:characters/characters.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:intentions/intentions.dart';
@@ -9,11 +10,11 @@ TextStyle paneToneStyle(AppThemeData theme, PaneTone tone) => switch (tone) {
   PaneTone.plain => TextStyle(color: theme.onSurface),
   PaneTone.primary => TextStyle(color: theme.primary),
   PaneTone.secondary => TextStyle(color: theme.secondary),
-  PaneTone.info => TextStyle(color: theme.info),
+  PaneTone.info => TextStyle(color: theme.info.text),
   PaneTone.muted => TextStyle(color: theme.muted),
   PaneTone.subtle => TextStyle(color: theme.outline),
-  PaneTone.success => TextStyle(color: theme.success),
-  PaneTone.warning => TextStyle(color: theme.warning),
+  PaneTone.success => TextStyle(color: theme.success.text),
+  PaneTone.warning => TextStyle(color: theme.warning.text),
   PaneTone.danger => TextStyle(color: theme.error),
   PaneTone.loading => TextStyle(color: theme.loading),
   PaneTone.emphasis => TextStyle(
@@ -219,7 +220,7 @@ class PaletteListRow extends StatelessComponent {
                   width: gutter,
                   child: Text(
                     selected ? '▸' : '',
-                    style: TextStyle(color: theme.info),
+                    style: TextStyle(color: theme.info.text),
                   ),
                 ),
                 ?leading,

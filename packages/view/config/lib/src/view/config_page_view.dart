@@ -1,6 +1,7 @@
 import 'package:bestie_config_view/bestie_config_view.dart';
 import 'package:bestie_config_view/src/view/components/credits_section.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/legacy.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:intentions/intentions.dart';

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/state/models/chat_phase.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/legacy.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';

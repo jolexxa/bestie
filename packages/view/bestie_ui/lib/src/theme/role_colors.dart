@@ -2,8 +2,7 @@ import 'package:intentions/intentions.dart';
 import 'package:meta/meta.dart';
 import 'package:nocterm/nocterm.dart';
 
-/// One semantic role's five facets. A role means exactly one thing (accent,
-/// info, success, warning, danger, special); these are the ways it shows.
+/// One semantic role's five facets.
 @model
 @immutable
 class RoleColors {

@@ -1,6 +1,7 @@
 import 'package:agent_repository/agent_repository.dart';
 import 'package:bestie_chat_view/src/view/components/activity_stub_row.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/legacy.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 

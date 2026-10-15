@@ -57,11 +57,11 @@ class _StatusBandState extends State<StatusBand> with GlitterClock {
     final busy = component.busy;
     final trailingStyle = TextStyle(
       color: Color.lerp(
-        theme.onSecondary,
-        theme.secondary,
+        theme.info.onSolid,
+        theme.info.solid,
         StatusBand.trailingFade,
       ),
-      backgroundColor: theme.secondary,
+      backgroundColor: theme.info.solid,
     );
     return SizedBox(
       height: StatusBand.height.toDouble(),
@@ -80,8 +80,8 @@ class _StatusBandState extends State<StatusBand> with GlitterClock {
             child: Text(
               component.leading,
               style: TextStyle(
-                color: theme.onSecondary,
-                backgroundColor: theme.secondary,
+                color: theme.info.onSolid,
+                backgroundColor: theme.info.solid,
               ),
             ),
           ),
@@ -92,14 +92,14 @@ class _StatusBandState extends State<StatusBand> with GlitterClock {
               children: [
                 if (busy != null) ...[
                   InlineSpinner(
-                    color: theme.onSecondary,
-                    backgroundColor: theme.secondary,
+                    color: theme.info.onSolid,
+                    backgroundColor: theme.info.solid,
                   ),
                   Text(
                     ' $busy${StatusBand.separator}',
                     style: TextStyle(
-                      color: theme.onSecondary,
-                      backgroundColor: theme.secondary,
+                      color: theme.info.onSolid,
+                      backgroundColor: theme.info.solid,
                     ),
                   ),
                 ],

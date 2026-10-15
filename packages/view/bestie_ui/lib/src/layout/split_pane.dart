@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:bestie_ui/legacy.dart';
 import 'package:bestie_ui/src/input/hoverable.dart';
 import 'package:bestie_ui/src/layout/pane_resize_handle.dart';
 import 'package:bestie_ui/src/theme/app_theme.dart';

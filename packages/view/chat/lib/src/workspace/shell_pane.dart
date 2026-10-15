@@ -4,6 +4,7 @@ import 'package:bestie_chat_view/src/workspace/interactive_terminal_view.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_pane_cubit.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_pane_state.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/legacy.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';

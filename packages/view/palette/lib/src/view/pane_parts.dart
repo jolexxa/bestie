@@ -1,5 +1,6 @@
 import 'package:bestie_palette_view/src/view/palette_list_parts.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/legacy.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:meta/meta.dart';

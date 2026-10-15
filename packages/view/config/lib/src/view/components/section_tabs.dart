@@ -22,8 +22,7 @@ class SectionTabs extends StatelessComponent {
 
   @override
   Component build(BuildContext context) {
-    final appTheme = AppTheme.of(context);
-    final theme = TuiTheme.of(context);
+    final theme = AppTheme.of(context);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -36,18 +35,18 @@ class SectionTabs extends StatelessComponent {
               final isSelected = page.id == selectedPageId;
               return Container(
                 height: 1,
-                color: hovered && !isSelected ? appTheme.hover : null,
+                color: hovered && !isSelected ? theme.surfaceHover : null,
                 padding: const EdgeInsets.symmetric(horizontal: 1),
                 child: Row(
                   children: [
                     Text(
                       isSelected ? '┃ ' : '  ',
-                      style: TextStyle(color: theme.primary),
+                      style: TextStyle(color: theme.borderFocus),
                     ),
                     Text(
                       page.label,
                       style: TextStyle(
-                        color: isSelected ? theme.primary : appTheme.muted,
+                        color: isSelected ? theme.accent.text : theme.textMuted,
                         fontWeight: isSelected
                             ? FontWeight.bold
                             : FontWeight.normal,

@@ -1,4 +1,5 @@
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/legacy.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
@@ -7,7 +8,7 @@ import 'package:nocterm/nocterm.dart';
 ///
 /// The gutter encodes selection / modified state:
 /// - `selected` → delegated to [SelectionGutter] (`┃` in `theme.primary`)
-/// - `modified` → `│` in `theme.info`
+/// - `modified` → `│` in `theme.info.text`
 /// - else → `' '` (invisible) in `theme.muted`
 ///
 /// The gutter is painted across every visual row of the rendered content
@@ -42,7 +43,7 @@ class SelectableBlock extends StatelessComponent {
         ? SelectionGutter(selected: true, child: inner)
         : Guttered(
             glyph: modified ? '│' : ' ',
-            color: modified ? theme.info : theme.muted,
+            color: modified ? theme.info.text : theme.muted,
             child: inner,
           );
 

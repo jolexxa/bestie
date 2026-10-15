@@ -9,6 +9,7 @@ import 'package:bestie_chat_view/bestie_chat_view.dart';
 import 'package:bestie_config_view/bestie_config_view.dart';
 import 'package:bestie_palette_view/bestie_palette_view.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/legacy.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';

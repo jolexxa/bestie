@@ -1,4 +1,5 @@
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/legacy.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:test/test.dart';
 
@@ -85,7 +86,7 @@ void main() {
         for (var y = 0; y < _paneHeight; y++) {
           final cell = tester.terminalState.getCellAt(_handleColumn, y);
           expect(cell?.char, y == _centerRow ? grabGlyph : handleGlyph);
-          expect(cell?.style.color, appThemeDefault.info);
+          expect(cell?.style.color, appThemeDefault.info.text);
         }
       });
     });
@@ -183,7 +184,7 @@ void main() {
 
         expect(
           tester.terminalState.getCellAt(_handleColumn, 0)?.style.color,
-          hotCocoa.info,
+          hotCocoa.info.text,
         );
       });
     });
@@ -218,7 +219,7 @@ void main() {
 
         final cell = tester.terminalState.getCellAt(_handleColumn, 0);
         expect(cell?.char, handleGlyph);
-        expect(cell?.style.color, appThemeDefault.info);
+        expect(cell?.style.color, appThemeDefault.info.text);
       });
     });
   });

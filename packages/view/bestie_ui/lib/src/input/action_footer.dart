@@ -1,3 +1,4 @@
+import 'package:bestie_ui/legacy.dart';
 import 'package:bestie_ui/src/input/input_actions.dart';
 import 'package:bestie_ui/src/input/key_action.dart';
 import 'package:bestie_ui/src/theme/app_theme.dart';

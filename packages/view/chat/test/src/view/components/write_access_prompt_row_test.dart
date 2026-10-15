@@ -100,14 +100,14 @@ void main() {
           0,
         );
         expect(title?.char, '⛨');
-        expect(title?.style.color, appThemeDefault.onError);
-        expect(title?.style.backgroundColor, appThemeDefault.error);
+        expect(title?.style.color, appThemeDefault.danger.onSolid);
+        expect(title?.style.backgroundColor, appThemeDefault.danger.solid);
         final glitter = tester.terminalState.getCellAt(
           _size.width.toInt() - 1,
           0,
         );
         expect(glitter?.char, glitterGlyphs.first);
-        expect(glitter?.style.backgroundColor, appThemeDefault.error);
+        expect(glitter?.style.backgroundColor, appThemeDefault.danger.solid);
       });
     });
 
@@ -129,11 +129,14 @@ void main() {
         await tester.pumpComponent(_themed(row()));
         final deny = tester.terminalState.getCellAt(denyX, buttonY);
         expect(deny?.char, 'n');
-        expect(deny?.style.backgroundColor, appThemeDefault.primary);
+        expect(deny?.style.backgroundColor, appThemeDefault.accent.solid);
         final allow = tester.terminalState.getCellAt(allowX, buttonY);
         expect(allow?.char, 'y');
-        expect(allow?.style.color, appThemeDefault.error);
-        expect(allow?.style.backgroundColor, isNot(appThemeDefault.error));
+        expect(allow?.style.color, appThemeDefault.danger.solid);
+        expect(
+          allow?.style.backgroundColor,
+          isNot(appThemeDefault.danger.solid),
+        );
 
         await tester.pumpComponent(
           _themed(row(choice: WriteAccessChoice.allow)),
@@ -144,11 +147,11 @@ void main() {
               .getCellAt(allowX, buttonY)
               ?.style
               .backgroundColor,
-          appThemeDefault.error,
+          appThemeDefault.danger.solid,
         );
         expect(
           tester.terminalState.getCellAt(denyX, buttonY)?.style.backgroundColor,
-          isNot(appThemeDefault.primary),
+          isNot(appThemeDefault.accent.solid),
         );
       });
     });

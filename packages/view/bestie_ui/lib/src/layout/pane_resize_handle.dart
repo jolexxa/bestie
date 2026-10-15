@@ -1,3 +1,4 @@
+import 'package:bestie_ui/legacy.dart';
 import 'package:bestie_ui/src/theme/app_theme.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
@@ -50,7 +51,7 @@ class PaneResizeHandle extends StatelessComponent {
     return _PaneResizeHandleRenderObject(
       onResize: onResize,
       enabled: enabled,
-      hoverColor: appTheme.info,
+      hoverColor: appTheme.info.text,
       dragColor: appTheme.highVisibility,
       child: child,
     );

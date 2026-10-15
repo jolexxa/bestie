@@ -1,5 +1,6 @@
 import 'package:bestie_chat_view/src/view/components/chat_input_row.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/legacy.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
@@ -29,7 +30,7 @@ class SandboxGateRow extends StatelessComponent {
   Component build(BuildContext context) {
     final theme = AppTheme.of(context);
     final failed = readiness is SandboxInitializationFailed;
-    final accent = failed ? theme.error : theme.accent;
+    final accent = failed ? theme.error : theme.accent.border;
     return SizedBox(
       height: ChatInputRow.height,
       child: Row(

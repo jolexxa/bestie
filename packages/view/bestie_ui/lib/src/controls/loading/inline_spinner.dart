@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bestie_ui/src/theme/app_theme.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
@@ -7,7 +8,7 @@ import 'package:nocterm/nocterm.dart';
 class InlineSpinner extends StatefulComponent {
   const InlineSpinner({super.key, this.color, this.backgroundColor});
 
-  /// Override for the spinner glyph color. Defaults to `theme.secondary`.
+  /// Override for the spinner glyph color. Defaults to the live role.
   final Color? color;
 
   /// Fill behind the glyph, for a spinner set on a colored band.
@@ -60,11 +61,11 @@ class _InlineSpinnerState extends State<InlineSpinner> {
 
   @override
   Component build(BuildContext context) {
-    final theme = TuiTheme.of(context);
+    final theme = AppTheme.of(context);
     return Text(
       _frames[_index],
       style: TextStyle(
-        color: component.color ?? theme.secondary,
+        color: component.color ?? theme.info.text,
         backgroundColor: component.backgroundColor,
       ),
     );

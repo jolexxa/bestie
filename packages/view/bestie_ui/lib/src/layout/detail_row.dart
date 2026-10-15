@@ -1,3 +1,4 @@
+import 'package:bestie_ui/src/theme/app_theme.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
@@ -25,7 +26,7 @@ class DetailRow extends StatelessComponent {
     super.key,
   });
 
-  /// Row label, shown in secondary color above the value.
+  /// Row label, shown muted above the value.
   final String label;
 
   /// Row value.
@@ -43,12 +44,12 @@ class DetailRow extends StatelessComponent {
 
   @override
   Component build(BuildContext context) {
-    final theme = TuiTheme.of(context);
-    final labelStyle = TextStyle(color: theme.secondary);
-    final valueStyle = TextStyle(color: valueColor ?? theme.onSurface);
+    final theme = AppTheme.of(context);
+    final labelStyle = TextStyle(color: theme.textMuted);
+    final valueStyle = TextStyle(color: valueColor ?? theme.text);
 
     return Container(
-      color: highlighted ? theme.surface : null,
+      color: highlighted ? theme.surfaceSelected : null,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: detailRailInset),
         child: LayoutBuilder(

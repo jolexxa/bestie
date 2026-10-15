@@ -38,20 +38,20 @@ void main() {
       await tester.pumpComponent(_band(effects: false));
       final leading = tester.terminalState.getCellAt(StatusBand.inset, 0);
       expect(leading?.char, r'$');
-      expect(leading?.style.color, appThemeDefault.onSecondary);
-      expect(leading?.style.backgroundColor, appThemeDefault.secondary);
+      expect(leading?.style.color, appThemeDefault.info.onSolid);
+      expect(leading?.style.backgroundColor, appThemeDefault.info.solid);
       final trailingEnd = _size.width.toInt() - StatusBand.inset - 1;
       final trailing = tester.terminalState.getCellAt(trailingEnd, 0);
       expect(trailing?.char, 't');
       expect(
         trailing?.style.color,
         Color.lerp(
-          appThemeDefault.onSecondary,
-          appThemeDefault.secondary,
+          appThemeDefault.info.onSolid,
+          appThemeDefault.info.solid,
           StatusBand.trailingFade,
         ),
       );
-      expect(trailing?.style.backgroundColor, appThemeDefault.secondary);
+      expect(trailing?.style.backgroundColor, appThemeDefault.info.solid);
     });
   });
 
@@ -65,11 +65,11 @@ void main() {
       expect(tailStart + tail.length, wide.width.toInt() - StatusBand.inset);
       final spinnerX = tailStart - 2;
       final spinner = tester.terminalState.getCellAt(spinnerX, 0);
-      expect(spinner?.style.color, appThemeDefault.onSecondary);
-      expect(spinner?.style.backgroundColor, appThemeDefault.secondary);
+      expect(spinner?.style.color, appThemeDefault.info.onSolid);
+      expect(spinner?.style.backgroundColor, appThemeDefault.info.solid);
       final label = tester.terminalState.getCellAt(tailStart, 0);
       expect(label?.char, 'w');
-      expect(label?.style.color, appThemeDefault.onSecondary);
+      expect(label?.style.color, appThemeDefault.info.onSolid);
 
       await tester.pumpComponent(_band(effects: false));
       expect(
@@ -86,14 +86,14 @@ void main() {
       for (var x = 0; x < _size.width; x++) {
         expect(
           tester.terminalState.getCellAt(x, 0)?.style.backgroundColor,
-          appThemeDefault.secondary,
+          appThemeDefault.info.solid,
           reason: 'fill at $x',
         );
       }
       expect(_rowChars(tester, 1).join().trim(), 'below');
       expect(
         tester.terminalState.getCellAt(0, 1)?.style.backgroundColor,
-        isNot(appThemeDefault.secondary),
+        isNot(appThemeDefault.info.solid),
       );
       // Between the readings the field shows its resting glyphs.
       expect(

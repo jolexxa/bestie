@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:bestie_ui/src/effects/running_clock.dart';
+import 'package:bestie_ui/src/theme/app_theme.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
@@ -62,7 +63,7 @@ String flowingDotsFrame({required int tick, required int width}) {
 class FlowingDots extends StatefulComponent {
   const FlowingDots({super.key, this.color});
 
-  /// Dot color. Defaults to `theme.secondary`.
+  /// Dot color. Defaults to the live role.
   final Color? color;
 
   @override
@@ -81,8 +82,7 @@ class _FlowingDotsState extends State<FlowingDots> with RunningClock {
 
   @override
   Component build(BuildContext context) {
-    final theme = TuiTheme.of(context);
-    final color = component.color ?? theme.secondary;
+    final color = component.color ?? AppTheme.of(context).info.text;
     return LayoutBuilder(
       builder: (context, constraints) => Text(
         flowingDotsFrame(

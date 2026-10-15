@@ -1,5 +1,6 @@
 import 'package:bestie_chat_view/src/view/components/timeline_marker.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/legacy.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:test/test.dart';
 
@@ -35,7 +36,7 @@ void main() {
         expect(tester.terminalState, containsText('Marker'));
         final at = _LabelPosition.of(tester);
         final label = tester.terminalState.getCellAt(at.column, at.row);
-        expect(label?.style.color, isNot(appThemeDefault.warning));
+        expect(label?.style.color, isNot(appThemeDefault.warning.text));
         expect(label?.style.fontWeight, isNot(FontWeight.bold));
         final rule = tester.terminalState.getCellAt(0, at.row);
         expect(rule?.style.backgroundColor, appThemeDefault.outline);
@@ -64,7 +65,7 @@ void main() {
         );
         final at = _LabelPosition.of(tester);
         final label = tester.terminalState.getCellAt(at.column, at.row);
-        expect(label?.style.color, isNot(appThemeDefault.warning));
+        expect(label?.style.color, isNot(appThemeDefault.warning.text));
         expect(label?.style.fontWeight, FontWeight.bold);
         final rule = tester.terminalState.getCellAt(0, at.row);
         expect(rule?.style.backgroundColor, appThemeDefault.primary);
@@ -80,7 +81,7 @@ void main() {
                 children: [
                   TextSpan(
                     text: '●',
-                    style: TextStyle(color: appThemeDefault.success),
+                    style: TextStyle(color: appThemeDefault.success.text),
                   ),
                   const TextSpan(text: ' Marker'),
                 ],
@@ -92,7 +93,7 @@ void main() {
         final at = _LabelPosition.of(tester);
         final glyph = tester.terminalState.getCellAt(at.column - 2, at.row);
         expect(glyph?.char, '●');
-        expect(glyph?.style.color, appThemeDefault.success);
+        expect(glyph?.style.color, appThemeDefault.success.text);
       });
     });
 

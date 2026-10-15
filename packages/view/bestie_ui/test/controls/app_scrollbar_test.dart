@@ -1,4 +1,5 @@
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/legacy.dart';
 import 'package:nocterm/nocterm.dart' hide RenderScrollbar;
 import 'package:test/test.dart';
 
@@ -80,8 +81,8 @@ class _Restyle extends StatefulComponent {
 
 class _RestyleState extends State<_Restyle> {
   AppThemeData _theme = appThemeDefault;
-  Color _trackColor = appThemeDefault.mutedAccent;
-  Color _thumbColor = appThemeDefault.scrollGrip;
+  Color _trackColor = appThemeDefault.scrollbarTrack;
+  Color _thumbColor = appThemeDefault.scrollbarGrip;
   double _thickness = 1;
   bool _thumbVisibility = true;
   bool _showRailWhenEmpty = true;
@@ -312,23 +313,23 @@ void main() {
         Cell? gripCell() => tester.terminalState.getCellAt(_railColumn, 0);
 
         expect(gripCell()?.char, gripGlyph);
-        expect(gripCell()?.style.color, appThemeDefault.scrollGrip);
+        expect(gripCell()?.style.color, appThemeDefault.scrollbarGrip);
 
         await tester.hover(_railColumn, 0);
         expect(gripCell()?.char, gripHotGlyph);
-        expect(gripCell()?.style.color, appThemeDefault.info);
+        expect(gripCell()?.style.color, appThemeDefault.borderStrong);
 
         await tester.hover(_railColumn, 5);
         expect(gripCell()?.char, gripGlyph);
-        expect(gripCell()?.style.color, appThemeDefault.scrollGrip);
+        expect(gripCell()?.style.color, appThemeDefault.scrollbarGrip);
 
         await tester.press(_railColumn, 0);
         expect(gripCell()?.char, gripHotGlyph);
-        expect(gripCell()?.style.color, appThemeDefault.highVisibility);
+        expect(gripCell()?.style.color, appThemeDefault.borderFocus);
 
         await tester.release(_railColumn, 0);
         expect(gripCell()?.char, gripHotGlyph);
-        expect(gripCell()?.style.color, appThemeDefault.info);
+        expect(gripCell()?.style.color, appThemeDefault.borderStrong);
         controller.dispose();
       });
     });
@@ -360,7 +361,7 @@ void main() {
 
         expect(
           tester.terminalState.getCellAt(_railColumn, 0)?.style.color,
-          appThemeDefault.scrollGrip,
+          appThemeDefault.scrollbarGrip,
         );
 
         key.currentState!.restyle();
@@ -424,17 +425,17 @@ void main() {
         thumbVisibility: true,
         showRailWhenEmpty: true,
         thickness: 1,
-        trackColor: appThemeDefault.mutedAccent,
-        thumbColor: appThemeDefault.scrollGrip,
-        hoverColor: appThemeDefault.info,
-        dragColor: appThemeDefault.highVisibility,
+        trackColor: appThemeDefault.scrollbarTrack,
+        thumbColor: appThemeDefault.scrollbarGrip,
+        hoverColor: appThemeDefault.borderStrong,
+        dragColor: appThemeDefault.borderFocus,
       );
 
       expect(renderObject.controller, null);
-      expect(renderObject.trackColor, appThemeDefault.mutedAccent);
-      expect(renderObject.thumbColor, appThemeDefault.scrollGrip);
-      expect(renderObject.hoverColor, appThemeDefault.info);
-      expect(renderObject.dragColor, appThemeDefault.highVisibility);
+      expect(renderObject.trackColor, appThemeDefault.scrollbarTrack);
+      expect(renderObject.thumbColor, appThemeDefault.scrollbarGrip);
+      expect(renderObject.hoverColor, appThemeDefault.borderStrong);
+      expect(renderObject.dragColor, appThemeDefault.borderFocus);
       expect(renderObject.showRailWhenEmpty, true);
 
       renderObject.layout(

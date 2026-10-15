@@ -1,12 +1,13 @@
+import 'package:bestie_ui/src/theme/role_colors.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
 /// Visual style for a banner notification.
 ///
-/// Each style resolves to a body color, a darker accent gutter color, and
-/// the appropriate "on" text color from the active app theme.
+/// Each style resolves to a body color, a gutter color beside it, and the
+/// text color on the body, from the active app theme.
 enum BannerStyle {
-  /// Primary-themed banner. The default.
+  /// Accent banner. The default.
   normal,
 
   /// Informational banner (info palette).
@@ -15,10 +16,10 @@ enum BannerStyle {
   /// Success banner (success palette).
   success,
 
-  /// Error banner (error palette).
+  /// Error banner (danger palette).
   error,
 
-  /// De-emphasized/muted banner.
+  /// Neutral banner on the overlay surface.
   muted,
 }
 
@@ -33,10 +34,16 @@ class BannerPalette {
     required this.onBody,
   });
 
+  /// The solid of [role] as the body, its border as the gutter.
+  BannerPalette.role(RoleColors role)
+    : body = role.solid,
+      gutter = role.border,
+      onBody = role.onSolid;
+
   /// Background color for the message area.
   final Color body;
 
-  /// Background color for the leading icon gutter (a darker accent).
+  /// Background color for the leading icon gutter.
   final Color gutter;
 
   /// Foreground color for text and icon glyphs.

@@ -1,6 +1,7 @@
 import 'package:agent_repository/agent_repository.dart';
 import 'package:bestie_chat_view/src/view/components/model_card_item.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/legacy.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:test/test.dart';
 
@@ -67,7 +68,7 @@ void main() {
         );
         expect(tester.terminalState, containsText('● OpenRouter ◆ Model'));
         expect(tester.terminalState, isNot(containsText('org/model')));
-        expect(_glyphCell(tester)?.style.color, appThemeDefault.success);
+        expect(_glyphCell(tester)?.style.color, appThemeDefault.success.text);
         final lines = tester.terminalState.getText().split('\n');
         final row = lines.indexWhere((line) => line.contains('OpenRouter'));
         final provider = tester.terminalState.getCellAt(
@@ -137,7 +138,7 @@ void main() {
         final provider = tester.terminalState.getCellAt(column, row);
         expect(provider?.style.color, appThemeDefault.primary);
         expect(provider?.style.fontWeight, FontWeight.bold);
-        expect(_glyphCell(tester)?.style.color, appThemeDefault.success);
+        expect(_glyphCell(tester)?.style.color, appThemeDefault.success.text);
       });
     });
 

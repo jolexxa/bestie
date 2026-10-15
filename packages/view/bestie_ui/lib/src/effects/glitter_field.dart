@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:bestie_ui/src/theme/app_theme.dart';
+import 'package:bestie_ui/src/theme/role_colors.dart';
 import 'package:intentions/intentions.dart';
 import 'package:meta/meta.dart';
 import 'package:nocterm/nocterm.dart';
@@ -47,41 +48,30 @@ final class GlitterPalette {
     required this.peak,
   });
 
-  /// One hue, three tones: the field sits on the theme's primary, resting
-  /// glyphs sink a little toward the text-on-primary, and sparkles climb the
-  /// same hue toward the body text color so nothing clashes.
-  factory GlitterPalette.of(AppThemeData theme) => GlitterPalette._tones(
-    fill: theme.primary,
-    onFill: theme.onPrimary,
-    text: theme.onBackground,
-  );
+  /// One hue, three tones: the field sits on the accent's solid, resting
+  /// glyphs sink a little toward the ink on it, and sparkles climb the same
+  /// hue toward the body text color so nothing clashes.
+  factory GlitterPalette.of(AppThemeData theme) =>
+      GlitterPalette.role(theme.accent, text: theme.text);
 
-  /// The same three tones built on the theme's secondary, for a band that
-  /// should read as an accent rather than the nameplate.
-  factory GlitterPalette.secondary(AppThemeData theme) => GlitterPalette._tones(
-    fill: theme.secondary,
-    onFill: theme.onSecondary,
-    text: theme.onBackground,
-  );
+  /// The same three tones on the live role, for a band that should read as
+  /// running rather than as the nameplate.
+  factory GlitterPalette.secondary(AppThemeData theme) =>
+      GlitterPalette.role(theme.info, text: theme.text);
 
-  /// The same three tones built on the theme's error color, for a band that
-  /// must be noticed before anything else on screen.
-  factory GlitterPalette.error(AppThemeData theme) => GlitterPalette._tones(
-    fill: theme.error,
-    onFill: theme.onError,
-    text: theme.onBackground,
-  );
+  /// The same three tones on the danger role, for a band that must be
+  /// noticed before anything else on screen.
+  factory GlitterPalette.error(AppThemeData theme) =>
+      GlitterPalette.role(theme.danger, text: theme.text);
 
-  factory GlitterPalette._tones({
-    required Color fill,
-    required Color onFill,
-    required Color text,
-  }) => GlitterPalette(
-    fill: fill,
-    resting: Color.lerp(fill, onFill, _restingGlyphMix) ?? fill,
-    rising: Color.lerp(fill, text, _risingGlyphMix) ?? fill,
-    peak: text,
-  );
+  /// Three tones on [role]'s solid, climbing toward [text] at the peak.
+  factory GlitterPalette.role(RoleColors role, {required Color text}) =>
+      GlitterPalette(
+        fill: role.solid,
+        resting: Color.lerp(role.solid, role.onSolid, _restingGlyphMix)!,
+        rising: Color.lerp(role.solid, text, _risingGlyphMix)!,
+        peak: text,
+      );
 
   final Color fill;
   final Color resting;

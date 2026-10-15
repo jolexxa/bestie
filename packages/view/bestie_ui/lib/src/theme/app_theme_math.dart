@@ -14,10 +14,10 @@ extension AppThemeMath on AppThemeData {
   MathTheme get math => MathTheme(
     tagger: tagSymbols,
     slotStyles: [
-      TextStyle(color: primary),
-      TextStyle(color: info),
-      TextStyle(color: success),
-      TextStyle(color: secondary),
+      TextStyle(color: accent.text),
+      TextStyle(color: info.text),
+      TextStyle(color: success.text),
+      TextStyle(color: special.text),
     ],
   );
 }

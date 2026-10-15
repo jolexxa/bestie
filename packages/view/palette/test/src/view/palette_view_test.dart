@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
 import 'package:bestie_palette_view/bestie_palette_view.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/legacy.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:nocterm/nocterm.dart';
@@ -283,7 +284,7 @@ void main() {
       final percent = installed.indexOf('48%');
       expect(
         tester.terminalState.getCellAt(percent, row)?.style.color,
-        appThemeDefault.info,
+        appThemeDefault.info.text,
       );
       expect(tester.terminalState.getCellAt(68, row)?.char, '░');
       expect(
@@ -303,7 +304,7 @@ void main() {
           );
       expect(
         tester.terminalState.getCellAt(68, readyRow)?.style.color,
-        appThemeDefault.success,
+        appThemeDefault.success.text,
       );
       expect(tester.terminalState.getText(), contains('turn in progress'));
       expect(line('Stop jobs'), contains('Ctrl+K'));

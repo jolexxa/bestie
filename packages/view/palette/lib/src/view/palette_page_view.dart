@@ -8,6 +8,7 @@ import 'package:bestie_palette_view/src/state/palette_logic.dart';
 import 'package:bestie_palette_view/src/view/palette_list_parts.dart';
 import 'package:bestie_palette_view/src/view/pane_parts.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/legacy.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:intentions/intentions.dart';
@@ -800,7 +801,9 @@ class _OptionRow extends StatelessComponent {
               width: PaletteListRow.defaultLeadingWidth,
               child: Text(
                 toggled ? '[x]' : '[ ]',
-                style: TextStyle(color: toggled ? theme.info : theme.muted),
+                style: TextStyle(
+                  color: toggled ? theme.info.text : theme.muted,
+                ),
               ),
             )
           : null,

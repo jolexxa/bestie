@@ -5,6 +5,7 @@ import 'package:bestie_chat_view/src/view/details/state/agent_shell_state.dart';
 import 'package:bestie_chat_view/src/workspace/shell_pane.dart';
 import 'package:bestie_shell_use_case/bestie_shell_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/legacy.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';

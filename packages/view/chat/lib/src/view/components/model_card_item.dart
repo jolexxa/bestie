@@ -1,6 +1,7 @@
 import 'package:agent_repository/agent_repository.dart';
 import 'package:bestie_chat_view/src/view/components/timeline_marker.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/legacy.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
@@ -82,7 +83,10 @@ final class _PhaseMark {
   factory _PhaseMark.of(ModelCardPhase phase, AppThemeData theme) =>
       switch (phase) {
         ModelCardPhase.loading => _PhaseMark(glyph: '◑', color: theme.loading),
-        ModelCardPhase.ready => _PhaseMark(glyph: '●', color: theme.success),
+        ModelCardPhase.ready => _PhaseMark(
+          glyph: '●',
+          color: theme.success.text,
+        ),
         ModelCardPhase.failed => _PhaseMark(glyph: '✕', color: theme.error),
       };
 

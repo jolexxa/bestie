@@ -4,6 +4,7 @@ import 'package:bestie_config_view/bestie_config_view.dart';
 import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
 import 'package:bestie_provider_use_case/bestie_provider_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/legacy.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:intentions/intentions.dart';
 import 'package:meta/meta.dart';
@@ -263,7 +264,7 @@ class InfoSection extends StatelessComponent {
       padding: const EdgeInsets.only(left: 2),
       child: Row(
         children: [
-          Text('*', style: TextStyle(color: theme.warning)),
+          Text('*', style: TextStyle(color: theme.warning.text)),
           Text(' required', style: TextStyle(color: theme.muted)),
         ],
       ),
@@ -341,9 +342,9 @@ class InfoSection extends StatelessComponent {
             height: 1,
             child: Row(
               children: [
-                Text(name, style: TextStyle(color: theme.info)),
+                Text(name, style: TextStyle(color: theme.info.text)),
                 if (isRequired)
-                  Text('*', style: TextStyle(color: theme.warning)),
+                  Text('*', style: TextStyle(color: theme.warning.text)),
                 if (type.isNotEmpty)
                   Text(' · $type', style: TextStyle(color: theme.muted)),
               ],

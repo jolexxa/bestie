@@ -2,6 +2,9 @@ import 'package:bestie_ui/bestie_ui.dart';
 import 'package:nocterm/nocterm.dart' hide isNotEmpty;
 import 'package:test/test.dart';
 
+Component _themed(Component child) =>
+    AppTheme(data: appThemeDefault, child: child);
+
 const _width = 8;
 const int _lastTick = flowingDotsTicksPerPass - 1;
 
@@ -98,7 +101,7 @@ void main() {
       await testNocterm('flowing dots', size: const Size(12, 1), (
         tester,
       ) async {
-        await tester.pumpComponent(const FlowingDots());
+        await tester.pumpComponent(_themed(const FlowingDots()));
         final first = tester.terminalState.getText();
         expect(first, '···         ');
 
@@ -113,7 +116,12 @@ void main() {
         tester,
       ) async {
         await tester.pumpComponent(
-          const Row(mainAxisSize: MainAxisSize.min, children: [FlowingDots()]),
+          _themed(
+            const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [FlowingDots()],
+            ),
+          ),
         );
         expect(tester.terminalState.getText(), startsWith('···      '));
         expect(tester.terminalState.getText().trimRight(), hasLength(3));
@@ -124,8 +132,20 @@ void main() {
       await testNocterm('colored dots', size: const Size(12, 1), (
         tester,
       ) async {
-        await tester.pumpComponent(const FlowingDots(color: Colors.red));
+        await tester.pumpComponent(
+          _themed(const FlowingDots(color: Colors.red)),
+        );
         expect(tester.terminalState.getCellAt(0, 0)?.style.color, Colors.red);
+      });
+    });
+
+    test('is the live role by default', () async {
+      await testNocterm('live dots', size: const Size(12, 1), (tester) async {
+        await tester.pumpComponent(_themed(const FlowingDots()));
+        expect(
+          tester.terminalState.getCellAt(0, 0)?.style.color,
+          appThemeDefault.info.text,
+        );
       });
     });
   });

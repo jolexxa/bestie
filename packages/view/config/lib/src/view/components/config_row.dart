@@ -1,6 +1,7 @@
 import 'package:bestie_config_view/src/view/components/origin_label.dart';
 import 'package:bestie_config_view/src/view/components/selectable_block.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/legacy.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
@@ -166,7 +167,7 @@ class ConfigRow extends StatelessComponent {
         ? OriginLabel(text: 'inherited', color: theme.muted)
         : inspected.isDefault
         ? null
-        : OriginLabel(text: 'set', color: theme.info);
+        : OriginLabel(text: 'set', color: theme.info.text);
     return _ConfigRowDisplay(
       value: inspected.value,
       source: source,
@@ -191,7 +192,7 @@ class ConfigRow extends StatelessComponent {
     focused: true,
     maxLines: field.maxLines,
     minLines: field.maxLines,
-    style: TextStyle(color: theme.info),
+    style: TextStyle(color: theme.info.text),
     onSubmitted: (text) => onConfirm?.call(text),
   );
 

@@ -2,86 +2,60 @@ import 'package:bestie_ui/bestie_ui.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:test/test.dart';
 
-/// The preset themes are hand-tuned to these contrast rules; the gimmick
-/// themes (Neo, Floppy Drive) are exempt on purpose.
+/// The presets are authored by hand to these floors; a mistyped value shows
+/// up here before it shows up on screen.
 void main() {
-  final presets = appThemes.values.where(
-    (theme) => theme != neo && theme != floppyDrive,
-  );
-
-  for (final theme in presets) {
+  for (final theme in appThemes.values) {
     group(theme.name, () {
-      final dark = theme.brightness == Brightness.dark;
-      double against(Color color) => color.contrastWith(theme.background);
+      double onPage(Color color) => color.apcaOn(theme.surfaceBase);
 
-      test('body text is legible without glare', () {
-        final ratio = against(theme.onBackground);
-        expect(ratio, greaterThanOrEqualTo(dark ? 11 : 12));
-        expect(ratio, lessThanOrEqualTo(dark ? 14 : 15));
-        expect(
-          theme.onSurface.contrastWith(theme.surface),
-          greaterThanOrEqualTo(10),
-        );
-      });
-
-      test('muted text still reads', () {
-        expect(against(theme.muted), greaterThanOrEqualTo(5));
-        expect(against(theme.mutedAccent), inInclusiveRange(2.2, 2.8));
-      });
-
-      test('every accent role passes AA', () {
-        for (final color in [
-          theme.primary,
-          theme.secondary,
-          theme.info,
-          theme.success,
-          theme.warning,
-          theme.error,
-        ]) {
-          expect(against(color), greaterThanOrEqualTo(4.5), reason: '$color');
+      test('text tiers step down in order and body text reads', () {
+        final tiers = [
+          theme.text,
+          theme.textSecondary,
+          theme.textMuted,
+          theme.textFaint,
+          theme.textDisabled,
+        ].map(onPage).toList();
+        expect(tiers.first, greaterThanOrEqualTo(85));
+        for (var tier = 1; tier < tiers.length; tier++) {
+          expect(tiers[tier], lessThan(tiers[tier - 1]), reason: 'tier $tier');
         }
-        expect(against(theme.highVisibility), greaterThanOrEqualTo(7));
       });
 
-      test('primary-tier rows stay legible on their tint', () {
-        expect(
-          theme.primary.contrastWith(theme.primaryTint),
-          greaterThanOrEqualTo(4.5),
-        );
-        expect(
-          theme.onBackground.contrastWith(theme.primaryTintSelected),
-          greaterThanOrEqualTo(7),
-        );
-        expect(
-          theme.muted.contrastWith(theme.primaryTintSelected),
-          greaterThanOrEqualTo(3),
-        );
+      test('every role reads as text and on its own solid', () {
+        for (final role in theme.roles) {
+          expect(onPage(role.text), greaterThanOrEqualTo(70));
+          expect(role.onSolid.apcaOn(role.solid), greaterThanOrEqualTo(60));
+        }
       });
 
-      test('outlines are faint but present', () {
-        expect(against(theme.outline), inInclusiveRange(1.3, 1.5));
-        expect(against(theme.outlineVariant), inInclusiveRange(1.7, 1.9));
-      });
-
-      test('text on accents uses the background', () {
-        expect(theme.onPrimary, theme.background);
-        expect(theme.onSecondary, theme.background);
-        expect(theme.onError, theme.background);
-        expect(theme.onSuccess, theme.background);
-        expect(theme.onWarning, theme.background);
-        expect(theme.onInfo, theme.background);
-        expect(theme.onSelection, theme.background);
-        expect(theme.selection, theme.primary);
+      test('the three pane surfaces are told apart', () {
+        expect(
+          {theme.surfaceSunken, theme.surfaceBase, theme.surfaceRaised},
+          hasLength(3),
+        );
       });
     });
   }
 
-  test('twelve themes, four of them light', () {
-    expect(appThemes, hasLength(12));
+  test('eighteen themes, eight of them light', () {
+    expect(appThemes, hasLength(18));
     expect(
       appThemes.values.where((t) => t.brightness == Brightness.light),
-      hasLength(4),
+      hasLength(8),
     );
-    expect(appThemeDefault, same(asdn));
+    expect(appThemeDefault, same(jellyBean));
   });
+}
+
+extension on AppThemeData {
+  List<RoleColors> get roles => [
+    accent,
+    info,
+    success,
+    warning,
+    danger,
+    special,
+  ];
 }

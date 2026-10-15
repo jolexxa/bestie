@@ -41,8 +41,8 @@ class AppButton extends StatelessComponent {
   @override
   Component build(BuildContext context) {
     final theme = AppTheme.of(context);
-    final accent = color ?? theme.primary;
-    final onAccent = onColor ?? theme.onPrimary;
+    final accent = color ?? theme.accent.solid;
+    final onAccent = onColor ?? theme.accent.onSolid;
     return Hoverable(
       onTap: onPressed,
       builder: (context, {required hovered}) {

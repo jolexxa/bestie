@@ -102,10 +102,10 @@ class _ScrollbarState extends State<AppScrollbar> {
       thumbVisibility: component.thumbVisibility,
       showRailWhenEmpty: component.showRailWhenEmpty,
       thickness: component.thickness,
-      trackColor: component.trackColor ?? appTheme.mutedAccent,
-      thumbColor: component.thumbColor ?? appTheme.scrollGrip,
-      hoverColor: appTheme.info,
-      dragColor: appTheme.highVisibility,
+      trackColor: component.trackColor ?? appTheme.scrollbarTrack,
+      thumbColor: component.thumbColor ?? appTheme.scrollbarGrip,
+      hoverColor: appTheme.borderStrong,
+      dragColor: appTheme.borderFocus,
       child: component.child,
     );
   }

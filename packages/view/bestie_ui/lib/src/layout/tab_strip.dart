@@ -1,3 +1,4 @@
+import 'package:bestie_ui/legacy.dart';
 import 'package:bestie_ui/src/format/formatters.dart';
 import 'package:bestie_ui/src/input/hoverable.dart';
 import 'package:bestie_ui/src/layout/wrap.dart';

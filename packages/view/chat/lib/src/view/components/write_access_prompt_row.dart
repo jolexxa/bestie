@@ -74,7 +74,7 @@ class _WriteAccessPromptRowState extends State<WriteAccessPromptRow>
   Component build(BuildContext context) {
     final theme = AppTheme.of(context);
     final request = component.request;
-    final muted = TextStyle(color: theme.muted);
+    final muted = TextStyle(color: theme.textMuted);
     return SizedBox(
       height: ChatInputRow.height,
       child: Column(
@@ -97,8 +97,8 @@ class _WriteAccessPromptRowState extends State<WriteAccessPromptRow>
                   child: Text(
                     ' ${WriteAccessPromptRow.title} ',
                     style: TextStyle(
-                      color: theme.onError,
-                      backgroundColor: theme.error,
+                      color: theme.danger.onSolid,
+                      backgroundColor: theme.danger.solid,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -112,7 +112,7 @@ class _WriteAccessPromptRowState extends State<WriteAccessPromptRow>
               WriteAccessPromptRow.questionFor(request),
               maxLines: WriteAccessPromptRow.questionRows,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: theme.onBackground),
+              style: TextStyle(color: theme.text),
             ),
           ),
           Text(
@@ -130,8 +130,8 @@ class _WriteAccessPromptRowState extends State<WriteAccessPromptRow>
               AppButton(
                 label: WriteAccessPromptRow.allowLabel,
                 onPressed: component.onAllow,
-                color: theme.error,
-                onColor: theme.onError,
+                color: theme.danger.solid,
+                onColor: theme.danger.onSolid,
                 selected: component.choice.allows,
                 dense: true,
               ),

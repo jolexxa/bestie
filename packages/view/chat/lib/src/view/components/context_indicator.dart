@@ -1,6 +1,7 @@
 import 'package:bestie_chat_view/src/state/chat_cubit.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/legacy.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
@@ -25,7 +26,7 @@ class ContextIndicatorComponent extends StatelessComponent {
         final color = remaining < _errorPercent
             ? theme.error
             : remaining < _warningPercent
-            ? theme.warning
+            ? theme.warning.text
             : theme.muted;
         return Text(
           '${stats.cachedTokens.asCompactTokens}/'

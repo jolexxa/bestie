@@ -35,20 +35,20 @@ void main() {
       // sits on the middle row after the gap.
       final title = tester.terminalState.getCellAt(TitleBand.inset, 0);
       expect(title?.char, '█');
-      expect(title?.style.color, appThemeDefault.onPrimary);
-      expect(title?.style.backgroundColor, appThemeDefault.primary);
+      expect(title?.style.color, appThemeDefault.accent.onSolid);
+      expect(title?.style.backgroundColor, appThemeDefault.accent.solid);
       const versionX = TitleBand.inset + 21 + TitleBand.gap;
       final version = tester.terminalState.getCellAt(versionX, 1);
       expect(version?.char, '1');
       expect(
         version?.style.color,
         Color.lerp(
-          appThemeDefault.onPrimary,
-          appThemeDefault.primary,
+          appThemeDefault.accent.onSolid,
+          appThemeDefault.accent.solid,
           TitleBand.versionFade,
         ),
       );
-      expect(version?.style.backgroundColor, appThemeDefault.primary);
+      expect(version?.style.backgroundColor, appThemeDefault.accent.solid);
       expect(tester.terminalState.getCellAt(versionX, 0)?.char, isNot('1'));
     });
   });
@@ -59,7 +59,7 @@ void main() {
       for (var y = 0; y < TitleBand.height; y++) {
         expect(
           tester.terminalState.getCellAt(0, y)?.style.backgroundColor,
-          appThemeDefault.primary,
+          appThemeDefault.accent.solid,
         );
       }
       expect(_rowChars(tester, 3).join().trim(), 'below');

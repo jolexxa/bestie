@@ -33,8 +33,8 @@ void main() {
         );
         final label = tester.terminalState.getCellAt(3, 1);
         expect(label?.char, 'G');
-        expect(label?.style.color, appThemeDefault.onPrimary);
-        expect(label?.style.backgroundColor, appThemeDefault.primary);
+        expect(label?.style.color, appThemeDefault.accent.onSolid);
+        expect(label?.style.backgroundColor, appThemeDefault.accent.solid);
       });
     });
 
@@ -45,21 +45,21 @@ void main() {
             AppButton(
               label: 'Go',
               onPressed: () {},
-              color: appThemeDefault.error,
-              onColor: appThemeDefault.onError,
+              color: appThemeDefault.danger.solid,
+              onColor: appThemeDefault.danger.onSolid,
             ),
           ),
         );
         expect(
           tester.terminalState.getCellAt(3, 1)?.style.color,
-          appThemeDefault.error,
+          appThemeDefault.danger.solid,
         );
 
         await tester.hover(3, 1);
 
         final label = tester.terminalState.getCellAt(3, 1);
-        expect(label?.style.color, appThemeDefault.onError);
-        expect(label?.style.backgroundColor, appThemeDefault.error);
+        expect(label?.style.color, appThemeDefault.danger.onSolid);
+        expect(label?.style.backgroundColor, appThemeDefault.danger.solid);
       });
     });
 

@@ -15,50 +15,52 @@ class _Capture extends StatelessComponent {
   }
 }
 
+const RoleColors _grey = RoleColors(
+  text: Color(0x333333),
+  subtle: Color(0xEEEEEE),
+  border: Color(0x999999),
+  solid: Color(0x4D4D4D),
+  onSolid: Color(0xFFFFFF),
+);
+
 /// An achromatic palette, so the slot colours can only differ by luminance.
 const AppThemeData _monochrome = AppThemeData(
   name: 'Monochrome',
   brightness: Brightness.light,
-  background: Color(0xFFFFFF),
-  onBackground: Color(0x000000),
-  surface: Color(0xF0F0F0),
-  onSurface: Color(0x000000),
-  primary: Color(0x000000),
-  onPrimary: Color(0xFFFFFF),
-  accent: Color(0x333333),
-  secondary: Color(0x4D4D4D),
-  onSecondary: Color(0xFFFFFF),
-  error: Color(0x1A1A1A),
-  onError: Color(0xFFFFFF),
-  errorAccent: Color(0x000000),
-  success: Color(0x4D4D4D),
-  onSuccess: Color(0xFFFFFF),
-  successAccent: Color(0x333333),
-  warning: Color(0x808080),
-  onWarning: Color(0x000000),
-  outline: Color(0xB3B3B3),
-  outlineVariant: Color(0x999999),
-  selection: Color(0x000000),
-  onSelection: Color(0xFFFFFF),
-  info: Color(0x595959),
-  onInfo: Color(0xFFFFFF),
-  infoAccent: Color(0x333333),
-  muted: Color(0x707070),
-  onMuted: Color(0x000000),
-  mutedAccent: Color(0x4D4D4D),
-  loading: Color(0x333333),
-  surfaceAccent: Color(0xDDDDDD),
-  highVisibility: Color(0x000000),
+  ambient: AmbientEffect.none,
+  surfaceSunken: Color(0xFFFFFF),
+  surfaceBase: Color(0xF8F8F8),
+  surfaceRaised: Color(0xF0F0F0),
+  surfaceOverlay: Color(0xE0E0E0),
+  surfaceHover: Color(0xE8E8E8),
+  surfaceSelected: Color(0xDDDDDD),
+  surfaceChrome: Color(0xE4E4E4),
+  surfaceChip: Color(0xDCDCDC),
+  borderSubtle: Color(0xCCCCCC),
+  border: Color(0xB3B3B3),
+  borderStrong: Color(0x999999),
+  borderFocus: Color(0x000000),
+  text: Color(0x000000),
+  textSecondary: Color(0x333333),
+  textMuted: Color(0x595959),
+  textFaint: Color(0x808080),
+  textDisabled: Color(0x999999),
+  accent: _grey,
+  info: _grey,
+  success: _grey,
+  warning: _grey,
+  danger: _grey,
+  special: _grey,
 );
 
 void main() {
   group('AppThemeData.math', () {
     test('gives symbols a four-slot cycle drawn from the palette', () {
       expect(appThemeDefault.math.slotStyles.map((s) => s.color), [
-        appThemeDefault.primary,
-        appThemeDefault.info,
-        appThemeDefault.success,
-        appThemeDefault.secondary,
+        appThemeDefault.accent.text,
+        appThemeDefault.info.text,
+        appThemeDefault.success.text,
+        appThemeDefault.special.text,
       ]);
     });
 

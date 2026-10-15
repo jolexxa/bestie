@@ -1,4 +1,5 @@
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/legacy.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:test/test.dart';
 
@@ -6,7 +7,7 @@ import 'package:test/test.dart';
 const _pane = Size(20, 5);
 
 final _titleStyle = TextStyle(
-  color: appThemeDefault.success,
+  color: appThemeDefault.success.text,
   fontWeight: FontWeight.bold,
 );
 
@@ -50,11 +51,11 @@ class _RestyleState extends State<_Restyle> {
   Color _gutterColor = appThemeDefault.primary;
   Color? _frameColor;
 
-  static final _titleStyle0 = TextStyle(color: appThemeDefault.success);
+  static final _titleStyle0 = TextStyle(color: appThemeDefault.success.text);
 
   void restyle() => setState(() {
     _title = 'Me';
-    _titleStyle = TextStyle(color: appThemeDefault.info);
+    _titleStyle = TextStyle(color: appThemeDefault.info.text);
     _gutterGlyph = '│';
     _gutterColor = appThemeDefault.muted;
     _frameColor = appThemeDefault.error;
@@ -161,7 +162,7 @@ void main() {
         expect(_charAt(tester, 2, 0), 'M');
         expect(
           tester.terminalState.getCellAt(2, 0)?.style.color,
-          appThemeDefault.info,
+          appThemeDefault.info.text,
         );
         expect(_charAt(tester, 0, 0), '┏');
         expect(
