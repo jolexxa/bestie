@@ -9,7 +9,7 @@ const _size = Size(20, 2);
 Component _field(int tick, Random random) => AppTheme(
   data: appThemeDefault,
   child: TuiTheme(
-    data: appThemeDefault,
+    data: appThemeDefault.tui,
     child: GlitterField(tick: tick, random: random),
   ),
 );
@@ -128,7 +128,7 @@ void main() {
         AppTheme(
           data: appThemeDefault,
           child: TuiTheme(
-            data: appThemeDefault,
+            data: appThemeDefault.tui,
             child: GlitterField(
               tick: 0,
               random: Random(1),

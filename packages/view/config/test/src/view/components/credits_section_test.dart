@@ -38,7 +38,7 @@ void main() {
             ),
           ],
           child: TuiTheme(
-            data: appThemeDefault,
+            data: appThemeDefault.tui,
             child: AppTheme(
               data: appThemeDefault,
               child: CreditsSection(controller: controller),

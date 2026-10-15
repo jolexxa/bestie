@@ -8,7 +8,7 @@ const _pane = Size(20, 3);
 Component _rule(String label) => AppTheme(
   data: appThemeDefault,
   child: TuiTheme(
-    data: appThemeDefault,
+    data: appThemeDefault.tui,
     child: SizedBox(
       width: _pane.width,
       height: _pane.height,

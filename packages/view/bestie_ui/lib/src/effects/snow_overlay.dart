@@ -2,16 +2,14 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:bestie_ui/src/effects/overlay_tick.dart';
+import 'package:bestie_ui/src/theme/ambient_effect.dart';
 import 'package:bestie_ui/src/theme/app_theme.dart';
-import 'package:bestie_ui/src/theme/theme_presets.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 // TerminalCanvas isn't in nocterm's public exports; mirrors the direct
 // import used by guttered.dart and nocterm's own renders.
 // ignore: implementation_imports
 import 'package:nocterm/src/framework/terminal_canvas.dart';
-
-final String _themeName = santa.name;
 
 const Color _flakeBright = Color(0xFFFFFF);
 const Color _flakeMid = Color(0xD8DCE8);
@@ -37,13 +35,13 @@ class _SnowOverlayState extends State<SnowOverlay> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final isSanta = AppTheme.of(context).name == _themeName;
-    if (isSanta && _timer == null) {
+    final snowing = AppTheme.of(context).ambient == AmbientEffect.snow;
+    if (snowing && _timer == null) {
       _timer = Timer.periodic(overlayTickInterval, (_) {
         if (!mounted) return;
         setState(() => _tick++);
       });
-    } else if (!isSanta && _timer != null) {
+    } else if (!snowing && _timer != null) {
       _timer?.cancel();
       _timer = null;
     }
@@ -57,7 +55,7 @@ class _SnowOverlayState extends State<SnowOverlay> {
 
   @override
   Component build(BuildContext context) {
-    if (AppTheme.of(context).name != _themeName) {
+    if (AppTheme.of(context).ambient != AmbientEffect.snow) {
       return const SizedBox.shrink();
     }
     return _SnowField(tick: _tick);

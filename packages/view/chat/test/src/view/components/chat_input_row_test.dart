@@ -131,7 +131,7 @@ void main() {
           child: AppTheme(
             data: appThemeDefault,
             child: TuiTheme(
-              data: appThemeDefault,
+              data: appThemeDefault.tui,
               child: ChatInputRow(
                 textController: textController,
                 state: logic.value,

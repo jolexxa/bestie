@@ -9,7 +9,7 @@ const _size = Size(40, 3);
 Component _band({required bool effects, String? busy}) => AppTheme(
   data: appThemeDefault,
   child: TuiTheme(
-    data: appThemeDefault,
+    data: appThemeDefault.tui,
     child: ThemeEffects(
       enabled: effects,
       child: Column(

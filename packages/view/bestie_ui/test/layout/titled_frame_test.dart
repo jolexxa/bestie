@@ -11,7 +11,7 @@ final _titleStyle = TextStyle(
 );
 
 Component _frame({Color? frameColor, String gutterGlyph = '┃'}) => TuiTheme(
-  data: appThemeDefault,
+  data: appThemeDefault.tui,
   child: SizedBox(
     width: _pane.width,
     height: _pane.height,
@@ -62,7 +62,7 @@ class _RestyleState extends State<_Restyle> {
 
   @override
   Component build(BuildContext context) => TuiTheme(
-    data: appThemeDefault,
+    data: appThemeDefault.tui,
     child: SizedBox(
       width: _pane.width,
       height: _pane.height,

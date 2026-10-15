@@ -49,7 +49,7 @@ Component _themed(Component child, {ShellUseCase? shell}) =>
       value: shell ?? _noShells(),
       child: AppTheme(
         data: appThemeDefault,
-        child: TuiTheme(data: appThemeDefault, child: child),
+        child: TuiTheme(data: appThemeDefault.tui, child: child),
       ),
     );
 

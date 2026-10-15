@@ -1,5 +1,20 @@
+import 'package:bestie_ui/src/theme/ambient_effect.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
+
+/// Temporary shim.
+extension AppThemeShim on AppThemeData {
+  /// The theme nocterm's own widgets draw with.
+  TuiThemeData get tui => this;
+
+  /// The overlay this theme plays.
+  AmbientEffect get ambient => switch (name) {
+    'Santa' => AmbientEffect.snow,
+    'Neo' => AmbientEffect.matrixRain,
+    'Pasture' => AmbientEffect.wind,
+    _ => AmbientEffect.none,
+  };
+}
 
 @model
 class AppThemeData extends TuiThemeData {

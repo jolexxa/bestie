@@ -21,7 +21,7 @@ int _toggleColumnFor(int boundary) => boundary - 3;
 
 Component _themed(Component child) => AppTheme(
   data: appThemeDefault,
-  child: TuiTheme(data: appThemeDefault, child: child),
+  child: TuiTheme(data: appThemeDefault.tui, child: child),
 );
 
 Component _split() => _themed(

@@ -17,7 +17,7 @@ const int _offGripRow = 15;
 
 Component _themed(Component child) => AppTheme(
   data: appThemeDefault,
-  child: TuiTheme(data: appThemeDefault, child: child),
+  child: TuiTheme(data: appThemeDefault.tui, child: child),
 );
 
 Component _split(ScrollController controller) => _themed(

@@ -8,7 +8,7 @@ const int _railColumn = _paneWidth - 1;
 
 Component _themed(Component child) => AppTheme(
   data: appThemeDefault,
-  child: TuiTheme(data: appThemeDefault, child: child),
+  child: TuiTheme(data: appThemeDefault.tui, child: child),
 );
 
 Component _fittingContent(
@@ -99,7 +99,7 @@ class _RestyleState extends State<_Restyle> {
   Component build(BuildContext context) => AppTheme(
     data: _theme,
     child: TuiTheme(
-      data: _theme,
+      data: _theme.tui,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

@@ -171,7 +171,7 @@ Component _providers(_Shell shell, Component child) =>
         value: _MockOSPlatformRepository(),
         child: AppTheme(
           data: appThemeDefault,
-          child: TuiTheme(data: appThemeDefault, child: child),
+          child: TuiTheme(data: appThemeDefault.tui, child: child),
         ),
       ),
     );

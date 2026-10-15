@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:bestie_ui/src/effects/overlay_tick.dart';
+import 'package:bestie_ui/src/theme/ambient_effect.dart';
 import 'package:bestie_ui/src/theme/app_theme.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
@@ -9,8 +10,6 @@ import 'package:nocterm/nocterm.dart';
 // import used by guttered.dart and nocterm's own renders.
 // ignore: implementation_imports
 import 'package:nocterm/src/framework/terminal_canvas.dart';
-
-final String _themeName = neo.name;
 
 const Color _headColor = Color(0xCCFFCC);
 const Color _brightTail = Color(0x00FF41);
@@ -36,13 +35,13 @@ class _MatrixOverlayState extends State<MatrixOverlay> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final isMatrix = AppTheme.of(context).name == _themeName;
-    if (isMatrix && _timer == null) {
+    final raining = AppTheme.of(context).ambient == AmbientEffect.matrixRain;
+    if (raining && _timer == null) {
       _timer = Timer.periodic(overlayTickInterval, (_) {
         if (!mounted) return;
         setState(() => _tick++);
       });
-    } else if (!isMatrix && _timer != null) {
+    } else if (!raining && _timer != null) {
       _timer?.cancel();
       _timer = null;
     }
@@ -56,7 +55,7 @@ class _MatrixOverlayState extends State<MatrixOverlay> {
 
   @override
   Component build(BuildContext context) {
-    if (AppTheme.of(context).name != _themeName) {
+    if (AppTheme.of(context).ambient != AmbientEffect.matrixRain) {
       return const SizedBox.shrink();
     }
     return _MatrixRain(tick: _tick);

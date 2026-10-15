@@ -10,7 +10,7 @@ final int _defaultBoundary = (_terminalWidth * 2 / 3).round();
 
 Component _themed(Component child) => AppTheme(
   data: appThemeDefault,
-  child: TuiTheme(data: appThemeDefault, child: child),
+  child: TuiTheme(data: appThemeDefault.tui, child: child),
 );
 
 /// The chat page's shape: a scrollable list of wrapping text rows on the

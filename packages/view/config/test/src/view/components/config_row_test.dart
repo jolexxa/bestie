@@ -31,7 +31,7 @@ final _qwen = ConfigScope.path(const ['models', 'qwen']);
 Component _row(ConfigAddressBase address, ConfigView resolver) => AppTheme(
   data: appThemeDefault,
   child: TuiTheme(
-    data: appThemeDefault,
+    data: appThemeDefault.tui,
     child: ConfigRow(
       address: address,
       resolver: resolver,

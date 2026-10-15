@@ -46,9 +46,9 @@ Future<void> openPane(
       child: PaletteComponent(
         paletteOpenChanges: open.stream,
         onCloseRequested: onCloseRequested ?? () {},
-        child: const TuiTheme(
-          data: _theme,
-          child: AppTheme(data: _theme, child: PalettePageView()),
+        child: TuiTheme(
+          data: _theme.tui,
+          child: const AppTheme(data: _theme, child: PalettePageView()),
         ),
       ),
     ),

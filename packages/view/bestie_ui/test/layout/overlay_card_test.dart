@@ -10,9 +10,13 @@ void main() {
   test('a card without a footer is one bordered box', () async {
     await testNocterm('overlay card', (tester) async {
       await tester.pumpComponent(
-        const TuiTheme(
-          data: appThemeDefault,
-          child: OverlayCard(maxWidth: 10, maxHeight: 4, child: Text('body')),
+        TuiTheme(
+          data: appThemeDefault.tui,
+          child: const OverlayCard(
+            maxWidth: 10,
+            maxHeight: 4,
+            child: Text('body'),
+          ),
         ),
       );
       final text = tester.terminalState.getText();
@@ -26,7 +30,7 @@ void main() {
     await testNocterm('overlay card footer', (tester) async {
       await tester.pumpComponent(
         TuiTheme(
-          data: appThemeDefault,
+          data: appThemeDefault.tui,
           child: OverlayCard(
             maxWidth: 10,
             maxHeight: 6,

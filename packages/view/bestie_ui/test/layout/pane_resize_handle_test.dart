@@ -10,7 +10,7 @@ const int _centerRow = _paneHeight ~/ 2;
 Component _themed(Component child, {AppThemeData theme = appThemeDefault}) =>
     AppTheme(
       data: theme,
-      child: TuiTheme(data: theme, child: child),
+      child: TuiTheme(data: theme.tui, child: child),
     );
 
 Component _handle(

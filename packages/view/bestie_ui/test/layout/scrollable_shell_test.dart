@@ -35,7 +35,7 @@ Future<List<String>> _pumpShell(
   addTearDown(controller.dispose);
   await tester.pumpComponent(
     TuiTheme(
-      data: appThemeDefault,
+      data: appThemeDefault.tui,
       child: AppTheme(
         data: appThemeDefault,
         child: ScrollableShell(

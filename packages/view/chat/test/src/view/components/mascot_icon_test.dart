@@ -75,7 +75,7 @@ void main() {
           AppTheme(
             data: appThemeDefault,
             child: TuiTheme(
-              data: appThemeDefault,
+              data: appThemeDefault.tui,
               child: Stack(
                 children: [
                   Positioned.fill(child: const Container(color: backdrop)),

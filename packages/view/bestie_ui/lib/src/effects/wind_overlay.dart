@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:bestie_ui/src/effects/overlay_tick.dart';
+import 'package:bestie_ui/src/theme/ambient_effect.dart';
 import 'package:bestie_ui/src/theme/app_theme.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
@@ -9,8 +10,6 @@ import 'package:nocterm/nocterm.dart';
 // import used by guttered.dart and nocterm's own renders.
 // ignore: implementation_imports
 import 'package:nocterm/src/framework/terminal_canvas.dart';
-
-const String _pastureThemeName = 'Pasture';
 
 const Color _moteBright = Color(0xFFE468);
 const Color _moteMid = Color(0xE8C040);
@@ -57,13 +56,13 @@ class _WindOverlayState extends State<WindOverlay> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final isPasture = AppTheme.of(context).name == _pastureThemeName;
-    if (isPasture && _timer == null) {
+    final windy = AppTheme.of(context).ambient == AmbientEffect.wind;
+    if (windy && _timer == null) {
       _timer = Timer.periodic(overlayTickInterval, (_) {
         if (!mounted) return;
         setState(() => _tick++);
       });
-    } else if (!isPasture && _timer != null) {
+    } else if (!windy && _timer != null) {
       _timer?.cancel();
       _timer = null;
     }
@@ -77,7 +76,7 @@ class _WindOverlayState extends State<WindOverlay> {
 
   @override
   Component build(BuildContext context) {
-    if (AppTheme.of(context).name != _pastureThemeName) {
+    if (AppTheme.of(context).ambient != AmbientEffect.wind) {
       return const SizedBox.shrink();
     }
     return _WindField(tick: _tick);

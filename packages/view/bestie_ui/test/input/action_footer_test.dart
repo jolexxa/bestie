@@ -54,7 +54,7 @@ void main() {
     await testNocterm('action footer', (tester) async {
       await tester.pumpComponent(
         TuiTheme(
-          data: appThemeDefault,
+          data: appThemeDefault.tui,
           child: AppTheme(
             data: appThemeDefault,
             child: Column(

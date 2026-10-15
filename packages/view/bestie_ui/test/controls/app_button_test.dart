@@ -5,7 +5,7 @@ import 'package:test/test.dart';
 Component _themed(Component child) => AppTheme(
   data: appThemeDefault,
   child: TuiTheme(
-    data: appThemeDefault,
+    data: appThemeDefault.tui,
     child: Align(
       alignment: Alignment.topLeft,
       child: SizedBox(width: 20, height: 3, child: child),

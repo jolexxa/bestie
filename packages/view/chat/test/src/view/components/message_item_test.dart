@@ -7,7 +7,7 @@ import 'package:test/test.dart';
 
 Component _themed(Component child) => AppTheme(
   data: appThemeDefault,
-  child: TuiTheme(data: appThemeDefault, child: child),
+  child: TuiTheme(data: appThemeDefault.tui, child: child),
 );
 
 TranscriptParagraphBlock _para(String text) =>

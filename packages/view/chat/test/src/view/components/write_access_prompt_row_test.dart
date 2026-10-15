@@ -21,7 +21,7 @@ const _ask = WriteAccessRequest(
 Component _themed(Component child) => AppTheme(
   data: appThemeDefault,
   child: TuiTheme(
-    data: appThemeDefault,
+    data: appThemeDefault.tui,
     child: ThemeEffects(
       enabled: false,
       child: Column(

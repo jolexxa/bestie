@@ -4,7 +4,7 @@ import 'package:test/test.dart';
 
 Component _themed(Component child) => AppTheme(
   data: appThemeDefault,
-  child: TuiTheme(data: appThemeDefault, child: child),
+  child: TuiTheme(data: appThemeDefault.tui, child: child),
 );
 
 // details: bar + " Details " + bar         → cols 0..10   (width 11)

@@ -13,7 +13,7 @@ Component _row({
 }) => AppTheme(
   data: appThemeDefault,
   child: TuiTheme(
-    data: appThemeDefault,
+    data: appThemeDefault.tui,
     child: SizedBox(
       width: _pane.width,
       height: _pane.height,

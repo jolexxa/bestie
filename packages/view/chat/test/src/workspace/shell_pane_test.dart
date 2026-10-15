@@ -96,7 +96,7 @@ Component _themed(Component child, {OSPlatformRepository? platform}) =>
       value: platform ?? _MockOSPlatformRepository(),
       child: AppTheme(
         data: appThemeDefault,
-        child: TuiTheme(data: appThemeDefault, child: child),
+        child: TuiTheme(data: appThemeDefault.tui, child: child),
       ),
     );
 
