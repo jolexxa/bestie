@@ -5,7 +5,7 @@ import 'package:test/test.dart';
 
 /// One old name and the token it lands on.
 class _Mapping {
-  const _Mapping(this.name, this.legacy, this.token);
+  _Mapping(this.name, this.legacy, this.token);
 
   final String name;
   final Color legacy;
@@ -15,7 +15,7 @@ class _Mapping {
 /// The mapping table, executable: each old name lands on the token that
 /// keeps an unrestyled view looking the way it did.
 void main() {
-  const theme = appThemeDefault;
+  final theme = appThemeDefault;
 
   final mappings = [
     _Mapping('background', theme.background, theme.surfaceBase),
@@ -23,7 +23,11 @@ void main() {
     _Mapping('surface', theme.surface, theme.surfaceRaised),
     _Mapping('onSurface', theme.onSurface, theme.text),
     _Mapping('surfaceAccent', theme.surfaceAccent, theme.surfaceSelected),
-    _Mapping('tabBarBackground', theme.tabBarBackground, theme.surfaceChrome),
+    _Mapping(
+      'tabBarBackground',
+      theme.tabBarBackground,
+      theme.surfaceChrome,
+    ),
     _Mapping(
       'tabUnselectedBackground',
       theme.tabUnselectedBackground,

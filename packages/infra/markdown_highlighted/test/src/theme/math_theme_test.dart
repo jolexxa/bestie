@@ -22,8 +22,8 @@ InlineSpan _mathSpan(String data, {MathTheme theme = MathTheme.none}) {
   return block.span;
 }
 
-/// Holds a [MathThemeScope] whose data can be swapped without rebuilding the
-/// tree around it — the shape a live theme change takes.
+/// Holds a [MarkdownScope] whose math theme can be swapped without rebuilding
+/// the tree around it — the shape a live theme change takes.
 class _Swapper extends StatefulComponent {
   const _Swapper({required this.initial, required this.onReady});
 
@@ -49,8 +49,8 @@ class _SwapperState extends State<_Swapper> {
     child: SizedBox(
       width: 20,
       height: 3,
-      child: MathThemeScope(
-        data: _data,
+      child: MarkdownScope(
+        data: MarkdownStyles.terminal.copyWith(math: _data),
         child: const MarkdownView(r'$$a + b$$'),
       ),
     ),
@@ -194,14 +194,14 @@ void main() {
     test('paints display math from the enclosing scope', () async {
       await testNocterm('scoped math', (tester) async {
         await tester.pumpComponent(
-          const Align(
+          Align(
             alignment: Alignment.topLeft,
             child: SizedBox(
               width: 20,
               height: 3,
-              child: MathThemeScope(
-                data: _theme,
-                child: MarkdownView(r'$$a + b$$'),
+              child: MarkdownScope(
+                data: MarkdownStyles.terminal.copyWith(math: _theme),
+                child: const MarkdownView(r'$$a + b$$'),
               ),
             ),
           ),

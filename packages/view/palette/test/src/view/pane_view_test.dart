@@ -19,7 +19,7 @@ const _wide = Size(100, 31);
 /// Too narrow for the pane card, so it falls back to the command width.
 const _narrow = Size(70, 31);
 
-const AppThemeData _theme = appThemeDefault;
+final AppThemeData _theme = appThemeDefault;
 
 extension on NoctermTester {
   Future<void> settle() async {
@@ -49,7 +49,7 @@ Future<void> openPane(
         onCloseRequested: onCloseRequested ?? () {},
         child: TuiTheme(
           data: _theme.tui,
-          child: const AppTheme(data: _theme, child: PalettePageView()),
+          child: AppTheme(data: _theme, child: const PalettePageView()),
         ),
       ),
     ),

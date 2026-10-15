@@ -21,39 +21,14 @@ class _Capture extends StatelessComponent {
   }
 }
 
-/// Captures the math theme visible from the child's context.
-class _CaptureMath extends StatelessComponent {
-  const _CaptureMath({required this.onBuild});
-  final void Function(MathTheme theme) onBuild;
+/// Captures the markdown styles visible from the child's context.
+class _CaptureStyles extends StatelessComponent {
+  const _CaptureStyles({required this.onBuild});
+  final void Function(MarkdownStyles styles) onBuild;
 
   @override
   Component build(BuildContext context) {
-    onBuild(MathThemeScope.of(context));
-    return const SizedBox();
-  }
-}
-
-/// Captures the markdown theme visible from the child's context.
-class _CaptureMarkdown extends StatelessComponent {
-  const _CaptureMarkdown({required this.onBuild, required this.child});
-  final void Function(MarkdownTheme theme) onBuild;
-  final Component child;
-
-  @override
-  Component build(BuildContext context) {
-    onBuild(MarkdownThemeScope.of(context));
-    return child;
-  }
-}
-
-/// Captures the highlight theme visible from the child's context.
-class _CaptureHighlight extends StatelessComponent {
-  const _CaptureHighlight({required this.onBuild});
-  final void Function(HighlightTheme theme) onBuild;
-
-  @override
-  Component build(BuildContext context) {
-    onBuild(HighlightThemeScope.of(context));
+    onBuild(MarkdownScope.of(context));
     return const SizedBox();
   }
 }
@@ -184,7 +159,7 @@ void main() {
             RepositoryProvider<AppConfigKeys>.value(value: s.keys),
           ],
           child: AppThemeProvider(
-            child: _CaptureMath(onBuild: (theme) => captured = theme),
+            child: _CaptureStyles(onBuild: (styles) => captured = styles.math),
           ),
         ),
       );
@@ -209,7 +184,9 @@ void main() {
             RepositoryProvider<AppConfigKeys>.value(value: s.keys),
           ],
           child: AppThemeProvider(
-            child: _CaptureMath(onBuild: captured.add),
+            child: _CaptureStyles(
+              onBuild: (styles) => captured.add(styles.math),
+            ),
           ),
         ),
       );
@@ -265,8 +242,7 @@ void main() {
     addTearDown(s.useCase.dispose);
 
     await testNocterm('default prose styling', (tester) async {
-      MarkdownTheme? markdown;
-      HighlightTheme? highlight;
+      MarkdownStyles? captured;
       await tester.pumpComponent(
         MultiRepositoryProvider(
           providers: [
@@ -274,16 +250,40 @@ void main() {
             RepositoryProvider<AppConfigKeys>.value(value: s.keys),
           ],
           child: AppThemeProvider(
-            child: _CaptureMarkdown(
-              onBuild: (theme) => markdown = theme,
-              child: _CaptureHighlight(onBuild: (theme) => highlight = theme),
-            ),
+            child: _CaptureStyles(onBuild: (styles) => captured = styles),
           ),
         ),
       );
 
-      expect(markdown, same(appThemeDefault.markdown));
-      expect(highlight, same(syntaxThemeFor(appThemeDefault)));
+      expect(captured?.markdown, same(appThemeDefault.markdown));
+      expect(captured?.highlight, same(appThemeDefault.syntax));
+    });
+  });
+
+  test('keeps one styling instance across a rebuild', () async {
+    final s = _Setup(tmp);
+    addTearDown(s.useCase.dispose);
+
+    await testNocterm('stable styling', (tester) async {
+      final captured = <MarkdownStyles>[];
+      await tester.pumpComponent(
+        MultiRepositoryProvider(
+          providers: [
+            RepositoryProvider<ConfigUseCase>.value(value: s.useCase),
+            RepositoryProvider<AppConfigKeys>.value(value: s.keys),
+          ],
+          child: AppThemeProvider(child: _CaptureStyles(onBuild: captured.add)),
+        ),
+      );
+
+      // A rebuild that leaves the theme alone: the math toggle.
+      s.useCase.update(s.keys.mathColors.global, const ConfigEdit.set(false));
+      await Future<void>.delayed(Duration.zero);
+      await tester.pump();
+
+      expect(captured, hasLength(2));
+      expect(captured.last.markdown, same(captured.first.markdown));
+      expect(captured.last.highlight, same(captured.first.highlight));
     });
   });
 
@@ -292,20 +292,14 @@ void main() {
     addTearDown(s.useCase.dispose);
 
     await testNocterm('prose follows theme', (tester) async {
-      final markdown = <MarkdownTheme>[];
-      final highlight = <HighlightTheme>[];
+      final captured = <MarkdownStyles>[];
       await tester.pumpComponent(
         MultiRepositoryProvider(
           providers: [
             RepositoryProvider<ConfigUseCase>.value(value: s.useCase),
             RepositoryProvider<AppConfigKeys>.value(value: s.keys),
           ],
-          child: AppThemeProvider(
-            child: _CaptureMarkdown(
-              onBuild: markdown.add,
-              child: _CaptureHighlight(onBuild: highlight.add),
-            ),
-          ),
+          child: AppThemeProvider(child: _CaptureStyles(onBuild: captured.add)),
         ),
       );
 
@@ -318,8 +312,8 @@ void main() {
       await tester.pump();
 
       final hotCocoa = appThemes['Hot Cocoa']!;
-      expect(markdown.last, same(hotCocoa.markdown));
-      expect(highlight.last, same(syntaxThemeFor(hotCocoa)));
+      expect(captured.last.markdown, same(hotCocoa.markdown));
+      expect(captured.last.highlight, same(hotCocoa.syntax));
     });
   });
 
@@ -336,7 +330,9 @@ void main() {
             RepositoryProvider<AppConfigKeys>.value(value: s.keys),
           ],
           child: AppThemeProvider(
-            child: _CaptureMath(onBuild: captured.add),
+            child: _CaptureStyles(
+              onBuild: (styles) => captured.add(styles.math),
+            ),
           ),
         ),
       );

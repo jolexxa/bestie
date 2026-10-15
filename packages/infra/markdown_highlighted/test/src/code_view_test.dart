@@ -93,5 +93,31 @@ void main() {
         expect(_backgroundAt(tester, _paneWidth.toInt() - 1, 0), isNull);
       }, size: _terminalSize);
     });
+
+    test('takes its theme from the enclosing scope', () async {
+      await testNocterm('code view scoped', (tester) async {
+        await tester.pumpComponent(
+          MarkdownScope(
+            data: MarkdownStyles.terminal.copyWith(highlight: _backedTheme),
+            child: _paned(const CodeView('a = 1\n')),
+          ),
+        );
+
+        expect(_backgroundAt(tester, 0, 0), _backdrop);
+      }, size: _terminalSize);
+    });
+
+    test('lets its own theme win over the scope', () async {
+      await testNocterm('code view override', (tester) async {
+        await tester.pumpComponent(
+          MarkdownScope(
+            data: MarkdownStyles.terminal.copyWith(highlight: _backedTheme),
+            child: _paned(const CodeView('a = 1\n', theme: _bareTheme)),
+          ),
+        );
+
+        expect(_backgroundAt(tester, 0, 0), isNull);
+      }, size: _terminalSize);
+    });
   });
 }

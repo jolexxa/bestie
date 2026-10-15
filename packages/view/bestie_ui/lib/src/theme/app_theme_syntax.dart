@@ -1,22 +1,6 @@
-import 'package:bestie_ui/src/theme/app_theme.dart';
-import 'package:markdown_highlighted/markdown_highlighted.dart';
-import 'package:nocterm/nocterm.dart';
+part of 'app_theme.dart';
 
-/// Returns a [HighlightTheme] derived from [appTheme]'s semantic palette.
-/// Results are memoized by [AppThemeData] identity, so the same theme
-/// instance reused across builds returns the same [HighlightTheme] instance —
-/// keeping `highlightSpan`'s LRU cache effective.
-HighlightTheme syntaxThemeFor(AppThemeData appTheme) {
-  final cached = _cache[appTheme];
-  if (cached != null) return cached;
-  final derived = _derive(appTheme);
-  _cache[appTheme] = derived;
-  return derived;
-}
-
-final _cache = Expando<HighlightTheme>('appThemeSyntaxTheme');
-
-HighlightTheme _derive(AppThemeData theme) {
+HighlightTheme _syntaxFor(AppThemeData theme) {
   final keyword = TextStyle(
     color: theme.codeKeyword,
     fontWeight: FontWeight.bold,

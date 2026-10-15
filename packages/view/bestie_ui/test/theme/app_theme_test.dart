@@ -29,12 +29,21 @@ void main() {
       }
     });
 
-    test('derives an equal nocterm theme every time', () {
-      expect(appThemeDefault.tui, appThemeDefault.tui);
+    test('derives its styling once per instance', () {
+      final theme = appThemeDefault;
+      expect(theme.tui, same(theme.tui));
+      expect(theme.markdown, same(theme.markdown));
+      expect(theme.syntax, same(theme.syntax));
+      expect(theme.math, same(theme.math));
+    });
+
+    test('derives styling of its own for each theme', () {
+      expect(jellyBean.syntax, isNot(same(neo.syntax)));
+      expect(jellyBean.markdown, isNot(neo.markdown));
     });
 
     test('aliases point at their tokens', () {
-      const theme = appThemeDefault;
+      final theme = appThemeDefault;
       expect(theme.chatUser, theme.info.text);
       expect(theme.chatAssistant, theme.accent.text);
       expect(theme.chatTool, theme.textMuted);
@@ -73,7 +82,7 @@ void main() {
     });
 
     test('every other theme is still', () {
-      const moving = {santa, snowglobe, neo, pasture};
+      final moving = {santa, snowglobe, neo, pasture};
       for (final theme in appThemes.values.where(
         (theme) => !moving.contains(theme),
       )) {
@@ -92,9 +101,9 @@ void main() {
     const child = SizedBox();
 
     test('notifies when the theme instance changes', () {
-      const before = AppTheme(data: jellyBean, child: child);
-      const same = AppTheme(data: jellyBean, child: child);
-      const other = AppTheme(data: neo, child: child);
+      final before = AppTheme(data: jellyBean, child: child);
+      final same = AppTheme(data: jellyBean, child: child);
+      final other = AppTheme(data: neo, child: child);
       expect(same.updateShouldNotify(before), isFalse);
       expect(other.updateShouldNotify(before), isTrue);
     });

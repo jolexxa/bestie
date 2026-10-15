@@ -1,7 +1,7 @@
 import 'package:bestie_ui/src/theme/app_theme.dart';
 import 'package:bestie_ui/src/theme/theme_presets.dart';
 
-const AppThemeData appThemeDefault = jellyBean;
+final AppThemeData appThemeDefault = jellyBean;
 
 /// Every selectable theme by display name, dark ones first.
 final Map<String, AppThemeData> appThemes = {

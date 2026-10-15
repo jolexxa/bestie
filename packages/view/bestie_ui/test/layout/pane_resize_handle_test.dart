@@ -8,32 +8,29 @@ const _paneHeight = 5;
 const int _handleColumn = _paneWidth - 1;
 const int _centerRow = _paneHeight ~/ 2;
 
-Component _themed(Component child, {AppThemeData theme = appThemeDefault}) =>
-    AppTheme(
-      data: theme,
-      child: TuiTheme(data: theme.tui, child: child),
-    );
-
-Component _handle(
-  void Function(int) onResize, {
-  AppThemeData theme = appThemeDefault,
-}) => _themed(
-  Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      SizedBox(
-        width: _paneWidth.toDouble(),
-        height: _paneHeight.toDouble(),
-        child: PaneResizeHandle(
-          onResize: onResize,
-          child: const SizedBox.expand(child: Text('pane')),
-        ),
-      ),
-      Expanded(child: const SizedBox()),
-    ],
-  ),
-  theme: theme,
+Component _themed(Component child, {required AppThemeData theme}) => AppTheme(
+  data: theme,
+  child: TuiTheme(data: theme.tui, child: child),
 );
+
+Component _handle(void Function(int) onResize, {AppThemeData? theme}) =>
+    _themed(
+      theme: theme ?? appThemeDefault,
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: _paneWidth.toDouble(),
+            height: _paneHeight.toDouble(),
+            child: PaneResizeHandle(
+              onResize: onResize,
+              child: const SizedBox.expand(child: Text('pane')),
+            ),
+          ),
+          Expanded(child: const SizedBox()),
+        ],
+      ),
+    );
 
 /// Swaps the theme without disturbing the subtree, so the handle keeps the
 /// hover state it is being asked to repaint.

@@ -308,7 +308,6 @@ class _MessageDetailsPaneState extends State<MessageDetailsPane>
         CodeView(
           created.text,
           language: inferLanguageFromPath(created.path),
-          theme: syntaxThemeFor(theme),
         ),
       ),
       if (created.truncated)
@@ -318,7 +317,7 @@ class _MessageDetailsPaneState extends State<MessageDetailsPane>
     ]),
     final DiffSection diff => _block([
       DetailSectionRule(diffSummary(diff)),
-      _railed(DiffView(unifiedDiff(diff), theme: syntaxThemeFor(theme))),
+      _railed(DiffView(unifiedDiff(diff))),
       if (diff.diff.truncated)
         _railed(
           Text('[diff truncated]', style: TextStyle(color: theme.muted)),

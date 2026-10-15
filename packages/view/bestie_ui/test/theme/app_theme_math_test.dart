@@ -2,19 +2,6 @@ import 'package:bestie_ui/bestie_ui.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:test/test.dart';
 
-/// Reports the math theme its context resolves to.
-class _Capture extends StatelessComponent {
-  const _Capture({required this.onBuild});
-
-  final void Function(MathTheme theme) onBuild;
-
-  @override
-  Component build(BuildContext context) {
-    onBuild(MathThemeScope.of(context));
-    return const SizedBox();
-  }
-}
-
 const RoleColors _grey = RoleColors(
   text: Color(0x333333),
   subtle: Color(0xEEEEEE),
@@ -24,27 +11,27 @@ const RoleColors _grey = RoleColors(
 );
 
 /// An achromatic palette, so the slot colours can only differ by luminance.
-const AppThemeData _monochrome = AppThemeData(
+final AppThemeData _monochrome = AppThemeData(
   name: 'Monochrome',
   brightness: Brightness.light,
   ambient: AmbientEffect.none,
-  surfaceSunken: Color(0xFFFFFF),
-  surfaceBase: Color(0xF8F8F8),
-  surfaceRaised: Color(0xF0F0F0),
-  surfaceOverlay: Color(0xE0E0E0),
-  surfaceHover: Color(0xE8E8E8),
-  surfaceSelected: Color(0xDDDDDD),
-  surfaceChrome: Color(0xE4E4E4),
-  surfaceChip: Color(0xDCDCDC),
-  borderSubtle: Color(0xCCCCCC),
-  border: Color(0xB3B3B3),
-  borderStrong: Color(0x999999),
-  borderFocus: Color(0x000000),
-  text: Color(0x000000),
-  textSecondary: Color(0x333333),
-  textMuted: Color(0x595959),
-  textFaint: Color(0x808080),
-  textDisabled: Color(0x999999),
+  surfaceSunken: const Color(0xFFFFFF),
+  surfaceBase: const Color(0xF8F8F8),
+  surfaceRaised: const Color(0xF0F0F0),
+  surfaceOverlay: const Color(0xE0E0E0),
+  surfaceHover: const Color(0xE8E8E8),
+  surfaceSelected: const Color(0xDDDDDD),
+  surfaceChrome: const Color(0xE4E4E4),
+  surfaceChip: const Color(0xDCDCDC),
+  borderSubtle: const Color(0xCCCCCC),
+  border: const Color(0xB3B3B3),
+  borderStrong: const Color(0x999999),
+  borderFocus: const Color(0x000000),
+  text: const Color(0x000000),
+  textSecondary: const Color(0x333333),
+  textMuted: const Color(0x595959),
+  textFaint: const Color(0x808080),
+  textDisabled: const Color(0x999999),
   accent: _grey,
   info: _grey,
   success: _grey,
@@ -113,45 +100,6 @@ void main() {
           reason: 'expected an achromatic slot, got $color',
         );
       }
-    });
-  });
-
-  group('MathThemeScope', () {
-    test('resolves to none where no scope was installed', () async {
-      await testNocterm('no scope', (tester) async {
-        MathTheme? captured;
-        await tester.pumpComponent(
-          _Capture(onBuild: (theme) => captured = theme),
-        );
-        expect(captured, same(MathTheme.none));
-      });
-    });
-
-    test('hands its data to descendants', () async {
-      await testNocterm('scoped', (tester) async {
-        MathTheme? captured;
-        await tester.pumpComponent(
-          MathThemeScope(
-            data: appThemeDefault.math,
-            child: _Capture(onBuild: (theme) => captured = theme),
-          ),
-        );
-        expect(captured, appThemeDefault.math);
-      });
-    });
-
-    test('notifies only when the theme changes', () {
-      const child = SizedBox();
-      // Two separate derivations of the same app theme: a rebuild that changed
-      // nothing must not repaint every equation on screen.
-      final before = MathThemeScope(data: appThemeDefault.math, child: child);
-      final rederived = MathThemeScope(
-        data: appThemeDefault.math,
-        child: child,
-      );
-      const other = MathThemeScope(data: MathTheme.none, child: child);
-      expect(rederived.updateShouldNotify(before), isFalse);
-      expect(other.updateShouldNotify(before), isTrue);
     });
   });
 }

@@ -2,13 +2,11 @@ import 'package:markdown_highlighted/src/internal/backdrop.dart';
 import 'package:markdown_highlighted/src/internal/incremental_markdown_parser.dart';
 import 'package:markdown_highlighted/src/internal/markdown_block.dart';
 import 'package:markdown_highlighted/src/markdown_builders.dart';
+import 'package:markdown_highlighted/src/markdown_scope.dart';
 import 'package:markdown_highlighted/src/markdown_visitor.dart';
 import 'package:markdown_highlighted/src/theme/highlight_theme.dart';
-import 'package:markdown_highlighted/src/theme/highlight_theme_scope.dart';
 import 'package:markdown_highlighted/src/theme/markdown_theme.dart';
-import 'package:markdown_highlighted/src/theme/markdown_theme_scope.dart';
 import 'package:markdown_highlighted/src/theme/math_theme.dart';
-import 'package:markdown_highlighted/src/theme/math_theme_scope.dart';
 import 'package:nocterm/nocterm.dart';
 
 /// Renders a markdown document with syntax-highlighted code blocks and
@@ -45,8 +43,8 @@ class MarkdownView extends StatefulComponent {
   /// Whether [data] is still growing.
   final bool streaming;
 
-  /// Overrides for this view on top of the enclosing [MarkdownThemeScope],
-  /// which itself layers over [MarkdownTheme.terminal].
+  /// Overrides for this view on top of the enclosing [MarkdownScope]'s prose
+  /// theme, which itself layers over [MarkdownTheme.terminal].
   final MarkdownTheme? theme;
 
   /// Code block + inline code rendering hooks. When `null`, defaults to
@@ -55,11 +53,11 @@ class MarkdownView extends StatefulComponent {
 
   /// Highlight theme for the auto-supplied [MarkdownBuilders.defaults] when
   /// [builders] is null; ignored when [builders] is non-null. When `null`,
-  /// taken from the enclosing [HighlightThemeScope].
+  /// taken from the enclosing [MarkdownScope].
   final HighlightTheme? highlightTheme;
 
   /// Styling for display math. When `null`, taken from the enclosing
-  /// [MathThemeScope] — and [MathTheme.none] where there is none, which
+  /// [MarkdownScope] — and [MathTheme.none] where there is none, which
   /// renders math exactly as it would without colorization.
   final MathTheme? mathTheme;
 
@@ -87,10 +85,10 @@ class _MarkdownViewState extends State<MarkdownView> {
 
   @override
   Component build(BuildContext context) {
-    final mathTheme = component.mathTheme ?? MathThemeScope.of(context);
-    final scopeTheme = MarkdownThemeScope.of(context);
-    final highlightTheme =
-        component.highlightTheme ?? HighlightThemeScope.of(context);
+    final styles = MarkdownScope.of(context);
+    final mathTheme = component.mathTheme ?? styles.math;
+    final scopeTheme = styles.markdown;
+    final highlightTheme = component.highlightTheme ?? styles.highlight;
     return LayoutBuilder(
       builder: (context, constraints) {
         final maxWidth = constraints.maxWidth.isFinite

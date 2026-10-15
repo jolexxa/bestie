@@ -1,11 +1,4 @@
-import 'package:bestie_ui/src/theme/app_theme.dart';
-import 'package:markdown_highlighted/markdown_highlighted.dart';
-import 'package:nocterm/nocterm.dart';
-
-// The markdown styling types an app needs to install a scope, so a host does
-// not have to reach for `markdown_highlighted` just to theme its prose.
-export 'package:markdown_highlighted/markdown_highlighted.dart'
-    show HighlightTheme, HighlightThemeScope, MarkdownTheme, MarkdownThemeScope;
+part of 'app_theme.dart';
 
 /// The heading scale the app and the markdown renderer share, loudest first.
 /// Brightness only ever decreases down the scale.
@@ -29,8 +22,7 @@ enum HeadingLevel {
   note,
 }
 
-/// Type styling for an app theme: the heading scale and the markdown theme
-/// built from it.
+/// The heading scale of an app theme.
 extension AppThemeType on AppThemeData {
   /// A heading's ink and weight. Display's casing is the caller's: the
   /// markdown renderer uppercases its own `#` headings.
@@ -73,22 +65,17 @@ extension AppThemeType on AppThemeData {
     HeadingLevel.minor ||
     HeadingLevel.note => null,
   };
-
-  /// Markdown in body ink with the headings on the scale and bold in the
-  /// accent. Memoized by theme identity so a scope sees the same instance
-  /// across builds.
-  MarkdownTheme get markdown => _markdownThemes[this] ??= MarkdownTheme(
-    paragraphStyle: TextStyle(color: text),
-    boldStyle: TextStyle(color: accent.text, fontWeight: FontWeight.bold),
-    h1Style: heading(HeadingLevel.display),
-    h1RuleStyle: headingRule(HeadingLevel.display),
-    h2Style: heading(HeadingLevel.section),
-    h2RuleStyle: headingRule(HeadingLevel.section),
-    h3Style: heading(HeadingLevel.heading),
-    h4Style: heading(HeadingLevel.subheading),
-    h5Style: heading(HeadingLevel.minor),
-    h6Style: heading(HeadingLevel.note),
-  );
 }
 
-final _markdownThemes = Expando<MarkdownTheme>('appThemeMarkdown');
+MarkdownTheme _markdownFor(AppThemeData theme) => MarkdownTheme(
+  paragraphStyle: TextStyle(color: theme.text),
+  boldStyle: TextStyle(color: theme.accent.text, fontWeight: FontWeight.bold),
+  h1Style: theme.heading(HeadingLevel.display),
+  h1RuleStyle: theme.headingRule(HeadingLevel.display),
+  h2Style: theme.heading(HeadingLevel.section),
+  h2RuleStyle: theme.headingRule(HeadingLevel.section),
+  h3Style: theme.heading(HeadingLevel.heading),
+  h4Style: theme.heading(HeadingLevel.subheading),
+  h5Style: theme.heading(HeadingLevel.minor),
+  h6Style: theme.heading(HeadingLevel.note),
+);

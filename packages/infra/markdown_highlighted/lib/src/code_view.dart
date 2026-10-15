@@ -1,5 +1,6 @@
 import 'package:markdown_highlighted/src/internal/backdrop.dart';
 import 'package:markdown_highlighted/src/internal/gutter.dart';
+import 'package:markdown_highlighted/src/markdown_scope.dart';
 import 'package:markdown_highlighted/src/syntax_highlight.dart';
 import 'package:markdown_highlighted/src/theme/highlight_theme.dart';
 import 'package:nocterm/nocterm.dart';
@@ -11,7 +12,7 @@ class CodeView extends StatelessComponent {
   const CodeView(
     this.code, {
     super.key,
-    this.theme = HighlightTheme.dracula,
+    this.theme,
     this.language,
     this.showLineNumbers = true,
   });
@@ -20,8 +21,8 @@ class CodeView extends StatelessComponent {
   final String code;
 
   /// Theme used to highlight each line, and whose background is painted
-  /// behind the block. Defaults to [HighlightTheme.dracula].
-  final HighlightTheme theme;
+  /// behind the block. When `null`, taken from the enclosing [MarkdownScope].
+  final HighlightTheme? theme;
 
   /// The language every line is highlighted as. `null` renders plain text.
   final String? language;
@@ -30,17 +31,20 @@ class CodeView extends StatelessComponent {
   final bool showLineNumbers;
 
   @override
-  Component build(BuildContext context) => paintBackdrop(
-    RichText(
-      text: codeSpan(
-        code,
-        theme: theme,
-        language: language,
-        showLineNumbers: showLineNumbers,
+  Component build(BuildContext context) {
+    final theme = this.theme ?? MarkdownScope.of(context).highlight;
+    return paintBackdrop(
+      RichText(
+        text: codeSpan(
+          code,
+          theme: theme,
+          language: language,
+          showLineNumbers: showLineNumbers,
+        ),
       ),
-    ),
-    theme.background,
-  );
+      theme.background,
+    );
+  }
 }
 
 /// Renders [code] as a single [InlineSpan] tree, one row per line — the same

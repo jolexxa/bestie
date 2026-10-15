@@ -1,15 +1,22 @@
 import 'package:bestie_ui/src/theme/ambient_effect.dart';
 import 'package:bestie_ui/src/theme/role_colors.dart';
 import 'package:intentions/intentions.dart';
+import 'package:markdown_highlighted/markdown_highlighted.dart';
 import 'package:nocterm/nocterm.dart';
+
+part 'app_theme_math.dart';
+part 'app_theme_syntax.dart';
+part 'app_theme_type.dart';
 
 /// How much of the page shows through the scrim behind an overlay.
 const int _scrimAlpha = 140;
 
-/// The semantic palette for the entire app.
+/// The semantic palette for the entire app, and the styling it derives for
+/// nocterm, prose, code and math. Each derived theme is built once per
+/// instance, so everything below a theme shares one until the theme changes.
 @model
 class AppThemeData {
-  const AppThemeData({
+  AppThemeData({
     required this.name,
     required this.brightness,
     required this.ambient,
@@ -135,9 +142,20 @@ class AppThemeData {
   Color get codeType => info.text;
   Color get codeNumber => warning.text;
 
+  /// Markdown in body ink with the headings on the scale and bold in the
+  /// accent.
+  late final MarkdownTheme markdown = _markdownFor(this);
+
+  /// Syntax colours drawn from the palette, with code blocks on the raised
+  /// surface.
+  late final HighlightTheme syntax = _syntaxFor(this);
+
+  /// Math coloured by identifier, four slots from the palette.
+  late final MathTheme math = _mathFor(this);
+
   /// The theme nocterm's own widgets draw with. Its primary is the text
   /// cursor, the one thing nocterm uses it for.
-  TuiThemeData get tui => TuiThemeData(
+  late final TuiThemeData tui = TuiThemeData(
     brightness: brightness,
     background: surfaceBase,
     onBackground: text,

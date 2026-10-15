@@ -2,6 +2,7 @@ import 'package:markdown_highlighted/src/internal/backdrop.dart';
 import 'package:markdown_highlighted/src/internal/gutter.dart';
 import 'package:markdown_highlighted/src/internal/unified_diff.dart';
 import 'package:markdown_highlighted/src/languages.dart';
+import 'package:markdown_highlighted/src/markdown_scope.dart';
 import 'package:markdown_highlighted/src/syntax_highlight.dart';
 import 'package:markdown_highlighted/src/theme/highlight_theme.dart';
 import 'package:nocterm/nocterm.dart';
@@ -22,7 +23,7 @@ class DiffView extends StatelessComponent {
   const DiffView(
     this.diff, {
     super.key,
-    this.theme = HighlightTheme.dracula,
+    this.theme,
     this.showLineNumbers = true,
     this.contextLanguage,
   });
@@ -30,9 +31,10 @@ class DiffView extends StatelessComponent {
   /// The unified diff text to render.
   final String diff;
 
-  /// Theme used to highlight each line's body. Defaults to
-  /// [HighlightTheme.dracula].
-  final HighlightTheme theme;
+  /// Theme used to highlight each line's body, and whose background is
+  /// painted behind the view. When `null`, taken from the enclosing
+  /// [MarkdownScope].
+  final HighlightTheme? theme;
 
   /// Whether to show the line-number gutter. When `false`, lines are still
   /// signed with `+`/`-`/` ` but the number column is omitted.
@@ -44,17 +46,20 @@ class DiffView extends StatelessComponent {
   final String? contextLanguage;
 
   @override
-  Component build(BuildContext context) => paintBackdrop(
-    RichText(
-      text: diffSpan(
-        diff,
-        theme: theme,
-        showLineNumbers: showLineNumbers,
-        contextLanguage: contextLanguage,
+  Component build(BuildContext context) {
+    final theme = this.theme ?? MarkdownScope.of(context).highlight;
+    return paintBackdrop(
+      RichText(
+        text: diffSpan(
+          diff,
+          theme: theme,
+          showLineNumbers: showLineNumbers,
+          contextLanguage: contextLanguage,
+        ),
       ),
-    ),
-    theme.background,
-  );
+      theme.background,
+    );
+  }
 }
 
 /// Renders [diff] as a single [InlineSpan] tree — same output as the

@@ -68,15 +68,13 @@ class _AppThemeProviderState extends State<AppThemeProvider> {
       data: _theme,
       child: TuiTheme(
         data: _theme.tui,
-        child: MarkdownThemeScope(
-          data: _theme.markdown,
-          child: HighlightThemeScope(
-            data: syntaxThemeFor(_theme),
-            child: MathThemeScope(
-              data: _mathColors ? _theme.math : MathTheme.none,
-              child: component.child,
-            ),
+        child: MarkdownScope(
+          data: MarkdownStyles(
+            markdown: _theme.markdown,
+            highlight: _theme.syntax,
+            math: _mathColors ? _theme.math : MathTheme.none,
           ),
+          child: component.child,
         ),
       ),
     );

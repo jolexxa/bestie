@@ -124,5 +124,46 @@ diff --git a/foo.dart b/foo.dart
         expect(tester.terminalState, containsText('keep'));
       });
     });
+
+    test('takes its theme from the enclosing scope', () async {
+      const backdrop = Color(0xFF282A36);
+      await testNocterm('DiffView scoped', (tester) async {
+        await tester.pumpComponent(
+          MarkdownScope(
+            data: MarkdownStyles.terminal.copyWith(
+              highlight: const HighlightTheme(styles: {}, background: backdrop),
+            ),
+            child: const DiffView(sample),
+          ),
+        );
+
+        expect(
+          tester.terminalState.getCellAt(0, 1)?.style.backgroundColor,
+          backdrop,
+        );
+      }, size: const Size(80, 10));
+    });
+
+    test('lets its own theme win over the scope', () async {
+      const backdrop = Color(0xFF282A36);
+      await testNocterm('DiffView override', (tester) async {
+        await tester.pumpComponent(
+          MarkdownScope(
+            data: MarkdownStyles.terminal.copyWith(
+              highlight: const HighlightTheme(styles: {}, background: backdrop),
+            ),
+            child: const DiffView(
+              sample,
+              theme: HighlightTheme(styles: {}),
+            ),
+          ),
+        );
+
+        expect(
+          tester.terminalState.getCellAt(0, 1)?.style.backgroundColor,
+          isNull,
+        );
+      }, size: const Size(80, 10));
+    });
   });
 }

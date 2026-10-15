@@ -33,9 +33,9 @@ Future<void> pumpPalette(
         onCloseRequested: onCloseRequested,
         child: TuiTheme(
           data: appThemeDefault.tui,
-          child: const AppTheme(
+          child: AppTheme(
             data: appThemeDefault,
-            child: PalettePageView(),
+            child: const PalettePageView(),
           ),
         ),
       ),

@@ -1,3 +1,14 @@
+// The styling types a theme derives, so a host installs a scope without
+// reaching for `markdown_highlighted` itself.
+export 'package:markdown_highlighted/markdown_highlighted.dart'
+    show
+        HighlightTheme,
+        MarkdownScope,
+        MarkdownStyles,
+        MarkdownTheme,
+        MathTheme,
+        tagSymbols;
+
 export 'src/banner/banner_notifier.dart';
 export 'src/banner/banner_overlay.dart';
 export 'src/banner/banner_style.dart';
@@ -59,9 +70,6 @@ export 'src/terminal/terminal_grid.dart';
 export 'src/terminal/terminal_view.dart';
 export 'src/theme/ambient_effect.dart';
 export 'src/theme/app_theme.dart';
-export 'src/theme/app_theme_math.dart';
-export 'src/theme/app_theme_syntax.dart';
-export 'src/theme/app_theme_type.dart';
 export 'src/theme/app_themes.dart';
 export 'src/theme/color.dart';
 export 'src/theme/contrast.dart';
