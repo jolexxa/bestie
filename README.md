@@ -1,6 +1,6 @@
 # 🥺 Bestie
 
-![made_in_minnesota_badge] [![License: MPL 2.0][license_badge]][license_link] [![style: very good analysis][very_good_analysis_badge]][very_good_analysis_link]
+![made_in_minnesota_badge] [![License: MPL 2.0][license_badge]][license_link] ![prs_welcome_badge]
 
 Bestie is a native terminal coding agent harness that gives you total visibility into what it's doing. Bestie can't sneak anything past you.
 
@@ -9,7 +9,7 @@ Bestie is a native terminal coding agent harness that gives you total visibility
 >
 > The new `bestie_server` operates llama.cpp at a low level to provide token-precise bookkeeping for multiple streams of inference, enabling you to use subagents that compact over time, all without fear of KV cache overruns.
 
-https://github.com/user-attachments/assets/11e6ffce-0eb2-46d5-a97b-fa9d3fbb1ef9
+<https://github.com/user-attachments/assets/11e6ffce-0eb2-46d5-a97b-fa9d3fbb1ef9>
 
 Bestie supports Windows x64, Apple Silicon, and Linux x64.
 
@@ -153,5 +153,4 @@ Original Bestie packages are licensed under the Mozilla Public License 2.0. Othe
 [license_badge]: https://img.shields.io/badge/License-MPL_2.0-brightgreen.svg
 [license_link]: https://opensource.org/licenses/MPL-2.0
 [made_in_minnesota_badge]: https://raw.githubusercontent.com/jolexxa/bestie/refs/heads/main/docs/minnesota.svg
-[very_good_analysis_badge]: https://img.shields.io/badge/style-very_good_analysis-B22C89.svg
-[very_good_analysis_link]: https://pub.dev/packages/very_good_analysis
+[prs_welcome_badge]: https://img.shields.io/badge/PRs-welcome-brightgreen.svg

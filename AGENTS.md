@@ -116,4 +116,6 @@ We are also attempting to clean up our logic block states where possible and nee
 
 We are moving away from exceptions in favor of per-operation custom result types using Dart's sealed classes, such as DownloadSucceeded or DownloadChecksumFailed, etc. New code will favor custom result types wherever possible. This ties in nicely with our state machines.
 
+Regarding methods named `*somethingFor(...)`, consider using an extension, table, or something idiomatic in Dart.
+
 Please don't make commits unless asked. You are welcome to break things up into phases or steps, but we'll take care of the commits.
