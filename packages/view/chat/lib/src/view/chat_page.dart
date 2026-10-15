@@ -513,15 +513,7 @@ class _ChatPageState extends State<ChatPage> {
               senderColor: AppTheme.of(context).highVisibility,
               selected: isSelected,
               hovered: hovered,
-              content: MarkdownView(
-                text,
-                theme: MarkdownTheme(
-                  paragraphStyle: TextStyle(
-                    color: AppTheme.of(context).onBackground,
-                  ),
-                ),
-                highlightTheme: syntaxThemeFor(AppTheme.of(context)),
-              ),
+              content: MarkdownView(text),
             ),
             ReasoningStubTimelineItem() => ReasoningStubItemView(
               item,

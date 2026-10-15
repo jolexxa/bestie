@@ -16,6 +16,41 @@ void main() {
       // No colors, by design.
       expect(theme.boldStyle?.color, isNull);
     });
+
+    test('tells the six heading levels apart by attribute alone', () {
+      final theme = MarkdownTheme.terminal();
+      final headings = [
+        theme.h1Style,
+        theme.h2Style,
+        theme.h3Style,
+        theme.h4Style,
+        theme.h5Style,
+        theme.h6Style,
+      ];
+      expect(
+        headings.map((style) => style?.fontWeight == FontWeight.bold),
+        [true, true, true, true, true, false],
+      );
+      expect(
+        headings.map((style) => style?.fontStyle == FontStyle.italic),
+        [false, false, false, false, true, true],
+      );
+      expect(
+        headings.map(
+          (style) => style?.decoration == TextDecoration.underline,
+        ),
+        [false, false, true, false, false, false],
+      );
+      expect(headings.map((style) => style?.color), everyElement(isNull));
+    });
+
+    test('rules the first two levels in the inherited ink', () {
+      final theme = MarkdownTheme.terminal();
+      expect(theme.h1RuleStyle, isNotNull);
+      expect(theme.h1RuleStyle?.color, isNull);
+      expect(theme.h2RuleStyle, isNotNull);
+      expect(theme.h2RuleStyle?.color, isNull);
+    });
   });
 
   group('MarkdownTheme.merge', () {
@@ -66,6 +101,8 @@ void main() {
         const MarkdownTheme(h4Style: bold),
         const MarkdownTheme(h5Style: bold),
         const MarkdownTheme(h6Style: bold),
+        const MarkdownTheme(h1RuleStyle: bold),
+        const MarkdownTheme(h2RuleStyle: bold),
         const MarkdownTheme(boldStyle: bold),
         const MarkdownTheme(italicStyle: bold),
         const MarkdownTheme(strikethroughStyle: bold),

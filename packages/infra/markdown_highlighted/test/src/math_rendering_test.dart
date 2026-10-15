@@ -23,6 +23,7 @@ String _render(String data, {int? maxWidth, bool streaming = false}) {
     for (final block in visitor.visit(nodes))
       switch (block) {
         ProseBlock(:final span) ||
+        HeadingBlock(:final span) ||
         CodeBlock(:final span) ||
         MathBlock(:final span) ||
         TableBlock(:final span) => _flatten(span),

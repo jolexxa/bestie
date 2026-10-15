@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:markdown/markdown.dart' as md;
 import 'package:markdown_highlighted/src/internal/markdown_block.dart';
 import 'package:markdown_highlighted/src/internal/math_renderer.dart';
@@ -76,6 +78,9 @@ class MarkdownVisitor {
           );
         case 'hr':
           return const RuleBlock();
+        case 'h1' || 'h2' || 'h3' || 'h4' || 'h5' || 'h6':
+          final span = _trimBlockTail(visitElement(node)!);
+          return HeadingBlock(span, rule: _ruleFor(node.tag, span));
         case 'mathBlock':
           return MathBlock(
             _isPending(node)
@@ -91,6 +96,32 @@ class MarkdownVisitor {
     final span = _visitNode(node);
     if (span == null) return null;
     return ProseBlock(_trimBlockTail(span));
+  }
+
+  HeadingRule? _ruleFor(String tag, InlineSpan heading) {
+    if (tag == 'h1') {
+      return _rule(DividerStyle.bold, theme.h1RuleStyle, heading);
+    }
+    if (tag == 'h2') {
+      return _rule(DividerStyle.single, theme.h2RuleStyle, heading);
+    }
+    return null;
+  }
+
+  /// A rule as wide as the widest line of [heading], or none when [ink] is
+  /// null.
+  static HeadingRule? _rule(
+    DividerStyle style,
+    TextStyle? ink,
+    InlineSpan heading,
+  ) {
+    if (ink == null) return null;
+    final width = heading
+        .toPlainText()
+        .split('\n')
+        .map(UnicodeWidth.stringWidth)
+        .fold(0, math.max);
+    return HeadingRule(style: style, width: width, color: ink.color);
   }
 
   /// Applies [trimTrailingNewlines] to a fixpoint: block tails shed every

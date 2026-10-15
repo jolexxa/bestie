@@ -9,17 +9,21 @@ void main() {
     group(theme.name, () {
       double onPage(Color color) => color.apcaOn(theme.surfaceBase);
 
-      test('text tiers step down in order and body text reads', () {
-        final tiers = [
+      test('text brightnesses step down in order and body text reads', () {
+        final brightnesses = [
           theme.text,
           theme.textSecondary,
           theme.textMuted,
           theme.textFaint,
           theme.textDisabled,
         ].map(onPage).toList();
-        expect(tiers.first, greaterThanOrEqualTo(85));
-        for (var tier = 1; tier < tiers.length; tier++) {
-          expect(tiers[tier], lessThan(tiers[tier - 1]), reason: 'tier $tier');
+        expect(brightnesses.first, greaterThanOrEqualTo(85));
+        for (var step = 1; step < brightnesses.length; step++) {
+          expect(
+            brightnesses[step],
+            lessThan(brightnesses[step - 1]),
+            reason: 'step $step',
+          );
         }
       });
 

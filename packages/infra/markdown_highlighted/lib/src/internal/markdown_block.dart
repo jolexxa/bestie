@@ -55,3 +55,36 @@ class TableBlock extends MarkdownBlock {
   /// The composed table text.
   final InlineSpan span;
 }
+
+/// A heading, with the rule drawn beneath it when its level has one.
+class HeadingBlock extends MarkdownBlock {
+  /// Creates a heading block over [span].
+  const HeadingBlock(this.span, {this.rule});
+
+  /// The styled heading text.
+  final InlineSpan span;
+
+  /// The rule under the heading, or null when its level draws none.
+  final HeadingRule? rule;
+}
+
+/// The rule drawn on the row under a heading, as wide as the heading's text.
+/// It is paint only, so a selection across it copies nothing for it.
+class HeadingRule {
+  /// Creates a rule of [style] spanning [width] cells in [color], or in the
+  /// paragraph ink when [color] is null.
+  const HeadingRule({
+    required this.style,
+    required this.width,
+    required this.color,
+  });
+
+  /// The line the rule is drawn with.
+  final DividerStyle style;
+
+  /// The rule's width in cells, measured from the heading's text.
+  final int width;
+
+  /// The rule's ink; null inherits the paragraph ink.
+  final Color? color;
+}

@@ -24,6 +24,7 @@ List<MarkdownBlock> _renderFull(String source) =>
 
 InlineSpan? _spanOf(MarkdownBlock block) => switch (block) {
   ProseBlock(:final span) ||
+  HeadingBlock(:final span) ||
   CodeBlock(:final span) ||
   MathBlock(:final span) ||
   TableBlock(:final span) => span,

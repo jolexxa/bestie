@@ -29,9 +29,9 @@ class MessageItem extends StatelessComponent {
   Component build(BuildContext context) {
     final theme = AppTheme.of(context);
 
-    final (senderColor, messageColor, accentColor) = item.role == Role.user
-        ? (theme.success.text, theme.onBackground, theme.secondary)
-        : (theme.primary, theme.onBackground, theme.secondary);
+    final senderColor = item.role == Role.user
+        ? theme.success.text
+        : theme.primary;
 
     final children = <Component>[];
 
@@ -40,9 +40,7 @@ class MessageItem extends StatelessComponent {
     final paragraph = StringBuffer();
     void flushParagraph() {
       if (paragraph.isEmpty) return;
-      children.add(
-        _markdownRow(paragraph.toString(), theme, messageColor, accentColor),
-      );
+      children.add(_markdownRow(paragraph.toString()));
       paragraph.clear();
     }
 
@@ -73,28 +71,10 @@ class MessageItem extends StatelessComponent {
     );
   }
 
-  Component _markdownRow(
-    String text,
-    AppThemeData theme,
-    Color messageColor,
-    Color accentColor,
-  ) {
+  Component _markdownRow(String text) {
     return Row(
       children: [
-        Expanded(
-          child: MarkdownView(
-            text,
-            theme: MarkdownTheme(
-              paragraphStyle: TextStyle(color: messageColor),
-              boldStyle: TextStyle(
-                color: accentColor,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            highlightTheme: syntaxThemeFor(theme),
-            streaming: item.running,
-          ),
-        ),
+        Expanded(child: MarkdownView(text, streaming: item.running)),
       ],
     );
   }

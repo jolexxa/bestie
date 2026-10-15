@@ -44,6 +44,7 @@ InlineSpan _spanFromBlocks(List<MarkdownBlock> blocks) {
         if (index > 0) const TextSpan(text: '\n\n'),
         switch (block) {
           ProseBlock(:final span) ||
+          HeadingBlock(:final span) ||
           CodeBlock(:final span) ||
           MathBlock(:final span) ||
           TableBlock(:final span) => span,
@@ -67,6 +68,9 @@ List<MarkdownBlock> _renderToBlocks(String data, {int? maxWidth}) {
 InlineSpan _renderToSpan(String data, {int? maxWidth}) =>
     _spanFromBlocks(_renderToBlocks(data, maxWidth: maxWidth));
 
+HeadingBlock _renderToHeading(String data) =>
+    _renderToBlocks(data).single as HeadingBlock;
+
 void main() {
   group('MarkdownVisitor', () {
     test('renders paragraphs as-is', () {
@@ -75,11 +79,40 @@ void main() {
     });
 
     test('h1 renders uppercase + bold (no leading source marker)', () {
-      final span = _renderToSpan('# Hello world');
-      final text = _flatten(span);
+      final heading = _renderToHeading('# Hello world');
+      final text = _flatten(heading.span);
       expect(text, contains('HELLO WORLD'));
       // No literal source marker or sigil leaks into the rendered output.
       expect(text, isNot(contains('# ')));
+      expect(heading.span.style?.fontWeight, FontWeight.bold);
+    });
+
+    test('h1 carries a bold rule as wide as its text', () {
+      final rule = _renderToHeading('# Hello world').rule;
+      expect(rule?.style, DividerStyle.bold);
+      expect(rule?.width, 'HELLO WORLD'.length);
+      expect(rule?.color, isNull);
+    });
+
+    test('a rule measures its heading in cells, not code units', () {
+      // A wide glyph is one code point over two cells.
+      final rule = _renderToHeading('# a\u{1F600}b').rule;
+      expect(rule?.width, 4);
+    });
+
+    test('a rule spans the widest line of a multi-line heading', () {
+      final rule = _renderToHeading('ab\nabcd\n===').rule;
+      expect(rule?.width, 4);
+    });
+
+    test('headings draw no rule when the theme has none for them', () {
+      final nodes = buildMarkdownDocument().parse('# Title');
+      final visitor = MarkdownVisitor(
+        theme: const MarkdownTheme(),
+        builders: MarkdownBuilders.defaults(),
+      );
+      final heading = visitor.visit(nodes).single as HeadingBlock;
+      expect(heading.rule, isNull);
     });
 
     test('h1 uppercase preserves nested styling (bold/italic inside)', () {
@@ -89,28 +122,45 @@ void main() {
       expect(_flatten(span), contains('HELLO EMPHASIZED'));
     });
 
-    test('h2 renders bold + underline (mixed case, no leading marker)', () {
-      final span = _renderToSpan('## Section');
-      expect(_flatten(span), contains('Section'));
-      expect(_flatten(span), isNot(contains('## ')));
+    test('h2 renders bold with a single rule (no leading marker)', () {
+      final heading = _renderToHeading('## Section');
+      expect(_flatten(heading.span), 'Section');
+      expect(heading.span.style?.fontWeight, FontWeight.bold);
+      expect(heading.span.style?.decoration, isNull);
+      expect(heading.rule?.style, DividerStyle.single);
+      expect(heading.rule?.width, 'Section'.length);
     });
 
-    test('h3 renders bold (mixed case, no leading marker)', () {
-      final span = _renderToSpan('### Subsection');
-      expect(_flatten(span), contains('Subsection'));
-      expect(_flatten(span), isNot(contains('### ')));
+    test('h3 renders bold underline with no rule', () {
+      final heading = _renderToHeading('### Subsection');
+      expect(_flatten(heading.span), 'Subsection');
+      expect(heading.span.style?.fontWeight, FontWeight.bold);
+      expect(heading.span.style?.decoration, TextDecoration.underline);
+      expect(heading.rule, isNull);
     });
 
-    test('h4 renders bold italic', () {
-      final span = _renderToSpan('#### Detail');
-      expect(_flatten(span), contains('Detail'));
+    test('h4 renders bold', () {
+      final heading = _renderToHeading('#### Detail');
+      expect(_flatten(heading.span), 'Detail');
+      expect(heading.span.style?.fontWeight, FontWeight.bold);
+      expect(heading.span.style?.fontStyle, isNull);
+      expect(heading.rule, isNull);
     });
 
-    test('h5 and h6 render with italic styling', () {
-      final h5 = _renderToSpan('##### Subdetail');
-      expect(_flatten(h5), contains('Subdetail'));
-      final h6 = _renderToSpan('###### Leaf');
-      expect(_flatten(h6), contains('Leaf'));
+    test('h5 renders bold italic and h6 italic', () {
+      final h5 = _renderToHeading('##### Subdetail');
+      expect(_flatten(h5.span), 'Subdetail');
+      expect(h5.span.style?.fontWeight, FontWeight.bold);
+      expect(h5.span.style?.fontStyle, FontStyle.italic);
+      final h6 = _renderToHeading('###### Leaf');
+      expect(_flatten(h6.span), 'Leaf');
+      expect(h6.span.style?.fontWeight, isNull);
+      expect(h6.span.style?.fontStyle, FontStyle.italic);
+    });
+
+    test('a heading nested in a quote stays prose', () {
+      final block = _renderToBlocks('> # Quoted').single;
+      expect(block, isA<ProseBlock>());
     });
 
     test(

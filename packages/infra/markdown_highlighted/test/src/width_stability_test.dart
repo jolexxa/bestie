@@ -31,6 +31,7 @@ List<String> _blockTextsAt(String data, int maxWidth) {
     for (final block in visitor.visit(nodes))
       switch (block) {
         ProseBlock(:final span) ||
+        HeadingBlock(:final span) ||
         CodeBlock(:final span) ||
         MathBlock(:final span) ||
         TableBlock(:final span) => _flatten(span),

@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:bestie_config_view/src/models/credits_document.dart';
 import 'package:bestie_ui/bestie_ui.dart';
-import 'package:bestie_ui/legacy.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:intentions/intentions.dart';
 import 'package:markdown_highlighted/markdown_highlighted.dart';
@@ -19,7 +18,6 @@ class CreditsSection extends StatelessComponent {
 
   @override
   Component build(BuildContext context) {
-    final theme = AppTheme.of(context);
     final credits = RepositoryProvider.of<CreditsDocument>(context);
 
     return ScrollableListShell(
@@ -34,13 +32,7 @@ class CreditsSection extends StatelessComponent {
       ),
       itemBuilder: (context, index) => Padding(
         padding: const EdgeInsets.only(left: 2, bottom: 1),
-        child: MarkdownView(
-          credits.markdown,
-          theme: MarkdownTheme(
-            paragraphStyle: TextStyle(color: theme.onBackground),
-          ),
-          highlightTheme: syntaxThemeFor(theme),
-        ),
+        child: MarkdownView(credits.markdown),
       ),
     );
   }

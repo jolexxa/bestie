@@ -33,6 +33,31 @@ class _CaptureMath extends StatelessComponent {
   }
 }
 
+/// Captures the markdown theme visible from the child's context.
+class _CaptureMarkdown extends StatelessComponent {
+  const _CaptureMarkdown({required this.onBuild, required this.child});
+  final void Function(MarkdownTheme theme) onBuild;
+  final Component child;
+
+  @override
+  Component build(BuildContext context) {
+    onBuild(MarkdownThemeScope.of(context));
+    return child;
+  }
+}
+
+/// Captures the highlight theme visible from the child's context.
+class _CaptureHighlight extends StatelessComponent {
+  const _CaptureHighlight({required this.onBuild});
+  final void Function(HighlightTheme theme) onBuild;
+
+  @override
+  Component build(BuildContext context) {
+    onBuild(HighlightThemeScope.of(context));
+    return const SizedBox();
+  }
+}
+
 final class _Setup {
   _Setup(Directory tmp)
     : repo = ConfigRepository(
@@ -232,6 +257,69 @@ void main() {
 
       // A subscription that outlived the state would call setState on it.
       expect(captured, hasLength(builds));
+    });
+  });
+
+  test('provides the markdown and code styling of the active theme', () async {
+    final s = _Setup(tmp);
+    addTearDown(s.useCase.dispose);
+
+    await testNocterm('default prose styling', (tester) async {
+      MarkdownTheme? markdown;
+      HighlightTheme? highlight;
+      await tester.pumpComponent(
+        MultiRepositoryProvider(
+          providers: [
+            RepositoryProvider<ConfigUseCase>.value(value: s.useCase),
+            RepositoryProvider<AppConfigKeys>.value(value: s.keys),
+          ],
+          child: AppThemeProvider(
+            child: _CaptureMarkdown(
+              onBuild: (theme) => markdown = theme,
+              child: _CaptureHighlight(onBuild: (theme) => highlight = theme),
+            ),
+          ),
+        ),
+      );
+
+      expect(markdown, same(appThemeDefault.markdown));
+      expect(highlight, same(syntaxThemeFor(appThemeDefault)));
+    });
+  });
+
+  test('markdown and code styling follow a theme change', () async {
+    final s = _Setup(tmp);
+    addTearDown(s.useCase.dispose);
+
+    await testNocterm('prose follows theme', (tester) async {
+      final markdown = <MarkdownTheme>[];
+      final highlight = <HighlightTheme>[];
+      await tester.pumpComponent(
+        MultiRepositoryProvider(
+          providers: [
+            RepositoryProvider<ConfigUseCase>.value(value: s.useCase),
+            RepositoryProvider<AppConfigKeys>.value(value: s.keys),
+          ],
+          child: AppThemeProvider(
+            child: _CaptureMarkdown(
+              onBuild: markdown.add,
+              child: _CaptureHighlight(onBuild: highlight.add),
+            ),
+          ),
+        ),
+      );
+
+      s.useCase.update(
+        s.keys.themeName.global,
+        const ConfigEdit.set('Hot Cocoa'),
+      );
+      // Drain the broadcast-stream microtask, then pump one frame.
+      await Future<void>.delayed(Duration.zero);
+      await tester.pump();
+
+      final hotCocoa = appThemes['Hot Cocoa']!;
+      expect(markdown.last, same(hotCocoa.markdown));
+      expect(highlight.last, same(syntaxThemeFor(hotCocoa)));
     });
   });
 

@@ -20,6 +20,8 @@ class MarkdownTheme {
     this.h4Style,
     this.h5Style,
     this.h6Style,
+    this.h1RuleStyle,
+    this.h2RuleStyle,
     this.boldStyle,
     this.italicStyle,
     this.strikethroughStyle,
@@ -36,26 +38,25 @@ class MarkdownTheme {
   /// nocterm's `MarkdownStyleSheet.terminal()`.
   factory MarkdownTheme.terminal() {
     return const MarkdownTheme(
-      // h1: bold; visitor also uppercases. Loudest heading.
+      // Display: the visitor also uppercases it.
       h1Style: TextStyle(fontWeight: FontWeight.bold),
-      // h2: bold + underline. Strong section break.
-      h2Style: TextStyle(
+      h1RuleStyle: TextStyle(),
+      // Section.
+      h2Style: TextStyle(fontWeight: FontWeight.bold),
+      h2RuleStyle: TextStyle(),
+      // Heading.
+      h3Style: TextStyle(
         fontWeight: FontWeight.bold,
         decoration: TextDecoration.underline,
       ),
-      // h3: bold. Clean subsection marker.
-      h3Style: TextStyle(fontWeight: FontWeight.bold),
-      // h4: bold italic — less heavy than h1-h3, still structural.
-      h4Style: TextStyle(
-        fontWeight: FontWeight.bold,
-        fontStyle: FontStyle.italic,
-      ),
-      // h5: italic + underline — subtle structure marker.
+      // Subheading.
+      h4Style: TextStyle(fontWeight: FontWeight.bold),
+      // Minor.
       h5Style: TextStyle(
+        fontWeight: FontWeight.bold,
         fontStyle: FontStyle.italic,
-        decoration: TextDecoration.underline,
       ),
-      // h6: italic only — quietest leaf-level heading.
+      // Note.
       h6Style: TextStyle(fontStyle: FontStyle.italic),
       boldStyle: TextStyle(fontWeight: FontWeight.bold),
       italicStyle: TextStyle(fontStyle: FontStyle.italic),
@@ -86,6 +87,12 @@ class MarkdownTheme {
 
   /// Style applied to `###### ` headings.
   final TextStyle? h6Style;
+
+  /// Ink of the `━` rule drawn under a `# ` heading; null draws no rule.
+  final TextStyle? h1RuleStyle;
+
+  /// Ink of the `─` rule drawn under a `## ` heading; null draws no rule.
+  final TextStyle? h2RuleStyle;
 
   /// Style applied to `**bold**` / `__bold__`.
   final TextStyle? boldStyle;
@@ -130,6 +137,8 @@ class MarkdownTheme {
       h4Style: other.h4Style ?? h4Style,
       h5Style: other.h5Style ?? h5Style,
       h6Style: other.h6Style ?? h6Style,
+      h1RuleStyle: other.h1RuleStyle ?? h1RuleStyle,
+      h2RuleStyle: other.h2RuleStyle ?? h2RuleStyle,
       boldStyle: other.boldStyle ?? boldStyle,
       italicStyle: other.italicStyle ?? italicStyle,
       strikethroughStyle: other.strikethroughStyle ?? strikethroughStyle,
@@ -153,6 +162,8 @@ class MarkdownTheme {
         other.h4Style == h4Style &&
         other.h5Style == h5Style &&
         other.h6Style == h6Style &&
+        other.h1RuleStyle == h1RuleStyle &&
+        other.h2RuleStyle == h2RuleStyle &&
         other.boldStyle == boldStyle &&
         other.italicStyle == italicStyle &&
         other.strikethroughStyle == strikethroughStyle &&
@@ -173,6 +184,8 @@ class MarkdownTheme {
     h4Style,
     h5Style,
     h6Style,
+    h1RuleStyle,
+    h2RuleStyle,
     boldStyle,
     italicStyle,
     strikethroughStyle,

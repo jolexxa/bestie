@@ -61,6 +61,7 @@ export 'src/theme/ambient_effect.dart';
 export 'src/theme/app_theme.dart';
 export 'src/theme/app_theme_math.dart';
 export 'src/theme/app_theme_syntax.dart';
+export 'src/theme/app_theme_type.dart';
 export 'src/theme/app_themes.dart';
 export 'src/theme/color.dart';
 export 'src/theme/contrast.dart';

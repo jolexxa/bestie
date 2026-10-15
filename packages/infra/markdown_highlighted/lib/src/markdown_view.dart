@@ -4,7 +4,9 @@ import 'package:markdown_highlighted/src/internal/markdown_block.dart';
 import 'package:markdown_highlighted/src/markdown_builders.dart';
 import 'package:markdown_highlighted/src/markdown_visitor.dart';
 import 'package:markdown_highlighted/src/theme/highlight_theme.dart';
+import 'package:markdown_highlighted/src/theme/highlight_theme_scope.dart';
 import 'package:markdown_highlighted/src/theme/markdown_theme.dart';
+import 'package:markdown_highlighted/src/theme/markdown_theme_scope.dart';
 import 'package:markdown_highlighted/src/theme/math_theme.dart';
 import 'package:markdown_highlighted/src/theme/math_theme_scope.dart';
 import 'package:nocterm/nocterm.dart';
@@ -32,7 +34,7 @@ class MarkdownView extends StatefulComponent {
     super.key,
     this.theme,
     this.builders,
-    this.highlightTheme = HighlightTheme.dracula,
+    this.highlightTheme,
     this.mathTheme,
     this.streaming = false,
   });
@@ -43,17 +45,18 @@ class MarkdownView extends StatefulComponent {
   /// Whether [data] is still growing.
   final bool streaming;
 
-  /// Non-code element styling. When `null`, defaults to
-  /// [MarkdownTheme.terminal].
+  /// Overrides for this view on top of the enclosing [MarkdownThemeScope],
+  /// which itself layers over [MarkdownTheme.terminal].
   final MarkdownTheme? theme;
 
   /// Code block + inline code rendering hooks. When `null`, defaults to
   /// [MarkdownBuilders.defaults] (uses [highlightTheme]).
   final MarkdownBuilders? builders;
 
-  /// Default highlight theme for the auto-supplied [MarkdownBuilders.defaults]
-  /// when [builders] is null. Ignored when [builders] is non-null.
-  final HighlightTheme highlightTheme;
+  /// Highlight theme for the auto-supplied [MarkdownBuilders.defaults] when
+  /// [builders] is null; ignored when [builders] is non-null. When `null`,
+  /// taken from the enclosing [HighlightThemeScope].
+  final HighlightTheme? highlightTheme;
 
   /// Styling for display math. When `null`, taken from the enclosing
   /// [MathThemeScope] — and [MathTheme.none] where there is none, which
@@ -75,6 +78,7 @@ class _MarkdownViewState extends State<MarkdownView> {
 
   String? _lastData;
   MarkdownTheme? _lastTheme;
+  MarkdownTheme? _lastScopeTheme;
   MarkdownBuilders? _lastBuilders;
   HighlightTheme? _lastHighlightTheme;
   MathTheme? _lastMathTheme;
@@ -84,6 +88,9 @@ class _MarkdownViewState extends State<MarkdownView> {
   @override
   Component build(BuildContext context) {
     final mathTheme = component.mathTheme ?? MathThemeScope.of(context);
+    final scopeTheme = MarkdownThemeScope.of(context);
+    final highlightTheme =
+        component.highlightTheme ?? HighlightThemeScope.of(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         final maxWidth = constraints.maxWidth.isFinite
@@ -93,14 +100,17 @@ class _MarkdownViewState extends State<MarkdownView> {
         final settingsChanged =
             !_bound ||
             component.theme != _lastTheme ||
+            scopeTheme != _lastScopeTheme ||
             component.builders != _lastBuilders ||
-            component.highlightTheme != _lastHighlightTheme ||
+            highlightTheme != _lastHighlightTheme ||
             mathTheme != _lastMathTheme ||
             component.streaming != _lastStreaming ||
             maxWidth != _lastMaxWidth;
         final dataChanged = component.data != _lastData;
 
-        if (settingsChanged) _bindVisitor(mathTheme, maxWidth);
+        if (settingsChanged) {
+          _bindVisitor(scopeTheme, highlightTheme, mathTheme, maxWidth);
+        }
         if (dataChanged) {
           _lastData = component.data;
           _parse = _parser.update(component.data);
@@ -114,7 +124,8 @@ class _MarkdownViewState extends State<MarkdownView> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (final (index, block) in _blocks.indexed) ...[
-              if (index > 0) const SizedBox(height: 1),
+              if (index > 0 && _blocks[index - 1] is! HeadingBlock)
+                const SizedBox(height: 1),
               _buildBlock(block),
             ],
           ],
@@ -125,27 +136,32 @@ class _MarkdownViewState extends State<MarkdownView> {
 
   /// The visitor's settings decide every block's spans, so a change to any
   /// of them re-visits the whole document while the parse is kept.
-  void _bindVisitor(MathTheme mathTheme, int? maxWidth) {
+  void _bindVisitor(
+    MarkdownTheme scopeTheme,
+    HighlightTheme highlightTheme,
+    MathTheme mathTheme,
+    int? maxWidth,
+  ) {
     _bound = true;
     _lastTheme = component.theme;
+    _lastScopeTheme = scopeTheme;
     _lastBuilders = component.builders;
-    _lastHighlightTheme = component.highlightTheme;
+    _lastHighlightTheme = highlightTheme;
     _lastMathTheme = mathTheme;
     _lastMaxWidth = maxWidth;
     _lastStreaming = component.streaming;
 
-    final themeDefaults = MarkdownTheme.terminal();
-    _effectiveTheme = component.theme == null
-        ? themeDefaults
-        : themeDefaults.merge(component.theme!);
+    final scoped = MarkdownTheme.terminal().merge(scopeTheme);
+    final overrides = component.theme;
+    _effectiveTheme = overrides == null ? scoped : scoped.merge(overrides);
     _visitor = MarkdownVisitor(
       theme: _effectiveTheme,
       builders:
           component.builders ??
-          MarkdownBuilders.defaults(theme: component.highlightTheme),
+          MarkdownBuilders.defaults(theme: highlightTheme),
       mathTheme: mathTheme,
       maxWidth: maxWidth,
-      codeBlockBackground: component.highlightTheme.background,
+      codeBlockBackground: highlightTheme.background,
       streaming: component.streaming,
     );
   }
@@ -166,11 +182,36 @@ class _MarkdownViewState extends State<MarkdownView> {
     softWrap: softWrap,
   );
 
+  /// A heading over its rule. The rule is paint only and sits flush left,
+  /// as wide as the heading's text.
+  Component _ruled(InlineSpan span, HeadingRule rule) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _richText(span),
+      Align(
+        alignment: Alignment.topLeft,
+        child: SizedBox(
+          width: rule.width.toDouble(),
+          child: Divider(
+            style: rule.style,
+            color:
+                rule.color ??
+                _effectiveTheme.paragraphStyle?.color ??
+                Color.defaultColor,
+          ),
+        ),
+      ),
+    ],
+  );
+
   Component _buildBlock(MarkdownBlock block) {
     switch (block) {
       case ProseBlock(:final span):
       case TableBlock(:final span):
         return _richText(span);
+      case HeadingBlock(:final span, :final rule):
+        return rule == null ? _richText(span) : _ruled(span, rule);
       case CodeBlock(:final span, :final background):
         return paintBackdrop(_richText(span), background);
       case RuleBlock():

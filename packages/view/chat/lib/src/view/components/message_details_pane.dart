@@ -282,7 +282,6 @@ class _MessageDetailsPaneState extends State<MessageDetailsPane>
             theme: MarkdownTheme(
               paragraphStyle: TextStyle(color: _bodyColor(accent, theme)),
             ),
-            highlightTheme: syntaxThemeFor(theme),
             streaming: streaming,
           ),
         ),
