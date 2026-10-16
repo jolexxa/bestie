@@ -20,22 +20,25 @@ import 'package:tool_protocol/tool_protocol.dart';
 final class ShellCallIndex {
   ShellCallIndex({
     required ShellRepository repository,
-    required AgentRepository agents,
+    required AgentSession primary,
     required ConversationLayout layout,
     required ConfigKeyResolver config,
     required ShellConfigKeys configKeys,
   }) : _repository = repository,
-       _agents = agents,
+       _primary = primary,
        _layout = layout,
        _config = config,
        _configKeys = configKeys,
-       _conversation = agents.primaryConversationId {
-    _conversations = agents.primaryConversationIds.listen(_enterConversation);
+       _conversation = primary.transcript.conversationId {
+    _conversations = primary.stream
+        .map((_) => primary.transcript.conversationId)
+        .distinct()
+        .listen(_enterConversation);
     unawaited(_prewarm(_conversation));
   }
 
   final ShellRepository _repository;
-  final AgentRepository _agents;
+  final AgentSession _primary;
   final ConversationLayout _layout;
   final ConfigKeyResolver _config;
   final ShellConfigKeys _configKeys;
@@ -105,7 +108,7 @@ final class ShellCallIndex {
   /// recently used.
   Future<void> _prewarm(String conversation) async {
     final newest = [
-      for (final callId in _agents.primaryToolCallIds(toolName: bashName))
+      for (final callId in _primary.transcript.toolCallIds(toolName: bashName))
         if (!_live.value.containsKey(callId)) callId,
     ].take(_warm.capacity).toList();
     for (final callId in newest.reversed) {

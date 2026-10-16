@@ -11,7 +11,40 @@ import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tool_record_repository/tool_record_repository.dart';
 
-class _MockAgentRepository extends Mock implements AgentRepository {}
+class _MockAgentSession extends Mock implements AgentSession {}
+
+class _MockAgentTranscript extends Mock implements AgentTranscript {}
+
+const _idle = ConversationIdle(
+  timelineItems: [],
+  conversationPhase: ConversationPhase.idle,
+);
+
+/// A transcript in which one call per id in [recorded] answered with a text
+/// record, oldest first.
+Transcript _transcriptOf({List<String> recorded = const []}) => Transcript(
+  id: TranscriptId.v7(),
+  revision: 1,
+  entries: [
+    for (final callId in recorded)
+      TranscriptEntry(
+        id: TranscriptEntryId.v7(),
+        role: Role.tool,
+        blocks: [
+          TranscriptToolCallResponseBlock(
+            id: TranscriptBlockId.v7(),
+            response: ToolCallSucceeded(
+              callId: callId,
+              toolName: 'web_fetch',
+              content: 'page',
+              elapsedMs: 1,
+              contributions: const [_stored],
+            ),
+          ),
+        ],
+      ),
+  ],
+);
 
 class _MockToolRecordRepository extends Mock implements ToolRecordRepository {}
 
@@ -55,10 +88,12 @@ ToolCallResponse _response(
 void main() {
   final configKeys = ToolsConfigKeys.defaults();
 
-  late _MockAgentRepository agents;
+  late _MockAgentSession primary;
+  late _MockAgentTranscript transcript;
   late _MockToolRecordRepository records;
   late _MockConfig config;
-  late StreamController<String> conversations;
+  late StreamController<ConversationState> states;
+  late String conversation;
 
   /// What is on disk, by output path.
   late Map<String, String> onDisk;
@@ -80,18 +115,19 @@ void main() {
       invocation.positionalArguments.single as String;
 
   setUp(() {
-    agents = _MockAgentRepository();
+    primary = _MockAgentSession();
+    transcript = _MockAgentTranscript();
     records = _MockToolRecordRepository();
     config = _MockConfig();
-    conversations = StreamController<String>.broadcast();
+    states = StreamController<ConversationState>.broadcast();
+    conversation = 'conversation-1';
     onDisk = {};
     pending = {};
     reads = {};
-    when(() => agents.primaryConversationId).thenReturn('conversation-1');
-    when(
-      () => agents.primaryConversationIds,
-    ).thenAnswer((_) => conversations.stream);
-    when(agents.primaryRecordedCallIds).thenReturn(const []);
+    when(() => primary.transcript).thenReturn(transcript);
+    when(() => primary.stream).thenAnswer((_) => states.stream);
+    when(() => transcript.conversationId).thenAnswer((_) => conversation);
+    when(() => transcript.transcript).thenReturn(_transcriptOf());
     when(
       () => records.sizeOf(any()),
     ).thenAnswer((invocation) async => onDisk[pathFrom(invocation)]?.length);
@@ -107,11 +143,22 @@ void main() {
     ).thenReturn(2);
   });
 
-  tearDown(() => conversations.close());
+  tearDown(() => states.close());
+
+  /// Makes [recorded], newest first, the calls that left a record.
+  void recordedCalls(List<String> recorded) => when(
+    () => transcript.transcript,
+  ).thenReturn(_transcriptOf(recorded: recorded.reversed.toList()));
+
+  /// Moves the primary into conversation [id].
+  void enter(String id) {
+    conversation = id;
+    states.add(_idle);
+  }
 
   ToolRecordIndex indexWith() {
     final index = ToolRecordIndex(
-      agents: agents,
+      primary: primary,
       records: records,
       layout: _layout,
       config: config,
@@ -240,9 +287,7 @@ void main() {
   });
 
   test('warms the newest records of the conversation it opens in', () async {
-    when(
-      agents.primaryRecordedCallIds,
-    ).thenReturn(const ['call-3', 'call-2', 'call-1']);
+    recordedCalls(const ['call-3', 'call-2', 'call-1']);
     for (final callId in ['call-1', 'call-2', 'call-3']) {
       onDisk[pathOf('conversation-1', primaryAgentSessionId, callId)] = callId;
     }
@@ -272,11 +317,11 @@ void main() {
       onDisk[fresh] = 'fresh';
       final index = indexWith();
       await index.watch('call-1', agentId: 'sub-1').toList();
-      when(agents.primaryRecordedCallIds).thenReturn(const ['call-9']);
+      recordedCalls(const ['call-9']);
 
-      conversations.add('conversation-2');
+      enter('conversation-2');
       await settle();
-      conversations.add('conversation-2');
+      enter('conversation-2');
       await settle();
 
       expect(reads[fresh], 1);
@@ -292,9 +337,7 @@ void main() {
   );
 
   test('stops prewarming once the conversation moves on', () async {
-    when(
-      agents.primaryRecordedCallIds,
-    ).thenReturn(const ['call-2', 'call-1']);
+    recordedCalls(const ['call-2', 'call-1']);
     final first = pathOf('conversation-1', primaryAgentSessionId, 'call-1');
     final second = pathOf('conversation-1', primaryAgentSessionId, 'call-2');
     onDisk[first] = 'one';
@@ -302,9 +345,9 @@ void main() {
     pending[first] = Completer<String?>();
     indexWith();
     await settle();
-    when(agents.primaryRecordedCallIds).thenReturn(const []);
+    recordedCalls(const []);
 
-    conversations.add('conversation-2');
+    enter('conversation-2');
     await settle();
     pending[first]!.complete('one');
     await settle();

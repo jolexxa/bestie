@@ -57,5 +57,6 @@ final class JobManager {
     if (!_changes.isClosed) _changes.add(entries);
   }
 
-  String _key(JobEntry entry) => '${entry.agentId}/${entry.call.id}';
+  String _key(JobEntry entry) =>
+      '${entry.conversationId}/${entry.agentId}/${entry.call.id}';
 }

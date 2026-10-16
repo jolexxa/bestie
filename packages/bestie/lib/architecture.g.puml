@@ -329,13 +329,11 @@ package "bestie" {
   ServerDiscovery --> ServerSpawner
   SessionLeases --> ServerApi
   ShellCallCubit --> ShellCallLogic
-  ShellCallIndex --> AgentRepository
   ShellCallIndex --> ShellRepository
   ShellCallLogic --> ShellUseCase
   ShellPaneCubit --> ShellPaneLogic
   ShellRepository --> ShellHistoryStore
   ShellRepository --> ShellSessionHistory
-  ShellUseCase --> AgentRepository
   ShellUseCase --> SandboxRepository
   ShellUseCase --> ShellCallIndex
   ShellUseCase --> ShellRepository
@@ -350,7 +348,6 @@ package "bestie" {
   StatusBarLogic --> ProviderUseCase
   StatusBarLogic --> SandboxUseCase
   ToolCommandHandler --> Toolbox
-  ToolRecordIndex --> AgentRepository
   ToolRecordIndex --> ToolRecordRepository
   ToolRecordRepository --> ToolOutputStore
   ToolRouter --> JobManager
@@ -368,7 +365,6 @@ package "bestie" {
   Toolbox --> WebFetchTools
   Toolbox --> WebSearchTools
   Toolbox --> WikipediaTools
-  ToolsUseCase --> AgentRepository
   ToolsUseCase --> ToolRecordIndex
   ToolsUseCase --> ToolRecordRepository
   ToolsUseCase --> ToolRouter

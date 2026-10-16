@@ -16,22 +16,25 @@ import 'package:tool_record_repository/tool_record_repository.dart';
 @PartOf(ToolsUseCase)
 class ToolRecordIndex {
   ToolRecordIndex({
-    required AgentRepository agents,
+    required AgentSession primary,
     required ToolRecordRepository records,
     required ConversationLayout layout,
     required ConfigKeyResolver config,
     required ToolsConfigKeys configKeys,
-  }) : _agents = agents,
+  }) : _primary = primary,
        _records = records,
        _layout = layout,
        _config = config,
        _configKeys = configKeys,
-       _conversation = agents.primaryConversationId {
-    _conversations = agents.primaryConversationIds.listen(_enterConversation);
+       _conversation = primary.transcript.conversationId {
+    _conversations = primary.stream
+        .map((_) => primary.transcript.conversationId)
+        .distinct()
+        .listen(_enterConversation);
     unawaited(_prewarm(_conversation));
   }
 
-  final AgentRepository _agents;
+  final AgentSession _primary;
   final ToolRecordRepository _records;
   final ConversationLayout _layout;
   final ConfigKeyResolver _config;
@@ -78,7 +81,7 @@ class ToolRecordIndex {
   /// Reads the newest records oldest first, so the newest ends up the most
   /// recently used.
   Future<void> _prewarm(String conversation) async {
-    final newest = _agents.primaryRecordedCallIds().take(_warm.capacity);
+    final newest = _primary.transcript.recordedCallIds().take(_warm.capacity);
     for (final callId in newest.toList().reversed) {
       if (_disposed || conversation != _conversation) return;
       await _read(

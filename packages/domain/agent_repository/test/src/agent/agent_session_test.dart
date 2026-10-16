@@ -76,20 +76,28 @@ void main() {
         store: store,
       );
 
-  AgentSession live({AgentJournal? history}) => AgentSession.live(
+  AgentSession detached({AgentJournal? history}) => AgentSession(
     id: primaryAgentSessionId,
-    agent: agent,
-    options: const TurnOptions.baseline('baseline prompt'),
     compactionRatio: testCompactionRatio,
     maxOutputChars: testMaxToolCallCharacters,
     journal: history ?? journal(),
-    contextSize: 2048,
+    tools: toolOrchestrator,
+  );
+
+  void attach(AgentSession session) => session.attach(
+    agent,
+    options: const TurnOptions.baseline('baseline prompt'),
+    toolDefinitions: toolDefinitions,
     compactionPromptContentBuilder: const FixedCompactionPromptContentBuilder(
       testCompactionPromptContent,
     ),
-    tools: toolOrchestrator,
-    toolDefinitions: toolDefinitions,
   );
+
+  AgentSession live({AgentJournal? history}) {
+    final session = detached(history: history);
+    attach(session);
+    return session;
+  }
 
   const options = TurnOptions(
     systemPrompt: 'system prompt',
@@ -128,18 +136,11 @@ void main() {
     ),
   );
 
-  group('placeholder', () {
+  group('detached', () {
     late AgentSession session;
 
     setUp(() {
-      session = AgentSession.placeholder(
-        id: primaryAgentSessionId,
-        compactionRatio: testCompactionRatio,
-        maxOutputChars: testMaxToolCallCharacters,
-        journal: journal(),
-        contextSize: null,
-        tools: toolOrchestrator,
-      );
+      session = detached();
     });
 
     tearDown(() => session.dispose());
@@ -194,7 +195,127 @@ void main() {
 
     test('turn getters are inert and cancel is a no-op', () {
       expect(session.currentTurnReasoning, isEmpty);
+      expect(session.agentHandle, isNull);
       expect(session.cancel, returnsNormally);
+    });
+
+    test('detaching again is a no-op', () async {
+      await session.detach();
+
+      expect(session.canRunTurns, isFalse);
+    });
+
+    test('attaching an agent lets turns run and events flow', () async {
+      final states = <ConversationState>[];
+      final sub = session.stream.listen(states.add);
+      addTearDown(sub.cancel);
+
+      attach(session);
+      await pump();
+
+      expect(session.canRunTurns, isTrue);
+      expect(session.agentHandle, agentHandle);
+      expect(states, hasLength(1));
+      expect(await begin(session), isTrue);
+      events.add(started(transcript: handedToRun));
+      await pump();
+      expect(session.conversationPhase, ConversationPhase.turnInFlight);
+    });
+
+    test('detaching keeps the conversation and refuses turns again', () async {
+      attach(session);
+      session.addNotice('welcome');
+
+      await session.detach();
+
+      expect(session.canRunTurns, isFalse);
+      expect(session.agentHandle, isNull);
+      expect(session.state, isA<ConversationIdle>());
+      expect(
+        session.timelineItems.whereType<NoticeTimelineItem>(),
+        hasLength(1),
+      );
+      expect(
+        await session.beginTurn(message: 'hi', options: options),
+        isFalse,
+      );
+    });
+
+    test('detaching mid-turn commits the turn and stops the agent', () async {
+      attach(session);
+      await begin(session, message: 'asked');
+      events
+        ..add(started(transcript: handedToRun))
+        ..add(text('half an ans'));
+      await pump();
+
+      await session.detach();
+
+      verify(agent.cancel).called(1);
+      verify(toolOrchestrator.abortTurn).called(1);
+      expect(session.conversationPhase, ConversationPhase.idle);
+      expect(session.failure, isNull);
+      expect(rows(session).map((row) => row.text), ['asked', 'half an ans']);
+    });
+
+    test('an agent that runs after detaching is ignored', () async {
+      attach(session);
+      final run = Completer<RunResult>();
+      when(
+        () => agent.run(
+          any(),
+          config: any(named: 'config'),
+          goal: any(named: 'goal'),
+        ),
+      ).thenAnswer((_) => run.future);
+      final started = begin(session);
+      await pump();
+
+      await session.detach();
+      run.complete(
+        const RunRejected(reason: AgentRuntimeRejectionReason.busy),
+      );
+
+      expect(await started, isFalse);
+      expect(session.failure, isNull);
+    });
+
+    test('a second agent takes over after the first detaches', () async {
+      attach(session);
+      await session.detach();
+      final next = MockAgent();
+      final nextEvents = StreamController<AgentRuntimeEvent>.broadcast();
+      addTearDown(nextEvents.close);
+      when(() => next.events).thenAnswer((_) => nextEvents.stream);
+      when(() => next.handle).thenReturn(subagentHandle);
+      when(next.cancel).thenAnswer((_) async => const CancelAccepted());
+      when(
+        () => next.run(
+          any(),
+          config: any(named: 'config'),
+          goal: any(named: 'goal'),
+        ),
+      ).thenAnswer((_) async => const RunAccepted());
+
+      session.attach(
+        next,
+        options: options,
+        toolDefinitions: toolDefinitions,
+        compactionPromptContentBuilder:
+            const FixedCompactionPromptContentBuilder(
+              testCompactionPromptContent,
+            ),
+      );
+
+      expect(session.agentHandle, subagentHandle);
+      expect(await begin(session), isTrue);
+      verifyNever(
+        () => agent.run(
+          any(),
+          config: any(named: 'config'),
+          goal: any(named: 'goal'),
+        ),
+      );
     });
   });
 
@@ -1956,20 +2077,10 @@ void main() {
       ),
       fileSystem: fileSystem,
     );
-    final session = AgentSession.live(
-      id: primaryAgentSessionId,
-      agent: agent,
-      options: const TurnOptions.baseline('baseline prompt'),
-      compactionRatio: testCompactionRatio,
-      maxOutputChars: testMaxToolCallCharacters,
-      journal: AgentJournal.fromSessionData(data(const []), store: realStore),
-      contextSize: 2048,
-      compactionPromptContentBuilder: const FixedCompactionPromptContentBuilder(
-        testCompactionPromptContent,
-      ),
-      tools: toolOrchestrator,
-      toolDefinitions: toolDefinitions,
+    final session = detached(
+      history: AgentJournal.fromSessionData(data(const []), store: realStore),
     );
+    attach(session);
 
     await begin(session, message: 'what happened here');
     events

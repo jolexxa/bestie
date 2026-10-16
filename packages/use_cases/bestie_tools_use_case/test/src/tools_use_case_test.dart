@@ -13,6 +13,10 @@ import 'package:tool_record_repository/tool_record_repository.dart';
 
 class _MockAgentRepository extends Mock implements AgentRepository {}
 
+class _MockAgentSession extends Mock implements AgentSession {}
+
+class _MockAgentTranscript extends Mock implements AgentTranscript {}
+
 class _MockToolRecordRepository extends Mock implements ToolRecordRepository {}
 
 class _MockConfig extends Mock implements ConfigKeyResolver {}
@@ -44,20 +48,24 @@ void main() {
 
   late StreamController<ToolCallRequest> requests;
   late _MockAgentRepository agents;
+  late _MockAgentSession primary;
   late _MockToolRecordRepository records;
   late _MockConfig config;
 
   setUp(() {
     requests = StreamController<ToolCallRequest>();
     agents = _MockAgentRepository();
+    primary = _MockAgentSession();
     records = _MockToolRecordRepository();
     config = _MockConfig();
     when(() => agents.toolRequests).thenAnswer((_) => requests.stream);
-    when(() => agents.primaryConversationId).thenReturn('conversation-1');
-    when(
-      () => agents.primaryConversationIds,
-    ).thenAnswer((_) => const Stream.empty());
-    when(agents.primaryRecordedCallIds).thenReturn(const []);
+    final transcript = _MockAgentTranscript();
+    when(() => primary.transcript).thenReturn(transcript);
+    when(() => primary.stream).thenAnswer((_) => const Stream.empty());
+    when(() => transcript.conversationId).thenReturn('conversation-1');
+    when(() => transcript.transcript).thenReturn(
+      Transcript(id: TranscriptId.v7(), revision: 1, entries: const []),
+    );
     when(
       () => config.resolve(configKeys.inspectorHistory.global),
     ).thenReturn(8);
@@ -68,6 +76,7 @@ void main() {
   ToolsUseCase useCaseWith(List<ToolResponder> responders) {
     final useCase = ToolsUseCase(
       agents: agents,
+      primary: primary,
       records: records,
       layout: ConversationLayout(conversationsDir: '/out', path: p.posix),
       responders: responders,
@@ -190,6 +199,7 @@ void main() {
     final job = _BackgroundJob();
     final useCase = ToolsUseCase(
       agents: agents,
+      primary: primary,
       records: records,
       layout: ConversationLayout(conversationsDir: '/out', path: p.posix),
       responders: [_Responder(_search, (_) async => job)],

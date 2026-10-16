@@ -75,10 +75,9 @@ void main() {
   });
 
   group('construction', () {
-    test('starts with a placeholder primary that cannot run turns', () {
+    test('starts with a primary that has no agent to run turns', () {
       expect(repo.primary.canRunTurns, isFalse);
       expect(repo.primary.timelineItems, isEmpty);
-      expect(repo.primary.sessionContextSize, isNull);
       expect(repo.sessionFor(primaryAgentSessionId), same(repo.primary));
     });
 
@@ -88,11 +87,12 @@ void main() {
   });
 
   group('bindRuntime', () {
-    test('spawns an agent and swaps in a live session', () async {
+    test('spawns an agent and attaches it to the primary', () async {
+      final primary = repo.primary;
       await repo.bindRuntime(runtime, contextSize: 2048);
 
+      expect(repo.primary, same(primary));
       expect(repo.primary.canRunTurns, isTrue);
-      expect(repo.primary.sessionContextSize, 2048);
       verify(
         () => runtime.startPrimary(config: any(named: 'config')),
       ).called(1);
@@ -115,15 +115,27 @@ void main() {
       expect(config.reasoningMode, 'auto');
     });
 
-    test('publishes the live session on primaryStream', () async {
-      final seen = <AgentSession>[];
-      final sub = repo.primaryStream.listen(seen.add);
+    test(
+      'the primary conversation stream opens on the current state',
+      () async {
+        repo.primary.addNotice('welcome');
+
+        final first = await repo.primaryConversationStream.first;
+
+        expect(first, same(repo.primary.state));
+      },
+    );
+
+    test('the primary conversation stream follows the primary', () async {
+      final seen = <ConversationState>[];
+      final sub = repo.primaryConversationStream.listen(seen.add);
+      await pump();
 
       await repo.bindRuntime(runtime, contextSize: 2048);
       await pump();
 
-      expect(seen, isNotEmpty);
-      expect(seen.last.canRunTurns, isTrue);
+      expect(seen.length, greaterThan(1));
+      expect(seen.last, same(repo.primary.state));
       await sub.cancel();
     });
 
@@ -162,7 +174,7 @@ void main() {
       await repo.bindRuntime(runtime, contextSize: 2048);
       await repo.bindRuntime(runtime, contextSize: 2048);
 
-      expect(repo.primary.sessionContextSize, 2048);
+      expect(repo.primary.canRunTurns, isTrue);
       verify(
         () => runtime.startPrimary(config: any(named: 'config')),
       ).called(1);
@@ -212,13 +224,6 @@ void main() {
           entry: toolCallTE(callId, name: name),
         );
 
-    test('names the conversation the primary is in', () {
-      expect(
-        repo.primaryConversationId,
-        repo.primary.transcript.conversationId,
-      );
-    });
-
     test(
       'follows the conversation id as the primary moves between them',
       () async {
@@ -226,9 +231,12 @@ void main() {
           () => store.load('c-1', agentId: primaryAgentSessionId),
         ).thenAnswer((_) async => data([msgUser('old')]));
         final seen = <String>[];
-        final sub = repo.primaryConversationIds.listen(seen.add);
+        final sub = repo.primaryConversationStream
+            .map((_) => repo.primary.transcript.conversationId)
+            .distinct()
+            .listen(seen.add);
         await pump();
-        final first = repo.primaryConversationId;
+        final first = repo.primary.transcript.conversationId;
 
         // A change inside the conversation is not a move to another one.
         repo.primary.addNotice('welcome');
@@ -238,7 +246,7 @@ void main() {
         repo.clear();
         await pump();
 
-        expect(seen, [first, 'c-1', repo.primaryConversationId]);
+        expect(seen, [first, 'c-1', repo.primary.transcript.conversationId]);
         expect(seen.toSet(), hasLength(3));
         await sub.cancel();
       },
@@ -256,9 +264,10 @@ void main() {
       );
       await repo.load('c-1');
 
-      expect(repo.primaryToolCallIds(toolName: 'bash'), ['call-3', 'call-1']);
-      expect(repo.primaryToolCallIds(toolName: 'web'), ['call-2']);
-      expect(repo.primaryToolCallIds(toolName: 'none'), isEmpty);
+      final transcript = repo.primary.transcript;
+      expect(transcript.toolCallIds(toolName: 'bash'), ['call-3', 'call-1']);
+      expect(transcript.toolCallIds(toolName: 'web'), ['call-2']);
+      expect(transcript.toolCallIds(toolName: 'none'), isEmpty);
     });
 
     MessageEntry toolResponse(
@@ -312,7 +321,7 @@ void main() {
         );
         await repo.load('c-1');
 
-        expect(repo.primaryRecordedCallIds(), ['call-3', 'call-1']);
+        expect(repo.primary.transcript.recordedCallIds(), ['call-3', 'call-1']);
       },
     );
 
@@ -324,7 +333,7 @@ void main() {
       );
       await repo.load('c-1');
 
-      expect(repo.primaryRecordedCallIds(), isEmpty);
+      expect(repo.primary.transcript.recordedCallIds(), isEmpty);
     });
   });
 

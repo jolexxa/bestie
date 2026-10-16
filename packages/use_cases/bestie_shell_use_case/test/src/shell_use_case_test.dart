@@ -21,7 +21,42 @@ import 'package:tool_protocol/tool_protocol.dart';
 
 class _MockShellRepository extends Mock implements ShellRepository {}
 
-class _MockAgentRepository extends Mock implements AgentRepository {}
+class _MockAgentSession extends Mock implements AgentSession {}
+
+class _MockAgentTranscript extends Mock implements AgentTranscript {}
+
+const _idle = ConversationIdle(
+  timelineItems: [],
+  conversationPhase: ConversationPhase.idle,
+);
+
+/// A transcript in which the primary made one `bash` call per id in
+/// [bashCalls], oldest first.
+Transcript _transcriptOf({List<String> bashCalls = const []}) => Transcript(
+  id: TranscriptId.v7(),
+  revision: 1,
+  entries: [
+    for (final callId in bashCalls)
+      TranscriptEntry(
+        id: TranscriptEntryId.v7(),
+        role: Role.assistant,
+        blocks: [
+          TranscriptToolCallBlock(
+            id: TranscriptBlockId.v7(),
+            stat: BlockStat(
+              startedAt: DateTime.utc(2026),
+              endedAt: DateTime.utc(2026),
+            ),
+            toolCall: ToolCallDefault(
+              id: callId,
+              name: bashName,
+              arguments: const {},
+            ),
+          ),
+        ],
+      ),
+  ],
+);
 
 final _layout = ConversationLayout(conversationsDir: '/out', path: p.posix);
 
@@ -156,10 +191,12 @@ void main() {
 
   late _MockShellRepository repository;
   late _MockSandboxRepository sandboxes;
-  late _MockAgentRepository agents;
+  late _MockAgentSession primary;
+  late _MockAgentTranscript transcript;
 
   /// The primary's conversation as the agent repository reports it moving.
-  late StreamController<String> conversations;
+  late StreamController<ConversationState> states;
+  late String conversation;
 
   /// Where reaped shells have left their records, which is what makes a call
   /// readable once its shell is gone.
@@ -194,17 +231,16 @@ void main() {
   setUp(() {
     repository = _MockShellRepository();
     sandboxes = _MockSandboxRepository();
-    agents = _MockAgentRepository();
-    conversations = StreamController<String>.broadcast();
+    primary = _MockAgentSession();
+    transcript = _MockAgentTranscript();
+    states = StreamController<ConversationState>.broadcast();
+    conversation = 'conversation-1';
     onDisk = {};
     extentOf = (path) => onDisk.contains(path) ? stored.body.text.length : null;
-    when(() => agents.primaryConversationId).thenReturn('conversation-1');
-    when(
-      () => agents.primaryConversationIds,
-    ).thenAnswer((_) => conversations.stream);
-    when(
-      () => agents.primaryToolCallIds(toolName: any(named: 'toolName')),
-    ).thenReturn(const []);
+    when(() => primary.transcript).thenReturn(transcript);
+    when(() => primary.stream).thenAnswer((_) => states.stream);
+    when(() => transcript.conversationId).thenAnswer((_) => conversation);
+    when(() => transcript.transcript).thenReturn(_transcriptOf());
     when(() => repository.historyExtent(any())).thenAnswer(
       (invocation) async =>
           extentOf(invocation.positionalArguments.single as String),
@@ -221,7 +257,17 @@ void main() {
     ).thenAnswer((_) => const Stream.empty());
   });
 
-  tearDown(() => conversations.close());
+  tearDown(() => states.close());
+
+  /// Moves the primary into conversation [id], whose bash calls so far are
+  /// [bashCalls], newest first.
+  void enter(String id, {List<String> bashCalls = const []}) {
+    conversation = id;
+    when(
+      () => transcript.transcript,
+    ).thenReturn(_transcriptOf(bashCalls: bashCalls.reversed.toList()));
+    states.add(_idle);
+  }
 
   ShellUseCase useCaseWith({
     int scrollbackMbValue = 32,
@@ -235,7 +281,7 @@ void main() {
     ),
     configKeys: shellConfigKeys,
     sandboxes: sandboxes,
-    agents: agents,
+    primary: primary,
     layout: _layout,
   );
 
@@ -610,9 +656,9 @@ void main() {
       expect(await _replayOf(useCase, 'call-1'), _recorded);
       expect(parses(), 1);
 
-      conversations.add('conversation-2');
+      enter('conversation-2');
       await _settle();
-      conversations.add('conversation-1');
+      enter('conversation-1');
       await _settle();
 
       // Nothing warm is left of it: asking again goes back to the record.
@@ -1270,7 +1316,7 @@ void main() {
       final shell = liveShell(handover: replay);
       final useCase = useCaseWith();
       final job = await useCase.respond(_invocation());
-      conversations.add('conversation-2');
+      enter('conversation-2');
       await _settle();
 
       shell.exiting.complete(const ProcessExited(0));
@@ -1464,11 +1510,8 @@ void main() {
     test('warms the newest calls of a conversation it enters', () async {
       stubStored('kept');
       final useCase = useCaseWith();
-      when(
-        () => agents.primaryToolCallIds(toolName: bashName),
-      ).thenReturn(['call-3', 'call-1']);
 
-      conversations.add('conversation-2');
+      enter('conversation-2', bashCalls: ['call-3', 'call-1']);
       await _settle();
       await _settle();
 
@@ -1502,11 +1545,8 @@ void main() {
     test('warms no more than are kept', () async {
       stubStored('kept');
       final useCase = useCaseWith(inspectorHistoryValue: 1);
-      when(
-        () => agents.primaryToolCallIds(toolName: bashName),
-      ).thenReturn(['call-3', 'call-1']);
 
-      conversations.add('conversation-2');
+      enter('conversation-2', bashCalls: ['call-3', 'call-1']);
       await _settle();
       await _settle();
 
@@ -1530,11 +1570,8 @@ void main() {
       final shell = liveShell();
       final useCase = useCaseWith();
       await useCase.respond(_invocation());
-      when(
-        () => agents.primaryToolCallIds(toolName: bashName),
-      ).thenReturn(['call-1']);
 
-      conversations.add('conversation-2');
+      enter('conversation-2', bashCalls: ['call-1']);
       await _settle();
       await _settle();
 
@@ -1547,21 +1584,12 @@ void main() {
       () async {
         final parsing = stubParsing();
         final useCase = useCaseWith();
-        when(
-          () => agents.primaryToolCallIds(toolName: bashName),
-        ).thenReturn(['call-3']);
-        conversations.add('conversation-2');
+        enter('conversation-2', bashCalls: ['call-3']);
         await _settle();
 
-        when(
-          () => agents.primaryToolCallIds(toolName: bashName),
-        ).thenReturn(const []);
-        conversations.add('conversation-3');
+        enter('conversation-3', bashCalls: []);
         await _settle();
-        when(
-          () => agents.primaryToolCallIds(toolName: bashName),
-        ).thenReturn(['call-3']);
-        conversations.add('conversation-2');
+        enter('conversation-2', bashCalls: ['call-3']);
         await _settle();
         final late = _surfaceOf('late');
         parsing.complete(ReplayReady(late));

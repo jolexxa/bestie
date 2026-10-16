@@ -248,6 +248,34 @@ void main() {
     });
   });
 
+  test('holds the same call id of two conversations apart', () async {
+    final requests = StreamController<ToolCallRequest>();
+    final jobs = [
+      _DeferredJob()..handoff('one'),
+      _DeferredJob()..handoff('two'),
+    ];
+    var served = 0;
+    final router = ToolRouter(
+      requester: _requesterFor(requests),
+      records: _MockToolRecordIndex(),
+      responders: [_Responder((_) async => jobs[served++])],
+    );
+    addTearDown(() async {
+      await requests.close();
+      await router.dispose();
+    });
+    final first = _request();
+    final second = _request(conversationId: 'conversation-2');
+
+    requests
+      ..add(first)
+      ..add(second);
+    await first.response;
+    await second.response;
+
+    expect(router.entries, hasLength(2));
+  });
+
   test('stops the job of a call canceled from the other side', () async {
     final requests = StreamController<ToolCallRequest>();
     final job = _DeferredJob();
@@ -620,13 +648,14 @@ _MockToolRequester _requesterFor(
 
 ToolCallRequest _request({
   String id = 'call-1',
+  String conversationId = 'conversation-1',
   int maxOutputChars = defaultMaxToolCallCharacters,
 }) => ToolCallRequest(
   ToolCallDefault(id: id, name: 'search', arguments: const {}),
   definition: _definition,
-  conversationId: 'conversation-1',
+  conversationId: conversationId,
   agentId: 'agent-1',
-  outputPath: 'outputs/conversation-1/agent-1/tools/$id',
+  outputPath: 'outputs/$conversationId/agent-1/tools/$id',
   maxOutputChars: maxOutputChars,
 );
 

@@ -44,12 +44,11 @@ class AgentRepository implements ToolRequester {
        _subagentSystemPromptBuilder = subagentSystemPromptBuilder,
        _compactionPromptContentBuilder = compactionPromptContentBuilder {
     final journal = _freshPrimaryJournal();
-    _primarySession = AgentSession.placeholder(
+    _primarySession = AgentSession(
       id: primaryAgentSessionId,
       compactionRatio: _configuration.compactionRatio,
       maxOutputChars: _configuration.maxToolCallCharacters,
       journal: journal,
-      contextSize: _runtimeContextSize,
       tools: _pendingToolCallsFor(journal, _toolDefinitions),
     );
     _bindDelivery(_primarySession);
@@ -101,8 +100,7 @@ class AgentRepository implements ToolRequester {
   /// pushed in with each [bindRuntime].
   String _systemPrompt = '';
 
-  late AgentSession _primarySession;
-  final _primaryController = StreamController<AgentSession>.broadcast();
+  late final AgentSession _primarySession;
 
   /// The subagent roster, keyed by id. One entry owns everything about a
   /// subagent: its session, title, live status, and whether it was stopped.
@@ -128,58 +126,17 @@ class AgentRepository implements ToolRequester {
 
   // ── Access ────────────────────────────────────────────
 
-  /// The app's main session. Always present — a placeholder while no agent is
-  /// live (startup, model load, reload), a live session otherwise.
+  /// The app's main session. Always the same one: an agent attaches to it
+  /// while a runtime is bound and detaches when that runtime goes.
   AgentSession get primary => _primarySession;
 
-  /// Emits the primary session each time it is swapped (placeholder ⇄ live).
-  Stream<AgentSession> get primaryStream => _primaryController.stream;
-
-  /// The primary's conversation state across primary swaps, seeded with the
-  /// state current at the moment of listening.
+  /// The primary's conversation state, the current one first.
   Stream<ConversationState> get primaryConversationStream =>
       Stream<ConversationState>.multi((controller) {
-        StreamSubscription<ConversationState>? sessionSub;
-        void bind(AgentSession session) {
-          unawaited(sessionSub?.cancel());
-          sessionSub = session.stream.listen(controller.add);
-          controller.add(session.state);
-        }
-
-        bind(_primarySession);
-        final primarySub = _primaryController.stream.listen(bind);
-        controller.onCancel = () async {
-          await sessionSub?.cancel();
-          await primarySub.cancel();
-        };
+        controller.add(_primarySession.state);
+        final sub = _primarySession.stream.listen(controller.add);
+        controller.onCancel = sub.cancel;
       });
-
-  /// The conversation the primary is in right now.
-  String get primaryConversationId => _primarySession.transcript.conversationId;
-
-  /// The primary's conversation id, the current one first, then each one it
-  /// moves to.
-  Stream<String> get primaryConversationIds =>
-      primaryConversationStream.map((_) => primaryConversationId).distinct();
-
-  /// Ids of the primary's calls to [toolName] in its conversation so far,
-  /// newest first.
-  List<String> primaryToolCallIds({required String toolName}) => [
-    for (final entry in _primarySession.transcript.transcript.entries.reversed)
-      for (final block in entry.toolCallBlocks.toList().reversed)
-        if (block.toolCall.name == toolName) block.toolCall.id,
-  ];
-
-  /// Ids of the primary's calls in its conversation that left a text record,
-  /// newest first.
-  List<String> primaryRecordedCallIds() => [
-    for (final entry in _primarySession.transcript.transcript.entries.reversed)
-      for (final block in entry.toolResponseBlocks.toList().reversed)
-        if (block.response.contributions.any(_isRecord)) block.response.callId,
-  ];
-
-  static bool _isRecord(Contribution contribution) =>
-      contribution is RecordContribution;
 
   /// The session registered under [id] — the primary or any subagent.
   AgentSession? sessionFor(AgentSessionId id) =>
@@ -290,17 +247,7 @@ class AgentRepository implements ToolRequester {
     if (runtime != null) await _spawn(runtime);
   }
 
-  Future<void> _parkPrimary() => _replacePrimary(() {
-    final journal = primary.journal;
-    return AgentSession.placeholder(
-      id: primaryAgentSessionId,
-      compactionRatio: _configuration.compactionRatio,
-      maxOutputChars: _configuration.maxToolCallCharacters,
-      journal: journal,
-      contextSize: _runtimeContextSize,
-      tools: _pendingToolCallsFor(journal, _toolDefinitions),
-    );
-  });
+  Future<void> _parkPrimary() => primary.detach();
 
   /// Every saved conversation, in no particular order.
   Future<List<ConversationSummary>> conversations() =>
@@ -396,18 +343,19 @@ class AgentRepository implements ToolRequester {
       workingDirectory: primary.transcript.workingDirectory,
       store: _conversationStore,
     );
-    final session = AgentSession.live(
-      id: id,
-      agent: agent,
-      options: _subagentOptions(),
-      compactionRatio: _configuration.compactionRatio,
-      maxOutputChars: _configuration.maxToolCallCharacters,
-      journal: journal,
-      contextSize: _runtimeContextSize,
-      tools: _pendingToolCallsFor(journal, _subagentToolDefinitions),
-      toolDefinitions: _subagentToolDefinitions,
-      compactionPromptContentBuilder: _compactionPromptContentBuilder,
-    );
+    final session =
+        AgentSession(
+          id: id,
+          compactionRatio: _configuration.compactionRatio,
+          maxOutputChars: _configuration.maxToolCallCharacters,
+          journal: journal,
+          tools: _pendingToolCallsFor(journal, _subagentToolDefinitions),
+        )..attach(
+          agent,
+          options: _subagentOptions(),
+          toolDefinitions: _subagentToolDefinitions,
+          compactionPromptContentBuilder: _compactionPromptContentBuilder,
+        );
 
     final sub = _Subagent(id: id, session: session, title: label);
     _subagents[id] = sub;
@@ -625,7 +573,6 @@ class AgentRepository implements ToolRequester {
       await sub.session.dispose();
     }
     _subagents.clear();
-    await _primaryController.close();
     await _subagentsController.close();
     await _poolController.close();
     await _spendController.close();
@@ -692,42 +639,22 @@ class AgentRepository implements ToolRequester {
   bool _isStale(AgentRuntime runtime) =>
       _disposed || !identical(_runtime, runtime);
 
-  // ── Swapping ──────────────────────────────────────────
+  // ── Attaching ─────────────────────────────────────────
 
   Future<void> _spawn(AgentRuntime runtime) async {
     final result = await runtime.startPrimary(config: _spawnConfig());
     if (_isStale(runtime)) return;
     switch (result) {
       case StartPrimaryStarted(:final agent):
-        await _replacePrimary(() {
-          final journal = primary.journal;
-          return AgentSession.live(
-            id: primaryAgentSessionId,
-            agent: agent,
-            options: _primaryOptions(),
-            compactionRatio: _configuration.compactionRatio,
-            maxOutputChars: _configuration.maxToolCallCharacters,
-            journal: journal,
-            contextSize: _runtimeContextSize,
-            tools: _pendingToolCallsFor(journal, _toolDefinitions),
-            toolDefinitions: _toolDefinitions,
-            compactionPromptContentBuilder: _compactionPromptContentBuilder,
-          );
-        });
+        primary.attach(
+          agent,
+          options: _primaryOptions(),
+          toolDefinitions: _toolDefinitions,
+          compactionPromptContentBuilder: _compactionPromptContentBuilder,
+        );
       case StartPrimaryRejected(:final reason):
         Diagnostics.log('agent', 'primary agent rejected: ${reason.name}');
     }
-  }
-
-  /// Swaps the primary for what [build] makes of it.
-  Future<void> _replacePrimary(AgentSession Function() build) async {
-    final previous = _primarySession;
-    final drained = previous.dispose();
-    final next = build();
-    _primarySession = next;
-    _bindDelivery(next);
-    if (!_disposed) _primaryController.add(next);
-    await drained;
   }
 
   /// The baseline config used to mint the primary agent. `startPrimary` is

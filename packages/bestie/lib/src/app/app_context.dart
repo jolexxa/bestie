@@ -615,12 +615,13 @@ class AppContext {
       config: configUseCase,
       configKeys: parameters.shell,
       sandboxes: sandboxRepository,
-      agents: agentRepository,
+      primary: agentRepository.primary,
       layout: conversationLayout,
     );
 
     final toolsUseCase = ToolsUseCase(
       agents: agentRepository,
+      primary: agentRepository.primary,
       records: toolRecordRepository,
       layout: conversationLayout,
       responders: [

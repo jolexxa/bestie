@@ -26,14 +26,15 @@ import 'package:tool_record_repository/tool_record_repository.dart';
 @useCase
 class ToolsUseCase implements CommandContribution {
   ToolsUseCase({
-    required AgentRepository agents,
+    required ToolRequester agents,
+    required AgentSession primary,
     required ToolRecordRepository records,
     required ConversationLayout layout,
     required List<ToolResponder> responders,
     required ConfigKeyResolver config,
     required ToolsConfigKeys configKeys,
   }) : _records = ToolRecordIndex(
-         agents: agents,
+         primary: primary,
          records: records,
          layout: layout,
          config: config,

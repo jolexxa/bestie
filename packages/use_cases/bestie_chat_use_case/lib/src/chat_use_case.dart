@@ -38,8 +38,8 @@ class ChatUseCase implements ToolResponder, CommandContribution {
     _reloadsStartingSub = _providers.reloadsStarting.listen(
       _prepareForReload,
     );
-    _bindPrimary(_agents.primary);
-    _primarySub = _agents.primaryStream.listen(_bindPrimary);
+    _sessionSub = _primary.stream.listen(_conversationController.add);
+    _conversationController.add(_primary.state);
     _attachIfReady(_providers.status);
     _providerStatusSub = _providers.statusStream.listen(_onProviderStatus);
     // Pool occupancy moves while the primary sits idle, so tick the render
@@ -150,13 +150,12 @@ class ChatUseCase implements ToolResponder, CommandContribution {
   /// Shown as `~` when listing where conversations started.
   final UserPaths _paths;
   late final StreamSubscription<void> _reloadsStartingSub;
-  late final StreamSubscription<AgentSession> _primarySub;
   late final StreamSubscription<ProviderStatus> _providerStatusSub;
   late final StreamSubscription<ContextPoolSnapshot> _poolSub;
   late final StreamSubscription<List<SubagentSummary>> _subagentsSub;
   late final StreamSubscription<double> _compactionSub;
   late final StreamSubscription<int> _toolCharsSub;
-  StreamSubscription<ConversationState>? _sessionSub;
+  late final StreamSubscription<ConversationState> _sessionSub;
   StreamSubscription<ConversationState>? _viewedSub;
 
   /// The runtime whose model card the conversation already carries.
@@ -196,14 +195,6 @@ class ChatUseCase implements ToolResponder, CommandContribution {
 
   /// The session being rendered — the primary, or a selected subagent.
   AgentSession get _viewed => _agents.sessionFor(_viewedId) ?? _agents.primary;
-
-  /// (Re)bind the primary session's stream — the turn-lifecycle source. Called
-  /// on construction and each placeholder ⇄ live swap.
-  void _bindPrimary(AgentSession primary) {
-    unawaited(_sessionSub?.cancel());
-    _sessionSub = primary.stream.listen(_conversationController.add);
-    _conversationController.add(primary.state);
-  }
 
   void _onProviderStatus(ProviderStatus status) {
     _showLoading(status);
@@ -696,13 +687,12 @@ class ChatUseCase implements ToolResponder, CommandContribution {
   /// bootstrap layer and are NOT disposed here.
   Future<void> dispose() async {
     await _reloadsStartingSub.cancel();
-    await _primarySub.cancel();
     await _providerStatusSub.cancel();
     await _poolSub.cancel();
     await _subagentsSub.cancel();
     await _compactionSub.cancel();
     await _toolCharsSub.cancel();
-    await _sessionSub?.cancel();
+    await _sessionSub.cancel();
     await _viewedSub?.cancel();
     await _conversationController.close();
     await _replacementController.close();

@@ -81,7 +81,6 @@ void main() {
     late ChatConfigKeys configKeys;
     late ChatUseCase useCase;
     late StreamController<ConversationState> convController;
-    late StreamController<AgentSession> primaryController;
     late StreamController<void> reloadsStartingController;
     late StreamController<ContextPoolSnapshot> poolController;
     late StreamController<List<SubagentSummary>> subagentsController;
@@ -100,7 +99,6 @@ void main() {
       configKeys = _testConfigKeys();
       config = FakeConfigRepository();
       convController = StreamController<ConversationState>.broadcast();
-      primaryController = StreamController<AgentSession>.broadcast();
       reloadsStartingController = StreamController<void>.broadcast();
       poolController = StreamController<ContextPoolSnapshot>.broadcast();
       subagentsController = StreamController<List<SubagentSummary>>.broadcast();
@@ -112,9 +110,6 @@ void main() {
       when(
         () => agents.subagentsStream,
       ).thenAnswer((_) => subagentsController.stream);
-      when(
-        () => agents.primaryStream,
-      ).thenAnswer((_) => primaryController.stream);
       when(() => agents.poolStream).thenAnswer((_) => poolController.stream);
       when(() => agents.statsFor(any())).thenReturn(null);
       when(() => agents.clear()).thenReturn(null);
@@ -166,7 +161,6 @@ void main() {
     tearDown(() async {
       await useCase.dispose();
       await convController.close();
-      await primaryController.close();
       await reloadsStartingController.close();
       await poolController.close();
       await subagentsController.close();
@@ -210,55 +204,6 @@ void main() {
             ),
           ),
         ).called(1);
-      });
-
-      test('shows the loading card on the primary a reload swaps in', () async {
-        final placeholder = _MockAgentSession();
-        when(() => placeholder.setLiveModelStatus(any())).thenReturn(null);
-        when(() => placeholder.stream).thenAnswer((_) => const Stream.empty());
-        when(() => placeholder.state).thenReturn(_idle);
-        when(() => agents.bindRuntime(null)).thenAnswer((_) async {
-          when(() => agents.primary).thenReturn(placeholder);
-          primaryController.add(placeholder);
-        });
-        const loading = LoadingModel(
-          name: 'Qwen3 1.7B',
-          providerName: 'Bestie Server',
-          contextWindow: 40960,
-          progress: ProviderModelMeasuring(),
-        );
-
-        reloadsStartingController.add(null);
-        await pumpEventQueue();
-        statusController
-          ..add(const ProviderStatusConnecting(model: model))
-          ..add(const ProviderStatusConnecting(model: model, loading: loading))
-          ..add(
-            ProviderStatusConnecting(
-              model: model,
-              loading: LoadingModel(
-                name: loading.name,
-                providerName: loading.providerName,
-                contextWindow: loading.contextWindow,
-                progress: const ProviderModelLoading(0.62),
-              ),
-            ),
-          );
-        await pumpEventQueue();
-
-        verify(
-          () => placeholder.setLiveModelStatus(
-            const ModelSnapshot(
-              modelId: 'qwen3-8b',
-              displayName: 'Qwen3 1.7B',
-              contextSize: 40960,
-              provider: 'Bestie Server',
-              phase: ModelCardPhase.loading,
-              progress: 0.62,
-            ),
-          ),
-        ).called(1);
-        verifyNever(() => session.setLiveModelStatus(any()));
       });
 
       test('shows nothing before progress or once the model is up', () async {

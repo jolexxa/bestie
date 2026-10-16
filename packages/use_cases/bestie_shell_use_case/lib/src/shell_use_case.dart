@@ -37,12 +37,12 @@ class ShellUseCase implements ToolResponder, CommandContribution {
     required this.config,
     required this.configKeys,
     required this.sandboxes,
-    required this.agents,
+    required this.primary,
     required this.layout,
   }) {
     _calls = ShellCallIndex(
       repository: repository,
-      agents: agents,
+      primary: primary,
       layout: layout,
       config: config,
       configKeys: configKeys,
@@ -82,8 +82,8 @@ class ShellUseCase implements ToolResponder, CommandContribution {
   /// Provisions the confinement each agent command runs under.
   final SandboxRepository sandboxes;
 
-  /// Whose calls the shells answer.
-  final AgentRepository agents;
+  /// The session whose conversation's shell calls stay warm.
+  final AgentSession primary;
 
   /// Where each call's record lives.
   final ConversationLayout layout;
