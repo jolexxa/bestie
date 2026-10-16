@@ -1338,34 +1338,6 @@ void main() {
       expect(parses(), 1);
     });
 
-    test('two watchers of one record share its parse', () async {
-      final parsing = stubParsing();
-      final shell = liveShell();
-      final useCase = useCaseWith();
-      await useCase.respond(_invocation());
-      await shell.session.dispose();
-      final first = <ShellCallAttachment>[];
-      final second = <ShellCallAttachment>[];
-      final subs = [
-        useCase.watchShell('call-1', agentId: 'agent-1').listen(first.add),
-        useCase.watchShell('call-1', agentId: 'agent-1').listen(second.add),
-      ];
-      await _settle();
-      expect(first.single, isA<ShellCallReading>());
-      expect(second.single, isA<ShellCallReading>());
-
-      final replay = _surfaceOf('shared');
-      parsing.complete(ReplayReady(replay));
-      await _settle();
-
-      expect((first.last as ShellCallReplay).surface, same(replay));
-      expect((second.last as ShellCallReplay).surface, same(replay));
-      expect(parses(), 1);
-      for (final sub in subs) {
-        await sub.cancel();
-      }
-    });
-
     test('a watcher leaving mid-parse still leaves the record warm', () async {
       final parsing = stubParsing();
       final shell = liveShell();
@@ -1386,26 +1358,6 @@ void main() {
         isA<ShellCallReplay>(),
       );
       expect(parses(), 1);
-    });
-
-    test('lets go of a parse that lands after it is disposed', () async {
-      final parsing = stubParsing();
-      final shell = liveShell();
-      final useCase = useCaseWith();
-      await useCase.respond(_invocation());
-      await shell.session.dispose();
-      final sub = useCase
-          .watchShell('call-1', agentId: 'agent-1')
-          .listen((_) {});
-      await _settle();
-      await useCase.dispose();
-
-      final late = _surfaceOf('late');
-      parsing.complete(ReplayReady(late));
-      await _settle();
-
-      expect(await late.changes.isEmpty, isTrue, reason: 'it was released');
-      await sub.cancel();
     });
 
     test('says how much is on its way while it reads', () async {
@@ -1482,31 +1434,6 @@ void main() {
       expectNoParse();
     });
 
-    test('keeps only the newest once more settle than are kept', () async {
-      stubStored('kept');
-      final first = liveShell();
-      final useCase = useCaseWith(inspectorHistoryValue: 1);
-      await useCase.respond(_invocation());
-      await first.session.dispose();
-      await _replayOf(useCase, 'call-1');
-      await _settle();
-
-      final second = liveShell(id: 'shell:1');
-      await useCase.respond(_invocation(callId: 'call-2'));
-      await second.session.dispose();
-      await _replayOf(useCase, 'call-2');
-      await _settle();
-
-      expect(
-        await useCase.watchShell('call-1', agentId: 'agent-1').first,
-        isA<ShellCallReading>(),
-      );
-      expect(
-        await useCase.watchShell('call-2', agentId: 'agent-1').first,
-        isA<ShellCallReplay>(),
-      );
-    });
-
     test('warms the newest calls of a conversation it enters', () async {
       stubStored('kept');
       final useCase = useCaseWith();
@@ -1542,29 +1469,6 @@ void main() {
       );
     });
 
-    test('warms no more than are kept', () async {
-      stubStored('kept');
-      final useCase = useCaseWith(inspectorHistoryValue: 1);
-
-      enter('conversation-2', bashCalls: ['call-3', 'call-1']);
-      await _settle();
-      await _settle();
-
-      expect(parsedPaths(), [
-        _outputPath(
-          'call-3',
-          agentId: primaryAgentSessionId,
-          conversationId: 'conversation-2',
-        ),
-      ]);
-      expect(
-        await useCase
-            .watchShell('call-3', agentId: primaryAgentSessionId)
-            .first,
-        isA<ShellCallReplay>(),
-      );
-    });
-
     test('skips what is still running', () async {
       stubStored('kept');
       final shell = liveShell();
@@ -1578,33 +1482,6 @@ void main() {
       expectNoParse();
       await shell.session.dispose();
     });
-
-    test(
-      'a parse begun before the conversation moved on still lands',
-      () async {
-        final parsing = stubParsing();
-        final useCase = useCaseWith();
-        enter('conversation-2', bashCalls: ['call-3']);
-        await _settle();
-
-        enter('conversation-3', bashCalls: []);
-        await _settle();
-        enter('conversation-2', bashCalls: ['call-3']);
-        await _settle();
-        final late = _surfaceOf('late');
-        parsing.complete(ReplayReady(late));
-        await _settle();
-
-        // The record is what it is whichever visit began the read, so the one
-        // parse serves the call once it lands.
-        final seen = await useCase
-            .watchShell('call-3', agentId: primaryAgentSessionId)
-            .first;
-        expect(seen, isA<ShellCallReplay>());
-        expect((seen as ShellCallReplay).surface, same(late));
-        expect(parses(), 1);
-      },
-    );
   });
 
   group('bash_read', () {

@@ -23,6 +23,8 @@ dependencies:
     path: ../../infra/config_protocol
   config_repository:
     path: ../../domain/config_repository
+  conversation_cache:
+    path: ../../infra/conversation_cache
   conversation_layout:
     path: ../../infra/conversation_layout
   dart_mappable: ^4.3.0
@@ -35,8 +37,6 @@ dependencies:
   intentions: ^0.1.0
   isolate_worker:
     path: ../../infra/isolate_worker
-  lru_cache:
-    path: ../../infra/lru_cache
   path_plus:
     path: ../../infra/path_plus
   process_host:

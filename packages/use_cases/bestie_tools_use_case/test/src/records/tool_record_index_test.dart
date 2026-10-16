@@ -15,11 +15,6 @@ class _MockAgentSession extends Mock implements AgentSession {}
 
 class _MockAgentTranscript extends Mock implements AgentTranscript {}
 
-const _idle = ConversationIdle(
-  timelineItems: [],
-  conversationPhase: ConversationPhase.idle,
-);
-
 /// A transcript in which one call per id in [recorded] answered with a text
 /// record, oldest first.
 Transcript _transcriptOf({List<String> recorded = const []}) => Transcript(
@@ -93,7 +88,6 @@ void main() {
   late _MockToolRecordRepository records;
   late _MockConfig config;
   late StreamController<ConversationState> states;
-  late String conversation;
 
   /// What is on disk, by output path.
   late Map<String, String> onDisk;
@@ -120,13 +114,12 @@ void main() {
     records = _MockToolRecordRepository();
     config = _MockConfig();
     states = StreamController<ConversationState>.broadcast();
-    conversation = 'conversation-1';
     onDisk = {};
     pending = {};
     reads = {};
     when(() => primary.transcript).thenReturn(transcript);
     when(() => primary.stream).thenAnswer((_) => states.stream);
-    when(() => transcript.conversationId).thenAnswer((_) => conversation);
+    when(() => transcript.conversationId).thenReturn('conversation-1');
     when(() => transcript.transcript).thenReturn(_transcriptOf());
     when(
       () => records.sizeOf(any()),
@@ -149,12 +142,6 @@ void main() {
   void recordedCalls(List<String> recorded) => when(
     () => transcript.transcript,
   ).thenReturn(_transcriptOf(recorded: recorded.reversed.toList()));
-
-  /// Moves the primary into conversation [id].
-  void enter(String id) {
-    conversation = id;
-    states.add(_idle);
-  }
 
   ToolRecordIndex indexWith() {
     final index = ToolRecordIndex(
@@ -198,22 +185,6 @@ void main() {
     expect(await index.watch('call-1', agentId: 'sub-1').toList(), [
       const ToolRecordReady('hello'),
     ]);
-    expect(reads[path], 1);
-  });
-
-  test('watchers arriving together share one read', () async {
-    final path = pathOf('conversation-1', 'sub-1', 'call-1');
-    onDisk[path] = 'hello';
-    pending[path] = Completer<String?>();
-    final index = indexWith();
-
-    final first = index.watch('call-1', agentId: 'sub-1').toList();
-    final second = index.watch('call-1', agentId: 'sub-1').toList();
-    await settle();
-    pending[path]!.complete('hello');
-
-    expect((await first).last, const ToolRecordReady('hello'));
-    expect((await second).last, const ToolRecordReady('hello'));
     expect(reads[path], 1);
   });
 
@@ -267,25 +238,6 @@ void main() {
     expect(reads[path], isNull);
   });
 
-  test('keeps only the newest records warm', () async {
-    for (final callId in ['call-1', 'call-2', 'call-3']) {
-      onDisk[pathOf('conversation-1', 'sub-1', callId)] = callId;
-    }
-    final index = indexWith();
-    for (final callId in ['call-1', 'call-2', 'call-3']) {
-      await index.watch(callId, agentId: 'sub-1').toList();
-    }
-
-    expect(
-      await index.watch('call-1', agentId: 'sub-1').first,
-      const ToolRecordReading(bytes: 6),
-    );
-    expect(
-      await index.watch('call-3', agentId: 'sub-1').first,
-      const ToolRecordReady('call-3'),
-    );
-  });
-
   test('warms the newest records of the conversation it opens in', () async {
     recordedCalls(const ['call-3', 'call-2', 'call-1']);
     for (final callId in ['call-1', 'call-2', 'call-3']) {
@@ -305,72 +257,6 @@ void main() {
     expect(
       reads[pathOf('conversation-1', primaryAgentSessionId, 'call-1')],
       isNull,
-    );
-  });
-
-  test(
-    'entering a conversation lets the last one go and warms the new',
-    () async {
-      final old = pathOf('conversation-1', 'sub-1', 'call-1');
-      onDisk[old] = 'old';
-      final fresh = pathOf('conversation-2', primaryAgentSessionId, 'call-9');
-      onDisk[fresh] = 'fresh';
-      final index = indexWith();
-      await index.watch('call-1', agentId: 'sub-1').toList();
-      recordedCalls(const ['call-9']);
-
-      enter('conversation-2');
-      await settle();
-      enter('conversation-2');
-      await settle();
-
-      expect(reads[fresh], 1);
-      expect(
-        await index.watch('call-9', agentId: primaryAgentSessionId).first,
-        const ToolRecordReady('fresh'),
-      );
-      expect(
-        await index.watch('call-1', agentId: 'sub-1').first,
-        const ToolRecordNone(),
-      );
-    },
-  );
-
-  test('stops prewarming once the conversation moves on', () async {
-    recordedCalls(const ['call-2', 'call-1']);
-    final first = pathOf('conversation-1', primaryAgentSessionId, 'call-1');
-    final second = pathOf('conversation-1', primaryAgentSessionId, 'call-2');
-    onDisk[first] = 'one';
-    onDisk[second] = 'two';
-    pending[first] = Completer<String?>();
-    indexWith();
-    await settle();
-    recordedCalls(const []);
-
-    enter('conversation-2');
-    await settle();
-    pending[first]!.complete('one');
-    await settle();
-
-    expect(reads[second], isNull);
-  });
-
-  test('lets go of a read that lands after it is disposed', () async {
-    final path = pathOf('conversation-1', 'sub-1', 'call-1');
-    onDisk[path] = 'hello';
-    pending[path] = Completer<String?>();
-    final index = indexWith();
-    final seen = index.watch('call-1', agentId: 'sub-1').toList();
-    await settle();
-
-    await index.dispose();
-    pending[path]!.complete('hello');
-
-    expect((await seen).last, const ToolRecordReady('hello'));
-    pending.remove(path);
-    expect(
-      await index.watch('call-1', agentId: 'sub-1').first,
-      const ToolRecordReading(bytes: 5),
     );
   });
 

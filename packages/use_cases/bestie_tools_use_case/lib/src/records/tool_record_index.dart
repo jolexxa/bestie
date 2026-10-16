@@ -5,16 +5,16 @@ import 'package:bestie_tools_use_case/src/records/tool_record_attachment.dart';
 import 'package:bestie_tools_use_case/src/tools_config_keys.dart';
 import 'package:bestie_tools_use_case/src/tools_use_case.dart';
 import 'package:config_repository/config_repository.dart';
+import 'package:conversation_cache/conversation_cache.dart';
 import 'package:conversation_layout/conversation_layout.dart';
 import 'package:intentions/intentions.dart';
-import 'package:lru_cache/lru_cache.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tool_record_repository/tool_record_repository.dart';
 
 /// Keeps the text records of the newest settled calls warm for as long as
 /// the primary stays in its conversation, and reads the rest on demand.
 @PartOf(ToolsUseCase)
-class ToolRecordIndex {
+class ToolRecordIndex extends ConversationCache<String> {
   ToolRecordIndex({
     required AgentSession primary,
     required ToolRecordRepository records,
@@ -26,13 +26,12 @@ class ToolRecordIndex {
        _layout = layout,
        _config = config,
        _configKeys = configKeys,
-       _conversation = primary.transcript.conversationId {
-    _conversations = primary.stream
-        .map((_) => primary.transcript.conversationId)
-        .distinct()
-        .listen(_enterConversation);
-    unawaited(_prewarm(_conversation));
-  }
+       super(
+         conversation: primary.transcript.conversationId,
+         conversations: primary.stream
+             .map((_) => primary.transcript.conversationId)
+             .distinct(),
+       );
 
   final AgentSession _primary;
   final ToolRecordRepository _records;
@@ -40,59 +39,32 @@ class ToolRecordIndex {
   final ConfigKeyResolver _config;
   final ToolsConfigKeys _configKeys;
 
-  /// Settled calls' records by output path, most recently looked at last.
-  late final LruCache<String, String> _warm = LruCache(capacity: _history);
+  @override
+  int get capacity => _config.resolve(_configKeys.inspectorHistory.global);
 
-  /// Reads in flight by output path, shared by everyone asking for one.
-  final Map<String, Future<String?>> _reading = {};
+  @override
+  List<String> newestKeys() => [
+    for (final callId in _primary.transcript.recordedCallIds())
+      _layout.toolOutput(
+        conversationId: conversation,
+        agentId: primaryAgentSessionId,
+        callId: callId,
+      ),
+  ];
 
-  /// The conversation whose calls are addressable.
-  String _conversation;
-
-  late final StreamSubscription<String> _conversations;
-
-  bool _disposed = false;
-
-  /// How many settled calls to keep warm.
-  int get _history => _config.resolve(_configKeys.inspectorHistory.global);
+  @override
+  Future<String?> load(String key) => _records.textOf(key);
 
   /// Warms what [request] left on disk when [response] says it left a text
   /// record in the conversation being looked at.
   void settled(ToolCallRequest request, ToolCallResponse response) {
-    if (_disposed || request.conversationId != _conversation) return;
+    if (disposed || request.conversationId != conversation) return;
     if (!response.contributions.any(_isRecord)) return;
-    unawaited(_read(request.outputPath));
+    unawaited(fetch(request.outputPath));
   }
 
   static bool _isRecord(Contribution contribution) =>
       contribution is RecordContribution;
-
-  /// Makes [id]'s calls the addressable ones, letting the last conversation's
-  /// records go and warming as many of this one's newest as are kept.
-  void _enterConversation(String id) {
-    if (_conversation == id) return;
-    _conversation = id;
-    _warm
-      ..clear()
-      ..capacity = _history;
-    unawaited(_prewarm(id));
-  }
-
-  /// Reads the newest records oldest first, so the newest ends up the most
-  /// recently used.
-  Future<void> _prewarm(String conversation) async {
-    final newest = _primary.transcript.recordedCallIds().take(_warm.capacity);
-    for (final callId in newest.toList().reversed) {
-      if (_disposed || conversation != _conversation) return;
-      await _read(
-        _layout.toolOutput(
-          conversationId: conversation,
-          agentId: primaryAgentSessionId,
-          callId: callId,
-        ),
-      );
-    }
-  }
 
   /// What the call [callId] of [agentId] has to show of the text it left, as
   /// it is read back.
@@ -101,11 +73,11 @@ class ToolRecordIndex {
     required String agentId,
   }) async* {
     final path = _layout.toolOutput(
-      conversationId: _conversation,
+      conversationId: conversation,
       agentId: agentId,
       callId: callId,
     );
-    final warm = _warm.take(path);
+    final warm = take(path);
     if (warm != null) {
       yield ToolRecordReady(warm);
       return;
@@ -116,30 +88,9 @@ class ToolRecordIndex {
       return;
     }
     yield ToolRecordReading(bytes: bytes);
-    yield* _read(path).then(_attachmentOf).asStream();
+    yield* fetch(path).then(_attachmentOf).asStream();
   }
 
   static ToolRecordAttachment _attachmentOf(String? text) =>
       text == null ? const ToolRecordNone() : ToolRecordReady(text);
-
-  /// Reads the record at [path], once however many ask.
-  Future<String?> _read(String path) =>
-      _reading.putIfAbsent(path, () => _load(path));
-
-  Future<String?> _load(String path) async {
-    final text = await _records.textOf(path);
-    unawaited(_reading.remove(path));
-    if (text != null && !_disposed) {
-      _warm
-        ..capacity = _history
-        ..put(path, text);
-    }
-    return text;
-  }
-
-  Future<void> dispose() async {
-    _disposed = true;
-    await _conversations.cancel();
-    _warm.clear();
-  }
 }

@@ -17,13 +17,13 @@ dependencies:
     path: ../../infra/config_protocol
   config_repository:
     path: ../../domain/config_repository
+  conversation_cache:
+    path: ../../infra/conversation_cache
   conversation_layout:
     path: ../../infra/conversation_layout
   files_data_source:
     path: ../../data/files_data_source
   intentions: ^0.1.0
-  lru_cache:
-    path: ../../infra/lru_cache
   process_host:
     path: ../../infra/process_host
   rxdart: ^0.28.0
