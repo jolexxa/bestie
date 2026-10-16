@@ -19,6 +19,10 @@ class ShellCallData {
   /// only drawn here.
   RecordedShell? recorded;
 
+  /// How much of a record is being read, as it sits on disk, or null while
+  /// none is.
+  int? reading;
+
   /// What there is to draw: the live shell, else its recorded replay, else
   /// null.
   TerminalSurface? get surface => session ?? recorded;

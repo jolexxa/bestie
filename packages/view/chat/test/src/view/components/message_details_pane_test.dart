@@ -630,6 +630,28 @@ void main() {
       });
     });
 
+    test('says how much it is reading while the record is read', () async {
+      final shell = _MockShellUseCase();
+      when(
+        () => shell.shellFor('tc1', agentId: 'primary'),
+      ).thenAnswer((_) => Stream.value(const ShellCallReading(bytes: 3 << 20)));
+
+      await testNocterm('reading replay', (tester) async {
+        await tester.pumpComponent(
+          _themed(
+            MessageDetailsPane(
+              agentId: 'primary',
+              selected: _tool(name: 'bash'),
+            ),
+            shell: shell,
+          ),
+        );
+        await tester.pump();
+
+        expect(tester.terminalState, containsText('reading 3 MB from disk'));
+      });
+    });
+
     test('says when the start of a replay is only on disk', () async {
       final shell = _MockShellUseCase();
       when(

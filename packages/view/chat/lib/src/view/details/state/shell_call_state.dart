@@ -17,43 +17,49 @@ sealed class ShellCallState extends StateLogic<ShellCallState> {
 
   Transition _onPublished(AttachmentPublished input) {
     final drawn = data.surface;
-    final wasLoading = this is ShellCallPending;
+    final wasReading = data.reading;
     switch (input.attachment) {
       case ShellCallLive(:final session):
         if (identical(session, data.session)) return toSelf();
         data
           ..session = session
-          ..recorded = null;
+          ..recorded = null
+          ..reading = null;
       case ShellCallReplay(:final surface):
         data
           ..session = null
-          ..recorded = surface;
-      case ShellCallReading() || ShellCallNone():
+          ..recorded = surface
+          ..reading = null;
+      case ShellCallReading(:final bytes):
         data
           ..session = null
-          ..recorded = null;
+          ..recorded = null
+          ..reading = bytes;
+      case ShellCallNone():
+        data
+          ..session = null
+          ..recorded = null
+          ..reading = null;
     }
 
-    final loading = input.attachment is ShellCallReading;
-
-    if (identical(drawn, data.surface) && loading == wasLoading) {
+    if (identical(drawn, data.surface) && wasReading == data.reading) {
       return toSelf();
     }
 
-    return _route(loading: loading);
+    return _route();
   }
 
   /// Lands on whether there is a terminal to draw, a record on its way, or
   /// nothing — telling the view each time the answer changes.
-  Transition _route({required bool loading}) {
+  Transition _route() {
     output(const AttachmentChanged());
     if (data.surface != null) {
       return this is ShellCallAttached ? toSelf() : to<ShellCallAttached>();
     }
-    if (loading) {
+    if (data.reading != null) {
       return this is ShellCallPending ? toSelf() : to<ShellCallPending>();
     }
-    return this is ShellCallEmpty ? toSelf() : to<ShellCallEmpty>();
+    return to<ShellCallEmpty>();
   }
 }
 
@@ -65,7 +71,10 @@ final class ShellCallEmpty extends ShellCallState {}
 /// The call left a record and it is being read and parsed off the main
 /// isolate; the chrome is drawn while the contents are on their way.
 @model
-final class ShellCallPending extends ShellCallState {}
+final class ShellCallPending extends ShellCallState {
+  /// How much of the record is on its way, as it sits on disk.
+  int get bytes => data.reading!;
+}
 
 /// There is a terminal to draw, live or replayed.
 @model

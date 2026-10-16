@@ -55,8 +55,12 @@ class _ShellCallViewState extends State<ShellCallView> {
         bloc: _cubit,
         builder: (context, state) => switch (state) {
           ShellCallEmpty() => component.fallback ?? const SizedBox.shrink(),
-          ShellCallPending() => Container(
+          ShellCallPending(:final bytes) => Container(
             color: AppTheme.of(context).background,
+            child: Text(
+              'reading ${bytes.asByteSize} from disk',
+              style: TextStyle(color: AppTheme.of(context).muted),
+            ),
           ),
           ShellCallAttached(:final surface, :final replay) => Column(
             children: [

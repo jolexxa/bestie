@@ -99,6 +99,27 @@ void main() {
     await settle();
 
     expect(logic.value, isA<ShellCallPending>());
+    expect((logic.value as ShellCallPending).bytes, 12);
+  });
+
+  test('a record that grows while it is read repaints', () async {
+    logic.start();
+    attachments.add(const ShellCallReading(bytes: 12));
+    await settle();
+
+    final binding = logic.bind();
+    var changes = 0;
+    binding.onOutput<AttachmentChanged>((_) => changes++);
+
+    attachments.add(const ShellCallReading(bytes: 12));
+    await settle();
+    expect(changes, 0);
+
+    attachments.add(const ShellCallReading(bytes: 24));
+    await settle();
+    expect(changes, 1);
+    expect((logic.value as ShellCallPending).bytes, 24);
+    binding.dispose();
   });
 
   // The parse happens off-isolate in the domain; the logic simply adopts the
