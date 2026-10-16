@@ -46,4 +46,26 @@ final class FileDiff with FileDiffMappable {
   final List<DiffHunk> hunks;
   final int added;
   final int removed;
+
+  /// The change as unified-diff text, headed by [path] as it was and as it is.
+  String unified(String path) => [
+    '--- a/$path',
+    '+++ b/$path',
+    for (final hunk in hunks) ...[
+      hunk._header,
+      for (final line in hunk.lines) '${line.kind._sigil}${line.text}',
+    ],
+  ].join('\n');
+}
+
+extension on DiffHunk {
+  String get _header => '@@ -$oldStart,$oldCount +$newStart,$newCount @@';
+}
+
+extension on DiffLineKind {
+  String get _sigil => switch (this) {
+    DiffLineKind.added => '+',
+    DiffLineKind.removed => '-',
+    DiffLineKind.context => ' ',
+  };
 }

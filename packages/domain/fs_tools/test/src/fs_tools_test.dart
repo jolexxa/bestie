@@ -1,5 +1,6 @@
 import 'package:bestie_edit/bestie_edit.dart';
 import 'package:edit_data_source/edit_data_source.dart';
+import 'package:files_data_source/files_data_source.dart';
 import 'package:fs_tools/fs_tools.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:process_host/process_host.dart';
@@ -8,9 +9,33 @@ import 'package:tool_protocol/tool_protocol.dart';
 
 class _MockEditDataSource extends Mock implements EditDataSource {}
 
+class _MockFilesDataSource extends Mock implements FilesDataSource {}
+
 class _FakeSandbox implements Sandbox {}
 
-const _diff = FileDiff(hunks: [], added: 1, removed: 1);
+const _diff = FileDiff(
+  hunks: [
+    DiffHunk(
+      oldStart: 1,
+      oldCount: 1,
+      newStart: 1,
+      newCount: 1,
+      lines: [
+        DiffLine(kind: DiffLineKind.removed, text: 'old'),
+        DiffLine(kind: DiffLineKind.added, text: 'new'),
+      ],
+    ),
+  ],
+  added: 1,
+  removed: 1,
+);
+
+/// What the files data source answers for a body it filed at [storedAt].
+StoredBody _filed(String text, {String storedAt = '/store/call'}) => StoredBody(
+  head: Excerpt.lines(text, extent: LinePlace.start.advanced(text)),
+  totalChars: text.length,
+  storedAt: storedAt,
+);
 
 const _notStarted = EditProgramNotStarted(
   SpawnFailure(function: 'posix_spawnp', message: 'not found'),
@@ -25,11 +50,16 @@ void main() {
   });
 
   late _MockEditDataSource editor;
+  late _MockFilesDataSource files;
   late FsTools tools;
 
   setUp(() {
     editor = _MockEditDataSource();
-    tools = FsTools(editor: editor);
+    files = _MockFilesDataSource();
+    tools = FsTools(editor: editor, files: files);
+    when(() => files.storeProse(any(), any())).thenAnswer(
+      (invocation) async => _filed(invocation.positionalArguments[1] as String),
+    );
   });
 
   void whenEditorRuns(EditRun run) => when(
@@ -42,6 +72,7 @@ void main() {
           path: '/work/a.dart',
           oldText: 'old',
           newText: 'new',
+          storeAt: '/store/call',
           replaceAll: replaceAll,
           sandbox: sandbox,
         );
@@ -78,6 +109,32 @@ void main() {
       expect(outcome.replacements, 2);
       expect(outcome.snippet, '     1\tnew');
       expect(outcome.diff, _diff);
+      expect(outcome.body.storedAt, '/store/call');
+    });
+
+    test('files the diff as unified text where it was told to', () async {
+      whenEditorRuns(
+        const EditAnswered(
+          EditSucceeded(replacements: 1, snippet: '', diff: _diff),
+        ),
+      );
+
+      await edit();
+
+      verify(
+        () => files.storeProse(
+          '/store/call',
+          '--- a//work/a.dart\n+++ b//work/a.dart\n@@ -1,1 +1,1 @@\n-old\n+new',
+        ),
+      ).called(1);
+    });
+
+    test('files nothing when the edit did not happen', () async {
+      whenEditorRuns(const EditAnswered(EditTargetMissing()));
+
+      await edit();
+
+      verifyNever(() => files.storeProse(any(), any()));
     });
 
     test('names the file on every refusal', () async {
@@ -157,8 +214,29 @@ void main() {
     Future<CreateFileOutcome> create({Sandbox? sandbox}) => tools.createFile(
       path: '/work/new.dart',
       contents: 'void main() {}\n',
+      storeAt: '/store/call',
       sandbox: sandbox,
     );
+
+    test('files a copy of the new file where it was told to', () async {
+      whenEditorRuns(const EditAnswered(EditCreated()));
+
+      final outcome = await create() as CreateFileSucceeded;
+
+      verify(
+        () => files.storeProse('/store/call', 'void main() {}\n'),
+      ).called(1);
+      expect(outcome.body.totalLines, 1);
+      expect(outcome.body.totalChars, 15);
+    });
+
+    test('files nothing when the file was not made', () async {
+      whenEditorRuns(const EditAnswered(EditPathExists()));
+
+      await create();
+
+      verifyNever(() => files.storeProse(any(), any()));
+    });
 
     test('hands the request and sandbox down as they were given', () async {
       final sandbox = _FakeSandbox();

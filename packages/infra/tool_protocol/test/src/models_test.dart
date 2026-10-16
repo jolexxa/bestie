@@ -1,7 +1,50 @@
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
+const _hunk = DiffHunk(
+  oldStart: 10,
+  oldCount: 3,
+  newStart: 10,
+  newCount: 3,
+  lines: [
+    DiffLine(kind: DiffLineKind.context, text: 'before'),
+    DiffLine(kind: DiffLineKind.removed, text: 'old line'),
+    DiffLine(kind: DiffLineKind.added, text: 'new line'),
+    DiffLine(kind: DiffLineKind.context, text: 'after'),
+  ],
+);
+
 void main() {
+  group('FileDiff', () {
+    test('writes every hunk out as unified diff text', () {
+      const diff = FileDiff(hunks: [_hunk, _hunk], added: 2, removed: 2);
+
+      expect(
+        diff.unified('lib/a.dart'),
+        [
+          '--- a/lib/a.dart',
+          '+++ b/lib/a.dart',
+          '@@ -10,3 +10,3 @@',
+          ' before',
+          '-old line',
+          '+new line',
+          ' after',
+          '@@ -10,3 +10,3 @@',
+          ' before',
+          '-old line',
+          '+new line',
+          ' after',
+        ].join('\n'),
+      );
+    });
+
+    test('a change with no hunks is only its headers', () {
+      const diff = FileDiff(hunks: [], added: 0, removed: 0);
+
+      expect(diff.unified('a.txt'), '--- a/a.txt\n+++ b/a.txt');
+    });
+  });
+
   group('Contribution', () {
     test('carries a source url and optional title', () {
       const contribution = SourceContribution(
@@ -17,23 +60,10 @@ void main() {
     test('round-trips a diff through json under its own type', () {
       const contribution = DiffContribution(
         path: 'lib/main.dart',
-        diff: FileDiff(
-          hunks: [
-            DiffHunk(
-              oldStart: 1,
-              oldCount: 2,
-              newStart: 1,
-              newCount: 2,
-              lines: [
-                DiffLine(kind: DiffLineKind.context, text: 'a'),
-                DiffLine(kind: DiffLineKind.removed, text: 'b'),
-                DiffLine(kind: DiffLineKind.added, text: 'c'),
-              ],
-            ),
-          ],
-          added: 1,
-          removed: 1,
-        ),
+        lines: 5,
+        chars: 48,
+        added: 1,
+        removed: 1,
       );
 
       final json = contribution.toMap();
@@ -48,9 +78,8 @@ void main() {
     test('round-trips a created file through json under its own type', () {
       const contribution = CreatedFileContribution(
         path: 'lib/new.dart',
-        text: 'void main() {}\n',
         lines: 1,
-        truncated: true,
+        chars: 15,
       );
 
       final json = contribution.toMap();

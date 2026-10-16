@@ -1,6 +1,5 @@
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:intentions/intentions.dart';
-import 'package:tool_protocol/tool_protocol.dart' show FileDiff;
 
 /// How prominently a value reads. The mapping is a pure function dealing in
 /// meaning, not color — so the chat stub and this pane agree without coupling.
@@ -149,30 +148,62 @@ final class LinksSection extends DetailSection {
   final String label;
 }
 
-/// A change to the file at [path], drawn as unified-diff hunks.
+/// A text body the call [callId] left on disk, drawn by reading it back;
+/// what is known of it without reading is here.
 @model
-final class DiffSection extends DetailSection {
-  const DiffSection(this.diff, {required this.path});
+sealed class RecordSection extends DetailSection {
+  const RecordSection({required this.callId});
 
-  final FileDiff diff;
-  final String path;
+  final String callId;
 }
 
-/// The file a call made at [path], drawn as its text. [lines] counts the
-/// whole file even when [truncated] cut [text] short.
+/// The file a call made at [path], kept whole.
 @model
-final class CreatedFileSection extends DetailSection {
-  const CreatedFileSection(
-    this.text, {
+final class CreatedFileSection extends RecordSection {
+  const CreatedFileSection({
+    required super.callId,
     required this.path,
     required this.lines,
-    this.truncated = false,
+    required this.chars,
   });
 
-  final String text;
   final String path;
   final int lines;
-  final bool truncated;
+  final int chars;
+}
+
+/// A change to the file at [path], kept as a unified diff of [lines].
+@model
+final class DiffSection extends RecordSection {
+  const DiffSection({
+    required super.callId,
+    required this.path,
+    required this.lines,
+    required this.added,
+    required this.removed,
+  });
+
+  final String path;
+  final int lines;
+  final int added;
+  final int removed;
+}
+
+/// The whole of what a call answered with, where the model saw only the
+/// head of it.
+@model
+final class StoredOutputSection extends RecordSection {
+  const StoredOutputSection({
+    required super.callId,
+    required this.summary,
+    required this.lines,
+    required this.chars,
+  });
+
+  /// The one line that stands for the body, or empty when none does.
+  final String summary;
+  final int lines;
+  final int chars;
 }
 
 /// Everything the details pane draws for one selected timeline item.

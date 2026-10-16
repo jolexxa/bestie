@@ -24,7 +24,7 @@ const int defaultToolCacheChars = 1 << 15;
 
 /// Reads, writes, and pages files.
 @dataSource
-final class FilesDataSource {
+class FilesDataSource {
   FilesDataSource({
     required FileSystem fileSystem,
     String workingDirectory = '.',

@@ -1,3 +1,4 @@
+import 'package:files_data_source/files_data_source.dart';
 import 'package:intentions/intentions.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
@@ -9,7 +10,8 @@ sealed class EditFileOutcome {
   final String path;
 }
 
-/// The file was rewritten with [replacements] made.
+/// The file was rewritten with [replacements] made, and [body] is the diff
+/// as it was filed for the user.
 @model
 final class EditFileSucceeded extends EditFileOutcome {
   const EditFileSucceeded(
@@ -17,6 +19,7 @@ final class EditFileSucceeded extends EditFileOutcome {
     required this.replacements,
     required this.snippet,
     required this.diff,
+    required this.body,
   });
 
   final int replacements;
@@ -25,6 +28,8 @@ final class EditFileSucceeded extends EditFileOutcome {
   final String snippet;
 
   final FileDiff diff;
+
+  final StoredBody body;
 }
 
 /// The text to find was not in the file.

@@ -15,9 +15,6 @@ import 'package:web_fetch_tools/web_fetch_tools.dart';
 import 'package:web_search_tools/web_search_tools.dart';
 import 'package:wikipedia_tools/wikipedia_tools.dart';
 
-/// Lines of a created file kept for the user to see; the count stays whole.
-const createdFileLineCap = 2000;
-
 /// Runs one tool call and renders its outcome.
 @PartOf(UtilityToolsUseCase)
 final class ToolCommandHandler {
@@ -70,13 +67,20 @@ final class ToolCommandHandler {
     final outcome = await _toolbox.fsTools.createFile(
       path: path,
       contents: contents,
+      storeAt: invocation.outputPath,
       sandbox: request.sandbox,
     );
 
     return switch (outcome) {
-      CreateFileSucceeded(:final path) => JobSucceeded(
-        'Created $path (${_lines(_lineCount(contents))}).',
-        contributions: [_createdFile(path, contents)],
+      CreateFileSucceeded(:final path, :final body) => JobSucceeded(
+        'Created $path (${_lines(body.totalLines)}).',
+        contributions: [
+          CreatedFileContribution(
+            path: path,
+            lines: body.totalLines,
+            chars: body.totalChars,
+          ),
+        ],
       ),
       CreateFilePathExists(:final path) => JobFailed(
         'File already exists: $path. Change it with the edit tool.',
@@ -89,25 +93,6 @@ final class ToolCommandHandler {
       ),
     };
   }
-
-  /// The new file as the user will see it: the whole of it up to
-  /// [createdFileLineCap] lines, counted in full either way.
-  CreatedFileContribution _createdFile(String path, String contents) {
-    final lines = _lineCount(contents);
-    final truncated = lines > createdFileLineCap;
-    return CreatedFileContribution(
-      path: path,
-      text: truncated
-          ? contents.split('\n').take(createdFileLineCap).join('\n')
-          : contents,
-      lines: lines,
-      truncated: truncated,
-    );
-  }
-
-  int _lineCount(String text) => text.isEmpty
-      ? 0
-      : '\n'.allMatches(text).length + (text.endsWith('\n') ? 0 : 1);
 
   String _lines(int count) => count == 1 ? '1 line' : '$count lines';
 
@@ -124,14 +109,23 @@ final class ToolCommandHandler {
       path: path,
       oldText: oldText,
       newText: _string(invocation, 'new_string') ?? '',
+      storeAt: invocation.outputPath,
       replaceAll: invocation.arguments['replace_all'] as bool? ?? false,
       sandbox: request.sandbox,
     );
 
     return switch (outcome) {
-      EditFileSucceeded(:final path, :final diff) => JobSucceeded(
+      EditFileSucceeded(:final path, :final diff, :final body) => JobSucceeded(
         _editTold(outcome, invocation.maxOutputChars),
-        contributions: [DiffContribution(path: path, diff: diff)],
+        contributions: [
+          DiffContribution(
+            path: path,
+            lines: body.totalLines,
+            chars: body.totalChars,
+            added: diff.added,
+            removed: diff.removed,
+          ),
+        ],
       ),
       EditFileTargetMissing(:final path) => JobFailed(
         'old_string was not found in $path. Read the file again and copy '
@@ -207,8 +201,9 @@ final class ToolCommandHandler {
     );
 
     return switch (outcome) {
-      WebSearchSucceeded() => JobSucceeded(
-        _pointed(outcome.body, '${outcome.results} results', invocation),
+      WebSearchSucceeded(:final body, :final results) => JobSucceeded(
+        _pointed(body, '$results results', invocation),
+        contributions: [_stored(body, '$results results')],
       ),
       WebSearchFoundNothing(:final query) => JobSucceeded(
         'No results found for "$query".',
@@ -232,8 +227,9 @@ final class ToolCommandHandler {
     );
 
     return switch (outcome) {
-      NewsSearchSucceeded() => JobSucceeded(
-        _pointed(outcome.body, '${outcome.results} articles', invocation),
+      NewsSearchSucceeded(:final body, :final results) => JobSucceeded(
+        _pointed(body, '$results articles', invocation),
+        contributions: [_stored(body, '$results articles')],
       ),
       NewsSearchFoundNothing(:final query) => JobSucceeded(
         'No news found for "$query".',
@@ -251,9 +247,12 @@ final class ToolCommandHandler {
     );
 
     return switch (outcome) {
-      WebFetchSucceeded(:final title) => JobSucceeded(
-        _pointed(outcome.body, title ?? '', invocation),
-        contributions: [SourceContribution(url: url, title: title)],
+      WebFetchSucceeded(:final title, :final body) => JobSucceeded(
+        _pointed(body, title ?? '', invocation),
+        contributions: [
+          _stored(body, title ?? ''),
+          SourceContribution(url: url, title: title),
+        ],
       ),
       WebFetchUrlInvalid(:final url) => JobFailed('Invalid URL: $url.'),
       WebFetchFoundNoContent(:final url) => JobFailed(
@@ -276,9 +275,10 @@ final class ToolCommandHandler {
     );
 
     return switch (outcome) {
-      WikipediaSearchSucceeded() => JobSucceeded(
-        _pointed(outcome.body, '${outcome.topics} topics', invocation),
+      WikipediaSearchSucceeded(:final body, :final topics) => JobSucceeded(
+        _pointed(body, '$topics topics', invocation),
         contributions: [
+          _stored(body, '$topics topics'),
           for (final source in outcome.sources)
             SourceContribution(url: source.url, title: source.title),
         ],
@@ -304,9 +304,10 @@ final class ToolCommandHandler {
     );
 
     return switch (outcome) {
-      ArxivSearchSucceeded() => JobSucceeded(
-        _pointed(outcome.body, '${outcome.papers} papers', invocation),
+      ArxivSearchSucceeded(:final body, :final papers) => JobSucceeded(
+        _pointed(body, '$papers papers', invocation),
         contributions: [
+          _stored(body, '$papers papers'),
           for (final source in outcome.sources)
             SourceContribution(url: source.url, title: source.title),
         ],
@@ -351,6 +352,14 @@ final class ToolCommandHandler {
       if (!shown.isWhole) rest,
     ].join('\n\n');
   });
+
+  /// The whole of [stored] as the user may see it, under [summary].
+  StoredOutputContribution _stored(StoredBody stored, String summary) =>
+      StoredOutputContribution(
+        summary: summary,
+        lines: stored.totalLines,
+        chars: stored.totalChars,
+      );
 
   String? _string(ToolCallInvocation invocation, String name) =>
       invocation.arguments[name] as String?;

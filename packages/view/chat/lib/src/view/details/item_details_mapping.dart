@@ -13,7 +13,8 @@ import 'package:tool_protocol/tool_protocol.dart'
         ExitUnreported,
         ExitedWithCode,
         KilledBySignal,
-        SourceContribution;
+        SourceContribution,
+        StoredOutputContribution;
 
 /// Builds the details view of a timeline item. Pure — no theme, repositories,
 /// or clock — through fixed slots, so a new kind of row inherits the layout.
@@ -168,6 +169,7 @@ ItemDetails _toolCallDraft(
 ItemDetails _tool(ToolActivityTimelineItem item, ActivityBadge? badge) {
   final result = item.result;
   final contributions = result?.contributions ?? const [];
+  final callId = item.toolCall.id;
   return ItemDetails(
     title: item.toolCall.name,
     accent: badge?.accent ?? DetailAccent.normal,
@@ -176,7 +178,7 @@ ItemDetails _tool(ToolActivityTimelineItem item, ActivityBadge? badge) {
     subtitle: switch (result) {
       ToolCallCanceled() => 'Interrupted',
       ToolCallFailed() => 'Failed',
-      ToolCallSucceeded() => _changeSummary(result),
+      ToolCallSucceeded() => _changeSummary(contributions, callId),
       null => null,
     },
     measurements: [
@@ -199,17 +201,16 @@ ItemDetails _tool(ToolActivityTimelineItem item, ActivityBadge? badge) {
           modelText,
           label: 'Interrupted',
         ),
-        ToolCallSucceeded(:final modelText) => TextSection(
-          modelText,
-          label: 'Output',
-        ),
+        ToolCallSucceeded(:final modelText) =>
+          _stored(contributions, callId) ??
+              TextSection(modelText, label: 'Output'),
         null => null,
       },
-      ..._created(contributions),
-      ..._diffs(contributions),
+      ..._created(contributions, callId),
+      ..._diffs(contributions, callId),
       ?_sources(contributions),
     ],
-    shellCallId: _shellCallId(item.toolCall.name, item.toolCall.id),
+    shellCallId: _shellCallId(item.toolCall.name, callId),
     properties: [?_arguments(item.toolCall.arguments)],
   );
 }
@@ -382,31 +383,57 @@ LinksSection? _sources(List<Contribution> contributions) {
   return links.isEmpty ? null : LinksSection(links);
 }
 
-/// Every file the call made, each as its text.
-List<CreatedFileSection> _created(List<Contribution> contributions) => [
+/// Every file the call made, each read back from its record.
+List<CreatedFileSection> _created(
+  List<Contribution> contributions,
+  String callId,
+) => [
   for (final contribution in contributions)
     if (contribution is CreatedFileContribution)
       CreatedFileSection(
-        contribution.text,
+        callId: callId,
         path: contribution.path,
         lines: contribution.lines,
-        truncated: contribution.truncated,
+        chars: contribution.chars,
       ),
 ];
 
-/// Every file the call changed, each as its own diff.
-List<DiffSection> _diffs(List<Contribution> contributions) => [
+/// Every file the call changed, each as its own diff read back from its
+/// record.
+List<DiffSection> _diffs(List<Contribution> contributions, String callId) => [
   for (final contribution in contributions)
     if (contribution is DiffContribution)
-      DiffSection(contribution.diff, path: contribution.path),
+      DiffSection(
+        callId: callId,
+        path: contribution.path,
+        lines: contribution.lines,
+        added: contribution.added,
+        removed: contribution.removed,
+      ),
 ];
+
+/// The whole of the call's answer, standing in for the head the model saw,
+/// or null when the model saw all of it.
+StoredOutputSection? _stored(List<Contribution> contributions, String callId) {
+  for (final contribution in contributions) {
+    if (contribution is StoredOutputContribution) {
+      return StoredOutputSection(
+        callId: callId,
+        summary: contribution.summary,
+        lines: contribution.lines,
+        chars: contribution.chars,
+      );
+    }
+  }
+  return null;
+}
 
 /// What a call that changed files did to them, or nothing for one that did
 /// not.
-String? _changeSummary(ToolCallSucceeded result) {
+String? _changeSummary(List<Contribution> contributions, String callId) {
   final summaries = [
-    ..._created(result.contributions).map(createdSummary),
-    ..._diffs(result.contributions).map(diffSummary),
+    ..._created(contributions, callId).map(createdSummary),
+    ..._diffs(contributions, callId).map(diffSummary),
   ];
   return summaries.isEmpty ? null : summaries.join(', ');
 }

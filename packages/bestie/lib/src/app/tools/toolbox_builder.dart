@@ -80,6 +80,7 @@ Toolbox buildToolbox(ToolWorkerConfig config) {
           environment: Platform.environment,
         ),
       ),
+      files: files,
     ),
     webSearchTools: WebSearchTools(
       search: MetasearchClient(client: webClient),

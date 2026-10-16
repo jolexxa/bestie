@@ -6,6 +6,7 @@ import 'package:bestie_chat_view/src/view/components/message_details_pane.dart';
 import 'package:bestie_chat_view/src/view/details/item_details.dart'
     show DetailsTab, DetailsView;
 import 'package:bestie_shell_use_case/bestie_shell_use_case.dart';
+import 'package:bestie_tools_use_case/bestie_tools_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:mocktail/mocktail.dart';
@@ -19,13 +20,10 @@ import 'package:tool_protocol/tool_protocol.dart'
         Contribution,
         CreatedFileContribution,
         DiffContribution,
-        DiffHunk,
-        DiffLine,
-        DiffLineKind,
         ExitContribution,
         ExitedWithCode,
-        FileDiff,
         SourceContribution,
+        StoredOutputContribution,
         ToolCallCanceled,
         ToolCallDefault,
         ToolCallFailed,
@@ -33,6 +31,8 @@ import 'package:tool_protocol/tool_protocol.dart'
         ToolCallSucceeded;
 
 class _MockShellUseCase extends Mock implements ShellUseCase {}
+
+class _MockToolsUseCase extends Mock implements ToolsUseCase {}
 
 class _MockSurface extends Mock implements TerminalSurface {}
 
@@ -48,14 +48,32 @@ ShellUseCase _noShells() {
   return shell;
 }
 
-Component _themed(Component child, {ShellUseCase? shell}) =>
-    RepositoryProvider<ShellUseCase>.value(
-      value: shell ?? _noShells(),
-      child: AppTheme(
-        data: appThemeDefault,
-        child: TuiTheme(data: appThemeDefault.tui, child: child),
-      ),
-    );
+/// A tools feature that left no text record for any call.
+ToolsUseCase _noRecords() => _records(const ToolRecordNone());
+
+/// A tools feature answering every record watch with [attachment].
+ToolsUseCase _records(ToolRecordAttachment attachment) {
+  final tools = _MockToolsUseCase();
+  when(
+    () => tools.watchRecord(any(), agentId: any(named: 'agentId')),
+  ).thenAnswer((_) => Stream.value(attachment));
+  return tools;
+}
+
+Component _themed(
+  Component child, {
+  ShellUseCase? shell,
+  ToolsUseCase? tools,
+}) => RepositoryProvider<ShellUseCase>.value(
+  value: shell ?? _noShells(),
+  child: RepositoryProvider<ToolsUseCase>.value(
+    value: tools ?? _noRecords(),
+    child: AppTheme(
+      data: appThemeDefault,
+      child: TuiTheme(data: appThemeDefault.tui, child: child),
+    ),
+  ),
+);
 
 /// Presses, moves, and releases the left button, which is what a user
 /// selecting a run of text does.
@@ -793,23 +811,10 @@ void main() {
       await testNocterm('tool diff', (tester) async {
         const change = DiffContribution(
           path: 'lib/a.dart',
-          diff: FileDiff(
-            hunks: [
-              DiffHunk(
-                oldStart: 3,
-                oldCount: 2,
-                newStart: 3,
-                newCount: 2,
-                lines: [
-                  DiffLine(kind: DiffLineKind.context, text: 'keep'),
-                  DiffLine(kind: DiffLineKind.removed, text: 'cow'),
-                  DiffLine(kind: DiffLineKind.added, text: 'bull'),
-                ],
-              ),
-            ],
-            added: 1,
-            removed: 1,
-          ),
+          lines: 5,
+          chars: 60,
+          added: 1,
+          removed: 1,
         );
         await tester.pumpComponent(
           _themed(
@@ -817,8 +822,15 @@ void main() {
               agentId: 'primary',
               selected: _tool(contributions: const [change]),
             ),
+            tools: _records(
+              const ToolRecordReady(
+                '--- a/lib/a.dart\n+++ b/lib/a.dart\n'
+                '@@ -3,2 +3,2 @@\n keep\n-cow\n+bull',
+              ),
+            ),
           ),
         );
+        await tester.pump();
 
         expect(tester.terminalState, containsText('lib/a.dart  +1 −1'));
         expect(tester.terminalState, containsText('@@ -3,2 +3,2 @@'));
@@ -828,13 +840,86 @@ void main() {
       });
     });
 
-    test('draws a created file as code under its summary', () async {
+    test('draws a created file as code once it is read', () async {
       await testNocterm('tool created file', (tester) async {
         const created = CreatedFileContribution(
           path: 'lib/new.dart',
-          text: 'void main() {\n  print(1);\n}\n',
           lines: 3,
-          truncated: true,
+          chars: 30,
+        );
+        await tester.pumpComponent(
+          _themed(
+            MessageDetailsPane(
+              agentId: 'primary',
+              selected: _tool(contributions: const [created]),
+            ),
+            tools: _records(
+              const ToolRecordReady('void main() {\n  print(1);\n}\n'),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(tester.terminalState, containsText('lib/new.dart  +3'));
+        expect(tester.terminalState, containsText('1 void main() {'));
+        expect(tester.terminalState, containsText('2   print(1);'));
+      });
+    });
+
+    test('lets a stored body stand in for the output', () async {
+      await testNocterm('tool stored body', (tester) async {
+        const stored = StoredOutputContribution(
+          summary: '2 results',
+          lines: 2,
+          chars: 16,
+        );
+        await tester.pumpComponent(
+          _themed(
+            MessageDetailsPane(
+              agentId: 'primary',
+              selected: _tool(contributions: const [stored]),
+            ),
+            tools: _records(const ToolRecordReady('Cows are kind.\n\nBulls.')),
+          ),
+        );
+        await tester.pump();
+
+        expect(tester.terminalState, containsText('2 results'));
+        expect(tester.terminalState, containsText('Cows are kind.'));
+        expect(tester.terminalState, containsText('Bulls.'));
+        expect(tester.terminalState, isNot(containsText('Output')));
+      });
+    });
+
+    test('says a record is being read before it draws it', () async {
+      await testNocterm('tool record reading', (tester) async {
+        const created = CreatedFileContribution(
+          path: 'lib/new.dart',
+          lines: 3,
+          chars: 30,
+        );
+        await tester.pumpComponent(
+          _themed(
+            MessageDetailsPane(
+              agentId: 'primary',
+              selected: _tool(contributions: const [created]),
+            ),
+            tools: _records(const ToolRecordReading(bytes: 2048)),
+          ),
+        );
+        await tester.pump();
+
+        expect(tester.terminalState, containsText('lib/new.dart  +3'));
+        expect(tester.terminalState, containsText('from disk'));
+      });
+    });
+
+    test('says so when a record is gone', () async {
+      await testNocterm('tool record gone', (tester) async {
+        const created = CreatedFileContribution(
+          path: 'lib/new.dart',
+          lines: 3,
+          chars: 30,
         );
         await tester.pumpComponent(
           _themed(
@@ -844,11 +929,9 @@ void main() {
             ),
           ),
         );
+        await tester.pump();
 
-        expect(tester.terminalState, containsText('lib/new.dart  +3'));
-        expect(tester.terminalState, containsText('1 void main() {'));
-        expect(tester.terminalState, containsText('2   print(1);'));
-        expect(tester.terminalState, containsText('[file truncated]'));
+        expect(tester.terminalState, containsText('no record on disk'));
       });
     });
 

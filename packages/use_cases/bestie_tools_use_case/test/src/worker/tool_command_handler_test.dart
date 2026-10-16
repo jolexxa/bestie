@@ -257,10 +257,14 @@ void main() {
         () => fsTools.createFile(
           path: any(named: 'path'),
           contents: any(named: 'contents'),
+          storeAt: any(named: 'storeAt'),
           sandbox: any(named: 'sandbox'),
         ),
       ).thenAnswer((_) async => outcome);
     }
+
+    CreateFileSucceeded made(String path, String contents) =>
+        CreateFileSucceeded(path, body: _body(head: contents));
 
     Future<JobOutcome> call({
       Map<String, Object?> arguments = const {
@@ -272,57 +276,49 @@ void main() {
       _request('create', arguments: arguments, sandbox: sandbox),
     );
 
-    test('reports the file and carries its text for the user', () async {
-      answerWith(const CreateFileSucceeded('lib/a.dart'));
+    test('reports the file and carries its measures for the user', () async {
+      answerWith(made('lib/a.dart', 'one\ntwo\n'));
 
       final outcome = await call() as JobSucceeded;
 
       expect(outcome.content, 'Created lib/a.dart (2 lines).');
       expect(outcome.contributions, [
-        const CreatedFileContribution(
-          path: 'lib/a.dart',
-          text: 'one\ntwo\n',
-          lines: 2,
-        ),
+        const CreatedFileContribution(path: 'lib/a.dart', lines: 2, chars: 8),
       ]);
     });
 
     test('counts lines whether or not the file ends in a newline', () async {
-      answerWith(const CreateFileSucceeded('a'));
-
+      answerWith(made('a', 'x'));
       expect(
         await _content(call(arguments: const {'path': 'a', 'contents': 'x'})),
         'Created a (1 line).',
       );
+
+      answerWith(made('a', ''));
       expect(
         await _content(call(arguments: const {'path': 'a', 'contents': ''})),
         'Created a (0 lines).',
       );
     });
 
-    test(
-      'keeps the head of a long file for the user, counting it all',
-      () async {
-        answerWith(const CreateFileSucceeded('big.txt'));
-        final contents = List.generate(2500, (at) => 'line $at').join('\n');
+    test('carries a long file as its count alone, never its text', () async {
+      final contents = List.generate(2500, (at) => 'line $at').join('\n');
+      answerWith(made('big.txt', contents));
 
-        final outcome = await call(
-          arguments: {'path': 'big.txt', 'contents': contents},
-        );
+      final outcome = await call(
+        arguments: {'path': 'big.txt', 'contents': contents},
+      );
 
-        final created =
-            (outcome as JobSucceeded).contributions.single
-                as CreatedFileContribution;
-        expect(created.lines, 2500);
-        expect(created.truncated, isTrue);
-        expect(created.text.split('\n'), hasLength(createdFileLineCap));
-        expect(created.text, endsWith('line 1999'));
-        expect(outcome.content, 'Created big.txt (2500 lines).');
-      },
-    );
+      final created =
+          (outcome as JobSucceeded).contributions.single
+              as CreatedFileContribution;
+      expect(created.lines, 2500);
+      expect(created.chars, contents.length);
+      expect(outcome.content, 'Created big.txt (2500 lines).');
+    });
 
-    test('passes the arguments and the confinement down', () async {
-      answerWith(const CreateFileSucceeded('lib/a.dart'));
+    test('passes the arguments, the confinement and the record down', () async {
+      answerWith(made('lib/a.dart', 'one\ntwo\n'));
       final sandbox = _FakeSandbox();
 
       await call(sandbox: sandbox);
@@ -331,6 +327,7 @@ void main() {
         () => fsTools.createFile(
           path: 'lib/a.dart',
           contents: 'one\ntwo\n',
+          storeAt: 'output',
           sandbox: sandbox,
         ),
       ).called(1);
@@ -374,7 +371,7 @@ void main() {
     );
 
     test('requires a path and contents, empty contents included', () async {
-      answerWith(const CreateFileSucceeded('a'));
+      answerWith(made('a', ''));
 
       expect(
         await _message(call(arguments: const {'contents': 'x'})),
@@ -390,6 +387,7 @@ void main() {
         () => fsTools.createFile(
           path: 'a',
           contents: '',
+          storeAt: any(named: 'storeAt'),
           sandbox: any(named: 'sandbox'),
         ),
       ).called(1);
@@ -422,6 +420,7 @@ void main() {
 
   group('edit', () {
     const diff = FileDiff(hunks: [], added: 1, removed: 1);
+    final body = _body(head: '--- a/a.dart\n+++ b/a.dart\n-cow\n+bull');
 
     void answerWith(EditFileOutcome outcome) {
       when(
@@ -429,6 +428,7 @@ void main() {
           path: any(named: 'path'),
           oldText: any(named: 'oldText'),
           newText: any(named: 'newText'),
+          storeAt: any(named: 'storeAt'),
           replaceAll: any(named: 'replaceAll'),
           sandbox: any(named: 'sandbox'),
         ),
@@ -456,11 +456,12 @@ void main() {
       'reports the replacement, shows the region, and carries the diff',
       () async {
         answerWith(
-          const EditFileSucceeded(
+          EditFileSucceeded(
             'a.dart',
             replacements: 1,
             snippet: '     1\tbull',
             diff: diff,
+            body: body,
           ),
         );
 
@@ -471,18 +472,25 @@ void main() {
           'Replaced 1 occurrence in a.dart.\n\n     1\tbull',
         );
         expect(outcome.contributions, [
-          const DiffContribution(path: 'a.dart', diff: diff),
+          DiffContribution(
+            path: 'a.dart',
+            lines: 4,
+            chars: body.totalChars,
+            added: 1,
+            removed: 1,
+          ),
         ]);
       },
     );
 
     test('counts more than one replacement', () async {
       answerWith(
-        const EditFileSucceeded(
+        EditFileSucceeded(
           'a.dart',
           replacements: 3,
           snippet: 'x',
           diff: diff,
+          body: body,
         ),
       );
 
@@ -496,6 +504,7 @@ void main() {
           replacements: 1,
           snippet: List.generate(400, (at) => 'line $at').join('\n'),
           diff: diff,
+          body: body,
         ),
       );
 
@@ -525,6 +534,7 @@ void main() {
           path: 'a.dart',
           oldText: 'cow',
           newText: 'bull',
+          storeAt: 'output',
           replaceAll: true,
           sandbox: sandbox,
         ),
@@ -541,6 +551,7 @@ void main() {
           path: 'a.dart',
           oldText: 'cow',
           newText: 'bull',
+          storeAt: any(named: 'storeAt'),
           replaceAll: captureAny(named: 'replaceAll'),
           sandbox: captureAny(named: 'sandbox'),
         ),
@@ -580,6 +591,7 @@ void main() {
           path: any(named: 'path'),
           oldText: any(named: 'oldText'),
           newText: any(named: 'newText'),
+          storeAt: any(named: 'storeAt'),
           replaceAll: any(named: 'replaceAll'),
           sandbox: any(named: 'sandbox'),
         ),
@@ -657,6 +669,27 @@ void main() {
       expect(content, contains('900 chars total, 20 lines'));
     });
 
+    test('carries the whole set for the user', () async {
+      answerWith(
+        WebSearchSucceeded(
+          query: 'cows',
+          body: _body(head: '1. Cows', totalChars: 900, totalLines: 20),
+          results: 5,
+        ),
+      );
+
+      final outcome = await call() as JobSucceeded;
+
+      expect(
+        outcome.contributions.whereType<StoredOutputContribution>().single,
+        const StoredOutputContribution(
+          summary: '5 results',
+          lines: 20,
+          chars: 900,
+        ),
+      );
+    });
+
     test('says so when nothing matched', () async {
       answerWith(const WebSearchFoundNothing(query: 'cows'));
 
@@ -718,6 +751,27 @@ void main() {
       );
 
       expect(await _content(call()), startsWith('3 articles'));
+    });
+
+    test('carries the whole set for the user', () async {
+      answerWith(
+        NewsSearchSucceeded(
+          query: 'cows',
+          body: _body(head: '1. Cows in the news'),
+          results: 3,
+        ),
+      );
+
+      final outcome = await call() as JobSucceeded;
+
+      expect(
+        outcome.contributions.whereType<StoredOutputContribution>().single,
+        const StoredOutputContribution(
+          summary: '3 articles',
+          lines: 1,
+          chars: 19,
+        ),
+      );
     });
 
     test('says so when nothing matched', () async {
@@ -787,6 +841,15 @@ void main() {
 
       final outcome = await call() as JobSucceeded;
 
+      expect(
+        outcome.contributions.whereType<StoredOutputContribution>().single,
+        const StoredOutputContribution(
+          summary: 'All About Cows',
+          lines: 90,
+          chars: 5000,
+        ),
+      );
+
       expect(outcome.content, startsWith('All About Cows'));
       expect(outcome.content, contains('5000 chars total'));
       expect(
@@ -844,6 +907,15 @@ void main() {
       );
 
       final outcome = await call() as JobSucceeded;
+
+      expect(
+        outcome.contributions.whereType<StoredOutputContribution>().single,
+        const StoredOutputContribution(
+          summary: '2 topics',
+          lines: 1,
+          chars: 9,
+        ),
+      );
 
       expect(
         outcome.content,
@@ -906,6 +978,15 @@ void main() {
       );
 
       final outcome = await call() as JobSucceeded;
+
+      expect(
+        outcome.contributions.whereType<StoredOutputContribution>().single,
+        const StoredOutputContribution(
+          summary: '1 papers',
+          lines: 1,
+          chars: 10,
+        ),
+      );
 
       expect(
         outcome.content,

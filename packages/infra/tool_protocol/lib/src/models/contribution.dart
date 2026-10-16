@@ -1,6 +1,5 @@
 import 'package:dart_mappable/dart_mappable.dart';
 import 'package:tool_protocol/src/models/exit_status.dart';
-import 'package:tool_protocol/src/models/file_diff.dart';
 
 part 'contribution.mapper.dart';
 
@@ -25,40 +24,6 @@ final class SourceContribution extends Contribution
   String get type => 'source';
 }
 
-/// The change a call made to the file at [path].
-@MappableClass(discriminatorValue: 'diff')
-final class DiffContribution extends Contribution
-    with DiffContributionMappable {
-  const DiffContribution({required this.path, required this.diff});
-
-  final String path;
-  final FileDiff diff;
-
-  @override
-  String get type => 'diff';
-}
-
-/// The file a call brought into being at [path]. [lines] counts the whole
-/// file even when [truncated] dropped the tail of [text].
-@MappableClass(discriminatorValue: 'created')
-final class CreatedFileContribution extends Contribution
-    with CreatedFileContributionMappable {
-  const CreatedFileContribution({
-    required this.path,
-    required this.text,
-    required this.lines,
-    this.truncated = false,
-  });
-
-  final String path;
-  final String text;
-  final int lines;
-  final bool truncated;
-
-  @override
-  String get type => 'created';
-}
-
 /// The call's output path holds a text body; these are its measures.
 @MappableClass()
 sealed class RecordContribution extends Contribution
@@ -67,6 +32,46 @@ sealed class RecordContribution extends Contribution
 
   final int lines;
   final int chars;
+}
+
+/// The change a call made to the file at [path], kept as unified-diff text.
+@MappableClass(discriminatorValue: 'diff')
+final class DiffContribution extends RecordContribution
+    with DiffContributionMappable {
+  const DiffContribution({
+    required this.path,
+    required super.lines,
+    required super.chars,
+    required this.added,
+    required this.removed,
+  });
+
+  final String path;
+
+  /// Lines of the file the change put in.
+  final int added;
+
+  /// Lines of the file the change took out.
+  final int removed;
+
+  @override
+  String get type => 'diff';
+}
+
+/// The file a call brought into being at [path], kept whole.
+@MappableClass(discriminatorValue: 'created')
+final class CreatedFileContribution extends RecordContribution
+    with CreatedFileContributionMappable {
+  const CreatedFileContribution({
+    required this.path,
+    required super.lines,
+    required super.chars,
+  });
+
+  final String path;
+
+  @override
+  String get type => 'created';
 }
 
 /// The whole of what a call answered with, kept where the model saw only

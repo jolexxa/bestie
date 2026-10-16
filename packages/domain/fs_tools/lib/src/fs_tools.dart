@@ -1,25 +1,33 @@
 import 'package:bestie_edit/bestie_edit.dart';
 import 'package:edit_data_source/edit_data_source.dart';
+import 'package:files_data_source/files_data_source.dart';
 import 'package:fs_tools/src/create_file_outcome.dart';
 import 'package:fs_tools/src/edit_file_outcome.dart';
 import 'package:intentions/intentions.dart';
 import 'package:process_host/process_host.dart';
 
 /// The filesystem tools a model may call: making a file and editing one in
-/// place. Reading, listing and searching are shell commands.
+/// place. Reading, listing and searching are shell commands. What each call
+/// changes is filed for the user: the new file whole, the edit as a diff.
 @repository
 class FsTools {
-  const FsTools({required EditDataSource editor}) : _editor = editor;
+  const FsTools({
+    required EditDataSource editor,
+    required FilesDataSource files,
+  }) : _editor = editor,
+       _files = files;
 
   final EditDataSource _editor;
+  final FilesDataSource _files;
 
   /// Replaces [oldText] with [newText] in the file at [path]. [oldText] must
   /// occur exactly once unless [replaceAll]. The edit runs under [sandbox]
-  /// when one is given.
+  /// when one is given, and the diff it made is filed at [storeAt].
   Future<EditFileOutcome> editFile({
     required String path,
     required String oldText,
     required String newText,
+    required String storeAt,
     bool replaceAll = false,
     Sandbox? sandbox,
   }) async {
@@ -33,7 +41,7 @@ class FsTools {
       sandbox: sandbox,
     );
     return switch (run) {
-      EditAnswered(:final reply) => _editOutcomeOf(path, reply),
+      EditAnswered(:final reply) => _editOutcomeOf(path, reply, storeAt),
       EditNotAnswered() => EditFileEditorFailed(
         path,
         reason: _failureReason(run),
@@ -42,10 +50,12 @@ class FsTools {
   }
 
   /// Makes a new file at [path] holding [contents], parents included. The
-  /// write runs under [sandbox] when one is given.
+  /// write runs under [sandbox] when one is given, and a copy of [contents]
+  /// is filed at [storeAt].
   Future<CreateFileOutcome> createFile({
     required String path,
     required String contents,
+    required String storeAt,
     Sandbox? sandbox,
   }) async {
     final run = await _editor.edit(
@@ -53,7 +63,12 @@ class FsTools {
       sandbox: sandbox,
     );
     return switch (run) {
-      EditAnswered(:final reply) => _createOutcomeOf(path, reply),
+      EditAnswered(:final reply) => _createOutcomeOf(
+        path,
+        reply,
+        contents,
+        storeAt,
+      ),
       EditNotAnswered() => CreateFileEditorFailed(
         path,
         reason: _failureReason(run),
@@ -61,43 +76,54 @@ class FsTools {
     };
   }
 
-  EditFileOutcome _editOutcomeOf(String path, EditReply reply) =>
-      switch (reply) {
-        EditSucceeded(:final replacements, :final snippet, :final diff) =>
-          EditFileSucceeded(
-            path,
-            replacements: replacements,
-            snippet: snippet,
-            diff: diff,
-          ),
-        EditTargetMissing() => EditFileTargetMissing(path),
-        EditAmbiguous(:final occurrences) => EditFileAmbiguous(
-          path,
-          occurrences: occurrences,
-        ),
-        EditNoChange() => EditFileNoChange(path),
-        EditPathMissing() => EditFilePathMissing(path),
-        EditIsDirectory() => EditFileIsDirectory(path),
-        EditDenied() => EditFileDenied(path),
-        EditNotText() => EditFileNotText(path),
-        EditCreated() || EditPathExists() => EditFileEditorFailed(
-          path,
-          reason: _outOfTurn,
-        ),
-      };
+  Future<EditFileOutcome> _editOutcomeOf(
+    String path,
+    EditReply reply,
+    String storeAt,
+  ) async => switch (reply) {
+    EditSucceeded(:final replacements, :final snippet, :final diff) =>
+      EditFileSucceeded(
+        path,
+        replacements: replacements,
+        snippet: snippet,
+        diff: diff,
+        body: await _files.storeProse(storeAt, diff.unified(path)),
+      ),
+    EditTargetMissing() => EditFileTargetMissing(path),
+    EditAmbiguous(:final occurrences) => EditFileAmbiguous(
+      path,
+      occurrences: occurrences,
+    ),
+    EditNoChange() => EditFileNoChange(path),
+    EditPathMissing() => EditFilePathMissing(path),
+    EditIsDirectory() => EditFileIsDirectory(path),
+    EditDenied() => EditFileDenied(path),
+    EditNotText() => EditFileNotText(path),
+    EditCreated() || EditPathExists() => EditFileEditorFailed(
+      path,
+      reason: _outOfTurn,
+    ),
+  };
 
-  CreateFileOutcome _createOutcomeOf(String path, EditReply reply) =>
-      switch (reply) {
-        EditCreated() => CreateFileSucceeded(path),
-        EditPathExists() || EditIsDirectory() => CreateFilePathExists(path),
-        EditDenied() => CreateFileDenied(path),
-        EditSucceeded() ||
-        EditTargetMissing() ||
-        EditAmbiguous() ||
-        EditNoChange() ||
-        EditPathMissing() ||
-        EditNotText() => CreateFileEditorFailed(path, reason: _outOfTurn),
-      };
+  Future<CreateFileOutcome> _createOutcomeOf(
+    String path,
+    EditReply reply,
+    String contents,
+    String storeAt,
+  ) async => switch (reply) {
+    EditCreated() => CreateFileSucceeded(
+      path,
+      body: await _files.storeProse(storeAt, contents),
+    ),
+    EditPathExists() || EditIsDirectory() => CreateFilePathExists(path),
+    EditDenied() => CreateFileDenied(path),
+    EditSucceeded() ||
+    EditTargetMissing() ||
+    EditAmbiguous() ||
+    EditNoChange() ||
+    EditPathMissing() ||
+    EditNotText() => CreateFileEditorFailed(path, reason: _outOfTurn),
+  };
 
   /// Why a run that never produced a reply came to nothing.
   String _failureReason(EditNotAnswered run) => switch (run) {

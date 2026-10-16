@@ -7,6 +7,7 @@ import 'package:bestie_chat_view/src/view/details/detail_section_rule.dart';
 import 'package:bestie_chat_view/src/view/details/item_details.dart';
 import 'package:bestie_chat_view/src/view/details/item_details_mapping.dart';
 import 'package:bestie_chat_view/src/view/details/shell_call_view.dart';
+import 'package:bestie_chat_view/src/view/details/tool_record_view.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:bestie_ui/legacy.dart';
 import 'package:blocterm/blocterm.dart';
@@ -305,21 +306,43 @@ class _MessageDetailsPaneState extends State<MessageDetailsPane>
     final CreatedFileSection created => _block([
       DetailSectionRule(createdSummary(created)),
       _railed(
-        CodeView(
-          created.text,
-          language: inferLanguageFromPath(created.path),
+        _record(
+          created,
+          (text) =>
+              CodeView(text, language: inferLanguageFromPath(created.path)),
         ),
       ),
-      if (created.truncated)
-        _railed(
-          Text('[file truncated]', style: TextStyle(color: theme.muted)),
-        ),
     ]),
     final DiffSection diff => _block([
       DetailSectionRule(diffSummary(diff)),
-      _railed(DiffView(unifiedDiff(diff))),
+      _railed(_record(diff, DiffView.new)),
+    ]),
+    final StoredOutputSection stored => _block([
+      DetailSectionRule(stored.summary.isEmpty ? 'Output' : stored.summary),
+      _railed(
+        _record(
+          stored,
+          (text) => MarkdownView(
+            text,
+            theme: MarkdownTheme(
+              paragraphStyle: TextStyle(color: theme.muted),
+            ),
+          ),
+        ),
+      ),
     ]),
   };
+
+  /// The record behind [section], read back and drawn through [render].
+  Component _record(
+    RecordSection section,
+    Component Function(String text) render,
+  ) => ToolRecordView(
+    key: ValueKey(section.callId),
+    toolCallId: section.callId,
+    agentId: component.agentId,
+    render: render,
+  );
 }
 
 String _provenanceLabel(Provenance provenance) => switch (provenance) {

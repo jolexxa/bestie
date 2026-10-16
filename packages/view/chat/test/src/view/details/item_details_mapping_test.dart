@@ -9,16 +9,13 @@ import 'package:tool_protocol/tool_protocol.dart'
     show
         CreatedFileContribution,
         DiffContribution,
-        DiffHunk,
-        DiffLine,
-        DiffLineKind,
         ExitContribution,
         ExitStatus,
         ExitUnreported,
         ExitedWithCode,
-        FileDiff,
         KilledBySignal,
         SourceContribution,
+        StoredOutputContribution,
         ToolCallCanceled,
         ToolCallDefault,
         ToolCallFailed,
@@ -53,6 +50,10 @@ List<String> _exitDisplays(ExitStatus status) => [
   ).asItemDetails.measurements)
     measurement.displayAt(_t0),
 ];
+
+/// One line added to the file at [path], as the worker reports it.
+DiffContribution _change(String path) =>
+    DiffContribution(path: path, lines: 5, chars: 48, added: 1, removed: 0);
 
 /// The sections of type [T] across both tabs.
 List<T> _sections<T extends DetailSection>(ItemDetails details) => [
@@ -498,31 +499,12 @@ void main() {
     });
 
     test('show each changed file as a diff after the live body', () {
-      const change = FileDiff(
-        hunks: [
-          DiffHunk(
-            oldStart: 1,
-            oldCount: 1,
-            newStart: 1,
-            newCount: 2,
-            lines: [
-              DiffLine(kind: DiffLineKind.context, text: 'a'),
-              DiffLine(kind: DiffLineKind.added, text: 'b'),
-            ],
-          ),
-        ],
-        added: 1,
-        removed: 0,
-      );
       final details = _tool(
-        result: const ToolCallSucceeded(
+        result: ToolCallSucceeded(
           callId: 'tc1',
           toolName: 'edit',
           content: 'Replaced 1 occurrence',
-          contributions: [
-            DiffContribution(path: 'lib/a.dart', diff: change),
-            DiffContribution(path: 'lib/b.dart', diff: change),
-          ],
+          contributions: [_change('lib/a.dart'), _change('lib/b.dart')],
         ),
       ).asItemDetails;
 
@@ -531,7 +513,10 @@ void main() {
         'lib/a.dart',
         'lib/b.dart',
       ]);
-      expect(diffs.first.diff, change);
+      expect(diffs.first.callId, 'tc1');
+      expect(diffs.first.lines, 5);
+      expect(diffs.first.added, 1);
+      expect(diffs.first.removed, 0);
       expect(
         details.content.indexWhere((s) => s is DiffSection),
         greaterThan(details.content.indexWhere((s) => s is TextSection)),
@@ -539,30 +524,28 @@ void main() {
       expect(details.subtitle, 'lib/a.dart  +1 −0, lib/b.dart  +1 −0');
     });
 
-    test('show each created file as its text before any diff', () {
-      const change = FileDiff(hunks: [], added: 1, removed: 0);
+    test('show each created file by its measures before any diff', () {
       final details = _tool(
-        result: const ToolCallSucceeded(
+        result: ToolCallSucceeded(
           callId: 'tc1',
           toolName: 'create',
           content: 'Created lib/new.dart (2 lines).',
           contributions: [
-            DiffContribution(path: 'lib/a.dart', diff: change),
-            CreatedFileContribution(
+            _change('lib/a.dart'),
+            const CreatedFileContribution(
               path: 'lib/new.dart',
-              text: 'a\nb\n',
               lines: 2,
-              truncated: true,
+              chars: 4,
             ),
           ],
         ),
       ).asItemDetails;
 
       final created = _sections<CreatedFileSection>(details).single;
+      expect(created.callId, 'tc1');
       expect(created.path, 'lib/new.dart');
-      expect(created.text, 'a\nb\n');
       expect(created.lines, 2);
-      expect(created.truncated, isTrue);
+      expect(created.chars, 4);
       expect(
         details.content.indexWhere((s) => s is CreatedFileSection),
         greaterThan(details.content.indexWhere((s) => s is TextSection)),
@@ -572,6 +555,49 @@ void main() {
         greaterThan(details.content.indexWhere((s) => s is CreatedFileSection)),
       );
       expect(details.subtitle, 'lib/new.dart  +2, lib/a.dart  +1 −0');
+    });
+
+    test('let a stored body stand in for the output the model saw', () {
+      final details = _tool(
+        result: const ToolCallSucceeded(
+          callId: 'tc1',
+          toolName: 'web_fetch',
+          content: 'All About Cows\n\nCows are',
+          contributions: [
+            StoredOutputContribution(
+              summary: 'All About Cows',
+              lines: 90,
+              chars: 5000,
+            ),
+            SourceContribution(url: 'https://cows.example'),
+          ],
+        ),
+      ).asItemDetails;
+
+      final stored = _sections<StoredOutputSection>(details).single;
+      expect(stored.callId, 'tc1');
+      expect(stored.summary, 'All About Cows');
+      expect(stored.lines, 90);
+      expect(stored.chars, 5000);
+      expect(details.content.first, same(stored));
+      expect(_sections<TextSection>(details), isEmpty);
+      expect(_sections<LinksSection>(details), hasLength(1));
+    });
+
+    test('a stored body never hides what a failed call said', () {
+      final details = _tool(
+        result: const ToolCallFailed(
+          callId: 'tc1',
+          toolName: 'web_fetch',
+          message: 'boom',
+          contributions: [
+            StoredOutputContribution(summary: 'partial', lines: 1, chars: 7),
+          ],
+        ),
+      ).asItemDetails;
+
+      expect(_sections<StoredOutputSection>(details), isEmpty);
+      expect(_sections<TextSection>(details).single.label, 'Error');
     });
 
     test('show the exit code on the meta line', () {
@@ -634,13 +660,12 @@ void main() {
     });
 
     test('still list the files a failed call changed', () {
-      const change = FileDiff(hunks: [], added: 1, removed: 0);
       final details = _tool(
-        result: const ToolCallFailed(
+        result: ToolCallFailed(
           callId: 'tc1',
           toolName: 'edit',
           message: 'boom',
-          contributions: [DiffContribution(path: 'lib/a.dart', diff: change)],
+          contributions: [_change('lib/a.dart')],
         ),
       ).asItemDetails;
 

@@ -183,6 +183,11 @@ package "bestie" {
   class SystemInfoDataSource << dataSource >>
   class TerminalEnvironmentDataSource << dataSource >>
   class ToolOutputStore << dataSource >>
+  package "ToolRecordCubit" as _ToolRecordCubit {
+    class ToolRecordCubit << viewModel >>
+    class ToolRecordLogic << viewModel >>
+    ToolRecordCubit +-- ToolRecordLogic
+  }
   class ToolRecordRepository << repository >>
   package "ToolsUseCase" as _ToolsUseCase {
     class ToolsUseCase << useCase >>
@@ -263,6 +268,7 @@ package "bestie" {
   FireworksUseCase --> ConfigRepository
   FireworksUseCase --> FireworksRepository
   FsTools --> EditDataSource
+  FsTools --> FilesDataSource
   InstalledPane --> LocalModelsOperations
   InteractiveTerminalView --> ShellPaneCubit
   LedgerWriter --> DownloadLedgerStore
@@ -348,7 +354,9 @@ package "bestie" {
   StatusBarLogic --> ProviderUseCase
   StatusBarLogic --> SandboxUseCase
   ToolCommandHandler --> Toolbox
+  ToolRecordCubit --> ToolRecordLogic
   ToolRecordIndex --> ToolRecordRepository
+  ToolRecordLogic --> ToolsUseCase
   ToolRecordRepository --> ToolOutputStore
   ToolRouter --> JobManager
   ToolRouter --> JobReporter

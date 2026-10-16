@@ -16,8 +16,6 @@ class ContributionMapper extends ClassMapperBase<Contribution> {
     if (_instance == null) {
       MapperContainer.globals.use(_instance = ContributionMapper._());
       SourceContributionMapper.ensureInitialized();
-      DiffContributionMapper.ensureInitialized();
-      CreatedFileContributionMapper.ensureInitialized();
       RecordContributionMapper.ensureInitialized();
       ExitContributionMapper.ensureInitialized();
     }
@@ -209,323 +207,6 @@ class _SourceContributionCopyWithImpl<$R, $Out>
   ) => _SourceContributionCopyWithImpl<$R2, $Out2>($value, $cast, t);
 }
 
-class DiffContributionMapper extends SubClassMapperBase<DiffContribution> {
-  DiffContributionMapper._();
-
-  static DiffContributionMapper? _instance;
-  static DiffContributionMapper ensureInitialized() {
-    if (_instance == null) {
-      MapperContainer.globals.use(_instance = DiffContributionMapper._());
-      ContributionMapper.ensureInitialized().addSubMapper(_instance!);
-      FileDiffMapper.ensureInitialized();
-    }
-    return _instance!;
-  }
-
-  @override
-  final String id = 'DiffContribution';
-
-  static String _$path(DiffContribution v) => v.path;
-  static const Field<DiffContribution, String> _f$path = Field('path', _$path);
-  static FileDiff _$diff(DiffContribution v) => v.diff;
-  static const Field<DiffContribution, FileDiff> _f$diff = Field(
-    'diff',
-    _$diff,
-  );
-
-  @override
-  final MappableFields<DiffContribution> fields = const {
-    #path: _f$path,
-    #diff: _f$diff,
-  };
-
-  @override
-  final String discriminatorKey = 'type';
-  @override
-  final dynamic discriminatorValue = 'diff';
-  @override
-  late final ClassMapperBase superMapper =
-      ContributionMapper.ensureInitialized();
-
-  static DiffContribution _instantiate(DecodingData data) {
-    return DiffContribution(path: data.dec(_f$path), diff: data.dec(_f$diff));
-  }
-
-  @override
-  final Function instantiate = _instantiate;
-
-  static DiffContribution fromMap(Map<String, dynamic> map) {
-    return ensureInitialized().decodeMap<DiffContribution>(map);
-  }
-
-  static DiffContribution fromJson(String json) {
-    return ensureInitialized().decodeJson<DiffContribution>(json);
-  }
-}
-
-mixin DiffContributionMappable {
-  String toJson() {
-    return DiffContributionMapper.ensureInitialized()
-        .encodeJson<DiffContribution>(this as DiffContribution);
-  }
-
-  Map<String, dynamic> toMap() {
-    return DiffContributionMapper.ensureInitialized()
-        .encodeMap<DiffContribution>(this as DiffContribution);
-  }
-
-  DiffContributionCopyWith<DiffContribution, DiffContribution, DiffContribution>
-  get copyWith =>
-      _DiffContributionCopyWithImpl<DiffContribution, DiffContribution>(
-        this as DiffContribution,
-        $identity,
-        $identity,
-      );
-  @override
-  String toString() {
-    return DiffContributionMapper.ensureInitialized().stringifyValue(
-      this as DiffContribution,
-    );
-  }
-
-  @override
-  bool operator ==(Object other) {
-    return DiffContributionMapper.ensureInitialized().equalsValue(
-      this as DiffContribution,
-      other,
-    );
-  }
-
-  @override
-  int get hashCode {
-    return DiffContributionMapper.ensureInitialized().hashValue(
-      this as DiffContribution,
-    );
-  }
-}
-
-extension DiffContributionValueCopy<$R, $Out>
-    on ObjectCopyWith<$R, DiffContribution, $Out> {
-  DiffContributionCopyWith<$R, DiffContribution, $Out>
-  get $asDiffContribution =>
-      $base.as((v, t, t2) => _DiffContributionCopyWithImpl<$R, $Out>(v, t, t2));
-}
-
-abstract class DiffContributionCopyWith<$R, $In extends DiffContribution, $Out>
-    implements ContributionCopyWith<$R, $In, $Out> {
-  FileDiffCopyWith<$R, FileDiff, FileDiff> get diff;
-  @override
-  $R call({String? path, FileDiff? diff});
-  DiffContributionCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
-    Then<$Out2, $R2> t,
-  );
-}
-
-class _DiffContributionCopyWithImpl<$R, $Out>
-    extends ClassCopyWithBase<$R, DiffContribution, $Out>
-    implements DiffContributionCopyWith<$R, DiffContribution, $Out> {
-  _DiffContributionCopyWithImpl(super.value, super.then, super.then2);
-
-  @override
-  late final ClassMapperBase<DiffContribution> $mapper =
-      DiffContributionMapper.ensureInitialized();
-  @override
-  FileDiffCopyWith<$R, FileDiff, FileDiff> get diff =>
-      $value.diff.copyWith.$chain((v) => call(diff: v));
-  @override
-  $R call({String? path, FileDiff? diff}) => $apply(
-    FieldCopyWithData({
-      if (path != null) #path: path,
-      if (diff != null) #diff: diff,
-    }),
-  );
-  @override
-  DiffContribution $make(CopyWithData data) => DiffContribution(
-    path: data.get(#path, or: $value.path),
-    diff: data.get(#diff, or: $value.diff),
-  );
-
-  @override
-  DiffContributionCopyWith<$R2, DiffContribution, $Out2> $chain<$R2, $Out2>(
-    Then<$Out2, $R2> t,
-  ) => _DiffContributionCopyWithImpl<$R2, $Out2>($value, $cast, t);
-}
-
-class CreatedFileContributionMapper
-    extends SubClassMapperBase<CreatedFileContribution> {
-  CreatedFileContributionMapper._();
-
-  static CreatedFileContributionMapper? _instance;
-  static CreatedFileContributionMapper ensureInitialized() {
-    if (_instance == null) {
-      MapperContainer.globals.use(
-        _instance = CreatedFileContributionMapper._(),
-      );
-      ContributionMapper.ensureInitialized().addSubMapper(_instance!);
-    }
-    return _instance!;
-  }
-
-  @override
-  final String id = 'CreatedFileContribution';
-
-  static String _$path(CreatedFileContribution v) => v.path;
-  static const Field<CreatedFileContribution, String> _f$path = Field(
-    'path',
-    _$path,
-  );
-  static String _$text(CreatedFileContribution v) => v.text;
-  static const Field<CreatedFileContribution, String> _f$text = Field(
-    'text',
-    _$text,
-  );
-  static int _$lines(CreatedFileContribution v) => v.lines;
-  static const Field<CreatedFileContribution, int> _f$lines = Field(
-    'lines',
-    _$lines,
-  );
-  static bool _$truncated(CreatedFileContribution v) => v.truncated;
-  static const Field<CreatedFileContribution, bool> _f$truncated = Field(
-    'truncated',
-    _$truncated,
-    opt: true,
-    def: false,
-  );
-
-  @override
-  final MappableFields<CreatedFileContribution> fields = const {
-    #path: _f$path,
-    #text: _f$text,
-    #lines: _f$lines,
-    #truncated: _f$truncated,
-  };
-
-  @override
-  final String discriminatorKey = 'type';
-  @override
-  final dynamic discriminatorValue = 'created';
-  @override
-  late final ClassMapperBase superMapper =
-      ContributionMapper.ensureInitialized();
-
-  static CreatedFileContribution _instantiate(DecodingData data) {
-    return CreatedFileContribution(
-      path: data.dec(_f$path),
-      text: data.dec(_f$text),
-      lines: data.dec(_f$lines),
-      truncated: data.dec(_f$truncated),
-    );
-  }
-
-  @override
-  final Function instantiate = _instantiate;
-
-  static CreatedFileContribution fromMap(Map<String, dynamic> map) {
-    return ensureInitialized().decodeMap<CreatedFileContribution>(map);
-  }
-
-  static CreatedFileContribution fromJson(String json) {
-    return ensureInitialized().decodeJson<CreatedFileContribution>(json);
-  }
-}
-
-mixin CreatedFileContributionMappable {
-  String toJson() {
-    return CreatedFileContributionMapper.ensureInitialized()
-        .encodeJson<CreatedFileContribution>(this as CreatedFileContribution);
-  }
-
-  Map<String, dynamic> toMap() {
-    return CreatedFileContributionMapper.ensureInitialized()
-        .encodeMap<CreatedFileContribution>(this as CreatedFileContribution);
-  }
-
-  CreatedFileContributionCopyWith<
-    CreatedFileContribution,
-    CreatedFileContribution,
-    CreatedFileContribution
-  >
-  get copyWith =>
-      _CreatedFileContributionCopyWithImpl<
-        CreatedFileContribution,
-        CreatedFileContribution
-      >(this as CreatedFileContribution, $identity, $identity);
-  @override
-  String toString() {
-    return CreatedFileContributionMapper.ensureInitialized().stringifyValue(
-      this as CreatedFileContribution,
-    );
-  }
-
-  @override
-  bool operator ==(Object other) {
-    return CreatedFileContributionMapper.ensureInitialized().equalsValue(
-      this as CreatedFileContribution,
-      other,
-    );
-  }
-
-  @override
-  int get hashCode {
-    return CreatedFileContributionMapper.ensureInitialized().hashValue(
-      this as CreatedFileContribution,
-    );
-  }
-}
-
-extension CreatedFileContributionValueCopy<$R, $Out>
-    on ObjectCopyWith<$R, CreatedFileContribution, $Out> {
-  CreatedFileContributionCopyWith<$R, CreatedFileContribution, $Out>
-  get $asCreatedFileContribution => $base.as(
-    (v, t, t2) => _CreatedFileContributionCopyWithImpl<$R, $Out>(v, t, t2),
-  );
-}
-
-abstract class CreatedFileContributionCopyWith<
-  $R,
-  $In extends CreatedFileContribution,
-  $Out
->
-    implements ContributionCopyWith<$R, $In, $Out> {
-  @override
-  $R call({String? path, String? text, int? lines, bool? truncated});
-  CreatedFileContributionCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
-    Then<$Out2, $R2> t,
-  );
-}
-
-class _CreatedFileContributionCopyWithImpl<$R, $Out>
-    extends ClassCopyWithBase<$R, CreatedFileContribution, $Out>
-    implements
-        CreatedFileContributionCopyWith<$R, CreatedFileContribution, $Out> {
-  _CreatedFileContributionCopyWithImpl(super.value, super.then, super.then2);
-
-  @override
-  late final ClassMapperBase<CreatedFileContribution> $mapper =
-      CreatedFileContributionMapper.ensureInitialized();
-  @override
-  $R call({String? path, String? text, int? lines, bool? truncated}) => $apply(
-    FieldCopyWithData({
-      if (path != null) #path: path,
-      if (text != null) #text: text,
-      if (lines != null) #lines: lines,
-      if (truncated != null) #truncated: truncated,
-    }),
-  );
-  @override
-  CreatedFileContribution $make(CopyWithData data) => CreatedFileContribution(
-    path: data.get(#path, or: $value.path),
-    text: data.get(#text, or: $value.text),
-    lines: data.get(#lines, or: $value.lines),
-    truncated: data.get(#truncated, or: $value.truncated),
-  );
-
-  @override
-  CreatedFileContributionCopyWith<$R2, CreatedFileContribution, $Out2>
-  $chain<$R2, $Out2>(Then<$Out2, $R2> t) =>
-      _CreatedFileContributionCopyWithImpl<$R2, $Out2>($value, $cast, t);
-}
-
 class RecordContributionMapper extends SubClassMapperBase<RecordContribution> {
   RecordContributionMapper._();
 
@@ -534,6 +215,8 @@ class RecordContributionMapper extends SubClassMapperBase<RecordContribution> {
     if (_instance == null) {
       MapperContainer.globals.use(_instance = RecordContributionMapper._());
       ContributionMapper.ensureInitialized().addSubMapper(_instance!);
+      DiffContributionMapper.ensureInitialized();
+      CreatedFileContributionMapper.ensureInitialized();
       StoredOutputContributionMapper.ensureInitialized();
     }
     return _instance!;
@@ -609,6 +292,329 @@ abstract class RecordContributionCopyWith<
   RecordContributionCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
   );
+}
+
+class DiffContributionMapper extends SubClassMapperBase<DiffContribution> {
+  DiffContributionMapper._();
+
+  static DiffContributionMapper? _instance;
+  static DiffContributionMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = DiffContributionMapper._());
+      RecordContributionMapper.ensureInitialized().addSubMapper(_instance!);
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'DiffContribution';
+
+  static String _$path(DiffContribution v) => v.path;
+  static const Field<DiffContribution, String> _f$path = Field('path', _$path);
+  static int _$lines(DiffContribution v) => v.lines;
+  static const Field<DiffContribution, int> _f$lines = Field('lines', _$lines);
+  static int _$chars(DiffContribution v) => v.chars;
+  static const Field<DiffContribution, int> _f$chars = Field('chars', _$chars);
+  static int _$added(DiffContribution v) => v.added;
+  static const Field<DiffContribution, int> _f$added = Field('added', _$added);
+  static int _$removed(DiffContribution v) => v.removed;
+  static const Field<DiffContribution, int> _f$removed = Field(
+    'removed',
+    _$removed,
+  );
+
+  @override
+  final MappableFields<DiffContribution> fields = const {
+    #path: _f$path,
+    #lines: _f$lines,
+    #chars: _f$chars,
+    #added: _f$added,
+    #removed: _f$removed,
+  };
+
+  @override
+  final String discriminatorKey = 'type';
+  @override
+  final dynamic discriminatorValue = 'diff';
+  @override
+  late final ClassMapperBase superMapper =
+      RecordContributionMapper.ensureInitialized();
+
+  static DiffContribution _instantiate(DecodingData data) {
+    return DiffContribution(
+      path: data.dec(_f$path),
+      lines: data.dec(_f$lines),
+      chars: data.dec(_f$chars),
+      added: data.dec(_f$added),
+      removed: data.dec(_f$removed),
+    );
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+
+  static DiffContribution fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<DiffContribution>(map);
+  }
+
+  static DiffContribution fromJson(String json) {
+    return ensureInitialized().decodeJson<DiffContribution>(json);
+  }
+}
+
+mixin DiffContributionMappable {
+  String toJson() {
+    return DiffContributionMapper.ensureInitialized()
+        .encodeJson<DiffContribution>(this as DiffContribution);
+  }
+
+  Map<String, dynamic> toMap() {
+    return DiffContributionMapper.ensureInitialized()
+        .encodeMap<DiffContribution>(this as DiffContribution);
+  }
+
+  DiffContributionCopyWith<DiffContribution, DiffContribution, DiffContribution>
+  get copyWith =>
+      _DiffContributionCopyWithImpl<DiffContribution, DiffContribution>(
+        this as DiffContribution,
+        $identity,
+        $identity,
+      );
+  @override
+  String toString() {
+    return DiffContributionMapper.ensureInitialized().stringifyValue(
+      this as DiffContribution,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return DiffContributionMapper.ensureInitialized().equalsValue(
+      this as DiffContribution,
+      other,
+    );
+  }
+
+  @override
+  int get hashCode {
+    return DiffContributionMapper.ensureInitialized().hashValue(
+      this as DiffContribution,
+    );
+  }
+}
+
+extension DiffContributionValueCopy<$R, $Out>
+    on ObjectCopyWith<$R, DiffContribution, $Out> {
+  DiffContributionCopyWith<$R, DiffContribution, $Out>
+  get $asDiffContribution =>
+      $base.as((v, t, t2) => _DiffContributionCopyWithImpl<$R, $Out>(v, t, t2));
+}
+
+abstract class DiffContributionCopyWith<$R, $In extends DiffContribution, $Out>
+    implements RecordContributionCopyWith<$R, $In, $Out> {
+  @override
+  $R call({String? path, int? lines, int? chars, int? added, int? removed});
+  DiffContributionCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  );
+}
+
+class _DiffContributionCopyWithImpl<$R, $Out>
+    extends ClassCopyWithBase<$R, DiffContribution, $Out>
+    implements DiffContributionCopyWith<$R, DiffContribution, $Out> {
+  _DiffContributionCopyWithImpl(super.value, super.then, super.then2);
+
+  @override
+  late final ClassMapperBase<DiffContribution> $mapper =
+      DiffContributionMapper.ensureInitialized();
+  @override
+  $R call({String? path, int? lines, int? chars, int? added, int? removed}) =>
+      $apply(
+        FieldCopyWithData({
+          if (path != null) #path: path,
+          if (lines != null) #lines: lines,
+          if (chars != null) #chars: chars,
+          if (added != null) #added: added,
+          if (removed != null) #removed: removed,
+        }),
+      );
+  @override
+  DiffContribution $make(CopyWithData data) => DiffContribution(
+    path: data.get(#path, or: $value.path),
+    lines: data.get(#lines, or: $value.lines),
+    chars: data.get(#chars, or: $value.chars),
+    added: data.get(#added, or: $value.added),
+    removed: data.get(#removed, or: $value.removed),
+  );
+
+  @override
+  DiffContributionCopyWith<$R2, DiffContribution, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  ) => _DiffContributionCopyWithImpl<$R2, $Out2>($value, $cast, t);
+}
+
+class CreatedFileContributionMapper
+    extends SubClassMapperBase<CreatedFileContribution> {
+  CreatedFileContributionMapper._();
+
+  static CreatedFileContributionMapper? _instance;
+  static CreatedFileContributionMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(
+        _instance = CreatedFileContributionMapper._(),
+      );
+      RecordContributionMapper.ensureInitialized().addSubMapper(_instance!);
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'CreatedFileContribution';
+
+  static String _$path(CreatedFileContribution v) => v.path;
+  static const Field<CreatedFileContribution, String> _f$path = Field(
+    'path',
+    _$path,
+  );
+  static int _$lines(CreatedFileContribution v) => v.lines;
+  static const Field<CreatedFileContribution, int> _f$lines = Field(
+    'lines',
+    _$lines,
+  );
+  static int _$chars(CreatedFileContribution v) => v.chars;
+  static const Field<CreatedFileContribution, int> _f$chars = Field(
+    'chars',
+    _$chars,
+  );
+
+  @override
+  final MappableFields<CreatedFileContribution> fields = const {
+    #path: _f$path,
+    #lines: _f$lines,
+    #chars: _f$chars,
+  };
+
+  @override
+  final String discriminatorKey = 'type';
+  @override
+  final dynamic discriminatorValue = 'created';
+  @override
+  late final ClassMapperBase superMapper =
+      RecordContributionMapper.ensureInitialized();
+
+  static CreatedFileContribution _instantiate(DecodingData data) {
+    return CreatedFileContribution(
+      path: data.dec(_f$path),
+      lines: data.dec(_f$lines),
+      chars: data.dec(_f$chars),
+    );
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+
+  static CreatedFileContribution fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<CreatedFileContribution>(map);
+  }
+
+  static CreatedFileContribution fromJson(String json) {
+    return ensureInitialized().decodeJson<CreatedFileContribution>(json);
+  }
+}
+
+mixin CreatedFileContributionMappable {
+  String toJson() {
+    return CreatedFileContributionMapper.ensureInitialized()
+        .encodeJson<CreatedFileContribution>(this as CreatedFileContribution);
+  }
+
+  Map<String, dynamic> toMap() {
+    return CreatedFileContributionMapper.ensureInitialized()
+        .encodeMap<CreatedFileContribution>(this as CreatedFileContribution);
+  }
+
+  CreatedFileContributionCopyWith<
+    CreatedFileContribution,
+    CreatedFileContribution,
+    CreatedFileContribution
+  >
+  get copyWith =>
+      _CreatedFileContributionCopyWithImpl<
+        CreatedFileContribution,
+        CreatedFileContribution
+      >(this as CreatedFileContribution, $identity, $identity);
+  @override
+  String toString() {
+    return CreatedFileContributionMapper.ensureInitialized().stringifyValue(
+      this as CreatedFileContribution,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return CreatedFileContributionMapper.ensureInitialized().equalsValue(
+      this as CreatedFileContribution,
+      other,
+    );
+  }
+
+  @override
+  int get hashCode {
+    return CreatedFileContributionMapper.ensureInitialized().hashValue(
+      this as CreatedFileContribution,
+    );
+  }
+}
+
+extension CreatedFileContributionValueCopy<$R, $Out>
+    on ObjectCopyWith<$R, CreatedFileContribution, $Out> {
+  CreatedFileContributionCopyWith<$R, CreatedFileContribution, $Out>
+  get $asCreatedFileContribution => $base.as(
+    (v, t, t2) => _CreatedFileContributionCopyWithImpl<$R, $Out>(v, t, t2),
+  );
+}
+
+abstract class CreatedFileContributionCopyWith<
+  $R,
+  $In extends CreatedFileContribution,
+  $Out
+>
+    implements RecordContributionCopyWith<$R, $In, $Out> {
+  @override
+  $R call({String? path, int? lines, int? chars});
+  CreatedFileContributionCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  );
+}
+
+class _CreatedFileContributionCopyWithImpl<$R, $Out>
+    extends ClassCopyWithBase<$R, CreatedFileContribution, $Out>
+    implements
+        CreatedFileContributionCopyWith<$R, CreatedFileContribution, $Out> {
+  _CreatedFileContributionCopyWithImpl(super.value, super.then, super.then2);
+
+  @override
+  late final ClassMapperBase<CreatedFileContribution> $mapper =
+      CreatedFileContributionMapper.ensureInitialized();
+  @override
+  $R call({String? path, int? lines, int? chars}) => $apply(
+    FieldCopyWithData({
+      if (path != null) #path: path,
+      if (lines != null) #lines: lines,
+      if (chars != null) #chars: chars,
+    }),
+  );
+  @override
+  CreatedFileContribution $make(CopyWithData data) => CreatedFileContribution(
+    path: data.get(#path, or: $value.path),
+    lines: data.get(#lines, or: $value.lines),
+    chars: data.get(#chars, or: $value.chars),
+  );
+
+  @override
+  CreatedFileContributionCopyWith<$R2, CreatedFileContribution, $Out2>
+  $chain<$R2, $Out2>(Then<$Out2, $R2> t) =>
+      _CreatedFileContributionCopyWithImpl<$R2, $Out2>($value, $cast, t);
 }
 
 class StoredOutputContributionMapper
