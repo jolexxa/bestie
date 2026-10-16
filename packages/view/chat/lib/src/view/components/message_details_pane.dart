@@ -1,12 +1,12 @@
 import 'dart:async';
 
 import 'package:agent_repository/agent_repository.dart';
-import 'package:bestie_chat_view/src/view/details/agent_shell_view.dart';
 import 'package:bestie_chat_view/src/view/details/change_text.dart';
 import 'package:bestie_chat_view/src/view/details/detail_accent_theme.dart';
 import 'package:bestie_chat_view/src/view/details/detail_section_rule.dart';
 import 'package:bestie_chat_view/src/view/details/item_details.dart';
 import 'package:bestie_chat_view/src/view/details/item_details_mapping.dart';
+import 'package:bestie_chat_view/src/view/details/shell_call_view.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:bestie_ui/legacy.dart';
 import 'package:blocterm/blocterm.dart';
@@ -215,7 +215,7 @@ class _MessageDetailsPaneState extends State<MessageDetailsPane>
     final callId = details.shellCallId;
     if (callId == null) return _flowing(content, theme);
     return LayoutBuilder(
-      builder: (context, _) => AgentShellView(
+      builder: (context, _) => ShellCallView(
         // The call id is the shell's address, so it is also the view's key.
         key: ValueKey(callId),
         toolCallId: callId,

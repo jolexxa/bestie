@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:bestie_chat_view/src/view/details/state/agent_shell_cubit.dart';
-import 'package:bestie_chat_view/src/view/details/state/agent_shell_state.dart';
+import 'package:bestie_chat_view/src/view/details/state/shell_call_cubit.dart';
+import 'package:bestie_chat_view/src/view/details/state/shell_call_state.dart';
 import 'package:bestie_chat_view/src/workspace/shell_pane.dart';
 import 'package:bestie_shell_use_case/bestie_shell_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
@@ -13,8 +13,8 @@ import 'package:nocterm/nocterm.dart';
 /// The shell a tool call ran in, drawn on the same read-only terminal the user
 /// watches agent shells through and filling the space it is given.
 @view
-class AgentShellView extends StatefulComponent {
-  const AgentShellView({
+class ShellCallView extends StatefulComponent {
+  const ShellCallView({
     required this.toolCallId,
     required this.agentId,
     this.fallback,
@@ -31,12 +31,12 @@ class AgentShellView extends StatefulComponent {
   final Component? fallback;
 
   @override
-  State<AgentShellView> createState() => _AgentShellViewState();
+  State<ShellCallView> createState() => _ShellCallViewState();
 }
 
-class _AgentShellViewState extends State<AgentShellView> {
-  late final AgentShellCubit _cubit = AgentShellCubit(
-    logic: AgentShellLogic(
+class _ShellCallViewState extends State<ShellCallView> {
+  late final ShellCallCubit _cubit = ShellCallCubit(
+    logic: ShellCallLogic(
       shell: RepositoryProvider.of<ShellUseCase>(context),
       toolCallId: component.toolCallId,
       agentId: component.agentId,
@@ -51,14 +51,14 @@ class _AgentShellViewState extends State<AgentShellView> {
 
   @override
   Component build(BuildContext context) =>
-      BlocBuilder<AgentShellCubit, AgentShellState>(
+      BlocBuilder<ShellCallCubit, ShellCallState>(
         bloc: _cubit,
         builder: (context, state) => switch (state) {
-          NoAgentShell() => component.fallback ?? const SizedBox.shrink(),
-          AgentShellPending() => Container(
+          ShellCallEmpty() => component.fallback ?? const SizedBox.shrink(),
+          ShellCallPending() => Container(
             color: AppTheme.of(context).background,
           ),
-          AgentShellAttached(:final surface, :final replay) => Column(
+          ShellCallAttached(:final surface, :final replay) => Column(
             children: [
               if (replay != null && replay.clipped)
                 Text(

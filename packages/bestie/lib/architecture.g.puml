@@ -8,11 +8,6 @@ package "bestie" {
     class PendingToolCalls << repository >>
     AgentRepository +-- PendingToolCalls
   }
-  package "AgentShellCubit" as _AgentShellCubit {
-    class AgentShellCubit << viewModel >>
-    class AgentShellLogic << viewModel >>
-    AgentShellCubit +-- AgentShellLogic
-  }
   class AppShellUseCase << useCase >>
   class AppTerminalEnvironmentUseCase << useCase >>
   class ArxivSearchClient << dataSource >>
@@ -154,6 +149,12 @@ package "bestie" {
     class WriteAccessQueue << useCase >>
     SandboxUseCase +-- WriteAccessQueue
   }
+  package "ShellCallCubit" as _ShellCallCubit {
+    class ShellCallCubit << viewModel >>
+    class ShellCallLogic << viewModel >>
+    ShellCallCubit +-- ShellCallLogic
+  }
+  class ShellHistoryStore << dataSource >>
   package "ShellPaneCubit" as _ShellPaneCubit {
     class ShellPaneCubit << viewModel >>
     class ShellPaneLogic << viewModel >>
@@ -161,10 +162,8 @@ package "bestie" {
   }
   package "ShellRepository" as _ShellRepository {
     class ShellRepository << repository >>
-    class SessionTranscript << repository >>
-    ShellRepository +-- SessionTranscript
-    class TrackedSession << repository >>
-    ShellRepository +-- TrackedSession
+    class ShellSessionHistory << repository >>
+    ShellRepository +-- ShellSessionHistory
   }
   package "ShellUseCase" as _ShellUseCase {
     class ShellUseCase << useCase >>
@@ -218,8 +217,6 @@ package "bestie" {
 
   AgentJournal --> ConversationStore
   AgentRepository --> ConversationStore
-  AgentShellCubit --> AgentShellLogic
-  AgentShellLogic --> ShellUseCase
   AppTerminalEnvironmentUseCase --> OSPlatformRepository
   ArxivTools --> ArxivSearchClient
   ArxivTools --> FilesDataSource
@@ -331,12 +328,13 @@ package "bestie" {
   ServerDiscovery --> ServerSpawner
   SessionLeases --> ServerApi
   Settlement --> JobReporter
+  ShellCallCubit --> ShellCallLogic
   ShellCallIndex --> AgentRepository
   ShellCallIndex --> ShellRepository
+  ShellCallLogic --> ShellUseCase
   ShellPaneCubit --> ShellPaneLogic
-  ShellRepository --> FilesDataSource
-  ShellRepository --> SessionTranscript
-  ShellRepository --> TrackedSession
+  ShellRepository --> ShellHistoryStore
+  ShellRepository --> ShellSessionHistory
   ShellUseCase --> AgentRepository
   ShellUseCase --> SandboxRepository
   ShellUseCase --> ShellCallIndex

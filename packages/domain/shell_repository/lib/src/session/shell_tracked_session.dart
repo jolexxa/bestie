@@ -7,9 +7,10 @@ import 'package:shell_repository/src/session/shell_session_summary.dart';
 import 'package:shell_repository/src/shell_repository.dart';
 
 /// One session plus the subscriptions keeping the roster current.
+@model
 @PartOf(ShellRepository)
-class TrackedSession {
-  TrackedSession({
+class ShellTrackedSession {
+  ShellTrackedSession({
     required this.session,
     required this.stateSub,
     required this.titleSub,

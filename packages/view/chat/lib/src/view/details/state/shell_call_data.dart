@@ -1,10 +1,10 @@
 import 'package:intentions/intentions.dart';
 import 'package:shell_repository/shell_repository.dart';
 
-/// Shared mutable data stored on the agent shell blackboard.
+/// Shared mutable data stored on the shell call blackboard.
 @model
-class AgentShellData {
-  AgentShellData({required this.toolCallId, required this.agentId});
+class ShellCallData {
+  ShellCallData({required this.toolCallId, required this.agentId});
 
   /// The call whose shell this follows.
   final String toolCallId;

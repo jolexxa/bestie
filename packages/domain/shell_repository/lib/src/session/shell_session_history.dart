@@ -2,18 +2,18 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:files_data_source/files_data_source.dart';
 import 'package:intentions/intentions.dart';
+import 'package:shell_history_store/shell_history_store.dart';
+import 'package:shell_repository/src/session/shell_history_page.dart';
+import 'package:shell_repository/src/session/shell_history_reader.dart';
 import 'package:shell_repository/src/session/terminal_surface.dart';
-import 'package:shell_repository/src/session/transcript_page.dart';
-import 'package:shell_repository/src/session/transcript_reader.dart';
 import 'package:shell_repository/src/shell_repository.dart';
 import 'package:terminal_screen/terminal_screen.dart';
 
 /// One session's recording, kept fed and readable at once.
 @PartOf(ShellRepository)
-final class SessionTranscript extends TranscriptReader {
-  SessionTranscript({
+final class ShellSessionHistory extends ShellHistoryReader {
+  ShellSessionHistory({
     required this.session,
     required RecordFile record,
     required this.endingChars,
@@ -38,7 +38,7 @@ final class SessionTranscript extends TranscriptReader {
   bool _closed = false;
 
   /// The end of the record, once there is one and the file has gone.
-  TranscriptPage? _ending;
+  ShellHistoryPage? _ending;
 
   @override
   String get path => _record.path;
@@ -86,7 +86,7 @@ final class SessionTranscript extends TranscriptReader {
 
   /// Settles what is still on screen, closes the file, and answers with the
   /// end of the whole record.
-  Future<TranscriptPage> finish() async {
+  Future<ShellHistoryPage> finish() async {
     final done = _ending;
     if (done != null) return done;
     await _stop();
@@ -101,7 +101,7 @@ final class SessionTranscript extends TranscriptReader {
   }
 
   /// What an abandoned record has to show for itself: nothing at all.
-  static final TranscriptPage _nothingKept = TranscriptPage.empty(
+  static final ShellHistoryPage _nothingKept = ShellHistoryPage.empty(
     at: 0,
     totalChars: 0,
     totalLines: 0,

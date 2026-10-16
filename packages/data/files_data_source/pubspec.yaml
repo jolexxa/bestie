@@ -9,8 +9,6 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
-  byte_codec:
-    path: ../../infra/byte_codec
   file: ^7.0.1
   intentions: ^0.1.0
   meta: ^1.18.0

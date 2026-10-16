@@ -167,6 +167,8 @@ dependencies:
     path: ../domain/sandbox_repository
   sandbox_windows:
     path: ../infra/sandbox_windows
+  shell_history_store:
+    path: ../data/shell_history_store
   shell_repository:
     path: ../domain/shell_repository
   terminal_screen:

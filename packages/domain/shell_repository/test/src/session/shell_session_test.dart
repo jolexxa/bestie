@@ -320,7 +320,7 @@ void main() {
       expect(session.state, isA<ShellSessionExited>());
       expect(session.state.exited, isTrue);
       expect(session.state.exitStatus, const ProcessExited(3));
-      // The transcript outlives the child.
+      // The history outlives the child.
       expect(session.screen, isNotNull);
 
       await session.dispose();

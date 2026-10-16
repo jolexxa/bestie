@@ -8,8 +8,8 @@ import 'dart:typed_data';
 import 'package:agentic_terminal/agentic_terminal.dart';
 import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
 import 'package:file/memory.dart';
-import 'package:files_data_source/files_data_source.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:shell_history_store/shell_history_store.dart';
 import 'package:shell_repository/shell_repository.dart';
 import 'package:terminal_screen/terminal_screen.dart';
 import 'package:test/test.dart';
@@ -18,12 +18,22 @@ class _MockTerminalHost extends Mock implements TerminalHost {}
 
 class _MockAgentTerminal extends Mock implements AgentTerminal {}
 
+class _MockShellHistoryStore extends Mock implements ShellHistoryStore {}
+
 /// A repository recording a single-use shell, and the parts a test drives it
-/// through: its [fileSystem], the [session], and the [screen] it prints to.
+/// through: its [store] over [fileSystem], the [session], and the [screen] it
+/// prints to.
 class _Recording {
-  _Recording(this.repository, this.fileSystem, this.session, this.screen);
+  _Recording(
+    this.repository,
+    this.store,
+    this.fileSystem,
+    this.session,
+    this.screen,
+  );
 
   final ShellRepository repository;
+  final _MockShellHistoryStore store;
   final MemoryFileSystem fileSystem;
   final SingleUseShell session;
   final _FakeScreen screen;
@@ -102,7 +112,7 @@ LineBytes _plain(String text) => LineBytes(
   units: text.length,
 );
 
-/// A line the shell drew in red, which is what a plain transcript cannot say.
+/// A line the shell drew in red, which is what a plain history cannot say.
 LineBytes _red(String text) {
   final writer = LineWriter();
   for (final code in text.runes) {
@@ -117,10 +127,32 @@ LineBytes _red(String text) {
   return (writer..end()).take();
 }
 
-FilesDataSource _files([MemoryFileSystem? fileSystem]) => FilesDataSource(
-  fileSystem: fileSystem ?? MemoryFileSystem.test(),
-  workingDirectory: '/work',
-);
+/// A store keeping records on [fileSystem], under the absolute paths the
+/// tests name, with nothing to put back on a terminal until a test says so.
+_MockShellHistoryStore _store([MemoryFileSystem? fileSystem]) {
+  final files = fileSystem ?? MemoryFileSystem.test();
+  final store = _MockShellHistoryStore();
+  String pathOf(Invocation call) => call.positionalArguments.single as String;
+  when(() => store.pathOf(any())).thenAnswer(pathOf);
+  when(() => store.create(any())).thenAnswer((call) async {
+    final file = files.file(pathOf(call));
+    await file.parent.create(recursive: true);
+    return RecordFile.create(file);
+  });
+  when(() => store.open(any())).thenAnswer((call) async {
+    final file = files.file(pathOf(call));
+    return file.existsSync() ? RecordFile.open(file) : null;
+  });
+  when(
+    () => store.tail(
+      any(),
+      rows: any(named: 'rows'),
+      cols: any(named: 'cols'),
+      scrollbackBytes: any(named: 'scrollbackBytes'),
+    ),
+  ).thenAnswer((_) async => null);
+  return store;
+}
 
 _MockTerminalHost _hostAnswering(
   Future<TerminalSpawnResult> Function() answer,
@@ -197,7 +229,7 @@ void main() {
   group('open', () {
     test('tracks the session under a fresh id', () async {
       final repository = ShellRepository(
-        files: _files(),
+        history: _store(),
         host: _hostAnswering(() => Completer<TerminalSpawnResult>().future),
       );
 
@@ -214,7 +246,7 @@ void main() {
 
     test('an unknown id resolves to nothing', () async {
       final repository = ShellRepository(
-        files: _files(),
+        history: _store(),
         host: _hostAnswering(() => Completer<TerminalSpawnResult>().future),
       );
 
@@ -228,7 +260,7 @@ void main() {
     test('publishes each lifecycle transition', () async {
       final exiting = Completer<ProcessExit>();
       final repository = ShellRepository(
-        files: _files(),
+        history: _store(),
         host: _hostAnswering(
           () async => TerminalSpawnSucceeded(_liveTerminal(exiting: exiting)),
         ),
@@ -255,7 +287,7 @@ void main() {
       final changes = StreamController<void>.broadcast();
       final screen = _FakeScreen();
       final repository = ShellRepository(
-        files: _files(),
+        history: _store(),
         host: _hostAnswering(
           () async => TerminalSpawnSucceeded(
             _liveTerminal(screen: screen, screenChanges: changes.stream),
@@ -285,7 +317,7 @@ void main() {
 
     test('carries which lifecycle each session follows', () async {
       final repository = ShellRepository(
-        files: _files(),
+        history: _store(),
         host: _hostAnswering(() => Completer<TerminalSpawnResult>().future),
       );
 
@@ -306,7 +338,7 @@ void main() {
 
     test('a refused spawn shows as failed', () async {
       final repository = ShellRepository(
-        files: _files(),
+        history: _store(),
         host: _hostAnswering(
           () async => const TerminalSpawnFailed(
             SpawnFailure(function: 'posix_spawnp', message: 'boom'),
@@ -326,7 +358,7 @@ void main() {
   group('title', () {
     test('prefers whatever the child set', () async {
       final repository = ShellRepository(
-        files: _files(),
+        history: _store(),
         host: _hostAnswering(
           () async => TerminalSpawnSucceeded(_liveTerminal(title: 'vim')),
         ),
@@ -342,7 +374,7 @@ void main() {
 
     test('falls back to what was launched', () async {
       final repository = ShellRepository(
-        files: _files(),
+        history: _store(),
         host: _hostAnswering(
           () async => TerminalSpawnSucceeded(_liveTerminal()),
         ),
@@ -366,7 +398,7 @@ void main() {
 
     test('names the binary, not the path it was found at', () async {
       final repository = ShellRepository(
-        files: _files(),
+        history: _store(),
         host: _hostAnswering(() => Completer<TerminalSpawnResult>().future),
       );
 
@@ -379,7 +411,7 @@ void main() {
 
     test('names a session with nothing launched yet', () async {
       final repository = ShellRepository(
-        files: _files(),
+        history: _store(),
         host: _hostAnswering(() => Completer<TerminalSpawnResult>().future),
       );
 
@@ -402,7 +434,7 @@ void main() {
     test('disposes the session and drops it from the roster', () async {
       final terminal = _liveTerminal();
       final repository = ShellRepository(
-        files: _files(),
+        history: _store(),
         host: _hostAnswering(() async => TerminalSpawnSucceeded(terminal)),
       );
       final session = repository.open(_loginShell);
@@ -419,7 +451,7 @@ void main() {
 
     test('an unknown id is a no-op', () async {
       final repository = ShellRepository(
-        files: _files(),
+        history: _store(),
         host: _hostAnswering(() => Completer<TerminalSpawnResult>().future),
       );
 
@@ -433,8 +465,9 @@ void main() {
 
       Future<_Recording> recording(_FakeScreen screen) async {
         final fileSystem = MemoryFileSystem.test();
+        final store = _store(fileSystem);
         final repository = ShellRepository(
-          files: _files(fileSystem),
+          history: store,
           host: _hostAnswering(
             () async => TerminalSpawnSucceeded(_liveTerminal(screen: screen)),
           ),
@@ -445,7 +478,7 @@ void main() {
           endingChars: 100,
         );
         await settle();
-        return _Recording(repository, fileSystem, session, screen);
+        return _Recording(repository, store, fileSystem, session, screen);
       }
 
       test('with the very screen it drew on, settled first', () async {
@@ -514,7 +547,7 @@ void main() {
 
       test('but not a shell that never spawned', () async {
         final repository = ShellRepository(
-          files: _files(),
+          history: _store(),
           host: _hostAnswering(
             () async => const TerminalSpawnFailed(
               SpawnFailure(function: 'posix_spawnp', message: 'boom'),
@@ -545,7 +578,7 @@ void main() {
       final second = _liveTerminal();
       var spawns = 0;
       final repository = ShellRepository(
-        files: _files(),
+        history: _store(),
         host: _hostAnswering(() async {
           spawns++;
           return TerminalSpawnSucceeded(spawns == 1 ? first : second);
@@ -565,7 +598,7 @@ void main() {
 
     test('is idempotent', () async {
       final repository = ShellRepository(
-        files: _files(),
+        history: _store(),
         host: _hostAnswering(() => Completer<TerminalSpawnResult>().future),
       );
       repository.open(_loginShell);
@@ -576,7 +609,7 @@ void main() {
     });
   });
 
-  group('transcripts', () {
+  group('historys', () {
     const path = '/work/out/call-1';
 
     Future<_Recording> recording(
@@ -585,8 +618,9 @@ void main() {
     }) async {
       final fileSystem = MemoryFileSystem.test();
       final screen = _FakeScreen(lines: held);
+      final store = _store(fileSystem);
       final repository = ShellRepository(
-        files: _files(fileSystem),
+        history: store,
         host: _hostAnswering(
           () async => TerminalSpawnSucceeded(_liveTerminal(screen: screen)),
         ),
@@ -597,13 +631,13 @@ void main() {
         endingChars: maxChars,
       );
       await settle();
-      return _Recording(repository, fileSystem, session, screen);
+      return _Recording(repository, store, fileSystem, session, screen);
     }
 
     /// What the whole recording reads as, less the separator behind its last
     /// line — which the character space counts and nothing printed.
     Future<String> recorded(ShellRepository repository) async {
-      final page = await repository.readTranscript(path, length: 100000);
+      final page = await repository.readHistory(path, length: 100000);
       return page.body.text.endsWith('\n')
           ? page.body.text.substring(0, page.body.text.length - 1)
           : page.body.text;
@@ -675,7 +709,7 @@ void main() {
       // screen is full of it.
       final _Recording(:repository) = await recording(['still going']);
 
-      final page = await repository.readTranscript(path, length: 1000);
+      final page = await repository.readHistory(path, length: 1000);
 
       expect(page.body.text, 'still going\n');
       expect(page.totalLines, 1);
@@ -689,7 +723,7 @@ void main() {
       final _Recording(:repository, :session, :screen) = await recording([
         'held',
       ]);
-      await repository.readTranscript(path, length: 1000);
+      await repository.readHistory(path, length: 1000);
 
       screen.evict('dropped');
       await repository.close(session.id);
@@ -705,7 +739,7 @@ void main() {
       ]);
       screen.evict('dropped');
 
-      final page = await repository.readTranscript(path, length: 1000);
+      final page = await repository.readHistory(path, length: 1000);
 
       expect(
         page.body.text,
@@ -742,8 +776,7 @@ void main() {
 
       await repository.close(session.id);
 
-      expect(fileSystem.file(path).readAsBytesSync(), contains(0));
-      expect(await _files(fileSystem).looksBinary(path), isTrue);
+      expect(fileSystem.file(path).readAsBytesSync().take(8), contains(0));
 
       await repository.dispose();
     });
@@ -762,36 +795,41 @@ void main() {
       await repository.close(session.id);
 
       expect(await recorded(repository), 'dropped in red\nplain tail');
+      final records = await (await RecordFile.open(
+        fileSystem.file(path),
+      )).read(0, 2);
       expect(
-        utf8.decode(await repository.replayTranscript(path)),
-        contains('38;5;9'),
-        reason: 'the pen the line was drawn in comes back with it',
+        records.first.note,
+        isNotEmpty,
+        reason: 'the pen the line was drawn in is kept with it',
       );
+      expect(records.last.note, isEmpty);
       expect(fileSystem.directory('/work/out').listSync(), hasLength(1));
 
       await repository.dispose();
     });
 
-    test('reads back the pen of a line that has settled', () async {
-      final _Recording(:repository, :screen) = await recording(['on screen']);
-      screen.evictLine(_red('settled'));
-
-      final ansi = utf8.decode(await repository.replayTranscript(path));
-
-      expect(ansi, contains('settled'));
-      expect(ansi, contains('on screen'));
-      expect(ansi, contains('38;5;9'));
-
-      await repository.dispose();
-    });
-
-    test('puts a recorded transcript back on a terminal', () async {
-      final _Recording(:repository, :session) = await recording([
+    test('puts a stored record back on a terminal through the store', () async {
+      final _Recording(:repository, :store, :session) = await recording([
         'aaaa',
-        'bbbb',
-        'cccc',
       ]);
       await repository.close(session.id);
+      final screen = _FakeScreen(lines: ['aaaa']);
+      when(
+        () => store.tail(
+          path,
+          rows: 6,
+          cols: 20,
+          scrollbackBytes: 1 << 20,
+        ),
+      ).thenAnswer(
+        (_) async => ShellHistoryTail(
+          screen: screen,
+          totalLines: 3,
+          totalChars: 15,
+          clippedAtStart: true,
+        ),
+      );
 
       final replay = await repository.recordedShellFor(
         path,
@@ -802,42 +840,20 @@ void main() {
 
       final surface = (replay as ReplayReady).shell;
       expect(surface.exited, isTrue);
-      expect(surface.screen, isNotNull);
-      expect(surface.screen!.snapshot().text.trim(), 'aaaa\nbbbb\ncccc');
+      expect(surface.screen, same(screen));
       expect(surface.totalLines, 3);
-      expect(surface.totalChars, 'aaaa\nbbbb\ncccc\n'.length);
-      expect(surface.clipped, isFalse);
-
-      await repository.dispose();
-    });
-
-    test('parses only the end that fits, and says so', () async {
-      // Whoever reads it is told the start is on disk, so what they see is
-      // never mistaken for the whole of what the command printed.
-      final _Recording(:repository, :session) = await recording([
-        'aaaa',
-        'bbbb',
-        'cccc',
-      ]);
-      await repository.close(session.id);
-
-      final replay = await repository.recordedShellFor(
-        path,
-        rows: 6,
-        cols: 20,
-        scrollbackBytes: 2 * lineOverheadBytes,
-      );
-
-      final surface = (replay as ReplayReady).shell;
-      expect(surface.screen!.snapshot().text.trim(), 'bbbb\ncccc');
-      expect(surface.totalLines, 3);
+      expect(surface.totalChars, 15);
       expect(surface.clipped, isTrue);
 
       await repository.dispose();
     });
 
-    test('puts a record still being written back on a terminal', () async {
-      final _Recording(:repository, :screen) = await recording(['live']);
+    test('has no replay for a record still being written', () async {
+      // The live session is what there is to show of it until it ends; a
+      // half-written file parsed now would stand in for the whole for good.
+      final _Recording(:repository, :store, :screen) = await recording([
+        'live',
+      ]);
       screen.evict('settled');
 
       final replay = await repository.recordedShellFor(
@@ -847,16 +863,22 @@ void main() {
         scrollbackBytes: 1 << 20,
       );
 
-      final surface = (replay as ReplayReady).shell;
-      expect(surface.screen!.snapshot().text.trim(), 'settled\nlive');
-      expect(surface.totalLines, 2);
+      expect(replay, isA<NoReplay>());
+      verifyNever(
+        () => store.tail(
+          any(),
+          rows: any(named: 'rows'),
+          cols: any(named: 'cols'),
+          scrollbackBytes: any(named: 'scrollbackBytes'),
+        ),
+      );
 
       await repository.dispose();
     });
 
-    test('has no replay where nothing was recorded', () async {
+    test('has no replay where the store has nothing', () async {
       final repository = ShellRepository(
-        files: _files(),
+        history: _store(),
         host: _hostAnswering(() => Completer<TerminalSpawnResult>().future),
       );
 
@@ -871,51 +893,17 @@ void main() {
       await repository.dispose();
     });
 
-    test('has no replay for a path that is not a record', () async {
-      final fileSystem = MemoryFileSystem.test();
-      fileSystem.directory('/work/out/call-1').createSync(recursive: true);
+    test('asks the store how much of a record is on disk', () async {
+      final store = _store();
+      when(() => store.sizeOf('/work/out/call-1')).thenAnswer((_) async => 42);
+      when(() => store.sizeOf('/work/out/never')).thenAnswer((_) async => null);
       final repository = ShellRepository(
-        files: _files(fileSystem),
+        history: store,
         host: _hostAnswering(() => Completer<TerminalSpawnResult>().future),
       );
 
-      expect(
-        await repository.recordedShellFor(path, scrollbackBytes: 1 << 20),
-        isA<NoReplay>(),
-      );
-
-      await repository.dispose();
-    });
-
-    test('knows how much of a record is on disk', () async {
-      final _Recording(:repository, :session) = await recording(['aaaa']);
-      await repository.close(session.id);
-
-      expect(await repository.transcriptExtent(path), greaterThan(0));
-      expect(await repository.transcriptExtent('/work/out/never'), isNull);
-
-      await repository.dispose();
-    });
-
-    test('reflows a recording to the new width when resized', () async {
-      final _Recording(:repository, :session) = await recording([
-        'first',
-        'second',
-      ]);
-      await repository.close(session.id);
-      final replay = await repository.recordedShellFor(
-        path,
-        rows: 4,
-        cols: 40,
-        scrollbackBytes: 1 << 20,
-      );
-
-      final surface = (replay as ReplayReady).shell;
-      final changed = surface.changes.first;
-      surface.resize(rows: 4, cols: 6);
-      await changed;
-
-      expect(surface.screen!.cols, 6);
+      expect(await repository.historyExtent('/work/out/call-1'), 42);
+      expect(await repository.historyExtent('/work/out/never'), isNull);
 
       await repository.dispose();
     });
@@ -929,7 +917,7 @@ void main() {
         ..evict('settled 1')
         ..evict('settled 2');
 
-      final page = await repository.readTranscript(path, length: 1000);
+      final page = await repository.readHistory(path, length: 1000);
 
       // Every line owns the separator behind it, the last one included, so a
       // window over the whole recording is the whole character space.
@@ -948,8 +936,8 @@ void main() {
         ..evict('b')
         ..evict('c');
 
-      final first = await repository.readTranscript(path, length: 4);
-      final second = await repository.readTranscript(
+      final first = await repository.readHistory(path, length: 4);
+      final second = await repository.readHistory(
         path,
         length: 4,
         at: first.body.next.offset,
@@ -970,7 +958,7 @@ void main() {
         ..evict('bbbb')
         ..evict('cccc');
 
-      final page = await repository.readTranscript(path, length: 9);
+      final page = await repository.readHistory(path, length: 9);
 
       expect(page.body.text, 'aaaa\nbbbb');
       expect(page.body.next.offset, 9);
@@ -993,14 +981,10 @@ void main() {
       screen.evictLine(_red('settled'));
       await repository.close(session.id);
 
-      final page = await repository.readTranscript(path, length: 1000);
+      final page = await repository.readHistory(path, length: 1000);
 
       expect(page.body.text, 'settled\non screen\n');
       expect(page.totalLines, 2);
-      expect(
-        utf8.decode(await repository.replayTranscript(path)),
-        contains('38;5;9'),
-      );
       expect(fileSystem.file(path).existsSync(), isTrue);
 
       await repository.dispose();
@@ -1015,7 +999,7 @@ void main() {
         ..evict('b');
       await repository.close(session.id);
 
-      final page = await repository.readTranscript(path, length: 2, at: 2);
+      final page = await repository.readHistory(path, length: 2, at: 2);
 
       expect(page.body.text, 'b\n');
       expect(page.body.start.offset, 2);
@@ -1028,14 +1012,13 @@ void main() {
     test('reads an empty record where nothing was ever stored', () async {
       final _Recording(:repository) = await recording(['held']);
 
-      final page = await repository.readTranscript(
+      final page = await repository.readHistory(
         '/work/out/missing',
         length: 100,
       );
 
       expect(page.body.text, isEmpty);
       expect(page.totalLines, 0);
-      expect(await repository.replayTranscript('/work/out/missing'), isEmpty);
 
       await repository.dispose();
     });
@@ -1046,11 +1029,11 @@ void main() {
         ..createSync(recursive: true)
         ..writeAsStringSync('one\ntwo');
       final repository = ShellRepository(
-        files: _files(fileSystem),
+        history: _store(fileSystem),
         host: _hostAnswering(() => Completer<TerminalSpawnResult>().future),
       );
 
-      final page = await repository.readTranscript(
+      final page = await repository.readHistory(
         '/work/out/old',
         length: 100,
       );
@@ -1072,7 +1055,7 @@ void main() {
     test('records nothing for a session that never spawned', () async {
       final fileSystem = MemoryFileSystem.test();
       final repository = ShellRepository(
-        files: _files(fileSystem),
+        history: _store(fileSystem),
         host: _hostAnswering(() => Completer<TerminalSpawnResult>().future),
       );
       final session = await repository.openSingleUse(
@@ -1111,9 +1094,8 @@ void main() {
       await repository.dispose();
       screen.evict('too late');
 
-      final files = _files(fileSystem);
       expect(
-        (await files.openRecords(path))!.records,
+        (await RecordFile.open(fileSystem.file(path))).records,
         1,
         reason: 'what had settled is readable; what was live is not',
       );
@@ -1127,7 +1109,7 @@ void main() {
       final exiting = Completer<ProcessExit>();
       final screen = _FakeScreen(lines: ['done']);
       final repository = ShellRepository(
-        files: _files(),
+        history: _store(),
         host: _hostAnswering(
           () async => TerminalSpawnSucceeded(
             _liveTerminal(exiting: exiting, screen: screen),
@@ -1143,7 +1125,7 @@ void main() {
       expect(repository.runningSingleUseShells, 1);
 
       exiting.complete(const ProcessExited(0));
-      final page = await session.transcriptPage;
+      final page = await session.historyPage;
 
       expect(page.body.text, 'done\n');
       expect(repository.sessionFor(session.id), isNull);
@@ -1155,7 +1137,7 @@ void main() {
     test('close reaps early and its record still resolves', () async {
       final screen = _FakeScreen(lines: ['partial']);
       final repository = ShellRepository(
-        files: _files(),
+        history: _store(),
         host: _hostAnswering(
           () async => TerminalSpawnSucceeded(_liveTerminal(screen: screen)),
         ),
@@ -1168,7 +1150,7 @@ void main() {
       await settle();
 
       final returned = await repository.close(session.id);
-      final resolved = await session.transcriptPage;
+      final resolved = await session.historyPage;
 
       expect(returned.body.text, 'partial\n');
       expect(resolved.body.text, 'partial\n');
@@ -1179,7 +1161,7 @@ void main() {
 
     test('counts only live single-use shells', () async {
       final repository = ShellRepository(
-        files: _files(),
+        history: _store(),
         host: _hostAnswering(() => Completer<TerminalSpawnResult>().future),
       );
       repository.open(_loginShell);
@@ -1202,7 +1184,7 @@ void main() {
     test('leaves an interactive shell tracked when it exits', () async {
       final exiting = Completer<ProcessExit>();
       final repository = ShellRepository(
-        files: _files(),
+        history: _store(),
         host: _hostAnswering(
           () async => TerminalSpawnSucceeded(_liveTerminal(exiting: exiting)),
         ),

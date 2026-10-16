@@ -2,7 +2,7 @@ import 'dart:typed_data';
 
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
-import 'package:files_data_source/files_data_source.dart';
+import 'package:shell_history_store/shell_history_store.dart';
 import 'package:test/test.dart';
 
 Uint8List _bytes(String text) => Uint8List.fromList(text.codeUnits);

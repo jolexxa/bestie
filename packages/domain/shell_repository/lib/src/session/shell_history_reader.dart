@@ -1,17 +1,15 @@
 import 'dart:convert';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
-import 'package:byte_codec/byte_codec.dart';
-import 'package:files_data_source/files_data_source.dart';
 import 'package:intentions/intentions.dart';
-import 'package:shell_repository/src/session/transcript_page.dart';
+import 'package:shell_history_store/shell_history_store.dart';
+import 'package:shell_repository/src/session/shell_history_page.dart';
 import 'package:shell_repository/src/shell_repository.dart';
-import 'package:terminal_screen/terminal_screen.dart';
+import 'package:tool_protocol/tool_protocol.dart';
 
 /// A recording read as one run of characters.
 @PartOf(ShellRepository)
-abstract base class TranscriptReader {
+abstract base class ShellHistoryReader {
   /// Where the recording is.
   String get path;
 
@@ -35,11 +33,14 @@ abstract base class TranscriptReader {
   Future<void> dispose() async {}
 
   /// The characters from [at], as many as [length] holds.
-  Future<TranscriptPage> window({required int at, required int length}) async {
+  Future<ShellHistoryPage> window({
+    required int at,
+    required int length,
+  }) async {
     final total = chars;
     final asked = at.clamp(0, total);
     if (length <= 0 || asked >= total) {
-      return TranscriptPage.empty(
+      return ShellHistoryPage.empty(
         at: asked,
         totalChars: total,
         totalLines: lines,
@@ -71,7 +72,7 @@ abstract base class TranscriptReader {
     // cut comes back to the last place a character actually ended.
     if (take > 1 && take < room && _splitsPair(joined, into + take)) take -= 1;
 
-    return TranscriptPage(
+    return ShellHistoryPage(
       body: Excerpt.chars(
         joined.substring(into, into + take),
         start: from,
@@ -84,12 +85,12 @@ abstract base class TranscriptReader {
 
   /// As much of the end as [length] holds — the same window read from the
   /// other side, anchored there so it is its end that survives any cut.
-  Future<TranscriptPage> ending({required int length}) async {
+  Future<ShellHistoryPage> ending({required int length}) async {
     final page = await window(
       at: math.max(0, chars - length),
       length: length,
     );
-    return TranscriptPage(
+    return ShellHistoryPage(
       body: Excerpt.chars(
         page.body.text,
         start: page.body.start.offset,
@@ -99,22 +100,6 @@ abstract base class TranscriptReader {
       totalLines: page.totalLines,
       isLive: page.isLive,
     );
-  }
-
-  /// The bytes that draw [limit] lines from [offset] on a terminal — terminal
-  /// input, for the same parser that drew the output in the first place.
-  Future<Uint8List> ansi({int offset = 0, int? limit}) async {
-    final page = await records(offset.clamp(0, lines), limit ?? lines);
-    final out = ByteWriter(1 << 12);
-    for (final record in page) {
-      if (out.isNotEmpty) {
-        out
-          ..byte(0x0D)
-          ..byte(0x0A);
-      }
-      penToAnsi(record.body, record.note, out);
-    }
-    return out.take();
   }
 
   String _join(List<ByteRecord> page) {
@@ -140,8 +125,8 @@ abstract base class TranscriptReader {
 
 /// A recording nobody is writing to any more.
 @PartOf(ShellRepository)
-final class StoredTranscript extends TranscriptReader {
-  StoredTranscript(this._record);
+final class ShellStoredHistory extends ShellHistoryReader {
+  ShellStoredHistory(this._record);
 
   final RecordFile _record;
 
@@ -168,8 +153,8 @@ final class StoredTranscript extends TranscriptReader {
 /// Nothing recorded, at a path that holds no recording, so a call that wrote
 /// no output costs every caller a read rather than a null check.
 @PartOf(ShellRepository)
-final class EmptyTranscript extends TranscriptReader {
-  EmptyTranscript(this.path);
+final class ShellEmptyHistory extends ShellHistoryReader {
+  ShellEmptyHistory(this.path);
 
   @override
   final String path;

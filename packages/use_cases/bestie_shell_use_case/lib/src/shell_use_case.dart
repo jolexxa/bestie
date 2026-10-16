@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:agent_repository/agent_repository.dart';
-import 'package:bestie_shell_use_case/src/agent_shell_attachment.dart';
+import 'package:bestie_shell_use_case/src/shell_call_attachment.dart';
 import 'package:bestie_shell_use_case/src/shell_call_index.dart';
 import 'package:bestie_shell_use_case/src/shell_config_keys.dart';
 import 'package:bestie_shell_use_case/src/shell_replies.dart';
@@ -99,7 +99,7 @@ class ShellUseCase implements ToolResponder, CommandContribution {
 
   /// What the call [toolCallId] of [agentId] has to show of its shell as it
   /// runs, ends, and is read back.
-  Stream<AgentShellAttachment> agentShellFor(
+  Stream<ShellCallAttachment> shellFor(
     String toolCallId, {
     required String agentId,
   }) => _calls.watch(toolCallId, agentId: agentId);
@@ -176,11 +176,11 @@ class ShellUseCase implements ToolResponder, CommandContribution {
       agentId: invocation.agentId,
       callId: id,
     );
-    if (await repository.transcriptExtent(path) == null) {
+    if (await repository.historyExtent(path) == null) {
       return Job.failed('No $bashName call "$id" here.');
     }
 
-    final page = await repository.readTranscript(
+    final page = await repository.readHistory(
       path,
       length: invocation.maxOutputChars,
       at: _whole(invocation.arguments['offset']) ?? 0,
@@ -245,7 +245,7 @@ class ShellUseCase implements ToolResponder, CommandContribution {
     Sandbox? confinement,
   ) async {
     final ended = Future.any<Object?>([
-      session.transcriptPage,
+      session.historyPage,
       job.stopRequested,
     ]);
 
@@ -263,7 +263,7 @@ class ShellUseCase implements ToolResponder, CommandContribution {
     // A stopped call is reaped now and never settles; a finished one already
     // reaped itself on exit.
     if (job.wasStopped) await repository.close(session.id);
-    final stored = await session.transcriptPage;
+    final stored = await session.historyPage;
     final state = job.wasStopped ? null : await session.settled;
     final outcome = _outcomeFor(state, stored, reply, invocation, confinement);
     job.complete(outcome);
@@ -282,7 +282,7 @@ class ShellUseCase implements ToolResponder, CommandContribution {
   /// as [reply] within what [invocation] allowed its answer.
   JobOutcome _outcomeFor(
     ShellSessionState? state,
-    TranscriptPage stored,
+    ShellHistoryPage stored,
     ShellReply reply,
     ToolCallInvocation invocation,
     Sandbox? confinement,
@@ -340,7 +340,7 @@ class ShellUseCase implements ToolResponder, CommandContribution {
   String _blockedWriteHint(
     ProcessExit exit,
     Sandbox? confinement,
-    TranscriptPage stored,
+    ShellHistoryPage stored,
   ) {
     if (confinement is! ConfinedSandbox) return '';
     final evidence = const SandboxSuspector()
@@ -365,7 +365,7 @@ class ShellUseCase implements ToolResponder, CommandContribution {
   /// What the command printed, told as [reply] to go under [message].
   String _under(
     String message,
-    TranscriptPage stored,
+    ShellHistoryPage stored,
     ShellReply reply,
     ToolCallInvocation invocation,
   ) => stored.told(

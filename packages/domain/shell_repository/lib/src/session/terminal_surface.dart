@@ -12,7 +12,7 @@ abstract interface class TerminalSurface {
   Screen? get screen;
 
   /// Whether whatever was behind the surface has finished, leaving [screen] a
-  /// transcript rather than a live terminal.
+  /// history rather than a live terminal.
   bool get exited;
 
   /// How far the displayed viewport sits above the live region, in rows.

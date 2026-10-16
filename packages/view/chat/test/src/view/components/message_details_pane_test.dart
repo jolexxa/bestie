@@ -43,8 +43,8 @@ class _MockOSPlatformRepository extends Mock implements OSPlatformRepository {}
 ShellUseCase _noShells() {
   final shell = _MockShellUseCase();
   when(
-    () => shell.agentShellFor(any(), agentId: any(named: 'agentId')),
-  ).thenAnswer((_) => Stream.value(const AgentShellNone()));
+    () => shell.shellFor(any(), agentId: any(named: 'agentId')),
+  ).thenAnswer((_) => Stream.value(const ShellCallNone()));
   return shell;
 }
 
@@ -432,8 +432,8 @@ void main() {
       when(() => session.exited).thenReturn(false);
       final shell = _MockShellUseCase();
       when(
-        () => shell.agentShellFor('tc1', agentId: 'primary'),
-      ).thenAnswer((_) => Stream.value(AgentShellLive(session)));
+        () => shell.shellFor('tc1', agentId: 'primary'),
+      ).thenAnswer((_) => Stream.value(ShellCallLive(session)));
 
       await testNocterm('tool shell detail', (tester) async {
         await tester.pumpComponent(
@@ -478,8 +478,8 @@ void main() {
       when(() => session.exited).thenReturn(false);
       final shell = _MockShellUseCase();
       when(
-        () => shell.agentShellFor('tc1', agentId: 'primary'),
-      ).thenAnswer((_) => Stream.value(AgentShellLive(session)));
+        () => shell.shellFor('tc1', agentId: 'primary'),
+      ).thenAnswer((_) => Stream.value(ShellCallLive(session)));
       return shell;
     }
 
@@ -605,8 +605,8 @@ void main() {
       when(() => session.exited).thenReturn(false);
       final shell = _MockShellUseCase();
       when(
-        () => shell.agentShellFor('tc1', agentId: 'primary'),
-      ).thenAnswer((_) => Stream.value(AgentShellLive(session)));
+        () => shell.shellFor('tc1', agentId: 'primary'),
+      ).thenAnswer((_) => Stream.value(ShellCallLive(session)));
 
       await testNocterm('tool model view', (tester) async {
         await tester.pumpComponent(
@@ -625,7 +625,7 @@ void main() {
         expect(tester.terminalState, containsText('4'));
         expect(tester.terminalState, isNot(containsText('Starting')));
         verifyNever(
-          () => shell.agentShellFor(any(), agentId: any(named: 'agentId')),
+          () => shell.shellFor(any(), agentId: any(named: 'agentId')),
         );
       });
     });
@@ -633,10 +633,10 @@ void main() {
     test('says when the start of a replay is only on disk', () async {
       final shell = _MockShellUseCase();
       when(
-        () => shell.agentShellFor('tc1', agentId: 'primary'),
+        () => shell.shellFor('tc1', agentId: 'primary'),
       ).thenAnswer(
         (_) => Stream.value(
-          AgentShellReplay(
+          ShellCallReplay(
             RecordedShell(
               screen: Screen.fromAnsi(
                 utf8.encode('tail'),

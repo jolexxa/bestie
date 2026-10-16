@@ -9,7 +9,7 @@ const String noOutput = '[no output]';
 /// a report only says how much there is.
 enum ShellReply { answer, report }
 
-extension ShellPages on TranscriptPage {
+extension ShellPages on ShellHistoryPage {
   /// This page told as [reply], within [maxChars]. [id] names the call to read
   /// back under; [lead] opens a report whose outcome has no words of its own.
   String told(

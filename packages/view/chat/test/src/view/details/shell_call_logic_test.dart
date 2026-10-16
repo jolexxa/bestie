@@ -2,9 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:bestie_chat_view/src/view/details/state/agent_shell_cubit.dart';
-import 'package:bestie_chat_view/src/view/details/state/agent_shell_output.dart';
-import 'package:bestie_chat_view/src/view/details/state/agent_shell_state.dart';
+import 'package:bestie_chat_view/src/view/details/state/shell_call_cubit.dart';
+import 'package:bestie_chat_view/src/view/details/state/shell_call_output.dart';
+import 'package:bestie_chat_view/src/view/details/state/shell_call_state.dart';
 import 'package:bestie_shell_use_case/bestie_shell_use_case.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shell_repository/shell_repository.dart';
@@ -17,9 +17,9 @@ class _MockSurface extends Mock implements TerminalSurface {}
 
 /// A parsed replay of [text], ready to draw — what the domain hands back once
 /// it has read and parsed a record off the main isolate.
-AgentShellReplay _replay(String text, {bool clipped = false}) {
+ShellCallReplay _replay(String text, {bool clipped = false}) {
   final bytes = Uint8List.fromList(utf8.encode(text));
-  return AgentShellReplay(
+  return ShellCallReplay(
     RecordedShell(
       screen: Screen.fromAnsi(bytes, rows: 24, cols: 80, scrollbackBytes: 0),
       totalLines: 1,
@@ -31,16 +31,16 @@ AgentShellReplay _replay(String text, {bool clipped = false}) {
 
 void main() {
   late _MockShellUseCase shell;
-  late StreamController<AgentShellAttachment> attachments;
-  late AgentShellLogic logic;
+  late StreamController<ShellCallAttachment> attachments;
+  late ShellCallLogic logic;
 
   setUp(() {
     shell = _MockShellUseCase();
-    attachments = StreamController<AgentShellAttachment>.broadcast();
+    attachments = StreamController<ShellCallAttachment>.broadcast();
     when(
-      () => shell.agentShellFor('tc1', agentId: 'primary'),
+      () => shell.shellFor('tc1', agentId: 'primary'),
     ).thenAnswer((_) => attachments.stream);
-    logic = AgentShellLogic(
+    logic = ShellCallLogic(
       shell: shell,
       toolCallId: 'tc1',
       agentId: 'primary',
@@ -55,19 +55,19 @@ void main() {
   Future<void> settle() => Future<void>.delayed(Duration.zero);
 
   test('holds nothing until the call has something to show', () {
-    expect(logic.start(), isA<NoAgentShell>());
+    expect(logic.start(), isA<ShellCallEmpty>());
   });
 
   test('draws the live shell while the call holds one', () async {
     logic.start();
     final session = _MockSurface();
 
-    attachments.add(AgentShellLive(session));
+    attachments.add(ShellCallLive(session));
     await settle();
 
     final state = logic.value;
-    expect(state, isA<AgentShellAttached>());
-    expect((state as AgentShellAttached).surface, same(session));
+    expect(state, isA<ShellCallAttached>());
+    expect((state as ShellCallAttached).surface, same(session));
     expect(state.isLive, isTrue);
   });
 
@@ -75,17 +75,17 @@ void main() {
   // still has something to show, and it is a terminal, not a wall of text.
   test('draws the record it left once the shell is gone', () async {
     logic.start();
-    attachments.add(AgentShellLive(_MockSurface()));
+    attachments.add(ShellCallLive(_MockSurface()));
     await settle();
 
-    attachments.add(const AgentShellLoading(bytes: 12));
+    attachments.add(const ShellCallReading(bytes: 12));
     await settle();
     attachments.add(_replay('hello'));
     await settle();
 
     final state = logic.value;
-    expect(state, isA<AgentShellAttached>());
-    expect((state as AgentShellAttached).isLive, isFalse);
+    expect(state, isA<ShellCallAttached>());
+    expect((state as ShellCallAttached).isLive, isFalse);
     expect(state.surface.screen?.selectionLines(), ['hello']);
     expect(state.surface.exited, isTrue);
   });
@@ -95,23 +95,23 @@ void main() {
   test('shows the terminal chrome while the record is read', () async {
     logic.start();
 
-    attachments.add(const AgentShellLoading(bytes: 12));
+    attachments.add(const ShellCallReading(bytes: 12));
     await settle();
 
-    expect(logic.value, isA<AgentShellPending>());
+    expect(logic.value, isA<ShellCallPending>());
   });
 
   // The parse happens off-isolate in the domain; the logic simply adopts the
   // ready surface, keyed so the pane follows that one object.
   test('adopts the parsed replay surface once it arrives', () async {
     logic.start();
-    attachments.add(const AgentShellLoading(bytes: 12));
+    attachments.add(const ShellCallReading(bytes: 12));
     await settle();
     final replay = _replay('done');
     attachments.add(replay);
     await settle();
 
-    final state = logic.value as AgentShellAttached;
+    final state = logic.value as ShellCallAttached;
     expect(state.surface, same(replay.surface));
     expect(state.surface.screen?.selectionLines(), ['done']);
   });
@@ -122,7 +122,7 @@ void main() {
     attachments.add(replay);
     await settle();
 
-    final state = logic.value as AgentShellAttached;
+    final state = logic.value as ShellCallAttached;
     expect(state.replay, same(replay.surface));
     expect(state.replay!.clipped, isTrue);
     expect(state.replay!.totalChars, 5);
@@ -130,10 +130,10 @@ void main() {
 
   test('has no record facts while the shell itself is drawn', () async {
     logic.start();
-    attachments.add(AgentShellLive(_MockSurface()));
+    attachments.add(ShellCallLive(_MockSurface()));
     await settle();
 
-    expect((logic.value as AgentShellAttached).replay, isNull);
+    expect((logic.value as ShellCallAttached).replay, isNull);
   });
 
   // The use case keeps replays warm for the next look; a view letting go of
@@ -153,13 +153,13 @@ void main() {
 
   test('holds nothing for a call that left no record', () async {
     logic.start();
-    attachments.add(AgentShellLive(_MockSurface()));
+    attachments.add(ShellCallLive(_MockSurface()));
     await settle();
 
-    attachments.add(const AgentShellNone());
+    attachments.add(const ShellCallNone());
     await settle();
 
-    expect(logic.value, isA<NoAgentShell>());
+    expect(logic.value, isA<ShellCallEmpty>());
   });
 
   // A live shell is ahead of anything on disk, so it wins.
@@ -167,13 +167,13 @@ void main() {
     logic.start();
     attachments.add(_replay('old'));
     await settle();
-    expect(logic.value, isA<AgentShellAttached>());
+    expect(logic.value, isA<ShellCallAttached>());
 
     final session = _MockSurface();
-    attachments.add(AgentShellLive(session));
+    attachments.add(ShellCallLive(session));
     await settle();
 
-    expect((logic.value as AgentShellAttached).surface, same(session));
+    expect((logic.value as ShellCallAttached).surface, same(session));
   });
 
   // Republishing the same session is not a change and must not churn the
@@ -181,14 +181,14 @@ void main() {
   test('republishing the same shell changes nothing', () async {
     logic.start();
     final session = _MockSurface();
-    attachments.add(AgentShellLive(session));
+    attachments.add(ShellCallLive(session));
     await settle();
 
     final binding = logic.bind();
     var changes = 0;
     binding.onOutput<AttachmentChanged>((_) => changes++);
 
-    attachments.add(AgentShellLive(session));
+    attachments.add(ShellCallLive(session));
     await settle();
 
     expect(changes, 0);
@@ -202,7 +202,7 @@ void main() {
     binding.onOutput<AttachmentChanged>((_) => changes++);
 
     logic.stop();
-    attachments.add(AgentShellLive(_MockSurface()));
+    attachments.add(ShellCallLive(_MockSurface()));
     await settle();
 
     expect(changes, 0);

@@ -9,13 +9,13 @@ const int _plenty = 100000;
 
 /// A window holding [text], onto a recording of [totalChars] characters over
 /// [totalLines] lines, still being written to where [isLive].
-TranscriptPage page(
+ShellHistoryPage page(
   String text, {
   int? totalChars,
   int totalLines = 1,
   int from = 0,
   bool isLive = false,
-}) => TranscriptPage(
+}) => ShellHistoryPage(
   body: Excerpt.chars(text, start: from, total: totalChars ?? text.length),
   totalLines: text.isEmpty ? 0 : totalLines,
   isLive: isLive,

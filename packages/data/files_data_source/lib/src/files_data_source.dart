@@ -9,7 +9,6 @@ import 'package:files_data_source/src/models/file_facts.dart';
 import 'package:files_data_source/src/models/file_kind.dart';
 import 'package:files_data_source/src/models/stored_body.dart';
 import 'package:files_data_source/src/models/text_extent.dart';
-import 'package:files_data_source/src/record_file.dart';
 import 'package:files_data_source/src/utf8_window.dart';
 import 'package:intentions/intentions.dart';
 import 'package:path/path.dart' as p;
@@ -184,20 +183,6 @@ final class FilesDataSource {
       totalChars: totalChars,
       storedAt: file.absolute.path,
     );
-  }
-
-  /// Opens [path] for recording, creating parents, for output written once and
-  /// then read out of order. The caller closes it with `finish`.
-  Future<RecordFile> openRecordFile(String path) async =>
-      RecordFile.create(await _prepare(path));
-
-  /// Opens the recording at [path] to read, or null when nothing is there —
-  /// anything that is not a recording opening as one holding no records.
-  Future<RecordFile?> openRecords(String path) async {
-    final resolved = _resolve(path);
-    final stat = await _fileSystem.stat(resolved);
-    if (stat.type != FileSystemEntityType.file) return null;
-    return RecordFile.open(_fileSystem.file(resolved));
   }
 
   /// [text] with every line ending spelled as a bare newline.

@@ -64,6 +64,7 @@ import 'package:sandbox_linux/sandbox_linux.dart';
 import 'package:sandbox_macos/sandbox_macos.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:sandbox_windows/sandbox_windows.dart';
+import 'package:shell_history_store/shell_history_store.dart';
 import 'package:shell_repository/shell_repository.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:win32_dart/win32_dart.dart'
@@ -582,7 +583,10 @@ class AppContext {
 
     final shellRepository = ShellRepository(
       host: terminalHost,
-      files: files,
+      history: ShellHistoryStore(
+        fileSystem: fileSystem,
+        workingDirectory: workingDirectory,
+      ),
     );
 
     final shellEnvironment = ShellEnvironment(

@@ -1,0 +1,23 @@
+name: shell_history_store
+description: >
+  Shell history on disk — the recording format, and the end of a recording put
+  back on a terminal.
+version: 0.0.0
+publish_to: none
+
+resolution: workspace
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  byte_codec:
+    path: ../../infra/byte_codec
+  file: ^7.0.1
+  intentions: ^0.1.0
+  terminal_screen:
+    path: ../../infra/terminal_screen
+
+dev_dependencies:
+  test: ^1.26.3
+  very_good_analysis: ^10.0.0

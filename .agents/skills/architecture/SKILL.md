@@ -85,7 +85,7 @@ When a class is logically owned by a parent but needs to be read by higher layer
 class ThingState { ... }
 ```
 
-`@model` takes precedence for validation (any layer can depend on it), but the `@PartOf` relationship still appears in the architecture diagram. This is the standard pattern for state machine states that views need to read.
+`@model` takes precedence for validation (any layer can depend on it), but the `@PartOf` relationship still appears in the architecture diagram. This is the standard pattern for state machine states that views need to read, and for an owner's stateful, reactive parts that higher layers subscribe to directly. A model may hold state and lifecycle; what it may not do is depend on anything layered.
 
 ## How to Think About New Code
 
@@ -146,7 +146,7 @@ Architecture enforcement means:
 
 - **Mock at layer boundaries.** A `@viewModel` test mocks the `@useCase` or `@repository` it depends on — never reaches down to `@dataSource` directly.
 - **`@PartOf` classes are tested through their owner** (or in isolation with the owner mocked/faked).
-- **`@model` classes are pure data** — test them directly, no mocking needed.
+- **`@model` classes depend on nothing layered** — test them directly, no mocking needed. A model may be stateful.
 
 ## Build Hook
 

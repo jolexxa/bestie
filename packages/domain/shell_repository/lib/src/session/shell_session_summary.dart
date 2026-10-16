@@ -11,7 +11,7 @@ enum ShellSessionStatus {
   /// The child is alive.
   running,
 
-  /// The child terminated; its transcript is still readable.
+  /// The child terminated; its history is still readable.
   exited,
 
   /// The spawn was refused, so there is no child.

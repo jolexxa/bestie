@@ -4,7 +4,7 @@ import 'package:intentions/intentions.dart';
 import 'package:shell_repository/src/session/terminal_surface.dart';
 import 'package:terminal_screen/terminal_screen.dart';
 
-/// A stored transcript put back on a terminal of its own, or the screen a
+/// A stored history put back on a terminal of its own, or the screen a
 /// shell left behind when it exited.
 @model
 final class RecordedShell implements TerminalSurface {
@@ -39,7 +39,7 @@ final class RecordedShell implements TerminalSurface {
   @override
   Screen? get screen => _screen;
 
-  /// Always: a transcript is by definition of something already over.
+  /// By definition, history is something that's already over.
   @override
   bool get exited => true;
 
@@ -49,7 +49,7 @@ final class RecordedShell implements TerminalSurface {
   @override
   int setViewOffset(int offset) => _screen.setViewOffset(offset);
 
-  /// Nothing: there is no child behind a transcript to type at.
+  /// Nothing: there is no child behind a history to type at.
   @override
   void write(List<int> bytes) {}
 

@@ -1,17 +1,17 @@
-import 'package:files_data_source/files_data_source.dart';
 import 'package:intentions/intentions.dart';
+import 'package:tool_protocol/tool_protocol.dart';
 
-/// A window onto a session's transcript.
+/// A window onto a session's history.
 @model
-final class TranscriptPage {
-  const TranscriptPage({
+final class ShellHistoryPage {
+  const ShellHistoryPage({
     required this.body,
     required this.totalLines,
     this.isLive = false,
   });
 
   /// A window that reached nothing.
-  TranscriptPage.empty({
+  ShellHistoryPage.empty({
     required int at,
     required int totalChars,
     required this.totalLines,
@@ -22,14 +22,14 @@ final class TranscriptPage {
          extent: CharPlace(totalChars),
        );
 
-  /// The characters read, placed in the whole of the transcript — settled
+  /// The characters read, placed in the whole of the history — settled
   /// and live together.
   final Excerpt<CharPlace> body;
 
-  /// Lines the transcript holds.
+  /// Lines the history holds.
   final int totalLines;
 
-  /// Whether something was still writing to the transcript when this was
+  /// Whether something was still writing to the history when this was
   /// read.
   final bool isLive;
 }

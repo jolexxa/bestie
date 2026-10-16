@@ -1,6 +1,6 @@
 ---
 name: hunt-leaks
-description: Hunt for leaking abstractions in a feature or layer of the codebase. Diagnoses architectural smells — closure injection, skipped layers, annotation/diagram mismatches, duplicate domain types, singleton fields for plural concerns, state enum sprawl, mutable-shared-state reads, etc — and proposes targeted refactors. Use when the user asks to "review", "audit", or "look for leaks" in a feature, or wants to validate that a recent feature isn't bolted on. See also `architecture` and `logic-blocks` skills.
+description: Hunt for leaking abstractions in a feature or layer of the codebase. Diagnoses architectural smells — closure injection, skipped layers, duplicate domain types, singleton fields for plural concerns, state enum sprawl, mutable-shared-state reads, two shapes for one thing — and proposes targeted refactors. Use when the user asks to "review", "audit", or "look for leaks" in a feature, or wants to validate that a recent feature isn't bolted on. See also `architecture` and `logic-blocks` skills.
 ---
 
 # Hunt Leaks
@@ -40,7 +40,7 @@ You'll have to read each file in its entirety to identify potential pitfalls. Th
 
 ### 3. Run the leak detectors
 
-Walk the surface looking for each of these patterns. Below are some examples of real leak archetype seen in this codebase in the past, but there could be others that come to mind as you read the codebase.
+Walk the surface looking for each of these archetypes. Others may come to mind as you read; name them the same way.
 
 #### A. Closure-as-state leak
 
@@ -50,65 +50,51 @@ Walk the surface looking for each of these patterns. Below are some examples of 
 
 **Fix:** Push decisions up to the caller. Compute the result before sending the input, and include the result as an input field. The state machine routes on the input; closures vanish.
 
-**Example seen here:** `ConversationOrchestrator` had 7 `*Getter` closures into `ConversationRepository`. Pulled into the repo as `_planPreTurnChain()` / `_planPostTurnChain()`; orchestrator inputs grew nullable `CompactionChain` fields. All closures deleted.
-
 #### B. Skipped architectural layer
 
-**Symptom:** A viewModel depends directly on a repository when other features in the same codebase go through a use case. The viewModel does multi-repo orchestration ("submit a turn" = acquire brain handle + start conversation turn).
+**Symptom:** A viewModel depends directly on a repository when other features in the same codebase go through a use case. The viewModel composes calls across several repositories to carry out one business operation.
 
 **Diagnosis:** The orchestration belongs in a `@useCase`. The viewModel should be view-shaped (state machine, selection state, format derivations), not business-shaped.
 
-**Fix:** Introduce a feature-aggregate `@useCase` (facade style, see `architecture` skill's `@useCase` row). Move every cross-repo call into it. ViewModel ends up calling `useCase.submit(...)` instead of composing repo + session use case + brain handle inline.
+**Fix:** Introduce a feature-aggregate `@useCase` (facade style, see `architecture` skill's `@useCase` row). Move every cross-repo call into it. The viewModel ends up calling one use case method per operation.
 
-**Example seen here:** `ChatLogic` depended on both `ConversationRepository` and `SessionUseCase` and did 11+ cross-repo writes. Introduced `ChatUseCase` facade; ChatLogic now depends only on the use case.
+#### C. Duplicate domain types across layers
 
-#### C. Annotation / diagram mismatch
+**Symptom:** Two types with similar names and overlapping fields in different layers.
 
-**Symptom:** A class is annotated `@model + @PartOf(Owner)` but is actually an operational component (LogicBlock, service, lifecycle-managed). Or it's `@PartOf(X)` but doesn't appear bundled in `architecture.g.puml`.
+**Diagnosis:** Often _justified_ — different layers have different shapes for different reasons, such as one being sparse and serialization-friendly while the other carries identity and timing. But sometimes accidental — copy-paste evolution drifted.
 
-**Diagnosis:** `@model` excludes the class from the architecture graph because it's marked as "data shape, not architectural component." If the class actually has lifecycle/behavior, it should carry the parent's layer annotation (`@repository @PartOf(Repo)`, `@useCase @PartOf(UseCase)`, etc.) — `@model + @PartOf` is the pattern for state-machine _states_ the view needs to read.
-
-**Fix:** Change `@model` to the appropriate layer annotation. Run `dart tool/test.dart {package}` to regenerate the puml. Verify the class now appears in the diagram.
-
-**Example seen here:** `ConversationOrchestrator` and `AuxiliaryConversationWorker` were `@model + @PartOf(ConversationRepository)`. Both are real LogicBlocks with lifecycle. Changed to `@repository + @PartOf(...)`. Diagram immediately surfaced them as repository-layer components.
-
-#### D. Duplicate domain types across layers
-
-**Symptom:** Two types with similar names + overlapping fields (e.g., brain `Message` vs domain `ChatMessage`, brain events vs domain content blocks).
-
-**Diagnosis:** Often _justified_ — different layers have different shapes for different reasons (brain Message is sparse + serialization-friendly; ChatMessage carries id/timestamp/stats). But sometimes accidental — copy-paste evolution drifted.
-
-**Test:** Is there a clean conversion bridge (`toMessage()`, `applyEvent(...)`)? Does each layer have a _reason_ for its shape? If the answer is "I don't know, it's just always been there", that's a smell.
+**Test:** Is there a clean conversion bridge, one method in one place? Does each layer have a _reason_ for its shape? If the answer is "I don't know, it's just always been there", that's a smell.
 
 **Fix:** If justified, document the bridge. If accidental, collapse — usually the layer that's least-modified-by-tests wins.
 
-#### E. Singleton field for plural concern
+#### D. Singleton field for plural concern
 
-**Symptom:** An aggregate has a `nullable singularField` for a thing that could (and conceptually should) be a list. E.g., `Conversation.compactionArtifact` (single optional artifact) when there could be a history of them, or it could be expressed as a special message in the existing `messages` list.
+**Symptom:** An aggregate has a nullable singular field for a thing that could (and conceptually should) be a list, or that could be expressed as a variant of the aggregate's existing primary collection.
 
-**Diagnosis:** Often signals a feature that was bolted on rather than integrated. The new concept didn't fit the existing shape, so a separate field was added. Now there are two parallel projection paths (timeline-with-marker, conversation-with-artifact) instead of one (messages).
+**Diagnosis:** Often signals a feature that was bolted on rather than integrated. The new concept didn't fit the existing shape, so a separate field was added. Now there are two parallel projection paths instead of one.
 
-**Fix:** Ask whether the new concept can be expressed _as_ the existing primary shape. "Compaction is a system message" eliminates the field, the marker variant, the projection logic, and the dual-dispatch — all in one move.
+**Fix:** Ask whether the new concept can be expressed _as_ the existing primary shape. When it can, the field, its variant, its projection logic, and the dual dispatch all go in one move.
 
-#### F. State enum sprawl
+#### E. State enum sprawl
 
 **Symptom:** Three or more enums across the stack all answering "what's happening right now" with non-trivial mappings between them.
 
-**Diagnosis:** Each enum may be doing meaningful refinement work (orchestrator states → ConversationPhase → ChatPhase, e.g.). But the chain length and mapping function in the middle layer suggest opportunities to collapse — or at minimum, document explicitly.
+**Diagnosis:** Each enum may be doing meaningful refinement work as the state crosses layers. But the chain length and the mapping function in the middle layer suggest opportunities to collapse — or at minimum, document explicitly.
 
-**Test:** Can you draw a one-page table mapping every value to every value? If yes, justified. If the mapping requires reading code in 3 files, smell.
+**Test:** Can you draw a one-page table mapping every value to every value? If yes, justified. If the mapping requires reading code in several files, smell.
 
-**Fix:** Often the right answer is _not_ to collapse — the layers serve real purposes. But the mapping should be explicit, not implicit in scattered getters. A single `derive_chat_phase.dart` function or a comment block on the enum helps.
+**Fix:** Often the right answer is _not_ to collapse — the layers serve real purposes. But the mapping should be explicit, not implicit in scattered getters: one function that derives the downstream value, or a comment block on the enum.
 
-#### G. Mutable-shared-state reads at decision time
+#### F. Mutable-shared-state reads at decision time
 
 Related to A but more general. Anywhere a class reads `someOtherObject.mutableField` to make a _decision_ (not just to forward), suspect a leak. Decisions should be made by the owner of the state, not by readers.
 
 **Fix:** Move the decision to the owner. Or at minimum, lift the read to construction time (immutable snapshot).
 
-#### H. Two shapes for the same thing
+#### G. Two shapes for the same thing
 
-**Symptom:** A scratchpad type (`ActiveTurn`) and a committed type (`ChatMessage`) carry overlapping data with different mutability.
+**Symptom:** A scratchpad type and a committed type carry overlapping data with different mutability.
 
 **Diagnosis:** Usually _justified_ — accumulator-during-event-stream vs immutable-record-after-commit are genuinely different lifecycles.
 

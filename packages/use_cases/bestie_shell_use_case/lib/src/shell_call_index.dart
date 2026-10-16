@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:agent_repository/agent_repository.dart';
-import 'package:bestie_shell_use_case/src/agent_shell_attachment.dart';
+import 'package:bestie_shell_use_case/src/shell_call_attachment.dart';
 import 'package:bestie_shell_use_case/src/shell_config_keys.dart';
 import 'package:bestie_shell_use_case/src/shell_tools.dart';
 import 'package:bestie_shell_use_case/src/shell_use_case.dart';
@@ -118,7 +118,7 @@ final class ShellCallIndex {
 
   /// What the call [callId] of [agentId] has to show of its shell as it runs,
   /// ends, and is read back.
-  Stream<AgentShellAttachment> watch(
+  Stream<ShellCallAttachment> watch(
     String callId, {
     required String agentId,
   }) => _live
@@ -126,13 +126,13 @@ final class ShellCallIndex {
       .distinct(identical)
       .switchMap((session) => _attachmentsFor(callId, agentId, session));
 
-  Stream<AgentShellAttachment> _attachmentsFor(
+  Stream<ShellCallAttachment> _attachmentsFor(
     String callId,
     String agentId,
     SingleUseShell? session,
   ) async* {
     if (session != null) {
-      yield AgentShellLive(session);
+      yield ShellCallLive(session);
       return;
     }
     final path = _agents.toolOutputPath(
@@ -142,24 +142,24 @@ final class ShellCallIndex {
     );
     final warm = _warm.take(path);
     if (warm != null) {
-      yield AgentShellReplay(warm);
+      yield ShellCallReplay(warm);
       return;
     }
-    final bytes = await _repository.transcriptExtent(path);
+    final bytes = await _repository.historyExtent(path);
     if (bytes == null) {
-      yield const AgentShellNone();
+      yield const ShellCallNone();
       return;
     }
     // The chrome goes up before the parse, which runs off the main isolate
     // and lands warm whether or not the watcher is still there.
-    yield AgentShellLoading(bytes: bytes);
+    yield ShellCallReading(bytes: bytes);
     yield* _parse(path).then(_attachmentOf).asStream();
   }
 
-  static AgentShellAttachment _attachmentOf(ReplayResult result) =>
+  static ShellCallAttachment _attachmentOf(ReplayResult result) =>
       switch (result) {
-        ReplayReady(:final shell) => AgentShellReplay(shell),
-        NoReplay() => const AgentShellNone(),
+        ReplayReady(:final shell) => ShellCallReplay(shell),
+        NoReplay() => const ShellCallNone(),
       };
 
   /// Reads and parses the record at [path], once however many ask.

@@ -15,15 +15,13 @@ dependencies:
     path: ../../infra/agentic_terminal
   bestie_platform_abstractions:
     path: ../../data/bestie_platform_abstractions
-  byte_codec:
-    path: ../../infra/byte_codec
   file: ^7.0.1
-  files_data_source:
-    path: ../../data/files_data_source
   intentions: ^0.1.0
   logic_blocks: ^1.0.0
   process_host:
     path: ../../infra/process_host
+  shell_history_store:
+    path: ../../data/shell_history_store
   terminal_screen:
     path: ../../infra/terminal_screen
   tool_protocol:

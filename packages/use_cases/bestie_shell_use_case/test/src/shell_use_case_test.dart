@@ -153,8 +153,8 @@ void main() {
   /// How much each record takes on disk, by path; null is no record at all.
   late int? Function(String path) extentOf;
 
-  /// The transcript page the repository hands back when it reaps a shell.
-  late TranscriptPage stored;
+  /// The history page the repository hands back when it reaps a shell.
+  late ShellHistoryPage stored;
 
   /// A real interactive shell over a pending host.
   InteractiveShell interactiveShell({String id = 'shell:0'}) =>
@@ -199,7 +199,7 @@ void main() {
     ).thenAnswer(
       (invocation) => '/out/${invocation.namedArguments[#callId]}',
     );
-    when(() => repository.transcriptExtent(any())).thenAnswer(
+    when(() => repository.historyExtent(any())).thenAnswer(
       (invocation) async =>
           extentOf(invocation.positionalArguments.single as String),
     );
@@ -248,7 +248,7 @@ void main() {
           as ShellSessionRequest;
 
   /// A real single-use shell over a mocked host. Completing [exiting] ends it;
-  /// [stored] settles its transcript page on exit or close, as the repository
+  /// [stored] settles its history page on exit or close, as the repository
   /// would, handing [handover] over with it as the screen it ended on.
   _LiveShell liveShell({String id = 'shell:0', RecordedShell? handover}) {
     final exiting = Completer<ProcessExit>();
@@ -293,7 +293,7 @@ void main() {
     return _LiveShell(session, exiting);
   }
 
-  /// What the repository answers for any transcript put back on a terminal.
+  /// What the repository answers for any history put back on a terminal.
   void stubStored(String ansi) {
     when(
       () => repository.recordedShellFor(
@@ -327,7 +327,7 @@ void main() {
   /// How often a record was put back on a terminal.
   int parses() => parsedPaths().length;
 
-  void stubTranscript(TranscriptPage page) => stored = page;
+  void stubHistory(ShellHistoryPage page) => stored = page;
 
   test('holds what it was built with', () {
     final useCase = useCaseWith();
@@ -456,7 +456,8 @@ void main() {
       when(() => repository.sessions).thenReturn(const [user]);
       when(() => repository.sessionFor('shell:0')).thenReturn(session);
       when(() => repository.close('shell:0')).thenAnswer(
-        (_) async => TranscriptPage.empty(at: 0, totalChars: 0, totalLines: 0),
+        (_) async =>
+            ShellHistoryPage.empty(at: 0, totalChars: 0, totalLines: 0),
       );
       final useCase = useCaseWith();
       final cmd = command(useCase);
@@ -565,7 +566,7 @@ void main() {
 
       final attachment = await _replayOf(useCase, 'call-1');
 
-      expect(attachment, isA<AgentShellReplay>());
+      expect(attachment, isA<ShellCallReplay>());
       expect(_replayText(attachment), 'hello');
       verify(
         () => repository.recordedShellFor(
@@ -607,8 +608,8 @@ void main() {
 
       // Nothing warm is left of it: asking again goes back to the record.
       expect(
-        await useCase.agentShellFor('call-1', agentId: 'agent-1').first,
-        isA<AgentShellLoading>(),
+        await useCase.shellFor('call-1', agentId: 'agent-1').first,
+        isA<ShellCallReading>(),
       );
       expect(await _replayOf(useCase, 'call-1'), _recorded);
       expect(parses(), 1, reason: 'one more parse since the last count');
@@ -630,8 +631,8 @@ void main() {
 
     test('has nothing to replay for a call it never ran', () async {
       expect(
-        await useCaseWith().agentShellFor('never', agentId: 'agent-1').first,
-        isA<AgentShellNone>(),
+        await useCaseWith().shellFor('never', agentId: 'agent-1').first,
+        isA<ShellCallNone>(),
       );
       verifyNever(
         () => repository.recordedShellFor(
@@ -710,7 +711,7 @@ void main() {
 
     test('records from the moment the shell opens', () async {
       // Recording starts as the shell opens, atomically — there is no window
-      // in which output could arrive before the transcript is keeping it.
+      // in which output could arrive before the history is keeping it.
       final shell = liveShell();
       final job = await useCaseWith().respond(_invocation());
 
@@ -727,7 +728,7 @@ void main() {
     });
 
     test('answers from a shell whose reap tore it down', () async {
-      // The transcript outlives the shell: the answer is made of the page the
+      // The history outlives the shell: the answer is made of the page the
       // reap handed back, so tearing the session down afterward changes
       // nothing.
       final shell = liveShell();
@@ -766,7 +767,7 @@ void main() {
     // The message and the output go into the conversation as one answer, and
     // the message is written here rather than measured anywhere else.
     test('fits the output under the message it is told with', () async {
-      stubTranscript(_stored('x' * 400));
+      stubHistory(_stored('x' * 400));
       final shell = liveShell();
       final job = await useCaseWith().respond(
         _invocation(maxOutputChars: 300),
@@ -850,7 +851,7 @@ void main() {
 
     test('says so plainly when nothing was printed', () async {
       final shell = liveShell();
-      stubTranscript(_stored(''));
+      stubHistory(_stored(''));
       final job = await useCaseWith().respond(_invocation());
 
       shell.exiting.complete(const ProcessExited(0));
@@ -860,8 +861,8 @@ void main() {
 
     test('says how much it left out when the output did not fit', () async {
       final shell = liveShell();
-      stubTranscript(
-        TranscriptPage(
+      stubHistory(
+        ShellHistoryPage(
           body: Excerpt.chars('the end', start: 3993, total: 4000),
           totalLines: 300,
         ),
@@ -921,7 +922,7 @@ void main() {
         when(
           () => sandboxes.confine(),
         ).thenAnswer((_) async => Confined(_FakeConfinedSandbox()));
-        stubTranscript(
+        stubHistory(
           _stored(
             'building\n'
             'mkdir: cannot create directory /srv/out: Permission denied\n',
@@ -953,7 +954,7 @@ void main() {
           when(
             () => sandboxes.confine(),
           ).thenAnswer((_) async => Confined(_FakeConfinedSandbox()));
-          stubTranscript(_stored('tests failed'));
+          stubHistory(_stored('tests failed'));
           final shell = liveShell();
           final job = await useCaseWith().respond(_invocation());
 
@@ -990,12 +991,12 @@ void main() {
     test('hands the call back when the command outlives the window', () {
       fakeAsync((async) {
         final shell = liveShell();
-        stubTranscript(_stored('working'));
+        stubHistory(_stored('working'));
         stubStored('working');
         final useCase = useCaseWith();
-        final held = <AgentShellAttachment>[];
+        final held = <ShellCallAttachment>[];
         final watching = useCase
-            .agentShellFor('call-1', agentId: 'agent-1')
+            .shellFor('call-1', agentId: 'agent-1')
             .listen(held.add);
 
         Job? job;
@@ -1024,10 +1025,10 @@ void main() {
 
     test('hands a command back under the call it can be read back by', () {
       // A reader cannot ask for the session a command went to; naming the
-      // call is what lets the transcript be read back later.
+      // call is what lets the history be read back later.
       fakeAsync((async) {
         liveShell();
-        stubTranscript(_stored('working'));
+        stubHistory(_stored('working'));
         String? handoff;
         unawaited(
           useCaseWith().respond(_invocation()).then((job) {
@@ -1058,8 +1059,8 @@ void main() {
     test('reports a backgrounded command without carrying its output', () {
       // The report arrives long after the allowance that measured this call,
       // so it says how much there is and carries none of it.
-      stubTranscript(
-        TranscriptPage(
+      stubHistory(
+        ShellHistoryPage(
           body: Excerpt.chars('the end', start: 8993, total: 9000),
           totalLines: 900,
         ),
@@ -1088,7 +1089,7 @@ void main() {
     });
 
     test('reports a backgrounded command that printed nothing', () {
-      stubTranscript(_stored(''));
+      stubHistory(_stored(''));
 
       expect(reportOf(), _succeeded('Exited with code 0. [no output]'));
     });
@@ -1119,7 +1120,7 @@ void main() {
 
     test('stopping it keeps what was printed and releases the shell', () async {
       liveShell();
-      stubTranscript(_stored('half done'));
+      stubHistory(_stored('half done'));
 
       final job = await useCaseWith().respond(_invocation());
       job.stop();
@@ -1134,15 +1135,15 @@ void main() {
       stubStored('hello');
       final shell = liveShell();
       final useCase = useCaseWith();
-      final seen = <AgentShellAttachment>[];
+      final seen = <ShellCallAttachment>[];
       final sub = useCase
-          .agentShellFor('call-1', agentId: 'agent-1')
+          .shellFor('call-1', agentId: 'agent-1')
           .listen(seen.add);
       await _settle();
 
       // Nothing held yet, so a watcher that arrives first is told so rather
       // than left waiting.
-      expect(seen, [isA<AgentShellNone>()]);
+      expect(seen, [isA<ShellCallNone>()]);
 
       final job = await useCase.respond(_invocation());
       await _settle();
@@ -1153,12 +1154,12 @@ void main() {
       await _settle();
 
       // The shell going away is not the end of what there is to show: the
-      // transcript it left takes over from it.
+      // history it left takes over from it.
       expect(seen, [
-        isA<AgentShellNone>(),
+        isA<ShellCallNone>(),
         _liveOn(shell.session),
-        isA<AgentShellLoading>(),
-        isA<AgentShellReplay>(),
+        isA<ShellCallReading>(),
+        isA<ShellCallReplay>(),
       ]);
       expect(_replayText(seen.last), 'hello');
 
@@ -1170,9 +1171,9 @@ void main() {
       final useCase = useCaseWith();
       await useCase.respond(_invocation());
 
-      final seen = <AgentShellAttachment>[];
+      final seen = <ShellCallAttachment>[];
       final sub = useCase
-          .agentShellFor('call-1', agentId: 'agent-1')
+          .shellFor('call-1', agentId: 'agent-1')
           .listen(seen.add);
       await _settle();
 
@@ -1182,20 +1183,20 @@ void main() {
 
     test('knows nothing of a call that never opened a shell', () async {
       await expectLater(
-        useCaseWith().agentShellFor('call-9', agentId: 'agent-1').first,
-        completion(isA<AgentShellNone>()),
+        useCaseWith().shellFor('call-9', agentId: 'agent-1').first,
+        completion(isA<ShellCallNone>()),
       );
     });
 
     test('lets go of every shell it was holding when disposed', () async {
       final useCase = useCaseWith();
-      final watching = useCase.agentShellFor('call-1', agentId: 'agent-1');
+      final watching = useCase.shellFor('call-1', agentId: 'agent-1');
 
       await useCase.dispose();
 
       await expectLater(
         watching,
-        emitsInOrder([isA<AgentShellNone>(), emitsDone]),
+        emitsInOrder([isA<ShellCallNone>(), emitsDone]),
       );
     });
   });
@@ -1234,9 +1235,9 @@ void main() {
       final replay = _surfaceOf('ended here');
       final shell = liveShell(handover: replay);
       final useCase = useCaseWith();
-      final seen = <AgentShellAttachment>[];
+      final seen = <ShellCallAttachment>[];
       final sub = useCase
-          .agentShellFor('call-1', agentId: 'agent-1')
+          .shellFor('call-1', agentId: 'agent-1')
           .listen(seen.add);
       await _settle();
 
@@ -1246,11 +1247,11 @@ void main() {
       await _settle();
 
       expect(seen, [
-        isA<AgentShellNone>(),
+        isA<ShellCallNone>(),
         _liveOn(shell.session),
-        isA<AgentShellReplay>(),
+        isA<ShellCallReplay>(),
       ]);
-      expect((seen.last as AgentShellReplay).surface, same(replay));
+      expect((seen.last as ShellCallReplay).surface, same(replay));
       expectNoParse();
       await sub.cancel();
     });
@@ -1274,11 +1275,9 @@ void main() {
       stubStored('hello');
       final useCase = await replayedCall();
 
-      final again = await useCase
-          .agentShellFor('call-1', agentId: 'agent-1')
-          .first;
+      final again = await useCase.shellFor('call-1', agentId: 'agent-1').first;
 
-      expect(again, isA<AgentShellReplay>());
+      expect(again, isA<ShellCallReplay>());
       expect(parses(), 1);
     });
 
@@ -1288,22 +1287,22 @@ void main() {
       final useCase = useCaseWith();
       await useCase.respond(_invocation());
       await shell.session.dispose();
-      final first = <AgentShellAttachment>[];
-      final second = <AgentShellAttachment>[];
+      final first = <ShellCallAttachment>[];
+      final second = <ShellCallAttachment>[];
       final subs = [
-        useCase.agentShellFor('call-1', agentId: 'agent-1').listen(first.add),
-        useCase.agentShellFor('call-1', agentId: 'agent-1').listen(second.add),
+        useCase.shellFor('call-1', agentId: 'agent-1').listen(first.add),
+        useCase.shellFor('call-1', agentId: 'agent-1').listen(second.add),
       ];
       await _settle();
-      expect(first.single, isA<AgentShellLoading>());
-      expect(second.single, isA<AgentShellLoading>());
+      expect(first.single, isA<ShellCallReading>());
+      expect(second.single, isA<ShellCallReading>());
 
       final replay = _surfaceOf('shared');
       parsing.complete(ReplayReady(replay));
       await _settle();
 
-      expect((first.last as AgentShellReplay).surface, same(replay));
-      expect((second.last as AgentShellReplay).surface, same(replay));
+      expect((first.last as ShellCallReplay).surface, same(replay));
+      expect((second.last as ShellCallReplay).surface, same(replay));
       expect(parses(), 1);
       for (final sub in subs) {
         await sub.cancel();
@@ -1316,9 +1315,7 @@ void main() {
       final useCase = useCaseWith();
       await useCase.respond(_invocation());
       await shell.session.dispose();
-      final sub = useCase
-          .agentShellFor('call-1', agentId: 'agent-1')
-          .listen((_) {});
+      final sub = useCase.shellFor('call-1', agentId: 'agent-1').listen((_) {});
       await _settle();
       await sub.cancel();
 
@@ -1326,8 +1323,8 @@ void main() {
       await _settle();
 
       expect(
-        await useCase.agentShellFor('call-1', agentId: 'agent-1').first,
-        isA<AgentShellReplay>(),
+        await useCase.shellFor('call-1', agentId: 'agent-1').first,
+        isA<ShellCallReplay>(),
       );
       expect(parses(), 1);
     });
@@ -1338,9 +1335,7 @@ void main() {
       final useCase = useCaseWith();
       await useCase.respond(_invocation());
       await shell.session.dispose();
-      final sub = useCase
-          .agentShellFor('call-1', agentId: 'agent-1')
-          .listen((_) {});
+      final sub = useCase.shellFor('call-1', agentId: 'agent-1').listen((_) {});
       await _settle();
       await useCase.dispose();
 
@@ -1360,12 +1355,12 @@ void main() {
       await shell.session.dispose();
 
       final loading = await useCase
-          .agentShellFor('call-1', agentId: 'agent-1')
+          .shellFor('call-1', agentId: 'agent-1')
           .first;
 
       expect(
         loading,
-        isA<AgentShellLoading>().having(
+        isA<ShellCallReading>().having(
           (attachment) => attachment.bytes,
           'bytes',
           stored.body.text.length,
@@ -1379,16 +1374,16 @@ void main() {
       final useCase = useCaseWith();
       await useCase.respond(_invocation());
       await shell.session.dispose();
-      final seen = <AgentShellAttachment>[];
+      final seen = <ShellCallAttachment>[];
       final sub = useCase
-          .agentShellFor('call-1', agentId: 'agent-1')
+          .shellFor('call-1', agentId: 'agent-1')
           .listen(seen.add);
       await _settle();
 
       parsing.complete(const NoReplay());
       await _settle();
 
-      expect(seen, [isA<AgentShellLoading>(), isA<AgentShellNone>()]);
+      expect(seen, [isA<ShellCallReading>(), isA<ShellCallNone>()]);
       await sub.cancel();
     });
 
@@ -1403,8 +1398,8 @@ void main() {
       expect(parses(), 1);
 
       expect(
-        await useCase.agentShellFor('call-1', agentId: 'agent-1').first,
-        isA<AgentShellLoading>(),
+        await useCase.shellFor('call-1', agentId: 'agent-1').first,
+        isA<ShellCallReading>(),
       );
     });
 
@@ -1429,12 +1424,12 @@ void main() {
       await _settle();
 
       expect(
-        await useCase.agentShellFor('call-1', agentId: 'sub-1').first,
-        isA<AgentShellReplay>(),
+        await useCase.shellFor('call-1', agentId: 'sub-1').first,
+        isA<ShellCallReplay>(),
       );
       expect(
-        await useCase.agentShellFor('call-1', agentId: 'agent-1').first,
-        isA<AgentShellNone>(),
+        await useCase.shellFor('call-1', agentId: 'agent-1').first,
+        isA<ShellCallNone>(),
       );
       expectNoParse();
     });
@@ -1455,12 +1450,12 @@ void main() {
       await _settle();
 
       expect(
-        await useCase.agentShellFor('call-1', agentId: 'agent-1').first,
-        isA<AgentShellLoading>(),
+        await useCase.shellFor('call-1', agentId: 'agent-1').first,
+        isA<ShellCallReading>(),
       );
       expect(
-        await useCase.agentShellFor('call-2', agentId: 'agent-1').first,
-        isA<AgentShellReplay>(),
+        await useCase.shellFor('call-2', agentId: 'agent-1').first,
+        isA<ShellCallReplay>(),
       );
     });
 
@@ -1478,12 +1473,12 @@ void main() {
       // Oldest first, so the newest is the last to be let go of.
       expect(parsedPaths(), ['/out/call-1', '/out/call-3']);
       expect(
-        await useCase.agentShellFor('call-3', agentId: 'agent-1').first,
-        isA<AgentShellReplay>(),
+        await useCase.shellFor('call-3', agentId: 'agent-1').first,
+        isA<ShellCallReplay>(),
       );
       expect(
-        await useCase.agentShellFor('call-1', agentId: 'agent-1').first,
-        isA<AgentShellReplay>(),
+        await useCase.shellFor('call-1', agentId: 'agent-1').first,
+        isA<ShellCallReplay>(),
       );
     });
 
@@ -1500,8 +1495,8 @@ void main() {
 
       expect(parsedPaths(), ['/out/call-3']);
       expect(
-        await useCase.agentShellFor('call-3', agentId: 'agent-1').first,
-        isA<AgentShellReplay>(),
+        await useCase.shellFor('call-3', agentId: 'agent-1').first,
+        isA<ShellCallReplay>(),
       );
     });
 
@@ -1542,19 +1537,17 @@ void main() {
 
       // The record is what it is wherever it was begun for, so a look at the
       // call finds it warm instead of reading it afresh.
-      final seen = await useCase
-          .agentShellFor('call-3', agentId: 'agent-1')
-          .first;
-      expect(seen, isA<AgentShellReplay>());
-      expect((seen as AgentShellReplay).surface, same(late));
+      final seen = await useCase.shellFor('call-3', agentId: 'agent-1').first;
+      expect(seen, isA<ShellCallReplay>());
+      expect((seen as ShellCallReplay).surface, same(late));
       expect(parses(), 1);
     });
   });
 
   group('bash_read', () {
     /// What the repository answers for any page asked of it.
-    void stubPage(TranscriptPage page) => when(
-      () => repository.readTranscript(
+    void stubPage(ShellHistoryPage page) => when(
+      () => repository.readHistory(
         any(),
         length: any(named: 'length'),
         at: any(named: 'at'),
@@ -1564,7 +1557,7 @@ void main() {
     /// The arguments the read was actually made with.
     _ReadArgs readAs() {
       final captured = verify(
-        () => repository.readTranscript(
+        () => repository.readHistory(
           captureAny(),
           length: captureAny(named: 'length'),
           at: captureAny(named: 'at'),
@@ -1579,7 +1572,7 @@ void main() {
 
     setUp(() {
       stubPage(
-        TranscriptPage(
+        ShellHistoryPage(
           body: Excerpt.chars('one\ntwo\n', total: 8),
           totalLines: 2,
         ),
@@ -1595,7 +1588,7 @@ void main() {
     });
 
     test('resolves the call id to where that call wrote', () async {
-      // Addressed by call id, not path: the transcript is a binary format
+      // Addressed by call id, not path: the history is a binary format
       // nothing outside this can read, and the id is what a report names.
       final useCase = await afterACall();
 
@@ -1614,7 +1607,7 @@ void main() {
         _failed(message: contains('No bash call "call-9"')),
       );
       verifyNever(
-        () => repository.readTranscript(any(), length: any(named: 'length')),
+        () => repository.readHistory(any(), length: any(named: 'length')),
       );
     });
 
@@ -1623,7 +1616,7 @@ void main() {
 
       expect(job.outcome, _failed(message: contains('non-empty')));
       verifyNever(
-        () => repository.readTranscript(any(), length: any(named: 'length')),
+        () => repository.readHistory(any(), length: any(named: 'length')),
       );
     });
 
@@ -1697,7 +1690,7 @@ void main() {
       // A page stops wherever the allowance ran out, which the reader had no
       // way of knowing in advance, so what came back is worth saying outright.
       stubPage(
-        TranscriptPage(
+        ShellHistoryPage(
           body: Excerpt.chars('first page', total: 300),
           totalLines: 30,
         ),
@@ -1721,7 +1714,7 @@ void main() {
 
     test('leaves the last page to speak for itself', () async {
       stubPage(
-        TranscriptPage(
+        ShellHistoryPage(
           body: Excerpt.chars('the end', start: 293, total: 300),
           totalLines: 30,
         ),
@@ -1735,7 +1728,7 @@ void main() {
 
     test('says plainly that the command printed nothing', () async {
       stubPage(
-        TranscriptPage.empty(at: 0, totalChars: 0, totalLines: 0),
+        ShellHistoryPage.empty(at: 0, totalChars: 0, totalLines: 0),
       );
       final useCase = await afterACall();
 
@@ -1748,7 +1741,7 @@ void main() {
       // Told the extent, the model can ask again for somewhere that exists
       // instead of reading an empty answer as "the output is gone".
       stubPage(
-        TranscriptPage.empty(at: 900, totalChars: 300, totalLines: 30),
+        ShellHistoryPage.empty(at: 900, totalChars: 300, totalLines: 30),
       );
 
       final useCase = await afterACall();
@@ -1866,13 +1859,13 @@ Matcher _canceled(Object content) =>
 
 /// The whole of a recording holding [text], which is what a command whose
 /// output fitted its allowance ends with.
-TranscriptPage _stored(String text) => TranscriptPage(
+ShellHistoryPage _stored(String text) => ShellHistoryPage(
   body: Excerpt.chars(text, total: text.length),
   totalLines: text.isEmpty ? 0 : text.split('\n').length,
 );
 
-/// A recorded transcript, parsed and ready to draw.
-final Matcher _recorded = isA<AgentShellReplay>();
+/// A recorded history, parsed and ready to draw.
+final Matcher _recorded = isA<ShellCallReplay>();
 
 /// A real recorded surface holding [ansi], parsed on the spot — the mock hands
 /// this back in place of the off-isolate parse the domain would do.
@@ -1892,17 +1885,17 @@ RecordedShell _surfaceOf(String ansi) {
   );
 }
 
-/// The replay a settled call ends on, past any [AgentShellLoading] it opens
+/// The replay a settled call ends on, past any [ShellCallReading] it opens
 /// the read with.
-Future<AgentShellAttachment> _replayOf(ShellUseCase useCase, String callId) =>
+Future<ShellCallAttachment> _replayOf(ShellUseCase useCase, String callId) =>
     useCase
-        .agentShellFor(callId, agentId: 'agent-1')
-        .firstWhere((a) => a is AgentShellReplay);
+        .shellFor(callId, agentId: 'agent-1')
+        .firstWhere((a) => a is ShellCallReplay);
 
 /// The visible text of a replay's screen, trimmed of the blank grid around it.
-String _replayText(AgentShellAttachment attachment) =>
-    (attachment as AgentShellReplay).surface.screen!.snapshot().text.trim();
+String _replayText(ShellCallAttachment attachment) =>
+    (attachment as ShellCallReplay).surface.screen!.snapshot().text.trim();
 
 /// The live shell [session], and that one specifically.
 Matcher _liveOn(TerminalSurface session) =>
-    isA<AgentShellLive>().having((a) => a.session, 'session', same(session));
+    isA<ShellCallLive>().having((a) => a.session, 'session', same(session));

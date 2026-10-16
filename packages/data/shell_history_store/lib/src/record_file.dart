@@ -28,9 +28,9 @@ import 'dart:typed_data';
 
 import 'package:byte_codec/byte_codec.dart';
 import 'package:file/file.dart';
-import 'package:files_data_source/src/models/byte_record.dart';
-import 'package:files_data_source/src/models/record_cursor.dart';
 import 'package:intentions/intentions.dart';
+import 'package:shell_history_store/src/models/byte_record.dart';
+import 'package:shell_history_store/src/models/record_cursor.dart';
 
 /// What a recording opens with: `"COW\0TR"`, the NUL making it read as binary
 /// to anything sampling the first bytes for text.

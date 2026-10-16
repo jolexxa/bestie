@@ -1,6 +1,6 @@
-import 'package:bestie_chat_view/src/view/details/state/agent_shell_data.dart';
-import 'package:bestie_chat_view/src/view/details/state/agent_shell_input.dart';
-import 'package:bestie_chat_view/src/view/details/state/agent_shell_output.dart';
+import 'package:bestie_chat_view/src/view/details/state/shell_call_data.dart';
+import 'package:bestie_chat_view/src/view/details/state/shell_call_input.dart';
+import 'package:bestie_chat_view/src/view/details/state/shell_call_output.dart';
 import 'package:bestie_shell_use_case/bestie_shell_use_case.dart';
 import 'package:intentions/intentions.dart';
 import 'package:logic_blocks/logic_blocks.dart';
@@ -8,33 +8,33 @@ import 'package:shell_repository/shell_repository.dart';
 
 /// Base state for what a tool call shows of its shell.
 @model
-sealed class AgentShellState extends StateLogic<AgentShellState> {
-  AgentShellState() {
+sealed class ShellCallState extends StateLogic<ShellCallState> {
+  ShellCallState() {
     on<AttachmentPublished>(_onPublished);
   }
 
-  AgentShellData get data => get<AgentShellData>();
+  ShellCallData get data => get<ShellCallData>();
 
   Transition _onPublished(AttachmentPublished input) {
     final drawn = data.surface;
-    final wasLoading = this is AgentShellPending;
+    final wasLoading = this is ShellCallPending;
     switch (input.attachment) {
-      case AgentShellLive(:final session):
+      case ShellCallLive(:final session):
         if (identical(session, data.session)) return toSelf();
         data
           ..session = session
           ..recorded = null;
-      case AgentShellReplay(:final surface):
+      case ShellCallReplay(:final surface):
         data
           ..session = null
           ..recorded = surface;
-      case AgentShellLoading() || AgentShellNone():
+      case ShellCallReading() || ShellCallNone():
         data
           ..session = null
           ..recorded = null;
     }
 
-    final loading = input.attachment is AgentShellLoading;
+    final loading = input.attachment is ShellCallReading;
 
     if (identical(drawn, data.surface) && loading == wasLoading) {
       return toSelf();
@@ -48,28 +48,28 @@ sealed class AgentShellState extends StateLogic<AgentShellState> {
   Transition _route({required bool loading}) {
     output(const AttachmentChanged());
     if (data.surface != null) {
-      return this is AgentShellAttached ? toSelf() : to<AgentShellAttached>();
+      return this is ShellCallAttached ? toSelf() : to<ShellCallAttached>();
     }
     if (loading) {
-      return this is AgentShellPending ? toSelf() : to<AgentShellPending>();
+      return this is ShellCallPending ? toSelf() : to<ShellCallPending>();
     }
-    return this is NoAgentShell ? toSelf() : to<NoAgentShell>();
+    return this is ShellCallEmpty ? toSelf() : to<ShellCallEmpty>();
   }
 }
 
 /// The call has nothing to show — it is not a shell call, or it ran one and
 /// kept no record of it.
 @model
-final class NoAgentShell extends AgentShellState {}
+final class ShellCallEmpty extends ShellCallState {}
 
 /// The call left a record and it is being read and parsed off the main
 /// isolate; the chrome is drawn while the contents are on their way.
 @model
-final class AgentShellPending extends AgentShellState {}
+final class ShellCallPending extends ShellCallState {}
 
 /// There is a terminal to draw, live or replayed.
 @model
-final class AgentShellAttached extends AgentShellState {
+final class ShellCallAttached extends ShellCallState {
   TerminalSurface get surface => data.surface!;
 
   /// Whether what is drawn is the shell itself rather than a record of it.

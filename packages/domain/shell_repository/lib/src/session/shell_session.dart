@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:agentic_terminal/agentic_terminal.dart';
 import 'package:intentions/intentions.dart';
 import 'package:logic_blocks/logic_blocks.dart';
+import 'package:shell_repository/src/session/shell_history_page.dart';
 import 'package:shell_repository/src/session/shell_session_input.dart';
 import 'package:shell_repository/src/session/shell_session_logic.dart';
 import 'package:shell_repository/src/session/shell_session_output.dart';
@@ -10,7 +11,6 @@ import 'package:shell_repository/src/session/shell_session_request.dart';
 import 'package:shell_repository/src/session/shell_write_result.dart';
 import 'package:shell_repository/src/session/single_use_shell_end.dart';
 import 'package:shell_repository/src/session/terminal_surface.dart';
-import 'package:shell_repository/src/session/transcript_page.dart';
 
 /// Identifier for a [ShellSession] within a `ShellRepository`.
 typedef ShellSessionId = String;
@@ -92,7 +92,7 @@ sealed class ShellSession implements TerminalSurface {
   });
 
   /// The rendered output. Null until the shell has spawned; survives the
-  /// child's exit, and this session's release, so a transcript stays readable.
+  /// child's exit, and this session's release, so a history stays readable.
   @override
   Screen? get screen => _disposed ? _finalScreen : _lastState.terminal?.screen;
 
@@ -101,7 +101,7 @@ sealed class ShellSession implements TerminalSurface {
   @override
   int get viewOffset => screen?.viewOffset ?? 0;
 
-  /// Whether the shell has exited, leaving [screen] as a transcript.
+  /// Whether the shell has exited, leaving [screen] as a history.
   @override
   bool get exited => _lastState.exited;
 
@@ -249,6 +249,6 @@ final class SingleUseShell extends ShellSession {
   /// Completes with what this left once the repository reaps it.
   Future<SingleUseShellEnd> get ended => _end;
 
-  /// Completes with the settled transcript once the repository reaps this.
-  Future<TranscriptPage> get transcriptPage => _end.then((end) => end.page);
+  /// Completes with the settled history once the repository reaps this.
+  Future<ShellHistoryPage> get historyPage => _end.then((end) => end.page);
 }

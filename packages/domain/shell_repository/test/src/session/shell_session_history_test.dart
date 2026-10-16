@@ -1,4 +1,4 @@
-// Test file: drives one transcript directly, into the corners the repository
+// Test file: drives one history directly, into the corners the repository
 // keeps callers out of.
 
 import 'dart:async';
@@ -6,10 +6,10 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:file/memory.dart';
-import 'package:files_data_source/files_data_source.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:shell_history_store/shell_history_store.dart';
 import 'package:shell_repository/shell_repository.dart';
-import 'package:shell_repository/src/session/session_transcript.dart';
+import 'package:shell_repository/src/session/shell_session_history.dart';
 import 'package:terminal_screen/terminal_screen.dart';
 import 'package:test/test.dart';
 
@@ -51,39 +51,39 @@ class _FakeScreen extends Fake implements Screen {
 
 void main() {
   late MemoryFileSystem fileSystem;
-  late FilesDataSource files;
   late _MockSurface session;
 
   setUp(() {
     fileSystem = MemoryFileSystem.test();
-    files = FilesDataSource(fileSystem: fileSystem, workingDirectory: '/work');
     session = _MockSurface();
     when(() => session.changes).thenAnswer((_) => const Stream<void>.empty());
     when(() => session.screen).thenReturn(_FakeScreen(['on screen']));
   });
 
-  Future<SessionTranscript> recording() async => SessionTranscript(
+  Future<ShellSessionHistory> recording() async => ShellSessionHistory(
     session: session,
-    record: await files.openRecordFile('out/call-1'),
+    record: await RecordFile.create(
+      fileSystem.file('/work/out/call-1')..createSync(recursive: true),
+    ),
     endingChars: 100,
   );
 
   test('is not closed by a reader letting go of it', () async {
-    final transcript = await recording();
+    final history = await recording();
 
-    await transcript.dispose();
+    await history.dispose();
 
-    expect(transcript.isLive, isTrue);
-    expect((await transcript.finish()).body.text, 'on screen\n');
+    expect(history.isLive, isTrue);
+    expect((await history.finish()).body.text, 'on screen\n');
   });
 
   // The file is closed by the first call, so a second one that went looking
   // in it again would be reading through a handle that is gone.
   test('answers with the same ending however often it is asked', () async {
-    final transcript = await recording();
+    final history = await recording();
 
-    final first = await transcript.finish();
-    final second = await transcript.finish();
+    final first = await history.finish();
+    final second = await history.finish();
 
     expect(first.body.text, 'on screen\n');
     expect(second.body.text, first.body.text);
@@ -91,10 +91,10 @@ void main() {
   });
 
   test('has nothing to hand back once it has been abandoned', () async {
-    final transcript = await recording();
-    await transcript.abandon();
+    final history = await recording();
+    await history.abandon();
 
-    final ending = await transcript.finish();
+    final ending = await history.finish();
 
     expect(ending.body.text, isEmpty);
     expect(ending.totalLines, 0);
@@ -102,26 +102,26 @@ void main() {
   });
 
   test('stops reading the screen once it is abandoned', () async {
-    final transcript = await recording();
+    final history = await recording();
 
-    await transcript.abandon();
+    await history.abandon();
 
-    expect(transcript.lines, 0);
+    expect(history.lines, 0);
   });
 
   group('paging', () {
-    /// Every page of [transcript] from the start, taken [maxChars] at a time
+    /// Every page of [history] from the start, taken [maxChars] at a time
     /// by carrying on from wherever the last one stopped.
-    Future<List<TranscriptPage>> pagesOf(
-      SessionTranscript transcript, {
+    Future<List<ShellHistoryPage>> pagesOf(
+      ShellSessionHistory history, {
       required int maxChars,
     }) async {
-      final pages = <TranscriptPage>[];
+      final pages = <ShellHistoryPage>[];
       var at = 0;
       // A page that stood still would page forever, so the walk is bounded by
       // the one thing that makes it finite: a character read every time.
-      while (at < transcript.chars && pages.length <= transcript.chars) {
-        final page = await transcript.window(at: at, length: maxChars);
+      while (at < history.chars && pages.length <= history.chars) {
+        final page = await history.window(at: at, length: maxChars);
         pages.add(page);
         if (page.body.next.offset <= at) break;
         at = page.body.next.offset;
@@ -133,10 +133,10 @@ void main() {
       when(
         () => session.screen,
       ).thenReturn(_FakeScreen(['alpha', 'beta', 'gamma', 'delta']));
-      final transcript = await recording();
-      final whole = await transcript.window(at: 0, length: 1000);
+      final history = await recording();
+      final whole = await history.window(at: 0, length: 1000);
 
-      final pages = await pagesOf(transcript, maxChars: 3);
+      final pages = await pagesOf(history, maxChars: 3);
 
       expect(pages.map((page) => page.body.text).join(), whole.body.text);
     });
@@ -145,11 +145,11 @@ void main() {
       when(
         () => session.screen,
       ).thenReturn(_FakeScreen(['alpha', 'beta', 'gamma', 'delta']));
-      final transcript = await recording();
+      final history = await recording();
 
-      final pages = await pagesOf(transcript, maxChars: 3);
+      final pages = await pagesOf(history, maxChars: 3);
 
-      expect(pages.last.body.next.offset, transcript.chars);
+      expect(pages.last.body.next.offset, history.chars);
       expect(pages.last.body.remaining, 0);
     });
 
@@ -158,11 +158,11 @@ void main() {
       // kept, not where it sits in the recording.
       final screen = _FakeScreen(['alpha', 'beta', 'gamma']);
       when(() => session.screen).thenReturn(screen);
-      final transcript = await recording();
+      final history = await recording();
 
-      final before = await transcript.window(at: 8, length: 5);
+      final before = await history.window(at: 8, length: 5);
       screen.settleFirst();
-      final after = await transcript.window(at: 8, length: 5);
+      final after = await history.window(at: 8, length: 5);
 
       expect(before.body.text, 'ta\nga');
       expect(after.body.text, before.body.text);
@@ -173,26 +173,26 @@ void main() {
       // The end cut to a length that lands between the halves of a pair, so
       // the window has to start after it rather than on it.
       when(() => session.screen).thenReturn(_FakeScreen(['ok', '🐄🐄🐄']));
-      final transcript = await recording();
+      final history = await recording();
 
-      final page = await transcript.ending(length: 4);
+      final page = await history.ending(length: 4);
 
       expect(page.body.text, '🐄\n');
       expect(page.body.start.offset, 7);
     });
 
     test('is live while the shell is still writing to it', () async {
-      final transcript = await recording();
+      final history = await recording();
 
-      final page = await transcript.window(at: 0, length: 100);
+      final page = await history.window(at: 0, length: 100);
 
       expect(page.isLive, isTrue);
     });
 
     test('is not live once the record has been finished', () async {
-      final transcript = await recording();
+      final history = await recording();
 
-      final ending = await transcript.finish();
+      final ending = await history.finish();
 
       expect(ending.isLive, isFalse);
     });

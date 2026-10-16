@@ -1,11 +1,8 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:file/memory.dart';
 import 'package:files_data_source/files_data_source.dart';
 import 'package:test/test.dart';
-
-Uint8List _bytes(String text) => Uint8List.fromList(text.codeUnits);
 
 void main() {
   late MemoryFileSystem fileSystem;
@@ -193,6 +190,15 @@ void main() {
 
       expect(page.text, 'a\nb\nc');
       expect(page.extent.tally, 3);
+    });
+
+    test('ends a file that ends in a bare carriage return', () async {
+      write('/work/notes.txt', 'a\r');
+
+      final page = await files.readLines('notes.txt');
+
+      expect(page.text, 'a\n');
+      expect(page.extent.tally, 1);
     });
 
     test('holds no more than the characters asked for', () async {
@@ -479,46 +485,6 @@ void main() {
       );
 
       expect(stored.head.text + resumed.text, 'abcdef\ngh\ni');
-    });
-  });
-
-  group('openRecordFile', () {
-    test('records to a path, creating missing parents', () async {
-      final recording = await files.openRecordFile('out/tools/call-1')
-        ..append(_bytes('one'), _bytes('pen'))
-        ..append(_bytes('two'), Uint8List(0));
-      await recording.close();
-
-      expect(recording.path, '/work/out/tools/call-1');
-      expect(recording.records, 2);
-    });
-  });
-
-  group('openRecords', () {
-    test('reads back a recording written at the same path', () async {
-      await (await files.openRecordFile('out/call-1')
-            ..append(_bytes('one'), Uint8List(0)))
-          .close();
-
-      final records = await (await files.openRecords('out/call-1'))!.read(0, 5);
-
-      expect(records.single.body, _bytes('one'));
-    });
-
-    test('is null when nothing is there', () async {
-      expect(await files.openRecords('out/missing'), isNull);
-    });
-
-    test('is null for a directory', () async {
-      fileSystem.directory('/work/out').createSync(recursive: true);
-
-      expect(await files.openRecords('out'), isNull);
-    });
-
-    test('holds no records for a file that is not a recording', () async {
-      write('/work/out/call-1', 'plain text, not a recording at all');
-
-      expect((await files.openRecords('out/call-1'))!.records, 0);
     });
   });
 
