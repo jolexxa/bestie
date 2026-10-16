@@ -318,10 +318,6 @@ class _MessageDetailsPaneState extends State<MessageDetailsPane>
     final DiffSection diff => _block([
       DetailSectionRule(diffSummary(diff)),
       _railed(DiffView(unifiedDiff(diff))),
-      if (diff.diff.truncated)
-        _railed(
-          Text('[diff truncated]', style: TextStyle(color: theme.muted)),
-        ),
     ]),
   };
 }

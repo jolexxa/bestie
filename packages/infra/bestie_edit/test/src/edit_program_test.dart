@@ -163,7 +163,6 @@ void main() {
             ],
             'added': 1,
             'removed': 1,
-            'truncated': false,
           },
         }),
       );

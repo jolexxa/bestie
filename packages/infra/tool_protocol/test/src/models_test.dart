@@ -43,7 +43,6 @@ void main() {
       expect(restored, isA<DiffContribution>());
       expect(restored.type, 'diff');
       expect(restored, contribution);
-      expect((restored as DiffContribution).diff.truncated, isFalse);
     });
 
     test('round-trips a created file through json under its own type', () {

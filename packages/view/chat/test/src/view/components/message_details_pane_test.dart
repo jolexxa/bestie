@@ -809,7 +809,6 @@ void main() {
             ],
             added: 1,
             removed: 1,
-            truncated: true,
           ),
         );
         await tester.pumpComponent(
@@ -826,7 +825,6 @@ void main() {
         expect(tester.terminalState, containsText('keep'));
         expect(tester.terminalState, containsText('cow'));
         expect(tester.terminalState, containsText('bull'));
-        expect(tester.terminalState, containsText('[diff truncated]'));
       });
     });
 

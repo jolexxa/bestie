@@ -363,20 +363,12 @@ class FileDiffMapper extends ClassMapperBase<FileDiff> {
   static const Field<FileDiff, int> _f$added = Field('added', _$added);
   static int _$removed(FileDiff v) => v.removed;
   static const Field<FileDiff, int> _f$removed = Field('removed', _$removed);
-  static bool _$truncated(FileDiff v) => v.truncated;
-  static const Field<FileDiff, bool> _f$truncated = Field(
-    'truncated',
-    _$truncated,
-    opt: true,
-    def: false,
-  );
 
   @override
   final MappableFields<FileDiff> fields = const {
     #hunks: _f$hunks,
     #added: _f$added,
     #removed: _f$removed,
-    #truncated: _f$truncated,
   };
 
   static FileDiff _instantiate(DecodingData data) {
@@ -384,7 +376,6 @@ class FileDiffMapper extends ClassMapperBase<FileDiff> {
       hunks: data.dec(_f$hunks),
       added: data.dec(_f$added),
       removed: data.dec(_f$removed),
-      truncated: data.dec(_f$truncated),
     );
   }
 
@@ -447,7 +438,7 @@ abstract class FileDiffCopyWith<$R, $In extends FileDiff, $Out>
     implements ClassCopyWith<$R, $In, $Out> {
   ListCopyWith<$R, DiffHunk, DiffHunkCopyWith<$R, DiffHunk, DiffHunk>>
   get hunks;
-  $R call({List<DiffHunk>? hunks, int? added, int? removed, bool? truncated});
+  $R call({List<DiffHunk>? hunks, int? added, int? removed});
   FileDiffCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
 
@@ -467,21 +458,18 @@ class _FileDiffCopyWithImpl<$R, $Out>
     (v) => call(hunks: v),
   );
   @override
-  $R call({List<DiffHunk>? hunks, int? added, int? removed, bool? truncated}) =>
-      $apply(
-        FieldCopyWithData({
-          if (hunks != null) #hunks: hunks,
-          if (added != null) #added: added,
-          if (removed != null) #removed: removed,
-          if (truncated != null) #truncated: truncated,
-        }),
-      );
+  $R call({List<DiffHunk>? hunks, int? added, int? removed}) => $apply(
+    FieldCopyWithData({
+      if (hunks != null) #hunks: hunks,
+      if (added != null) #added: added,
+      if (removed != null) #removed: removed,
+    }),
+  );
   @override
   FileDiff $make(CopyWithData data) => FileDiff(
     hunks: data.get(#hunks, or: $value.hunks),
     added: data.get(#added, or: $value.added),
     removed: data.get(#removed, or: $value.removed),
-    truncated: data.get(#truncated, or: $value.truncated),
   );
 
   @override

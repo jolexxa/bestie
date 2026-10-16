@@ -7,9 +7,6 @@ use crate::wire::{DiffHunk, DiffLine, DiffLineKind, FileDiff};
 /// Unchanged lines shown either side of a change.
 const CONTEXT_LINES: usize = 3;
 
-/// Lines a diff may carry before the rest is dropped; the counts stay whole.
-pub const LINE_CAP: usize = 2000;
-
 pub fn diff(old: &str, new: &str) -> FileDiff {
     let text = TextDiff::from_lines(old, new);
     let mut added = 0;
@@ -23,9 +20,7 @@ pub fn diff(old: &str, new: &str) -> FileDiff {
     }
 
     let mut hunks = Vec::new();
-    let mut carried = 0;
-    let mut truncated = false;
-    'groups: for group in text.grouped_ops(CONTEXT_LINES) {
+    for group in text.grouped_ops(CONTEXT_LINES) {
         let (Some(first), Some(last)) = (group.first(), group.last()) else {
             continue;
         };
@@ -34,16 +29,10 @@ pub fn diff(old: &str, new: &str) -> FileDiff {
         let mut lines = Vec::new();
         for op in &group {
             for change in text.iter_changes(op) {
-                if carried == LINE_CAP {
-                    truncated = true;
-                    hunks.push(hunk(&old_range, &new_range, lines));
-                    break 'groups;
-                }
                 lines.push(DiffLine {
                     kind: kind(change.tag()),
                     text: without_newline(change.value()).to_owned(),
                 });
-                carried += 1;
             }
         }
         hunks.push(hunk(&old_range, &new_range, lines));
@@ -53,7 +42,6 @@ pub fn diff(old: &str, new: &str) -> FileDiff {
         hunks,
         added,
         removed,
-        truncated,
     }
 }
 
@@ -96,7 +84,6 @@ mod tests {
         let result = diff(old, new);
         assert_eq!(result.added, 1);
         assert_eq!(result.removed, 1);
-        assert!(!result.truncated);
         assert_eq!(result.hunks.len(), 1);
         let hunk = &result.hunks[0];
         assert_eq!((hunk.old_start, hunk.old_count), (1, 7));
@@ -139,14 +126,16 @@ mod tests {
     }
 
     #[test]
-    fn a_huge_change_is_truncated_but_counted() {
+    fn a_huge_change_is_carried_whole() {
         let old = "x\n";
-        let new: String = (0..(LINE_CAP + 50)).map(|i| format!("{i}\n")).collect();
+        let new: String = (0..2050).map(|i| format!("{i}\n")).collect();
         let result = diff(old, &new);
-        assert!(result.truncated);
-        assert_eq!(result.added, LINE_CAP + 50);
+        assert_eq!(result.added, 2050);
         assert_eq!(result.removed, 1);
-        let carried: usize = result.hunks.iter().map(|hunk| hunk.lines.len()).sum();
-        assert_eq!(carried, LINE_CAP);
+        assert_eq!(result.hunks.len(), 1);
+        let hunk = &result.hunks[0];
+        assert_eq!((hunk.old_count, hunk.new_count), (1, 2050));
+        assert_eq!(hunk.lines.len(), 2051);
+        assert_eq!(hunk.lines.last().unwrap().text, "2049");
     }
 }

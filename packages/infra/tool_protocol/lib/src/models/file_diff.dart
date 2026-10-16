@@ -34,19 +34,16 @@ final class DiffHunk with DiffHunkMappable {
   final List<DiffLine> lines;
 }
 
-/// A change to one file as unified-diff hunks. [added] and [removed] count
-/// the whole change even when [truncated] dropped some of its lines.
+/// A change to one file as unified-diff hunks.
 @MappableClass()
 final class FileDiff with FileDiffMappable {
   const FileDiff({
     required this.hunks,
     required this.added,
     required this.removed,
-    this.truncated = false,
   });
 
   final List<DiffHunk> hunks;
   final int added;
   final int removed;
-  final bool truncated;
 }

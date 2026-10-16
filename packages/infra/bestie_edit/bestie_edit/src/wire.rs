@@ -50,7 +50,6 @@ pub struct FileDiff {
     pub hunks: Vec<DiffHunk>,
     pub added: usize,
     pub removed: usize,
-    pub truncated: bool,
 }
 
 /// One run of changed lines with its context, addressed 1-based in both
