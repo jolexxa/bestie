@@ -1,4 +1,4 @@
-import 'package:config_protocol/config_protocol.dart';
+import 'package:config_repository/config_repository.dart';
 import 'package:intentions/intentions.dart';
 
 const defaultShellScrollbackMb = 32;
@@ -36,4 +36,10 @@ final class ShellConfigKeys {
 
   /// How many finished agent shells stay warm for the inspector.
   final ConfigKey<int> inspectorHistory;
+}
+
+extension ShellConfigValues on ShellConfigKeys {
+  /// The history every shell keeps, in bytes, as [config] has it.
+  int scrollbackBytes(ConfigKeyResolver config) =>
+      config.resolve(scrollbackMb.global) << 20;
 }

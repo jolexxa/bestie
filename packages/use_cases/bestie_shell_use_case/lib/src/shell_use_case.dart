@@ -41,12 +41,8 @@ class ShellUseCase implements ToolResponder, CommandContribution {
     _calls = ShellCallIndex(
       repository: repository,
       agents: agents,
-      history: () => config.resolve(configKeys.inspectorHistory.global),
-      scrollbackBytes: () => _scrollbackBytes,
-    );
-    unawaited(_calls.enterConversation(agents.primaryConversationId));
-    _conversations = agents.primaryConversationIds.listen(
-      (id) => unawaited(_calls.enterConversation(id)),
+      config: config,
+      configKeys: configKeys,
     );
     commands = List.unmodifiable([
       Command(
@@ -89,11 +85,7 @@ class ShellUseCase implements ToolResponder, CommandContribution {
   /// Which agent call each shell belongs to, and the record each leaves.
   late final ShellCallIndex _calls;
 
-  late final StreamSubscription<String> _conversations;
-
-  /// History every shell keeps.
-  int get _scrollbackBytes =>
-      config.resolve(configKeys.scrollbackMb.global) << 20;
+  int get _scrollbackBytes => configKeys.scrollbackBytes(config);
 
   /// Snapshot of the shells the user drives, in the order they were opened.
   List<ShellSessionSummary> get userShells => _onlyUser(repository.sessions);
@@ -243,10 +235,7 @@ class ShellUseCase implements ToolResponder, CommandContribution {
     return job;
   }
 
-  Future<void> dispose() async {
-    await _conversations.cancel();
-    await _calls.dispose();
-  }
+  Future<void> dispose() => _calls.dispose();
 
   /// Runs [job] to its outcome, knowing what [confinement] it ran under.
   Future<void> _drive(

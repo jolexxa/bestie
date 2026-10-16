@@ -1332,6 +1332,26 @@ void main() {
       expect(parses(), 1);
     });
 
+    test('lets go of a parse that lands after it is disposed', () async {
+      final parsing = stubParsing();
+      final shell = liveShell();
+      final useCase = useCaseWith();
+      await useCase.respond(_invocation());
+      await shell.session.dispose();
+      final sub = useCase
+          .agentShellFor('call-1', agentId: 'agent-1')
+          .listen((_) {});
+      await _settle();
+      await useCase.dispose();
+
+      final late = _surfaceOf('late');
+      parsing.complete(ReplayReady(late));
+      await _settle();
+
+      expect(await late.changes.isEmpty, isTrue, reason: 'it was released');
+      await sub.cancel();
+    });
+
     test('says how much is on its way while it reads', () async {
       stubStored('hello');
       final shell = liveShell();
@@ -1372,7 +1392,7 @@ void main() {
       await sub.cancel();
     });
 
-    test('lets an unwatched replay go when none are kept', () async {
+    test('lets a replay go when none are kept', () async {
       stubStored('kept');
       final shell = liveShell();
       final useCase = useCaseWith(inspectorHistoryValue: 0);
@@ -1388,24 +1408,35 @@ void main() {
       );
     });
 
-    test('keeps a watched replay even when none are kept', () async {
-      stubStored('kept');
-      final shell = liveShell();
-      final useCase = useCaseWith(inspectorHistoryValue: 0);
-      await useCase.respond(_invocation());
+    test("a subagent's call is warmed under its own path", () async {
+      when(
+        () => agents.toolOutputPath(
+          conversationId: any(named: 'conversationId'),
+          agentId: any(named: 'agentId'),
+          callId: any(named: 'callId'),
+        ),
+      ).thenAnswer(
+        (invocation) =>
+            '/out/${invocation.namedArguments[#agentId]}'
+            '/${invocation.namedArguments[#callId]}',
+      );
+      final shell = liveShell(handover: _surfaceOf('mine'));
+      final useCase = useCaseWith();
+      await useCase.respond(
+        _invocation(agentId: 'sub-1', outputPath: '/out/sub-1/call-1'),
+      );
       await shell.session.dispose();
-      final watching = useCase
-          .agentShellFor('call-1', agentId: 'agent-1')
-          .listen((_) {});
-      await _settle();
       await _settle();
 
       expect(
-        await useCase.agentShellFor('call-1', agentId: 'agent-1').first,
+        await useCase.agentShellFor('call-1', agentId: 'sub-1').first,
         isA<AgentShellReplay>(),
       );
-      expect(parses(), 1);
-      await watching.cancel();
+      expect(
+        await useCase.agentShellFor('call-1', agentId: 'agent-1').first,
+        isA<AgentShellNone>(),
+      );
+      expectNoParse();
     });
 
     test('keeps only the newest once more settle than are kept', () async {
@@ -1491,7 +1522,7 @@ void main() {
       await shell.session.dispose();
     });
 
-    test('drops a parse that lands after the conversation moved on', () async {
+    test('holds a parse that lands after the conversation moved on', () async {
       final parsing = stubParsing();
       final useCase = useCaseWith();
       when(
@@ -1505,18 +1536,18 @@ void main() {
       ).thenReturn(const []);
       conversations.add('conversation-3');
       await _settle();
-      final stale = _surfaceOf('stale');
-      parsing.complete(ReplayReady(stale));
+      final late = _surfaceOf('late');
+      parsing.complete(ReplayReady(late));
       await _settle();
 
-      // The parse was begun for a conversation that is over, so nothing of
-      // it is kept: a look at the call reads afresh.
-      onDisk.add('/out/call-3');
-      expect(
-        await useCase.agentShellFor('call-3', agentId: 'agent-1').first,
-        isA<AgentShellLoading>(),
-      );
-      expect(await stale.changes.isEmpty, isTrue, reason: 'it was released');
+      // The record is what it is wherever it was begun for, so a look at the
+      // call finds it warm instead of reading it afresh.
+      final seen = await useCase
+          .agentShellFor('call-3', agentId: 'agent-1')
+          .first;
+      expect(seen, isA<AgentShellReplay>());
+      expect((seen as AgentShellReplay).surface, same(late));
+      expect(parses(), 1);
     });
   });
 
@@ -1777,13 +1808,14 @@ ToolCallInvocation _invocation({
   String callId = 'call-1',
   String agentId = 'agent-1',
   String conversationId = 'conversation-1',
+  String? outputPath,
   int maxOutputChars = 4000,
 }) => ToolCallInvocation(
   conversationId: conversationId,
   agentId: agentId,
   callId: callId,
   toolName: bashName,
-  outputPath: '/out/$callId',
+  outputPath: outputPath ?? '/out/$callId',
   maxOutputChars: maxOutputChars,
   arguments: <String, Object?>{'command': command},
 );

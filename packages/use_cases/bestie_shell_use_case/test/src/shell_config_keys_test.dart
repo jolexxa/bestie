@@ -1,6 +1,9 @@
 import 'package:bestie_shell_use_case/bestie_shell_use_case.dart';
-import 'package:config_protocol/config_protocol.dart';
+import 'package:config_repository/config_repository.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
+
+class _MockConfig extends Mock implements ConfigKeyResolver {}
 
 void main() {
   final inspectorHistory = ConfigKey<int>(
@@ -31,5 +34,13 @@ void main() {
     final keys = ShellConfigKeys.defaults(inspectorHistory: inspectorHistory);
 
     expect(keys.inspectorHistory, same(inspectorHistory));
+  });
+
+  test('reads the scrollback as bytes', () {
+    final keys = ShellConfigKeys.defaults(inspectorHistory: inspectorHistory);
+    final config = _MockConfig();
+    when(() => config.resolve(keys.scrollbackMb.global)).thenReturn(3);
+
+    expect(keys.scrollbackBytes(config), 3 << 20);
   });
 }
