@@ -52,24 +52,11 @@ class AgentSession {
   final _stateController = StreamController<ConversationState>.broadcast();
   late ConversationState _lastState;
 
-  /// The agent driving this session, while one is.
-  _AttachedAgent? _attached;
+  _Phase _phase = const _Detached();
 
-  final TurnProjector _projector = TurnProjector();
   final TranscriptBlockLexer _lexer = const TranscriptBlockLexer();
 
-  Completer<void>? _turnCancelled;
-
-  /// The in-flight runtime cancellation, if a turn was just cancelled.
-  Future<void>? _pendingCancel;
   TurnFailure? _failure;
-  DateTime? _turnStartedAt;
-  final List<_CompactionRecord> _turnCompactions = [];
-
-  /// Jobs backgrounded while a turn is open, held until it ends.
-  final List<JobInBackground> _turnJobs = [];
-
-  bool get _turnLive => _projector.active && _turnStartedAt != null;
 
   // ── Reactive surface ──────────────────────────────────
 
@@ -103,27 +90,30 @@ class AgentSession {
   // ── The agent ─────────────────────────────────────────
 
   /// Whether an agent is attached to run turns.
-  bool get canRunTurns => _attached != null;
+  bool get canRunTurns => _phase is! _Detached;
 
   /// Current lifecycle phase.
-  ConversationPhase get conversationPhase => _projector.active
+  ConversationPhase get conversationPhase => _phase is _InTurn
       ? ConversationPhase.turnInFlight
       : ConversationPhase.idle;
 
   /// The attached agent's handle, used to look up its slice of the
   /// shared-pool snapshot. Null while no agent is attached.
-  AgentHandle? get agentHandle => _attached?.agent.handle;
+  AgentHandle? get agentHandle => _phase.driver?.agent.handle;
 
   /// Last turn failure, if any.
   TurnFailure? get failure => _failure;
 
   /// The current turn's reasoning blocks, in order. Empty without a turn.
-  List<String> get currentTurnReasoning => [
-    for (final entry in _projector.turnEntries)
-      if (entry.role == Role.assistant)
-        for (final block in entry.blocks)
-          if (block is TranscriptReasoningBlock) block.text,
-  ];
+  List<String> get currentTurnReasoning => switch (_phase) {
+    _InTurn(:final turn) => [
+      for (final entry in turn.projector.turnEntries)
+        if (entry.role == Role.assistant)
+          for (final block in entry.blocks)
+            if (block is TranscriptReasoningBlock) block.text,
+    ],
+    _ => const [],
+  };
 
   /// Puts [agent] in the driver's seat, starting out under [options].
   void attach(
@@ -132,13 +122,15 @@ class AgentSession {
     required ToolDefinitions toolDefinitions,
     required CompactionPromptContentBuilder compactionPromptContentBuilder,
   }) {
-    assert(_attached == null, 'detach the current agent first');
-    _attached = _AttachedAgent(
-      agent: agent,
-      options: options,
-      toolDefinitions: toolDefinitions,
-      compactionPromptContentBuilder: compactionPromptContentBuilder,
-      events: agent.events.listen(_onEvent),
+    assert(_phase is _Detached, 'detach the current agent first');
+    _phase = _Idle(
+      _AttachedAgent(
+        agent: agent,
+        options: options,
+        toolDefinitions: toolDefinitions,
+        compactionPromptContentBuilder: compactionPromptContentBuilder,
+        events: agent.events.listen(_onEvent),
+      ),
     );
     emitState();
   }
@@ -147,11 +139,20 @@ class AgentSession {
   /// cancelled. The conversation stays; turns are refused until the next
   /// [attach]. No-op without an agent.
   Future<void> detach() async {
-    final attached = _attached;
-    if (attached == null) return;
-    _settleTurn(attached.agent);
-    _attached = null;
-    await attached.events.cancel();
+    final driver = _phase.driver;
+    if (driver == null) return;
+    if (_phase case final _InTurn phase) {
+      // The result is of no use to an agent that is going away, but the
+      // runtime still has to hear that its stream should stop.
+      unawaited(driver.agent.cancel());
+      _tools.abortTurn();
+      _commit(phase, cancelled: true);
+      _closeTurn(phase.turn);
+    }
+    // A cancellation still settling is dropped without awaiting: the
+    // transport may be torn down.
+    _phase = const _Detached();
+    await driver.events.cancel();
     _failure = null;
     _refreshCommitted();
     emitState();
@@ -188,9 +189,9 @@ class AgentSession {
     required String message,
     required TurnOptions options,
   }) async {
-    final attached = _attached;
-    if (attached == null || _projector.active) return false;
-    attached.options = options;
+    final driver = _driverAtRest;
+    if (driver == null) return false;
+    driver.options = options;
     final responseId = _nextResponseId();
     final seed = _lexer.lexEntry(
       TranscriptEntry(
@@ -212,7 +213,7 @@ class AgentSession {
     _refreshCommitted();
     emitState();
     return _runTurn(
-      attached,
+      driver,
       base: _journal.transcript,
       responseId: responseId,
       goal: TurnGoal.respond,
@@ -222,8 +223,8 @@ class AgentSession {
   /// Deliver a batch of settled job [reports] as an unsolicited follow-up
   /// turn, returning whether the turn started.
   Future<bool> beginDeliveryTurn(List<DeliveredJobReport> reports) async {
-    final attached = _attached;
-    if (attached == null || _projector.active) return false;
+    final driver = _driverAtRest;
+    if (driver == null) return false;
     final responseId = _nextResponseId();
     _journal.append(
       JobReportEntry(
@@ -236,7 +237,7 @@ class AgentSession {
     _refreshCommitted();
     emitState();
     return _runTurn(
-      attached,
+      driver,
       base: _journal.transcript,
       responseId: responseId,
       goal: TurnGoal.respond,
@@ -247,55 +248,61 @@ class AgentSession {
   /// without generating a reply. Returns whether the turn started; there must
   /// be an agent, foldable history and no turn in flight.
   Future<bool> beginCompactionTurn(TurnOptions options) async {
-    final attached = _attached;
-    if (attached == null || _projector.active || !_journal.hasFoldableHistory) {
-      return false;
-    }
-    attached.options = options;
+    final driver = _driverAtRest;
+    if (driver == null || !_journal.hasFoldableHistory) return false;
+    driver.options = options;
     return _runTurn(
-      attached,
+      driver,
       base: _journal.transcript,
       responseId: _nextResponseId(),
       goal: TurnGoal.compact,
     );
   }
 
-  /// The shared turn body: seeds the projector from [base] — which already
-  /// holds everything this turn answers — runs the agent toward [goal], and
-  /// returns whether the turn started.
+  /// The attached agent while it has no turn in flight, or null when a turn
+  /// cannot start now.
+  _AttachedAgent? get _driverAtRest => switch (_phase) {
+    _Idle(:final driver) || _Settling(:final driver) => driver,
+    _Detached() || _InTurn() => null,
+  };
+
+  /// The shared turn body: opens a turn over [base] — which already holds
+  /// everything this turn answers — runs the agent toward [goal], and returns
+  /// whether the turn started.
   Future<bool> _runTurn(
-    _AttachedAgent attached, {
+    _AttachedAgent driver, {
     required Transcript base,
     required int responseId,
     required TurnGoal goal,
   }) async {
-    // Wait for any just-issued cancellation to fully settle in the runtime.
-    final pendingCancel = _pendingCancel;
-    if (pendingCancel != null) {
-      _pendingCancel = null;
-      await pendingCancel;
-      if (_disposed || !identical(_attached, attached)) return false;
+    // A just-issued cancellation has to fully settle in the runtime first.
+    if (_phase case final _Settling settling) {
+      await settling.cancelling;
+      if (_disposed || !identical(_phase, settling)) return false;
     }
 
     _failure = null;
-    _turnCompactions.clear();
     _tools.reset();
 
-    _turnStartedAt = DateTime.now();
-    _turnCancelled = Completer<void>();
-    _projector.begin(responseId: responseId, base: base.entries);
-
+    final phase = _InTurn(
+      driver,
+      _OpenTurn(
+        startedAt: DateTime.now(),
+        projector: TurnProjector(responseId: responseId, base: base.entries),
+      ),
+    );
+    _phase = phase;
     emitState();
 
-    final config = attached.options.toAgentConfig(
+    final config = driver.options.toAgentConfig(
       compactionRatio: compactionRatio,
-      tools: attached.toolDefinitions.definitions,
+      tools: driver.toolDefinitions.definitions,
     );
 
-    final result = await attached.agent.run(base, config: config, goal: goal);
-    if (_disposed || !identical(_attached, attached)) return false;
+    final result = await driver.agent.run(base, config: config, goal: goal);
+    if (_disposed || !identical(_phase, phase)) return false;
     if (result is RunRejected) {
-      _rejectTurn(result.reason.name);
+      _rejectTurn(phase, result.reason.name);
       return false;
     }
 
@@ -320,28 +327,15 @@ class AgentSession {
 
   /// Cancel the active turn. No-op without a live turn.
   void cancel() {
-    final attached = _attached;
-    if (attached == null || !_projector.active) return;
-    _projector.endNow();
-    _pendingCancel = attached.agent.cancel();
-    _finishTurn(cancelled: true);
-  }
-
-  /// Commits whatever the turn in flight has produced, so an agent that goes
-  /// mid-turn still leaves its work in history.
-  void _settleTurn(Agent agent) {
-    if (_projector.active) {
-      _projector.endNow();
-      // The result is of no use to an agent that is going away, but the
-      // runtime still has to hear that its stream should stop.
-      unawaited(agent.cancel());
+    if (_phase case final _InTurn phase) {
+      final cancelling = phase.driver.agent.cancel();
       _tools.abortTurn();
-      _commit(cancelled: true);
+      _commit(phase, cancelled: true);
+      _closeTurn(phase.turn);
+      _phase = _Settling(phase.driver, cancelling);
+      _refreshCommitted();
+      emitState();
     }
-    // Drop the pending cancellation without awaiting — the transport may be
-    // torn down.
-    _pendingCancel = null;
-    _endTurnBookkeeping();
   }
 
   // ── Conversation content ──────────────────────────────
@@ -441,95 +435,88 @@ class AgentSession {
 
   // ── Turn machinery ────────────────────────────────────
 
-  void _rejectTurn(String reasonName) {
+  void _rejectTurn(_InTurn phase, String reasonName) {
     _failure = TurnFailure(
       reason: AgentRunFailureReason.loopFailed,
       message: 'submission rejected: $reasonName',
     );
-    _projector.endNow();
-    _endTurnBookkeeping();
-    _clearTurnScratch();
+    _closeTurn(phase.turn);
+    _phase = _Idle(phase.driver);
+    _refreshCommitted();
     emitState();
   }
 
   void _onEvent(AgentRuntimeEvent event) {
-    final attached = _attached;
-    if (_disposed || attached == null) return;
-    switch (_projector.apply(event)) {
-      case TurnProgressed():
-        emitState();
-      case TurnToolCallEmitted(:final toolCall):
-        _tools.start(toolCall, maxOutputChars: maxOutputChars);
-        emitState();
-      case TurnNeedsTools(:final toolCalls):
-        unawaited(_submitTools(toolCalls));
-      case TurnNeedsCompactionPrompt():
-        unawaited(
-          attached.agent.submitCompactionPrompt(
-            attached.compactionPromptContentBuilder.build(),
-          ),
-        );
-      case CompactionCommitted(:final summary, :final tokensBefore):
-        _onCompactionCommitted(summary, tokensBefore);
-      case TurnCompletedProjection():
-        _finishTurn();
-      case TurnCancelledProjection():
-        _finishTurn(cancelled: true);
-      case TurnFailedProjection(:final reason, :final message):
-        _failTurn(reason, message);
-      case TurnProjectionIgnored():
-        break;
+    if (_disposed) return;
+    if (_phase case final _InTurn phase) {
+      switch (phase.turn.projector.apply(event)) {
+        case TurnProgressed():
+          emitState();
+        case TurnToolCallEmitted(:final toolCall):
+          _tools.start(toolCall, maxOutputChars: maxOutputChars);
+          emitState();
+        case TurnNeedsTools(:final toolCalls):
+          unawaited(_submitTools(phase, toolCalls));
+        case TurnNeedsCompactionPrompt():
+          unawaited(
+            phase.driver.agent.submitCompactionPrompt(
+              phase.driver.compactionPromptContentBuilder.build(),
+            ),
+          );
+        case CompactionCommitted(:final summary, :final tokensBefore):
+          phase.turn.compactions.add(
+            _CompactionRecord(
+              id: _nextEntryId(),
+              summary: summary,
+              tokensBefore: tokensBefore,
+            ),
+          );
+          emitState();
+        case TurnCompletedProjection():
+          _finishTurn(phase);
+        case TurnCancelledProjection():
+          _finishTurn(phase, cancelled: true);
+        case TurnFailedProjection(:final reason, :final message):
+          _failTurn(phase, reason, message);
+        case TurnProjectionIgnored():
+          break;
+      }
     }
   }
 
-  Future<void> _submitTools(List<ToolCall> toolCalls) async {
+  Future<void> _submitTools(_InTurn phase, List<ToolCall> toolCalls) async {
     final results = await _tools.join(
       toolCalls,
-      aborted: _turnCancelled?.future,
+      aborted: phase.turn.cancelled.future,
     );
-    final attached = _attached;
-    if (_disposed || attached == null || !_projector.active) return;
-    await attached.agent.submitToolResults(results);
+    if (_disposed || !identical(_phase, phase)) return;
+    await phase.driver.agent.submitToolResults(results);
   }
 
   /// Ends the turn. A cancelled one settles every still-pending tool call as
   /// canceled, which the router observes to stop each call's job. A call that
   /// already settled in the background is inert to this and its job runs on.
-  void _finishTurn({bool cancelled = false}) {
+  void _finishTurn(_InTurn phase, {bool cancelled = false}) {
     if (cancelled) _tools.abortTurn();
-    _commit(cancelled: cancelled);
-    _endTurnBookkeeping();
+    _commit(phase, cancelled: cancelled);
+    _closeTurn(phase.turn);
+    _phase = _Idle(phase.driver);
     _refreshCommitted();
     emitState();
   }
 
-  void _failTurn(AgentRunFailureReason reason, String? message) {
+  void _failTurn(_InTurn phase, AgentRunFailureReason reason, String? message) {
     final failure = TurnFailure(reason: reason, message: message);
-    _projector.addAlert('Turn failed: ${failure.summary}');
+    phase.turn.projector.addAlert('Turn failed: ${failure.summary}');
     _failure = failure;
-    _finishTurn();
+    _finishTurn(phase);
   }
 
-  void _onCompactionCommitted(String summary, int tokensBefore) {
-    _turnCompactions.add(
-      _CompactionRecord(
-        id: _nextEntryId(),
-        summary: summary,
-        tokensBefore: tokensBefore,
-      ),
-    );
-    emitState();
-  }
-
-  void _endTurnBookkeeping() {
-    final cancelled = _turnCancelled;
-    _turnCancelled = null;
-    if (cancelled != null && !cancelled.isCompleted) cancelled.complete();
-  }
-
-  void _clearTurnScratch() {
-    _turnStartedAt = null;
-    for (final job in _turnJobs) {
+  /// Frees whoever waits on [turn]'s cancellation and files the jobs its
+  /// commit did not get to, so the turn can be let go of.
+  void _closeTurn(_OpenTurn turn) {
+    if (!turn.cancelled.isCompleted) turn.cancelled.complete();
+    for (final job in turn.jobs) {
       _journal.append(
         JobBackgroundedEntry(
           id: job.callId,
@@ -538,16 +525,17 @@ class AgentSession {
         ),
       );
     }
-    _turnJobs.clear();
+    turn.jobs.clear();
   }
 
-  void _commit({required bool cancelled}) {
-    final responseId = _projector.responseId;
+  void _commit(_InTurn phase, {required bool cancelled}) {
+    final turn = phase.turn;
+    final responseId = turn.projector.responseId;
 
     // Pair any tool call left unanswered by a cancel/fail with a synthetic
     // interrupted result so the committed transcript stays well-formed.
     final entries = reconcileInterruptedToolCalls(
-      _projector.turnEntries,
+      turn.projector.turnEntries,
       nextEntryId: TranscriptEntryId.v7,
       nextBlockId: TranscriptBlockId.v7,
     );
@@ -556,7 +544,11 @@ class AgentSession {
     // still persist, so nothing is silently dropped — except on cancel, where
     // the runtime reverts a fold it never adopted, so a trailing un-anchored
     // record would be a phantom marker for a fold that didn't happen.
-    for (final slot in _projectTurn(entries, trailingCompactions: !cancelled)) {
+    for (final slot in _projectTurn(
+      phase,
+      entries,
+      trailingCompactions: !cancelled,
+    )) {
       switch (slot) {
         case _MessageSlot(:final entry):
           _journal.append(
@@ -568,7 +560,7 @@ class AgentSession {
             ),
           );
         case _CompactionSlot(:final index):
-          _appendCompaction(_turnCompactions[index]);
+          _appendCompaction(turn.compactions[index]);
         case _JobSlot(:final job):
           _journal.append(
             JobBackgroundedEntry(
@@ -580,13 +572,12 @@ class AgentSession {
       }
     }
 
-    _turnJobs.clear();
-    _appendAlerts();
-    _clearTurnScratch();
+    turn.jobs.clear();
+    _appendAlerts(turn.projector.alerts);
   }
 
-  void _appendAlerts() {
-    for (final alert in _projector.alerts) {
+  void _appendAlerts(List<String> alerts) {
+    for (final alert in alerts) {
       _journal.append(
         NoticeEntry(
           id: _nextEntryId(),
@@ -608,9 +599,6 @@ class AgentSession {
     );
   }
 
-  List<TranscriptEntry> _labelTurnEntries(List<TranscriptEntry> entries) =>
-      labelTurnEntries(entries, _attached!.toolDefinitions.definitionFor);
-
   bool _isSummaryCheckpoint(TranscriptEntry te) =>
       te.role == Role.system &&
       te.blocks.any((b) => b is TranscriptSummaryBlock);
@@ -618,8 +606,8 @@ class AgentSession {
   /// Appends the UI-only row for a call whose work carried on past it, or
   /// holds it until the turn it belongs to ends.
   void noteBackgrounded(JobInBackground job) {
-    if (_turnLive) {
-      _turnJobs.add(job);
+    if (_phase case _InTurn(:final turn)) {
+      turn.jobs.add(job);
       emitState();
       return;
     }
@@ -637,17 +625,23 @@ class AgentSession {
   /// The turn's rows in the order they belong, as slots for the caller to
   /// materialize.
   List<_TurnSlot> _projectTurn(
+    _InTurn phase,
     List<TranscriptEntry> entries, {
     required bool trailingCompactions,
   }) {
+    final turn = phase.turn;
     final slots = <_TurnSlot>[];
-    final pending = [..._turnJobs];
+    final pending = [...turn.jobs];
+    final labelled = labelTurnEntries(
+      entries,
+      phase.driver.toolDefinitions.definitionFor,
+    );
     // Each summary checkpoint anchors its completed compaction inline, so a
     // locked marker never floats past the messages that came after its fold.
     var compaction = 0;
-    for (final entry in _labelTurnEntries(entries)) {
+    for (final entry in labelled) {
       if (_isSummaryCheckpoint(entry)) {
-        if (compaction < _turnCompactions.length) {
+        if (compaction < turn.compactions.length) {
           slots.add(_CompactionSlot(compaction++));
         }
         continue;
@@ -658,7 +652,7 @@ class AgentSession {
       }
     }
     if (trailingCompactions) {
-      for (; compaction < _turnCompactions.length; compaction++) {
+      for (; compaction < turn.compactions.length; compaction++) {
         slots.add(_CompactionSlot(compaction));
       }
     }
@@ -689,14 +683,20 @@ class AgentSession {
   }
 
   /// In-flight turn rows; empty unless a live turn is streaming.
-  List<TimelineItem> _liveTurnRows() {
-    if (!_turnLive) return const [];
-    final timestamp = _turnStartedAt!;
-    final responseId = _projector.responseId;
+  List<TimelineItem> _liveTurnRows() => switch (_phase) {
+    final _InTurn phase => _turnRows(phase),
+    _ => const [],
+  };
+
+  List<TimelineItem> _turnRows(_InTurn phase) {
+    final turn = phase.turn;
+    final timestamp = turn.startedAt;
+    final projector = turn.projector;
 
     final live = <ConversationEntry>[
       for (final slot in _projectTurn(
-        _projector.turnEntries,
+        phase,
+        projector.turnEntries,
         trailingCompactions: true,
       ))
         switch (slot) {
@@ -704,23 +704,23 @@ class AgentSession {
             id: entry.id.value.uuid,
             timestamp: timestamp,
             entry: entry,
-            responseId: responseId,
+            responseId: projector.responseId,
           ),
           _CompactionSlot(:final index) => _liveCompactionEntry(
-            index,
+            turn.compactions[index],
             timestamp,
           ),
           _JobSlot(:final job) => _liveJobEntry(job, timestamp),
         },
     ];
-    final activity = _projector.activity;
+    final activity = projector.activity;
     return [
       ...foldTimeline(
         live,
         live: true,
         tailOpen: activity != TurnActivity.draftingToolCall,
       ),
-      ..._frontierRow(activity, timestamp),
+      ..._frontierRow(projector, timestamp),
     ];
   }
 
@@ -731,57 +731,59 @@ class AgentSession {
         job: job,
       );
 
-  CompactionEntry _liveCompactionEntry(int index, DateTime timestamp) {
-    final record = _turnCompactions[index];
-    return CompactionEntry(
-      id: record.id,
-      timestamp: timestamp,
-      summary: record.summary,
-      tokensBefore: record.tokensBefore,
-    );
-  }
+  CompactionEntry _liveCompactionEntry(
+    _CompactionRecord record,
+    DateTime timestamp,
+  ) => CompactionEntry(
+    id: record.id,
+    timestamp: timestamp,
+    summary: record.summary,
+    tokensBefore: record.tokensBefore,
+  );
 
   /// The single row past the last streamed block: an in-flight compaction
   /// marker while folding (summary streaming, context reprocessing), the
   /// tool call being drafted, or a neutral pending-response stub while the
   /// main prompt reprocesses.
-  List<TimelineItem> _frontierRow(TurnActivity activity, DateTime timestamp) =>
-      switch (activity) {
-        TurnActivity.compacting => [
-          CompactionMarkerTimelineItem(
-            id: 'live-compaction-active',
-            timestamp: timestamp,
-            summary: _projector.liveSummary ?? '',
-            summaryReasoning: _projector.liveSummaryReasoning ?? '',
-            tokensBefore: _projector.compactionTokensBefore ?? 0,
-            running: true,
-            prefillFraction: _projector.prefillFraction,
-          ),
-        ],
-        TurnActivity.draftingToolCall => [
-          ToolCallDraftTimelineItem(
-            id: 'live-tool-draft',
-            timestamp: timestamp,
-          ),
-        ],
-        TurnActivity.thinking when _stepHasNothingYet() => [
-          ReasoningStubTimelineItem(
-            id: 'live-thinking',
-            timestamp: timestamp,
-            text: '',
-            running: true,
-            prefillFraction: _projector.prefillFraction,
-          ),
-        ],
-        TurnActivity.thinking ||
-        TurnActivity.responding ||
-        TurnActivity.executingTools => const [],
-      };
+  List<TimelineItem> _frontierRow(
+    TurnProjector projector,
+    DateTime timestamp,
+  ) => switch (projector.activity) {
+    TurnActivity.compacting => [
+      CompactionMarkerTimelineItem(
+        id: 'live-compaction-active',
+        timestamp: timestamp,
+        summary: projector.liveSummary ?? '',
+        summaryReasoning: projector.liveSummaryReasoning ?? '',
+        tokensBefore: projector.compactionTokensBefore ?? 0,
+        running: true,
+        prefillFraction: projector.prefillFraction,
+      ),
+    ],
+    TurnActivity.draftingToolCall => [
+      ToolCallDraftTimelineItem(
+        id: 'live-tool-draft',
+        timestamp: timestamp,
+      ),
+    ],
+    TurnActivity.thinking when _stepHasNothingYet(projector) => [
+      ReasoningStubTimelineItem(
+        id: 'live-thinking',
+        timestamp: timestamp,
+        text: '',
+        running: true,
+        prefillFraction: projector.prefillFraction,
+      ),
+    ],
+    TurnActivity.thinking ||
+    TurnActivity.responding ||
+    TurnActivity.executingTools => const [],
+  };
 
   /// True until the step in flight streams its first block.
-  bool _stepHasNothingYet() {
+  bool _stepHasNothingYet(TurnProjector projector) {
     TranscriptBlock? last;
-    for (final te in _projector.turnEntries) {
+    for (final te in projector.turnEntries) {
       if (te.role == Role.user) continue;
       for (final block in te.blocks) {
         last = block;
@@ -790,17 +792,76 @@ class AgentSession {
     return last == null || last is TranscriptToolCallResponseBlock;
   }
 
-  ConversationState _buildState() {
-    if (_projector.active && _turnStartedAt != null) {
-      return TurnInProgress(
-        timelineItems: _currentTimeline(),
-        conversationPhase: ConversationPhase.turnInFlight,
-        activity: _projector.activity,
-        reasoningSnippet: _reasoningSnippet(),
-      );
-    }
-    return _buildIdleState();
-  }
+  ConversationState _buildState() => switch (_phase) {
+    _InTurn(:final turn) => TurnInProgress(
+      timelineItems: _currentTimeline(),
+      conversationPhase: ConversationPhase.turnInFlight,
+      activity: turn.projector.activity,
+      reasoningSnippet: _reasoningSnippet(),
+    ),
+    _ => _buildIdleState(),
+  };
+}
+
+/// Where a session is between an agent attaching and letting go.
+sealed class _Phase {
+  const _Phase();
+
+  /// The agent driving the session, while one is.
+  _AttachedAgent? get driver;
+}
+
+/// No agent; the conversation stays and turns are refused.
+final class _Detached extends _Phase {
+  const _Detached();
+
+  @override
+  _AttachedAgent? get driver => null;
+}
+
+/// An agent is attached and nothing is in flight.
+final class _Idle extends _Phase {
+  const _Idle(this.driver);
+
+  @override
+  final _AttachedAgent driver;
+}
+
+/// A turn was just cancelled and the runtime has yet to finish stopping it;
+/// the next turn waits for that.
+final class _Settling extends _Phase {
+  const _Settling(this.driver, this.cancelling);
+
+  @override
+  final _AttachedAgent driver;
+
+  final Future<void> cancelling;
+}
+
+/// A turn is in flight.
+final class _InTurn extends _Phase {
+  const _InTurn(this.driver, this.turn);
+
+  @override
+  final _AttachedAgent driver;
+
+  final _OpenTurn turn;
+}
+
+/// What a session holds for one turn, from its start until it is committed.
+final class _OpenTurn {
+  _OpenTurn({required this.startedAt, required this.projector});
+
+  final DateTime startedAt;
+  final TurnProjector projector;
+
+  /// Completes when the turn ends, however it ends.
+  final cancelled = Completer<void>();
+
+  final compactions = <_CompactionRecord>[];
+
+  /// Jobs backgrounded while the turn is open, held until it ends.
+  final jobs = <JobInBackground>[];
 }
 
 /// What a session holds while an agent is attached to it.

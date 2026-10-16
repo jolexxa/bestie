@@ -55,7 +55,7 @@ Transcript _ts(List<TranscriptEntry> entries) => Transcript(
 /// A projector mid-turn over [base] — the history the turn answers, which is
 /// already committed before it starts.
 TurnProjector _begun({List<TranscriptEntry> base = const []}) =>
-    TurnProjector()..begin(responseId: 1, base: base);
+    TurnProjector(responseId: 1, base: base);
 
 AgentTextDelta _text(String text, {AgentHandle agent = _agent, DateTime? at}) =>
     AgentTextDelta(
@@ -77,11 +77,11 @@ AgentReasoningDelta _reasoning(String text, {DateTime? at}) =>
 
 void main() {
   group('TurnProjector mirror', () {
-    test('begin opens a turn that has generated nothing yet', () {
+    test('opens a turn that has generated nothing yet', () {
       final projector = _begun(base: [_userTE('earlier')]);
 
       expect(projector.turnEntries, isEmpty);
-      expect(projector.active, isTrue);
+      expect(projector.responseId, 1);
     });
 
     test('a mirror shorter than the history read as no generations', () {
@@ -409,7 +409,6 @@ void main() {
       );
 
       expect(projection, isA<TurnCancelledProjection>());
-      expect(projector.active, isFalse);
       expect(
         projector.turnEntries.map((e) => e.id),
         finalTranscript.entries.map((e) => e.id),
@@ -504,12 +503,8 @@ void main() {
       expect(projector.activity, TurnActivity.thinking);
     });
 
-    test('a new turn starts out thinking again', () {
-      final projector = _begun()
-        ..apply(started)
-        ..begin(responseId: 2, base: [_userTE('x')]);
-
-      expect(projector.activity, TurnActivity.thinking);
+    test('a new turn starts out thinking', () {
+      expect(_begun().activity, TurnActivity.thinking);
     });
   });
 
@@ -528,14 +523,6 @@ void main() {
       final assistant = projector.turnEntries.last;
       final paragraph = assistant.blocks.single as TranscriptParagraphBlock;
       expect(paragraph.text, 'mine');
-    });
-
-    test('events before begin are ignored', () {
-      final projector = TurnProjector();
-      final projection = projector.apply(_text('early'));
-
-      expect(projection, isA<TurnProjectionIgnored>());
-      expect(projector.active, isFalse);
     });
   });
 }

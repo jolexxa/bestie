@@ -1728,6 +1728,22 @@ void main() {
       verifyNever(() => agent.cancel());
     });
 
+    test('a second cancel while the first settles is a no-op', () async {
+      when(
+        () => agent.cancel(),
+      ).thenAnswer((_) => Completer<CancelResult>().future);
+      await begin(session);
+      events.add(started(transcript: handedToRun));
+      await pump();
+
+      session
+        ..cancel()
+        ..cancel();
+
+      verify(() => agent.cancel()).called(1);
+      expect(session.conversationPhase, ConversationPhase.idle);
+    });
+
     test('does not commit a tool-failure notice when cancelling', () async {
       await begin(session);
       events

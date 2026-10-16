@@ -111,13 +111,20 @@ final class TurnProjectionIgnored extends TurnProjection {
   const TurnProjectionIgnored();
 }
 
-/// Mirrors one agent's transcript across a single in-progress turn.
+/// Mirrors one agent's transcript across a single in-progress turn, opened
+/// over the history the turn answers so that only generations after it count
+/// as the turn's.
 @PartOf(AgentSession)
 final class TurnProjector {
-  int _responseId = 0;
-  bool _active = false;
-  final List<TranscriptEntry> _entries = [];
-  int _turnStart = 0;
+  TurnProjector({
+    required this.responseId,
+    required List<TranscriptEntry> base,
+  }) : _entries = [...base],
+       _turnStart = base.length;
+
+  final int responseId;
+  final List<TranscriptEntry> _entries;
+  final int _turnStart;
   final List<String> _alerts = [];
   String? _liveSummary;
   String? _liveSummaryReasoning;
@@ -125,8 +132,6 @@ final class TurnProjector {
   TurnActivity _activity = TurnActivity.thinking;
   int? _compactionTokensBefore;
 
-  int get responseId => _responseId;
-  bool get active => _active;
   List<String> get alerts => _alerts;
   String? get liveSummary => _liveSummary;
 
@@ -154,37 +159,10 @@ final class TurnProjector {
   List<TranscriptEntry> get turnEntries =>
       _entries.sublist(_turnStart.clamp(0, _entries.length));
 
-  /// Begins a new turn over [base], which already holds everything the turn
-  /// answers, so only generations after it commit.
-  void begin({
-    required int responseId,
-    required List<TranscriptEntry> base,
-  }) {
-    _responseId = responseId;
-    _active = true;
-    _entries
-      ..clear()
-      ..addAll(base);
-    _turnStart = base.length;
-    _alerts.clear();
-    _liveSummary = null;
-    _liveSummaryReasoning = null;
-    _prefillFraction = null;
-    _activity = TurnActivity.thinking;
-    _compactionTokensBefore = null;
-  }
-
-  /// Ends the active turn without consuming a terminal event (manual
-  /// cancel). Subsequent events are ignored until the next [begin].
-  void endNow() {
-    _active = false;
-  }
-
-  /// Appends a system alert string to the active turn.
+  /// Appends a system alert string to the turn.
   void addAlert(String text) => _alerts.add(text);
 
   TurnProjection apply(AgentRuntimeEvent event) {
-    if (!_active) return const TurnProjectionIgnored();
     switch (event) {
       case AgentStarted(:final transcript):
         _replaceMirror(transcript);
@@ -271,14 +249,11 @@ final class TurnProjector {
         return const TurnProgressed();
       case AgentCompleted(:final transcript):
         _replaceMirror(transcript);
-        _active = false;
         return const TurnCompletedProjection();
       case AgentCancelled(:final transcript):
         _replaceMirror(transcript);
-        _active = false;
         return const TurnCancelledProjection();
       case AgentFailed(:final reason, :final message):
-        _active = false;
         return TurnFailedProjection(reason, message);
       case _:
         return const TurnProjectionIgnored();
