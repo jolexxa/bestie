@@ -175,19 +175,6 @@ final class CreatedFileSection extends DetailSection {
   final bool truncated;
 }
 
-/// A live body addressed by [key], mounted by whoever renders the pane — today
-/// a tool call's shell. [fallback] fills the slot when the key names nothing.
-@model
-final class LiveSection extends DetailSection {
-  const LiveSection(this.key, {this.label, this.fallback});
-
-  final String key;
-  final String? label;
-
-  /// Drawn in place of the live body when there is none.
-  final DetailSection? fallback;
-}
-
 /// Everything the details pane draws for one selected timeline item.
 @model
 final class ItemDetails {
@@ -200,6 +187,7 @@ final class ItemDetails {
     this.measurements = const [],
     this.properties = const [],
     this.content = const [],
+    this.shellCallId,
   });
 
   /// What this is — the tool, the sender, the kind of event.
@@ -230,7 +218,11 @@ final class ItemDetails {
   /// What the row output.
   final List<DetailSection> content;
 
-  /// The same row with [content] in place of its own.
+  /// The call whose shell is drawn over [content], or null when there is
+  /// none to draw.
+  final String? shellCallId;
+
+  /// The same row with [content] in place of its own and no shell over it.
   ItemDetails withContent(List<DetailSection> content) => ItemDetails(
     title: title,
     accent: accent,

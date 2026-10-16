@@ -189,38 +189,34 @@ ItemDetails _tool(ToolActivityTimelineItem item, ActivityBadge? badge) {
       ?_exit(contributions),
     ],
     content: [
-      ?_body(
-        item.toolCall.name,
-        item.toolCall.id,
-        switch (result) {
-          ToolCallFailed(:final modelText) => TextSection(
-            modelText,
-            label: 'Error',
-            accent: DetailAccent.error,
-          ),
-          ToolCallCanceled(:final modelText) => TextSection(
-            modelText,
-            label: 'Interrupted',
-          ),
-          ToolCallSucceeded(:final modelText) => TextSection(
-            modelText,
-            label: 'Output',
-          ),
-          null => null,
-        },
-      ),
+      ?switch (result) {
+        ToolCallFailed(:final modelText) => TextSection(
+          modelText,
+          label: 'Error',
+          accent: DetailAccent.error,
+        ),
+        ToolCallCanceled(:final modelText) => TextSection(
+          modelText,
+          label: 'Interrupted',
+        ),
+        ToolCallSucceeded(:final modelText) => TextSection(
+          modelText,
+          label: 'Output',
+        ),
+        null => null,
+      },
       ..._created(contributions),
       ..._diffs(contributions),
       ?_sources(contributions),
     ],
+    shellCallId: _shellCallId(item.toolCall.name, item.toolCall.id),
     properties: [?_arguments(item.toolCall.arguments)],
   );
 }
 
-/// A shell call's terminal, drawn over [fallback] until there is one; any
-/// other tool has only its [fallback] to show.
-DetailSection? _body(String toolName, String callId, DetailSection? fallback) =>
-    toolName == bashName ? LiveSection(callId, fallback: fallback) : fallback;
+/// [callId] when [toolName] is the one tool that runs a shell.
+String? _shellCallId(String toolName, String callId) =>
+    toolName == bashName ? callId : null;
 
 ItemDetails _backgroundJob(
   BackgroundJobTimelineItem item,
@@ -238,14 +234,12 @@ ItemDetails _backgroundJob(
       ?_exit(settled?.contributions ?? const []),
     ],
     content: [
-      ?_body(
-        item.job.toolName,
-        item.job.callId,
-        settled == null
-            ? const TextSection('Still running.')
-            : _report(settled.body, succeeded: settled.succeeded),
-      ),
+      if (settled == null)
+        const TextSection('Still running.')
+      else
+        _report(settled.body, succeeded: settled.succeeded),
     ],
+    shellCallId: _shellCallId(item.job.toolName, item.job.callId),
     properties: [?_arguments(item.job.labelArguments)],
   );
 }

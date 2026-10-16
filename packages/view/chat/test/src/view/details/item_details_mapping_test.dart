@@ -54,14 +54,10 @@ List<String> _exitDisplays(ExitStatus status) => [
     measurement.displayAt(_t0),
 ];
 
-/// The sections of type [T] across both tabs, counting a live section's
-/// fallback as one: it fills the same slot, just when the live body turns out
-/// to be empty.
+/// The sections of type [T] across both tabs.
 List<T> _sections<T extends DetailSection>(ItemDetails details) => [
-  for (final section in [...details.properties, ...details.content]) ...[
+  for (final section in [...details.properties, ...details.content])
     if (section is T) section,
-    if (section is LiveSection && section.fallback is T) section.fallback! as T,
-  ],
 ];
 
 void main() {
@@ -295,7 +291,7 @@ void main() {
     // The command that produced the output is already on the stub that was
     // clicked to get here; Details is what the pane was opened for, and the
     // arguments sit behind the `{}` tab.
-    test('a shell call shows its terminal then sources, arguments in {}', () {
+    test('a shell call offers its terminal over text then sources', () {
       final details = _tool(
         name: 'bash',
         result: const ToolCallSucceeded(
@@ -306,10 +302,11 @@ void main() {
         ),
       ).asItemDetails;
 
-      expect(details.content.first, isA<LiveSection>());
+      expect(details.shellCallId, 'tc1');
+      expect(details.content.first, isA<TextSection>());
       expect(
         details.content.indexWhere((s) => s is LinksSection),
-        greaterThan(details.content.indexWhere((s) => s is LiveSection)),
+        greaterThan(details.content.indexWhere((s) => s is TextSection)),
       );
       expect(details.properties.single, isA<FactsSection>());
     });
@@ -319,7 +316,7 @@ void main() {
     test('any other tool shows its text and no terminal', () {
       final details = _tool(result: _succeeded('4')).asItemDetails;
 
-      expect(details.content.whereType<LiveSection>(), isEmpty);
+      expect(details.shellCallId, isNull);
       expect((details.content.first as TextSection).text, '4');
     });
 
@@ -340,9 +337,8 @@ void main() {
 
       // The shell is the whole of it: the report reads better as the terminal
       // that produced it, and stands in only when there is no terminal.
-      final live = details.content.single as LiveSection;
-      expect(live.key, 'tc1');
-      expect((live.fallback! as TextSection).label, 'Report');
+      expect(details.shellCallId, 'tc1');
+      expect((details.content.single as TextSection).label, 'Report');
     });
 
     // A job is titled by its tool, so a backgrounded shell reads as
@@ -361,7 +357,7 @@ void main() {
         ),
       ).asItemDetails;
 
-      expect(details.content.first, isA<LiveSection>());
+      expect(details.shellCallId, 'tc1');
       final facts = _sections<FactsSection>(details).single;
       expect(facts.facts.single.label, 'command');
       expect(facts.facts.single.value, 'sleep 30');
@@ -451,12 +447,8 @@ void main() {
       );
     });
 
-    test('offer a live body keyed by the call, with no forced heading', () {
-      final live = _sections<LiveSection>(
-        _tool(name: 'bash').asItemDetails,
-      ).single;
-      expect(live.key, 'tc1');
-      expect(live.label, isNull);
+    test('offer the shell keyed by the call', () {
+      expect(_tool(name: 'bash').asItemDetails.shellCallId, 'tc1');
     });
 
     test('label a failure as an error', () {
@@ -780,7 +772,7 @@ void main() {
 
       expect(details.title, 'bash');
       expect(details.subtitle, 'Running in the background');
-      expect(_sections<LiveSection>(details).single.key, 'tc1');
+      expect(details.shellCallId, 'tc1');
     });
 
     test('a message keeps its source and its merged stats', () {
@@ -1019,12 +1011,13 @@ void main() {
       });
     }
 
-    test('a tool call holds no live body, so no terminal mounts', () {
-      final content = _tool(
+    test('a shell call offers no terminal, so none mounts', () {
+      final details = _tool(
+        name: 'bash',
         result: _succeeded('4'),
-      ).detailsFor(DetailsView.model).content;
+      ).detailsFor(DetailsView.model);
 
-      expect(content.whereType<LiveSection>(), isEmpty);
+      expect(details.shellCallId, isNull);
     });
 
     test('an unanswered tool call is empty, not absent', () {
@@ -1102,7 +1095,6 @@ void main() {
 /// What a section is and says, since sections compare by identity.
 String _shapeOf(DetailSection section) => switch (section) {
   TextSection(:final label, :final text) => 'text $label: $text',
-  LiveSection(:final key) => 'live $key',
   FactsSection(:final facts) => [
     for (final fact in facts) '${fact.label}=${fact.value}',
   ].join(' '),

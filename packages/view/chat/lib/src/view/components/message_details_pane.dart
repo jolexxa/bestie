@@ -212,26 +212,17 @@ class _MessageDetailsPaneState extends State<MessageDetailsPane>
   /// output text (and any sources) flowing in a scroll.
   Component _detailsBody(ItemDetails details, AppThemeData theme) {
     final content = details.content;
-    final first = content.isEmpty ? null : content.first;
-    if (first is LiveSection) {
-      final rest = <DetailSection>[
-        ?first.fallback,
-        for (final section in content)
-          if (section is! LiveSection) section,
-      ];
-      // This LayoutBuilder is a relayout boundary that re-imposes the
-      // pane's height on the shell.
-      return LayoutBuilder(
-        builder: (context, _) => AgentShellView(
-          // The call id is the shell's address, so it is also the view's key.
-          key: ValueKey(first.key),
-          toolCallId: first.key,
-          agentId: component.agentId,
-          fallback: rest.isEmpty ? null : _flowing(rest, theme),
-        ),
-      );
-    }
-    return _flowing(content, theme);
+    final callId = details.shellCallId;
+    if (callId == null) return _flowing(content, theme);
+    return LayoutBuilder(
+      builder: (context, _) => AgentShellView(
+        // The call id is the shell's address, so it is also the view's key.
+        key: ValueKey(callId),
+        toolCallId: callId,
+        agentId: component.agentId,
+        fallback: content.isEmpty ? null : _flowing(content, theme),
+      ),
+    );
   }
 
   /// A scroll of text/links rows that follows streaming text to its tail.
@@ -332,7 +323,6 @@ class _MessageDetailsPaneState extends State<MessageDetailsPane>
           Text('[diff truncated]', style: TextStyle(color: theme.muted)),
         ),
     ]),
-    LiveSection() => const SizedBox.shrink(),
   };
 }
 
