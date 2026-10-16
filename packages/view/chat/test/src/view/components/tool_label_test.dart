@@ -115,7 +115,6 @@ void main() {
         toolName: 'subagent',
         succeeded: true,
         body: 'done',
-        contributions: [],
         outstanding: 0,
         labelTemplate: r'Subagent finished: ${title}',
         labelArguments: {'title': 'Research'},
@@ -133,7 +132,6 @@ void main() {
         toolName: 'shell',
         succeeded: true,
         body: 'done',
-        contributions: [],
         outstanding: 0,
       );
 

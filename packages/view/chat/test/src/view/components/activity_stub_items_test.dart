@@ -337,7 +337,6 @@ void main() {
       toolName: 'bash',
       succeeded: succeeded,
       body: 'done',
-      contributions: const [],
       outstanding: 0,
     );
 
@@ -414,7 +413,6 @@ void main() {
                   toolName: 'subagent',
                   succeeded: true,
                   body: 'done',
-                  contributions: [],
                   outstanding: 0,
                   labelTemplate: r'Subagent finished: ${title}',
                   labelArguments: {'title': 'Research'},
@@ -440,7 +438,6 @@ void main() {
                   toolName: 'subagent',
                   succeeded: false,
                   body: 'x',
-                  contributions: [],
                   outstanding: 0,
                   labelTemplate: r'Subagent failed: ${title}',
                   labelArguments: {'title': 'Lookup'},
@@ -466,7 +463,6 @@ void main() {
                   toolName: 'shell',
                   succeeded: true,
                   body: 'done',
-                  contributions: [],
                   outstanding: 0,
                 ),
               ),

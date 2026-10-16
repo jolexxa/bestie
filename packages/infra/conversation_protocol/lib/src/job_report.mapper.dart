@@ -43,10 +43,12 @@ class DeliveredJobReportMapper extends ClassMapperBase<DeliveredJobReport> {
     'body',
     _$body,
   );
-  static List<Contribution> _$contributions(DeliveredJobReport v) =>
-      v.contributions;
-  static const Field<DeliveredJobReport, List<Contribution>> _f$contributions =
-      Field('contributions', _$contributions);
+  static Contribution? _$contribution(DeliveredJobReport v) => v.contribution;
+  static const Field<DeliveredJobReport, Contribution> _f$contribution = Field(
+    'contribution',
+    _$contribution,
+    opt: true,
+  );
   static int _$outstanding(DeliveredJobReport v) => v.outstanding;
   static const Field<DeliveredJobReport, int> _f$outstanding = Field(
     'outstanding',
@@ -75,7 +77,7 @@ class DeliveredJobReportMapper extends ClassMapperBase<DeliveredJobReport> {
     #toolName: _f$toolName,
     #succeeded: _f$succeeded,
     #body: _f$body,
-    #contributions: _f$contributions,
+    #contribution: _f$contribution,
     #outstanding: _f$outstanding,
     #labelTemplate: _f$labelTemplate,
     #labelArguments: _f$labelArguments,
@@ -87,7 +89,7 @@ class DeliveredJobReportMapper extends ClassMapperBase<DeliveredJobReport> {
       toolName: data.dec(_f$toolName),
       succeeded: data.dec(_f$succeeded),
       body: data.dec(_f$body),
-      contributions: data.dec(_f$contributions),
+      contribution: data.dec(_f$contribution),
       outstanding: data.dec(_f$outstanding),
       labelTemplate: data.dec(_f$labelTemplate),
       labelArguments: data.dec(_f$labelArguments),
@@ -165,12 +167,7 @@ abstract class DeliveredJobReportCopyWith<
   $Out
 >
     implements ClassCopyWith<$R, $In, $Out> {
-  ListCopyWith<
-    $R,
-    Contribution,
-    ContributionCopyWith<$R, Contribution, Contribution>
-  >
-  get contributions;
+  ContributionCopyWith<$R, Contribution, Contribution>? get contribution;
   MapCopyWith<$R, String, Object?, ObjectCopyWith<$R, Object?, Object?>?>
   get labelArguments;
   $R call({
@@ -178,7 +175,7 @@ abstract class DeliveredJobReportCopyWith<
     String? toolName,
     bool? succeeded,
     String? body,
-    List<Contribution>? contributions,
+    Contribution? contribution,
     int? outstanding,
     String? labelTemplate,
     Map<String, Object?>? labelArguments,
@@ -197,16 +194,8 @@ class _DeliveredJobReportCopyWithImpl<$R, $Out>
   late final ClassMapperBase<DeliveredJobReport> $mapper =
       DeliveredJobReportMapper.ensureInitialized();
   @override
-  ListCopyWith<
-    $R,
-    Contribution,
-    ContributionCopyWith<$R, Contribution, Contribution>
-  >
-  get contributions => ListCopyWith(
-    $value.contributions,
-    (v, t) => v.copyWith.$chain(t),
-    (v) => call(contributions: v),
-  );
+  ContributionCopyWith<$R, Contribution, Contribution>? get contribution =>
+      $value.contribution?.copyWith.$chain((v) => call(contribution: v));
   @override
   MapCopyWith<$R, String, Object?, ObjectCopyWith<$R, Object?, Object?>?>
   get labelArguments => MapCopyWith(
@@ -220,7 +209,7 @@ class _DeliveredJobReportCopyWithImpl<$R, $Out>
     String? toolName,
     bool? succeeded,
     String? body,
-    List<Contribution>? contributions,
+    Object? contribution = $none,
     int? outstanding,
     String? labelTemplate,
     Map<String, Object?>? labelArguments,
@@ -230,7 +219,7 @@ class _DeliveredJobReportCopyWithImpl<$R, $Out>
       if (toolName != null) #toolName: toolName,
       if (succeeded != null) #succeeded: succeeded,
       if (body != null) #body: body,
-      if (contributions != null) #contributions: contributions,
+      if (contribution != $none) #contribution: contribution,
       if (outstanding != null) #outstanding: outstanding,
       if (labelTemplate != null) #labelTemplate: labelTemplate,
       if (labelArguments != null) #labelArguments: labelArguments,
@@ -242,7 +231,7 @@ class _DeliveredJobReportCopyWithImpl<$R, $Out>
     toolName: data.get(#toolName, or: $value.toolName),
     succeeded: data.get(#succeeded, or: $value.succeeded),
     body: data.get(#body, or: $value.body),
-    contributions: data.get(#contributions, or: $value.contributions),
+    contribution: data.get(#contribution, or: $value.contribution),
     outstanding: data.get(#outstanding, or: $value.outstanding),
     labelTemplate: data.get(#labelTemplate, or: $value.labelTemplate),
     labelArguments: data.get(#labelArguments, or: $value.labelArguments),

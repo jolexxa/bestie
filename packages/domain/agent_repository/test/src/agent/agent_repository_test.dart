@@ -273,7 +273,7 @@ void main() {
 
     MessageEntry toolResponse(
       String callId, {
-      List<Contribution> contributions = const [],
+      Contribution? contribution,
     }) => MessageEntry(
       id: nextEid(),
       timestamp: DateTime.utc(2025),
@@ -289,7 +289,7 @@ void main() {
               toolName: 'web_fetch',
               content: 'page',
               elapsedMs: 1,
-              contributions: contributions,
+              contribution: contribution,
             ),
           ),
         ],
@@ -310,14 +310,14 @@ void main() {
         ).thenAnswer(
           (_) async => data([
             toolCall('call-1', name: 'web_fetch'),
-            toolResponse('call-1', contributions: [stored]),
+            toolResponse('call-1', contribution: stored),
             toolCall('call-2', name: 'web_fetch'),
             toolResponse(
               'call-2',
-              contributions: [const SourceContribution(url: 'https://a')],
+              contribution: const ExitContribution(status: ExitedWithCode(0)),
             ),
             toolCall('call-3', name: 'web_fetch'),
-            toolResponse('call-3', contributions: [stored]),
+            toolResponse('call-3', contribution: stored),
           ]),
         );
         await repo.load('c-1');

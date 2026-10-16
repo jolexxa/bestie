@@ -12,16 +12,13 @@ sealed class Contribution with ContributionMappable {
   String get type;
 }
 
-@MappableClass(discriminatorValue: 'source')
-final class SourceContribution extends Contribution
-    with SourceContributionMappable {
-  const SourceContribution({required this.url, this.title});
+/// Where a stored body came from.
+@MappableClass()
+final class Source with SourceMappable {
+  const Source({required this.url, this.title});
 
   final String url;
   final String? title;
-
-  @override
-  String get type => 'source';
 }
 
 /// The call's output path holds a text body; these are its measures.
@@ -83,10 +80,14 @@ final class StoredOutputContribution extends RecordContribution
     required this.summary,
     required super.lines,
     required super.chars,
+    this.sources = const [],
   });
 
   /// The one line that stands for the body: a count of results, a title.
   final String summary;
+
+  /// Where the body was drawn from, in the order it credits them.
+  final List<Source> sources;
 
   @override
   String get type => 'stored';

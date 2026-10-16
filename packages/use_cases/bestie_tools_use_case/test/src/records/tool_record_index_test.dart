@@ -33,7 +33,7 @@ Transcript _transcriptOf({List<String> recorded = const []}) => Transcript(
               toolName: 'web_fetch',
               content: 'page',
               elapsedMs: 1,
-              contributions: const [_stored],
+              contribution: _stored,
             ),
           ),
         ],
@@ -69,16 +69,14 @@ ToolCallRequest _request(
   maxOutputChars: 4000,
 );
 
-ToolCallResponse _response(
-  String id, {
-  List<Contribution> contributions = const [_stored],
-}) => ToolCallSucceeded(
-  callId: id,
-  toolName: 'web_fetch',
-  content: 'page',
-  elapsedMs: 1,
-  contributions: contributions,
-);
+ToolCallResponse _response(String id, {Contribution? contribution = _stored}) =>
+    ToolCallSucceeded(
+      callId: id,
+      toolName: 'web_fetch',
+      content: 'page',
+      elapsedMs: 1,
+      contribution: contribution,
+    );
 
 void main() {
   final configKeys = ToolsConfigKeys.defaults();
@@ -219,7 +217,7 @@ void main() {
     onDisk[path] = 'hello';
     indexWith().settled(
       _request('call-1'),
-      _response('call-1', contributions: const []),
+      _response('call-1', contribution: null),
     );
     await settle();
 

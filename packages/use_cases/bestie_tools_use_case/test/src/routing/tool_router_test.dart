@@ -527,7 +527,7 @@ void main() {
         requester: _requesterFor(requests),
         records: _MockToolRecordIndex(),
         responders: [
-          _Responder((_) async => Job.failed('nope', contributions: [exit])),
+          _Responder((_) async => Job.failed('nope', contribution: exit)),
         ],
       );
       addTearDown(() async {
@@ -540,7 +540,7 @@ void main() {
       final response = await request.response;
 
       expect(response, isA<ToolCallFailed>());
-      expect(response.contributions, [exit]);
+      expect(response.contribution, exit);
     });
 
     test('keeps what an outgrown answer produced for the user', () async {
@@ -552,7 +552,7 @@ void main() {
         requester: _requesterFor(requests),
         records: _MockToolRecordIndex(),
         responders: [
-          _Responder((_) async => Job.done('x' * 41, contributions: [exit])),
+          _Responder((_) async => Job.done('x' * 41, contribution: exit)),
         ],
       );
       addTearDown(() async {
@@ -565,7 +565,7 @@ void main() {
       final response = await request.response;
 
       expect(response, isA<ToolCallFailed>());
-      expect(response.contributions, [exit]);
+      expect(response.contribution, exit);
     });
 
     test('passes an answer that exactly fills the room', () async {

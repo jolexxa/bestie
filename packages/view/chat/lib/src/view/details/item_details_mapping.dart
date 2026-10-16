@@ -13,7 +13,7 @@ import 'package:tool_protocol/tool_protocol.dart'
         ExitUnreported,
         ExitedWithCode,
         KilledBySignal,
-        SourceContribution,
+        RecordContribution,
         StoredOutputContribution;
 
 /// Builds the details view of a timeline item. Pure — no theme, repositories,
@@ -168,8 +168,12 @@ ItemDetails _toolCallDraft(
 
 ItemDetails _tool(ToolActivityTimelineItem item, ActivityBadge? badge) {
   final result = item.result;
-  final contributions = result?.contributions ?? const [];
+  final contribution = result?.contribution;
   final callId = item.toolCall.id;
+  final record = switch (contribution) {
+    final RecordContribution record => _record(record, callId),
+    _ => null,
+  };
   return ItemDetails(
     title: item.toolCall.name,
     accent: badge?.accent ?? DetailAccent.normal,
@@ -178,7 +182,7 @@ ItemDetails _tool(ToolActivityTimelineItem item, ActivityBadge? badge) {
     subtitle: switch (result) {
       ToolCallCanceled() => 'Interrupted',
       ToolCallFailed() => 'Failed',
-      ToolCallSucceeded() => _changeSummary(contributions, callId),
+      ToolCallSucceeded() => _changeSummary(record),
       null => null,
     },
     measurements: [
@@ -188,7 +192,7 @@ ItemDetails _tool(ToolActivityTimelineItem item, ActivityBadge? badge) {
       else
         _elapsed(result),
       ..._cost(item.stat),
-      ?_exit(contributions),
+      ?_exit(contribution),
     ],
     content: [
       ?switch (result) {
@@ -201,14 +205,14 @@ ItemDetails _tool(ToolActivityTimelineItem item, ActivityBadge? badge) {
           modelText,
           label: 'Interrupted',
         ),
-        ToolCallSucceeded(:final modelText) =>
-          _stored(contributions, callId) ??
-              TextSection(modelText, label: 'Output'),
+        ToolCallSucceeded(:final modelText) => switch (record) {
+          final StoredOutputSection stored => stored,
+          _ => TextSection(modelText, label: 'Output'),
+        },
         null => null,
       },
-      ..._created(contributions, callId),
-      ..._diffs(contributions, callId),
-      ?_sources(contributions),
+      if (record is! StoredOutputSection) ?record,
+      ?_sources(contribution),
     ],
     shellCallId: _shellCallId(item.toolCall.name, callId),
     properties: [?_arguments(item.toolCall.arguments)],
@@ -232,7 +236,7 @@ ItemDetails _backgroundJob(
     subtitle: settled == null ? 'Running in the background' : null,
     measurements: [
       ..._at(item.timestamp),
-      ?_exit(settled?.contributions ?? const []),
+      ?_exit(settled?.contribution),
     ],
     content: [
       if (settled == null)
@@ -253,7 +257,7 @@ ItemDetails _jobReport(JobReportTimelineItem item, ActivityBadge? badge) {
     provenance: Provenance.harness,
     glyph: badge?.glyph,
     subtitle: report.succeeded ? null : 'Failed',
-    measurements: [..._at(item.timestamp), ?_exit(report.contributions)],
+    measurements: [..._at(item.timestamp), ?_exit(report.contribution)],
     content: [_report(report.body, succeeded: report.succeeded)],
     properties: [?_arguments(report.labelArguments)],
   );
@@ -365,75 +369,65 @@ Measurement _elapsed(ToolCallResponse? result) =>
     Measurement(value: result?.elapsedMs?.asDuration);
 
 /// How the process behind the call ended, when one was recorded.
-Measurement? _exit(List<Contribution> contributions) =>
-    switch (contributions.whereType<ExitContribution>().firstOrNull?.status) {
-      ExitedWithCode(:final code) => Measurement(value: 'exit $code'),
-      KilledBySignal(:final signal) => Measurement(value: 'signal $signal'),
-      ExitUnreported() => const Measurement(value: 'exit ?'),
-      null => null,
+Measurement? _exit(Contribution? contribution) => switch (contribution) {
+  ExitContribution(status: ExitedWithCode(:final code)) => Measurement(
+    value: 'exit $code',
+  ),
+  ExitContribution(status: KilledBySignal(:final signal)) => Measurement(
+    value: 'signal $signal',
+  ),
+  ExitContribution(status: ExitUnreported()) => const Measurement(
+    value: 'exit ?',
+  ),
+  _ => null,
+};
+
+/// Where a stored body was drawn from, or null when it credits nothing.
+LinksSection? _sources(Contribution? contribution) => switch (contribution) {
+  StoredOutputContribution(:final sources) when sources.isNotEmpty =>
+    LinksSection([
+      for (final source in sources)
+        DetailLink(url: source.url, title: source.title),
+    ]),
+  _ => null,
+};
+
+/// What the call left at its output path, read back from its record.
+RecordSection _record(RecordContribution contribution, String callId) =>
+    switch (contribution) {
+      CreatedFileContribution(:final path, :final lines, :final chars) =>
+        CreatedFileSection(
+          callId: callId,
+          path: path,
+          lines: lines,
+          chars: chars,
+        ),
+      DiffContribution(
+        :final path,
+        :final lines,
+        :final added,
+        :final removed,
+      ) =>
+        DiffSection(
+          callId: callId,
+          path: path,
+          lines: lines,
+          added: added,
+          removed: removed,
+        ),
+      StoredOutputContribution(:final summary, :final lines, :final chars) =>
+        StoredOutputSection(
+          callId: callId,
+          summary: summary,
+          lines: lines,
+          chars: chars,
+        ),
     };
 
-LinksSection? _sources(List<Contribution> contributions) {
-  final seen = <String>{};
-  final links = [
-    for (final contribution in contributions)
-      if (contribution is SourceContribution && seen.add(contribution.url))
-        DetailLink(url: contribution.url, title: contribution.title),
-  ];
-  return links.isEmpty ? null : LinksSection(links);
-}
-
-/// Every file the call made, each read back from its record.
-List<CreatedFileSection> _created(
-  List<Contribution> contributions,
-  String callId,
-) => [
-  for (final contribution in contributions)
-    if (contribution is CreatedFileContribution)
-      CreatedFileSection(
-        callId: callId,
-        path: contribution.path,
-        lines: contribution.lines,
-        chars: contribution.chars,
-      ),
-];
-
-/// Every file the call changed, each as its own diff read back from its
-/// record.
-List<DiffSection> _diffs(List<Contribution> contributions, String callId) => [
-  for (final contribution in contributions)
-    if (contribution is DiffContribution)
-      DiffSection(
-        callId: callId,
-        path: contribution.path,
-        lines: contribution.lines,
-        added: contribution.added,
-        removed: contribution.removed,
-      ),
-];
-
-/// The whole of the call's answer, standing in for the head the model saw,
-/// or null when the model saw all of it.
-StoredOutputSection? _stored(List<Contribution> contributions, String callId) {
-  for (final contribution in contributions) {
-    if (contribution is StoredOutputContribution) {
-      return StoredOutputSection(
-        callId: callId,
-        summary: contribution.summary,
-        lines: contribution.lines,
-        chars: contribution.chars,
-      );
-    }
-  }
-  return null;
-}
-
-/// What a call that changed files did to them, or nothing for one that did
+/// What a call that changed a file did to it, or nothing for one that did
 /// not.
-String? _changeSummary(List<Contribution> contributions, String callId) {
-  final summaries = [
-    ..._created(contributions, callId).map(createdSummary),
-    ..._diffs(contributions, callId).map(diffSummary),
-  ];
-  return summaries.isEmpty ? null : summaries.join(', ');
-}
+String? _changeSummary(RecordSection? record) => switch (record) {
+  final CreatedFileSection created => createdSummary(created),
+  final DiffSection diff => diffSummary(diff),
+  _ => null,
+};

@@ -36,10 +36,12 @@ class ToolCallResponseMapper extends ClassMapperBase<ToolCallResponse> {
     'toolName',
     _$toolName,
   );
-  static List<Contribution> _$contributions(ToolCallResponse v) =>
-      v.contributions;
-  static const Field<ToolCallResponse, List<Contribution>> _f$contributions =
-      Field('contributions', _$contributions, opt: true, def: const []);
+  static Contribution? _$contribution(ToolCallResponse v) => v.contribution;
+  static const Field<ToolCallResponse, Contribution> _f$contribution = Field(
+    'contribution',
+    _$contribution,
+    opt: true,
+  );
   static int? _$elapsedMs(ToolCallResponse v) => v.elapsedMs;
   static const Field<ToolCallResponse, int> _f$elapsedMs = Field(
     'elapsedMs',
@@ -51,7 +53,7 @@ class ToolCallResponseMapper extends ClassMapperBase<ToolCallResponse> {
   final MappableFields<ToolCallResponse> fields = const {
     #callId: _f$callId,
     #toolName: _f$toolName,
-    #contributions: _f$contributions,
+    #contribution: _f$contribution,
     #elapsedMs: _f$elapsedMs,
   };
 
@@ -122,10 +124,12 @@ class ToolCallSucceededMapper extends SubClassMapperBase<ToolCallSucceeded> {
     'content',
     _$content,
   );
-  static List<Contribution> _$contributions(ToolCallSucceeded v) =>
-      v.contributions;
-  static const Field<ToolCallSucceeded, List<Contribution>> _f$contributions =
-      Field('contributions', _$contributions, opt: true, def: const []);
+  static Contribution? _$contribution(ToolCallSucceeded v) => v.contribution;
+  static const Field<ToolCallSucceeded, Contribution> _f$contribution = Field(
+    'contribution',
+    _$contribution,
+    opt: true,
+  );
   static int? _$elapsedMs(ToolCallSucceeded v) => v.elapsedMs;
   static const Field<ToolCallSucceeded, int> _f$elapsedMs = Field(
     'elapsedMs',
@@ -138,7 +142,7 @@ class ToolCallSucceededMapper extends SubClassMapperBase<ToolCallSucceeded> {
     #callId: _f$callId,
     #toolName: _f$toolName,
     #content: _f$content,
-    #contributions: _f$contributions,
+    #contribution: _f$contribution,
     #elapsedMs: _f$elapsedMs,
   };
 
@@ -155,7 +159,7 @@ class ToolCallSucceededMapper extends SubClassMapperBase<ToolCallSucceeded> {
       callId: data.dec(_f$callId),
       toolName: data.dec(_f$toolName),
       content: data.dec(_f$content),
-      contributions: data.dec(_f$contributions),
+      contribution: data.dec(_f$contribution),
       elapsedMs: data.dec(_f$elapsedMs),
     );
   }
@@ -232,18 +236,13 @@ abstract class ToolCallSucceededCopyWith<
 >
     implements ToolCallResponseCopyWith<$R, $In, $Out> {
   @override
-  ListCopyWith<
-    $R,
-    Contribution,
-    ContributionCopyWith<$R, Contribution, Contribution>
-  >
-  get contributions;
+  ContributionCopyWith<$R, Contribution, Contribution>? get contribution;
   @override
   $R call({
     String? callId,
     String? toolName,
     String? content,
-    List<Contribution>? contributions,
+    Contribution? contribution,
     int? elapsedMs,
   });
   ToolCallSucceededCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
@@ -260,29 +259,21 @@ class _ToolCallSucceededCopyWithImpl<$R, $Out>
   late final ClassMapperBase<ToolCallSucceeded> $mapper =
       ToolCallSucceededMapper.ensureInitialized();
   @override
-  ListCopyWith<
-    $R,
-    Contribution,
-    ContributionCopyWith<$R, Contribution, Contribution>
-  >
-  get contributions => ListCopyWith(
-    $value.contributions,
-    (v, t) => v.copyWith.$chain(t),
-    (v) => call(contributions: v),
-  );
+  ContributionCopyWith<$R, Contribution, Contribution>? get contribution =>
+      $value.contribution?.copyWith.$chain((v) => call(contribution: v));
   @override
   $R call({
     String? callId,
     String? toolName,
     String? content,
-    List<Contribution>? contributions,
+    Object? contribution = $none,
     Object? elapsedMs = $none,
   }) => $apply(
     FieldCopyWithData({
       if (callId != null) #callId: callId,
       if (toolName != null) #toolName: toolName,
       if (content != null) #content: content,
-      if (contributions != null) #contributions: contributions,
+      if (contribution != $none) #contribution: contribution,
       if (elapsedMs != $none) #elapsedMs: elapsedMs,
     }),
   );
@@ -291,7 +282,7 @@ class _ToolCallSucceededCopyWithImpl<$R, $Out>
     callId: data.get(#callId, or: $value.callId),
     toolName: data.get(#toolName, or: $value.toolName),
     content: data.get(#content, or: $value.content),
-    contributions: data.get(#contributions, or: $value.contributions),
+    contribution: data.get(#contribution, or: $value.contribution),
     elapsedMs: data.get(#elapsedMs, or: $value.elapsedMs),
   );
 
@@ -333,15 +324,9 @@ class ToolCallInBackgroundMapper
     'content',
     _$content,
   );
-  static List<Contribution> _$contributions(ToolCallInBackground v) =>
-      v.contributions;
-  static const Field<ToolCallInBackground, List<Contribution>>
-  _f$contributions = Field(
-    'contributions',
-    _$contributions,
-    opt: true,
-    def: const [],
-  );
+  static Contribution? _$contribution(ToolCallInBackground v) => v.contribution;
+  static const Field<ToolCallInBackground, Contribution> _f$contribution =
+      Field('contribution', _$contribution, opt: true);
   static int? _$elapsedMs(ToolCallInBackground v) => v.elapsedMs;
   static const Field<ToolCallInBackground, int> _f$elapsedMs = Field(
     'elapsedMs',
@@ -354,7 +339,7 @@ class ToolCallInBackgroundMapper
     #callId: _f$callId,
     #toolName: _f$toolName,
     #content: _f$content,
-    #contributions: _f$contributions,
+    #contribution: _f$contribution,
     #elapsedMs: _f$elapsedMs,
   };
 
@@ -371,7 +356,7 @@ class ToolCallInBackgroundMapper
       callId: data.dec(_f$callId),
       toolName: data.dec(_f$toolName),
       content: data.dec(_f$content),
-      contributions: data.dec(_f$contributions),
+      contribution: data.dec(_f$contribution),
       elapsedMs: data.dec(_f$elapsedMs),
     );
   }
@@ -447,18 +432,13 @@ abstract class ToolCallInBackgroundCopyWith<
 >
     implements ToolCallSucceededCopyWith<$R, $In, $Out> {
   @override
-  ListCopyWith<
-    $R,
-    Contribution,
-    ContributionCopyWith<$R, Contribution, Contribution>
-  >
-  get contributions;
+  ContributionCopyWith<$R, Contribution, Contribution>? get contribution;
   @override
   $R call({
     String? callId,
     String? toolName,
     String? content,
-    List<Contribution>? contributions,
+    Contribution? contribution,
     int? elapsedMs,
   });
   ToolCallInBackgroundCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
@@ -475,29 +455,21 @@ class _ToolCallInBackgroundCopyWithImpl<$R, $Out>
   late final ClassMapperBase<ToolCallInBackground> $mapper =
       ToolCallInBackgroundMapper.ensureInitialized();
   @override
-  ListCopyWith<
-    $R,
-    Contribution,
-    ContributionCopyWith<$R, Contribution, Contribution>
-  >
-  get contributions => ListCopyWith(
-    $value.contributions,
-    (v, t) => v.copyWith.$chain(t),
-    (v) => call(contributions: v),
-  );
+  ContributionCopyWith<$R, Contribution, Contribution>? get contribution =>
+      $value.contribution?.copyWith.$chain((v) => call(contribution: v));
   @override
   $R call({
     String? callId,
     String? toolName,
     String? content,
-    List<Contribution>? contributions,
+    Object? contribution = $none,
     Object? elapsedMs = $none,
   }) => $apply(
     FieldCopyWithData({
       if (callId != null) #callId: callId,
       if (toolName != null) #toolName: toolName,
       if (content != null) #content: content,
-      if (contributions != null) #contributions: contributions,
+      if (contribution != $none) #contribution: contribution,
       if (elapsedMs != $none) #elapsedMs: elapsedMs,
     }),
   );
@@ -506,7 +478,7 @@ class _ToolCallInBackgroundCopyWithImpl<$R, $Out>
     callId: data.get(#callId, or: $value.callId),
     toolName: data.get(#toolName, or: $value.toolName),
     content: data.get(#content, or: $value.content),
-    contributions: data.get(#contributions, or: $value.contributions),
+    contribution: data.get(#contribution, or: $value.contribution),
     elapsedMs: data.get(#elapsedMs, or: $value.elapsedMs),
   );
 
@@ -554,10 +526,12 @@ class ToolCallFailedMapper extends SubClassMapperBase<ToolCallFailed> {
     opt: true,
     def: '',
   );
-  static List<Contribution> _$contributions(ToolCallFailed v) =>
-      v.contributions;
-  static const Field<ToolCallFailed, List<Contribution>> _f$contributions =
-      Field('contributions', _$contributions, opt: true, def: const []);
+  static Contribution? _$contribution(ToolCallFailed v) => v.contribution;
+  static const Field<ToolCallFailed, Contribution> _f$contribution = Field(
+    'contribution',
+    _$contribution,
+    opt: true,
+  );
   static int? _$elapsedMs(ToolCallFailed v) => v.elapsedMs;
   static const Field<ToolCallFailed, int> _f$elapsedMs = Field(
     'elapsedMs',
@@ -571,7 +545,7 @@ class ToolCallFailedMapper extends SubClassMapperBase<ToolCallFailed> {
     #toolName: _f$toolName,
     #message: _f$message,
     #content: _f$content,
-    #contributions: _f$contributions,
+    #contribution: _f$contribution,
     #elapsedMs: _f$elapsedMs,
   };
 
@@ -589,7 +563,7 @@ class ToolCallFailedMapper extends SubClassMapperBase<ToolCallFailed> {
       toolName: data.dec(_f$toolName),
       message: data.dec(_f$message),
       content: data.dec(_f$content),
-      contributions: data.dec(_f$contributions),
+      contribution: data.dec(_f$contribution),
       elapsedMs: data.dec(_f$elapsedMs),
     );
   }
@@ -657,19 +631,14 @@ extension ToolCallFailedValueCopy<$R, $Out>
 abstract class ToolCallFailedCopyWith<$R, $In extends ToolCallFailed, $Out>
     implements ToolCallResponseCopyWith<$R, $In, $Out> {
   @override
-  ListCopyWith<
-    $R,
-    Contribution,
-    ContributionCopyWith<$R, Contribution, Contribution>
-  >
-  get contributions;
+  ContributionCopyWith<$R, Contribution, Contribution>? get contribution;
   @override
   $R call({
     String? callId,
     String? toolName,
     String? message,
     String? content,
-    List<Contribution>? contributions,
+    Contribution? contribution,
     int? elapsedMs,
   });
   ToolCallFailedCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
@@ -686,23 +655,15 @@ class _ToolCallFailedCopyWithImpl<$R, $Out>
   late final ClassMapperBase<ToolCallFailed> $mapper =
       ToolCallFailedMapper.ensureInitialized();
   @override
-  ListCopyWith<
-    $R,
-    Contribution,
-    ContributionCopyWith<$R, Contribution, Contribution>
-  >
-  get contributions => ListCopyWith(
-    $value.contributions,
-    (v, t) => v.copyWith.$chain(t),
-    (v) => call(contributions: v),
-  );
+  ContributionCopyWith<$R, Contribution, Contribution>? get contribution =>
+      $value.contribution?.copyWith.$chain((v) => call(contribution: v));
   @override
   $R call({
     String? callId,
     String? toolName,
     String? message,
     String? content,
-    List<Contribution>? contributions,
+    Object? contribution = $none,
     Object? elapsedMs = $none,
   }) => $apply(
     FieldCopyWithData({
@@ -710,7 +671,7 @@ class _ToolCallFailedCopyWithImpl<$R, $Out>
       if (toolName != null) #toolName: toolName,
       if (message != null) #message: message,
       if (content != null) #content: content,
-      if (contributions != null) #contributions: contributions,
+      if (contribution != $none) #contribution: contribution,
       if (elapsedMs != $none) #elapsedMs: elapsedMs,
     }),
   );
@@ -720,7 +681,7 @@ class _ToolCallFailedCopyWithImpl<$R, $Out>
     toolName: data.get(#toolName, or: $value.toolName),
     message: data.get(#message, or: $value.message),
     content: data.get(#content, or: $value.content),
-    contributions: data.get(#contributions, or: $value.contributions),
+    contribution: data.get(#contribution, or: $value.contribution),
     elapsedMs: data.get(#elapsedMs, or: $value.elapsedMs),
   );
 
@@ -766,10 +727,12 @@ class ToolCallCanceledMapper extends SubClassMapperBase<ToolCallCanceled> {
     _$elapsedMs,
     opt: true,
   );
-  static List<Contribution> _$contributions(ToolCallCanceled v) =>
-      v.contributions;
-  static const Field<ToolCallCanceled, List<Contribution>> _f$contributions =
-      Field('contributions', _$contributions, mode: FieldMode.member);
+  static Contribution? _$contribution(ToolCallCanceled v) => v.contribution;
+  static const Field<ToolCallCanceled, Contribution> _f$contribution = Field(
+    'contribution',
+    _$contribution,
+    mode: FieldMode.member,
+  );
 
   @override
   final MappableFields<ToolCallCanceled> fields = const {
@@ -777,7 +740,7 @@ class ToolCallCanceledMapper extends SubClassMapperBase<ToolCallCanceled> {
     #toolName: _f$toolName,
     #message: _f$message,
     #elapsedMs: _f$elapsedMs,
-    #contributions: _f$contributions,
+    #contribution: _f$contribution,
   };
 
   @override

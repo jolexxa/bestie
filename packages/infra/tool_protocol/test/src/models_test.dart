@@ -46,15 +46,33 @@ void main() {
   });
 
   group('Contribution', () {
-    test('carries a source url and optional title', () {
-      const contribution = SourceContribution(
-        url: 'https://example.test',
-        title: 'Example',
+    test('a stored body credits its sources in order', () {
+      const stored = StoredOutputContribution(
+        summary: '2 topics',
+        lines: 4,
+        chars: 40,
+        sources: [
+          Source(url: 'https://a.test', title: 'A'),
+          Source(url: 'https://b.test'),
+        ],
       );
 
-      expect(contribution.url, 'https://example.test');
-      expect(contribution.title, 'Example');
-      expect(contribution.type, 'source');
+      final restored = ContributionMapper.fromMap(stored.toMap());
+
+      expect(restored, stored);
+      expect(stored.type, 'stored');
+      expect(stored.sources.map((source) => source.title), ['A', null]);
+    });
+
+    test('a stored body credits nothing unless told otherwise', () {
+      const stored = StoredOutputContribution(
+        summary: 'a page',
+        lines: 1,
+        chars: 1,
+      );
+
+      expect(ContributionMapper.fromMap(stored.toMap()), stored);
+      expect(stored.sources, isEmpty);
     });
 
     test('round-trips a diff through json under its own type', () {
@@ -160,14 +178,18 @@ void main() {
   });
 
   group('Job', () {
-    test('retains contributions on a successful outcome', () async {
-      const contribution = SourceContribution(url: 'https://example.test');
+    test('retains a contribution on a successful outcome', () async {
+      const contribution = CreatedFileContribution(
+        path: 'a.txt',
+        lines: 1,
+        chars: 2,
+      );
       final outcome = await Job.done(
         'done',
-        contributions: [contribution],
+        contribution: contribution,
       ).settled;
 
-      expect((outcome as JobSucceeded).contributions, [contribution]);
+      expect((outcome as JobSucceeded).contribution, contribution);
     });
 
     test('retains partial output on a failed outcome', () async {
@@ -176,22 +198,19 @@ void main() {
       expect((outcome as JobFailed).content, 'partial');
     });
 
-    test('retains contributions on a failed outcome', () async {
+    test('retains a contribution on a failed outcome', () async {
       const exit = ExitContribution(status: ExitedWithCode(1));
-      final outcome = await Job.failed(
-        'failed',
-        contributions: [exit],
-      ).settled;
+      final outcome = await Job.failed('failed', contribution: exit).settled;
 
-      expect(outcome.contributions, [exit]);
+      expect(outcome.contribution, exit);
     });
 
     test('a canceled outcome keeps what the work produced', () {
       const exit = ExitContribution(status: KilledBySignal(15));
 
       expect(
-        const JobCanceled('stopped', contributions: [exit]).contributions,
-        [exit],
+        const JobCanceled('stopped', contribution: exit).contribution,
+        exit,
       );
     });
   });
@@ -215,12 +234,12 @@ void main() {
         callId: 'call',
         toolName: 'shell',
         message: 'Exited with code 2.',
-        contributions: [exit],
+        contribution: exit,
       );
 
       final restored = ToolCallResponseMapper.fromMap(response.toMap());
 
-      expect(restored.contributions, [exit]);
+      expect(restored.contribution, exit);
       expect(restored.modelText, isNot(contains('exit')));
     });
 
@@ -231,7 +250,7 @@ void main() {
         message: 'stopped',
       );
 
-      expect(response.contributions, isEmpty);
+      expect(response.contribution, isNull);
     });
   });
 

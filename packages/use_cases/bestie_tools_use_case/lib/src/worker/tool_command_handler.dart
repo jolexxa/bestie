@@ -74,13 +74,11 @@ final class ToolCommandHandler {
     return switch (outcome) {
       CreateFileSucceeded(:final path, :final body) => JobSucceeded(
         'Created $path (${_lines(body.totalLines)}).',
-        contributions: [
-          CreatedFileContribution(
-            path: path,
-            lines: body.totalLines,
-            chars: body.totalChars,
-          ),
-        ],
+        contribution: CreatedFileContribution(
+          path: path,
+          lines: body.totalLines,
+          chars: body.totalChars,
+        ),
       ),
       CreateFilePathExists(:final path) => JobFailed(
         'File already exists: $path. Change it with the edit tool.',
@@ -117,15 +115,13 @@ final class ToolCommandHandler {
     return switch (outcome) {
       EditFileSucceeded(:final path, :final diff, :final body) => JobSucceeded(
         _editTold(outcome, invocation.maxOutputChars),
-        contributions: [
-          DiffContribution(
-            path: path,
-            lines: body.totalLines,
-            chars: body.totalChars,
-            added: diff.added,
-            removed: diff.removed,
-          ),
-        ],
+        contribution: DiffContribution(
+          path: path,
+          lines: body.totalLines,
+          chars: body.totalChars,
+          added: diff.added,
+          removed: diff.removed,
+        ),
       ),
       EditFileTargetMissing(:final path) => JobFailed(
         'old_string was not found in $path. Read the file again and copy '
@@ -203,7 +199,7 @@ final class ToolCommandHandler {
     return switch (outcome) {
       WebSearchSucceeded(:final body, :final results) => JobSucceeded(
         _pointed(body, '$results results', invocation),
-        contributions: [_stored(body, '$results results')],
+        contribution: _stored(body, '$results results'),
       ),
       WebSearchFoundNothing(:final query) => JobSucceeded(
         'No results found for "$query".',
@@ -229,7 +225,7 @@ final class ToolCommandHandler {
     return switch (outcome) {
       NewsSearchSucceeded(:final body, :final results) => JobSucceeded(
         _pointed(body, '$results articles', invocation),
-        contributions: [_stored(body, '$results articles')],
+        contribution: _stored(body, '$results articles'),
       ),
       NewsSearchFoundNothing(:final query) => JobSucceeded(
         'No news found for "$query".',
@@ -249,10 +245,11 @@ final class ToolCommandHandler {
     return switch (outcome) {
       WebFetchSucceeded(:final title, :final body) => JobSucceeded(
         _pointed(body, title ?? '', invocation),
-        contributions: [
-          _stored(body, title ?? ''),
-          SourceContribution(url: url, title: title),
-        ],
+        contribution: _stored(
+          body,
+          title ?? '',
+          sources: [Source(url: url, title: title)],
+        ),
       ),
       WebFetchUrlInvalid(:final url) => JobFailed('Invalid URL: $url.'),
       WebFetchFoundNoContent(:final url) => JobFailed(
@@ -277,11 +274,14 @@ final class ToolCommandHandler {
     return switch (outcome) {
       WikipediaSearchSucceeded(:final body, :final topics) => JobSucceeded(
         _pointed(body, '$topics topics', invocation),
-        contributions: [
-          _stored(body, '$topics topics'),
-          for (final source in outcome.sources)
-            SourceContribution(url: source.url, title: source.title),
-        ],
+        contribution: _stored(
+          body,
+          '$topics topics',
+          sources: [
+            for (final source in outcome.sources)
+              Source(url: source.url, title: source.title),
+          ],
+        ),
       ),
       WikipediaSearchFoundNothing(:final query) => JobSucceeded(
         'No Wikipedia results found for "$query".',
@@ -306,11 +306,14 @@ final class ToolCommandHandler {
     return switch (outcome) {
       ArxivSearchSucceeded(:final body, :final papers) => JobSucceeded(
         _pointed(body, '$papers papers', invocation),
-        contributions: [
-          _stored(body, '$papers papers'),
-          for (final source in outcome.sources)
-            SourceContribution(url: source.url, title: source.title),
-        ],
+        contribution: _stored(
+          body,
+          '$papers papers',
+          sources: [
+            for (final source in outcome.sources)
+              Source(url: source.url, title: source.title),
+          ],
+        ),
       ),
       ArxivSearchFoundNothing(:final query) => JobSucceeded(
         'No arXiv results found for "$query".',
@@ -354,12 +357,16 @@ final class ToolCommandHandler {
   });
 
   /// The whole of [stored] as the user may see it, under [summary].
-  StoredOutputContribution _stored(StoredBody stored, String summary) =>
-      StoredOutputContribution(
-        summary: summary,
-        lines: stored.totalLines,
-        chars: stored.totalChars,
-      );
+  StoredOutputContribution _stored(
+    StoredBody stored,
+    String summary, {
+    List<Source> sources = const [],
+  }) => StoredOutputContribution(
+    summary: summary,
+    lines: stored.totalLines,
+    chars: stored.totalChars,
+    sources: sources,
+  );
 
   String? _string(ToolCallInvocation invocation, String name) =>
       invocation.arguments[name] as String?;

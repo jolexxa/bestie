@@ -41,8 +41,8 @@ void main() {
     const exit = ExitContribution(status: ExitedWithCode(1));
 
     expect(
-      failing(const JobFailed('exit 1', contributions: [exit])).contributions,
-      [exit],
+      failing(const JobFailed('exit 1', contribution: exit)).contribution,
+      exit,
     );
   });
 

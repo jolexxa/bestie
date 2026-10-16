@@ -31,14 +31,13 @@ TranscriptEntry _answer(String callId, {bool recorded = false}) =>
             callId: callId,
             toolName: 'bash',
             content: 'ok',
-            contributions: [
-              if (recorded)
-                const StoredOutputContribution(
-                  summary: 'kept',
-                  lines: 1,
-                  chars: 2,
-                ),
-            ],
+            contribution: recorded
+                ? const StoredOutputContribution(
+                    summary: 'kept',
+                    lines: 1,
+                    chars: 2,
+                  )
+                : null,
           ),
         ),
       ],

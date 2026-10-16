@@ -12,7 +12,7 @@ sealed class ToolCallResponse with ToolCallResponseMappable {
   const ToolCallResponse({
     required this.callId,
     required this.toolName,
-    this.contributions = const [],
+    this.contribution,
     this.elapsedMs,
   });
 
@@ -20,7 +20,7 @@ sealed class ToolCallResponse with ToolCallResponseMappable {
   final String toolName;
 
   /// What the work produced besides its answer, however it ended.
-  final List<Contribution> contributions;
+  final Contribution? contribution;
 
   final int? elapsedMs;
 
@@ -40,7 +40,7 @@ base class ToolCallSucceeded extends ToolCallResponse
     required super.callId,
     required super.toolName,
     required this.content,
-    super.contributions,
+    super.contribution,
     super.elapsedMs,
   });
 
@@ -55,7 +55,7 @@ final class ToolCallInBackground extends ToolCallSucceeded
     required super.callId,
     required super.toolName,
     required super.content,
-    super.contributions,
+    super.contribution,
     super.elapsedMs,
   });
 }
@@ -68,7 +68,7 @@ final class ToolCallFailed extends ToolCallResponse
     required super.toolName,
     required this.message,
     this.content = '',
-    super.contributions,
+    super.contribution,
     super.elapsedMs,
   });
 

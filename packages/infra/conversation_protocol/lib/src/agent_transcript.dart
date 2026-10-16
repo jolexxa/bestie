@@ -60,9 +60,7 @@ extension TranscriptCalls on AgentTranscript {
   List<String> recordedCallIds() => [
     for (final entry in transcript.entries.reversed)
       for (final block in entry.toolResponseBlocks.toList().reversed)
-        if (block.response.contributions.any(_isRecord)) block.response.callId,
+        if (block.response.contribution is RecordContribution)
+          block.response.callId,
   ];
-
-  static bool _isRecord(Contribution contribution) =>
-      contribution is RecordContribution;
 }

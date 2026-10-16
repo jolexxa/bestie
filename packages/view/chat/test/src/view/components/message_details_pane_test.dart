@@ -22,7 +22,7 @@ import 'package:tool_protocol/tool_protocol.dart'
         DiffContribution,
         ExitContribution,
         ExitedWithCode,
-        SourceContribution,
+        Source,
         StoredOutputContribution,
         ToolCallCanceled,
         ToolCallDefault,
@@ -159,7 +159,7 @@ ReasoningStubTimelineItem _reasoning() => ReasoningStubTimelineItem(
 ToolActivityTimelineItem _tool({
   String name = 'calculator',
   bool isError = false,
-  List<Contribution> contributions = const [],
+  Contribution? contribution,
   Map<String, Object?> arguments = const {'expression': '2+2'},
 }) => ToolActivityTimelineItem(
   id: 't1',
@@ -179,7 +179,7 @@ ToolActivityTimelineItem _tool({
           toolName: 'calculator',
           content: '4',
           elapsedMs: 35,
-          contributions: contributions,
+          contribution: contribution,
         ),
 );
 
@@ -279,7 +279,7 @@ void main() {
                   callId: 'tc1',
                   toolName: 'bash',
                   message: 'Exited with code 1.',
-                  contributions: [ExitContribution(status: ExitedWithCode(1))],
+                  contribution: ExitContribution(status: ExitedWithCode(1)),
                   elapsedMs: 35,
                 ),
               ),
@@ -427,7 +427,6 @@ void main() {
                   toolName: 'bash',
                   succeeded: true,
                   body: 'the whole output',
-                  contributions: [],
                   outstanding: 0,
                 ),
               ),
@@ -770,7 +769,6 @@ void main() {
                   toolName: 'Research',
                   succeeded: true,
                   body: 'the findings',
-                  contributions: [],
                   outstanding: 0,
                 ),
               ),
@@ -784,17 +782,19 @@ void main() {
       });
     });
 
-    test('lists deduplicated source contributions', () async {
+    test('lists the sources a stored body credits', () async {
       await testNocterm('tool sources', (tester) async {
-        const source = SourceContribution(
-          url: 'https://example.com',
-          title: 'Example',
+        const stored = StoredOutputContribution(
+          summary: '1 topics',
+          lines: 1,
+          chars: 9,
+          sources: [Source(url: 'https://example.com', title: 'Example')],
         );
         await tester.pumpComponent(
           _themed(
             MessageDetailsPane(
               agentId: 'primary',
-              selected: _tool(contributions: const [source, source]),
+              selected: _tool(contribution: stored),
             ),
           ),
         );
@@ -820,7 +820,7 @@ void main() {
           _themed(
             MessageDetailsPane(
               agentId: 'primary',
-              selected: _tool(contributions: const [change]),
+              selected: _tool(contribution: change),
             ),
             tools: _records(
               const ToolRecordReady(
@@ -851,7 +851,7 @@ void main() {
           _themed(
             MessageDetailsPane(
               agentId: 'primary',
-              selected: _tool(contributions: const [created]),
+              selected: _tool(contribution: created),
             ),
             tools: _records(
               const ToolRecordReady('void main() {\n  print(1);\n}\n'),
@@ -877,7 +877,7 @@ void main() {
           _themed(
             MessageDetailsPane(
               agentId: 'primary',
-              selected: _tool(contributions: const [stored]),
+              selected: _tool(contribution: stored),
             ),
             tools: _records(const ToolRecordReady('Cows are kind.\n\nBulls.')),
           ),
@@ -902,7 +902,7 @@ void main() {
           _themed(
             MessageDetailsPane(
               agentId: 'primary',
-              selected: _tool(contributions: const [created]),
+              selected: _tool(contribution: created),
             ),
             tools: _records(const ToolRecordReading(bytes: 2048)),
           ),
@@ -925,7 +925,7 @@ void main() {
           _themed(
             MessageDetailsPane(
               agentId: 'primary',
-              selected: _tool(contributions: const [created]),
+              selected: _tool(contribution: created),
             ),
           ),
         );

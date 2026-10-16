@@ -282,9 +282,10 @@ void main() {
       final outcome = await call() as JobSucceeded;
 
       expect(outcome.content, 'Created lib/a.dart (2 lines).');
-      expect(outcome.contributions, [
+      expect(
+        outcome.contribution,
         const CreatedFileContribution(path: 'lib/a.dart', lines: 2, chars: 8),
-      ]);
+      );
     });
 
     test('counts lines whether or not the file ends in a newline', () async {
@@ -310,8 +311,7 @@ void main() {
       );
 
       final created =
-          (outcome as JobSucceeded).contributions.single
-              as CreatedFileContribution;
+          (outcome as JobSucceeded).contribution! as CreatedFileContribution;
       expect(created.lines, 2500);
       expect(created.chars, contents.length);
       expect(outcome.content, 'Created big.txt (2500 lines).');
@@ -471,7 +471,8 @@ void main() {
           outcome.content,
           'Replaced 1 occurrence in a.dart.\n\n     1\tbull',
         );
-        expect(outcome.contributions, [
+        expect(
+          outcome.contribution,
           DiffContribution(
             path: 'a.dart',
             lines: 4,
@@ -479,7 +480,7 @@ void main() {
             added: 1,
             removed: 1,
           ),
-        ]);
+        );
       },
     );
 
@@ -681,7 +682,7 @@ void main() {
       final outcome = await call() as JobSucceeded;
 
       expect(
-        outcome.contributions.whereType<StoredOutputContribution>().single,
+        outcome.contribution,
         const StoredOutputContribution(
           summary: '5 results',
           lines: 20,
@@ -765,7 +766,7 @@ void main() {
       final outcome = await call() as JobSucceeded;
 
       expect(
-        outcome.contributions.whereType<StoredOutputContribution>().single,
+        outcome.contribution,
         const StoredOutputContribution(
           summary: '3 articles',
           lines: 1,
@@ -842,20 +843,19 @@ void main() {
       final outcome = await call() as JobSucceeded;
 
       expect(
-        outcome.contributions.whereType<StoredOutputContribution>().single,
+        outcome.contribution,
         const StoredOutputContribution(
           summary: 'All About Cows',
           lines: 90,
           chars: 5000,
+          sources: [
+            Source(url: 'https://cows.example', title: 'All About Cows'),
+          ],
         ),
       );
 
       expect(outcome.content, startsWith('All About Cows'));
       expect(outcome.content, contains('5000 chars total'));
-      expect(
-        outcome.contributions.whereType<SourceContribution>().single.url,
-        'https://cows.example',
-      );
     });
 
     test('maps every way it can go wrong', () async {
@@ -908,24 +908,15 @@ void main() {
 
       final outcome = await call() as JobSucceeded;
 
-      expect(
-        outcome.contributions.whereType<StoredOutputContribution>().single,
-        const StoredOutputContribution(
-          summary: '2 topics',
-          lines: 1,
-          chars: 9,
-        ),
-      );
+      final stored = outcome.contribution! as StoredOutputContribution;
+      expect(stored.summary, '2 topics');
+      expect(stored.lines, 1);
+      expect(stored.chars, 9);
+      expect(stored.sources.map((source) => source.title), ['Cattle', 'Dairy']);
 
       expect(
         outcome.content,
         startsWith('2 topics'),
-      );
-      expect(
-        outcome.contributions.whereType<SourceContribution>().map(
-          (source) => source.title,
-        ),
-        ['Cattle', 'Dairy'],
       );
     });
 
@@ -979,22 +970,15 @@ void main() {
 
       final outcome = await call() as JobSucceeded;
 
-      expect(
-        outcome.contributions.whereType<StoredOutputContribution>().single,
-        const StoredOutputContribution(
-          summary: '1 papers',
-          lines: 1,
-          chars: 10,
-        ),
-      );
+      final stored = outcome.contribution! as StoredOutputContribution;
+      expect(stored.summary, '1 papers');
+      expect(stored.lines, 1);
+      expect(stored.chars, 10);
+      expect(stored.sources.single.title, 'On Cows');
 
       expect(
         outcome.content,
         startsWith('1 papers'),
-      );
-      expect(
-        outcome.contributions.whereType<SourceContribution>().single.title,
-        'On Cows',
       );
     });
 

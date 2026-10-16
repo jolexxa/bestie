@@ -890,7 +890,7 @@ void main() {
         outcome,
         _failed(message: allOf(contains('posix_spawnp'), contains('boom'))),
       );
-      expect(outcome.contributions, isEmpty, reason: 'nothing ran');
+      expect(outcome.contribution, isNull, reason: 'nothing ran');
     });
 
     test('settles from a session that came to rest before it looked', () async {
@@ -1182,7 +1182,7 @@ void main() {
 
       final outcome = await job.settled;
       expect(outcome, _canceled('half done'));
-      expect(outcome.contributions, isEmpty, reason: 'it never exited');
+      expect(outcome.contribution, isNull, reason: 'it never exited');
       verify(() => repository.close('shell:0')).called(1);
     });
 
@@ -1778,9 +1778,9 @@ Matcher _succeeded(Object content) => isA<JobSucceeded>().having(
 
 /// An outcome that kept how its process ended, and only that, for the user.
 Matcher _exited(ExitStatus status) => isA<JobOutcome>().having(
-  (outcome) => outcome.contributions,
-  'contributions',
-  [ExitContribution(status: status)],
+  (outcome) => outcome.contribution,
+  'contribution',
+  ExitContribution(status: status),
 );
 
 /// A failure whose message and content match what they were given.

@@ -59,12 +59,9 @@ class ToolRecordIndex extends ConversationCache<String> {
   /// record in the conversation being looked at.
   void settled(ToolCallRequest request, ToolCallResponse response) {
     if (disposed || request.conversationId != conversation) return;
-    if (!response.contributions.any(_isRecord)) return;
+    if (response.contribution is! RecordContribution) return;
     unawaited(fetch(request.outputPath));
   }
-
-  static bool _isRecord(Contribution contribution) =>
-      contribution is RecordContribution;
 
   /// What the call [callId] of [agentId] has to show of the text it left, as
   /// it is read back.

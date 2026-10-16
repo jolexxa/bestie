@@ -14,7 +14,7 @@ import 'package:tool_protocol/tool_protocol.dart'
         ExitUnreported,
         ExitedWithCode,
         KilledBySignal,
-        SourceContribution,
+        Source,
         StoredOutputContribution,
         ToolCallCanceled,
         ToolCallDefault,
@@ -45,7 +45,7 @@ List<String> _exitDisplays(ExitStatus status) => [
       callId: 'tc1',
       toolName: 'bash',
       message: 'ended',
-      contributions: [ExitContribution(status: status)],
+      contribution: ExitContribution(status: status),
     ),
   ).asItemDetails.measurements)
     measurement.displayAt(_t0),
@@ -93,7 +93,6 @@ void main() {
           toolName: 'Research',
           succeeded: true,
           body: 'findings',
-          contributions: [],
           outstanding: 0,
         ),
       ),
@@ -292,23 +291,19 @@ void main() {
     // The command that produced the output is already on the stub that was
     // clicked to get here; Details is what the pane was opened for, and the
     // arguments sit behind the `{}` tab.
-    test('a shell call offers its terminal over text then sources', () {
+    test('a shell call offers its terminal over its text', () {
       final details = _tool(
         name: 'bash',
         result: const ToolCallSucceeded(
           callId: 'tc1',
           toolName: 'bash',
           content: '4',
-          contributions: [SourceContribution(url: 'https://example.com')],
+          contribution: ExitContribution(status: ExitedWithCode(0)),
         ),
       ).asItemDetails;
 
       expect(details.shellCallId, 'tc1');
-      expect(details.content.first, isA<TextSection>());
-      expect(
-        details.content.indexWhere((s) => s is LinksSection),
-        greaterThan(details.content.indexWhere((s) => s is TextSection)),
-      );
+      expect(details.content.single, isA<TextSection>());
       expect(details.properties.single, isA<FactsSection>());
     });
 
@@ -331,7 +326,6 @@ void main() {
           toolName: 'bash',
           succeeded: true,
           body: 'output',
-          contributions: [],
           outstanding: 0,
         ),
       ).asItemDetails;
@@ -373,7 +367,6 @@ void main() {
           toolName: 'bash',
           succeeded: true,
           body: 'output',
-          contributions: [],
           outstanding: 0,
           labelTemplate: r'Finished: ${command}',
           labelArguments: {'command': 'sleep 30'},
@@ -477,67 +470,72 @@ void main() {
       expect(details.subtitle, 'Interrupted');
     });
 
-    test('deduplicate sources by url', () {
+    test('list the sources a stored body credits, in its order', () {
       final details = _tool(
         result: const ToolCallSucceeded(
           callId: 'tc1',
-          toolName: 'calculator',
-          content: '4',
-          contributions: [
-            SourceContribution(url: 'https://example.com', title: 'Example'),
-            SourceContribution(url: 'https://example.com', title: 'Again'),
-            SourceContribution(url: 'https://other.com'),
-          ],
+          toolName: 'wikipedia_search',
+          content: '2 topics',
+          contribution: StoredOutputContribution(
+            summary: '2 topics',
+            lines: 2,
+            chars: 20,
+            sources: [
+              Source(url: 'https://example.com', title: 'Example'),
+              Source(url: 'https://other.com'),
+            ],
+          ),
         ),
       ).asItemDetails;
 
       final links = _sections<LinksSection>(details).single;
-      expect(links.links.map((l) => l.url), [
+      expect(links.links.map((link) => link.url), [
         'https://example.com',
         'https://other.com',
       ]);
+      expect(links.links.first.title, 'Example');
+      expect(
+        details.content.indexWhere((s) => s is LinksSection),
+        greaterThan(
+          details.content.indexWhere((s) => s is StoredOutputSection),
+        ),
+      );
     });
 
-    test('show each changed file as a diff after the live body', () {
+    test('show the changed file as a diff after the live body', () {
       final details = _tool(
         result: ToolCallSucceeded(
           callId: 'tc1',
           toolName: 'edit',
           content: 'Replaced 1 occurrence',
-          contributions: [_change('lib/a.dart'), _change('lib/b.dart')],
+          contribution: _change('lib/a.dart'),
         ),
       ).asItemDetails;
 
-      final diffs = _sections<DiffSection>(details);
-      expect(diffs.map((section) => section.path), [
-        'lib/a.dart',
-        'lib/b.dart',
-      ]);
-      expect(diffs.first.callId, 'tc1');
-      expect(diffs.first.lines, 5);
-      expect(diffs.first.added, 1);
-      expect(diffs.first.removed, 0);
+      final diff = _sections<DiffSection>(details).single;
+      expect(diff.path, 'lib/a.dart');
+      expect(diff.callId, 'tc1');
+      expect(diff.lines, 5);
+      expect(diff.added, 1);
+      expect(diff.removed, 0);
       expect(
         details.content.indexWhere((s) => s is DiffSection),
         greaterThan(details.content.indexWhere((s) => s is TextSection)),
       );
-      expect(details.subtitle, 'lib/a.dart  +1 −0, lib/b.dart  +1 −0');
+      expect(details.subtitle, 'lib/a.dart  +1 −0');
     });
 
-    test('show each created file by its measures before any diff', () {
+    test('show the created file by its measures after the live body', () {
       final details = _tool(
-        result: ToolCallSucceeded(
+        result: const ToolCallSucceeded(
           callId: 'tc1',
           toolName: 'create',
           content: 'Created lib/new.dart (2 lines).',
-          contributions: [
-            _change('lib/a.dart'),
-            const CreatedFileContribution(
-              path: 'lib/new.dart',
-              lines: 2,
-              chars: 4,
-            ),
-          ],
+          contribution: CreatedFileContribution(
+            path: 'lib/new.dart',
+            lines: 2,
+            chars: 4,
+          ),
         ),
       ).asItemDetails;
 
@@ -550,11 +548,7 @@ void main() {
         details.content.indexWhere((s) => s is CreatedFileSection),
         greaterThan(details.content.indexWhere((s) => s is TextSection)),
       );
-      expect(
-        details.content.indexWhere((s) => s is DiffSection),
-        greaterThan(details.content.indexWhere((s) => s is CreatedFileSection)),
-      );
-      expect(details.subtitle, 'lib/new.dart  +2, lib/a.dart  +1 −0');
+      expect(details.subtitle, 'lib/new.dart  +2');
     });
 
     test('let a stored body stand in for the output the model saw', () {
@@ -563,14 +557,12 @@ void main() {
           callId: 'tc1',
           toolName: 'web_fetch',
           content: 'All About Cows\n\nCows are',
-          contributions: [
-            StoredOutputContribution(
-              summary: 'All About Cows',
-              lines: 90,
-              chars: 5000,
-            ),
-            SourceContribution(url: 'https://cows.example'),
-          ],
+          contribution: StoredOutputContribution(
+            summary: 'All About Cows',
+            lines: 90,
+            chars: 5000,
+            sources: [Source(url: 'https://cows.example')],
+          ),
         ),
       ).asItemDetails;
 
@@ -590,9 +582,11 @@ void main() {
           callId: 'tc1',
           toolName: 'web_fetch',
           message: 'boom',
-          contributions: [
-            StoredOutputContribution(summary: 'partial', lines: 1, chars: 7),
-          ],
+          contribution: StoredOutputContribution(
+            summary: 'partial',
+            lines: 1,
+            chars: 7,
+          ),
         ),
       ).asItemDetails;
 
@@ -665,7 +659,7 @@ void main() {
           callId: 'tc1',
           toolName: 'edit',
           message: 'boom',
-          contributions: [_change('lib/a.dart')],
+          contribution: _change('lib/a.dart'),
         ),
       ).asItemDetails;
 
@@ -758,7 +752,7 @@ void main() {
             toolName: 'bash',
             succeeded: false,
             body: 'Exited with code 4.',
-            contributions: [ExitContribution(status: ExitedWithCode(4))],
+            contribution: ExitContribution(status: ExitedWithCode(4)),
             outstanding: 0,
           ),
         ).asItemDetails.measurements)
@@ -778,7 +772,7 @@ void main() {
             toolName: 'bash',
             succeeded: false,
             body: 'Killed by signal 9.',
-            contributions: [ExitContribution(status: KilledBySignal(9))],
+            contribution: ExitContribution(status: KilledBySignal(9)),
             outstanding: 0,
           ),
         ).asItemDetails.measurements)
@@ -944,7 +938,6 @@ void main() {
             toolName: 'Research',
             succeeded: true,
             body: 'findings',
-            contributions: [],
             outstanding: 0,
           ),
         ).asItemDetails.provenance,
@@ -976,7 +969,7 @@ void main() {
       toolName: 'bash',
       succeeded: false,
       body: 'Exited with code 4.',
-      contributions: [ExitContribution(status: ExitedWithCode(4))],
+      contribution: ExitContribution(status: ExitedWithCode(4)),
       outstanding: 2,
     );
 

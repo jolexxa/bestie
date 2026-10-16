@@ -15,7 +15,6 @@ class ContributionMapper extends ClassMapperBase<Contribution> {
   static ContributionMapper ensureInitialized() {
     if (_instance == null) {
       MapperContainer.globals.use(_instance = ContributionMapper._());
-      SourceContributionMapper.ensureInitialized();
       RecordContributionMapper.ensureInitialized();
       ExitContributionMapper.ensureInitialized();
     }
@@ -60,134 +59,92 @@ abstract class ContributionCopyWith<$R, $In extends Contribution, $Out>
   ContributionCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
 
-class SourceContributionMapper extends SubClassMapperBase<SourceContribution> {
-  SourceContributionMapper._();
+class SourceMapper extends ClassMapperBase<Source> {
+  SourceMapper._();
 
-  static SourceContributionMapper? _instance;
-  static SourceContributionMapper ensureInitialized() {
+  static SourceMapper? _instance;
+  static SourceMapper ensureInitialized() {
     if (_instance == null) {
-      MapperContainer.globals.use(_instance = SourceContributionMapper._());
-      ContributionMapper.ensureInitialized().addSubMapper(_instance!);
+      MapperContainer.globals.use(_instance = SourceMapper._());
     }
     return _instance!;
   }
 
   @override
-  final String id = 'SourceContribution';
+  final String id = 'Source';
 
-  static String _$url(SourceContribution v) => v.url;
-  static const Field<SourceContribution, String> _f$url = Field('url', _$url);
-  static String? _$title(SourceContribution v) => v.title;
-  static const Field<SourceContribution, String> _f$title = Field(
+  static String _$url(Source v) => v.url;
+  static const Field<Source, String> _f$url = Field('url', _$url);
+  static String? _$title(Source v) => v.title;
+  static const Field<Source, String> _f$title = Field(
     'title',
     _$title,
     opt: true,
   );
 
   @override
-  final MappableFields<SourceContribution> fields = const {
-    #url: _f$url,
-    #title: _f$title,
-  };
+  final MappableFields<Source> fields = const {#url: _f$url, #title: _f$title};
 
-  @override
-  final String discriminatorKey = 'type';
-  @override
-  final dynamic discriminatorValue = 'source';
-  @override
-  late final ClassMapperBase superMapper =
-      ContributionMapper.ensureInitialized();
-
-  static SourceContribution _instantiate(DecodingData data) {
-    return SourceContribution(url: data.dec(_f$url), title: data.dec(_f$title));
+  static Source _instantiate(DecodingData data) {
+    return Source(url: data.dec(_f$url), title: data.dec(_f$title));
   }
 
   @override
   final Function instantiate = _instantiate;
 
-  static SourceContribution fromMap(Map<String, dynamic> map) {
-    return ensureInitialized().decodeMap<SourceContribution>(map);
+  static Source fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<Source>(map);
   }
 
-  static SourceContribution fromJson(String json) {
-    return ensureInitialized().decodeJson<SourceContribution>(json);
+  static Source fromJson(String json) {
+    return ensureInitialized().decodeJson<Source>(json);
   }
 }
 
-mixin SourceContributionMappable {
+mixin SourceMappable {
   String toJson() {
-    return SourceContributionMapper.ensureInitialized()
-        .encodeJson<SourceContribution>(this as SourceContribution);
+    return SourceMapper.ensureInitialized().encodeJson<Source>(this as Source);
   }
 
   Map<String, dynamic> toMap() {
-    return SourceContributionMapper.ensureInitialized()
-        .encodeMap<SourceContribution>(this as SourceContribution);
+    return SourceMapper.ensureInitialized().encodeMap<Source>(this as Source);
   }
 
-  SourceContributionCopyWith<
-    SourceContribution,
-    SourceContribution,
-    SourceContribution
-  >
-  get copyWith =>
-      _SourceContributionCopyWithImpl<SourceContribution, SourceContribution>(
-        this as SourceContribution,
-        $identity,
-        $identity,
-      );
+  SourceCopyWith<Source, Source, Source> get copyWith =>
+      _SourceCopyWithImpl<Source, Source>(this as Source, $identity, $identity);
   @override
   String toString() {
-    return SourceContributionMapper.ensureInitialized().stringifyValue(
-      this as SourceContribution,
-    );
+    return SourceMapper.ensureInitialized().stringifyValue(this as Source);
   }
 
   @override
   bool operator ==(Object other) {
-    return SourceContributionMapper.ensureInitialized().equalsValue(
-      this as SourceContribution,
-      other,
-    );
+    return SourceMapper.ensureInitialized().equalsValue(this as Source, other);
   }
 
   @override
   int get hashCode {
-    return SourceContributionMapper.ensureInitialized().hashValue(
-      this as SourceContribution,
-    );
+    return SourceMapper.ensureInitialized().hashValue(this as Source);
   }
 }
 
-extension SourceContributionValueCopy<$R, $Out>
-    on ObjectCopyWith<$R, SourceContribution, $Out> {
-  SourceContributionCopyWith<$R, SourceContribution, $Out>
-  get $asSourceContribution => $base.as(
-    (v, t, t2) => _SourceContributionCopyWithImpl<$R, $Out>(v, t, t2),
-  );
+extension SourceValueCopy<$R, $Out> on ObjectCopyWith<$R, Source, $Out> {
+  SourceCopyWith<$R, Source, $Out> get $asSource =>
+      $base.as((v, t, t2) => _SourceCopyWithImpl<$R, $Out>(v, t, t2));
 }
 
-abstract class SourceContributionCopyWith<
-  $R,
-  $In extends SourceContribution,
-  $Out
->
-    implements ContributionCopyWith<$R, $In, $Out> {
-  @override
+abstract class SourceCopyWith<$R, $In extends Source, $Out>
+    implements ClassCopyWith<$R, $In, $Out> {
   $R call({String? url, String? title});
-  SourceContributionCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
-    Then<$Out2, $R2> t,
-  );
+  SourceCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
 
-class _SourceContributionCopyWithImpl<$R, $Out>
-    extends ClassCopyWithBase<$R, SourceContribution, $Out>
-    implements SourceContributionCopyWith<$R, SourceContribution, $Out> {
-  _SourceContributionCopyWithImpl(super.value, super.then, super.then2);
+class _SourceCopyWithImpl<$R, $Out> extends ClassCopyWithBase<$R, Source, $Out>
+    implements SourceCopyWith<$R, Source, $Out> {
+  _SourceCopyWithImpl(super.value, super.then, super.then2);
 
   @override
-  late final ClassMapperBase<SourceContribution> $mapper =
-      SourceContributionMapper.ensureInitialized();
+  late final ClassMapperBase<Source> $mapper = SourceMapper.ensureInitialized();
   @override
   $R call({String? url, Object? title = $none}) => $apply(
     FieldCopyWithData({
@@ -196,15 +153,14 @@ class _SourceContributionCopyWithImpl<$R, $Out>
     }),
   );
   @override
-  SourceContribution $make(CopyWithData data) => SourceContribution(
+  Source $make(CopyWithData data) => Source(
     url: data.get(#url, or: $value.url),
     title: data.get(#title, or: $value.title),
   );
 
   @override
-  SourceContributionCopyWith<$R2, SourceContribution, $Out2> $chain<$R2, $Out2>(
-    Then<$Out2, $R2> t,
-  ) => _SourceContributionCopyWithImpl<$R2, $Out2>($value, $cast, t);
+  SourceCopyWith<$R2, Source, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t) =>
+      _SourceCopyWithImpl<$R2, $Out2>($value, $cast, t);
 }
 
 class RecordContributionMapper extends SubClassMapperBase<RecordContribution> {
@@ -628,6 +584,7 @@ class StoredOutputContributionMapper
         _instance = StoredOutputContributionMapper._(),
       );
       RecordContributionMapper.ensureInitialized().addSubMapper(_instance!);
+      SourceMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -650,12 +607,20 @@ class StoredOutputContributionMapper
     'chars',
     _$chars,
   );
+  static List<Source> _$sources(StoredOutputContribution v) => v.sources;
+  static const Field<StoredOutputContribution, List<Source>> _f$sources = Field(
+    'sources',
+    _$sources,
+    opt: true,
+    def: const [],
+  );
 
   @override
   final MappableFields<StoredOutputContribution> fields = const {
     #summary: _f$summary,
     #lines: _f$lines,
     #chars: _f$chars,
+    #sources: _f$sources,
   };
 
   @override
@@ -671,6 +636,7 @@ class StoredOutputContributionMapper
       summary: data.dec(_f$summary),
       lines: data.dec(_f$lines),
       chars: data.dec(_f$chars),
+      sources: data.dec(_f$sources),
     );
   }
 
@@ -744,8 +710,9 @@ abstract class StoredOutputContributionCopyWith<
   $Out
 >
     implements RecordContributionCopyWith<$R, $In, $Out> {
+  ListCopyWith<$R, Source, SourceCopyWith<$R, Source, Source>> get sources;
   @override
-  $R call({String? summary, int? lines, int? chars});
+  $R call({String? summary, int? lines, int? chars, List<Source>? sources});
   StoredOutputContributionCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
   );
@@ -761,18 +728,28 @@ class _StoredOutputContributionCopyWithImpl<$R, $Out>
   late final ClassMapperBase<StoredOutputContribution> $mapper =
       StoredOutputContributionMapper.ensureInitialized();
   @override
-  $R call({String? summary, int? lines, int? chars}) => $apply(
-    FieldCopyWithData({
-      if (summary != null) #summary: summary,
-      if (lines != null) #lines: lines,
-      if (chars != null) #chars: chars,
-    }),
-  );
+  ListCopyWith<$R, Source, SourceCopyWith<$R, Source, Source>> get sources =>
+      ListCopyWith(
+        $value.sources,
+        (v, t) => v.copyWith.$chain(t),
+        (v) => call(sources: v),
+      );
+  @override
+  $R call({String? summary, int? lines, int? chars, List<Source>? sources}) =>
+      $apply(
+        FieldCopyWithData({
+          if (summary != null) #summary: summary,
+          if (lines != null) #lines: lines,
+          if (chars != null) #chars: chars,
+          if (sources != null) #sources: sources,
+        }),
+      );
   @override
   StoredOutputContribution $make(CopyWithData data) => StoredOutputContribution(
     summary: data.get(#summary, or: $value.summary),
     lines: data.get(#lines, or: $value.lines),
     chars: data.get(#chars, or: $value.chars),
+    sources: data.get(#sources, or: $value.sources),
   );
 
   @override

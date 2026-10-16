@@ -308,7 +308,7 @@ class ShellUseCase implements ToolResponder, CommandContribution {
     }
 
     final exit = state.exitStatus;
-    final contributions = [ExitContribution(status: exit.asExitStatus)];
+    final contribution = ExitContribution(status: exit.asExitStatus);
     final message = switch (exit) {
       ProcessExited(code: 0) => null,
       ProcessExited(:final code) =>
@@ -331,13 +331,13 @@ class ShellUseCase implements ToolResponder, CommandContribution {
           maxChars: invocation.maxOutputChars,
           lead: 'Exited with code 0.',
         ),
-        contributions: contributions,
+        contribution: contribution,
       );
     }
     return JobFailed(
       message,
       content: _under(message, stored, reply, invocation),
-      contributions: contributions,
+      contribution: contribution,
     );
   }
 

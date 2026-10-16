@@ -4,13 +4,13 @@ import 'package:tool_protocol/src/models/contribution.dart';
 
 /// Work started by one tool call. A call may finish before its job does.
 abstract interface class Job {
-  factory Job.done(String content, {List<Contribution> contributions}) =
+  factory Job.done(String content, {Contribution? contribution}) =
       _CompletedJob.succeeded;
 
   factory Job.failed(
     String message, {
     String content,
-    List<Contribution> contributions,
+    Contribution? contribution,
   }) = _CompletedJob.failed;
 
   /// Asks the feature to stop this work. It is always fire-and-forget.
@@ -28,22 +28,22 @@ abstract interface class Job {
 
 /// The terminal outcome of a [Job].
 sealed class JobOutcome {
-  const JobOutcome({this.contributions = const []});
+  const JobOutcome({this.contribution});
 
   /// What the work produced besides its answer, however it ended.
-  final List<Contribution> contributions;
+  final Contribution? contribution;
 }
 
 /// Work completed successfully.
 base class JobSucceeded extends JobOutcome {
-  const JobSucceeded(this.content, {super.contributions});
+  const JobSucceeded(this.content, {super.contribution});
 
   final String content;
 }
 
 /// Work failed, optionally after producing output.
 base class JobFailed extends JobOutcome {
-  const JobFailed(this.message, {this.content = '', super.contributions});
+  const JobFailed(this.message, {this.content = '', super.contribution});
 
   final String message;
   final String content;
@@ -51,23 +51,21 @@ base class JobFailed extends JobOutcome {
 
 /// Work was deliberately stopped.
 base class JobCanceled extends JobFailed {
-  const JobCanceled(super.message, {super.content, super.contributions});
+  const JobCanceled(super.message, {super.content, super.contribution});
 }
 
 final class _CompletedJob implements Job {
-  _CompletedJob.succeeded(
-    String content, {
-    List<Contribution> contributions = const [],
-  }) : _outcome = JobSucceeded(content, contributions: contributions);
+  _CompletedJob.succeeded(String content, {Contribution? contribution})
+    : _outcome = JobSucceeded(content, contribution: contribution);
 
   _CompletedJob.failed(
     String message, {
     String content = '',
-    List<Contribution> contributions = const [],
+    Contribution? contribution,
   }) : _outcome = JobFailed(
          message,
          content: content,
-         contributions: contributions,
+         contribution: contribution,
        );
 
   final JobOutcome _outcome;

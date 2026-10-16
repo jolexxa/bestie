@@ -77,7 +77,7 @@ final class ToolSettlements {
       message:
           'Output was $length characters, over the '
           '${request.maxOutputChars} allowed. Request less at a time.',
-      contributions: response.contributions,
+      contribution: response.contribution,
       elapsedMs: request.elapsedMs,
     );
   }
@@ -91,20 +91,20 @@ final class ToolSettlements {
 
   ToolCallResponse _terminal(ToolCallRequest request, JobOutcome outcome) =>
       switch (outcome) {
-        JobSucceeded(:final content, :final contributions) => ToolCallSucceeded(
+        JobSucceeded(:final content, :final contribution) => ToolCallSucceeded(
           callId: request.call.id,
           toolName: request.call.name,
           content: content,
-          contributions: contributions,
+          contribution: contribution,
           elapsedMs: request.elapsedMs,
         ),
-        JobFailed(:final message, :final content, :final contributions) =>
+        JobFailed(:final message, :final content, :final contribution) =>
           ToolCallFailed(
             callId: request.call.id,
             toolName: request.call.name,
             message: message,
             content: content,
-            contributions: contributions,
+            contribution: contribution,
             elapsedMs: request.elapsedMs,
           ),
       };
