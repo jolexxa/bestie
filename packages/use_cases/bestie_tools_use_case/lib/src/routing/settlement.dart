@@ -1,8 +1,9 @@
 import 'dart:async';
 
+import 'package:bestie_tools_use_case/src/records/tool_record_index.dart';
 import 'package:bestie_tools_use_case/src/routing/job_manager.dart';
 import 'package:bestie_tools_use_case/src/routing/job_reporter.dart';
-import 'package:bestie_tools_use_case/src/routing/tool_router.dart';
+import 'package:bestie_tools_use_case/src/tools_use_case.dart';
 import 'package:intentions/intentions.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
@@ -23,11 +24,16 @@ final class _RequestLost extends _Signal {}
 
 /// Reads the job, writes the response — the only writer of terminal
 /// responses.
-@PartOf(ToolRouter)
-final class Settlement {
-  Settlement({required JobReporter reporter}) : _reporter = reporter;
+@PartOf(ToolsUseCase)
+final class ToolSettlements {
+  ToolSettlements({
+    required JobReporter reporter,
+    required ToolRecordIndex records,
+  }) : _reporter = reporter,
+       _records = records;
 
   final JobReporter _reporter;
+  final ToolRecordIndex _records;
 
   /// Settles [request] from [entry]'s job: a foreground outcome becomes the
   /// terminal response, a handoff becomes [ToolCallInBackground] and hands
@@ -36,7 +42,9 @@ final class Settlement {
   Future<void> settle(ToolCallRequest request, JobEntry entry) async {
     switch (await _first(entry.job, until: request.response)) {
       case _Outcome(:final outcome):
-        request.settle(_bounded(request, _terminal(request, outcome)));
+        final response = _bounded(request, _terminal(request, outcome));
+        request.settle(response);
+        _records.settled(request, response);
       case _Handoff(:final handoff):
         request.settle(
           _bounded(

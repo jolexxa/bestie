@@ -38,7 +38,7 @@ void main() {
     shell = _MockShellUseCase();
     attachments = StreamController<ShellCallAttachment>.broadcast();
     when(
-      () => shell.shellFor('tc1', agentId: 'primary'),
+      () => shell.watchShell('tc1', agentId: 'primary'),
     ).thenAnswer((_) => attachments.stream);
     logic = ShellCallLogic(
       shell: shell,

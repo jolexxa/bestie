@@ -1,7 +1,12 @@
 import 'dart:async';
 
+import 'package:agent_repository/agent_repository.dart';
+import 'package:bestie_tools_use_case/src/records/tool_record_attachment.dart';
+import 'package:bestie_tools_use_case/src/records/tool_record_index.dart';
 import 'package:bestie_tools_use_case/src/routing/tool_router.dart';
+import 'package:bestie_tools_use_case/src/tools_config_keys.dart';
 import 'package:command_protocol/command_protocol.dart';
+import 'package:config_repository/config_repository.dart';
 import 'package:intentions/intentions.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:tool_protocol/tool_protocol.dart';
@@ -13,12 +18,26 @@ import 'package:tool_protocol/tool_protocol.dart';
 /// A call whose job outlives the call it came from is reported back to the
 /// requester rather than answered in place, so the tools a conversation
 /// started keep running while the conversation moves on.
+///
+/// It also keeps what settled calls left on disk, so the newest text records
+/// are warm when the inspector asks for them.
 @useCase
 class ToolsUseCase implements CommandContribution {
   ToolsUseCase({
-    required ToolRequester agents,
+    required AgentRepository agents,
     required List<ToolResponder> responders,
-  }) : _router = ToolRouter(requester: agents, responders: responders) {
+    required ConfigKeyResolver config,
+    required ToolsConfigKeys configKeys,
+  }) : _records = ToolRecordIndex(
+         agents: agents,
+         config: config,
+         configKeys: configKeys,
+       ) {
+    _router = ToolRouter(
+      requester: agents,
+      responders: responders,
+      records: _records,
+    );
     _activeJobs = BehaviorSubject.seeded(_router.entries.length);
     _jobsSub = _router.jobs
         .map((entries) => entries.length)
@@ -37,7 +56,8 @@ class ToolsUseCase implements CommandContribution {
     ]);
   }
 
-  final ToolRouter _router;
+  final ToolRecordIndex _records;
+  late final ToolRouter _router;
   late final BehaviorSubject<int> _activeJobs;
   late final StreamSubscription<int> _jobsSub;
 
@@ -50,9 +70,17 @@ class ToolsUseCase implements CommandContribution {
   /// Stops every job, wherever it runs — pending-call and background alike.
   void stopJobs() => _router.stopAllJobs();
 
+  /// What the call [callId] of [agentId] has to show of the text it left on
+  /// disk, as it is read back.
+  Stream<ToolRecordAttachment> watchRecord(
+    String callId, {
+    required String agentId,
+  }) => _records.watch(callId, agentId: agentId);
+
   Future<void> dispose() async {
     await _jobsSub.cancel();
     await _activeJobs.close();
+    await _records.dispose();
     await _router.dispose();
   }
 

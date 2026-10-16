@@ -608,7 +608,7 @@ void main() {
 
       // Nothing warm is left of it: asking again goes back to the record.
       expect(
-        await useCase.shellFor('call-1', agentId: 'agent-1').first,
+        await useCase.watchShell('call-1', agentId: 'agent-1').first,
         isA<ShellCallReading>(),
       );
       expect(await _replayOf(useCase, 'call-1'), _recorded);
@@ -631,7 +631,7 @@ void main() {
 
     test('has nothing to replay for a call it never ran', () async {
       expect(
-        await useCaseWith().shellFor('never', agentId: 'agent-1').first,
+        await useCaseWith().watchShell('never', agentId: 'agent-1').first,
         isA<ShellCallNone>(),
       );
       verifyNever(
@@ -996,7 +996,7 @@ void main() {
         final useCase = useCaseWith();
         final held = <ShellCallAttachment>[];
         final watching = useCase
-            .shellFor('call-1', agentId: 'agent-1')
+            .watchShell('call-1', agentId: 'agent-1')
             .listen(held.add);
 
         Job? job;
@@ -1137,7 +1137,7 @@ void main() {
       final useCase = useCaseWith();
       final seen = <ShellCallAttachment>[];
       final sub = useCase
-          .shellFor('call-1', agentId: 'agent-1')
+          .watchShell('call-1', agentId: 'agent-1')
           .listen(seen.add);
       await _settle();
 
@@ -1173,7 +1173,7 @@ void main() {
 
       final seen = <ShellCallAttachment>[];
       final sub = useCase
-          .shellFor('call-1', agentId: 'agent-1')
+          .watchShell('call-1', agentId: 'agent-1')
           .listen(seen.add);
       await _settle();
 
@@ -1183,14 +1183,14 @@ void main() {
 
     test('knows nothing of a call that never opened a shell', () async {
       await expectLater(
-        useCaseWith().shellFor('call-9', agentId: 'agent-1').first,
+        useCaseWith().watchShell('call-9', agentId: 'agent-1').first,
         completion(isA<ShellCallNone>()),
       );
     });
 
     test('lets go of every shell it was holding when disposed', () async {
       final useCase = useCaseWith();
-      final watching = useCase.shellFor('call-1', agentId: 'agent-1');
+      final watching = useCase.watchShell('call-1', agentId: 'agent-1');
 
       await useCase.dispose();
 
@@ -1237,7 +1237,7 @@ void main() {
       final useCase = useCaseWith();
       final seen = <ShellCallAttachment>[];
       final sub = useCase
-          .shellFor('call-1', agentId: 'agent-1')
+          .watchShell('call-1', agentId: 'agent-1')
           .listen(seen.add);
       await _settle();
 
@@ -1275,7 +1275,9 @@ void main() {
       stubStored('hello');
       final useCase = await replayedCall();
 
-      final again = await useCase.shellFor('call-1', agentId: 'agent-1').first;
+      final again = await useCase
+          .watchShell('call-1', agentId: 'agent-1')
+          .first;
 
       expect(again, isA<ShellCallReplay>());
       expect(parses(), 1);
@@ -1290,8 +1292,8 @@ void main() {
       final first = <ShellCallAttachment>[];
       final second = <ShellCallAttachment>[];
       final subs = [
-        useCase.shellFor('call-1', agentId: 'agent-1').listen(first.add),
-        useCase.shellFor('call-1', agentId: 'agent-1').listen(second.add),
+        useCase.watchShell('call-1', agentId: 'agent-1').listen(first.add),
+        useCase.watchShell('call-1', agentId: 'agent-1').listen(second.add),
       ];
       await _settle();
       expect(first.single, isA<ShellCallReading>());
@@ -1315,7 +1317,9 @@ void main() {
       final useCase = useCaseWith();
       await useCase.respond(_invocation());
       await shell.session.dispose();
-      final sub = useCase.shellFor('call-1', agentId: 'agent-1').listen((_) {});
+      final sub = useCase
+          .watchShell('call-1', agentId: 'agent-1')
+          .listen((_) {});
       await _settle();
       await sub.cancel();
 
@@ -1323,7 +1327,7 @@ void main() {
       await _settle();
 
       expect(
-        await useCase.shellFor('call-1', agentId: 'agent-1').first,
+        await useCase.watchShell('call-1', agentId: 'agent-1').first,
         isA<ShellCallReplay>(),
       );
       expect(parses(), 1);
@@ -1335,7 +1339,9 @@ void main() {
       final useCase = useCaseWith();
       await useCase.respond(_invocation());
       await shell.session.dispose();
-      final sub = useCase.shellFor('call-1', agentId: 'agent-1').listen((_) {});
+      final sub = useCase
+          .watchShell('call-1', agentId: 'agent-1')
+          .listen((_) {});
       await _settle();
       await useCase.dispose();
 
@@ -1355,7 +1361,7 @@ void main() {
       await shell.session.dispose();
 
       final loading = await useCase
-          .shellFor('call-1', agentId: 'agent-1')
+          .watchShell('call-1', agentId: 'agent-1')
           .first;
 
       expect(
@@ -1376,7 +1382,7 @@ void main() {
       await shell.session.dispose();
       final seen = <ShellCallAttachment>[];
       final sub = useCase
-          .shellFor('call-1', agentId: 'agent-1')
+          .watchShell('call-1', agentId: 'agent-1')
           .listen(seen.add);
       await _settle();
 
@@ -1398,7 +1404,7 @@ void main() {
       expect(parses(), 1);
 
       expect(
-        await useCase.shellFor('call-1', agentId: 'agent-1').first,
+        await useCase.watchShell('call-1', agentId: 'agent-1').first,
         isA<ShellCallReading>(),
       );
     });
@@ -1424,11 +1430,11 @@ void main() {
       await _settle();
 
       expect(
-        await useCase.shellFor('call-1', agentId: 'sub-1').first,
+        await useCase.watchShell('call-1', agentId: 'sub-1').first,
         isA<ShellCallReplay>(),
       );
       expect(
-        await useCase.shellFor('call-1', agentId: 'agent-1').first,
+        await useCase.watchShell('call-1', agentId: 'agent-1').first,
         isA<ShellCallNone>(),
       );
       expectNoParse();
@@ -1450,11 +1456,11 @@ void main() {
       await _settle();
 
       expect(
-        await useCase.shellFor('call-1', agentId: 'agent-1').first,
+        await useCase.watchShell('call-1', agentId: 'agent-1').first,
         isA<ShellCallReading>(),
       );
       expect(
-        await useCase.shellFor('call-2', agentId: 'agent-1').first,
+        await useCase.watchShell('call-2', agentId: 'agent-1').first,
         isA<ShellCallReplay>(),
       );
     });
@@ -1473,11 +1479,11 @@ void main() {
       // Oldest first, so the newest is the last to be let go of.
       expect(parsedPaths(), ['/out/call-1', '/out/call-3']);
       expect(
-        await useCase.shellFor('call-3', agentId: 'agent-1').first,
+        await useCase.watchShell('call-3', agentId: 'agent-1').first,
         isA<ShellCallReplay>(),
       );
       expect(
-        await useCase.shellFor('call-1', agentId: 'agent-1').first,
+        await useCase.watchShell('call-1', agentId: 'agent-1').first,
         isA<ShellCallReplay>(),
       );
     });
@@ -1495,7 +1501,7 @@ void main() {
 
       expect(parsedPaths(), ['/out/call-3']);
       expect(
-        await useCase.shellFor('call-3', agentId: 'agent-1').first,
+        await useCase.watchShell('call-3', agentId: 'agent-1').first,
         isA<ShellCallReplay>(),
       );
     });
@@ -1537,7 +1543,7 @@ void main() {
 
       // The record is what it is wherever it was begun for, so a look at the
       // call finds it warm instead of reading it afresh.
-      final seen = await useCase.shellFor('call-3', agentId: 'agent-1').first;
+      final seen = await useCase.watchShell('call-3', agentId: 'agent-1').first;
       expect(seen, isA<ShellCallReplay>());
       expect((seen as ShellCallReplay).surface, same(late));
       expect(parses(), 1);
@@ -1889,7 +1895,7 @@ RecordedShell _surfaceOf(String ansi) {
 /// the read with.
 Future<ShellCallAttachment> _replayOf(ShellUseCase useCase, String callId) =>
     useCase
-        .shellFor(callId, agentId: 'agent-1')
+        .watchShell(callId, agentId: 'agent-1')
         .firstWhere((a) => a is ShellCallReplay);
 
 /// The visible text of a replay's screen, trimmed of the blank grid around it.

@@ -175,6 +175,41 @@ class AgentRepository implements ToolRequester {
     callId: callId,
   );
 
+  /// Ids of the primary's calls in its conversation that left a text record,
+  /// newest first.
+  List<String> primaryRecordedCallIds() => [
+    for (final entry in _primarySession.transcript.transcript.entries.reversed)
+      for (final block in entry.toolResponseBlocks.toList().reversed)
+        if (block.response.contributions.any(_isRecord)) block.response.callId,
+  ];
+
+  static bool _isRecord(Contribution contribution) =>
+      contribution is RecordContribution;
+
+  /// How many bytes the call [callId] of [agentId] in [conversationId] left
+  /// at its output path, or null when nothing is there.
+  Future<int?> toolOutputSize({
+    required String conversationId,
+    required String agentId,
+    required String callId,
+  }) => _conversationStore.toolOutputSize(
+    conversationId: conversationId,
+    agentId: agentId,
+    callId: callId,
+  );
+
+  /// The whole of what the call [callId] of [agentId] in [conversationId]
+  /// left at its output path, or null when nothing is there.
+  Future<String?> toolOutputText({
+    required String conversationId,
+    required String agentId,
+    required String callId,
+  }) => _conversationStore.toolOutputText(
+    conversationId: conversationId,
+    agentId: agentId,
+    callId: callId,
+  );
+
   /// The session registered under [id] — the primary or any subagent.
   AgentSession? sessionFor(AgentSessionId id) =>
       id == primaryAgentSessionId ? _primarySession : _subagents[id]?.session;

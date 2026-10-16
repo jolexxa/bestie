@@ -99,7 +99,7 @@ class ShellUseCase implements ToolResponder, CommandContribution {
 
   /// What the call [toolCallId] of [agentId] has to show of its shell as it
   /// runs, ends, and is read back.
-  Stream<ShellCallAttachment> shellFor(
+  Stream<ShellCallAttachment> watchShell(
     String toolCallId, {
     required String agentId,
   }) => _calls.watch(toolCallId, agentId: agentId);

@@ -73,7 +73,7 @@ class ThingRecommender { ... }
 
 - Only the owner and sibling `@PartOf` classes can depend on a `@PartOf` class.
 - `@PartOf` siblings (same owner) can depend on each other freely.
-- `@PartOf` chains are allowed: `Inner` -> `@PartOf(Helper)` -> `@PartOf(Repository)` resolves to the repository's layer.
+- `@PartOf` does chain, but it's silly. Instead, treat a part's owner as a layered class, never another part. Split a large owner into flat sibling parts.
 
 ### Relaxed `@PartOf` with `@model`
 

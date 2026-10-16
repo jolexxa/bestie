@@ -36,7 +36,7 @@ final class ShellCallLogic extends LogicBlock<ShellCallState> {
   void onStart() {
     final data = get<ShellCallData>();
     _attachments = get<ShellUseCase>()
-        .shellFor(data.toolCallId, agentId: data.agentId)
+        .watchShell(data.toolCallId, agentId: data.agentId)
         .listen((attachment) => input(AttachmentPublished(attachment)));
   }
 

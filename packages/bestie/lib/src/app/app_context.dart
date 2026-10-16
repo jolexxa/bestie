@@ -612,6 +612,8 @@ class AppContext {
         shellUseCase,
         sandboxUseCase,
       ],
+      config: configUseCase,
+      configKeys: parameters.tools,
     );
 
     final appShellUseCase = AppShellUseCase();

@@ -43,7 +43,7 @@ class _MockOSPlatformRepository extends Mock implements OSPlatformRepository {}
 ShellUseCase _noShells() {
   final shell = _MockShellUseCase();
   when(
-    () => shell.shellFor(any(), agentId: any(named: 'agentId')),
+    () => shell.watchShell(any(), agentId: any(named: 'agentId')),
   ).thenAnswer((_) => Stream.value(const ShellCallNone()));
   return shell;
 }
@@ -432,7 +432,7 @@ void main() {
       when(() => session.exited).thenReturn(false);
       final shell = _MockShellUseCase();
       when(
-        () => shell.shellFor('tc1', agentId: 'primary'),
+        () => shell.watchShell('tc1', agentId: 'primary'),
       ).thenAnswer((_) => Stream.value(ShellCallLive(session)));
 
       await testNocterm('tool shell detail', (tester) async {
@@ -478,7 +478,7 @@ void main() {
       when(() => session.exited).thenReturn(false);
       final shell = _MockShellUseCase();
       when(
-        () => shell.shellFor('tc1', agentId: 'primary'),
+        () => shell.watchShell('tc1', agentId: 'primary'),
       ).thenAnswer((_) => Stream.value(ShellCallLive(session)));
       return shell;
     }
@@ -605,7 +605,7 @@ void main() {
       when(() => session.exited).thenReturn(false);
       final shell = _MockShellUseCase();
       when(
-        () => shell.shellFor('tc1', agentId: 'primary'),
+        () => shell.watchShell('tc1', agentId: 'primary'),
       ).thenAnswer((_) => Stream.value(ShellCallLive(session)));
 
       await testNocterm('tool model view', (tester) async {
@@ -625,7 +625,7 @@ void main() {
         expect(tester.terminalState, containsText('4'));
         expect(tester.terminalState, isNot(containsText('Starting')));
         verifyNever(
-          () => shell.shellFor(any(), agentId: any(named: 'agentId')),
+          () => shell.watchShell(any(), agentId: any(named: 'agentId')),
         );
       });
     });
@@ -633,7 +633,7 @@ void main() {
     test('says how much it is reading while the record is read', () async {
       final shell = _MockShellUseCase();
       when(
-        () => shell.shellFor('tc1', agentId: 'primary'),
+        () => shell.watchShell('tc1', agentId: 'primary'),
       ).thenAnswer((_) => Stream.value(const ShellCallReading(bytes: 3 << 20)));
 
       await testNocterm('reading replay', (tester) async {
@@ -655,7 +655,7 @@ void main() {
     test('says when the start of a replay is only on disk', () async {
       final shell = _MockShellUseCase();
       when(
-        () => shell.shellFor('tc1', agentId: 'primary'),
+        () => shell.watchShell('tc1', agentId: 'primary'),
       ).thenAnswer(
         (_) => Stream.value(
           ShellCallReplay(

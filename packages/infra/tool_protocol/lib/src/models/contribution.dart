@@ -59,6 +59,34 @@ final class CreatedFileContribution extends Contribution
   String get type => 'created';
 }
 
+/// The call's output path holds a text body; these are its measures.
+@MappableClass()
+sealed class RecordContribution extends Contribution
+    with RecordContributionMappable {
+  const RecordContribution({required this.lines, required this.chars});
+
+  final int lines;
+  final int chars;
+}
+
+/// The whole of what a call answered with, kept where the model saw only
+/// the head of it.
+@MappableClass(discriminatorValue: 'stored')
+final class StoredOutputContribution extends RecordContribution
+    with StoredOutputContributionMappable {
+  const StoredOutputContribution({
+    required this.summary,
+    required super.lines,
+    required super.chars,
+  });
+
+  /// The one line that stands for the body: a count of results, a title.
+  final String summary;
+
+  @override
+  String get type => 'stored';
+}
+
 /// How the process behind a call ended.
 @MappableClass(discriminatorValue: 'exit')
 final class ExitContribution extends Contribution

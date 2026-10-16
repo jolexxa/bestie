@@ -1,12 +1,16 @@
 import 'dart:async';
 
+import 'package:agent_repository/agent_repository.dart';
 import 'package:bestie_tools_use_case/bestie_tools_use_case.dart';
 import 'package:command_protocol/command_protocol.dart';
+import 'package:config_repository/config_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
-class _MockToolRequester extends Mock implements ToolRequester {}
+class _MockAgentRepository extends Mock implements AgentRepository {}
+
+class _MockConfig extends Mock implements ConfigKeyResolver {}
 
 const _search = ToolDefinition(
   name: 'search',
@@ -31,19 +35,36 @@ extension on Command {
 }
 
 void main() {
+  final configKeys = ToolsConfigKeys.defaults();
+
   late StreamController<ToolCallRequest> requests;
-  late _MockToolRequester agents;
+  late _MockAgentRepository agents;
+  late _MockConfig config;
 
   setUp(() {
     requests = StreamController<ToolCallRequest>();
-    agents = _MockToolRequester();
+    agents = _MockAgentRepository();
+    config = _MockConfig();
     when(() => agents.toolRequests).thenAnswer((_) => requests.stream);
+    when(() => agents.primaryConversationId).thenReturn('conversation-1');
+    when(
+      () => agents.primaryConversationIds,
+    ).thenAnswer((_) => const Stream.empty());
+    when(agents.primaryRecordedCallIds).thenReturn(const []);
+    when(
+      () => config.resolve(configKeys.inspectorHistory.global),
+    ).thenReturn(8);
   });
 
   tearDown(() => requests.close());
 
   ToolsUseCase useCaseWith(List<ToolResponder> responders) {
-    final useCase = ToolsUseCase(agents: agents, responders: responders);
+    final useCase = ToolsUseCase(
+      agents: agents,
+      responders: responders,
+      config: config,
+      configKeys: configKeys,
+    );
     addTearDown(useCase.dispose);
     return useCase;
   }
@@ -161,6 +182,8 @@ void main() {
     final useCase = ToolsUseCase(
       agents: agents,
       responders: [_Responder(_search, (_) async => job)],
+      config: config,
+      configKeys: configKeys,
     );
 
     final request = _request(_search);
@@ -172,6 +195,29 @@ void main() {
     await ended;
 
     expect(job.stops, 1);
+  });
+
+  test('answers for a call that left no text record', () async {
+    when(
+      () => agents.toolOutputPath(
+        conversationId: 'conversation-1',
+        agentId: 'agent-1',
+        callId: 'call-1',
+      ),
+    ).thenReturn('/out/call-1');
+    when(
+      () => agents.toolOutputSize(
+        conversationId: 'conversation-1',
+        agentId: 'agent-1',
+        callId: 'call-1',
+      ),
+    ).thenAnswer((_) async => null);
+    final useCase = useCaseWith([]);
+
+    expect(
+      await useCase.watchRecord('call-1', agentId: 'agent-1').toList(),
+      [const ToolRecordNone()],
+    );
   });
 }
 

@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:bestie_tools_use_case/src/routing/tool_router.dart';
+import 'package:bestie_tools_use_case/src/tools_use_case.dart';
 import 'package:intentions/intentions.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
@@ -21,7 +21,7 @@ final class JobEntry {
 }
 
 /// Router-private ownership of every unsettled tool job.
-@PartOf(ToolRouter)
+@PartOf(ToolsUseCase)
 final class JobManager {
   final Map<String, JobEntry> _entries = {};
   final _changes = StreamController<List<JobEntry>>.broadcast();

@@ -63,6 +63,23 @@ void main() {
       expect(restored, contribution);
     });
 
+    test('round-trips a stored output through json under its own type', () {
+      const contribution = StoredOutputContribution(
+        summary: '3 results',
+        lines: 40,
+        chars: 2048,
+      );
+
+      final json = contribution.toMap();
+      final restored = ContributionMapper.fromMap(json);
+
+      expect(json['type'], 'stored');
+      expect(restored, isA<StoredOutputContribution>());
+      expect(restored.type, 'stored');
+      expect(restored, isA<RecordContribution>());
+      expect(restored, contribution);
+    });
+
     for (final status in const <ExitStatus>[
       ExitedWithCode(3),
       KilledBySignal(9),

@@ -192,6 +192,8 @@ package "bestie" {
     ToolsUseCase +-- JobReporter
     class Settlement << useCase >>
     ToolsUseCase +-- Settlement
+    class ToolRecordIndex << useCase >>
+    ToolsUseCase +-- ToolRecordIndex
     class ToolRouter << useCase >>
     ToolsUseCase +-- ToolRouter
   }
@@ -328,6 +330,7 @@ package "bestie" {
   ServerDiscovery --> ServerSpawner
   SessionLeases --> ServerApi
   Settlement --> JobReporter
+  Settlement --> ToolRecordIndex
   ShellCallCubit --> ShellCallLogic
   ShellCallIndex --> AgentRepository
   ShellCallIndex --> ShellRepository
@@ -350,9 +353,11 @@ package "bestie" {
   StatusBarLogic --> ProviderUseCase
   StatusBarLogic --> SandboxUseCase
   ToolCommandHandler --> Toolbox
+  ToolRecordIndex --> AgentRepository
   ToolRouter --> JobManager
   ToolRouter --> JobReporter
   ToolRouter --> Settlement
+  ToolRouter --> ToolRecordIndex
   ToolWorkerCreated --> ToolWorker
   ToolWorkerPool --> ToolWorker
   Toolbox --> ArxivTools
@@ -362,6 +367,8 @@ package "bestie" {
   Toolbox --> WebFetchTools
   Toolbox --> WebSearchTools
   Toolbox --> WikipediaTools
+  ToolsUseCase --> AgentRepository
+  ToolsUseCase --> ToolRecordIndex
   ToolsUseCase --> ToolRouter
   UtilityToolsUseCase --> ConfigRepository
   UtilityToolsUseCase --> SandboxRepository

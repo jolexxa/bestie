@@ -86,6 +86,39 @@ class ConversationStore {
     required String callId,
   }) => _path.join(_agentDir(conversationId, agentId), 'tools', callId);
 
+  /// How many bytes the call [callId] of [agentId] in [conversationId] left
+  /// at its output path, or null when nothing is there.
+  Future<int?> toolOutputSize({
+    required String conversationId,
+    required String agentId,
+    required String callId,
+  }) async {
+    final file = _toolOutputFile(conversationId, agentId, callId);
+    if (!file.existsSync()) return null;
+    return file.length();
+  }
+
+  /// The whole of what the call [callId] of [agentId] in [conversationId]
+  /// left at its output path, or null when nothing is there.
+  Future<String?> toolOutputText({
+    required String conversationId,
+    required String agentId,
+    required String callId,
+  }) async {
+    final file = _toolOutputFile(conversationId, agentId, callId);
+    if (!file.existsSync()) return null;
+    return file.readAsString();
+  }
+
+  File _toolOutputFile(String conversationId, String agentId, String callId) =>
+      fileSystem.file(
+        toolOutputPath(
+          conversationId: conversationId,
+          agentId: agentId,
+          callId: callId,
+        ),
+      );
+
   static const _sessionFileName = 'session.json';
 
   /// Extension of the half-written file a [save] renames into place.

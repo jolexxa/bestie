@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bestie_tools_use_case/src/records/tool_record_index.dart';
 import 'package:bestie_tools_use_case/src/routing/job_manager.dart';
 import 'package:bestie_tools_use_case/src/routing/job_reporter.dart';
 import 'package:bestie_tools_use_case/src/routing/settlement.dart';
@@ -13,19 +14,25 @@ final class ToolRouter {
   ToolRouter({
     required ToolRequester requester,
     required List<ToolResponder> responders,
+    required ToolRecordIndex records,
   }) : _responders = {
          for (final responder in responders)
            for (final definition in responder.definitions.definitions)
              definition.name: responder,
        },
-       _reporter = JobReporter(requester: requester) {
+       _reporter = JobReporter(requester: requester),
+       _records = records {
     _requests = requester.toolRequests.listen(_fulfil);
   }
 
   final Map<String, ToolResponder> _responders;
   final JobManager _jobs = JobManager();
   final JobReporter _reporter;
-  late final Settlement _settlement = Settlement(reporter: _reporter);
+  final ToolRecordIndex _records;
+  late final ToolSettlements _settlements = ToolSettlements(
+    reporter: _reporter,
+    records: _records,
+  );
   late final StreamSubscription<ToolCallRequest> _requests;
 
   Stream<List<JobEntry>> get jobs => _jobs.jobs;
@@ -83,7 +90,7 @@ final class ToolRouter {
         job: job,
       );
       if (job.outcome == null) _jobs.add(entry);
-      await _settlement.settle(request, entry);
+      await _settlements.settle(request, entry);
     } on Object catch (error) {
       request.settle(
         ToolCallFailed(

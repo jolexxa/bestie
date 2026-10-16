@@ -18,6 +18,7 @@ class ContributionMapper extends ClassMapperBase<Contribution> {
       SourceContributionMapper.ensureInitialized();
       DiffContributionMapper.ensureInitialized();
       CreatedFileContributionMapper.ensureInitialized();
+      RecordContributionMapper.ensureInitialized();
       ExitContributionMapper.ensureInitialized();
     }
     return _instance!;
@@ -523,6 +524,255 @@ class _CreatedFileContributionCopyWithImpl<$R, $Out>
   CreatedFileContributionCopyWith<$R2, CreatedFileContribution, $Out2>
   $chain<$R2, $Out2>(Then<$Out2, $R2> t) =>
       _CreatedFileContributionCopyWithImpl<$R2, $Out2>($value, $cast, t);
+}
+
+class RecordContributionMapper extends SubClassMapperBase<RecordContribution> {
+  RecordContributionMapper._();
+
+  static RecordContributionMapper? _instance;
+  static RecordContributionMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = RecordContributionMapper._());
+      ContributionMapper.ensureInitialized().addSubMapper(_instance!);
+      StoredOutputContributionMapper.ensureInitialized();
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'RecordContribution';
+
+  static int _$lines(RecordContribution v) => v.lines;
+  static const Field<RecordContribution, int> _f$lines = Field(
+    'lines',
+    _$lines,
+  );
+  static int _$chars(RecordContribution v) => v.chars;
+  static const Field<RecordContribution, int> _f$chars = Field(
+    'chars',
+    _$chars,
+  );
+
+  @override
+  final MappableFields<RecordContribution> fields = const {
+    #lines: _f$lines,
+    #chars: _f$chars,
+  };
+
+  @override
+  final String discriminatorKey = 'type';
+  @override
+  final dynamic discriminatorValue = 'RecordContribution';
+  @override
+  late final ClassMapperBase superMapper =
+      ContributionMapper.ensureInitialized();
+
+  static RecordContribution _instantiate(DecodingData data) {
+    throw MapperException.missingSubclass(
+      'RecordContribution',
+      'type',
+      '${data.value['type']}',
+    );
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+
+  static RecordContribution fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<RecordContribution>(map);
+  }
+
+  static RecordContribution fromJson(String json) {
+    return ensureInitialized().decodeJson<RecordContribution>(json);
+  }
+}
+
+mixin RecordContributionMappable {
+  String toJson();
+  Map<String, dynamic> toMap();
+  RecordContributionCopyWith<
+    RecordContribution,
+    RecordContribution,
+    RecordContribution
+  >
+  get copyWith;
+}
+
+abstract class RecordContributionCopyWith<
+  $R,
+  $In extends RecordContribution,
+  $Out
+>
+    implements ContributionCopyWith<$R, $In, $Out> {
+  @override
+  $R call({int? lines, int? chars});
+  RecordContributionCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  );
+}
+
+class StoredOutputContributionMapper
+    extends SubClassMapperBase<StoredOutputContribution> {
+  StoredOutputContributionMapper._();
+
+  static StoredOutputContributionMapper? _instance;
+  static StoredOutputContributionMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(
+        _instance = StoredOutputContributionMapper._(),
+      );
+      RecordContributionMapper.ensureInitialized().addSubMapper(_instance!);
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'StoredOutputContribution';
+
+  static String _$summary(StoredOutputContribution v) => v.summary;
+  static const Field<StoredOutputContribution, String> _f$summary = Field(
+    'summary',
+    _$summary,
+  );
+  static int _$lines(StoredOutputContribution v) => v.lines;
+  static const Field<StoredOutputContribution, int> _f$lines = Field(
+    'lines',
+    _$lines,
+  );
+  static int _$chars(StoredOutputContribution v) => v.chars;
+  static const Field<StoredOutputContribution, int> _f$chars = Field(
+    'chars',
+    _$chars,
+  );
+
+  @override
+  final MappableFields<StoredOutputContribution> fields = const {
+    #summary: _f$summary,
+    #lines: _f$lines,
+    #chars: _f$chars,
+  };
+
+  @override
+  final String discriminatorKey = 'type';
+  @override
+  final dynamic discriminatorValue = 'stored';
+  @override
+  late final ClassMapperBase superMapper =
+      RecordContributionMapper.ensureInitialized();
+
+  static StoredOutputContribution _instantiate(DecodingData data) {
+    return StoredOutputContribution(
+      summary: data.dec(_f$summary),
+      lines: data.dec(_f$lines),
+      chars: data.dec(_f$chars),
+    );
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+
+  static StoredOutputContribution fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<StoredOutputContribution>(map);
+  }
+
+  static StoredOutputContribution fromJson(String json) {
+    return ensureInitialized().decodeJson<StoredOutputContribution>(json);
+  }
+}
+
+mixin StoredOutputContributionMappable {
+  String toJson() {
+    return StoredOutputContributionMapper.ensureInitialized()
+        .encodeJson<StoredOutputContribution>(this as StoredOutputContribution);
+  }
+
+  Map<String, dynamic> toMap() {
+    return StoredOutputContributionMapper.ensureInitialized()
+        .encodeMap<StoredOutputContribution>(this as StoredOutputContribution);
+  }
+
+  StoredOutputContributionCopyWith<
+    StoredOutputContribution,
+    StoredOutputContribution,
+    StoredOutputContribution
+  >
+  get copyWith =>
+      _StoredOutputContributionCopyWithImpl<
+        StoredOutputContribution,
+        StoredOutputContribution
+      >(this as StoredOutputContribution, $identity, $identity);
+  @override
+  String toString() {
+    return StoredOutputContributionMapper.ensureInitialized().stringifyValue(
+      this as StoredOutputContribution,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return StoredOutputContributionMapper.ensureInitialized().equalsValue(
+      this as StoredOutputContribution,
+      other,
+    );
+  }
+
+  @override
+  int get hashCode {
+    return StoredOutputContributionMapper.ensureInitialized().hashValue(
+      this as StoredOutputContribution,
+    );
+  }
+}
+
+extension StoredOutputContributionValueCopy<$R, $Out>
+    on ObjectCopyWith<$R, StoredOutputContribution, $Out> {
+  StoredOutputContributionCopyWith<$R, StoredOutputContribution, $Out>
+  get $asStoredOutputContribution => $base.as(
+    (v, t, t2) => _StoredOutputContributionCopyWithImpl<$R, $Out>(v, t, t2),
+  );
+}
+
+abstract class StoredOutputContributionCopyWith<
+  $R,
+  $In extends StoredOutputContribution,
+  $Out
+>
+    implements RecordContributionCopyWith<$R, $In, $Out> {
+  @override
+  $R call({String? summary, int? lines, int? chars});
+  StoredOutputContributionCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  );
+}
+
+class _StoredOutputContributionCopyWithImpl<$R, $Out>
+    extends ClassCopyWithBase<$R, StoredOutputContribution, $Out>
+    implements
+        StoredOutputContributionCopyWith<$R, StoredOutputContribution, $Out> {
+  _StoredOutputContributionCopyWithImpl(super.value, super.then, super.then2);
+
+  @override
+  late final ClassMapperBase<StoredOutputContribution> $mapper =
+      StoredOutputContributionMapper.ensureInitialized();
+  @override
+  $R call({String? summary, int? lines, int? chars}) => $apply(
+    FieldCopyWithData({
+      if (summary != null) #summary: summary,
+      if (lines != null) #lines: lines,
+      if (chars != null) #chars: chars,
+    }),
+  );
+  @override
+  StoredOutputContribution $make(CopyWithData data) => StoredOutputContribution(
+    summary: data.get(#summary, or: $value.summary),
+    lines: data.get(#lines, or: $value.lines),
+    chars: data.get(#chars, or: $value.chars),
+  );
+
+  @override
+  StoredOutputContributionCopyWith<$R2, StoredOutputContribution, $Out2>
+  $chain<$R2, $Out2>(Then<$Out2, $R2> t) =>
+      _StoredOutputContributionCopyWithImpl<$R2, $Out2>($value, $cast, t);
 }
 
 class ExitContributionMapper extends SubClassMapperBase<ExitContribution> {

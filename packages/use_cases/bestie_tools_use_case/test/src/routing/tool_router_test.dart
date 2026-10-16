@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bestie_tools_use_case/src/records/tool_record_index.dart';
 import 'package:bestie_tools_use_case/src/routing/job_manager.dart';
 import 'package:bestie_tools_use_case/src/routing/tool_router.dart';
 import 'package:clock/clock.dart';
@@ -38,6 +39,7 @@ void main() {
       final requests = StreamController<ToolCallRequest>();
       final router = ToolRouter(
         requester: _requesterFor(requests),
+        records: _MockToolRecordIndex(),
         responders: [_Responder((_) async => Job.done('found'))],
       );
       addTearDown(() async {
@@ -60,6 +62,28 @@ void main() {
     });
   });
 
+  test('tells the record index what each call settled as', () async {
+    await withClock(_frozen, () async {
+      final requests = StreamController<ToolCallRequest>();
+      final records = _MockToolRecordIndex();
+      final router = ToolRouter(
+        requester: _requesterFor(requests),
+        records: records,
+        responders: [_Responder((_) async => Job.done('found'))],
+      );
+      addTearDown(() async {
+        await requests.close();
+        await router.dispose();
+      });
+      final request = _request();
+
+      requests.add(request);
+      final response = await request.response;
+
+      verify(() => records.settled(request, response)).called(1);
+    });
+  });
+
   test(
     'coerces arguments before giving the invocation to its responder',
     () async {
@@ -67,6 +91,7 @@ void main() {
       ToolCallInvocation? seen;
       final router = ToolRouter(
         requester: _requesterFor(requests),
+        records: _MockToolRecordIndex(),
         responders: [
           _Responder((invocation) async {
             seen = invocation;
@@ -116,6 +141,7 @@ void main() {
     ToolCallInvocation? seen;
     final router = ToolRouter(
       requester: _requesterFor(requests),
+      records: _MockToolRecordIndex(),
       responders: [
         _Responder((invocation) async {
           seen = invocation;
@@ -140,6 +166,7 @@ void main() {
       final requests = StreamController<ToolCallRequest>();
       final router = ToolRouter(
         requester: _requesterFor(requests),
+        records: _MockToolRecordIndex(),
         responders: const [],
       );
       addTearDown(() async {
@@ -166,6 +193,7 @@ void main() {
     final requests = StreamController<ToolCallRequest>();
     final router = ToolRouter(
       requester: _requesterFor(requests),
+      records: _MockToolRecordIndex(),
       responders: [_Responder((_) => throw StateError('search broke'))],
     );
     addTearDown(() async {
@@ -189,6 +217,7 @@ void main() {
       final job = _DeferredJob()..handoff('working');
       final router = ToolRouter(
         requester: requester,
+        records: _MockToolRecordIndex(),
         responders: [_Responder((_) async => job)],
       );
       addTearDown(() async {
@@ -224,6 +253,7 @@ void main() {
     final job = _DeferredJob();
     final router = ToolRouter(
       requester: _requesterFor(requests),
+      records: _MockToolRecordIndex(),
       responders: [_Responder((_) async => job)],
     );
     addTearDown(() async {
@@ -256,6 +286,7 @@ void main() {
       ..handoff('too late');
     final router = ToolRouter(
       requester: _requesterFor(requests),
+      records: _MockToolRecordIndex(),
       responders: [_Responder((_) async => job)],
     );
     addTearDown(() async {
@@ -276,6 +307,7 @@ void main() {
     final job = _DeferredJob();
     final router = ToolRouter(
       requester: _requesterFor(requests),
+      records: _MockToolRecordIndex(),
       responders: [_Responder((_) async => job)],
     );
     addTearDown(() async {
@@ -305,6 +337,7 @@ void main() {
     var served = 0;
     final router = ToolRouter(
       requester: _requesterFor(requests),
+      records: _MockToolRecordIndex(),
       responders: [
         _Responder((_) async => served++ == 0 ? background : Job.done('found')),
       ],
@@ -337,6 +370,7 @@ void main() {
     var served = 0;
     final router = ToolRouter(
       requester: _requesterFor(requests),
+      records: _MockToolRecordIndex(),
       responders: [
         _Responder((_) async => served++ == 0 ? background : pending),
       ],
@@ -362,6 +396,7 @@ void main() {
       ToolCallInvocation? seen;
       final router = ToolRouter(
         requester: _requesterFor(requests),
+        records: _MockToolRecordIndex(),
         responders: [
           _Responder((invocation) async {
             seen = invocation;
@@ -386,6 +421,7 @@ void main() {
       var ran = false;
       final router = ToolRouter(
         requester: _requesterFor(requests),
+        records: _MockToolRecordIndex(),
         responders: [
           _Responder((_) async {
             ran = true;
@@ -415,6 +451,7 @@ void main() {
       var ran = false;
       final router = ToolRouter(
         requester: _requesterFor(requests),
+        records: _MockToolRecordIndex(),
         responders: [
           _Responder((_) async {
             ran = true;
@@ -438,6 +475,7 @@ void main() {
       final requests = StreamController<ToolCallRequest>();
       final router = ToolRouter(
         requester: _requesterFor(requests),
+        records: _MockToolRecordIndex(),
         responders: [_Responder((_) async => Job.done('x' * 41))],
       );
       addTearDown(() async {
@@ -459,6 +497,7 @@ void main() {
       final requests = StreamController<ToolCallRequest>();
       final router = ToolRouter(
         requester: _requesterFor(requests),
+        records: _MockToolRecordIndex(),
         responders: [
           _Responder((_) async => Job.failed('nope', contributions: [exit])),
         ],
@@ -483,6 +522,7 @@ void main() {
       final requests = StreamController<ToolCallRequest>();
       final router = ToolRouter(
         requester: _requesterFor(requests),
+        records: _MockToolRecordIndex(),
         responders: [
           _Responder((_) async => Job.done('x' * 41, contributions: [exit])),
         ],
@@ -504,6 +544,7 @@ void main() {
       final requests = StreamController<ToolCallRequest>();
       final router = ToolRouter(
         requester: _requesterFor(requests),
+        records: _MockToolRecordIndex(),
         responders: [_Responder((_) async => Job.done('x' * 40))],
       );
       addTearDown(() async {
@@ -521,6 +562,7 @@ void main() {
       final requests = StreamController<ToolCallRequest>();
       final router = ToolRouter(
         requester: _requesterFor(requests),
+        records: _MockToolRecordIndex(),
         responders: [
           _Responder((_) async => Job.failed('nope', content: 'x' * 200)),
         ],
@@ -543,6 +585,7 @@ void main() {
       final job = _DeferredJob();
       final router = ToolRouter(
         requester: _requesterFor(requests),
+        records: _MockToolRecordIndex(),
         responders: [_Responder((_) async => job)],
       );
       addTearDown(() async {
@@ -563,6 +606,8 @@ void main() {
 Future<void> _pump() => Future<void>.delayed(Duration.zero);
 
 class _MockToolRequester extends Mock implements ToolRequester {}
+
+class _MockToolRecordIndex extends Mock implements ToolRecordIndex {}
 
 /// A requester whose calls arrive from [requests].
 _MockToolRequester _requesterFor(

@@ -168,6 +168,83 @@ void main() {
       await store.delete('nonexistent');
     });
 
+    test(
+      'measures and reads back what a call left at its output path',
+      () async {
+        final spill = fs.file(
+          store.toolOutputPath(
+            conversationId: '1000',
+            agentId: 'call-7',
+            callId: 'call-9',
+          ),
+        );
+        await spill.create(recursive: true);
+        await spill.writeAsString('héllo');
+
+        expect(
+          await store.toolOutputSize(
+            conversationId: '1000',
+            agentId: 'call-7',
+            callId: 'call-9',
+          ),
+          6,
+        );
+        expect(
+          await store.toolOutputText(
+            conversationId: '1000',
+            agentId: 'call-7',
+            callId: 'call-9',
+          ),
+          'héllo',
+        );
+      },
+    );
+
+    test('has no size and no text for a call that left nothing', () async {
+      await fs
+          .directory(
+            store.toolOutputPath(
+              conversationId: '1000',
+              agentId: 'primary',
+              callId: 'call-dir',
+            ),
+          )
+          .create(recursive: true);
+
+      expect(
+        await store.toolOutputSize(
+          conversationId: '1000',
+          agentId: 'primary',
+          callId: 'call-none',
+        ),
+        isNull,
+      );
+      expect(
+        await store.toolOutputText(
+          conversationId: '1000',
+          agentId: 'primary',
+          callId: 'call-none',
+        ),
+        isNull,
+      );
+      expect(
+        await store.toolOutputSize(
+          conversationId: '1000',
+          agentId: 'primary',
+          callId: 'call-dir',
+        ),
+        isNull,
+      );
+      expect(
+        await store.toolOutputText(
+          conversationId: '1000',
+          agentId: 'primary',
+          callId: 'call-dir',
+        ),
+        isNull,
+      );
+    });
+
     test('tool output lands under the agent that made the call', () {
       expect(
         store.toolOutputPath(

@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:bestie_tools_use_case/src/routing/job_manager.dart';
-import 'package:bestie_tools_use_case/src/routing/tool_router.dart';
+import 'package:bestie_tools_use_case/src/tools_use_case.dart';
 import 'package:intentions/intentions.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
@@ -9,7 +9,7 @@ import 'package:tool_protocol/tool_protocol.dart';
 ///
 /// A report is the deferred answer to a call the requester already stopped
 /// waiting on, so it goes straight back to whoever made that call.
-@PartOf(ToolRouter)
+@PartOf(ToolsUseCase)
 final class JobReporter {
   JobReporter({required ToolRequester requester}) : _requester = requester;
 

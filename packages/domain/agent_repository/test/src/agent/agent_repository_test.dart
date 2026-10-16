@@ -260,6 +260,106 @@ void main() {
       expect(repo.primaryToolCallIds(toolName: 'none'), isEmpty);
     });
 
+    MessageEntry toolResponse(
+      String callId, {
+      List<Contribution> contributions = const [],
+    }) => MessageEntry(
+      id: nextEid(),
+      timestamp: DateTime.utc(2025),
+      responseId: 1,
+      entry: TranscriptEntry(
+        id: TranscriptEntryId.v7(),
+        role: Role.tool,
+        blocks: [
+          TranscriptToolCallResponseBlock(
+            id: TranscriptBlockId.v7(),
+            response: ToolCallSucceeded(
+              callId: callId,
+              toolName: 'web_fetch',
+              content: 'page',
+              elapsedMs: 1,
+              contributions: contributions,
+            ),
+          ),
+        ],
+      ),
+    );
+
+    const stored = StoredOutputContribution(
+      summary: 'a page',
+      lines: 3,
+      chars: 30,
+    );
+
+    test(
+      'lists the primary calls that left a text record, newest first',
+      () async {
+        when(
+          () => store.load('c-1', agentId: primaryAgentSessionId),
+        ).thenAnswer(
+          (_) async => data([
+            toolCall('call-1', name: 'web_fetch'),
+            toolResponse('call-1', contributions: [stored]),
+            toolCall('call-2', name: 'web_fetch'),
+            toolResponse(
+              'call-2',
+              contributions: [const SourceContribution(url: 'https://a')],
+            ),
+            toolCall('call-3', name: 'web_fetch'),
+            toolResponse('call-3', contributions: [stored]),
+          ]),
+        );
+        await repo.load('c-1');
+
+        expect(repo.primaryRecordedCallIds(), ['call-3', 'call-1']);
+      },
+    );
+
+    test('lists no recorded calls when no response left a record', () async {
+      when(
+        () => store.load('c-1', agentId: primaryAgentSessionId),
+      ).thenAnswer(
+        (_) async => data([toolCall('call-1'), toolResponse('call-1')]),
+      );
+      await repo.load('c-1');
+
+      expect(repo.primaryRecordedCallIds(), isEmpty);
+    });
+
+    test("measures and reads a call's output through the store", () async {
+      when(
+        () => store.toolOutputSize(
+          conversationId: 'c-1',
+          agentId: 'sub-1',
+          callId: 'call-1',
+        ),
+      ).thenAnswer((_) async => 12);
+      when(
+        () => store.toolOutputText(
+          conversationId: 'c-1',
+          agentId: 'sub-1',
+          callId: 'call-1',
+        ),
+      ).thenAnswer((_) async => 'twelve bytes');
+
+      expect(
+        await repo.toolOutputSize(
+          conversationId: 'c-1',
+          agentId: 'sub-1',
+          callId: 'call-1',
+        ),
+        12,
+      );
+      expect(
+        await repo.toolOutputText(
+          conversationId: 'c-1',
+          agentId: 'sub-1',
+          callId: 'call-1',
+        ),
+        'twelve bytes',
+      );
+    });
+
     test('answers where a call writes from the store', () {
       when(
         () => store.toolOutputPath(
