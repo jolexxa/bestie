@@ -1,4 +1,3 @@
-import 'package:agent_repository/agent_repository.dart';
 import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/view/components/chat_input_row.dart';
@@ -7,6 +6,7 @@ import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
 import 'package:bestie_tools_use_case/bestie_tools_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:blocterm/blocterm.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:platform_repository/platform_repository.dart';

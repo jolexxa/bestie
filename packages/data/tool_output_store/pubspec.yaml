@@ -9,8 +9,8 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
-  conversation_layout:
-    path: ../../infra/conversation_layout
+  conversation_protocol:
+    path: ../../infra/conversation_protocol
   file: ^7.0.1
   intentions: ^0.1.0
 

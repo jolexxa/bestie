@@ -1,4 +1,4 @@
-import 'package:agent_repository/src/agent/agent_session_id.dart';
+import 'package:conversation_protocol/src/agent_session_id.dart';
 import 'package:intentions/intentions.dart';
 
 /// Lifecycle outcome of a subagent, surfaced on its [SubagentSummary].

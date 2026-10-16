@@ -1,4 +1,3 @@
-import 'package:agent_repository/agent_repository.dart';
 import 'package:bestie_chat_view/src/view/components/activity_stub_row.dart';
 import 'package:bestie_chat_view/src/view/components/tool_label.dart';
 import 'package:bestie_chat_view/src/view/details/activity_badge.dart';
@@ -6,6 +5,7 @@ import 'package:bestie_chat_view/src/view/details/detail_accent_theme.dart';
 import 'package:bestie_chat_view/src/view/details/item_details.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:bestie_ui/legacy.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 

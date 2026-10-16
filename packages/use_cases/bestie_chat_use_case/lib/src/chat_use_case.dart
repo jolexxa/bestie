@@ -10,6 +10,7 @@ import 'package:bestie_chat_use_case/src/conversation_replacement.dart';
 import 'package:bestie_chat_use_case/src/subagent_tools.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:path_plus/path_plus.dart';
 import 'package:provider_protocol/provider_protocol.dart'

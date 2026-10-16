@@ -1,4 +1,3 @@
-import 'package:agent_repository/src/turn/turn_activity.dart';
 import 'package:agent_repository/src/turn/turn_projector.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
     show
@@ -32,6 +31,7 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
         TranscriptReasoningBlock,
         TranscriptToolCallBlock,
         TranscriptToolCallResponseBlock;
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:test/test.dart';
 
 const _agent = AgentHandle(id: 'primary', kind: AgentKind.primary);

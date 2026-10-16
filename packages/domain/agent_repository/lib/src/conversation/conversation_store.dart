@@ -1,9 +1,6 @@
 import 'dart:convert';
 
-import 'package:agent_repository/src/agent/agent_session_id.dart';
-import 'package:agent_repository/src/conversation/agent_session_data.dart';
-import 'package:agent_repository/src/conversation/conversation_summary.dart';
-import 'package:conversation_layout/conversation_layout.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:file/file.dart';
 import 'package:intentions/intentions.dart';
 
@@ -24,7 +21,7 @@ class ConversationStore {
     await fileSystem
         .directory(layout.agentDir(session.conversationId, session.agentId))
         .create(recursive: true);
-    final path = layout.sessionFile(session.conversationId, session.agentId);
+    final path = _sessionFile(session.conversationId, session.agentId);
     final pending = fileSystem.file('$path$_pendingSuffix');
     await pending.writeAsString(jsonEncode(session.toMap()));
     await pending.rename(path);
@@ -34,7 +31,7 @@ class ConversationStore {
     String conversationId, {
     required String agentId,
   }) async {
-    final file = fileSystem.file(layout.sessionFile(conversationId, agentId));
+    final file = fileSystem.file(_sessionFile(conversationId, agentId));
     if (!file.existsSync()) return null;
     final contents = await file.readAsString();
     final json = jsonDecode(contents) as Map<String, Object?>;
@@ -74,4 +71,8 @@ class ConversationStore {
 
   /// Extension of the half-written file a [save] renames into place.
   static const _pendingSuffix = '.tmp';
+  static const _sessionFileName = 'session.json';
+
+  String _sessionFile(String conversationId, String agentId) => fileSystem.path
+      .join(layout.agentDir(conversationId, agentId), _sessionFileName);
 }

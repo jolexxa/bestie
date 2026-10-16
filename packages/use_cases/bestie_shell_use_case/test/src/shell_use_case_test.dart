@@ -8,7 +8,7 @@ import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
 import 'package:bestie_shell_use_case/bestie_shell_use_case.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
-import 'package:conversation_layout/conversation_layout.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:path/path.dart' as p;

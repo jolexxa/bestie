@@ -1,4 +1,4 @@
-import 'package:agent_repository/src/conversation/conversation_entry.dart';
+import 'package:conversation_protocol/src/conversation_entry.dart';
 import 'package:dart_mappable/dart_mappable.dart';
 import 'package:intentions/intentions.dart';
 

@@ -7,7 +7,7 @@ import 'package:bestie_tools_use_case/src/routing/tool_router.dart';
 import 'package:bestie_tools_use_case/src/tools_config_keys.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
-import 'package:conversation_layout/conversation_layout.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:tool_protocol/tool_protocol.dart';

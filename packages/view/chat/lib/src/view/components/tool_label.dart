@@ -1,7 +1,6 @@
-import 'package:agent_repository/agent_repository.dart'
-    show DeliveredJobReport, JobInBackground, ToolActivityTimelineItem;
 import 'package:bestie_ui/bestie_ui.dart' show TruncateFormatting;
 import 'package:characters/characters.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:meta/meta.dart';
 import 'package:nocterm/nocterm.dart' show UnicodeWidth;

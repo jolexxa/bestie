@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:agent_repository/src/turn/pending_tool_calls.dart';
-import 'package:conversation_layout/conversation_layout.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';

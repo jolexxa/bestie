@@ -1,4 +1,4 @@
-import 'package:agent_repository/src/conversation/job_in_background.dart';
+import 'package:conversation_protocol/src/job_in_background.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 

@@ -1,4 +1,4 @@
-import 'package:conversation_layout/conversation_layout.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -16,13 +16,6 @@ void main() {
     expect(
       layout.agentDir('c-1', 'sub-1'),
       '/home/j/.bestie/conversations/c-1/sub-1',
-    );
-  });
-
-  test('a session file sits in its agent directory', () {
-    expect(
-      layout.sessionFile('c-1', 'primary'),
-      '/home/j/.bestie/conversations/c-1/primary/session.json',
     );
   });
 

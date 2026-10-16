@@ -1,7 +1,7 @@
-import 'package:agent_repository/agent_repository.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:test/test.dart';
 
-import 'agent/agent_test_support.dart';
+import 'entries.dart';
 
 void main() {
   group('ConversationSummary.fromSessionData', () {

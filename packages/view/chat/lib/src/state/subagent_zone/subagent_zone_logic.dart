@@ -1,7 +1,6 @@
-import 'package:agent_repository/agent_repository.dart'
-    show AgentSessionId, SubagentSummary, primaryAgentSessionId;
 import 'package:bestie_chat_view/src/state/subagent_zone/subagent_zone_data.dart';
 import 'package:bestie_chat_view/src/state/subagent_zone/subagent_zone_input.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:logic_blocks/logic_blocks.dart';
 

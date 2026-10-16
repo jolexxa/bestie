@@ -1,6 +1,6 @@
-import 'package:agent_repository/agent_repository.dart';
 import 'package:bestie_chat_view/src/view/components/activity_stub_items.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart'

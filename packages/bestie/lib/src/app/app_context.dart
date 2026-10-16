@@ -40,7 +40,7 @@ import 'package:built_in_server_client/built_in_server_client.dart';
 import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:clock/clock.dart';
 import 'package:config_repository/config_repository.dart';
-import 'package:conversation_layout/conversation_layout.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:diagnostics/diagnostics.dart';
 import 'package:file/file.dart' show FileSystem;
 import 'package:files_data_source/files_data_source.dart';

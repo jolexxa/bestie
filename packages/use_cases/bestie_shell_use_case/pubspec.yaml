@@ -19,8 +19,8 @@ dependencies:
     path: ../../domain/config_repository
   conversation_cache:
     path: ../../infra/conversation_cache
-  conversation_layout:
-    path: ../../infra/conversation_layout
+  conversation_protocol:
+    path: ../../infra/conversation_protocol
   files_data_source:
     path: ../../data/files_data_source
   intentions: ^0.1.0

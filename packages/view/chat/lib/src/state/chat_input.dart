@@ -1,8 +1,7 @@
-import 'package:agent_repository/agent_repository.dart'
-    show ConversationState, SubagentSummary;
 import 'package:bestie_chat_use_case/bestie_chat_use_case.dart'
     show ConversationReplacement;
 import 'package:bestie_chat_view/src/state/selection/selection_position.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:provider_repository/provider_repository.dart'
     show ProviderStatus;

@@ -1,24 +1,14 @@
 import 'dart:async';
 
 import 'package:agent_repository/src/agent/agent_repository.dart';
-import 'package:agent_repository/src/agent/agent_session_id.dart';
-import 'package:agent_repository/src/agent/conversation_state.dart';
 import 'package:agent_repository/src/conversation/agent_journal.dart';
-import 'package:agent_repository/src/conversation/agent_transcript.dart';
-import 'package:agent_repository/src/conversation/conversation_entry.dart';
-import 'package:agent_repository/src/conversation/job_in_background.dart';
-import 'package:agent_repository/src/conversation/job_report.dart';
-import 'package:agent_repository/src/message/model_snapshot.dart';
-import 'package:agent_repository/src/message/timeline_fold.dart';
-import 'package:agent_repository/src/message/timeline_item.dart';
 import 'package:agent_repository/src/turn/interrupted_tool_reconciler.dart';
 import 'package:agent_repository/src/turn/pending_tool_calls.dart';
 import 'package:agent_repository/src/turn/tool_label_denormalizer.dart';
-import 'package:agent_repository/src/turn/turn_activity.dart';
-import 'package:agent_repository/src/turn/turn_failure.dart';
 import 'package:agent_repository/src/turn/turn_options.dart';
 import 'package:agent_repository/src/turn/turn_projector.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:meta/meta.dart';
 import 'package:prompt_builder/prompt_builder.dart'

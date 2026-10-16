@@ -1,7 +1,3 @@
-import 'package:agent_repository/src/conversation/conversation_entry.dart';
-import 'package:agent_repository/src/conversation/job_report.dart';
-import 'package:agent_repository/src/message/model_snapshot.dart';
-import 'package:agent_repository/src/message/timeline_item.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
     show
         MergedBlockStats,
@@ -11,6 +7,10 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
         TranscriptReasoningBlock,
         TranscriptToolCallBlock,
         TranscriptToolCallResponseBlock;
+import 'package:conversation_protocol/src/conversation_entry.dart';
+import 'package:conversation_protocol/src/job_report.dart';
+import 'package:conversation_protocol/src/model_snapshot.dart';
+import 'package:conversation_protocol/src/timeline_item.dart';
 import 'package:tool_protocol/tool_protocol.dart' show ToolCallResponse;
 
 /// Folds conversation entries into chat rows. User entries become rows; an

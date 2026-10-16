@@ -7,7 +7,7 @@ import 'package:bestie_shell_use_case/src/shell_tools.dart';
 import 'package:bestie_shell_use_case/src/shell_use_case.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:conversation_cache/conversation_cache.dart';
-import 'package:conversation_layout/conversation_layout.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:shell_repository/shell_repository.dart';

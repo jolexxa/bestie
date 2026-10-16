@@ -1,5 +1,5 @@
-import 'package:agent_repository/agent_repository.dart';
 import 'package:bestie_chat_use_case/src/conversation_picker.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:test/test.dart';
 
 import '../helpers/platform.dart';

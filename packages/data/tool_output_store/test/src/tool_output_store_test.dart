@@ -1,4 +1,4 @@
-import 'package:conversation_layout/conversation_layout.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:file/memory.dart';
 import 'package:test/test.dart';
 import 'package:tool_output_store/tool_output_store.dart';

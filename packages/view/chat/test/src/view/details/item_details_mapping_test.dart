@@ -1,9 +1,9 @@
-import 'package:agent_repository/agent_repository.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
     show TranscriptBlockLexer, composeCompactionMemoryText;
 import 'package:bestie_chat_view/src/view/details/activity_badge.dart';
 import 'package:bestie_chat_view/src/view/details/item_details.dart';
 import 'package:bestie_chat_view/src/view/details/item_details_mapping.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart'
     show

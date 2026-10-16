@@ -1,4 +1,4 @@
-import 'package:conversation_layout/conversation_layout.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:file/file.dart';
 import 'package:intentions/intentions.dart';
 

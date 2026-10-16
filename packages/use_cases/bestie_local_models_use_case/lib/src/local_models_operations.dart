@@ -8,6 +8,7 @@ import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:clock/clock.dart';
 import 'package:collection/collection.dart';
 import 'package:config_repository/config_repository.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:local_models_repository/local_models_repository.dart';
 import 'package:platform_repository/platform_repository.dart';

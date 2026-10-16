@@ -1,6 +1,6 @@
-import 'package:agent_repository/src/conversation/agent_session_data.dart';
-import 'package:agent_repository/src/conversation/conversation_entry.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
+import 'package:conversation_protocol/src/agent_session_data.dart';
+import 'package:conversation_protocol/src/conversation_entry.dart';
 import 'package:intentions/intentions.dart';
 import 'package:meta/meta.dart';
 

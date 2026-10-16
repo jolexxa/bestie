@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:agent_repository/agent_repository.dart';
 import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
 import 'package:bestie_chat_view/src/state/chat_cubit.dart';
 import 'package:bestie_chat_view/src/state/chat_data.dart';
@@ -15,6 +14,7 @@ import 'package:bestie_provider_use_case/bestie_provider_use_case.dart';
 import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
 import 'package:bestie_tools_use_case/bestie_tools_use_case.dart';
 import 'package:clock/clock.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart' hide useCase;
 import 'package:logic_blocks/logic_blocks.dart';
 import 'package:provider_repository/provider_repository.dart';
@@ -27,7 +27,7 @@ const Duration rewindChordWindow = Duration(milliseconds: 500);
 ///
 /// Exposes blackboard data via getters so the UI can consume these states
 /// directly. Provider state is delegated to [ProviderUseCase], conversation
-/// state is delegated to the current [AgentSession].
+/// state is delegated to the current agent session.
 @model
 sealed class ChatState extends StateLogic<ChatState> {
   ChatState() {

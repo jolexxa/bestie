@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:agent_repository/src/agent/agent_session.dart';
 import 'package:agent_repository/src/agent/subagent_report_delivery.dart';
-import 'package:agent_repository/src/conversation/job_report.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';

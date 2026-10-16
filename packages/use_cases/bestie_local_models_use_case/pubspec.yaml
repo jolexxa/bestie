@@ -25,6 +25,8 @@ dependencies:
     path: ../../infra/config_protocol
   config_repository:
     path: ../../domain/config_repository
+  conversation_protocol:
+    path: ../../infra/conversation_protocol
   intentions: ^0.1.0
   local_models_repository:
     path: ../../domain/local_models_repository

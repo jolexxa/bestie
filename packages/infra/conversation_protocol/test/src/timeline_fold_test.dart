@@ -1,5 +1,4 @@
-import 'package:agent_repository/agent_repository.dart';
-import 'package:agent_repository/src/message/timeline_fold.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
@@ -296,6 +295,49 @@ void main() {
       );
       expect(items.last, isA<BackgroundJobTimelineItem>());
     });
+  });
+
+  test('a user message is its own row and closes the turn before it', () {
+    final items = foldTimeline([
+      _entry('assistant', [
+        TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: 'hi'),
+      ]),
+      _entry('user', [
+        TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: 'ask'),
+      ], role: Role.user),
+    ]);
+
+    expect(items.map((item) => item.id), ['assistant#answer-0', 'user']);
+    expect((items.last as MessageTimelineItem).role, Role.user);
+  });
+
+  test('a notice, a model change and a compaction each make a row', () {
+    final items = foldTimeline([
+      NoticeEntry(id: 'n', timestamp: _time, text: 'Welcome'),
+      ModelChangeEntry(
+        id: 'm',
+        timestamp: _time,
+        modelId: 'org/model',
+        displayName: 'Model',
+        contextSize: 4096,
+      ),
+      CompactionEntry(
+        id: 'c',
+        timestamp: _time,
+        summary: 'Earlier',
+        tokensBefore: 10,
+      ),
+    ]);
+
+    expect(items, [
+      isA<NoticeTimelineItem>().having((row) => row.text, 'text', 'Welcome'),
+      isA<ModelCardTimelineItem>()
+          .having((row) => row.card.modelId, 'modelId', 'org/model')
+          .having((row) => row.card.phase, 'phase', ModelCardPhase.ready),
+      isA<CompactionMarkerTimelineItem>()
+          .having((row) => row.summary, 'summary', 'Earlier')
+          .having((row) => row.tokensBefore, 'tokensBefore', 10),
+    ]);
   });
 
   test('keeps system transcript entries out of timeline rows', () {

@@ -9,8 +9,6 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
-  agent_repository:
-    path: ../../domain/agent_repository
   agentic_terminal:
     path: ../../infra/agentic_terminal
   bestie_chat_use_case:
@@ -32,6 +30,8 @@ dependencies:
     path: ../../infra/blocterm
   characters: ^1.4.0
   clock: ^1.1.1
+  conversation_protocol:
+    path: ../../infra/conversation_protocol
   intentions: ^0.1.0
   logic_bloc_adapter:
     path: ../../infra/logic_bloc_adapter
@@ -55,6 +55,8 @@ dependencies:
     path: ../../infra/tool_protocol
 
 dev_dependencies:
+  agent_repository:
+    path: ../../domain/agent_repository
   agent_runtime_protocol:
     path: ../../infra/agent_runtime_protocol
   fake_async: ^1.3.2

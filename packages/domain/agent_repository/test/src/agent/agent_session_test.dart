@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:agent_repository/agent_repository.dart';
 import 'package:agent_repository/src/conversation/agent_journal.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
-import 'package:conversation_layout/conversation_layout.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:file/memory.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';

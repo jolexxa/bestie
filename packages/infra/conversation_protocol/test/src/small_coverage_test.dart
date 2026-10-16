@@ -1,11 +1,19 @@
-import 'package:agent_repository/agent_repository.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:test/test.dart';
 
 /// Coverage for small leaf files: pure getters and value classes that the
 /// wider repository suite doesn't exercise.
 void main() {
   group('TimelineItem', () {
+    test('a tool call draft is a frontier row with only its moment', () {
+      final draft = ToolCallDraftTimelineItem(
+        id: 'd0',
+        timestamp: DateTime.utc(2025),
+      );
+      expect(draft.timestamp, DateTime.utc(2025));
+    });
+
     test('default childSelectionCount is 0', () {
       final item = MessageTimelineItem(
         id: 'u0',

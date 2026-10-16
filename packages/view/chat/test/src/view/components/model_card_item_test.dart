@@ -1,7 +1,7 @@
-import 'package:agent_repository/agent_repository.dart';
 import 'package:bestie_chat_view/src/view/components/model_card_item.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:bestie_ui/legacy.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:test/test.dart';
 

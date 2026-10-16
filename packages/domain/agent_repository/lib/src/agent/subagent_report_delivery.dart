@@ -1,5 +1,5 @@
 import 'package:agent_repository/src/agent/agent_session.dart';
-import 'package:agent_repository/src/conversation/job_report.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:logic_blocks/logic_blocks.dart';
 

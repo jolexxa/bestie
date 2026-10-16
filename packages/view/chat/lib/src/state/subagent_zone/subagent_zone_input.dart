@@ -1,4 +1,4 @@
-import 'package:agent_repository/agent_repository.dart' show SubagentSummary;
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 
 /// Inputs to the subagent-zone logic block.

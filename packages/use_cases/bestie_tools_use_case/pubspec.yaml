@@ -25,8 +25,8 @@ dependencies:
     path: ../../domain/config_repository
   conversation_cache:
     path: ../../infra/conversation_cache
-  conversation_layout:
-    path: ../../infra/conversation_layout
+  conversation_protocol:
+    path: ../../infra/conversation_protocol
   dart_mappable: ^4.3.0
   date_time_tools:
     path: ../../domain/date_time_tools

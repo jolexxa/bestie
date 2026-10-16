@@ -6,7 +6,7 @@ import 'package:bestie_tools_use_case/src/tools_config_keys.dart';
 import 'package:bestie_tools_use_case/src/tools_use_case.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:conversation_cache/conversation_cache.dart';
-import 'package:conversation_layout/conversation_layout.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tool_record_repository/tool_record_repository.dart';

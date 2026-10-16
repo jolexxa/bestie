@@ -7,6 +7,7 @@ import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
 import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:config_protocol/config_protocol.dart';
 import 'package:config_repository/testing.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:local_models_repository/local_models_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:platform_repository/platform_repository.dart';

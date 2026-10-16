@@ -1,6 +1,6 @@
-import 'package:agent_repository/src/conversation/conversation_entry.dart';
-import 'package:agent_repository/src/message/timeline_item.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
+import 'package:conversation_protocol/src/conversation_entry.dart';
+import 'package:conversation_protocol/src/timeline_item.dart';
 import 'package:intentions/intentions.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 

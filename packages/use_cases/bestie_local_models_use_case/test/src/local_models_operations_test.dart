@@ -1,9 +1,9 @@
 import 'dart:async';
 
-import 'package:agent_repository/agent_repository.dart';
 import 'package:bestie_local_models_use_case/src/local_models_operations.dart';
 import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:clock/clock.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:local_models_repository/local_models_repository.dart';
 import 'package:mocktail/mocktail.dart';

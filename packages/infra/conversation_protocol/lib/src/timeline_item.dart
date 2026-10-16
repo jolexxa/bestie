@@ -1,6 +1,3 @@
-import 'package:agent_repository/src/conversation/job_in_background.dart';
-import 'package:agent_repository/src/conversation/job_report.dart';
-import 'package:agent_repository/src/message/model_snapshot.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
     show
         BlockStat,
@@ -8,6 +5,9 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
         TranscriptBlock,
         TranscriptParagraphBlock,
         composeCompactionMemoryText;
+import 'package:conversation_protocol/src/job_in_background.dart';
+import 'package:conversation_protocol/src/job_report.dart';
+import 'package:conversation_protocol/src/model_snapshot.dart';
 import 'package:intentions/intentions.dart';
 import 'package:tool_protocol/tool_protocol.dart'
     show ToolCall, ToolCallResponse;

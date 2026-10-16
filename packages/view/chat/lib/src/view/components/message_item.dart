@@ -1,8 +1,8 @@
-import 'package:agent_repository/agent_repository.dart';
 import 'package:bestie_chat_view/src/view/components/message_item_layout.dart';
 import 'package:bestie_chat_view/src/view/details/item_details_mapping.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:bestie_ui/legacy.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:markdown_highlighted/markdown_highlighted.dart';
 import 'package:nocterm/nocterm.dart' hide MarkdownStyleSheet, MarkdownText;

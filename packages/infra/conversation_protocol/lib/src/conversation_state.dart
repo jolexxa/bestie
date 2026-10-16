@@ -1,6 +1,6 @@
-import 'package:agent_repository/src/message/timeline_item.dart';
-import 'package:agent_repository/src/turn/turn_activity.dart';
-import 'package:agent_repository/src/turn/turn_failure.dart';
+import 'package:conversation_protocol/src/timeline_item.dart';
+import 'package:conversation_protocol/src/turn_activity.dart';
+import 'package:conversation_protocol/src/turn_failure.dart';
 import 'package:intentions/intentions.dart';
 
 /// External-facing lifecycle phase surfaced on every [ConversationState]

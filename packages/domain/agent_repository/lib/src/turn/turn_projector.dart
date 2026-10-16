@@ -1,5 +1,4 @@
 import 'package:agent_repository/src/agent/agent_session.dart';
-import 'package:agent_repository/src/turn/turn_activity.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
     show
         AgentCancelled,
@@ -38,6 +37,7 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
         TranscriptReasoningBlock,
         TranscriptToolCallBlock,
         TranscriptToolCallResponseBlock;
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 
 /// Outcome of feeding one [AgentRuntimeEvent] to a [TurnProjector].

@@ -1,5 +1,5 @@
-import 'package:agent_repository/agent_repository.dart';
 import 'package:bestie_chat_view/src/view/details/item_details.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 
 /// The glyph and accent a timeline row wears for its status, derived once so

@@ -1,0 +1,26 @@
+name: conversation_protocol
+description: "A conversation as the app reads it: its entries, its timeline rows, its state, its summary, and where its files live."
+version: 0.0.0
+publish_to: none
+
+resolution: workspace
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  agent_runtime_protocol:
+    path: ../agent_runtime_protocol
+  dart_mappable: ^4.3.0
+  intentions: ^0.1.0
+  meta: ^1.18.0
+  path: ^1.9.1
+  tool_protocol:
+    path: ../tool_protocol
+
+dev_dependencies:
+  build_runner: ^2.4.12
+  dart_mappable_builder: ^4.3.0
+  mocktail: ^1.0.4
+  test: ^1.26.3
+  very_good_analysis: ^10.0.0

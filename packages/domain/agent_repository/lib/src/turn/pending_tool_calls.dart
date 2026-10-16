@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:agent_repository/src/agent/agent_repository.dart';
-import 'package:conversation_layout/conversation_layout.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 

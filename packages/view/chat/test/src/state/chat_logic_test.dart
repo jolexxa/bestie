@@ -17,6 +17,7 @@ import 'package:bestie_provider_use_case/bestie_provider_use_case.dart';
 import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
 import 'package:bestie_tools_use_case/bestie_tools_use_case.dart';
 import 'package:clock/clock.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:logic_blocks/logic_blocks.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider_protocol/provider_protocol.dart';

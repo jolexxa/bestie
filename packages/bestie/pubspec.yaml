@@ -85,8 +85,8 @@ dependencies:
     path: ../infra/config_protocol
   config_repository:
     path: ../domain/config_repository
-  conversation_layout:
-    path: ../infra/conversation_layout
+  conversation_protocol:
+    path: ../infra/conversation_protocol
   curl_impersonate_dart:
     path: ../ffi/curl_impersonate_dart
   date_time_tools:

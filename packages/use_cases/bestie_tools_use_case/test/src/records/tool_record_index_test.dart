@@ -4,7 +4,7 @@ import 'package:agent_repository/agent_repository.dart';
 import 'package:bestie_tools_use_case/bestie_tools_use_case.dart';
 import 'package:bestie_tools_use_case/src/records/tool_record_index.dart';
 import 'package:config_repository/config_repository.dart';
-import 'package:conversation_layout/conversation_layout.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';

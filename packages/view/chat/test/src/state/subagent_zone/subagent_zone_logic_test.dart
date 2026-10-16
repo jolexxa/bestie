@@ -1,5 +1,5 @@
-import 'package:agent_repository/agent_repository.dart';
 import 'package:bestie_chat_view/src/state/subagent_zone/subagent_zone.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:test/test.dart';
 
 SubagentSummary _s(String id) => SubagentSummary(

@@ -1,9 +1,9 @@
-import 'package:agent_repository/agent_repository.dart';
 import 'package:bestie_chat_view/src/view/details/activity_badge.dart';
 import 'package:bestie_chat_view/src/view/details/change_text.dart';
 import 'package:bestie_chat_view/src/view/details/item_details.dart';
 import 'package:bestie_shell_use_case/bestie_shell_use_case.dart' show bashName;
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:tool_protocol/tool_protocol.dart'
     show
         Contribution,
