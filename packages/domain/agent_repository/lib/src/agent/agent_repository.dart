@@ -148,6 +148,33 @@ class AgentRepository implements ToolRequester {
         };
       });
 
+  /// The conversation the primary is in right now.
+  String get primaryConversationId => _primarySession.transcript.conversationId;
+
+  /// The primary's conversation id, the current one first, then each one it
+  /// moves to.
+  Stream<String> get primaryConversationIds =>
+      primaryConversationStream.map((_) => primaryConversationId).distinct();
+
+  /// Ids of the primary's calls to [toolName] in its conversation so far,
+  /// newest first.
+  List<String> primaryToolCallIds({required String toolName}) => [
+    for (final entry in _primarySession.transcript.transcript.entries.reversed)
+      for (final block in entry.toolCallBlocks.toList().reversed)
+        if (block.toolCall.name == toolName) block.toolCall.id,
+  ];
+
+  /// Where the call [callId] of [agentId] in [conversationId] may write.
+  String toolOutputPath({
+    required String conversationId,
+    required String agentId,
+    required String callId,
+  }) => _conversationStore.toolOutputPath(
+    conversationId: conversationId,
+    agentId: agentId,
+    callId: callId,
+  );
+
   /// The session registered under [id] — the primary or any subagent.
   AgentSession? sessionFor(AgentSessionId id) =>
       id == primaryAgentSessionId ? _primarySession : _subagents[id]?.session;

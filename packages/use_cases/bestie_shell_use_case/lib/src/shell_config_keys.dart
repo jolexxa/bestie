@@ -5,9 +5,16 @@ const defaultShellScrollbackMb = 32;
 
 @model
 final class ShellConfigKeys {
-  const ShellConfigKeys({required this.scrollbackMb});
+  const ShellConfigKeys({
+    required this.scrollbackMb,
+    required this.inspectorHistory,
+  });
 
-  factory ShellConfigKeys.defaults() => ShellConfigKeys(
+  /// The shipped keys, sharing [inspectorHistory] with the tools that own
+  /// it.
+  factory ShellConfigKeys.defaults({
+    required ConfigKey<int> inspectorHistory,
+  }) => ShellConfigKeys(
     scrollbackMb: ConfigKey<int>(
       id: 'app.shell_scrollback_mb',
       path: const ['app', 'shellScrollbackMb'],
@@ -15,13 +22,18 @@ final class ShellConfigKeys {
       defaultValue: () => defaultShellScrollbackMb,
       field: const NumericField(
         label: 'Shell Scrollback',
-        description: 'Megabytes of terminal history the agent shell keeps.',
+        description: 'Megabytes of terminal history each shell keeps.',
         min: 1,
         max: 1024,
         step: 1,
       ),
     ),
+    inspectorHistory: inspectorHistory,
   );
 
+  /// History every shell keeps.
   final ConfigKey<int> scrollbackMb;
+
+  /// How many finished agent shells stay warm for the inspector.
+  final ConfigKey<int> inspectorHistory;
 }

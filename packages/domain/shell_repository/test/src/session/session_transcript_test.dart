@@ -68,6 +68,15 @@ void main() {
     endingChars: 100,
   );
 
+  test('is not closed by a reader letting go of it', () async {
+    final transcript = await recording();
+
+    await transcript.dispose();
+
+    expect(transcript.isLive, isTrue);
+    expect((await transcript.finish()).body.text, 'on screen\n');
+  });
+
   // The file is closed by the first call, so a second one that went looking
   // in it again would be reading through a handle that is gone.
   test('answers with the same ending however often it is asked', () async {

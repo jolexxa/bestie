@@ -14,6 +14,7 @@ export 'package:agentic_terminal/agentic_terminal.dart'
 
 export 'src/session/process_exit_status.dart';
 export 'src/session/recorded_shell.dart';
+export 'src/session/replay_result.dart';
 export 'src/session/shell_session.dart';
 export 'src/session/shell_session_input.dart';
 export 'src/session/shell_session_logic.dart';
@@ -21,6 +22,7 @@ export 'src/session/shell_session_output.dart';
 export 'src/session/shell_session_request.dart';
 export 'src/session/shell_session_summary.dart';
 export 'src/session/shell_write_result.dart';
+export 'src/session/single_use_shell_end.dart';
 export 'src/session/terminal_surface.dart';
 export 'src/session/transcript_page.dart';
 export 'src/shell_repository.dart';

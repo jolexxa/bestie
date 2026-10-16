@@ -10,6 +10,7 @@ export 'src/cursor.dart' show Cursor, CursorData, CursorStyle;
 export 'src/diff.dart' show CellChange, ScreenDiff, computeDiff;
 export 'src/line_bytes.dart' show LineBytes, LineSink;
 export 'src/line_writer.dart' show LineWriter;
+export 'src/logical_line.dart' show bytesPerCell, lineOverheadBytes;
 export 'src/modes.dart'
     show MouseEncoding, MouseMode, TerminalModes, TerminalModesData;
 export 'src/packed_cell.dart'

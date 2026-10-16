@@ -331,11 +331,13 @@ package "bestie" {
   ServerDiscovery --> ServerSpawner
   SessionLeases --> ServerApi
   Settlement --> JobReporter
+  ShellCallIndex --> AgentRepository
   ShellCallIndex --> ShellRepository
   ShellPaneCubit --> ShellPaneLogic
   ShellRepository --> FilesDataSource
   ShellRepository --> SessionTranscript
   ShellRepository --> TrackedSession
+  ShellUseCase --> AgentRepository
   ShellUseCase --> SandboxRepository
   ShellUseCase --> ShellCallIndex
   ShellUseCase --> ShellRepository

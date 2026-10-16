@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:agent_repository/agent_repository.dart';
 import 'package:bestie_shell_use_case/src/agent_shell_attachment.dart';
 import 'package:bestie_shell_use_case/src/shell_call_index.dart';
 import 'package:bestie_shell_use_case/src/shell_config_keys.dart';
@@ -18,9 +19,8 @@ import 'package:tool_protocol/tool_protocol.dart';
 /// something to watch rather than something to wait for.
 const Duration agentShellYieldWindow = Duration(seconds: 10);
 
-/// Shells an agent may hold at once, so a conversation full of subagents is not
-/// a conversation full of terminals.
-const int maxAgentShells = 8;
+/// Agent shells that may run at once.
+const int concurrentAgentShells = 8;
 
 /// The terminal an agent's command is given before anything resizes it.
 const int _agentShellRows = 24;
@@ -36,7 +36,18 @@ class ShellUseCase implements ToolResponder, CommandContribution {
     required this.config,
     required this.configKeys,
     required this.sandboxes,
-  }) : _calls = ShellCallIndex(repository) {
+    required this.agents,
+  }) {
+    _calls = ShellCallIndex(
+      repository: repository,
+      agents: agents,
+      history: () => config.resolve(configKeys.inspectorHistory.global),
+      scrollbackBytes: () => _scrollbackBytes,
+    );
+    unawaited(_calls.enterConversation(agents.primaryConversationId));
+    _conversations = agents.primaryConversationIds.listen(
+      (id) => unawaited(_calls.enterConversation(id)),
+    );
     commands = List.unmodifiable([
       Command(
         id: 'shell.closeTerminal',
@@ -72,9 +83,15 @@ class ShellUseCase implements ToolResponder, CommandContribution {
   /// Provisions the confinement each agent command runs under.
   final SandboxRepository sandboxes;
 
-  /// Which agent call each shell belongs to, and the record each leaves.
-  final ShellCallIndex _calls;
+  /// Whose calls the shells answer, and where each call's record lives.
+  final AgentRepository agents;
 
+  /// Which agent call each shell belongs to, and the record each leaves.
+  late final ShellCallIndex _calls;
+
+  late final StreamSubscription<String> _conversations;
+
+  /// History every shell keeps.
   int get _scrollbackBytes =>
       config.resolve(configKeys.scrollbackMb.global) << 20;
 
@@ -88,10 +105,12 @@ class ShellUseCase implements ToolResponder, CommandContribution {
   /// The live session registered under [id], or null once it has been closed.
   ShellSession? sessionFor(ShellSessionId id) => repository.sessionFor(id);
 
-  /// What the call [toolCallId] has to show of its shell, as it runs one and
-  /// is finally read off disk.
-  Stream<AgentShellAttachment> agentShellFor(String toolCallId) =>
-      _calls.watch(toolCallId);
+  /// What the call [toolCallId] of [agentId] has to show of its shell as it
+  /// runs, ends, and is read back.
+  Stream<AgentShellAttachment> agentShellFor(
+    String toolCallId, {
+    required String agentId,
+  }) => _calls.watch(toolCallId, agentId: agentId);
 
   List<ShellSessionSummary> _onlyUser(List<ShellSessionSummary> sessions) => [
     for (final session in sessions)
@@ -149,12 +168,10 @@ class ShellUseCase implements ToolResponder, CommandContribution {
   ToolDefinitions get definitions => shellToolDefinitions;
 
   @override
-  Future<Job> respond(ToolCallInvocation invocation) async {
-    _calls.forget(before: invocation.conversationId);
-    return invocation.toolName == bashReadName
-        ? _readBack(invocation)
-        : _run(invocation);
-  }
+  Future<Job> respond(ToolCallInvocation invocation) =>
+      invocation.toolName == bashReadName
+      ? _readBack(invocation)
+      : _run(invocation);
 
   /// Answers a `bash_read` call with a page of what a command printed.
   Future<Job> _readBack(ToolCallInvocation invocation) async {
@@ -162,8 +179,14 @@ class ShellUseCase implements ToolResponder, CommandContribution {
     if (id.isEmpty) {
       return Job.failed('$bashReadName requires a non-empty "id".');
     }
-    final path = _calls.pathOf(id);
-    if (path == null) return Job.failed('No $bashName call "$id" here.');
+    final path = agents.toolOutputPath(
+      conversationId: invocation.conversationId,
+      agentId: invocation.agentId,
+      callId: id,
+    );
+    if (await repository.transcriptExtent(path) == null) {
+      return Job.failed('No $bashName call "$id" here.');
+    }
 
     final page = await repository.readTranscript(
       path,
@@ -186,10 +209,10 @@ class ShellUseCase implements ToolResponder, CommandContribution {
     if (command.isEmpty) {
       return Job.failed('$bashName requires a non-empty "command".');
     }
-    if (repository.runningEphemeralShells >= maxAgentShells) {
+    if (repository.runningSingleUseShells >= concurrentAgentShells) {
       return Job.failed(
-        'Already running $maxAgentShells shells, which is as many as are '
-        'allowed at once. Wait for one to finish.',
+        'Already running $concurrentAgentShells shells, which is as many as '
+        'are allowed at once. Wait for one to finish.',
       );
     }
 
@@ -201,7 +224,7 @@ class ShellUseCase implements ToolResponder, CommandContribution {
 
     // The repository records from open and reaps on settle, so the record is
     // complete once the shell is gone.
-    final session = await repository.openEphemeral(
+    final session = await repository.openSingleUse(
       ShellSessionRequest.agentShell(
         environment: environment,
         command: command,
@@ -220,12 +243,15 @@ class ShellUseCase implements ToolResponder, CommandContribution {
     return job;
   }
 
-  Future<void> dispose() async => _calls.dispose();
+  Future<void> dispose() async {
+    await _conversations.cancel();
+    await _calls.dispose();
+  }
 
   /// Runs [job] to its outcome, knowing what [confinement] it ran under.
   Future<void> _drive(
     _ShellJob job,
-    EphemeralShell session,
+    SingleUseShell session,
     ToolCallInvocation invocation,
     Sandbox? confinement,
   ) async {

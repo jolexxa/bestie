@@ -202,6 +202,84 @@ void main() {
     });
   });
 
+  group('primary conversation', () {
+    MessageEntry toolCall(String callId, {String name = 'bash'}) =>
+        MessageEntry(
+          id: nextEid(),
+          timestamp: DateTime.utc(2025),
+          responseId: 1,
+          entry: toolCallTE(callId, name: name),
+        );
+
+    test('names the conversation the primary is in', () {
+      expect(
+        repo.primaryConversationId,
+        repo.primary.transcript.conversationId,
+      );
+    });
+
+    test(
+      'follows the conversation id as the primary moves between them',
+      () async {
+        when(
+          () => store.load('c-1', agentId: primaryAgentSessionId),
+        ).thenAnswer((_) async => data([msgUser('old')]));
+        final seen = <String>[];
+        final sub = repo.primaryConversationIds.listen(seen.add);
+        await pump();
+        final first = repo.primaryConversationId;
+
+        // A change inside the conversation is not a move to another one.
+        repo.primary.addNotice('welcome');
+        await pump();
+        await repo.load('c-1');
+        await pump();
+        repo.clear();
+        await pump();
+
+        expect(seen, [first, 'c-1', repo.primaryConversationId]);
+        expect(seen.toSet(), hasLength(3));
+        await sub.cancel();
+      },
+    );
+
+    test('lists the primary calls of one tool, newest first', () async {
+      when(
+        () => store.load('c-1', agentId: primaryAgentSessionId),
+      ).thenAnswer(
+        (_) async => data([
+          toolCall('call-1'),
+          toolCall('call-2', name: 'web'),
+          toolCall('call-3'),
+        ]),
+      );
+      await repo.load('c-1');
+
+      expect(repo.primaryToolCallIds(toolName: 'bash'), ['call-3', 'call-1']);
+      expect(repo.primaryToolCallIds(toolName: 'web'), ['call-2']);
+      expect(repo.primaryToolCallIds(toolName: 'none'), isEmpty);
+    });
+
+    test('answers where a call writes from the store', () {
+      when(
+        () => store.toolOutputPath(
+          conversationId: 'c-1',
+          agentId: 'sub-1',
+          callId: 'call-1',
+        ),
+      ).thenReturn('/c-1/sub-1/tools/call-1');
+
+      expect(
+        repo.toolOutputPath(
+          conversationId: 'c-1',
+          agentId: 'sub-1',
+          callId: 'call-1',
+        ),
+        '/c-1/sub-1/tools/call-1',
+      );
+    });
+  });
+
   group('load', () {
     test('swaps the saved conversation into the current session', () async {
       when(

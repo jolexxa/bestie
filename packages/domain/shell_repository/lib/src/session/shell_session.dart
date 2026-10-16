@@ -8,6 +8,7 @@ import 'package:shell_repository/src/session/shell_session_logic.dart';
 import 'package:shell_repository/src/session/shell_session_output.dart';
 import 'package:shell_repository/src/session/shell_session_request.dart';
 import 'package:shell_repository/src/session/shell_write_result.dart';
+import 'package:shell_repository/src/session/single_use_shell_end.dart';
 import 'package:shell_repository/src/session/terminal_surface.dart';
 import 'package:shell_repository/src/session/transcript_page.dart';
 
@@ -20,11 +21,11 @@ enum ShellSessionKind {
   /// Lives until someone closes it — an [InteractiveShell].
   interactive,
 
-  /// Runs one command and is reaped when it settles — an [EphemeralShell].
-  ephemeral,
+  /// Runs one command and is reaped when it settles.
+  singleUse,
 }
 
-/// A stateful owner of one running shell, projected as a [ShellSessionState]
+/// A stateful owner of one running shell.
 /// stream.
 @model
 sealed class ShellSession implements TerminalSurface {
@@ -58,6 +59,9 @@ sealed class ShellSession implements TerminalSurface {
   late ShellSessionState _lastState;
   bool _disposed = false;
 
+  /// The screen as it was when this was released.
+  Screen? _finalScreen;
+
   AgentTerminal? _boundTerminal;
   StreamSubscription<void>? _screenSub;
 
@@ -88,9 +92,9 @@ sealed class ShellSession implements TerminalSurface {
   });
 
   /// The rendered output. Null until the shell has spawned; survives the
-  /// child's exit so a transcript stays readable.
+  /// child's exit, and this session's release, so a transcript stays readable.
   @override
-  Screen? get screen => _lastState.terminal?.screen;
+  Screen? get screen => _disposed ? _finalScreen : _lastState.terminal?.screen;
 
   /// How far the displayed viewport sits above the live region, in rows.
   /// Zero while following the shell's output.
@@ -172,6 +176,7 @@ sealed class ShellSession implements TerminalSurface {
   /// Releases the session and its terminal. Idempotent.
   Future<void> dispose() async {
     if (_disposed) return;
+    _finalScreen = screen;
     _disposed = true;
     await _screenSub?.cancel();
     _screenSub = null;
@@ -228,19 +233,22 @@ final class InteractiveShell extends ShellSession {
 
 /// A shell that runs one command and is reaped when it settles.
 @model
-final class EphemeralShell extends ShellSession {
-  EphemeralShell({
+final class SingleUseShell extends ShellSession {
+  SingleUseShell({
     required super.id,
     required super.host,
     required super.request,
-    required Future<TranscriptPage> record,
-  }) : _record = record;
+    required Future<SingleUseShellEnd> end,
+  }) : _end = end;
 
-  final Future<TranscriptPage> _record;
+  final Future<SingleUseShellEnd> _end;
 
   @override
-  ShellSessionKind get kind => ShellSessionKind.ephemeral;
+  ShellSessionKind get kind => ShellSessionKind.singleUse;
+
+  /// Completes with what this left once the repository reaps it.
+  Future<SingleUseShellEnd> get ended => _end;
 
   /// Completes with the settled transcript once the repository reaps this.
-  Future<TranscriptPage> get transcriptPage => _record;
+  Future<TranscriptPage> get transcriptPage => _end.then((end) => end.page);
 }

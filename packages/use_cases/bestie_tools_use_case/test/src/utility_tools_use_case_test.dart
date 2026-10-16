@@ -44,6 +44,13 @@ ToolsConfigKeys _configKeys() => ToolsConfigKeys(
     defaultValue: () => defaultToolCacheChars,
     field: _field,
   ),
+  inspectorHistory: ConfigKey<int>(
+    id: 'tools.inspector_history',
+    path: const ['tools.inspector_history'],
+    codec: ConfigCodecs.integers,
+    defaultValue: () => defaultInspectorHistory,
+    field: _field,
+  ),
 );
 
 ToolCallInvocation _invocation(

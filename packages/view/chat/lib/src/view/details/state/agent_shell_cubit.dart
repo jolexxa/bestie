@@ -13,8 +13,12 @@ import 'package:logic_blocks/logic_blocks.dart';
 
 @PartOf(AgentShellCubit)
 final class AgentShellLogic extends LogicBlock<AgentShellState> {
-  AgentShellLogic({required ShellUseCase shell, required String toolCallId}) {
-    set(AgentShellData(toolCallId: toolCallId));
+  AgentShellLogic({
+    required ShellUseCase shell,
+    required String toolCallId,
+    required String agentId,
+  }) {
+    set(AgentShellData(toolCallId: toolCallId, agentId: agentId));
     set(shell);
     set(NoAgentShell());
     set(AgentShellPending());
@@ -30,16 +34,18 @@ final class AgentShellLogic extends LogicBlock<AgentShellState> {
 
   @override
   void onStart() {
+    final data = get<AgentShellData>();
     _attachments = get<ShellUseCase>()
-        .agentShellFor(get<AgentShellData>().toolCallId)
+        .agentShellFor(data.toolCallId, agentId: data.agentId)
         .listen((attachment) => input(AttachmentPublished(attachment)));
   }
 
+  /// Stops following. The use case owns every surface it published, so
+  /// nothing here is released.
   @override
   void onStop() {
     unawaited(_attachments?.cancel());
     _attachments = null;
-    get<AgentShellData>().releaseRecorded();
   }
 }
 

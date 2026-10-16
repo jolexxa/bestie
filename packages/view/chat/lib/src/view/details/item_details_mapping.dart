@@ -2,6 +2,7 @@ import 'package:agent_repository/agent_repository.dart';
 import 'package:bestie_chat_view/src/view/details/activity_badge.dart';
 import 'package:bestie_chat_view/src/view/details/change_text.dart';
 import 'package:bestie_chat_view/src/view/details/item_details.dart';
+import 'package:bestie_shell_use_case/bestie_shell_use_case.dart' show bashName;
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:tool_protocol/tool_protocol.dart'
     show
@@ -188,9 +189,10 @@ ItemDetails _tool(ToolActivityTimelineItem item, ActivityBadge? badge) {
       ?_exit(contributions),
     ],
     content: [
-      LiveSection(
+      ?_body(
+        item.toolCall.name,
         item.toolCall.id,
-        fallback: switch (result) {
+        switch (result) {
           ToolCallFailed(:final modelText) => TextSection(
             modelText,
             label: 'Error',
@@ -215,6 +217,11 @@ ItemDetails _tool(ToolActivityTimelineItem item, ActivityBadge? badge) {
   );
 }
 
+/// A shell call's terminal, drawn over [fallback] until there is one; any
+/// other tool has only its [fallback] to show.
+DetailSection? _body(String toolName, String callId, DetailSection? fallback) =>
+    toolName == bashName ? LiveSection(callId, fallback: fallback) : fallback;
+
 ItemDetails _backgroundJob(
   BackgroundJobTimelineItem item,
   ActivityBadge? badge,
@@ -231,9 +238,10 @@ ItemDetails _backgroundJob(
       ?_exit(settled?.contributions ?? const []),
     ],
     content: [
-      LiveSection(
+      ?_body(
+        item.job.toolName,
         item.job.callId,
-        fallback: settled == null
+        settled == null
             ? const TextSection('Still running.')
             : _report(settled.body, succeeded: settled.succeeded),
       ),

@@ -1,5 +1,6 @@
 import 'package:highlighting/highlighting.dart';
 import 'package:highlighting/languages/all.dart';
+import 'package:lru_cache/lru_cache.dart';
 import 'package:markdown_highlighted/src/languages.dart';
 import 'package:markdown_highlighted/src/theme/highlight_theme.dart';
 import 'package:meta/meta.dart';
@@ -70,7 +71,7 @@ InlineSpan highlightSpan({
     autoDetect: autoDetect,
     theme: theme,
   );
-  final cached = _cache.get(key);
+  final cached = _cache.take(key);
   if (cached != null) return cached;
 
   registerAllLanguages();
@@ -115,7 +116,7 @@ void clearHighlightCache() => _cache.clear();
 @visibleForTesting
 int get highlightCacheSize => _cache.length;
 
-final _cache = _LruCache<_CacheKey, InlineSpan>(maxEntries: 256);
+final _cache = LruCache<_CacheKey, InlineSpan>(capacity: 256);
 
 @immutable
 class _CacheKey {
@@ -142,33 +143,6 @@ class _CacheKey {
   @override
   int get hashCode =>
       Object.hash(code, language, autoDetect, identityHashCode(theme));
-}
-
-class _LruCache<K, V> {
-  _LruCache({required this.maxEntries});
-
-  final int maxEntries;
-  final _entries = <K, V>{};
-
-  int get length => _entries.length;
-
-  V? get(K key) {
-    final value = _entries.remove(key);
-    if (value == null) return null;
-    _entries[key] = value;
-    return value;
-  }
-
-  void put(K key, V value) {
-    _entries
-      ..remove(key)
-      ..[key] = value;
-    if (_entries.length > maxEntries) {
-      _entries.remove(_entries.keys.first);
-    }
-  }
-
-  void clear() => _entries.clear();
 }
 
 /// Walks a list of [Node]s into the equivalent [InlineSpan] tree.

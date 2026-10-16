@@ -11,11 +11,15 @@ const int defaultConcurrentTools = 16;
 const int minConcurrentTools = 1;
 const int maxConcurrentTools = 64;
 
+/// How many finished tool outputs the inspector keeps in memory by default.
+const int defaultInspectorHistory = 32;
+
 @model
 final class ToolsConfigKeys {
   const ToolsConfigKeys({
     required this.concurrentTools,
     required this.toolCacheChars,
+    required this.inspectorHistory,
   });
 
   factory ToolsConfigKeys.defaults() => ToolsConfigKeys(
@@ -50,6 +54,21 @@ final class ToolsConfigKeys {
         step: 1024,
       ),
     ),
+    inspectorHistory: ConfigKey<int>(
+      id: 'tools.inspector_history',
+      path: const ['tools', 'inspectorHistory'],
+      codec: ConfigCodecs.integers,
+      defaultValue: () => defaultInspectorHistory,
+      field: const NumericField(
+        label: 'Inspector History',
+        description:
+            'How many finished tool outputs the inspector keeps in memory, '
+            'newest first, so looking at them never waits on disk.',
+        min: 0,
+        max: 64,
+        step: 1,
+      ),
+    ),
   );
 
   /// How many tool calls may execute at once.
@@ -58,4 +77,7 @@ final class ToolsConfigKeys {
   /// Characters of a stored tool output's beginning the store caches to
   /// answer with.
   final ConfigKey<int> toolCacheChars;
+
+  /// How many finished tool outputs the inspector keeps in memory.
+  final ConfigKey<int> inspectorHistory;
 }

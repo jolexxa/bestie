@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:agent_repository/agent_repository.dart';
 import 'package:bestie_chat_view/src/view/components/message_details_pane.dart';
@@ -11,6 +12,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:platform_repository/platform_repository.dart';
 import 'package:shell_repository/shell_repository.dart';
+import 'package:terminal_screen/terminal_screen.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart'
     show
@@ -41,7 +43,7 @@ class _MockOSPlatformRepository extends Mock implements OSPlatformRepository {}
 ShellUseCase _noShells() {
   final shell = _MockShellUseCase();
   when(
-    () => shell.agentShellFor(any()),
+    () => shell.agentShellFor(any(), agentId: any(named: 'agentId')),
   ).thenAnswer((_) => Stream.value(const AgentShellNone()));
   return shell;
 }
@@ -103,7 +105,8 @@ class _Selection extends ChangeNotifier
 Component _paneOver(_Selection selection, {ShellUseCase? shell}) => _themed(
   ValueListenableBuilder<TimelineItem?>(
     valueListenable: selection,
-    builder: (context, item, _) => MessageDetailsPane(selected: item),
+    builder: (context, item, _) =>
+        MessageDetailsPane(agentId: 'primary', selected: item),
   ),
   shell: shell,
 );
@@ -136,6 +139,7 @@ ReasoningStubTimelineItem _reasoning() => ReasoningStubTimelineItem(
 );
 
 ToolActivityTimelineItem _tool({
+  String name = 'calculator',
   bool isError = false,
   List<Contribution> contributions = const [],
   Map<String, Object?> arguments = const {'expression': '2+2'},
@@ -143,11 +147,7 @@ ToolActivityTimelineItem _tool({
   id: 't1',
   timestamp: _t0,
   stat: BlockStat(startedAt: _t0, endedAt: _t0),
-  toolCall: ToolCallDefault(
-    id: 'tc1',
-    name: 'calculator',
-    arguments: arguments,
-  ),
+  toolCall: ToolCallDefault(id: 'tc1', name: name, arguments: arguments),
   labelTemplate: r'Calculated ${expression}',
   result: isError
       ? const ToolCallFailed(
@@ -203,7 +203,9 @@ void main() {
     test('shows a reasoning stub in full with its stat line', () async {
       await testNocterm('reasoning detail', (tester) async {
         await tester.pumpComponent(
-          _themed(MessageDetailsPane(selected: _reasoning())),
+          _themed(
+            MessageDetailsPane(agentId: 'primary', selected: _reasoning()),
+          ),
         );
 
         expect(tester.terminalState, containsText('Reasoning'));
@@ -215,7 +217,7 @@ void main() {
     test('shows tool output in Details, arguments behind {}', () async {
       await testNocterm('tool detail', (tester) async {
         await tester.pumpComponent(
-          _themed(MessageDetailsPane(selected: _tool())),
+          _themed(MessageDetailsPane(agentId: 'primary', selected: _tool())),
         );
 
         // Details is the default: the tool's name, cost, and output.
@@ -228,7 +230,11 @@ void main() {
         // The arguments live behind the {} tab, its own pinned pane.
         await tester.pumpComponent(
           _themed(
-            MessageDetailsPane(selected: _tool(), tab: DetailsTab.properties),
+            MessageDetailsPane(
+              agentId: 'primary',
+              selected: _tool(),
+              tab: DetailsTab.properties,
+            ),
           ),
         );
         expect(tester.terminalState, containsText('expression'));
@@ -241,6 +247,7 @@ void main() {
         await tester.pumpComponent(
           _themed(
             MessageDetailsPane(
+              agentId: 'primary',
               selected: ToolActivityTimelineItem(
                 id: 't1',
                 timestamp: _t0,
@@ -270,7 +277,12 @@ void main() {
     test('labels a failed tool result as an error', () async {
       await testNocterm('tool error detail', (tester) async {
         await tester.pumpComponent(
-          _themed(MessageDetailsPane(selected: _tool(isError: true))),
+          _themed(
+            MessageDetailsPane(
+              agentId: 'primary',
+              selected: _tool(isError: true),
+            ),
+          ),
         );
 
         expect(tester.terminalState, containsText('Error'));
@@ -285,7 +297,12 @@ void main() {
         tester,
       ) async {
         await tester.pumpComponent(
-          _themed(MessageDetailsPane(selected: _tool(isError: true))),
+          _themed(
+            MessageDetailsPane(
+              agentId: 'primary',
+              selected: _tool(isError: true),
+            ),
+          ),
         );
 
         expect(tester.terminalState, containsText('calculator'));
@@ -312,7 +329,9 @@ void main() {
       );
 
       await testNocterm('tool interrupted detail', (tester) async {
-        await tester.pumpComponent(_themed(MessageDetailsPane(selected: item)));
+        await tester.pumpComponent(
+          _themed(MessageDetailsPane(agentId: 'primary', selected: item)),
+        );
 
         expect(tester.terminalState, containsText('Interrupted'));
       });
@@ -339,7 +358,9 @@ void main() {
       );
 
       await testNocterm('tool background detail', (tester) async {
-        await tester.pumpComponent(_themed(MessageDetailsPane(selected: item)));
+        await tester.pumpComponent(
+          _themed(MessageDetailsPane(agentId: 'primary', selected: item)),
+        );
 
         expect(tester.terminalState, containsText('Output'));
         expect(tester.terminalState, containsText('shell:0'));
@@ -351,6 +372,7 @@ void main() {
         await tester.pumpComponent(
           _themed(
             MessageDetailsPane(
+              agentId: 'primary',
               selected: BackgroundJobTimelineItem(
                 id: 'j1',
                 timestamp: _t0,
@@ -374,6 +396,7 @@ void main() {
         await tester.pumpComponent(
           _themed(
             MessageDetailsPane(
+              agentId: 'primary',
               selected: BackgroundJobTimelineItem(
                 id: 'j1',
                 timestamp: _t0,
@@ -409,23 +432,33 @@ void main() {
       when(() => session.exited).thenReturn(false);
       final shell = _MockShellUseCase();
       when(
-        () => shell.agentShellFor('tc1'),
+        () => shell.agentShellFor('tc1', agentId: 'primary'),
       ).thenAnswer((_) => Stream.value(AgentShellLive(session)));
 
       await testNocterm('tool shell detail', (tester) async {
         await tester.pumpComponent(
-          _themed(MessageDetailsPane(selected: _tool()), shell: shell),
+          _themed(
+            MessageDetailsPane(
+              agentId: 'primary',
+              selected: _tool(name: 'bash'),
+            ),
+            shell: shell,
+          ),
         );
         await tester.pump();
 
         // The terminal fills Details; the header still names the call.
-        expect(tester.terminalState, containsText('calculator'));
+        expect(tester.terminalState, containsText('bash'));
         expect(tester.terminalState, containsText('Starting'));
 
         // The arguments are a tab away, not lost to the terminal.
         await tester.pumpComponent(
           _themed(
-            MessageDetailsPane(selected: _tool(), tab: DetailsTab.properties),
+            MessageDetailsPane(
+              agentId: 'primary',
+              selected: _tool(name: 'bash'),
+              tab: DetailsTab.properties,
+            ),
             shell: shell,
           ),
         );
@@ -434,6 +467,7 @@ void main() {
     });
 
     ToolActivityTimelineItem tallCall() => _tool(
+      name: 'bash',
       arguments: {'command': List.filled(20, 'echo one').join('\n')},
     );
 
@@ -444,7 +478,7 @@ void main() {
       when(() => session.exited).thenReturn(false);
       final shell = _MockShellUseCase();
       when(
-        () => shell.agentShellFor('tc1'),
+        () => shell.agentShellFor('tc1', agentId: 'primary'),
       ).thenAnswer((_) => Stream.value(AgentShellLive(session)));
       return shell;
     }
@@ -469,7 +503,7 @@ void main() {
       await testNocterm('details pane tabs', (tester) async {
         await tester.pumpComponent(
           _themed(
-            MessageDetailsPane(selected: tallCall()),
+            MessageDetailsPane(agentId: 'primary', selected: tallCall()),
             shell: spawningShellOn(),
           ),
         );
@@ -483,6 +517,7 @@ void main() {
         await tester.pumpComponent(
           _themed(
             MessageDetailsPane(
+              agentId: 'primary',
               selected: tallCall(),
               tab: DetailsTab.properties,
             ),
@@ -570,13 +605,17 @@ void main() {
       when(() => session.exited).thenReturn(false);
       final shell = _MockShellUseCase();
       when(
-        () => shell.agentShellFor('tc1'),
+        () => shell.agentShellFor('tc1', agentId: 'primary'),
       ).thenAnswer((_) => Stream.value(AgentShellLive(session)));
 
       await testNocterm('tool model view', (tester) async {
         await tester.pumpComponent(
           _themed(
-            MessageDetailsPane(selected: _tool(), view: DetailsView.model),
+            MessageDetailsPane(
+              agentId: 'primary',
+              selected: _tool(name: 'bash'),
+              view: DetailsView.model,
+            ),
             shell: shell,
           ),
         );
@@ -585,14 +624,63 @@ void main() {
         expect(tester.terminalState, isNot(containsText('Model input')));
         expect(tester.terminalState, containsText('4'));
         expect(tester.terminalState, isNot(containsText('Starting')));
-        verifyNever(() => shell.agentShellFor(any()));
+        verifyNever(
+          () => shell.agentShellFor(any(), agentId: any(named: 'agentId')),
+        );
+      });
+    });
+
+    test('says when the start of a replay is only on disk', () async {
+      final shell = _MockShellUseCase();
+      when(
+        () => shell.agentShellFor('tc1', agentId: 'primary'),
+      ).thenAnswer(
+        (_) => Stream.value(
+          AgentShellReplay(
+            RecordedShell(
+              screen: Screen.fromAnsi(
+                utf8.encode('tail'),
+                rows: 4,
+                cols: 20,
+                scrollbackBytes: 0,
+              ),
+              totalLines: 40000,
+              totalChars: 1234567,
+              clippedAtStart: true,
+            ),
+          ),
+        ),
+      );
+
+      await testNocterm('clipped replay', (tester) async {
+        await tester.pumpComponent(
+          _themed(
+            MessageDetailsPane(
+              agentId: 'primary',
+              selected: _tool(name: 'bash'),
+            ),
+            shell: shell,
+          ),
+        );
+        await tester.pump();
+
+        expect(
+          tester.terminalState,
+          containsText('earlier output on disk · 1,234,567 chars'),
+        );
+        expect(tester.terminalState, containsText('tail'));
       });
     });
 
     test('flipping the view re-parks the scroll at the top', () async {
       await testNocterm('details view reset', (tester) async {
         await tester.pumpComponent(
-          _themed(MessageDetailsPane(selected: _answer(blocks: [_lines(30)]))),
+          _themed(
+            MessageDetailsPane(
+              agentId: 'primary',
+              selected: _answer(blocks: [_lines(30)]),
+            ),
+          ),
         );
         for (var spin = 0; spin < 20; spin++) {
           await wheelDown(tester, over: 6);
@@ -602,6 +690,7 @@ void main() {
         await tester.pumpComponent(
           _themed(
             MessageDetailsPane(
+              agentId: 'primary',
               selected: _answer(blocks: [_lines(30)]),
               view: DetailsView.model,
             ),
@@ -618,7 +707,7 @@ void main() {
     test('leaves no shell heading on a call that holds none', () async {
       await testNocterm('tool no shell', (tester) async {
         await tester.pumpComponent(
-          _themed(MessageDetailsPane(selected: _tool())),
+          _themed(MessageDetailsPane(agentId: 'primary', selected: _tool())),
         );
         await tester.pump();
 
@@ -632,6 +721,7 @@ void main() {
         await tester.pumpComponent(
           _themed(
             MessageDetailsPane(
+              agentId: 'primary',
               selected: JobReportTimelineItem(
                 id: 's1',
                 timestamp: _t0,
@@ -663,6 +753,7 @@ void main() {
         await tester.pumpComponent(
           _themed(
             MessageDetailsPane(
+              agentId: 'primary',
               selected: _tool(contributions: const [source, source]),
             ),
           ),
@@ -701,7 +792,10 @@ void main() {
         );
         await tester.pumpComponent(
           _themed(
-            MessageDetailsPane(selected: _tool(contributions: const [change])),
+            MessageDetailsPane(
+              agentId: 'primary',
+              selected: _tool(contributions: const [change]),
+            ),
           ),
         );
 
@@ -724,7 +818,10 @@ void main() {
         );
         await tester.pumpComponent(
           _themed(
-            MessageDetailsPane(selected: _tool(contributions: const [created])),
+            MessageDetailsPane(
+              agentId: 'primary',
+              selected: _tool(contributions: const [created]),
+            ),
           ),
         );
 
@@ -738,7 +835,7 @@ void main() {
     test('shows an answer message as sender plus telemetry', () async {
       await testNocterm('answer detail', (tester) async {
         await tester.pumpComponent(
-          _themed(MessageDetailsPane(selected: _answer())),
+          _themed(MessageDetailsPane(agentId: 'primary', selected: _answer())),
         );
 
         expect(tester.terminalState, containsText('Bestie'));
@@ -753,6 +850,7 @@ void main() {
         await tester.pumpComponent(
           _themed(
             MessageDetailsPane(
+              agentId: 'primary',
               selected: _answer(
                 blocks: [
                   _block(
@@ -783,6 +881,7 @@ void main() {
         await tester.pumpComponent(
           _themed(
             MessageDetailsPane(
+              agentId: 'primary',
               selected: CompactionMarkerTimelineItem(
                 id: 'c1',
                 timestamp: _t0,
@@ -813,7 +912,9 @@ void main() {
         await tester.pumpComponent(
           RepositoryProvider<OSPlatformRepository>.value(
             value: platform,
-            child: _themed(MessageDetailsPane(selected: _reasoning())),
+            child: _themed(
+              MessageDetailsPane(agentId: 'primary', selected: _reasoning()),
+            ),
           ),
         );
 
@@ -827,7 +928,7 @@ void main() {
     test('renders the placeholder when nothing is selected', () async {
       await testNocterm('placeholder', (tester) async {
         await tester.pumpComponent(
-          _themed(const MessageDetailsPane(selected: null)),
+          _themed(const MessageDetailsPane(agentId: 'primary', selected: null)),
         );
         expect(
           tester.terminalState,
@@ -841,6 +942,7 @@ void main() {
         await tester.pumpComponent(
           _themed(
             MessageDetailsPane(
+              agentId: 'primary',
               selected: NoticeTimelineItem(
                 id: 'n1',
                 timestamp: _t0,
@@ -854,6 +956,7 @@ void main() {
         await tester.pumpComponent(
           _themed(
             MessageDetailsPane(
+              agentId: 'primary',
               selected: ModelCardTimelineItem(
                 id: 'm1',
                 timestamp: _t0,
@@ -873,6 +976,7 @@ void main() {
         await tester.pumpComponent(
           _themed(
             MessageDetailsPane(
+              agentId: 'primary',
               selected: CompactionMarkerTimelineItem(
                 id: 'c1',
                 timestamp: _t0,

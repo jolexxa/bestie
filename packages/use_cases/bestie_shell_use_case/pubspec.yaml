@@ -9,6 +9,8 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
+  agent_repository:
+    path: ../../domain/agent_repository
   command_protocol:
     path: ../../infra/command_protocol
   config_protocol:
@@ -18,6 +20,8 @@ dependencies:
   files_data_source:
     path: ../../data/files_data_source
   intentions: ^0.1.0
+  lru_cache:
+    path: ../../infra/lru_cache
   process_host:
     path: ../../infra/process_host
   rxdart: ^0.28.0

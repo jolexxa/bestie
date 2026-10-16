@@ -20,6 +20,18 @@ void main() {
     expect(field.max, maxConcurrentTools);
   });
 
+  test('the inspector history key defaults to the shipped count', () {
+    final key = keys.inspectorHistory;
+    final field = key.field as NumericField<int>;
+
+    expect(key.id, 'tools.inspector_history');
+    expect(key.defaultValue(), defaultInspectorHistory);
+    expect(field.label, 'Inspector History');
+    expect(field.validateValue(defaultInspectorHistory), const Valid());
+    expect(field.validateValue(0), const Valid());
+    expect(field.validateValue(-1), isA<Invalid>());
+  });
+
   test('keeps the cache size within what the store can hold', () {
     final field = keys.toolCacheChars.field as NumericField<int>;
 

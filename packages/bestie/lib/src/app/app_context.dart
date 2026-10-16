@@ -597,6 +597,7 @@ class AppContext {
       config: configUseCase,
       configKeys: parameters.shell,
       sandboxes: sandboxRepository,
+      agents: agentRepository,
     );
 
     final toolsUseCase = ToolsUseCase(

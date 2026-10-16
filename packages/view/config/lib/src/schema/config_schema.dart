@@ -30,6 +30,7 @@ ConfigSchema buildConfigSchema({
   required String defaultTheme,
   required List<String> availableThemes,
 }) {
+  final tools = ToolsConfigKeys.defaults();
   final keys = BestieConfigKeys(
     app: AppConfigKeys.defaults(
       defaultTheme: defaultTheme,
@@ -43,9 +44,9 @@ ConfigSchema buildConfigSchema({
     openRouter: OpenRouterConfigKeys.defaults(),
     fireworks: FireworksConfigKeys.defaults(),
     localModels: LocalModelsConfigKeys.defaults(),
-    shell: ShellConfigKeys.defaults(),
+    shell: ShellConfigKeys.defaults(inspectorHistory: tools.inspectorHistory),
     sandbox: SandboxConfigKeys.defaults(),
-    tools: ToolsConfigKeys.defaults(),
+    tools: tools,
   );
 
   return ConfigSchema(keys: keys, layout: buildConfigLayout(keys));

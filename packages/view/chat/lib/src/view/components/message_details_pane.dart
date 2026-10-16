@@ -23,6 +23,7 @@ import 'package:platform_repository/platform_repository.dart';
 class MessageDetailsPane extends StatefulComponent {
   const MessageDetailsPane({
     required this.selected,
+    required this.agentId,
     this.tab = DetailsTab.details,
     this.view = DetailsView.full,
     super.key,
@@ -30,6 +31,9 @@ class MessageDetailsPane extends StatefulComponent {
 
   /// The timeline item currently parked under the selection cursor.
   final TimelineItem? selected;
+
+  /// Whose timeline [selected] is on.
+  final String agentId;
 
   /// Which face of [selected] to draw — its inputs or its output.
   final DetailsTab tab;
@@ -222,6 +226,7 @@ class _MessageDetailsPaneState extends State<MessageDetailsPane>
           // The call id is the shell's address, so it is also the view's key.
           key: ValueKey(first.key),
           toolCallId: first.key,
+          agentId: component.agentId,
           fallback: rest.isEmpty ? null : _flowing(rest, theme),
         ),
       );

@@ -220,6 +220,22 @@ void main() {
     );
   });
 
+  test(
+    'the app page keeps the terminal settings in a section of their own',
+    () {
+      final page = layout.pageById('app')! as ConfigParamPage;
+
+      expect(page.sections.map((section) => section.heading), [
+        'App',
+        'Terminal',
+      ]);
+      expect(page.sections.last.addresses, [
+        keys.shell.scrollbackMb.global,
+        keys.tools.inspectorHistory.global,
+      ]);
+    },
+  );
+
   test('the provider page has a section for each provider with settings', () {
     final page = layout.pageById('provider')! as ConfigParamPage;
 

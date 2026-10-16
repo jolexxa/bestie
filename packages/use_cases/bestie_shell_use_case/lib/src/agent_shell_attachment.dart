@@ -21,16 +21,18 @@ final class AgentShellLive extends AgentShellAttachment {
 /// isolate — draw the chrome now, the contents follow.
 @model
 final class AgentShellLoading extends AgentShellAttachment {
-  const AgentShellLoading();
+  const AgentShellLoading({required this.bytes});
+
+  /// How much of a record is on its way, as it sits on disk.
+  final int bytes;
 }
 
-/// The record has been parsed into a [surface] ready to draw.
+/// The record is on a terminal ready to draw.
 @model
 final class AgentShellReplay extends AgentShellAttachment {
   const AgentShellReplay(this.surface);
 
-  /// The transcript put back on a terminal, built off the main isolate.
-  final TerminalSurface surface;
+  final RecordedShell surface;
 }
 
 /// The call ran no shell, or belongs to a conversation whose records have

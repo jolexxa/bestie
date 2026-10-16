@@ -24,6 +24,13 @@ ConfigLayout buildConfigLayout(BestieConfigKeys keys) {
               keys.mascot.mascot.global,
             ],
           ),
+          ConfigSection(
+            heading: 'Terminal',
+            addresses: [
+              keys.shell.scrollbackMb.global,
+              keys.tools.inspectorHistory.global,
+            ],
+          ),
         ],
       ),
       ConfigParamPage(

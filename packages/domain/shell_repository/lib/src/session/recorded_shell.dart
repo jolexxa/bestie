@@ -4,23 +4,34 @@ import 'package:intentions/intentions.dart';
 import 'package:shell_repository/src/session/terminal_surface.dart';
 import 'package:terminal_screen/terminal_screen.dart';
 
-/// Scrollback a recording holds.
-const int defaultReplayScrollbackBytes = 8 << 20;
-
-/// A stored transcript put back on a terminal of its own. The bytes are parsed
-/// once — off the main isolate, before the shell is built — and resizing
-/// reflows that parsed screen in place, the same path a live shell takes.
+/// A stored transcript put back on a terminal of its own, or the screen a
+/// shell left behind when it exited.
 @model
 final class RecordedShell implements TerminalSurface {
-  RecordedShell({required Screen screen})
-    : _screen = screen,
-      _rows = screen.rows,
-      _cols = screen.cols;
+  RecordedShell({
+    required Screen screen,
+    required this.totalLines,
+    required this.totalChars,
+    required bool clippedAtStart,
+  }) : _screen = screen,
+       _clippedAtStart = clippedAtStart,
+       _rows = screen.rows,
+       _cols = screen.cols;
 
   final Screen _screen;
+  final bool _clippedAtStart;
   int _rows;
   int _cols;
   final _changes = StreamController<void>.broadcast();
+
+  /// Lines the whole record holds, on screen or not.
+  final int totalLines;
+
+  /// Characters the whole record holds, on screen or not.
+  final int totalChars;
+
+  /// Whether the record's beginning is on disk only.
+  bool get clipped => _clippedAtStart || _screen.evictedSelectionChars > 0;
 
   @override
   Stream<void> get changes => _changes.stream;

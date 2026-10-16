@@ -127,6 +127,7 @@ class _ChatPageState extends State<ChatPage> {
           bloc: _chatCubit,
           builder: (context, state) => MessageDetailsPane(
             selected: state.selectedTimelineItem,
+            agentId: state.viewedSessionId,
             tab: DetailsTab.properties,
           ),
         ),
@@ -139,6 +140,7 @@ class _ChatPageState extends State<ChatPage> {
           bloc: _chatCubit,
           builder: (context, state) => MessageDetailsPane(
             selected: state.selectedTimelineItem,
+            agentId: state.viewedSessionId,
             view: state.modelView ? DetailsView.model : DetailsView.full,
           ),
         ),

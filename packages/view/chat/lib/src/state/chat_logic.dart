@@ -109,6 +109,9 @@ sealed class ChatState extends StateLogic<ChatState> {
   /// The input is hidden/disabled as a read-only cue.
   bool get readonly => useCase.viewingSubagent;
 
+  /// Whose timeline is on screen.
+  AgentSessionId get viewedSessionId => useCase.viewedSessionId;
+
   /// Where the sandbox stands.
   SandboxReadiness get sandboxReadiness => sandboxUseCase.readiness.value;
 

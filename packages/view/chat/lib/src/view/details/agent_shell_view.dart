@@ -16,12 +16,16 @@ import 'package:nocterm/nocterm.dart';
 class AgentShellView extends StatefulComponent {
   const AgentShellView({
     required this.toolCallId,
+    required this.agentId,
     this.fallback,
     super.key,
   });
 
   /// The call whose shell to follow.
   final String toolCallId;
+
+  /// The agent that made the call.
+  final String agentId;
 
   /// Drawn instead when the call ran no shell and left no record of one.
   final Component? fallback;
@@ -35,6 +39,7 @@ class _AgentShellViewState extends State<AgentShellView> {
     logic: AgentShellLogic(
       shell: RepositoryProvider.of<ShellUseCase>(context),
       toolCallId: component.toolCallId,
+      agentId: component.agentId,
     ),
   );
 
@@ -53,10 +58,22 @@ class _AgentShellViewState extends State<AgentShellView> {
           AgentShellPending() => Container(
             color: AppTheme.of(context).background,
           ),
-          AgentShellAttached(:final surface) => ShellPane(
-            key: ValueKey(surface),
-            surface: surface,
-            interactive: false,
+          AgentShellAttached(:final surface, :final replay) => Column(
+            children: [
+              if (replay != null && replay.clipped)
+                Text(
+                  'earlier output on disk · ${replay.totalChars.withCommas} '
+                  'chars',
+                  style: TextStyle(color: AppTheme.of(context).muted),
+                ),
+              Expanded(
+                child: ShellPane(
+                  key: ValueKey(surface),
+                  surface: surface,
+                  interactive: false,
+                ),
+              ),
+            ],
           ),
         },
       );

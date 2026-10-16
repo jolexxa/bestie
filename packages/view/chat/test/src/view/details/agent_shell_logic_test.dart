@@ -17,16 +17,14 @@ class _MockSurface extends Mock implements TerminalSurface {}
 
 /// A parsed replay of [text], ready to draw — what the domain hands back once
 /// it has read and parsed a record off the main isolate.
-AgentShellReplay _replay(String text) {
+AgentShellReplay _replay(String text, {bool clipped = false}) {
   final bytes = Uint8List.fromList(utf8.encode(text));
   return AgentShellReplay(
     RecordedShell(
-      screen: Screen.fromAnsi(
-        bytes,
-        rows: 24,
-        cols: 80,
-        scrollbackBytes: defaultReplayScrollbackBytes,
-      ),
+      screen: Screen.fromAnsi(bytes, rows: 24, cols: 80, scrollbackBytes: 0),
+      totalLines: 1,
+      totalChars: text.length,
+      clippedAtStart: clipped,
     ),
   );
 }
@@ -40,9 +38,13 @@ void main() {
     shell = _MockShellUseCase();
     attachments = StreamController<AgentShellAttachment>.broadcast();
     when(
-      () => shell.agentShellFor('tc1'),
+      () => shell.agentShellFor('tc1', agentId: 'primary'),
     ).thenAnswer((_) => attachments.stream);
-    logic = AgentShellLogic(shell: shell, toolCallId: 'tc1');
+    logic = AgentShellLogic(
+      shell: shell,
+      toolCallId: 'tc1',
+      agentId: 'primary',
+    );
   });
 
   tearDown(() async {
@@ -76,7 +78,7 @@ void main() {
     attachments.add(AgentShellLive(_MockSurface()));
     await settle();
 
-    attachments.add(const AgentShellLoading());
+    attachments.add(const AgentShellLoading(bytes: 12));
     await settle();
     attachments.add(_replay('hello'));
     await settle();
@@ -93,7 +95,7 @@ void main() {
   test('shows the terminal chrome while the record is read', () async {
     logic.start();
 
-    attachments.add(const AgentShellLoading());
+    attachments.add(const AgentShellLoading(bytes: 12));
     await settle();
 
     expect(logic.value, isA<AgentShellPending>());
@@ -103,7 +105,7 @@ void main() {
   // ready surface, keyed so the pane follows that one object.
   test('adopts the parsed replay surface once it arrives', () async {
     logic.start();
-    attachments.add(const AgentShellLoading());
+    attachments.add(const AgentShellLoading(bytes: 12));
     await settle();
     final replay = _replay('done');
     attachments.add(replay);
@@ -112,6 +114,41 @@ void main() {
     final state = logic.value as AgentShellAttached;
     expect(state.surface, same(replay.surface));
     expect(state.surface.screen?.selectionLines(), ['done']);
+  });
+
+  test("carries the record's facts beside its terminal", () async {
+    logic.start();
+    final replay = _replay('hello', clipped: true);
+    attachments.add(replay);
+    await settle();
+
+    final state = logic.value as AgentShellAttached;
+    expect(state.replay, same(replay.surface));
+    expect(state.replay!.clipped, isTrue);
+    expect(state.replay!.totalChars, 5);
+  });
+
+  test('has no record facts while the shell itself is drawn', () async {
+    logic.start();
+    attachments.add(AgentShellLive(_MockSurface()));
+    await settle();
+
+    expect((logic.value as AgentShellAttached).replay, isNull);
+  });
+
+  // The use case keeps replays warm for the next look; a view letting go of
+  // one must not take it from everyone else.
+  test('leaves the replay to its owner when stopped', () async {
+    logic.start();
+    final replay = _replay('kept');
+    attachments.add(replay);
+    await settle();
+    final changed = replay.surface.changes.first;
+
+    logic.stop();
+    replay.surface.resize(rows: 10, cols: 10);
+
+    await expectLater(changed, completes);
   });
 
   test('holds nothing for a call that left no record', () async {

@@ -27,6 +27,7 @@ import 'package:tool_protocol/tool_protocol.dart'
 final _t0 = DateTime.utc(2026, 1, 1, 14, 30);
 
 ToolActivityTimelineItem _tool({
+  String name = 'calculator',
   Map<String, Object?> arguments = const {'expression': '2+2'},
   ToolCallResponse? result,
   BlockStat? stat,
@@ -35,11 +36,7 @@ ToolActivityTimelineItem _tool({
   id: 't1',
   timestamp: _t0,
   stat: stat ?? BlockStat(startedAt: _t0, endedAt: _t0),
-  toolCall: ToolCallDefault(
-    id: 'tc1',
-    name: 'calculator',
-    arguments: arguments,
-  ),
+  toolCall: ToolCallDefault(id: 'tc1', name: name, arguments: arguments),
   result: result,
   running: running,
 );
@@ -298,11 +295,12 @@ void main() {
     // The command that produced the output is already on the stub that was
     // clicked to get here; Details is what the pane was opened for, and the
     // arguments sit behind the `{}` tab.
-    test('a tool shows its shell then sources, arguments in {}', () {
+    test('a shell call shows its terminal then sources, arguments in {}', () {
       final details = _tool(
+        name: 'bash',
         result: const ToolCallSucceeded(
           callId: 'tc1',
-          toolName: 'calculator',
+          toolName: 'bash',
           content: '4',
           contributions: [SourceContribution(url: 'https://example.com')],
         ),
@@ -314,6 +312,15 @@ void main() {
         greaterThan(details.content.indexWhere((s) => s is LiveSection)),
       );
       expect(details.properties.single, isA<FactsSection>());
+    });
+
+    // Only a shell has a terminal to show; any other tool mounting one would
+    // be a terminal with nothing on it, over the text it does have.
+    test('any other tool shows its text and no terminal', () {
+      final details = _tool(result: _succeeded('4')).asItemDetails;
+
+      expect(details.content.whereType<LiveSection>(), isEmpty);
+      expect((details.content.first as TextSection).text, '4');
     });
 
     test('a background job puts its shell in Details', () {
@@ -445,7 +452,9 @@ void main() {
     });
 
     test('offer a live body keyed by the call, with no forced heading', () {
-      final live = _sections<LiveSection>(_tool().asItemDetails).single;
+      final live = _sections<LiveSection>(
+        _tool(name: 'bash').asItemDetails,
+      ).single;
       expect(live.key, 'tc1');
       expect(live.label, isNull);
     });
@@ -533,7 +542,7 @@ void main() {
       expect(diffs.first.diff, change);
       expect(
         details.content.indexWhere((s) => s is DiffSection),
-        greaterThan(details.content.indexWhere((s) => s is LiveSection)),
+        greaterThan(details.content.indexWhere((s) => s is TextSection)),
       );
       expect(details.subtitle, 'lib/a.dart  +1 −0, lib/b.dart  +1 −0');
     });
@@ -564,7 +573,7 @@ void main() {
       expect(created.truncated, isTrue);
       expect(
         details.content.indexWhere((s) => s is CreatedFileSection),
-        greaterThan(details.content.indexWhere((s) => s is LiveSection)),
+        greaterThan(details.content.indexWhere((s) => s is TextSection)),
       );
       expect(
         details.content.indexWhere((s) => s is DiffSection),

@@ -21,19 +21,17 @@ sealed class AgentShellState extends StateLogic<AgentShellState> {
     switch (input.attachment) {
       case AgentShellLive(:final session):
         if (identical(session, data.session)) return toSelf();
-        data.session = session;
-        data.releaseRecorded();
+        data
+          ..session = session
+          ..recorded = null;
       case AgentShellReplay(:final surface):
         data
           ..session = null
-          ..releaseRecorded()
           ..recorded = surface;
-      case AgentShellLoading():
-        data.session = null;
-        data.releaseRecorded();
-      case AgentShellNone():
-        data.session = null;
-        data.releaseRecorded();
+      case AgentShellLoading() || AgentShellNone():
+        data
+          ..session = null
+          ..recorded = null;
     }
 
     final loading = input.attachment is AgentShellLoading;
@@ -76,4 +74,8 @@ final class AgentShellAttached extends AgentShellState {
 
   /// Whether what is drawn is the shell itself rather than a record of it.
   bool get isLive => data.session != null;
+
+  /// The record being drawn, with what is known about the whole of it, or
+  /// null while the shell itself is.
+  RecordedShell? get replay => isLive ? null : data.recorded;
 }

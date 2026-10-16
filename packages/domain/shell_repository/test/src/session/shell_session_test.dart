@@ -16,6 +16,12 @@ class _FakeSandbox implements Sandbox {}
 class _FakeScreen extends Fake implements Screen {
   @override
   String? title;
+
+  @override
+  int viewOffset = 0;
+
+  @override
+  int setViewOffset(int offset) => viewOffset = offset;
 }
 
 /// Stubs the one call `ShellSessionStarting` makes, for [request]. Stubbing
@@ -236,6 +242,33 @@ void main() {
       expect(session.screen, same(screen));
 
       await session.dispose();
+    });
+
+    test('scrolls the screen it has, and nothing before it has one', () async {
+      final pending = pendingSession();
+      expect(pending.viewOffset, 0);
+      expect(pending.setViewOffset(3), 0);
+      await pending.dispose();
+
+      final screen = _FakeScreen();
+      final session = await runningSession(_liveTerminal(screen: screen));
+
+      expect(session.setViewOffset(2), 2);
+      expect(session.viewOffset, 2);
+      expect(session.exited, isFalse);
+
+      await session.dispose();
+    });
+
+    test('keeps its last screen readable once released', () async {
+      // A view that rebuilds in the microtask after the repository lets a
+      // shell go still reads the screen the shell ended on.
+      final screen = _FakeScreen();
+      final session = await runningSession(_liveTerminal(screen: screen));
+
+      await session.dispose();
+
+      expect(session.screen, same(screen));
     });
 
     test('a refused spawn falls back with the failure', () async {
