@@ -1,4 +1,5 @@
 import 'package:agent_repository/agent_repository.dart';
+import 'package:conversation_layout/conversation_layout.dart';
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:test/test.dart';
@@ -30,15 +31,17 @@ MessageEntry _userEntry(String text) => MessageEntry(
 void main() {
   group('ConversationStore', () {
     late FileSystem fs;
+    late ConversationLayout layout;
     late ConversationStore store;
     const conversationsDir = '/conversations';
 
     setUp(() {
       fs = MemoryFileSystem.test();
-      store = ConversationStore(
+      layout = ConversationLayout(
         conversationsDir: conversationsDir,
-        fileSystem: fs,
+        path: fs.path,
       );
+      store = ConversationStore(layout: layout, fileSystem: fs);
     });
 
     test('save and load round-trip', () async {
@@ -138,7 +141,7 @@ void main() {
 
     test('summaries are empty when the directory does not exist', () async {
       final missingStore = ConversationStore(
-        conversationsDir: '/nope',
+        layout: ConversationLayout(conversationsDir: '/nope', path: fs.path),
         fileSystem: fs,
       );
       expect(await missingStore.summaries(), isEmpty);
@@ -148,7 +151,7 @@ void main() {
       await store.save(_data('500'));
       await store.save(_data('500', agentId: 'call-7'));
       final spill = fs.file(
-        store.toolOutputPath(
+        layout.toolOutput(
           conversationId: '500',
           agentId: 'call-7',
           callId: 'call-9',
@@ -166,94 +169,6 @@ void main() {
     test('delete is no-op for missing conversation', () async {
       // Should not throw.
       await store.delete('nonexistent');
-    });
-
-    test(
-      'measures and reads back what a call left at its output path',
-      () async {
-        final spill = fs.file(
-          store.toolOutputPath(
-            conversationId: '1000',
-            agentId: 'call-7',
-            callId: 'call-9',
-          ),
-        );
-        await spill.create(recursive: true);
-        await spill.writeAsString('héllo');
-
-        expect(
-          await store.toolOutputSize(
-            conversationId: '1000',
-            agentId: 'call-7',
-            callId: 'call-9',
-          ),
-          6,
-        );
-        expect(
-          await store.toolOutputText(
-            conversationId: '1000',
-            agentId: 'call-7',
-            callId: 'call-9',
-          ),
-          'héllo',
-        );
-      },
-    );
-
-    test('has no size and no text for a call that left nothing', () async {
-      await fs
-          .directory(
-            store.toolOutputPath(
-              conversationId: '1000',
-              agentId: 'primary',
-              callId: 'call-dir',
-            ),
-          )
-          .create(recursive: true);
-
-      expect(
-        await store.toolOutputSize(
-          conversationId: '1000',
-          agentId: 'primary',
-          callId: 'call-none',
-        ),
-        isNull,
-      );
-      expect(
-        await store.toolOutputText(
-          conversationId: '1000',
-          agentId: 'primary',
-          callId: 'call-none',
-        ),
-        isNull,
-      );
-      expect(
-        await store.toolOutputSize(
-          conversationId: '1000',
-          agentId: 'primary',
-          callId: 'call-dir',
-        ),
-        isNull,
-      );
-      expect(
-        await store.toolOutputText(
-          conversationId: '1000',
-          agentId: 'primary',
-          callId: 'call-dir',
-        ),
-        isNull,
-      );
-    });
-
-    test('tool output lands under the agent that made the call', () {
-      expect(
-        store.toolOutputPath(
-          conversationId: '1000',
-          agentId: 'call-7',
-          callId: 'call-9',
-        ),
-        fs.path.join(conversationsDir, '1000', 'call-7', 'tools', 'call-9'),
-      );
     });
   });
 }

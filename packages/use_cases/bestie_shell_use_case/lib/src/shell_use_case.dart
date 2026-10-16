@@ -8,6 +8,7 @@ import 'package:bestie_shell_use_case/src/shell_replies.dart';
 import 'package:bestie_shell_use_case/src/shell_tools.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
+import 'package:conversation_layout/conversation_layout.dart';
 import 'package:intentions/intentions.dart';
 import 'package:process_host/process_host.dart';
 import 'package:sandbox/sandbox.dart';
@@ -37,10 +38,12 @@ class ShellUseCase implements ToolResponder, CommandContribution {
     required this.configKeys,
     required this.sandboxes,
     required this.agents,
+    required this.layout,
   }) {
     _calls = ShellCallIndex(
       repository: repository,
       agents: agents,
+      layout: layout,
       config: config,
       configKeys: configKeys,
     );
@@ -79,8 +82,11 @@ class ShellUseCase implements ToolResponder, CommandContribution {
   /// Provisions the confinement each agent command runs under.
   final SandboxRepository sandboxes;
 
-  /// Whose calls the shells answer, and where each call's record lives.
+  /// Whose calls the shells answer.
   final AgentRepository agents;
+
+  /// Where each call's record lives.
+  final ConversationLayout layout;
 
   /// Which agent call each shell belongs to, and the record each leaves.
   late final ShellCallIndex _calls;
@@ -171,7 +177,7 @@ class ShellUseCase implements ToolResponder, CommandContribution {
     if (id.isEmpty) {
       return Job.failed('$bashReadName requires a non-empty "id".');
     }
-    final path = agents.toolOutputPath(
+    final path = layout.toolOutput(
       conversationId: invocation.conversationId,
       agentId: invocation.agentId,
       callId: id,

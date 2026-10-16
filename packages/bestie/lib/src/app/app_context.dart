@@ -40,6 +40,7 @@ import 'package:built_in_server_client/built_in_server_client.dart';
 import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:clock/clock.dart';
 import 'package:config_repository/config_repository.dart';
+import 'package:conversation_layout/conversation_layout.dart';
 import 'package:diagnostics/diagnostics.dart';
 import 'package:file/file.dart' show FileSystem;
 import 'package:files_data_source/files_data_source.dart';
@@ -66,7 +67,9 @@ import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:sandbox_windows/sandbox_windows.dart';
 import 'package:shell_history_store/shell_history_store.dart';
 import 'package:shell_repository/shell_repository.dart';
+import 'package:tool_output_store/tool_output_store.dart';
 import 'package:tool_protocol/tool_protocol.dart';
+import 'package:tool_record_repository/tool_record_repository.dart';
 import 'package:win32_dart/win32_dart.dart'
     show Capabilities, SidSucceeded, bestieReadCapabilityName, win32;
 
@@ -432,9 +435,19 @@ class AppContext {
       ...subagentControlDefinitions.definitions,
     ]);
 
-    final conversationStore = ConversationStore(
+    final conversationLayout = ConversationLayout(
       conversationsDir: platform.conversationsDir,
+      path: fileSystem.path,
+    );
+    final conversationStore = ConversationStore(
+      layout: conversationLayout,
       fileSystem: fileSystem,
+    );
+    final toolRecordRepository = ToolRecordRepository(
+      outputs: ToolOutputStore(
+        fileSystem: fileSystem,
+        layout: conversationLayout,
+      ),
     );
 
     final httpClient = http.Client();
@@ -520,6 +533,7 @@ class AppContext {
       toolDefinitions: toolDefinitions,
       subagentToolDefinitions: subagentToolDefinitions,
       conversationStore: conversationStore,
+      layout: conversationLayout,
       workingDirectory: workingDirectory,
       subagentSystemPromptBuilder: FixedSubagentSystemPromptBuilder(
         dynamicPortion: dynamicSystemPrompt,
@@ -602,10 +616,13 @@ class AppContext {
       configKeys: parameters.shell,
       sandboxes: sandboxRepository,
       agents: agentRepository,
+      layout: conversationLayout,
     );
 
     final toolsUseCase = ToolsUseCase(
       agents: agentRepository,
+      records: toolRecordRepository,
+      layout: conversationLayout,
       responders: [
         utilityToolsUseCase,
         chatUseCase,

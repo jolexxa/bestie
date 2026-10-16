@@ -47,6 +47,7 @@ void main() {
       toolDefinitions: offering(),
       subagentToolDefinitions: offering(),
       conversationStore: store,
+      layout: testLayout,
       subagentSystemPromptBuilder: const FixedSubagentSystemPromptBuilder(
         'subagent prompt',
       ),

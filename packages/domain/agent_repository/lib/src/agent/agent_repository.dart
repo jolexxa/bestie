@@ -18,6 +18,7 @@ import 'package:agent_repository/src/stats/chat_context_stats.dart';
 import 'package:agent_repository/src/turn/pending_tool_calls.dart';
 import 'package:agent_repository/src/turn/turn_options.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
+import 'package:conversation_layout/conversation_layout.dart';
 import 'package:diagnostics/diagnostics.dart';
 import 'package:intentions/intentions.dart';
 import 'package:prompt_builder/prompt_builder.dart';
@@ -30,6 +31,7 @@ class AgentRepository implements ToolRequester {
     required ToolDefinitions toolDefinitions,
     required ToolDefinitions subagentToolDefinitions,
     required ConversationStore conversationStore,
+    required ConversationLayout layout,
     required SubagentSystemPromptBuilder subagentSystemPromptBuilder,
     required CompactionPromptContentBuilder compactionPromptContentBuilder,
     required AgentConfiguration configuration,
@@ -38,6 +40,7 @@ class AgentRepository implements ToolRequester {
        _toolDefinitions = toolDefinitions,
        _subagentToolDefinitions = subagentToolDefinitions,
        _conversationStore = conversationStore,
+       _layout = layout,
        _subagentSystemPromptBuilder = subagentSystemPromptBuilder,
        _compactionPromptContentBuilder = compactionPromptContentBuilder {
     final journal = _freshPrimaryJournal();
@@ -62,6 +65,9 @@ class AgentRepository implements ToolRequester {
 
   final ConversationStore _conversationStore;
 
+  /// Where every session's files land.
+  final ConversationLayout _layout;
+
   /// Mints the pending-call holder for a session offered [definitions], filing
   /// its output where [journal] lives.
   PendingToolCalls _pendingToolCallsFor(
@@ -70,7 +76,7 @@ class AgentRepository implements ToolRequester {
   ) => PendingToolCalls(
     definitions: definitions,
     requests: _requests.sink,
-    conversationStore: _conversationStore,
+    layout: _layout,
     conversationId: journal.conversationId,
     agentId: journal.agentId,
   );
@@ -164,17 +170,6 @@ class AgentRepository implements ToolRequester {
         if (block.toolCall.name == toolName) block.toolCall.id,
   ];
 
-  /// Where the call [callId] of [agentId] in [conversationId] may write.
-  String toolOutputPath({
-    required String conversationId,
-    required String agentId,
-    required String callId,
-  }) => _conversationStore.toolOutputPath(
-    conversationId: conversationId,
-    agentId: agentId,
-    callId: callId,
-  );
-
   /// Ids of the primary's calls in its conversation that left a text record,
   /// newest first.
   List<String> primaryRecordedCallIds() => [
@@ -185,30 +180,6 @@ class AgentRepository implements ToolRequester {
 
   static bool _isRecord(Contribution contribution) =>
       contribution is RecordContribution;
-
-  /// How many bytes the call [callId] of [agentId] in [conversationId] left
-  /// at its output path, or null when nothing is there.
-  Future<int?> toolOutputSize({
-    required String conversationId,
-    required String agentId,
-    required String callId,
-  }) => _conversationStore.toolOutputSize(
-    conversationId: conversationId,
-    agentId: agentId,
-    callId: callId,
-  );
-
-  /// The whole of what the call [callId] of [agentId] in [conversationId]
-  /// left at its output path, or null when nothing is there.
-  Future<String?> toolOutputText({
-    required String conversationId,
-    required String agentId,
-    required String callId,
-  }) => _conversationStore.toolOutputText(
-    conversationId: conversationId,
-    agentId: agentId,
-    callId: callId,
-  );
 
   /// The session registered under [id] — the primary or any subagent.
   AgentSession? sessionFor(AgentSessionId id) =>

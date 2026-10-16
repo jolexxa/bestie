@@ -4,13 +4,20 @@ import 'package:agent_repository/agent_repository.dart';
 import 'package:bestie_tools_use_case/bestie_tools_use_case.dart';
 import 'package:bestie_tools_use_case/src/records/tool_record_index.dart';
 import 'package:config_repository/config_repository.dart';
+import 'package:conversation_layout/conversation_layout.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
+import 'package:tool_record_repository/tool_record_repository.dart';
 
 class _MockAgentRepository extends Mock implements AgentRepository {}
 
+class _MockToolRecordRepository extends Mock implements ToolRecordRepository {}
+
 class _MockConfig extends Mock implements ConfigKeyResolver {}
+
+final _layout = ConversationLayout(conversationsDir: '/out', path: p.posix);
 
 const _stored = StoredOutputContribution(summary: 'a page', lines: 1, chars: 4);
 
@@ -30,7 +37,7 @@ ToolCallRequest _request(
   ),
   conversationId: conversationId,
   agentId: agentId,
-  outputPath: '/out/$conversationId/$agentId/$id',
+  outputPath: '/out/$conversationId/$agentId/tools/$id',
   maxOutputChars: 4000,
 );
 
@@ -49,6 +56,7 @@ void main() {
   final configKeys = ToolsConfigKeys.defaults();
 
   late _MockAgentRepository agents;
+  late _MockToolRecordRepository records;
   late _MockConfig config;
   late StreamController<String> conversations;
 
@@ -62,16 +70,18 @@ void main() {
   late Map<String, int> reads;
 
   String pathOf(String conversationId, String agentId, String callId) =>
-      '/out/$conversationId/$agentId/$callId';
+      _layout.toolOutput(
+        conversationId: conversationId,
+        agentId: agentId,
+        callId: callId,
+      );
 
-  String pathFrom(Invocation invocation) => pathOf(
-    invocation.namedArguments[#conversationId] as String,
-    invocation.namedArguments[#agentId] as String,
-    invocation.namedArguments[#callId] as String,
-  );
+  String pathFrom(Invocation invocation) =>
+      invocation.positionalArguments.single as String;
 
   setUp(() {
     agents = _MockAgentRepository();
+    records = _MockToolRecordRepository();
     config = _MockConfig();
     conversations = StreamController<String>.broadcast();
     onDisk = {};
@@ -83,26 +93,9 @@ void main() {
     ).thenAnswer((_) => conversations.stream);
     when(agents.primaryRecordedCallIds).thenReturn(const []);
     when(
-      () => agents.toolOutputPath(
-        conversationId: any(named: 'conversationId'),
-        agentId: any(named: 'agentId'),
-        callId: any(named: 'callId'),
-      ),
-    ).thenAnswer(pathFrom);
-    when(
-      () => agents.toolOutputSize(
-        conversationId: any(named: 'conversationId'),
-        agentId: any(named: 'agentId'),
-        callId: any(named: 'callId'),
-      ),
+      () => records.sizeOf(any()),
     ).thenAnswer((invocation) async => onDisk[pathFrom(invocation)]?.length);
-    when(
-      () => agents.toolOutputText(
-        conversationId: any(named: 'conversationId'),
-        agentId: any(named: 'agentId'),
-        callId: any(named: 'callId'),
-      ),
-    ).thenAnswer((invocation) {
+    when(() => records.textOf(any())).thenAnswer((invocation) {
       final path = pathFrom(invocation);
       reads[path] = (reads[path] ?? 0) + 1;
       final held = pending[path];
@@ -119,6 +112,8 @@ void main() {
   ToolRecordIndex indexWith() {
     final index = ToolRecordIndex(
       agents: agents,
+      records: records,
+      layout: _layout,
       config: config,
       configKeys: configKeys,
     );

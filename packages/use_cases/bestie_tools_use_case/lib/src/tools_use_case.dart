@@ -7,9 +7,11 @@ import 'package:bestie_tools_use_case/src/routing/tool_router.dart';
 import 'package:bestie_tools_use_case/src/tools_config_keys.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
+import 'package:conversation_layout/conversation_layout.dart';
 import 'package:intentions/intentions.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:tool_protocol/tool_protocol.dart';
+import 'package:tool_record_repository/tool_record_repository.dart';
 
 /// Feature use case for the tool system: it takes the calls a [ToolRequester]
 /// makes, hands each to the feature that owns that tool, and owns every job
@@ -25,11 +27,15 @@ import 'package:tool_protocol/tool_protocol.dart';
 class ToolsUseCase implements CommandContribution {
   ToolsUseCase({
     required AgentRepository agents,
+    required ToolRecordRepository records,
+    required ConversationLayout layout,
     required List<ToolResponder> responders,
     required ConfigKeyResolver config,
     required ToolsConfigKeys configKeys,
   }) : _records = ToolRecordIndex(
          agents: agents,
+         records: records,
+         layout: layout,
          config: config,
          configKeys: configKeys,
        ) {

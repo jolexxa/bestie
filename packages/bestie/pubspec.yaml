@@ -85,6 +85,8 @@ dependencies:
     path: ../infra/config_protocol
   config_repository:
     path: ../domain/config_repository
+  conversation_layout:
+    path: ../infra/conversation_layout
   curl_impersonate_dart:
     path: ../ffi/curl_impersonate_dart
   date_time_tools:
@@ -173,8 +175,12 @@ dependencies:
     path: ../domain/shell_repository
   terminal_screen:
     path: ../infra/terminal_screen
+  tool_output_store:
+    path: ../data/tool_output_store
   tool_protocol:
     path: ../infra/tool_protocol
+  tool_record_repository:
+    path: ../domain/tool_record_repository
   web_fetch_tools:
     path: ../domain/web_fetch_tools
   web_page_client:

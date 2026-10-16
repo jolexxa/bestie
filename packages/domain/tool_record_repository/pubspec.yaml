@@ -1,0 +1,19 @@
+name: tool_record_repository
+description: The text records tool calls leave behind.
+version: 0.0.0
+publish_to: none
+
+resolution: workspace
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  intentions: ^0.1.0
+  tool_output_store:
+    path: ../../data/tool_output_store
+
+dev_dependencies:
+  mocktail: ^1.0.4
+  test: ^1.26.3
+  very_good_analysis: ^10.0.0

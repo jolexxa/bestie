@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:agent_repository/agent_repository.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
+import 'package:conversation_layout/conversation_layout.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:path/path.dart' as p;
 import 'package:prompt_builder/prompt_builder.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
@@ -48,6 +50,12 @@ ToolDefinitions offering([List<ToolDefinition> definitions = const []]) =>
     ToolDefinitions(definitions);
 
 class MockConversationStore extends Mock implements ConversationStore {}
+
+/// Where sessions and tool output land in session and repository tests.
+final testLayout = ConversationLayout(
+  conversationsDir: '/conversations',
+  path: p.posix,
+);
 
 const agentHandle = AgentHandle(id: 'primary', kind: AgentKind.primary);
 const subagentHandle = AgentHandle(id: 'subagent', kind: AgentKind.subagent);

@@ -4,11 +4,16 @@ import 'package:agent_repository/agent_repository.dart';
 import 'package:bestie_tools_use_case/bestie_tools_use_case.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
+import 'package:conversation_layout/conversation_layout.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
+import 'package:tool_record_repository/tool_record_repository.dart';
 
 class _MockAgentRepository extends Mock implements AgentRepository {}
+
+class _MockToolRecordRepository extends Mock implements ToolRecordRepository {}
 
 class _MockConfig extends Mock implements ConfigKeyResolver {}
 
@@ -39,11 +44,13 @@ void main() {
 
   late StreamController<ToolCallRequest> requests;
   late _MockAgentRepository agents;
+  late _MockToolRecordRepository records;
   late _MockConfig config;
 
   setUp(() {
     requests = StreamController<ToolCallRequest>();
     agents = _MockAgentRepository();
+    records = _MockToolRecordRepository();
     config = _MockConfig();
     when(() => agents.toolRequests).thenAnswer((_) => requests.stream);
     when(() => agents.primaryConversationId).thenReturn('conversation-1');
@@ -61,6 +68,8 @@ void main() {
   ToolsUseCase useCaseWith(List<ToolResponder> responders) {
     final useCase = ToolsUseCase(
       agents: agents,
+      records: records,
+      layout: ConversationLayout(conversationsDir: '/out', path: p.posix),
       responders: responders,
       config: config,
       configKeys: configKeys,
@@ -181,6 +190,8 @@ void main() {
     final job = _BackgroundJob();
     final useCase = ToolsUseCase(
       agents: agents,
+      records: records,
+      layout: ConversationLayout(conversationsDir: '/out', path: p.posix),
       responders: [_Responder(_search, (_) async => job)],
       config: config,
       configKeys: configKeys,
@@ -199,18 +210,7 @@ void main() {
 
   test('answers for a call that left no text record', () async {
     when(
-      () => agents.toolOutputPath(
-        conversationId: 'conversation-1',
-        agentId: 'agent-1',
-        callId: 'call-1',
-      ),
-    ).thenReturn('/out/call-1');
-    when(
-      () => agents.toolOutputSize(
-        conversationId: 'conversation-1',
-        agentId: 'agent-1',
-        callId: 'call-1',
-      ),
+      () => records.sizeOf('/out/conversation-1/agent-1/tools/call-1'),
     ).thenAnswer((_) async => null);
     final useCase = useCaseWith([]);
 

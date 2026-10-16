@@ -58,6 +58,7 @@ void main() {
       toolDefinitions: toolDefinitions,
       subagentToolDefinitions: toolDefinitions,
       conversationStore: store,
+      layout: testLayout,
       subagentSystemPromptBuilder: const FixedSubagentSystemPromptBuilder(
         'subagent prompt',
       ),
@@ -325,59 +326,6 @@ void main() {
 
       expect(repo.primaryRecordedCallIds(), isEmpty);
     });
-
-    test("measures and reads a call's output through the store", () async {
-      when(
-        () => store.toolOutputSize(
-          conversationId: 'c-1',
-          agentId: 'sub-1',
-          callId: 'call-1',
-        ),
-      ).thenAnswer((_) async => 12);
-      when(
-        () => store.toolOutputText(
-          conversationId: 'c-1',
-          agentId: 'sub-1',
-          callId: 'call-1',
-        ),
-      ).thenAnswer((_) async => 'twelve bytes');
-
-      expect(
-        await repo.toolOutputSize(
-          conversationId: 'c-1',
-          agentId: 'sub-1',
-          callId: 'call-1',
-        ),
-        12,
-      );
-      expect(
-        await repo.toolOutputText(
-          conversationId: 'c-1',
-          agentId: 'sub-1',
-          callId: 'call-1',
-        ),
-        'twelve bytes',
-      );
-    });
-
-    test('answers where a call writes from the store', () {
-      when(
-        () => store.toolOutputPath(
-          conversationId: 'c-1',
-          agentId: 'sub-1',
-          callId: 'call-1',
-        ),
-      ).thenReturn('/c-1/sub-1/tools/call-1');
-
-      expect(
-        repo.toolOutputPath(
-          conversationId: 'c-1',
-          agentId: 'sub-1',
-          callId: 'call-1',
-        ),
-        '/c-1/sub-1/tools/call-1',
-      );
-    });
   });
 
   group('load', () {
@@ -590,6 +538,7 @@ void main() {
           toolDefinitions: definitions,
           subagentToolDefinitions: definitions,
           conversationStore: store,
+          layout: testLayout,
           subagentSystemPromptBuilder: const FixedSubagentSystemPromptBuilder(
             'subagent prompt',
           ),

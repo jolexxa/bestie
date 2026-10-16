@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:agent_repository/src/agent/agent_repository.dart';
-import 'package:agent_repository/src/conversation/conversation_store.dart';
+import 'package:conversation_layout/conversation_layout.dart';
 import 'package:intentions/intentions.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
@@ -11,12 +11,12 @@ class PendingToolCalls {
   PendingToolCalls({
     required ToolDefinitions definitions,
     required Sink<ToolCallRequest> requests,
-    required ConversationStore conversationStore,
+    required ConversationLayout layout,
     required String conversationId,
     required String agentId,
   }) : _definitions = definitions,
        _requests = requests,
-       _conversationStore = conversationStore,
+       _layout = layout,
        _conversationId = conversationId,
        _agentId = agentId;
 
@@ -25,8 +25,8 @@ class PendingToolCalls {
 
   final Sink<ToolCallRequest> _requests;
 
-  /// Names where each call may spill, so no caller has to know the layout.
-  final ConversationStore _conversationStore;
+  /// Names where each call may spill.
+  final ConversationLayout _layout;
 
   /// Which agent of which conversation this holder's spilled output belongs to.
   final String _conversationId;
@@ -64,7 +64,7 @@ class PendingToolCalls {
       definition: definition,
       conversationId: _conversationId,
       agentId: _agentId,
-      outputPath: _conversationStore.toolOutputPath(
+      outputPath: _layout.toolOutput(
         conversationId: _conversationId,
         agentId: _agentId,
         callId: call.id,

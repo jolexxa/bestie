@@ -5,8 +5,6 @@ package "bestie" {
     class AgentRepository << repository >>
     class AgentJournal << repository >>
     AgentRepository +-- AgentJournal
-    class PendingToolCalls << repository >>
-    AgentRepository +-- PendingToolCalls
   }
   class AppShellUseCase << useCase >>
   class AppTerminalEnvironmentUseCase << useCase >>
@@ -184,18 +182,20 @@ package "bestie" {
   }
   class SystemInfoDataSource << dataSource >>
   class TerminalEnvironmentDataSource << dataSource >>
+  class ToolOutputStore << dataSource >>
+  class ToolRecordRepository << repository >>
   package "ToolsUseCase" as _ToolsUseCase {
     class ToolsUseCase << useCase >>
     class JobManager << useCase >>
     ToolsUseCase +-- JobManager
     class JobReporter << useCase >>
     ToolsUseCase +-- JobReporter
-    class Settlement << useCase >>
-    ToolsUseCase +-- Settlement
     class ToolRecordIndex << useCase >>
     ToolsUseCase +-- ToolRecordIndex
     class ToolRouter << useCase >>
     ToolsUseCase +-- ToolRouter
+    class ToolSettlements << useCase >>
+    ToolsUseCase +-- ToolSettlements
   }
   package "UtilityToolsUseCase" as _UtilityToolsUseCase {
     class UtilityToolsUseCase << useCase >>
@@ -303,7 +303,6 @@ package "bestie" {
   OpenRouterUseCase --> ConfigRepository
   OpenRouterUseCase --> OpenRouterRepository
   PaletteCubit --> CommandsUseCase
-  PendingToolCalls --> ConversationStore
   ProviderUseCase --> AgentRepository
   ProviderUseCase --> ConfigRepository
   ProviderUseCase --> ProviderRepository
@@ -329,8 +328,6 @@ package "bestie" {
   ServerDiscovery --> ServerApi
   ServerDiscovery --> ServerSpawner
   SessionLeases --> ServerApi
-  Settlement --> JobReporter
-  Settlement --> ToolRecordIndex
   ShellCallCubit --> ShellCallLogic
   ShellCallIndex --> AgentRepository
   ShellCallIndex --> ShellRepository
@@ -354,10 +351,14 @@ package "bestie" {
   StatusBarLogic --> SandboxUseCase
   ToolCommandHandler --> Toolbox
   ToolRecordIndex --> AgentRepository
+  ToolRecordIndex --> ToolRecordRepository
+  ToolRecordRepository --> ToolOutputStore
   ToolRouter --> JobManager
   ToolRouter --> JobReporter
-  ToolRouter --> Settlement
   ToolRouter --> ToolRecordIndex
+  ToolRouter --> ToolSettlements
+  ToolSettlements --> JobReporter
+  ToolSettlements --> ToolRecordIndex
   ToolWorkerCreated --> ToolWorker
   ToolWorkerPool --> ToolWorker
   Toolbox --> ArxivTools
@@ -369,6 +370,7 @@ package "bestie" {
   Toolbox --> WikipediaTools
   ToolsUseCase --> AgentRepository
   ToolsUseCase --> ToolRecordIndex
+  ToolsUseCase --> ToolRecordRepository
   ToolsUseCase --> ToolRouter
   UtilityToolsUseCase --> ConfigRepository
   UtilityToolsUseCase --> SandboxRepository

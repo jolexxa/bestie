@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:agent_repository/agent_repository.dart';
 import 'package:agent_repository/src/conversation/agent_journal.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
+import 'package:conversation_layout/conversation_layout.dart';
 import 'package:file/memory.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
@@ -1949,7 +1950,10 @@ void main() {
     // asked and what the model had said by then both survive.
     final fileSystem = MemoryFileSystem.test();
     final realStore = ConversationStore(
-      conversationsDir: '/conversations',
+      layout: ConversationLayout(
+        conversationsDir: '/conversations',
+        path: fileSystem.path,
+      ),
       fileSystem: fileSystem,
     );
     final session = AgentSession.live(

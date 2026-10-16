@@ -8,8 +8,10 @@ import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
 import 'package:bestie_shell_use_case/bestie_shell_use_case.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
+import 'package:conversation_layout/conversation_layout.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:path/path.dart' as p;
 import 'package:process_host/process_host.dart';
 import 'package:sandbox/sandbox.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
@@ -20,6 +22,19 @@ import 'package:tool_protocol/tool_protocol.dart';
 class _MockShellRepository extends Mock implements ShellRepository {}
 
 class _MockAgentRepository extends Mock implements AgentRepository {}
+
+final _layout = ConversationLayout(conversationsDir: '/out', path: p.posix);
+
+/// Where the call [callId] of [agentId] in [conversationId] writes.
+String _outputPath(
+  String callId, {
+  String agentId = 'agent-1',
+  String conversationId = 'conversation-1',
+}) => _layout.toolOutput(
+  conversationId: conversationId,
+  agentId: agentId,
+  callId: callId,
+);
 
 class _MockTerminalHost extends Mock implements TerminalHost {}
 
@@ -190,15 +205,6 @@ void main() {
     when(
       () => agents.primaryToolCallIds(toolName: any(named: 'toolName')),
     ).thenReturn(const []);
-    when(
-      () => agents.toolOutputPath(
-        conversationId: any(named: 'conversationId'),
-        agentId: any(named: 'agentId'),
-        callId: any(named: 'callId'),
-      ),
-    ).thenAnswer(
-      (invocation) => '/out/${invocation.namedArguments[#callId]}',
-    );
     when(() => repository.historyExtent(any())).thenAnswer(
       (invocation) async =>
           extentOf(invocation.positionalArguments.single as String),
@@ -230,6 +236,7 @@ void main() {
     configKeys: shellConfigKeys,
     sandboxes: sandboxes,
     agents: agents,
+    layout: _layout,
   );
 
   ShellSessionRequest openedRequest() =>
@@ -570,7 +577,7 @@ void main() {
       expect(_replayText(attachment), 'hello');
       verify(
         () => repository.recordedShellFor(
-          '/out/call-1',
+          _outputPath('call-1'),
           rows: any(named: 'rows'),
           cols: any(named: 'cols'),
           scrollbackBytes: any(named: 'scrollbackBytes'),
@@ -590,8 +597,8 @@ void main() {
       await useCase.respond(_invocation(callId: 'call-2', agentId: 'primary'));
       await second.session.dispose();
 
-      expect(await _replayOf(useCase, 'call-1'), _recorded);
-      expect(await _replayOf(useCase, 'call-2'), _recorded);
+      expect(await _replayOf(useCase, 'call-1', agentId: 'sub-1'), _recorded);
+      expect(await _replayOf(useCase, 'call-2', agentId: 'primary'), _recorded);
     });
 
     test('lets go of what it holds once the primary moves on', () async {
@@ -604,6 +611,8 @@ void main() {
       expect(parses(), 1);
 
       conversations.add('conversation-2');
+      await _settle();
+      conversations.add('conversation-1');
       await _settle();
 
       // Nothing warm is left of it: asking again goes back to the record.
@@ -721,7 +730,7 @@ void main() {
       verify(
         () => repository.openSingleUse(
           any(),
-          path: '/out/call-1',
+          path: _outputPath('call-1'),
           endingChars: any(named: 'endingChars'),
         ),
       ).called(1);
@@ -1410,22 +1419,9 @@ void main() {
     });
 
     test("a subagent's call is warmed under its own path", () async {
-      when(
-        () => agents.toolOutputPath(
-          conversationId: any(named: 'conversationId'),
-          agentId: any(named: 'agentId'),
-          callId: any(named: 'callId'),
-        ),
-      ).thenAnswer(
-        (invocation) =>
-            '/out/${invocation.namedArguments[#agentId]}'
-            '/${invocation.namedArguments[#callId]}',
-      );
       final shell = liveShell(handover: _surfaceOf('mine'));
       final useCase = useCaseWith();
-      await useCase.respond(
-        _invocation(agentId: 'sub-1', outputPath: '/out/sub-1/call-1'),
-      );
+      await useCase.respond(_invocation(agentId: 'sub-1'));
       await shell.session.dispose();
       await _settle();
 
@@ -1477,13 +1473,28 @@ void main() {
       await _settle();
 
       // Oldest first, so the newest is the last to be let go of.
-      expect(parsedPaths(), ['/out/call-1', '/out/call-3']);
+      expect(parsedPaths(), [
+        _outputPath(
+          'call-1',
+          agentId: primaryAgentSessionId,
+          conversationId: 'conversation-2',
+        ),
+        _outputPath(
+          'call-3',
+          agentId: primaryAgentSessionId,
+          conversationId: 'conversation-2',
+        ),
+      ]);
       expect(
-        await useCase.watchShell('call-3', agentId: 'agent-1').first,
+        await useCase
+            .watchShell('call-3', agentId: primaryAgentSessionId)
+            .first,
         isA<ShellCallReplay>(),
       );
       expect(
-        await useCase.watchShell('call-1', agentId: 'agent-1').first,
+        await useCase
+            .watchShell('call-1', agentId: primaryAgentSessionId)
+            .first,
         isA<ShellCallReplay>(),
       );
     });
@@ -1499,9 +1510,17 @@ void main() {
       await _settle();
       await _settle();
 
-      expect(parsedPaths(), ['/out/call-3']);
+      expect(parsedPaths(), [
+        _outputPath(
+          'call-3',
+          agentId: primaryAgentSessionId,
+          conversationId: 'conversation-2',
+        ),
+      ]);
       expect(
-        await useCase.watchShell('call-3', agentId: 'agent-1').first,
+        await useCase
+            .watchShell('call-3', agentId: primaryAgentSessionId)
+            .first,
         isA<ShellCallReplay>(),
       );
     });
@@ -1523,31 +1542,41 @@ void main() {
       await shell.session.dispose();
     });
 
-    test('holds a parse that lands after the conversation moved on', () async {
-      final parsing = stubParsing();
-      final useCase = useCaseWith();
-      when(
-        () => agents.primaryToolCallIds(toolName: bashName),
-      ).thenReturn(['call-3']);
-      conversations.add('conversation-2');
-      await _settle();
+    test(
+      'a parse begun before the conversation moved on still lands',
+      () async {
+        final parsing = stubParsing();
+        final useCase = useCaseWith();
+        when(
+          () => agents.primaryToolCallIds(toolName: bashName),
+        ).thenReturn(['call-3']);
+        conversations.add('conversation-2');
+        await _settle();
 
-      when(
-        () => agents.primaryToolCallIds(toolName: bashName),
-      ).thenReturn(const []);
-      conversations.add('conversation-3');
-      await _settle();
-      final late = _surfaceOf('late');
-      parsing.complete(ReplayReady(late));
-      await _settle();
+        when(
+          () => agents.primaryToolCallIds(toolName: bashName),
+        ).thenReturn(const []);
+        conversations.add('conversation-3');
+        await _settle();
+        when(
+          () => agents.primaryToolCallIds(toolName: bashName),
+        ).thenReturn(['call-3']);
+        conversations.add('conversation-2');
+        await _settle();
+        final late = _surfaceOf('late');
+        parsing.complete(ReplayReady(late));
+        await _settle();
 
-      // The record is what it is wherever it was begun for, so a look at the
-      // call finds it warm instead of reading it afresh.
-      final seen = await useCase.watchShell('call-3', agentId: 'agent-1').first;
-      expect(seen, isA<ShellCallReplay>());
-      expect((seen as ShellCallReplay).surface, same(late));
-      expect(parses(), 1);
-    });
+        // The record is what it is whichever visit began the read, so the one
+        // parse serves the call once it lands.
+        final seen = await useCase
+            .watchShell('call-3', agentId: primaryAgentSessionId)
+            .first;
+        expect(seen, isA<ShellCallReplay>());
+        expect((seen as ShellCallReplay).surface, same(late));
+        expect(parses(), 1);
+      },
+    );
   });
 
   group('bash_read', () {
@@ -1600,7 +1629,7 @@ void main() {
 
       await useCase.respond(_reading());
 
-      expect(readAs().path, '/out/call-1');
+      expect(readAs().path, _outputPath('call-1'));
     });
 
     test('refuses an id no call of this conversation answers to', () async {
@@ -1814,7 +1843,9 @@ ToolCallInvocation _invocation({
   agentId: agentId,
   callId: callId,
   toolName: bashName,
-  outputPath: outputPath ?? '/out/$callId',
+  outputPath:
+      outputPath ??
+      _outputPath(callId, agentId: agentId, conversationId: conversationId),
   maxOutputChars: maxOutputChars,
   arguments: <String, Object?>{'command': command},
 );
@@ -1828,7 +1859,7 @@ ToolCallInvocation _reading({
   agentId: 'agent-1',
   callId: 'call-2',
   toolName: bashReadName,
-  outputPath: '/out/call-2',
+  outputPath: _outputPath('call-2'),
   maxOutputChars: maxOutputChars,
   arguments: <String, Object?>{'id': id, ...arguments},
 );
@@ -1893,10 +1924,13 @@ RecordedShell _surfaceOf(String ansi) {
 
 /// The replay a settled call ends on, past any [ShellCallReading] it opens
 /// the read with.
-Future<ShellCallAttachment> _replayOf(ShellUseCase useCase, String callId) =>
-    useCase
-        .watchShell(callId, agentId: 'agent-1')
-        .firstWhere((a) => a is ShellCallReplay);
+Future<ShellCallAttachment> _replayOf(
+  ShellUseCase useCase,
+  String callId, {
+  String agentId = 'agent-1',
+}) => useCase
+    .watchShell(callId, agentId: agentId)
+    .firstWhere((attachment) => attachment is ShellCallReplay);
 
 /// The visible text of a replay's screen, trimmed of the blank grid around it.
 String _replayText(ShellCallAttachment attachment) =>

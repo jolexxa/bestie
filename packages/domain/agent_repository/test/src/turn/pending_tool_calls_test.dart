@@ -1,12 +1,10 @@
 import 'dart:async';
 
-import 'package:agent_repository/src/conversation/conversation_store.dart';
 import 'package:agent_repository/src/turn/pending_tool_calls.dart';
-import 'package:mocktail/mocktail.dart';
+import 'package:conversation_layout/conversation_layout.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
-
-class _MockConversationStore extends Mock implements ConversationStore {}
 
 const _definition = ToolDefinition(
   name: 'search',
@@ -23,18 +21,13 @@ void main() {
 
   setUp(() {
     requests = StreamController<ToolCallRequest>.broadcast();
-    final store = _MockConversationStore();
-    when(
-      () => store.toolOutputPath(
-        conversationId: any(named: 'conversationId'),
-        agentId: any(named: 'agentId'),
-        callId: any(named: 'callId'),
-      ),
-    ).thenReturn('/conversations/conversation/agent/tools/call');
     pending = PendingToolCalls(
       definitions: ToolDefinitions([_definition]),
       requests: requests.sink,
-      conversationStore: store,
+      layout: ConversationLayout(
+        conversationsDir: '/conversations',
+        path: p.posix,
+      ),
       conversationId: 'conversation',
       agentId: 'agent',
     );

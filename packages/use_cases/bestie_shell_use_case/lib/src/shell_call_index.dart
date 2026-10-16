@@ -6,6 +6,7 @@ import 'package:bestie_shell_use_case/src/shell_config_keys.dart';
 import 'package:bestie_shell_use_case/src/shell_tools.dart';
 import 'package:bestie_shell_use_case/src/shell_use_case.dart';
 import 'package:config_repository/config_repository.dart';
+import 'package:conversation_layout/conversation_layout.dart';
 import 'package:intentions/intentions.dart';
 import 'package:lru_cache/lru_cache.dart';
 import 'package:rxdart/rxdart.dart';
@@ -20,10 +21,12 @@ final class ShellCallIndex {
   ShellCallIndex({
     required ShellRepository repository,
     required AgentRepository agents,
+    required ConversationLayout layout,
     required ConfigKeyResolver config,
     required ShellConfigKeys configKeys,
   }) : _repository = repository,
        _agents = agents,
+       _layout = layout,
        _config = config,
        _configKeys = configKeys,
        _conversation = agents.primaryConversationId {
@@ -33,6 +36,7 @@ final class ShellCallIndex {
 
   final ShellRepository _repository;
   final AgentRepository _agents;
+  final ConversationLayout _layout;
   final ConfigKeyResolver _config;
   final ShellConfigKeys _configKeys;
 
@@ -107,7 +111,7 @@ final class ShellCallIndex {
     for (final callId in newest.reversed) {
       if (_disposed || conversation != _conversation) return;
       await _parse(
-        _agents.toolOutputPath(
+        _layout.toolOutput(
           conversationId: conversation,
           agentId: primaryAgentSessionId,
           callId: callId,
@@ -135,7 +139,7 @@ final class ShellCallIndex {
       yield ShellCallLive(session);
       return;
     }
-    final path = _agents.toolOutputPath(
+    final path = _layout.toolOutput(
       conversationId: _conversation,
       agentId: agentId,
       callId: callId,

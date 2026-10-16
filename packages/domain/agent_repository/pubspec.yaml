@@ -12,6 +12,8 @@ dependencies:
   agent_runtime_protocol:
     path: ../../infra/agent_runtime_protocol
   clock: ^1.1.1
+  conversation_layout:
+    path: ../../infra/conversation_layout
   dart_mappable: ^4.3.0
   diagnostics:
     path: ../../infra/diagnostics
