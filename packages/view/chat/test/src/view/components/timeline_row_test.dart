@@ -1,0 +1,406 @@
+import 'package:bestie_chat_view/src/view/components/timeline_row.dart';
+import 'package:bestie_chat_view/src/view/components/timeline_turns.dart';
+import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/testing.dart';
+import 'package:nocterm/nocterm.dart';
+import 'package:test/test.dart';
+
+/// The L board's pane: content at 14, measure 56, the bar at 12.
+final ChatColumn _hanging = chatColumn(
+  width: 84,
+  sidePadding: sidePaddingM,
+  labelWidth: Speaker.labelWidth,
+);
+
+/// The XS board's pane: content at 2, the bar in the first column.
+final ChatColumn _runIn = chatColumn(
+  width: 46,
+  sidePadding: sidePaddingXs,
+  labelWidth: Speaker.labelWidth,
+);
+
+const _size = Size(84, 6);
+
+/// Three content rows, so the bar and the fill have a height to span.
+const _block = Column(
+  crossAxisAlignment: CrossAxisAlignment.start,
+  children: [Text('one'), Text('two'), Text('three')],
+);
+
+Component _themed(Component child) => AppTheme(
+  data: appThemeDefault,
+  child: TuiTheme(
+    data: appThemeDefault.tui,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [child, const Text('below')],
+    ),
+  ),
+);
+
+Component _row({
+  ChatColumn? column,
+  Speaker? speaker,
+  bool running = false,
+  RowHighlight highlight = RowHighlight.none,
+  bool oneLine = false,
+  bool rimmed = false,
+  Color? frame,
+  Component child = _block,
+}) => _themed(
+  TimelineRow(
+    column: column ?? _hanging,
+    speaker: speaker,
+    running: running,
+    highlight: highlight,
+    oneLine: oneLine,
+    rimmed: rimmed,
+    frame: frame,
+    child: child,
+  ),
+);
+
+void main() {
+  Cell? cell(NoctermTester tester, int x, int y) =>
+      tester.terminalState.getCellAt(x, y);
+  List<String> rows(NoctermTester tester) => screenText(tester).split('\n');
+
+  group('TimelineRow hanging', () {
+    test('puts the content in the column and labels in the margin', () async {
+      await testNocterm('hanging label', size: _size, (tester) async {
+        await tester.pumpComponent(_row(speaker: Speaker.bestie));
+
+        expect(rows(tester)[0], '      BESTIE  one');
+        expect(rows(tester)[1], '              two');
+        expect(rows(tester)[3], 'below');
+        final label = cell(tester, 6, 0);
+        expect(label?.style.color, appThemeDefault.chatAssistant);
+        expect(label?.style.fontWeight, FontWeight.bold);
+      });
+    });
+
+    test('right-aligns every label to the same column', () async {
+      await testNocterm('hanging you', size: _size, (tester) async {
+        await tester.pumpComponent(_row(speaker: Speaker.user));
+
+        expect(rows(tester)[0], '         YOU  one');
+        expect(cell(tester, 9, 0)?.style.color, appThemeDefault.chatUser);
+      });
+    });
+
+    test('colors a system label in the system role', () async {
+      await testNocterm('system label', size: _size, (tester) async {
+        await tester.pumpComponent(_row(speaker: Speaker.system));
+
+        expect(rows(tester)[0], '      SYSTEM  one');
+        expect(cell(tester, 6, 0)?.style.color, appThemeDefault.chatSystem);
+      });
+    });
+
+    test("takes the column's width when given none", () async {
+      await testNocterm('unbounded width', size: _size, (tester) async {
+        await tester.pumpComponent(
+          _themed(
+            Row(
+              children: [
+                TimelineRow(
+                  column: _hanging,
+                  speaker: Speaker.user,
+                  running: false,
+                  highlight: RowHighlight.selected,
+                  oneLine: false,
+                  child: _block,
+                ),
+              ],
+            ),
+          ),
+        );
+
+        expect(rows(tester)[0], '         YOU  one');
+        expect(
+          cell(tester, 69, 1)?.style.backgroundColor,
+          appThemeDefault.surfaceSunken,
+        );
+      });
+    });
+
+    test('leaves the margin blank when the row continues a turn', () async {
+      await testNocterm('no label', size: _size, (tester) async {
+        await tester.pumpComponent(_row());
+
+        expect(rows(tester)[0], '              one');
+      });
+    });
+
+    test('lights the spinner slot while the turn runs', () async {
+      await testNocterm('spinner slot', size: _size, (tester) async {
+        await tester.pumpComponent(
+          _row(speaker: Speaker.bestie, running: true),
+        );
+
+        expect(cell(tester, 4, 0)?.style.color, appThemeDefault.info.text);
+        expect(rows(tester)[0], endsWith('BESTIE  one'));
+
+        await tester.pumpComponent(_row(speaker: Speaker.bestie));
+        expect(cell(tester, 4, 0)?.style.color, isNull);
+      });
+    });
+
+    test(
+      'selected block: sunken fill, focus bar, and a chip on the label',
+      () async {
+        await testNocterm('selected block', size: _size, (tester) async {
+          await tester.pumpComponent(
+            _row(speaker: Speaker.bestie, highlight: RowHighlight.selected),
+          );
+
+          expect(rows(tester)[0], '      BESTIE  one');
+          final chip = cell(tester, 5, 0);
+          expect(chip?.style.backgroundColor, appThemeDefault.accent.solid);
+          expect(
+            cell(tester, 6, 0)?.style.color,
+            appThemeDefault.accent.onSolid,
+          );
+          expect(cell(tester, 6, 0)?.style.fontWeight, FontWeight.bold);
+          expect(
+            cell(tester, 12, 0)?.style.backgroundColor,
+            appThemeDefault.accent.solid,
+          );
+          expect(cell(tester, 12, 0)?.char, ' ');
+
+          final bar = cell(tester, 12, 1);
+          expect(bar?.char, TimelineRow.barGlyph);
+          expect(bar?.style.color, appThemeDefault.borderFocus);
+          expect(cell(tester, 12, 2)?.char, TimelineRow.barGlyph);
+
+          for (final x in [13, 14, 40, 69]) {
+            expect(
+              cell(tester, x, 1)?.style.backgroundColor,
+              appThemeDefault.surfaceSunken,
+              reason: 'column $x',
+            );
+          }
+          expect(
+            cell(tester, 14, 0)?.style.backgroundColor,
+            appThemeDefault.surfaceSunken,
+          );
+          expect(
+            cell(tester, 70, 1)?.style.backgroundColor,
+            isNot(appThemeDefault.surfaceSunken),
+          );
+          expect(
+            cell(tester, 11, 1)?.style.backgroundColor,
+            isNot(appThemeDefault.surfaceSunken),
+          );
+        });
+      },
+    );
+
+    test(
+      'a selected row that continues a turn has the bar from row 0',
+      () async {
+        await testNocterm('selected unlabelled', size: _size, (tester) async {
+          await tester.pumpComponent(_row(highlight: RowHighlight.selected));
+
+          expect(cell(tester, 12, 0)?.char, TimelineRow.barGlyph);
+          expect(cell(tester, 5, 0)?.style.backgroundColor, isNull);
+        });
+      },
+    );
+
+    test('a selected single row takes the selected fill', () async {
+      await testNocterm('selected line', size: _size, (tester) async {
+        await tester.pumpComponent(
+          _row(
+            highlight: RowHighlight.selected,
+            oneLine: true,
+            child: const Text('✓ Ran it'),
+          ),
+        );
+
+        expect(
+          cell(tester, 14, 0)?.style.backgroundColor,
+          appThemeDefault.surfaceSelected,
+        );
+        expect(cell(tester, 12, 0)?.char, TimelineRow.barGlyph);
+        expect(rows(tester)[1], 'below');
+      });
+    });
+
+    test('hover paints the hover fill and the subtle bar', () async {
+      await testNocterm('hovered', size: _size, (tester) async {
+        await tester.pumpComponent(
+          _row(speaker: Speaker.user, highlight: RowHighlight.hovered),
+        );
+
+        expect(
+          cell(tester, 14, 1)?.style.backgroundColor,
+          appThemeDefault.surfaceHover,
+        );
+        expect(
+          cell(tester, 12, 0)?.style.backgroundColor,
+          appThemeDefault.surfaceHover,
+        );
+        expect(cell(tester, 12, 0)?.char, ' ');
+        expect(cell(tester, 12, 1)?.char, TimelineRow.barGlyph);
+        expect(cell(tester, 12, 1)?.style.color, appThemeDefault.borderSubtle);
+        expect(cell(tester, 9, 0)?.style.backgroundColor, isNull);
+      });
+    });
+
+    test('rimmed without a frame keeps the rows and draws nothing', () async {
+      await testNocterm('rimmed', size: _size, (tester) async {
+        await tester.pumpComponent(_row(speaker: Speaker.user, rimmed: true));
+
+        expect(rows(tester)[0], '         YOU');
+        expect(rows(tester)[1], '              one');
+        expect(rows(tester)[4], '');
+        expect(rows(tester)[5], 'below');
+      });
+    });
+
+    test(
+      'framed: a heavy box in the frame color and a chip in the danger role',
+      () async {
+        await testNocterm('framed', size: _size, (tester) async {
+          await tester.pumpComponent(
+            _row(
+              speaker: Speaker.user,
+              highlight: RowHighlight.selected,
+              rimmed: true,
+              frame: appThemeDefault.danger.text,
+            ),
+          );
+
+          final corner = cell(tester, 12, 0);
+          expect(corner?.char, ' ');
+          expect(corner?.style.backgroundColor, appThemeDefault.danger.solid);
+          expect(cell(tester, 13, 0)?.char, '━');
+          expect(cell(tester, 13, 0)?.style.color, appThemeDefault.danger.text);
+          expect(cell(tester, 70, 0)?.char, '┓');
+          expect(cell(tester, 12, 1)?.char, '┃');
+          expect(cell(tester, 70, 1)?.char, '┃');
+          expect(cell(tester, 12, 4)?.char, '┗');
+          expect(
+            cell(tester, 9, 0)?.style.backgroundColor,
+            appThemeDefault.danger.solid,
+          );
+          expect(
+            cell(tester, 9, 0)?.style.color,
+            appThemeDefault.danger.onSolid,
+          );
+          expect(
+            cell(tester, 14, 1)?.style.backgroundColor,
+            appThemeDefault.surfaceSunken,
+          );
+          expect(rows(tester)[1], contains('┃ one'));
+        });
+      },
+    );
+
+    test('an unlabelled framed row keeps the corner', () async {
+      await testNocterm('framed unlabelled', size: _size, (tester) async {
+        await tester.pumpComponent(
+          _row(
+            highlight: RowHighlight.selected,
+            rimmed: true,
+            frame: appThemeDefault.danger.text,
+          ),
+        );
+
+        expect(cell(tester, 12, 0)?.char, '┏');
+        expect(cell(tester, 12, 0)?.style.color, appThemeDefault.danger.text);
+      });
+    });
+  });
+
+  group('TimelineRow run-in', () {
+    test('a block puts its label on a row of its own', () async {
+      await testNocterm('run-in block', size: _size, (tester) async {
+        await tester.pumpComponent(
+          _row(column: _runIn, speaker: Speaker.bestie),
+        );
+
+        expect(rows(tester)[0], '  BESTIE');
+        expect(rows(tester)[1], '  one');
+        expect(rows(tester)[4], 'below');
+      });
+    });
+
+    test('a single row runs in beside its label', () async {
+      await testNocterm('run-in line', size: _size, (tester) async {
+        await tester.pumpComponent(
+          _row(
+            column: _runIn,
+            speaker: Speaker.bestie,
+            running: true,
+            oneLine: true,
+            child: const Text('▸ Thought'),
+          ),
+        );
+
+        expect(rows(tester)[0], endsWith('BESTIE  ▸ Thought'));
+        expect(rows(tester)[0], startsWith(' '));
+        expect(cell(tester, 0, 0)?.style.color, appThemeDefault.info.text);
+        expect(cell(tester, 2, 0)?.char, 'B');
+        expect(rows(tester)[1], 'below');
+      });
+    });
+
+    test(
+      'selected: the bar sits in the first column and the chip after the slot',
+      () async {
+        await testNocterm('run-in selected', size: _size, (tester) async {
+          await tester.pumpComponent(
+            _row(
+              column: _runIn,
+              speaker: Speaker.user,
+              highlight: RowHighlight.selected,
+            ),
+          );
+
+          expect(cell(tester, 0, 0)?.char, TimelineRow.barGlyph);
+          expect(cell(tester, 0, 1)?.char, TimelineRow.barGlyph);
+          expect(
+            cell(tester, 1, 0)?.style.backgroundColor,
+            appThemeDefault.accent.solid,
+          );
+          expect(rows(tester)[0], '┃ YOU');
+          expect(
+            cell(tester, 43, 1)?.style.backgroundColor,
+            appThemeDefault.surfaceSunken,
+          );
+          expect(
+            cell(tester, 44, 1)?.style.backgroundColor,
+            isNot(appThemeDefault.surfaceSunken),
+          );
+        });
+      },
+    );
+
+    test('framed: the label is set into the top rule', () async {
+      await testNocterm('run-in framed', size: _size, (tester) async {
+        await tester.pumpComponent(
+          _row(
+            column: _runIn,
+            speaker: Speaker.user,
+            rimmed: true,
+            frame: appThemeDefault.danger.text,
+          ),
+        );
+
+        expect(rows(tester)[0], startsWith('┏ YOU ━'));
+        expect(rows(tester)[1], startsWith('┃ one'));
+        expect(cell(tester, 2, 0)?.style.color, appThemeDefault.chatUser);
+      });
+    });
+
+    test('an unlabelled block starts on row 0', () async {
+      await testNocterm('run-in continued', size: _size, (tester) async {
+        await tester.pumpComponent(_row(column: _runIn));
+
+        expect(rows(tester)[0], '  one');
+      });
+    });
+  });
+}

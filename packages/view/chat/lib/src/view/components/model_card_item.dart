@@ -1,6 +1,5 @@
 import 'package:bestie_chat_view/src/view/components/timeline_marker.dart';
 import 'package:bestie_ui/bestie_ui.dart';
-import 'package:bestie_ui/legacy.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
@@ -10,16 +9,10 @@ import 'package:nocterm/nocterm.dart';
 /// model reads as loading, with its progress when known.
 @view
 class ModelCardItem extends StatelessComponent {
-  const ModelCardItem({
-    required this.card,
-    required this.selected,
-    this.hovered = false,
-    super.key,
-  });
+  const ModelCardItem({required this.card, required this.selected, super.key});
 
   final ModelSnapshot card;
   final bool selected;
-  final bool hovered;
 
   @override
   Component build(BuildContext context) {
@@ -28,7 +21,6 @@ class ModelCardItem extends StatelessComponent {
 
     return TimelineMarker(
       selected: selected,
-      hovered: hovered,
       label: TextSpan(
         children: [
           TextSpan(
@@ -40,12 +32,12 @@ class ModelCardItem extends StatelessComponent {
           if (card.progress case final progress?)
             TextSpan(
               text: ' ${(progress * 100).round()}%',
-              style: TextStyle(color: theme.loading),
+              style: TextStyle(color: theme.accent.text),
             ),
           if (card.error case final error?)
             TextSpan(
               text: ' · $error',
-              style: TextStyle(color: theme.error),
+              style: TextStyle(color: theme.danger.text),
             ),
         ],
       ),
@@ -60,17 +52,17 @@ List<TextSpan> _lead(ModelSnapshot card, AppThemeData theme) =>
       ModelCardPhase.loading => [
         TextSpan(
           text: 'Loading ',
-          style: TextStyle(color: theme.loading),
+          style: TextStyle(color: theme.accent.text),
         ),
       ],
       ModelCardPhase.ready || ModelCardPhase.failed => [
         TextSpan(
           text: card.provider,
-          style: TextStyle(color: theme.primary),
+          style: TextStyle(color: theme.accent.text),
         ),
         TextSpan(
           text: ' ◆ ',
-          style: TextStyle(color: theme.muted),
+          style: TextStyle(color: theme.textMuted),
         ),
       ],
     };
@@ -82,12 +74,18 @@ final class _PhaseMark {
 
   factory _PhaseMark.of(ModelCardPhase phase, AppThemeData theme) =>
       switch (phase) {
-        ModelCardPhase.loading => _PhaseMark(glyph: '◑', color: theme.loading),
+        ModelCardPhase.loading => _PhaseMark(
+          glyph: '◑',
+          color: theme.accent.text,
+        ),
         ModelCardPhase.ready => _PhaseMark(
           glyph: '●',
           color: theme.success.text,
         ),
-        ModelCardPhase.failed => _PhaseMark(glyph: '✕', color: theme.error),
+        ModelCardPhase.failed => _PhaseMark(
+          glyph: '✕',
+          color: theme.danger.text,
+        ),
       };
 
   final String glyph;

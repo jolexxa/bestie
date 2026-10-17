@@ -3,9 +3,7 @@ import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
 /// Shared one-line layout for an activity stub (a reasoning run or tool call)
-/// in the chat list: a status glyph — or a spinner while [running] — followed
-/// by [label], wrapped in the selection gutter so it highlights like a message
-/// row and aligns to the same left margin.
+/// in the chat column.
 @view
 class ActivityStubRow extends StatelessComponent {
   const ActivityStubRow({
@@ -14,8 +12,6 @@ class ActivityStubRow extends StatelessComponent {
     required this.glyph,
     required this.label,
     this.secondLine,
-    this.selected = false,
-    this.hovered = false,
     super.key,
   });
 
@@ -29,19 +25,14 @@ class ActivityStubRow extends StatelessComponent {
 
   final Component label;
 
-  /// Optional line rendered under [label], indented within the same selection
-  /// tint — used for the live prefill progress bar on a running reasoning stub.
+  /// Optional line rendered under [label], indented to match.
   final Component? secondLine;
-
-  final bool selected;
-  final bool hovered;
 
   @override
   Component build(BuildContext context) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(width: 1),
         SizedBox(
           width: 1,
           child: running
@@ -50,16 +41,12 @@ class ActivityStubRow extends StatelessComponent {
         ),
         const SizedBox(width: 1),
         Expanded(
-          child: SelectionGutter(
-            selected: selected,
-            hovered: hovered,
-            child: secondLine == null
-                ? label
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [label, secondLine!],
-                  ),
-          ),
+          child: secondLine == null
+              ? label
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [label, secondLine!],
+                ),
         ),
       ],
     );

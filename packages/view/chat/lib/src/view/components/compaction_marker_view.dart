@@ -1,7 +1,6 @@
 import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
 import 'package:bestie_chat_view/src/view/components/timeline_marker.dart';
 import 'package:bestie_ui/bestie_ui.dart';
-import 'package:bestie_ui/legacy.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
@@ -15,13 +14,11 @@ class CompactionMarkerView extends StatelessComponent {
   const CompactionMarkerView(
     this.marker, {
     this.selected = false,
-    this.hovered = false,
     super.key,
   });
 
   final CompactionMarkerTimelineItem marker;
   final bool selected;
-  final bool hovered;
 
   @override
   Component build(BuildContext context) {
@@ -33,13 +30,12 @@ class CompactionMarkerView extends StatelessComponent {
     return TimelineMarker(
       label: TextSpan(text: '◆ $label ◆'),
       selected: selected,
-      hovered: hovered,
       body: fraction == null
           ? null
           : BlockProgressBar(
               fraction: fraction,
-              color: theme.loading,
-              track: theme.muted,
+              color: theme.progressIndicator,
+              track: theme.progressTrack,
             ),
     );
   }

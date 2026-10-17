@@ -1,6 +1,5 @@
 import 'package:bestie_chat_view/src/view/components/model_card_item.dart';
 import 'package:bestie_ui/bestie_ui.dart';
-import 'package:bestie_ui/legacy.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:test/test.dart';
@@ -75,7 +74,7 @@ void main() {
           lines[row].indexOf('OpenRouter'),
           row,
         );
-        expect(provider?.style.color, appThemeDefault.primary);
+        expect(provider?.style.color, appThemeDefault.accent.text);
       });
     });
 
@@ -93,7 +92,7 @@ void main() {
           lines[row].indexOf('Loading') - 2,
           row,
         );
-        expect(glyph?.style.color, appThemeDefault.loading);
+        expect(glyph?.style.color, appThemeDefault.accent.text);
       });
     });
 
@@ -117,7 +116,7 @@ void main() {
           tester.terminalState,
           containsText('✕ OpenRouter ◆ Model · Boom'),
         );
-        expect(_glyphCell(tester)?.style.color, appThemeDefault.error);
+        expect(_glyphCell(tester)?.style.color, appThemeDefault.danger.text);
 
         await tester.pumpComponent(
           _themed(const ModelCardItem(card: _failedSilently, selected: false)),
@@ -136,23 +135,9 @@ void main() {
         final row = lines.indexWhere((line) => line.contains('OpenRouter'));
         final column = lines[row].indexOf('OpenRouter');
         final provider = tester.terminalState.getCellAt(column, row);
-        expect(provider?.style.color, appThemeDefault.primary);
+        expect(provider?.style.color, appThemeDefault.accent.text);
         expect(provider?.style.fontWeight, FontWeight.bold);
         expect(_glyphCell(tester)?.style.color, appThemeDefault.success.text);
-      });
-    });
-
-    test('brightens the rules when hovered', () async {
-      await testNocterm('model card hovered', (tester) async {
-        await tester.pumpComponent(
-          _themed(
-            const ModelCardItem(card: _ready, selected: false, hovered: true),
-          ),
-        );
-        final lines = tester.terminalState.getText().split('\n');
-        final row = lines.indexWhere((line) => line.contains('OpenRouter'));
-        final rule = tester.terminalState.getCellAt(0, row);
-        expect(rule?.style.backgroundColor, appThemeDefault.muted);
       });
     });
   });

@@ -1,38 +1,18 @@
-import 'package:bestie_chat_view/src/view/components/message_item_layout.dart';
-import 'package:bestie_chat_view/src/view/details/item_details_mapping.dart';
 import 'package:bestie_ui/bestie_ui.dart';
-import 'package:bestie_ui/legacy.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:markdown_highlighted/markdown_highlighted.dart';
 import 'package:nocterm/nocterm.dart' hide MarkdownStyleSheet, MarkdownText;
 
-/// Renders a [MessageTimelineItem] in the main chat pane.
+/// The text of a [MessageTimelineItem], for the chat column.
 @view
 class MessageItem extends StatelessComponent {
-  const MessageItem({
-    required this.item,
-    this.selected = false,
-    this.hovered = false,
-    this.frame = MessageFrame.none,
-    super.key,
-  });
+  const MessageItem({required this.item, super.key});
 
   final MessageTimelineItem item;
 
-  final bool selected;
-  final bool hovered;
-
-  final MessageFrame frame;
-
   @override
   Component build(BuildContext context) {
-    final theme = AppTheme.of(context);
-
-    final senderColor = item.role == Role.user
-        ? theme.success.text
-        : theme.primary;
-
     final children = <Component>[];
 
     // Contiguous paragraph runs must rejoin verbatim before markdown
@@ -54,20 +34,12 @@ class MessageItem extends StatelessComponent {
     flushParagraph();
 
     if (children.isEmpty) {
-      children.add(_mutedRow('(no content)', theme));
+      children.add(_mutedRow('(no content)', AppTheme.of(context)));
     }
 
-    return MessageItemLayout(
-      senderLabel: senderLabelFor(item.role),
-      senderColor: senderColor,
-      showSpinner: item.running,
-      selected: selected,
-      hovered: hovered,
-      frame: frame,
-      content: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: children,
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: children,
     );
   }
 
@@ -83,7 +55,7 @@ class MessageItem extends StatelessComponent {
     return Row(
       children: [
         Expanded(
-          child: Text(text, style: TextStyle(color: theme.muted)),
+          child: Text(text, style: TextStyle(color: theme.textMuted)),
         ),
       ],
     );

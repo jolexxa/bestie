@@ -103,6 +103,32 @@ void main() {
       });
     });
 
+    test('keeps to one row with an ellipsis when squeezed', () async {
+      await testNocterm('reasoning squeezed', size: const Size(12, 2), (
+        tester,
+      ) async {
+        await tester.pumpComponent(
+          _themed(
+            ReasoningStubItemView(
+              ReasoningStubTimelineItem(
+                id: 'r1',
+                timestamp: _t0,
+                text: 'x',
+                stat: BlockStat(
+                  startedAt: _t0,
+                  endedAt: _t0.add(const Duration(milliseconds: 1200)),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final rows = tester.terminalState.getText().split('\n');
+        expect(rows[0], endsWith('…'));
+        expect(rows[1].trim(), '');
+      });
+    });
+
     test('shows no prefill bar without a fraction', () async {
       await testNocterm('reasoning no bar', (tester) async {
         await tester.pumpComponent(

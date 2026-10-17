@@ -4,6 +4,7 @@ import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
 import 'package:bestie_chat_view/src/state/chat_cubit.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/view/chat_page.dart';
+import 'package:bestie_chat_view/src/view/components/timeline_row.dart';
 import 'package:bestie_mascot_use_case/bestie_mascot_use_case.dart';
 import 'package:bestie_provider_use_case/bestie_provider_use_case.dart';
 import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
@@ -73,29 +74,64 @@ MessageTimelineItem _message(String id, Role role, String text) =>
     );
 
 /// A chat with one exchange, so the page has something to draw and select.
-final _conversation = ConversationIdle(
-  timelineItems: <TimelineItem>[
-    _message('m-1', Role.user, 'hi there'),
-    _message('m-2', Role.assistant, 'Hello! How can I help?'),
-  ],
-  conversationPhase: ConversationPhase.idle,
-);
+final _exchange = <TimelineItem>[
+  _message('m-1', Role.user, 'hi there'),
+  _message('m-2', Role.assistant, 'Hello! How can I help?'),
+];
+
+final _when = DateTime.utc(2026);
+
+/// A turn's worth of stubs before an answer: reasoning, then a tool call.
+final _stubbedTurn = <TimelineItem>[
+  _message('m-1', Role.user, 'hi there'),
+  ReasoningStubTimelineItem(
+    id: 'r-1',
+    timestamp: _when,
+    text: 'x',
+    stat: BlockStat(
+      startedAt: _when,
+      endedAt: _when.add(const Duration(milliseconds: 1200)),
+    ),
+  ),
+  ToolActivityTimelineItem(
+    id: 't-1',
+    timestamp: _when,
+    stat: BlockStat(startedAt: _when, endedAt: _when),
+    toolCall: const ToolCallDefault(id: 'tc-1', name: 'shell', arguments: {}),
+  ),
+  _message('m-2', Role.assistant, 'Hello! How can I help?'),
+];
+
+/// Two exchanges, so rewind has a choice to make.
+final _twoExchanges = <TimelineItem>[
+  ..._exchange,
+  _message('m-3', Role.user, 'second question'),
+  _message('m-4', Role.assistant, 'Second answer.'),
+];
 
 /// Everything the page reads from its surroundings, stubbed quiet.
 class _Page {
-  _Page({List<SubagentSummary> subagents = const []}) {
+  _Page({
+    List<SubagentSummary> subagents = const [],
+    List<TimelineItem>? timeline,
+    bool canRewind = false,
+  }) {
+    final conversation = ConversationIdle(
+      timelineItems: timeline ?? _exchange,
+      conversationPhase: ConversationPhase.idle,
+    );
     when(
       () => sandbox.readiness,
     ).thenAnswer((_) => _seeded(const SandboxReady()));
     when(
       () => sandbox.pendingWriteAccess,
     ).thenAnswer((_) => _seeded<WriteAccessRequest?>(null));
-    when(() => chat.conversationState).thenReturn(_conversation);
-    when(() => chat.viewedConversationState).thenReturn(_conversation);
+    when(() => chat.conversationState).thenReturn(conversation);
+    when(() => chat.viewedConversationState).thenReturn(conversation);
     when(() => chat.viewedSessionId).thenReturn(primaryAgentSessionId);
     when(() => chat.viewingSubagent).thenReturn(false);
     when(() => chat.canSubmit).thenReturn(true);
-    when(() => chat.canRewind).thenReturn(false);
+    when(() => chat.canRewind).thenReturn(canRewind);
     when(() => chat.failure).thenReturn(null);
     when(() => chat.stats).thenReturn(null);
     when(() => chat.subagents).thenReturn(subagents);
@@ -333,6 +369,87 @@ void main() {
         await _key(tester, LogicalKey.escape);
         expect(screenText(tester), contains('hi there'));
         expect(screenText(tester), isNot(contains('Source')));
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+  });
+
+  group('the chat column', () {
+    /// At 100 columns the labels hang: the measure is 72 and the content
+    /// starts at column 13, so labels end at column 11.
+    const contentLeft = 13;
+
+    test('hangs the labels right-aligned beside the content', () async {
+      await testNocterm('hanging labels', size: _single, (tester) async {
+        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await _settle();
+        await tester.pump();
+
+        final rows = screenText(tester).split('\n');
+        expect(rows[2], startsWith('${' ' * 8}YOU  hi there  '));
+        expect(rows[3].trim(), '│');
+        expect(rows[4], startsWith('${' ' * 5}BESTIE  Hello! How can I help?'));
+        final chip = tester.terminalState.getCellAt(4, 4);
+        expect(chip?.style.backgroundColor, appThemeDefault.accent.solid);
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('stacks the stubs of a turn and sets the answer apart', () async {
+      await page.dispose();
+      page = _Page(timeline: _stubbedTurn);
+      await testNocterm('stacked stubs', size: _single, (tester) async {
+        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await _settle();
+        await tester.pump();
+
+        final rows = screenText(tester).split('\n');
+        expect(rows[4], startsWith('${' ' * 5}BESTIE  '));
+        expect(rows[4], contains('Thought for'));
+        expect(rows[5], startsWith(' ' * contentLeft));
+        expect(rows[5].trimLeft(), isNot(startsWith('BESTIE')));
+        expect(rows[5], contains('shell'));
+        expect(rows[6].trim(), '│');
+        expect(
+          tester.terminalState.getCellAt(contentLeft, 7)?.char,
+          'H',
+        );
+        expect(
+          tester.terminalState.getCellAt(contentLeft - 2, 7)?.char,
+          TimelineRow.barGlyph,
+        );
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('rewinding boxes the picked message and rims the rest', () async {
+      await page.dispose();
+      page = _Page(timeline: _twoExchanges, canRewind: true);
+      await testNocterm('rewind box', size: _single, (tester) async {
+        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await _settle();
+        page.cubit.enterRewind();
+        await _settle();
+        await tester.pump();
+
+        final rows = screenText(tester).split('\n');
+        expect(rows[2], startsWith('${' ' * 8}YOU  '));
+        expect(rows[2].replaceAll(' ', ''), 'YOU│');
+        expect(rows[3], startsWith('${' ' * contentLeft}hi there'));
+        final picked = rows.indexWhere(
+          (row) => row.contains('second question'),
+        );
+        final top = picked - 1;
+        expect(rows[top], startsWith('${' ' * 8}YOU ━'));
+        final chip = tester.terminalState.getCellAt(contentLeft - 2, top);
+        expect(chip?.style.backgroundColor, appThemeDefault.danger.solid);
+        final rule = tester.terminalState.getCellAt(contentLeft - 1, top);
+        expect(rule?.style.color, appThemeDefault.danger.text);
+        expect(
+          rows[picked],
+          startsWith('${' ' * (contentLeft - 2)}┃ second question'),
+        );
+        expect(rows[picked + 1], startsWith('${' ' * (contentLeft - 2)}┗━'));
         await tester.pumpComponent(const SizedBox());
       });
     });

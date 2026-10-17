@@ -126,7 +126,7 @@ class AppThemeData {
 
   Color get progressIndicator => info.solid;
   Color get progressTrack => surfaceOverlay;
-  Color get scrollbarTrack => surfaceRaised;
+  Color get scrollbarTrack => borderSubtle;
   Color get scrollbarGrip => border;
 
   /// Text that stays readable through the scrim.

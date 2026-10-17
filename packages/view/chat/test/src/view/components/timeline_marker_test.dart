@@ -1,6 +1,5 @@
 import 'package:bestie_chat_view/src/view/components/timeline_marker.dart';
 import 'package:bestie_ui/bestie_ui.dart';
-import 'package:bestie_ui/legacy.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:test/test.dart';
 
@@ -28,7 +27,7 @@ final class _LabelPosition {
 
 void main() {
   group('TimelineMarker', () {
-    test('draws the label inset in outline rules, leaving its style', () async {
+    test('draws the label inset in subtle rules, leaving its style', () async {
       await testNocterm('timeline marker idle', (tester) async {
         await tester.pumpComponent(
           _themed(const TimelineMarker(label: _label, selected: false)),
@@ -39,26 +38,11 @@ void main() {
         expect(label?.style.color, isNot(appThemeDefault.warning.text));
         expect(label?.style.fontWeight, isNot(FontWeight.bold));
         final rule = tester.terminalState.getCellAt(0, at.row);
-        expect(rule?.style.backgroundColor, appThemeDefault.outline);
+        expect(rule?.style.backgroundColor, appThemeDefault.borderSubtle);
       });
     });
 
-    test('brightens the rules when hovered', () async {
-      await testNocterm('timeline marker hovered', (tester) async {
-        await tester.pumpComponent(
-          _themed(
-            const TimelineMarker(label: _label, selected: false, hovered: true),
-          ),
-        );
-        final at = _LabelPosition.of(tester);
-        final rule = tester.terminalState.getCellAt(0, at.row);
-        expect(rule?.style.backgroundColor, appThemeDefault.muted);
-        final label = tester.terminalState.getCellAt(at.column, at.row);
-        expect(label?.style.fontWeight, isNot(FontWeight.bold));
-      });
-    });
-
-    test('turns the rules primary and the label bold when selected', () async {
+    test('keeps the rules and makes the label bold when selected', () async {
       await testNocterm('timeline marker selected', (tester) async {
         await tester.pumpComponent(
           _themed(const TimelineMarker(label: _label, selected: true)),
@@ -68,7 +52,7 @@ void main() {
         expect(label?.style.color, isNot(appThemeDefault.warning.text));
         expect(label?.style.fontWeight, FontWeight.bold);
         final rule = tester.terminalState.getCellAt(0, at.row);
-        expect(rule?.style.backgroundColor, appThemeDefault.primary);
+        expect(rule?.style.backgroundColor, appThemeDefault.borderSubtle);
       });
     });
 

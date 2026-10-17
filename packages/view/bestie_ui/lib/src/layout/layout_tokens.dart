@@ -47,6 +47,9 @@ const int chipGap = 1;
 /// A hanging label to its content.
 const int labelGap = 2;
 
+/// The spinner glyph and the space after it, left of a speaker label.
+const int spinnerSlot = 2;
+
 /// Before a key hint that follows other content.
 const int hintGap = 2;
 

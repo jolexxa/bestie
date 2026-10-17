@@ -4,7 +4,6 @@ import 'package:bestie_chat_view/src/view/details/activity_badge.dart';
 import 'package:bestie_chat_view/src/view/details/detail_accent_theme.dart';
 import 'package:bestie_chat_view/src/view/details/item_details.dart';
 import 'package:bestie_ui/bestie_ui.dart';
-import 'package:bestie_ui/legacy.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
@@ -49,17 +48,9 @@ Component _labelRow(
 /// `Thought for 1.2s`.
 @view
 class ReasoningStubItemView extends StatelessComponent {
-  const ReasoningStubItemView(
-    this.item, {
-    this.selected = false,
-    this.hovered = false,
-    this.snippet,
-    super.key,
-  });
+  const ReasoningStubItemView(this.item, {this.snippet, super.key});
 
   final ReasoningStubTimelineItem item;
-  final bool selected;
-  final bool hovered;
 
   /// A one-line snippet of the latest reasoning block, shown beside `Thinking…`
   /// while the run is live.
@@ -81,15 +72,17 @@ class ReasoningStubItemView extends StatelessComponent {
       running: item.running,
       accent: color,
       glyph: glyph,
-      selected: selected,
-      hovered: hovered,
-      label: Text(text, style: TextStyle(color: color)),
+      label: _labelRow(
+        [LabelSpan(text, SpanRole.literal)],
+        accent: color,
+        muted: color,
+      ),
       secondLine: fraction == null
           ? null
           : BlockProgressBar(
               fraction: fraction,
-              color: theme.loading,
-              track: theme.muted,
+              color: theme.progressIndicator,
+              track: theme.progressTrack,
             ),
     );
   }
@@ -125,18 +118,10 @@ class ReasoningStubItemView extends StatelessComponent {
 /// identical to read as a list.
 @view
 class ActivityStubItemView extends StatelessComponent {
-  const ActivityStubItemView(
-    this.item, {
-    this.selected = false,
-    this.hovered = false,
-    super.key,
-  });
+  const ActivityStubItemView(this.item, {super.key});
 
   /// The row to draw. A kind that carries no label draws nothing.
   final TimelineItem item;
-
-  final bool selected;
-  final bool hovered;
 
   @override
   Component build(BuildContext context) {
@@ -148,9 +133,7 @@ class ActivityStubItemView extends StatelessComponent {
       running: label.running,
       accent: accent,
       glyph: glyph,
-      selected: selected,
-      hovered: hovered,
-      label: _labelRow(label.spans, accent: accent, muted: theme.muted),
+      label: _labelRow(label.spans, accent: accent, muted: theme.textMuted),
     );
   }
 }

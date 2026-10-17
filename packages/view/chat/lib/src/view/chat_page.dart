@@ -27,7 +27,6 @@ import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
 import 'package:bestie_shell_use_case/bestie_shell_use_case.dart';
 import 'package:bestie_tools_use_case/bestie_tools_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
-import 'package:bestie_ui/legacy.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
@@ -535,115 +534,111 @@ class _ChatPageState extends State<ChatPage> {
     ];
   }
 
-  Component _buildChatList(ChatState state) {
+  Component _buildChatList(ChatState state, {required WidthClass widthClass}) {
     final timeline = state.timelineItems;
     final selectedIndex = state.effectiveSelectedIndex;
     final itemCount = timeline.isEmpty ? 1 : timeline.length;
+    final theme = AppTheme.of(context);
 
-    return ScrollableListShell(
-      controller: _scrollController,
-      itemCount: itemCount,
-      cacheExtent: 20,
-      enableSelection: true,
-      onSelectionCompleted: (text) =>
-          RepositoryProvider.of<OSPlatformRepository>(
-            context,
-          ).copyToClipboard(text),
-      itemBuilder: (context, index) {
-        if (timeline.isEmpty) {
-          return const Center(child: Text('No messages yet.'));
-        }
-        final item = timeline[index];
-        final isSelected = index == selectedIndex;
-        final isUserMessage =
-            item is MessageTimelineItem && item.role == Role.user;
-        // Rewinding is a choice among the user's own messages: only those
-        // answer to the mouse, the one under the pointer is boxed quietly,
-        // and the chosen one is boxed in the alert color.
-        final pickable = state.rewinding && isUserMessage;
-        final clickable = !state.rewinding || isUserMessage;
-        MessageFrame frameFor({required bool hovered}) {
-          if (!pickable) return MessageFrame.none;
-          if (isSelected) return MessageFrame.alert;
-          return hovered ? MessageFrame.subtle : MessageFrame.none;
-        }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final column = chatColumn(
+          width:
+              constraints.maxWidth.toInt() -
+              scrollbarWidth -
+              ScrollableShell.railInset,
+          sidePadding: widthClass.sidePadding,
+          labelWidth: Speaker.labelWidth,
+        );
+        return ScrollableListShell(
+          controller: _scrollController,
+          itemCount: itemCount,
+          cacheExtent: 20,
+          enableSelection: true,
+          onSelectionCompleted: (text) =>
+              RepositoryProvider.of<OSPlatformRepository>(
+                context,
+              ).copyToClipboard(text),
+          itemBuilder: (context, index) {
+            if (timeline.isEmpty) {
+              return const Center(child: Text('No messages yet.'));
+            }
+            final item = timeline[index];
+            final isSelected = index == selectedIndex;
+            final isUserMessage =
+                item is MessageTimelineItem && item.role == Role.user;
+            // Rewinding is a choice among the user's own messages: only
+            // those answer to the mouse, every one reserves the rows a box
+            // takes, and the chosen one is boxed in the alert color.
+            final pickable = state.rewinding && isUserMessage;
+            final clickable = !state.rewinding || isUserMessage;
 
-        final row = Hoverable(
-          onTap: clickable ? () => _chatCubit.selectTimelineItem(index) : null,
-          builder: (context, {required hovered}) => switch (item) {
-            CompactionMarkerTimelineItem() => CompactionMarkerView(
-              item,
-              selected: isSelected,
-              hovered: hovered,
-            ),
-            BackgroundJobTimelineItem(:final id) ||
-            JobReportTimelineItem(:final id) ||
-            ToolActivityTimelineItem(:final id) => ActivityStubItemView(
-              item,
-              key: ValueKey(id),
-              selected: isSelected,
-              hovered: hovered,
-            ),
-            ModelCardTimelineItem(:final id, :final card) => ModelCardItem(
-              key: ValueKey(id),
-              card: card,
-              selected: isSelected,
-              hovered: hovered,
-            ),
-            NoticeTimelineItem(:final id, :final text) => MessageItemLayout(
-              key: ValueKey(id),
-              senderLabel: 'System',
-              senderColor: AppTheme.of(context).highVisibility,
-              selected: isSelected,
-              hovered: hovered,
-              content: MarkdownView(text),
-            ),
-            ReasoningStubTimelineItem() => ReasoningStubItemView(
-              item,
-              key: ValueKey(item.id),
-              selected: isSelected,
-              hovered: hovered,
-              snippet: item.running ? state.reasoningSnippet : null,
-            ),
-            ToolCallDraftTimelineItem(:final id) => ToolCallDraftItemView(
-              item,
-              key: ValueKey(id),
-              selected: isSelected,
-              hovered: hovered,
-            ),
-            MessageTimelineItem() => MessageItem(
-              key: ValueKey(item.id),
-              item: item,
-              selected: isSelected,
-              hovered: hovered,
-              frame: frameFor(hovered: hovered),
-            ),
+            final row = Hoverable(
+              onTap: clickable
+                  ? () => _chatCubit.selectTimelineItem(index)
+                  : null,
+              builder: (context, {required hovered}) => TimelineRow(
+                column: column,
+                speaker: timeline.turnStartAt(index),
+                running: timeline.turnRunningAt(index),
+                highlight: isSelected
+                    ? RowHighlight.selected
+                    : hovered
+                    ? RowHighlight.hovered
+                    : RowHighlight.none,
+                oneLine: item.oneLine,
+                rimmed: pickable,
+                frame: pickable && isSelected ? theme.danger.text : null,
+                child: _buildItem(item, state, selected: isSelected),
+              ),
+            );
+            if (!timeline.gapAbove(index)) return row;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [const SizedBox(height: 1), row],
+            );
           },
         );
-        // Give the answer a gap so it doesn't butt against the stub above it.
-        if (_answerFollowsActivity(timeline, index)) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [const SizedBox(height: 1), row],
-          );
-        }
-        return row;
       },
     );
   }
 
-  /// True when [index] is an assistant answer row sitting directly beneath a
-  /// one-line stub.
-  bool _answerFollowsActivity(List<TimelineItem> timeline, int index) {
-    if (index == 0) return false;
-    final item = timeline[index];
-    if (item is! MessageTimelineItem || item.role != Role.assistant) {
-      return false;
-    }
-    final previous = timeline[index - 1];
-    return previous is ActivityStubTimelineItem ||
-        previous is JobReportTimelineItem;
-  }
+  /// The content of a timeline row; the row around it paints the rest.
+  Component _buildItem(
+    TimelineItem item,
+    ChatState state, {
+    required bool selected,
+  }) => switch (item) {
+    CompactionMarkerTimelineItem() => CompactionMarkerView(
+      item,
+      selected: selected,
+    ),
+    BackgroundJobTimelineItem(:final id) ||
+    JobReportTimelineItem(:final id) ||
+    ToolActivityTimelineItem(:final id) => ActivityStubItemView(
+      item,
+      key: ValueKey(id),
+    ),
+    ModelCardTimelineItem(:final id, :final card) => ModelCardItem(
+      key: ValueKey(id),
+      card: card,
+      selected: selected,
+    ),
+    NoticeTimelineItem(:final id, :final text) => MarkdownView(
+      text,
+      key: ValueKey(id),
+    ),
+    ReasoningStubTimelineItem() => ReasoningStubItemView(
+      item,
+      key: ValueKey(item.id),
+      snippet: item.running ? state.reasoningSnippet : null,
+    ),
+    ToolCallDraftTimelineItem(:final id) => ToolCallDraftItemView(
+      item,
+      key: ValueKey(id),
+    ),
+    MessageTimelineItem() => MessageItem(key: ValueKey(item.id), item: item),
+  };
 
   /// Row 0 of the page: the brand, the workspace's tabs or the view switcher,
   /// and the config gear.
@@ -700,23 +695,16 @@ class _ChatPageState extends State<ChatPage> {
     required bool split,
     required WidthClass widthClass,
   }) {
-    final sidePadding = widthClass.sidePadding.toDouble();
     final workspacePane = Padding(
       padding: EdgeInsets.symmetric(horizontal: insetPadding.toDouble()),
       child: _workspacePane,
     );
     if (!split) {
       if (workspace.open) return workspacePane;
-      return Padding(
-        padding: EdgeInsets.symmetric(horizontal: sidePadding),
-        child: _buildChatList(state),
-      );
+      return _buildChatList(state, widthClass: widthClass);
     }
     return SplitPane(
-      left: Padding(
-        padding: EdgeInsets.only(left: sidePadding),
-        child: _buildChatList(state),
-      ),
+      left: _buildChatList(state, widthClass: widthClass),
       right: workspacePane,
       fraction: _splitFraction,
       collapsed: !workspace.open,
@@ -762,7 +750,7 @@ class _ChatPageState extends State<ChatPage> {
         (rows.extentOf(ScreenPart.zone) ?? 0);
     final actions = _buildActions(state, workspace, split: split);
     return Container(
-      color: theme.background,
+      color: theme.surfaceBase,
       child: InputActions(
         actions: actions,
         child: SelectionInputHost(
@@ -776,7 +764,7 @@ class _ChatPageState extends State<ChatPage> {
                 return InputActions.dispatch(ctx, event);
               },
               child: Container(
-                color: theme.background,
+                color: theme.surfaceBase,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [

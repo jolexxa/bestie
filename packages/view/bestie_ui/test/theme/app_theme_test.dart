@@ -58,7 +58,7 @@ void main() {
       expect(theme.diffGutter, theme.textFaint);
       expect(theme.progressIndicator, theme.info.solid);
       expect(theme.progressTrack, theme.surfaceOverlay);
-      expect(theme.scrollbarTrack, theme.surfaceRaised);
+      expect(theme.scrollbarTrack, theme.borderSubtle);
       expect(theme.scrollbarGrip, theme.border);
       expect(theme.scrimText, theme.borderSubtle);
       expect(theme.cursorBackground, theme.text);
