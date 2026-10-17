@@ -2,6 +2,8 @@ import 'package:bestie_ui/bestie_ui.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:test/test.dart';
 
+import 'split_pane_harness.dart';
+
 const int _minPaneWidth = 20;
 
 const int _terminalWidth = 80;
@@ -10,27 +12,21 @@ const int _terminalHeight = 12;
 /// Where the divider starts out: two thirds of the terminal, rounded.
 final int _defaultBoundary = (_terminalWidth * 2 / 3).round();
 
-Component _themed(Component child) => AppTheme(
-  data: appThemeDefault,
-  child: TuiTheme(data: appThemeDefault.tui, child: child),
-);
-
 /// The chat page's shape: a scrollable list of wrapping text rows on the
 /// left of a [SplitPane]. Each row is one line in the wide pane and wraps
 /// to more as the pane narrows, so dragging the divider reflows the list.
-Component _chatShaped(ScrollController controller) => _themed(
-  SplitPane(
-    minLeftWidth: _minPaneWidth,
-    minRightWidth: _minPaneWidth,
-    left: ScrollableListShell(
-      controller: controller,
-      itemCount: 30,
-      enableSelection: true,
-      itemBuilder: (context, index) =>
-          Text('m$index ${'x' * 40}', style: const TextStyle()),
-    ),
-    right: const SizedBox.expand(child: Text('details')),
+Component _chatShaped(ScrollController controller) => SplitHarness(
+  fraction: 2 / 3,
+  minLeftWidth: _minPaneWidth,
+  minRightWidth: _minPaneWidth,
+  left: ScrollableListShell(
+    controller: controller,
+    itemCount: 30,
+    enableSelection: true,
+    itemBuilder: (context, index) =>
+        Text('m$index ${'x' * 40}', style: const TextStyle()),
   ),
+  right: const SizedBox.expand(child: Text('details')),
 );
 
 String _topLine(NoctermTester tester) =>
@@ -94,37 +90,35 @@ final String _wall = List.generate(120, (index) {
 
 /// One giant unstructured item trailed by short filler rows, the details
 /// pane's web-fetch shape.
-Component _wallMessage(ScrollController controller) => _themed(
-  SplitPane(
-    minLeftWidth: _minPaneWidth,
-    minRightWidth: _minPaneWidth,
-    left: ScrollableListShell(
-      controller: controller,
-      itemCount: 16,
-      enableSelection: true,
-      itemBuilder: (context, index) => index == 0
-          ? Text(_wall, style: const TextStyle())
-          : Text('m$index', style: const TextStyle()),
-    ),
-    right: const SizedBox.expand(child: Text('details')),
+Component _wallMessage(ScrollController controller) => SplitHarness(
+  fraction: 2 / 3,
+  minLeftWidth: _minPaneWidth,
+  minRightWidth: _minPaneWidth,
+  left: ScrollableListShell(
+    controller: controller,
+    itemCount: 16,
+    enableSelection: true,
+    itemBuilder: (context, index) => index == 0
+        ? Text(_wall, style: const TextStyle())
+        : Text('m$index', style: const TextStyle()),
   ),
+  right: const SizedBox.expand(child: Text('details')),
 );
 
 /// One long wrapping message trailed by short filler rows.
-Component _tallMessage(ScrollController controller) => _themed(
-  SplitPane(
-    minLeftWidth: _minPaneWidth,
-    minRightWidth: _minPaneWidth,
-    left: ScrollableListShell(
-      controller: controller,
-      itemCount: 16,
-      enableSelection: true,
-      itemBuilder: (context, index) => index == 0
-          ? Text(_prose, style: const TextStyle())
-          : Text('m$index', style: const TextStyle()),
-    ),
-    right: const SizedBox.expand(child: Text('details')),
+Component _tallMessage(ScrollController controller) => SplitHarness(
+  fraction: 2 / 3,
+  minLeftWidth: _minPaneWidth,
+  minRightWidth: _minPaneWidth,
+  left: ScrollableListShell(
+    controller: controller,
+    itemCount: 16,
+    enableSelection: true,
+    itemBuilder: (context, index) => index == 0
+        ? Text(_prose, style: const TextStyle())
+        : Text('m$index', style: const TextStyle()),
   ),
+  right: const SizedBox.expand(child: Text('details')),
 );
 
 /// The word index leading terminal row [y], or -1 when the row is not prose.

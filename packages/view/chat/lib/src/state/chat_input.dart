@@ -38,12 +38,6 @@ final class Clear extends ChatInput {
   const Clear();
 }
 
-/// Cycle to the next reasoning mode.
-@model
-final class CycleReasoning extends ChatInput {
-  const CycleReasoning();
-}
-
 /// A bare Escape reached the chat with no turn to stop. Two in quick
 /// succession enter rewind.
 @model
@@ -182,14 +176,6 @@ final class SourceChanged extends ChatInput {
 @model
 final class ToggleModelView extends ChatInput {
   const ToggleModelView();
-}
-
-/// A fresh model took over, starting the chat in [mode].
-@model
-final class ReasoningReset extends ChatInput {
-  const ReasoningReset(this.mode);
-
-  final String mode;
 }
 
 /// The hosted provider's status changed.

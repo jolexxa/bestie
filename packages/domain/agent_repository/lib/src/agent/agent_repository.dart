@@ -135,22 +135,10 @@ class AgentRepository implements ToolRequester {
   AgentSession? sessionFor(AgentSessionId id) =>
       id == primaryAgentSessionId ? _primarySession : _subagents[id]?.session;
 
-  /// Accepts word that a call's work carried on past its answer, stamping it
-  /// with the label its tool gives work in progress.
+  /// Accepts word that a call's work carried on past its answer.
   @override
-  void noteBackgrounded(JobBackgrounded job) {
-    final session = sessionFor(job.agentId);
-    if (session == null) return;
-    final definitions = job.agentId == primaryAgentSessionId
-        ? _toolDefinitions
-        : _subagentToolDefinitions;
-    session.noteBackgrounded(
-      JobInBackground.fromJobBackgrounded(
-        job,
-        definition: definitions.definitionFor(job.toolName),
-      ),
-    );
-  }
+  void noteRunningInBackground(JobRunningInBackground job) =>
+      sessionFor(job.agentId)?.noteRunningInBackground(job);
 
   /// Accepts a settled background report from the tool system, stamping it
   /// with the label its tool gives a settled job.

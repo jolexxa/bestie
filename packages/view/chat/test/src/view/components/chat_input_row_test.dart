@@ -14,6 +14,7 @@ import 'package:provider_repository/provider_repository.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:test/test.dart';
+import 'package:tool_protocol/tool_protocol.dart';
 
 class _MockChatUseCase extends Mock implements ChatUseCase {}
 
@@ -59,9 +60,14 @@ ChatLogic _logic() {
     () => useCase.conversationReplacements,
   ).thenAnswer((_) => const Stream.empty());
   when(() => useCase.rewindRequests).thenAnswer((_) => const Stream.empty());
-  when(() => useCase.reasoningResets).thenAnswer((_) => const Stream.empty());
+  when(() => useCase.reasoningMode).thenAnswer((_) => _seeded('auto'));
   when(() => useCase.modelView).thenAnswer((_) => _seeded(false));
   when(() => tools.activeJobs).thenAnswer((_) => _seeded(0));
+  when(
+    () => tools.backgroundJobs,
+  ).thenAnswer(
+    (_) => _seeded(const <AgentSessionId, List<JobRunningInBackground>>{}),
+  );
   return ChatLogic(
     useCase: useCase,
     providerUseCase: provider,
@@ -125,6 +131,7 @@ void main() {
           mode: AppMode.chat,
           overlayOpen: false,
           switchToMode: (_) {},
+          toggleConfig: () {},
         ),
         child: InputActions(
           actions: [

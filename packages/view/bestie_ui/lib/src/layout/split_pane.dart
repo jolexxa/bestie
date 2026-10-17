@@ -1,29 +1,24 @@
 import 'dart:math' as math;
 
-import 'package:bestie_ui/legacy.dart';
-import 'package:bestie_ui/src/input/hoverable.dart';
 import 'package:bestie_ui/src/layout/layout_tokens.dart';
 import 'package:bestie_ui/src/layout/pane_resize_handle.dart';
-import 'package:bestie_ui/src/theme/app_theme.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
-/// Split the panes started life with.
-const double _defaultFraction = 2 / 3;
-
-const String _panesOpen = '─►';
-const String _panesClosed = '◄─';
-
 /// Two panes side by side, the boundary draggable via the left pane's
-/// right-most column, and the right pane collapsible from a toggle floating
-/// over the left pane's top-right corner.
+/// right-most column. The owner holds the split as a [fraction] of the
+/// width, so it keeps its proportions when the terminal is resized, and
+/// hides the right pane with [collapsed].
 ///
 /// Requires a bounded width.
 @view
-class SplitPane extends StatefulComponent {
+class SplitPane extends StatelessComponent {
   const SplitPane({
     required this.left,
     required this.right,
+    required this.fraction,
+    required this.collapsed,
+    required this.onResize,
     this.minLeftWidth = chatMin,
     this.minRightWidth = workspaceMin,
     super.key,
@@ -32,91 +27,68 @@ class SplitPane extends StatefulComponent {
   final Component left;
   final Component right;
 
+  /// The left pane's share of the width, or null for the chat-first default.
+  final double? fraction;
+
+  final bool collapsed;
+
+  /// Called with the new share as the boundary is dragged.
+  final void Function(double fraction) onResize;
+
   /// Columns the left pane keeps however far the boundary is dragged.
   final int minLeftWidth;
 
   /// Columns the right pane keeps however far the boundary is dragged.
   final int minRightWidth;
 
-  @override
-  State<SplitPane> createState() => _SplitPaneState();
-}
-
-class _SplitPaneState extends State<SplitPane> {
-  /// Held as a fraction rather than a width so the split keeps its proportions
-  /// when the terminal is resized.
-  double _fraction = _defaultFraction;
-
-  bool _collapsed = false;
-
-  int _clampLeftWidth(int width, int total) {
-    final maxLeft = total - component.minRightWidth;
-    if (maxLeft < component.minLeftWidth) return (total / 2).round();
-    return width.clamp(component.minLeftWidth, maxLeft);
-  }
-
-  Component _withToggle(Component left) {
-    return Stack(
-      children: [
-        left,
-        Positioned(
-          top: 0,
-          right: 1,
-          child: _CollapseToggle(
-            collapsed: _collapsed,
-            onToggle: () => setState(() => _collapsed = !_collapsed),
-          ),
-        ),
-      ],
-    );
+  /// Columns the left pane takes, handle included, of [total] at [fraction].
+  static int leftWidth({
+    required int total,
+    required double? fraction,
+    int minLeft = chatMin,
+    int minRight = workspaceMin,
+  }) {
+    final maxLeft = total - minRight;
+    if (maxLeft < minLeft) return (total / 2).round();
+    final wanted = fraction == null
+        ? total - workspaceWidth(total)
+        : (fraction * total).round();
+    return wanted.clamp(minLeft, maxLeft);
   }
 
   @override
-  Component build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final total = math.max(1, constraints.maxWidth.floor());
-        final leftWidth = _collapsed
-            ? total
-            : _clampLeftWidth((_fraction * total).round(), total);
-        return Row(
-          children: [
-            SizedBox(
-              width: leftWidth.toDouble(),
-              child: PaneResizeHandle(
-                enabled: !_collapsed,
-                onResize: (width) => setState(() {
-                  _fraction = _clampLeftWidth(width, total) / total;
-                }),
-                child: _withToggle(component.left),
+  Component build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final total = math.max(1, constraints.maxWidth.floor());
+      final width = collapsed
+          ? total
+          : leftWidth(
+              total: total,
+              fraction: fraction,
+              minLeft: minLeftWidth,
+              minRight: minRightWidth,
+            );
+      return Row(
+        children: [
+          SizedBox(
+            width: width.toDouble(),
+            child: PaneResizeHandle(
+              enabled: !collapsed,
+              onResize: (dragged) => onResize(
+                leftWidth(
+                      total: total,
+                      fraction: dragged / total,
+                      minLeft: minLeftWidth,
+                      minRight: minRightWidth,
+                    ) /
+                    total,
               ),
+              child: left,
             ),
-            if (!_collapsed) Expanded(child: component.right),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _CollapseToggle extends StatelessComponent {
-  const _CollapseToggle({required this.collapsed, required this.onToggle});
-
-  final bool collapsed;
-  final VoidCallback onToggle;
-
-  @override
-  Component build(BuildContext context) {
-    final appTheme = AppTheme.of(context);
-    return Hoverable(
-      onTap: onToggle,
-      builder: (context, {required hovered}) => Text(
-        collapsed ? _panesClosed : _panesOpen,
-        style: TextStyle(
-          color: hovered ? appTheme.primary : appTheme.muted,
-          backgroundColor: hovered ? appTheme.hover : appTheme.background,
-        ),
-      ),
-    );
-  }
+          ),
+          if (!collapsed) Expanded(child: right),
+        ],
+      );
+    },
+  );
 }

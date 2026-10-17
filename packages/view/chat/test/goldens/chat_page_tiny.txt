@@ -1,0 +1,12 @@
+                                     │
+       Bestie                        ┃
+       Hello! How can I help?        ┃
+                                     ┃
+────────────────────────────────────────
+  > Type a message...
+
+
+
+
+
+

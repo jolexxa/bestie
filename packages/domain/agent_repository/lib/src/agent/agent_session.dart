@@ -518,7 +518,7 @@ class AgentSession {
     if (!turn.cancelled.isCompleted) turn.cancelled.complete();
     for (final job in turn.jobs) {
       _journal.append(
-        JobBackgroundedEntry(
+        JobRunningInBackgroundEntry(
           id: job.callId,
           timestamp: DateTime.now(),
           job: job,
@@ -563,7 +563,7 @@ class AgentSession {
           _appendCompaction(turn.compactions[index]);
         case _JobSlot(:final job):
           _journal.append(
-            JobBackgroundedEntry(
+            JobRunningInBackgroundEntry(
               id: job.callId,
               timestamp: DateTime.now(),
               job: job,
@@ -605,14 +605,14 @@ class AgentSession {
 
   /// Appends the UI-only row for a call whose work carried on past it, or
   /// holds it until the turn it belongs to ends.
-  void noteBackgrounded(JobInBackground job) {
+  void noteRunningInBackground(JobRunningInBackground job) {
     if (_phase case _InTurn(:final turn)) {
       turn.jobs.add(job);
       emitState();
       return;
     }
     _journal.append(
-      JobBackgroundedEntry(
+      JobRunningInBackgroundEntry(
         id: job.callId,
         timestamp: DateTime.now(),
         job: job,
@@ -665,9 +665,9 @@ class AgentSession {
   }
 
   /// Removes from [pending] every job whose call [entry] answers, in order.
-  List<JobInBackground> _takeJobsAnsweredBy(
+  List<JobRunningInBackground> _takeJobsAnsweredBy(
     TranscriptEntry entry,
-    List<JobInBackground> pending,
+    List<JobRunningInBackground> pending,
   ) {
     final answered = {
       for (final block in entry.blocks)
@@ -724,12 +724,14 @@ class AgentSession {
     ];
   }
 
-  JobBackgroundedEntry _liveJobEntry(JobInBackground job, DateTime timestamp) =>
-      JobBackgroundedEntry(
-        id: job.callId,
-        timestamp: timestamp,
-        job: job,
-      );
+  JobRunningInBackgroundEntry _liveJobEntry(
+    JobRunningInBackground job,
+    DateTime timestamp,
+  ) => JobRunningInBackgroundEntry(
+    id: job.callId,
+    timestamp: timestamp,
+    job: job,
+  );
 
   CompactionEntry _liveCompactionEntry(
     _CompactionRecord record,
@@ -861,7 +863,7 @@ final class _OpenTurn {
   final compactions = <_CompactionRecord>[];
 
   /// Jobs backgrounded while the turn is open, held until it ends.
-  final jobs = <JobInBackground>[];
+  final jobs = <JobRunningInBackground>[];
 }
 
 /// What a session holds while an agent is attached to it.
@@ -916,7 +918,7 @@ final class _CompactionSlot extends _TurnSlot {
 final class _JobSlot extends _TurnSlot {
   const _JobSlot(this.job);
 
-  final JobInBackground job;
+  final JobRunningInBackground job;
 }
 
 /// One completed compaction pass this turn: its rolling summary and the

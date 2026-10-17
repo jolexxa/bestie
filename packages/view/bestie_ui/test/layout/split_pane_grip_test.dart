@@ -2,6 +2,8 @@ import 'package:bestie_ui/bestie_ui.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:test/test.dart';
 
+import 'split_pane_harness.dart';
+
 const int _terminalWidth = 80;
 const int _terminalHeight = 24;
 const int _minPaneWidth = 20;
@@ -16,26 +18,20 @@ const int _centerRow = _terminalHeight ~/ 2;
 // cells of grip travel. At offset 0 the grip covers rows 0-9.
 const int _offGripRow = 15;
 
-Component _themed(Component child) => AppTheme(
-  data: appThemeDefault,
-  child: TuiTheme(data: appThemeDefault.tui, child: child),
-);
-
-Component _split(ScrollController controller) => _themed(
-  SplitPane(
-    minLeftWidth: _minPaneWidth,
-    minRightWidth: _minPaneWidth,
-    left: AppScrollbar(
+Component _split(ScrollController controller) => SplitHarness(
+  fraction: 2 / 3,
+  minLeftWidth: _minPaneWidth,
+  minRightWidth: _minPaneWidth,
+  left: AppScrollbar(
+    controller: controller,
+    thumbVisibility: true,
+    child: ListView.builder(
       controller: controller,
-      thumbVisibility: true,
-      child: ListView.builder(
-        controller: controller,
-        itemCount: 60,
-        itemBuilder: (context, index) => Text('row $index'),
-      ),
+      itemCount: 60,
+      itemBuilder: (context, index) => Text('row $index'),
     ),
-    right: const SizedBox.expand(child: Text('R')),
   ),
+  right: const SizedBox.expand(child: Text('R')),
 );
 
 int _boundaryOf(NoctermTester tester) =>

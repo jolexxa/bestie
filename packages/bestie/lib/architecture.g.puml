@@ -6,8 +6,8 @@ package "bestie" {
     class AgentJournal << repository >>
     AgentRepository +-- AgentJournal
   }
-  class AppShellUseCase << useCase >>
   class AppTerminalEnvironmentUseCase << useCase >>
+  class AppUseCase << useCase >>
   class ArxivSearchClient << dataSource >>
   class ArxivTools << repository >>
   package "BuiltInServerClient" as _BuiltInServerClient {
@@ -315,8 +315,8 @@ package "bestie" {
   QuantPane --> LocalModelsOperations
   RepoResolver --> HubClient
   RepoSearcher --> HubClient
-  RouterCubit --> AppShellUseCase
-  RouterLogic --> AppShellUseCase
+  RouterCubit --> AppUseCase
+  RouterLogic --> AppUseCase
   SandboxRepository --> SandboxReadinessLogic
   SandboxRepositoryForWindows --> SandboxGrantStore
   SandboxUseCase --> ConfigRepository
@@ -347,9 +347,11 @@ package "bestie" {
   ShellWorkspace --> ShellWorkspaceCubit
   ShellWorkspaceCubit --> ShellWorkspaceLogic
   ShellWorkspaceLogic --> ShellUseCase
+  StatusBarCubit --> AppUseCase
   StatusBarCubit --> ChatUseCase
   StatusBarCubit --> ProviderUseCase
   StatusBarCubit --> SandboxUseCase
+  StatusBarLogic --> AppUseCase
   StatusBarLogic --> ChatUseCase
   StatusBarLogic --> ProviderUseCase
   StatusBarLogic --> SandboxUseCase

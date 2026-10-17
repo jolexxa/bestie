@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
 import 'package:bestie_palette_view/bestie_palette_view.dart';
 import 'package:bestie_palette_view/src/view/pane_parts.dart';
@@ -39,13 +40,13 @@ Future<void> openPane(
   required List<Command> commands,
   VoidCallback? onCloseRequested,
 }) async {
-  final open = StreamController<bool>.broadcast();
+  final open = StreamController<AppOverlay>.broadcast();
   addTearDown(open.close);
   await tester.pumpComponent(
     RepositoryProvider<CommandsUseCase>.value(
       value: catalogOf(commands),
       child: PaletteComponent(
-        paletteOpenChanges: open.stream,
+        overlayChanges: open.stream,
         onCloseRequested: onCloseRequested ?? () {},
         child: TuiTheme(
           data: _theme.tui,
@@ -54,7 +55,7 @@ Future<void> openPane(
       ),
     ),
   );
-  open.add(true);
+  open.add(AppOverlay.palette);
   await tester.settle();
   await tester.sendEnter();
   await tester.settle();

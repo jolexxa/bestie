@@ -1,7 +1,8 @@
 import 'package:bestie_ui/bestie_ui.dart';
-import 'package:bestie_ui/legacy.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:test/test.dart';
+
+import 'split_pane_harness.dart';
 
 const int _terminalWidth = 80;
 
@@ -12,49 +13,34 @@ const double _defaultFraction = 2 / 3;
 const int _minPaneWidth = 20;
 
 const int _wideRightMinimum = 26;
-const String _panesOpen = '\u2500\u25ba';
-const String _panesClosed = '\u25c4\u2500';
 
 final int _defaultBoundary = (_terminalWidth * _defaultFraction).round();
 final int _narrowBoundary = (_narrowWidth / 2).round();
 
-int _toggleColumnFor(int boundary) => boundary - 3;
-
-Component _themed(Component child) => AppTheme(
-  data: appThemeDefault,
-  child: TuiTheme(data: appThemeDefault.tui, child: child),
+Component _split({Collapsed? collapsed}) => SplitHarness(
+  left: const SizedBox.expand(child: Text('L')),
+  right: const SizedBox.expand(child: Text('R')),
+  fraction: _defaultFraction,
+  collapsed: collapsed,
+  minLeftWidth: _minPaneWidth,
+  minRightWidth: _minPaneWidth,
 );
 
-Component _split() => _themed(
-  const SplitPane(
-    left: SizedBox.expand(child: Text('L')),
-    right: SizedBox.expand(child: Text('R')),
-    minLeftWidth: _minPaneWidth,
-    minRightWidth: _minPaneWidth,
-  ),
+Component _splitWithWideRight() => const SplitHarness(
+  left: SizedBox.expand(child: Text('L')),
+  right: SizedBox.expand(child: Text('R')),
+  fraction: _defaultFraction,
+  minLeftWidth: _minPaneWidth,
+  minRightWidth: _wideRightMinimum,
 );
 
-Component _splitWithWideRight() => _themed(
-  const SplitPane(
-    left: SizedBox.expand(child: Text('L')),
-    right: SizedBox.expand(child: Text('R')),
-    minLeftWidth: _minPaneWidth,
-    minRightWidth: _wideRightMinimum,
-  ),
-);
-
-Component _splitWithDefaults() => _themed(
-  const SplitPane(
-    left: SizedBox.expand(child: Text('L')),
-    right: SizedBox.expand(child: Text('R')),
-  ),
+Component _splitWithDefaults() => const SplitHarness(
+  left: SizedBox.expand(child: Text('L')),
+  right: SizedBox.expand(child: Text('R')),
 );
 
 int _boundaryIn(NoctermTester tester, int width) =>
     tester.terminalState.getTextAt(0, 0, length: width)!.indexOf('R');
-
-String? _toggleGlyphsAt(NoctermTester tester, int boundary) =>
-    tester.terminalState.getTextAt(_toggleColumnFor(boundary), 0, length: 2);
 
 int _boundaryOf(NoctermTester tester) =>
     tester.terminalState.getTextAt(0, 0, length: _terminalWidth)!.indexOf('R');
@@ -79,16 +65,15 @@ Future<void> _dragBoundaryTo(
 
 void main() {
   group('SplitPane', () {
-    test('keeps chat and the workspace at their minimums by default', () async {
-      // Two thirds of M would leave the workspace short, so the split opens
-      // at the workspace's minimum and the drag runs between the two minimums.
+    test('opens chat-first and drags between the two minimums', () async {
       final width = referenceM.width.toInt();
       final widest = width - workspaceMin;
       await testNocterm('default minimums', size: referenceM, (tester) async {
         await tester.pumpComponent(_splitWithDefaults());
-        expect(_boundaryIn(tester, width), widest);
+        final opened = width - workspaceWidth(width);
+        expect(_boundaryIn(tester, width), opened);
 
-        await _dragBoundaryTo(tester, from: widest, to: 4);
+        await _dragBoundaryTo(tester, from: opened, to: 4);
         expect(_boundaryIn(tester, width), chatMin);
 
         await _dragBoundaryTo(tester, from: chatMin, to: width - 2);
@@ -149,63 +134,47 @@ void main() {
       });
     });
 
-    test('floats the collapse toggle just clear of the divider', () async {
-      await testNocterm('toggle position', (tester) async {
-        await tester.pumpComponent(_split());
-
-        expect(_toggleGlyphsAt(tester, _defaultBoundary), _panesOpen);
-      });
-    });
-
-    test('lifts the toggle out of muted when hovered', () async {
-      await testNocterm('toggle hover', (tester) async {
-        await tester.pumpComponent(_split());
-        final column = _toggleColumnFor(_defaultBoundary);
-
-        expect(
-          tester.terminalState.getCellAt(column, 0)?.style.color,
-          appThemeDefault.muted,
-        );
-
-        await tester.hover(column, 0);
-
-        expect(
-          tester.terminalState.getCellAt(column, 0)?.style.color,
-          appThemeDefault.primary,
-        );
-      });
-    });
-
-    test('hides the right pane when the toggle is clicked', () async {
+    test('hides the right pane while collapsed', () async {
       await testNocterm('collapse', (tester) async {
-        await tester.pumpComponent(_split());
-        await tester.tap(_toggleColumnFor(_defaultBoundary), 0);
+        await tester.pumpComponent(_split(collapsed: Collapsed(value: true)));
 
         expect(_boundaryOf(tester), -1);
-        expect(_toggleGlyphsAt(tester, _terminalWidth), _panesClosed);
       });
     });
 
     test('brings the right pane back at the width it left', () async {
       await testNocterm('expand', (tester) async {
         const dragged = 60;
-        await tester.pumpComponent(_split());
+        final collapsed = Collapsed(value: false);
+        await tester.pumpComponent(_split(collapsed: collapsed));
         await _dragBoundaryTo(tester, from: _defaultBoundary, to: dragged);
-        await tester.tap(_toggleColumnFor(dragged), 0);
-        await tester.tap(_toggleColumnFor(_terminalWidth), 0);
+        collapsed.value = true;
+        await tester.pump();
+        expect(_boundaryOf(tester), -1);
 
+        collapsed.value = false;
+        await tester.pump();
         expect(_boundaryOf(tester), dragged);
       });
     });
 
     test('cannot be resized while collapsed', () async {
       await testNocterm('collapsed drag', (tester) async {
-        await tester.pumpComponent(_split());
-        await tester.tap(_toggleColumnFor(_defaultBoundary), 0);
+        final collapsed = Collapsed(value: true);
+        await tester.pumpComponent(_split(collapsed: collapsed));
         await _dragBoundaryTo(tester, from: _terminalWidth, to: 40);
+        collapsed.value = false;
+        await tester.pump();
 
-        expect(_boundaryOf(tester), -1);
+        expect(_boundaryOf(tester), _defaultBoundary);
       });
+    });
+
+    test('clamps the left width of every split it is asked for', () {
+      expect(SplitPane.leftWidth(total: 120, fraction: null), 65);
+      expect(SplitPane.leftWidth(total: 120, fraction: 0.9), 72);
+      expect(SplitPane.leftWidth(total: 120, fraction: 0.1), chatMin);
+      expect(SplitPane.leftWidth(total: 30, fraction: null), 15);
     });
 
     test('splits evenly when neither pane can meet its minimum', () async {

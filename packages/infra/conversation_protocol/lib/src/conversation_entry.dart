@@ -1,8 +1,8 @@
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
-import 'package:conversation_protocol/src/job_in_background.dart';
 import 'package:conversation_protocol/src/job_report.dart';
 import 'package:dart_mappable/dart_mappable.dart';
 import 'package:intentions/intentions.dart';
+import 'package:tool_protocol/tool_protocol.dart';
 
 part 'conversation_entry.mapper.dart';
 
@@ -112,14 +112,14 @@ final class JobReportEntry extends ConversationEntry
 
 /// A UI-only row for one call whose work carried on after it answered.
 @model
-@MappableClass(discriminatorValue: 'job_backgrounded')
-final class JobBackgroundedEntry extends ConversationEntry
-    with JobBackgroundedEntryMappable {
-  const JobBackgroundedEntry({
+@MappableClass(discriminatorValue: 'job_running_in_background')
+final class JobRunningInBackgroundEntry extends ConversationEntry
+    with JobRunningInBackgroundEntryMappable {
+  const JobRunningInBackgroundEntry({
     required super.id,
     required super.timestamp,
     required this.job,
   });
 
-  final JobInBackground job;
+  final JobRunningInBackground job;
 }

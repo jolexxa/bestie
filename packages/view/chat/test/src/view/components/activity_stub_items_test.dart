@@ -3,8 +3,7 @@ import 'package:bestie_ui/bestie_ui.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:test/test.dart';
-import 'package:tool_protocol/tool_protocol.dart'
-    show ToolCallDefault, ToolCallFailed, ToolCallSucceeded;
+import 'package:tool_protocol/tool_protocol.dart';
 
 Component _themed(Component child) => AppTheme(
   data: appThemeDefault,
@@ -323,7 +322,9 @@ void main() {
         BackgroundJobTimelineItem(
           id: 'j1',
           timestamp: _t0,
-          job: const JobInBackground(
+          job: const JobRunningInBackground(
+            conversationId: 'conversation',
+            agentId: 'agent',
             callId: 'tc1',
             toolName: 'bash',
             labelTemplate: r'Running ${command}',
@@ -384,7 +385,9 @@ void main() {
               BackgroundJobTimelineItem(
                 id: 'j1',
                 timestamp: _t0,
-                job: const JobInBackground(
+                job: const JobRunningInBackground(
+                  conversationId: 'conversation',
+                  agentId: 'agent',
                   callId: 'tc1',
                   toolName: 'bash',
                 ),

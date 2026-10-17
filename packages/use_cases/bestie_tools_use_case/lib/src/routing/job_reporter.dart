@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bestie_tools_use_case/src/routing/job_manager.dart';
 import 'package:bestie_tools_use_case/src/tools_use_case.dart';
 import 'package:intentions/intentions.dart';
+import 'package:rxdart/rxdart.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
 /// Produces reports for background jobs and nothing else.
@@ -14,32 +15,38 @@ final class JobReporter {
   JobReporter({required ToolRequester requester}) : _requester = requester;
 
   final ToolRequester _requester;
-  final Map<String, List<JobEntry>> _heldByAgent = {};
+  final _held = BehaviorSubject<Map<String, List<JobEntry>>>.seeded(const {});
   bool _disposed = false;
 
-  void watch(JobEntry entry) {
-    _heldByAgent.putIfAbsent(entry.agentId, () => []).add(entry);
+  /// The background jobs still running, by the agent whose calls they were.
+  ValueStream<Map<String, List<JobEntry>>> get held => _held.stream;
 
-    _requester.noteBackgrounded(
-      JobBackgrounded(
-        conversationId: entry.conversationId,
-        agentId: entry.agentId,
-        callId: entry.call.id,
-        toolName: entry.call.name,
-        arguments: entry.call.arguments,
-      ),
-    );
+  void watch(JobEntry entry) {
+    final held = _held.value[entry.agentId] ?? const [];
+    _emit({
+      ..._held.value,
+      entry.agentId: [...held, entry],
+    });
+
+    _requester.noteRunningInBackground(entry.runningInBackground);
     unawaited(_reportWhenSettled(entry));
   }
 
-  void dispose() => _disposed = true;
+  Future<void> dispose() {
+    _disposed = true;
+    return _held.close();
+  }
 
   /// Delivers [entry]'s outcome once it settles.
   Future<void> _reportWhenSettled(JobEntry entry) async {
     final outcome = await entry.job.settled;
-    final held = _heldByAgent[entry.agentId];
-    held?.remove(entry);
-    if (held != null && held.isEmpty) _heldByAgent.remove(entry.agentId);
+    final remaining = [
+      for (final held in _held.value[entry.agentId] ?? const <JobEntry>[])
+        if (!identical(held, entry)) held,
+    ];
+    final next = {..._held.value}..remove(entry.agentId);
+    if (remaining.isNotEmpty) next[entry.agentId] = remaining;
+    _emit(next);
     if (_disposed) return;
     _requester.deliverReport(
       JobReport(
@@ -49,8 +56,12 @@ final class JobReporter {
         toolName: entry.call.name,
         arguments: entry.call.arguments,
         outcome: outcome,
-        outstanding: held?.length ?? 0,
+        outstanding: remaining.length,
       ),
     );
+  }
+
+  void _emit(Map<String, List<JobEntry>> held) {
+    if (!_held.isClosed) _held.add(held);
   }
 }

@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:app_shell_use_case/app_shell_use_case.dart';
+import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie/src/app/router/state/router_cubit.dart';
 import 'package:bestie/src/app/router/state/router_data.dart';
 import 'package:bestie/src/app/router/state/router_input.dart';
@@ -11,35 +11,25 @@ import 'package:logic_blocks/logic_blocks.dart';
 
 @PartOf(RouterCubit)
 final class RouterLogic extends LogicBlock<RouterState> {
-  RouterLogic({required AppShellUseCase appShell}) : _appShell = appShell {
+  RouterLogic({required AppUseCase app}) : _app = app {
     set(RouterData());
     set(RoutingState());
   }
 
-  final AppShellUseCase _appShell;
-  final List<StreamSubscription<bool>> _overlaySubs = [];
+  final AppUseCase _app;
+  StreamSubscription<AppOverlay>? _overlaySub;
 
   @override
   void onStart() {
-    _overlaySubs
-      ..add(
-        _appShell.configOpenChanges.listen(
-          (open) => input(ConfigOpenChanged(open: open)),
-        ),
-      )
-      ..add(
-        _appShell.paletteOpenChanges.listen(
-          (open) => input(PaletteOpenChanged(open: open)),
-        ),
-      );
+    _overlaySub = _app.overlayStream.listen(
+      (overlay) => input(OverlayChanged(overlay)),
+    );
   }
 
   @override
   void onStop() {
-    for (final sub in _overlaySubs) {
-      unawaited(sub.cancel());
-    }
-    _overlaySubs.clear();
+    unawaited(_overlaySub?.cancel());
+    _overlaySub = null;
   }
 
   @override
@@ -55,14 +45,17 @@ sealed class RouterState extends StateLogic<RouterState> {
   /// The current app mode.
   AppMode get mode => data.mode;
 
+  /// The overlay covering the modes, if any.
+  AppOverlay get overlay => data.overlay;
+
   /// Whether the config overlay is open.
-  bool get configOpen => data.configOpen;
+  bool get configOpen => overlay == AppOverlay.config;
 
   /// Whether the command palette overlay is open.
-  bool get paletteOpen => data.paletteOpen;
+  bool get paletteOpen => overlay == AppOverlay.palette;
 
   /// Whether any modal overlay is covering the modes.
-  bool get overlayOpen => configOpen || paletteOpen;
+  bool get overlayOpen => overlay != AppOverlay.none;
 }
 
 @model
@@ -84,13 +77,9 @@ final class RoutingState extends RouterState {
       output(const RouterStateUpdated());
       return toSelf();
     });
-    on<ConfigOpenChanged>((input) {
-      data.configOpen = input.open;
-      output(const RouterStateUpdated());
-      return toSelf();
-    });
-    on<PaletteOpenChanged>((input) {
-      data.paletteOpen = input.open;
+    on<OverlayChanged>((input) {
+      if (input.overlay == data.overlay) return toSelf();
+      data.overlay = input.overlay;
       output(const RouterStateUpdated());
       return toSelf();
     });

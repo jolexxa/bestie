@@ -529,42 +529,15 @@ void main() {
     expect(repo.subagents, isEmpty);
   });
 
-  group('noteBackgrounded', () {
-    const bashDefinition = ToolDefinition(
-      name: 'bash',
-      description: 'Runs.',
-      parameters: {},
-      onProgress: r'Running ${command}',
-      onSuccess: r'Ran ${command}',
-      onError: r'Failed to run ${command}',
-    );
-
-    /// A repository offering [definitions], since the shared one offers
-    /// nothing and the stamped label comes from the offering.
-    AgentRepository repositoryOffering(ToolDefinitions definitions) =>
-        AgentRepository(
-          workingDirectory: '/work',
-          configuration: testAgentConfiguration,
-          toolDefinitions: definitions,
-          subagentToolDefinitions: definitions,
-          conversationStore: store,
-          layout: testLayout,
-          subagentSystemPromptBuilder: const FixedSubagentSystemPromptBuilder(
-            'subagent prompt',
-          ),
-          compactionPromptContentBuilder:
-              const FixedCompactionPromptContentBuilder(
-                testCompactionPromptContent,
-              ),
-        );
-
-    JobBackgrounded job({String agentId = primaryAgentSessionId}) =>
-        JobBackgrounded(
+  group('noteRunningInBackground', () {
+    JobRunningInBackground job({String agentId = primaryAgentSessionId}) =>
+        JobRunningInBackground(
           conversationId: 'conversation',
           agentId: agentId,
           callId: 'call-1',
           toolName: 'bash',
-          arguments: const {'command': 'sleep 30'},
+          labelTemplate: r'Running ${command}',
+          labelArguments: const {'command': 'sleep 30'},
         );
 
     BackgroundJobTimelineItem? rowOn(AgentSession session) => session
@@ -572,11 +545,8 @@ void main() {
         .whereType<BackgroundJobTimelineItem>()
         .singleOrNull;
 
-    test('gives the agent a row stamped with the in-progress label', () {
-      final repo = repositoryOffering(offering([bashDefinition]));
-      addTearDown(repo.dispose);
-
-      repo.noteBackgrounded(job());
+    test('gives the agent a row for the job, as it was labeled', () {
+      repo.noteRunningInBackground(job());
 
       final row = rowOn(repo.primary)!;
       expect(row.job.callId, 'call-1');
@@ -605,10 +575,7 @@ void main() {
 
     test('keeps the row out of what the model reads', () {
       // The model was already told in the call's own response.
-      final repo = repositoryOffering(offering([bashDefinition]));
-      addTearDown(repo.dispose);
-
-      repo.noteBackgrounded(job());
+      repo.noteRunningInBackground(job());
 
       // Persisted, so the row survives a reload — but absent from the prompt.
       expect(repo.primary.transcript.entries, hasLength(1));
@@ -616,20 +583,8 @@ void main() {
       expect(rowOn(repo.primary), isNotNull);
     });
 
-    test('leaves the label empty when the tool is not offered', () {
-      final repo = repositoryOffering(offering());
-      addTearDown(repo.dispose);
-
-      repo.noteBackgrounded(job());
-
-      expect(rowOn(repo.primary)!.job.labelTemplate, isEmpty);
-    });
-
     test('ignores a job for an agent that is gone', () {
-      final repo = repositoryOffering(offering([bashDefinition]));
-      addTearDown(repo.dispose);
-
-      repo.noteBackgrounded(job(agentId: 'missing'));
+      repo.noteRunningInBackground(job(agentId: 'missing'));
 
       expect(rowOn(repo.primary), isNull);
     });

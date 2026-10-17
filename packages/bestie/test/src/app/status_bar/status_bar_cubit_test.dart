@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
+import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie/src/app/status_bar/status_bar.dart';
 import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
 import 'package:bestie_provider_use_case/bestie_provider_use_case.dart';
 import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
+import 'package:bestie_ui/bestie_ui.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider_protocol/provider_protocol.dart';
@@ -18,6 +20,8 @@ class _MockProviderUseCase extends Mock implements ProviderUseCase {}
 class _MockChatUseCase extends Mock implements ChatUseCase {}
 
 class _MockSandboxUseCase extends Mock implements SandboxUseCase {}
+
+class _MockAppUseCase extends Mock implements AppUseCase {}
 
 class _MockAgentRuntime extends Mock implements AgentRuntime {}
 
@@ -47,6 +51,29 @@ const _inFlight = TurnInProgress(
   activity: TurnActivity.thinking,
 );
 
+/// Ready on a model that can be told whether to think.
+final _thinking = ProviderStatusReady(
+  model: const ResolvedModel(
+    ref: _modelRef,
+    name: 'Why',
+    providerName: 'OpenRouter',
+    contextWindow: 1024,
+    supportsTools: true,
+    reasoning: ProviderReasoningToggle(),
+  ),
+  runtime: _MockAgentRuntime(),
+  maxAgents: 1,
+  deviceBytes: null,
+);
+
+const _stats = ChatContextStats(
+  contextSize: 1024,
+  budgetTokens: 1000,
+  cachedTokens: 300,
+  maxOutputTokens: 100,
+  safetyMarginTokens: 10,
+);
+
 const _fetched = CreditsFetched(
   ProviderCredits(spent: 4, remaining: 6, window: SpendWindow.lifetime),
 );
@@ -58,23 +85,33 @@ void main() {
     late _MockProviderUseCase providers;
     late _MockChatUseCase chat;
     late _MockSandboxUseCase sandboxes;
+    late _MockAppUseCase app;
+    late BehaviorSubject<AppOverlay> overlays;
     late StreamController<ProviderStatus> statuses;
     late StreamController<CreditsResult> credits;
     late StreamController<ConversationState> conversations;
     late BehaviorSubject<SandboxReadiness> readiness;
     late StreamController<WriteGrantsForgotten> forgotten;
     late ConversationState primary;
+    late ChatContextStats? stats;
+    late BehaviorSubject<String> reasoning;
 
     setUp(() {
       providers = _MockProviderUseCase();
       chat = _MockChatUseCase();
       sandboxes = _MockSandboxUseCase();
+      app = _MockAppUseCase();
+      overlays = BehaviorSubject.seeded(AppOverlay.none);
+      when(() => app.overlay).thenAnswer((_) => overlays.value);
+      when(() => app.overlayStream).thenAnswer((_) => overlays);
       statuses = StreamController<ProviderStatus>.broadcast();
       credits = StreamController<CreditsResult>.broadcast();
       conversations = StreamController<ConversationState>.broadcast();
       readiness = BehaviorSubject.seeded(const SandboxReady());
       forgotten = StreamController<WriteGrantsForgotten>.broadcast();
       primary = _idle;
+      stats = null;
+      reasoning = BehaviorSubject.seeded(ProviderStatusReady.reasoningAuto);
       when(
         () => sandboxes.writeGrantsForgotten,
       ).thenAnswer((_) => forgotten.stream);
@@ -90,6 +127,8 @@ void main() {
         () => chat.conversationStream,
       ).thenAnswer((_) => conversations.stream);
       when(() => chat.conversationState).thenAnswer((_) => primary);
+      when(() => chat.stats).thenAnswer((_) => stats);
+      when(() => chat.reasoningMode).thenAnswer((_) => reasoning);
     });
 
     tearDown(() async {
@@ -98,10 +137,16 @@ void main() {
       await conversations.close();
       await readiness.close();
       await forgotten.close();
+      await reasoning.close();
+      await overlays.close();
     });
 
-    StatusBarCubit build() =>
-        StatusBarCubit(providers: providers, chat: chat, sandboxes: sandboxes);
+    StatusBarCubit build() => StatusBarCubit(
+      providers: providers,
+      chat: chat,
+      sandboxes: sandboxes,
+      app: app,
+    );
 
     test('opens on the provider status and the last known balance', () async {
       when(() => providers.status).thenReturn(_ready);
@@ -241,6 +286,95 @@ void main() {
       await cubit.close();
     });
 
+    test('follows the think level, shown once the model offers more', () async {
+      final cubit = build();
+      expect(cubit.state.thinkLevel, isNull);
+
+      statuses.add(_thinking);
+      await _settle();
+      expect(cubit.state.thinkLevel, ProviderStatusReady.reasoningAuto);
+
+      reasoning.add(ProviderStatusReady.reasoningOn);
+      await _settle();
+      expect(cubit.state.thinkLevel, ProviderStatusReady.reasoningOn);
+
+      statuses.add(const ProviderStatusConnecting(model: _modelRef));
+      await _settle();
+      expect(cubit.state.thinkLevel, isNull);
+      await cubit.close();
+    });
+
+    test('keeps a think level to itself when the model has one way', () async {
+      when(() => providers.status).thenReturn(_ready);
+      final cubit = build();
+      expect(cubit.state.thinkLevel, isNull);
+      await cubit.close();
+    });
+
+    test('reads the context fill as the conversation moves', () async {
+      final cubit = build();
+      await _settle();
+      final updates = <StatusBarState>[];
+      final sub = cubit.stream.listen(updates.add);
+      expect(cubit.state.stats, isNull);
+
+      stats = _stats;
+      conversations.add(primary);
+      await _settle();
+      expect(cubit.state.stats, _stats);
+      expect(updates, hasLength(1));
+
+      // The same fill again is not news.
+      conversations.add(primary);
+      await _settle();
+      expect(updates, hasLength(1));
+      await sub.cancel();
+      await cubit.close();
+    });
+
+    test('reads the balance only when the provider keeps one', () async {
+      final cubit = build();
+      expect(cubit.state.remaining, isNull);
+
+      credits.add(_fetched);
+      await _settle();
+      expect(cubit.state.remaining, 6);
+
+      credits.add(
+        const CreditsFetched(
+          ProviderCredits(spent: 4, window: SpendWindow.monthToDate),
+        ),
+      );
+      await _settle();
+      expect(cubit.state.remaining, isNull);
+      await cubit.close();
+    });
+
+    test('opens on the overlay already up', () async {
+      overlays.add(AppOverlay.palette);
+      final cubit = build();
+      expect(cubit.state.overlay, AppOverlay.palette);
+      await cubit.close();
+    });
+
+    test('follows the overlay as it changes', () async {
+      final cubit = build();
+      expect(cubit.state.overlay, AppOverlay.none);
+
+      overlays.add(AppOverlay.palette);
+      await _settle();
+      expect(cubit.state.overlay, AppOverlay.palette);
+
+      overlays.add(AppOverlay.config);
+      await _settle();
+      expect(cubit.state.overlay, AppOverlay.config);
+
+      overlays.add(AppOverlay.none);
+      await _settle();
+      expect(cubit.state.overlay, AppOverlay.none);
+      await cubit.close();
+    });
+
     test('stops listening when closed', () async {
       final cubit = build();
       await cubit.close();
@@ -249,78 +383,41 @@ void main() {
       expect(conversations.hasListener, isFalse);
       expect(readiness.hasListener, isFalse);
       expect(forgotten.hasListener, isFalse);
+      expect(reasoning.hasListener, isFalse);
+      expect(overlays.hasListener, isFalse);
     });
   });
 
   group('readings', () {
-    test('credits read as spend and balance only when fetched', () {
-      expect(creditsReading(_fetched), r'$4.00 lifetime · $6.00 left');
+    test('the model reads by short name once up, else by its id', () {
       expect(
-        creditsReading(
-          const CreditsFetched(
-            ProviderCredits(spent: 3.25, window: SpendWindow.monthToDate),
-          ),
-        ),
-        r'$3.25 this month',
-      );
-      expect(creditsReading(null), '');
-      expect(creditsReading(const CreditsUnsupported()), '');
-      expect(
-        creditsReading(
-          const CreditsFailed(
-            ProviderUnreachable('x'),
-          ),
-        ),
-        '',
-      );
-    });
-
-    test('the provider reads by name and model, or by where it stands', () {
-      expect(providerReading(_ready), 'OpenRouter · Why');
-      expect(
-        providerReading(const ProviderStatusUnconfigured()),
-        'no provider configured',
+        modelReading(_ready, thinkLevel: 'high'),
+        const ModelReading(model: 'Why', thinkLevel: 'high'),
       );
       expect(
-        providerReading(const ProviderStatusConnecting(model: _modelRef)),
-        'connecting to openrouter:x/y…',
+        modelReading(const ProviderStatusUnconfigured()),
+        const ModelReading(model: ''),
       );
       expect(
-        providerReading(
-          const ProviderStatusConnecting(
-            model: _modelRef,
-            loading: LoadingModel(
-              name: 'Qwen 3 8B',
-              providerName: 'Local models',
-              contextWindow: 40960,
-              progress: ProviderModelLoading(0.62),
-            ),
-          ),
-        ),
-        'loading Qwen 3 8B 62%',
+        modelReading(const ProviderStatusConnecting(model: _modelRef)),
+        const ModelReading(model: 'x/y'),
       );
       expect(
-        providerReading(
-          const ProviderStatusConnecting(
-            model: _modelRef,
-            loading: LoadingModel(
-              name: 'Qwen 3 8B',
-              providerName: 'Local models',
-              contextWindow: 40960,
-              progress: ProviderModelMeasuring(),
-            ),
-          ),
-        ),
-        'measuring Qwen 3 8B…',
-      );
-      expect(
-        providerReading(
+        modelReading(
           const ProviderStatusFailed(
             model: _modelRef,
             failure: ProviderUnreachable('nope'),
           ),
         ),
-        'openrouter:x/y · nope',
+        const ModelReading(model: 'x/y'),
+      );
+    });
+
+    test('the context fill reads as used of total', () {
+      expect(contextReadingOf(null), isNull);
+      expect(
+        contextReadingOf(_stats),
+        const ContextReading(used: 300, total: 1024, remainingPercent: 70),
       );
     });
 
@@ -337,15 +434,6 @@ void main() {
         writeGrantsForgottenReading(3),
         'Forgot 3 granted write directories',
       );
-    });
-
-    test('the sandbox reads as what it is busy with, or nothing', () {
-      expect(sandboxReading(const SandboxPreparingHost()), 'preparing sandbox');
-      expect(
-        sandboxReading(const SandboxProvisioning()),
-        'provisioning sandbox',
-      );
-      expect(sandboxReading(const SandboxReady()), isNull);
     });
   });
 }

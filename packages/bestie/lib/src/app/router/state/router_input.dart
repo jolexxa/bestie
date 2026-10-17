@@ -1,3 +1,4 @@
+import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart' show AppMode;
 import 'package:intentions/intentions.dart';
 
@@ -25,18 +26,10 @@ final class PreviousMode extends RouterInput {
   const PreviousMode();
 }
 
-/// The app shell reported a change to the config overlay's visibility.
+/// The app reported which overlay covers it.
 @model
-final class ConfigOpenChanged extends RouterInput {
-  const ConfigOpenChanged({required this.open});
+final class OverlayChanged extends RouterInput {
+  const OverlayChanged(this.overlay);
 
-  final bool open;
-}
-
-/// The app shell reported a change to the palette overlay's visibility.
-@model
-final class PaletteOpenChanged extends RouterInput {
-  const PaletteOpenChanged({required this.open});
-
-  final bool open;
+  final AppOverlay overlay;
 }

@@ -114,7 +114,7 @@ List<TimelineItem> foldTimeline(
             tokensBefore: entry.tokensBefore,
           ),
         );
-      case JobBackgroundedEntry():
+      case JobRunningInBackgroundEntry():
         if (open != null) {
           open!.jobs.add(entry);
         } else {
@@ -153,7 +153,7 @@ void _splitTurn(
     for (final b in turn.blocks)
       if (b is TranscriptToolCallResponseBlock) b.response.callId: b.response,
   };
-  final jobsByCall = <String, JobBackgroundedEntry>{
+  final jobsByCall = <String, JobRunningInBackgroundEntry>{
     for (final job in turn.jobs) job.job.callId: job,
   };
 
@@ -242,7 +242,7 @@ void _splitTurn(
 }
 
 BackgroundJobTimelineItem _backgroundJob(
-  JobBackgroundedEntry entry,
+  JobRunningInBackgroundEntry entry,
   Map<String, DeliveredJobReport> reports,
 ) => BackgroundJobTimelineItem(
   id: entry.id,
@@ -265,5 +265,5 @@ class _Turn {
   final List<TranscriptBlock> blocks;
 
   /// Calls of this turn whose work carried on past their answer.
-  final List<JobBackgroundedEntry> jobs = [];
+  final List<JobRunningInBackgroundEntry> jobs = [];
 }

@@ -141,6 +141,11 @@ class _Shell {
   final useCase = _MockShellUseCase();
   final _host = _MockTerminalHost();
 
+  /// The view model the chat page owns and hands to the workspace.
+  late final cubit = ShellWorkspaceCubit(
+    logic: ShellWorkspaceLogic(shell: useCase, open: true),
+  );
+
   final opened = <ShellSession>[];
   final live = <ShellSession>[];
   final closed = <ShellSessionId>[];
@@ -176,25 +181,28 @@ Component _providers(_Shell shell, Component child) =>
       ),
     );
 
-/// The view model the chat page owns and hands to the workspace.
-ShellWorkspaceCubit _cubitFor(_Shell shell) =>
-    ShellWorkspaceCubit(logic: ShellWorkspaceLogic(shell: shell.useCase));
-
+/// The workspace under a one-row header, so a press can land outside it.
 Component _mounted(
   _Shell shell, {
   bool active = true,
   Component detailsTab = const Text('DETAILS'),
-  ShellWorkspaceCubit? cubit,
 }) => _providers(
   shell,
-  ShellWorkspace(
-    cubit: cubit ?? _cubitFor(shell),
-    active: active,
-    pinnedTabs: [
-      WorkspacePinnedTab(
-        id: detailsTabId,
-        label: 'Details',
-        child: detailsTab,
+  Column(
+    children: [
+      const Text('HEADER'),
+      Expanded(
+        child: ShellWorkspace(
+          cubit: shell.cubit,
+          active: active,
+          pinnedTabs: [
+            WorkspacePinnedTab(
+              id: detailsTabId,
+              label: 'Details',
+              child: detailsTab,
+            ),
+          ],
+        ),
       ),
     ],
   ),
@@ -219,14 +227,21 @@ class _FreshWorkspaceState extends State<_FreshWorkspace> {
   void setActive({required bool value}) => setState(() => _active = value);
 
   @override
-  Component build(BuildContext context) => ShellWorkspace(
-    cubit: component.cubit,
-    active: _active,
-    pinnedTabs: const [
-      WorkspacePinnedTab(
-        id: detailsTabId,
-        label: 'Details',
-        child: Text('DETAILS'),
+  Component build(BuildContext context) => Column(
+    children: [
+      const Text('HEADER'),
+      Expanded(
+        child: ShellWorkspace(
+          cubit: component.cubit,
+          active: _active,
+          pinnedTabs: const [
+            WorkspacePinnedTab(
+              id: detailsTabId,
+              label: 'Details',
+              child: Text('DETAILS'),
+            ),
+          ],
+        ),
       ),
     ],
   );
@@ -262,17 +277,6 @@ class _BuildProbe extends StatelessComponent {
   }
 }
 
-// Tab strip geometry, from TabStrip's own width math (label + borders, and
-// a reserved three-cell close slot on closable tabs), laid out with spacing 1:
-//   `Details` is pinned and unclosable  → 11 wide at x 0..10
-//   the "+" stub                        → 3 wide at x 12..14
-// Once one shell tab (`brush`) exists it takes x 12..22 — its × sitting in
-// the reserved slot at x 20 — and pushes the stub to x 24..26.
-const _detailsTabX = 2;
-const _newStubX = 13;
-const _shellCloseX = 20;
-const _newStubAfterOneTabX = 25;
-
 void main() {
   setUpAll(() {
     registerFallbackValue(<int>[]);
@@ -283,7 +287,6 @@ void main() {
       await testNocterm('initial', (tester) async {
         final shell = _Shell();
         await tester.pumpComponent(_mounted(shell));
-        expect(tester.terminalState, containsText('Details'));
         expect(tester.terminalState, containsText('DETAILS'));
       }, size: const Size(40, 12));
     });
@@ -293,7 +296,7 @@ void main() {
         final shell = _Shell();
         await tester.pumpComponent(_mounted(shell));
 
-        await tester.tap(_newStubX, 0);
+        shell.cubit.openShell();
         await settle();
         await tester.pump();
 
@@ -307,13 +310,13 @@ void main() {
         final shell = _Shell();
         await tester.pumpComponent(_mounted(shell));
 
-        await tester.tap(_newStubX, 0);
+        shell.cubit.openShell();
         await settle();
 
-        // 40x12 workspace, less two rows for the tab strip and its rule and
-        // two per axis for the frame the pane draws.
+        // 40x12 under a one-row header, less two per axis for the frame the
+        // pane draws.
         expect(shell.openedAt.single.cols, 38);
-        expect(shell.openedAt.single.rows, 8);
+        expect(shell.openedAt.single.rows, 9);
       }, size: const Size(40, 12));
     });
 
@@ -322,11 +325,12 @@ void main() {
         final shell = _Shell();
         await tester.pumpComponent(_mounted(shell));
 
-        await tester.tap(_newStubX, 0);
+        shell.cubit.openShell();
         await settle();
         await tester.pump();
 
-        await tester.tap(_detailsTabX, 0);
+        shell.cubit.select(detailsTabId);
+        await settle();
         await tester.pump();
 
         expect(tester.terminalState, containsText('DETAILS'));
@@ -339,11 +343,11 @@ void main() {
         final shell = _Shell();
         await tester.pumpComponent(_mounted(shell));
 
-        await tester.tap(_newStubX, 0);
+        shell.cubit.openShell();
         await settle();
         await tester.pump();
 
-        await tester.tap(_shellCloseX, 0);
+        shell.cubit.closeTab('shell:0');
         await settle();
         await tester.pump();
 
@@ -357,7 +361,7 @@ void main() {
         final shell = _Shell();
         await tester.pumpComponent(_mounted(shell));
 
-        await tester.tap(_newStubX, 0);
+        shell.cubit.openShell();
         await settle();
         await tester.pump();
 
@@ -373,7 +377,7 @@ void main() {
         final shell = _Shell();
         await tester.pumpComponent(_mounted(shell, active: false));
 
-        await tester.tap(_newStubX, 0);
+        shell.cubit.openShell();
         await settle();
         await tester.pump();
 
@@ -389,7 +393,7 @@ void main() {
         final shell = _Shell();
         await tester.pumpComponent(_mounted(shell));
 
-        await tester.tap(_newStubX, 0);
+        shell.cubit.openShell();
         await settle();
         await tester.pump();
 
@@ -407,12 +411,12 @@ void main() {
           final shell = _Shell();
           await tester.pumpComponent(_mounted(shell));
 
-          await tester.tap(_newStubX, 0);
+          shell.cubit.openShell();
           await settle();
           await tester.pump();
 
-          // A raw left press while the mouse is over the tab strip — not
-          // the pane — hands the keyboard back to bestie.
+          // A raw left press while the mouse is over the header — not the
+          // pane — hands the keyboard back to bestie.
           await tester.hover(2, 0);
           await tester.sendRawBytes(utf8.encode('\x1B[<0;3;1M'));
           await settle();
@@ -443,11 +447,11 @@ void main() {
           await tester.pumpComponent(
             _providers(
               shell,
-              _FreshWorkspace(key: workspace, cubit: _cubitFor(shell)),
+              _FreshWorkspace(key: workspace, cubit: shell.cubit),
             ),
           );
 
-          await tester.tap(_newStubX, 0);
+          shell.cubit.openShell();
           await settle();
           await tester.pump();
 
@@ -460,7 +464,7 @@ void main() {
           state().setActive(value: false);
           await tester.pump();
 
-          // A raw left press over the tab strip while switched away. With a
+          // A raw left press over the header while switched away. With a
           // torn-down cubit this threw a StateError mid-dispatch and killed
           // the chunk before nocterm could parse it.
           await tester.hover(2, 0);
@@ -490,10 +494,10 @@ void main() {
         final shell = _Shell();
         await tester.pumpComponent(_mounted(shell));
 
-        await tester.tap(_newStubX, 0);
+        shell.cubit.openShell();
         await settle();
         await tester.pump();
-        await tester.tap(_newStubAfterOneTabX, 0);
+        shell.cubit.openShell();
         await settle();
         await tester.pump();
 
@@ -522,7 +526,7 @@ void main() {
       }, size: const Size(40, 12));
     });
 
-    test('relabels a tab when its shell retitles itself', () async {
+    test('follows a shell that retitles itself', () async {
       await testNocterm('retitle', (tester) async {
         final changes = StreamController<void>.broadcast();
         final screen = _screenWith('hi');
@@ -532,10 +536,10 @@ void main() {
         );
         await tester.pumpComponent(_mounted(shell));
 
-        await tester.tap(_newStubX, 0);
+        shell.cubit.openShell();
         await settle();
         await tester.pump();
-        expect(tester.terminalState, containsText('brush'));
+        expect(shell.cubit.state.shells.single.title, 'brush');
 
         // OSC 0 is how a child renames its window; the repository notices
         // through the session's titleChanges and re-publishes the roster.
@@ -544,7 +548,7 @@ void main() {
         await settle();
         await tester.pump();
 
-        expect(tester.terminalState, containsText('vim'));
+        expect(shell.cubit.state.shells.single.title, 'vim');
 
         await changes.close();
       }, size: const Size(40, 12));
@@ -562,7 +566,7 @@ void main() {
           var probeBuilds = 0;
           final key = GlobalKey<_RebuildableState>();
           final workspace = ShellWorkspace(
-            cubit: _cubitFor(shell),
+            cubit: shell.cubit,
             active: true,
             pinnedTabs: [
               WorkspacePinnedTab(
@@ -596,7 +600,7 @@ void main() {
         final shell = _Shell();
         await tester.pumpComponent(_mounted(shell));
 
-        await tester.tap(_newStubX, 0);
+        shell.cubit.openShell();
         await settle();
         await tester.pump();
 
@@ -611,8 +615,8 @@ void main() {
         await tester.pumpComponent(_mounted(shell));
         await tester.pump();
 
-        expect(tester.terminalState, containsText('brush'));
-        expect(tester.terminalState, containsText('DETAILS'));
+        expect(shell.cubit.state.shells.single.title, 'brush');
+        expect(tester.terminalState, containsText('hi'));
       }, size: const Size(40, 12));
     });
 
@@ -621,7 +625,7 @@ void main() {
         final shell = _Shell();
         await tester.pumpComponent(_mounted(shell));
 
-        await tester.tap(_newStubX, 0);
+        shell.cubit.openShell();
         await settle();
         await tester.pump();
 
@@ -631,7 +635,7 @@ void main() {
         await tester.pump();
 
         expect(tester.terminalState, containsText('DETAILS'));
-        expect(tester.terminalState, isNot(containsText('brush')));
+        expect(tester.terminalState, isNot(containsText('hi')));
       }, size: const Size(40, 12));
     });
 
@@ -644,17 +648,18 @@ void main() {
         );
         await tester.pumpComponent(_mounted(shell));
 
-        await tester.tap(_newStubX, 0);
+        shell.cubit.openShell();
         await settle();
         await tester.pump();
-        await tester.tap(_newStubAfterOneTabX, 0);
+        shell.cubit.openShell();
         await settle();
         await tester.pump();
 
         // Back to the first tab, then close it: the second should show.
-        await tester.tap(_newStubX, 0);
+        shell.cubit.select('shell:0');
+        await settle();
         await tester.pump();
-        await tester.tap(_shellCloseX, 0);
+        shell.cubit.closeTab('shell:0');
         await settle();
         await tester.pump();
 

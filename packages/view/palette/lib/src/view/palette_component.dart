@@ -1,25 +1,26 @@
 import 'dart:async';
 
+import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
 import 'package:bestie_palette_view/src/state/palette_cubit.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
-/// Hosts the [PaletteCubit] for the lifetime of the app and drives its
-/// session lifecycle from [paletteOpenChanges].
+/// Hosts the [PaletteCubit] for the lifetime of the app and opens or closes
+/// its session as the palette comes and goes in [overlayChanges].
 @view
 class PaletteComponent extends StatefulComponent {
   /// Creates a [PaletteComponent].
   const PaletteComponent({
-    required this.paletteOpenChanges,
+    required this.overlayChanges,
     required this.onCloseRequested,
     required this.child,
     super.key,
   });
 
-  /// Emits the router's `paletteOpen` value on every change.
-  final Stream<bool> paletteOpenChanges;
+  /// The overlay covering the app, now and as it changes.
+  final Stream<AppOverlay> overlayChanges;
 
   /// Requests that the router close the palette overlay.
   final VoidCallback onCloseRequested;
@@ -32,15 +33,18 @@ class PaletteComponent extends StatefulComponent {
 }
 
 class _PaletteComponentState extends State<PaletteComponent> {
-  StreamSubscription<bool>? _sub;
+  StreamSubscription<AppOverlay>? _sub;
 
   /// The provided cubit, captured at creation.
   PaletteCubit? _cubit;
 
+  /// Whether the palette was up at the last report.
+  bool _open = false;
+
   @override
   void initState() {
     super.initState();
-    _sub = component.paletteOpenChanges.listen(_onPaletteOpenChanged);
+    _sub = component.overlayChanges.listen(_onOverlayChanged);
   }
 
   @override
@@ -49,7 +53,10 @@ class _PaletteComponentState extends State<PaletteComponent> {
     super.dispose();
   }
 
-  void _onPaletteOpenChanged(bool open) {
+  void _onOverlayChanged(AppOverlay overlay) {
+    final open = overlay == AppOverlay.palette;
+    if (open == _open) return;
+    _open = open;
     final cubit = _cubit;
     if (cubit == null) return;
     if (open) {

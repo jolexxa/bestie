@@ -107,6 +107,32 @@ void main() {
       expect(layout.stepsApplied, 5);
     });
 
+    test('restores every flexible part before stretching the first', () {
+      const order = DropOrder<_Row>(
+        parts: [
+          DropPart(_Row.topBar, ideal: 3, min: 1),
+          DropPart(_Row.input, ideal: 10),
+          DropPart(_Row.zone, ideal: 3, min: 1),
+          DropPart(_Row.statusBar, ideal: 10),
+        ],
+        steps: [DropStep.remove(_Row.statusBar)],
+      );
+
+      final squeezed = order.fit(14);
+      expect(squeezed.extentOf(_Row.topBar), 3);
+      expect(squeezed.extentOf(_Row.zone), 1);
+      expect(squeezed.used, 14);
+
+      final freed = order.fit(15);
+      expect(freed.extentOf(_Row.topBar), 3);
+      expect(freed.extentOf(_Row.zone), 2);
+      expect(freed.used, 15);
+
+      final roomy = order.fit(20);
+      expect(roomy.extentOf(_Row.topBar), 7);
+      expect(roomy.extentOf(_Row.zone), 3);
+    });
+
     test('a flexible part already at its minimum gives nothing', () {
       const order = DropOrder<_Row>(
         parts: [DropPart(_Row.timeline, ideal: 9, min: 9)],

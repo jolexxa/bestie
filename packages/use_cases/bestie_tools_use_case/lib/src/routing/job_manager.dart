@@ -4,20 +4,34 @@ import 'package:bestie_tools_use_case/src/tools_use_case.dart';
 import 'package:intentions/intentions.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
-/// One unsettled job and the call that created it.
+/// One unsettled job, the call that created it, and the tool it was made of.
 @model
 final class JobEntry {
   const JobEntry({
     required this.call,
+    required this.definition,
     required this.conversationId,
     required this.agentId,
     required this.job,
   });
 
   final ToolCall call;
+  final ToolDefinition definition;
   final String conversationId;
   final String agentId;
   final Job job;
+
+  /// The notice that this job has left its call behind, labeled as its row
+  /// reads.
+  JobRunningInBackground get runningInBackground =>
+      JobRunningInBackground.stamped(
+        conversationId: conversationId,
+        agentId: agentId,
+        callId: call.id,
+        toolName: call.name,
+        arguments: call.arguments,
+        definition: definition,
+      );
 }
 
 /// Router-private ownership of every unsettled tool job.

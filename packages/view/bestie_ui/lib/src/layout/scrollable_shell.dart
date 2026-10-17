@@ -3,7 +3,7 @@ import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
 /// The chrome a scrolling pane wears: the app background, a permanent
-/// scrollbar, and the inset that keeps content off its rail.
+/// scrollbar in its last column, and [railInset] that keeps content off it.
 ///
 /// Takes a [child] that already scrolls and the controller driving it, so a
 /// pane can scroll a lazy list or a single document without either one
@@ -20,6 +20,9 @@ class ScrollableShell extends StatefulComponent {
     this.showRailWhenEmpty = true,
     super.key,
   });
+
+  /// Cells between the content and the scrollbar's rail.
+  static const int railInset = 1;
 
   final ScrollController controller;
   final Component child;
@@ -62,7 +65,9 @@ class _ScrollableShellState extends State<ScrollableShell> {
         trackColor: component.trackColor,
         thumbColor: component.thumbColor,
         child: Padding(
-          padding: const EdgeInsets.only(right: 1),
+          padding: EdgeInsets.only(
+            right: ScrollableShell.railInset.toDouble(),
+          ),
           child: component.enableSelection
               ? SelectionArea(
                   controller: _selection,

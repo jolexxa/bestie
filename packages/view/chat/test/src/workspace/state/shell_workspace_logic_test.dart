@@ -63,7 +63,7 @@ void main() {
     when(() => shell.userShells).thenReturn(const []);
     when(() => shell.userShellsStream).thenAnswer((_) => roster.stream);
     when(() => shell.close(any())).thenAnswer((_) async {});
-    logic = ShellWorkspaceLogic(shell: shell);
+    logic = ShellWorkspaceLogic(shell: shell, open: true);
   });
 
   tearDown(() async {
@@ -80,7 +80,8 @@ void main() {
       ),
     ).thenReturn(live);
     when(() => shell.userShells).thenReturn([_summary(id)]);
-    return logic.input(const OpenShell(rows: 24, cols: 80));
+    logic.input(const PaneSized(rows: 24, cols: 80));
+    return logic.input(const OpenShell());
   }
 
   group('initial state', () {
@@ -101,13 +102,42 @@ void main() {
   });
 
   group('OpenShell', () {
-    test('opens through the use case at the requested size and focuses', () {
+    test('brings a closed workspace on screen', () {
+      final closed = ShellWorkspaceLogic(shell: shell, open: false);
+      addTearDown(closed.stop);
+      closed.start();
+      final live = session('s1');
+      when(
+        () => shell.openUserShell(
+          rows: any(named: 'rows'),
+          cols: any(named: 'cols'),
+        ),
+      ).thenReturn(live);
+      when(() => shell.userShells).thenReturn([_summary('s1')]);
+      final state = closed.input(const OpenShell());
+      expect(state.open, isTrue);
+      expect(state.activeId, 's1');
+    });
+
+    test('opens through the use case at the pane size and focuses', () {
       logic.start();
       final state = open('s1');
       expect(state, isA<ShellFocusedState>());
       expect(state.activeId, 's1');
       expect(state.terminalFocused, isTrue);
       verify(() => shell.openUserShell(rows: 24, cols: 80)).called(1);
+    });
+
+    test('a size report is kept quietly for the next shell', () {
+      final updates = <StateUpdated>[];
+      final binding = logic.bind()..onOutput<StateUpdated>(updates.add);
+      addTearDown(binding.dispose);
+      logic.start();
+
+      final state = logic.input(const PaneSized(rows: 10, cols: 38));
+      expect(state.paneRows, 10);
+      expect(state.paneCols, 38);
+      expect(updates, isEmpty);
     });
 
     test('activeSession resolves the new session through the use case', () {
@@ -121,7 +151,7 @@ void main() {
       ).thenReturn(live);
       when(() => shell.userShells).thenReturn([_summary('s1')]);
       when(() => shell.sessionFor('s1')).thenReturn(live);
-      final state = logic.input(const OpenShell(rows: 24, cols: 80));
+      final state = logic.input(const OpenShell());
       expect(state.activeShell?.id, 's1');
       expect(state.activeSession, same(live));
     });
@@ -369,6 +399,129 @@ void main() {
       final state = logic.input(const PinnedAreaShown());
       expect(state, isA<DetailsActiveState>());
       expect(state.activeId, propertiesTabId);
+    });
+  });
+
+  group('ToggleOpen', () {
+    test('takes the workspace off screen and brings it back', () {
+      final updates = <StateUpdated>[];
+      final binding = logic.bind()..onOutput<StateUpdated>(updates.add);
+      addTearDown(binding.dispose);
+      expect(logic.start().open, isTrue);
+
+      expect(logic.input(const ToggleOpen()).open, isFalse);
+      expect(logic.input(const ToggleOpen()).open, isTrue);
+      expect(updates, hasLength(2));
+    });
+
+    test('seeds closed when asked', () {
+      final closed = ShellWorkspaceLogic(shell: shell, open: false);
+      addTearDown(closed.stop);
+      expect(closed.start().open, isFalse);
+    });
+  });
+
+  group('SplitSizeChanged', () {
+    test('closes the workspace below the split and reopens it above', () {
+      final updates = <StateUpdated>[];
+      final binding = logic.bind()..onOutput<StateUpdated>(updates.add);
+      addTearDown(binding.dispose);
+      logic.start();
+
+      expect(logic.input(const SplitSizeChanged(split: false)).open, isFalse);
+      expect(logic.input(const SplitSizeChanged(split: true)).open, isTrue);
+      expect(updates, hasLength(2));
+    });
+
+    test('a shell tab steps behind the pinned area below the split', () {
+      logic.start();
+      open('s1');
+      final state = logic.input(const SplitSizeChanged(split: false));
+      expect(state, isA<DetailsActiveState>());
+      expect(state.activeId, detailsTabId);
+      expect(state.shells.single.id, 's1');
+    });
+
+    test('a shell tab stays up at the split', () {
+      logic.start();
+      open('s1');
+      final state = logic.input(const SplitSizeChanged(split: true));
+      expect(state, isA<ShellFocusedState>());
+      expect(state.activeId, 's1');
+    });
+  });
+
+  group('CycleTab', () {
+    setUp(() {
+      logic
+        ..start()
+        ..input(const PinnedTabsSynced([propertiesTabId, detailsTabId]));
+    });
+
+    test('steps along the pinned tabs, then the shells, and wraps', () {
+      when(() => shell.userShells).thenReturn([_summary('s1')]);
+      logic.input(RosterUpdated([_summary('s1')]));
+      expect(logic.value.activeId, detailsTabId);
+
+      var state = logic.input(const CycleTab(1));
+      expect(state.activeId, 's1');
+      expect(state, isA<ShellUnfocusedState>());
+
+      state = logic.input(const CycleTab(1));
+      expect(state.activeId, propertiesTabId);
+      expect(state, isA<DetailsActiveState>());
+
+      state = logic.input(const CycleTab(-1));
+      expect(state.activeId, 's1');
+    });
+
+    test('a single tab stays put without a repaint', () {
+      logic.input(const PinnedTabsSynced([detailsTabId]));
+      final updates = <StateUpdated>[];
+      final binding = logic.bind()..onOutput<StateUpdated>(updates.add);
+      addTearDown(binding.dispose);
+
+      expect(logic.input(const CycleTab(1)).activeId, detailsTabId);
+      expect(updates, isEmpty);
+    });
+  });
+
+  group('CycleView', () {
+    setUp(() {
+      logic
+        ..start()
+        ..input(const PinnedTabsSynced([propertiesTabId, detailsTabId]));
+    });
+
+    test('runs Chat, then each pinned tab, and wraps both ways', () {
+      expect(logic.value.activeId, detailsTabId);
+
+      var state = logic.input(const CycleView(1));
+      expect(state.open, isFalse);
+
+      state = logic.input(const CycleView(1));
+      expect(state.open, isTrue);
+      expect(state.activeId, propertiesTabId);
+
+      state = logic.input(const CycleView(1));
+      expect(state.activeId, detailsTabId);
+
+      state = logic.input(const CycleView(-1));
+      expect(state.activeId, propertiesTabId);
+
+      state = logic.input(const CycleView(-1));
+      expect(state.open, isFalse);
+
+      state = logic.input(const CycleView(-1));
+      expect(state.open, isTrue);
+      expect(state.activeId, detailsTabId);
+    });
+
+    test('leaves a shell behind for the pinned tab it lands on', () {
+      open('s1');
+      final state = logic.input(const CycleView(1));
+      expect(state, isA<DetailsActiveState>());
+      expect(state.activeShell, isNull);
     });
   });
 

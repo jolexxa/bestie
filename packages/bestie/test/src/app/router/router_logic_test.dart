@@ -1,40 +1,40 @@
-import 'package:app_shell_use_case/app_shell_use_case.dart';
+import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie/src/app/router/router.dart';
 import 'package:bestie_ui/bestie_ui.dart' show AppMode;
 import 'package:test/test.dart';
 
 void main() {
   group('RouterLogic', () {
-    late AppShellUseCase appShell;
+    late AppUseCase app;
     late RouterLogic logic;
 
     setUp(() {
-      appShell = AppShellUseCase();
-      logic = RouterLogic(appShell: appShell)..start();
+      app = AppUseCase();
+      logic = RouterLogic(app: app)..start();
     });
 
     tearDown(() async {
       logic.dispose();
-      await appShell.dispose();
+      await app.dispose();
     });
 
-    test('mirrors the app shell overlay visibility', () async {
+    test('mirrors which overlay the app shows', () async {
       expect(logic.value.paletteOpen, isFalse);
       expect(logic.value.configOpen, isFalse);
       expect(logic.value.overlayOpen, isFalse);
 
-      appShell.togglePalette();
+      app.togglePalette();
       await Future<void>.delayed(Duration.zero);
       expect(logic.value.paletteOpen, isTrue);
       expect(logic.value.overlayOpen, isTrue);
 
-      // Exclusivity lives in the shell; the router just reflects the result.
-      appShell.openConfig();
+      // Exclusivity lives in the use case; the router just reflects it.
+      app.openConfig();
       await Future<void>.delayed(Duration.zero);
       expect(logic.value.paletteOpen, isFalse);
       expect(logic.value.configOpen, isTrue);
 
-      appShell.closeConfig();
+      app.closeConfig();
       await Future<void>.delayed(Duration.zero);
       expect(logic.value.overlayOpen, isFalse);
     });

@@ -13,10 +13,10 @@ dependencies:
     path: ../domain/agent_repository
   agentic_terminal:
     path: ../infra/agentic_terminal
-  app_shell_use_case:
-    path: ../use_cases/app_shell_use_case
   app_terminal_environment_use_case:
     path: ../use_cases/app_terminal_environment_use_case
+  app_use_case:
+    path: ../use_cases/app_use_case
   arxiv_client:
     path: ../data/arxiv_client
   arxiv_tools:

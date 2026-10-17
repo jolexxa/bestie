@@ -152,13 +152,16 @@ class InfoSection extends StatelessComponent {
       showSeparator: showSeparator,
       theme: theme,
     ),
-    InfoRow(kind: InfoRowKind.credits) => _wrappingLabeled(
-      label: 'Credits',
-      value: _creditsSummary(provider.lastCredits),
-      selected: selected,
-      hovered: hovered,
-      showSeparator: showSeparator,
-      theme: theme,
+    InfoRow(kind: InfoRowKind.credits) => _CreditsFollower(
+      provider: provider,
+      builder: (credits) => _wrappingLabeled(
+        label: 'Credits',
+        value: _creditsSummary(credits),
+        selected: selected,
+        hovered: hovered,
+        showSeparator: showSeparator,
+        theme: theme,
+      ),
     ),
     InfoRow(kind: InfoRowKind.configPath) => _labeled(
       label: 'Config',
@@ -385,3 +388,37 @@ String providerSummary(ProviderStatus status) => switch (status) {
     '$providerName · ${model.name} (${model.id})',
   ProviderStatusFailed(:final failure) => 'Failed: ${failure.message}',
 };
+
+/// Draws the balance as the provider last reported it, redrawing each time
+/// a fresh one comes back.
+class _CreditsFollower extends StatefulComponent {
+  const _CreditsFollower({required this.provider, required this.builder});
+
+  final ProviderUseCase provider;
+  final Component Function(CreditsResult? credits) builder;
+
+  @override
+  State<_CreditsFollower> createState() => _CreditsFollowerState();
+}
+
+class _CreditsFollowerState extends State<_CreditsFollower> {
+  late CreditsResult? _credits = component.provider.lastCredits;
+  StreamSubscription<CreditsResult>? _sub;
+
+  @override
+  void initState() {
+    super.initState();
+    _sub = component.provider.creditsStream.listen(
+      (credits) => setState(() => _credits = credits),
+    );
+  }
+
+  @override
+  void dispose() {
+    unawaited(_sub?.cancel());
+    super.dispose();
+  }
+
+  @override
+  Component build(BuildContext context) => component.builder(_credits);
+}

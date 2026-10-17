@@ -163,11 +163,17 @@ void main() {
   });
 
   group('backgrounded jobs', () {
-    JobBackgroundedEntry backgrounded(String callId) => JobBackgroundedEntry(
-      id: 'bg-$callId',
-      timestamp: _time,
-      job: JobInBackground(callId: callId, toolName: 'bash'),
-    );
+    JobRunningInBackgroundEntry backgrounded(String callId) =>
+        JobRunningInBackgroundEntry(
+          id: 'bg-$callId',
+          timestamp: _time,
+          job: JobRunningInBackground(
+            conversationId: 'conversation',
+            agentId: 'agent',
+            callId: callId,
+            toolName: 'bash',
+          ),
+        );
 
     JobReportEntry reporting(String callId) => JobReportEntry(
       id: 'reports-$callId',

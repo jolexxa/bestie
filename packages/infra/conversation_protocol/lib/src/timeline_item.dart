@@ -5,12 +5,10 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
         TranscriptBlock,
         TranscriptParagraphBlock,
         composeCompactionMemoryText;
-import 'package:conversation_protocol/src/job_in_background.dart';
 import 'package:conversation_protocol/src/job_report.dart';
 import 'package:conversation_protocol/src/model_snapshot.dart';
 import 'package:intentions/intentions.dart';
-import 'package:tool_protocol/tool_protocol.dart'
-    show ToolCall, ToolCallResponse;
+import 'package:tool_protocol/tool_protocol.dart';
 
 /// View-facing timeline element for the chat list.
 @model
@@ -148,7 +146,7 @@ final class BackgroundJobTimelineItem extends ActivityStubTimelineItem {
     this.settled,
   });
 
-  final JobInBackground job;
+  final JobRunningInBackground job;
 
   /// The report that finished this job off, or null while it is still going.
   final DeliveredJobReport? settled;

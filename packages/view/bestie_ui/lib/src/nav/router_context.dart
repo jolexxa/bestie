@@ -12,6 +12,7 @@ class RouterContext {
     required this.mode,
     required this.overlayOpen,
     required this.switchToMode,
+    required this.toggleConfig,
   });
 
   /// The currently active app mode.
@@ -23,6 +24,9 @@ class RouterContext {
   /// Requests a switch to [AppMode]. Backed by the router's own cubit,
   /// which stays with the app rather than this shared UI layer.
   final void Function(AppMode mode) switchToMode;
+
+  /// Opens the config overlay, or closes it when it is open.
+  final void Function() toggleConfig;
 
   /// Whether the page belonging to [pageMode] should currently hold focus.
   ///

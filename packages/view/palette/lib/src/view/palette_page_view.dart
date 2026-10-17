@@ -164,7 +164,6 @@ class _PalettePageViewState extends State<PalettePageView> {
         KeyAction(
           label: 'Nav',
           key: LogicalKey.arrowUp,
-          footerOverride: '[▴/▾] Nav',
           onActivate: () => _cubit.moveSelection(-1),
         ),
         KeyAction(
@@ -268,7 +267,6 @@ class _PalettePageViewState extends State<PalettePageView> {
             KeyAction(
               label: 'Nav',
               key: LogicalKey.arrowUp,
-              footerOverride: '[▴/▾] Nav',
               onActivate: () => _cubit.moveSelection(-1),
             ),
             KeyAction(

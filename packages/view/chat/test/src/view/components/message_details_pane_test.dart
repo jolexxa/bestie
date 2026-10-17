@@ -15,20 +15,7 @@ import 'package:platform_repository/platform_repository.dart';
 import 'package:shell_repository/shell_repository.dart';
 import 'package:terminal_screen/terminal_screen.dart';
 import 'package:test/test.dart';
-import 'package:tool_protocol/tool_protocol.dart'
-    show
-        Contribution,
-        CreatedFileContribution,
-        DiffContribution,
-        ExitContribution,
-        ExitedWithCode,
-        Source,
-        StoredOutputContribution,
-        ToolCallCanceled,
-        ToolCallDefault,
-        ToolCallFailed,
-        ToolCallInBackground,
-        ToolCallSucceeded;
+import 'package:tool_protocol/tool_protocol.dart';
 
 class _MockShellUseCase extends Mock implements ShellUseCase {}
 
@@ -394,7 +381,9 @@ void main() {
               selected: BackgroundJobTimelineItem(
                 id: 'j1',
                 timestamp: _t0,
-                job: const JobInBackground(
+                job: const JobRunningInBackground(
+                  conversationId: 'conversation',
+                  agentId: 'agent',
                   callId: 'tc1',
                   toolName: 'bash',
                 ),
@@ -418,7 +407,9 @@ void main() {
               selected: BackgroundJobTimelineItem(
                 id: 'j1',
                 timestamp: _t0,
-                job: const JobInBackground(
+                job: const JobRunningInBackground(
+                  conversationId: 'conversation',
+                  agentId: 'agent',
                   callId: 'tc1',
                   toolName: 'bash',
                 ),

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
 import 'package:bestie_palette_view/bestie_palette_view.dart';
 import 'package:bestie_ui/bestie_ui.dart';
@@ -22,14 +23,14 @@ extension on NoctermTester {
 Future<void> pumpPalette(
   NoctermTester tester, {
   required CommandsUseCase commands,
-  required Stream<bool> openChanges,
+  required Stream<AppOverlay> openChanges,
   required VoidCallback onCloseRequested,
 }) async {
   await tester.pumpComponent(
     RepositoryProvider<CommandsUseCase>.value(
       value: commands,
       child: PaletteComponent(
-        paletteOpenChanges: openChanges,
+        overlayChanges: openChanges,
         onCloseRequested: onCloseRequested,
         child: TuiTheme(
           data: appThemeDefault.tui,
@@ -45,7 +46,7 @@ Future<void> pumpPalette(
 
 void main() {
   test('opens from the router stream, lists and gates commands', () async {
-    final open = StreamController<bool>.broadcast();
+    final open = StreamController<AppOverlay>.broadcast();
     addTearDown(open.close);
     var closeRequests = 0;
     var invoked = false;
@@ -76,7 +77,7 @@ void main() {
       );
       expect(tester.terminalState.getText(), isNot(contains('tools.stopJobs')));
 
-      open.add(true);
+      open.add(AppOverlay.palette);
       await tester.settle();
       final text = tester.terminalState.getText();
       expect(text, contains('tools.stopJobs'));
@@ -107,7 +108,7 @@ void main() {
       expect(closeRequests, 2);
 
       // The router hiding the palette lands back on the closed state.
-      open.add(false);
+      open.add(AppOverlay.none);
       await tester.settle();
       expect(
         tester.terminalState.getText(),
@@ -117,7 +118,7 @@ void main() {
   });
 
   test('primary commands lead, unavailable commands sink', () async {
-    final open = StreamController<bool>.broadcast();
+    final open = StreamController<AppOverlay>.broadcast();
     addTearDown(open.close);
     final commands = catalogOf([
       simpleCommand('z.normal', description: 'Plain'),
@@ -142,7 +143,7 @@ void main() {
         openChanges: open.stream,
         onCloseRequested: () {},
       );
-      open.add(true);
+      open.add(AppOverlay.palette);
       await tester.settle();
 
       final text = tester.terminalState.getText();
@@ -201,7 +202,7 @@ void main() {
   });
 
   test('command rows show live statuses beside their titles', () async {
-    final open = StreamController<bool>.broadcast();
+    final open = StreamController<AppOverlay>.broadcast();
     final downloads = StreamController<CommandStatus?>.broadcast();
     final server = StreamController<CommandStatus?>.broadcast();
     addTearDown(open.close);
@@ -250,7 +251,7 @@ void main() {
         openChanges: open.stream,
         onCloseRequested: () {},
       );
-      open.add(true);
+      open.add(AppOverlay.palette);
       await tester.settle();
 
       String line(String containing) => tester.terminalState
@@ -349,7 +350,7 @@ void main() {
   });
 
   test('a status and a shortcut share the row end', () async {
-    final open = StreamController<bool>.broadcast();
+    final open = StreamController<AppOverlay>.broadcast();
     addTearDown(open.close);
     final commands = catalogOf([
       simpleCommand(
@@ -370,14 +371,14 @@ void main() {
         openChanges: open.stream,
         onCloseRequested: () {},
       );
-      open.add(true);
+      open.add(AppOverlay.palette);
       await tester.settle();
       expect(tester.terminalState.getText(), contains('2 running  Ctrl+K'));
     });
   });
 
   test('unavailable commands cannot be run and rejections surface', () async {
-    final open = StreamController<bool>.broadcast();
+    final open = StreamController<AppOverlay>.broadcast();
     addTearDown(open.close);
     var gatedRan = false;
     final commands = catalogOf([
@@ -402,7 +403,7 @@ void main() {
         openChanges: open.stream,
         onCloseRequested: () {},
       );
-      open.add(true);
+      open.add(AppOverlay.palette);
       await tester.settle();
 
       await tester.sendArrowDown();
@@ -418,7 +419,7 @@ void main() {
   });
 
   test('collects text and number params through pickers', () async {
-    final open = StreamController<bool>.broadcast();
+    final open = StreamController<AppOverlay>.broadcast();
     addTearDown(open.close);
     const name = ParamKey<String>('name');
     const threads = ParamKey<int>('threads');
@@ -475,7 +476,7 @@ void main() {
         openChanges: open.stream,
         onCloseRequested: () {},
       );
-      open.add(true);
+      open.add(AppOverlay.palette);
       await tester.settle();
 
       await tester.sendEnter();
@@ -532,7 +533,7 @@ void main() {
   });
 
   test('collects dependent choice and multi-choice params', () async {
-    final open = StreamController<bool>.broadcast();
+    final open = StreamController<AppOverlay>.broadcast();
     addTearDown(open.close);
     const model = ParamKey<String>('model');
     const files = ParamKey<List<String>>('files');
@@ -579,7 +580,7 @@ void main() {
         openChanges: open.stream,
         onCloseRequested: () {},
       );
-      open.add(true);
+      open.add(AppOverlay.palette);
       await tester.settle();
 
       await tester.sendEnter();
@@ -620,7 +621,7 @@ void main() {
   test(
     'confirm picker renders, backs out on Esc, and fires on Enter',
     () async {
-      final open = StreamController<bool>.broadcast();
+      final open = StreamController<AppOverlay>.broadcast();
       addTearDown(open.close);
       const confirm = ParamKey<bool>('confirm');
       var invoked = false;
@@ -651,7 +652,7 @@ void main() {
           openChanges: open.stream,
           onCloseRequested: () {},
         );
-        open.add(true);
+        open.add(AppOverlay.palette);
         await tester.settle();
 
         await tester.sendEnter();
@@ -678,7 +679,7 @@ void main() {
   );
 
   test('mouse selects and activates command rows', () async {
-    final open = StreamController<bool>.broadcast();
+    final open = StreamController<AppOverlay>.broadcast();
     addTearDown(open.close);
     var invokedSecond = false;
     final commands = catalogOf([
@@ -699,7 +700,7 @@ void main() {
         openChanges: open.stream,
         onCloseRequested: () {},
       );
-      open.add(true);
+      open.add(AppOverlay.palette);
       await tester.settle();
 
       // The card fills the 24-row test terminal: the padded query header
@@ -717,9 +718,9 @@ void main() {
       // Closing with a typed query clears the field for next open.
       await tester.enterText('abc');
       await tester.settle();
-      open.add(false);
+      open.add(AppOverlay.none);
       await tester.settle();
-      open.add(true);
+      open.add(AppOverlay.palette);
       await tester.settle();
       expect(tester.terminalState.getText(), contains('a.first'));
     });
@@ -728,7 +729,7 @@ void main() {
   test(
     'a searchable choice invites a search and lists what it finds',
     () async {
-      final open = StreamController<bool>.broadcast();
+      final open = StreamController<AppOverlay>.broadcast();
       addTearDown(open.close);
       const find = ParamKey<String>('find');
       final commands = catalogOf([
@@ -754,7 +755,7 @@ void main() {
           openChanges: open.stream,
           onCloseRequested: () {},
         );
-        open.add(true);
+        open.add(AppOverlay.palette);
         await tester.settle();
         await tester.sendEnter();
         await tester.settle();
@@ -766,7 +767,7 @@ void main() {
   );
 
   test('mouse and arrows drive the option pickers', () async {
-    final open = StreamController<bool>.broadcast();
+    final open = StreamController<AppOverlay>.broadcast();
     addTearDown(open.close);
     const pick = ParamKey<String>('pick');
     const extras = ParamKey<List<String>>('extras');
@@ -811,7 +812,7 @@ void main() {
         openChanges: open.stream,
         onCloseRequested: () {},
       );
-      open.add(true);
+      open.add(AppOverlay.palette);
       await tester.settle();
       await tester.sendEnter();
       await tester.settle();
@@ -841,7 +842,7 @@ void main() {
   });
 
   test('a choice param with no options reports it', () async {
-    final open = StreamController<bool>.broadcast();
+    final open = StreamController<AppOverlay>.broadcast();
     addTearDown(open.close);
     const pick = ParamKey<String>('pick');
     final commands = catalogOf([
@@ -865,7 +866,7 @@ void main() {
         openChanges: open.stream,
         onCloseRequested: () {},
       );
-      open.add(true);
+      open.add(AppOverlay.palette);
       await tester.settle();
       await tester.sendEnter();
       await tester.settle();
@@ -883,7 +884,7 @@ void main() {
   });
 
   test("shows a command's own words while it runs, when it has them", () async {
-    final open = StreamController<bool>.broadcast();
+    final open = StreamController<AppOverlay>.broadcast();
     addTearDown(open.close);
     final gate = Completer<CommandResult>();
     final commands = catalogOf([
@@ -901,7 +902,7 @@ void main() {
         openChanges: open.stream,
         onCloseRequested: () {},
       );
-      open.add(true);
+      open.add(AppOverlay.palette);
       await tester.settle();
 
       await tester.sendEnter();
@@ -919,7 +920,7 @@ void main() {
   });
 
   test('shows progress while a command runs', () async {
-    final open = StreamController<bool>.broadcast();
+    final open = StreamController<AppOverlay>.broadcast();
     addTearDown(open.close);
     final gate = Completer<CommandResult>();
     final commands = catalogOf([
@@ -933,7 +934,7 @@ void main() {
         openChanges: open.stream,
         onCloseRequested: () {},
       );
-      open.add(true);
+      open.add(AppOverlay.palette);
       await tester.settle();
 
       await tester.sendEnter();

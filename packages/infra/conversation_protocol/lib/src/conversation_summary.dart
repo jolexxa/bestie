@@ -36,7 +36,7 @@ final class ConversationSummary {
         case ModelChangeEntry() ||
             NoticeEntry() ||
             JobReportEntry() ||
-            JobBackgroundedEntry():
+            JobRunningInBackgroundEntry():
           continue;
       }
     }

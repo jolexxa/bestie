@@ -18,7 +18,7 @@ Future<void> runBestieApp(AppContext deps) {
         RepositoryProvider.value(value: deps.platform),
         RepositoryProvider.value(value: deps.platformRepository),
         RepositoryProvider.value(value: deps.appTerminalEnvironmentUseCase),
-        RepositoryProvider.value(value: deps.appShellUseCase),
+        RepositoryProvider.value(value: deps.appUseCase),
         RepositoryProvider.value(value: deps.mascotUseCase),
         RepositoryProvider.value(value: deps.terminalHost),
         RepositoryProvider.value(value: deps.shellUseCase),

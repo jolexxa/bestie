@@ -9,6 +9,8 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
+  app_use_case:
+    path: ../../use_cases/app_use_case
   bestie_built_in_server_use_case:
     path: ../../use_cases/bestie_built_in_server_use_case
   bestie_chat_use_case:

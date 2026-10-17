@@ -4,7 +4,6 @@ export 'activity_stub_items.dart';
 export 'activity_stub_row.dart';
 export 'chat_input_row.dart';
 export 'compaction_marker_view.dart';
-export 'context_indicator.dart';
 export 'mascot_icon.dart';
 export 'mascot_status_indicator.dart';
 export 'message_details_pane.dart';

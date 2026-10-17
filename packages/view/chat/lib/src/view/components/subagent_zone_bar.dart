@@ -60,6 +60,7 @@ class _SubagentZoneBarState extends State<SubagentZoneBar> {
         index: 0,
         leading: Text(' ◆ ', style: TextStyle(color: theme.primary)),
         label: 'Primary',
+        jobs: state.backgroundJobsOf(primaryAgentSessionId).length,
       ),
       for (var i = 0; i < state.subagents.length; i++)
         _subagentRow(cubit, theme, i),
@@ -99,7 +100,7 @@ class _SubagentZoneBarState extends State<SubagentZoneBar> {
   void _keepHighlightVisible() {
     if (!state.zoneActive) return;
     final row = state.highlightedSubagentIndex.toDouble();
-    TerminalBinding.instance.addPostFrameCallback((_) {
+    SchedulerBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _scrollController.ensureVisible(itemOffset: row, itemExtent: 1);
     });
@@ -149,6 +150,7 @@ class _SubagentZoneBarState extends State<SubagentZoneBar> {
       index: index + 1,
       leading: leading,
       label: subagent.title,
+      jobs: state.backgroundJobsOf(subagent.id).length,
     );
   }
 
@@ -158,6 +160,7 @@ class _SubagentZoneBarState extends State<SubagentZoneBar> {
     required int index,
     required Component leading,
     required String label,
+    required int jobs,
   }) {
     final highlighted =
         state.zoneActive && state.highlightedSubagentIndex == index;
@@ -186,6 +189,11 @@ class _SubagentZoneBarState extends State<SubagentZoneBar> {
                   ),
                 ),
               ),
+              if (jobs > 0)
+                Text(
+                  ' ${jobCountReading(jobs)} ',
+                  style: TextStyle(color: theme.textFaint),
+                ),
             ],
           ),
         );
@@ -193,3 +201,6 @@ class _SubagentZoneBarState extends State<SubagentZoneBar> {
     );
   }
 }
+
+/// How many jobs a zone row has running, as its trailing count reads.
+String jobCountReading(int jobs) => jobs == 1 ? '1 job' : '$jobs jobs';

@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:app_shell_use_case/app_shell_use_case.dart';
 import 'package:app_terminal_environment_use_case/app_terminal_environment_use_case.dart';
+import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie/src/app/router/router.dart';
 import 'package:bestie/src/app/status_bar/status_bar.dart';
 import 'package:bestie/src/common/theme_effects/theme_effects_scope.dart';
@@ -9,17 +9,16 @@ import 'package:bestie_chat_view/bestie_chat_view.dart';
 import 'package:bestie_config_view/bestie_config_view.dart';
 import 'package:bestie_palette_view/bestie_palette_view.dart';
 import 'package:bestie_ui/bestie_ui.dart';
-import 'package:bestie_ui/legacy.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
-/// Routes between primary app modes and hosts the config overlay.
+/// Routes between primary app modes and hosts the config and palette
+/// overlays, with the status bar across the bottom under all of them.
 ///
-/// The status band sits above the modes, inside the app's padding. All
-/// modes remain mounted in a [Stack] so state is preserved across toggles.
-/// Only the active mode receives keyboard focus. The config overlay renders
-/// on top when open, blocking input to modes below.
+/// All modes remain mounted in a [Stack] so state is preserved across
+/// toggles. Only the active mode receives keyboard focus. An open overlay
+/// renders on top, blocking input to modes below.
 @view
 class Router extends StatefulComponent {
   const Router({super.key});
@@ -55,14 +54,14 @@ class _RouterState extends State<Router> {
 
   @override
   Component build(BuildContext context) {
-    final appShell = RepositoryProvider.of<AppShellUseCase>(context);
+    final app = RepositoryProvider.of<AppUseCase>(context);
     final environment = RepositoryProvider.of<AppTerminalEnvironmentUseCase>(
       context,
     );
     return Provider<BannerNotifier>(
       value: _bannerNotifier,
       child: BlocProvider<RouterCubit>.create(
-        create: (_) => RouterCubit(appShell: appShell),
+        create: (_) => RouterCubit(app: app),
         child: Builder(
           builder: (routerContext) {
             final routerCubit = BlocProvider.of<RouterCubit>(
@@ -70,11 +69,11 @@ class _RouterState extends State<Router> {
               listen: false,
             );
             return ConfigComponent(
-              configOpenChanges: appShell.configOpenChanges,
-              onCloseRequested: appShell.closeConfig,
+              overlayChanges: app.overlayStream,
+              onCloseRequested: app.closeConfig,
               child: PaletteComponent(
-                paletteOpenChanges: appShell.paletteOpenChanges,
-                onCloseRequested: appShell.closePalette,
+                overlayChanges: app.overlayStream,
+                onCloseRequested: app.closePalette,
                 child: BlocBuilder<RouterCubit, RouterState>(
                   builder: (context, state) {
                     return Provider<RouterContext>(
@@ -82,6 +81,7 @@ class _RouterState extends State<Router> {
                         mode: state.mode,
                         overlayOpen: state.overlayOpen,
                         switchToMode: routerCubit.switchToMode,
+                        toggleConfig: routerCubit.toggleConfig,
                       ),
                       child: Builder(
                         builder: (ctx) {
@@ -113,52 +113,7 @@ class _RouterState extends State<Router> {
                             child: Stack(
                               children: [
                                 Positioned.fill(
-                                  child: Container(
-                                    color: AppTheme.of(ctx).background,
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        const Padding(
-                                          padding: EdgeInsets.only(
-                                            top: appEdgeInset,
-                                            left: appEdgeInset,
-                                            right: appEdgeInset,
-                                          ),
-                                          child: StatusBarComponent(),
-                                        ),
-                                        Expanded(
-                                          child: Stack(
-                                            children: [
-                                              ..._orderedViews(state.mode),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                                FullScreenModal(
-                                  open: state.configOpen,
-                                  onDismiss: appShell.closeConfig,
-                                  child: const ConfigPageView(),
-                                ),
-                                FullScreenModal(
-                                  open: state.paletteOpen,
-                                  onDismiss: appShell.closePalette,
-                                  child: const PalettePageView(),
-                                ),
-                                Positioned.fill(
-                                  child: const Padding(
-                                    padding: EdgeInsets.only(
-                                      top: 3,
-                                      right: 2,
-                                    ),
-                                    child: Align(
-                                      alignment: Alignment.topRight,
-                                      child: BannerOverlay(),
-                                    ),
-                                  ),
+                                  child: _buildScreen(ctx, state, app),
                                 ),
                                 if (ThemeEffectsScope.of(ctx)) ...[
                                   Positioned.fill(
@@ -188,5 +143,68 @@ class _RouterState extends State<Router> {
         ),
       ),
     );
+  }
+
+  /// The modes under the overlays, over the status bar.
+  Component _buildScreen(
+    BuildContext context,
+    RouterState state,
+    AppUseCase app,
+  ) => Container(
+    color: AppTheme.of(context).surfaceBase,
+    child: LayoutBuilder(
+      builder: (context, constraints) {
+        final rows = constraints.maxHeight.toInt();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Stack(
+                children: [
+                  ..._orderedViews(state.mode),
+                  FullScreenModal(
+                    open: state.configOpen,
+                    onDismiss: app.closeConfig,
+                    child: const ConfigPageView(),
+                  ),
+                  FullScreenModal(
+                    open: state.paletteOpen,
+                    onDismiss: app.closePalette,
+                    child: Padding(
+                      padding: EdgeInsets.only(top: paletteInset.toDouble()),
+                      child: const PalettePageView(),
+                    ),
+                  ),
+                  Positioned.fill(
+                    child: const Padding(
+                      padding: EdgeInsets.only(top: 3, right: 2),
+                      child: Align(
+                        alignment: Alignment.topRight,
+                        child: BannerOverlay(),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (rows >= _statusBarMinRows)
+              _buildStatusBar(context, screenRows: rows),
+          ],
+        );
+      },
+    ),
+  );
+
+  /// Fewest screen rows that leave a row for the status bar.
+  static const int _statusBarMinRows = 2;
+
+  /// Two rows at XS when the screen keeps the full chrome, else one.
+  Component _buildStatusBar(BuildContext context, {required int screenRows}) {
+    final sizeClass = SizeClass.of(context);
+    final rows =
+        sizeClass.width == WidthClass.xs && screenRows >= fullChromeMinRows
+        ? 2
+        : 1;
+    return StatusBarComponent(rows: rows);
   }
 }

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:agent_repository/agent_repository.dart';
 import 'package:bestie_tools_use_case/src/records/tool_record_attachment.dart';
 import 'package:bestie_tools_use_case/src/records/tool_record_index.dart';
+import 'package:bestie_tools_use_case/src/routing/job_manager.dart';
 import 'package:bestie_tools_use_case/src/routing/tool_router.dart';
 import 'package:bestie_tools_use_case/src/tools_config_keys.dart';
 import 'package:command_protocol/command_protocol.dart';
@@ -49,6 +50,8 @@ class ToolsUseCase implements CommandContribution {
     _jobsSub = _router.jobs
         .map((entries) => entries.length)
         .listen(_activeJobs.add);
+    _backgroundJobs = BehaviorSubject.seeded(_byAgent(_router.held.value));
+    _heldSub = _router.held.skip(1).map(_byAgent).listen(_backgroundJobs.add);
     commands = List.unmodifiable([
       Command(
         id: 'tools.stopJobs',
@@ -67,12 +70,20 @@ class ToolsUseCase implements CommandContribution {
   late final ToolRouter _router;
   late final BehaviorSubject<int> _activeJobs;
   late final StreamSubscription<int> _jobsSub;
+  late final BehaviorSubject<Map<AgentSessionId, List<JobRunningInBackground>>>
+  _backgroundJobs;
+  late final StreamSubscription<void> _heldSub;
 
   @override
   late final List<Command> commands;
 
   /// How many jobs are unsettled, as it changes.
   ValueStream<int> get activeJobs => _activeJobs.stream;
+
+  /// The jobs running in the background, labeled as their rows are, by the
+  /// agent whose calls they were.
+  ValueStream<Map<AgentSessionId, List<JobRunningInBackground>>>
+  get backgroundJobs => _backgroundJobs.stream;
 
   /// Stops every job, wherever it runs — pending-call and background alike.
   void stopJobs() => _router.stopAllJobs();
@@ -87,9 +98,20 @@ class ToolsUseCase implements CommandContribution {
   Future<void> dispose() async {
     await _jobsSub.cancel();
     await _activeJobs.close();
+    await _heldSub.cancel();
+    await _backgroundJobs.close();
     await _records.dispose();
     await _router.dispose();
   }
+
+  static Map<AgentSessionId, List<JobRunningInBackground>> _byAgent(
+    Map<String, List<JobEntry>> held,
+  ) => {
+    for (final MapEntry(key: agentId, value: entries) in held.entries)
+      agentId: [
+        for (final entry in entries) entry.runningInBackground,
+      ],
+  };
 
   static Availability _gateOnJobs(int count) =>
       count > 0 ? const Available() : const Unavailable('no active jobs');

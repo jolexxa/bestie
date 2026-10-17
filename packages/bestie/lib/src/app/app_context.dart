@@ -4,8 +4,8 @@ import 'dart:io' show pid;
 
 import 'package:agent_repository/agent_repository.dart';
 import 'package:agentic_terminal/agentic_terminal.dart';
-import 'package:app_shell_use_case/app_shell_use_case.dart';
 import 'package:app_terminal_environment_use_case/app_terminal_environment_use_case.dart';
+import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie/src/app/assets/app_assets.dart';
 import 'package:bestie/src/app/assets/credits_loader.dart';
 import 'package:bestie/src/app/models/agent_defaults.dart';
@@ -105,7 +105,7 @@ class AppContext {
     required this.commandsUseCase,
     required this.utilityToolsUseCase,
     required this.appTerminalEnvironmentUseCase,
-    required this.appShellUseCase,
+    required this.appUseCase,
     required this.mascotUseCase,
     required this.localModelsUseCase,
     required this.configKeys,
@@ -208,7 +208,7 @@ class AppContext {
   final AppTerminalEnvironmentUseCase appTerminalEnvironmentUseCase;
 
   /// Owns modal overlay visibility (config, palette); the view subscribes.
-  final AppShellUseCase appShellUseCase;
+  final AppUseCase appUseCase;
 
   /// The mascot in the corner of the app.
   final MascotUseCase mascotUseCase;
@@ -268,7 +268,7 @@ class AppContext {
     await localModelsRepository.dispose();
     httpClient.close();
     await configUseCase.dispose();
-    await appShellUseCase.dispose();
+    await appUseCase.dispose();
     await appTerminalEnvironmentUseCase.dispose();
     await appTerminalEnvironmentUseCase.restore();
   }
@@ -634,7 +634,7 @@ class AppContext {
       configKeys: parameters.tools,
     );
 
-    final appShellUseCase = AppShellUseCase();
+    final appUseCase = AppUseCase();
 
     final localModelsRepository = LocalModelsRepository(
       modelsDir: platform.modelsDir,
@@ -685,7 +685,7 @@ class AppContext {
         shellUseCase,
         sandboxUseCase,
         appTerminalEnvironmentUseCase,
-        appShellUseCase,
+        appUseCase,
       ],
     );
 
@@ -718,7 +718,7 @@ class AppContext {
       commandsUseCase: commandsUseCase,
       utilityToolsUseCase: utilityToolsUseCase,
       appTerminalEnvironmentUseCase: appTerminalEnvironmentUseCase,
-      appShellUseCase: appShellUseCase,
+      appUseCase: appUseCase,
       mascotUseCase: mascotUseCase,
       localModelsUseCase: localModelsUseCase,
       configKeys: parameters,

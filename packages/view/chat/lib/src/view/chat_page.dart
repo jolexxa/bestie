@@ -1,8 +1,8 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
 import 'package:bestie_chat_view/src/state/chat_cubit.dart';
-import 'package:bestie_chat_view/src/state/chat_data.dart' show reasoningAuto;
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/state/chat_output.dart'
     show
@@ -21,6 +21,7 @@ import 'package:bestie_chat_view/src/view/details/item_details.dart'
 import 'package:bestie_chat_view/src/view/details/item_details_mapping.dart';
 import 'package:bestie_chat_view/src/workspace/shell_workspace.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_cubit.dart';
+import 'package:bestie_chat_view/src/workspace/state/shell_workspace_state.dart';
 import 'package:bestie_provider_use_case/bestie_provider_use_case.dart';
 import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
 import 'package:bestie_shell_use_case/bestie_shell_use_case.dart';
@@ -58,22 +59,46 @@ ChatCubit _createChatCubit(BuildContext context) {
   return chatCubit;
 }
 
+/// Whether the workspace fits beside the chat at [width].
+bool splitAt(WidthClass width) => width == WidthClass.m;
+
+/// Where the chat text and the workspace sit on a split screen [width]
+/// columns wide, so the top bar lines up with them. The chat list's
+/// scrollbar is the split's handle, so the text ends a rail inset before it.
+TopBarGeometry splitGeometry({required int width, required double? fraction}) {
+  final leftWidth = SplitPane.leftWidth(total: width, fraction: fraction);
+  return TopBarGeometry(
+    contentLeft: WidthClass.m.sidePadding,
+    contentRight: leftWidth - handleWidth - ScrollableShell.railInset,
+    workspaceLeft: leftWidth + insetPadding,
+  );
+}
+
 @view
 class ChatPageView extends StatelessComponent {
   const ChatPageView({super.key});
 
   @override
   Component build(BuildContext context) {
-    return const BlocProvider<ChatCubit>.create(
+    return BlocProvider<ChatCubit>.create(
       create: _createChatCubit,
-      child: ChatPage(),
+      child: Builder(
+        builder: (context) =>
+            ChatPage(workspaceOpen: splitAt(SizeClass.of(context).width)),
+      ),
     );
   }
 }
 
 @view
 class ChatPage extends StatefulComponent {
-  const ChatPage({super.key});
+  const ChatPage({required this.workspaceOpen, super.key});
+
+  /// Whether the workspace starts on screen.
+  final bool workspaceOpen;
+
+  /// The single-view switcher's first entry: the chat alone.
+  static const String chatViewLabel = 'Chat';
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -98,55 +123,55 @@ class _ChatPageState extends State<ChatPage> {
   /// act on: clearing the input, scrolling to the cursor, showing a banner.
   late final StreamSubscription<ChatOutput> _chatOutputs;
 
+  /// The chat's share of a split screen once the handle has been dragged;
+  /// null keeps the chat-first default.
+  double? _splitFraction;
+
+  /// The width class last seen, to notice the screen crossing the split
+  /// breakpoint.
+  WidthClass? _widthClass;
+
   /// Built once and handed to every rebuild by identity, so a chat state tick
   /// — one per streamed token — stops at this boundary instead of repainting
-  /// a live terminal. Only the details tab itself listens to chat state, and
-  /// it isn't even built while a shell tab is on screen.
-  late final Component _detailsPane = LayoutBuilder(
-    builder: (context, constraints) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(child: _workspace(context)),
-        if (constraints.maxHeight >= _minRowsForTitleBand)
-          TitleBand(version: RepositoryProvider.of<AppInfo>(context).version),
-      ],
+  /// a live terminal. Only the pinned tabs listen to chat state, and they
+  /// aren't even built while a shell tab is on screen.
+  late final Component _workspacePane = Builder(
+    builder: (context) => ShellWorkspace(
+      cubit: _workspaceCubit,
+      active: Provider.of<RouterContext>(context).focusFor(AppMode.chat),
+      pinnedTabs: _pinnedTabs,
     ),
   );
 
-  /// Rows the details column needs before it gives three to the nameplate.
-  static const double _minRowsForTitleBand = 15;
+  late final List<WorkspacePinnedTab> _pinnedTabs = [
+    WorkspacePinnedTab(
+      id: propertiesTabId,
+      label: '{ }',
+      child: BlocBuilder<ChatCubit, ChatState>(
+        bloc: _chatCubit,
+        builder: (context, state) => MessageDetailsPane(
+          selected: state.selectedTimelineItem,
+          agentId: state.viewedSessionId,
+          tab: DetailsTab.properties,
+        ),
+      ),
+    ),
+    WorkspacePinnedTab(
+      id: detailsTabId,
+      label: 'Details',
+      child: BlocBuilder<ChatCubit, ChatState>(
+        bloc: _chatCubit,
+        builder: (context, state) => MessageDetailsPane(
+          selected: state.selectedTimelineItem,
+          agentId: state.viewedSessionId,
+          view: state.modelView ? DetailsView.model : DetailsView.full,
+        ),
+      ),
+    ),
+  ];
 
-  Component _workspace(BuildContext context) => ShellWorkspace(
-    cubit: _workspaceCubit,
-    active: Provider.of<RouterContext>(context).focusFor(AppMode.chat),
-    pinnedTabs: [
-      WorkspacePinnedTab(
-        id: propertiesTabId,
-        label: '{ }',
-        child: BlocBuilder<ChatCubit, ChatState>(
-          bloc: _chatCubit,
-          builder: (context, state) => MessageDetailsPane(
-            selected: state.selectedTimelineItem,
-            agentId: state.viewedSessionId,
-            tab: DetailsTab.properties,
-          ),
-        ),
-      ),
-      WorkspacePinnedTab(
-        id: detailsTabId,
-        label: 'Details',
-        // Details is the pane's default face, so the tab is left implicit.
-        child: BlocBuilder<ChatCubit, ChatState>(
-          bloc: _chatCubit,
-          builder: (context, state) => MessageDetailsPane(
-            selected: state.selectedTimelineItem,
-            agentId: state.viewedSessionId,
-            view: state.modelView ? DetailsView.model : DetailsView.full,
-          ),
-        ),
-      ),
-    ],
-  );
+  String _pinnedLabel(String id) =>
+      _pinnedTabs.firstWhere((tab) => tab.id == id).label;
 
   @override
   void initState() {
@@ -154,10 +179,22 @@ class _ChatPageState extends State<ChatPage> {
     _workspaceCubit = ShellWorkspaceCubit(
       logic: ShellWorkspaceLogic(
         shell: RepositoryProvider.of<ShellUseCase>(context),
+        open: component.workspaceOpen,
       ),
     );
     _chatCubit = BlocProvider.of<ChatCubit>(context, listen: false);
     _chatOutputs = _chatCubit.outputsOf<ChatOutput>().listen(_onChatOutput);
+  }
+
+  /// Crossing the split breakpoint hands the workspace that side's default.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final width = SizeClass.of(context).width;
+    final previous = _widthClass;
+    _widthClass = width;
+    if (previous == null || splitAt(previous) == splitAt(width)) return;
+    _workspaceCubit.splitSizeChanged(split: splitAt(width));
   }
 
   /// The signals a rebuild cannot carry. Sealed, so an output added later
@@ -231,7 +268,7 @@ class _ChatPageState extends State<ChatPage> {
     // Defer until after the next render so a tail-following cursor
     // that just rode onto a freshly-arrived item (e.g. the user's
     // just-sent message) finds the item laid out.
-    TerminalBinding.instance.addPostFrameCallback((_) {
+    SchedulerBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _scrollController.ensureIndexVisible(index: position.itemIndex);
     });
@@ -280,7 +317,6 @@ class _ChatPageState extends State<ChatPage> {
       label: 'Pick',
       key: LogicalKey.arrowUp,
       index: 0,
-      footerOverride: '[↑/↓] Pick',
       onActivate: _chatCubit.rewindMoveUp,
     ),
     KeyAction(
@@ -309,7 +345,6 @@ class _ChatPageState extends State<ChatPage> {
       label: 'Page',
       key: LogicalKey.pageUp,
       index: 2,
-      footerOverride: '[PgUp/PgDn] Page',
       onActivate: () => _page(state, up: true),
     ),
     KeyAction(
@@ -320,9 +355,16 @@ class _ChatPageState extends State<ChatPage> {
     ),
   ];
 
-  List<KeyAction> _buildActions({
-    required ChatState state,
-    required bool canCycleReasoning,
+  /// Steps the workspace: along its tabs beside the chat, along the views
+  /// Chat → `{ }` → Details when only one fits.
+  void _cycleWorkspace(int delta, {required bool split}) => split
+      ? _workspaceCubit.cycleTab(delta)
+      : _workspaceCubit.cycleView(delta);
+
+  List<KeyAction> _buildActions(
+    ChatState state,
+    ShellWorkspaceState workspace, {
+    required bool split,
   }) {
     if (state.rewinding) return _buildRewindActions(state);
     final composer = state.composer;
@@ -345,7 +387,6 @@ class _ChatPageState extends State<ChatPage> {
           label: 'Switch',
           key: LogicalKey.tab,
           index: 2,
-          footerOverride: '[Tab] Switch',
           onActivate: _chatCubit.toggleWriteAccessChoice,
         ),
         KeyAction(
@@ -391,12 +432,44 @@ class _ChatPageState extends State<ChatPage> {
         onActivate: _insertNewline,
       ),
       ..._pageActions(state),
+      // ── Workspace ─────────────────────────────────
+      // The write-access prompt's Tab wins while it is up; a focused shell
+      // pane takes its own keys before any of these.
+      if (composer is! WriteAccessPrompt) ...[
+        KeyAction(
+          label: 'Next tab',
+          key: LogicalKey.tab,
+          visible: false,
+          onActivate: () => _cycleWorkspace(1, split: split),
+        ),
+        KeyAction(
+          label: 'Previous tab',
+          key: LogicalKey.tab,
+          shift: true,
+          visible: false,
+          onActivate: () => _cycleWorkspace(-1, split: split),
+        ),
+      ],
+      KeyAction(
+        label: 'Workspace',
+        key: LogicalKey.keyD,
+        ctrl: true,
+        visible: false,
+        onActivate: _workspaceCubit.toggleOpen,
+      ),
       // ── Agent column ──────────────────────────────
       // Esc stops something when there is something to stop: the highlighted
       // subagent while the zone sits on one, otherwise the primary turn. A
       // bare Esc past that goes to the chat, where it stops background jobs
-      // and, pressed twice, rewinds.
-      if (state.zoneHighlightsSubagent)
+      // and, pressed twice, rewinds. A workspace covering the chat goes first.
+      if (!split && workspace.open)
+        KeyAction(
+          label: 'Chat',
+          key: LogicalKey.escape,
+          index: 0,
+          onActivate: _workspaceCubit.toggleOpen,
+        )
+      else if (state.zoneHighlightsSubagent)
         KeyAction(
           label: 'Stop',
           key: LogicalKey.escape,
@@ -422,18 +495,17 @@ class _ChatPageState extends State<ChatPage> {
           label: 'Rewind',
           key: LogicalKey.escape,
           index: 0,
-          footerOverride: '[Esc Esc] Rewind',
           visible: false,
           onActivate: _chatCubit.escapePressed,
         ),
-      if (canCycleReasoning)
-        KeyAction(
-          label: _reasoningLabel(state),
-          key: LogicalKey.keyT,
-          ctrl: true,
-          index: 1,
-          onActivate: _chatCubit.cycleReasoning,
-        ),
+      KeyAction(
+        label: 'Think',
+        key: LogicalKey.keyT,
+        ctrl: true,
+        visible: false,
+        index: 1,
+        onActivate: _chatCubit.cycleReasoning,
+      ),
       KeyAction(
         label: 'Clear',
         key: LogicalKey.keyR,
@@ -457,7 +529,6 @@ class _ChatPageState extends State<ChatPage> {
         KeyAction(
           label: 'Browse',
           key: LogicalKey.arrowUp,
-          footerOverride: '[↑/↓] Browse',
           index: 0,
           onActivate: _chatCubit.moveSubagentUp,
         ),
@@ -574,142 +645,206 @@ class _ChatPageState extends State<ChatPage> {
         previous is JobReportTimelineItem;
   }
 
-  String _reasoningLabel(ChatState state) {
-    final mode = state.reasoningMode;
-    final defaultEffort = state.defaultEffortLabel;
-    return mode == reasoningAuto && defaultEffort != null
-        ? 'Think: $mode ($defaultEffort)'
-        : 'Think: $mode';
+  /// Row 0 of the page: the brand, the workspace's tabs or the view switcher,
+  /// and the config gear.
+  Component _buildTopBar(
+    BuildContext context,
+    ShellWorkspaceState workspace, {
+    required bool split,
+    required int width,
+  }) => TopBar(
+    content: split
+        ? _splitContent(workspace, width: width)
+        : _viewsContent(workspace),
+    onConfig: Provider.of<RouterContext>(context).toggleConfig,
+  );
+
+  SplitContent _splitContent(
+    ShellWorkspaceState workspace, {
+    required int width,
+  }) => SplitContent(
+    geometry: splitGeometry(width: width, fraction: _splitFraction),
+    collapsed: !workspace.open,
+    onToggle: _workspaceCubit.toggleOpen,
+    tabs: [
+      for (final id in workspace.pinnedIds)
+        TopBarTab(id: id, label: _pinnedLabel(id)),
+      for (final shell in workspace.shells)
+        TopBarTab(id: shell.id, label: shell.title, closable: true),
+    ],
+    activeId: workspace.activeId,
+    onSelect: _workspaceCubit.select,
+    onClose: _workspaceCubit.closeTab,
+    onNew: _workspaceCubit.openShell,
+  );
+
+  ViewsContent _viewsContent(ShellWorkspaceState workspace) {
+    final activeIndex = workspace.open
+        ? 1 + math.max<int>(0, workspace.pinnedIds.indexOf(workspace.activeId))
+        : 0;
+    return ViewsContent(
+      labels: [
+        ChatPage.chatViewLabel,
+        for (final id in workspace.pinnedIds) _pinnedLabel(id),
+      ],
+      activeIndex: activeIndex,
+      onSelect: (index) => _workspaceCubit.cycleView(index - activeIndex),
+      onCycle: _workspaceCubit.cycleView,
+    );
   }
 
-  Component _buildChatBody({
-    required bool showDetailsPane,
-    required Component chatList,
-    required Component detailsPane,
+  /// The chat beside the workspace at split sizes; whichever is open below.
+  Component _buildBody(
+    ChatState state,
+    ShellWorkspaceState workspace, {
+    required bool split,
+    required WidthClass widthClass,
   }) {
-    if (!showDetailsPane) return chatList;
-
-    return SplitPane(left: chatList, right: detailsPane);
+    final sidePadding = widthClass.sidePadding.toDouble();
+    final workspacePane = Padding(
+      padding: EdgeInsets.symmetric(horizontal: insetPadding.toDouble()),
+      child: _workspacePane,
+    );
+    if (!split) {
+      if (workspace.open) return workspacePane;
+      return Padding(
+        padding: EdgeInsets.symmetric(horizontal: sidePadding),
+        child: _buildChatList(state),
+      );
+    }
+    return SplitPane(
+      left: Padding(
+        padding: EdgeInsets.only(left: sidePadding),
+        child: _buildChatList(state),
+      ),
+      right: workspacePane,
+      fraction: _splitFraction,
+      collapsed: !workspace.open,
+      onResize: (fraction) => setState(() => _splitFraction = fraction),
+    );
   }
+
+  /// Rows the page needs before it gives one to the top bar; the status bar
+  /// row below the page is the rest of the full chrome.
+  static const int _topBarMinRows = fullChromeMinRows - statusBarRows;
 
   @override
   Component build(BuildContext context) {
-    return BlocBuilder<ChatCubit, ChatState>(
-      builder: (context, state) {
-        final theme = AppTheme.of(context);
-        return Builder(
-          builder: (context) {
-            final sizeClass = SizeClass.of(context);
-            final showDetails = sizeClass.width == WidthClass.m;
-            final showMascot =
-                showDetails && sizeClass.height == HeightClass.regular;
-            final actions = _buildActions(
-              state: state,
-              canCycleReasoning: state.canCycleReasoning,
-            );
-            final chatList = _buildChatList(state);
-            return Container(
-              color: theme.background,
-              padding: const EdgeInsets.only(top: appEdgeInset),
-              child: InputActions(
-                actions: actions,
-                child: SelectionInputHost(
-                  child: Builder(
-                    builder: (ctx) => Focusable(
-                      focused: Provider.of<RouterContext>(
+    return BlocBuilder<ShellWorkspaceCubit, ShellWorkspaceState>(
+      bloc: _workspaceCubit,
+      builder: (context, workspace) => BlocBuilder<ChatCubit, ChatState>(
+        builder: (context, state) => LayoutBuilder(
+          builder: (context, constraints) => _buildPage(
+            context,
+            state,
+            workspace,
+            width: constraints.maxWidth.toInt(),
+            height: constraints.maxHeight.toInt(),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Component _buildPage(
+    BuildContext context,
+    ChatState state,
+    ShellWorkspaceState workspace, {
+    required int width,
+    required int height,
+  }) {
+    final theme = AppTheme.of(context);
+    final sizeClass = SizeClass.of(context);
+    final split = splitAt(sizeClass.width);
+    final showMascot = split && sizeClass.height == HeightClass.regular;
+    final sidePadding = sizeClass.width.sidePadding.toDouble();
+    final actions = _buildActions(state, workspace, split: split);
+    return Container(
+      color: theme.background,
+      child: InputActions(
+        actions: actions,
+        child: SelectionInputHost(
+          child: Builder(
+            builder: (ctx) => Focusable(
+              focused: Provider.of<RouterContext>(ctx).focusFor(AppMode.chat),
+              onKeyEvent: (event) {
+                if (SelectionInputHost.of(ctx).tryHandle(event)) {
+                  return true;
+                }
+                return InputActions.dispatch(ctx, event);
+              },
+              child: Container(
+                color: theme.background,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (height >= _topBarMinRows)
+                      _buildTopBar(
                         ctx,
-                      ).focusFor(AppMode.chat),
-                      onKeyEvent: (event) {
-                        if (SelectionInputHost.of(ctx).tryHandle(event)) {
-                          return true;
-                        }
-                        return InputActions.dispatch(ctx, event);
-                      },
-                      child: Container(
-                        color: theme.background,
-                        child: Column(
-                          children: [
-                            Expanded(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: appEdgeInset,
-                                ),
-                                child: _buildChatBody(
-                                  showDetailsPane: showDetails,
-                                  chatList: chatList,
-                                  detailsPane: _detailsPane,
-                                ),
-                              ),
-                            ),
-                            const Divider(),
-                            Padding(
-                              padding: const EdgeInsets.only(
-                                bottom: 1,
-                                left: appEdgeInset,
-                              ),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        switch (state.composer) {
-                                          RewindingComposer() =>
-                                            const RewindHintRow(),
-                                          ReadOnlyComposer() =>
-                                            const SizedBox.shrink(),
-                                          WriteAccessPrompt(:final request) =>
-                                            WriteAccessPromptRow(
-                                              request: request,
-                                              choice: state.writeAccessChoice,
-                                              onAllow:
-                                                  _chatCubit.allowWriteAccess,
-                                              onDeny:
-                                                  _chatCubit.denyWriteAccess,
-                                            ),
-                                          SandboxGate(:final readiness) =>
-                                            SandboxGateRow(
-                                              readiness: readiness,
-                                            ),
-                                          Composing() => ChatInputRow(
-                                            textController: _textController,
-                                            state: state,
-                                            onSubmitted: _sendMessage,
-                                            onEnterZone:
-                                                _chatCubit.enterSubagentZone,
-                                          ),
-                                        },
-                                        if (state.subagents.isNotEmpty) ...[
-                                          const Divider(),
-                                          SubagentZoneBar(state: state),
-                                          const SizedBox(height: 1),
-                                        ],
-                                        const PageFooter(
-                                          leading: ContextIndicatorComponent(),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  if (showMascot)
-                                    MascotStatusIndicator(
-                                      key: _mascotKey,
-                                      state: state,
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
+                        workspace,
+                        split: split,
+                        width: width,
+                      ),
+                    Expanded(
+                      child: _buildBody(
+                        state,
+                        workspace,
+                        split: split,
+                        widthClass: sizeClass.width,
                       ),
                     ),
-                  ),
+                    const Divider(),
+                    Padding(
+                      padding: EdgeInsets.only(bottom: 1, left: sidePadding),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                switch (state.composer) {
+                                  RewindingComposer() => const RewindHintRow(),
+                                  ReadOnlyComposer() => const SizedBox.shrink(),
+                                  WriteAccessPrompt(:final request) =>
+                                    WriteAccessPromptRow(
+                                      request: request,
+                                      choice: state.writeAccessChoice,
+                                      onAllow: _chatCubit.allowWriteAccess,
+                                      onDeny: _chatCubit.denyWriteAccess,
+                                    ),
+                                  SandboxGate(:final readiness) =>
+                                    SandboxGateRow(readiness: readiness),
+                                  Composing() => ChatInputRow(
+                                    textController: _textController,
+                                    state: state,
+                                    onSubmitted: _sendMessage,
+                                    onEnterZone: _chatCubit.enterSubagentZone,
+                                  ),
+                                },
+                                if (state.subagents.isNotEmpty) ...[
+                                  const Divider(),
+                                  SubagentZoneBar(state: state),
+                                  const SizedBox(height: 1),
+                                ],
+                              ],
+                            ),
+                          ),
+                          if (showMascot)
+                            MascotStatusIndicator(
+                              key: _mascotKey,
+                              state: state,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            );
-          },
-        );
-      },
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

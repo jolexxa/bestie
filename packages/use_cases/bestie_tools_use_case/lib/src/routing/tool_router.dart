@@ -6,6 +6,7 @@ import 'package:bestie_tools_use_case/src/routing/job_reporter.dart';
 import 'package:bestie_tools_use_case/src/routing/settlement.dart';
 import 'package:bestie_tools_use_case/src/tools_use_case.dart';
 import 'package:intentions/intentions.dart';
+import 'package:rxdart/rxdart.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
 /// Owns the call-to-job lifecycle for every tool an agent may invoke.
@@ -39,6 +40,9 @@ final class ToolRouter {
 
   /// The jobs held right now, for a reader arriving after the last change.
   List<JobEntry> get entries => _jobs.entries;
+
+  /// The background jobs still running, by the agent whose calls they were.
+  ValueStream<Map<String, List<JobEntry>>> get held => _reporter.held;
 
   Future<void> _fulfil(ToolCallRequest request) async {
     final responder = _responders[request.call.name];
@@ -85,6 +89,7 @@ final class ToolRouter {
       );
       final entry = JobEntry(
         call: request.call,
+        definition: request.definition,
         conversationId: request.conversationId,
         agentId: request.agentId,
         job: job,
@@ -110,6 +115,6 @@ final class ToolRouter {
     await _requests.cancel();
     _jobs.stopAll();
     await _jobs.dispose();
-    _reporter.dispose();
+    await _reporter.dispose();
   }
 }

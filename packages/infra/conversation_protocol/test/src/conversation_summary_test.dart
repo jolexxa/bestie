@@ -1,5 +1,6 @@
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:test/test.dart';
+import 'package:tool_protocol/tool_protocol.dart';
 
 import 'entries.dart';
 
@@ -87,10 +88,15 @@ void main() {
               responseId: 1,
               reports: const [],
             ),
-            JobBackgroundedEntry(
+            JobRunningInBackgroundEntry(
               id: 'b',
               timestamp: DateTime.utc(2025),
-              job: const JobInBackground(callId: 'call', toolName: 'shell'),
+              job: const JobRunningInBackground(
+                conversationId: 'conversation',
+                agentId: 'agent',
+                callId: 'call',
+                toolName: 'shell',
+              ),
             ),
             msgUser('Only this counts'),
           ],

@@ -1,0 +1,235 @@
+import 'dart:async';
+
+import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
+import 'package:app_use_case/app_use_case.dart';
+import 'package:bestie/src/app/status_bar/status_bar.dart';
+import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
+import 'package:bestie_provider_use_case/bestie_provider_use_case.dart';
+import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
+import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/testing.dart';
+import 'package:blocterm/blocterm.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:nocterm/nocterm.dart';
+import 'package:provider_protocol/provider_protocol.dart';
+import 'package:provider_repository/provider_repository.dart';
+import 'package:rxdart/rxdart.dart';
+import 'package:sandbox_repository/sandbox_repository.dart';
+import 'package:test/test.dart';
+
+class _MockProviderUseCase extends Mock implements ProviderUseCase {}
+
+class _MockChatUseCase extends Mock implements ChatUseCase {}
+
+class _MockSandboxUseCase extends Mock implements SandboxUseCase {}
+
+class _MockAppUseCase extends Mock implements AppUseCase {}
+
+class _MockAgentRuntime extends Mock implements AgentRuntime {}
+
+const _modelRef = ProviderModelRef(providerId: 'openrouter', modelId: 'x/y');
+
+final _thinking = ProviderStatusReady(
+  model: const ResolvedModel(
+    ref: _modelRef,
+    name: 'Why',
+    providerName: 'OpenRouter',
+    contextWindow: 1024,
+    supportsTools: true,
+    reasoning: ProviderReasoningToggle(),
+  ),
+  runtime: _MockAgentRuntime(),
+  maxAgents: 1,
+  deviceBytes: null,
+);
+
+const _stats = ChatContextStats(
+  contextSize: 262000,
+  budgetTokens: 200000,
+  cachedTokens: 48000,
+  maxOutputTokens: 100,
+  safetyMarginTokens: 10,
+);
+
+const _idle = ConversationIdle(
+  timelineItems: [],
+  conversationPhase: ConversationPhase.idle,
+);
+
+const _size = Size(80, 1);
+
+Future<void> _settle() => Future<void>.delayed(Duration.zero);
+
+/// The bar's surroundings, quiet until a test speaks through them.
+class _Bar {
+  _Bar() {
+    when(() => providers.status).thenAnswer((_) => status);
+    when(() => providers.statusStream).thenAnswer((_) => statuses.stream);
+    when(() => providers.creditsStream).thenAnswer((_) => credits.stream);
+    when(() => providers.lastCredits).thenReturn(null);
+    when(providers.refreshCredits).thenAnswer(
+      (_) async => const CreditsUnsupported(),
+    );
+    when(() => chat.conversationStream).thenAnswer((_) => conversations.stream);
+    when(() => chat.conversationState).thenReturn(_idle);
+    when(() => chat.stats).thenReturn(null);
+    when(() => chat.reasoningMode).thenAnswer((_) => reasoning);
+    when(() => sandboxes.readiness).thenAnswer((_) => readiness);
+    when(
+      () => sandboxes.writeGrantsForgotten,
+    ).thenAnswer((_) => forgotten.stream);
+    when(() => app.overlay).thenAnswer((_) => overlays.value);
+    when(() => app.overlayStream).thenAnswer((_) => overlays);
+  }
+
+  final providers = _MockProviderUseCase();
+  final chat = _MockChatUseCase();
+  final sandboxes = _MockSandboxUseCase();
+  final app = _MockAppUseCase();
+  final statuses = StreamController<ProviderStatus>.broadcast();
+  final credits = StreamController<CreditsResult>.broadcast();
+  final conversations = StreamController<ConversationState>.broadcast();
+  final forgotten = StreamController<WriteGrantsForgotten>.broadcast();
+  final readiness = BehaviorSubject<SandboxReadiness>.seeded(
+    const SandboxReady(),
+  );
+  final reasoning = BehaviorSubject<String>.seeded(
+    ProviderStatusReady.reasoningAuto,
+  );
+  final overlays = BehaviorSubject<AppOverlay>.seeded(AppOverlay.none);
+  final banners = BannerNotifier();
+  ProviderStatus status = const ProviderStatusUnconfigured();
+
+  Future<void> dispose() async {
+    await statuses.close();
+    await credits.close();
+    await conversations.close();
+    await forgotten.close();
+    await readiness.close();
+    await reasoning.close();
+    await overlays.close();
+    await banners.dispose();
+  }
+
+  Component mounted({int rows = 1}) =>
+      RepositoryProvider<ProviderUseCase>.value(
+        value: providers,
+        child: RepositoryProvider<ChatUseCase>.value(
+          value: chat,
+          child: RepositoryProvider<SandboxUseCase>.value(
+            value: sandboxes,
+            child: RepositoryProvider<AppUseCase>.value(
+              value: app,
+              child: Provider<BannerNotifier>(
+                value: banners,
+                child: AppTheme(
+                  data: appThemeDefault,
+                  child: TuiTheme(
+                    data: appThemeDefault.tui,
+                    child: SizeClassProvider(
+                      child: Column(
+                        children: [StatusBarComponent(rows: rows)],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+}
+
+void main() {
+  late _Bar bar;
+
+  setUp(() => bar = _Bar());
+
+  tearDown(() => bar.dispose());
+
+  Future<void> pump(NoctermTester tester) async {
+    await tester.pumpComponent(bar.mounted());
+    await _settle();
+    await tester.pump();
+  }
+
+  test('reads the model, its think level and the context fill', () async {
+    await testNocterm('model', size: _size, (tester) async {
+      bar.status = _thinking;
+      when(() => bar.chat.stats).thenReturn(_stats);
+      await pump(tester);
+      bar.conversations.add(_idle);
+      await _settle();
+      await tester.pump();
+      await expectGolden(tester, 'status_bar_model');
+      final row = screenText(tester);
+      expect(row, contains('Why'));
+      expect(row, contains('think auto'));
+      expect(row, contains('Ctrl+P Palette'));
+      expect(row, contains('48k/262k'));
+      expect(row, isNot(contains('left')));
+      await tester.pumpComponent(const SizedBox());
+    });
+  });
+
+  test('shows the balance once the provider keeps one', () async {
+    await testNocterm('balance', size: _size, (tester) async {
+      await pump(tester);
+      bar.credits.add(
+        const CreditsFetched(
+          ProviderCredits(
+            spent: 4,
+            remaining: 15.88,
+            window: SpendWindow.lifetime,
+          ),
+        ),
+      );
+      await _settle();
+      await tester.pump();
+      expect(screenText(tester), contains(r'$15.88 left'));
+      await tester.pumpComponent(const SizedBox());
+    });
+  });
+
+  test('reads an open overlay as its keys', () async {
+    await testNocterm('overlay', size: _size, (tester) async {
+      bar.status = _thinking;
+      await pump(tester);
+      expect(screenText(tester), contains('Why'));
+
+      bar.overlays.add(AppOverlay.palette);
+      await _settle();
+      await tester.pump();
+      expect(screenText(tester), startsWith('   Esc Close'));
+      expect(screenText(tester), isNot(contains('Why')));
+
+      bar.overlays.add(AppOverlay.config);
+      await _settle();
+      await tester.pump();
+      expect(screenText(tester), contains('Esc Close   Tab Pages'));
+      await tester.pumpComponent(const SizedBox());
+    });
+  });
+
+  test('announces the sandbox coming up and grants let go of', () async {
+    await testNocterm('banners', size: _size, (tester) async {
+      bar.readiness.add(const SandboxPreparingHost());
+      final shown = <BannerNotification>[];
+      final sub = bar.banners.notifications.listen(shown.add);
+      await pump(tester);
+
+      bar.readiness.add(const SandboxReady());
+      bar.forgotten.add(const WriteGrantsForgotten(directories: ['/a']));
+      await _settle();
+      await _settle();
+
+      expect(shown.map((banner) => banner.message), [
+        'Sandbox ready',
+        'Forgot 1 granted write directory',
+      ]);
+      await sub.cancel();
+      await tester.pumpComponent(const SizedBox());
+    });
+  });
+}

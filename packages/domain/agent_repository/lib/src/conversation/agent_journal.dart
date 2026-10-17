@@ -111,7 +111,7 @@ final class AgentJournal implements AgentTranscript {
             ),
           ModelChangeEntry() ||
           NoticeEntry() ||
-          JobBackgroundedEntry() => null, // UI-only.
+          JobRunningInBackgroundEntry() => null, // UI-only.
         },
     ].nonNulls.toList();
     return Transcript(

@@ -42,10 +42,49 @@ final class PinnedAreaShown extends ShellWorkspaceInput {
 /// The user asked for a new shell sized to the content area.
 @model
 final class OpenShell extends ShellWorkspaceInput {
-  const OpenShell({required this.rows, required this.cols});
+  const OpenShell();
+}
+
+/// The content area was laid out at a new cell size.
+@model
+final class PaneSized extends ShellWorkspaceInput {
+  const PaneSized({required this.rows, required this.cols});
 
   final int rows;
   final int cols;
+}
+
+/// The user asked for the workspace to come on screen, or to leave it.
+@model
+final class ToggleOpen extends ShellWorkspaceInput {
+  const ToggleOpen();
+}
+
+/// The screen crossed the split breakpoint: [split] when the workspace now
+/// fits beside the chat.
+@model
+final class SplitSizeChanged extends ShellWorkspaceInput {
+  const SplitSizeChanged({required this.split});
+
+  final bool split;
+}
+
+/// The user stepped [delta] tabs along the strip, pinned tabs then shells,
+/// wrapping at either end.
+@model
+final class CycleTab extends ShellWorkspaceInput {
+  const CycleTab(this.delta);
+
+  final int delta;
+}
+
+/// The user stepped [delta] views along Chat, then each pinned tab, wrapping
+/// at either end. Chat is the workspace closed.
+@model
+final class CycleView extends ShellWorkspaceInput {
+  const CycleView(this.delta);
+
+  final int delta;
 }
 
 /// The user closed the tab registered under [id].

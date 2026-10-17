@@ -25,6 +25,7 @@ import 'package:provider_repository/provider_repository.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:test/test.dart';
+import 'package:tool_protocol/tool_protocol.dart';
 
 class _MockChatUseCase extends Mock implements ChatUseCase {}
 
@@ -44,12 +45,6 @@ const _writeAsk = WriteAccessRequest(
   shownPath: '~/.pub-cache',
   reason: 'dart pub get',
   agentId: 'primary',
-);
-
-const _efforts = ProviderReasoningEfforts(
-  efforts: ['low', 'medium', 'high'],
-  canDisable: true,
-  defaultEffort: 'medium',
 );
 
 ProviderStatusReady _ready({
@@ -665,24 +660,6 @@ void main() {
       verifyNever(() => useCase.addSystemMessage(any()));
     });
 
-    test('a ready provider keeps the chosen reasoning mode', () {
-      data.reasoningMode = 'high';
-
-      state.handleInput(ProviderStatusChanged(_ready(reasoning: _efforts)));
-
-      expect(data.reasoningMode, 'high');
-    });
-
-    test("a reasoning reset adopts the fresh model's starting mode", () {
-      data.reasoningMode = 'high';
-
-      final t = state.handleInput(const ReasoningReset(reasoningAuto));
-
-      expect(t.stateType, InitializingState);
-      expect(data.reasoningMode, reasoningAuto);
-      expect(ctx.outputs.whereType<StateUpdated>(), isNotEmpty);
-    });
-
     test('a connecting provider refreshes and holds', () {
       final t = state.handleInput(const ProviderStatusChanged(_connecting));
 
@@ -1208,80 +1185,6 @@ void main() {
     });
   });
 
-  group('CycleReasoning', () {
-    late ReadyState state;
-    late _MockChatUseCase useCase;
-    late _MockProviderUseCase provider;
-    late ChatData data;
-    late FakeContext ctx;
-
-    setUp(() {
-      state = ReadyState();
-      useCase = _MockChatUseCase();
-      provider = _MockProviderUseCase();
-      data = ChatData();
-      ctx = state.createFakeContext()
-        ..set<ChatData>(data)
-        ..set<ChatUseCase>(useCase)
-        ..set<ProviderUseCase>(provider);
-    });
-
-    test('cycles through the modes the model offers', () {
-      when(() => provider.status).thenReturn(_ready(reasoning: _efforts));
-
-      expect(state.reasoningModes, ['auto', 'off', 'low', 'medium', 'high']);
-      expect(state.defaultEffortLabel, 'medium');
-      expect(state.canCycleReasoning, isTrue);
-      expect(state.isReasoningActive, isFalse);
-
-      state.handleInput(const CycleReasoning());
-      expect(state.reasoningMode, reasoningOff);
-      expect(state.isReasoningActive, isFalse);
-
-      state.handleInput(const CycleReasoning());
-      expect(state.reasoningMode, 'low');
-      expect(state.isReasoningActive, isTrue);
-
-      state
-        ..handleInput(const CycleReasoning())
-        ..handleInput(const CycleReasoning())
-        ..handleInput(const CycleReasoning());
-      expect(state.reasoningMode, reasoningAuto);
-      expect(ctx.outputs.whereType<StateUpdated>().length, 5);
-    });
-
-    test('skips off when the model must think', () {
-      when(() => provider.status).thenReturn(
-        _ready(
-          reasoning: const ProviderReasoningEfforts(
-            efforts: ['low', 'high'],
-            canDisable: false,
-          ),
-        ),
-      );
-
-      expect(state.reasoningModes, ['auto', 'low', 'high']);
-      expect(state.defaultEffortLabel, isNull);
-    });
-
-    test('is a no-op when the model cannot reason', () {
-      when(() => provider.status).thenReturn(_ready());
-
-      expect(state.canCycleReasoning, isFalse);
-      state.handleInput(const CycleReasoning());
-
-      expect(state.reasoningMode, reasoningAuto);
-      expect(ctx.outputs, isEmpty);
-    });
-
-    test('offers only auto while the provider is down', () {
-      when(() => provider.status).thenReturn(_unconfigured);
-      expect(state.reasoningModes, [reasoningAuto]);
-      expect(state.defaultEffortLabel, isNull);
-      expect(state.canCycleReasoning, isFalse);
-    });
-  });
-
   group('Subagent zone inputs', () {
     late ReadyState state;
     late _MockChatUseCase useCase;
@@ -1483,14 +1386,10 @@ void main() {
 
     group('Submit and the anchored selection', () {
       void stubSubmit() {
-        data.reasoningMode = 'low';
         when(() => useCase.canSubmit).thenReturn(true);
         when(() => useCase.clearSettledSubagents()).thenReturn(null);
         when(
-          () => useCase.submit(
-            message: any(named: 'message'),
-            reasoningMode: any(named: 'reasoningMode'),
-          ),
+          () => useCase.submit(message: any(named: 'message')),
         ).thenAnswer((_) async => true);
       }
 
@@ -1520,19 +1419,6 @@ void main() {
         state.handleInput(const Submit('hi'));
 
         expect(selectionLogic.value.position.itemIndex, 2);
-      });
-
-      test('sends the chosen reasoning mode along', () {
-        stubSubmit();
-        when(() => useCase.viewedConversationState).thenReturn(
-          _idleState(timelineItems: [_msg('m1')]),
-        );
-
-        state.handleInput(const Submit('hi'));
-
-        verify(
-          () => useCase.submit(message: 'hi', reasoningMode: 'low'),
-        ).called(1);
       });
 
       test('reclaims the zone by clearing settled subagents on send', () {
@@ -1605,12 +1491,76 @@ void main() {
       when(
         () => useCase.rewindRequests,
       ).thenAnswer((_) => const Stream.empty());
-      when(
-        () => useCase.reasoningResets,
-      ).thenAnswer((_) => const Stream.empty());
+      when(() => useCase.reasoningMode).thenAnswer((_) => _seeded('auto'));
       when(() => useCase.addSystemMessage(any())).thenReturn(null);
       when(() => useCase.modelView).thenAnswer((_) => _seeded(false));
       when(() => tools.activeJobs).thenAnswer((_) => _seeded(0));
+      when(
+        () => tools.backgroundJobs,
+      ).thenAnswer(
+        (_) => _seeded(const <AgentSessionId, List<JobRunningInBackground>>{}),
+      );
+    });
+
+    test("reads each agent's background jobs live, spawns aside", () async {
+      final jobs = _seeded(<AgentSessionId, List<JobRunningInBackground>>{
+        primaryAgentSessionId: const [
+          JobRunningInBackground(
+            conversationId: 'conversation',
+            agentId: 'agent',
+            callId: 'c-1',
+            toolName: 'bash',
+          ),
+          JobRunningInBackground(
+            conversationId: 'conversation',
+            agentId: 'agent',
+            callId: 'c-2',
+            toolName: subagentName,
+          ),
+        ],
+        'sub-1': const [
+          JobRunningInBackground(
+            conversationId: 'conversation',
+            agentId: 'agent',
+            callId: 'c-3',
+            toolName: 'fetch',
+          ),
+        ],
+      });
+      when(() => provider.status).thenReturn(_unconfigured);
+      when(() => tools.backgroundJobs).thenAnswer((_) => jobs);
+      final logic =
+          ChatLogic(
+              useCase: useCase,
+              providerUseCase: provider,
+              toolsUseCase: tools,
+              sandboxUseCase: sandbox,
+            )
+            ..start()
+            ..input(const Start());
+      addTearDown(
+        () => logic
+          ..stop()
+          ..dispose(),
+      );
+      final repaints = <ChatOutput>[];
+      final binding = logic.bind()..onOutput<StateUpdated>(repaints.add);
+      addTearDown(binding.dispose);
+
+      expect(
+        logic.value
+            .backgroundJobsOf(primaryAgentSessionId)
+            .map((job) => job.callId),
+        ['c-1'],
+      );
+      expect(logic.value.backgroundJobsOf('sub-1'), hasLength(1));
+      expect(logic.value.backgroundJobsOf('sub-2'), isEmpty);
+
+      jobs.add(const {});
+      await pumpEventQueue();
+
+      expect(logic.value.backgroundJobsOf(primaryAgentSessionId), isEmpty);
+      expect(repaints, isNotEmpty);
     });
 
     test('reads the model view live and repaints when it flips', () async {
@@ -1668,32 +1618,16 @@ void main() {
       expect(logic.value.modelView, isFalse);
     });
 
-    test('seeds the reasoning mode from the connected model', () {
-      when(() => provider.status).thenReturn(_ready(reasoning: _efforts));
-
-      final logic = ChatLogic(
-        useCase: useCase,
-        providerUseCase: provider,
-        toolsUseCase: tools,
-        sandboxUseCase: sandbox,
-      );
-
-      expect(logic.get<ChatData>().reasoningMode, reasoningAuto);
-      logic.dispose();
-    });
-
-    test('adopts each reasoning reset the use case announces', () async {
-      final resets = StreamController<String>.broadcast();
-      addTearDown(resets.close);
+    test('reads the think level live and repaints when it moves', () async {
+      final modes = _seeded('auto');
       when(() => provider.status).thenReturn(_unconfigured);
-      when(() => useCase.reasoningResets).thenAnswer((_) => resets.stream);
+      when(() => useCase.reasoningMode).thenAnswer((_) => modes);
       final logic =
           ChatLogic(
               useCase: useCase,
               providerUseCase: provider,
               toolsUseCase: tools,
               sandboxUseCase: sandbox,
-              chatData: ChatData()..reasoningMode = 'high',
             )
             ..start()
             ..input(const Start());
@@ -1702,11 +1636,21 @@ void main() {
           ..stop()
           ..dispose(),
       );
+      final repaints = <ChatOutput>[];
+      final binding = logic.bind()..onOutput<StateUpdated>(repaints.add);
+      addTearDown(binding.dispose);
+      expect(logic.value.isReasoningActive, isFalse);
 
-      resets.add(reasoningAuto);
+      modes.add('high');
       await pumpEventQueue();
 
-      expect(logic.get<ChatData>().reasoningMode, reasoningAuto);
+      expect(logic.value.isReasoningActive, isTrue);
+      expect(repaints, isNotEmpty);
+
+      modes.add('off');
+      await pumpEventQueue();
+
+      expect(logic.value.isReasoningActive, isFalse);
     });
 
     test(
@@ -1946,9 +1890,7 @@ void main() {
       when(() => useCase.viewingSubagent).thenReturn(false);
       when(() => useCase.canRewind).thenReturn(true);
       when(() => useCase.rewindRequests).thenAnswer((_) => requests.stream);
-      when(
-        () => useCase.reasoningResets,
-      ).thenAnswer((_) => const Stream.empty());
+      when(() => useCase.reasoningMode).thenAnswer((_) => _seeded('auto'));
 
       final logic =
           ChatLogic(
@@ -2025,10 +1967,7 @@ void main() {
         );
         when(() => useCase.canSubmit).thenReturn(true);
         when(
-          () => useCase.submit(
-            message: any(named: 'message'),
-            reasoningMode: any(named: 'reasoningMode'),
-          ),
+          () => useCase.submit(message: any(named: 'message')),
         ).thenAnswer((_) async => true);
         when(() => useCase.clearSettledSubagents()).thenReturn(null);
       });
@@ -2102,10 +2041,7 @@ void main() {
 
         expect(logic.value, isA<TurnActiveState>());
         verify(
-          () => useCase.submit(
-            message: 'hello again',
-            reasoningMode: any(named: 'reasoningMode'),
-          ),
+          () => useCase.submit(message: 'hello again'),
         ).called(1);
       }
 

@@ -50,6 +50,9 @@ const int labelGap = 2;
 /// Before a key hint that follows other content.
 const int hintGap = 2;
 
+/// Between the status bar's readings when there is room.
+const int readingGap = 3;
+
 /// The split's drag handle.
 const int handleWidth = 1;
 
@@ -164,6 +167,10 @@ int workspaceWidth(int columns) => math.min(
     columns - handleWidth - chatMin,
   ),
 );
+
+/// Fewest screen rows that keep the top bar and XS's second status row.
+const int fullChromeMinRows =
+    topBarRows + timelineMin + inputRowsShort + statusBarRows;
 
 /// Rows outside the timeline on the chat screen with the zone and the queue
 /// both showing.

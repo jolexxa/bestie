@@ -122,6 +122,44 @@ void main() {
     expect(counts, [0, 1, 0]);
   });
 
+  test('publishes background jobs by agent, labeled for their rows', () async {
+    final job = _BackgroundJob();
+    final useCase = useCaseWith([_Responder(_search, (_) async => job)]);
+    final seen = <Map<AgentSessionId, List<JobRunningInBackground>>>[];
+    final subscription = useCase.backgroundJobs.listen(seen.add);
+    addTearDown(subscription.cancel);
+
+    final request = _request(_search);
+    requests.add(request);
+    await request.response;
+    await _pump();
+
+    final running = useCase.backgroundJobs.value['agent-1']!.single;
+    expect(running.callId, 'call-1');
+    expect(running.toolName, 'search');
+    expect(running.labelTemplate, 'Searching');
+
+    job.complete(const JobSucceeded('finished'));
+    await _pump();
+    await _pump();
+
+    expect(useCase.backgroundJobs.value, isEmpty);
+    expect(seen.map((jobs) => jobs.length), [0, 1, 0]);
+  });
+
+  test('a foreground call never shows as a background job', () async {
+    final useCase = useCaseWith([
+      _Responder(_search, (_) async => Job.done('found')),
+    ]);
+
+    final request = _request(_search);
+    requests.add(request);
+    await request.response;
+    await _pump();
+
+    expect(useCase.backgroundJobs.value, isEmpty);
+  });
+
   test('a late listener opens on the current count', () async {
     final job = _BackgroundJob();
     final useCase = useCaseWith([_Responder(_search, (_) async => job)]);

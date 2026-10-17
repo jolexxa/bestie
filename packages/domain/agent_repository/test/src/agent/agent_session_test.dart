@@ -985,7 +985,12 @@ void main() {
     );
 
     group('backgrounded jobs', () {
-      const job = JobInBackground(callId: 'tc1', toolName: 'bash');
+      const job = JobRunningInBackground(
+        conversationId: 'conversation',
+        agentId: 'agent',
+        callId: 'tc1',
+        toolName: 'bash',
+      );
 
       test('files one behind the answer, before the model replies', () async {
         // The row has to land between the tool result and whatever the model
@@ -996,7 +1001,7 @@ void main() {
         events.add(started(transcript: handedToRun));
         await pump();
 
-        session.noteBackgrounded(job);
+        session.noteRunningInBackground(job);
 
         events.add(
           AgentCompleted(
@@ -1017,7 +1022,7 @@ void main() {
           MessageEntry, // the question
           MessageEntry, // the call
           MessageEntry, // the result
-          JobBackgroundedEntry, // the job it left running
+          JobRunningInBackgroundEntry, // the job it left running
           MessageEntry, // only then, the reply
         ]);
       });
@@ -1031,7 +1036,7 @@ void main() {
         events.add(started(transcript: handedToRun));
         await pump();
 
-        session.noteBackgrounded(job);
+        session.noteRunningInBackground(job);
 
         // Visible at once all the same, without waiting for the turn to end.
         expect(
@@ -1051,7 +1056,7 @@ void main() {
         expect(session.transcript.entries.map((e) => e.runtimeType), [
           MessageEntry,
           MessageEntry,
-          JobBackgroundedEntry,
+          JobRunningInBackgroundEntry,
         ]);
       });
 
@@ -1059,9 +1064,12 @@ void main() {
         final session = live();
         addTearDown(session.dispose);
 
-        session.noteBackgrounded(job);
+        session.noteRunningInBackground(job);
 
-        expect(session.transcript.entries.single, isA<JobBackgroundedEntry>());
+        expect(
+          session.transcript.entries.single,
+          isA<JobRunningInBackgroundEntry>(),
+        );
         expect(session.timelineItems.single, isA<BackgroundJobTimelineItem>());
       });
 
@@ -1079,7 +1087,7 @@ void main() {
         ).thenAnswer((
           _,
         ) async {
-          opening.noteBackgrounded(job);
+          opening.noteRunningInBackground(job);
           return const RunRejected(reason: AgentRuntimeRejectionReason.busy);
         });
         final session = live();
@@ -1091,7 +1099,7 @@ void main() {
         // The message that opened the turn stays, and the job files behind it.
         expect(session.transcript.entries.map((entry) => entry.runtimeType), [
           MessageEntry,
-          JobBackgroundedEntry,
+          JobRunningInBackgroundEntry,
         ]);
       });
 
@@ -1104,12 +1112,12 @@ void main() {
         events.add(started(transcript: handedToRun));
         await pump();
         session
-          ..noteBackgrounded(job)
+          ..noteRunningInBackground(job)
           ..cancel();
         await pump();
 
         expect(
-          session.transcript.entries.whereType<JobBackgroundedEntry>(),
+          session.transcript.entries.whereType<JobRunningInBackgroundEntry>(),
           hasLength(1),
         );
       });

@@ -349,27 +349,29 @@ void main() {
       ).called(1);
     });
 
-    test('names an untitled subagent before the repository sees it', () async {
-      when(
-        () => agents.startSubagent(
-          callId: any(named: 'callId'),
-          prompt: any(named: 'prompt'),
-          label: any(named: 'label'),
-        ),
-      ).thenAnswer((_) async => Job.done('dispatched'));
-
-      await answer(
-        invocation(subagentName, arguments: {'prompt': 'Investigate'}),
-      );
-
-      verify(
-        () => agents.startSubagent(
-          callId: 'c',
-          prompt: 'Investigate',
-          label: 'Subagent',
-        ),
-      ).called(1);
+    test('requires a prompt and a title of every spawn', () {
+      final definition = useCase.definitions.definitions.first;
+      expect(definition.parameters['required'], ['prompt', 'title']);
     });
+
+    test(
+      'refuses an untitled subagent without reaching the repository',
+      () async {
+        expect(
+          await answer(
+            invocation(subagentName, arguments: {'prompt': 'Investigate'}),
+          ),
+          contains('"title"'),
+        );
+        verifyNever(
+          () => agents.startSubagent(
+            callId: any(named: 'callId'),
+            prompt: any(named: 'prompt'),
+            label: any(named: 'label'),
+          ),
+        );
+      },
+    );
 
     test('refuses an empty prompt without reaching the repository', () async {
       expect(
@@ -859,10 +861,7 @@ void main() {
         () => session.conversationPhase,
       ).thenReturn(ConversationPhase.turnInFlight);
 
-      final result = await useCase.submit(
-        message: 'hi',
-        reasoningMode: 'off',
-      );
+      final result = await useCase.submit(message: 'hi');
 
       expect(result, isFalse);
       verifyNever(
@@ -885,10 +884,7 @@ void main() {
           ),
         );
 
-        final result = await useCase.submit(
-          message: 'hi',
-          reasoningMode: 'off',
-        );
+        final result = await useCase.submit(message: 'hi');
 
         expect(result, isFalse);
         verifyNever(
@@ -901,16 +897,25 @@ void main() {
     );
 
     test('submit forwards to beginTurn and returns the repo result', () async {
-      final result = await useCase.submit(
-        message: 'hi',
-        reasoningMode: 'medium',
-      );
+      final result = await useCase.submit(message: 'hi');
 
       expect(result, isTrue);
       final options = _capturedOptions(session);
       expect(options.systemPrompt, 'prompt [dyn]');
-      expect(options.reasoningMode, 'medium');
+      expect(options.reasoningMode, 'auto');
       expect(options.compactionReasoningMode, 'auto');
+    });
+
+    test('submit runs under the reasoning mode set at that moment', () async {
+      stubReadyPrimary(supportsReasoning: true);
+      useCase
+        ..cycleReasoning()
+        ..cycleReasoning()
+        ..cycleReasoning();
+
+      await useCase.submit(message: 'hi');
+
+      expect(_capturedOptions(session).reasoningMode, 'medium');
     });
 
     test('submit runs under the sampling configured at that moment', () async {
@@ -921,7 +926,7 @@ void main() {
         ..['provider.sampling.frequency_penalty'] = 0.5
         ..['provider.sampling.presence_penalty'] = 0.25;
 
-      await useCase.submit(message: 'hi', reasoningMode: 'off');
+      await useCase.submit(message: 'hi');
 
       final captured = _capturedOptions(session).sampling;
       expect(captured.seed, 11);
@@ -932,7 +937,7 @@ void main() {
     });
 
     test('submit leaves unset sampling to the model', () async {
-      await useCase.submit(message: 'hi', reasoningMode: 'off');
+      await useCase.submit(message: 'hi');
 
       expect(
         _capturedOptions(session).sampling,
@@ -943,7 +948,7 @@ void main() {
     test('submit runs compaction at the cheapest thinking mode', () async {
       stubReadyPrimary(supportsReasoning: true);
 
-      await useCase.submit(message: 'hi', reasoningMode: 'high');
+      await useCase.submit(message: 'hi');
 
       expect(_capturedOptions(session).compactionReasoningMode, 'low');
     });
@@ -1054,22 +1059,52 @@ void main() {
 
     test('resets the reasoning mode once per fresh runtime', () async {
       final ready = stubReadyPrimary(supportsReasoning: true);
-      final resets = <String>[];
-      useCase.reasoningResets.listen(resets.add);
+      final modes = <String>[];
+      useCase.reasoningMode.listen(modes.add);
 
-      statusController
-        ..add(ready)
-        ..add(ready);
+      statusController.add(ready);
       await pumpEventQueue();
-      final next = stubReadyPrimary();
+      useCase.cycleReasoning();
+      statusController.add(ready);
+      await pumpEventQueue();
+      final next = stubReadyPrimary(supportsReasoning: true);
       statusController.add(next);
       await pumpEventQueue();
 
-      expect(resets, [
-        ready.defaultReasoningMode,
-        next.defaultReasoningMode,
-      ]);
+      expect(modes, ['auto', 'auto', 'off', 'auto']);
       verify(() => session.recordModelChange(any())).called(2);
+    });
+
+    test('cycles the reasoning mode through what the model offers', () {
+      stubReadyPrimary(supportsReasoning: true);
+
+      expect(useCase.reasoningModes, ['auto', 'off', 'low', 'medium', 'high']);
+      expect(useCase.canCycleReasoning, isTrue);
+      expect(useCase.reasoningMode.value, 'auto');
+
+      useCase.cycleReasoning();
+      expect(useCase.reasoningMode.value, 'off');
+
+      useCase
+        ..cycleReasoning()
+        ..cycleReasoning()
+        ..cycleReasoning()
+        ..cycleReasoning();
+      expect(useCase.reasoningMode.value, 'auto');
+    });
+
+    test('offers only auto, and does not cycle, without reasoning', () {
+      stubReadyPrimary();
+
+      expect(useCase.reasoningModes, ['auto']);
+      expect(useCase.canCycleReasoning, isFalse);
+      useCase.cycleReasoning();
+      expect(useCase.reasoningMode.value, 'auto');
+
+      when(
+        () => providers.status,
+      ).thenReturn(const ProviderStatusUnconfigured());
+      expect(useCase.reasoningModes, ['auto']);
     });
 
     test('attaching the same runtime again leaves the card alone', () async {

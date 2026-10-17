@@ -1,6 +1,8 @@
 import 'package:intentions/intentions.dart';
+import 'package:meta/meta.dart';
 
 @model
+@immutable
 final class ChatContextStats {
   const ChatContextStats({
     required this.contextSize,
@@ -28,4 +30,26 @@ final class ChatContextStats {
       100,
     );
   }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ChatContextStats &&
+      other.contextSize == contextSize &&
+      other.budgetTokens == budgetTokens &&
+      other.cachedTokens == cachedTokens &&
+      other.maxOutputTokens == maxOutputTokens &&
+      other.safetyMarginTokens == safetyMarginTokens &&
+      other.reasoningTokens == reasoningTokens &&
+      other.pinnedPrefixTokens == pinnedPrefixTokens;
+
+  @override
+  int get hashCode => Object.hash(
+    contextSize,
+    budgetTokens,
+    cachedTokens,
+    maxOutputTokens,
+    safetyMarginTokens,
+    reasoningTokens,
+    pinnedPrefixTokens,
+  );
 }

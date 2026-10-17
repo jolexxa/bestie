@@ -33,12 +33,14 @@ sealed class DropStep<T> {
   final T part;
 }
 
+@model
 final class ShrinkStep<T> extends DropStep<T> {
   const ShrinkStep(super.part, {required this.to});
 
   final int to;
 }
 
+@model
 final class RemoveStep<T> extends DropStep<T> {
   const RemoveStep(super.part);
 }
@@ -77,9 +79,10 @@ class DropOrder<T> {
   final List<DropStep<T>> steps;
 
   /// Starts from every part's ideal, lets the flexible parts absorb down to
-  /// their minimums, then applies [steps] until the stack fits [room]. Any
-  /// room left over goes back to the first flexible part still shown. When
-  /// the steps run out the stack is returned as it stands.
+  /// their minimums, then applies [steps] until the stack fits [room]. Room
+  /// left over restores the flexible parts still shown toward their ideals,
+  /// in order, and what remains goes to the first of them. When the steps
+  /// run out the stack is returned as it stands.
   DropLayout<T> fit(int room) {
     final extents = {for (final part in parts) part.key: part.ideal};
     int overflow() => extents.values.fold(-room, (sum, extent) => sum + extent);
@@ -104,14 +107,19 @@ class DropOrder<T> {
       }
     }
 
+    final flexibleShown = parts
+        .where((part) => part.flexible && extents.containsKey(part.key))
+        .toList();
+    for (final part in flexibleShown) {
+      final spare = -overflow();
+      if (spare <= 0) break;
+      final restore = math.min(part.ideal - extents[part.key]!, spare);
+      extents[part.key] = extents[part.key]! + math.max(restore, 0);
+    }
     final spare = -overflow();
-    if (spare > 0) {
-      for (final part in parts) {
-        if (part.flexible && extents.containsKey(part.key)) {
-          extents[part.key] = extents[part.key]! + spare;
-          break;
-        }
-      }
+    if (spare > 0 && flexibleShown.isNotEmpty) {
+      final first = flexibleShown.first.key;
+      extents[first] = extents[first]! + spare;
     }
     return DropLayout._(extents, applied);
   }

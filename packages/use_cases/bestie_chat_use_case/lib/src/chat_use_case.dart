@@ -183,9 +183,10 @@ class ChatUseCase implements ToolResponder, CommandContribution {
   /// pick.
   final _rewindRequestController = StreamController<void>.broadcast();
 
-  /// Fires with a model's default reasoning mode whenever a fresh runtime
-  /// takes over.
-  final _reasoningResetController = StreamController<String>.broadcast();
+  /// How hard the model thinks on the next turn, as the user has it set.
+  final _reasoningMode = BehaviorSubject<String>.seeded(
+    ProviderStatusReady.reasoningAuto,
+  );
 
   /// Whether the inspector shows the literal input the model received for a
   /// row rather than the whole record of it.
@@ -262,9 +263,27 @@ class ChatUseCase implements ToolResponder, CommandContribution {
   /// from there.
   Stream<void> get rewindRequests => _rewindRequestController.stream;
 
-  /// The reasoning mode the chat starts in each time a fresh model runtime
-  /// takes over.
-  Stream<String> get reasoningResets => _reasoningResetController.stream;
+  /// How hard the model thinks on the next turn, as it changes: one of
+  /// [reasoningModes], reset to the model's own default whenever a fresh
+  /// runtime takes over.
+  ValueStream<String> get reasoningMode => _reasoningMode.stream;
+
+  /// The reasoning modes the connected model offers, `auto` first.
+  List<String> get reasoningModes => switch (_providers.status) {
+    ProviderStatusReady(:final reasoningModes) => reasoningModes,
+    _ => const [ProviderStatusReady.reasoningAuto],
+  };
+
+  /// Whether the model offers more than one way to think.
+  bool get canCycleReasoning => reasoningModes.length > 1;
+
+  /// Steps the reasoning mode to the next one the model offers, wrapping.
+  void cycleReasoning() {
+    final modes = reasoningModes;
+    if (modes.length <= 1) return;
+    final current = modes.indexOf(_reasoningMode.value);
+    _reasoningMode.add(modes[(current + 1) % modes.length]);
+  }
 
   /// The subagent roster for the zone bar. Replays the current roster to the
   /// subscriber before live updates so a late subscriber isn't left empty.
@@ -366,7 +385,7 @@ class ChatUseCase implements ToolResponder, CommandContribution {
     _attachedRuntime = runtime;
     final card = _readyModelCard();
     if (card != null) _primary.recordModelChange(card);
-    _reasoningResetController.add(ready.defaultReasoningMode);
+    _reasoningMode.add(ready.defaultReasoningMode);
   }
 
   /// The current chat system prompt: the resolved global override plus the
@@ -390,10 +409,13 @@ class ChatUseCase implements ToolResponder, CommandContribution {
       return Job.failed('$subagentName requires a non-empty "prompt".');
     }
     final title = (invocation.arguments['title'] as String?)?.trim() ?? '';
+    if (title.isEmpty) {
+      return Job.failed('$subagentName requires a non-empty "title".');
+    }
     return _agents.startSubagent(
       callId: invocation.callId,
       prompt: prompt,
-      label: title.isEmpty ? 'Subagent' : title,
+      label: title,
     );
   }
 
@@ -468,10 +490,7 @@ class ChatUseCase implements ToolResponder, CommandContribution {
   // ── Commands: turn execution ─────────────────────────────
 
   /// Submit a user message and start a turn.
-  Future<bool> submit({
-    required String message,
-    required String reasoningMode,
-  }) {
+  Future<bool> submit({required String message}) {
     final status = _providers.status;
     if (status is! ProviderStatusReady) return Future.value(false);
     if (!_primary.canRunTurns) return Future.value(false);
@@ -481,7 +500,7 @@ class ChatUseCase implements ToolResponder, CommandContribution {
 
     return _primary.beginTurn(
       message: message,
-      options: _turnOptions(status, reasoningMode: reasoningMode),
+      options: _turnOptions(status, reasoningMode: _reasoningMode.value),
     );
   }
 
@@ -492,7 +511,7 @@ class ChatUseCase implements ToolResponder, CommandContribution {
       return Future.value(false);
     }
     return _primary.beginCompactionTurn(
-      _turnOptions(status, reasoningMode: 'auto'),
+      _turnOptions(status, reasoningMode: ProviderStatusReady.reasoningAuto),
     );
   }
 
@@ -698,7 +717,7 @@ class ChatUseCase implements ToolResponder, CommandContribution {
     await _conversationController.close();
     await _replacementController.close();
     await _rewindRequestController.close();
-    await _reasoningResetController.close();
+    await _reasoningMode.close();
     await _modelView.close();
   }
 }

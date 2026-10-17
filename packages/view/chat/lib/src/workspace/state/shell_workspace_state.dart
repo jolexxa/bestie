@@ -18,6 +18,11 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
     on<PinnedTabsSynced>(_onPinnedTabsSynced);
     on<PinnedAreaShown>(_onPinnedAreaShown);
     on<OpenShell>(_onOpenShell);
+    on<PaneSized>(_onPaneSized);
+    on<ToggleOpen>(_onToggleOpen);
+    on<SplitSizeChanged>(_onSplitSizeChanged);
+    on<CycleTab>(_onCycleTab);
+    on<CycleView>(_onCycleView);
     on<CloseTab>(_onCloseTab);
   }
 
@@ -32,6 +37,21 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
 
   /// The id of the tab currently shown.
   String get activeId => data.activeShellId ?? data.activePinnedId;
+
+  /// Whether the workspace is on screen.
+  bool get open => data.open;
+
+  /// Rows the content area was last laid out at.
+  int get paneRows => data.paneRows;
+
+  /// Columns the content area was last laid out at.
+  int get paneCols => data.paneCols;
+
+  /// Every tab in strip order: the pinned tabs, then the shells.
+  List<String> get tabIds => [
+    ...data.pinnedIds,
+    for (final summary in data.shells) summary.id,
+  ];
 
   /// The pinned tab to fall back to when the sticky one cannot be shown.
   String get _preferredPinnedId {
@@ -115,13 +135,78 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
   }
 
   Transition _onOpenShell(OpenShell input) {
-    final session = shell.openUserShell(rows: input.rows, cols: input.cols);
+    final session = shell.openUserShell(
+      rows: data.paneRows,
+      cols: data.paneCols,
+    );
     data
+      ..open = true
       ..shells = shell.userShells
       ..activeShellId = session.id;
     output(const StateUpdated());
     return to<ShellFocusedState>();
   }
+
+  /// A size report changes nothing on screen, so it asks for no rebuild.
+  Transition _onPaneSized(PaneSized input) {
+    data
+      ..paneRows = input.rows
+      ..paneCols = input.cols;
+    return toSelf();
+  }
+
+  Transition _onToggleOpen(ToggleOpen input) {
+    data.open = !data.open;
+    output(const StateUpdated());
+    return toSelf();
+  }
+
+  /// Each side of the breakpoint gets its default: the workspace beside the
+  /// chat at split sizes, the chat alone below them. A shell tab steps back
+  /// behind the pinned area so the next split shows it again.
+  Transition _onSplitSizeChanged(SplitSizeChanged input) {
+    data.open = input.split;
+    output(const StateUpdated());
+    if (input.split || data.activeShellId == null) return toSelf();
+    data.activeShellId = null;
+    return to<DetailsActiveState>();
+  }
+
+  /// Stepping onto a shell tab only shows it; a click is what focuses it.
+  Transition _onCycleTab(CycleTab input) {
+    final ids = tabIds;
+    final next = ids[_wrapped(ids.indexOf(activeId) + input.delta, ids.length)];
+    if (next == activeId) return toSelf();
+    output(const StateUpdated());
+    if (data.shells.any((summary) => summary.id == next)) {
+      data.activeShellId = next;
+      return to<ShellUnfocusedState>();
+    }
+    data
+      ..activeShellId = null
+      ..activePinnedId = next;
+    return to<DetailsActiveState>();
+  }
+
+  /// View zero is Chat, the workspace closed; the rest are the pinned tabs
+  /// with the workspace open on them.
+  Transition _onCycleView(CycleView input) {
+    final views = data.pinnedIds.length + 1;
+    final current = data.open ? 1 + data.pinnedIds.indexOf(activeId) : 0;
+    final next = _wrapped(current + input.delta, views);
+    output(const StateUpdated());
+    if (next == 0) {
+      data.open = false;
+      return toSelf();
+    }
+    data
+      ..open = true
+      ..activeShellId = null
+      ..activePinnedId = data.pinnedIds[next - 1];
+    return to<DetailsActiveState>();
+  }
+
+  static int _wrapped(int index, int length) => index % length;
 
   /// When the closed tab was on screen, selection moves to the next tab,
   /// else the previous, else the details tab.

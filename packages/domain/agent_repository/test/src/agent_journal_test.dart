@@ -5,6 +5,7 @@ import 'package:agent_repository/src/conversation/agent_journal.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
+import 'package:tool_protocol/tool_protocol.dart';
 
 class _MockConversationStore extends Mock implements ConversationStore {}
 
@@ -186,10 +187,15 @@ void main() {
         ),
       )
       ..append(
-        JobBackgroundedEntry(
+        JobRunningInBackgroundEntry(
           id: 'job',
           timestamp: _time,
-          job: const JobInBackground(callId: 'call-1', toolName: 'bash'),
+          job: const JobRunningInBackground(
+            conversationId: 'conversation',
+            agentId: 'agent',
+            callId: 'call-1',
+            toolName: 'bash',
+          ),
         ),
       );
 

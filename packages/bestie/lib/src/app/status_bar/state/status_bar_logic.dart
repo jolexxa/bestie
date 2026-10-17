@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie/src/app/status_bar/state/status_bar_cubit.dart';
 import 'package:bestie/src/app/status_bar/state/status_bar_data.dart';
 import 'package:bestie/src/app/status_bar/state/status_bar_input.dart';
@@ -20,14 +21,17 @@ final class StatusBarLogic extends LogicBlock<StatusBarState> {
     required ProviderUseCase providers,
     required ChatUseCase chat,
     required SandboxUseCase sandboxes,
+    required AppUseCase app,
   }) : _providers = providers,
        _chat = chat,
-       _sandboxes = sandboxes {
+       _sandboxes = sandboxes,
+       _app = app {
     set(
       StatusBarData(
         status: const ProviderStatusUnconfigured(),
         credits: providers.lastCredits,
         sandbox: const SandboxReady(),
+        overlay: app.overlay,
       ),
     );
     set(WatchingState());
@@ -36,6 +40,7 @@ final class StatusBarLogic extends LogicBlock<StatusBarState> {
   final ProviderUseCase _providers;
   final ChatUseCase _chat;
   final SandboxUseCase _sandboxes;
+  final AppUseCase _app;
   final List<StreamSubscription<void>> _subs = [];
 
   @override
@@ -53,8 +58,13 @@ final class StatusBarLogic extends LogicBlock<StatusBarState> {
       )
       ..add(
         _chat.conversationStream.listen(
-          (_) => input(ConversationChanged(_chat.conversationState)),
+          (_) => input(
+            ConversationChanged(_chat.conversationState, stats: _chat.stats),
+          ),
         ),
+      )
+      ..add(
+        _chat.reasoningMode.listen((mode) => input(ReasoningModeChanged(mode))),
       )
       ..add(
         _sandboxes.readiness.listen(
@@ -64,6 +74,11 @@ final class StatusBarLogic extends LogicBlock<StatusBarState> {
       ..add(
         _sandboxes.writeGrantsForgotten.listen(
           (forgotten) => input(WriteGrantsForgottenReported(forgotten)),
+        ),
+      )
+      ..add(
+        _app.overlayStream.listen(
+          (overlay) => input(OverlayVisibilityChanged(overlay)),
         ),
       );
   }
@@ -94,6 +109,25 @@ sealed class StatusBarState extends StateLogic<StatusBarState> {
 
   /// How far along the session's sandbox is since startup.
   SandboxReadiness get sandbox => data.sandbox;
+
+  /// Money left on the account, when the provider keeps a balance.
+  double? get remaining => switch (data.credits) {
+    CreditsFetched(:final credits) => credits.remaining,
+    _ => null,
+  };
+
+  /// The think level, when the model offers more than one.
+  String? get thinkLevel => switch (data.status) {
+    ProviderStatusReady(:final reasoningModes) when reasoningModes.length > 1 =>
+      data.reasoningMode,
+    _ => null,
+  };
+
+  /// The viewed conversation's context fill, once it has one.
+  ChatContextStats? get stats => data.stats;
+
+  /// The overlay covering the app, if any.
+  AppOverlay get overlay => data.overlay;
 }
 
 @model
@@ -118,6 +152,22 @@ final class WatchingState extends StatusBarState {
           data.turnInFlight && input.conversation is ConversationIdle;
       data.turnInFlight = input.conversation is TurnInProgress;
       if (settled) output(const RefreshCreditsRequested());
+      if (input.stats != data.stats) {
+        data.stats = input.stats;
+        output(const StatusBarStateUpdated());
+      }
+      return toSelf();
+    });
+    on<ReasoningModeChanged>((input) {
+      if (data.reasoningMode == input.mode) return toSelf();
+      data.reasoningMode = input.mode;
+      output(const StatusBarStateUpdated());
+      return toSelf();
+    });
+    on<OverlayVisibilityChanged>((input) {
+      if (input.overlay == data.overlay) return toSelf();
+      data.overlay = input.overlay;
+      output(const StatusBarStateUpdated());
       return toSelf();
     });
     on<SandboxReadinessChanged>((input) {

@@ -1,3 +1,4 @@
+import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
@@ -42,10 +43,28 @@ final class CreditsChanged extends StatusBarInput {
   final CreditsResult credits;
 }
 
-/// The primary conversation moved; a turn may have just finished.
+/// The primary conversation moved; a turn may have just finished, and the
+/// viewed conversation's context fill may have changed.
 @model
 final class ConversationChanged extends StatusBarInput {
-  const ConversationChanged(this.conversation);
+  const ConversationChanged(this.conversation, {required this.stats});
 
   final ConversationState conversation;
+  final ChatContextStats? stats;
+}
+
+/// The user set how hard the model thinks, or a new model reset it.
+@model
+final class ReasoningModeChanged extends StatusBarInput {
+  const ReasoningModeChanged(this.mode);
+
+  final String mode;
+}
+
+/// The app reported which overlay covers it.
+@model
+final class OverlayVisibilityChanged extends StatusBarInput {
+  const OverlayVisibilityChanged(this.overlay);
+
+  final AppOverlay overlay;
 }

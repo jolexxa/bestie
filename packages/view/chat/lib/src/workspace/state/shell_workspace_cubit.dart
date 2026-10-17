@@ -14,8 +14,8 @@ import 'package:shell_repository/shell_repository.dart';
 
 @PartOf(ShellWorkspaceCubit)
 final class ShellWorkspaceLogic extends LogicBlock<ShellWorkspaceState> {
-  ShellWorkspaceLogic({required ShellUseCase shell}) {
-    set(ShellWorkspaceData()..shells = shell.userShells);
+  ShellWorkspaceLogic({required ShellUseCase shell, required bool open}) {
+    set(ShellWorkspaceData(open: open)..shells = shell.userShells);
     set(shell);
     set(DetailsActiveState());
     set(ShellFocusedState());
@@ -61,8 +61,25 @@ class ShellWorkspaceCubit extends LogicBloc<ShellWorkspaceState> {
   void showPinnedArea() => input(const PinnedAreaShown());
 
   /// Opens a user shell sized to the content area and shows it.
-  void openShell({required int rows, required int cols}) =>
-      input(OpenShell(rows: rows, cols: cols));
+  void openShell() => input(const OpenShell());
+
+  /// Reports the cell size the content area was laid out at.
+  void paneSized({required int rows, required int cols}) =>
+      input(PaneSized(rows: rows, cols: cols));
+
+  /// Brings the workspace on screen, or takes it off.
+  void toggleOpen() => input(const ToggleOpen());
+
+  /// Gives the workspace the default for the side of the split breakpoint the
+  /// screen is now on.
+  void splitSizeChanged({required bool split}) =>
+      input(SplitSizeChanged(split: split));
+
+  /// Steps [delta] tabs along the strip, wrapping.
+  void cycleTab(int delta) => input(CycleTab(delta));
+
+  /// Steps [delta] views along Chat and the pinned tabs, wrapping.
+  void cycleView(int delta) => input(CycleView(delta));
 
   /// Closes the tab registered under [id], tearing down its shell.
   void closeTab(ShellSessionId id) => input(CloseTab(id));

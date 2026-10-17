@@ -4,7 +4,7 @@ import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:meta/meta.dart';
 import 'package:nocterm/nocterm.dart' show UnicodeWidth;
-import 'package:tool_protocol/tool_protocol.dart' show labelPlaceholder;
+import 'package:tool_protocol/tool_protocol.dart';
 
 /// Whether a label span is fixed template text or an interpolated argument.
 /// The view colors [literal] by call status and dims [value].
@@ -149,7 +149,7 @@ extension JobReportLabel on DeliveredJobReport {
 
 /// The label spans a running-job row renders, from the label stamped on it
 /// when its call was handed back.
-extension JobInBackgroundLabel on JobInBackground {
+extension JobRunningInBackgroundLabel on JobRunningInBackground {
   List<LabelSpan> get labelSpans => labelTemplate.isEmpty
       ? [LabelSpan(toolName, SpanRole.literal)]
       : interpolateLabel(labelTemplate, labelArguments);

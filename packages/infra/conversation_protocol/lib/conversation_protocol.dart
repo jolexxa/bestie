@@ -31,7 +31,6 @@ export 'src/conversation_entry.dart';
 export 'src/conversation_layout.dart';
 export 'src/conversation_state.dart';
 export 'src/conversation_summary.dart';
-export 'src/job_in_background.dart';
 export 'src/job_report.dart';
 export 'src/model_snapshot.dart';
 export 'src/subagent_summary.dart';

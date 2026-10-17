@@ -27,12 +27,11 @@ void main() {
 
   setUpAll(
     () => registerFallbackValue(
-      const JobBackgrounded(
+      const JobRunningInBackground(
         conversationId: 'conversation',
         agentId: 'agent',
         callId: 'call',
         toolName: 'search',
-        arguments: <String, Object?>{},
       ),
     ),
   );
@@ -47,9 +46,9 @@ void main() {
   ).captured.cast<JobReport>();
 
   /// Every job announced as backgrounded, in the order they were taken up.
-  List<JobBackgrounded> announced() => verify(
-    () => requester.noteBackgrounded(captureAny()),
-  ).captured.cast<JobBackgrounded>();
+  List<JobRunningInBackground> announced() => verify(
+    () => requester.noteRunningInBackground(captureAny()),
+  ).captured.cast<JobRunningInBackground>();
 
   test('announces a job the moment it is taken up', () async {
     final reporter = JobReporter(requester: requester);
@@ -81,7 +80,7 @@ void main() {
     expect(announced().map((j) => j.callId), ['call-1', 'call-2']);
   });
 
-  test('carries the call arguments so the row can be labeled', () async {
+  test('announces the job labeled as its row reads', () async {
     final reporter = JobReporter(requester: requester);
     addTearDown(reporter.dispose);
 
@@ -96,7 +95,9 @@ void main() {
       ),
     );
 
-    expect(announced().single.arguments, {'command': 'sleep 30'});
+    final job = announced().single;
+    expect(job.labelTemplate, 'Searching');
+    expect(job.labelArguments, isEmpty);
   });
 
   test('tracks equal call ids independently for different agents', () async {
@@ -155,12 +156,35 @@ void main() {
     expect(report.outcome, isA<JobCanceled>());
   });
 
+  test('holds each background job under its agent until it settles', () async {
+    final reporter = JobReporter(requester: requester);
+    addTearDown(reporter.dispose);
+    final first = _DeferredJob();
+    final second = _DeferredJob();
+    final seen = <Map<String, List<JobEntry>>>[];
+    final subscription = reporter.held.listen(seen.add);
+    addTearDown(subscription.cancel);
+
+    reporter
+      ..watch(_entry(_call, first, agentId: 'agent-a'))
+      ..watch(_entry(_call, second, agentId: 'agent-b'));
+    await Future<void>.delayed(Duration.zero);
+
+    expect(reporter.held.value.keys, ['agent-a', 'agent-b']);
+    expect(reporter.held.value['agent-a']!.single.job, same(first));
+
+    first.complete(const JobSucceeded('done'));
+    await Future<void>.delayed(Duration.zero);
+
+    expect(reporter.held.value.keys, ['agent-b']);
+    expect(seen.map((held) => held.length), [0, 1, 2, 1]);
+  });
+
   test('drops every report once the reporter is disposed', () async {
     final reporter = JobReporter(requester: requester);
     final job = _DeferredJob();
-    reporter
-      ..watch(_entry(_call, job))
-      ..dispose();
+    reporter.watch(_entry(_call, job));
+    await reporter.dispose();
 
     job.complete(const JobSucceeded('done'));
     await Future<void>.delayed(Duration.zero);
@@ -171,9 +195,19 @@ void main() {
 
 JobEntry _entry(ToolCall call, Job job, {String agentId = 'agent'}) => JobEntry(
   call: call,
+  definition: _definition,
   conversationId: 'conversation',
   agentId: agentId,
   job: job,
+);
+
+const _definition = ToolDefinition(
+  name: 'search',
+  description: 'Searches.',
+  parameters: {},
+  onProgress: 'Searching',
+  onSuccess: 'Searched',
+  onError: 'Search failed',
 );
 
 final class _DeferredJob implements Job {

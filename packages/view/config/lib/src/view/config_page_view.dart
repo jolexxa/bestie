@@ -17,6 +17,9 @@ import 'package:nocterm/nocterm.dart';
 class ConfigPageView extends StatefulComponent {
   const ConfigPageView({super.key});
 
+  /// The page's name in the top bar's pill.
+  static const String title = 'Config';
+
   @override
   State<ConfigPageView> createState() => _ConfigPageViewState();
 }
@@ -133,7 +136,6 @@ class _ConfigPageViewState extends State<ConfigPageView> {
       KeyAction(
         label: scrollOnly ? 'Scroll' : 'Nav',
         key: LogicalKey.arrowUp,
-        footerOverride: scrollOnly ? '[▴/▾] Scroll' : '[▴/▾] Nav',
         onActivate: scrollOnly
             ? () => _listController.scrollUp(3)
             : () => _cubit.moveSelection(-1),
@@ -150,7 +152,6 @@ class _ConfigPageViewState extends State<ConfigPageView> {
         KeyAction(
           label: 'Adjust',
           key: LogicalKey.arrowLeft,
-          footerOverride: '[◂/▸] Adjust',
           onActivate: () => _cubit.adjustValue(-1),
         ),
         KeyAction(
@@ -174,7 +175,6 @@ class _ConfigPageViewState extends State<ConfigPageView> {
       KeyAction(
         label: 'Page',
         key: LogicalKey.tab,
-        footerOverride: '[Tab/⇧Tab] Page',
         onActivate: () => _cubit.changePage(1),
       ),
       KeyAction(
@@ -231,46 +231,51 @@ class _ConfigPageViewState extends State<ConfigPageView> {
           final editingActions = _buildEditingActions(state);
           final resolver = _cubit.resolver;
 
+          final sidePadding = SizeClass.of(context).width.sidePadding;
+
           Component pageContent(BuildContext ctx) => Focusable(
             focused: true,
             onKeyEvent: (event) => InputActions.dispatch(ctx, event),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                TopBar(
+                  content: const PageContent(ConfigPageView.title),
+                  onConfig: _cubit.requestClose,
+                ),
                 Expanded(
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: 12,
-                        child: SectionTabs(
-                          pages: state.layout.pages,
-                          selectedPageId: state.data.selectedPageId,
-                          onSelectPage: (index) =>
-                              _selectPage(state.layout.pages, index),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: sidePadding.toDouble(),
+                    ),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 12,
+                          child: SectionTabs(
+                            pages: state.layout.pages,
+                            selectedPageId: state.data.selectedPageId,
+                            onSelectPage: (index) =>
+                                _selectPage(state.layout.pages, index),
+                          ),
                         ),
-                      ),
-                      SizedBox(
-                        width: 1,
-                        child: Container(color: theme.outlineVariant),
-                      ),
-                      Expanded(
-                        child: _buildPage(state, appTheme, resolver),
-                      ),
-                    ],
+                        SizedBox(
+                          width: 1,
+                          child: Container(color: theme.outlineVariant),
+                        ),
+                        Expanded(
+                          child: _buildPage(state, appTheme, resolver),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                const PageFooter(),
               ],
             ),
           );
 
           return Container(
             color: theme.background,
-            padding: const EdgeInsets.only(
-              top: appEdgeInset,
-              left: appEdgeInset,
-              right: appEdgeInset,
-              bottom: 1,
-            ),
             child: InputActions(
               actions: baseActions,
               child: editingActions == null

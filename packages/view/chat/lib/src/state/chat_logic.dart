@@ -19,6 +19,7 @@ import 'package:intentions/intentions.dart' hide useCase;
 import 'package:logic_blocks/logic_blocks.dart';
 import 'package:provider_repository/provider_repository.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
+import 'package:tool_protocol/tool_protocol.dart';
 
 /// How quickly a second Escape has to follow the first to enter rewind.
 const Duration rewindChordWindow = Duration(milliseconds: 500);
@@ -31,7 +32,6 @@ const Duration rewindChordWindow = Duration(milliseconds: 500);
 @model
 sealed class ChatState extends StateLogic<ChatState> {
   ChatState() {
-    on<CycleReasoning>(_onCycleReasoning);
     on<SelectTimelineItem>(_onSelectTimelineItem);
     on<RevealTimelineItem>(_onRevealTimelineItem);
     on<SelectVisibleItem>(_onSelectVisibleItem);
@@ -45,7 +45,6 @@ sealed class ChatState extends StateLogic<ChatState> {
     on<SubagentsChanged>(_onSubagentsChanged);
     on<SourceChanged>(_onSourceChanged);
     on<ToggleModelView>(_onToggleModelView);
-    on<ReasoningReset>(_onReasoningReset);
     on<InitializeSandbox>(_onInitializeSandbox);
     on<WriteAccessRequestChanged>(_onWriteAccessRequestChanged);
     on<AnswerWriteAccess>(_onAnswerWriteAccess);
@@ -60,20 +59,6 @@ sealed class ChatState extends StateLogic<ChatState> {
   ToolsUseCase get tools => get<ToolsUseCase>();
   SandboxUseCase get sandboxUseCase => get<SandboxUseCase>();
 
-  // ── Delegation to use case (provider side) ────────────
-
-  ProviderStatusReady? get _readyProvider => switch (provider.status) {
-    final ProviderStatusReady ready => ready,
-    _ => null,
-  };
-
-  /// Reasoning modes the connected model offers, `auto` first.
-  List<String> get reasoningModes =>
-      _readyProvider?.reasoningModes ?? const [reasoningAuto];
-
-  /// The effort the provider applies under `auto`, when it says.
-  String? get defaultEffortLabel => _readyProvider?.defaultEffortLabel;
-
   // ── Delegation to use case (conversation side) ────────
 
   /// Rendering follows the VIEWED session (primary or a selected subagent);
@@ -86,8 +71,6 @@ sealed class ChatState extends StateLogic<ChatState> {
     TurnInProgress(:final reasoningSnippet) => reasoningSnippet,
     ConversationIdle() => null,
   };
-
-  ChatContextStats? get stats => useCase.stats;
 
   // ── Subagent zone (pseudo-focus) ──────────────────────
 
@@ -148,14 +131,23 @@ sealed class ChatState extends StateLogic<ChatState> {
 
   // ── Local state ───────────────────────────────────────
 
-  String get reasoningMode => data.reasoningMode;
-
-  bool get isReasoningActive =>
-      data.reasoningMode != reasoningAuto && data.reasoningMode != reasoningOff;
-  bool get canCycleReasoning => reasoningModes.length > 1;
+  /// True while the next turn is set to think at an explicit effort.
+  bool get isReasoningActive => switch (useCase.reasoningMode.value) {
+    ProviderStatusReady.reasoningAuto ||
+    ProviderStatusReady.reasoningOff => false,
+    _ => true,
+  };
 
   /// Unsettled tool jobs — drives the idle-state stop affordance.
   int get activeJobs => tools.activeJobs.value;
+
+  /// The background jobs the agent [id] is running, its subagents aside: a
+  /// spawn is a job of the primary's too, but it already has a row of its own.
+  List<JobRunningInBackground> backgroundJobsOf(AgentSessionId id) => [
+    for (final job
+        in tools.backgroundJobs.value[id] ?? const <JobRunningInBackground>[])
+      if (job.toolName != subagentName) job,
+  ];
 
   /// True while the details pane shows the model's own input rather than the
   /// whole record.
@@ -197,12 +189,6 @@ sealed class ChatState extends StateLogic<ChatState> {
 
   // ── Shared handlers ───────────────────────────────────
 
-  Transition _onReasoningReset(ReasoningReset input) {
-    data.reasoningMode = input.mode;
-    output(const StateUpdated());
-    return toSelf();
-  }
-
   Transition _onSourceChanged(SourceChanged _) {
     output(const StateUpdated());
     return toSelf();
@@ -240,15 +226,6 @@ sealed class ChatState extends StateLogic<ChatState> {
     if (asked != null) {
       sandboxUseCase.answerWriteAccess(asked.id, allow: allow);
     }
-  }
-
-  Transition _onCycleReasoning(CycleReasoning _) {
-    final modes = reasoningModes;
-    if (modes.length <= 1) return toSelf();
-    final currentIndex = modes.indexOf(data.reasoningMode);
-    data.reasoningMode = modes[(currentIndex + 1) % modes.length];
-    output(const StateUpdated());
-    return toSelf();
   }
 
   Transition _onSelectTimelineItem(SelectTimelineItem input) {
@@ -526,12 +503,7 @@ final class ReadyState extends InitializedChatState with ConversationSwitching {
       // never starts. The repo also rejects internally as a backstop.
       if (!useCase.canSubmit) return toSelf();
 
-      async(
-        useCase.submit(
-          message: submitInput.message,
-          reasoningMode: reasoningMode,
-        ),
-      );
+      async(useCase.submit(message: submitInput.message));
 
       // Sending is the natural moment to reclaim the zone bar: if every
       // subagent has settled, drop them (their reports live on as chat stubs).
@@ -765,10 +737,7 @@ final class ChatLogic extends LogicBlock<ChatState> {
     required SandboxUseCase sandboxUseCase,
     ChatData? chatData,
   }) {
-    set(
-      chatData ??
-          (ChatData()..reasoningMode = _seedReasoningMode(providerUseCase)),
-    );
+    set(chatData ?? ChatData());
     set(useCase);
     set(providerUseCase);
     set(toolsUseCase);
@@ -784,20 +753,14 @@ final class ChatLogic extends LogicBlock<ChatState> {
     set(SubagentZoneLogic());
   }
 
-  static String _seedReasoningMode(ProviderUseCase providerUseCase) =>
-      switch (providerUseCase.status) {
-        ProviderStatusReady(:final defaultReasoningMode) =>
-          defaultReasoningMode,
-        _ => reasoningAuto,
-      };
-
   StreamSubscription<ProviderStatus>? _providerSub;
   StreamSubscription<ConversationState>? _conversationSub;
   StreamSubscription<ConversationReplacement>? _replacementSub;
   StreamSubscription<void>? _rewindRequestSub;
-  StreamSubscription<String>? _reasoningResetSub;
+  StreamSubscription<String>? _reasoningModeSub;
   StreamSubscription<List<SubagentSummary>>? _subagentsSub;
   StreamSubscription<int>? _activeJobsSub;
+  StreamSubscription<void>? _backgroundJobsSub;
   StreamSubscription<bool>? _modelViewSub;
   StreamSubscription<SandboxReadiness>? _sandboxSub;
   StreamSubscription<WriteAccessRequest?>? _writeAccessSub;
@@ -831,8 +794,8 @@ final class ChatLogic extends LogicBlock<ChatState> {
     _rewindRequestSub = useCase.rewindRequests.listen(
       (_) => input(const EnterRewind()),
     );
-    _reasoningResetSub = useCase.reasoningResets.listen(
-      (mode) => input(ReasoningReset(mode)),
+    _reasoningModeSub = useCase.reasoningMode.listen(
+      (_) => input(const SourceChanged()),
     );
     _subagentsSub = useCase.subagentSummariesStream.listen(
       (roster) => input(SubagentsChanged(roster)),
@@ -840,7 +803,11 @@ final class ChatLogic extends LogicBlock<ChatState> {
     _modelViewSub = useCase.modelView.listen(
       (_) => input(const SourceChanged()),
     );
-    _activeJobsSub = get<ToolsUseCase>().activeJobs.listen(
+    final toolsUseCase = get<ToolsUseCase>();
+    _activeJobsSub = toolsUseCase.activeJobs.listen(
+      (_) => input(const SourceChanged()),
+    );
+    _backgroundJobsSub = toolsUseCase.backgroundJobs.listen(
       (_) => input(const SourceChanged()),
     );
     final sandboxUseCase = get<SandboxUseCase>();
@@ -862,17 +829,19 @@ final class ChatLogic extends LogicBlock<ChatState> {
     unawaited(_conversationSub?.cancel());
     unawaited(_replacementSub?.cancel());
     unawaited(_rewindRequestSub?.cancel());
-    unawaited(_reasoningResetSub?.cancel());
+    unawaited(_reasoningModeSub?.cancel());
     unawaited(_subagentsSub?.cancel());
     unawaited(_activeJobsSub?.cancel());
     _activeJobsSub = null;
+    unawaited(_backgroundJobsSub?.cancel());
+    _backgroundJobsSub = null;
     unawaited(_modelViewSub?.cancel());
     _modelViewSub = null;
     _providerSub = null;
     _conversationSub = null;
     _replacementSub = null;
     _rewindRequestSub = null;
-    _reasoningResetSub = null;
+    _reasoningModeSub = null;
     _subagentsSub = null;
     _selectionBinding?.dispose();
     _selectionBinding = null;

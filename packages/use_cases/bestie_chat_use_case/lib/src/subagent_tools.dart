@@ -19,9 +19,9 @@ const ToolDefinition subagentDefinition = ToolDefinition(
   name: subagentName,
   description:
       'Delegate a self-contained subtask to a subagent that works '
-      'independently — with its own tools — and reports back. This '
+      'independently with its own tools and reports back. This '
       'call returns immediately with a dispatch acknowledgement, NOT the '
-      'report — the subagent runs in the background and its report arrives '
+      'report. The subagent runs in the background and its report arrives '
       'shortly after as a follow-up message. You are free to keep working, '
       'answer the user, and dispatch more subagents while they run.',
   parameters: <String, Object?>{
@@ -33,10 +33,11 @@ const ToolDefinition subagentDefinition = ToolDefinition(
       },
       'title': <String, Object?>{
         'type': 'string',
-        'description': 'A short label for the subagent, shown in the UI.',
+        'description':
+            'A short label for the subagent shown beside it in the UI.',
       },
     },
-    'required': <String>['prompt'],
+    'required': <String>['prompt', 'title'],
   },
   onProgress: r'Starting subagent: ${title}',
   onSuccess: r'Started subagent: ${title}',

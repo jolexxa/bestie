@@ -3,7 +3,6 @@ import 'package:agentic_terminal/agentic_terminal.dart'
 import 'package:bestie_chat_view/src/workspace/shell_pane.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_cubit.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_state.dart';
-import 'package:bestie_ui/bestie_ui.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart' hide MouseButton;
@@ -21,12 +20,15 @@ final class WorkspacePinnedTab {
   });
 
   final String id;
+
+  /// The tab's chip text in the top bar.
   final String label;
+
   final Component child;
 }
 
-/// Browser-style tab host for the chat details pane.
-
+/// The workspace's content: the active shell pane, or the active pinned tab.
+/// Its tabs live in the page's top bar.
 @view
 class ShellWorkspace extends StatelessComponent {
   const ShellWorkspace({
@@ -75,11 +77,6 @@ class _ShellWorkspaceViewState extends State<_ShellWorkspaceView> {
   /// upward by the pane.
   bool _paneHovered = false;
 
-  /// Size the content area was last laid out at, so a new shell spawns at
-  /// the size it will be shown at rather than reflowing on first paint.
-  int _paneRows = 24;
-  int _paneCols = 80;
-
   /// Routes raw left presses to the cubit with the hit test pre-computed.
   bool _onRawInput(List<int> bytes) {
     for (final event in parseHostInput(bytes).mouseEvents) {
@@ -87,6 +84,16 @@ class _ShellWorkspaceViewState extends State<_ShellWorkspaceView> {
       _cubit.clickedAt(overActivePane: _paneHovered);
     }
     return false;
+  }
+
+  /// Less the frame the pane draws around the grid.
+  static const int _frame = 2;
+
+  void _reportPaneSize(ShellWorkspaceState state, BoxConstraints constraints) {
+    final rows = constraints.maxHeight.toInt() - _frame;
+    final cols = constraints.maxWidth.toInt() - _frame;
+    if (rows == state.paneRows && cols == state.paneCols) return;
+    _cubit.paneSized(rows: rows, cols: cols);
   }
 
   Component _buildContent(ShellWorkspaceState state) {
@@ -118,36 +125,11 @@ class _ShellWorkspaceViewState extends State<_ShellWorkspaceView> {
       bloc: _cubit,
       builder: (context, state) => InputListener(
         onInput: _onRawInput,
-        child: Column(
-          children: [
-            TabStrip(
-              tabs: [
-                for (final tab in component.pinnedTabs)
-                  if (state.pinnedIds.contains(tab.id))
-                    TabStripItem(
-                      id: tab.id,
-                      label: tab.label,
-                      closable: false,
-                    ),
-                for (final shell in state.shells)
-                  TabStripItem(id: shell.id, label: shell.title),
-              ],
-              activeId: state.activeId,
-              onSelect: _cubit.select,
-              onClose: _cubit.closeTab,
-              onNew: () => _cubit.openShell(rows: _paneRows, cols: _paneCols),
-            ),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  // Less the frame the pane draws around the grid.
-                  _paneRows = constraints.maxHeight.toInt() - 2;
-                  _paneCols = constraints.maxWidth.toInt() - 2;
-                  return _buildContent(state);
-                },
-              ),
-            ),
-          ],
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            _reportPaneSize(state, constraints);
+            return _buildContent(state);
+          },
         ),
       ),
     );

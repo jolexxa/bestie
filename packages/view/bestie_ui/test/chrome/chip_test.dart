@@ -1,0 +1,82 @@
+import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/testing.dart';
+import 'package:nocterm/nocterm.dart';
+import 'package:test/test.dart';
+
+import 'chrome_harness.dart';
+
+void main() {
+  group('Chip', () {
+    test('is its label inside the pill padding, plus the close glyph', () {
+      expect(Chip.widthOf('{ }', closable: false), 5);
+      expect(Chip.widthOf('zsh', closable: true), 7);
+    });
+
+    test('lights up when active', () async {
+      await testNocterm('active chip', size: referenceXs, (tester) async {
+        await tester.pumpComponent(
+          chromed(
+            const Row(children: [Chip(label: '{ }', active: true)]),
+          ),
+        );
+
+        expect(screenText(tester), startsWith(' { }'));
+        final cell = tester.terminalState.getCellAt(1, 0)!.style;
+        expect(cell.color, appThemeDefault.accent.onSolid);
+        expect(cell.backgroundColor, appThemeDefault.accent.solid);
+        expect(cell.fontWeight, FontWeight.bold);
+      });
+    });
+
+    test('sits on the chip surface when inactive and lifts on hover', () async {
+      await testNocterm('inactive chip', size: referenceXs, (tester) async {
+        await tester.pumpComponent(
+          chromed(
+            const Row(children: [Chip(label: 'Details', active: false)]),
+          ),
+        );
+
+        Color? background() =>
+            tester.terminalState.getCellAt(2, 0)!.style.backgroundColor;
+        expect(background(), appThemeDefault.surfaceChip);
+
+        await tester.hover(2, 0);
+        expect(background(), appThemeDefault.surfaceHover);
+      });
+    });
+
+    test('selects on click and closes from its glyph', () async {
+      await testNocterm('chip clicks', size: referenceXs, (tester) async {
+        var selected = 0;
+        var closed = 0;
+        await tester.pumpComponent(
+          chromed(
+            Row(
+              children: [
+                Chip(
+                  label: 'zsh',
+                  active: false,
+                  onTap: () => selected++,
+                  onClose: () => closed++,
+                ),
+              ],
+            ),
+          ),
+        );
+
+        expect(screenText(tester), startsWith(' zsh ×'));
+        await tester.tap(2, 0);
+        expect(selected, 1);
+        expect(closed, 0);
+
+        await tester.hover(5, 0);
+        expect(
+          tester.terminalState.getCellAt(5, 0)!.style.color,
+          appThemeDefault.danger.text,
+        );
+        await tester.tap(5, 0);
+        expect(closed, 1);
+      });
+    });
+  });
+}

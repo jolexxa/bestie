@@ -5,21 +5,7 @@ import 'package:bestie_chat_view/src/view/details/item_details.dart';
 import 'package:bestie_chat_view/src/view/details/item_details_mapping.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:test/test.dart';
-import 'package:tool_protocol/tool_protocol.dart'
-    show
-        CreatedFileContribution,
-        DiffContribution,
-        ExitContribution,
-        ExitStatus,
-        ExitUnreported,
-        ExitedWithCode,
-        KilledBySignal,
-        Source,
-        StoredOutputContribution,
-        ToolCallCanceled,
-        ToolCallDefault,
-        ToolCallFailed,
-        ToolCallSucceeded;
+import 'package:tool_protocol/tool_protocol.dart';
 
 final _t0 = DateTime.utc(2026, 1, 1, 14, 30);
 
@@ -83,7 +69,12 @@ void main() {
       'background job': BackgroundJobTimelineItem(
         id: 'j1',
         timestamp: _t0,
-        job: const JobInBackground(callId: 'tc1', toolName: 'bash'),
+        job: const JobRunningInBackground(
+          conversationId: 'conversation',
+          agentId: 'agent',
+          callId: 'tc1',
+          toolName: 'bash',
+        ),
       ),
       'job report': JobReportTimelineItem(
         id: 's1',
@@ -320,7 +311,12 @@ void main() {
       final details = BackgroundJobTimelineItem(
         id: 'j1',
         timestamp: _t0,
-        job: const JobInBackground(callId: 'tc1', toolName: 'bash'),
+        job: const JobRunningInBackground(
+          conversationId: 'conversation',
+          agentId: 'agent',
+          callId: 'tc1',
+          toolName: 'bash',
+        ),
         settled: const DeliveredJobReport(
           callId: 'tc1',
           toolName: 'bash',
@@ -344,7 +340,9 @@ void main() {
       final details = BackgroundJobTimelineItem(
         id: 'j1',
         timestamp: _t0,
-        job: const JobInBackground(
+        job: const JobRunningInBackground(
+          conversationId: 'conversation',
+          agentId: 'agent',
           callId: 'tc1',
           toolName: 'bash',
           labelTemplate: r'Continuing in background: ${command}',
@@ -746,7 +744,12 @@ void main() {
         for (final measurement in BackgroundJobTimelineItem(
           id: 'j1',
           timestamp: _t0,
-          job: const JobInBackground(callId: 'tc1', toolName: 'bash'),
+          job: const JobRunningInBackground(
+            conversationId: 'conversation',
+            agentId: 'agent',
+            callId: 'tc1',
+            toolName: 'bash',
+          ),
           settled: const DeliveredJobReport(
             callId: 'tc1',
             toolName: 'bash',
@@ -786,7 +789,12 @@ void main() {
       final details = BackgroundJobTimelineItem(
         id: 'j1',
         timestamp: _t0,
-        job: const JobInBackground(callId: 'tc1', toolName: 'bash'),
+        job: const JobRunningInBackground(
+          conversationId: 'conversation',
+          agentId: 'agent',
+          callId: 'tc1',
+          toolName: 'bash',
+        ),
       ).asItemDetails;
 
       expect(details.title, 'bash');
@@ -922,7 +930,12 @@ void main() {
         BackgroundJobTimelineItem(
           id: 'j1',
           timestamp: _t0,
-          job: const JobInBackground(callId: 'tc1', toolName: 'bash'),
+          job: const JobRunningInBackground(
+            conversationId: 'conversation',
+            agentId: 'agent',
+            callId: 'tc1',
+            toolName: 'bash',
+          ),
         ).asItemDetails.provenance,
         Provenance.tool,
       );
@@ -1055,7 +1068,12 @@ void main() {
         BackgroundJobTimelineItem(
           id: 'j1',
           timestamp: _t0,
-          job: const JobInBackground(callId: 'tc1', toolName: 'bash'),
+          job: const JobRunningInBackground(
+            conversationId: 'conversation',
+            agentId: 'agent',
+            callId: 'tc1',
+            toolName: 'bash',
+          ),
           settled: report,
         ),
       );
@@ -1067,7 +1085,12 @@ void main() {
       final content = BackgroundJobTimelineItem(
         id: 'j1',
         timestamp: _t0,
-        job: const JobInBackground(callId: 'tc1', toolName: 'bash'),
+        job: const JobRunningInBackground(
+          conversationId: 'conversation',
+          agentId: 'agent',
+          callId: 'tc1',
+          toolName: 'bash',
+        ),
       ).detailsFor(DetailsView.model).content;
 
       expect(content, isEmpty);

@@ -15,7 +15,7 @@ class ChatCubit extends LogicBloc<ChatState> {
   ChatData get data => get<ChatData>();
   ChatUseCase get useCase => get<ChatUseCase>();
 
-  void cycleReasoning() => input(const CycleReasoning());
+  void cycleReasoning() => useCase.cycleReasoning();
 
   void toggleModelView() => input(const ToggleModelView());
 

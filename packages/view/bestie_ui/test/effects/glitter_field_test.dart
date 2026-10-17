@@ -6,13 +6,66 @@ import 'package:test/test.dart';
 
 const _size = Size(20, 2);
 
-Component _field(int tick, Random random) => AppTheme(
-  data: appThemeDefault,
-  child: TuiTheme(
-    data: appThemeDefault.tui,
-    child: GlitterField(tick: tick, random: random),
-  ),
-);
+Component _field(int tick, Random random, {GlitterPalette? palette}) =>
+    AppTheme(
+      data: appThemeDefault,
+      child: TuiTheme(
+        data: appThemeDefault.tui,
+        child: GlitterField(
+          tick: tick,
+          random: random,
+          palette: palette == null ? null : (_) => palette,
+        ),
+      ),
+    );
+
+/// Drives one field in place, the way an animating owner does.
+class _Driven extends StatefulComponent {
+  const _Driven({required this.frames});
+
+  final Frames frames;
+
+  @override
+  State<_Driven> createState() => _DrivenState();
+}
+
+class _DrivenState extends State<_Driven> {
+  @override
+  void initState() {
+    super.initState();
+    component.frames.addListener(_changed);
+  }
+
+  void _changed() => setState(() {});
+
+  @override
+  void dispose() {
+    component.frames.removeListener(_changed);
+    super.dispose();
+  }
+
+  @override
+  Component build(BuildContext context) => _field(
+    component.frames.tick,
+    component.frames.random,
+    palette: component.frames.palette,
+  );
+}
+
+/// The tick and palette a driven field shows, changed from the test.
+class Frames extends ChangeNotifier {
+  Frames(this.random);
+
+  final Random random;
+  int tick = 0;
+  GlitterPalette? palette;
+
+  void show({required int tick, GlitterPalette? palette}) {
+    this.tick = tick;
+    this.palette = palette;
+    notifyListeners();
+  }
+}
 
 List<Cell?> _cells(NoctermTester tester) => [
   for (var y = 0; y < _size.height; y++)
@@ -21,6 +74,51 @@ List<Cell?> _cells(NoctermTester tester) => [
 
 void main() {
   final palette = GlitterPalette.of(appThemeDefault);
+
+  test('repaints in place as its tick and palette move', () async {
+    await testNocterm('glitter driven', size: _size, (tester) async {
+      final frames = Frames(Random(7));
+      await tester.pumpComponent(_Driven(frames: frames));
+      final resting = _cells(tester).map((cell) => cell?.char).toList();
+
+      frames.show(tick: 1);
+      await tester.pump();
+      expect(_cells(tester).map((cell) => cell?.char), isNot(resting));
+
+      final danger = GlitterPalette.role(
+        appThemeDefault.danger,
+        text: appThemeDefault.text,
+      );
+      frames.show(tick: 1, palette: danger);
+      await tester.pump();
+      expect(_cells(tester).first?.style.backgroundColor, danger.fill);
+
+      frames.show(tick: 1, palette: danger);
+      await tester.pump();
+      expect(_cells(tester).first?.style.backgroundColor, danger.fill);
+    });
+  });
+
+  test('finds a free cell past the taken ones', () async {
+    // Two sparkles on a strip just wide enough for them: spawns collide.
+    const width = glitterCellsPerSparkle * 2;
+    await testNocterm('glitter crowded', size: Size(width.toDouble(), 1), (
+      tester,
+    ) async {
+      final frames = Frames(Random(1));
+      await tester.pumpComponent(_Driven(frames: frames));
+      for (var tick = 1; tick < 80; tick++) {
+        frames.show(tick: tick);
+        await tester.pump();
+      }
+      for (var x = 0; x < width; x++) {
+        expect(
+          glitterGlyphs,
+          contains(tester.terminalState.getCellAt(x, 0)?.char),
+        );
+      }
+    });
+  });
 
   test('tick zero is the untouched resting field', () async {
     await testNocterm('glitter rest', size: _size, (tester) async {

@@ -145,21 +145,24 @@ void main() {
     }
   });
 
-  group('JobBackgrounded', () {
-    test('carries the call it came from, arguments and all', () {
-      const job = JobBackgrounded(
+  group('JobRunningInBackground', () {
+    test('carries the call it came from and reads as its row does', () {
+      const job = JobRunningInBackground(
         conversationId: 'conversation',
         agentId: 'agent',
         callId: 'call-1',
         toolName: 'bash',
-        arguments: {'command': 'sleep 30'},
+        labelTemplate: r'Running ${command}',
+        labelArguments: {'command': 'sleep 30'},
       );
 
       expect(job.conversationId, 'conversation');
       expect(job.agentId, 'agent');
       expect(job.callId, 'call-1');
       expect(job.toolName, 'bash');
-      expect(job.arguments, {'command': 'sleep 30'});
+      expect(job.labelTemplate, r'Running ${command}');
+      expect(job.labelArguments, {'command': 'sleep 30'});
+      expect(JobRunningInBackgroundMapper.fromJson(job.toJson()), job);
     });
   });
 
