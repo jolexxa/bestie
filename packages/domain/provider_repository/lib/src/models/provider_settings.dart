@@ -1,11 +1,16 @@
+import 'package:dart_mappable/dart_mappable.dart';
 import 'package:intentions/intentions.dart';
-import 'package:meta/meta.dart';
-import 'package:provider_protocol/provider_protocol.dart' show ProviderModelRef;
+import 'package:provider_protocol/provider_protocol.dart'
+    show ProviderModelRef, ProviderModelRefMapper;
+
+part 'provider_settings.mapper.dart';
 
 /// What the user asked to run: which model, and how many agents at once.
 @model
-@immutable
-final class ProviderSettings {
+@MappableClass(
+  generateMethods: GenerateMethods.equals | GenerateMethods.stringify,
+)
+final class ProviderSettings with ProviderSettingsMappable {
   const ProviderSettings({required this.model, required this.maxAgents});
 
   final ProviderModelRef? model;
@@ -14,15 +19,6 @@ final class ProviderSettings {
 
   /// Whether there is enough here to attempt a connection.
   bool get isComplete => model != null && maxAgents > 0;
-
-  @override
-  bool operator ==(Object other) =>
-      other is ProviderSettings &&
-      other.model == model &&
-      other.maxAgents == maxAgents;
-
-  @override
-  int get hashCode => Object.hash(model, maxAgents);
 
   @override
   String toString() =>

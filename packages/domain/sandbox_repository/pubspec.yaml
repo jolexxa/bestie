@@ -12,14 +12,15 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
-  clock: ^1.1.1
-  intentions: ^0.1.0
-  logic_blocks: ^1.0.0
-  meta: ^1.18.0
-  path: ^1.9.1
+  clock:
+  dart_mappable: ^4.3.0
+  intentions:
+  logic_blocks:
+  meta:
+  path:
   process_host:
     path: ../../infra/process_host
-  rxdart: ^0.28.0
+  rxdart:
   sandbox:
     path: ../../infra/sandbox
   sandbox_grant_store:
@@ -28,7 +29,9 @@ dependencies:
     path: ../../infra/sandbox_windows
 
 dev_dependencies:
-  file: ^7.0.1
-  mocktail: ^1.0.5
-  test: ^1.26.3
-  very_good_analysis: ^10.0.0
+  build_runner: ^2.4.12
+  dart_mappable_builder: ^4.3.0
+  file:
+  mocktail:
+  test:
+  very_good_analysis:

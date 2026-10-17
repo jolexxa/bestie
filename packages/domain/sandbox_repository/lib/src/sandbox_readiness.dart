@@ -1,5 +1,7 @@
+import 'package:dart_mappable/dart_mappable.dart';
 import 'package:intentions/intentions.dart';
-import 'package:meta/meta.dart';
+
+part 'sandbox_readiness.mapper.dart';
 
 /// How far the session's sandbox has come since startup.
 @model
@@ -35,16 +37,10 @@ final class SandboxReady extends SandboxReadiness {
 
 /// Preparing the host failed for [reason]; the user may try again.
 @model
-@immutable
-final class SandboxInitializationFailed extends SandboxReadiness {
+@MappableClass()
+final class SandboxInitializationFailed extends SandboxReadiness
+    with SandboxInitializationFailedMappable {
   const SandboxInitializationFailed(this.reason);
 
   final String reason;
-
-  @override
-  bool operator ==(Object other) =>
-      other is SandboxInitializationFailed && other.reason == reason;
-
-  @override
-  int get hashCode => reason.hashCode;
 }

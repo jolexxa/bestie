@@ -9,14 +9,17 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
-  file: ^7.0.1
-  intentions: ^0.1.0
-  meta: ^1.15.0
-  path: ^1.9.1
+  dart_mappable: ^4.3.0
+  file:
+  intentions:
+  meta:
+  path:
   path_plus:
     path: ../../infra/path_plus
 
 dev_dependencies:
-  mocktail: ^1.0.4
-  test: ^1.25.8
-  very_good_analysis: ^10.0.0
+  build_runner: ^2.4.12
+  dart_mappable_builder: ^4.3.0
+  mocktail:
+  test:
+  very_good_analysis:

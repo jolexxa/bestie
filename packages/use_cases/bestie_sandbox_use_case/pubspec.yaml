@@ -17,11 +17,12 @@ dependencies:
     path: ../../infra/config_protocol
   config_repository:
     path: ../../domain/config_repository
-  intentions: ^0.1.0
-  meta: ^1.18.0
+  dart_mappable: ^4.3.0
+  intentions:
+  meta:
   path_plus:
     path: ../../infra/path_plus
-  rxdart: ^0.28.0
+  rxdart:
   sandbox:
     path: ../../infra/sandbox
   sandbox_repository:
@@ -30,8 +31,10 @@ dependencies:
     path: ../../infra/tool_protocol
 
 dev_dependencies:
-  mocktail: ^1.0.4
+  build_runner: ^2.4.12
+  dart_mappable_builder: ^4.3.0
+  mocktail:
   process_host:
     path: ../../infra/process_host
-  test: ^1.26.3
-  very_good_analysis: ^10.0.0
+  test:
+  very_good_analysis:

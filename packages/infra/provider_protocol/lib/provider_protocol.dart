@@ -31,7 +31,8 @@ export 'src/models/provider_model_load.dart'
         ProviderModelMeasuring;
 export 'src/models/provider_model_load_request.dart'
     show ProviderModelLoadRequest;
-export 'src/models/provider_model_ref.dart' show ProviderModelRef;
+export 'src/models/provider_model_ref.dart'
+    show ProviderModelRef, ProviderModelRefMapper;
 export 'src/models/provider_models_result.dart'
     show ProviderModelsFailed, ProviderModelsListed, ProviderModelsResult;
 export 'src/models/provider_reasoning.dart'

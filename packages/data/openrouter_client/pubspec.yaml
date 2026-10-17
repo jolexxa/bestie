@@ -16,15 +16,18 @@ dependencies:
     path: ../../infra/completion_openai
   completion_protocol:
     path: ../../infra/completion_protocol
-  http: ^1.1.0
-  intentions: ^0.1.0
-  meta: ^1.15.0
-  openrouter_sdk: ^0.0.8
+  dart_mappable: ^4.3.0
+  http:
+  intentions:
+  meta:
+  openrouter_sdk:
   provider_protocol:
     path: ../../infra/provider_protocol
 
 dev_dependencies:
-  coverage: ^1.9.0
-  mocktail: ^1.0.4
-  test: ^1.25.0
-  very_good_analysis: ^10.0.0
+  build_runner: ^2.4.12
+  coverage:
+  dart_mappable_builder: ^4.3.0
+  mocktail:
+  test:
+  very_good_analysis:

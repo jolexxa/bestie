@@ -17,30 +17,32 @@ dependencies:
     path: ../../infra/agent_runtime_protocol
   bestie_platform_abstractions:
     path: ../bestie_platform_abstractions
-  clock: ^1.1.1
+  clock:
   completion_openai:
     path: ../../infra/completion_openai
   completion_protocol:
     path: ../../infra/completion_protocol
-  dart_mappable: ^4.3.0
-  file: ^7.0.1
-  http: ^1.1.0
-  intentions: ^0.1.0
+  dart_mappable:
+  file:
+  http:
+  intentions:
   local_server_protocol:
     path: ../../infra/local_server_protocol
-  logic_blocks: ^1.0.0
-  meta: ^1.15.0
-  path: ^1.9.1
+  logic_blocks:
+  meta:
+  path:
   process_host:
     path: ../../infra/process_host
   provider_protocol:
     path: ../../infra/provider_protocol
 
 dev_dependencies:
-  coverage: ^1.15.0
-  fake_async: ^1.3.2
-  mocktail: ^1.0.4
+  build_runner: ^2.4.12
+  coverage:
+  dart_mappable_builder: ^4.3.0
+  fake_async:
+  mocktail:
   process_host_posix:
     path: ../../infra/process_host_posix
-  test: ^1.26.3
-  very_good_analysis: ^10.0.0
+  test:
+  very_good_analysis:

@@ -1,10 +1,12 @@
+import 'package:dart_mappable/dart_mappable.dart';
 import 'package:intentions/intentions.dart';
-import 'package:meta/meta.dart';
+
+part 'write_access_request.mapper.dart';
 
 /// An agent's ask, awaiting the user: may its programs write under [path]?
 @model
-@immutable
-final class WriteAccessRequest {
+@MappableClass()
+final class WriteAccessRequest with WriteAccessRequestMappable {
   const WriteAccessRequest({
     required this.id,
     required this.path,
@@ -27,16 +29,4 @@ final class WriteAccessRequest {
 
   /// The agent asking.
   final String agentId;
-
-  @override
-  bool operator ==(Object other) =>
-      other is WriteAccessRequest &&
-      other.id == id &&
-      other.path == path &&
-      other.shownPath == shownPath &&
-      other.reason == reason &&
-      other.agentId == agentId;
-
-  @override
-  int get hashCode => Object.hash(id, path, shownPath, reason, agentId);
 }

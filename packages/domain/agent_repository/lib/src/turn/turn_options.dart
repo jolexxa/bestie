@@ -1,13 +1,17 @@
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
+import 'package:dart_mappable/dart_mappable.dart';
 import 'package:intentions/intentions.dart';
-import 'package:meta/meta.dart';
+
+part 'turn_options.mapper.dart';
 
 /// What a session's turns run under: the prompt and the per-turn sampling and
 /// reasoning choices. Remembered from the last user turn so internally
 /// started turns (report delivery, on-demand compaction) run the same way.
 @model
-@immutable
-final class TurnOptions {
+@MappableClass(
+  generateMethods: GenerateMethods.equals | GenerateMethods.stringify,
+)
+final class TurnOptions with TurnOptionsMappable {
   const TurnOptions({
     required this.systemPrompt,
     required this.sampling,
@@ -39,21 +43,5 @@ final class TurnOptions {
     compactionReasoningMode: compactionReasoningMode,
     compactionRatio: compactionRatio,
     tools: tools,
-  );
-
-  @override
-  bool operator ==(Object other) =>
-      other is TurnOptions &&
-      other.systemPrompt == systemPrompt &&
-      other.sampling == sampling &&
-      other.reasoningMode == reasoningMode &&
-      other.compactionReasoningMode == compactionReasoningMode;
-
-  @override
-  int get hashCode => Object.hash(
-    systemPrompt,
-    sampling,
-    reasoningMode,
-    compactionReasoningMode,
   );
 }

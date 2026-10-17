@@ -1,10 +1,12 @@
+import 'package:dart_mappable/dart_mappable.dart';
 import 'package:intentions/intentions.dart';
-import 'package:meta/meta.dart';
+
+part 'open_ai_endpoint_settings.mapper.dart';
 
 /// Where the user pointed bestie, and what to assume about the server there.
 @model
-@immutable
-final class OpenAiEndpointSettings {
+@MappableClass()
+final class OpenAiEndpointSettings with OpenAiEndpointSettingsMappable {
   const OpenAiEndpointSettings({
     this.baseUrl,
     this.apiKey,
@@ -27,16 +29,6 @@ final class OpenAiEndpointSettings {
   final int contextWindow;
 
   bool get isSet => baseUrl != null;
-
-  @override
-  bool operator ==(Object other) =>
-      other is OpenAiEndpointSettings &&
-      other.baseUrl == baseUrl &&
-      other.apiKey == apiKey &&
-      other.contextWindow == contextWindow;
-
-  @override
-  int get hashCode => Object.hash(baseUrl, apiKey, contextWindow);
 
   /// Never prints the key.
   @override

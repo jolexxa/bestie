@@ -1,10 +1,12 @@
+import 'package:dart_mappable/dart_mappable.dart';
 import 'package:intentions/intentions.dart';
-import 'package:meta/meta.dart';
+
+part 'open_router_settings.mapper.dart';
 
 /// What the user gave us to reach OpenRouter.
 @model
-@immutable
-final class OpenRouterSettings {
+@MappableClass()
+final class OpenRouterSettings with OpenRouterSettingsMappable {
   const OpenRouterSettings({required this.apiKey});
 
   /// Nothing has been given yet.
@@ -13,13 +15,6 @@ final class OpenRouterSettings {
   final String apiKey;
 
   bool get isSet => apiKey.isNotEmpty;
-
-  @override
-  bool operator ==(Object other) =>
-      other is OpenRouterSettings && other.apiKey == apiKey;
-
-  @override
-  int get hashCode => apiKey.hashCode;
 
   /// Never prints the key.
   @override

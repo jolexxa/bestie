@@ -1,10 +1,15 @@
+import 'package:dart_mappable/dart_mappable.dart';
 import 'package:intentions/intentions.dart';
-import 'package:meta/meta.dart';
+
+part 'repo.mapper.dart';
 
 /// Identifies a Hugging Face repository by namespace and name.
 @model
-@immutable
-class RepoId {
+@MappableClass(
+  generateMethods: GenerateMethods.equals | GenerateMethods.stringify,
+)
+class RepoId with RepoIdMappable {
+  @MappableConstructor()
   const RepoId._({required this.namespace, required this.name});
 
   /// Two segments of letters, digits, `_`, `-` and `.`, neither starting nor
@@ -28,14 +33,6 @@ class RepoId {
   final String name;
 
   String get fullName => '$namespace/$name';
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is RepoId && namespace == other.namespace && name == other.name;
-
-  @override
-  int get hashCode => Object.hash(namespace, name);
 
   @override
   String toString() => fullName;

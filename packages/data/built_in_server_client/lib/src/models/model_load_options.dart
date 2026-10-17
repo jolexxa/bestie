@@ -1,10 +1,12 @@
+import 'package:dart_mappable/dart_mappable.dart';
 import 'package:intentions/intentions.dart';
-import 'package:meta/meta.dart';
+
+part 'model_load_options.mapper.dart';
 
 /// How the built-in server is asked to load every model, as configured.
 @model
-@immutable
-final class ModelLoadOptions {
+@MappableClass()
+final class ModelLoadOptions with ModelLoadOptionsMappable {
   const ModelLoadOptions({this.contextCap});
 
   /// Nothing has been configured: the server decides everything itself.
@@ -12,13 +14,6 @@ final class ModelLoadOptions {
 
   /// The most context to run a model with; null for as much as fits.
   final int? contextCap;
-
-  @override
-  bool operator ==(Object other) =>
-      other is ModelLoadOptions && other.contextCap == contextCap;
-
-  @override
-  int get hashCode => contextCap.hashCode;
 
   @override
   String toString() => 'ModelLoadOptions(contextCap: $contextCap)';
