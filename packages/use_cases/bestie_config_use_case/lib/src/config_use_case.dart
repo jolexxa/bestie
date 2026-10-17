@@ -1,6 +1,8 @@
 import 'package:bestie_config_use_case/src/config_session.dart';
+import 'package:bestie_config_use_case/src/config_text_result.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:intentions/intentions.dart';
+import 'package:rxdart/rxdart.dart';
 
 @useCase
 class ConfigUseCase implements ConfigView {
@@ -8,19 +10,54 @@ class ConfigUseCase implements ConfigView {
 
   final ConfigRepository _repo;
   ConfigSession? _session;
+  final _editing = BehaviorSubject<ConfigAddressBase?>.seeded(null);
 
   ConfigView get _activeView => _session ?? _repo;
+
+  /// The address a front end is typing a value into, if any.
+  ConfigAddressBase? get editingAddress => _editing.value;
+
+  /// The address being typed into, now and as it changes.
+  ValueStream<ConfigAddressBase?> get editingStream => _editing.stream;
 
   void beginSession() => _session ??= ConfigSession(_repo);
 
   void endSession() {
     _session?.commit();
     _session = null;
+    _setEditing(null);
   }
 
   void cancelSession() {
     _session?.discardStaged();
     _session = null;
+    _setEditing(null);
+  }
+
+  /// Marks [address] as being typed into; nothing happens outside a session.
+  void beginEditing(ConfigAddressBase address) {
+    if (_session == null) return;
+    _setEditing(address);
+  }
+
+  void endEditing() => _setEditing(null);
+
+  /// Parses and validates [text] for [address], then stages or commits it.
+  ConfigTextResult applyText(ConfigAddressBase address, String text) {
+    final field = address.key.field;
+    final parsed = field.parseValue(text);
+    if (parsed == null) return const ConfigTextRejected('Invalid value');
+    if (field.validateValue(parsed) case Invalid(:final message)) {
+      return ConfigTextRejected(message);
+    }
+    updateBase(address, ConfigEditBase.set(parsed));
+    if (editingAddress == address) _setEditing(null);
+    return const ConfigTextApplied();
+  }
+
+  void _setEditing(ConfigAddressBase? address) {
+    if (_editing.value == address) return;
+    _editing.add(address);
   }
 
   @override
@@ -70,5 +107,8 @@ class ConfigUseCase implements ConfigView {
 
   Stream<T> watch<T>(ConfigAddress<T> address) => _repo.watch(address);
 
-  Future<void> dispose() => _repo.dispose();
+  Future<void> dispose() async {
+    await _editing.close();
+    await _repo.dispose();
+  }
 }

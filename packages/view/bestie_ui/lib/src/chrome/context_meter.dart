@@ -1,15 +1,17 @@
 import 'package:bestie_ui/src/format/formatters.dart';
 import 'package:bestie_ui/src/layout/layout_tokens.dart';
 import 'package:bestie_ui/src/theme/app_theme.dart';
+import 'package:dart_mappable/dart_mappable.dart';
 import 'package:intentions/intentions.dart';
-import 'package:meta/meta.dart';
 import 'package:nocterm/nocterm.dart';
+
+part 'context_meter.mapper.dart';
 
 /// How full the context window is: [used] of [total] tokens, with how much
 /// of the budget is still free.
 @model
-@immutable
-final class ContextReading {
+@MappableClass()
+final class ContextReading with ContextReadingMappable {
   const ContextReading({
     required this.used,
     required this.total,
@@ -34,16 +36,6 @@ final class ContextReading {
 
   /// Below this much budget left the numbers alarm.
   static const int errorPercent = 10;
-
-  @override
-  bool operator ==(Object other) =>
-      other is ContextReading &&
-      other.used == used &&
-      other.total == total &&
-      other.remainingPercent == remainingPercent;
-
-  @override
-  int get hashCode => Object.hash(used, total, remainingPercent);
 }
 
 /// The meter's spans: a [trackMin]-cell bar filled by how much is used, then

@@ -1,14 +1,16 @@
 import 'package:bestie_ui/src/layout/layout_tokens.dart';
 import 'package:bestie_ui/src/layout/span_line.dart';
 import 'package:bestie_ui/src/theme/app_theme.dart';
+import 'package:dart_mappable/dart_mappable.dart';
 import 'package:intentions/intentions.dart';
-import 'package:meta/meta.dart';
 import 'package:nocterm/nocterm.dart';
+
+part 'key_hint.mapper.dart';
 
 /// A key and the word for what it does: `Esc Stop`, `Ctrl+P Palette`.
 @model
-@immutable
-final class KeyHint {
+@MappableClass()
+final class KeyHint with KeyHintMappable {
   const KeyHint(this.key, this.label);
 
   final String key;
@@ -16,13 +18,6 @@ final class KeyHint {
 
   /// Cells the hint takes: the key, a space and the label.
   int get width => UnicodeWidth.stringWidth('$key $label');
-
-  @override
-  bool operator ==(Object other) =>
-      other is KeyHint && other.key == key && other.label == label;
-
-  @override
-  int get hashCode => Object.hash(key, label);
 }
 
 /// [hints] as spans: each key bold in the muted text, its word fainter,

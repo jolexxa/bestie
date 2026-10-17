@@ -49,7 +49,11 @@ package "bestie" {
   }
   class ChatUseCase << useCase >>
   class ClipboardDataSource << dataSource >>
-  class CommandsUseCase << useCase >>
+  package "CommandsUseCase" as _CommandsUseCase {
+    class CommandsUseCase << useCase >>
+    class CommandSessionLogic << useCase >>
+    CommandsUseCase +-- CommandSessionLogic
+  }
   package "ConfigCubit" as _ConfigCubit {
     class ConfigCubit << viewModel >>
     class ConfigLogic << viewModel >>
@@ -127,7 +131,11 @@ package "bestie" {
   class OpenRouterClient << dataSource >>
   class OpenRouterRepository << repository >>
   class OpenRouterUseCase << useCase >>
-  class PaletteCubit << viewModel >>
+  package "PaletteCubit" as _PaletteCubit {
+    class PaletteCubit << viewModel >>
+    class PaletteLogic << viewModel >>
+    PaletteCubit +-- PaletteLogic
+  }
   class ProviderRepository << repository >>
   class ProviderUseCase << useCase >>
   package "RouterCubit" as _RouterCubit {
@@ -251,6 +259,7 @@ package "bestie" {
   ChatUseCase --> ConfigRepository
   ChatUseCase --> ProviderRepository
   ChunkedFileDownloader --> FileHasher
+  CommandsUseCase --> CommandSessionLogic
   ConfigCubit --> ConfigUseCase
   ConfigLogic --> ConfigUseCase
   ConfigRepository --> ConfigDataSource
@@ -309,6 +318,7 @@ package "bestie" {
   OpenRouterUseCase --> ConfigRepository
   OpenRouterUseCase --> OpenRouterRepository
   PaletteCubit --> CommandsUseCase
+  PaletteLogic --> CommandsUseCase
   ProviderUseCase --> AgentRepository
   ProviderUseCase --> ConfigRepository
   ProviderUseCase --> ProviderRepository
@@ -349,10 +359,14 @@ package "bestie" {
   ShellWorkspaceLogic --> ShellUseCase
   StatusBarCubit --> AppUseCase
   StatusBarCubit --> ChatUseCase
+  StatusBarCubit --> CommandsUseCase
+  StatusBarCubit --> ConfigUseCase
   StatusBarCubit --> ProviderUseCase
   StatusBarCubit --> SandboxUseCase
   StatusBarLogic --> AppUseCase
   StatusBarLogic --> ChatUseCase
+  StatusBarLogic --> CommandsUseCase
+  StatusBarLogic --> ConfigUseCase
   StatusBarLogic --> ProviderUseCase
   StatusBarLogic --> SandboxUseCase
   ToolCommandHandler --> Toolbox

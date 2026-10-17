@@ -50,6 +50,24 @@ void main() {
       );
       expect(_model, isNot(const ModelReading(model: 'qwen3-coder')));
     });
+
+    test('a hint reading compares by its hints in order', () {
+      const close = KeyHint('Esc', 'Close');
+      const pages = KeyHint('Tab', 'Pages');
+      expect(
+        const HintReading([close, pages]),
+        const HintReading([close, pages]),
+      );
+      expect(
+        const HintReading([close, pages]).hashCode,
+        const HintReading([close, pages]).hashCode,
+      );
+      expect(
+        const HintReading([close, pages]),
+        isNot(const HintReading([pages, close])),
+      );
+      expect(const HintReading([close]), isNot(const HintReading([])));
+    });
   });
 
   group('StatusBar', () {

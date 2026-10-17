@@ -17,4 +17,5 @@ export 'src/view/components/section_heading.dart';
 export 'src/view/components/section_tabs.dart';
 export 'src/view/components/selectable_block.dart';
 export 'src/view/config_component.dart';
+export 'src/view/config_hints.dart';
 export 'src/view/config_page_view.dart';

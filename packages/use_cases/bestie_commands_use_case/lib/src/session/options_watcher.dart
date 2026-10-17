@@ -1,11 +1,11 @@
 import 'dart:async';
 
-import 'package:bestie_palette_view/src/state/palette_cubit.dart';
+import 'package:bestie_commands_use_case/src/commands_use_case.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:intentions/intentions.dart';
 
 /// Owns the subscription to the current choice param's option stream.
-@PartOf(PaletteCubit)
+@PartOf(CommandsUseCase)
 final class OptionsWatcher {
   OptionsWatcher({required this.onOptions});
 
@@ -24,9 +24,7 @@ final class OptionsWatcher {
     });
   }
 
-  /// Re-lists for [query] when the current param searches for itself. The
-  /// previous listing is dropped first, so a slow answer to an older query
-  /// can never land after a newer one.
+  /// Re-lists for [query] when the current param searches for itself.
   void query(String query) {
     if (_param case ChoiceParam(filter: SearchFilter(:final search))) {
       _listen(search(query));

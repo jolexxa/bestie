@@ -38,6 +38,9 @@ class ConfigComponent extends StatefulComponent {
 class _ConfigComponentState extends State<ConfigComponent> {
   StreamSubscription<AppOverlay>? _sub;
 
+  /// The provided cubit, captured at creation.
+  ConfigCubit? _cubit;
+
   /// Whether the config overlay was up at the last report.
   bool _open = false;
 
@@ -57,7 +60,8 @@ class _ConfigComponentState extends State<ConfigComponent> {
     final open = overlay == AppOverlay.config;
     if (open == _open) return;
     _open = open;
-    final cubit = BlocProvider.of<ConfigCubit>(context, listen: false);
+    final cubit = _cubit;
+    if (cubit == null) return;
     if (!open) {
       cubit.closeSession();
       return;
@@ -69,7 +73,7 @@ class _ConfigComponentState extends State<ConfigComponent> {
   @override
   Component build(BuildContext context) {
     return BlocProvider<ConfigCubit>.create(
-      create: (innerContext) => ConfigCubit(
+      create: (innerContext) => _cubit = ConfigCubit(
         configUseCase: RepositoryProvider.of<ConfigUseCase>(innerContext),
         layout: RepositoryProvider.of<ConfigLayout>(innerContext),
         toolCount: RepositoryProvider.of<ToolDefinitions>(

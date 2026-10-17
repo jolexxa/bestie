@@ -248,6 +248,7 @@ class AppContext {
 
   /// Tears down every owned service in dependency order.
   Future<void> dispose() async {
+    await commandsUseCase.dispose();
     await shellUseCase.dispose();
     await sandboxUseCase.dispose();
     await sandboxRepository.dispose();

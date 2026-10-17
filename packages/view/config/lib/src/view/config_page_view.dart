@@ -104,10 +104,8 @@ class _ConfigPageViewState extends State<ConfigPageView> {
     _editController.text = address.key.field.formatValue(value);
   }
 
-  /// Inserts a newline character at the current cursor position in the
-  /// edit controller. Used by the `Ctrl+J` action — a fallback for
-  /// terminals (e.g. macOS Terminal.app) that don't deliver
-  /// `Shift+Enter` / `Alt+Enter` as a modified Enter key.
+  /// Inserts a line break at the cursor, for terminals that never deliver
+  /// a modified Enter.
   void _insertNewline() {
     final text = _editController.text;
     final selection = _editController.selection;
@@ -173,7 +171,7 @@ class _ConfigPageViewState extends State<ConfigPageView> {
         ),
       ],
       KeyAction(
-        label: 'Page',
+        label: configPagesHint.label,
         key: LogicalKey.tab,
         onActivate: () => _cubit.changePage(1),
       ),
@@ -185,7 +183,7 @@ class _ConfigPageViewState extends State<ConfigPageView> {
         onActivate: () => _cubit.changePage(-1),
       ),
       KeyAction(
-        label: 'Close',
+        label: configCloseHint.label,
         key: LogicalKey.escape,
         onActivate: _cubit.requestClose,
       ),
@@ -200,13 +198,13 @@ class _ConfigPageViewState extends State<ConfigPageView> {
     if (!state.editing) return null;
     return [
       KeyAction(
-        label: 'Newline',
+        label: configNewlineHint.label,
         key: LogicalKey.keyN,
         ctrl: true,
         onActivate: _insertNewline,
       ),
       KeyAction(
-        label: 'Cancel',
+        label: configCancelHint.label,
         key: LogicalKey.escape,
         onActivate: _cubit.cancelEdit,
       ),

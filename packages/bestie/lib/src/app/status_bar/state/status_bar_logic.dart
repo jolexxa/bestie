@@ -6,6 +6,8 @@ import 'package:bestie/src/app/status_bar/state/status_bar_data.dart';
 import 'package:bestie/src/app/status_bar/state/status_bar_input.dart';
 import 'package:bestie/src/app/status_bar/state/status_bar_output.dart';
 import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
+import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
+import 'package:bestie_config_use_case/bestie_config_use_case.dart';
 import 'package:bestie_provider_use_case/bestie_provider_use_case.dart';
 import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
@@ -22,16 +24,22 @@ final class StatusBarLogic extends LogicBlock<StatusBarState> {
     required ChatUseCase chat,
     required SandboxUseCase sandboxes,
     required AppUseCase app,
+    required ConfigUseCase config,
+    required CommandsUseCase commands,
   }) : _providers = providers,
        _chat = chat,
        _sandboxes = sandboxes,
-       _app = app {
+       _app = app,
+       _config = config,
+       _commands = commands {
     set(
       StatusBarData(
         status: const ProviderStatusUnconfigured(),
         credits: providers.lastCredits,
         sandbox: const SandboxReady(),
         overlay: app.overlay,
+        configEditing: config.editingAddress,
+        commandSession: commands.session,
       ),
     );
     set(WatchingState());
@@ -41,6 +49,8 @@ final class StatusBarLogic extends LogicBlock<StatusBarState> {
   final ChatUseCase _chat;
   final SandboxUseCase _sandboxes;
   final AppUseCase _app;
+  final ConfigUseCase _config;
+  final CommandsUseCase _commands;
   final List<StreamSubscription<void>> _subs = [];
 
   @override
@@ -79,6 +89,16 @@ final class StatusBarLogic extends LogicBlock<StatusBarState> {
       ..add(
         _app.overlayStream.listen(
           (overlay) => input(OverlayVisibilityChanged(overlay)),
+        ),
+      )
+      ..add(
+        _config.editingStream.listen(
+          (address) => input(ConfigEditingChanged(address)),
+        ),
+      )
+      ..add(
+        _commands.sessionStream.listen(
+          (session) => input(CommandSessionChanged(session)),
         ),
       );
   }
@@ -128,6 +148,12 @@ sealed class StatusBarState extends StateLogic<StatusBarState> {
 
   /// The overlay covering the app, if any.
   AppOverlay get overlay => data.overlay;
+
+  /// Whether a config value is being typed.
+  bool get configEditing => data.configEditing != null;
+
+  /// Where the command session stands.
+  CommandSession get commandSession => data.commandSession;
 }
 
 @model
@@ -170,6 +196,20 @@ final class WatchingState extends StatusBarState {
       output(const StatusBarStateUpdated());
       return toSelf();
     });
+    on<ConfigEditingChanged>((input) {
+      if (input.address == data.configEditing) return toSelf();
+      data.configEditing = input.address;
+      output(const StatusBarStateUpdated());
+      return toSelf();
+    });
+    on<CommandSessionChanged>((input) {
+      final moved =
+          input.session.runtimeType != data.commandSession.runtimeType ||
+          input.session.topPaneId != data.commandSession.topPaneId;
+      data.commandSession = input.session;
+      if (moved) output(const StatusBarStateUpdated());
+      return toSelf();
+    });
     on<SandboxReadinessChanged>((input) {
       final cameUp =
           input.readiness is SandboxReady && data.sandbox is! SandboxReady;
@@ -183,4 +223,12 @@ final class WatchingState extends StatusBarState {
       return toSelf();
     });
   }
+}
+
+extension on CommandSession {
+  /// The visible pane's id; null when no pane is up.
+  int? get topPaneId => switch (this) {
+    CommandSessionPane(:final visible) => visible.id,
+    _ => null,
+  };
 }

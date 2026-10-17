@@ -5,6 +5,11 @@ import 'package:bestie/src/app/status_bar/state/status_bar_cubit.dart';
 import 'package:bestie/src/app/status_bar/state/status_bar_logic.dart';
 import 'package:bestie/src/app/status_bar/state/status_bar_output.dart';
 import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
+import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
+import 'package:bestie_config_use_case/bestie_config_use_case.dart';
+import 'package:bestie_config_view/bestie_config_view.dart' show configHintsFor;
+import 'package:bestie_palette_view/bestie_palette_view.dart'
+    show paletteHintsFor;
 import 'package:bestie_provider_use_case/bestie_provider_use_case.dart';
 import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
@@ -28,12 +33,16 @@ class StatusBarComponent extends StatelessComponent {
     final chat = RepositoryProvider.of<ChatUseCase>(context);
     final sandboxes = RepositoryProvider.of<SandboxUseCase>(context);
     final app = RepositoryProvider.of<AppUseCase>(context);
+    final config = RepositoryProvider.of<ConfigUseCase>(context);
+    final commands = RepositoryProvider.of<CommandsUseCase>(context);
     return BlocProvider<StatusBarCubit>.create(
       create: (_) => StatusBarCubit(
         providers: providers,
         chat: chat,
         sandboxes: sandboxes,
         app: app,
+        config: config,
+        commands: commands,
       ),
       child: _StatusBarBand(rows: rows),
     );
@@ -109,8 +118,12 @@ class _StatusBarBandState extends State<_StatusBarBand> {
             state.status,
             thinkLevel: state.thinkLevel,
           ),
-          AppOverlay.config => const HintReading(configHints),
-          AppOverlay.palette => const HintReading(paletteHints),
+          AppOverlay.config => HintReading(
+            configHintsFor(editing: state.configEditing),
+          ),
+          AppOverlay.palette => HintReading(
+            paletteHintsFor(state.commandSession),
+          ),
         },
         remaining: state.remaining,
         reading: contextReadingOf(state.stats),
@@ -118,15 +131,6 @@ class _StatusBarBandState extends State<_StatusBarBand> {
     );
   }
 }
-
-/// The keys the config overlay answers to.
-const List<KeyHint> configHints = [
-  KeyHint('Esc', 'Close'),
-  KeyHint('Tab', 'Pages'),
-];
-
-/// The keys the command palette answers to.
-const List<KeyHint> paletteHints = [KeyHint('Esc', 'Close')];
 
 /// The model answering by its short name once it is up, else the configured
 /// id, with the [thinkLevel] it is set to.

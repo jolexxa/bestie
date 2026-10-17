@@ -7,15 +7,18 @@ import 'package:bestie_ui/src/layout/drop_order.dart';
 import 'package:bestie_ui/src/layout/layout_tokens.dart';
 import 'package:bestie_ui/src/layout/size_class.dart';
 import 'package:bestie_ui/src/theme/app_theme.dart';
+import 'package:dart_mappable/dart_mappable.dart';
 import 'package:intentions/intentions.dart';
 import 'package:meta/meta.dart';
 import 'package:nocterm/nocterm.dart';
 
+part 'top_bar.mapper.dart';
+
 /// Where the chat content and the workspace sit on a split screen, so the
 /// top bar's brand, toggle and chips line up with them.
 @model
-@immutable
-final class TopBarGeometry {
+@MappableClass()
+final class TopBarGeometry with TopBarGeometryMappable {
   const TopBarGeometry({
     required this.contentLeft,
     required this.contentRight,
@@ -30,16 +33,6 @@ final class TopBarGeometry {
 
   /// The workspace content's first column.
   final int workspaceLeft;
-
-  @override
-  bool operator ==(Object other) =>
-      other is TopBarGeometry &&
-      other.contentLeft == contentLeft &&
-      other.contentRight == contentRight &&
-      other.workspaceLeft == workspaceLeft;
-
-  @override
-  int get hashCode => Object.hash(contentLeft, contentRight, workspaceLeft);
 }
 
 /// One workspace tab as the top bar shows it.

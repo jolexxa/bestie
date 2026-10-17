@@ -13,12 +13,16 @@ dependencies:
     path: ../../infra/config_protocol
   config_repository:
     path: ../../domain/config_repository
+  dart_mappable: ^4.3.0
   intentions: ^0.1.0
   meta: ^1.18.0
+  rxdart: ^0.28.0
 
 dev_dependencies:
   bestie_config:
     path: ../../data/bestie_config
+  build_runner: ^2.4.12
+  dart_mappable_builder: ^4.3.0
   mocktail: ^1.0.4
   test: ^1.26.3
   very_good_analysis: ^10.0.0

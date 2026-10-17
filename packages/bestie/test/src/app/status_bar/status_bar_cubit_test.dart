@@ -4,9 +4,12 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
 import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie/src/app/status_bar/status_bar.dart';
 import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
+import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
+import 'package:bestie_config_use_case/bestie_config_use_case.dart';
 import 'package:bestie_provider_use_case/bestie_provider_use_case.dart';
 import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:command_protocol/command_protocol.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider_protocol/provider_protocol.dart';
@@ -22,6 +25,14 @@ class _MockChatUseCase extends Mock implements ChatUseCase {}
 class _MockSandboxUseCase extends Mock implements SandboxUseCase {}
 
 class _MockAppUseCase extends Mock implements AppUseCase {}
+
+class _MockConfigUseCase extends Mock implements ConfigUseCase {}
+
+class _MockCommandsUseCase extends Mock implements CommandsUseCase {}
+
+class _MockPane extends Mock implements Pane {}
+
+class _MockAddress extends Mock implements ConfigAddressBase {}
 
 class _MockAgentRuntime extends Mock implements AgentRuntime {}
 
@@ -80,13 +91,37 @@ const _fetched = CreditsFetched(
 
 Future<void> _settle() => Future<void>.delayed(Duration.zero);
 
+final ConfigAddressBase _capAddress = _MockAddress();
+
+const _browsing = CommandSessionBrowsing(entries: [], error: null);
+
+CommandSessionPane _paneSession(int id, {PaneStatus? status}) =>
+    CommandSessionPane(
+      trail: const ['Models'],
+      panes: [
+        PaneSnapshot(
+          id: id,
+          pane: _MockPane(),
+          content: null,
+          status: status,
+          error: null,
+          pendingAction: null,
+          listedQuery: '',
+        ),
+      ],
+    );
+
 void main() {
   group('StatusBarCubit', () {
     late _MockProviderUseCase providers;
     late _MockChatUseCase chat;
     late _MockSandboxUseCase sandboxes;
     late _MockAppUseCase app;
+    late _MockConfigUseCase config;
+    late _MockCommandsUseCase commands;
     late BehaviorSubject<AppOverlay> overlays;
+    late BehaviorSubject<ConfigAddressBase?> editing;
+    late BehaviorSubject<CommandSession> sessions;
     late StreamController<ProviderStatus> statuses;
     late StreamController<CreditsResult> credits;
     late StreamController<ConversationState> conversations;
@@ -104,6 +139,14 @@ void main() {
       overlays = BehaviorSubject.seeded(AppOverlay.none);
       when(() => app.overlay).thenAnswer((_) => overlays.value);
       when(() => app.overlayStream).thenAnswer((_) => overlays);
+      config = _MockConfigUseCase();
+      editing = BehaviorSubject.seeded(null);
+      when(() => config.editingAddress).thenAnswer((_) => editing.value);
+      when(() => config.editingStream).thenAnswer((_) => editing);
+      commands = _MockCommandsUseCase();
+      sessions = BehaviorSubject.seeded(const CommandSessionClosed());
+      when(() => commands.session).thenAnswer((_) => sessions.value);
+      when(() => commands.sessionStream).thenAnswer((_) => sessions);
       statuses = StreamController<ProviderStatus>.broadcast();
       credits = StreamController<CreditsResult>.broadcast();
       conversations = StreamController<ConversationState>.broadcast();
@@ -139,6 +182,8 @@ void main() {
       await forgotten.close();
       await reasoning.close();
       await overlays.close();
+      await editing.close();
+      await sessions.close();
     });
 
     StatusBarCubit build() => StatusBarCubit(
@@ -146,6 +191,8 @@ void main() {
       chat: chat,
       sandboxes: sandboxes,
       app: app,
+      config: config,
+      commands: commands,
     );
 
     test('opens on the provider status and the last known balance', () async {
@@ -375,9 +422,53 @@ void main() {
       await cubit.close();
     });
 
+    test('knows when config is typing a value', () async {
+      editing.add(_capAddress);
+      final cubit = build();
+      expect(cubit.state.configEditing, isTrue);
+
+      editing.add(null);
+      await _settle();
+      expect(cubit.state.configEditing, isFalse);
+
+      var updates = 0;
+      final sub = cubit.stream.listen((_) => updates++);
+      editing.add(null);
+      await _settle();
+      expect(updates, 0);
+      await sub.cancel();
+      await cubit.close();
+    });
+
+    test('follows the command session as it changes phase or pane', () async {
+      sessions.add(_browsing);
+      final cubit = build();
+      expect(cubit.state.commandSession, _browsing);
+      await _settle();
+
+      var updates = 0;
+      final sub = cubit.stream.listen((_) => updates++);
+      sessions.add(_paneSession(1));
+      await _settle();
+      expect(cubit.state.commandSession, isA<CommandSessionPane>());
+      expect(updates, 1);
+
+      sessions.add(_paneSession(1, status: const PaneStatus(spans: [])));
+      await _settle();
+      expect(updates, 1);
+
+      sessions.add(_paneSession(2));
+      await _settle();
+      expect(updates, 2);
+      await sub.cancel();
+      await cubit.close();
+    });
+
     test('stops listening when closed', () async {
       final cubit = build();
       await cubit.close();
+      expect(sessions.hasListener, isFalse);
+      expect(editing.hasListener, isFalse);
       expect(statuses.hasListener, isFalse);
       expect(credits.hasListener, isFalse);
       expect(conversations.hasListener, isFalse);

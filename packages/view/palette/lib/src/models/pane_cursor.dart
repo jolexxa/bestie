@@ -4,11 +4,11 @@ import 'package:bestie_palette_view/src/fuzzy.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:intentions/intentions.dart';
 
-/// One open pane in the palette's pane stack, with what the user has done in
-/// it so far.
+/// Where the user is in one open pane: the query typed, the row selected,
+/// and the rows the query leaves visible.
 @model
-final class PaneFrame {
-  PaneFrame(this.pane);
+final class PaneCursor {
+  PaneCursor(this.pane);
 
   final Pane pane;
 
@@ -21,14 +21,6 @@ final class PaneFrame {
   /// The selected row's id, so the selection follows the row when the
   /// content reorders.
   String? selectedRowId;
-
-  PaneStatus? status;
-
-  /// Why the pane's last action or stream failed, shown in its error band.
-  String? error;
-
-  /// The action still running; further actions wait for it.
-  PaneAction? pendingAction;
 
   String get query => _query;
 
@@ -54,9 +46,11 @@ final class PaneFrame {
     selectedRowId = rows.elementAtOrNull(selectedIndex)?.id;
   }
 
-  /// Lists [content], keeping the selected row selected wherever it moved,
-  /// or the same position when it is gone.
-  void show(PaneContent content) {
+  /// Lists [content] unless it is the listing already shown, keeping the
+  /// selected row selected wherever it moved, or the same position when it
+  /// is gone.
+  void show(PaneContent? content) {
+    if (identical(content, _content)) return;
     _content = content;
     _visibleSections = null;
     final found = visibleRows.indexWhere((row) => row.id == selectedRowId);

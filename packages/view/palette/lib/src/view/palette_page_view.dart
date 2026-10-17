@@ -2,7 +2,7 @@ import 'dart:math';
 
 import 'package:bestie_palette_view/src/models/indexed_option.dart';
 import 'package:bestie_palette_view/src/models/palette_row.dart';
-import 'package:bestie_palette_view/src/models/pane_frame.dart';
+import 'package:bestie_palette_view/src/models/pane_cursor.dart';
 import 'package:bestie_palette_view/src/state/palette_cubit.dart';
 import 'package:bestie_palette_view/src/state/palette_logic.dart';
 import 'package:bestie_palette_view/src/view/palette_list_parts.dart';
@@ -30,7 +30,7 @@ class _PalettePageViewState extends State<PalettePageView> {
   final TextEditingController _valueController = TextEditingController();
   final TextEditingController _paneQueryController = TextEditingController();
   Param? _lastParam;
-  PaneFrame? _lastFrame;
+  PaneCursor? _lastCursor;
 
   /// The card's width while a pane shows, when the terminal has room.
   static const int paneWidth = 80;
@@ -120,10 +120,10 @@ class _PalettePageViewState extends State<PalettePageView> {
       _lastParam = param;
       _valueController.clear();
     }
-    final frame = state is ViewingPaneState ? state.frame : null;
-    if (!identical(frame, _lastFrame)) {
-      _lastFrame = frame;
-      _paneQueryController.text = frame?.query ?? '';
+    final cursor = state is ViewingPaneState ? state.cursor : null;
+    if (!identical(cursor, _lastCursor)) {
+      _lastCursor = cursor;
+      _paneQueryController.text = cursor?.query ?? '';
     }
   }
 
@@ -245,8 +245,8 @@ class _PalettePageViewState extends State<PalettePageView> {
   // ── Collecting ──────────────────────────────────────────
 
   Component _buildCollecting(CollectingState state, AppThemeData theme) {
-    final param = state.currentParam!;
-    final title = state.activeCommand!.title;
+    final param = state.currentParam;
+    final title = state.activeCommand.title;
     return InputActions(
       actions: [
         KeyAction(

@@ -7,20 +7,22 @@ import 'package:bestie_ui/src/layout/layout_tokens.dart';
 import 'package:bestie_ui/src/layout/size_class.dart';
 import 'package:bestie_ui/src/layout/span_line.dart';
 import 'package:bestie_ui/src/theme/app_theme.dart';
+import 'package:dart_mappable/dart_mappable.dart';
 import 'package:intentions/intentions.dart';
-import 'package:meta/meta.dart';
 import 'package:nocterm/nocterm.dart';
+
+part 'status_bar.mapper.dart';
 
 /// What the status bar's left slot reads.
 @model
-@immutable
 sealed class StatusLeading {
   const StatusLeading();
 }
 
 /// The model answering, and how hard it is set to think.
 @model
-final class ModelReading extends StatusLeading {
+@MappableClass()
+final class ModelReading extends StatusLeading with ModelReadingMappable {
   const ModelReading({required this.model, this.thinkLevel});
 
   /// The model's short name, or empty while none is up.
@@ -28,20 +30,12 @@ final class ModelReading extends StatusLeading {
 
   /// The think level when the model offers more than one, else null.
   final String? thinkLevel;
-
-  @override
-  bool operator ==(Object other) =>
-      other is ModelReading &&
-      other.model == model &&
-      other.thinkLevel == thinkLevel;
-
-  @override
-  int get hashCode => Object.hash(model, thinkLevel);
 }
 
 /// The keys an overlay answers to, in place of the model.
 @model
-final class HintReading extends StatusLeading {
+@MappableClass()
+final class HintReading extends StatusLeading with HintReadingMappable {
   const HintReading(this.hints);
 
   final List<KeyHint> hints;

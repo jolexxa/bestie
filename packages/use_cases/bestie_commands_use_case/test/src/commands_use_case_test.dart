@@ -1,32 +1,26 @@
 import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
 import 'package:command_protocol/command_protocol.dart';
+import 'package:command_protocol/testing.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
-final class _FakeContribution implements CommandContribution {
-  _FakeContribution(this.commands);
+import 'helpers.dart';
 
-  @override
-  final List<Command> commands;
+CommandContribution _contributing(List<Command> commands) {
+  final contribution = MockContribution();
+  when(() => contribution.commands).thenReturn(commands);
+  return contribution;
 }
-
-Command _command(String id) => Command(
-  id: id,
-  title: id,
-  description: '',
-  group: 'Test',
-  availability: Stream.value(const Available()),
-  body: CommandFlow(invoke: (_) async => const CommandRan()),
-);
 
 void main() {
   group('CommandsUseCase', () {
-    test('snapshots contributions in order into one stable catalog', () {
-      final stop = _command('tools.stopJobs');
-      final download = _command('models.download');
+    test('snapshots contributions in order into one stable catalog', () async {
+      final stop = simpleCommand('tools.stopJobs');
+      final download = simpleCommand('models.download');
       final useCase = CommandsUseCase(
         contributions: [
-          _FakeContribution([stop]),
-          _FakeContribution([download]),
+          _contributing([stop]),
+          _contributing([download]),
         ],
       );
       expect(useCase.commands.map((c) => c.id), [
@@ -36,18 +30,22 @@ void main() {
       expect(useCase.commands.first, same(stop));
       expect(useCase.commands, same(useCase.commands));
       expect(useCase.commands.clear, throwsUnsupportedError);
+      await useCase.dispose();
     });
 
-    test('tolerates an empty contribution list', () {
-      expect(CommandsUseCase(contributions: const []).commands, isEmpty);
+    test('tolerates an empty contribution list', () async {
+      final useCase = CommandsUseCase(contributions: const []);
+      expect(useCase.commands, isEmpty);
+      expect(useCase.session, isA<CommandSessionClosed>());
+      await useCase.dispose();
     });
 
     test('rejects duplicate command ids', () {
       expect(
         () => CommandsUseCase(
           contributions: [
-            _FakeContribution([_command('a.b')]),
-            _FakeContribution([_command('a.b')]),
+            _contributing([simpleCommand('a.b')]),
+            _contributing([simpleCommand('a.b')]),
           ],
         ),
         throwsArgumentError,

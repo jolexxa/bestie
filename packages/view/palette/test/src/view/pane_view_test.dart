@@ -8,6 +8,7 @@ import 'package:bestie_ui/bestie_ui.dart';
 import 'package:bestie_ui/legacy.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:command_protocol/command_protocol.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:test/test.dart';
 
@@ -34,31 +35,77 @@ extension on NoctermTester {
   String text() => terminalState.getText();
 }
 
-/// Opens the palette on [commands] and activates the first one.
-Future<void> openPane(
-  NoctermTester tester, {
-  required List<Command> commands,
-  VoidCallback? onCloseRequested,
-}) async {
+/// The palette showing one pane whose snapshots the test publishes.
+final class PaneHarness {
+  PaneHarness(this.pane) {
+    addTearDown(open.close);
+    addTearDown(session.close);
+  }
+
+  final MockPane pane;
+  final session = SessionHarness();
   final open = StreamController<AppOverlay>.broadcast();
-  addTearDown(open.close);
-  await tester.pumpComponent(
-    RepositoryProvider<CommandsUseCase>.value(
-      value: catalogOf(commands),
-      child: PaletteComponent(
-        overlayChanges: open.stream,
-        onCloseRequested: onCloseRequested ?? () {},
-        child: TuiTheme(
-          data: _theme.tui,
-          child: AppTheme(data: _theme, child: const PalettePageView()),
+  int closeRequests = 0;
+
+  MockCommandsUseCase get commands => session.commands;
+
+  /// Opens the palette straight onto the pane, still loading.
+  Future<void> show(NoctermTester tester) async {
+    await tester.pumpComponent(
+      RepositoryProvider<CommandsUseCase>.value(
+        value: commands,
+        child: PaletteComponent(
+          overlayChanges: open.stream,
+          onCloseRequested: () => closeRequests++,
+          child: TuiTheme(
+            data: _theme.tui,
+            child: AppTheme(data: _theme, child: const PalettePageView()),
+          ),
         ),
       ),
-    ),
+    );
+    open.add(AppOverlay.palette);
+    await tester.settle();
+    await publish();
+    await tester.settle();
+  }
+
+  /// The pane as published, with [content], [status], [error] and
+  /// [pendingAction] as given.
+  PaneSnapshot snapshot({
+    PaneContent? content,
+    PaneStatus? status,
+    String? error,
+    PaneAction? pendingAction,
+  }) => paneSnapshot(
+    id: 1,
+    pane: pane,
+    content: content,
+    status: status,
+    error: error,
+    pendingAction: pendingAction,
   );
-  open.add(AppOverlay.palette);
-  await tester.settle();
-  await tester.sendEnter();
-  await tester.settle();
+
+  /// Publishes the pane alone, or under [inner] pushed on top of it.
+  Future<void> publish({
+    PaneContent? content,
+    PaneStatus? status,
+    String? error,
+    PaneAction? pendingAction,
+    PaneSnapshot? inner,
+  }) async {
+    session.publish(
+      paneSession([
+        snapshot(
+          content: content,
+          status: status,
+          error: error,
+          pendingAction: pendingAction,
+        ),
+        ?inner,
+      ]),
+    );
+  }
 }
 
 Command installedCommand(Pane pane) =>
@@ -111,27 +158,32 @@ const _ready = PaneStatus(
 );
 
 void main() {
-  late DemoPane pane;
+  setUpAll(registerPaletteFallbacks);
+
+  late PaneHarness pane;
+
+  setUp(() {
+    pane = PaneHarness(mockPane(placeholder: 'Filter models…'));
+  });
 
   test('ends band text too long for the card in an ellipsis inside its '
       'border', () async {
     await testNocterm('pane band overflow', (tester) async {
-      await openPane(tester, commands: [installedCommand(pane)]);
-      pane
-        ..report(
-          const PaneStatus(
-            glyph: '⚠',
-            glyphTone: PaneTone.warning,
-            spans: [
-              PaneSpan(
-                'Another bestie window is using local models (pid 67872). '
-                'Close it to use them here.',
-                PaneTone.warning,
-              ),
-            ],
-          ),
-        )
-        ..show(const PaneContent.empty());
+      await pane.show(tester);
+      await pane.publish(
+        status: const PaneStatus(
+          glyph: '⚠',
+          glyphTone: PaneTone.warning,
+          spans: [
+            PaneSpan(
+              'Another bestie window is using local models (pid 67872). '
+              'Close it to use them here.',
+              PaneTone.warning,
+            ),
+          ],
+        ),
+        content: const PaneContent.empty(),
+      );
       await tester.settle();
 
       final band = tester.text().split('\n')[4];
@@ -149,23 +201,22 @@ void main() {
   test('ellipsizes long band text before the free memory, keeping the '
       'figure whole', () async {
     await testNocterm('pane band trailing overflow', (tester) async {
-      await openPane(tester, commands: [installedCommand(pane)]);
-      pane
-        ..report(
-          const PaneStatus(
-            glyph: '●',
-            glyphTone: PaneTone.success,
-            spans: [
-              PaneSpan('通義千問 Qwen3 0.6B Instruct', PaneTone.emphasis),
-              PaneSpan(
-                '  ready · ctx 40,960 · 1 of 3 agent slots in use',
-                PaneTone.muted,
-              ),
-            ],
-            trailing: [PaneSpan('16 GB free', PaneTone.success)],
-          ),
-        )
-        ..show(const PaneContent.empty());
+      await pane.show(tester);
+      await pane.publish(
+        status: const PaneStatus(
+          glyph: '●',
+          glyphTone: PaneTone.success,
+          spans: [
+            PaneSpan('通義千問 Qwen3 0.6B Instruct', PaneTone.emphasis),
+            PaneSpan(
+              '  ready · ctx 40,960 · 1 of 3 agent slots in use',
+              PaneTone.muted,
+            ),
+          ],
+          trailing: [PaneSpan('16 GB free', PaneTone.success)],
+        ),
+        content: const PaneContent.empty(),
+      );
       await tester.settle();
 
       final band = tester.text().split('\n')[4];
@@ -176,20 +227,16 @@ void main() {
     }, size: _wide);
   });
 
-  setUp(() {
-    pane = DemoPane(title: 'Installed', placeholder: 'Filter models…');
-    addTearDown(pane.close);
-  });
-
   test('draws the header band, groups, rows and progress in an 80-wide '
       'card', () async {
     await testNocterm('pane layout', (tester) async {
-      await openPane(tester, commands: [installedCommand(pane)]);
+      await pane.show(tester);
       expect(tester.text(), contains('Loading…'));
 
-      pane
-        ..show(const PaneContent([_downloading, _quants]))
-        ..report(_ready);
+      await pane.publish(
+        content: const PaneContent([_downloading, _quants]),
+        status: _ready,
+      );
       await tester.settle();
 
       // The card spans columns 10-89 and rows 1-29, its footer split off by
@@ -297,8 +344,8 @@ void main() {
 
   test('a selected primary-tinted row deepens its tint', () async {
     await testNocterm('pane tint', (tester) async {
-      await openPane(tester, commands: [installedCommand(pane)]);
-      pane.show(const PaneContent([_quants]));
+      await pane.show(tester);
+      await pane.publish(content: const PaneContent([_quants]));
       await tester.settle();
       await tester.sendArrowDown();
       await tester.settle();
@@ -312,26 +359,20 @@ void main() {
 
   test('footer hints follow the selected row and who has the '
       'keyboard', () async {
-    final runs = <String>[];
+    final delete = demoAction(
+      [],
+      'Delete',
+      key: const CharKey('d'),
+      danger: true,
+    );
+    final use = demoAction([], 'Use');
     await testNocterm('pane hints', (tester) async {
-      await openPane(tester, commands: [installedCommand(pane)]);
-      pane.show(
-        PaneContent([
+      await pane.show(tester);
+      await pane.publish(
+        content: PaneContent([
           PaneSection(
             rows: [
-              PaneRow(
-                id: 'a',
-                label: 'Alpha',
-                actions: [
-                  demoAction(
-                    runs,
-                    'Delete',
-                    key: const CharKey('d'),
-                    danger: true,
-                  ),
-                  demoAction(runs, 'Use'),
-                ],
-              ),
+              PaneRow(id: 'a', label: 'Alpha', actions: [delete, use]),
               const PaneRow(id: 'b', label: 'Beta'),
             ],
           ),
@@ -351,13 +392,13 @@ void main() {
       // A row key runs its action instead of typing.
       await tester.enterText('d');
       await tester.settle();
-      expect(runs, ['Delete']);
+      verify(() => pane.commands.runPaneAction(delete)).called(1);
       expect(tester.text(), contains('Filter models…'));
 
       // Enter runs the primary action.
       await tester.sendEnter();
       await tester.settle();
-      expect(runs, ['Delete', 'Use']);
+      verify(() => pane.commands.runPaneAction(use)).called(1);
 
       // `/` hands the keyboard to the query, and then letters type.
       await tester.enterText('/');
@@ -365,7 +406,8 @@ void main() {
       expect(tester.text(), contains('[↵] Use   [▴/▾] Move   [esc] Back'));
       await tester.enterText('d');
       await tester.settle();
-      expect(runs, ['Delete', 'Use']);
+      verifyNever(() => pane.commands.runPaneAction(any()));
+      verify(() => pane.commands.searchPane('d')).called(1);
       expect(tester.text(), contains('Nothing to show.'));
 
       // Moving gives the keyboard back to the list.
@@ -380,8 +422,8 @@ void main() {
 
   test('typing an unclaimed letter filters the pane', () async {
     await testNocterm('pane filter', (tester) async {
-      await openPane(tester, commands: [installedCommand(pane)]);
-      pane.show(const PaneContent([_quants]));
+      await pane.show(tester);
+      await pane.publish(content: const PaneContent([_quants]));
       await tester.settle();
       await tester.enterText('q4');
       await tester.settle();
@@ -391,25 +433,22 @@ void main() {
   });
 
   test('a rejected action shows its reason in the header band', () async {
+    final use = demoAction([], 'Use', result: const PaneRejected('busy'));
     await testNocterm('pane rejected', (tester) async {
-      await openPane(tester, commands: [installedCommand(pane)]);
-      pane.show(
-        PaneContent([
-          PaneSection(
-            rows: [
-              PaneRow(
-                id: 'a',
-                label: 'Alpha',
-                actions: [
-                  demoAction([], 'Use', result: const PaneRejected('busy')),
-                ],
-              ),
-            ],
-          ),
-        ]),
-      );
+      await pane.show(tester);
+      final content = PaneContent([
+        PaneSection(
+          rows: [
+            PaneRow(id: 'a', label: 'Alpha', actions: [use]),
+          ],
+        ),
+      ]);
+      await pane.publish(content: content);
       await tester.settle();
       await tester.sendEnter();
+      await tester.settle();
+      verify(() => pane.commands.runPaneAction(use)).called(1);
+      await pane.publish(content: content, error: 'busy');
       await tester.settle();
       expect(tester.cell(12, 4)?.char, '⚠');
       expect(tester.cell(12, 4)?.style.color, _theme.error);
@@ -420,45 +459,38 @@ void main() {
   test(
     'a pushed pane extends the breadcrumb, and Esc walks back out',
     () async {
-      final inner = DemoPane(title: 'gemma-4', filter: PaneFilter.none);
-      addTearDown(inner.close);
-      var closeRequests = 0;
+      final inner = mockPane(title: 'gemma-4', filter: PaneFilter.none);
+      final openInner = demoAction([], 'Open', result: PanePush(inner));
+      final content = PaneContent([
+        PaneSection(
+          rows: [
+            PaneRow(id: 'a', label: 'Alpha', actions: [openInner]),
+          ],
+        ),
+      ]);
       await testNocterm('pane push', (tester) async {
-        await openPane(
-          tester,
-          commands: [installedCommand(pane), simpleCommand('other.command')],
-          onCloseRequested: () => closeRequests++,
-        );
-        pane.show(
-          PaneContent([
-            PaneSection(
-              rows: [
-                PaneRow(
-                  id: 'a',
-                  label: 'Alpha',
-                  actions: [
-                    demoAction([], 'Open', result: PanePush(inner)),
-                  ],
-                ),
-              ],
-            ),
-          ]),
-        );
+        await pane.show(tester);
+        await pane.publish(content: content);
         await tester.settle();
         await tester.enterText('al');
         await tester.settle();
         await tester.sendEnter();
         await tester.settle();
-        inner
-          ..report(
-            const PaneStatus(
+        verify(() => pane.commands.runPaneAction(openInner)).called(1);
+        await pane.publish(
+          content: content,
+          inner: paneSnapshot(
+            id: 2,
+            pane: inner,
+            status: const PaneStatus(
               glyph: '◑',
               glyphTone: PaneTone.loading,
               spans: [PaneSpan('Loading')],
               progress: PaneFraction(0.25, label: '25% · ctx 32,768'),
             ),
-          )
-          ..show(const PaneContent.empty());
+            content: const PaneContent.empty(),
+          ),
+        );
         await tester.settle();
 
         expect(tester.text(), contains('Local Models › Installed › gemma-4'));
@@ -472,40 +504,47 @@ void main() {
 
         await tester.sendEscape();
         await tester.settle();
+        verify(pane.commands.back).called(1);
+        await pane.publish(content: content);
+        await tester.settle();
         expect(tester.text(), contains('Local Models › Installed'));
         expect(tester.text(), isNot(contains('gemma-4')));
         expect(tester.text(), contains(' al'), reason: 'the query comes back');
 
         await tester.sendEscape();
         await tester.settle();
+        verify(pane.commands.back).called(1);
+        pane.session.publish(
+          browsing([
+            installedCommand(pane.pane),
+            simpleCommand('other.command'),
+          ]),
+        );
+        await tester.settle();
         expect(tester.text(), contains('other.command'));
         expect(tester.cell(18, 1)?.char, '┌', reason: 'back to 64 wide');
-        expect(closeRequests, 0);
+        expect(pane.closeRequests, 0);
       }, size: _wide);
     },
   );
 
   test('a band offers its actions on a line of their own, their keys run '
       'them, and the footer says where Esc goes', () async {
-    final runs = <String>[];
-    final failing = DemoPane(
-      title: 'Installed',
-      filter: PaneFilter.none,
-      backLabel: 'Back to results',
+    final failing = PaneHarness(
+      mockPane(filter: PaneFilter.none, backLabel: 'Back to results'),
     );
-    addTearDown(failing.close);
+    final retry = demoAction([], 'Retry', key: const CharKey('r'));
     await testNocterm('pane band actions', (tester) async {
-      await openPane(tester, commands: [installedCommand(failing)]);
-      failing
-        ..report(
-          PaneStatus(
-            glyph: '✕',
-            glyphTone: PaneTone.danger,
-            spans: const [PaneSpan("Couldn't load", PaneTone.danger)],
-            actions: [demoAction(runs, 'Retry', key: const CharKey('r'))],
-          ),
-        )
-        ..show(const PaneContent.empty());
+      await failing.show(tester);
+      await failing.publish(
+        status: PaneStatus(
+          glyph: '✕',
+          glyphTone: PaneTone.danger,
+          spans: const [PaneSpan("Couldn't load", PaneTone.danger)],
+          actions: [retry],
+        ),
+        content: const PaneContent.empty(),
+      );
       await tester.settle();
 
       expect(tester.cell(12, 3)?.char, '✕');
@@ -515,15 +554,15 @@ void main() {
 
       await tester.enterText('r');
       await tester.settle();
-      expect(runs, ['Retry']);
+      verify(() => failing.commands.runPaneAction(retry)).called(1);
     }, size: _wide);
   });
 
   test('rows can show work with no measurable end', () async {
     await testNocterm('pane indeterminate', (tester) async {
-      await openPane(tester, commands: [installedCommand(pane)]);
-      pane.show(
-        const PaneContent([
+      await pane.show(tester);
+      await pane.publish(
+        content: const PaneContent([
           PaneSection(
             rows: [
               PaneRow(
@@ -545,12 +584,11 @@ void main() {
   });
 
   test('falls back to the command width on narrow terminals', () async {
-    final plain = DemoPane();
-    addTearDown(plain.close);
+    final plain = PaneHarness(mockPane());
     await testNocterm('pane narrow', (tester) async {
-      await openPane(tester, commands: [installedCommand(plain)]);
-      plain.show(
-        const PaneContent([
+      await plain.show(tester);
+      await plain.publish(
+        content: const PaneContent([
           PaneSection(
             columns: [
               PaneColumn(width: 6),
@@ -588,28 +626,19 @@ void main() {
   });
 
   test('a search pane invites a search, and the mouse picks rows', () async {
-    final searching = DemoPane(
-      title: 'Download',
-      filter: PaneFilter.search,
+    final searching = PaneHarness(
+      mockPane(title: 'Download', filter: PaneFilter.search),
     );
-    addTearDown(searching.close);
-    final runs = <String>[];
+    final first = demoAction([], 'First');
+    final second = demoAction([], 'Second');
     await testNocterm('pane search', (tester) async {
-      await openPane(tester, commands: [installedCommand(searching)]);
-      searching.show(
-        PaneContent([
+      await searching.show(tester);
+      await searching.publish(
+        content: PaneContent([
           PaneSection(
             rows: [
-              PaneRow(
-                id: 'a',
-                label: 'Alpha',
-                actions: [demoAction(runs, 'First')],
-              ),
-              PaneRow(
-                id: 'b',
-                label: 'Beta',
-                actions: [demoAction(runs, 'Second')],
-              ),
+              PaneRow(id: 'a', label: 'Alpha', actions: [first]),
+              PaneRow(id: 'b', label: 'Beta', actions: [second]),
             ],
           ),
         ]),
@@ -620,57 +649,51 @@ void main() {
       await tester.tap(20, 6);
       await tester.settle();
       expect(tester.cell(11, 6)?.char, '▸');
-      expect(runs, hasLength(0));
+      verifyNever(() => searching.commands.runPaneAction(any()));
 
       await tester.tap(20, 6);
       await tester.tap(20, 6);
       await tester.settle();
-      expect(runs, ['Second']);
+      verify(() => searching.commands.runPaneAction(second)).called(1);
 
       await tester.enterText('gem');
       await tester.settle();
-      expect(searching.queries.last, 'gem');
+      verify(() => searching.commands.searchPane('gem')).called(1);
     }, size: _wide);
   });
 
   test('a command opened from a pane collects in the wide card under the '
       'pane breadcrumb, then returns', () async {
     const confirm = ParamKey<bool>('confirm');
-    var deleted = false;
-    final delete = simpleCommand(
-      'Delete Gemma',
-      next: (soFar) => soFar.maybe(confirm) == null
-          ? const ConfirmParam(key: confirm, label: 'Sure?', danger: true)
-          : null,
-      invoke: (_) async {
-        deleted = true;
-        return const CommandRan();
-      },
+    final delete = simpleCommand('Delete Gemma');
+    const sure = ConfirmParam(key: confirm, label: 'Sure?', danger: true);
+    final openDelete = demoAction(
+      [],
+      'Delete',
+      key: const CharKey('d'),
+      result: PaneOpenCommand(delete),
     );
+    final content = PaneContent([
+      PaneSection(
+        rows: [
+          PaneRow(id: 'a', label: 'Alpha', actions: [openDelete]),
+        ],
+      ),
+    ]);
     await testNocterm('pane command', (tester) async {
-      await openPane(tester, commands: [installedCommand(pane)]);
-      pane.show(
-        PaneContent([
-          PaneSection(
-            rows: [
-              PaneRow(
-                id: 'a',
-                label: 'Alpha',
-                actions: [
-                  demoAction(
-                    [],
-                    'Delete',
-                    key: const CharKey('d'),
-                    result: PaneOpenCommand(delete),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ]),
-      );
+      await pane.show(tester);
+      await pane.publish(content: content);
       await tester.settle();
       await tester.enterText('d');
+      await tester.settle();
+      verify(() => pane.commands.runPaneAction(openDelete)).called(1);
+      pane.session.publish(
+        collecting(
+          command: delete,
+          param: sure,
+          trail: const ['Local Models', 'Installed'],
+        ),
+      );
       await tester.settle();
       expect(
         tester.text(),
@@ -680,7 +703,9 @@ void main() {
 
       await tester.sendEnter();
       await tester.settle();
-      expect(deleted, isTrue);
+      verify(pane.commands.confirm).called(1);
+      await pane.publish(content: content);
+      await tester.settle();
       expect(tester.text(), contains('Alpha'));
       expect(tester.text(), contains('[d] Delete'));
     }, size: _wide);
@@ -688,37 +713,33 @@ void main() {
 
   test('a running action shows in the header band and its hints step '
       'aside', () async {
-    final finish = Completer<PaneActionResult>();
+    final download = PaneAction.primary(
+      label: 'Download',
+      invoke: () async => const PaneStay(),
+    );
+    final content = PaneContent([
+      PaneSection(
+        rows: [
+          PaneRow(id: 'a', label: 'Alpha', actions: [download]),
+        ],
+      ),
+    ]);
     await testNocterm('pane pending', (tester) async {
-      await openPane(tester, commands: [installedCommand(pane)]);
-      pane.show(
-        PaneContent([
-          PaneSection(
-            rows: [
-              PaneRow(
-                id: 'a',
-                label: 'Alpha',
-                actions: [
-                  PaneAction.primary(
-                    label: 'Download',
-                    invoke: () => finish.future,
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ]),
-      );
+      await pane.show(tester);
+      await pane.publish(content: content);
       await tester.settle();
       expect(tester.text(), contains('[↵] Download'));
 
       await tester.sendEnter();
       await tester.settle();
+      verify(() => pane.commands.runPaneAction(download)).called(1);
+      await pane.publish(content: content, pendingAction: download);
+      await tester.settle();
       expect(tester.text(), contains('Download…'));
       expect(tester.text(), isNot(contains('[↵] Download')));
       expect(tester.text(), contains('[▴/▾] Move   [esc] Back'));
 
-      finish.complete(const PaneStay());
+      await pane.publish(content: content);
       await tester.settle();
       expect(tester.text(), isNot(contains('Download…')));
       expect(tester.text(), contains('[↵] Download'));
@@ -727,28 +748,20 @@ void main() {
 
   test('coming back to a pane keeps its selection and the keyboard on the '
       'list', () async {
-    final inner = DemoPane(title: 'gemma-4');
-    addTearDown(inner.close);
+    final inner = mockPane(title: 'gemma-4');
+    final openInner = demoAction([], 'Open', result: PanePush(inner));
+    PaneAction delete() => demoAction([], 'Delete', key: const CharKey('d'));
+    final content = PaneContent([
+      PaneSection(
+        rows: [
+          PaneRow(id: 'a', label: 'Alpha', actions: [delete()]),
+          PaneRow(id: 'b', label: 'Alpine', actions: [openInner, delete()]),
+        ],
+      ),
+    ]);
     await testNocterm('pane return', (tester) async {
-      await openPane(tester, commands: [installedCommand(pane)]);
-      PaneAction delete() => demoAction([], 'Delete', key: const CharKey('d'));
-      pane.show(
-        PaneContent([
-          PaneSection(
-            rows: [
-              PaneRow(id: 'a', label: 'Alpha', actions: [delete()]),
-              PaneRow(
-                id: 'b',
-                label: 'Alpine',
-                actions: [
-                  demoAction([], 'Open', result: PanePush(inner)),
-                  delete(),
-                ],
-              ),
-            ],
-          ),
-        ]),
-      );
+      await pane.show(tester);
+      await pane.publish(content: content);
       await tester.settle();
       await tester.enterText('al');
       await tester.settle();
@@ -756,29 +769,38 @@ void main() {
       await tester.settle();
       await tester.sendEnter();
       await tester.settle();
-      inner.show(const PaneContent.empty());
+      verify(() => pane.commands.runPaneAction(openInner)).called(1);
+      await pane.publish(
+        content: content,
+        inner: paneSnapshot(
+          id: 2,
+          pane: inner,
+          content: const PaneContent.empty(),
+        ),
+      );
       await tester.settle();
       expect(tester.text(), contains('Local Models › Installed › gemma-4'));
 
       await tester.sendEscape();
       await tester.settle();
+      verify(pane.commands.back).called(1);
+      await pane.publish(content: content);
+      await tester.settle();
       final selected = tester
           .text()
           .split('\n')
-          .firstWhere(
-            (line) => line.contains('▸'),
-          );
+          .firstWhere((line) => line.contains('▸'));
       expect(selected, contains('Alpine'));
       expect(tester.text(), contains('[/] Filter'));
     }, size: _wide);
   });
 
   test('notes sit above the rows in the gutter, unselectable', () async {
-    final runs = <String>[];
+    final open = demoAction([], 'Open');
     await testNocterm('pane notes', (tester) async {
-      await openPane(tester, commands: [installedCommand(pane)]);
-      pane.show(
-        PaneContent([
+      await pane.show(tester);
+      await pane.publish(
+        content: PaneContent([
           PaneSection(
             notes: const [
               PaneNote([PaneSpan('No local models yet.', PaneTone.emphasis)]),
@@ -790,7 +812,7 @@ void main() {
                 id: 'download',
                 glyph: '↓',
                 label: 'Download a model',
-                actions: [demoAction(runs, 'Open')],
+                actions: [open],
               ),
             ],
           ),
@@ -812,15 +834,15 @@ void main() {
       expect(tester.cell(15, 8)?.char, 'D');
       await tester.sendEnter();
       await tester.settle();
-      expect(runs, ['Open']);
+      verify(() => pane.commands.runPaneAction(open)).called(1);
     }, size: _wide);
   });
 
   test('a section of notes alone is shown, not the empty state', () async {
     await testNocterm('pane notes only', (tester) async {
-      await openPane(tester, commands: [installedCommand(pane)]);
-      pane.show(
-        const PaneContent([
+      await pane.show(tester);
+      await pane.publish(
+        content: const PaneContent([
           PaneSection(
             title: 'Hugging Face',
             notes: [

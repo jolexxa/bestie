@@ -83,16 +83,6 @@ sealed class ConfigState extends StateLogic<ConfigState> {
     return true;
   }
 
-  String? applyText(ConfigAddressBase address, String text) {
-    final field = address.key.field;
-    final parsed = field.parseValue(text);
-    if (parsed == null) return 'Invalid value';
-    final validation = field.validateValue(parsed);
-    if (validation is Invalid) return validation.message;
-    configUseCase.updateBase(address, ConfigEditBase.set(parsed));
-    return null;
-  }
-
   /// Whether the state is currently in text-editing mode.
   bool get editing => false;
 
@@ -146,7 +136,9 @@ final class BrowsingState extends ConfigState {
     });
 
     on<BeginEdit>((input) {
-      if (selectedAddress == null) return toSelf();
+      final address = selectedAddress;
+      if (address == null) return toSelf();
+      configUseCase.beginEditing(address);
       return to<EditingState>();
     });
 
@@ -179,22 +171,25 @@ final class EditingState extends ConfigState {
     on<ConfirmEdit>((input) {
       final address = selectedAddress;
       if (address == null) return toSelf();
-      final error = applyText(address, input.text);
-      if (error == null) {
-        data.editError = null;
-        return to<BrowsingState>();
+      switch (configUseCase.applyText(address, input.text)) {
+        case ConfigTextApplied():
+          data.editError = null;
+          return to<BrowsingState>();
+        case ConfigTextRejected(:final message):
+          data.editError = message;
+          output(const ConfigStateUpdated());
+          return toSelf();
       }
-      data.editError = error;
-      output(const ConfigStateUpdated());
-      return toSelf();
     });
 
     on<CancelEdit>((_) {
+      configUseCase.endEditing();
       data.editError = null;
       return to<BrowsingState>();
     });
 
     on<ChangePage>((input) {
+      configUseCase.endEditing();
       data.editError = null;
       final ids = layout.pages.map((p) => p.id).toList();
       final i = ids.indexOf(data.selectedPageId);
@@ -206,6 +201,7 @@ final class EditingState extends ConfigState {
     });
 
     on<RequestClose>((_) {
+      configUseCase.endEditing();
       data.editError = null;
       return to<BrowsingState>();
     });

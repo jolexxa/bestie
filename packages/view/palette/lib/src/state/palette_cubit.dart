@@ -9,7 +9,7 @@ import 'package:logic_bloc_adapter/logic_bloc_adapter.dart';
 @viewModel
 class PaletteCubit extends LogicBloc<PaletteState> {
   PaletteCubit({required CommandsUseCase commands})
-    : super(PaletteLogic(commands: commands.commands)) {
+    : super(PaletteLogic(commands: commands)) {
     binding
       ..onOutput<PaletteStateUpdated>((_) => emit(state))
       ..onOutput<CloseRequested>((_) => onCloseRequested?.call())

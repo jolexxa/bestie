@@ -4,11 +4,14 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
 import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie/src/app/status_bar/status_bar.dart';
 import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
+import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
+import 'package:bestie_config_use_case/bestie_config_use_case.dart';
 import 'package:bestie_provider_use_case/bestie_provider_use_case.dart';
 import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:bestie_ui/testing.dart';
 import 'package:blocterm/blocterm.dart';
+import 'package:command_protocol/command_protocol.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:nocterm/nocterm.dart';
@@ -25,6 +28,14 @@ class _MockChatUseCase extends Mock implements ChatUseCase {}
 class _MockSandboxUseCase extends Mock implements SandboxUseCase {}
 
 class _MockAppUseCase extends Mock implements AppUseCase {}
+
+class _MockConfigUseCase extends Mock implements ConfigUseCase {}
+
+class _MockCommandsUseCase extends Mock implements CommandsUseCase {}
+
+class _MockPane extends Mock implements Pane {}
+
+class _MockAddress extends Mock implements ConfigAddressBase {}
 
 class _MockAgentRuntime extends Mock implements AgentRuntime {}
 
@@ -61,6 +72,8 @@ const _size = Size(80, 1);
 
 Future<void> _settle() => Future<void>.delayed(Duration.zero);
 
+final ConfigAddressBase _capAddress = _MockAddress();
+
 /// The bar's surroundings, quiet until a test speaks through them.
 class _Bar {
   _Bar() {
@@ -81,12 +94,18 @@ class _Bar {
     ).thenAnswer((_) => forgotten.stream);
     when(() => app.overlay).thenAnswer((_) => overlays.value);
     when(() => app.overlayStream).thenAnswer((_) => overlays);
+    when(() => config.editingAddress).thenAnswer((_) => editing.value);
+    when(() => config.editingStream).thenAnswer((_) => editing);
+    when(() => commands.session).thenAnswer((_) => sessions.value);
+    when(() => commands.sessionStream).thenAnswer((_) => sessions);
   }
 
   final providers = _MockProviderUseCase();
   final chat = _MockChatUseCase();
   final sandboxes = _MockSandboxUseCase();
   final app = _MockAppUseCase();
+  final config = _MockConfigUseCase();
+  final commands = _MockCommandsUseCase();
   final statuses = StreamController<ProviderStatus>.broadcast();
   final credits = StreamController<CreditsResult>.broadcast();
   final conversations = StreamController<ConversationState>.broadcast();
@@ -98,6 +117,10 @@ class _Bar {
     ProviderStatusReady.reasoningAuto,
   );
   final overlays = BehaviorSubject<AppOverlay>.seeded(AppOverlay.none);
+  final editing = BehaviorSubject<ConfigAddressBase?>.seeded(null);
+  final sessions = BehaviorSubject<CommandSession>.seeded(
+    const CommandSessionClosed(),
+  );
   final banners = BannerNotifier();
   ProviderStatus status = const ProviderStatusUnconfigured();
 
@@ -109,6 +132,8 @@ class _Bar {
     await readiness.close();
     await reasoning.close();
     await overlays.close();
+    await editing.close();
+    await sessions.close();
     await banners.dispose();
   }
 
@@ -121,15 +146,21 @@ class _Bar {
             value: sandboxes,
             child: RepositoryProvider<AppUseCase>.value(
               value: app,
-              child: Provider<BannerNotifier>(
-                value: banners,
-                child: AppTheme(
-                  data: appThemeDefault,
-                  child: TuiTheme(
-                    data: appThemeDefault.tui,
-                    child: SizeClassProvider(
-                      child: Column(
-                        children: [StatusBarComponent(rows: rows)],
+              child: RepositoryProvider<ConfigUseCase>.value(
+                value: config,
+                child: RepositoryProvider<CommandsUseCase>.value(
+                  value: commands,
+                  child: Provider<BannerNotifier>(
+                    value: banners,
+                    child: AppTheme(
+                      data: appThemeDefault,
+                      child: TuiTheme(
+                        data: appThemeDefault.tui,
+                        child: SizeClassProvider(
+                          child: Column(
+                            children: [StatusBarComponent(rows: rows)],
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -204,10 +235,37 @@ void main() {
       expect(screenText(tester), startsWith('   Esc Close'));
       expect(screenText(tester), isNot(contains('Why')));
 
+      final pane = _MockPane();
+      when(() => pane.backLabel).thenReturn('Back');
+      bar.sessions.add(
+        CommandSessionPane(
+          trail: const ['Models'],
+          panes: [
+            PaneSnapshot(
+              id: 1,
+              pane: pane,
+              content: null,
+              status: null,
+              error: null,
+              pendingAction: null,
+              listedQuery: '',
+            ),
+          ],
+        ),
+      );
+      await _settle();
+      await tester.pump();
+      expect(screenText(tester), startsWith('   Esc Back'));
+
       bar.overlays.add(AppOverlay.config);
       await _settle();
       await tester.pump();
       expect(screenText(tester), contains('Esc Close   Tab Pages'));
+
+      bar.editing.add(_capAddress);
+      await _settle();
+      await tester.pump();
+      expect(screenText(tester), contains('Esc Cancel   Ctrl+N Newline'));
       await tester.pumpComponent(const SizedBox());
     });
   });

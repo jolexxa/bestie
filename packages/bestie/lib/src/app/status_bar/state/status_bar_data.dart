@@ -1,4 +1,6 @@
 import 'package:app_use_case/app_use_case.dart';
+import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
+import 'package:bestie_config_use_case/bestie_config_use_case.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:provider_protocol/provider_protocol.dart';
@@ -12,6 +14,8 @@ class StatusBarData {
     required this.credits,
     required this.sandbox,
     required this.overlay,
+    required this.configEditing,
+    required this.commandSession,
   });
 
   ProviderStatus status;
@@ -28,6 +32,12 @@ class StatusBarData {
 
   /// The overlay covering the app, if any.
   AppOverlay overlay;
+
+  /// The config address being typed into, if any.
+  ConfigAddressBase? configEditing;
+
+  /// Where the command session stands.
+  CommandSession commandSession;
 
   /// Whether the primary conversation was mid-turn at the last look.
   bool turnInFlight = false;

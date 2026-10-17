@@ -1,4 +1,6 @@
 import 'package:app_use_case/app_use_case.dart';
+import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
+import 'package:bestie_config_use_case/bestie_config_use_case.dart';
 import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
@@ -67,4 +69,20 @@ final class OverlayVisibilityChanged extends StatusBarInput {
   const OverlayVisibilityChanged(this.overlay);
 
   final AppOverlay overlay;
+}
+
+/// The config overlay started or stopped typing into [address].
+@model
+final class ConfigEditingChanged extends StatusBarInput {
+  const ConfigEditingChanged(this.address);
+
+  final ConfigAddressBase? address;
+}
+
+/// The command session published a new snapshot.
+@model
+final class CommandSessionChanged extends StatusBarInput {
+  const CommandSessionChanged(this.session);
+
+  final CommandSession session;
 }

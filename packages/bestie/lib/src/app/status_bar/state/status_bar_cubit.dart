@@ -5,15 +5,14 @@ import 'package:bestie/src/app/status_bar/state/status_bar_input.dart';
 import 'package:bestie/src/app/status_bar/state/status_bar_logic.dart';
 import 'package:bestie/src/app/status_bar/state/status_bar_output.dart';
 import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
+import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
+import 'package:bestie_config_use_case/bestie_config_use_case.dart';
 import 'package:bestie_provider_use_case/bestie_provider_use_case.dart';
 import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
 import 'package:intentions/intentions.dart';
 import 'package:logic_bloc_adapter/logic_bloc_adapter.dart';
 
-/// Keeps the status bar's readings current: the provider connection and
-/// think level, the account balance, re-fetched whenever the provider comes
-/// up or a turn finishes, the context fill, how far along the sandbox is
-/// since startup, and which overlay is up.
+/// View model for the status bar.
 @viewModel
 class StatusBarCubit extends LogicBloc<StatusBarState> {
   StatusBarCubit({
@@ -21,6 +20,8 @@ class StatusBarCubit extends LogicBloc<StatusBarState> {
     required ChatUseCase chat,
     required SandboxUseCase sandboxes,
     required AppUseCase app,
+    required ConfigUseCase config,
+    required CommandsUseCase commands,
   }) : _providers = providers,
        super(
          StatusBarLogic(
@@ -28,6 +29,8 @@ class StatusBarCubit extends LogicBloc<StatusBarState> {
            chat: chat,
            sandboxes: sandboxes,
            app: app,
+           config: config,
+           commands: commands,
          ),
        ) {
     binding

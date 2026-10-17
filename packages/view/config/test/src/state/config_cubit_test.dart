@@ -295,6 +295,75 @@ void main() {
     expect(repo.resolve(keys.chat.systemPrompt.global), _defaultPrompt);
   });
 
+  test('typing a value goes through the use case and back', () async {
+    final cubit = _buildCubit(useCase: useCase, layout: layout);
+    addTearDown(cubit.close);
+
+    cubit.openSession(toolCount: 0);
+    await Future<void>.delayed(Duration.zero);
+
+    // App -> Agent. First agent row is the system prompt.
+    cubit.changePage(1);
+    cubit.beginEdit();
+    await Future<void>.delayed(Duration.zero);
+
+    expect(useCase.editingAddress, keys.chat.systemPrompt.global);
+
+    cubit.confirmEdit('be brief');
+    await Future<void>.delayed(Duration.zero);
+
+    expect(cubit.state, isA<BrowsingState>());
+    expect(cubit.state.editError, isNull);
+    expect(useCase.editingAddress, isNull);
+    expect(useCase.resolve(keys.chat.systemPrompt.global), 'be brief');
+  });
+
+  test('a refused value keeps editing and shows why', () async {
+    final cubit = _buildCubit(useCase: useCase, layout: layout);
+    addTearDown(cubit.close);
+
+    cubit.openSession(toolCount: 0);
+    await Future<void>.delayed(Duration.zero);
+
+    // App -> Agent -> Provider. The cap follows the model folders.
+    cubit.changePage(1);
+    cubit.changePage(1);
+    cubit.moveSelection(1);
+    cubit.beginEdit();
+    await Future<void>.delayed(Duration.zero);
+
+    cubit.confirmEdit('plenty');
+    await Future<void>.delayed(Duration.zero);
+
+    expect(cubit.state, isA<EditingState>());
+    expect(cubit.state.editError, 'Invalid value');
+    expect(useCase.editingAddress, keys.builtInServer.contextCap.global);
+  });
+
+  test('closing while editing ends the edit before closing', () async {
+    final cubit = _buildCubit(useCase: useCase, layout: layout);
+    addTearDown(cubit.close);
+    var closes = 0;
+    cubit.onCloseRequested = () => closes++;
+
+    cubit.openSession(toolCount: 0);
+    await Future<void>.delayed(Duration.zero);
+
+    cubit.changePage(1);
+    cubit.beginEdit();
+    await Future<void>.delayed(Duration.zero);
+    cubit.requestClose();
+    await Future<void>.delayed(Duration.zero);
+
+    expect(cubit.state, isA<BrowsingState>());
+    expect(useCase.editingAddress, isNull);
+    expect(closes, 0);
+
+    cubit.requestClose();
+    await Future<void>.delayed(Duration.zero);
+    expect(closes, 1);
+  });
+
   test('closeSession exits text editing before reopening', () async {
     final cubit = _buildCubit(
       useCase: useCase,
