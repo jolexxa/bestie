@@ -724,10 +724,6 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  /// Rows the page needs before it gives one to the top bar; the status bar
-  /// row below the page is the rest of the full chrome.
-  static const int _topBarMinRows = fullChromeMinRows - statusBarRows;
-
   @override
   Component build(BuildContext context) {
     return BlocBuilder<ShellWorkspaceCubit, ShellWorkspaceState>(
@@ -758,6 +754,12 @@ class _ChatPageState extends State<ChatPage> {
     final split = splitAt(sizeClass.width);
     final showMascot = split && sizeClass.height == HeightClass.regular;
     final sidePadding = sizeClass.width.sidePadding.toDouble();
+    final zoneShowing = state.subagents.isNotEmpty;
+    final rows = screenRowsOrder(sizeClass, zone: zoneShowing).fit(height);
+    final inputRows = rows.extentOf(ScreenPart.input)!;
+    final zoneRows =
+        (rows.extentOf(ScreenPart.zoneHeader) ?? 0) +
+        (rows.extentOf(ScreenPart.zone) ?? 0);
     final actions = _buildActions(state, workspace, split: split);
     return Container(
       color: theme.background,
@@ -778,13 +780,15 @@ class _ChatPageState extends State<ChatPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (height >= _topBarMinRows)
+                    if (rows.shows(ScreenPart.topBar))
                       _buildTopBar(
                         ctx,
                         workspace,
                         split: split,
                         width: width,
                       ),
+                    if (rows.shows(ScreenPart.topGap))
+                      const SizedBox(height: 1),
                     Expanded(
                       child: _buildBody(
                         state,
@@ -793,9 +797,10 @@ class _ChatPageState extends State<ChatPage> {
                         widthClass: sizeClass.width,
                       ),
                     ),
-                    const Divider(),
+                    if (rows.shows(ScreenPart.inputGap))
+                      const SizedBox(height: 1),
                     Padding(
-                      padding: EdgeInsets.only(bottom: 1, left: sidePadding),
+                      padding: EdgeInsets.only(left: sidePadding),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
@@ -803,29 +808,35 @@ class _ChatPageState extends State<ChatPage> {
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                switch (state.composer) {
-                                  RewindingComposer() => const RewindHintRow(),
-                                  ReadOnlyComposer() => const SizedBox.shrink(),
-                                  WriteAccessPrompt(:final request) =>
-                                    WriteAccessPromptRow(
-                                      request: request,
-                                      choice: state.writeAccessChoice,
-                                      onAllow: _chatCubit.allowWriteAccess,
-                                      onDeny: _chatCubit.denyWriteAccess,
+                                SizedBox(
+                                  height: inputRows.toDouble(),
+                                  child: switch (state.composer) {
+                                    RewindingComposer() =>
+                                      const RewindHintRow(),
+                                    ReadOnlyComposer() =>
+                                      const SizedBox.shrink(),
+                                    WriteAccessPrompt(:final request) =>
+                                      WriteAccessPromptRow(
+                                        request: request,
+                                        choice: state.writeAccessChoice,
+                                        onAllow: _chatCubit.allowWriteAccess,
+                                        onDeny: _chatCubit.denyWriteAccess,
+                                      ),
+                                    SandboxGate(:final readiness) =>
+                                      SandboxGateRow(readiness: readiness),
+                                    Composing() => ChatInputRow(
+                                      textController: _textController,
+                                      state: state,
+                                      onSubmitted: _sendMessage,
+                                      onEnterZone: _chatCubit.enterSubagentZone,
+                                      rows: inputRows,
                                     ),
-                                  SandboxGate(:final readiness) =>
-                                    SandboxGateRow(readiness: readiness),
-                                  Composing() => ChatInputRow(
-                                    textController: _textController,
-                                    state: state,
-                                    onSubmitted: _sendMessage,
-                                    onEnterZone: _chatCubit.enterSubagentZone,
-                                  ),
-                                },
-                                if (state.subagents.isNotEmpty) ...[
-                                  const Divider(),
-                                  SubagentZoneBar(state: state),
-                                  const SizedBox(height: 1),
+                                  },
+                                ),
+                                if (zoneShowing) ...[
+                                  if (rows.shows(ScreenPart.zoneGap))
+                                    const SizedBox(height: 1),
+                                  SubagentZoneBar(state: state, rows: zoneRows),
                                 ],
                               ],
                             ),
@@ -838,6 +849,8 @@ class _ChatPageState extends State<ChatPage> {
                         ],
                       ),
                     ),
+                    if (rows.shows(ScreenPart.statusGap))
+                      const SizedBox(height: 1),
                   ],
                 ),
               ),

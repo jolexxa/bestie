@@ -16,11 +16,9 @@ class ChatInputRow extends StatelessComponent {
     required this.state,
     required this.onSubmitted,
     required this.onEnterZone,
+    required this.rows,
     super.key,
   });
-
-  /// Rows the text field takes.
-  static const double height = 6;
 
   final TextEditingController textController;
   final ChatState state;
@@ -29,6 +27,9 @@ class ChatInputRow extends StatelessComponent {
   /// Invoked when ↓ is pressed at the end of the text and subagents exist —
   /// hands pseudo-focus to the subagent zone.
   final VoidCallback onEnterZone;
+
+  /// Rows the text field takes; the screen's drop order decides.
+  final int rows;
 
   void _copy(OSPlatformRepository platform, String text) {
     unawaited(platform.copyToClipboard(text));
@@ -51,14 +52,14 @@ class ChatInputRow extends StatelessComponent {
         ),
         Expanded(
           child: SizedBox(
-            height: height,
+            height: rows.toDouble(),
             child: TextField(
               controller: textController,
               focused: Provider.of<RouterContext>(
                 context,
               ).focusFor(AppMode.chat),
               style: TextStyle(color: theme.onBackground),
-              maxLines: 6,
+              maxLines: rows,
               placeholder: _inputPlaceholder,
               placeholderStyle: TextStyle(color: theme.muted),
               onCopy: (text) => _copy(platform, text),

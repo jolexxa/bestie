@@ -140,7 +140,8 @@ void main() {
                 focused: true,
                 onKeyEvent: SelectionInputHost.of(context).tryHandle,
                 child: BlocBuilder<ChatCubit, ChatState>(
-                  builder: (context, state) => SubagentZoneBar(state: state),
+                  builder: (context, state) =>
+                      SubagentZoneBar(state: state, rows: 4),
                 ),
               ),
             ),

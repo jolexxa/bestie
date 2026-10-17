@@ -1,12 +1,11 @@
-import 'package:bestie_chat_view/src/view/components/chat_input_row.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:bestie_ui/legacy.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 
-/// Stands in for the text field until the sandbox is initialized, taking the
-/// same room.
+/// Stands in for the text field until the sandbox is initialized; the page
+/// gives it the text field's room.
 @view
 class SandboxGateRow extends StatelessComponent {
   const SandboxGateRow({required this.readiness, super.key});
@@ -31,26 +30,23 @@ class SandboxGateRow extends StatelessComponent {
     final theme = AppTheme.of(context);
     final failed = readiness is SandboxInitializationFailed;
     final accent = failed ? theme.error : theme.accent.border;
-    return SizedBox(
-      height: ChatInputRow.height,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('⛨ ', style: TextStyle(color: accent)),
-          Text(
-            'Sandbox',
-            style: TextStyle(color: accent, fontWeight: FontWeight.bold),
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('⛨ ', style: TextStyle(color: accent)),
+        Text(
+          'Sandbox',
+          style: TextStyle(color: accent, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(width: 2),
+        Expanded(
+          child: Text(
+            hintFor(readiness),
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: theme.muted),
           ),
-          const SizedBox(width: 2),
-          Expanded(
-            child: Text(
-              hintFor(readiness),
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: theme.muted),
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

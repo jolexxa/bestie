@@ -1,10 +1,10 @@
 import 'dart:math';
 
 import 'package:bestie_chat_view/src/state/models/write_access_choice.dart';
-import 'package:bestie_chat_view/src/view/components/chat_input_row.dart';
 import 'package:bestie_chat_view/src/view/components/write_access_prompt_row.dart';
 import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/testing.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:test/test.dart';
 
@@ -18,7 +18,7 @@ const _ask = WriteAccessRequest(
   agentId: 'primary',
 );
 
-Component _themed(Component child) => AppTheme(
+Component _themed(Component child, {int? rows}) => AppTheme(
   data: appThemeDefault,
   child: TuiTheme(
     data: appThemeDefault.tui,
@@ -27,7 +27,10 @@ Component _themed(Component child) => AppTheme(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          child,
+          if (rows == null)
+            child
+          else
+            SizedBox(height: rows.toDouble(), child: child),
           const Text('below'),
         ],
       ),
@@ -111,16 +114,45 @@ void main() {
       });
     });
 
-    test("takes the text field's room", () async {
+    test('takes six rows when the room is open', () async {
       await testNocterm('write access height', size: _size, (tester) async {
         await tester.pumpComponent(
           _themed(row()),
         );
 
         expect(
-          tester.terminalState.getCellAt(0, ChatInputRow.height.toInt())?.char,
+          tester.terminalState
+              .getCellAt(0, WriteAccessPromptRow.idealRows)
+              ?.char,
           'b',
         );
+      });
+    });
+
+    test(
+      'in three rows keeps the title, one question line and the answers',
+      () async {
+        await testNocterm('write access short', size: _size, (tester) async {
+          await tester.pumpComponent(_themed(row(), rows: 3));
+
+          final rows = screenText(tester).split('\n');
+          expect(rows[0], contains(WriteAccessPromptRow.title));
+          expect(rows[1], contains('Allow spawned processes'));
+          expect(rows[2], contains(WriteAccessPromptRow.denyLabel));
+          expect(rows[3], 'below');
+          expect(screenText(tester), isNot(contains('Reason:')));
+        });
+      },
+    );
+
+    test('in one row keeps only the answers', () async {
+      await testNocterm('write access one row', size: _size, (tester) async {
+        await tester.pumpComponent(_themed(row(), rows: 1));
+
+        final rows = screenText(tester).split('\n');
+        expect(rows[0], contains(WriteAccessPromptRow.allowLabel));
+        expect(rows[0], contains(WriteAccessPromptRow.denyLabel));
+        expect(rows[1], 'below');
       });
     });
 

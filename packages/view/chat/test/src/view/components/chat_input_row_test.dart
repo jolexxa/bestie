@@ -151,6 +151,7 @@ void main() {
                 state: logic.value,
                 onSubmitted: () {},
                 onEnterZone: () {},
+                rows: 6,
               ),
             ),
           ),

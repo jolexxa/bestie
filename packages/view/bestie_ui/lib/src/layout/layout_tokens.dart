@@ -104,6 +104,9 @@ const int toggleGap = 6;
 const int topBarRows = 1;
 const int statusBarRows = 1;
 
+/// XS keeps a second status row while the screen has room for it.
+const int statusBarRowsXs = 2;
+
 /// A tray's minor-tier header.
 const int trayHeaderRows = 1;
 
@@ -114,11 +117,6 @@ const int inputRowsRegular = 6;
 /// scroll.
 const int zoneRowsShort = 2;
 const int zoneRowsRegular = 4;
-
-/// The structural blank rows: under the top bar, above the input, above the
-/// zone, and (Regular only) above the status bar.
-const int structuralBlankRowsShort = 3;
-const int structuralBlankRowsRegular = 4;
 
 extension WidthClassTokens on WidthClass {
   int get sidePadding => switch (this) {
@@ -144,11 +142,6 @@ extension HeightClassTokens on HeightClass {
     HeightClass.short => zoneRowsShort,
     HeightClass.regular => zoneRowsRegular,
   };
-
-  int get structuralBlankRows => switch (this) {
-    HeightClass.short => structuralBlankRowsShort,
-    HeightClass.regular => structuralBlankRowsRegular,
-  };
 }
 
 /// Narrowest chat pane: the measure with M's padding either side.
@@ -167,18 +160,3 @@ int workspaceWidth(int columns) => math.min(
     columns - handleWidth - chatMin,
   ),
 );
-
-/// Fewest screen rows that keep the top bar and XS's second status row.
-const int fullChromeMinRows =
-    topBarRows + timelineMin + inputRowsShort + statusBarRows;
-
-/// Rows outside the timeline on the chat screen with the zone and the queue
-/// both showing.
-int chromeRows(HeightClass heightClass) =>
-    topBarRows +
-    heightClass.structuralBlankRows +
-    heightClass.inputRows +
-    trayHeaderRows +
-    heightClass.zoneRows +
-    heightClass.zoneRows +
-    statusBarRows;

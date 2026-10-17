@@ -10,22 +10,15 @@ import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
 /// The subagent zone: a Primary row for the main conversation, then one row
-/// per subagent. While the zone has pseudo-focus, ↑/↓ browse with live
-/// preview (↑ off Primary returns to the input) and Esc stops the
-/// highlighted subagent, leaving Esc on the Primary row to the page — routed
-/// through the shared [SelectionInputController] via [SelectableHandler], so
-/// the text field keeps real focus. Rows are clickable (select + view) with a
-/// hover tint that does not preview.
-///
-/// The bar is exactly as tall as its rows, up to [maxVisibleRows]; beyond
-/// that the rows scroll and the highlight is kept in view.
+/// per subagent.
 @view
 class SubagentZoneBar extends StatefulComponent {
-  const SubagentZoneBar({required this.state, super.key});
+  const SubagentZoneBar({required this.state, required this.rows, super.key});
 
   final ChatState state;
 
-  static const int maxVisibleRows = 4;
+  /// Most rows the bar shows; the screen's drop order decides.
+  final int rows;
 
   @override
   State<SubagentZoneBar> createState() => _SubagentZoneBarState();
@@ -50,7 +43,7 @@ class _SubagentZoneBarState extends State<SubagentZoneBar> {
     final theme = AppTheme.of(context);
 
     final totalRows = state.subagents.length + 1;
-    final visibleRows = math.min(totalRows, SubagentZoneBar.maxVisibleRows);
+    final visibleRows = math.min(totalRows, component.rows);
     final overflowing = totalRows > visibleRows;
 
     final rows = <Component>[

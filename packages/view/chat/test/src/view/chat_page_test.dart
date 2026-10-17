@@ -39,7 +39,23 @@ class _MockOSPlatformRepository extends Mock implements OSPlatformRepository {}
 
 const _split = Size(140, 40);
 const _tiny = Size(40, 12);
+
+/// The page's share of the Tiny board once the router takes the status row.
+const _tinyPage = Size(40, 11);
 const _single = Size(100, 30);
+
+const _subagents = [
+  SubagentSummary(
+    id: 'sub-1',
+    title: 'Research',
+    status: SubagentStatus.running,
+  ),
+  SubagentSummary(
+    id: 'sub-2',
+    title: 'Count',
+    status: SubagentStatus.completed,
+  ),
+];
 
 BehaviorSubject<T> _seeded<T>(T value) => BehaviorSubject<T>.seeded(value);
 
@@ -67,7 +83,7 @@ final _conversation = ConversationIdle(
 
 /// Everything the page reads from its surroundings, stubbed quiet.
 class _Page {
-  _Page() {
+  _Page({List<SubagentSummary> subagents = const []}) {
     when(
       () => sandbox.readiness,
     ).thenAnswer((_) => _seeded(const SandboxReady()));
@@ -82,11 +98,11 @@ class _Page {
     when(() => chat.canRewind).thenReturn(false);
     when(() => chat.failure).thenReturn(null);
     when(() => chat.stats).thenReturn(null);
-    when(() => chat.subagents).thenReturn(const []);
+    when(() => chat.subagents).thenReturn(subagents);
     when(() => chat.conversationStream).thenAnswer((_) => const Stream.empty());
     when(
       () => chat.subagentSummariesStream,
-    ).thenAnswer((_) => const Stream.empty());
+    ).thenAnswer((_) => _seeded(subagents));
     when(
       () => chat.conversationReplacements,
     ).thenAnswer((_) => const Stream.empty());
@@ -169,6 +185,11 @@ class _Page {
         ),
       );
 }
+
+/// The row the input's prompt sits on, or -1.
+int _inputRow(NoctermTester tester) => screenText(
+  tester,
+).split('\n').indexWhere((row) => row.contains('> Type a message'));
 
 Future<void> _key(
   NoctermTester tester,
@@ -302,30 +323,106 @@ void main() {
         await _settle();
         await tester.pump();
         expect(screenText(tester).split('\n')[0], contains('Chat'));
-        expect(screenText(tester), contains('Bestie'));
+        expect(screenText(tester), contains('hi there'));
         expect(screenText(tester), isNot(contains('Source')));
 
         await _key(tester, LogicalKey.tab);
         expect(screenText(tester), contains('Source'));
-        expect(screenText(tester), isNot(contains('Bestie')));
+        expect(screenText(tester), isNot(contains('hi there')));
 
         await _key(tester, LogicalKey.escape);
-        expect(screenText(tester), contains('Bestie'));
+        expect(screenText(tester), contains('hi there'));
         expect(screenText(tester), isNot(contains('Source')));
         await tester.pumpComponent(const SizedBox());
       });
     });
   });
 
-  group('at a tiny size', () {
-    test('drops the top bar and keeps the chat', () async {
+  group('screen rows', () {
+    test(
+      'Short gives the input three rows and no blank above the status bar',
+      () async {
+        await testNocterm('short input', (tester) async {
+          await tester.pumpComponent(page.mounted(workspaceOpen: false));
+          await _settle();
+          await tester.pump();
+          expect(_inputRow(tester), referenceS.height.toInt() - 3);
+          await tester.pumpComponent(const SizedBox());
+        });
+      },
+    );
+
+    test(
+      'Short with agents keeps the zone at two rows under a blank',
+      () async {
+        await page.dispose();
+        page = _Page(subagents: _subagents);
+        await testNocterm('short zone', (tester) async {
+          await tester.pumpComponent(page.mounted(workspaceOpen: false));
+          await _settle();
+          await tester.pump();
+          final rows = screenText(tester).split('\n');
+          final last = referenceS.height.toInt() - 1;
+          expect(rows[last], contains('Count'));
+          expect(rows[last - 1], contains('Research'));
+          expect(rows[last - 2], contains('Primary'));
+          expect(rows[last - 3], '');
+          expect(_inputRow(tester), last - 6);
+          await tester.pumpComponent(const SizedBox());
+        });
+      },
+    );
+
+    test('Regular gives the input six rows under a blank', () async {
+      await testNocterm('regular input', size: referenceM, (tester) async {
+        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await _settle();
+        await tester.pump();
+        expect(_inputRow(tester), referenceM.height.toInt() - 1 - 6);
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('a tiny screen shrinks the input and keeps the top bar', () async {
       await testNocterm('tiny', size: _tiny, (tester) async {
         await tester.pumpComponent(page.mounted(workspaceOpen: false));
         await _settle();
         await tester.pump();
         await expectGolden(tester, 'chat_page_tiny');
-        expect(screenText(tester), isNot(contains('bestie')));
+        expect(screenText(tester), contains('bestie'));
         expect(screenText(tester), contains('Hello! How can I help?'));
+        expect(_inputRow(tester), _tiny.height.toInt() - 1);
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test(
+      'a tiny screen with agents drops the top bar and the zone to one row',
+      () async {
+        await page.dispose();
+        page = _Page(subagents: _subagents);
+        await testNocterm('tiny zone', size: _tinyPage, (tester) async {
+          await tester.pumpComponent(page.mounted(workspaceOpen: false));
+          await _settle();
+          await tester.pump();
+          final rows = screenText(tester).split('\n');
+          expect(rows[0], isNot(contains('bestie')));
+          expect(screenText(tester), contains('Hello! How can I help?'));
+          expect(_inputRow(tester), _tinyPage.height.toInt() - 2);
+          expect(rows.last, contains('Primary'));
+          expect(screenText(tester), isNot(contains('Research')));
+          await tester.pumpComponent(const SizedBox());
+        });
+      },
+    );
+
+    test('one row is the input alone', () async {
+      await testNocterm('one row', size: const Size(20, 1), (tester) async {
+        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await _settle();
+        await tester.pump();
+        expect(_inputRow(tester), 0);
+        expect(screenText(tester), isNot(contains('Hello')));
         await tester.pumpComponent(const SizedBox());
       });
     });

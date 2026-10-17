@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:bestie_chat_view/src/state/models/write_access_choice.dart';
-import 'package:bestie_chat_view/src/view/components/chat_input_row.dart';
 import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
@@ -9,9 +8,7 @@ import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
 /// Stands in for the text field while an agent's ask for write access
-/// awaits the user, taking the same room: a glittering title bar in the
-/// error color so it cannot be missed, the question, and the two answers as
-/// buttons that keys or the mouse can press.
+/// awaits the user.
 @view
 class WriteAccessPromptRow extends StatefulComponent {
   const WriteAccessPromptRow({
@@ -40,6 +37,29 @@ class WriteAccessPromptRow extends StatefulComponent {
   /// Cells between the bar's left edge and the title.
   static const int inset = 1;
 
+  /// Rows the prompt takes when the room allows.
+  static const int idealRows = 6;
+
+  /// The prompt's rows, first to go first when the room is short.
+  static const List<DropStep<WriteAccessPromptPart>> steps = [
+    DropStep.remove(WriteAccessPromptPart.asker),
+    DropStep.remove(WriteAccessPromptPart.reason),
+    DropStep.shrink(WriteAccessPromptPart.question, to: 1),
+    DropStep.remove(WriteAccessPromptPart.question),
+    DropStep.remove(WriteAccessPromptPart.title),
+  ];
+
+  static const DropOrder<WriteAccessPromptPart> order = DropOrder(
+    parts: [
+      DropPart(WriteAccessPromptPart.title, ideal: 1),
+      DropPart(WriteAccessPromptPart.question, ideal: questionRows),
+      DropPart(WriteAccessPromptPart.reason, ideal: 1),
+      DropPart(WriteAccessPromptPart.asker, ideal: 1),
+      DropPart(WriteAccessPromptPart.answers, ideal: 1),
+    ],
+    steps: steps,
+  );
+
   /// The question put to the user for [request].
   static String questionFor(WriteAccessRequest request) =>
       'Allow spawned processes to write to ${request.shownPath} during '
@@ -67,63 +87,74 @@ class WriteAccessPromptRow extends StatefulComponent {
   State<WriteAccessPromptRow> createState() => _WriteAccessPromptRowState();
 }
 
+/// The prompt's rows, top to bottom.
+enum WriteAccessPromptPart { title, question, reason, asker, answers }
+
 class _WriteAccessPromptRowState extends State<WriteAccessPromptRow>
     with GlitterClock {
   @override
-  Component build(BuildContext context) {
-    final theme = AppTheme.of(context);
-    final request = component.request;
-    final muted = TextStyle(color: theme.textMuted);
-    return SizedBox(
-      height: ChatInputRow.height,
-      child: Column(
+  Component build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final room = constraints.maxHeight.isFinite
+          ? constraints.maxHeight.toInt()
+          : WriteAccessPromptRow.idealRows;
+      final layout = WriteAccessPromptRow.order.fit(room);
+      final theme = AppTheme.of(context);
+      final request = component.request;
+      final muted = TextStyle(color: theme.textMuted);
+      final questionRows = layout.extentOf(WriteAccessPromptPart.question);
+      return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(
-            height: 1,
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: GlitterField(
-                    tick: tick,
-                    random: component.random,
-                    palette: GlitterPalette.error,
-                  ),
-                ),
-                Positioned(
-                  left: WriteAccessPromptRow.inset.toDouble(),
-                  top: 0,
-                  child: Text(
-                    ' ${WriteAccessPromptRow.title} ',
-                    style: TextStyle(
-                      color: theme.danger.onSolid,
-                      backgroundColor: theme.danger.solid,
-                      fontWeight: FontWeight.bold,
+          if (layout.shows(WriteAccessPromptPart.title))
+            SizedBox(
+              height: 1,
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: GlitterField(
+                      tick: tick,
+                      random: component.random,
+                      palette: GlitterPalette.error,
                     ),
                   ),
-                ),
-              ],
+                  Positioned(
+                    left: WriteAccessPromptRow.inset.toDouble(),
+                    top: 0,
+                    child: Text(
+                      ' ${WriteAccessPromptRow.title} ',
+                      style: TextStyle(
+                        color: theme.danger.onSolid,
+                        backgroundColor: theme.danger.solid,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          SizedBox(
-            height: WriteAccessPromptRow.questionRows.toDouble(),
-            child: Text(
-              WriteAccessPromptRow.questionFor(request),
-              maxLines: WriteAccessPromptRow.questionRows,
+          if (questionRows != null)
+            SizedBox(
+              height: questionRows.toDouble(),
+              child: Text(
+                WriteAccessPromptRow.questionFor(request),
+                maxLines: questionRows,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: theme.text),
+              ),
+            ),
+          if (layout.shows(WriteAccessPromptPart.reason))
+            Text(
+              'Reason: ${request.reason}',
+              maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: theme.text),
+              style: muted,
             ),
-          ),
-          Text(
-            'Reason: ${request.reason}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: muted,
-          ),
-          Text(
-            'Asked by: ${WriteAccessPromptRow.askerFor(request)}',
-            style: muted,
-          ),
+          if (layout.shows(WriteAccessPromptPart.asker))
+            Text(
+              'Asked by: ${WriteAccessPromptRow.askerFor(request)}',
+              style: muted,
+            ),
           Row(
             children: [
               AppButton(
@@ -144,7 +175,7 @@ class _WriteAccessPromptRowState extends State<WriteAccessPromptRow>
             ],
           ),
         ],
-      ),
-    );
-  }
+      );
+    },
+  );
 }

@@ -1,10 +1,11 @@
     ♥ bestie                                                        ─►       Details   +   Tab                                            ⚙
-       ┃ You                                                           │
-       ┃ hi there                                                      │  you You
+
+         You                                                           │
+         hi there                                                      │  model Bestie
                                                                        │  12:00 AM
-         Bestie                                                        │
-         Hello! How can I help?                                        │  ─ Source ──────────────────────────────────────────────────────
-                                                                       │  hi there
+       ┃ Bestie                                                        │
+       ┃ Hello! How can I help?                                        │  ─ Source ──────────────────────────────────────────────────────
+                                                                       │  Hello! How can I help?
                                                                        │
                                                                        │
                                                                        │
@@ -29,8 +30,7 @@
                                                                        │
                                                                        │
                                                                        │
-                                                                       │
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
     > Type a message...
                                                                                                                              )__(
                                                                                                                             ( oo )  __

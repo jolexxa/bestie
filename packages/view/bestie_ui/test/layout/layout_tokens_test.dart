@@ -66,13 +66,5 @@ void main() {
       expect(HeightClass.short.zoneRows, 2);
       expect(HeightClass.regular.zoneRows, 4);
     });
-
-    test('Short drops the blank row above the status bar', () {
-      expect(
-        HeightClass.regular.structuralBlankRows -
-            HeightClass.short.structuralBlankRows,
-        1,
-      );
-    });
   });
 }

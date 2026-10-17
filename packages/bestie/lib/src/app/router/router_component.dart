@@ -187,24 +187,18 @@ class _RouterState extends State<Router> {
                 ],
               ),
             ),
-            if (rows >= _statusBarMinRows)
-              _buildStatusBar(context, screenRows: rows),
+            if (_statusBarRows(context, screenRows: rows) case final rows?)
+              StatusBarComponent(rows: rows),
           ],
         );
       },
     ),
   );
 
-  /// Fewest screen rows that leave a row for the status bar.
-  static const int _statusBarMinRows = 2;
-
-  /// Two rows at XS when the screen keeps the full chrome, else one.
-  Component _buildStatusBar(BuildContext context, {required int screenRows}) {
-    final sizeClass = SizeClass.of(context);
-    final rows =
-        sizeClass.width == WidthClass.xs && screenRows >= fullChromeMinRows
-        ? 2
-        : 1;
-    return StatusBarComponent(rows: rows);
-  }
+  /// The status bar's rows from the screen's drop order.okay
+  int? _statusBarRows(BuildContext context, {required int screenRows}) =>
+      screenRowsOrder(
+        SizeClass.of(context),
+        statusBar: true,
+      ).fit(screenRows).extentOf(ScreenPart.statusBar);
 }
