@@ -1,10 +1,12 @@
 import 'package:bestie_ui/bestie_ui.dart' show TruncateFormatting;
 import 'package:characters/characters.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
+import 'package:dart_mappable/dart_mappable.dart';
 import 'package:intentions/intentions.dart';
-import 'package:meta/meta.dart';
 import 'package:nocterm/nocterm.dart' show UnicodeWidth;
 import 'package:tool_protocol/tool_protocol.dart';
+
+part 'tool_label.mapper.dart';
 
 /// Whether a label span is fixed template text or an interpolated argument.
 /// The view colors [literal] by call status and dims [value].
@@ -12,22 +14,12 @@ enum SpanRole { literal, value }
 
 /// A styled fragment of a rendered tool-activity label.
 @model
-@immutable
-class LabelSpan {
+@MappableClass()
+class LabelSpan with LabelSpanMappable {
   const LabelSpan(this.text, this.role);
 
   final String text;
   final SpanRole role;
-
-  @override
-  bool operator ==(Object other) =>
-      other is LabelSpan && other.text == text && other.role == role;
-
-  @override
-  int get hashCode => Object.hash(text, role);
-
-  @override
-  String toString() => 'LabelSpan("$text", $role)';
 }
 
 /// Interpolates a denormalized label [template] against a tool call's [args],

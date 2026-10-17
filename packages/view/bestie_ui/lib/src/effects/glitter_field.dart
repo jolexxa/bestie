@@ -2,13 +2,15 @@ import 'dart:math' as math;
 
 import 'package:bestie_ui/src/theme/app_theme.dart';
 import 'package:bestie_ui/src/theme/role_colors.dart';
+import 'package:dart_mappable/dart_mappable.dart';
 import 'package:intentions/intentions.dart';
-import 'package:meta/meta.dart';
 import 'package:nocterm/nocterm.dart';
 // TerminalCanvas isn't in nocterm's public exports; mirrors the direct
 // import used by the other effect overlays.
 // ignore: implementation_imports
 import 'package:nocterm/src/framework/terminal_canvas.dart';
+
+part 'glitter_field.mapper.dart';
 
 /// Cells per live sparkle; the field keeps about this many twinkling.
 const int glitterCellsPerSparkle = 6;
@@ -39,8 +41,8 @@ const double _risingGlyphMix = 0.5;
 
 /// The colors a [GlitterField] paints with, resolved once from a theme.
 @model
-@immutable
-final class GlitterPalette {
+@MappableClass()
+final class GlitterPalette with GlitterPaletteMappable {
   const GlitterPalette({
     required this.fill,
     required this.resting,
@@ -85,17 +87,6 @@ final class GlitterPalette {
     2 => rising,
     _ => peak,
   };
-
-  @override
-  bool operator ==(Object other) =>
-      other is GlitterPalette &&
-      other.fill == fill &&
-      other.resting == resting &&
-      other.rising == rising &&
-      other.peak == peak;
-
-  @override
-  int get hashCode => Object.hash(fill, resting, rising, peak);
 }
 
 /// A field of block cells on the theme's primary that twinkle gently: a

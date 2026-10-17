@@ -1,6 +1,8 @@
+import 'package:dart_mappable/dart_mappable.dart';
 import 'package:intentions/intentions.dart';
-import 'package:meta/meta.dart';
 import 'package:nocterm/nocterm.dart';
+
+part 'directionality.mapper.dart';
 
 /// The reading direction below it.
 @view
@@ -27,8 +29,8 @@ class Directionality extends InheritedComponent {
 
 /// Insets named by reading direction.
 @model
-@immutable
-class DirectionalInsets {
+@MappableClass()
+class DirectionalInsets with DirectionalInsetsMappable {
   const DirectionalInsets({
     this.start = 0,
     this.top = 0,
@@ -63,17 +65,6 @@ class DirectionalInsets {
       bottom: bottom,
     ),
   };
-
-  @override
-  bool operator ==(Object other) =>
-      other is DirectionalInsets &&
-      other.start == start &&
-      other.top == top &&
-      other.end == end &&
-      other.bottom == bottom;
-
-  @override
-  int get hashCode => Object.hash(start, top, end, bottom);
 }
 
 /// [Padding] whose insets are resolved against the [Directionality] above.

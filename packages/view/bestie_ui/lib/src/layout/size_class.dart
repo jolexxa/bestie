@@ -1,13 +1,15 @@
 import 'package:bestie_ui/src/layout/breakpoints.dart';
+import 'package:dart_mappable/dart_mappable.dart';
 import 'package:intentions/intentions.dart';
-import 'package:meta/meta.dart';
 import 'package:nocterm/nocterm.dart';
+
+part 'size_class.mapper.dart';
 
 /// The terminal's width class and height class. The terminal alone decides
 /// it, so nothing shifts when a zone, queue or palette appears.
 @model
-@immutable
-class SizeClass {
+@MappableClass()
+class SizeClass with SizeClassMappable {
   const SizeClass({required this.width, required this.height});
 
   /// The class of a terminal of [size].
@@ -23,13 +25,6 @@ class SizeClass {
 
   final WidthClass width;
   final HeightClass height;
-
-  @override
-  bool operator ==(Object other) =>
-      other is SizeClass && other.width == width && other.height == height;
-
-  @override
-  int get hashCode => Object.hash(width, height);
 
   @override
   String toString() => 'SizeClass(${width.name}, ${height.name})';

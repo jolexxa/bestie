@@ -1,11 +1,13 @@
+import 'package:dart_mappable/dart_mappable.dart';
 import 'package:intentions/intentions.dart';
-import 'package:meta/meta.dart';
 import 'package:nocterm/nocterm.dart';
+
+part 'role_colors.mapper.dart';
 
 /// One semantic role's five facets.
 @model
-@immutable
-class RoleColors {
+@MappableClass()
+class RoleColors with RoleColorsMappable {
   const RoleColors({
     required this.text,
     required this.subtle,
@@ -28,16 +30,4 @@ class RoleColors {
 
   /// Ink on top of [solid].
   final Color onSolid;
-
-  @override
-  bool operator ==(Object other) =>
-      other is RoleColors &&
-      other.text == text &&
-      other.subtle == subtle &&
-      other.border == border &&
-      other.solid == solid &&
-      other.onSolid == onSolid;
-
-  @override
-  int get hashCode => Object.hash(text, subtle, border, solid, onSolid);
 }
