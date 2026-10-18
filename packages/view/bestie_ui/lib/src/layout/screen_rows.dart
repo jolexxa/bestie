@@ -3,7 +3,8 @@ import 'package:bestie_ui/src/layout/drop_order.dart';
 import 'package:bestie_ui/src/layout/layout_tokens.dart';
 import 'package:bestie_ui/src/layout/size_class.dart';
 
-/// The rows of the chat screen, top to bottom.
+/// The rows of the chat screen, top to bottom. All but the top bar belong to
+/// the chat pane; the workspace takes everything under the top bar.
 enum ScreenPart {
   topBar,
   topGap,

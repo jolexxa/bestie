@@ -576,7 +576,7 @@ class _ChatPageState extends State<ChatPage> {
 
   Component _buildChatList(
     ChatState state, {
-    required WidthClass widthClass,
+    required ChatColumn column,
     required bool stoppable,
   }) {
     final timeline = state.timelineItems;
@@ -585,100 +585,85 @@ class _ChatPageState extends State<ChatPage> {
     final itemCount = timeline.isEmpty ? 1 : timeline.length;
     final theme = AppTheme.of(context);
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final column = chatColumn(
-          width:
-              constraints.maxWidth.toInt() -
-              scrollbarWidth -
-              ScrollableShell.railInset,
-          sidePadding: widthClass.sidePadding,
-          labelWidth: Speaker.labelWidth,
-        );
-        final list = ScrollableListShell(
-          controller: _scrollController,
-          itemCount: itemCount,
-          cacheExtent: 20,
-          enableSelection: true,
-          onSelectionCompleted: (text) =>
-              RepositoryProvider.of<OSPlatformRepository>(
-                context,
-              ).copyToClipboard(text),
-          itemBuilder: (context, index) {
-            if (timeline.isEmpty) {
-              return const Center(child: Text('No messages yet.'));
-            }
-            final item = timeline[index];
-            final isSelected = index == selectedIndex;
-            final isUserMessage =
-                item is MessageTimelineItem && item.role == Role.user;
-            // Rewinding is a choice among the user's own messages: only
-            // those answer to the mouse, every one reserves the rows a box
-            // takes, and the chosen one is boxed in the alert color.
-            final pickable = state.rewinding && isUserMessage;
-            final clickable = !state.rewinding || isUserMessage;
+    final list = ScrollableListShell(
+      controller: _scrollController,
+      itemCount: itemCount,
+      cacheExtent: 20,
+      enableSelection: true,
+      onSelectionCompleted: (text) =>
+          RepositoryProvider.of<OSPlatformRepository>(
+            context,
+          ).copyToClipboard(text),
+      itemBuilder: (context, index) {
+        if (timeline.isEmpty) {
+          return const Center(child: Text('No messages yet.'));
+        }
+        final item = timeline[index];
+        final isSelected = index == selectedIndex;
+        final isUserMessage =
+            item is MessageTimelineItem && item.role == Role.user;
+        // Rewinding is a choice among the user's own messages: only
+        // those answer to the mouse, every one reserves the rows a box
+        // takes, and the chosen one is boxed in the alert color.
+        final pickable = state.rewinding && isUserMessage;
+        final clickable = !state.rewinding || isUserMessage;
 
-            final row = Hoverable(
-              onTap: clickable
-                  ? () => _chatCubit.selectTimelineItem(index)
-                  : null,
-              builder: (context, {required hovered}) => TimelineRow(
-                column: column,
-                speaker: turns.turnStartAt(index),
-                running: turns.spinsAt(index),
-                turnSelected: turns.sharesTurn(index, selectedIndex),
-                highlight: isSelected
-                    ? RowHighlight.selected
-                    : hovered
-                    ? RowHighlight.hovered
-                    : RowHighlight.none,
-                rimmed: pickable,
-                frame: pickable && isSelected ? theme.danger.text : null,
-                lead: _leadOf(
-                  item,
-                  state,
-                  selected: isSelected,
-                  stoppable: stoppable,
-                ),
-                body: _bodyOf(item),
-              ),
-            );
-            if (!turns.gapAbove(index)) return row;
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [const SizedBox(height: 1), row],
-            );
-          },
+        final row = Hoverable(
+          onTap: clickable ? () => _chatCubit.selectTimelineItem(index) : null,
+          builder: (context, {required hovered}) => TimelineRow(
+            column: column,
+            speaker: turns.turnStartAt(index),
+            running: turns.spinsAt(index),
+            turnSelected: turns.sharesTurn(index, selectedIndex),
+            highlight: isSelected
+                ? RowHighlight.selected
+                : hovered
+                ? RowHighlight.hovered
+                : RowHighlight.none,
+            rimmed: pickable,
+            frame: pickable && isSelected ? theme.danger.text : null,
+            lead: _leadOf(
+              item,
+              state,
+              selected: isSelected,
+              stoppable: stoppable,
+            ),
+            body: _bodyOf(item),
+          ),
         );
-        if (timeline.isEmpty || state.rewinding) return list;
-        return Stack(
-          children: [
-            list,
-            Positioned(
-              left: 0,
-              top: 0,
-              right: 0,
-              child: Padding(
-                padding: EdgeInsets.only(
-                  right: (scrollbarWidth + ScrollableShell.railInset)
-                      .toDouble(),
-                ),
-                child: ListenableBuilder(
-                  listenable: _scrollController,
-                  // Built during layout so it reads this frame's placements.
-                  builder: (context, _) => LayoutBuilder(
-                    builder: (context, _) => _buildFloatingHeader(
-                      state,
-                      turns: turns,
-                      column: column,
-                    ),
-                  ),
+        if (!turns.gapAbove(index)) return row;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [const SizedBox(height: 1), row],
+        );
+      },
+    );
+    if (timeline.isEmpty || state.rewinding) return list;
+    return Stack(
+      children: [
+        list,
+        Positioned(
+          left: 0,
+          top: 0,
+          right: 0,
+          child: Padding(
+            padding: EdgeInsets.only(
+              right: (scrollbarWidth + ScrollableShell.railInset).toDouble(),
+            ),
+            child: ListenableBuilder(
+              listenable: _scrollController,
+              // Built during layout so it reads this frame's placements.
+              builder: (context, _) => LayoutBuilder(
+                builder: (context, _) => _buildFloatingHeader(
+                  state,
+                  turns: turns,
+                  column: column,
                 ),
               ),
             ),
-          ],
-        );
-      },
+          ),
+        ),
+      ],
     );
   }
 
@@ -832,35 +817,6 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  /// The chat beside the workspace at split sizes; whichever is open below.
-  Component _buildBody(
-    ChatState state,
-    ShellWorkspaceState workspace, {
-    required bool split,
-    required WidthClass widthClass,
-  }) {
-    final chatList = _buildChatList(
-      state,
-      widthClass: widthClass,
-      stoppable: _escStopsTurn(state, workspace, split: split),
-    );
-    final workspacePane = Padding(
-      padding: EdgeInsets.symmetric(horizontal: insetPadding.toDouble()),
-      child: _workspacePane,
-    );
-    if (!split) {
-      if (workspace.open) return workspacePane;
-      return chatList;
-    }
-    return SplitPane(
-      left: chatList,
-      right: workspacePane,
-      fraction: _splitFraction,
-      collapsed: !workspace.open,
-      onResize: (fraction) => setState(() => _splitFraction = fraction),
-    );
-  }
-
   @override
   Component build(BuildContext context) {
     return BlocBuilder<ShellWorkspaceCubit, ShellWorkspaceState>(
@@ -889,19 +845,21 @@ class _ChatPageState extends State<ChatPage> {
     final theme = AppTheme.of(context);
     final sizeClass = SizeClass.of(context);
     final split = splitAt(sizeClass.width);
-    final showMascot = split && sizeClass.height == HeightClass.regular;
-    final sidePadding = sizeClass.width.sidePadding.toDouble();
-    final zoneShowing = state.subagents.isNotEmpty;
-    final rows = screenRowsOrder(sizeClass, zone: zoneShowing).fit(height);
-    final inputRows = rows.extentOf(ScreenPart.input)!;
-    final zoneRows =
-        (rows.extentOf(ScreenPart.zoneHeader) ?? 0) +
-        (rows.extentOf(ScreenPart.zone) ?? 0);
-    final actions = _buildActions(state, workspace, split: split);
+    final rows = screenRowsOrder(
+      sizeClass,
+      zone: state.subagents.isNotEmpty,
+    ).fit(height);
+    final chatPane = _buildChatPane(
+      state,
+      workspace,
+      rows: rows,
+      split: split,
+      sizeClass: sizeClass,
+    );
     return Container(
       color: theme.surfaceBase,
       child: InputActions(
-        actions: actions,
+        actions: _buildActions(state, workspace, split: split),
         child: SelectionInputHost(
           child: Builder(
             builder: (ctx) => Focusable(
@@ -912,89 +870,89 @@ class _ChatPageState extends State<ChatPage> {
                 }
                 return InputActions.dispatch(ctx, event);
               },
-              child: Container(
-                color: theme.surfaceBase,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (rows.shows(ScreenPart.topBar))
-                      _buildTopBar(
-                        ctx,
-                        workspace,
-                        split: split,
-                        width: width,
-                      ),
-                    if (rows.shows(ScreenPart.topGap))
-                      const SizedBox(height: 1),
-                    Expanded(
-                      child: _buildBody(
-                        state,
-                        workspace,
-                        split: split,
-                        widthClass: sizeClass.width,
-                      ),
-                    ),
-                    if (rows.shows(ScreenPart.inputGap))
-                      const SizedBox(height: 1),
-                    Padding(
-                      padding: EdgeInsets.only(left: sidePadding),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                SizedBox(
-                                  height: inputRows.toDouble(),
-                                  child: switch (state.composer) {
-                                    RewindingComposer() =>
-                                      const RewindHintRow(),
-                                    ReadOnlyComposer() =>
-                                      const SizedBox.shrink(),
-                                    WriteAccessPrompt(:final request) =>
-                                      WriteAccessPromptRow(
-                                        request: request,
-                                        choice: state.writeAccessChoice,
-                                        onAllow: _chatCubit.allowWriteAccess,
-                                        onDeny: _chatCubit.denyWriteAccess,
-                                      ),
-                                    SandboxGate(:final readiness) =>
-                                      SandboxGateRow(readiness: readiness),
-                                    Composing() => ChatInputRow(
-                                      textController: _textController,
-                                      state: state,
-                                      onSubmitted: _sendMessage,
-                                      onEnterZone: _chatCubit.enterSubagentZone,
-                                      rows: inputRows,
-                                    ),
-                                  },
-                                ),
-                                if (zoneShowing) ...[
-                                  if (rows.shows(ScreenPart.zoneGap))
-                                    const SizedBox(height: 1),
-                                  SubagentZoneBar(state: state, rows: zoneRows),
-                                ],
-                              ],
-                            ),
-                          ),
-                          if (showMascot)
-                            MascotStatusIndicator(
-                              key: _mascotKey,
-                              state: state,
-                            ),
-                        ],
-                      ),
-                    ),
-                    if (rows.shows(ScreenPart.statusGap))
-                      const SizedBox(height: 1),
-                  ],
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (rows.shows(ScreenPart.topBar))
+                    _buildTopBar(ctx, workspace, split: split, width: width),
+                  Expanded(
+                    child: split
+                        ? SplitPane(
+                            left: chatPane,
+                            right: _workspacePane,
+                            fraction: _splitFraction,
+                            collapsed: !workspace.open,
+                            onResize: (fraction) =>
+                                setState(() => _splitFraction = fraction),
+                          )
+                        : workspace.open
+                        ? _workspacePane
+                        : chatPane,
+                  ),
+                ],
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  /// The timeline, the input with the mascot beside it, and the zone.
+  Component _buildChatPane(
+    ChatState state,
+    ShellWorkspaceState workspace, {
+    required DropLayout<ScreenPart> rows,
+    required bool split,
+    required SizeClass sizeClass,
+  }) {
+    final sidePadding = sizeClass.width.sidePadding.toDouble();
+    Component padded(Component child) => Padding(
+      padding: EdgeInsets.only(left: sidePadding),
+      child: child,
+    );
+    return ChatPane(
+      rows: rows,
+      timeline: (column) => _buildChatList(
+        state,
+        column: column,
+        stoppable: _escStopsTurn(state, workspace, split: split),
+      ),
+      composer: (column, fit) => switch (state.composer) {
+        RewindingComposer() => padded(const RewindHintRow()),
+        ReadOnlyComposer() => const SizedBox.shrink(),
+        WriteAccessPrompt(:final request) => padded(
+          WriteAccessPromptRow(
+            request: request,
+            choice: state.writeAccessChoice,
+            onAllow: _chatCubit.allowWriteAccess,
+            onDeny: _chatCubit.denyWriteAccess,
+          ),
+        ),
+        SandboxGate(:final readiness) => padded(
+          SandboxGateRow(readiness: readiness),
+        ),
+        Composing() => ChatInputRow(
+          textController: _textController,
+          state: state,
+          column: column,
+          fit: fit,
+          onSubmitted: _sendMessage,
+          onEnterZone: _chatCubit.enterSubagentZone,
+          rows: rows.extentOf(ScreenPart.input) ?? 0,
+        ),
+      },
+      mascot: split && sizeClass.height == HeightClass.regular
+          ? MascotStatusIndicator(key: _mascotKey, state: state)
+          : null,
+      zone: state.subagents.isEmpty
+          ? null
+          : SubagentZoneBar(
+              state: state,
+              rows:
+                  (rows.extentOf(ScreenPart.zoneHeader) ?? 0) +
+                  (rows.extentOf(ScreenPart.zone) ?? 0),
+            ),
     );
   }
 }

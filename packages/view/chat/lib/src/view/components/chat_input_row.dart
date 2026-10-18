@@ -1,34 +1,127 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
-import 'package:bestie_chat_view/src/state/models/chat_phase.dart';
+import 'package:bestie_chat_view/src/view/components/timeline_turns.dart';
 import 'package:bestie_ui/bestie_ui.dart';
-import 'package:bestie_ui/legacy.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:platform_repository/platform_repository.dart';
 
+/// The parts of the input's row, in layout order; the label and the mascot
+/// each carry their gap to the field.
+enum _InputPart { label, field, mascot }
+
+/// How the input gives way as its row narrows: the field shrinks toward its
+/// minimum beside the mascot, the mascot goes, the label moves onto a row of
+/// its own, and only then does the field shrink further.
+@model
+final class ChatInputFit {
+  /// Fits the input on [column] with [rows] rows to draw in. A mascot
+  /// [mascotWidth] cells wide may stand beside the field, its right edge at
+  /// [rightEdge]; none may when [mascotWidth] is null.
+  factory ChatInputFit.of({
+    required ChatColumn column,
+    required int rightEdge,
+    required int rows,
+    int? mascotWidth,
+  }) {
+    final runIn = !column.hanging;
+    final labelWidth = UnicodeWidth.stringWidth(ChatInputRow.label);
+    final fieldIdeal = math.max(
+      inputFieldMin,
+      column.measure - (runIn ? labelWidth + labelGap : 0),
+    );
+    final room =
+        math.max(column.contentRight, mascotWidth == null ? 0 : rightEdge) -
+        column.contentLeft;
+    final layout = DropOrder<_InputPart>(
+      parts: [
+        if (runIn) DropPart(_InputPart.label, ideal: labelWidth + labelGap),
+        DropPart(
+          _InputPart.field,
+          ideal: fieldIdeal,
+          min: inputFieldMin,
+        ),
+        if (mascotWidth != null)
+          DropPart(_InputPart.mascot, ideal: mascotGap + mascotWidth),
+      ],
+      steps: [
+        const DropStep.remove(_InputPart.mascot),
+        if (rows > 1) const DropStep.remove(_InputPart.label),
+      ],
+    ).fit(room);
+    final labelAbove = runIn && !layout.shows(_InputPart.label);
+    final fieldLeft = runIn && !labelAbove
+        ? column.contentLeft + labelWidth + labelGap
+        : column.contentLeft;
+    return ChatInputFit._(
+      mascot: layout.shows(_InputPart.mascot),
+      labelAbove: labelAbove,
+      fieldLeft: fieldLeft,
+      fieldWidth: math.max(
+        0,
+        math.min(
+          layout.extentOf(_InputPart.field)!,
+          column.contentRight - fieldLeft,
+        ),
+      ),
+    );
+  }
+
+  const ChatInputFit._({
+    required this.mascot,
+    required this.labelAbove,
+    required this.fieldLeft,
+    required this.fieldWidth,
+  });
+
+  /// Whether the mascot shows beside the field.
+  final bool mascot;
+
+  /// Whether the label takes a row of its own above the field.
+  final bool labelAbove;
+
+  /// The field's first cell.
+  final int fieldLeft;
+
+  /// Cells the field gets.
+  final int fieldWidth;
+}
+
+/// The message field: `YOU` on the chat's label column, the text on its
+/// content column.
 @view
 class ChatInputRow extends StatelessComponent {
   const ChatInputRow({
     required this.textController,
     required this.state,
+    required this.column,
+    required this.fit,
     required this.onSubmitted,
     required this.onEnterZone,
     required this.rows,
     super.key,
   });
 
+  /// The label the input wears.
+  static final String label = Speaker.user.label;
+
+  /// What an empty input says.
+  static const String placeholder = 'Message bestie…';
+
   final TextEditingController textController;
   final ChatState state;
+  final ChatColumn column;
+  final ChatInputFit fit;
   final VoidCallback onSubmitted;
 
   /// Invoked when ↓ is pressed at the end of the text and subagents exist —
   /// hands pseudo-focus to the subagent zone.
   final VoidCallback onEnterZone;
 
-  /// Rows the text field takes; the screen's drop order decides.
+  /// Rows the input takes; the screen's drop order decides.
   final int rows;
 
   void _copy(OSPlatformRepository platform, String text) {
@@ -41,47 +134,77 @@ class ChatInputRow extends StatelessComponent {
   @override
   Component build(BuildContext context) {
     final theme = AppTheme.of(context);
-    final platform = RepositoryProvider.of<OSPlatformRepository>(context);
-
-    return Row(
+    final labelText = Text(
+      label,
+      style: TextStyle(color: theme.textFaint, fontWeight: FontWeight.bold),
+    );
+    final labelLeft = column.hanging
+        ? column.labelRight - UnicodeWidth.stringWidth(label)
+        : column.contentLeft;
+    final fieldRows = fit.labelAbove ? rows - 1 : rows;
+    final field = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          '> ',
-          style: TextStyle(color: theme.primary),
+        if (!fit.labelAbove) ...[
+          SizedBox(width: labelLeft.toDouble()),
+          labelText,
+        ],
+        SizedBox(
+          width:
+              (fit.fieldLeft -
+                      (fit.labelAbove
+                          ? 0
+                          : labelLeft + UnicodeWidth.stringWidth(label)))
+                  .toDouble(),
         ),
-        Expanded(
-          child: SizedBox(
-            height: rows.toDouble(),
-            child: TextField(
-              controller: textController,
-              focused: Provider.of<RouterContext>(
-                context,
-              ).focusFor(AppMode.chat),
-              style: TextStyle(color: theme.onBackground),
-              maxLines: rows,
-              placeholder: _inputPlaceholder,
-              placeholderStyle: TextStyle(color: theme.muted),
-              onCopy: (text) => _copy(platform, text),
-              onSubmitted: (_) => onSubmitted(),
-              onKeyEvent: (event) {
-                // ↓ at the end of the text (with subagents present) hands
-                // pseudo-focus to the zone instead of moving the cursor.
-                if (_shouldEnterZone(event)) {
-                  onEnterZone();
-                  return true;
-                }
-                // A selected rich timeline item — or the active zone.
-                if (SelectionInputHost.of(context).tryHandle(event)) {
-                  return true;
-                }
-                if (InputActions.dispatch(context, event)) return true;
-                return false;
-              },
-            ),
-          ),
+        SizedBox(
+          width: fit.fieldWidth.toDouble(),
+          height: fieldRows.toDouble(),
+          child: _field(context, theme, fieldRows),
         ),
       ],
+    );
+    if (!fit.labelAbove) return field;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: EdgeInsets.only(left: labelLeft.toDouble()),
+          child: labelText,
+        ),
+        field,
+      ],
+    );
+  }
+
+  Component _field(BuildContext context, AppThemeData theme, int fieldRows) {
+    final platform = RepositoryProvider.of<OSPlatformRepository>(context);
+    return TextField(
+      controller: textController,
+      focused: Provider.of<RouterContext>(context).focusFor(AppMode.chat),
+      style: TextStyle(color: theme.text),
+      maxLines: fieldRows,
+      placeholder: placeholder,
+      placeholderStyle: TextStyle(
+        color: theme.textFaint,
+        fontStyle: FontStyle.italic,
+      ),
+      onCopy: (text) => _copy(platform, text),
+      onSubmitted: (_) => onSubmitted(),
+      onKeyEvent: (event) {
+        // ↓ at the end of the text (with subagents present) hands
+        // pseudo-focus to the zone instead of moving the cursor.
+        if (_shouldEnterZone(event)) {
+          onEnterZone();
+          return true;
+        }
+        // A selected rich timeline item — or the active zone.
+        if (SelectionInputHost.of(context).tryHandle(event)) {
+          return true;
+        }
+        if (InputActions.dispatch(context, event)) return true;
+        return false;
+      },
     );
   }
 
@@ -90,14 +213,8 @@ class ChatInputRow extends StatelessComponent {
   bool _shouldEnterZone(KeyboardEvent event) {
     if (state.zoneActive || state.subagents.isEmpty) return false;
     if (!event.matches(LogicalKey.arrowDown)) return false;
-    final sel = textController.selection;
-    return sel.isCollapsed && sel.extentOffset >= textController.text.length;
-  }
-
-  String get _inputPlaceholder {
-    if (state.loading) return 'Connecting...';
-    if (state.generating) return 'Generating...';
-    if (state.phase == ChatPhase.compacting) return 'Compacting memory...';
-    return 'Type a message...';
+    final selection = textController.selection;
+    return selection.isCollapsed &&
+        selection.extentOffset >= textController.text.length;
   }
 }

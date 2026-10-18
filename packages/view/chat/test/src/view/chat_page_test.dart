@@ -315,7 +315,9 @@ class _Page {
     await banners.dispose();
   }
 
-  Component mounted({required bool workspaceOpen}) =>
+  /// The page over [statusRows] left for the router's status bar, sized as
+  /// the whole terminal.
+  Component mounted({required bool workspaceOpen, int statusRows = 0}) =>
       RepositoryProvider<ShellUseCase>.value(
         value: shell,
         child: RepositoryProvider<ToolsUseCase>.value(
@@ -340,7 +342,14 @@ class _Page {
                       child: SizeClassProvider(
                         child: BlocProvider<ChatCubit>.value(
                           value: cubit,
-                          child: ChatPage(workspaceOpen: workspaceOpen),
+                          child: Column(
+                            children: [
+                              Expanded(
+                                child: ChatPage(workspaceOpen: workspaceOpen),
+                              ),
+                              SizedBox(height: statusRows.toDouble()),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -356,7 +365,7 @@ class _Page {
 /// The row the input's prompt sits on, or -1.
 int _inputRow(NoctermTester tester) => screenText(
   tester,
-).split('\n').indexWhere((row) => row.contains('> Type a message'));
+).split('\n').indexWhere((row) => row.contains('Message'));
 
 Future<void> _key(
   NoctermTester tester,
@@ -884,6 +893,110 @@ void main() {
         expect(selected(), 0);
         expect(screenText(tester), before);
 
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+  });
+
+  group('the frame', () {
+    Future<void> frame(
+      Size size,
+      String golden, {
+      required bool workspaceOpen,
+      bool agents = false,
+      int statusRows = statusBarRows,
+    }) async {
+      if (agents) {
+        await page.dispose();
+        page = _Page(subagents: _subagents);
+      }
+      await testNocterm(golden, size: size, (tester) async {
+        await tester.pumpComponent(
+          page.mounted(workspaceOpen: workspaceOpen, statusRows: statusRows),
+        );
+        await _settle();
+        await tester.pump();
+        await expectGolden(tester, golden);
+        await tester.pumpComponent(const SizedBox());
+      });
+    }
+
+    test('M splits under the top bar, the workspace full height', () async {
+      await frame(
+        referenceM,
+        'chat_page_m',
+        workspaceOpen: true,
+        agents: true,
+      );
+    });
+
+    test('S keeps the input and the zone under the chat', () async {
+      await frame(referenceS, 'chat_page_s', workspaceOpen: false);
+    });
+
+    test('S gives Details everything under the top bar', () async {
+      await frame(
+        referenceS,
+        'chat_page_s_details',
+        workspaceOpen: true,
+      );
+    });
+
+    test('XS gives Details everything under the top bar', () async {
+      await frame(
+        referenceXs,
+        'chat_page_xs_details',
+        statusRows: statusBarRowsXs,
+        workspaceOpen: true,
+      );
+    });
+
+    test('40×12 drops blanks and the top bar, the zone to a row', () async {
+      await frame(
+        _tiny,
+        'chat_page_40x12',
+        workspaceOpen: false,
+        agents: true,
+      );
+    });
+
+    test('20×5 keeps the timeline and the input', () async {
+      await frame(
+        const Size(20, 5),
+        'chat_page_20x5',
+        workspaceOpen: false,
+        agents: true,
+      );
+    });
+
+    test('M draws the workspace flush and down to the bottom', () async {
+      await testNocterm('flush', size: referenceM, (tester) async {
+        await tester.pumpComponent(
+          page.mounted(workspaceOpen: true, statusRows: statusBarRows),
+        );
+        await _settle();
+        await tester.pump();
+        final width = referenceM.width.toInt();
+        final bottom = referenceM.height.toInt() - statusBarRows - 1;
+        Color? groundAt(int x, int y) =>
+            tester.terminalState.getCellAt(x, y)?.style.backgroundColor;
+        expect(groundAt(width - 1, bottom), appThemeDefault.surfaceInspector);
+        expect(groundAt(width - 1, 1), appThemeDefault.surfaceCard);
+        final rows = screenText(tester).split('\n');
+        final input = _inputRow(tester);
+        expect(rows[input].length, lessThan(width ~/ 2 + 8));
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('S with Details open draws no input', () async {
+      await testNocterm('no input', (tester) async {
+        await tester.pumpComponent(
+          page.mounted(workspaceOpen: true),
+        );
+        await _settle();
+        await tester.pump();
+        expect(_inputRow(tester), -1);
         await tester.pumpComponent(const SizedBox());
       });
     });

@@ -5,6 +5,7 @@ import 'package:bestie_provider_use_case/bestie_provider_use_case.dart';
 import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
 import 'package:bestie_tools_use_case/bestie_tools_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/testing.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
@@ -28,8 +29,14 @@ class _MockOSPlatformRepository extends Mock implements OSPlatformRepository {}
 
 const _size = Size(60, 8);
 
-/// Where the field's first character sits, past the `> ` prompt.
-const _fieldX = 2;
+/// Run-in at the pane's edge: `YOU`, then the field.
+const _runIn = ChatColumn(contentLeft: 0, measure: 60, hanging: false);
+
+/// Where the field's first character sits, past `YOU` and its gap.
+const _fieldX = 5;
+
+ChatInputFit _fit(ChatColumn column, {int rows = 6}) =>
+    ChatInputFit.of(column: column, rightEdge: _size.width.toInt(), rows: rows);
 
 ChatLogic _logic() {
   final useCase = _MockChatUseCase();
@@ -123,7 +130,12 @@ void main() {
       ..dispose();
   });
 
-  Future<void> pumpRow(NoctermTester tester) => tester.pumpComponent(
+  Future<void> pumpRow(
+    NoctermTester tester, {
+    ChatColumn column = _runIn,
+    ChatInputFit? fit,
+    int rows = 6,
+  }) => tester.pumpComponent(
     RepositoryProvider<OSPlatformRepository>.value(
       value: platform,
       child: Provider<RouterContext>(
@@ -149,9 +161,11 @@ void main() {
               child: ChatInputRow(
                 textController: textController,
                 state: logic.value,
+                column: column,
+                fit: fit ?? _fit(column, rows: rows),
                 onSubmitted: () {},
                 onEnterZone: () {},
-                rows: 6,
+                rows: rows,
               ),
             ),
           ),
@@ -207,6 +221,67 @@ void main() {
 
       expect(quits, 1);
       verifyNever(() => platform.copyToClipboard(any()));
+    });
+  });
+
+  group('placement', () {
+    List<String> drawn(NoctermTester tester) => screenText(tester).split('\n');
+
+    test('runs YOU in at the content edge, the field after it', () async {
+      await testNocterm('input run-in', size: _size, (tester) async {
+        textController.text = '';
+        await pumpRow(
+          tester,
+          column: const ChatColumn(contentLeft: 4, measure: 50, hanging: false),
+        );
+
+        final row = drawn(tester).first;
+        expect(row.indexOf(ChatInputRow.label), 4);
+        expect(row.indexOf('Message'), 4 + 3 + labelGap);
+      });
+    });
+
+    test('hangs YOU in the margin, the field on the content column', () async {
+      const column = ChatColumn(contentLeft: 20, measure: 30, hanging: true);
+      await testNocterm('input hanging', size: _size, (tester) async {
+        textController.text = '';
+        await pumpRow(tester, column: column);
+
+        final row = drawn(tester).first;
+        expect(row.indexOf(ChatInputRow.label) + 3, column.labelRight);
+        expect(row.indexOf('Message'), column.contentLeft);
+      });
+    });
+
+    test('puts YOU on a row of its own when it goes above', () async {
+      const column = ChatColumn(contentLeft: 2, measure: 22, hanging: false);
+      await testNocterm('input label above', size: _size, (tester) async {
+        textController.text = '';
+        final fit = ChatInputFit.of(column: column, rightEdge: 24, rows: 3);
+        expect(fit.labelAbove, isTrue);
+        await pumpRow(tester, column: column, fit: fit, rows: 3);
+
+        final rows = drawn(tester);
+        expect(rows[0].trim(), ChatInputRow.label);
+        expect(rows[1].indexOf('Message'), column.contentLeft);
+      });
+    });
+
+    test('says the same thing in faint italics whatever is going on', () async {
+      await testNocterm('input placeholder', size: _size, (tester) async {
+        textController.text = '';
+        await pumpRow(tester);
+
+        expect(drawn(tester).first, contains(ChatInputRow.placeholder));
+        final style = tester.terminalState
+            .getCellAt(drawn(tester).first.indexOf('bestie'), 0)!
+            .style;
+        expect(style.color, appThemeDefault.textFaint);
+        expect(style.fontStyle, FontStyle.italic);
+        final label = tester.terminalState.getCellAt(0, 0)!.style;
+        expect(label.color, appThemeDefault.textFaint);
+        expect(label.fontWeight, FontWeight.bold);
+      });
     });
   });
 }

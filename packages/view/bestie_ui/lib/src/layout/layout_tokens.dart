@@ -122,6 +122,13 @@ const int trayHeaderRows = 1;
 const int inputRowsShort = 3;
 const int inputRowsRegular = 6;
 
+/// The narrowest the input's text field gets before the mascot beside it
+/// gives way.
+const int inputFieldMin = 20;
+
+/// The input's text field to the mascot beside it.
+const int mascotGap = 2;
+
 /// Rows the agents & jobs zone and the message queue each show before they
 /// scroll.
 const int zoneRowsShort = 2;

@@ -1,10 +1,10 @@
     ♥ bestie                                                        ─►       Details   +   Tab                                            ⚙
 
-      YOU                                                              │
-      hi there                                                         │  Bestie                                                  ○━ Dbg
-                                                                       │  at 12:00 AM                                             Ctrl+F
-    ┃  BESTIE                                                          │
-    ┃ Hello! How can I help?                                           │  Hello! How can I help?
+      YOU                                                              │ Bestie                                                    ○━ Dbg
+      hi there                                                         │ at 12:00 AM                                               Ctrl+F
+                                                                       │
+    ┃  BESTIE                                                          │ Hello! How can I help?
+    ┃ Hello! How can I help?                                           │
                                                                        │
                                                                        │
                                                                        │
@@ -31,10 +31,10 @@
                                                                        │
                                                                        │
 
-    > Type a message...
-                                                                                                                             )__(
-                                                                                                                            ( oo )  __
-                                                                                                                             (__) \-- -\
-                                                                                                                               | ____ | |
-                                                                                                                               |_|  |_| *
+      YOU  Message bestie…
+                                                     )__(
+                                                    ( oo )  __
+                                                     (__) \-- -\
+                                                       | ____ | |
+                                                       |_|  |_| *
 

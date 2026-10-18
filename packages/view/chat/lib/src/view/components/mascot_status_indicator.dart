@@ -15,6 +15,9 @@ class MascotStatusIndicator extends StatefulComponent {
 
   final ChatState state;
 
+  /// The bubbles and the creature, side by side.
+  static const int width = MascotBubbles.width + MascotIcons.frameWidth;
+
   @override
   State<MascotStatusIndicator> createState() => _MascotStatusIndicatorState();
 }
