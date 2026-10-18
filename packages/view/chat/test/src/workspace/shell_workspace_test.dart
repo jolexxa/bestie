@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:agentic_terminal/agentic_terminal.dart'
     hide MouseButton, MouseEvent;
+import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie_chat_view/src/workspace/shell_workspace.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_cubit.dart';
 import 'package:bestie_shell_use_case/bestie_shell_use_case.dart';
@@ -17,6 +18,8 @@ import 'package:test/test.dart';
 import 'package:vt_parser/vt_parser.dart';
 
 class _MockShellUseCase extends Mock implements ShellUseCase {}
+
+class _MockAppUseCase extends Mock implements AppUseCase {}
 
 class _MockTerminalHost extends Mock implements TerminalHost {}
 
@@ -97,6 +100,9 @@ class _Shell {
 
     when(() => useCase.userShells).thenAnswer((_) => _summaries());
     when(() => useCase.userShellsStream).thenAnswer((_) => roster.stream);
+    when(
+      () => app.workspaceToggles,
+    ).thenAnswer((_) => const Stream<void>.empty());
 
     when(() => useCase.sessionFor(any())).thenAnswer((invocation) {
       final id = invocation.positionalArguments.first as ShellSessionId;
@@ -139,11 +145,12 @@ class _Shell {
   }
 
   final useCase = _MockShellUseCase();
+  final app = _MockAppUseCase();
   final _host = _MockTerminalHost();
 
   /// The view model the chat page owns and hands to the workspace.
   late final cubit = ShellWorkspaceCubit(
-    logic: ShellWorkspaceLogic(shell: useCase, open: true),
+    logic: ShellWorkspaceLogic(shell: useCase, app: app, open: true),
   );
 
   final opened = <ShellSession>[];

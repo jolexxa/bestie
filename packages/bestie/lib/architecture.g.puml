@@ -356,6 +356,7 @@ package "bestie" {
   ShellUserlandRepository --> ExecutableLinkDataSource
   ShellWorkspace --> ShellWorkspaceCubit
   ShellWorkspaceCubit --> ShellWorkspaceLogic
+  ShellWorkspaceLogic --> AppUseCase
   ShellWorkspaceLogic --> ShellUseCase
   StatusBarCubit --> AppUseCase
   StatusBarCubit --> ChatUseCase

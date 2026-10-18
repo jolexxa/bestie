@@ -116,4 +116,41 @@ void main() {
       expect(useCase.overlay, AppOverlay.config);
     });
   });
+
+  group('nav.toggleWorkspace command', () {
+    Command command() =>
+        useCase.commands.firstWhere((c) => c.id == 'nav.toggleWorkspace');
+
+    test('names its key', () {
+      expect(command().shortcut, 'Ctrl+D');
+    });
+
+    test('is always available', () async {
+      final gates = <Availability>[];
+      final sub = command().availability.listen(gates.add);
+      addTearDown(sub.cancel);
+      await _settle();
+      expect(gates.first, isA<Available>());
+    });
+
+    test('asks for the workspace once when invoked', () async {
+      final toggles = <void>[];
+      final sub = useCase.workspaceToggles.listen(toggles.add);
+      addTearDown(sub.cancel);
+
+      expect(
+        await command().flow.invoke(const Answers.empty()),
+        isA<CommandRan>(),
+      );
+      await _settle();
+      expect(toggles, hasLength(1));
+    });
+  });
+
+  test('dispose ends the workspace requests', () async {
+    final disposed = AppUseCase();
+    final done = disposed.workspaceToggles.isEmpty;
+    await disposed.dispose();
+    expect(await done, isTrue);
+  });
 }

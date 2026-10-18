@@ -1,4 +1,5 @@
 import 'package:bestie_ui/legacy.dart';
+import 'package:bestie_ui/src/controls/app_scrollbar.dart';
 import 'package:bestie_ui/src/theme/app_theme.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
@@ -23,9 +24,6 @@ const String handleGlyph = '┃';
 const String grabGlyph = '╋';
 
 /// Turns the right-most column of [child] into a drag handle.
-///
-/// The column is left to the child while idle — in practice the list's
-/// scrollbar rail, which doubles as the divider between panes.
 @view
 class PaneResizeHandle extends StatelessComponent {
   const PaneResizeHandle({
@@ -51,6 +49,7 @@ class PaneResizeHandle extends StatelessComponent {
     return _PaneResizeHandleRenderObject(
       onResize: onResize,
       enabled: enabled,
+      seamColor: appTheme.scrollbarTrack,
       hoverColor: appTheme.info.text,
       dragColor: appTheme.highVisibility,
       child: child,
@@ -62,6 +61,7 @@ class _PaneResizeHandleRenderObject extends SingleChildRenderObjectComponent {
   const _PaneResizeHandleRenderObject({
     required this.onResize,
     required this.enabled,
+    required this.seamColor,
     required this.hoverColor,
     required this.dragColor,
     required super.child,
@@ -69,6 +69,7 @@ class _PaneResizeHandleRenderObject extends SingleChildRenderObjectComponent {
 
   final void Function(int) onResize;
   final bool enabled;
+  final Color seamColor;
   final Color hoverColor;
   final Color dragColor;
 
@@ -77,6 +78,7 @@ class _PaneResizeHandleRenderObject extends SingleChildRenderObjectComponent {
     return RenderPaneResizeHandle(
       onResize: onResize,
       enabled: enabled,
+      seamColor: seamColor,
       hoverColor: hoverColor,
       dragColor: dragColor,
     );
@@ -89,11 +91,13 @@ class _PaneResizeHandleRenderObject extends SingleChildRenderObjectComponent {
   ) {
     final restyled =
         renderObject.enabled != enabled ||
+        renderObject.seamColor != seamColor ||
         renderObject.hoverColor != hoverColor ||
         renderObject.dragColor != dragColor;
     renderObject
       ..onResize = onResize
       ..enabled = enabled
+      ..seamColor = seamColor
       ..hoverColor = hoverColor
       ..dragColor = dragColor;
     if (restyled) renderObject.markNeedsPaint();
@@ -106,6 +110,7 @@ class RenderPaneResizeHandle extends RenderMouseRegion {
   RenderPaneResizeHandle({
     required this.onResize,
     required this.enabled,
+    required this.seamColor,
     required this.hoverColor,
     required this.dragColor,
   }) {
@@ -115,6 +120,7 @@ class RenderPaneResizeHandle extends RenderMouseRegion {
 
   void Function(int) onResize;
   bool enabled;
+  Color seamColor;
   Color hoverColor;
   Color dragColor;
 
@@ -174,11 +180,18 @@ class RenderPaneResizeHandle extends RenderMouseRegion {
 
   @override
   void paint(TerminalCanvas canvas, Offset offset) {
+    final x = offset.dx + size.width - 1;
+    if (enabled) {
+      canvas.fillRect(
+        Rect.fromLTWH(x, offset.dy, 1, size.height),
+        railGlyph,
+        style: TextStyle(color: seamColor),
+      );
+    }
     super.paint(canvas, offset);
     if (!enabled || (!_hovered && !_dragging)) return;
 
     final style = TextStyle(color: _dragging ? dragColor : hoverColor);
-    final x = offset.dx + size.width - 1;
 
     canvas
       ..fillRect(

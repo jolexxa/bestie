@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
 import 'package:bestie_chat_view/src/state/chat_cubit.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
@@ -114,6 +115,8 @@ class _ChatPageState extends State<ChatPage> {
 
   late final ChatCubit _chatCubit;
 
+  late final AppUseCase _app;
+
   /// The tab host beside the chat list. Owned here rather than by
   /// [ShellWorkspace] so the page — the common ancestor of both view models —
   /// can pull the details tab forward when the user selects a message.
@@ -179,9 +182,11 @@ class _ChatPageState extends State<ChatPage> {
   @override
   void initState() {
     super.initState();
+    _app = RepositoryProvider.of<AppUseCase>(context);
     _workspaceCubit = ShellWorkspaceCubit(
       logic: ShellWorkspaceLogic(
         shell: RepositoryProvider.of<ShellUseCase>(context),
+        app: _app,
         open: component.workspaceOpen,
       ),
     );
@@ -482,7 +487,7 @@ class _ChatPageState extends State<ChatPage> {
         key: LogicalKey.keyD,
         ctrl: true,
         visible: false,
-        onActivate: _workspaceCubit.toggleOpen,
+        onActivate: _app.toggleWorkspace,
       ),
       // ── Agent column ──────────────────────────────
       // Esc stops something when there is something to stop: the highlighted

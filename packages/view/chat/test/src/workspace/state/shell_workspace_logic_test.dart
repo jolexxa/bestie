@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:agentic_terminal/agentic_terminal.dart';
+import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_cubit.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_data.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_input.dart';
@@ -12,6 +13,8 @@ import 'package:shell_repository/shell_repository.dart';
 import 'package:test/test.dart';
 
 class _MockShellUseCase extends Mock implements ShellUseCase {}
+
+class _MockAppUseCase extends Mock implements AppUseCase {}
 
 class _MockTerminalHost extends Mock implements TerminalHost {}
 
@@ -51,6 +54,8 @@ ShellSessionSummary _summary(String id, {String title = 'zsh'}) =>
 
 void main() {
   late _MockShellUseCase shell;
+  late _MockAppUseCase app;
+  late StreamController<void> toggles;
   late StreamController<List<ShellSessionSummary>> roster;
   late ShellWorkspaceLogic logic;
 
@@ -63,12 +68,16 @@ void main() {
     when(() => shell.userShells).thenReturn(const []);
     when(() => shell.userShellsStream).thenAnswer((_) => roster.stream);
     when(() => shell.close(any())).thenAnswer((_) async {});
-    logic = ShellWorkspaceLogic(shell: shell, open: true);
+    app = _MockAppUseCase();
+    toggles = StreamController<void>.broadcast();
+    when(() => app.workspaceToggles).thenAnswer((_) => toggles.stream);
+    logic = ShellWorkspaceLogic(shell: shell, app: app, open: true);
   });
 
   tearDown(() async {
     logic.stop();
     await roster.close();
+    await toggles.close();
   });
 
   ShellWorkspaceState open(String id) {
@@ -103,7 +112,7 @@ void main() {
 
   group('OpenShell', () {
     test('brings a closed workspace on screen', () {
-      final closed = ShellWorkspaceLogic(shell: shell, open: false);
+      final closed = ShellWorkspaceLogic(shell: shell, app: app, open: false);
       addTearDown(closed.stop);
       closed.start();
       final live = session('s1');
@@ -414,8 +423,19 @@ void main() {
       expect(updates, hasLength(2));
     });
 
+    test('follows the app asking for the workspace until it stops', () async {
+      expect(logic.start().open, isTrue);
+
+      toggles.add(null);
+      await Future<void>.delayed(Duration.zero);
+      expect(logic.value.open, isFalse);
+
+      logic.stop();
+      expect(toggles.hasListener, isFalse);
+    });
+
     test('seeds closed when asked', () {
-      final closed = ShellWorkspaceLogic(shell: shell, open: false);
+      final closed = ShellWorkspaceLogic(shell: shell, app: app, open: false);
       addTearDown(closed.stop);
       expect(closed.start().open, isFalse);
     });

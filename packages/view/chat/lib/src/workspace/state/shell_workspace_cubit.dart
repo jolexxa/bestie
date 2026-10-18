@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_data.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_input.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_output.dart';
@@ -14,15 +15,21 @@ import 'package:shell_repository/shell_repository.dart';
 
 @PartOf(ShellWorkspaceCubit)
 final class ShellWorkspaceLogic extends LogicBlock<ShellWorkspaceState> {
-  ShellWorkspaceLogic({required ShellUseCase shell, required bool open}) {
+  ShellWorkspaceLogic({
+    required ShellUseCase shell,
+    required AppUseCase app,
+    required bool open,
+  }) {
     set(ShellWorkspaceData(open: open)..shells = shell.userShells);
     set(shell);
+    set(app);
     set(DetailsActiveState());
     set(ShellFocusedState());
     set(ShellUnfocusedState());
   }
 
   StreamSubscription<List<ShellSessionSummary>>? _rosterSub;
+  StreamSubscription<void>? _toggleSub;
 
   @override
   Transition getInitialState() => to<DetailsActiveState>();
@@ -34,12 +41,17 @@ final class ShellWorkspaceLogic extends LogicBlock<ShellWorkspaceState> {
     _rosterSub = shell.userShellsStream.listen(
       (shells) => input(RosterUpdated(shells)),
     );
+    _toggleSub = get<AppUseCase>().workspaceToggles.listen(
+      (_) => input(const ToggleOpen()),
+    );
   }
 
   @override
   void onStop() {
     unawaited(_rosterSub?.cancel());
     _rosterSub = null;
+    unawaited(_toggleSub?.cancel());
+    _toggleSub = null;
   }
 }
 

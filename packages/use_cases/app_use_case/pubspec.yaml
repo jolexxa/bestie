@@ -1,7 +1,6 @@
 name: app_use_case
 description: >-
-  App use case: owns which overlay (config, palette) covers the app and
-  contributes the palette command that opens the config screen.
+  App use case: owns which overlay (config, palette) covers the app.
 version: 0.0.0
 publish_to: none
 

@@ -13,24 +13,29 @@ Component _themed(Component child, {required AppThemeData theme}) => AppTheme(
   child: TuiTheme(data: theme.tui, child: child),
 );
 
-Component _handle(void Function(int) onResize, {AppThemeData? theme}) =>
-    _themed(
-      theme: theme ?? appThemeDefault,
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: _paneWidth.toDouble(),
-            height: _paneHeight.toDouble(),
-            child: PaneResizeHandle(
-              onResize: onResize,
-              child: const SizedBox.expand(child: Text('pane')),
-            ),
-          ),
-          Expanded(child: const SizedBox()),
-        ],
+Component _handle(
+  void Function(int) onResize, {
+  AppThemeData? theme,
+  bool enabled = true,
+  Component pane = const Text('pane'),
+}) => _themed(
+  theme: theme ?? appThemeDefault,
+  Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      SizedBox(
+        width: _paneWidth.toDouble(),
+        height: _paneHeight.toDouble(),
+        child: PaneResizeHandle(
+          onResize: onResize,
+          enabled: enabled,
+          child: SizedBox.expand(child: pane),
+        ),
       ),
-    );
+      Expanded(child: const SizedBox()),
+    ],
+  ),
+);
 
 /// Swaps the theme without disturbing the subtree, so the handle keeps the
 /// hover state it is being asked to repaint.
@@ -63,14 +68,40 @@ Future<void> _dragTo(NoctermTester tester, int x) => tester.sendMouseEvent(
 
 void main() {
   group('PaneResizeHandle', () {
-    test('leaves the column alone until the pointer reaches it', () async {
+    test('draws the seam down the column while idle', () async {
       await testNocterm('idle handle', (tester) async {
         await tester.pumpComponent(_handle((_) {}));
         await tester.hover(0, 0);
 
+        for (var y = 0; y < _paneHeight; y++) {
+          final cell = tester.terminalState.getCellAt(_handleColumn, y);
+          expect(cell?.char, railGlyph);
+          expect(cell?.style.color, appThemeDefault.scrollbarTrack);
+        }
+      });
+    });
+
+    test('lets the pane draw over the seam', () async {
+      await testNocterm('covered seam', (tester) async {
+        await tester.pumpComponent(
+          _handle((_) {}, pane: Text('x' * _paneWidth)),
+        );
+
+        expect(tester.terminalState.getCellAt(_handleColumn, 0)?.char, 'x');
+        expect(
+          tester.terminalState.getCellAt(_handleColumn, 1)?.char,
+          railGlyph,
+        );
+      });
+    });
+
+    test('draws no seam when there is nothing to size', () async {
+      await testNocterm('disabled seam', (tester) async {
+        await tester.pumpComponent(_handle((_) {}, enabled: false));
+
         expect(
           tester.terminalState.getCellAt(_handleColumn, 0)?.char,
-          isNot(handleGlyph),
+          isNot(railGlyph),
         );
       });
     });

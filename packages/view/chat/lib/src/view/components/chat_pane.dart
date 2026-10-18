@@ -85,7 +85,9 @@ class ChatPane extends StatelessComponent {
                             (rows.extentOf(ScreenPart.zone) ?? 0))
                         .toDouble(),
                 child: Padding(
-                  padding: EdgeInsets.only(left: sidePadding.toDouble()),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: sidePadding.toDouble(),
+                  ),
                   child: zone,
                 ),
               ),

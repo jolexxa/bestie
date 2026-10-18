@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
     show AgentRuntime;
+import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
 import 'package:bestie_chat_view/src/state/chat_cubit.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
@@ -37,6 +38,8 @@ class _MockToolsUseCase extends Mock implements ToolsUseCase {}
 class _MockSandboxUseCase extends Mock implements SandboxUseCase {}
 
 class _MockShellUseCase extends Mock implements ShellUseCase {}
+
+class _MockAppUseCase extends Mock implements AppUseCase {}
 
 class _MockMascotUseCase extends Mock implements MascotUseCase {}
 
@@ -286,6 +289,7 @@ class _Page {
     );
     when(() => shell.userShells).thenReturn(const []);
     when(() => shell.userShellsStream).thenAnswer((_) => roster.stream);
+    when(() => app.workspaceToggles).thenAnswer((_) => workspaceToggles.stream);
     when(() => mascot.mascot).thenReturn(Mascot.cow);
     when(() => mascot.mascotChanges).thenAnswer((_) => const Stream.empty());
     cubit = ChatCubit(
@@ -303,6 +307,8 @@ class _Page {
   final tools = _MockToolsUseCase();
   final sandbox = _MockSandboxUseCase();
   final shell = _MockShellUseCase();
+  final app = _MockAppUseCase();
+  final workspaceToggles = StreamController<void>.broadcast();
   final mascot = _MockMascotUseCase();
   final roster = StreamController<List<ShellSessionSummary>>.broadcast();
   final banners = BannerNotifier();
@@ -312,49 +318,43 @@ class _Page {
   Future<void> dispose() async {
     await cubit.close();
     await roster.close();
+    await workspaceToggles.close();
     await banners.dispose();
   }
 
   /// The page over [statusRows] left for the router's status bar, sized as
   /// the whole terminal.
   Component mounted({required bool workspaceOpen, int statusRows = 0}) =>
-      RepositoryProvider<ShellUseCase>.value(
-        value: shell,
-        child: RepositoryProvider<ToolsUseCase>.value(
-          value: tools,
-          child: RepositoryProvider<MascotUseCase>.value(
-            value: mascot,
-            child: RepositoryProvider<OSPlatformRepository>.value(
-              value: _MockOSPlatformRepository(),
-              child: Provider<BannerNotifier>(
-                value: banners,
-                child: Provider<RouterContext>(
-                  value: RouterContext(
-                    mode: AppMode.chat,
-                    overlayOpen: false,
-                    switchToMode: (_) {},
-                    toggleConfig: () => configToggles++,
-                  ),
-                  child: AppTheme(
-                    data: appThemeDefault,
-                    child: TuiTheme(
-                      data: appThemeDefault.tui,
-                      child: SizeClassProvider(
-                        child: BlocProvider<ChatCubit>.value(
-                          value: cubit,
-                          child: Column(
-                            children: [
-                              Expanded(
-                                child: ChatPage(workspaceOpen: workspaceOpen),
-                              ),
-                              SizedBox(height: statusRows.toDouble()),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+      MultiRepositoryProvider(
+        providers: [
+          RepositoryProvider<ShellUseCase>.value(value: shell),
+          RepositoryProvider<AppUseCase>.value(value: app),
+          RepositoryProvider<ToolsUseCase>.value(value: tools),
+          RepositoryProvider<MascotUseCase>.value(value: mascot),
+          RepositoryProvider<OSPlatformRepository>.value(
+            value: _MockOSPlatformRepository(),
+          ),
+          Provider<BannerNotifier>(value: banners),
+          Provider<RouterContext>(
+            value: RouterContext(
+              mode: AppMode.chat,
+              overlayOpen: false,
+              switchToMode: (_) {},
+              toggleConfig: () => configToggles++,
+            ),
+          ),
+          BlocProvider<ChatCubit>.value(value: cubit),
+        ],
+        child: AppTheme(
+          data: appThemeDefault,
+          child: TuiTheme(
+            data: appThemeDefault.tui,
+            child: SizeClassProvider(
+              child: Column(
+                children: [
+                  Expanded(child: ChatPage(workspaceOpen: workspaceOpen)),
+                  SizedBox(height: statusRows.toDouble()),
+                ],
               ),
             ),
           ),
@@ -471,6 +471,10 @@ void main() {
         expect(screenText(tester).split('\n')[0], contains(TopBar.panesOpen));
 
         await _key(tester, LogicalKey.keyD, ctrl: true);
+        verify(() => page.app.toggleWorkspace()).called(1);
+        page.workspaceToggles.add(null);
+        await _settle();
+        await tester.pump();
         final row = screenText(tester).split('\n')[0];
         expect(row, contains(TopBar.panesClosed));
         expect(row, isNot(contains('Details')));

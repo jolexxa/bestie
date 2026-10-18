@@ -9,7 +9,7 @@ import 'package:rxdart/rxdart.dart';
 @model
 enum AppOverlay { none, palette, config }
 
-/// Owns which overlay covers bestie.
+/// App-wide state and operations.
 @useCase
 class AppUseCase implements CommandContribution {
   AppUseCase() {
@@ -25,6 +25,16 @@ class AppUseCase implements CommandContribution {
         availability: alwaysAvailable(),
         body: CommandFlow(invoke: _openConfigInvoke),
       ),
+      Command(
+        id: 'nav.toggleWorkspace',
+        title: 'Toggle workspace',
+        glyph: '◨',
+        shortcut: 'Ctrl+D',
+        description: 'Show or hide the inspector and terminals beside the chat',
+        group: 'App',
+        availability: alwaysAvailable(),
+        body: CommandFlow(invoke: _toggleWorkspaceInvoke),
+      ),
     ]);
   }
 
@@ -32,6 +42,13 @@ class AppUseCase implements CommandContribution {
   late final List<Command> commands;
 
   final _overlay = BehaviorSubject<AppOverlay>.seeded(AppOverlay.none);
+
+  final _workspaceToggles = StreamController<void>.broadcast();
+
+  /// Each time something asks for the workspace to be shown or hidden.
+  Stream<void> get workspaceToggles => _workspaceToggles.stream;
+
+  void toggleWorkspace() => _workspaceToggles.add(null);
 
   /// The overlay covering the app right now.
   AppOverlay get overlay => _overlay.value;
@@ -69,5 +86,13 @@ class AppUseCase implements CommandContribution {
     return const CommandRan();
   }
 
-  Future<void> dispose() => _overlay.close();
+  Future<CommandResult> _toggleWorkspaceInvoke(Answers answers) async {
+    toggleWorkspace();
+    return const CommandRan();
+  }
+
+  Future<void> dispose() async {
+    await _overlay.close();
+    await _workspaceToggles.close();
+  }
 }
