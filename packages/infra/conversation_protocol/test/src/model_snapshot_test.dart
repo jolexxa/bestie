@@ -9,10 +9,9 @@ void main() {
     provider: 'OpenRouter',
   );
 
-  test('a remote snapshot is ready with no progress or error', () {
+  test('a remote snapshot is ready with no progress', () {
     expect(ready.phase, ModelCardPhase.ready);
     expect(ready.progress, isNull);
-    expect(ready.error, isNull);
   });
 
   test('compares by value', () {
@@ -23,19 +22,19 @@ void main() {
       provider: 'OpenRouter',
       phase: ModelCardPhase.ready,
     );
-    const failed = ModelSnapshot(
+    const loading = ModelSnapshot(
       modelId: 'openai/gpt-4o-mini',
       displayName: 'GPT-4o mini',
       contextSize: 128000,
       provider: 'OpenRouter',
-      phase: ModelCardPhase.failed,
-      error: 'boom',
+      phase: ModelCardPhase.loading,
+      progress: 0.45,
     );
 
     expect(ready, same);
     expect(ready.hashCode, same.hashCode);
-    expect(ready, isNot(failed));
-    expect(failed.toString(), contains('boom'));
+    expect(ready, isNot(loading));
+    expect(loading.toString(), contains('0.45'));
   });
 
   test('a legacy model change decodes with the local provider', () {

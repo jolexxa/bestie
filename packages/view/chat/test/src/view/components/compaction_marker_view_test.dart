@@ -9,53 +9,50 @@ Component _themed(Component child) => AppTheme(
   child: TuiTheme(data: appThemeDefault.tui, child: child),
 );
 
-final _t0 = DateTime.utc(2026);
+CompactionMarkerTimelineItem _marker({required bool running}) =>
+    CompactionMarkerTimelineItem(
+      id: 'c',
+      timestamp: DateTime(2026, 1, 1, 14, 5),
+      summary: 'rolling memory',
+      tokensBefore: 48210,
+      running: running,
+    );
 
 void main() {
   group('CompactionMarkerView', () {
-    test('shows the committed result without a progress bar', () async {
-      await testNocterm('compaction committed', (tester) async {
+    test('settles to the tokens it folded and when', () async {
+      await testNocterm('compaction settled', size: const Size(60, 1), (
+        tester,
+      ) async {
         await tester.pumpComponent(
-          _themed(
-            CompactionMarkerView(
-              CompactionMarkerTimelineItem(
-                id: 'c1',
-                timestamp: _t0,
-                summary: 'rolling memory',
-                tokensBefore: 42,
-              ),
-            ),
-          ),
+          _themed(CompactionMarkerView(_marker(running: false))),
         );
+
+        final row = tester.terminalState.getText().split('\n').first;
+        expect(row, startsWith('${CompactionMarkerView.glyph} Compacted ~48k'));
+        expect(row, contains('tokens ╌'));
+        expect(row, endsWith('2:05 PM'));
         expect(
-          tester.terminalState,
-          containsText('Compacted ~42 tokens'),
+          tester.terminalState.getCellAt(0, 0)?.style.color,
+          appThemeDefault.accent.text,
         );
-        expect(tester.terminalState, isNot(containsText('█')));
       });
     });
 
-    test('streams progress while folding', () async {
-      await testNocterm('compaction running', (tester) async {
+    test('spins without a fact while it folds', () async {
+      await testNocterm('compaction running', size: const Size(60, 2), (
+        tester,
+      ) async {
         await tester.pumpComponent(
-          _themed(
-            CompactionMarkerView(
-              CompactionMarkerTimelineItem(
-                id: 'c1',
-                timestamp: _t0,
-                summary: 'rolling',
-                tokensBefore: 42,
-                running: true,
-                prefillFraction: 0.5,
-              ),
-            ),
-          ),
+          _themed(CompactionMarkerView(_marker(running: true))),
         );
-        expect(
-          tester.terminalState,
-          containsText('Compacting ~42 tokens…'),
-        );
-        expect(tester.terminalState, containsText('█'));
+
+        final rows = tester.terminalState.getText().split('\n');
+        expect(rows[0], contains('Compacting ~48k tokens… ╌'));
+        expect(rows[0], endsWith('╌'));
+        expect(rows[0], isNot(contains(CompactionMarkerView.glyph)));
+        expect(rows[1].trim(), '');
+        await tester.pumpComponent(const SizedBox());
       });
     });
   });

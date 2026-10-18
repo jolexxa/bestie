@@ -949,7 +949,9 @@ class JobRunningInBackgroundEntryMapper
   static JobRunningInBackgroundEntryMapper? _instance;
   static JobRunningInBackgroundEntryMapper ensureInitialized() {
     if (_instance == null) {
-      MapperContainer.globals.use(_instance = JobRunningInBackgroundEntryMapper._());
+      MapperContainer.globals.use(
+        _instance = JobRunningInBackgroundEntryMapper._(),
+      );
       ConversationEntryMapper.ensureInitialized().addSubMapper(_instance!);
       JobRunningInBackgroundMapper.ensureInitialized();
     }
@@ -960,17 +962,16 @@ class JobRunningInBackgroundEntryMapper
   final String id = 'JobRunningInBackgroundEntry';
 
   static String _$id(JobRunningInBackgroundEntry v) => v.id;
-  static const Field<JobRunningInBackgroundEntry, String> _f$id = Field('id', _$id);
+  static const Field<JobRunningInBackgroundEntry, String> _f$id = Field(
+    'id',
+    _$id,
+  );
   static DateTime _$timestamp(JobRunningInBackgroundEntry v) => v.timestamp;
-  static const Field<JobRunningInBackgroundEntry, DateTime> _f$timestamp = Field(
-    'timestamp',
-    _$timestamp,
-  );
+  static const Field<JobRunningInBackgroundEntry, DateTime> _f$timestamp =
+      Field('timestamp', _$timestamp);
   static JobRunningInBackground _$job(JobRunningInBackgroundEntry v) => v.job;
-  static const Field<JobRunningInBackgroundEntry, JobRunningInBackground> _f$job = Field(
-    'job',
-    _$job,
-  );
+  static const Field<JobRunningInBackgroundEntry, JobRunningInBackground>
+  _f$job = Field('job', _$job);
 
   @override
   final MappableFields<JobRunningInBackgroundEntry> fields = const {
@@ -1010,12 +1011,16 @@ class JobRunningInBackgroundEntryMapper
 mixin JobRunningInBackgroundEntryMappable {
   String toJson() {
     return JobRunningInBackgroundEntryMapper.ensureInitialized()
-        .encodeJson<JobRunningInBackgroundEntry>(this as JobRunningInBackgroundEntry);
+        .encodeJson<JobRunningInBackgroundEntry>(
+          this as JobRunningInBackgroundEntry,
+        );
   }
 
   Map<String, dynamic> toMap() {
     return JobRunningInBackgroundEntryMapper.ensureInitialized()
-        .encodeMap<JobRunningInBackgroundEntry>(this as JobRunningInBackgroundEntry);
+        .encodeMap<JobRunningInBackgroundEntry>(
+          this as JobRunningInBackgroundEntry,
+        );
   }
 
   JobRunningInBackgroundEntryCopyWith<
@@ -1065,7 +1070,12 @@ abstract class JobRunningInBackgroundEntryCopyWith<
   $Out
 >
     implements ConversationEntryCopyWith<$R, $In, $Out> {
-  JobRunningInBackgroundCopyWith<$R, JobRunningInBackground, JobRunningInBackground> get job;
+  JobRunningInBackgroundCopyWith<
+    $R,
+    JobRunningInBackground,
+    JobRunningInBackground
+  >
+  get job;
   @override
   $R call({String? id, DateTime? timestamp, JobRunningInBackground? job});
   JobRunningInBackgroundEntryCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
@@ -1075,29 +1085,44 @@ abstract class JobRunningInBackgroundEntryCopyWith<
 
 class _JobRunningInBackgroundEntryCopyWithImpl<$R, $Out>
     extends ClassCopyWithBase<$R, JobRunningInBackgroundEntry, $Out>
-    implements JobRunningInBackgroundEntryCopyWith<$R, JobRunningInBackgroundEntry, $Out> {
-  _JobRunningInBackgroundEntryCopyWithImpl(super.value, super.then, super.then2);
+    implements
+        JobRunningInBackgroundEntryCopyWith<
+          $R,
+          JobRunningInBackgroundEntry,
+          $Out
+        > {
+  _JobRunningInBackgroundEntryCopyWithImpl(
+    super.value,
+    super.then,
+    super.then2,
+  );
 
   @override
   late final ClassMapperBase<JobRunningInBackgroundEntry> $mapper =
       JobRunningInBackgroundEntryMapper.ensureInitialized();
   @override
-  JobRunningInBackgroundCopyWith<$R, JobRunningInBackground, JobRunningInBackground> get job =>
-      $value.job.copyWith.$chain((v) => call(job: v));
+  JobRunningInBackgroundCopyWith<
+    $R,
+    JobRunningInBackground,
+    JobRunningInBackground
+  >
+  get job => $value.job.copyWith.$chain((v) => call(job: v));
   @override
-  $R call({String? id, DateTime? timestamp, JobRunningInBackground? job}) => $apply(
-    FieldCopyWithData({
-      if (id != null) #id: id,
-      if (timestamp != null) #timestamp: timestamp,
-      if (job != null) #job: job,
-    }),
-  );
+  $R call({String? id, DateTime? timestamp, JobRunningInBackground? job}) =>
+      $apply(
+        FieldCopyWithData({
+          if (id != null) #id: id,
+          if (timestamp != null) #timestamp: timestamp,
+          if (job != null) #job: job,
+        }),
+      );
   @override
-  JobRunningInBackgroundEntry $make(CopyWithData data) => JobRunningInBackgroundEntry(
-    id: data.get(#id, or: $value.id),
-    timestamp: data.get(#timestamp, or: $value.timestamp),
-    job: data.get(#job, or: $value.job),
-  );
+  JobRunningInBackgroundEntry $make(CopyWithData data) =>
+      JobRunningInBackgroundEntry(
+        id: data.get(#id, or: $value.id),
+        timestamp: data.get(#timestamp, or: $value.timestamp),
+        job: data.get(#job, or: $value.job),
+      );
 
   @override
   JobRunningInBackgroundEntryCopyWith<$R2, JobRunningInBackgroundEntry, $Out2>

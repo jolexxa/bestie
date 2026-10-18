@@ -1604,7 +1604,6 @@ void main() {
           .single;
       expect(marker.running, isTrue);
       expect(marker.summary, 'rolling');
-      expect(marker.prefillFraction, isNull);
     });
 
     test('does not re-emit when the prefill fraction is unchanged', () async {
@@ -2155,6 +2154,6 @@ void main() {
 
 /// The prefill fraction currently hosted on a live row, or null if none.
 double? _prefillFraction(AgentSession session) => session.state.timelineItems
-    .whereType<Prefillable>()
+    .whereType<ReasoningStubTimelineItem>()
     .map((row) => row.prefillFraction)
     .firstWhere((fraction) => fraction != null, orElse: () => null);

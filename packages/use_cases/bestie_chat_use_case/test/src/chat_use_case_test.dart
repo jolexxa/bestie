@@ -66,11 +66,6 @@ void main() {
         ChatStrings.workingDirectoryChanged('/a', '/b'),
         'This conversation started in /a; tools now run in /b.',
       );
-      expect(ChatStrings.compactionResult(42), 'Compacted ~42 tokens');
-      expect(
-        ChatStrings.compactionInProgress(42),
-        'Compacting ~42 tokens…',
-      );
     });
   });
 

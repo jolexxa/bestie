@@ -30,9 +30,7 @@ sealed class TimelineItem {
 }
 
 /// A live timeline row that can display prompt-prefill progress while the model
-/// reprocesses context for it. Unifies every prefill-bar host — the pending
-/// response stub and the in-flight compaction marker — so the view renders the
-/// bar through a single path.
+/// reprocesses context for it.
 mixin Prefillable {
   /// Prompt prefill progress `[0, 1)`, or null when not reprocessing.
   double? get prefillFraction;
@@ -221,7 +219,7 @@ final class ModelCardTimelineItem extends TimelineItem {
 
 /// The visible compaction frontier marker.
 @model
-final class CompactionMarkerTimelineItem extends TimelineItem with Prefillable {
+final class CompactionMarkerTimelineItem extends TimelineItem {
   CompactionMarkerTimelineItem({
     required this.id,
     required this.timestamp,
@@ -229,7 +227,6 @@ final class CompactionMarkerTimelineItem extends TimelineItem with Prefillable {
     required this.tokensBefore,
     this.summaryReasoning = '',
     this.running = false,
-    this.prefillFraction,
   });
 
   @override
@@ -249,9 +246,6 @@ final class CompactionMarkerTimelineItem extends TimelineItem with Prefillable {
   /// True while the compaction is still folding — summary streaming, context
   /// reprocessing (live turns only). A committed marker is never running.
   final bool running;
-
-  @override
-  final double? prefillFraction;
 
   /// What the model reads for this marker.
   late final String modelText = composeCompactionMemoryText(summary);

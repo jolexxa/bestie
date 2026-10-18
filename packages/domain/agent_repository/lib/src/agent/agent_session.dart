@@ -759,7 +759,6 @@ class AgentSession {
         summaryReasoning: projector.liveSummaryReasoning ?? '',
         tokensBefore: projector.compactionTokensBefore ?? 0,
         running: true,
-        prefillFraction: projector.prefillFraction,
       ),
     ],
     TurnActivity.draftingToolCall => [

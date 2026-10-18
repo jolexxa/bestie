@@ -1,4 +1,5 @@
 import 'package:bestie_chat_view/src/view/components/model_card_item.dart';
+import 'package:bestie_chat_view/src/view/components/timeline_marker.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:nocterm/nocterm.dart';
@@ -10,134 +11,96 @@ Component _themed(Component child) => AppTheme(
 );
 
 const _ready = ModelSnapshot.remote(
-  modelId: 'org/model',
-  displayName: 'Model',
-  contextSize: 4096,
+  modelId: 'qwen/qwen3-coder',
+  displayName: 'Qwen3 Coder',
+  contextSize: 262144,
   provider: 'OpenRouter',
 );
 
-const _loading = ModelSnapshot(
-  modelId: 'org/model',
-  displayName: 'Model',
-  contextSize: 4096,
-  provider: 'OpenRouter',
-  phase: ModelCardPhase.loading,
-);
-
-const _loadingWithProgress = ModelSnapshot(
+ModelSnapshot _loading({double? progress}) => ModelSnapshot(
   modelId: 'qwen3-8b',
   displayName: 'Qwen 3 8B',
   contextSize: 40960,
   provider: 'Local models',
   phase: ModelCardPhase.loading,
-  progress: 0.62,
+  progress: progress,
 );
 
-const _failed = ModelSnapshot(
-  modelId: 'org/model',
-  displayName: 'Model',
-  contextSize: 4096,
-  provider: 'OpenRouter',
-  phase: ModelCardPhase.failed,
-  error: 'Boom',
-);
-
-const _failedSilently = ModelSnapshot(
-  modelId: 'org/model',
-  displayName: 'Model',
-  contextSize: 4096,
-  provider: 'OpenRouter',
-  phase: ModelCardPhase.failed,
-);
-
-/// The cell holding the phase glyph that leads the marker line.
-Cell? _glyphCell(NoctermTester tester) {
-  final lines = tester.terminalState.getText().split('\n');
-  final row = lines.indexWhere((line) => line.contains('OpenRouter'));
-  final column = lines[row].indexOf('OpenRouter') - 2;
-  return tester.terminalState.getCellAt(column, row);
-}
+String _row(NoctermTester tester) =>
+    tester.terminalState.getText().split('\n').first;
 
 void main() {
   group('ModelCardItem', () {
-    test('reads as one line: glyph, provider, and model name', () async {
-      await testNocterm('model card ready', (tester) async {
+    test('names the model, who serves it, and its context', () async {
+      await testNocterm('model ready', size: const Size(60, 1), (
+        tester,
+      ) async {
         await tester.pumpComponent(
           _themed(const ModelCardItem(card: _ready, selected: false)),
         );
-        expect(tester.terminalState, containsText('● OpenRouter ◆ Model'));
-        expect(tester.terminalState, isNot(containsText('org/model')));
-        expect(_glyphCell(tester)?.style.color, appThemeDefault.success.text);
-        final lines = tester.terminalState.getText().split('\n');
-        final row = lines.indexWhere((line) => line.contains('OpenRouter'));
-        final provider = tester.terminalState.getCellAt(
-          lines[row].indexOf('OpenRouter'),
-          row,
+
+        expect(
+          _row(tester),
+          startsWith('${ModelCardItem.glyph} Qwen3 Coder on OpenRouter ╌'),
         );
-        expect(provider?.style.color, appThemeDefault.accent.text);
+        expect(_row(tester), endsWith('╌ 262k context'));
+        expect(
+          tester.terminalState.getCellAt(0, 0)?.style.color,
+          appThemeDefault.info.text,
+        );
       });
     });
 
-    test('reads a loading model as loading, in the loading color', () async {
-      await testNocterm('model card loading', (tester) async {
+    test('wraps the name and provider and keeps the short fact', () async {
+      await testNocterm('model narrow', size: const Size(20, 3), (
+        tester,
+      ) async {
         await tester.pumpComponent(
-          _themed(const ModelCardItem(card: _loading, selected: false)),
+          _themed(const ModelCardItem(card: _ready, selected: false)),
         );
-        expect(tester.terminalState, containsText('◑ Loading Model'));
-        expect(tester.terminalState, isNot(containsText('OpenRouter')));
-        expect(tester.terminalState, isNot(containsText('%')));
-        final lines = tester.terminalState.getText().split('\n');
-        final row = lines.indexWhere((line) => line.contains('Loading'));
-        final glyph = tester.terminalState.getCellAt(
-          lines[row].indexOf('Loading') - 2,
-          row,
-        );
-        expect(glyph?.style.color, appThemeDefault.accent.text);
+
+        final rows = tester.terminalState.getText().split('\n');
+        expect(rows[0], startsWith('${ModelCardItem.glyph} Qwen3 Coder'));
+        expect(rows[0], endsWith(' 262k'));
+        expect(rows[0], isNot(contains('context')));
+        expect(rows[1].trimRight(), '  on OpenRouter');
       });
     });
 
-    test('shows how far a loading model has come', () async {
-      await testNocterm('model card loading progress', (tester) async {
+    test('meters a loading model that reports how far it has come', () async {
+      await testNocterm('model loading progress', size: const Size(60, 1), (
+        tester,
+      ) async {
         await tester.pumpComponent(
           _themed(
-            const ModelCardItem(card: _loadingWithProgress, selected: false),
+            ModelCardItem(card: _loading(progress: 0.45), selected: false),
           ),
         );
-        expect(tester.terminalState, containsText('◑ Loading Qwen 3 8B 62%'));
+
+        final row = _row(tester);
+        expect(row, contains('Loading Qwen 3 8B █'));
+        expect(row, endsWith('░ 45%'));
+        expect(row, isNot(contains(ModelCardItem.glyph)));
+        await tester.pumpComponent(const SizedBox());
       });
     });
 
-    test('marks a failed model and appends its error when known', () async {
-      await testNocterm('model card failed', (tester) async {
+    test('spins on a plain leader while the load is unmeasured', () async {
+      await testNocterm('model loading', size: const Size(60, 1), (
+        tester,
+      ) async {
         await tester.pumpComponent(
-          _themed(const ModelCardItem(card: _failed, selected: false)),
+          _themed(ModelCardItem(card: _loading(), selected: false)),
         );
+
+        final row = _row(tester);
+        expect(row, contains('Loading Qwen 3 8B ╌'));
+        expect(row, endsWith(TimelineMarker.leaderGlyph));
         expect(
-          tester.terminalState,
-          containsText('✕ OpenRouter ◆ Model · Boom'),
+          tester.terminalState.getCellAt(0, 0)?.style.color,
+          appThemeDefault.info.text,
         );
-        expect(_glyphCell(tester)?.style.color, appThemeDefault.danger.text);
-
-        await tester.pumpComponent(
-          _themed(const ModelCardItem(card: _failedSilently, selected: false)),
-        );
-        expect(tester.terminalState, containsText('✕ OpenRouter ◆ Model'));
-        expect(tester.terminalState, isNot(containsText('·')));
-      });
-    });
-
-    test('goes bold when selected, keeping every color', () async {
-      await testNocterm('model card selected', (tester) async {
-        await tester.pumpComponent(
-          _themed(const ModelCardItem(card: _ready, selected: true)),
-        );
-        final lines = tester.terminalState.getText().split('\n');
-        final row = lines.indexWhere((line) => line.contains('OpenRouter'));
-        final column = lines[row].indexOf('OpenRouter');
-        final provider = tester.terminalState.getCellAt(column, row);
-        expect(provider?.style.color, appThemeDefault.accent.text);
-        expect(provider?.style.fontWeight, FontWeight.bold);
-        expect(_glyphCell(tester)?.style.color, appThemeDefault.success.text);
+        await tester.pumpComponent(const SizedBox());
       });
     });
   });

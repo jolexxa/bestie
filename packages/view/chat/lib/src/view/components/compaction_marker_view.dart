@@ -1,12 +1,12 @@
-import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
 import 'package:bestie_chat_view/src/view/components/timeline_marker.dart';
+import 'package:bestie_chat_view/src/view/components/tool_label.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
-/// Renders the single compaction frontier marker between the
-/// pre-frontier (compacted) and post-frontier (raw) transcript items.
+/// The compaction frontier between the compacted and the raw transcript:
+/// spinning while it folds, then the tokens it folded and when.
 ///
 /// Selecting it surfaces the rolling-memory text in the details pane.
 @view
@@ -17,26 +17,26 @@ class CompactionMarkerView extends StatelessComponent {
     super.key,
   });
 
+  /// The glyph a settled compaction wears.
+  static const String glyph = '⧉';
+
   final CompactionMarkerTimelineItem marker;
   final bool selected;
 
   @override
   Component build(BuildContext context) {
-    final theme = AppTheme.of(context);
-    final label = marker.running
-        ? ChatStrings.compactionInProgress(marker.tokensBefore)
-        : ChatStrings.compactionResult(marker.tokensBefore);
-    final fraction = marker.prefillFraction;
+    final running = marker.running;
     return TimelineMarker(
-      label: TextSpan(text: '◆ $label ◆'),
+      glyph: glyph,
+      glyphColor: AppTheme.of(context).accent.text,
+      spinning: running,
       selected: selected,
-      body: fraction == null
-          ? null
-          : BlockProgressBar(
-              fraction: fraction,
-              color: theme.progressIndicator,
-              track: theme.progressTrack,
-            ),
+      label: [
+        LabelSpan(running ? 'Compacting ' : 'Compacted ', SpanRole.literal),
+        LabelSpan('~${marker.tokensBefore.asCompactTokens}', SpanRole.value),
+        LabelSpan(running ? ' tokens…' : ' tokens', SpanRole.literal),
+      ],
+      fact: running ? null : MarkerFact(marker.timestamp.as12HourTime),
     );
   }
 }

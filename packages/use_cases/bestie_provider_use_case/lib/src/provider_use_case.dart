@@ -35,7 +35,7 @@ class ProviderUseCase implements CommandContribution {
       Command(
         id: 'provider.select_model',
         title: 'Select model',
-        glyph: '◆',
+        glyph: '↪',
         description: 'Choose the model every new turn runs on',
         tier: CommandTier.primary,
         group: 'Provider',

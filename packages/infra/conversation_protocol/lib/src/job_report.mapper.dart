@@ -43,16 +43,16 @@ class DeliveredJobReportMapper extends ClassMapperBase<DeliveredJobReport> {
     'body',
     _$body,
   );
+  static int _$outstanding(DeliveredJobReport v) => v.outstanding;
+  static const Field<DeliveredJobReport, int> _f$outstanding = Field(
+    'outstanding',
+    _$outstanding,
+  );
   static Contribution? _$contribution(DeliveredJobReport v) => v.contribution;
   static const Field<DeliveredJobReport, Contribution> _f$contribution = Field(
     'contribution',
     _$contribution,
     opt: true,
-  );
-  static int _$outstanding(DeliveredJobReport v) => v.outstanding;
-  static const Field<DeliveredJobReport, int> _f$outstanding = Field(
-    'outstanding',
-    _$outstanding,
   );
   static String _$labelTemplate(DeliveredJobReport v) => v.labelTemplate;
   static const Field<DeliveredJobReport, String> _f$labelTemplate = Field(
@@ -77,8 +77,8 @@ class DeliveredJobReportMapper extends ClassMapperBase<DeliveredJobReport> {
     #toolName: _f$toolName,
     #succeeded: _f$succeeded,
     #body: _f$body,
-    #contribution: _f$contribution,
     #outstanding: _f$outstanding,
+    #contribution: _f$contribution,
     #labelTemplate: _f$labelTemplate,
     #labelArguments: _f$labelArguments,
   };
@@ -89,8 +89,8 @@ class DeliveredJobReportMapper extends ClassMapperBase<DeliveredJobReport> {
       toolName: data.dec(_f$toolName),
       succeeded: data.dec(_f$succeeded),
       body: data.dec(_f$body),
-      contribution: data.dec(_f$contribution),
       outstanding: data.dec(_f$outstanding),
+      contribution: data.dec(_f$contribution),
       labelTemplate: data.dec(_f$labelTemplate),
       labelArguments: data.dec(_f$labelArguments),
     );
@@ -175,8 +175,8 @@ abstract class DeliveredJobReportCopyWith<
     String? toolName,
     bool? succeeded,
     String? body,
-    Contribution? contribution,
     int? outstanding,
+    Contribution? contribution,
     String? labelTemplate,
     Map<String, Object?>? labelArguments,
   });
@@ -209,8 +209,8 @@ class _DeliveredJobReportCopyWithImpl<$R, $Out>
     String? toolName,
     bool? succeeded,
     String? body,
-    Object? contribution = $none,
     int? outstanding,
+    Object? contribution = $none,
     String? labelTemplate,
     Map<String, Object?>? labelArguments,
   }) => $apply(
@@ -219,8 +219,8 @@ class _DeliveredJobReportCopyWithImpl<$R, $Out>
       if (toolName != null) #toolName: toolName,
       if (succeeded != null) #succeeded: succeeded,
       if (body != null) #body: body,
-      if (contribution != $none) #contribution: contribution,
       if (outstanding != null) #outstanding: outstanding,
+      if (contribution != $none) #contribution: contribution,
       if (labelTemplate != null) #labelTemplate: labelTemplate,
       if (labelArguments != null) #labelArguments: labelArguments,
     }),
@@ -231,8 +231,8 @@ class _DeliveredJobReportCopyWithImpl<$R, $Out>
     toolName: data.get(#toolName, or: $value.toolName),
     succeeded: data.get(#succeeded, or: $value.succeeded),
     body: data.get(#body, or: $value.body),
-    contribution: data.get(#contribution, or: $value.contribution),
     outstanding: data.get(#outstanding, or: $value.outstanding),
+    contribution: data.get(#contribution, or: $value.contribution),
     labelTemplate: data.get(#labelTemplate, or: $value.labelTemplate),
     labelArguments: data.get(#labelArguments, or: $value.labelArguments),
   );

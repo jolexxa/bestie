@@ -18,12 +18,4 @@ abstract final class ChatStrings {
   /// than where the app is running now.
   static String workingDirectoryChanged(String from, String to) =>
       'This conversation started in $from; tools now run in $to.';
-
-  /// Marker subtitle shown above the rolled-up compacted prefix. [before]
-  /// is the real summed token cost of the compacted messages.
-  static String compactionResult(int before) => 'Compacted ~$before tokens';
-
-  /// Marker subtitle while a compaction pass is still folding.
-  static String compactionInProgress(int before) =>
-      'Compacting ~$before tokens…';
 }

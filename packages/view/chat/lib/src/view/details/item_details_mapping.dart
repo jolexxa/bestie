@@ -345,14 +345,6 @@ ItemDetails _modelCard(ModelCardTimelineItem item) {
         DetailFact('Model', card.modelId),
         DetailFact('Provider', card.provider),
         DetailFact('Context', card.contextSize.withCommas),
-        ?switch (card.error) {
-          final error? => DetailFact(
-            'Error',
-            error,
-            accent: DetailAccent.error,
-          ),
-          _ => null,
-        },
       ]),
     ],
   );

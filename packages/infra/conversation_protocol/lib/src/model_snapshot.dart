@@ -3,7 +3,7 @@ import 'package:meta/meta.dart';
 
 /// Where the model behind a card sits in its lifecycle.
 @model
-enum ModelCardPhase { loading, ready, failed }
+enum ModelCardPhase { loading, ready }
 
 /// Denormalized model snapshot shown as a card in the chat timeline —
 /// either a persisted model change or the live status of a model coming up.
@@ -17,7 +17,6 @@ class ModelSnapshot {
     required this.provider,
     required this.phase,
     this.progress,
-    this.error,
   });
 
   /// A model served by a hosted provider, ready to run.
@@ -48,9 +47,6 @@ class ModelSnapshot {
   /// Progress in `0..1` while [phase] is [ModelCardPhase.loading], when known.
   final double? progress;
 
-  /// What went wrong when [phase] is [ModelCardPhase.failed].
-  final String? error;
-
   @override
   bool operator ==(Object other) =>
       other is ModelSnapshot &&
@@ -59,8 +55,7 @@ class ModelSnapshot {
       other.contextSize == contextSize &&
       other.provider == provider &&
       other.phase == phase &&
-      other.progress == progress &&
-      other.error == error;
+      other.progress == progress;
 
   @override
   int get hashCode => Object.hash(
@@ -70,12 +65,11 @@ class ModelSnapshot {
     provider,
     phase,
     progress,
-    error,
   );
 
   @override
   String toString() =>
       'ModelSnapshot(modelId: $modelId, displayName: $displayName, '
       'contextSize: $contextSize, provider: $provider, phase: $phase, '
-      'progress: $progress, error: $error)';
+      'progress: $progress)';
 }
