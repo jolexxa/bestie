@@ -4,6 +4,16 @@ import 'package:test/test.dart';
 
 void main() {
   group('AppThemeData', () {
+    test('looks up each role by name', () {
+      final theme = appThemeDefault;
+      expect(theme.roleOf(ThemeRole.accent), theme.accent);
+      expect(theme.roleOf(ThemeRole.info), theme.info);
+      expect(theme.roleOf(ThemeRole.success), theme.success);
+      expect(theme.roleOf(ThemeRole.warning), theme.warning);
+      expect(theme.roleOf(ThemeRole.danger), theme.danger);
+      expect(theme.roleOf(ThemeRole.special), theme.special);
+    });
+
     test('feeds nocterm the page, its text and the cursor', () {
       for (final theme in appThemes.values) {
         final tui = theme.tui;

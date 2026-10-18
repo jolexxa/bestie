@@ -1,11 +1,13 @@
 import 'package:bestie_ui/src/input/hoverable.dart';
 import 'package:bestie_ui/src/layout/layout_tokens.dart';
 import 'package:bestie_ui/src/theme/app_theme.dart';
+import 'package:bestie_ui/src/theme/theme_seed.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
-/// A tab chip: the label inside [pillPadding], lit when [active]. A chip
-/// with [onClose] carries a `×` after its label.
+/// A tab chip: the label inside [pillPadding], lit in its [role] when
+/// [active]. A chip with [onClose] carries a `×` after its label.
+/// A chip that is not [enabled] ignores taps and draws inert.
 @view
 class Chip extends StatelessComponent {
   const Chip({
@@ -13,6 +15,8 @@ class Chip extends StatelessComponent {
     required this.active,
     this.onTap,
     this.onClose,
+    this.role = ThemeRole.accent,
+    this.enabled = true,
     super.key,
   });
 
@@ -20,6 +24,8 @@ class Chip extends StatelessComponent {
   final bool active;
   final VoidCallback? onTap;
   final VoidCallback? onClose;
+  final ThemeRole role;
+  final bool enabled;
 
   /// Cells a chip for [label] takes, with or without its `×`.
   static int widthOf(String label, {required bool closable}) =>
@@ -33,13 +39,21 @@ class Chip extends StatelessComponent {
   @override
   Component build(BuildContext context) {
     final theme = AppTheme.of(context);
-    final fill = active ? theme.accent.solid : theme.surfaceChip;
-    final ink = active ? theme.accent.onSolid : theme.text;
+    final roleColors = theme.roleOf(role);
+    final lit = active && enabled;
+    final fill = lit ? roleColors.solid : theme.surfaceChip;
+    final ink = switch (enabled) {
+      false => theme.textDisabled,
+      true when lit => roleColors.onSolid,
+      true => theme.text,
+    };
     final padding = ' ' * pillPadding;
     return Hoverable(
-      onTap: onTap,
+      onTap: enabled ? onTap : null,
       builder: (context, {required hovered}) {
-        final background = hovered && !active ? theme.surfaceChipHover : fill;
+        final background = hovered && enabled && !lit
+            ? theme.surfaceChipHover
+            : fill;
         return Container(
           color: background,
           child: Row(
@@ -49,7 +63,7 @@ class Chip extends StatelessComponent {
                 style: TextStyle(
                   color: ink,
                   backgroundColor: background,
-                  fontWeight: active ? FontWeight.bold : FontWeight.normal,
+                  fontWeight: lit ? FontWeight.bold : FontWeight.normal,
                 ),
               ),
               if (onClose != null)

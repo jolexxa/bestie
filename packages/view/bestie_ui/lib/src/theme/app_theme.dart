@@ -180,6 +180,16 @@ class AppThemeData {
   /// The model's own thinking.
   final RoleColors special;
 
+  /// The colors [role] wears in this theme.
+  RoleColors roleOf(ThemeRole role) => switch (role) {
+    ThemeRole.accent => accent,
+    ThemeRole.info => info,
+    ThemeRole.success => success,
+    ThemeRole.warning => warning,
+    ThemeRole.danger => danger,
+    ThemeRole.special => special,
+  };
+
   Color get chatUser => info.text;
   Color get chatAssistant => accent.text;
   Color get chatTool => textMuted;

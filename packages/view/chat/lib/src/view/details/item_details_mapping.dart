@@ -1,5 +1,5 @@
+import 'package:bestie_chat_view/src/view/components/tool_label.dart';
 import 'package:bestie_chat_view/src/view/details/activity_badge.dart';
-import 'package:bestie_chat_view/src/view/details/change_text.dart';
 import 'package:bestie_chat_view/src/view/details/item_details.dart';
 import 'package:bestie_chat_view/src/view/details/row_fact.dart';
 import 'package:bestie_shell_use_case/bestie_shell_use_case.dart' show bashName;
@@ -17,35 +17,31 @@ import 'package:tool_protocol/tool_protocol.dart'
 /// Builds the details view of a timeline item. Pure — no theme, repositories,
 /// or clock — through fixed slots, so a new kind of row inherits the layout.
 extension TimelineItemDetails on TimelineItem {
-  ItemDetails get asItemDetails => detailsFor(DetailsView.full);
+  /// The whole record behind this row, carrying its raw form when it has one.
+  ItemDetails get details => _record.withRaw(_rawText);
 
-  /// The details of this item as [view] shows them: the whole record, or the
-  /// same spine over the text the model was given.
-  ItemDetails detailsFor(DetailsView view) => switch (view) {
-    DetailsView.full => _record,
-    DetailsView.model => switch (_modelInput) {
-      final content? => _record.withContent(content),
-      null => _record,
-    },
-  };
-
-  /// The literal text the model received for this row, or null when the
-  /// model read exactly what the record shows.
-  List<DetailSection>? get _modelInput => switch (this) {
+  /// The raw text behind this row, or null when it reads the same either way.
+  List<DetailSection>? get _rawText => switch (this) {
+    final MessageTimelineItem item => [
+      if (item.reasoning case final reasoning?)
+        _verbatim(reasoning.text, label: _reasoningLabel(reasoning)),
+      if (item.text.isNotEmpty) _verbatim(item.text, streaming: item.running),
+    ],
+    final ReasoningStubTimelineItem item => [
+      _verbatim(item.text, streaming: item.running),
+    ],
     ToolActivityTimelineItem(:final result) => [
-      if (result != null) _modelText(result.modelText),
+      if (result != null) _verbatim(result.modelText),
     ],
     BackgroundJobTimelineItem(:final settled) => [
-      if (settled != null) _modelText(composeJobReportText([settled])),
+      if (settled != null) _verbatim(composeJobReportText([settled])),
     ],
     JobReportTimelineItem(:final report) => [
-      _modelText(composeJobReportText([report])),
+      _verbatim(composeJobReportText([report])),
     ],
     CompactionMarkerTimelineItem(:final modelText, :final running) => [
-      TextSection(modelText, streaming: running),
+      _verbatim(modelText, streaming: running),
     ],
-    MessageTimelineItem() ||
-    ReasoningStubTimelineItem() ||
     ToolCallDraftTimelineItem() ||
     ModelCardTimelineItem() ||
     NoticeTimelineItem() => null,
@@ -67,14 +63,26 @@ extension TimelineItemDetails on TimelineItem {
   }
 }
 
-TextSection _modelText(String text) => TextSection(text);
+/// Text drawn exactly as it came.
+TextSection _verbatim(
+  String text, {
+  String? label,
+  bool streaming = false,
+}) => TextSection(
+  text,
+  label: label,
+  streaming: streaming,
+  form: TextForm.verbatim,
+);
 
-/// Display name for a chat row's sender.
-String senderLabelFor(Role role) => switch (role) {
-  Role.user => 'You',
-  Role.assistant => 'Bestie',
-  Role.system || Role.tool => 'System',
-};
+/// The display name of a chat row's sender.
+extension RoleSenderLabel on Role {
+  String get senderLabel => switch (this) {
+    Role.user => 'You',
+    Role.assistant => 'Bestie',
+    Role.system || Role.tool => 'System',
+  };
+}
 
 DetailAccent _roleAccent(Role role) => switch (role) {
   Role.user => DetailAccent.success,
@@ -82,38 +90,32 @@ DetailAccent _roleAccent(Role role) => switch (role) {
   Role.system || Role.tool => DetailAccent.emphasis,
 };
 
-/// Who a message came from.
-Provenance _messageProvenance(Role role) => switch (role) {
-  Role.user => Provenance.you,
-  Role.assistant => Provenance.model,
-  Role.tool => Provenance.tool,
-  Role.system => Provenance.harness,
-};
+/// When the item landed: the last fact, first to go.
+Measurement _at(DateTime timestamp) =>
+    Measurement(value: timestamp.as12HourTime, label: 'at');
 
-/// The clock reading every item gets.
-List<Measurement> _at(DateTime timestamp) => [
-  Measurement(value: timestamp.as12HourTime),
-];
-
-/// Clock, then what the run cost — both slots declared empty until known, so
-/// the strip keeps its final width from the first frame. While [running] the
-/// duration slot counts up from when the run began.
-List<Measurement> _atWithCost(
+/// How long the run took, what it cost, then when it landed — the cost
+/// facts declared empty until known, so the card keeps its final width from
+/// the first frame. While [running] the duration counts up from when the
+/// run began.
+List<Measurement> _costed(
   DateTime timestamp,
   BlockStat? stat, {
   required bool running,
 }) => [
-  ..._at(timestamp),
   if (stat != null) ...[
     if (running)
-      Measurement.running(stat.startedAt)
+      Measurement.running(stat.startedAt, label: 'took')
     else
-      Measurement(
-        value: stat.elapsedMs > 0 ? stat.elapsedMs.asDuration : null,
-      ),
+      _took(stat.elapsedMs > 0 ? stat.elapsedMs : null),
     ..._cost(stat),
   ],
+  _at(timestamp),
 ];
+
+/// A finished run's duration, or a hole until it is known.
+Measurement _took(int? elapsedMs) =>
+    Measurement(value: elapsedMs?.asDuration, label: 'took');
 
 /// What the model spent producing a block.
 List<Measurement> _cost(BlockStat stat) => [
@@ -121,35 +123,31 @@ List<Measurement> _cost(BlockStat stat) => [
   Measurement(value: stat.tokensPerSecond?.toStringAsFixed(1), unit: 'tok/s'),
 ];
 
-ItemDetails _message(MessageTimelineItem item) {
-  final stat = item.blocks.map((block) => block.stat).merged;
-  final text = item.text;
-  return ItemDetails(
-    title: senderLabelFor(item.role),
-    accent: _roleAccent(item.role),
-    provenance: _messageProvenance(item.role),
-    measurements: _atWithCost(item.timestamp, stat, running: item.running),
-    content: [
-      if (item.reasoning case final reasoning?)
-        TextSection(
-          reasoning.text,
-          label: (reasoning.stat?.elapsedMs ?? 0).asReasoning,
-        ),
-      // The list already renders this as markdown; what the pane can add is
-      // the source behind it.
-      if (text.isNotEmpty)
-        TextSection(text, label: 'Source', streaming: item.running),
-    ],
-  );
-}
+ItemDetails _message(MessageTimelineItem item) => ItemDetails(
+  title: item.role.senderLabel,
+  accent: _roleAccent(item.role),
+  measurements: _costed(
+    item.timestamp,
+    item.blocks.map((block) => block.stat).merged,
+    running: item.running,
+  ),
+  content: [
+    if (item.reasoning case final reasoning?)
+      TextSection(reasoning.text, label: _reasoningLabel(reasoning)),
+    if (item.text.isNotEmpty) TextSection(item.text, streaming: item.running),
+  ],
+);
+
+/// A message's reasoning heading: how long the model thought.
+String _reasoningLabel(Reasoning reasoning) =>
+    (reasoning.stat?.elapsedMs ?? 0).asReasoning;
 
 ItemDetails _reasoning(ReasoningStubTimelineItem item, ActivityBadge? badge) =>
     ItemDetails(
       title: 'Reasoning',
       accent: badge?.accent ?? DetailAccent.muted,
-      provenance: Provenance.model,
-      glyph: badge?.glyph,
-      measurements: _atWithCost(
+      pill: item.running ? const RunningPill() : null,
+      measurements: _costed(
         item.timestamp,
         item.stat,
         running: item.running,
@@ -163,10 +161,8 @@ ItemDetails _toolCallDraft(
 ) => ItemDetails(
   title: 'Tool call',
   accent: badge?.accent ?? DetailAccent.running,
-  provenance: Provenance.model,
-  glyph: badge?.glyph,
-  subtitle: 'Still being written',
-  measurements: _at(item.timestamp),
+  pill: const RunningPill(),
+  measurements: [_at(item.timestamp)],
 );
 
 ItemDetails _tool(ToolActivityTimelineItem item, ActivityBadge? badge) {
@@ -178,24 +174,17 @@ ItemDetails _tool(ToolActivityTimelineItem item, ActivityBadge? badge) {
     _ => null,
   };
   return ItemDetails(
-    title: item.toolCall.name,
+    title: _title(item.labelSpans),
     accent: badge?.accent ?? DetailAccent.normal,
-    provenance: Provenance.tool,
-    glyph: badge?.glyph,
-    subtitle: switch (result) {
-      ToolCallCanceled() => 'Interrupted',
-      ToolCallFailed() => 'Failed',
-      ToolCallSucceeded() => _changeSummary(record),
-      null => null,
-    },
+    pill: _toolPill(badge, item.toolCall.name),
     measurements: [
-      ..._at(item.timestamp),
       if (item.running)
-        Measurement.running(item.stat.endedAt)
+        Measurement.running(item.stat.endedAt, label: 'took')
       else
-        _elapsed(result),
-      ..._cost(item.stat),
+        _took(result?.elapsedMs),
       ?_exit(contribution),
+      ..._cost(item.stat),
+      _at(item.timestamp),
     ],
     content: [
       ?switch (result) {
@@ -203,14 +192,20 @@ ItemDetails _tool(ToolActivityTimelineItem item, ActivityBadge? badge) {
           modelText,
           label: 'Error',
           accent: DetailAccent.error,
+          form: TextForm.verbatim,
         ),
         ToolCallCanceled(:final modelText) => TextSection(
           modelText,
           label: 'Interrupted',
+          form: TextForm.verbatim,
         ),
         ToolCallSucceeded(:final modelText) => switch (record) {
           final StoredOutputSection stored => stored,
-          _ => TextSection(modelText, label: 'Output'),
+          _ => TextSection(
+            modelText,
+            label: 'Output',
+            form: TextForm.verbatim,
+          ),
         },
         null => null,
       },
@@ -232,15 +227,10 @@ ItemDetails _backgroundJob(
 ) {
   final settled = item.settled;
   return ItemDetails(
-    title: item.job.toolName,
+    title: _title(item.job.labelSpans),
     accent: badge?.accent ?? DetailAccent.running,
-    provenance: Provenance.tool,
-    glyph: badge?.glyph,
-    subtitle: settled == null ? 'Running in the background' : null,
-    measurements: [
-      ..._at(item.timestamp),
-      ?_exit(settled?.contribution),
-    ],
+    pill: _toolPill(badge, item.job.toolName),
+    measurements: [?_exit(settled?.contribution), _at(item.timestamp)],
     content: [
       if (settled == null)
         const TextSection('Still running.')
@@ -255,12 +245,10 @@ ItemDetails _backgroundJob(
 ItemDetails _jobReport(JobReportTimelineItem item, ActivityBadge? badge) {
   final report = item.report;
   return ItemDetails(
-    title: report.toolName,
+    title: _title(report.labelSpans),
     accent: badge?.accent ?? DetailAccent.normal,
-    provenance: Provenance.harness,
-    glyph: badge?.glyph,
-    subtitle: report.succeeded ? null : 'Failed',
-    measurements: [..._at(item.timestamp), ?_exit(report.contribution)],
+    pill: _toolPill(badge, report.toolName),
+    measurements: [?_exit(report.contribution), _at(item.timestamp)],
     content: [_report(report.body, succeeded: report.succeeded)],
     properties: [?_arguments(report.labelArguments)],
   );
@@ -273,6 +261,15 @@ TextSection _report(String body, {required bool succeeded}) => TextSection(
   label: 'Report',
   accent: succeeded ? DetailAccent.muted : DetailAccent.error,
 );
+
+/// A call's row label as one line of plain text.
+String _title(List<LabelSpan> spans) => spans.map((span) => span.text).join();
+
+/// The pill a call or job wears: its row's glyph and the tool's name.
+ToolPill? _toolPill(ActivityBadge? badge, String toolName) => switch (badge) {
+  ActivityBadge(:final glyph) => ToolPill(glyph: glyph, name: toolName),
+  null => null,
+};
 
 /// What the call was asked to do, flattened so a nested payload reads as a
 /// table rather than one key with an unreadable value.
@@ -314,11 +311,10 @@ String _leafText(Object? value) => switch (value) {
 ItemDetails _compaction(CompactionMarkerTimelineItem item) => ItemDetails(
   title: 'Compaction memory',
   accent: DetailAccent.emphasis,
-  provenance: Provenance.harness,
-  measurements: _at(item.timestamp),
+  measurements: [_at(item.timestamp)],
   properties: [
     FactsSection([
-      DetailFact('Folded', '${item.tokensBefore.withCommas} tok'),
+      DetailFact('folded', '${item.tokensBefore.withCommas} tok'),
     ]),
   ],
   content: [
@@ -337,14 +333,12 @@ ItemDetails _modelCard(ModelCardTimelineItem item) {
   return ItemDetails(
     title: card.displayName,
     accent: DetailAccent.emphasis,
-    provenance: Provenance.harness,
-    subtitle: 'Model',
-    measurements: _at(item.timestamp),
+    measurements: [_at(item.timestamp)],
     properties: [
       FactsSection([
-        DetailFact('Model', card.modelId),
-        DetailFact('Provider', card.provider),
-        DetailFact('Context', card.contextSize.withCommas),
+        DetailFact('model', card.modelId),
+        DetailFact('provider', card.provider),
+        DetailFact('context', card.contextSize.withCommas),
       ]),
     ],
   );
@@ -353,15 +347,9 @@ ItemDetails _modelCard(ModelCardTimelineItem item) {
 ItemDetails _notice(NoticeTimelineItem item) => ItemDetails(
   title: 'System',
   accent: DetailAccent.emphasis,
-  provenance: Provenance.harness,
-  measurements: _at(item.timestamp),
+  measurements: [_at(item.timestamp)],
   content: [TextSection(item.text)],
 );
-
-/// Timings belong on the measurement strip, not glued onto the value they
-/// describe. Empty until the call lands, and the slot is drawn either way.
-Measurement _elapsed(ToolCallResponse? result) =>
-    Measurement(value: result?.elapsedMs?.asDuration);
 
 /// How the process behind the call ended, when one was recorded.
 Measurement? _exit(Contribution? contribution) => switch (contribution) {
@@ -410,11 +398,3 @@ RecordSection _record(RecordContribution contribution, String callId) =>
           chars: chars,
         ),
     };
-
-/// What a call that changed a file did to it, or nothing for one that did
-/// not.
-String? _changeSummary(RecordSection? record) => switch (record) {
-  final CreatedFileSection created => createdSummary(created),
-  final DiffSection diff => diffSummary(diff),
-  _ => null,
-};

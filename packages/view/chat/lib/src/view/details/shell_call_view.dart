@@ -5,7 +5,6 @@ import 'package:bestie_chat_view/src/view/details/state/shell_call_state.dart';
 import 'package:bestie_chat_view/src/workspace/shell_pane.dart';
 import 'package:bestie_shell_use_case/bestie_shell_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
-import 'package:bestie_ui/legacy.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
@@ -56,10 +55,10 @@ class _ShellCallViewState extends State<ShellCallView> {
         builder: (context, state) => switch (state) {
           ShellCallEmpty() => component.fallback ?? const SizedBox.shrink(),
           ShellCallPending(:final bytes) => Container(
-            color: AppTheme.of(context).background,
+            color: AppTheme.of(context).surfaceBase,
             child: Text(
               'reading ${bytes.asByteSize} from disk',
-              style: TextStyle(color: AppTheme.of(context).muted),
+              style: TextStyle(color: AppTheme.of(context).textMuted),
             ),
           ),
           ShellCallAttached(:final surface, :final replay) => Column(
@@ -68,7 +67,7 @@ class _ShellCallViewState extends State<ShellCallView> {
                 Text(
                   'earlier output on disk · ${replay.totalChars.withCommas} '
                   'chars',
-                  style: TextStyle(color: AppTheme.of(context).muted),
+                  style: TextStyle(color: AppTheme.of(context).textMuted),
                 ),
               Expanded(
                 child: ShellPane(

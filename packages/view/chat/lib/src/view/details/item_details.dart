@@ -24,22 +24,6 @@ enum DetailAccent {
   emphasis,
 }
 
-/// Who a row's content came from.
-@model
-enum Provenance {
-  /// The user typed it.
-  you,
-
-  /// The model produced it.
-  model,
-
-  /// A tool the model called produced it.
-  tool,
-
-  /// The harness synthesized it — a job report, notice, model card, compaction.
-  harness,
-}
-
 /// The two faces of a selected item, each its own pinned tab in the workspace.
 @model
 enum DetailsTab {
@@ -50,51 +34,75 @@ enum DetailsTab {
   details,
 }
 
-/// How much of a row the details pane shows: the whole record, or only what
-/// the model received.
+/// How the details pane shows a row: rendered for reading, or raw for
+/// debugging.
 @model
 enum DetailsView {
   /// Everything kept with the row — output, records, links, a terminal.
-  full,
+  normal,
 
-  /// The literal text the model was given for the row, never reconstructed.
-  model,
+  /// The raw text behind the row, never reconstructed: what the model was
+  /// sent, or what it wrote before rendering.
+  debug,
 }
 
-/// One reading on the measurement strip. [value] is null until known, but the
-/// slot is still drawn as `— t/s` so a later number fills a hole, not shifts.
+/// One fact on the summary card. [value] is null until known, but the fact
+/// is still drawn as `— tok/s` so a later number fills a hole, not shifts.
 @model
 final class Measurement {
-  const Measurement({required this.value, this.unit = ''})
+  const Measurement({required this.value, this.unit = '', this.label})
     : runningSince = null;
 
-  /// A slot still counting: it reads how long since [runningSince].
-  const Measurement.running(DateTime this.runningSince)
+  /// A fact still counting: it reads how long since [runningSince].
+  const Measurement.running(DateTime this.runningSince, {this.label})
     : value = null,
       unit = '';
 
   final String? value;
   final String unit;
+
+  /// Drawn before the value, as in `took 2.4s`.
+  final String? label;
   final DateTime? runningSince;
 
-  /// What the strip draws for this slot as of [now].
+  /// What the card draws for this fact as of [now].
   String displayAt(DateTime now) {
     final since = runningSince;
     final shown = since != null
         ? now.difference(since).inMilliseconds.asDuration
         : (value ?? '—');
-    return unit.isEmpty ? shown : '$shown $unit';
+    return [?label, shown, if (unit.isNotEmpty) unit].join(' ');
   }
+}
+
+/// The solid pill that leads the summary card's title.
+@model
+sealed class SummaryPill {
+  const SummaryPill();
+}
+
+/// A tool call or job: its status [glyph] and the tool's [name].
+@model
+final class ToolPill extends SummaryPill {
+  const ToolPill({required this.glyph, required this.name});
+
+  final String glyph;
+  final String name;
+}
+
+/// Something the model is still writing.
+@model
+final class RunningPill extends SummaryPill {
+  const RunningPill();
 }
 
 /// One label/value pair in a facts table.
 @model
 final class DetailFact {
-  const DetailFact(this.label, this.value, {this.accent = DetailAccent.normal});
+  const DetailFact(this.label, this.value);
 
   final String label;
   final String value;
-  final DetailAccent accent;
 }
 
 /// A link out of the app.
@@ -121,7 +129,19 @@ final class FactsSection extends DetailSection {
   final List<DetailFact> facts;
 }
 
-/// A run of prose or markdown under an optional heading.
+/// How a text body is drawn.
+@model
+enum TextForm {
+  /// Markdown the model or the harness wrote to be read.
+  prose,
+
+  /// Text drawn exactly as it came: tool output, a message's source, what
+  /// the model was sent. Nothing says it is markdown, so it is never
+  /// rendered as such.
+  verbatim,
+}
+
+/// A run of text under an optional heading.
 @model
 final class TextSection extends DetailSection {
   const TextSection(
@@ -129,11 +149,13 @@ final class TextSection extends DetailSection {
     this.label,
     this.accent = DetailAccent.normal,
     this.streaming = false,
+    this.form = TextForm.prose,
   });
 
   final String text;
   final String? label;
   final DetailAccent accent;
+  final TextForm form;
 
   /// True while the text is still being appended to.
   final bool streaming;
@@ -212,36 +234,30 @@ final class ItemDetails {
   const ItemDetails({
     required this.title,
     required this.accent,
-    required this.provenance,
-    this.glyph,
-    this.subtitle,
+    this.pill,
     this.measurements = const [],
     this.properties = const [],
     this.content = const [],
+    this.raw,
     this.shellCallId,
   });
 
-  /// What this is — the tool, the sender, the kind of event.
+  /// What this is — the call, the sender, the kind of event.
   final String title;
 
-  /// How [title] reads, and the badge color.
+  /// How [title] and [pill] read.
   final DetailAccent accent;
 
-  /// Who this row's content came from — the badge above the title.
-  final Provenance provenance;
+  /// Leads the title, or null for items that carry no status.
+  final SummaryPill? pill;
 
-  /// Status badge, matching the glyph its row wears in the chat list.
-  final String? glyph;
-
-  /// A second line under the title, for a qualifier it has no room for.
-  final String? subtitle;
-
-  /// The one dim strip every item gets, in fixed slots — time, duration, size —
-  /// each drawn even before its number is known.
+  /// The facts under the title, most telling first, so the narrowest card
+  /// keeps the ones that matter.
   final List<Measurement> measurements;
 
-  /// True while a reading on the strip is still counting.
-  bool get live => measurements.any((m) => m.runningSince != null);
+  /// True while a fact is still counting.
+  bool get live =>
+      measurements.any((measurement) => measurement.runningSince != null);
 
   /// The inputs behind the row — arguments, stats, model facts. The `{}` tab.
   final List<DetailSection> properties;
@@ -253,15 +269,40 @@ final class ItemDetails {
   /// none to draw.
   final String? shellCallId;
 
-  /// The same row with [content] in place of its own and no shell over it.
-  ItemDetails withContent(List<DetailSection> content) => ItemDetails(
+  /// What the debug view draws in place of [content], or null when the row
+  /// reads the same either way.
+  final List<DetailSection>? raw;
+
+  /// Whether the debug view draws anything different.
+  bool get debuggable => raw != null;
+
+  /// The same row with [raw] as its debug form.
+  ItemDetails withRaw(List<DetailSection>? raw) =>
+      _copy(content: content, raw: raw, shellCallId: shellCallId);
+
+  /// What [view] draws of this row: its own content, or its raw text with no
+  /// shell over it.
+  ItemDetails seenIn(DetailsView view) => switch (raw) {
+    final raw? when view == DetailsView.debug => _copy(
+      content: raw,
+      raw: raw,
+      shellCallId: null,
+    ),
+    _ => this,
+  };
+
+  ItemDetails _copy({
+    required List<DetailSection> content,
+    required List<DetailSection>? raw,
+    required String? shellCallId,
+  }) => ItemDetails(
     title: title,
     accent: accent,
-    provenance: provenance,
-    glyph: glyph,
-    subtitle: subtitle,
+    pill: pill,
     measurements: measurements,
     properties: properties,
     content: content,
+    raw: raw,
+    shellCallId: shellCallId,
   );
 }

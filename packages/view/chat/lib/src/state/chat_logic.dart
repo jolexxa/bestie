@@ -44,7 +44,7 @@ sealed class ChatState extends StateLogic<ChatState> {
     on<SelectSubagentRow>(_onSelectSubagentRow);
     on<SubagentsChanged>(_onSubagentsChanged);
     on<SourceChanged>(_onSourceChanged);
-    on<ToggleModelView>(_onToggleModelView);
+    on<ToggleDebugView>(_onToggleDebugView);
     on<InitializeSandbox>(_onInitializeSandbox);
     on<WriteAccessRequestChanged>(_onWriteAccessRequestChanged);
     on<AnswerWriteAccess>(_onAnswerWriteAccess);
@@ -151,7 +151,7 @@ sealed class ChatState extends StateLogic<ChatState> {
 
   /// True while the details pane shows the model's own input rather than the
   /// whole record.
-  bool get modelView => useCase.modelView.value;
+  bool get debugView => useCase.debugView.value;
 
   bool get loading => false;
   String? get error => null;
@@ -306,8 +306,8 @@ sealed class ChatState extends StateLogic<ChatState> {
     return _switchViewTo(_zone.value.selectedSessionId);
   }
 
-  Transition _onToggleModelView(ToggleModelView _) {
-    useCase.toggleModelView();
+  Transition _onToggleDebugView(ToggleDebugView _) {
+    useCase.toggleDebugView();
     return toSelf();
   }
 
@@ -761,7 +761,7 @@ final class ChatLogic extends LogicBlock<ChatState> {
   StreamSubscription<List<SubagentSummary>>? _subagentsSub;
   StreamSubscription<int>? _activeJobsSub;
   StreamSubscription<void>? _backgroundJobsSub;
-  StreamSubscription<bool>? _modelViewSub;
+  StreamSubscription<bool>? _debugViewSub;
   StreamSubscription<SandboxReadiness>? _sandboxSub;
   StreamSubscription<WriteAccessRequest?>? _writeAccessSub;
   LogicBlockBinding<SelectionState>? _selectionBinding;
@@ -800,7 +800,7 @@ final class ChatLogic extends LogicBlock<ChatState> {
     _subagentsSub = useCase.subagentSummariesStream.listen(
       (roster) => input(SubagentsChanged(roster)),
     );
-    _modelViewSub = useCase.modelView.listen(
+    _debugViewSub = useCase.debugView.listen(
       (_) => input(const SourceChanged()),
     );
     final toolsUseCase = get<ToolsUseCase>();
@@ -835,8 +835,8 @@ final class ChatLogic extends LogicBlock<ChatState> {
     _activeJobsSub = null;
     unawaited(_backgroundJobsSub?.cancel());
     _backgroundJobsSub = null;
-    unawaited(_modelViewSub?.cancel());
-    _modelViewSub = null;
+    unawaited(_debugViewSub?.cancel());
+    _debugViewSub = null;
     _providerSub = null;
     _conversationSub = null;
     _replacementSub = null;

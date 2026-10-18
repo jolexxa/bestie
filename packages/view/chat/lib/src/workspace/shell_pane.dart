@@ -4,7 +4,6 @@ import 'package:bestie_chat_view/src/workspace/interactive_terminal_view.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_pane_cubit.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_pane_state.dart';
 import 'package:bestie_ui/bestie_ui.dart';
-import 'package:bestie_ui/legacy.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
@@ -73,7 +72,9 @@ class _ShellPaneState extends State<ShellPane> {
 
   /// The frame is the one border the chat keeps: it says where keystrokes go.
   /// Always drawn so focus never reflows the child; unfocused it paints in the
-  /// background color.
+  /// background color. A read-only terminal has no frame and is set in by
+  /// [insetPadding] instead, so its text lines up with the cell a frame
+  /// would leave.
   Component _framed(BuildContext context, Component child) {
     final appTheme = AppTheme.of(context);
     return MouseRegion(
@@ -84,13 +85,19 @@ class _ShellPaneState extends State<ShellPane> {
               decoration: BoxDecoration(
                 border: BoxBorder.all(
                   color: component.focused
-                      ? appTheme.primary
-                      : appTheme.background,
+                      ? appTheme.accent.text
+                      : appTheme.surfaceBase,
                 ),
               ),
               child: child,
             )
-          : Container(color: appTheme.background, child: child),
+          : Container(
+              color: appTheme.surfaceBase,
+              padding: EdgeInsets.symmetric(
+                horizontal: insetPadding.toDouble(),
+              ),
+              child: child,
+            ),
     );
   }
 
@@ -124,7 +131,7 @@ class _ShellPaneState extends State<ShellPane> {
         context,
         switch (state) {
           ShellPaneSpawning() => Center(
-            child: Text('Starting…', style: TextStyle(color: theme.muted)),
+            child: Text('Starting…', style: TextStyle(color: theme.textMuted)),
           ),
           final ShellPaneReady ready => _surface(context, ready),
         },

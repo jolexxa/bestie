@@ -1493,7 +1493,7 @@ void main() {
       ).thenAnswer((_) => const Stream.empty());
       when(() => useCase.reasoningMode).thenAnswer((_) => _seeded('auto'));
       when(() => useCase.addSystemMessage(any())).thenReturn(null);
-      when(() => useCase.modelView).thenAnswer((_) => _seeded(false));
+      when(() => useCase.debugView).thenAnswer((_) => _seeded(false));
       when(() => tools.activeJobs).thenAnswer((_) => _seeded(0));
       when(
         () => tools.backgroundJobs,
@@ -1563,10 +1563,10 @@ void main() {
       expect(repaints, isNotEmpty);
     });
 
-    test('reads the model view live and repaints when it flips', () async {
-      final modelView = _seeded(true);
+    test('reads the debug view live and repaints when it flips', () async {
+      final debugView = _seeded(true);
       when(() => provider.status).thenReturn(_unconfigured);
-      when(() => useCase.modelView).thenAnswer((_) => modelView);
+      when(() => useCase.debugView).thenAnswer((_) => debugView);
       final logic =
           ChatLogic(
               useCase: useCase,
@@ -1585,18 +1585,18 @@ void main() {
       final binding = logic.bind()..onOutput<StateUpdated>(repaints.add);
       addTearDown(binding.dispose);
 
-      expect(logic.value.modelView, isTrue);
+      expect(logic.value.debugView, isTrue);
 
-      modelView.add(false);
+      debugView.add(false);
       await pumpEventQueue();
 
-      expect(logic.value.modelView, isFalse);
+      expect(logic.value.debugView, isFalse);
       expect(repaints, isNotEmpty);
     });
 
     test('a toggle asks the use case and changes nothing itself', () {
       when(() => provider.status).thenReturn(_unconfigured);
-      when(() => useCase.toggleModelView()).thenReturn(null);
+      when(() => useCase.toggleDebugView()).thenReturn(null);
       final logic =
           ChatLogic(
               useCase: useCase,
@@ -1612,10 +1612,10 @@ void main() {
           ..dispose(),
       );
 
-      logic.input(const ToggleModelView());
+      logic.input(const ToggleDebugView());
 
-      verify(() => useCase.toggleModelView()).called(1);
-      expect(logic.value.modelView, isFalse);
+      verify(() => useCase.toggleDebugView()).called(1);
+      expect(logic.value.debugView, isFalse);
     });
 
     test('reads the think level live and repaints when it moves', () async {

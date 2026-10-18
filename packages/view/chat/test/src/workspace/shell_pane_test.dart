@@ -118,26 +118,28 @@ Component _pane(
   ),
 );
 
+/// Drags the left button along [row] from column [from] to column [to].
 Future<void> _drag(
   NoctermTester tester, {
-  required (int, int) from,
-  required (int, int) to,
+  required int row,
+  required int from,
+  required int to,
 }) async {
   await tester.sendMouseEvent(
-    MouseEvent(button: MouseButton.left, x: from.$1, y: from.$2, pressed: true),
+    MouseEvent(button: MouseButton.left, x: from, y: row, pressed: true),
   );
   await tester.sendMouseEvent(
     MouseEvent(
       button: MouseButton.left,
-      x: to.$1,
-      y: to.$2,
+      x: to,
+      y: row,
       pressed: true,
       isMotion: true,
       buttons: const {MouseButton.left},
     ),
   );
   await tester.sendMouseEvent(
-    MouseEvent(button: MouseButton.left, x: to.$1, y: to.$2, pressed: false),
+    MouseEvent(button: MouseButton.left, x: to, y: row, pressed: false),
   );
 }
 
@@ -164,6 +166,17 @@ void main() {
         expect(tester.terminalState, containsText('hi'));
         // The frame is always drawn, so focus never reflows the child.
         expect(tester.terminalState.getCellAt(0, 0)?.char, '┌');
+      }, size: const Size(12, 6));
+    });
+
+    test('read-only: sets its text in where a frame would', () async {
+      await testNocterm('read-only inset', (tester) async {
+        final session = _spawnedWith(_liveTerminal());
+        await settle();
+        await tester.pumpComponent(_themed(_pane(session, interactive: false)));
+
+        final top = tester.terminalState.getText().split('\n').first;
+        expect(top.indexOf('hi'), insetPadding);
       }, size: const Size(12, 6));
     });
 
@@ -316,7 +329,7 @@ void main() {
             _themed(_pane(session), platform: platform),
           );
 
-          await _drag(tester, from: (1, 1), to: (3, 1));
+          await _drag(tester, row: 1, from: 1, to: 3);
 
           verify(() => platform.copyToClipboard(any())).called(1);
           await session.dispose();
@@ -334,9 +347,7 @@ void main() {
           _themed(_pane(session, interactive: false), platform: platform),
         );
 
-        // A read-only pane draws no focus frame, so its content starts at the
-        // pane's own origin rather than one cell inside it.
-        await _drag(tester, from: (0, 0), to: (2, 0));
+        await _drag(tester, row: 0, from: 1, to: 3);
 
         verify(() => platform.copyToClipboard(any())).called(1);
         await session.dispose();

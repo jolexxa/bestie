@@ -174,8 +174,8 @@ final class SourceChanged extends ChatInput {
 
 /// Flip the details pane between the model's own input and the whole record.
 @model
-final class ToggleModelView extends ChatInput {
-  const ToggleModelView();
+final class ToggleDebugView extends ChatInput {
+  const ToggleDebugView();
 }
 
 /// The hosted provider's status changed.

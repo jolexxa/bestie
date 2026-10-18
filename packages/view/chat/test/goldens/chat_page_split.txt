@@ -1,11 +1,11 @@
     ♥ bestie                                                        ─►       Details   +   Tab                                            ⚙
 
       YOU                                                              │
-      hi there                                                         │  model Bestie
-                                                                       │  12:00 AM
+      hi there                                                         │  Bestie                                                  ○━ Dbg
+                                                                       │  at 12:00 AM                                             Ctrl+F
     ┃  BESTIE                                                          │
-    ┃ Hello! How can I help?                                           │  ─ Source ──────────────────────────────────────────────────────
-                                                                       │  Hello! How can I help?
+    ┃ Hello! How can I help?                                           │  Hello! How can I help?
+                                                                       │
                                                                        │
                                                                        │
                                                                        │

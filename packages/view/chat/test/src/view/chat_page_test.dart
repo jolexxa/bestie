@@ -7,6 +7,7 @@ import 'package:bestie_chat_view/src/state/chat_cubit.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/view/chat_page.dart';
 import 'package:bestie_chat_view/src/view/components/timeline_row.dart';
+import 'package:bestie_chat_view/src/view/details/summary_card.dart';
 import 'package:bestie_mascot_use_case/bestie_mascot_use_case.dart';
 import 'package:bestie_provider_use_case/bestie_provider_use_case.dart';
 import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
@@ -272,7 +273,7 @@ class _Page {
     ).thenAnswer((_) => const Stream.empty());
     when(() => chat.rewindRequests).thenAnswer((_) => const Stream.empty());
     when(() => chat.reasoningMode).thenAnswer((_) => _seeded('auto'));
-    when(() => chat.modelView).thenAnswer((_) => _seeded(false));
+    when(() => chat.debugView).thenAnswer((_) => _seeded(false));
     when(() => provider.status).thenReturn(
       turnActive ? _ready : const ProviderStatusUnconfigured(),
     );
@@ -490,15 +491,15 @@ void main() {
         await tester.pump();
         expect(screenText(tester).split('\n')[0], contains('Chat'));
         expect(screenText(tester), contains('hi there'));
-        expect(screenText(tester), isNot(contains('Source')));
+        expect(screenText(tester), isNot(contains(SummaryCard.debugKey)));
 
         await _key(tester, LogicalKey.tab);
-        expect(screenText(tester), contains('Source'));
+        expect(screenText(tester), contains(SummaryCard.debugKey));
         expect(screenText(tester), isNot(contains('hi there')));
 
         await _key(tester, LogicalKey.escape);
         expect(screenText(tester), contains('hi there'));
-        expect(screenText(tester), isNot(contains('Source')));
+        expect(screenText(tester), isNot(contains(SummaryCard.debugKey)));
         await tester.pumpComponent(const SizedBox());
       });
     });
@@ -834,6 +835,33 @@ void main() {
         expect(selected(), 0);
 
         await wheel(tester, MouseButton.wheelDown);
+        await _key(tester, LogicalKey.pageDown);
+        expect(selected(), 41);
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('steps between items while the inspector covers the chat', () async {
+      await page.dispose();
+      page = _Page(timeline: _longToolTurn());
+      await testNocterm('page inspector', size: _single, (tester) async {
+        await mountLongTurn(tester);
+        page.cubit.selectTimelineItem(1);
+        await _settle();
+        await tester.pump();
+        await _key(tester, LogicalKey.tab);
+
+        await _key(tester, LogicalKey.pageUp);
+        expect(selected(), 0);
+        await _key(tester, LogicalKey.pageUp);
+        expect(selected(), 0);
+        for (var step = 0; step < 3; step++) {
+          await _key(tester, LogicalKey.pageDown);
+        }
+        expect(selected(), 3);
+
+        page.cubit.selectTimelineItem(41);
+        await _settle();
         await _key(tester, LogicalKey.pageDown);
         expect(selected(), 41);
         await tester.pumpComponent(const SizedBox());

@@ -2,13 +2,12 @@ import 'dart:async';
 
 import 'package:bestie_chat_view/src/view/details/change_text.dart';
 import 'package:bestie_chat_view/src/view/details/detail_accent_theme.dart';
-import 'package:bestie_chat_view/src/view/details/detail_section_rule.dart';
 import 'package:bestie_chat_view/src/view/details/item_details.dart';
 import 'package:bestie_chat_view/src/view/details/item_details_mapping.dart';
 import 'package:bestie_chat_view/src/view/details/shell_call_view.dart';
+import 'package:bestie_chat_view/src/view/details/summary_card.dart';
 import 'package:bestie_chat_view/src/view/details/tool_record_view.dart';
 import 'package:bestie_ui/bestie_ui.dart';
-import 'package:bestie_ui/legacy.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:clock/clock.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
@@ -26,7 +25,8 @@ class MessageDetailsPane extends StatefulComponent {
     required this.selected,
     required this.agentId,
     this.tab = DetailsTab.details,
-    this.view = DetailsView.full,
+    this.view = DetailsView.normal,
+    this.onToggleDebug,
     super.key,
   });
 
@@ -42,6 +42,9 @@ class MessageDetailsPane extends StatefulComponent {
   /// How much of [selected] the Details face shows — the whole record, or
   /// only what the model received.
   final DetailsView view;
+
+  /// Flips [view] from the card's Dbg switch.
+  final VoidCallback? onToggleDebug;
 
   @override
   State<MessageDetailsPane> createState() => _MessageDetailsPaneState();
@@ -70,7 +73,8 @@ class _MessageDetailsPaneState extends State<MessageDetailsPane>
     _syncClock();
   }
 
-  ItemDetails? get _details => component.selected?.detailsFor(component.view);
+  ItemDetails? get _details =>
+      component.selected?.details.seenIn(component.view);
 
   void _syncClock() => syncRunningClock(running: _details?.live ?? false);
 
@@ -115,7 +119,13 @@ class _MessageDetailsPaneState extends State<MessageDetailsPane>
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _header(details, theme),
+                SummaryCard(
+                  details: details,
+                  debug: component.view == DetailsView.debug,
+                  now: clock.now(),
+                  onToggleDebug: component.onToggleDebug,
+                  showsDebugSwitch: component.tab == DetailsTab.details,
+                ),
                 Expanded(
                   child: switch (component.tab) {
                     DetailsTab.properties => _propertiesBody(details, theme),
@@ -132,70 +142,11 @@ class _MessageDetailsPaneState extends State<MessageDetailsPane>
       children: [
         Text(
           'Pick a message to read it here.',
-          style: TextStyle(color: theme.muted),
+          style: TextStyle(color: theme.textMuted),
         ),
       ],
     ),
   );
-
-  /// Badge, name, and the readings — the glance answer to "who is telling me
-  /// this, what is it, and how did it go", above whichever tab is shown.
-  Component _header(ItemDetails details, AppThemeData theme) {
-    final accent = details.accent.resolve(theme);
-    return Padding(
-      padding: const EdgeInsets.only(
-        left: detailRailInset,
-        top: 1,
-        bottom: 1,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          RichText(
-            text: TextSpan(
-              children: [
-                TextSpan(
-                  text: _provenanceLabel(details.provenance),
-                  style: TextStyle(
-                    color: _provenanceAccent(details.provenance).resolve(theme),
-                  ),
-                ),
-                const TextSpan(text: ' '),
-                if (details.glyph case final glyph?) ...[
-                  TextSpan(
-                    text: glyph,
-                    style: TextStyle(color: accent),
-                  ),
-                  const TextSpan(text: ' '),
-                ],
-                TextSpan(
-                  text: details.title,
-                  style: TextStyle(
-                    color: accent,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                if (details.subtitle case final subtitle?) ...[
-                  const TextSpan(text: ' '),
-                  TextSpan(
-                    text: subtitle,
-                    style: TextStyle(color: theme.muted),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          if (details.measurements.isNotEmpty)
-            Text(
-              [
-                for (final m in details.measurements) m.displayAt(clock.now()),
-              ].join('  '),
-              style: TextStyle(color: theme.muted),
-            ),
-        ],
-      ),
-    );
-  }
 
   /// The `{ }` tab: the inputs behind the row, drawn as scrolling fact tables.
   Component _propertiesBody(ItemDetails details, AppThemeData theme) {
@@ -246,23 +197,28 @@ class _MessageDetailsPaneState extends State<MessageDetailsPane>
     );
   }
 
-  /// Every section is a stack of full-width rows with a blank line under it.
+  /// A section: full-width rows set in from the pane edge and the
+  /// scrollbar, with a blank line under it.
   Component _block(List<Component> children) => Padding(
-    padding: const EdgeInsets.only(bottom: 1),
+    padding: EdgeInsets.only(
+      left: insetPadding.toDouble(),
+      right: insetPadding.toDouble(),
+      bottom: 1,
+    ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: children,
     ),
   );
 
-  /// Content set in from the rail its heading rule starts at.
-  Component _railed(Component child) => Padding(
-    padding: const EdgeInsets.only(left: detailRailInset),
-    child: child,
-  );
+  /// A section's run-in heading and the blank row under it.
+  List<Component> _heading(String label, AppThemeData theme) => [
+    Text(label, style: theme.heading(HeadingLevel.section)),
+    const SizedBox(height: 1),
+  ];
 
   Color _bodyColor(DetailAccent accent, AppThemeData theme) =>
-      accent == DetailAccent.normal ? theme.muted : accent.resolve(theme);
+      accent == DetailAccent.normal ? theme.textMuted : accent.resolve(theme);
 
   Component _section(
     DetailSection section,
@@ -271,73 +227,80 @@ class _MessageDetailsPaneState extends State<MessageDetailsPane>
     FactsSection(:final facts) => _block([
       DetailTable(
         rows: [
-          for (final fact in facts)
-            DetailRowData(
-              fact.label,
-              fact.value,
-              color: _bodyColor(fact.accent, theme),
-            ),
+          for (final fact in facts) DetailRowData(fact.label, fact.value),
         ],
       ),
     ]),
-    TextSection(:final text, :final label, :final accent, :final streaming) =>
+    TextSection(
+      :final text,
+      :final label,
+      :final accent,
+      :final streaming,
+      :final form,
+    ) =>
       _block([
-        if (label != null) DetailSectionRule(label),
-        _railed(
-          MarkdownView(
+        if (label != null) ..._heading(label, theme),
+        switch (form) {
+          TextForm.prose => MarkdownView(
             text,
             theme: MarkdownTheme(
               paragraphStyle: TextStyle(color: _bodyColor(accent, theme)),
             ),
             streaming: streaming,
           ),
-        ),
+          TextForm.verbatim => _well(
+            Text(text, style: TextStyle(color: _bodyColor(accent, theme))),
+            theme,
+          ),
+        },
       ]),
     LinksSection(:final links, :final label) => _block([
-      DetailSectionRule(label),
+      ..._heading(label, theme),
       for (final link in links)
-        _railed(
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  link.title == null ? link.url : '${link.title} (${link.url})',
-                  style: TextStyle(color: theme.muted),
-                ),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                link.title == null ? link.url : '${link.title} (${link.url})',
+                style: TextStyle(color: theme.textMuted),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
     ]),
     final CreatedFileSection created => _block([
-      DetailSectionRule(createdSummary(created)),
-      _railed(
+      ..._heading(createdSummary(created), theme),
+      _well(
         _record(
           created,
           (text) =>
               CodeView(text, language: inferLanguageFromPath(created.path)),
         ),
+        theme,
       ),
     ]),
     final DiffSection diff => _block([
-      DetailSectionRule(diffSummary(diff)),
-      _railed(_record(diff, DiffView.new)),
+      ..._heading(diffSummary(diff), theme),
+      _well(_record(diff, DiffView.new), theme),
     ]),
     final StoredOutputSection stored => _block([
-      DetailSectionRule(stored.summary.isEmpty ? 'Output' : stored.summary),
-      _railed(
+      ..._heading(
+        stored.summary.isEmpty ? 'Output' : stored.summary,
+        theme,
+      ),
+      _well(
         _record(
           stored,
-          (text) => MarkdownView(
-            text,
-            theme: MarkdownTheme(
-              paragraphStyle: TextStyle(color: theme.muted),
-            ),
-          ),
+          (text) => Text(text, style: TextStyle(color: theme.textMuted)),
         ),
+        theme,
       ),
     ]),
   };
+
+  /// Verbatim [child] set in the pane's well.
+  Component _well(Component child, AppThemeData theme) =>
+      Well(color: theme.surfaceInspectorWell, child: child);
 
   /// The record behind [section], read back and drawn through [render].
   Component _record(
@@ -350,17 +313,3 @@ class _MessageDetailsPaneState extends State<MessageDetailsPane>
     render: render,
   );
 }
-
-String _provenanceLabel(Provenance provenance) => switch (provenance) {
-  Provenance.you => 'you',
-  Provenance.model => 'model',
-  Provenance.tool => 'tool',
-  Provenance.harness => 'harness',
-};
-
-DetailAccent _provenanceAccent(Provenance provenance) => switch (provenance) {
-  Provenance.you => DetailAccent.success,
-  Provenance.model => DetailAccent.emphasis,
-  Provenance.tool => DetailAccent.running,
-  Provenance.harness => DetailAccent.muted,
-};

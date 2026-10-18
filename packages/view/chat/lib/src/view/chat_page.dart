@@ -153,6 +153,8 @@ class _ChatPageState extends State<ChatPage> {
           selected: state.selectedTimelineItem,
           agentId: state.viewedSessionId,
           tab: DetailsTab.properties,
+          view: state.debugView ? DetailsView.debug : DetailsView.normal,
+          onToggleDebug: _chatCubit.toggleDebugView,
         ),
       ),
     ),
@@ -164,7 +166,8 @@ class _ChatPageState extends State<ChatPage> {
         builder: (context, state) => MessageDetailsPane(
           selected: state.selectedTimelineItem,
           agentId: state.viewedSessionId,
-          view: state.modelView ? DetailsView.model : DetailsView.full,
+          view: state.debugView ? DetailsView.debug : DetailsView.normal,
+          onToggleDebug: _chatCubit.toggleDebugView,
         ),
       ),
     ),
@@ -235,7 +238,7 @@ class _ChatPageState extends State<ChatPage> {
 
   /// Tells the workspace which pinned tabs the current selection can show.
   void _syncPinnedTabs() {
-    final details = _chatCubit.state.selectedTimelineItem?.asItemDetails;
+    final details = _chatCubit.state.selectedTimelineItem?.details;
     final hasProperties = details?.properties.isNotEmpty ?? false;
     final hasContent = details?.content.isNotEmpty ?? false;
     _workspaceCubit.syncPinnedTabs([
@@ -301,6 +304,21 @@ class _ChatPageState extends State<ChatPage> {
     _scrollController.pageBy(_pageFraction, up: up);
   }
 
+  /// Selects the item before or after the selection, scrolling the chat to
+  /// it so it is in place once the inspector steps aside.
+  void _step(ChatState state, {required bool up}) {
+    final neighbor = state.effectiveSelectedIndex + (up ? -1 : 1);
+    if (neighbor < 0 || neighbor >= state.timelineItems.length) return;
+    _chatCubit.revealTimelineItem(neighbor);
+  }
+
+  /// Whether the inspector covers the chat: one view at a time, and a
+  /// pinned tab on screen.
+  bool _inspecting(ShellWorkspaceState workspace, {required bool split}) =>
+      !split &&
+      workspace.open &&
+      workspace.pinnedIds.contains(workspace.activeId);
+
   void _insertNewline() {
     final text = _textController.text;
     final selection = _textController.selection;
@@ -337,23 +355,29 @@ class _ChatPageState extends State<ChatPage> {
       index: 2,
       onActivate: _chatCubit.cancelRewind,
     ),
-    ..._pageActions(state),
+    ..._pageActions(state, inspecting: false),
   ];
 
-  List<KeyAction> _pageActions(ChatState state) => [
-    KeyAction(
-      label: 'Page',
-      key: LogicalKey.pageUp,
-      index: 2,
-      onActivate: () => _page(state, up: true),
-    ),
-    KeyAction(
-      label: 'Page',
-      key: LogicalKey.pageDown,
-      visible: false,
-      onActivate: () => _page(state, up: false),
-    ),
-  ];
+  /// PgUp/PgDn page the chat, or step between items while the inspector
+  /// covers it.
+  List<KeyAction> _pageActions(ChatState state, {required bool inspecting}) {
+    final move = inspecting ? _step : _page;
+    final label = inspecting ? 'Item' : 'Page';
+    return [
+      KeyAction(
+        label: label,
+        key: LogicalKey.pageUp,
+        index: 2,
+        onActivate: () => move(state, up: true),
+      ),
+      KeyAction(
+        label: label,
+        key: LogicalKey.pageDown,
+        visible: false,
+        onActivate: () => move(state, up: false),
+      ),
+    ];
+  }
 
   /// Steps the workspace: along its tabs beside the chat, along the views
   /// Chat → `{ }` → Details when only one fits.
@@ -431,7 +455,10 @@ class _ChatPageState extends State<ChatPage> {
         visible: false,
         onActivate: _insertNewline,
       ),
-      ..._pageActions(state),
+      ..._pageActions(
+        state,
+        inspecting: _inspecting(workspace, split: split),
+      ),
       // ── Workspace ─────────────────────────────────
       // The write-access prompt's Tab wins while it is up; a focused shell
       // pane takes its own keys before any of these.
@@ -515,12 +542,12 @@ class _ChatPageState extends State<ChatPage> {
         onActivate: _chatCubit.clear,
       ),
       KeyAction(
-        label: 'Full',
+        label: 'Dbg',
         key: LogicalKey.keyF,
         ctrl: true,
         visible: false,
         index: 3,
-        onActivate: _chatCubit.toggleModelView,
+        onActivate: _chatCubit.toggleDebugView,
       ),
       // ── Subagent column (zone pseudo-focus) ───────
       // Keys are consumed first by the zone's SelectableHandler; this entry

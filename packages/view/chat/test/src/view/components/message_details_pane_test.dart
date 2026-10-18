@@ -7,10 +7,11 @@ import 'package:bestie_chat_view/src/view/details/item_details.dart'
 import 'package:bestie_shell_use_case/bestie_shell_use_case.dart';
 import 'package:bestie_tools_use_case/bestie_tools_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:bestie_ui/testing.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:nocterm/nocterm.dart';
+import 'package:nocterm/nocterm.dart' hide isEmpty;
 import 'package:platform_repository/platform_repository.dart';
 import 'package:shell_repository/shell_repository.dart';
 import 'package:terminal_screen/terminal_screen.dart';
@@ -57,7 +58,10 @@ Component _themed(
     value: tools ?? _noRecords(),
     child: AppTheme(
       data: appThemeDefault,
-      child: TuiTheme(data: appThemeDefault.tui, child: child),
+      child: TuiTheme(
+        data: appThemeDefault.tui,
+        child: SizeClassProvider(child: child),
+      ),
     ),
   ),
 );
@@ -146,6 +150,7 @@ ReasoningStubTimelineItem _reasoning() => ReasoningStubTimelineItem(
 ToolActivityTimelineItem _tool({
   String name = 'calculator',
   bool isError = false,
+  String output = '4',
   Contribution? contribution,
   Map<String, Object?> arguments = const {'expression': '2+2'},
 }) => ToolActivityTimelineItem(
@@ -164,7 +169,7 @@ ToolActivityTimelineItem _tool({
       : ToolCallSucceeded(
           callId: 'tc1',
           toolName: 'calculator',
-          content: '4',
+          content: output,
           elapsedMs: 35,
           contribution: contribution,
         ),
@@ -203,10 +208,13 @@ MessageTimelineItem _answer({List<TranscriptParagraphBlock>? blocks}) =>
           ],
     );
 
+/// Tall enough for the summary card's facts row.
+const _regular = Size(80, 30);
+
 void main() {
   group('MessageDetailsPane', () {
     test('shows a reasoning stub in full with its stat line', () async {
-      await testNocterm('reasoning detail', (tester) async {
+      await testNocterm('reasoning detail', size: _regular, (tester) async {
         await tester.pumpComponent(
           _themed(
             MessageDetailsPane(agentId: 'primary', selected: _reasoning()),
@@ -215,12 +223,12 @@ void main() {
 
         expect(tester.terminalState, containsText('Reasoning'));
         expect(tester.terminalState, containsText('thinking hard'));
-        expect(tester.terminalState, containsText('1.2s  51 tok'));
+        expect(tester.terminalState, containsText('took 1.2s   51 tok'));
       });
     });
 
     test('sits on the inspector ground', () async {
-      await testNocterm('inspector ground', (tester) async {
+      await testNocterm('inspector ground', size: _regular, (tester) async {
         await tester.pumpComponent(
           _themed(
             MessageDetailsPane(agentId: 'primary', selected: _reasoning()),
@@ -237,17 +245,19 @@ void main() {
     });
 
     test('shows tool output in Details, arguments behind {}', () async {
-      await testNocterm('tool detail', (tester) async {
+      await testNocterm('tool detail', size: _regular, (tester) async {
         await tester.pumpComponent(
           _themed(MessageDetailsPane(agentId: 'primary', selected: _tool())),
         );
 
-        // Details is the default: the tool's name, cost, and output.
-        expect(tester.terminalState, containsText('calculator'));
+        // Details is the default: the tool's pill, its label, cost, and
+        // output.
+        expect(tester.terminalState, containsText('✓ calculator'));
+        expect(tester.terminalState, containsText('Calculated 2+2'));
         expect(tester.terminalState, containsText('Output'));
         expect(tester.terminalState, containsText('4'));
-        expect(tester.terminalState, containsText('35ms'));
-        expect(tester.terminalState, isNot(containsText('2+2')));
+        expect(tester.terminalState, containsText('took 35ms'));
+        expect(tester.terminalState, isNot(containsText('expression')));
 
         // The arguments live behind the {} tab, its own pinned pane.
         await tester.pumpComponent(
@@ -264,8 +274,163 @@ void main() {
       });
     });
 
+    test('heads each section with a heading and a blank row', () async {
+      await testNocterm('section heading', size: _regular, (tester) async {
+        await tester.pumpComponent(
+          _themed(MessageDetailsPane(agentId: 'primary', selected: _tool())),
+        );
+
+        final rows = screenText(tester).split('\n');
+        final heading = rows.indexWhere((row) => row.trim() == 'Output');
+        expect(rows[heading + 1].trim(), isEmpty);
+        expect(rows[heading + 3].trim(), '4');
+        expect(screenText(tester), isNot(contains('─')));
+        final style = tester.terminalState
+            .getCellAt(rows[heading].indexOf('Output'), heading)!
+            .style;
+        expect(style.color, appThemeDefault.textSecondary);
+        expect(style.fontWeight, FontWeight.bold);
+      });
+    });
+
+    test('draws tool output as it came, not as markdown', () async {
+      await testNocterm('verbatim output', size: _regular, (tester) async {
+        await tester.pumpComponent(
+          _themed(
+            MessageDetailsPane(
+              agentId: 'primary',
+              selected: _tool(output: '# Title\n**bold**'),
+            ),
+          ),
+        );
+
+        expect(tester.terminalState, containsText('# Title'));
+        expect(tester.terminalState, containsText('**bold**'));
+      });
+    });
+
+    test('sets verbatim text in a well and leaves prose on the pane', () async {
+      Object? backgroundOf(NoctermTester tester, String text) {
+        final rows = screenText(tester).split('\n');
+        final row = rows.indexWhere((line) => line.contains(text));
+        return tester.terminalState
+            .getCellAt(rows[row].indexOf(text), row)!
+            .style
+            .backgroundColor;
+      }
+
+      await testNocterm('well', size: _regular, (tester) async {
+        await tester.pumpComponent(
+          _themed(
+            MessageDetailsPane(
+              agentId: 'primary',
+              selected: _tool(output: 'raw out'),
+            ),
+          ),
+        );
+        expect(
+          backgroundOf(tester, 'raw out'),
+          appThemeDefault.surfaceInspectorWell,
+        );
+
+        await tester.pumpComponent(
+          _themed(MessageDetailsPane(agentId: 'primary', selected: _answer())),
+        );
+        expect(backgroundOf(tester, 'done'), appThemeDefault.surfaceInspector);
+      });
+    });
+
+    test('draws a stored body as it came, not as markdown', () async {
+      await testNocterm('stored verbatim', size: _regular, (tester) async {
+        await tester.pumpComponent(
+          _themed(
+            MessageDetailsPane(
+              agentId: 'primary',
+              selected: _tool(
+                contribution: const StoredOutputContribution(
+                  summary: '',
+                  lines: 1,
+                  chars: 7,
+                ),
+              ),
+            ),
+            tools: _records(const ToolRecordReady('# Title')),
+          ),
+        );
+        await tester.pump();
+
+        expect(tester.terminalState, containsText('# Title'));
+      });
+    });
+
+    test('shows a message as its raw source in debug', () async {
+      await testNocterm('message debug', size: _regular, (tester) async {
+        await tester.pumpComponent(
+          _themed(
+            MessageDetailsPane(
+              agentId: 'primary',
+              selected: _answer(
+                blocks: [
+                  _block(
+                    text: '**loud**',
+                    startedAfter: Duration.zero,
+                    endedAfter: Duration.zero,
+                    tokens: 1,
+                  ),
+                ],
+              ),
+              view: DetailsView.debug,
+            ),
+          ),
+        );
+
+        expect(tester.terminalState, containsText('**loud**'));
+      });
+    });
+
+    test('shows the Dbg switch on Details only', () async {
+      await testNocterm('switch per tab', size: _regular, (tester) async {
+        await tester.pumpComponent(
+          _themed(MessageDetailsPane(agentId: 'primary', selected: _tool())),
+        );
+        expect(tester.terminalState, containsText('Dbg'));
+
+        await tester.pumpComponent(
+          _themed(
+            MessageDetailsPane(
+              agentId: 'primary',
+              selected: _tool(),
+              tab: DetailsTab.properties,
+            ),
+          ),
+        );
+        expect(tester.terminalState, isNot(containsText('Dbg')));
+      });
+    });
+
+    test('flips debug from the card', () async {
+      await testNocterm('card switch', size: _regular, (tester) async {
+        var toggles = 0;
+        await tester.pumpComponent(
+          _themed(
+            MessageDetailsPane(
+              agentId: 'primary',
+              selected: _tool(),
+              onToggleDebug: () => toggles++,
+            ),
+          ),
+        );
+
+        final rows = screenText(tester).split('\n');
+        final row = rows.indexWhere((row) => row.contains('Dbg'));
+        await tester.tap(rows[row].indexOf('Dbg'), row);
+
+        expect(toggles, 1);
+      });
+    });
+
     test('shows how the command ended on the meta line', () async {
-      await testNocterm('tool exit detail', (tester) async {
+      await testNocterm('tool exit detail', size: _regular, (tester) async {
         await tester.pumpComponent(
           _themed(
             MessageDetailsPane(
@@ -297,7 +462,7 @@ void main() {
     });
 
     test('labels a failed tool result as an error', () async {
-      await testNocterm('tool error detail', (tester) async {
+      await testNocterm('tool error detail', size: _regular, (tester) async {
         await tester.pumpComponent(
           _themed(
             MessageDetailsPane(
@@ -312,9 +477,7 @@ void main() {
       });
     });
 
-    test('wraps the header when the pane is too narrow for it', () async {
-      // Provenance, glyph, name, and verdict are one sentence; squeezed, it
-      // should break onto the next line rather than run off the pane.
+    test('keeps the pill when the pane is too narrow for the title', () async {
       await testNocterm('narrow header', size: const Size(14, 12), (
         tester,
       ) async {
@@ -327,8 +490,8 @@ void main() {
           ),
         );
 
-        expect(tester.terminalState, containsText('calculator'));
-        expect(tester.terminalState, containsText('Failed'));
+        expect(tester.terminalState, containsText('✗ calculator'));
+        expect(tester.terminalState, isNot(containsText('Calculated')));
       });
     });
 
@@ -350,7 +513,9 @@ void main() {
         ),
       );
 
-      await testNocterm('tool interrupted detail', (tester) async {
+      await testNocterm('tool interrupted detail', size: _regular, (
+        tester,
+      ) async {
         await tester.pumpComponent(
           _themed(MessageDetailsPane(agentId: 'primary', selected: item)),
         );
@@ -379,7 +544,9 @@ void main() {
         ),
       );
 
-      await testNocterm('tool background detail', (tester) async {
+      await testNocterm('tool background detail', size: _regular, (
+        tester,
+      ) async {
         await tester.pumpComponent(
           _themed(MessageDetailsPane(agentId: 'primary', selected: item)),
         );
@@ -390,7 +557,9 @@ void main() {
     });
 
     test('shows a running job as still running', () async {
-      await testNocterm('background job detail', (tester) async {
+      await testNocterm('background job detail', size: _regular, (
+        tester,
+      ) async {
         await tester.pumpComponent(
           _themed(
             MessageDetailsPane(
@@ -409,14 +578,15 @@ void main() {
           ),
         );
 
-        expect(tester.terminalState, containsText('Running in the background'));
-        expect(tester.terminalState, containsText('bash'));
+        expect(tester.terminalState, containsText('● bash'));
         expect(tester.terminalState, containsText('Still running.'));
       });
     });
 
     test('shows a settled job as what its report said', () async {
-      await testNocterm('background job settled detail', (tester) async {
+      await testNocterm('background job settled detail', size: _regular, (
+        tester,
+      ) async {
         await tester.pumpComponent(
           _themed(
             MessageDetailsPane(
@@ -577,7 +747,9 @@ void main() {
     test('follows streaming text as it outgrows the pane', () async {
       final selection = _Selection(_thinking(2));
 
-      await testNocterm('details streaming follow', (tester) async {
+      await testNocterm('details streaming follow', (
+        tester,
+      ) async {
         await tester.pumpComponent(_paneOver(selection));
         expect(tester.terminalState, containsText('Reasoning'));
 
@@ -591,7 +763,9 @@ void main() {
     test('opens a streaming item at its tail', () async {
       final selection = _Selection(_answer());
 
-      await testNocterm('details streaming open', (tester) async {
+      await testNocterm('details streaming open', (
+        tester,
+      ) async {
         await tester.pumpComponent(_paneOver(selection));
         expect(tester.terminalState, containsText('Bestie'));
 
@@ -608,7 +782,9 @@ void main() {
     test('opens a newly selected item on its header', () async {
       final selection = _Selection(_answer(blocks: [_lines(30)]));
 
-      await testNocterm('details reselect resets', (tester) async {
+      await testNocterm('details reselect resets', (
+        tester,
+      ) async {
         await tester.pumpComponent(_paneOver(selection));
         for (var spin = 0; spin < 20; spin++) {
           await wheelDown(tester, over: 6);
@@ -623,7 +799,7 @@ void main() {
       }, size: const Size(40, 12));
     });
 
-    test('model view draws the model text instead of the terminal', () async {
+    test('debug view draws the model text instead of the terminal', () async {
       final session = _MockSurface();
       when(() => session.changes).thenAnswer((_) => const Stream.empty());
       when(() => session.screen).thenReturn(null);
@@ -633,13 +809,13 @@ void main() {
         () => shell.watchShell('tc1', agentId: 'primary'),
       ).thenAnswer((_) => Stream.value(ShellCallLive(session)));
 
-      await testNocterm('tool model view', (tester) async {
+      await testNocterm('tool debug view', size: _regular, (tester) async {
         await tester.pumpComponent(
           _themed(
             MessageDetailsPane(
               agentId: 'primary',
               selected: _tool(name: 'bash'),
-              view: DetailsView.model,
+              view: DetailsView.debug,
             ),
             shell: shell,
           ),
@@ -661,7 +837,7 @@ void main() {
         () => shell.watchShell('tc1', agentId: 'primary'),
       ).thenAnswer((_) => Stream.value(const ShellCallReading(bytes: 3 << 20)));
 
-      await testNocterm('reading replay', (tester) async {
+      await testNocterm('reading replay', size: _regular, (tester) async {
         await tester.pumpComponent(
           _themed(
             MessageDetailsPane(
@@ -699,7 +875,7 @@ void main() {
         ),
       );
 
-      await testNocterm('clipped replay', (tester) async {
+      await testNocterm('clipped replay', size: _regular, (tester) async {
         await tester.pumpComponent(
           _themed(
             MessageDetailsPane(
@@ -739,7 +915,7 @@ void main() {
             MessageDetailsPane(
               agentId: 'primary',
               selected: _answer(blocks: [_lines(30)]),
-              view: DetailsView.model,
+              view: DetailsView.debug,
             ),
           ),
         );
@@ -752,7 +928,7 @@ void main() {
     });
 
     test('leaves no shell heading on a call that holds none', () async {
-      await testNocterm('tool no shell', (tester) async {
+      await testNocterm('tool no shell', size: _regular, (tester) async {
         await tester.pumpComponent(
           _themed(MessageDetailsPane(agentId: 'primary', selected: _tool())),
         );
@@ -764,7 +940,9 @@ void main() {
     });
 
     test('shows a job report in full on selection', () async {
-      await testNocterm('subagent report detail', (tester) async {
+      await testNocterm('subagent report detail', size: _regular, (
+        tester,
+      ) async {
         await tester.pumpComponent(
           _themed(
             MessageDetailsPane(
@@ -791,7 +969,7 @@ void main() {
     });
 
     test('lists the sources a stored body credits', () async {
-      await testNocterm('tool sources', (tester) async {
+      await testNocterm('tool sources', size: _regular, (tester) async {
         const stored = StoredOutputContribution(
           summary: '1 topics',
           lines: 1,
@@ -816,7 +994,7 @@ void main() {
     });
 
     test('draws a changed file as a diff under its summary', () async {
-      await testNocterm('tool diff', (tester) async {
+      await testNocterm('tool diff', size: _regular, (tester) async {
         const change = DiffContribution(
           path: 'lib/a.dart',
           lines: 5,
@@ -849,7 +1027,7 @@ void main() {
     });
 
     test('draws a created file as code once it is read', () async {
-      await testNocterm('tool created file', (tester) async {
+      await testNocterm('tool created file', size: _regular, (tester) async {
         const created = CreatedFileContribution(
           path: 'lib/new.dart',
           lines: 3,
@@ -875,7 +1053,7 @@ void main() {
     });
 
     test('lets a stored body stand in for the output', () async {
-      await testNocterm('tool stored body', (tester) async {
+      await testNocterm('tool stored body', size: _regular, (tester) async {
         const stored = StoredOutputContribution(
           summary: '2 results',
           lines: 2,
@@ -900,7 +1078,7 @@ void main() {
     });
 
     test('says a record is being read before it draws it', () async {
-      await testNocterm('tool record reading', (tester) async {
+      await testNocterm('tool record reading', size: _regular, (tester) async {
         const created = CreatedFileContribution(
           path: 'lib/new.dart',
           lines: 3,
@@ -923,7 +1101,7 @@ void main() {
     });
 
     test('says so when a record is gone', () async {
-      await testNocterm('tool record gone', (tester) async {
+      await testNocterm('tool record gone', size: _regular, (tester) async {
         const created = CreatedFileContribution(
           path: 'lib/new.dart',
           lines: 3,
@@ -944,20 +1122,20 @@ void main() {
     });
 
     test('shows an answer message as sender plus telemetry', () async {
-      await testNocterm('answer detail', (tester) async {
+      await testNocterm('answer detail', size: _regular, (tester) async {
         await tester.pumpComponent(
           _themed(MessageDetailsPane(agentId: 'primary', selected: _answer())),
         );
 
         expect(tester.terminalState, containsText('Bestie'));
-        expect(tester.terminalState, containsText('800ms  20 tok'));
+        expect(tester.terminalState, containsText('took 800ms   20 tok'));
       });
     });
 
     test('sums a multi-block answer into one stat line', () async {
       // One message, several blocks: the reader wants what the answer cost,
       // not what each paragraph of it did.
-      await testNocterm('merged stats', (tester) async {
+      await testNocterm('merged stats', size: _regular, (tester) async {
         await tester.pumpComponent(
           _themed(
             MessageDetailsPane(
@@ -983,12 +1161,12 @@ void main() {
         );
 
         // Earliest start to latest end, whichever block each came from.
-        expect(tester.terminalState, containsText('3.0s  42 tok'));
+        expect(tester.terminalState, containsText('took 3.0s   42 tok'));
       });
     });
 
     test('shows the reasoning a compaction summary was drawn from', () async {
-      await testNocterm('compaction reasoning', (tester) async {
+      await testNocterm('compaction reasoning', size: _regular, (tester) async {
         await tester.pumpComponent(
           _themed(
             MessageDetailsPane(
@@ -1019,7 +1197,7 @@ void main() {
         copied.add(invocation.positionalArguments.single as String);
       });
 
-      await testNocterm('copy selection', (tester) async {
+      await testNocterm('copy selection', size: _regular, (tester) async {
         await tester.pumpComponent(
           RepositoryProvider<OSPlatformRepository>.value(
             value: platform,
@@ -1037,7 +1215,7 @@ void main() {
     });
 
     test('renders the placeholder when nothing is selected', () async {
-      await testNocterm('placeholder', (tester) async {
+      await testNocterm('placeholder', size: _regular, (tester) async {
         await tester.pumpComponent(
           _themed(const MessageDetailsPane(agentId: 'primary', selected: null)),
         );
@@ -1053,7 +1231,7 @@ void main() {
     });
 
     test('renders notice, model card, and compaction items', () async {
-      await testNocterm('non-message items', (tester) async {
+      await testNocterm('non-message items', size: _regular, (tester) async {
         await tester.pumpComponent(
           _themed(
             MessageDetailsPane(

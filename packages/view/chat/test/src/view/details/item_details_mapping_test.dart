@@ -33,7 +33,7 @@ List<String> _exitDisplays(ExitStatus status) => [
       message: 'ended',
       contribution: ExitContribution(status: status),
     ),
-  ).asItemDetails.measurements)
+  ).details.measurements)
     measurement.displayAt(_t0),
 ];
 
@@ -107,12 +107,12 @@ void main() {
     };
 
     for (final MapEntry(key: name, value: item) in items.entries) {
-      test('$name has a title and a meta line', () {
-        final details = item.asItemDetails;
+      test('$name has a title and ends its facts with the time', () {
+        final details = item.details;
         expect(details.title, isNotEmpty, reason: '$name needs a title');
         expect(
-          details.measurements.first.displayAt(_t0),
-          '2:30 PM',
+          details.measurements.last.displayAt(_t0),
+          'at 2:30 PM',
           reason: '$name needs a time',
         );
       });
@@ -123,14 +123,12 @@ void main() {
     final details = ToolCallDraftTimelineItem(
       id: 'd1',
       timestamp: _t0,
-    ).asItemDetails;
+    ).details;
 
-    test('reads as a running model row with nothing to show yet', () {
+    test('reads as a running row with nothing to show yet', () {
       expect(details.title, 'Tool call');
-      expect(details.subtitle, 'Still being written');
       expect(details.accent, DetailAccent.running);
-      expect(details.provenance, Provenance.model);
-      expect(details.glyph, '·');
+      expect(details.pill, isA<RunningPill>());
       expect(details.content, isEmpty);
       expect(details.properties, isEmpty);
     });
@@ -157,15 +155,14 @@ void main() {
       final settled = streaming(tokens: 51, took: const Duration(seconds: 2));
 
       expect(
-        live.asItemDetails.measurements.length,
-        settled.asItemDetails.measurements.length,
+        live.details.measurements.length,
+        settled.details.measurements.length,
       );
     });
 
     test('draws an empty slot rather than omitting it', () {
       final displays = [
-        for (final m in streaming().asItemDetails.measurements)
-          m.displayAt(_t0),
+        for (final m in streaming().details.measurements) m.displayAt(_t0),
       ];
       expect(displays, contains('— tok'));
       expect(displays, contains('— tok/s'));
@@ -176,7 +173,7 @@ void main() {
         for (final m in streaming(
           tokens: 100,
           took: const Duration(seconds: 2),
-        ).asItemDetails.measurements)
+        ).details.measurements)
           m.displayAt(_t0),
       ];
       expect(displays, contains('100 tok'));
@@ -206,7 +203,7 @@ void main() {
           role: Role.assistant,
           timestamp: _t0,
           blocks: lexed.blocks,
-        ).asItemDetails.measurements)
+        ).details.measurements)
           m.displayAt(_t0),
       ];
 
@@ -218,21 +215,21 @@ void main() {
     // A tool call in flight has no elapsed time yet either.
     test('holds a slot for a call that has not landed', () {
       expect(
-        _tool().asItemDetails.measurements.map((m) => m.displayAt(_t0)),
-        contains('—'),
+        _tool().details.measurements.map((m) => m.displayAt(_t0)),
+        contains('took —'),
       );
     });
 
     // The delta clock stops between chunks; a live slot keeps counting from
     // when the run began so the reading moves with the wall clock.
     test('counts up from when a live run began', () {
-      final details = streaming().asItemDetails;
+      final details = streaming().details;
       final later = _t0.add(const Duration(milliseconds: 2500));
 
       expect(details.live, isTrue);
       expect(
         details.measurements.map((m) => m.displayAt(later)),
-        contains('2.5s'),
+        contains('took 2.5s'),
       );
     });
 
@@ -240,13 +237,13 @@ void main() {
       final details = streaming(
         tokens: 100,
         took: const Duration(seconds: 2),
-      ).asItemDetails;
+      ).details;
       final muchLater = _t0.add(const Duration(minutes: 5));
 
       expect(details.live, isFalse);
       expect(
         details.measurements.map((m) => m.displayAt(muchLater)),
-        contains('2.0s'),
+        contains('took 2.0s'),
       );
     });
 
@@ -266,14 +263,14 @@ void main() {
             ),
           ),
         ],
-      ).asItemDetails;
+      ).details;
 
       expect(details.live, isTrue);
       expect(
         details.measurements.map(
           (m) => m.displayAt(_t0.add(const Duration(seconds: 4))),
         ),
-        contains('4.0s'),
+        contains('took 4.0s'),
       );
     });
   });
@@ -291,7 +288,7 @@ void main() {
           content: '4',
           contribution: ExitContribution(status: ExitedWithCode(0)),
         ),
-      ).asItemDetails;
+      ).details;
 
       expect(details.shellCallId, 'tc1');
       expect(details.content.single, isA<TextSection>());
@@ -301,7 +298,7 @@ void main() {
     // Only a shell has a terminal to show; any other tool mounting one would
     // be a terminal with nothing on it, over the text it does have.
     test('any other tool shows its text and no terminal', () {
-      final details = _tool(result: _succeeded('4')).asItemDetails;
+      final details = _tool(result: _succeeded('4')).details;
 
       expect(details.shellCallId, isNull);
       expect((details.content.first as TextSection).text, '4');
@@ -324,7 +321,7 @@ void main() {
           body: 'output',
           outstanding: 0,
         ),
-      ).asItemDetails;
+      ).details;
 
       // The shell is the whole of it: the report reads better as the terminal
       // that produced it, and stands in only when there is no terminal.
@@ -348,7 +345,7 @@ void main() {
           labelTemplate: r'Continuing in background: ${command}',
           labelArguments: {'command': 'sleep 30'},
         ),
-      ).asItemDetails;
+      ).details;
 
       expect(details.shellCallId, 'tc1');
       final facts = _sections<FactsSection>(details).single;
@@ -369,7 +366,7 @@ void main() {
           labelTemplate: r'Finished: ${command}',
           labelArguments: {'command': 'sleep 30'},
         ),
-      ).asItemDetails;
+      ).details;
 
       expect(details.content.first, isA<TextSection>());
       expect(
@@ -381,11 +378,11 @@ void main() {
 
   group('tool calls', () {
     test('are titled by the tool, not by whoever called it', () {
-      expect(_tool().asItemDetails.title, 'calculator');
+      expect(_tool().details.title, 'calculator');
     });
 
     test('lay arguments out as facts', () {
-      final facts = _sections<FactsSection>(_tool().asItemDetails).single;
+      final facts = _sections<FactsSection>(_tool().details).single;
       expect(facts.facts.single.label, 'expression');
       expect(facts.facts.single.value, '2+2');
     });
@@ -396,7 +393,7 @@ void main() {
           arguments: const {
             'edits': {'path': 'a.dart', 'line': 42},
           },
-        ).asItemDetails,
+        ).details,
       ).single;
       expect(facts.facts.map((f) => (f.label, f.value)), [
         ('edits.path', 'a.dart'),
@@ -410,7 +407,7 @@ void main() {
           arguments: const {
             'paths': ['a.dart', 'b.dart'],
           },
-        ).asItemDetails,
+        ).details,
       ).single;
       expect(facts.facts.map((f) => (f.label, f.value)), [
         ('paths[0]', 'a.dart'),
@@ -426,11 +423,11 @@ void main() {
           content: '4',
           elapsedMs: 35,
         ),
-      ).asItemDetails;
+      ).details;
 
       expect(
         details.measurements.map((m) => m.displayAt(_t0)),
-        contains('35ms'),
+        contains('took 35ms'),
       );
       expect(
         _sections<TextSection>(details).single.text,
@@ -440,7 +437,7 @@ void main() {
     });
 
     test('offer the shell keyed by the call', () {
-      expect(_tool(name: 'bash').asItemDetails.shellCallId, 'tc1');
+      expect(_tool(name: 'bash').details.shellCallId, 'tc1');
     });
 
     test('label a failure as an error', () {
@@ -450,11 +447,11 @@ void main() {
           toolName: 'calculator',
           message: 'boom',
         ),
-      ).asItemDetails;
+      ).details;
       final text = _sections<TextSection>(details).single;
       expect(text.label, 'Error');
       expect(text.accent, DetailAccent.error);
-      expect(details.subtitle, 'Failed');
+      expect(details.pill, _toolPill('✗', 'calculator'));
     });
 
     test('label an interruption as one', () {
@@ -464,8 +461,9 @@ void main() {
           toolName: 'calculator',
           message: 'stopped',
         ),
-      ).asItemDetails;
-      expect(details.subtitle, 'Interrupted');
+      ).details;
+      expect(details.pill, _toolPill('⚠', 'calculator'));
+      expect(_sections<TextSection>(details).single.label, 'Interrupted');
     });
 
     test('list the sources a stored body credits, in its order', () {
@@ -484,7 +482,7 @@ void main() {
             ],
           ),
         ),
-      ).asItemDetails;
+      ).details;
 
       final links = _sections<LinksSection>(details).single;
       expect(links.links.map((link) => link.url), [
@@ -508,7 +506,7 @@ void main() {
           content: 'Replaced 1 occurrence',
           contribution: _change('lib/a.dart'),
         ),
-      ).asItemDetails;
+      ).details;
 
       final diff = _sections<DiffSection>(details).single;
       expect(diff.path, 'lib/a.dart');
@@ -520,7 +518,6 @@ void main() {
         details.content.indexWhere((s) => s is DiffSection),
         greaterThan(details.content.indexWhere((s) => s is TextSection)),
       );
-      expect(details.subtitle, 'lib/a.dart  +1 −0');
     });
 
     test('show the created file by its measures after the live body', () {
@@ -535,7 +532,7 @@ void main() {
             chars: 4,
           ),
         ),
-      ).asItemDetails;
+      ).details;
 
       final created = _sections<CreatedFileSection>(details).single;
       expect(created.callId, 'tc1');
@@ -546,7 +543,6 @@ void main() {
         details.content.indexWhere((s) => s is CreatedFileSection),
         greaterThan(details.content.indexWhere((s) => s is TextSection)),
       );
-      expect(details.subtitle, 'lib/new.dart  +2');
     });
 
     test('let a stored body stand in for the output the model saw', () {
@@ -562,7 +558,7 @@ void main() {
             sources: [Source(url: 'https://cows.example')],
           ),
         ),
-      ).asItemDetails;
+      ).details;
 
       final stored = _sections<StoredOutputSection>(details).single;
       expect(stored.callId, 'tc1');
@@ -586,7 +582,7 @@ void main() {
             chars: 7,
           ),
         ),
-      ).asItemDetails;
+      ).details;
 
       expect(_sections<StoredOutputSection>(details), isEmpty);
       expect(_sections<TextSection>(details).single.label, 'Error');
@@ -612,7 +608,7 @@ void main() {
             toolName: 'calculator',
             content: '4',
           ),
-        ).asItemDetails.measurements)
+        ).details.measurements)
           measurement.displayAt(_t0),
       ];
 
@@ -624,14 +620,14 @@ void main() {
       final details = _tool(
         stat: BlockStat(startedAt: _t0, endedAt: written),
         running: true,
-      ).asItemDetails;
+      ).details;
 
       expect(
         details.measurements.map(
           (measurement) =>
               measurement.displayAt(written.add(const Duration(seconds: 3))),
         ),
-        contains('3.0s'),
+        contains('took 3.0s'),
       );
     });
 
@@ -643,7 +639,7 @@ void main() {
             endedAt: _t0.add(const Duration(milliseconds: 500)),
             tokenCount: 10,
           ),
-        ).asItemDetails.measurements)
+        ).details.measurements)
           measurement.displayAt(_t0),
       ];
 
@@ -659,27 +655,14 @@ void main() {
           message: 'boom',
           contribution: _change('lib/a.dart'),
         ),
-      ).asItemDetails;
+      ).details;
 
       expect(_sections<DiffSection>(details).single.path, 'lib/a.dart');
-      expect(details.subtitle, 'Failed');
-    });
-
-    test('carry no subtitle when nothing was changed', () {
-      final details = _tool(
-        result: const ToolCallSucceeded(
-          callId: 'tc1',
-          toolName: 'calculator',
-          content: '4',
-        ),
-      ).asItemDetails;
-
-      expect(_sections<DiffSection>(details), isEmpty);
-      expect(details.subtitle, isNull);
+      expect(details.accent, DetailAccent.error);
     });
 
     test('offer no links when nothing contributed one', () {
-      expect(_sections<LinksSection>(_tool().asItemDetails), isEmpty);
+      expect(_sections<LinksSection>(_tool().details), isEmpty);
     });
   });
 
@@ -692,7 +675,7 @@ void main() {
           timestamp: _t0,
           summary: 'note',
           tokensBefore: 1234,
-        ).asItemDetails,
+        ).details,
       ).single;
       expect(facts.facts.single.value, contains('1,234'));
     });
@@ -705,7 +688,7 @@ void main() {
           summary: 'note',
           summaryReasoning: 'why',
           tokensBefore: 1,
-        ).asItemDetails,
+        ).details,
       );
       expect(texts.map((t) => t.label), ['Reasoning', 'Summary']);
     });
@@ -717,7 +700,7 @@ void main() {
           id: 'n1',
           timestamp: _t0,
           text: 'welcome',
-        ).asItemDetails,
+        ).details,
       );
       expect(texts.single.text, 'welcome');
     });
@@ -734,9 +717,9 @@ void main() {
             contextSize: 4096,
             provider: 'OpenRouter',
           ),
-        ).asItemDetails,
+        ).details,
       ).single;
-      expect(facts.facts.map((f) => f.label), ['Model', 'Provider', 'Context']);
+      expect(facts.facts.map((f) => f.label), ['model', 'provider', 'context']);
     });
 
     test('a settled job shows how its process ended', () {
@@ -758,7 +741,7 @@ void main() {
             contribution: ExitContribution(status: ExitedWithCode(4)),
             outstanding: 0,
           ),
-        ).asItemDetails.measurements)
+        ).details.measurements)
           measurement.displayAt(_t0),
       ];
 
@@ -778,7 +761,7 @@ void main() {
             contribution: ExitContribution(status: KilledBySignal(9)),
             outstanding: 0,
           ),
-        ).asItemDetails.measurements)
+        ).details.measurements)
           measurement.displayAt(_t0),
       ];
 
@@ -795,10 +778,10 @@ void main() {
           callId: 'tc1',
           toolName: 'bash',
         ),
-      ).asItemDetails;
+      ).details;
 
       expect(details.title, 'bash');
-      expect(details.subtitle, 'Running in the background');
+      expect(details.pill, _toolPill('●', 'bash'));
       expect(details.shellCallId, 'tc1');
     });
 
@@ -827,7 +810,7 @@ void main() {
             ),
           ),
         ],
-      ).asItemDetails;
+      ).details;
 
       expect(details.title, 'You');
       expect(_sections<TextSection>(details).single.text, 'hello there');
@@ -837,12 +820,37 @@ void main() {
       );
       expect(
         details.measurements.map((m) => m.displayAt(_t0)),
-        contains('900ms'),
+        contains('took 900ms'),
       );
     });
   });
 
-  test('a message lists its thought before its source', () {
+  test('a message is titled and tinted by its sender', () {
+    final titles = {
+      Role.user: 'You',
+      Role.assistant: 'Bestie',
+      Role.system: 'System',
+      Role.tool: 'System',
+    };
+    final accents = {
+      Role.user: DetailAccent.success,
+      Role.assistant: DetailAccent.emphasis,
+      Role.system: DetailAccent.emphasis,
+      Role.tool: DetailAccent.emphasis,
+    };
+    for (final role in Role.values) {
+      final details = MessageTimelineItem(
+        id: 'm1',
+        role: role,
+        timestamp: _t0,
+        blocks: const [],
+      ).details;
+      expect(details.title, titles[role], reason: '$role');
+      expect(details.accent, accents[role], reason: '$role');
+    }
+  });
+
+  test('a message renders its thought, then its body', () {
     final details = MessageTimelineItem(
       id: 'm1',
       role: Role.assistant,
@@ -858,14 +866,18 @@ void main() {
         ),
         TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: 'so'),
       ],
-    ).asItemDetails;
+    ).details;
 
     final sections = _sections<TextSection>(details);
     expect(sections.map((section) => section.label), [
       'Thought for 1.2s',
-      'Source',
+      null,
     ]);
-    expect(sections.first.text, 'hmm');
+    expect(sections.map((section) => section.text), ['hmm', 'so']);
+    expect(sections.map((section) => section.form), [
+      TextForm.prose,
+      TextForm.prose,
+    ]);
   });
 
   group('badges agree with the chat list', () {
@@ -906,9 +918,9 @@ void main() {
         ),
       );
       final badge = ActivityBadge.fromTimelineItem(item);
-      final details = item.asItemDetails;
-      expect(details.glyph, badge?.glyph);
-      expect(details.accent, badge?.accent);
+      final details = item.details;
+      expect(details.pill, _toolPill(badge!.glyph, 'calculator'));
+      expect(details.accent, badge.accent);
     });
 
     test('a plain message carries no status badge', () {
@@ -921,88 +933,121 @@ void main() {
     });
   });
 
-  group('provenance says who is telling you', () {
-    MessageTimelineItem message(Role role) => MessageTimelineItem(
-      id: 'm1',
-      role: role,
-      timestamp: _t0,
-      blocks: const [],
-    );
-
-    test('a message wears its role', () {
-      expect(message(Role.user).asItemDetails.provenance, Provenance.you);
-      expect(
-        message(Role.assistant).asItemDetails.provenance,
-        Provenance.model,
-      );
-      expect(message(Role.tool).asItemDetails.provenance, Provenance.tool);
-      expect(
-        message(Role.system).asItemDetails.provenance,
-        Provenance.harness,
-      );
+  group('text reads in the form it came in', () {
+    test('tool output, errors and interruptions are verbatim', () {
+      for (final result in <ToolCallResponse>[
+        const ToolCallSucceeded(
+          callId: 'tc1',
+          toolName: 'calculator',
+          content: '# 4',
+        ),
+        const ToolCallFailed(
+          callId: 'tc1',
+          toolName: 'calculator',
+          message: 'boom',
+        ),
+        const ToolCallCanceled(
+          callId: 'tc1',
+          toolName: 'calculator',
+          message: 'stopped',
+        ),
+      ]) {
+        final text = _sections<TextSection>(
+          _tool(result: result).details,
+        ).single;
+        expect(text.form, TextForm.verbatim, reason: '$result');
+      }
     });
 
-    test('reasoning and tool activity come from the model and its tools', () {
-      expect(
-        ReasoningStubTimelineItem(
-          id: 'r1',
-          timestamp: _t0,
-          text: 'x',
-        ).asItemDetails.provenance,
-        Provenance.model,
+    test('what the model was sent is verbatim', () {
+      final item = _tool(
+        result: const ToolCallSucceeded(
+          callId: 'tc1',
+          toolName: 'calculator',
+          content: '# 4',
+        ),
       );
-      expect(_tool().asItemDetails.provenance, Provenance.tool);
+      final text = _sections<TextSection>(
+        item.details.seenIn(DetailsView.debug),
+      ).single;
+      expect(text.form, TextForm.verbatim);
+    });
+  });
+
+  group('the pill says what kind of row it is', () {
+    test('a running reasoning stub is running, a finished one is plain', () {
+      ReasoningStubTimelineItem reasoning({required bool running}) =>
+          ReasoningStubTimelineItem(
+            id: 'r1',
+            timestamp: _t0,
+            text: 'x',
+            running: running,
+          );
       expect(
-        BackgroundJobTimelineItem(
-          id: 'j1',
-          timestamp: _t0,
-          job: const JobRunningInBackground(
-            conversationId: 'conversation',
-            agentId: 'agent',
-            callId: 'tc1',
-            toolName: 'bash',
-          ),
-        ).asItemDetails.provenance,
-        Provenance.tool,
+        reasoning(running: true).details.pill,
+        isA<RunningPill>(),
       );
+      expect(reasoning(running: false).details.pill, isNull);
     });
 
-    test('reports, notices, and model cards come from the harness', () {
-      expect(
-        JobReportTimelineItem(
-          id: 's1',
+    test('a job report wears its outcome and its tool', () {
+      final details = JobReportTimelineItem(
+        id: 's1',
+        timestamp: _t0,
+        report: const DeliveredJobReport(
+          callId: 'c1',
+          toolName: 'Research',
+          succeeded: true,
+          body: 'findings',
+          outstanding: 0,
+        ),
+      ).details;
+      expect(details.pill, _toolPill('✓', 'Research'));
+      expect(details.title, 'Research');
+    });
+
+    test('messages, notices, model cards and compaction carry none', () {
+      final items = <TimelineItem>[
+        MessageTimelineItem(
+          id: 'm1',
+          role: Role.user,
           timestamp: _t0,
-          report: const DeliveredJobReport(
-            callId: 'c1',
-            toolName: 'Research',
-            succeeded: true,
-            body: 'findings',
-            outstanding: 0,
-          ),
-        ).asItemDetails.provenance,
-        Provenance.harness,
-      );
-      expect(
-        NoticeTimelineItem(
-          id: 'n1',
-          timestamp: _t0,
-          text: 'x',
-        ).asItemDetails.provenance,
-        Provenance.harness,
-      );
-      expect(
+          blocks: const [],
+        ),
+        NoticeTimelineItem(id: 'n1', timestamp: _t0, text: 'x'),
         CompactionMarkerTimelineItem(
           id: 'c1',
           timestamp: _t0,
           summary: 'note',
           tokensBefore: 1,
-        ).asItemDetails.provenance,
-        Provenance.harness,
+        ),
+      ];
+      for (final item in items) {
+        expect(item.details.pill, isNull, reason: '$item');
+      }
+    });
+
+    test("a tool call's title is its row label", () {
+      final item = ToolActivityTimelineItem(
+        id: 't1',
+        timestamp: _t0,
+        stat: BlockStat(startedAt: _t0, endedAt: _t0),
+        toolCall: const ToolCallDefault(
+          id: 'tc1',
+          name: 'calculator',
+          arguments: {'expression': '2+2'},
+        ),
+        labelTemplate: r'Calculated ${expression}',
       );
+      expect(item.details.title, 'Calculated 2+2');
+    });
+
+    test('a call without a label template is titled by its tool', () {
+      expect(_tool().details.title, 'calculator');
     });
   });
 
-  group('model view', () {
+  group('debug view', () {
     const report = DeliveredJobReport(
       callId: 'tc1',
       toolName: 'bash',
@@ -1013,7 +1058,7 @@ void main() {
     );
 
     List<TextSection> modelInputOf(TimelineItem item) => [
-      for (final section in item.detailsFor(DetailsView.model).content)
+      for (final section in item.details.seenIn(DetailsView.debug).content)
         if (section is TextSection) section,
     ];
 
@@ -1021,15 +1066,15 @@ void main() {
       final item = _tool(result: _succeeded('4'));
 
       expect(
-        item.detailsFor(DetailsView.full).content.map(_shapeOf),
-        item.asItemDetails.content.map(_shapeOf),
+        item.details.seenIn(DetailsView.normal).content.map(_shapeOf),
+        item.details.content.map(_shapeOf),
       );
     });
 
     test('keeps the spine and swaps only the content', () {
       final item = _tool(result: _succeeded('4'));
-      final full = item.asItemDetails;
-      final model = item.detailsFor(DetailsView.model);
+      final full = item.details;
+      final model = item.details.seenIn(DetailsView.debug);
 
       expect(model.title, full.title);
       expect(
@@ -1037,29 +1082,24 @@ void main() {
         full.measurements.map((measurement) => measurement.displayAt(_t0)),
       );
       expect(model.properties.map(_shapeOf), full.properties.map(_shapeOf));
-      expect(model.glyph, full.glyph);
+      expect(model.pill, _toolPill('✓', 'calculator'));
     });
 
-    for (final (name, result) in [
-      ('succeeded', _succeeded('4')),
-      (
-        'failed',
-        const ToolCallFailed(
-          callId: 'tc1',
-          toolName: 'calculator',
-          message: 'boom',
-          content: 'partial',
-        ),
+    final results = <String, ToolCallResponse>{
+      'succeeded': _succeeded('4'),
+      'failed': const ToolCallFailed(
+        callId: 'tc1',
+        toolName: 'calculator',
+        message: 'boom',
+        content: 'partial',
       ),
-      (
-        'canceled',
-        const ToolCallCanceled(
-          callId: 'tc1',
-          toolName: 'calculator',
-          message: 'stopped',
-        ),
+      'canceled': const ToolCallCanceled(
+        callId: 'tc1',
+        toolName: 'calculator',
+        message: 'stopped',
       ),
-    ]) {
+    };
+    for (final MapEntry(key: name, value: result) in results.entries) {
       test('a $name tool call shows exactly what the model received', () {
         final sections = modelInputOf(_tool(result: result));
 
@@ -1072,13 +1112,13 @@ void main() {
       final details = _tool(
         name: 'bash',
         result: _succeeded('4'),
-      ).detailsFor(DetailsView.model);
+      ).details.seenIn(DetailsView.debug);
 
       expect(details.shellCallId, isNull);
     });
 
     test('an unanswered tool call is empty, not absent', () {
-      expect(_tool().detailsFor(DetailsView.model).content, isEmpty);
+      expect(_tool().details.seenIn(DetailsView.debug).content, isEmpty);
     });
 
     test('a job report is the job tag the model was sent', () {
@@ -1117,7 +1157,7 @@ void main() {
           callId: 'tc1',
           toolName: 'bash',
         ),
-      ).detailsFor(DetailsView.model).content;
+      ).details.seenIn(DetailsView.debug).content;
 
       expect(content, isEmpty);
     });
@@ -1141,19 +1181,97 @@ void main() {
       },
     );
 
-    test('a message reads the same in both views', () {
+    test('a message is its raw thought and body', () {
       final item = MessageTimelineItem(
         id: 'm1',
         role: Role.assistant,
         timestamp: _t0,
         blocks: [
-          TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: 'hi'),
+          TranscriptReasoningBlock(id: TranscriptBlockId.v7(), text: '*hmm*'),
+          TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: '**hi**'),
         ],
       );
 
+      final sections = modelInputOf(item);
+
+      expect(sections.map((section) => section.text), ['*hmm*', '**hi**']);
+      expect(sections.map((section) => section.label), [
+        item.details.content.whereType<TextSection>().first.label,
+        null,
+      ]);
       expect(
-        item.detailsFor(DetailsView.model).content.map(_shapeOf),
-        item.detailsFor(DetailsView.full).content.map(_shapeOf),
+        sections.map((section) => section.form),
+        everyElement(TextForm.verbatim),
+      );
+    });
+
+    test('reasoning is its raw text, streaming while live', () {
+      final section = modelInputOf(
+        ReasoningStubTimelineItem(
+          id: 'r1',
+          timestamp: _t0,
+          text: '*hmm*',
+          running: true,
+        ),
+      ).single;
+
+      expect(section.text, '*hmm*');
+      expect(section.form, TextForm.verbatim);
+      expect(section.streaming, isTrue);
+    });
+
+    test('only rows with a raw form offer the debug view', () {
+      final debuggable = <TimelineItem>[
+        MessageTimelineItem(
+          id: 'm1',
+          role: Role.assistant,
+          timestamp: _t0,
+          blocks: const [],
+        ),
+        ReasoningStubTimelineItem(id: 'r1', timestamp: _t0, text: 'x'),
+        _tool(),
+        JobReportTimelineItem(id: 's1', timestamp: _t0, report: report),
+        CompactionMarkerTimelineItem(
+          id: 'c1',
+          timestamp: _t0,
+          summary: 'note',
+          tokensBefore: 1,
+        ),
+      ];
+      final plain = <TimelineItem>[
+        ToolCallDraftTimelineItem(id: 'd1', timestamp: _t0),
+        NoticeTimelineItem(id: 'n1', timestamp: _t0, text: 'x'),
+        ModelCardTimelineItem(
+          id: 'mc1',
+          timestamp: _t0,
+          card: const ModelSnapshot.remote(
+            modelId: 'org/model',
+            displayName: 'Model',
+            contextSize: 4096,
+            provider: 'OpenRouter',
+          ),
+        ),
+      ];
+      for (final view in DetailsView.values) {
+        for (final item in debuggable) {
+          expect(item.details.seenIn(view).debuggable, isTrue, reason: '$item');
+        }
+        for (final item in plain) {
+          expect(
+            item.details.seenIn(view).debuggable,
+            isFalse,
+            reason: '$item',
+          );
+        }
+      }
+    });
+
+    test('a row with no raw form reads the same in both views', () {
+      final item = NoticeTimelineItem(id: 'n1', timestamp: _t0, text: 'x');
+
+      expect(
+        item.details.seenIn(DetailsView.debug).content.map(_shapeOf),
+        item.details.content.map(_shapeOf),
       );
     });
   });
@@ -1174,3 +1292,7 @@ ToolCallSucceeded _succeeded(String content) => ToolCallSucceeded(
   content: content,
   elapsedMs: 35,
 );
+
+Matcher _toolPill(String glyph, String name) => isA<ToolPill>()
+    .having((pill) => pill.glyph, 'glyph', glyph)
+    .having((pill) => pill.name, 'name', name);

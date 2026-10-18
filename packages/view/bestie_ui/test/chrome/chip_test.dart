@@ -28,6 +28,24 @@ void main() {
       });
     });
 
+    test('lights up in its role', () async {
+      await testNocterm('role chip', size: referenceXs, (tester) async {
+        await tester.pumpComponent(
+          chromed(
+            const Row(
+              children: [
+                Chip(label: 'Dbg', active: true, role: ThemeRole.warning),
+              ],
+            ),
+          ),
+        );
+
+        final cell = tester.terminalState.getCellAt(1, 0)!.style;
+        expect(cell.color, appThemeDefault.warning.onSolid);
+        expect(cell.backgroundColor, appThemeDefault.warning.solid);
+      });
+    });
+
     test('sits on the chip surface when inactive and lifts on hover', () async {
       await testNocterm('inactive chip', size: referenceXs, (tester) async {
         await tester.pumpComponent(
@@ -76,6 +94,38 @@ void main() {
         );
         await tester.tap(5, 0);
         expect(closed, 1);
+      });
+    });
+
+    test('draws inert and ignores taps when disabled', () async {
+      await testNocterm('disabled chip', size: referenceXs, (tester) async {
+        var taps = 0;
+        await tester.pumpComponent(
+          chromed(
+            Row(
+              children: [
+                Chip(
+                  label: 'Dbg',
+                  active: true,
+                  role: ThemeRole.warning,
+                  enabled: false,
+                  onTap: () => taps++,
+                ),
+              ],
+            ),
+          ),
+        );
+
+        TextStyle cell() => tester.terminalState.getCellAt(1, 0)!.style;
+        expect(cell().color, appThemeDefault.textDisabled);
+        expect(cell().backgroundColor, appThemeDefault.surfaceChip);
+        expect(cell().fontWeight, FontWeight.normal);
+
+        await tester.hover(1, 0);
+        expect(cell().backgroundColor, appThemeDefault.surfaceChip);
+
+        await tester.tap(1, 0);
+        expect(taps, 0);
       });
     });
   });
