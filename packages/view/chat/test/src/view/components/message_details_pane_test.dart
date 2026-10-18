@@ -219,6 +219,23 @@ void main() {
       });
     });
 
+    test('sits on the inspector ground', () async {
+      await testNocterm('inspector ground', (tester) async {
+        await tester.pumpComponent(
+          _themed(
+            MessageDetailsPane(agentId: 'primary', selected: _reasoning()),
+          ),
+        );
+
+        final size = tester.terminalState.size;
+        final corner = tester.terminalState.getCellAt(
+          size.width.toInt() - 3,
+          size.height.toInt() - 1,
+        )!;
+        expect(corner.style.backgroundColor, appThemeDefault.surfaceInspector);
+      });
+    });
+
     test('shows tool output in Details, arguments behind {}', () async {
       await testNocterm('tool detail', (tester) async {
         await tester.pumpComponent(
@@ -1027,6 +1044,10 @@ void main() {
         expect(
           tester.terminalState,
           containsText('Pick a message to read it here.'),
+        );
+        expect(
+          tester.terminalState.getCellAt(0, 0)!.style.backgroundColor,
+          appThemeDefault.surfaceInspector,
         );
       });
     });

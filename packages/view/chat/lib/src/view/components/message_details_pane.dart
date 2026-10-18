@@ -108,18 +108,22 @@ class _MessageDetailsPaneState extends State<MessageDetailsPane>
   Component build(BuildContext context) {
     final theme = AppTheme.of(context);
     final details = _details;
-    if (details == null) return _nothingSelected(theme);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _header(details, theme),
-        Expanded(
-          child: switch (component.tab) {
-            DetailsTab.properties => _propertiesBody(details, theme),
-            DetailsTab.details => _detailsBody(details, theme),
-          },
-        ),
-      ],
+    return Container(
+      color: theme.surfaceInspector,
+      child: details == null
+          ? _nothingSelected(theme)
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _header(details, theme),
+                Expanded(
+                  child: switch (component.tab) {
+                    DetailsTab.properties => _propertiesBody(details, theme),
+                    DetailsTab.details => _detailsBody(details, theme),
+                  },
+                ),
+              ],
+            ),
     );
   }
 
@@ -200,6 +204,7 @@ class _MessageDetailsPaneState extends State<MessageDetailsPane>
     ];
     return ScrollableListShell(
       controller: _controller,
+      background: theme.surfaceInspector,
       itemCount: rows.length,
       cacheExtent: 20,
       enableSelection: true,
@@ -231,6 +236,7 @@ class _MessageDetailsPaneState extends State<MessageDetailsPane>
     final rows = [for (final section in sections) _section(section, theme)];
     return ScrollableListShell(
       controller: _controller,
+      background: theme.surfaceInspector,
       itemCount: rows.length,
       cacheExtent: 20,
       enableSelection: true,

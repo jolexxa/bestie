@@ -168,6 +168,21 @@ void main() {
     });
   });
 
+  test('sits on a raised tray and lifts the hovered row', () async {
+    await testNocterm('zone tray', size: _size, (tester) async {
+      await pumpBar(tester);
+
+      Color? background() =>
+          tester.terminalState.getCellAt(20, 2)!.style.backgroundColor;
+      expect(background(), appThemeDefault.surfaceRaised);
+
+      await tester.hover(20, 2);
+      expect(background(), appThemeDefault.surfaceRaisedHover);
+
+      await tester.pumpComponent(const SizedBox());
+    });
+  });
+
   test('a click on a row views that agent', () async {
     await testNocterm('zone click', size: _size, (tester) async {
       await pumpBar(tester);

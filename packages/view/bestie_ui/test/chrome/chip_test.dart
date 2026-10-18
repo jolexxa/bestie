@@ -41,7 +41,7 @@ void main() {
         expect(background(), appThemeDefault.surfaceChip);
 
         await tester.hover(2, 0);
-        expect(background(), appThemeDefault.surfaceHover);
+        expect(background(), appThemeDefault.surfaceChipHover);
       });
     });
 

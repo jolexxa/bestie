@@ -86,7 +86,11 @@ class _SubagentZoneBarState extends State<SubagentZoneBar> {
     return SelectableHandler(
       selected: state.zoneActive,
       onKey: (event) => _handleKey(event, cubit),
-      child: SizedBox(height: visibleRows.toDouble(), child: body),
+      child: Container(
+        height: visibleRows.toDouble(),
+        color: theme.surfaceRaised,
+        child: body,
+      ),
     );
   }
 
@@ -161,9 +165,9 @@ class _SubagentZoneBarState extends State<SubagentZoneBar> {
       onTap: () => cubit.selectSubagentRow(index),
       builder: (context, {required hovered}) {
         final background = highlighted
-            ? theme.surfaceAccent
+            ? theme.surfaceSelected
             : hovered
-            ? theme.hover
+            ? theme.surfaceRaisedHover
             : null;
         return Container(
           color: background,

@@ -30,6 +30,8 @@ Future<void> _drag(
 Future<List<String>> _pumpShell(
   NoctermTester tester, {
   bool showRailWhenEmpty = true,
+  Color? background,
+  bool enableSelection = true,
 }) async {
   final completed = <String>[];
   final controller = ScrollController();
@@ -41,9 +43,10 @@ Future<List<String>> _pumpShell(
         data: appThemeDefault,
         child: ScrollableShell(
           controller: controller,
-          enableSelection: true,
+          enableSelection: enableSelection,
           onSelectionCompleted: completed.add,
           showRailWhenEmpty: showRailWhenEmpty,
+          background: background,
           child: SingleChildScrollView(
             controller: controller,
             child: const Text('hello world'),
@@ -117,6 +120,41 @@ void main() {
     await testNocterm('shell no rail', size: const Size(20, 3), (tester) async {
       await _pumpShell(tester, showRailWhenEmpty: false);
       expect(tester.terminalState.getCellAt(19, 0)?.char, isNot(railGlyph));
+    });
+  });
+
+  test('scrolls on the ground it is given', () async {
+    await testNocterm('shell ground', size: const Size(20, 3), (tester) async {
+      const ground = Color.fromRGB(1, 2, 3);
+      await _pumpShell(tester, background: ground);
+
+      expect(
+        tester.terminalState.getCellAt(0, 2)!.style.backgroundColor,
+        ground,
+      );
+    });
+  });
+
+  test('scrolls on the app background by default', () async {
+    await testNocterm('shell default', size: const Size(20, 3), (tester) async {
+      await _pumpShell(tester);
+
+      expect(
+        tester.terminalState.getCellAt(0, 2)!.style.backgroundColor,
+        appThemeDefault.background,
+      );
+
+      await tester.pumpComponent(const SizedBox());
+    });
+  });
+
+  test('shows its child unselectable when selection is off', () async {
+    await testNocterm('shell plain', size: const Size(20, 3), (tester) async {
+      final completed = await _pumpShell(tester, enableSelection: false);
+      await _drag(tester, fromX: 0, toX: 5);
+
+      expect(tester.terminalState, containsText('hello world'));
+      expect(completed, isEmpty);
     });
   });
 }

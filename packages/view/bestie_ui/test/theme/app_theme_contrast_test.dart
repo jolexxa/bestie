@@ -34,11 +34,25 @@ void main() {
         }
       });
 
-      test('the three pane surfaces are told apart', () {
-        expect(
-          {theme.surfaceSunken, theme.surfaceBase, theme.surfaceRaised},
-          hasLength(3),
-        );
+      test('body text reads on the card and in the inspector', () {
+        for (final ground in [theme.surfaceCard, theme.surfaceInspector]) {
+          expect(theme.text.apcaOn(ground), greaterThanOrEqualTo(85));
+          for (final role in theme.roles) {
+            expect(role.text.apcaOn(ground), greaterThanOrEqualTo(60));
+          }
+        }
+      });
+
+      test('surfaces that touch stay told apart', () {
+        for (final pair in theme.touchingSurfaces) {
+          final lightness = (pair.top.oklab.l - pair.under.oklab.l).abs() * 100;
+          final distance = pair.top.oklab.distanceTo(pair.under.oklab);
+          expect(
+            lightness >= 2 || distance >= 0.03,
+            isTrue,
+            reason: '${pair.where}: ${lightness.toStringAsFixed(1)} L apart',
+          );
+        }
       });
     });
   }
@@ -62,4 +76,40 @@ extension on AppThemeData {
     danger,
     special,
   ];
+
+  List<_Touching> get touchingSurfaces => [
+    _Touching(surfaceHover, surfaceBase, 'a hovered chat row'),
+    _Touching(surfaceSunken, surfaceBase, 'a selected multi-line message'),
+    _Touching(surfaceSelected, surfaceBase, 'a selected row'),
+    _Touching(surfaceSelected, surfaceHover, 'selected beside hovered'),
+    _Touching(surfaceRaised, surfaceBase, 'a tray beside the chat'),
+    _Touching(surfaceRaisedHover, surfaceRaised, 'a hovered tray row'),
+    _Touching(surfaceSelected, surfaceRaised, 'a selection in a tray'),
+    _Touching(
+      surfaceSelected,
+      surfaceRaisedHover,
+      'selected beside hovered in a tray',
+    ),
+    _Touching(surfaceInspector, surfaceBase, 'the inspector beside the chat'),
+    _Touching(surfaceCard, surfaceInspector, 'the card in the inspector'),
+    _Touching(
+      surfaceInspectorWell,
+      surfaceInspector,
+      'a well in the inspector',
+    ),
+    _Touching(surfaceChip, surfaceBase, 'a chip on the chat'),
+    _Touching(surfaceChip, surfaceChrome, 'a chip on chrome'),
+    _Touching(surfaceChipHover, surfaceChip, 'a hovered chip'),
+    _Touching(surfaceChrome, surfaceBase, 'the status bar'),
+    _Touching(surfaceOverlay, surfaceBase, 'a banner'),
+  ];
+}
+
+/// Two surfaces that meet on screen.
+class _Touching {
+  const _Touching(this.top, this.under, this.where);
+
+  final Color top;
+  final Color under;
+  final String where;
 }

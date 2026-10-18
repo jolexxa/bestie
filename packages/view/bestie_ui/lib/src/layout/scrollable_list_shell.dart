@@ -10,6 +10,7 @@ class ScrollableListShell extends StatelessComponent {
     required this.itemCount,
     required this.itemBuilder,
     this.cacheExtent = 0,
+    this.background,
     this.trackColor,
     this.thumbColor,
     this.enableSelection = false,
@@ -22,6 +23,10 @@ class ScrollableListShell extends StatelessComponent {
   final int itemCount;
   final Component Function(BuildContext, int) itemBuilder;
   final int cacheExtent;
+
+  /// The ground the list scrolls on; the app background when null.
+  final Color? background;
+
   final Color? trackColor;
   final Color? thumbColor;
   final bool enableSelection;
@@ -31,6 +36,7 @@ class ScrollableListShell extends StatelessComponent {
   @override
   Component build(BuildContext context) => ScrollableShell(
     controller: controller,
+    background: background,
     trackColor: trackColor,
     thumbColor: thumbColor,
     enableSelection: enableSelection,

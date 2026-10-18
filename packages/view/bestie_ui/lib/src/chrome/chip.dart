@@ -39,7 +39,7 @@ class Chip extends StatelessComponent {
     return Hoverable(
       onTap: onTap,
       builder: (context, {required hovered}) {
-        final background = hovered && !active ? theme.surfaceHover : fill;
+        final background = hovered && !active ? theme.surfaceChipHover : fill;
         return Container(
           color: background,
           child: Row(

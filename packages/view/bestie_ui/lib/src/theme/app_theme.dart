@@ -1,9 +1,16 @@
+import 'dart:math' as math;
+
 import 'package:bestie_ui/src/theme/ambient_effect.dart';
+import 'package:bestie_ui/src/theme/contrast.dart';
+import 'package:bestie_ui/src/theme/oklab.dart';
 import 'package:bestie_ui/src/theme/role_colors.dart';
+import 'package:bestie_ui/src/theme/theme_recipe.dart';
+import 'package:bestie_ui/src/theme/theme_seed.dart';
 import 'package:intentions/intentions.dart';
 import 'package:markdown_highlighted/markdown_highlighted.dart';
 import 'package:nocterm/nocterm.dart';
 
+part 'app_theme_derive.dart';
 part 'app_theme_math.dart';
 part 'app_theme_syntax.dart';
 part 'app_theme_type.dart';
@@ -28,6 +35,11 @@ class AppThemeData {
     required this.surfaceSelected,
     required this.surfaceChrome,
     required this.surfaceChip,
+    required this.surfaceChipHover,
+    required this.surfaceRaisedHover,
+    required this.surfaceInspector,
+    required this.surfaceInspectorWell,
+    required this.surfaceCard,
     required this.borderSubtle,
     required this.border,
     required this.borderStrong,
@@ -45,6 +57,49 @@ class AppThemeData {
     required this.special,
   });
 
+  /// The theme [recipe] builds from [seed].
+  factory AppThemeData.derive(
+    ThemeSeed seed, {
+    ThemeRecipe recipe = ThemeRecipe.house,
+  }) {
+    final derived = _Derivation(seed, recipe);
+    final surfaces = derived.surfaces;
+    final rungs = derived.mode.ink;
+    return AppThemeData(
+      name: seed.name,
+      brightness: derived.brightness,
+      ambient: seed.ambient,
+      surfaceSunken: surfaces[SurfaceName.sunken]!,
+      surfaceBase: derived.ground,
+      surfaceRaised: surfaces[SurfaceName.raised]!,
+      surfaceOverlay: surfaces[SurfaceName.overlay]!,
+      surfaceHover: surfaces[SurfaceName.hover]!,
+      surfaceSelected: surfaces[SurfaceName.selected]!,
+      surfaceChrome: surfaces[SurfaceName.chrome]!,
+      surfaceChip: surfaces[SurfaceName.chip]!,
+      surfaceChipHover: surfaces[SurfaceName.chipHover]!,
+      surfaceRaisedHover: surfaces[SurfaceName.raisedHover]!,
+      surfaceInspector: surfaces[SurfaceName.inspector]!,
+      surfaceInspectorWell: surfaces[SurfaceName.inspectorWell]!,
+      surfaceCard: surfaces[SurfaceName.card]!,
+      borderSubtle: derived.inkRung(rungs.borderSubtle),
+      border: derived.inkRung(rungs.border),
+      borderStrong: derived.inkRung(rungs.borderStrong),
+      borderFocus: seed.solidOf(seed.selectionRole),
+      text: derived.inkRung(rungs.text),
+      textSecondary: derived.inkRung(rungs.textSecondary),
+      textMuted: derived.inkRung(rungs.textMuted),
+      textFaint: derived.inkRung(rungs.textFaint),
+      textDisabled: derived.inkRung(rungs.textDisabled),
+      accent: derived.role(seed.accent),
+      info: derived.role(seed.info),
+      success: derived.role(seed.success),
+      warning: derived.role(seed.warning),
+      danger: derived.role(seed.danger),
+      special: derived.role(seed.special),
+    );
+  }
+
   /// The display name, and the key a config file stores.
   final String name;
 
@@ -59,7 +114,7 @@ class AppThemeData {
   /// The page: chat and the top bar.
   final Color surfaceBase;
 
-  /// Panes, cards and trays lifted off the page.
+  /// Trays lifted off the page.
   final Color surfaceRaised;
 
   /// Neutral cards and the progress track.
@@ -76,6 +131,21 @@ class AppThemeData {
 
   /// An inactive tab chip.
   final Color surfaceChip;
+
+  /// A chip under the mouse.
+  final Color surfaceChipHover;
+
+  /// A tray row under the mouse.
+  final Color surfaceRaisedHover;
+
+  /// The inspector pane, a step back from the chat.
+  final Color surfaceInspector;
+
+  /// Wells inside the inspector.
+  final Color surfaceInspectorWell;
+
+  /// The inspector's summary card, the one lit thing in the pane.
+  final Color surfaceCard;
 
   final Color borderSubtle;
   final Color border;

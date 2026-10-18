@@ -13,6 +13,7 @@ class ScrollableShell extends StatefulComponent {
   const ScrollableShell({
     required this.controller,
     required this.child,
+    this.background,
     this.trackColor,
     this.thumbColor,
     this.enableSelection = false,
@@ -26,6 +27,10 @@ class ScrollableShell extends StatefulComponent {
 
   final ScrollController controller;
   final Component child;
+
+  /// The ground the pane scrolls on; the app background when null.
+  final Color? background;
+
   final Color? trackColor;
   final Color? thumbColor;
   final bool enableSelection;
@@ -57,7 +62,7 @@ class _ScrollableShellState extends State<ScrollableShell> {
   Component build(BuildContext context) {
     final theme = TuiTheme.of(context);
     return Container(
-      color: theme.background,
+      color: component.background ?? theme.background,
       child: AppScrollbar(
         controller: component.controller,
         thumbVisibility: true,
