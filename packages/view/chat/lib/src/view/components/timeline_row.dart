@@ -9,16 +9,8 @@ import 'package:nocterm/src/framework/terminal_canvas.dart';
 /// How the pointer or the selection rests on a row.
 enum RowHighlight { none, hovered, selected }
 
-/// One timeline row: the content in the chat column, and everything around
-/// it. A [speaker] label hangs in the left margin or runs in; the spinner
-/// slot before it lights while [running]; the selection bar, the fill and
-/// the label's chip follow [highlight]; a [rimmed] row reserves a rule row
-/// above and below so that boxing it in [frame] never moves the list.
-///
-/// A hanging label ends where the bar column starts, so on a label's row the
-/// bar gives way: a selected row's chip caps it, a hovered row's fill carries
-/// it, and a framed row's chip takes the box's corner. A run-in label starts
-/// at the content's edge and the spinner takes the bar column beside it.
+/// One timeline row: its content in the chat column, and everything around
+/// it.
 @view
 class TimelineRow extends StatelessComponent {
   const TimelineRow({
@@ -26,12 +18,12 @@ class TimelineRow extends StatelessComponent {
     required this.speaker,
     required this.running,
     required this.highlight,
-    required this.oneLine,
-    required this.child,
+    this.lead,
+    this.body,
     this.rimmed = false,
     this.frame,
     super.key,
-  });
+  }) : assert(lead != null || body != null, 'a row needs a lead or a body');
 
   final ChatColumn column;
 
@@ -41,16 +33,17 @@ class TimelineRow extends StatelessComponent {
   final bool running;
   final RowHighlight highlight;
 
-  /// A single row takes the selected fill; a block takes the sunken one.
-  final bool oneLine;
+  /// One row of text at the content's left; a run-in label sits beside it.
+  final Component? lead;
+
+  /// A block beneath the lead, or the whole content without one.
+  final Component? body;
 
   /// Reserves the rows a [frame] takes, drawn or not.
   final bool rimmed;
 
   /// Boxes the row in this color. Needs [rimmed].
   final Color? frame;
-
-  final Component child;
 
   /// The selection bar.
   static const String barGlyph = '┃';
@@ -62,13 +55,24 @@ class TimelineRow extends StatelessComponent {
     final selected = highlight == RowHighlight.selected;
     final hovered = highlight == RowHighlight.hovered;
     final chipRole = frame == null ? theme.accent : theme.danger;
+    final lead = this.lead;
+    final body = this.body;
+    final runIn = label != null && !column.hanging;
+    final leadIndent = runIn && lead != null
+        ? Speaker.labelWidth + labelGap
+        : 0;
     final furniture = _RowFurniture(
       column: column,
       label: label?.label,
       labelColor: (label ?? Speaker.user).ink(theme),
       labelWidth: Speaker.labelWidth,
-      fill: selected
-          ? (oneLine ? theme.surfaceSelected : theme.surfaceSunken)
+      lineFill: selected
+          ? theme.surfaceSelected
+          : hovered
+          ? theme.surfaceHover
+          : null,
+      blockFill: selected
+          ? theme.surfaceSunken
           : hovered
           ? theme.surfaceHover
           : null,
@@ -84,10 +88,20 @@ class TimelineRow extends StatelessComponent {
               fontWeight: FontWeight.bold,
             )
           : null,
-      oneLine: oneLine,
+      labelRowOwn: runIn && lead == null && !rimmed,
       rimmed: rimmed,
       frame: frame,
-      child: child,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (lead != null)
+            Padding(
+              padding: EdgeInsets.only(left: leadIndent.toDouble()),
+              child: lead,
+            ),
+          ?body,
+        ],
+      ),
     );
     if (!running) return furniture;
     return Stack(
@@ -121,10 +135,11 @@ class _RowFurniture extends SingleChildRenderObjectComponent {
     required this.label,
     required this.labelColor,
     required this.labelWidth,
-    required this.fill,
+    required this.lineFill,
+    required this.blockFill,
     required this.bar,
     required this.chip,
-    required this.oneLine,
+    required this.labelRowOwn,
     required this.rimmed,
     required this.frame,
     required Component super.child,
@@ -134,10 +149,16 @@ class _RowFurniture extends SingleChildRenderObjectComponent {
   final String? label;
   final Color labelColor;
   final int labelWidth;
-  final Color? fill;
+
+  /// The fill behind one row of content, and behind more than one.
+  final Color? lineFill;
+  final Color? blockFill;
   final Color? bar;
   final TextStyle? chip;
-  final bool oneLine;
+
+  /// Whether the label takes the row above the child instead of a margin or
+  /// a lead's row.
+  final bool labelRowOwn;
   final bool rimmed;
   final Color? frame;
 
@@ -153,10 +174,11 @@ class _RowFurniture extends SingleChildRenderObjectComponent {
     label: label,
     labelColor: labelColor,
     labelWidth: labelWidth,
-    fill: fill,
+    lineFill: lineFill,
+    blockFill: blockFill,
     bar: bar,
     chip: chip,
-    oneLine: oneLine,
+    labelRowOwn: labelRowOwn,
     rimmed: rimmed,
     frame: frame,
   );
@@ -170,10 +192,11 @@ class _RowFurniture extends SingleChildRenderObjectComponent {
     label: label,
     labelColor: labelColor,
     labelWidth: labelWidth,
-    fill: fill,
+    lineFill: lineFill,
+    blockFill: blockFill,
     bar: bar,
     chip: chip,
-    oneLine: oneLine,
+    labelRowOwn: labelRowOwn,
     rimmed: rimmed,
     frame: frame,
   );
@@ -186,20 +209,22 @@ class _RenderRow extends RenderObject
     required String? label,
     required Color labelColor,
     required int labelWidth,
-    required Color? fill,
+    required Color? lineFill,
+    required Color? blockFill,
     required Color? bar,
     required TextStyle? chip,
-    required bool oneLine,
+    required bool labelRowOwn,
     required bool rimmed,
     required Color? frame,
   }) : _column = column,
        _label = label,
        _labelColor = labelColor,
        _labelWidth = labelWidth,
-       _fill = fill,
+       _lineFill = lineFill,
+       _blockFill = blockFill,
        _bar = bar,
        _chip = chip,
-       _oneLine = oneLine,
+       _labelRowOwn = labelRowOwn,
        _rimmed = rimmed,
        _frame = frame;
 
@@ -207,10 +232,11 @@ class _RenderRow extends RenderObject
   String? _label;
   Color _labelColor;
   int _labelWidth;
-  Color? _fill;
+  Color? _lineFill;
+  Color? _blockFill;
   Color? _bar;
   TextStyle? _chip;
-  bool _oneLine;
+  bool _labelRowOwn;
   bool _rimmed;
   Color? _frame;
 
@@ -220,10 +246,11 @@ class _RenderRow extends RenderObject
     required String? label,
     required Color labelColor,
     required int labelWidth,
-    required Color? fill,
+    required Color? lineFill,
+    required Color? blockFill,
     required Color? bar,
     required TextStyle? chip,
-    required bool oneLine,
+    required bool labelRowOwn,
     required bool rimmed,
     required Color? frame,
   }) {
@@ -231,11 +258,12 @@ class _RenderRow extends RenderObject
         column != _column ||
         label != _label ||
         labelWidth != _labelWidth ||
-        oneLine != _oneLine ||
+        labelRowOwn != _labelRowOwn ||
         rimmed != _rimmed;
     final recolored =
         labelColor != _labelColor ||
-        fill != _fill ||
+        lineFill != _lineFill ||
+        blockFill != _blockFill ||
         bar != _bar ||
         chip != _chip ||
         frame != _frame;
@@ -243,10 +271,11 @@ class _RenderRow extends RenderObject
     _label = label;
     _labelColor = labelColor;
     _labelWidth = labelWidth;
-    _fill = fill;
+    _lineFill = lineFill;
+    _blockFill = blockFill;
     _bar = bar;
     _chip = chip;
-    _oneLine = oneLine;
+    _labelRowOwn = labelRowOwn;
     _rimmed = rimmed;
     _frame = frame;
     if (moved) {
@@ -258,18 +287,12 @@ class _RenderRow extends RenderObject
 
   int get _rimRows => _rimmed ? 1 : 0;
 
-  /// A run-in label above a block takes a row of its own; set into a rule it
-  /// does not.
-  bool get _labelRowOwn =>
-      _label != null && !_column.hanging && !_oneLine && !_rimmed;
-
-  /// A run-in label beside a single row pushes that row along.
-  int get _runInIndent => _label != null && !_column.hanging && _oneLine
-      ? _labelWidth + labelGap
-      : 0;
+  /// Rows the content itself takes, inside the rim and under a label row.
+  int get _contentRows =>
+      size.height.toInt() - 2 * _rimRows - (_labelRowOwn ? 1 : 0);
 
   Offset get _childOffset => Offset(
-    (_column.contentLeft + _runInIndent).toDouble(),
+    _column.contentLeft.toDouble(),
     (_rimRows + (_labelRowOwn ? 1 : 0)).toDouble(),
   );
 
@@ -287,9 +310,7 @@ class _RenderRow extends RenderObject
 
   @override
   void performLayout() {
-    final width = (_column.measure - _runInIndent)
-        .clamp(0, _column.measure)
-        .toDouble();
+    final width = _column.measure.toDouble();
     child?.layout(
       BoxConstraints(
         minWidth: width,
@@ -313,7 +334,8 @@ class _RenderRow extends RenderObject
     final left = offset.dx + _column.barColumn;
     final span = (_column.contentRight - _column.barColumn).toDouble();
 
-    if (_fill case final fill?) {
+    final fill = _contentRows == 1 ? _lineFill : _blockFill;
+    if (fill != null) {
       canvas.fillRect(
         Rect.fromLTWH(left, offset.dy, span, size.height),
         ' ',
@@ -328,7 +350,6 @@ class _RenderRow extends RenderObject
     }
 
     final label = _label;
-    final labelled = label != null && _column.hanging;
     if (_frame case final frame?) {
       canvas.drawBox(
         Rect.fromLTWH(left, offset.dy, span + 1, size.height),
@@ -337,7 +358,7 @@ class _RenderRow extends RenderObject
       );
     } else if (_bar case final bar?) {
       final style = TextStyle(color: bar);
-      for (var y = labelled ? 1 : 0; y < size.height; y++) {
+      for (var y = 0; y < size.height; y++) {
         canvas.drawText(
           Offset(left, offset.dy + y),
           TimelineRow.barGlyph,

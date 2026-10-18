@@ -14,6 +14,53 @@ void main() {
       expect(draft.timestamp, DateTime.utc(2025));
     });
 
+    test('a message without reasoning has no thought', () {
+      final item = MessageTimelineItem(
+        id: 'u0',
+        role: Role.user,
+        timestamp: DateTime.utc(2025),
+        blocks: [
+          TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: 'hi'),
+        ],
+      );
+      expect(item.reasoning, isNull);
+    });
+
+    test('a thought spans every reasoning block of the message', () {
+      final start = DateTime.utc(2025);
+      final item = MessageTimelineItem(
+        id: 'a0',
+        role: Role.assistant,
+        timestamp: start,
+        blocks: [
+          TranscriptReasoningBlock(
+            id: TranscriptBlockId.v7(),
+            text: 'hmm ',
+            stat: BlockStat(
+              startedAt: start,
+              endedAt: start.add(const Duration(milliseconds: 500)),
+              tokenCount: 3,
+            ),
+          ),
+          TranscriptReasoningBlock(
+            id: TranscriptBlockId.v7(),
+            text: 'yes',
+            stat: BlockStat(
+              startedAt: start.add(const Duration(milliseconds: 500)),
+              endedAt: start.add(const Duration(milliseconds: 1200)),
+              tokenCount: 4,
+            ),
+          ),
+          TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: 'so'),
+        ],
+      );
+      final thought = item.reasoning!;
+      expect(thought.text, 'hmm yes');
+      expect(thought.stat?.elapsedMs, 1200);
+      expect(thought.stat?.tokenCount, 7);
+      expect(item.text, 'so');
+    });
+
     test('default childSelectionCount is 0', () {
       final item = MessageTimelineItem(
         id: 'u0',

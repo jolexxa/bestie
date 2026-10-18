@@ -1,7 +1,8 @@
 import 'package:bestie_chat_view/src/view/components/tool_label.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:test/test.dart';
-import 'package:tool_protocol/tool_protocol.dart' show ToolCallDefault;
+import 'package:tool_protocol/tool_protocol.dart'
+    show JobRunningInBackground, ToolCallDefault;
 
 void main() {
   group('interpolateLabel', () {
@@ -105,6 +106,65 @@ void main() {
       expect(item().labelSpans, const [
         LabelSpan('calculator', SpanRole.literal),
       ]);
+    });
+  });
+
+  group('StubLabel', () {
+    final when = DateTime.utc(2026);
+    const job = JobRunningInBackground(
+      conversationId: 'conversation',
+      agentId: 'agent',
+      callId: 'tc1',
+      toolName: 'bash',
+      labelTemplate: r'Running ${command}',
+      labelArguments: {'command': 'sleep 30'},
+    );
+    const report = DeliveredJobReport(
+      callId: 'tc1',
+      toolName: 'bash',
+      succeeded: true,
+      body: 'done',
+      outstanding: 0,
+      labelTemplate: r'Ran ${command}',
+      labelArguments: {'command': 'sleep 30'},
+    );
+
+    test('reads a tool call, its job, and its report', () {
+      final call = ToolActivityTimelineItem(
+        id: 't1',
+        timestamp: when,
+        stat: BlockStat(startedAt: when, endedAt: when),
+        toolCall: const ToolCallDefault(
+          id: 'tc1',
+          name: 'bash',
+          arguments: {'command': 'ls'},
+        ),
+        labelTemplate: r'Ran ${command}',
+      );
+      final running = BackgroundJobTimelineItem(
+        id: 'j1',
+        timestamp: when,
+        job: job,
+      );
+      final settled = JobReportTimelineItem(
+        id: 's1',
+        timestamp: when,
+        report: report,
+      );
+
+      expect(call.stubLabel, call.labelSpans);
+      expect(running.stubLabel, job.labelSpans);
+      expect(settled.stubLabel, report.labelSpans);
+    });
+
+    test('is null for a row without one', () {
+      final message = MessageTimelineItem(
+        id: 'm1',
+        role: Role.user,
+        timestamp: when,
+        blocks: const [],
+      );
+      expect(message.stubLabel, isNull);
     });
   });
 

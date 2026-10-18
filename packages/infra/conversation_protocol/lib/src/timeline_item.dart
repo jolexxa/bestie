@@ -1,9 +1,11 @@
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
     show
         BlockStat,
+        MergedBlockStats,
         Role,
         TranscriptBlock,
         TranscriptParagraphBlock,
+        TranscriptReasoningBlock,
         composeCompactionMemoryText;
 import 'package:conversation_protocol/src/job_report.dart';
 import 'package:conversation_protocol/src/model_snapshot.dart';
@@ -65,6 +67,30 @@ final class MessageTimelineItem extends TimelineItem {
   /// Convenience: concatenates all paragraph blocks.
   String get text =>
       blocks.whereType<TranscriptParagraphBlock>().map((b) => b.text).join();
+
+  /// The reasoning that produced this message, when it came with one.
+  Reasoning? get reasoning {
+    final reasoning = blocks
+        .whereType<TranscriptReasoningBlock>()
+        .where((block) => block.text.trim().isNotEmpty)
+        .toList();
+    if (reasoning.isEmpty) return null;
+    return Reasoning(
+      text: reasoning.map((block) => block.text).join(),
+      stat: reasoning.map((block) => block.stat).merged,
+    );
+  }
+}
+
+/// A reasoning run and what it cost, as the message it produced carries it.
+@model
+final class Reasoning {
+  const Reasoning({required this.text, required this.stat});
+
+  final String text;
+
+  /// Timing and token stats of the run; null when none were recorded.
+  final BlockStat? stat;
 }
 
 /// A single unit of assistant activity within a turn — one reasoning run or

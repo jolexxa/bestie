@@ -842,6 +842,32 @@ void main() {
     });
   });
 
+  test('a message lists its thought before its source', () {
+    final details = MessageTimelineItem(
+      id: 'm1',
+      role: Role.assistant,
+      timestamp: _t0,
+      blocks: [
+        TranscriptReasoningBlock(
+          id: TranscriptBlockId.v7(),
+          text: 'hmm',
+          stat: BlockStat(
+            startedAt: _t0,
+            endedAt: _t0.add(const Duration(milliseconds: 1200)),
+          ),
+        ),
+        TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: 'so'),
+      ],
+    ).asItemDetails;
+
+    final sections = _sections<TextSection>(details);
+    expect(sections.map((section) => section.label), [
+      'Thought for 1.2s',
+      'Source',
+    ]);
+    expect(sections.first.text, 'hmm');
+  });
+
   group('badges agree with the chat list', () {
     test('a failed call is marked failed', () {
       final badge = ActivityBadge.fromTimelineItem(

@@ -30,7 +30,7 @@ final class ChatColumn with ChatColumnMappable {
   int get barColumn => contentLeft - 2;
 
   /// One past the last cell of a hanging label.
-  int get labelRight => contentLeft - labelGap;
+  int get labelRight => contentLeft - speakerGap;
 
   /// One past the content's last cell.
   int get contentRight => contentLeft + measure;
@@ -42,7 +42,7 @@ ChatColumn chatColumn({
   required int sidePadding,
   required int labelWidth,
 }) {
-  final labelColumn = spinnerSlot + labelWidth + labelGap;
+  final labelColumn = labelWidth + speakerGap;
   final hangingMeasure = math.min(
     measureMax,
     width - 2 * (sidePadding + labelColumn),

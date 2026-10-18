@@ -1,6 +1,39 @@
+import 'package:bestie_chat_view/src/view/components/tool_label.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
+
+/// An interpolated activity label, its literal text in [accent] and its
+/// argument values in [muted].
+@view
+class ActivityLabel extends StatelessComponent {
+  const ActivityLabel(
+    this.spans, {
+    required this.accent,
+    required this.muted,
+    super.key,
+  });
+
+  final List<LabelSpan> spans;
+  final Color accent;
+  final Color muted;
+
+  @override
+  Component build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final span in fitLabel(spans, constraints.maxWidth.floor()))
+          Text(
+            span.text,
+            style: TextStyle(
+              color: span.role == SpanRole.literal ? accent : muted,
+            ),
+          ),
+      ],
+    ),
+  );
+}
 
 /// Shared one-line layout for an activity stub (a reasoning run or tool call)
 /// in the chat column.

@@ -102,6 +102,52 @@ final _stubbedTurn = <TimelineItem>[
   _message('m-2', Role.assistant, 'Hello! How can I help?'),
 ];
 
+/// An answer that came with its thought: one item, two rows.
+final _thoughtfulTurn = <TimelineItem>[
+  _message('m-1', Role.user, 'hi there'),
+  MessageTimelineItem(
+    id: 'm-2',
+    role: Role.assistant,
+    timestamp: _when,
+    responseId: 0,
+    blocks: [
+      TranscriptReasoningBlock(
+        id: TranscriptBlockId.v7(),
+        text: 'x',
+        stat: BlockStat(
+          startedAt: _when,
+          endedAt: _when.add(const Duration(milliseconds: 1200)),
+        ),
+      ),
+      TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: 'Hello!'),
+    ],
+  ),
+];
+
+/// One of every lead the page can draw that the other fixtures leave out.
+final _everyLead = <TimelineItem>[
+  _message('m-1', Role.user, 'hi there'),
+  ReasoningStubTimelineItem(
+    id: 'r-live',
+    timestamp: _when,
+    text: '',
+    running: true,
+  ),
+  ToolCallDraftTimelineItem(id: 'd-1', timestamp: _when),
+  NoticeTimelineItem(id: 'n-1', timestamp: _when, text: 'Heads up'),
+  ModelCardTimelineItem(
+    id: 'c-1',
+    timestamp: _when,
+    card: const ModelSnapshot(
+      modelId: 'org/model',
+      displayName: 'Shiny Model',
+      contextSize: 4096,
+      provider: 'OpenRouter',
+      phase: ModelCardPhase.loading,
+    ),
+  ),
+];
+
 /// Two exchanges, so rewind has a choice to make.
 final _twoExchanges = <TimelineItem>[
   ..._exchange,
@@ -386,10 +432,13 @@ void main() {
         await tester.pump();
 
         final rows = screenText(tester).split('\n');
-        expect(rows[2], startsWith('${' ' * 8}YOU  hi there  '));
+        expect(rows[2], startsWith('${' ' * 6}YOU    hi there  '));
         expect(rows[3].trim(), '│');
-        expect(rows[4], startsWith('${' ' * 5}BESTIE  Hello! How can I help?'));
-        final chip = tester.terminalState.getCellAt(4, 4);
+        expect(
+          rows[4],
+          startsWith('${' ' * 3}BESTIE  ┃ Hello! How can I help?'),
+        );
+        final chip = tester.terminalState.getCellAt(2, 4);
         expect(chip?.style.backgroundColor, appThemeDefault.accent.solid);
         await tester.pumpComponent(const SizedBox());
       });
@@ -404,7 +453,7 @@ void main() {
         await tester.pump();
 
         final rows = screenText(tester).split('\n');
-        expect(rows[4], startsWith('${' ' * 5}BESTIE  '));
+        expect(rows[4], startsWith('${' ' * 3}BESTIE    '));
         expect(rows[4], contains('Thought for'));
         expect(rows[5], startsWith(' ' * contentLeft));
         expect(rows[5].trimLeft(), isNot(startsWith('BESTIE')));
@@ -422,6 +471,62 @@ void main() {
       });
     });
 
+    test('an answer with a thought is one row set under one bar', () async {
+      await page.dispose();
+      page = _Page(timeline: _thoughtfulTurn);
+      await testNocterm('thoughtful turn', size: _single, (tester) async {
+        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await _settle();
+        await tester.pump();
+        page.cubit.selectTimelineItem(1);
+        await tester.pump();
+
+        final rows = screenText(tester).split('\n');
+        expect(rows[4], startsWith('${' ' * 3}BESTIE  ┃ · Thought for 1.2s'));
+        expect(
+          tester.terminalState.getCellAt(contentLeft, 5)?.char,
+          'H',
+        );
+        expect(
+          tester.terminalState
+              .getCellAt(contentLeft - 4, 4)
+              ?.style
+              .backgroundColor,
+          appThemeDefault.accent.solid,
+        );
+        for (final row in [4, 5]) {
+          expect(
+            tester.terminalState.getCellAt(contentLeft - 2, row)?.char,
+            TimelineRow.barGlyph,
+          );
+          expect(
+            tester.terminalState
+                .getCellAt(contentLeft, row)
+                ?.style
+                .backgroundColor,
+            appThemeDefault.surfaceSunken,
+          );
+        }
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('draws a live thought, a draft, a notice and a model card', () async {
+      await page.dispose();
+      page = _Page(timeline: _everyLead);
+      await testNocterm('every lead', size: _single, (tester) async {
+        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await _settle();
+        await tester.pump();
+
+        final screen = screenText(tester);
+        expect(screen, contains('Thinking…'));
+        expect(screen, contains('Heads up'));
+        expect(screen, contains('Shiny Model'));
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
     test('rewinding boxes the picked message and rims the rest', () async {
       await page.dispose();
       page = _Page(timeline: _twoExchanges, canRewind: true);
@@ -433,18 +538,18 @@ void main() {
         await tester.pump();
 
         final rows = screenText(tester).split('\n');
-        expect(rows[2], startsWith('${' ' * 8}YOU  '));
+        expect(rows[2], startsWith('${' ' * 6}YOU    '));
         expect(rows[2].replaceAll(' ', ''), 'YOU│');
         expect(rows[3], startsWith('${' ' * contentLeft}hi there'));
         final picked = rows.indexWhere(
           (row) => row.contains('second question'),
         );
         final top = picked - 1;
-        expect(rows[top], startsWith('${' ' * 8}YOU ━'));
-        final chip = tester.terminalState.getCellAt(contentLeft - 2, top);
+        expect(rows[top], startsWith('${' ' * 6}YOU  ┏━'));
+        final chip = tester.terminalState.getCellAt(contentLeft - 4, top);
         expect(chip?.style.backgroundColor, appThemeDefault.danger.solid);
-        final rule = tester.terminalState.getCellAt(contentLeft - 1, top);
-        expect(rule?.style.color, appThemeDefault.danger.text);
+        final corner = tester.terminalState.getCellAt(contentLeft - 2, top);
+        expect(corner?.style.color, appThemeDefault.danger.text);
         expect(
           rows[picked],
           startsWith('${' ' * (contentLeft - 2)}┃ second question'),

@@ -726,12 +726,13 @@ void main() {
         await pump();
 
         final state = session.state as TurnInProgress;
-        final reasoningStub = state.timelineItems
-            .whereType<ReasoningStubTimelineItem>()
-            .single;
-        expect(reasoningStub.text, 'hmmmm');
+        expect(
+          state.timelineItems.whereType<ReasoningStubTimelineItem>(),
+          isEmpty,
+        );
         final answer = rowsOf(state.timelineItems).last;
         expect(answer.role, Role.assistant);
+        expect(answer.reasoning?.text, 'hmmmm');
         expect(answer.text, 'the answer');
       },
     );

@@ -15,6 +15,16 @@ MessageTimelineItem _message(Role role, {bool running = false}) =>
       running: running,
     );
 
+MessageTimelineItem _thoughtful() => MessageTimelineItem(
+  id: 'm-thoughtful',
+  role: Role.assistant,
+  timestamp: _when,
+  blocks: [
+    TranscriptReasoningBlock(id: TranscriptBlockId.v7(), text: 'x'),
+    TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: 'so'),
+  ],
+);
+
 ReasoningStubTimelineItem _reasoning({bool running = false}) =>
     ReasoningStubTimelineItem(
       id: 'r-$running',
@@ -117,6 +127,7 @@ void main() {
       expect(_draft.oneLine, isTrue);
       expect(_compaction.oneLine, isTrue);
       expect(bestie.oneLine, isFalse);
+      expect(_thoughtful().oneLine, isFalse);
       expect(_notice.oneLine, isFalse);
     });
   });

@@ -121,6 +121,15 @@ String _resolve(Object? raw, String? modifier) {
 }
 
 /// The label spans a tool-call row renders.
+extension StubLabel on TimelineItem {
+  List<LabelSpan>? get stubLabel => switch (this) {
+    final ToolActivityTimelineItem item => item.labelSpans,
+    final BackgroundJobTimelineItem item => item.job.labelSpans,
+    final JobReportTimelineItem item => item.report.labelSpans,
+    _ => null,
+  };
+}
+
 extension ToolActivityLabel on ToolActivityTimelineItem {
   List<LabelSpan> get labelSpans {
     final template = labelTemplate;

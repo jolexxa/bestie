@@ -60,6 +60,10 @@ extension MillisFormatting on num {
     if (this < 1000) return '${round()}ms';
     return '${(this / 1000).toStringAsFixed(1)}s';
   }
+
+  /// What a settled reasoning run says of itself: `Thought for 1.2s`, or
+  /// `Thought` when no time was measured.
+  String get asReasoning => this > 0 ? 'Thought for $asDuration' : 'Thought';
 }
 
 /// Compact clock label for a timestamp.

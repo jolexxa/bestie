@@ -55,6 +55,59 @@ void main() {
     expect((items[2] as MessageTimelineItem).text, 'answer');
   });
 
+  test('folds reasoning into the text it produced', () {
+    final items = foldTimeline([
+      _entry('assistant', [
+        TranscriptReasoningBlock(id: TranscriptBlockId.v7(), text: 'hmm '),
+        TranscriptReasoningBlock(id: TranscriptBlockId.v7(), text: 'yes'),
+        TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: 'answer'),
+      ]),
+    ]);
+
+    final answer = items.single as MessageTimelineItem;
+    expect(answer.id, 'assistant#answer-0');
+    expect(answer.reasoning?.text, 'hmm yes');
+    expect(answer.text, 'answer');
+  });
+
+  test('gives each answer the thought before it', () {
+    final items = foldTimeline([
+      _entry('assistant', [
+        TranscriptReasoningBlock(id: TranscriptBlockId.v7(), text: 'one'),
+        TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: 'first'),
+        TranscriptReasoningBlock(id: TranscriptBlockId.v7(), text: 'two'),
+        TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: 'second'),
+      ]),
+    ]).cast<MessageTimelineItem>();
+
+    expect(items.map((item) => item.reasoning?.text), ['one', 'two']);
+    expect(items.map((item) => item.text), ['first', 'second']);
+  });
+
+  test('a live answer carries its thought while it streams', () {
+    final items = foldTimeline([
+      _entry('assistant', [
+        TranscriptReasoningBlock(id: TranscriptBlockId.v7(), text: 'hmm'),
+        TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: 'so'),
+      ]),
+    ], live: true);
+
+    final answer = items.single as MessageTimelineItem;
+    expect(answer.running, isTrue);
+    expect(answer.reasoning?.text, 'hmm');
+  });
+
+  test('blank reasoning before text leaves the answer without a thought', () {
+    final items = foldTimeline([
+      _entry('assistant', [
+        TranscriptReasoningBlock(id: TranscriptBlockId.v7(), text: '  '),
+        TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: 'answer'),
+      ]),
+    ]);
+
+    expect((items.single as MessageTimelineItem).reasoning, isNull);
+  });
+
   test('stamps each call with when and how the model wrote it', () {
     // The turn's timestamp is when it began; a call's own stat says when
     // it was actually emitted, which is what a reader wants to see.

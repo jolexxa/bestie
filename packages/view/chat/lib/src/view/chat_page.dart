@@ -586,10 +586,10 @@ class _ChatPageState extends State<ChatPage> {
                     : hovered
                     ? RowHighlight.hovered
                     : RowHighlight.none,
-                oneLine: item.oneLine,
                 rimmed: pickable,
                 frame: pickable && isSelected ? theme.danger.text : null,
-                child: _buildItem(item, state, selected: isSelected),
+                lead: _leadOf(item, state, selected: isSelected),
+                body: _bodyOf(item),
               ),
             );
             if (!timeline.gapAbove(index)) return row;
@@ -603,8 +603,8 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  /// The content of a timeline row; the row around it paints the rest.
-  Component _buildItem(
+  /// The one-line lead of a timeline row.
+  Component? _leadOf(
     TimelineItem item,
     ChatState state, {
     required bool selected,
@@ -624,20 +624,36 @@ class _ChatPageState extends State<ChatPage> {
       card: card,
       selected: selected,
     ),
-    NoticeTimelineItem(:final id, :final text) => MarkdownView(
-      text,
+    ReasoningStubTimelineItem(:final id, :final running) => ReasoningRow(
       key: ValueKey(id),
-    ),
-    ReasoningStubTimelineItem() => ReasoningStubItemView(
-      item,
-      key: ValueKey(item.id),
-      snippet: item.running ? state.reasoningSnippet : null,
+      stat: item.stat,
+      running: running,
+      snippet: running ? state.reasoningSnippet : null,
+      prefillFraction: item.prefillFraction,
     ),
     ToolCallDraftTimelineItem(:final id) => ToolCallDraftItemView(
       item,
       key: ValueKey(id),
     ),
-    MessageTimelineItem() => MessageItem(key: ValueKey(item.id), item: item),
+    MessageTimelineItem(:final id, reasoning: final reasoning?) => ReasoningRow(
+      key: ValueKey('$id#reasoning'),
+      stat: reasoning.stat,
+      running: false,
+    ),
+    MessageTimelineItem() || NoticeTimelineItem() => null,
+  };
+
+  /// The block of a timeline row: a message's text or a notice.
+  Component? _bodyOf(TimelineItem item) => switch (item) {
+    MessageTimelineItem(:final id) => MessageItem(
+      key: ValueKey(id),
+      item: item,
+    ),
+    NoticeTimelineItem(:final id, :final text) => MarkdownView(
+      text,
+      key: ValueKey(id),
+    ),
+    _ => null,
   };
 
   /// Row 0 of the page: the brand, the workspace's tabs or the view switcher,

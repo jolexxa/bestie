@@ -35,6 +35,16 @@ void main() {
     });
   });
 
+  group('asReasoning', () {
+    test('names the time it took', () {
+      expect(1200.asReasoning, 'Thought for 1.2s');
+    });
+
+    test('says only Thought when nothing was timed', () {
+      expect(0.asReasoning, 'Thought');
+    });
+  });
+
   group('as12HourTime', () {
     test('formats morning, noon, and afternoon', () {
       expect(DateTime.utc(2026, 1, 1, 9, 5).as12HourTime, '9:05 AM');

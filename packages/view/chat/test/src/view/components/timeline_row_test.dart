@@ -43,20 +43,20 @@ Component _row({
   Speaker? speaker,
   bool running = false,
   RowHighlight highlight = RowHighlight.none,
-  bool oneLine = false,
   bool rimmed = false,
   Color? frame,
-  Component child = _block,
+  Component? lead,
+  Component? body,
 }) => _themed(
   TimelineRow(
     column: column ?? _hanging,
     speaker: speaker,
     running: running,
     highlight: highlight,
-    oneLine: oneLine,
     rimmed: rimmed,
     frame: frame,
-    child: child,
+    lead: lead,
+    body: body ?? (lead == null ? _block : null),
   ),
 );
 
@@ -70,10 +70,10 @@ void main() {
       await testNocterm('hanging label', size: _size, (tester) async {
         await tester.pumpComponent(_row(speaker: Speaker.bestie));
 
-        expect(rows(tester)[0], '      BESTIE  one');
+        expect(rows(tester)[0], '    BESTIE    one');
         expect(rows(tester)[1], '              two');
         expect(rows(tester)[3], 'below');
-        final label = cell(tester, 6, 0);
+        final label = cell(tester, 4, 0);
         expect(label?.style.color, appThemeDefault.chatAssistant);
         expect(label?.style.fontWeight, FontWeight.bold);
       });
@@ -83,8 +83,8 @@ void main() {
       await testNocterm('hanging you', size: _size, (tester) async {
         await tester.pumpComponent(_row(speaker: Speaker.user));
 
-        expect(rows(tester)[0], '         YOU  one');
-        expect(cell(tester, 9, 0)?.style.color, appThemeDefault.chatUser);
+        expect(rows(tester)[0], '       YOU    one');
+        expect(cell(tester, 7, 0)?.style.color, appThemeDefault.chatUser);
       });
     });
 
@@ -92,8 +92,8 @@ void main() {
       await testNocterm('system label', size: _size, (tester) async {
         await tester.pumpComponent(_row(speaker: Speaker.system));
 
-        expect(rows(tester)[0], '      SYSTEM  one');
-        expect(cell(tester, 6, 0)?.style.color, appThemeDefault.chatSystem);
+        expect(rows(tester)[0], '    SYSTEM    one');
+        expect(cell(tester, 4, 0)?.style.color, appThemeDefault.chatSystem);
       });
     });
 
@@ -108,15 +108,14 @@ void main() {
                   speaker: Speaker.user,
                   running: false,
                   highlight: RowHighlight.selected,
-                  oneLine: false,
-                  child: _block,
+                  body: _block,
                 ),
               ],
             ),
           ),
         );
 
-        expect(rows(tester)[0], '         YOU  one');
+        expect(rows(tester)[0], '       YOU  ┃ one');
         expect(
           cell(tester, 69, 1)?.style.backgroundColor,
           appThemeDefault.surfaceSunken,
@@ -138,11 +137,11 @@ void main() {
           _row(speaker: Speaker.bestie, running: true),
         );
 
-        expect(cell(tester, 4, 0)?.style.color, appThemeDefault.info.text);
-        expect(rows(tester)[0], endsWith('BESTIE  one'));
+        expect(cell(tester, 2, 0)?.style.color, appThemeDefault.info.text);
+        expect(rows(tester)[0], endsWith('BESTIE    one'));
 
         await tester.pumpComponent(_row(speaker: Speaker.bestie));
-        expect(cell(tester, 4, 0)?.style.color, isNull);
+        expect(cell(tester, 2, 0)?.style.color, isNull);
       });
     });
 
@@ -154,24 +153,25 @@ void main() {
             _row(speaker: Speaker.bestie, highlight: RowHighlight.selected),
           );
 
-          expect(rows(tester)[0], '      BESTIE  one');
-          final chip = cell(tester, 5, 0);
+          expect(rows(tester)[0], '    BESTIE  ┃ one');
+          final chip = cell(tester, 3, 0);
           expect(chip?.style.backgroundColor, appThemeDefault.accent.solid);
           expect(
-            cell(tester, 6, 0)?.style.color,
+            cell(tester, 4, 0)?.style.color,
             appThemeDefault.accent.onSolid,
           );
-          expect(cell(tester, 6, 0)?.style.fontWeight, FontWeight.bold);
+          expect(cell(tester, 4, 0)?.style.fontWeight, FontWeight.bold);
           expect(
-            cell(tester, 12, 0)?.style.backgroundColor,
+            cell(tester, 10, 0)?.style.backgroundColor,
             appThemeDefault.accent.solid,
           );
-          expect(cell(tester, 12, 0)?.char, ' ');
+          expect(cell(tester, 11, 0)?.style.backgroundColor, isNull);
 
-          final bar = cell(tester, 12, 1);
-          expect(bar?.char, TimelineRow.barGlyph);
-          expect(bar?.style.color, appThemeDefault.borderFocus);
-          expect(cell(tester, 12, 2)?.char, TimelineRow.barGlyph);
+          for (final y in [0, 1, 2]) {
+            final bar = cell(tester, 12, y);
+            expect(bar?.char, TimelineRow.barGlyph, reason: 'row $y');
+            expect(bar?.style.color, appThemeDefault.borderFocus);
+          }
 
           for (final x in [13, 14, 40, 69]) {
             expect(
@@ -208,13 +208,61 @@ void main() {
       },
     );
 
+    test('a lead sits on the first row and the body beneath it', () async {
+      await testNocterm('lead and body', size: _size, (tester) async {
+        await tester.pumpComponent(
+          _row(
+            speaker: Speaker.bestie,
+            highlight: RowHighlight.selected,
+            lead: const Text('· Thought for 1.2s'),
+            body: _block,
+          ),
+        );
+
+        expect(rows(tester)[0], '    BESTIE  ┃ · Thought for 1.2s');
+        expect(
+          cell(tester, 10, 0)?.style.backgroundColor,
+          appThemeDefault.accent.solid,
+        );
+        expect(rows(tester)[1], '            ┃ one');
+        expect(rows(tester)[3], '            ┃ three');
+        expect(
+          cell(tester, 14, 0)?.style.backgroundColor,
+          appThemeDefault.surfaceSunken,
+        );
+        expect(
+          cell(tester, 14, 3)?.style.backgroundColor,
+          appThemeDefault.surfaceSunken,
+        );
+        expect(rows(tester)[4], 'below');
+      });
+    });
+
+    test('a selected one-row body takes the selected fill', () async {
+      await testNocterm('selected one-row body', size: _size, (tester) async {
+        await tester.pumpComponent(
+          _row(
+            speaker: Speaker.user,
+            highlight: RowHighlight.selected,
+            body: const Text('hi there'),
+          ),
+        );
+
+        expect(rows(tester)[0], '       YOU  ┃ hi there');
+        expect(
+          cell(tester, 14, 0)?.style.backgroundColor,
+          appThemeDefault.surfaceSelected,
+        );
+        expect(rows(tester)[1], 'below');
+      });
+    });
+
     test('a selected single row takes the selected fill', () async {
       await testNocterm('selected line', size: _size, (tester) async {
         await tester.pumpComponent(
           _row(
             highlight: RowHighlight.selected,
-            oneLine: true,
-            child: const Text('✓ Ran it'),
+            lead: const Text('✓ Ran it'),
           ),
         );
 
@@ -241,7 +289,7 @@ void main() {
           cell(tester, 12, 0)?.style.backgroundColor,
           appThemeDefault.surfaceHover,
         );
-        expect(cell(tester, 12, 0)?.char, ' ');
+        expect(cell(tester, 12, 0)?.char, TimelineRow.barGlyph);
         expect(cell(tester, 12, 1)?.char, TimelineRow.barGlyph);
         expect(cell(tester, 12, 1)?.style.color, appThemeDefault.borderSubtle);
         expect(cell(tester, 9, 0)?.style.backgroundColor, isNull);
@@ -252,7 +300,7 @@ void main() {
       await testNocterm('rimmed', size: _size, (tester) async {
         await tester.pumpComponent(_row(speaker: Speaker.user, rimmed: true));
 
-        expect(rows(tester)[0], '         YOU');
+        expect(rows(tester)[0], '       YOU');
         expect(rows(tester)[1], '              one');
         expect(rows(tester)[4], '');
         expect(rows(tester)[5], 'below');
@@ -273,8 +321,13 @@ void main() {
           );
 
           final corner = cell(tester, 12, 0);
-          expect(corner?.char, ' ');
-          expect(corner?.style.backgroundColor, appThemeDefault.danger.solid);
+          expect(corner?.char, '┏');
+          expect(corner?.style.color, appThemeDefault.danger.text);
+          expect(
+            cell(tester, 10, 0)?.style.backgroundColor,
+            appThemeDefault.danger.solid,
+          );
+          expect(cell(tester, 11, 0)?.style.backgroundColor, isNull);
           expect(cell(tester, 13, 0)?.char, '━');
           expect(cell(tester, 13, 0)?.style.color, appThemeDefault.danger.text);
           expect(cell(tester, 70, 0)?.char, '┓');
@@ -327,6 +380,27 @@ void main() {
       });
     });
 
+    test(
+      "a lead shares the label's row and the body starts under it",
+      () async {
+        await testNocterm('run-in lead and body', size: _size, (tester) async {
+          await tester.pumpComponent(
+            _row(
+              column: _runIn,
+              speaker: Speaker.bestie,
+              lead: const Text('· Thought for 1.2s'),
+              body: _block,
+            ),
+          );
+
+          expect(rows(tester)[0], '  BESTIE  · Thought for 1.2s');
+          expect(rows(tester)[1], '  one');
+          expect(rows(tester)[3], '  three');
+          expect(rows(tester)[4], 'below');
+        });
+      },
+    );
+
     test('a single row runs in beside its label', () async {
       await testNocterm('run-in line', size: _size, (tester) async {
         await tester.pumpComponent(
@@ -334,8 +408,7 @@ void main() {
             column: _runIn,
             speaker: Speaker.bestie,
             running: true,
-            oneLine: true,
-            child: const Text('▸ Thought'),
+            lead: const Text('▸ Thought'),
           ),
         );
 

@@ -132,6 +132,11 @@ ItemDetails _message(MessageTimelineItem item) {
     provenance: _messageProvenance(item.role),
     measurements: _atWithCost(item.timestamp, stat, running: item.running),
     content: [
+      if (item.reasoning case final reasoning?)
+        TextSection(
+          reasoning.text,
+          label: (reasoning.stat?.elapsedMs ?? 0).asReasoning,
+        ),
       // The list already renders this as markdown; what the pane can add is
       // the source behind it.
       if (text.isNotEmpty)

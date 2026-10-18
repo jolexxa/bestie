@@ -138,10 +138,7 @@ List<TimelineItem> foldTimeline(
 }
 
 /// Splits an assistant turn's blocks into ordered stub items, appending to
-/// [into]. Contiguous reasoning coalesces into one stub; each tool call folds
-/// in its result (matched by id) and is followed by its backgrounded job, if
-/// any; the remaining blocks form the answer row. Jobs no call in the turn
-/// claims trail it.
+/// [into].
 void _splitTurn(
   _Turn turn, {
   required bool live,
@@ -230,7 +227,8 @@ void _splitTurn(
       case TranscriptToolCallResponseBlock():
         break; // Consumed into its tool activity above.
       default:
-        flushReasoning(tail: false);
+        answer.addAll(reasoning);
+        reasoning.clear();
         answer.add(block);
     }
   }

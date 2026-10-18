@@ -9,6 +9,7 @@ export 'mascot_status_indicator.dart';
 export 'message_details_pane.dart';
 export 'message_item.dart';
 export 'model_card_item.dart';
+export 'reasoning_row.dart';
 export 'rewind_hint_row.dart';
 export 'sandbox_gate_row.dart';
 export 'subagent_zone_bar.dart';

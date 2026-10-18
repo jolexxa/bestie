@@ -18,7 +18,7 @@ void main() {
       expect(column.measure, 56);
       expect(column.contentLeft, 14);
       expect(column.barColumn, 12);
-      expect(column.labelRight, 12);
+      expect(column.labelRight, 10);
       expect(column.contentRight, 70);
     });
 
@@ -32,11 +32,15 @@ void main() {
     test('keeps the label column inside the left margin when hanging', () {
       for (var width = 84; width <= 200; width++) {
         final column = _at(width, WidthClass.m);
-        const labelColumn = spinnerSlot + _labelWidth + labelGap;
         expect(
           column.contentLeft,
-          greaterThanOrEqualTo(sidePaddingM + labelColumn),
+          greaterThanOrEqualTo(sidePaddingM + _labelWidth + speakerGap),
           reason: 'width $width',
+        );
+        expect(
+          column.labelRight - _labelWidth - spinnerSlot,
+          greaterThanOrEqualTo(0),
+          reason: 'the spinner slot at width $width',
         );
       }
     });
