@@ -24,11 +24,11 @@ extension TimelineItemDetails on TimelineItem {
   List<DetailSection>? get _rawText => switch (this) {
     final MessageTimelineItem item => [
       if (item.reasoning case final reasoning?)
-        _verbatim(reasoning.text, label: _reasoningLabel(reasoning)),
-      if (item.text.isNotEmpty) _verbatim(item.text, streaming: item.running),
+        _source(reasoning.text, label: _reasoningLabel(reasoning)),
+      if (item.text.isNotEmpty) _source(item.text, streaming: item.running),
     ],
     final ReasoningStubTimelineItem item => [
-      _verbatim(item.text, streaming: item.running),
+      _source(item.text, streaming: item.running),
     ],
     ToolActivityTimelineItem(:final result) => [
       if (result != null) _verbatim(result.modelText),
@@ -73,6 +73,18 @@ TextSection _verbatim(
   label: label,
   streaming: streaming,
   form: TextForm.verbatim,
+);
+
+/// Prose's markdown, drawn as written.
+TextSection _source(
+  String text, {
+  String? label,
+  bool streaming = false,
+}) => TextSection(
+  text,
+  label: label,
+  streaming: streaming,
+  form: TextForm.source,
 );
 
 /// The display name of a chat row's sender.

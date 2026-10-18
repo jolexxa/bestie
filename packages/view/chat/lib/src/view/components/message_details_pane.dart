@@ -252,6 +252,10 @@ class _MessageDetailsPaneState extends State<MessageDetailsPane>
             Text(text, style: TextStyle(color: _bodyColor(accent, theme))),
             theme,
           ),
+          TextForm.source => Text(
+            text,
+            style: TextStyle(color: _bodyColor(accent, theme)),
+          ),
         },
       ]),
     LinksSection(:final links, :final label) => _block([

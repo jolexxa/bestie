@@ -14,7 +14,7 @@ void main() {
     expect(mapped.parameters['type'], 'object');
   });
 
-  test('toToolCall adopts the provider id', () {
+  test('toToolCall mints an id even when the provider sent one', () {
     const call = CompletionToolCall(
       id: 'call_1',
       name: 'echo',
@@ -25,7 +25,7 @@ void main() {
     final mapped = toToolCall(call, mint: () => 'minted');
 
     expect(mapped, isA<ToolCallDefault>());
-    expect(mapped.id, 'call_1');
+    expect(mapped.id, 'minted');
     expect(mapped.name, 'echo');
     expect(mapped.arguments, {'text': 'hi'});
   });

@@ -1201,7 +1201,7 @@ void main() {
       ]);
       expect(
         sections.map((section) => section.form),
-        everyElement(TextForm.verbatim),
+        everyElement(TextForm.source),
       );
     });
 
@@ -1216,7 +1216,7 @@ void main() {
       ).single;
 
       expect(section.text, '*hmm*');
-      expect(section.form, TextForm.verbatim);
+      expect(section.form, TextForm.source);
       expect(section.streaming, isTrue);
     });
 

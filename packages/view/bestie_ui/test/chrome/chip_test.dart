@@ -88,10 +88,9 @@ void main() {
         expect(closed, 0);
 
         await tester.hover(5, 0);
-        expect(
-          tester.terminalState.getCellAt(5, 0)!.style.color,
-          appThemeDefault.danger.text,
-        );
+        final close = tester.terminalState.getCellAt(5, 0)!.style;
+        expect(close.color, appThemeDefault.danger.onSolid);
+        expect(close.backgroundColor, appThemeDefault.danger.solid);
         await tester.tap(5, 0);
         expect(closed, 1);
       });

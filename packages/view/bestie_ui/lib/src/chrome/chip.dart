@@ -6,7 +6,8 @@ import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
 /// A tab chip: the label inside [pillPadding], lit in its [role] when
-/// [active]. A chip with [onClose] carries a `×` after its label.
+/// [active]. A chip with [onClose] carries a `×` after its label, filled in
+/// [ThemeRole.danger] while hovered.
 /// A chip that is not [enabled] ignores taps and draws inert.
 @view
 class Chip extends StatelessComponent {
@@ -72,8 +73,11 @@ class Chip extends StatelessComponent {
                   builder: (context, {required hovered}) => Text(
                     ' ×$padding',
                     style: TextStyle(
-                      color: hovered ? theme.danger.text : ink,
-                      backgroundColor: background,
+                      color: hovered ? theme.danger.onSolid : ink,
+                      backgroundColor: hovered
+                          ? theme.danger.solid
+                          : background,
+                      fontWeight: hovered ? FontWeight.bold : null,
                     ),
                   ),
                 ),

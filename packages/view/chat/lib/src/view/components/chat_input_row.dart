@@ -13,9 +13,7 @@ import 'package:platform_repository/platform_repository.dart';
 /// each carry their gap to the field.
 enum _InputPart { label, field, mascot }
 
-/// How the input gives way as its row narrows: the field shrinks toward its
-/// minimum beside the mascot, the mascot goes, the label moves onto a row of
-/// its own, and only then does the field shrink further.
+/// How the input gives way as its row narrows.
 @model
 final class ChatInputFit {
   /// Fits the input on [column] with [rows] rows to draw in. A mascot

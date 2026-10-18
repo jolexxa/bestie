@@ -7,13 +7,13 @@ CompletionTool toCompletionTool(ToolDefinition definition) => CompletionTool(
   parameters: definition.parameters,
 );
 
-/// Adopts the provider's call id so the tool result can echo it back, or
-/// mints one when the provider sent none.
+/// Mints the call's id: providers only promise ids unique within one
+/// response.
 ToolCall toToolCall(
   CompletionToolCall call, {
   required String Function() mint,
 }) => ToolCallDefault(
-  id: call.id.isEmpty ? mint() : call.id,
+  id: mint(),
   name: call.name,
   arguments: call.arguments,
 );

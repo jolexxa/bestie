@@ -135,10 +135,11 @@ enum TextForm {
   /// Markdown the model or the harness wrote to be read.
   prose,
 
-  /// Text drawn exactly as it came: tool output, a message's source, what
-  /// the model was sent. Nothing says it is markdown, so it is never
-  /// rendered as such.
+  /// Text drawn exactly as it came.
   verbatim,
+
+  /// The markdown behind prose.
+  source,
 }
 
 /// A run of text under an optional heading.

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:bestie_ui/src/layout/drop_order.dart';
 import 'package:bestie_ui/src/theme/app_theme.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
@@ -19,9 +20,7 @@ final class DetailRowData {
   final Color? color;
 }
 
-/// Keys and values in two aligned columns. The key column is as wide as the
-/// widest key up to [keyMax]; a wider key takes its own row and its value
-/// hangs under it, [hangingIndent] in.
+/// Keys and values in two aligned columns.
 @view
 class DetailTable extends StatelessComponent {
   const DetailTable({required this.rows, super.key});
@@ -38,6 +37,9 @@ class DetailTable extends StatelessComponent {
   /// How far a value under its own key is set in.
   static const int hangingIndent = 2;
 
+  /// The narrowest a value column gets before keys stack above values.
+  static const int valueMin = 20;
+
   @override
   Component build(BuildContext context) {
     final theme = AppTheme.of(context);
@@ -46,17 +48,29 @@ class DetailTable extends StatelessComponent {
         .map((row) => UnicodeWidth.stringWidth(row.label))
         .where((width) => width <= keyMax)
         .fold(0, math.max);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final row in rows)
-          _row(
-            row,
-            keyColumn,
-            keyStyle,
-            TextStyle(color: row.color ?? theme.text),
-          ),
-      ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = DropOrder<_TablePart>(
+          parts: [
+            DropPart(_TablePart.keys, ideal: keyColumn + keyGap),
+            const DropPart(_TablePart.value, ideal: valueMin),
+          ],
+          steps: const [DropStep.remove(_TablePart.keys)],
+        ).fit(constraints.maxWidth.floor()).shows(_TablePart.keys);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final row in rows)
+              _row(
+                row,
+                keyColumn,
+                keyStyle,
+                TextStyle(color: row.color ?? theme.text),
+                columns: columns,
+              ),
+          ],
+        );
+      },
     );
   }
 
@@ -64,8 +78,9 @@ class DetailTable extends StatelessComponent {
     DetailRowData row,
     int keyColumn,
     TextStyle keyStyle,
-    TextStyle valueStyle,
-  ) => UnicodeWidth.stringWidth(row.label) <= keyMax
+    TextStyle valueStyle, {
+    required bool columns,
+  }) => columns && UnicodeWidth.stringWidth(row.label) <= keyMax
       ? Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -87,3 +102,6 @@ class DetailTable extends StatelessComponent {
           ],
         );
 }
+
+/// What a table lays side by side: the key column and the value column.
+enum _TablePart { keys, value }

@@ -36,6 +36,41 @@ void main() {
       });
     });
 
+    test(
+      'stacks every key above its value when values get too narrow',
+      () async {
+        const keys = 'command'.length + DetailTable.keyGap;
+        final narrow = Size((keys + DetailTable.valueMin - 1).toDouble(), 10);
+        await testNocterm('stacked table', size: narrow, (tester) async {
+          await tester.pumpComponent(
+            _table(const [
+              DetailRowData('command', 'ls'),
+              DetailRowData('cwd', 'repo'),
+            ]),
+          );
+
+          expect(_rows(tester).take(4).map((row) => row.trimRight()), [
+            'command',
+            '${' ' * DetailTable.hangingIndent}ls',
+            'cwd',
+            '${' ' * DetailTable.hangingIndent}repo',
+          ]);
+        });
+      },
+    );
+
+    test('keeps the columns while values keep their minimum', () async {
+      const keys = 'command'.length + DetailTable.keyGap;
+      final wide = Size((keys + DetailTable.valueMin).toDouble(), 10);
+      await testNocterm('column table', size: wide, (tester) async {
+        await tester.pumpComponent(
+          _table(const [DetailRowData('command', 'ls')]),
+        );
+
+        expect(_rows(tester).first.indexOf('ls'), keys);
+      });
+    });
+
     test('draws keys muted and values in text, with no stripes', () async {
       await testNocterm('table colors', size: _pane, (tester) async {
         await tester.pumpComponent(

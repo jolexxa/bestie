@@ -340,6 +340,35 @@ void main() {
       });
     });
 
+    test('keeps a message where it was when Dbg flips', () async {
+      await testNocterm('source in place', size: _regular, (tester) async {
+        Future<int> columnIn(DetailsView view) async {
+          await tester.pumpComponent(
+            _themed(
+              MessageDetailsPane(
+                agentId: 'primary',
+                selected: _answer(),
+                view: view,
+              ),
+            ),
+          );
+          final rows = screenText(tester).split('\n');
+          final row = rows.indexWhere((line) => line.contains('done'));
+          final column = rows[row].indexOf('done');
+          expect(
+            tester.terminalState.getCellAt(column, row)!.style.backgroundColor,
+            appThemeDefault.surfaceInspector,
+          );
+          return column;
+        }
+
+        expect(
+          await columnIn(DetailsView.debug),
+          await columnIn(DetailsView.normal),
+        );
+      });
+    });
+
     test('draws a stored body as it came, not as markdown', () async {
       await testNocterm('stored verbatim', size: _regular, (tester) async {
         await tester.pumpComponent(

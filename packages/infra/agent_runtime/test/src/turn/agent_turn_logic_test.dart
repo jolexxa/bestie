@@ -470,7 +470,7 @@ void main() {
       expect(text.blockId, isNot(reasoning.blockId));
       expect(after.blockId, isNot(text.blockId));
       expect(toolCall.toolCall, isA<ToolCallDefault>());
-      expect(toolCall.toolCall.id, 'call_a');
+      expect(toolCall.toolCall.id, matches(RegExp(r'^[0-9a-z]{6}$')));
       expect(toolCall.toolCall.arguments, {'text': 'hi'});
       expect(needsTools.toolCalls, [toolCall.toolCall]);
       expect(needsTools.entry.blocks.map((block) => block.runtimeType), [
@@ -486,7 +486,7 @@ void main() {
       expect(harness.logic.value, isA<WaitingForToolResultsState>());
     });
 
-    test('mints an id for a tool call the provider left unnamed', () {
+    test('mints a fresh id when the provider reuses one', () {
       final harness =
           _Harness(
               entries: [
@@ -504,7 +504,7 @@ void main() {
             ..event(
               const CompletionToolCallEmitted(
                 CompletionToolCall(
-                  id: '',
+                  id: 'call_x',
                   name: 'echo',
                   arguments: {},
                   rawArguments: '',
