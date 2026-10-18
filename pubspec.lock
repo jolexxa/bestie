@@ -655,7 +655,7 @@ packages:
     description:
       path: "."
       ref: patches
-      resolved-ref: b4b5cb459f3b68d0f9f8c0a5e92f6fc1870a28ad
+      resolved-ref: "0447a3f720d320127f5819c5453c02b8cfbbac01"
       url: "https://github.com/hobbyfarm-ai/nocterm.git"
     source: git
     version: "0.8.0"

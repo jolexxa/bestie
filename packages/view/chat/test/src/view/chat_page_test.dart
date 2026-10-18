@@ -625,7 +625,7 @@ void main() {
       });
     });
 
-    test('floats the label over a block scrolled past its top', () async {
+    test('hangs the label beside a block scrolled past its top', () async {
       await page.dispose();
       page = _Page(timeline: _longThoughtfulTurn);
       await testNocterm('floating lead', size: _single, (tester) async {
@@ -634,9 +634,7 @@ void main() {
         await tester.pump();
 
         final rows = screenText(tester).split('\n');
-        expect(rows[2], startsWith('${' ' * 4}BESTIE   '));
-        expect(rows[2].substring(10).trim(), isIn([railGlyph, gripGlyph]));
-        expect(rows[3], isNot(contains('line')));
+        expect(rows[2], startsWith('${' ' * 4}BESTIE  '));
         expect(screenText(tester), isNot(contains('Thought for')));
         expect(screenText(tester), contains('line 39'));
         expect(screenText(tester), isNot(contains('hi there')));
@@ -644,7 +642,7 @@ void main() {
       });
     });
 
-    test('floats the label over a long turn', () async {
+    test('hangs the label in the margin over a long turn', () async {
       await page.dispose();
       page = _Page(timeline: _longToolTurn());
       await testNocterm('floating label', size: _single, (tester) async {
@@ -653,22 +651,10 @@ void main() {
         await tester.pump();
 
         final rows = screenText(tester).split('\n');
-        for (final row in [2, 3]) {
-          expect(
-            tester.terminalState
-                .getCellAt(_single.width.toInt() - 1, row)
-                ?.char,
-            isIn([railGlyph, gripGlyph]),
-            reason: 'the scrollbar shows beside the header on row $row',
-          );
-        }
-        expect(rows[2], startsWith('${' ' * 4}BESTIE   '));
-        expect(rows[2].substring(10).trim(), isIn([railGlyph, gripGlyph]));
-        expect(rows[3], isNot(contains('shell')));
-        expect(rows[4], contains('shell'));
-        final label = tester.terminalState.getCellAt(4, 2);
+        expect(rows[2], startsWith('${' ' * 4}BESTIE    ⚠ shell'));
+        expect(rows[3], contains('shell'));
         expect(
-          label?.style.backgroundColor,
+          tester.terminalState.getCellAt(4, 2)?.style.backgroundColor,
           isNot(appThemeDefault.accent.solid),
         );
 
@@ -680,6 +666,19 @@ void main() {
           appThemeDefault.accent.solid,
         );
 
+        await tester.tap(30, 2);
+        await _settle();
+        await tester.pump();
+        final underLabel = page.cubit.state.effectiveSelectedIndex;
+        expect(underLabel, greaterThan(1));
+        final fill = tester.terminalState.getCellAt(30, 2)?.style;
+        expect(
+          tester.terminalState.getCellAt(0, 2)?.style.backgroundColor,
+          fill?.backgroundColor,
+          reason: 'the row selected under the label still fills the margin',
+        );
+        expect(tester.terminalState.getCellAt(4, 2)?.char, 'B');
+
         await tester.tap(4, 2);
         await _settle();
         expect(page.cubit.state.effectiveSelectedIndex, 1);
@@ -687,8 +686,30 @@ void main() {
       });
     });
 
+    test('floats a run-in label over the content of a long turn', () async {
+      await page.dispose();
+      page = _Page(timeline: _longToolTurn());
+      await testNocterm('run-in floating label', size: _tinyPage, (
+        tester,
+      ) async {
+        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await _settle();
+        await tester.pump();
+
+        final rows = screenText(tester).split('\n');
+        expect(rows[1], startsWith('${' ' * 4}BESTIE '));
+        expect(rows[2].trim(), isIn([railGlyph, gripGlyph]));
+        expect(rows[3], contains('shell'));
+
+        await tester.tap(4, 1);
+        await _settle();
+        expect(page.cubit.state.effectiveSelectedIndex, 1);
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
     test(
-      'the label leaves before it covers the last rows of its turn',
+      'a hanging label stays to the last row of its turn, covering nothing',
       () async {
         Future<List<String>> rowsWithReply(int replyLines) async {
           await page.dispose();
@@ -704,15 +725,13 @@ void main() {
           return rows;
         }
 
-        final threeLeft = await rowsWithReply(16);
-        expect(threeLeft[2], contains('BESTIE'));
-        expect(threeLeft[4], contains('shell'));
+        final lastRow = await rowsWithReply(18);
+        expect(lastRow[2], contains('BESTIE'));
+        expect(lastRow[2], contains('shell'));
+        expect(lastRow[3], isNot(contains('shell')));
 
-        for (final replyLines in [17, 18]) {
-          final rows = await rowsWithReply(replyLines);
-          expect(rows[2], contains('shell'), reason: '$replyLines reply lines');
-          expect(rows.take(4).join(), isNot(contains('BESTIE')));
-        }
+        final past = await rowsWithReply(19);
+        expect(past.take(4).join(), isNot(contains('BESTIE')));
       },
     );
 

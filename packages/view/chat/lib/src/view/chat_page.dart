@@ -660,36 +660,44 @@ class _ChatPageState extends State<ChatPage> {
     ChatState state, {
     required TimelineTurns turns,
     required ChatColumn column,
-  }) => switch (FloatingLabel.over(
-    turns,
-    first: _scrollController.firstItemInView,
-    placementOf: _scrollController.itemInView,
-    selectedIndex: state.effectiveSelectedIndex,
-  )) {
-    FloatingLabelHidden() => const SizedBox(),
-    FloatingLabelShown(
-      :final speaker,
-      :final turnFirst,
-      :final running,
-      :final turnSelected,
-    ) =>
-      GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => _chatCubit.selectTimelineItem(turnFirst),
-        child: Container(
-          height: FloatingLabel.rows.toDouble(),
-          color: AppTheme.of(context).surfaceBase,
-          child: TimelineRow(
-            column: column,
-            speaker: speaker,
-            running: running,
-            highlight: RowHighlight.none,
-            turnSelected: turnSelected,
-            lead: const SizedBox(height: 1),
-          ),
+  }) {
+    final floating = FloatingLabel.over(
+      turns,
+      first: _scrollController.firstItemInView,
+      placementOf: _scrollController.itemInView,
+      selectedIndex: state.effectiveSelectedIndex,
+      hanging: column.hanging,
+    );
+    if (floating is! FloatingLabelShown) return const SizedBox();
+    final label = TimelineRow(
+      column: column,
+      speaker: floating.speaker,
+      running: floating.running,
+      highlight: RowHighlight.none,
+      turnSelected: floating.turnSelected,
+      lead: const SizedBox(height: 1),
+    );
+    final tappable = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _chatCubit.selectTimelineItem(floating.turnFirst),
+      child: label,
+    );
+    return switch (floating) {
+      FloatingLabelInMargin() => Align(
+        alignment: Alignment.topLeft,
+        child: SizedBox(
+          width: column.barColumn.toDouble(),
+          height: 1,
+          child: ClipRect(child: tappable),
         ),
       ),
-  };
+      FloatingLabelOverContent(:final rows) => Container(
+        height: rows.toDouble(),
+        color: AppTheme.of(context).surfaceBase,
+        child: tappable,
+      ),
+    };
+  }
 
   /// The one-line lead of a timeline row.
   Component? _leadOf(

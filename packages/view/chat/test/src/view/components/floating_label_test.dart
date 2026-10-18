@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:bestie_chat_view/src/view/components/floating_label.dart';
 import 'package:bestie_chat_view/src/view/components/timeline_turns.dart';
 import 'package:bestie_ui/bestie_ui.dart';
@@ -59,6 +61,37 @@ final class _Laid {
   int get end => start + gap + content;
 }
 
+/// What a viewport's top row shows of the turn filling it.
+sealed class _TopRow {
+  const _TopRow();
+}
+
+/// No turn, or a turn whose own label row is still in view.
+final class _LabelInView extends _TopRow {
+  const _LabelInView();
+}
+
+/// The turn opening at [turn], its label row scrolled past and its last row
+/// landing at [lastRow].
+final class _LabelPast extends _TopRow {
+  const _LabelPast({required this.turn, required this.lastRow});
+
+  final int turn;
+  final int lastRow;
+}
+
+/// A viewport [rows] tall scrolled [offset] rows down the list.
+final class _Frame {
+  const _Frame({required this.offset, required this.rows, required this.top});
+
+  final int offset;
+  final int rows;
+  final _TopRow top;
+
+  @override
+  String toString() => 'offset $offset in $rows rows';
+}
+
 List<_Laid> _layOut(TimelineTurns turns) {
   final laid = <_Laid>[];
   var start = 0;
@@ -86,7 +119,7 @@ void main() {
     return turns.turnFirstAt(item.index);
   }
 
-  FloatingLabel floatingAt(int offset, int rows) {
+  FloatingLabel floatingAt(int offset, int rows, {required bool hanging}) {
     ItemInView? placed(_Laid item) {
       final view = ItemInView(
         index: item.index,
@@ -102,34 +135,99 @@ void main() {
       first: inView.first,
       placementOf: (index) => placed(laid[index]),
       selectedIndex: 0,
+      hanging: hanging,
     );
   }
 
-  test('floats exactly when a turn fills the top row past its label, '
-      'with more than its label to spare below', () {
-    for (var rows = 1; rows <= 12; rows++) {
-      for (var offset = 0; offset <= total - rows; offset++) {
-        final turn = turnAtRow(offset);
-        final labelRow = turn == null
-            ? null
-            : laid[turn].start + laid[turn].gap - offset;
-        final lastRow = turn == null
-            ? null
-            : laid[turns.turnLastAt(turn)].end - 1 - offset;
-        final shouldFloat =
-            labelRow != null && labelRow < 0 && lastRow! >= FloatingLabel.rows;
-        final floating = floatingAt(offset, rows);
-        final where = 'offset $offset in $rows rows';
+  int coveredAt(int offset, int rows) =>
+      switch (floatingAt(offset, rows, hanging: false)) {
+        FloatingLabelOverContent(rows: final covered) => covered,
+        FloatingLabelInMargin() || FloatingLabelHidden() => 0,
+      };
 
-        expect(floating is FloatingLabelShown, shouldFloat, reason: where);
-        if (floating case FloatingLabelShown(
-          :final turnFirst,
-          :final speaker,
-        )) {
-          expect(turnFirst, turn, reason: where);
-          expect(speaker, turns.items[turn!].speaker, reason: where);
+  _TopRow topRowAt(int offset) {
+    final turn = turnAtRow(offset);
+    if (turn == null || laid[turn].start + laid[turn].gap >= offset) {
+      return const _LabelInView();
+    }
+    return _LabelPast(
+      turn: turn,
+      lastRow: laid[turns.turnLastAt(turn)].end - 1 - offset,
+    );
+  }
+
+  final frames = [
+    for (var rows = 1; rows <= 12; rows++)
+      for (var offset = 0; offset <= total - rows; offset++)
+        _Frame(offset: offset, rows: rows, top: topRowAt(offset)),
+  ];
+
+  test(
+    'over the content, floats while a turn fills the top row past its label, '
+    'giving up its blank row and then itself before it would cover the last '
+    'row',
+    () {
+      for (final frame in frames) {
+        final floating = floatingAt(frame.offset, frame.rows, hanging: false);
+        switch (frame.top) {
+          case _LabelPast(:final turn, :final lastRow) when lastRow >= 1:
+            expect(
+              floating,
+              isA<FloatingLabelOverContent>()
+                  .having(
+                    (label) => label.rows,
+                    'rows',
+                    math.min(FloatingLabel.fullRows, lastRow),
+                  )
+                  .having((label) => label.turnFirst, 'turnFirst', turn)
+                  .having(
+                    (label) => label.speaker,
+                    'speaker',
+                    turns.items[turn].speaker,
+                  ),
+              reason: '$frame',
+            );
+          case _LabelPast() || _LabelInView():
+            expect(floating, isA<FloatingLabelHidden>(), reason: '$frame');
         }
       }
+    },
+  );
+
+  test(
+    'in the margin, floats while a turn fills the top row past its label, '
+    'down to its last row',
+    () {
+      for (final frame in frames) {
+        final floating = floatingAt(frame.offset, frame.rows, hanging: true);
+        switch (frame.top) {
+          case _LabelPast(:final turn):
+            expect(
+              floating,
+              isA<FloatingLabelInMargin>()
+                  .having((label) => label.turnFirst, 'turnFirst', turn)
+                  .having(
+                    (label) => label.speaker,
+                    'speaker',
+                    turns.items[turn].speaker,
+                  ),
+              reason: '$frame',
+            );
+          case _LabelInView():
+            expect(floating, isA<FloatingLabelHidden>(), reason: '$frame');
+        }
+      }
+    },
+  );
+
+  test('never uncovers a row that scrolled under it', () {
+    for (final _Frame(:offset, :rows) in frames) {
+      if (offset + rows >= total) continue;
+      expect(
+        coveredAt(offset + 1, rows),
+        greaterThanOrEqualTo(coveredAt(offset, rows) - 1),
+        reason: 'offset $offset to ${offset + 1} in $rows rows',
+      );
     }
   });
 
@@ -140,6 +238,7 @@ void main() {
         first: null,
         placementOf: (_) => null,
         selectedIndex: 0,
+        hanging: false,
       ),
       isA<FloatingLabelHidden>(),
     );
@@ -151,17 +250,26 @@ void main() {
       _tool('a'),
       _message('streaming', Role.assistant, running: true),
     ]);
-    FloatingLabel over({required int selected}) => FloatingLabel.over(
-      live,
-      first: const ItemInView(index: 2, top: -1, bottom: 8),
-      placementOf: (index) => const ItemInView(index: 2, top: -1, bottom: 8),
-      selectedIndex: selected,
-    );
+    FloatingLabel over({required int selected, bool hanging = false}) =>
+        FloatingLabel.over(
+          live,
+          first: const ItemInView(index: 2, top: -1, bottom: 8),
+          placementOf: (index) =>
+              const ItemInView(index: 2, top: -1, bottom: 8),
+          selectedIndex: selected,
+          hanging: hanging,
+        );
 
     expect(
       over(selected: 1),
       isA<FloatingLabelShown>()
           .having((label) => label.turnFirst, 'turnFirst', 1)
+          .having((label) => label.running, 'running', isTrue)
+          .having((label) => label.turnSelected, 'turnSelected', isTrue),
+    );
+    expect(
+      over(selected: 1, hanging: true),
+      isA<FloatingLabelShown>()
           .having((label) => label.running, 'running', isTrue)
           .having((label) => label.turnSelected, 'turnSelected', isTrue),
     );
