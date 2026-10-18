@@ -65,20 +65,20 @@ class _ShellPaneState extends State<ShellPane> {
     );
   }
 
+  void _setHovered({required bool value}) {
+    if (!mounted) return;
+    _hovered = value;
+    component.onHoverChanged?.call(hovered: value);
+  }
+
   /// The frame is the one border the chat keeps: it says where keystrokes go.
   /// Always drawn so focus never reflows the child; unfocused it paints in the
   /// background color.
   Component _framed(BuildContext context, Component child) {
     final appTheme = AppTheme.of(context);
     return MouseRegion(
-      onEnter: (_) {
-        _hovered = true;
-        component.onHoverChanged?.call(hovered: true);
-      },
-      onExit: (_) {
-        _hovered = false;
-        component.onHoverChanged?.call(hovered: false);
-      },
+      onEnter: (_) => _setHovered(value: true),
+      onExit: (_) => _setHovered(value: false),
       child: component.interactive
           ? Container(
               decoration: BoxDecoration(

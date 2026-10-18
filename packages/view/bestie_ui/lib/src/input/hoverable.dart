@@ -30,7 +30,7 @@ class _HoverableState extends State<Hoverable> {
   bool _hovered = false;
 
   void _setHovered({required bool value}) {
-    if (_hovered == value) return;
+    if (!mounted || _hovered == value) return;
     setState(() => _hovered = value);
   }
 
