@@ -1,6 +1,7 @@
 import 'package:bestie_chat_view/src/view/components/timeline_turns.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:intentions/intentions.dart';
+import 'package:markdown_highlighted/markdown_highlighted.dart';
 import 'package:nocterm/nocterm.dart';
 // TerminalCanvas and BorderStyle aren't in nocterm's public exports.
 // ignore: implementation_imports
@@ -20,6 +21,7 @@ class TimelineRow extends StatelessComponent {
     required this.highlight,
     this.lead,
     this.body,
+    this.turnSelected = false,
     this.rimmed = false,
     this.frame,
     super.key,
@@ -33,10 +35,14 @@ class TimelineRow extends StatelessComponent {
   final bool running;
   final RowHighlight highlight;
 
+  /// Whether the selection rests anywhere in this row's turn, which puts the
+  /// label in its chip.
+  final bool turnSelected;
+
   /// One row of text at the content's left; a run-in label sits beside it.
   final Component? lead;
 
-  /// A block beneath the lead, or the whole content without one.
+  /// A block a blank row beneath the lead, or the whole content without one.
   final Component? body;
 
   /// Reserves the rows a [frame] takes, drawn or not.
@@ -59,7 +65,7 @@ class TimelineRow extends StatelessComponent {
     final body = this.body;
     final runIn = label != null && !column.hanging;
     final leadIndent = runIn && lead != null
-        ? Speaker.labelWidth + labelGap
+        ? pillPadding + Speaker.labelWidth + labelGap
         : 0;
     final furniture = _RowFurniture(
       column: column,
@@ -81,7 +87,7 @@ class TimelineRow extends StatelessComponent {
           : hovered
           ? theme.borderSubtle
           : null,
-      chip: selected && label != null
+      chip: (selected || turnSelected) && label != null
           ? TextStyle(
               color: chipRole.onSolid,
               backgroundColor: chipRole.solid,
@@ -91,16 +97,20 @@ class TimelineRow extends StatelessComponent {
       labelRowOwn: runIn && lead == null && !rimmed,
       rimmed: rimmed,
       frame: frame,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (lead != null)
-            Padding(
-              padding: EdgeInsets.only(left: leadIndent.toDouble()),
-              child: lead,
-            ),
-          ?body,
-        ],
+      child: WideBlockRoom(
+        bleed: column.bleed,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (lead != null)
+              Padding(
+                padding: EdgeInsets.only(left: leadIndent.toDouble()),
+                child: lead,
+              ),
+            if (lead != null && body != null) const SizedBox(height: 1),
+            ?body,
+          ],
+        ),
       ),
     );
     if (!running) return furniture;
@@ -162,11 +172,10 @@ class _RowFurniture extends SingleChildRenderObjectComponent {
   final bool rimmed;
   final Color? frame;
 
-  /// Where the spinner sits: before a hanging label column, or in the bar
-  /// column when labels run in at the content's edge.
+  /// Where the spinner sits.
   static int slotColumn(ChatColumn column, int labelWidth) => column.hanging
-      ? column.labelRight - labelWidth - spinnerSlot
-      : column.barColumn;
+      ? column.labelRight - labelWidth - pillPadding - spinnerSlot
+      : column.barColumn - spinnerSlot;
 
   @override
   RenderObject createRenderObject(BuildContext context) => _RenderRow(
@@ -296,10 +305,13 @@ class _RenderRow extends RenderObject
     (_rimRows + (_labelRowOwn ? 1 : 0)).toDouble(),
   );
 
-  /// Where the label starts; a chip's leading pad sits one cell before it.
+  /// Whether the label is drawn with a pad either side.
+  bool get _labelPadded => _chip != null || (_rimmed && !_column.hanging);
+
+  /// Where the label's letters start.
   int get _labelLeft => _column.hanging
       ? _column.labelRight - UnicodeWidth.stringWidth(_label!)
-      : _column.contentLeft;
+      : _column.contentLeft + (_labelPadded ? pillPadding : 0);
 
   @override
   void setupParentData(RenderObject child) {
@@ -337,10 +349,21 @@ class _RenderRow extends RenderObject
     final fill = _contentRows == 1 ? _lineFill : _blockFill;
     if (fill != null) {
       canvas.fillRect(
-        Rect.fromLTWH(left, offset.dy, span, size.height),
+        Rect.fromLTWH(offset.dx, offset.dy, size.width, size.height),
         ' ',
         style: TextStyle(backgroundColor: fill),
       );
+    }
+
+    if (_bar case final bar? when _frame == null) {
+      final style = TextStyle(color: bar);
+      for (var y = 0; y < size.height; y++) {
+        canvas.drawText(
+          Offset(left, offset.dy + y),
+          TimelineRow.barGlyph,
+          style: style,
+        );
+      }
     }
 
     if (child case final child?) {
@@ -356,24 +379,14 @@ class _RenderRow extends RenderObject
         border: BorderStyle.thick,
         style: TextStyle(color: frame),
       );
-    } else if (_bar case final bar?) {
-      final style = TextStyle(color: bar);
-      for (var y = 0; y < size.height; y++) {
-        canvas.drawText(
-          Offset(left, offset.dy + y),
-          TimelineRow.barGlyph,
-          style: style,
-        );
-      }
     }
 
     if (label == null) return;
     final chip = _chip;
-    final labelLeft = offset.dx + _labelLeft;
-    final padded = chip != null || (_rimmed && !_column.hanging);
+    final pad = _labelPadded ? ' ' * pillPadding : '';
     canvas.drawText(
-      Offset(padded ? labelLeft - 1 : labelLeft, offset.dy),
-      padded ? ' $label ' : label,
+      Offset(offset.dx + _labelLeft - pad.length, offset.dy),
+      '$pad$label$pad',
       style: chip ?? TextStyle(color: _labelColor, fontWeight: FontWeight.bold),
     );
   }

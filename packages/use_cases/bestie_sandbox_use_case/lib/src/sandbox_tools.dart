@@ -35,8 +35,8 @@ const ToolDefinition requestWriteAccessDefinition = ToolDefinition(
     'required': <String>['path', 'reason'],
   },
   onProgress: r'Asking to write to ${path}',
-  onSuccess: r'Write access: ${path}',
-  onError: r'Write access refused: ${path}',
+  onSuccess: r'Allowed writes to ${path}',
+  onError: r'Refused writes to ${path}',
 );
 
 /// The tools an agent uses to widen the sandbox.

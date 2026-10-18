@@ -1,6 +1,7 @@
 import 'package:bestie_chat_view/src/view/details/activity_badge.dart';
 import 'package:bestie_chat_view/src/view/details/change_text.dart';
 import 'package:bestie_chat_view/src/view/details/item_details.dart';
+import 'package:bestie_chat_view/src/view/details/row_fact.dart';
 import 'package:bestie_shell_use_case/bestie_shell_use_case.dart' show bashName;
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
@@ -10,9 +11,6 @@ import 'package:tool_protocol/tool_protocol.dart'
         CreatedFileContribution,
         DiffContribution,
         ExitContribution,
-        ExitUnreported,
-        ExitedWithCode,
-        KilledBySignal,
         RecordContribution,
         StoredOutputContribution;
 
@@ -375,15 +373,7 @@ Measurement _elapsed(ToolCallResponse? result) =>
 
 /// How the process behind the call ended, when one was recorded.
 Measurement? _exit(Contribution? contribution) => switch (contribution) {
-  ExitContribution(status: ExitedWithCode(:final code)) => Measurement(
-    value: 'exit $code',
-  ),
-  ExitContribution(status: KilledBySignal(:final signal)) => Measurement(
-    value: 'signal $signal',
-  ),
-  ExitContribution(status: ExitUnreported()) => const Measurement(
-    value: 'exit ?',
-  ),
+  ExitContribution(:final status) => Measurement(value: status.text),
   _ => null,
 };
 

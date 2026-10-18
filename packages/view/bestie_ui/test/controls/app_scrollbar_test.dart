@@ -34,6 +34,7 @@ Component _fittingContent(
 Component _overflowingContent(
   ScrollController controller, {
   bool reverse = false,
+  int rows = 60,
 }) => _themed(
   Row(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -47,7 +48,7 @@ Component _overflowingContent(
           child: ListView.builder(
             controller: controller,
             reverse: reverse,
-            itemCount: 60,
+            itemCount: rows,
             itemBuilder: (context, index) => Text('row $index'),
           ),
         ),
@@ -212,6 +213,25 @@ void main() {
       });
     });
 
+    test('caps the grip at half the track', () async {
+      await testNocterm('capped grip', (tester) async {
+        final controller = ScrollController();
+        await tester.pumpComponent(
+          _overflowingContent(controller, rows: _trackHeight + 1),
+        );
+
+        expect(_gripHeight(tester), _trackHeight ~/ 2);
+
+        controller.jumpTo(controller.maxScrollExtent);
+        await tester.pump();
+        expect(
+          tester.terminalState.getCellAt(_railColumn, _trackHeight - 1)?.char,
+          gripGlyph,
+        );
+        controller.dispose();
+      });
+    });
+
     test('walks the grip from the top of the rail to the bottom', () async {
       await testNocterm('grip travel', (tester) async {
         final controller = ScrollController();
@@ -256,6 +276,20 @@ void main() {
         await _dragMotion(tester, 3);
 
         expect(controller.offset, controller.maxScrollExtent / 2);
+        controller.dispose();
+      });
+    });
+
+    test('a drag lands on a whole row', () async {
+      await testNocterm('grip drag rows', (tester) async {
+        final controller = ScrollController();
+        await tester.pumpComponent(_overflowingContent(controller));
+
+        await tester.press(_railColumn, 0);
+        for (final row in [1, 2, 4, 5]) {
+          await _dragMotion(tester, row);
+          expect(controller.offset, controller.offset.roundToDouble());
+        }
         controller.dispose();
       });
     });
@@ -306,7 +340,7 @@ void main() {
       });
     });
 
-    test('hover and drag thicken and recolor the grip', () async {
+    test('hover and drag recolor the grip and keep it thin', () async {
       await testNocterm('grip colors', (tester) async {
         final controller = ScrollController();
         await tester.pumpComponent(_overflowingContent(controller));
@@ -316,20 +350,20 @@ void main() {
         expect(gripCell()?.style.color, appThemeDefault.scrollbarGrip);
 
         await tester.hover(_railColumn, 0);
-        expect(gripCell()?.char, gripHotGlyph);
-        expect(gripCell()?.style.color, appThemeDefault.borderStrong);
+        expect(gripCell()?.char, gripGlyph);
+        expect(gripCell()?.style.color, appThemeDefault.borderFocus);
 
         await tester.hover(_railColumn, 5);
         expect(gripCell()?.char, gripGlyph);
         expect(gripCell()?.style.color, appThemeDefault.scrollbarGrip);
 
         await tester.press(_railColumn, 0);
-        expect(gripCell()?.char, gripHotGlyph);
-        expect(gripCell()?.style.color, appThemeDefault.borderFocus);
+        expect(gripCell()?.char, gripGlyph);
+        expect(gripCell()?.style.color, appThemeDefault.accent.text);
 
         await tester.release(_railColumn, 0);
-        expect(gripCell()?.char, gripHotGlyph);
-        expect(gripCell()?.style.color, appThemeDefault.borderStrong);
+        expect(gripCell()?.char, gripGlyph);
+        expect(gripCell()?.style.color, appThemeDefault.borderFocus);
         controller.dispose();
       });
     });
@@ -341,14 +375,17 @@ void main() {
 
         await tester.hover(_railColumn, 0);
         expect(
-          tester.terminalState.getCellAt(_railColumn, 0)?.char,
-          gripHotGlyph,
+          tester.terminalState.getCellAt(_railColumn, 0)?.style.color,
+          appThemeDefault.borderFocus,
         );
 
         // Off the rail entirely: the annotation drops from the hit test
         // result and the tracker's exit pass cools the grip.
         await tester.hover(5, 0);
-        expect(tester.terminalState.getCellAt(_railColumn, 0)?.char, gripGlyph);
+        expect(
+          tester.terminalState.getCellAt(_railColumn, 0)?.style.color,
+          appThemeDefault.scrollbarGrip,
+        );
         controller.dispose();
       });
     });

@@ -20,6 +20,24 @@ void main() {
       expect(column.barColumn, 12);
       expect(column.labelRight, 10);
       expect(column.contentRight, 70);
+      expect(column.bleed, 14 - sidePaddingM);
+    });
+
+    test('bleeds evenly into both margins up to the side padding', () {
+      for (final width in [84, 85, 120, 148, 200]) {
+        final column = _at(width, WidthClass.m);
+        expect(column.contentLeft - column.bleed, sidePaddingM);
+        expect(
+          width - column.contentRight - column.bleed,
+          inInclusiveRange(sidePaddingM, sidePaddingM + 1),
+          reason: 'width $width',
+        );
+      }
+    });
+
+    test('never bleeds when the labels run in', () {
+      expect(_at(62, WidthClass.m).bleed, 0);
+      expect(_at(46, WidthClass.xs).bleed, 0);
     });
 
     test('caps the measure at XL and keeps it centered', () {
@@ -45,35 +63,59 @@ void main() {
       }
     });
 
+    test('leaves a blank cell left of the spinner at every size', () {
+      for (final widthClass in WidthClass.values) {
+        for (var width = 40; width <= 200; width++) {
+          final column = _at(width, widthClass);
+          if (!column.hanging) continue;
+          expect(
+            column.labelRight - _labelWidth - pillPadding - spinnerSlot,
+            greaterThanOrEqualTo(1),
+            reason: '$widthClass at width $width',
+          );
+        }
+      }
+    });
+
     test('the hanging threshold is exact', () {
       expect(_at(84, WidthClass.m).hanging, isTrue);
       expect(_at(83, WidthClass.m).hanging, isFalse);
     });
 
-    test('runs in at the M split and takes the pane less the padding', () {
+    test('runs in at the M split with the bar on the padding', () {
       final column = _at(62, WidthClass.m);
       expect(column.hanging, isFalse);
-      expect(column.contentLeft, sidePaddingM);
-      expect(column.measure, 54);
-      expect(column.barColumn, 2);
+      expect(column.contentLeft, sidePaddingM + barInset);
+      expect(column.measure, 52);
+      expect(column.barColumn, sidePaddingM);
     });
 
-    test('runs in at S with the bar inside the padding', () {
+    test('runs in at S with the bar on the padding', () {
       final column = _at(78, WidthClass.s);
       expect(column.hanging, isFalse);
-      expect(column.measure, 72);
-      expect(column.barColumn, 1);
+      expect(column.measure, 70);
+      expect(column.barColumn, sidePaddingS);
     });
 
-    test('runs in at XS with the bar in the first column', () {
+    test('runs in at XS with the padding clear on both sides', () {
       final column = _at(46, WidthClass.xs);
       expect(column.hanging, isFalse);
-      expect(column.measure, 42);
-      expect(column.barColumn, 0);
+      expect(column.measure, 40);
+      expect(column.barColumn, sidePaddingXs);
+      expect(46 - column.contentRight, sidePaddingXs);
+    });
+
+    test('keeps a run-in spinner off the edge past XS', () {
+      for (final widthClass in [WidthClass.s, WidthClass.m]) {
+        final column = _at(60, widthClass);
+        expect(column.hanging, isFalse);
+        expect(column.barColumn - spinnerSlot, greaterThanOrEqualTo(1));
+      }
+      expect(_at(46, WidthClass.xs).barColumn - spinnerSlot, 0);
     });
 
     test('shrinks below the measure floor in a tiny pane', () {
-      expect(_at(18, WidthClass.xs).measure, 14);
+      expect(_at(18, WidthClass.xs).measure, 12);
     });
 
     test('never goes negative', () {

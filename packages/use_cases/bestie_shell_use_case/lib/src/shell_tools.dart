@@ -29,7 +29,7 @@ const ToolDefinition bashDefinition = ToolDefinition(
   onProgress: r'Running ${command}',
   onSuccess: r'Ran ${command}',
   onError: r'Failed to run ${command}',
-  onBackgrounded: r'Continuing in background: ${command}',
+  onRunningInBackground: r'Running in the background ${command}',
   onJobSuccess: r'Finished: ${command}',
   onJobError: r'Failed: ${command}',
 );

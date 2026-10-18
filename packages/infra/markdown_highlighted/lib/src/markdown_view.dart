@@ -7,6 +7,7 @@ import 'package:markdown_highlighted/src/markdown_visitor.dart';
 import 'package:markdown_highlighted/src/theme/highlight_theme.dart';
 import 'package:markdown_highlighted/src/theme/markdown_theme.dart';
 import 'package:markdown_highlighted/src/theme/math_theme.dart';
+import 'package:markdown_highlighted/src/wide_block_room.dart';
 import 'package:nocterm/nocterm.dart';
 
 /// Renders a markdown document with syntax-highlighted code blocks and
@@ -203,6 +204,18 @@ class _MarkdownViewState extends State<MarkdownView> {
     ],
   );
 
+  /// [block] centered on the view and free to spill into its bleed.
+  Component _wide(Component block) {
+    final bleed = WideBlockRoom.of(context);
+    if (bleed == 0) return block;
+    return LayoutBuilder(
+      builder: (context, constraints) => OverflowBox(
+        maxWidth: constraints.maxWidth + 2 * bleed,
+        child: block,
+      ),
+    );
+  }
+
   Component _buildBlock(MarkdownBlock block) {
     switch (block) {
       case ProseBlock(:final span):
@@ -215,8 +228,10 @@ class _MarkdownViewState extends State<MarkdownView> {
       case RuleBlock():
         return const Divider(color: Colors.grey);
       case MathBlock(:final span):
-        return Center(
-          child: ClipRect(child: _richText(span, softWrap: false)),
+        return _wide(
+          Center(
+            child: ClipRect(child: _richText(span, softWrap: false)),
+          ),
         );
     }
   }

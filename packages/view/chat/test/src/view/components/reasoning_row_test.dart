@@ -53,7 +53,7 @@ void main() {
             const ReasoningRow(stat: null, running: true),
           ),
         );
-        expect(tester.terminalState, containsText('Thinking…'));
+        expect(tester.terminalState, containsText('▸ Thinking…'));
       });
     });
 
@@ -106,8 +106,39 @@ void main() {
         await tester.pumpComponent(
           _themed(const ReasoningRow(stat: null, running: false)),
         );
-        expect(tester.terminalState, containsText('· Thought'));
+        expect(tester.terminalState, containsText('▸ Thought'));
         expect(tester.terminalState, isNot(containsText('Thought for')));
+      });
+    });
+
+    test('offers Esc Stop while it thinks in a turn Esc stops', () async {
+      await testNocterm('reasoning stop', size: const Size(40, 1), (
+        tester,
+      ) async {
+        await tester.pumpComponent(
+          _themed(
+            const ReasoningRow(stat: null, running: true, stoppable: true),
+          ),
+        );
+        expect(
+          tester.terminalState.getText().trimRight(),
+          endsWith('Esc Stop'),
+        );
+      });
+    });
+
+    test('drops Esc Stop once settled', () async {
+      await testNocterm('reasoning settled no stop', (tester) async {
+        await tester.pumpComponent(
+          _themed(
+            ReasoningRow(
+              running: false,
+              stoppable: true,
+              stat: BlockStat(startedAt: _t0, endedAt: _t0),
+            ),
+          ),
+        );
+        expect(tester.terminalState, isNot(containsText('Esc')));
       });
     });
   });

@@ -114,8 +114,8 @@ void main() {
         await tester.hover(_sharedColumn, 5);
         expect(cellAt(_centerRow)?.char, isNot(grabGlyph));
         expect(cellAt(_offGripRow)?.char, railGlyph);
-        expect(cellAt(5)?.char, gripHotGlyph);
-        expect(cellAt(5)?.style.color, appThemeDefault.borderStrong);
+        expect(cellAt(5)?.char, gripGlyph);
+        expect(cellAt(5)?.style.color, appThemeDefault.borderFocus);
         controller.dispose();
       });
     });

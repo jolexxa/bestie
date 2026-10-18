@@ -39,8 +39,8 @@ void main() {
       await tester.pumpComponent(_list(controller));
 
       // Viewport covers rows 32..39.
-      expect(controller.firstVisibleIndex(40), 32);
-      expect(controller.lastVisibleIndex(40), 39);
+      expect(controller.firstVisibleIndex, 32);
+      expect(controller.lastVisibleIndex, 39);
       expect(controller.isItemVisible(31), isFalse);
       expect(controller.isItemVisible(32), isTrue);
       expect(controller.isItemVisible(39), isTrue);
@@ -51,8 +51,8 @@ void main() {
 
       controller.scrollToStart();
       await tester.pump();
-      expect(controller.firstVisibleIndex(40), 0);
-      expect(controller.lastVisibleIndex(40), 7);
+      expect(controller.firstVisibleIndex, 0);
+      expect(controller.lastVisibleIndex, 7);
       expect(controller.isItemStartVisible(8), isFalse);
     });
   });
@@ -78,11 +78,37 @@ void main() {
       expect(controller.isItemStartVisible(0), isFalse);
       expect(controller.isItemStartVisible(1), isTrue);
 
+      final tall = controller.itemInView(0)!;
+      expect(tall.top, -5);
+      expect(tall.bottom, 7);
+      expect(controller.itemInView(1)!.top, 7);
+      expect(controller.itemInView(2), isNull);
+      expect(controller.firstItemInView!.index, 0);
+
       controller.scrollToStart();
       await tester.pump();
       expect(controller.isItemStartVisible(0), isTrue);
       expect(controller.isItemVisible(1), isFalse);
-      expect(controller.lastVisibleIndex(2), 0);
+      expect(controller.lastVisibleIndex, 0);
+    });
+  });
+
+  test('lands on whole rows', () {
+    return testNocterm('whole rows', size: const Size(20, 8), (tester) async {
+      final controller = ViewportListScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpComponent(_list(controller));
+
+      controller.jumpTo(1.8);
+      await tester.pump();
+      expect(controller.offset, 2);
+      expect(tester.terminalState.getText(), startsWith('item 2'));
+      expect(controller.itemInView(2)!.top, 0);
+
+      controller.scrollBy(-0.6);
+      await tester.pump();
+      expect(controller.offset, 1);
+      expect(controller.firstItemInView!.index, 1);
     });
   });
 
@@ -91,7 +117,13 @@ void main() {
     addTearDown(controller.dispose);
     expect(controller.isItemVisible(0), isFalse);
     expect(controller.isItemStartVisible(0), isFalse);
-    expect(controller.firstVisibleIndex(3), isNull);
-    expect(controller.lastVisibleIndex(3), isNull);
+    expect(controller.firstVisibleIndex, isNull);
+    expect(controller.lastVisibleIndex, isNull);
+  });
+
+  test('places nothing before it is attached', () {
+    final controller = ViewportListScrollController();
+    expect(controller.itemInView(0), isNull);
+    expect(controller.firstItemInView, isNull);
   });
 }

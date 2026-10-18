@@ -34,11 +34,15 @@ class _HoverableState extends State<Hoverable> {
     setState(() => _hovered = value);
   }
 
+  void _enter(MouseEvent _) => _setHovered(value: true);
+
+  void _exit(MouseEvent _) => _setHovered(value: false);
+
   @override
   Component build(BuildContext context) {
     return MouseRegion(
-      onEnter: (_) => _setHovered(value: true),
-      onExit: (_) => _setHovered(value: false),
+      onEnter: _enter,
+      onExit: _exit,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
 

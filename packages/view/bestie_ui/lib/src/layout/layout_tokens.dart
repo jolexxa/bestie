@@ -50,6 +50,9 @@ const int labelGap = 2;
 /// The spinner glyph and the space after it.
 const int spinnerSlot = 2;
 
+/// The selection bar and the cell between it and the content.
+const int barInset = 2;
+
 /// A hanging speaker label to its content.
 const int speakerGap = 4;
 

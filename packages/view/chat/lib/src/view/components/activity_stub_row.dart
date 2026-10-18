@@ -1,22 +1,25 @@
 import 'package:bestie_chat_view/src/view/components/tool_label.dart';
+import 'package:bestie_chat_view/src/view/details/row_fact.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
-/// An interpolated activity label, its literal text in [accent] and its
-/// argument values in [muted].
+/// An interpolated activity label, its literal text in [literal] and its
+/// argument values in [value].
 @view
 class ActivityLabel extends StatelessComponent {
   const ActivityLabel(
     this.spans, {
-    required this.accent,
-    required this.muted,
+    required this.literal,
+    required this.value,
+    this.bold = false,
     super.key,
   });
 
   final List<LabelSpan> spans;
-  final Color accent;
-  final Color muted;
+  final Color literal;
+  final Color value;
+  final bool bold;
 
   @override
   Component build(BuildContext context) => LayoutBuilder(
@@ -27,7 +30,8 @@ class ActivityLabel extends StatelessComponent {
           Text(
             span.text,
             style: TextStyle(
-              color: span.role == SpanRole.literal ? accent : muted,
+              color: span.role == SpanRole.literal ? literal : value,
+              fontWeight: bold ? FontWeight.bold : null,
             ),
           ),
       ],
@@ -35,53 +39,111 @@ class ActivityLabel extends StatelessComponent {
   );
 }
 
-/// Shared one-line layout for an activity stub (a reasoning run or tool call)
-/// in the chat column.
+/// Shared one-line layout for an activity stub.
 @view
 class ActivityStubRow extends StatelessComponent {
   const ActivityStubRow({
-    required this.running,
     required this.accent,
     required this.glyph,
     required this.label,
+    this.spinning = false,
+    this.trailing,
     this.secondLine,
     super.key,
   });
 
-  final bool running;
-
   /// Color of the leading glyph / spinner — the call's status color.
   final Color accent;
 
-  /// Glyph shown when not [running].
+  /// Whether the glyph slot spins in place of [glyph].
+  final bool spinning;
+
+  /// Glyph shown when not [spinning].
   final String glyph;
 
   final Component label;
 
-  /// Optional line rendered under [label], indented to match.
+  /// Right-aligned at the row's end.
+  final Component? trailing;
+
+  /// Optional line rendered under [label].
   final Component? secondLine;
 
   @override
   Component build(BuildContext context) {
+    final trailing = this.trailing;
+    final line = trailing == null
+        ? label
+        : Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: label),
+              SizedBox(width: labelGap.toDouble()),
+              trailing,
+            ],
+          );
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(
           width: 1,
-          child: running
+          child: spinning
               ? InlineSpinner(color: accent)
-              : Text(glyph, style: TextStyle(color: accent)),
+              : Text(
+                  glyph,
+                  style: TextStyle(color: accent, fontWeight: FontWeight.bold),
+                ),
         ),
         const SizedBox(width: 1),
         Expanded(
           child: secondLine == null
-              ? label
+              ? line
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [label, secondLine!],
+                  children: [line, secondLine!],
                 ),
         ),
       ],
     );
+  }
+}
+
+/// A [RowFact] in its own ink.
+@view
+class RowFactView extends StatelessComponent {
+  const RowFactView(this.fact, {super.key});
+
+  /// The hint the running row carries.
+  static const KeyHint stop = KeyHint('Esc', 'Stop');
+
+  final RowFact fact;
+
+  @override
+  Component build(BuildContext context) {
+    final theme = AppTheme.of(context);
+    const bold = TextStyle(fontWeight: FontWeight.bold);
+    return switch (fact) {
+      ExitFact(:final status) => Text(
+        status.text,
+        style: bold.copyWith(color: theme.danger.text),
+      ),
+      ChangeFact(:final added, :final removed) => SpanLine(
+        TextSpan(
+          style: bold,
+          children: [
+            TextSpan(
+              text: '+$added',
+              style: TextStyle(color: theme.diffAddedSign),
+            ),
+            if (removed != null)
+              TextSpan(
+                text: ' −$removed',
+                style: TextStyle(color: theme.diffRemovedSign),
+              ),
+          ],
+        ),
+      ),
+      StopHint() => const KeyHintLine([stop]),
+    };
   }
 }

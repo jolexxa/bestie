@@ -19,11 +19,12 @@ import 'package:nocterm/src/rendering/mouse_tracker.dart';
 /// Light box-drawing vertical for the always-present rail.
 const String railGlyph = '│';
 
-/// Heavy box-drawing vertical for the grip.
+/// Heavy box-drawing vertical for the grip, hot or not.
 const String gripGlyph = '┃';
 
-/// Full block for a hot grip.
-const String gripHotGlyph = '█';
+/// The most of the track a grip takes, so a short overflow still leaves room
+/// to drag.
+const double gripMaxFraction = 0.5;
 
 /// A scrollbar that can be optionally shown for scrollable widgets.
 ///
@@ -104,8 +105,8 @@ class _ScrollbarState extends State<AppScrollbar> {
       thickness: component.thickness,
       trackColor: component.trackColor ?? appTheme.scrollbarTrack,
       thumbColor: component.thumbColor ?? appTheme.scrollbarGrip,
-      hoverColor: appTheme.borderStrong,
-      dragColor: appTheme.borderFocus,
+      hoverColor: appTheme.borderFocus,
+      dragColor: appTheme.accent.text,
       child: component.child,
     );
   }
@@ -316,8 +317,8 @@ class RenderScrollbar extends RenderObject
 
   /// Grip geometry in track cells, shared by paint and input.
   ///
-  /// Null when there is nothing to scroll. The grip is capped one cell short
-  /// of the track so tiny overflows still leave room to drag.
+  /// Null when there is nothing to scroll. The grip is capped at
+  /// [gripMaxFraction] of the track.
   _GripGeometry? get _grip {
     final controller = _controller;
     if (controller == null || controller.maxScrollExtent <= 0) return null;
@@ -329,7 +330,7 @@ class RenderScrollbar extends RenderObject
 
     final gripCells = (size.height * scrollFraction)
         .ceil()
-        .clamp(1, math.max(1, trackCells - 1))
+        .clamp(1, math.max(1, (trackCells * gripMaxFraction).floor()))
         .toInt();
 
     // offset 0 → top, maxScrollExtent → bottom; inverted when reversed.
@@ -398,7 +399,7 @@ class RenderScrollbar extends RenderObject
     final controller = _controller!;
     final progress = ((localY - _dragAnchor) / grip.maxStart).clamp(0.0, 1.0);
     final target = _isReversed ? 1.0 - progress : progress;
-    controller.jumpTo(target * controller.maxScrollExtent);
+    controller.jumpTo((target * controller.maxScrollExtent).roundToDouble());
   }
 
   void _setHovered({required bool value}) {
@@ -494,18 +495,15 @@ class RenderScrollbar extends RenderObject
     if (grip == null) return;
 
     final thumbEnd = grip.thumbStart + grip.gripCells;
-    final hot = _dragging || _hovered;
     final gripColor = _dragging
         ? _dragColor
         : _hovered
         ? _hoverColor
         : _thumbColor;
-    final glyph = hot ? gripHotGlyph : gripGlyph;
-
     for (var y = grip.thumbStart; y < thumbEnd; y++) {
       canvas.drawText(
         offset + Offset(scrollbarX, y.toDouble()),
-        glyph,
+        gripGlyph,
         style: TextStyle(color: gripColor),
       );
     }

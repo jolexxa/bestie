@@ -39,5 +39,19 @@ void main() {
         expect(tester.terminalState.getText(), isNot(first));
       });
     });
+
+    test('offers Esc Stop while the turn can be stopped', () async {
+      await testNocterm('tool call draft stop', size: const Size(24, 1), (
+        tester,
+      ) async {
+        await tester.pumpComponent(
+          _themed(ToolCallDraftItemView(_item, stoppable: true)),
+        );
+        expect(
+          tester.terminalState.getText().trimRight(),
+          endsWith('Esc Stop'),
+        );
+      });
+    });
   });
 }

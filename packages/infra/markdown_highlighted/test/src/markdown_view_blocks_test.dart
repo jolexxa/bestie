@@ -28,6 +28,20 @@ Component _paned(String data, {double width = _paneWidth}) => Row(
   ],
 );
 
+/// [data] in a 10-cell pane at column 10 whose wide blocks may spill
+/// [bleed] cells either side.
+Component _bled(String data, {required int bleed}) => Row(
+  crossAxisAlignment: CrossAxisAlignment.start,
+  children: [
+    const SizedBox(width: 10),
+    SizedBox(
+      width: 10,
+      child: WideBlockRoom(bleed: bleed, child: MarkdownView(data)),
+    ),
+    Expanded(child: const SizedBox()),
+  ],
+);
+
 Color? _backgroundAt(NoctermTester tester, int x, int y) =>
     tester.terminalState.getCellAt(x, y)?.style.backgroundColor;
 
@@ -102,6 +116,39 @@ void main() {
         );
         final beyond = tester.terminalState.getTextAt(10, 1, length: 2);
         expect(beyond?.contains('─'), isNot(true));
+      }, size: _terminalSize);
+    });
+
+    test('display math spills evenly into the room it is given', () async {
+      await testNocterm('bleeding math', (tester) async {
+        await tester.pumpComponent(
+          _bled(r'$$\frac{a+b+c+d+e+f}{g}$$', bleed: 8),
+        );
+        // A 10-cell pane at column 10 with 8 cells either side: the
+        // fraction bar runs from column 2 to 27 and is cropped there.
+        expect(
+          tester.terminalState.getTextAt(2, 1, length: 26),
+          '─' * 26,
+        );
+        expect(tester.terminalState.getTextAt(1, 1, length: 1), isNot('─'));
+        expect(tester.terminalState.getTextAt(28, 1, length: 1), isNot('─'));
+
+        await tester.pumpComponent(
+          _bled(r'$$\frac{a+b+c+d+e+f}{g}$$', bleed: 2),
+        );
+        expect(
+          tester.terminalState.getTextAt(8, 1, length: 14),
+          '─' * 14,
+        );
+        expect(tester.terminalState.getTextAt(7, 1, length: 1), isNot('─'));
+      }, size: _terminalSize);
+    });
+
+    test('display math narrower than the room stays centred', () async {
+      await testNocterm('centred bleeding math', (tester) async {
+        await tester.pumpComponent(_bled('\$\$\nx = y\n\$\$', bleed: 8));
+        final row = tester.terminalState.getTextAt(0, 0, length: 40);
+        expect(row!.indexOf('x = y'), inInclusiveRange(12, 13));
       }, size: _terminalSize);
     });
 

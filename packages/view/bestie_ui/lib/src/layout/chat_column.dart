@@ -15,6 +15,7 @@ final class ChatColumn with ChatColumnMappable {
     required this.contentLeft,
     required this.measure,
     required this.hanging,
+    this.bleed = 0,
   });
 
   /// The first content cell.
@@ -26,8 +27,12 @@ final class ChatColumn with ChatColumnMappable {
   /// Labels hang right-aligned in the left margin; otherwise they run in.
   final bool hanging;
 
-  /// The selection bar's column, one cell before the content.
-  int get barColumn => contentLeft - 2;
+  /// Cells a wide block may spill past each side of the content: the
+  /// margins less the side padding when labels hang, none when they run in.
+  final int bleed;
+
+  /// The selection bar's column, [barInset] cells before the content.
+  int get barColumn => contentLeft - barInset;
 
   /// One past the last cell of a hanging label.
   int get labelRight => contentLeft - speakerGap;
@@ -43,20 +48,26 @@ ChatColumn chatColumn({
   required int labelWidth,
 }) {
   final labelColumn = labelWidth + speakerGap;
+  final hangingPadding = math.max(sidePadding, 1 + spinnerSlot + pillPadding);
   final hangingMeasure = math.min(
     measureMax,
-    width - 2 * (sidePadding + labelColumn),
+    width - 2 * (hangingPadding + labelColumn),
   );
   if (hangingMeasure >= measureMin) {
+    final contentLeft = (width - hangingMeasure) ~/ 2;
     return ChatColumn(
-      contentLeft: (width - hangingMeasure) ~/ 2,
+      contentLeft: contentLeft,
       measure: hangingMeasure,
       hanging: true,
+      bleed: contentLeft - sidePadding,
     );
   }
   return ChatColumn(
-    contentLeft: sidePadding,
-    measure: math.max(0, math.min(measureMax, width - 2 * sidePadding)),
+    contentLeft: sidePadding + barInset,
+    measure: math.max(
+      0,
+      math.min(measureMax, width - 2 * sidePadding - barInset),
+    ),
     hanging: false,
   );
 }

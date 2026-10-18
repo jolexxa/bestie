@@ -15,3 +15,4 @@ export 'src/syntax_highlight.dart';
 export 'src/theme/highlight_theme.dart';
 export 'src/theme/markdown_theme.dart';
 export 'src/theme/math_theme.dart';
+export 'src/wide_block_room.dart';

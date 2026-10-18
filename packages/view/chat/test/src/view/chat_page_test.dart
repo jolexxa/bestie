@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
+    show AgentRuntime;
 import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
 import 'package:bestie_chat_view/src/state/chat_cubit.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
@@ -17,6 +19,7 @@ import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:platform_repository/platform_repository.dart';
+import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
@@ -82,6 +85,33 @@ final _exchange = <TimelineItem>[
 final _when = DateTime.utc(2026);
 
 /// A turn's worth of stubs before an answer: reasoning, then a tool call.
+class _MockAgentRuntime extends Mock implements AgentRuntime {}
+
+final _ready = ProviderStatusReady(
+  model: const ResolvedModel(
+    ref: ProviderModelRef(providerId: 'openrouter', modelId: 'test'),
+    name: 'Test',
+    providerName: 'OpenRouter',
+    contextWindow: 1024,
+    supportsTools: true,
+  ),
+  runtime: _MockAgentRuntime(),
+  maxAgents: 1,
+  deviceBytes: null,
+);
+
+/// A turn still running its shell call.
+final _runningTurn = <TimelineItem>[
+  _message('m-1', Role.user, 'hi there'),
+  ToolActivityTimelineItem(
+    id: 't-1',
+    timestamp: _when,
+    stat: BlockStat(startedAt: _when, endedAt: _when),
+    toolCall: const ToolCallDefault(id: 'tc-1', name: 'shell', arguments: {}),
+    running: true,
+  ),
+];
+
 final _stubbedTurn = <TimelineItem>[
   _message('m-1', Role.user, 'hi there'),
   ReasoningStubTimelineItem(
@@ -124,6 +154,49 @@ final _thoughtfulTurn = <TimelineItem>[
   ),
 ];
 
+/// A thoughtful answer far taller than the screen.
+final _longThoughtfulTurn = <TimelineItem>[
+  _message('m-1', Role.user, 'hi there'),
+  MessageTimelineItem(
+    id: 'm-2',
+    role: Role.assistant,
+    timestamp: _when,
+    responseId: 0,
+    blocks: [
+      TranscriptReasoningBlock(
+        id: TranscriptBlockId.v7(),
+        text: 'x',
+        stat: BlockStat(
+          startedAt: _when,
+          endedAt: _when.add(const Duration(milliseconds: 1200)),
+        ),
+      ),
+      TranscriptParagraphBlock(
+        id: TranscriptBlockId.v7(),
+        text: [for (var line = 0; line < 40; line++) 'line $line'].join('\n\n'),
+      ),
+    ],
+  ),
+];
+
+/// A turn of tool rows taller than the screen, then a reply [replyLines]
+/// long.
+List<TimelineItem> _longToolTurn({int replyLines = 1}) => [
+  _message('m-1', Role.user, 'hi there'),
+  for (var call = 0; call < 40; call++)
+    ToolActivityTimelineItem(
+      id: 't-$call',
+      timestamp: _when,
+      stat: BlockStat(startedAt: _when, endedAt: _when),
+      toolCall: ToolCallDefault(id: 'tc-$call', name: 'shell', arguments: {}),
+    ),
+  _message(
+    'm-2',
+    Role.user,
+    [for (var line = 0; line < replyLines; line++) 'reply $line'].join('  \n'),
+  ),
+];
+
 /// One of every lead the page can draw that the other fixtures leave out.
 final _everyLead = <TimelineItem>[
   _message('m-1', Role.user, 'hi there'),
@@ -161,11 +234,18 @@ class _Page {
     List<SubagentSummary> subagents = const [],
     List<TimelineItem>? timeline,
     bool canRewind = false,
+    bool turnActive = false,
   }) {
-    final conversation = ConversationIdle(
-      timelineItems: timeline ?? _exchange,
-      conversationPhase: ConversationPhase.idle,
-    );
+    final conversation = turnActive
+        ? TurnInProgress(
+            timelineItems: timeline ?? _exchange,
+            conversationPhase: ConversationPhase.idle,
+            activity: TurnActivity.executingTools,
+          )
+        : ConversationIdle(
+            timelineItems: timeline ?? _exchange,
+            conversationPhase: ConversationPhase.idle,
+          );
     when(
       () => sandbox.readiness,
     ).thenAnswer((_) => _seeded(const SandboxReady()));
@@ -181,7 +261,9 @@ class _Page {
     when(() => chat.failure).thenReturn(null);
     when(() => chat.stats).thenReturn(null);
     when(() => chat.subagents).thenReturn(subagents);
-    when(() => chat.conversationStream).thenAnswer((_) => const Stream.empty());
+    when(() => chat.conversationStream).thenAnswer(
+      (_) => turnActive ? Stream.value(conversation) : const Stream.empty(),
+    );
     when(
       () => chat.subagentSummariesStream,
     ).thenAnswer((_) => _seeded(subagents));
@@ -191,7 +273,9 @@ class _Page {
     when(() => chat.rewindRequests).thenAnswer((_) => const Stream.empty());
     when(() => chat.reasoningMode).thenAnswer((_) => _seeded('auto'));
     when(() => chat.modelView).thenAnswer((_) => _seeded(false));
-    when(() => provider.status).thenReturn(const ProviderStatusUnconfigured());
+    when(() => provider.status).thenReturn(
+      turnActive ? _ready : const ProviderStatusUnconfigured(),
+    );
     when(() => provider.statusStream).thenAnswer((_) => const Stream.empty());
     when(() => tools.activeJobs).thenAnswer((_) => _seeded(0));
     when(
@@ -421,9 +505,9 @@ void main() {
   });
 
   group('the chat column', () {
-    /// At 100 columns the labels hang: the measure is 72 and the content
-    /// starts at column 13, so labels end at column 11.
-    const contentLeft = 13;
+    /// At 100 columns the labels hang: the measure is 70 and the content
+    /// starts at column 14, so labels end before column 10.
+    const contentLeft = 14;
 
     test('hangs the labels right-aligned beside the content', () async {
       await testNocterm('hanging labels', size: _single, (tester) async {
@@ -432,14 +516,43 @@ void main() {
         await tester.pump();
 
         final rows = screenText(tester).split('\n');
-        expect(rows[2], startsWith('${' ' * 6}YOU    hi there  '));
+        expect(rows[2], startsWith('${' ' * 7}YOU    hi there  '));
         expect(rows[3].trim(), '│');
         expect(
           rows[4],
-          startsWith('${' ' * 3}BESTIE  ┃ Hello! How can I help?'),
+          startsWith('${' ' * 4}BESTIE  ┃ Hello! How can I help?'),
         );
-        final chip = tester.terminalState.getCellAt(2, 4);
+        final chip = tester.terminalState.getCellAt(3, 4);
         expect(chip?.style.backgroundColor, appThemeDefault.accent.solid);
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('offers Esc Stop on the running row of a live turn', () async {
+      await page.dispose();
+      page = _Page(timeline: _runningTurn, turnActive: true);
+      await testNocterm('running row stop', size: _single, (tester) async {
+        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await _settle();
+        await tester.pump();
+
+        final row = screenText(
+          tester,
+        ).split('\n').firstWhere((row) => row.contains('shell'));
+        expect(row, contains('Esc Stop'));
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('offers no Esc Stop once the turn is over', () async {
+      await page.dispose();
+      page = _Page(timeline: _runningTurn);
+      await testNocterm('running row idle', size: _single, (tester) async {
+        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await _settle();
+        await tester.pump();
+
+        expect(screenText(tester), isNot(contains('Esc Stop')));
         await tester.pumpComponent(const SizedBox());
       });
     });
@@ -453,7 +566,7 @@ void main() {
         await tester.pump();
 
         final rows = screenText(tester).split('\n');
-        expect(rows[4], startsWith('${' ' * 3}BESTIE    '));
+        expect(rows[4], startsWith('${' ' * 4}BESTIE    '));
         expect(rows[4], contains('Thought for'));
         expect(rows[5], startsWith(' ' * contentLeft));
         expect(rows[5].trimLeft(), isNot(startsWith('BESTIE')));
@@ -482,9 +595,10 @@ void main() {
         await tester.pump();
 
         final rows = screenText(tester).split('\n');
-        expect(rows[4], startsWith('${' ' * 3}BESTIE  ┃ · Thought for 1.2s'));
+        expect(rows[4], startsWith('${' ' * 4}BESTIE  ┃ ▸ Thought for 1.2s'));
+        expect(rows[5].trim(), startsWith('┃'));
         expect(
-          tester.terminalState.getCellAt(contentLeft, 5)?.char,
+          tester.terminalState.getCellAt(contentLeft, 6)?.char,
           'H',
         );
         expect(
@@ -494,7 +608,7 @@ void main() {
               .backgroundColor,
           appThemeDefault.accent.solid,
         );
-        for (final row in [4, 5]) {
+        for (final row in [4, 5, 6]) {
           expect(
             tester.terminalState.getCellAt(contentLeft - 2, row)?.char,
             TimelineRow.barGlyph,
@@ -510,6 +624,97 @@ void main() {
         await tester.pumpComponent(const SizedBox());
       });
     });
+
+    test('floats the label over a block scrolled past its top', () async {
+      await page.dispose();
+      page = _Page(timeline: _longThoughtfulTurn);
+      await testNocterm('floating lead', size: _single, (tester) async {
+        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await _settle();
+        await tester.pump();
+
+        final rows = screenText(tester).split('\n');
+        expect(rows[2], startsWith('${' ' * 4}BESTIE   '));
+        expect(rows[2].substring(10).trim(), isIn([railGlyph, gripGlyph]));
+        expect(rows[3], isNot(contains('line')));
+        expect(screenText(tester), isNot(contains('Thought for')));
+        expect(screenText(tester), contains('line 39'));
+        expect(screenText(tester), isNot(contains('hi there')));
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('floats the label over a long turn', () async {
+      await page.dispose();
+      page = _Page(timeline: _longToolTurn());
+      await testNocterm('floating label', size: _single, (tester) async {
+        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await _settle();
+        await tester.pump();
+
+        final rows = screenText(tester).split('\n');
+        for (final row in [2, 3]) {
+          expect(
+            tester.terminalState
+                .getCellAt(_single.width.toInt() - 1, row)
+                ?.char,
+            isIn([railGlyph, gripGlyph]),
+            reason: 'the scrollbar shows beside the header on row $row',
+          );
+        }
+        expect(rows[2], startsWith('${' ' * 4}BESTIE   '));
+        expect(rows[2].substring(10).trim(), isIn([railGlyph, gripGlyph]));
+        expect(rows[3], isNot(contains('shell')));
+        expect(rows[4], contains('shell'));
+        final label = tester.terminalState.getCellAt(4, 2);
+        expect(
+          label?.style.backgroundColor,
+          isNot(appThemeDefault.accent.solid),
+        );
+
+        page.cubit.selectTimelineItem(30);
+        await _settle();
+        await tester.pump();
+        expect(
+          tester.terminalState.getCellAt(4, 2)?.style.backgroundColor,
+          appThemeDefault.accent.solid,
+        );
+
+        await tester.tap(4, 2);
+        await _settle();
+        expect(page.cubit.state.effectiveSelectedIndex, 1);
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test(
+      'the label leaves before it covers the last rows of its turn',
+      () async {
+        Future<List<String>> rowsWithReply(int replyLines) async {
+          await page.dispose();
+          page = _Page(timeline: _longToolTurn(replyLines: replyLines));
+          late List<String> rows;
+          await testNocterm('label leaving', size: _single, (tester) async {
+            await tester.pumpComponent(page.mounted(workspaceOpen: false));
+            await _settle();
+            await tester.pump();
+            rows = screenText(tester).split('\n');
+            await tester.pumpComponent(const SizedBox());
+          });
+          return rows;
+        }
+
+        final threeLeft = await rowsWithReply(16);
+        expect(threeLeft[2], contains('BESTIE'));
+        expect(threeLeft[4], contains('shell'));
+
+        for (final replyLines in [17, 18]) {
+          final rows = await rowsWithReply(replyLines);
+          expect(rows[2], contains('shell'), reason: '$replyLines reply lines');
+          expect(rows.take(4).join(), isNot(contains('BESTIE')));
+        }
+      },
+    );
 
     test('draws a live thought, a draft, a notice and a model card', () async {
       await page.dispose();
@@ -538,14 +743,14 @@ void main() {
         await tester.pump();
 
         final rows = screenText(tester).split('\n');
-        expect(rows[2], startsWith('${' ' * 6}YOU    '));
+        expect(rows[2], startsWith('${' ' * 7}YOU    '));
         expect(rows[2].replaceAll(' ', ''), 'YOU│');
         expect(rows[3], startsWith('${' ' * contentLeft}hi there'));
         final picked = rows.indexWhere(
           (row) => row.contains('second question'),
         );
         final top = picked - 1;
-        expect(rows[top], startsWith('${' ' * 6}YOU  ┏━'));
+        expect(rows[top], startsWith('${' ' * 7}YOU  ┏━'));
         final chip = tester.terminalState.getCellAt(contentLeft - 4, top);
         expect(chip?.style.backgroundColor, appThemeDefault.danger.solid);
         final corner = tester.terminalState.getCellAt(contentLeft - 2, top);
@@ -555,6 +760,83 @@ void main() {
           startsWith('${' ' * (contentLeft - 2)}┃ second question'),
         );
         expect(rows[picked + 1], startsWith('${' ' * (contentLeft - 2)}┗━'));
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+  });
+
+  group('paging', () {
+    Future<void> mountLongTurn(NoctermTester tester) async {
+      await tester.pumpComponent(page.mounted(workspaceOpen: false));
+      await _settle();
+      await tester.pump();
+    }
+
+    Future<void> wheel(NoctermTester tester, MouseButton direction) async {
+      for (var notch = 0; notch < 30; notch++) {
+        await tester.sendMouseEvent(
+          MouseEvent(button: direction, x: 50, y: 10, pressed: true),
+        );
+      }
+      await _settle();
+      await tester.pump();
+    }
+
+    int selected() => page.cubit.state.effectiveSelectedIndex;
+
+    test('steps onto the neighbor when it starts on screen', () async {
+      await page.dispose();
+      page = _Page(timeline: _longToolTurn());
+      await testNocterm('page steps', size: _single, (tester) async {
+        await mountLongTurn(tester);
+        page.cubit.selectTimelineItem(35);
+        await _settle();
+        await tester.pump();
+
+        await _key(tester, LogicalKey.pageUp);
+        expect(selected(), 34);
+        await _key(tester, LogicalKey.pageDown);
+        expect(selected(), 35);
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('snaps a cursor scrolled off screen back onto its edge', () async {
+      await page.dispose();
+      page = _Page(timeline: _longToolTurn());
+      await testNocterm('page snaps', size: _single, (tester) async {
+        await mountLongTurn(tester);
+        page.cubit.selectTimelineItem(41);
+        await _settle();
+        await tester.pump();
+
+        await wheel(tester, MouseButton.wheelUp);
+        await _key(tester, LogicalKey.pageUp);
+        expect(selected(), 0);
+
+        await wheel(tester, MouseButton.wheelDown);
+        await _key(tester, LogicalKey.pageDown);
+        expect(selected(), 41);
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('scrolls a quarter when no neighbor starts on screen', () async {
+      await page.dispose();
+      page = _Page(timeline: _longToolTurn());
+      await testNocterm('page scrolls', size: _single, (tester) async {
+        await mountLongTurn(tester);
+        page.cubit.revealTimelineItem(0);
+        await _settle();
+        await tester.pump();
+        await tester.pump();
+        expect(screenText(tester), contains('YOU'));
+        final before = screenText(tester);
+
+        await _key(tester, LogicalKey.pageUp);
+        expect(selected(), 0);
+        expect(screenText(tester), before);
+
         await tester.pumpComponent(const SizedBox());
       });
     });

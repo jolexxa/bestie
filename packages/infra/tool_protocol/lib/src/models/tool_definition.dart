@@ -12,7 +12,7 @@ final class ToolDefinition with ToolDefinitionMappable {
     required this.onProgress,
     required this.onSuccess,
     required this.onError,
-    this.onBackgrounded = '',
+    this.onRunningInBackground = '',
     this.onJobSuccess = '',
     this.onJobError = '',
   });
@@ -51,8 +51,8 @@ final class ToolDefinition with ToolDefinitionMappable {
   final String onError;
 
   /// Label template for a job that outlived its call and is still going, e.g.
-  /// `'Continuing in background: ${command}'`.
-  final String onBackgrounded;
+  /// `'Running in the background ${command}'`.
+  final String onRunningInBackground;
 
   /// Label template for the report of a job that finished in the background,
   /// e.g. `'Subagent finished: ${title}'`. The other templates describe

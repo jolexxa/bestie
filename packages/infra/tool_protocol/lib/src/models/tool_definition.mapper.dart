@@ -47,10 +47,11 @@ class ToolDefinitionMapper extends ClassMapperBase<ToolDefinition> {
     'onError',
     _$onError,
   );
-  static String _$onBackgrounded(ToolDefinition v) => v.onBackgrounded;
-  static const Field<ToolDefinition, String> _f$onBackgrounded = Field(
-    'onBackgrounded',
-    _$onBackgrounded,
+  static String _$onRunningInBackground(ToolDefinition v) =>
+      v.onRunningInBackground;
+  static const Field<ToolDefinition, String> _f$onRunningInBackground = Field(
+    'onRunningInBackground',
+    _$onRunningInBackground,
     opt: true,
     def: '',
   );
@@ -77,7 +78,7 @@ class ToolDefinitionMapper extends ClassMapperBase<ToolDefinition> {
     #onProgress: _f$onProgress,
     #onSuccess: _f$onSuccess,
     #onError: _f$onError,
-    #onBackgrounded: _f$onBackgrounded,
+    #onRunningInBackground: _f$onRunningInBackground,
     #onJobSuccess: _f$onJobSuccess,
     #onJobError: _f$onJobError,
   };
@@ -90,7 +91,7 @@ class ToolDefinitionMapper extends ClassMapperBase<ToolDefinition> {
       onProgress: data.dec(_f$onProgress),
       onSuccess: data.dec(_f$onSuccess),
       onError: data.dec(_f$onError),
-      onBackgrounded: data.dec(_f$onBackgrounded),
+      onRunningInBackground: data.dec(_f$onRunningInBackground),
       onJobSuccess: data.dec(_f$onJobSuccess),
       onJobError: data.dec(_f$onJobError),
     );
@@ -167,7 +168,7 @@ abstract class ToolDefinitionCopyWith<$R, $In extends ToolDefinition, $Out>
     String? onProgress,
     String? onSuccess,
     String? onError,
-    String? onBackgrounded,
+    String? onRunningInBackground,
     String? onJobSuccess,
     String? onJobError,
   });
@@ -199,7 +200,7 @@ class _ToolDefinitionCopyWithImpl<$R, $Out>
     String? onProgress,
     String? onSuccess,
     String? onError,
-    String? onBackgrounded,
+    String? onRunningInBackground,
     String? onJobSuccess,
     String? onJobError,
   }) => $apply(
@@ -210,7 +211,8 @@ class _ToolDefinitionCopyWithImpl<$R, $Out>
       if (onProgress != null) #onProgress: onProgress,
       if (onSuccess != null) #onSuccess: onSuccess,
       if (onError != null) #onError: onError,
-      if (onBackgrounded != null) #onBackgrounded: onBackgrounded,
+      if (onRunningInBackground != null)
+        #onRunningInBackground: onRunningInBackground,
       if (onJobSuccess != null) #onJobSuccess: onJobSuccess,
       if (onJobError != null) #onJobError: onJobError,
     }),
@@ -223,7 +225,10 @@ class _ToolDefinitionCopyWithImpl<$R, $Out>
     onProgress: data.get(#onProgress, or: $value.onProgress),
     onSuccess: data.get(#onSuccess, or: $value.onSuccess),
     onError: data.get(#onError, or: $value.onError),
-    onBackgrounded: data.get(#onBackgrounded, or: $value.onBackgrounded),
+    onRunningInBackground: data.get(
+      #onRunningInBackground,
+      or: $value.onRunningInBackground,
+    ),
     onJobSuccess: data.get(#onJobSuccess, or: $value.onJobSuccess),
     onJobError: data.get(#onJobError, or: $value.onJobError),
   );

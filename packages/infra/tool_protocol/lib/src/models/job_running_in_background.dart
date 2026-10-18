@@ -30,8 +30,9 @@ final class JobRunningInBackground with JobRunningInBackgroundMappable {
   }) {
     final template = switch (definition) {
       null => '',
-      ToolDefinition(:final onBackgrounded) when onBackgrounded.isNotEmpty =>
-        onBackgrounded,
+      ToolDefinition(:final onRunningInBackground)
+          when onRunningInBackground.isNotEmpty =>
+        onRunningInBackground,
       final defined => defined.onProgress,
     };
     return JobRunningInBackground(

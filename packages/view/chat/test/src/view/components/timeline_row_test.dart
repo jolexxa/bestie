@@ -12,7 +12,7 @@ final ChatColumn _hanging = chatColumn(
   labelWidth: Speaker.labelWidth,
 );
 
-/// The XS board's pane: content at 2, the bar in the first column.
+/// The XS board's pane: the bar on the side padding, content at 4.
 final ChatColumn _runIn = chatColumn(
   width: 46,
   sidePadding: sidePaddingXs,
@@ -43,6 +43,7 @@ Component _row({
   Speaker? speaker,
   bool running = false,
   RowHighlight highlight = RowHighlight.none,
+  bool turnSelected = false,
   bool rimmed = false,
   Color? frame,
   Component? lead,
@@ -53,6 +54,7 @@ Component _row({
     speaker: speaker,
     running: running,
     highlight: highlight,
+    turnSelected: turnSelected,
     rimmed: rimmed,
     frame: frame,
     lead: lead,
@@ -137,16 +139,39 @@ void main() {
           _row(speaker: Speaker.bestie, running: true),
         );
 
-        expect(cell(tester, 2, 0)?.style.color, appThemeDefault.info.text);
+        expect(cell(tester, 1, 0)?.style.color, appThemeDefault.info.text);
         expect(rows(tester)[0], endsWith('BESTIE    one'));
 
         await tester.pumpComponent(_row(speaker: Speaker.bestie));
-        expect(cell(tester, 2, 0)?.style.color, isNull);
+        expect(cell(tester, 1, 0)?.style.color, isNull);
+      });
+    });
+
+    test('keeps a blank cell between the spinner and the chip', () async {
+      await testNocterm('spinner beside chip', size: _size, (tester) async {
+        await tester.pumpComponent(
+          _row(
+            speaker: Speaker.bestie,
+            running: true,
+            highlight: RowHighlight.selected,
+          ),
+        );
+
+        expect(cell(tester, 1, 0)?.style.color, appThemeDefault.info.text);
+        expect(cell(tester, 2, 0)?.char, ' ');
+        expect(
+          cell(tester, 2, 0)?.style.backgroundColor,
+          appThemeDefault.surfaceSunken,
+        );
+        expect(
+          cell(tester, 3, 0)?.style.backgroundColor,
+          appThemeDefault.accent.solid,
+        );
       });
     });
 
     test(
-      'selected block: sunken fill, focus bar, and a chip on the label',
+      'selected block: sunken fill across the row, focus bar, and a chip',
       () async {
         await testNocterm('selected block', size: _size, (tester) async {
           await tester.pumpComponent(
@@ -165,7 +190,10 @@ void main() {
             cell(tester, 10, 0)?.style.backgroundColor,
             appThemeDefault.accent.solid,
           );
-          expect(cell(tester, 11, 0)?.style.backgroundColor, isNull);
+          expect(
+            cell(tester, 11, 0)?.style.backgroundColor,
+            appThemeDefault.surfaceSunken,
+          );
 
           for (final y in [0, 1, 2]) {
             final bar = cell(tester, 12, y);
@@ -173,7 +201,7 @@ void main() {
             expect(bar?.style.color, appThemeDefault.borderFocus);
           }
 
-          for (final x in [13, 14, 40, 69]) {
+          for (final x in [0, 11, 13, 14, 40, 69, 70, 79]) {
             expect(
               cell(tester, x, 1)?.style.backgroundColor,
               appThemeDefault.surfaceSunken,
@@ -184,17 +212,24 @@ void main() {
             cell(tester, 14, 0)?.style.backgroundColor,
             appThemeDefault.surfaceSunken,
           );
-          expect(
-            cell(tester, 70, 1)?.style.backgroundColor,
-            isNot(appThemeDefault.surfaceSunken),
-          );
-          expect(
-            cell(tester, 11, 1)?.style.backgroundColor,
-            isNot(appThemeDefault.surfaceSunken),
-          );
         });
       },
     );
+
+    test('a selection elsewhere in the turn chips the label alone', () async {
+      await testNocterm('turn selected', size: _size, (tester) async {
+        await tester.pumpComponent(
+          _row(speaker: Speaker.bestie, turnSelected: true),
+        );
+
+        expect(
+          cell(tester, 4, 0)?.style.backgroundColor,
+          appThemeDefault.accent.solid,
+        );
+        expect(cell(tester, 12, 0)?.char, isNot(TimelineRow.barGlyph));
+        expect(cell(tester, 40, 1)?.style.backgroundColor, isNull);
+      });
+    });
 
     test(
       'a selected row that continues a turn has the bar from row 0',
@@ -203,40 +238,47 @@ void main() {
           await tester.pumpComponent(_row(highlight: RowHighlight.selected));
 
           expect(cell(tester, 12, 0)?.char, TimelineRow.barGlyph);
-          expect(cell(tester, 5, 0)?.style.backgroundColor, isNull);
+          expect(
+            cell(tester, 5, 0)?.style.backgroundColor,
+            appThemeDefault.surfaceSunken,
+          );
         });
       },
     );
 
-    test('a lead sits on the first row and the body beneath it', () async {
-      await testNocterm('lead and body', size: _size, (tester) async {
-        await tester.pumpComponent(
-          _row(
-            speaker: Speaker.bestie,
-            highlight: RowHighlight.selected,
-            lead: const Text('· Thought for 1.2s'),
-            body: _block,
-          ),
-        );
+    test(
+      'a lead sits on the first row and the body a blank row beneath it',
+      () async {
+        await testNocterm('lead and body', size: _size, (tester) async {
+          await tester.pumpComponent(
+            _row(
+              speaker: Speaker.bestie,
+              highlight: RowHighlight.selected,
+              lead: const Text('· Thought for 1.2s'),
+              body: _block,
+            ),
+          );
 
-        expect(rows(tester)[0], '    BESTIE  ┃ · Thought for 1.2s');
-        expect(
-          cell(tester, 10, 0)?.style.backgroundColor,
-          appThemeDefault.accent.solid,
-        );
-        expect(rows(tester)[1], '            ┃ one');
-        expect(rows(tester)[3], '            ┃ three');
-        expect(
-          cell(tester, 14, 0)?.style.backgroundColor,
-          appThemeDefault.surfaceSunken,
-        );
-        expect(
-          cell(tester, 14, 3)?.style.backgroundColor,
-          appThemeDefault.surfaceSunken,
-        );
-        expect(rows(tester)[4], 'below');
-      });
-    });
+          expect(rows(tester)[0], '    BESTIE  ┃ · Thought for 1.2s');
+          expect(
+            cell(tester, 10, 0)?.style.backgroundColor,
+            appThemeDefault.accent.solid,
+          );
+          expect(rows(tester)[1], '            ┃');
+          expect(rows(tester)[2], '            ┃ one');
+          expect(rows(tester)[4], '            ┃ three');
+          expect(
+            cell(tester, 14, 1)?.style.backgroundColor,
+            appThemeDefault.surfaceSunken,
+          );
+          expect(
+            cell(tester, 14, 4)?.style.backgroundColor,
+            appThemeDefault.surfaceSunken,
+          );
+          expect(rows(tester)[5], 'below');
+        });
+      },
+    );
 
     test('a selected one-row body takes the selected fill', () async {
       await testNocterm('selected one-row body', size: _size, (tester) async {
@@ -292,7 +334,10 @@ void main() {
         expect(cell(tester, 12, 0)?.char, TimelineRow.barGlyph);
         expect(cell(tester, 12, 1)?.char, TimelineRow.barGlyph);
         expect(cell(tester, 12, 1)?.style.color, appThemeDefault.borderSubtle);
-        expect(cell(tester, 9, 0)?.style.backgroundColor, isNull);
+        expect(
+          cell(tester, 9, 0)?.style.backgroundColor,
+          appThemeDefault.surfaceHover,
+        );
       });
     });
 
@@ -327,7 +372,10 @@ void main() {
             cell(tester, 10, 0)?.style.backgroundColor,
             appThemeDefault.danger.solid,
           );
-          expect(cell(tester, 11, 0)?.style.backgroundColor, isNull);
+          expect(
+            cell(tester, 11, 0)?.style.backgroundColor,
+            appThemeDefault.surfaceSunken,
+          );
           expect(cell(tester, 13, 0)?.char, '━');
           expect(cell(tester, 13, 0)?.style.color, appThemeDefault.danger.text);
           expect(cell(tester, 70, 0)?.char, '┓');
@@ -374,14 +422,14 @@ void main() {
           _row(column: _runIn, speaker: Speaker.bestie),
         );
 
-        expect(rows(tester)[0], '  BESTIE');
-        expect(rows(tester)[1], '  one');
+        expect(rows(tester)[0], '    BESTIE');
+        expect(rows(tester)[1], '    one');
         expect(rows(tester)[4], 'below');
       });
     });
 
     test(
-      "a lead shares the label's row and the body starts under it",
+      "a lead shares the label's row and the body starts a blank row under it",
       () async {
         await testNocterm('run-in lead and body', size: _size, (tester) async {
           await tester.pumpComponent(
@@ -393,13 +441,49 @@ void main() {
             ),
           );
 
-          expect(rows(tester)[0], '  BESTIE  · Thought for 1.2s');
-          expect(rows(tester)[1], '  one');
-          expect(rows(tester)[3], '  three');
-          expect(rows(tester)[4], 'below');
+          expect(rows(tester)[0], '    BESTIE   · Thought for 1.2s');
+          expect(rows(tester)[1], '');
+          expect(rows(tester)[2], '    one');
+          expect(rows(tester)[4], '    three');
+          expect(rows(tester)[5], 'below');
         });
       },
     );
+
+    test('a run-in spinner sits a blank cell left of the bar', () async {
+      await testNocterm('run-in spinner beside chip', size: _size, (
+        tester,
+      ) async {
+        await tester.pumpComponent(
+          _row(
+            column: _runIn,
+            speaker: Speaker.bestie,
+            running: true,
+            highlight: RowHighlight.selected,
+            lead: const Text('▸ Thought'),
+          ),
+        );
+
+        expect(cell(tester, 0, 0)?.style.color, appThemeDefault.info.text);
+        expect(cell(tester, 1, 0)?.char, ' ');
+        expect(cell(tester, 2, 0)?.char, TimelineRow.barGlyph);
+        expect(cell(tester, 2, 0)?.style.color, appThemeDefault.borderFocus);
+        expect(cell(tester, 3, 0)?.char, ' ');
+        expect(
+          cell(tester, 3, 0)?.style.backgroundColor,
+          isNot(appThemeDefault.accent.solid),
+        );
+        expect(
+          cell(tester, 4, 0)?.style.backgroundColor,
+          appThemeDefault.accent.solid,
+        );
+        expect(cell(tester, 5, 0)?.char, 'B');
+        expect(
+          cell(tester, 11, 0)?.style.backgroundColor,
+          appThemeDefault.accent.solid,
+        );
+      });
+    });
 
     test('a single row runs in beside its label', () async {
       await testNocterm('run-in line', size: _size, (tester) async {
@@ -412,16 +496,15 @@ void main() {
           ),
         );
 
-        expect(rows(tester)[0], endsWith('BESTIE  ▸ Thought'));
-        expect(rows(tester)[0], startsWith(' '));
+        expect(rows(tester)[0], endsWith('BESTIE   ▸ Thought'));
         expect(cell(tester, 0, 0)?.style.color, appThemeDefault.info.text);
-        expect(cell(tester, 2, 0)?.char, 'B');
+        expect(cell(tester, 4, 0)?.char, 'B');
         expect(rows(tester)[1], 'below');
       });
     });
 
     test(
-      'selected: the bar sits in the first column and the chip after the slot',
+      'selected: the bar sits on the side padding and the chip at the content',
       () async {
         await testNocterm('run-in selected', size: _size, (tester) async {
           await tester.pumpComponent(
@@ -432,20 +515,32 @@ void main() {
             ),
           );
 
-          expect(cell(tester, 0, 0)?.char, TimelineRow.barGlyph);
-          expect(cell(tester, 0, 1)?.char, TimelineRow.barGlyph);
           expect(
             cell(tester, 1, 0)?.style.backgroundColor,
+            appThemeDefault.surfaceSunken,
+          );
+          expect(cell(tester, 2, 0)?.char, TimelineRow.barGlyph);
+          expect(cell(tester, 2, 1)?.char, TimelineRow.barGlyph);
+          expect(
+            cell(tester, 3, 0)?.style.backgroundColor,
+            isNot(appThemeDefault.accent.solid),
+          );
+          expect(
+            cell(tester, 4, 0)?.style.backgroundColor,
             appThemeDefault.accent.solid,
           );
-          expect(rows(tester)[0], '┃ YOU');
+          expect(
+            cell(tester, 8, 0)?.style.backgroundColor,
+            appThemeDefault.accent.solid,
+          );
+          expect(rows(tester)[0], '  ┃  YOU');
           expect(
             cell(tester, 43, 1)?.style.backgroundColor,
             appThemeDefault.surfaceSunken,
           );
           expect(
-            cell(tester, 44, 1)?.style.backgroundColor,
-            isNot(appThemeDefault.surfaceSunken),
+            cell(tester, 83, 1)?.style.backgroundColor,
+            appThemeDefault.surfaceSunken,
           );
         });
       },
@@ -462,9 +557,9 @@ void main() {
           ),
         );
 
-        expect(rows(tester)[0], startsWith('┏ YOU ━'));
-        expect(rows(tester)[1], startsWith('┃ one'));
-        expect(cell(tester, 2, 0)?.style.color, appThemeDefault.chatUser);
+        expect(rows(tester)[0], startsWith('  ┏━ YOU ━'));
+        expect(rows(tester)[1], startsWith('  ┃ one'));
+        expect(cell(tester, 5, 0)?.style.color, appThemeDefault.chatUser);
       });
     });
 
@@ -472,7 +567,7 @@ void main() {
       await testNocterm('run-in continued', size: _size, (tester) async {
         await tester.pumpComponent(_row(column: _runIn));
 
-        expect(rows(tester)[0], '  one');
+        expect(rows(tester)[0], '    one');
       });
     });
   });

@@ -31,12 +31,20 @@ class ChatColumnMapper extends ClassMapperBase<ChatColumn> {
   static const Field<ChatColumn, int> _f$measure = Field('measure', _$measure);
   static bool _$hanging(ChatColumn v) => v.hanging;
   static const Field<ChatColumn, bool> _f$hanging = Field('hanging', _$hanging);
+  static int _$bleed(ChatColumn v) => v.bleed;
+  static const Field<ChatColumn, int> _f$bleed = Field(
+    'bleed',
+    _$bleed,
+    opt: true,
+    def: 0,
+  );
 
   @override
   final MappableFields<ChatColumn> fields = const {
     #contentLeft: _f$contentLeft,
     #measure: _f$measure,
     #hanging: _f$hanging,
+    #bleed: _f$bleed,
   };
 
   static ChatColumn _instantiate(DecodingData data) {
@@ -44,6 +52,7 @@ class ChatColumnMapper extends ClassMapperBase<ChatColumn> {
       contentLeft: data.dec(_f$contentLeft),
       measure: data.dec(_f$measure),
       hanging: data.dec(_f$hanging),
+      bleed: data.dec(_f$bleed),
     );
   }
 
@@ -107,7 +116,7 @@ extension ChatColumnValueCopy<$R, $Out>
 
 abstract class ChatColumnCopyWith<$R, $In extends ChatColumn, $Out>
     implements ClassCopyWith<$R, $In, $Out> {
-  $R call({int? contentLeft, int? measure, bool? hanging});
+  $R call({int? contentLeft, int? measure, bool? hanging, int? bleed});
   ChatColumnCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
 
@@ -120,18 +129,21 @@ class _ChatColumnCopyWithImpl<$R, $Out>
   late final ClassMapperBase<ChatColumn> $mapper =
       ChatColumnMapper.ensureInitialized();
   @override
-  $R call({int? contentLeft, int? measure, bool? hanging}) => $apply(
-    FieldCopyWithData({
-      if (contentLeft != null) #contentLeft: contentLeft,
-      if (measure != null) #measure: measure,
-      if (hanging != null) #hanging: hanging,
-    }),
-  );
+  $R call({int? contentLeft, int? measure, bool? hanging, int? bleed}) =>
+      $apply(
+        FieldCopyWithData({
+          if (contentLeft != null) #contentLeft: contentLeft,
+          if (measure != null) #measure: measure,
+          if (hanging != null) #hanging: hanging,
+          if (bleed != null) #bleed: bleed,
+        }),
+      );
   @override
   ChatColumn $make(CopyWithData data) => ChatColumn(
     contentLeft: data.get(#contentLeft, or: $value.contentLeft),
     measure: data.get(#measure, or: $value.measure),
     hanging: data.get(#hanging, or: $value.hanging),
+    bleed: data.get(#bleed, or: $value.bleed),
   );
 
   @override

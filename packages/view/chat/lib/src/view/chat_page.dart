@@ -16,6 +16,7 @@ import 'package:bestie_chat_view/src/state/chat_output.dart'
 import 'package:bestie_chat_view/src/state/composer_mode.dart';
 import 'package:bestie_chat_view/src/state/selection/selection_position.dart';
 import 'package:bestie_chat_view/src/view/components/components.dart';
+import 'package:bestie_chat_view/src/view/components/floating_label.dart';
 import 'package:bestie_chat_view/src/view/details/item_details.dart'
     show DetailsTab, DetailsView;
 import 'package:bestie_chat_view/src/view/details/item_details_mapping.dart';
@@ -286,8 +287,8 @@ class _ChatPageState extends State<ChatPage> {
     final selected = state.effectiveSelectedIndex;
     if (!_scrollController.isItemVisible(selected)) {
       final edge = up
-          ? _scrollController.firstVisibleIndex(itemCount)
-          : _scrollController.lastVisibleIndex(itemCount);
+          ? _scrollController.firstVisibleIndex
+          : _scrollController.lastVisibleIndex;
       if (edge != null) _chatCubit.selectVisibleItem(edge);
       return;
     }
@@ -475,7 +476,7 @@ class _ChatPageState extends State<ChatPage> {
           index: 0,
           onActivate: _chatCubit.stopHighlightedSubagent,
         )
-      else if (state.isPrimaryTurnActive)
+      else if (_escStopsTurn(state, workspace, split: split))
         KeyAction(
           label: 'Stop',
           key: LogicalKey.escape,
@@ -534,8 +535,25 @@ class _ChatPageState extends State<ChatPage> {
     ];
   }
 
-  Component _buildChatList(ChatState state, {required WidthClass widthClass}) {
+  /// Whether Esc stops the primary turn: nothing covering the chat, no
+  /// subagent highlighted, and no shell holding the keys.
+  bool _escStopsTurn(
+    ChatState state,
+    ShellWorkspaceState workspace, {
+    required bool split,
+  }) =>
+      state.isPrimaryTurnActive &&
+      !state.zoneHighlightsSubagent &&
+      !workspace.terminalFocused &&
+      (split || !workspace.open);
+
+  Component _buildChatList(
+    ChatState state, {
+    required WidthClass widthClass,
+    required bool stoppable,
+  }) {
     final timeline = state.timelineItems;
+    final turns = TimelineTurns(timeline);
     final selectedIndex = state.effectiveSelectedIndex;
     final itemCount = timeline.isEmpty ? 1 : timeline.length;
     final theme = AppTheme.of(context);
@@ -550,7 +568,7 @@ class _ChatPageState extends State<ChatPage> {
           sidePadding: widthClass.sidePadding,
           labelWidth: Speaker.labelWidth,
         );
-        return ScrollableListShell(
+        final list = ScrollableListShell(
           controller: _scrollController,
           itemCount: itemCount,
           cacheExtent: 20,
@@ -579,8 +597,9 @@ class _ChatPageState extends State<ChatPage> {
                   : null,
               builder: (context, {required hovered}) => TimelineRow(
                 column: column,
-                speaker: timeline.turnStartAt(index),
-                running: timeline.turnRunningAt(index),
+                speaker: turns.turnStartAt(index),
+                running: turns.spinsAt(index),
+                turnSelected: turns.sharesTurn(index, selectedIndex),
                 highlight: isSelected
                     ? RowHighlight.selected
                     : hovered
@@ -588,26 +607,96 @@ class _ChatPageState extends State<ChatPage> {
                     : RowHighlight.none,
                 rimmed: pickable,
                 frame: pickable && isSelected ? theme.danger.text : null,
-                lead: _leadOf(item, state, selected: isSelected),
+                lead: _leadOf(
+                  item,
+                  state,
+                  selected: isSelected,
+                  stoppable: stoppable,
+                ),
                 body: _bodyOf(item),
               ),
             );
-            if (!timeline.gapAbove(index)) return row;
+            if (!turns.gapAbove(index)) return row;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [const SizedBox(height: 1), row],
             );
           },
         );
+        if (timeline.isEmpty || state.rewinding) return list;
+        return Stack(
+          children: [
+            list,
+            Positioned(
+              left: 0,
+              top: 0,
+              right: 0,
+              child: Padding(
+                padding: EdgeInsets.only(
+                  right: (scrollbarWidth + ScrollableShell.railInset)
+                      .toDouble(),
+                ),
+                child: ListenableBuilder(
+                  listenable: _scrollController,
+                  // Built during layout so it reads this frame's placements.
+                  builder: (context, _) => LayoutBuilder(
+                    builder: (context, _) => _buildFloatingHeader(
+                      state,
+                      turns: turns,
+                      column: column,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
       },
     );
   }
+
+  /// The label of the turn at the viewport's top, floated over the list.
+  Component _buildFloatingHeader(
+    ChatState state, {
+    required TimelineTurns turns,
+    required ChatColumn column,
+  }) => switch (FloatingLabel.over(
+    turns,
+    first: _scrollController.firstItemInView,
+    placementOf: _scrollController.itemInView,
+    selectedIndex: state.effectiveSelectedIndex,
+  )) {
+    FloatingLabelHidden() => const SizedBox(),
+    FloatingLabelShown(
+      :final speaker,
+      :final turnFirst,
+      :final running,
+      :final turnSelected,
+    ) =>
+      GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _chatCubit.selectTimelineItem(turnFirst),
+        child: Container(
+          height: FloatingLabel.rows.toDouble(),
+          color: AppTheme.of(context).surfaceBase,
+          child: TimelineRow(
+            column: column,
+            speaker: speaker,
+            running: running,
+            highlight: RowHighlight.none,
+            turnSelected: turnSelected,
+            lead: const SizedBox(height: 1),
+          ),
+        ),
+      ),
+  };
 
   /// The one-line lead of a timeline row.
   Component? _leadOf(
     TimelineItem item,
     ChatState state, {
     required bool selected,
+    required bool stoppable,
   }) => switch (item) {
     CompactionMarkerTimelineItem() => CompactionMarkerView(
       item,
@@ -617,6 +706,8 @@ class _ChatPageState extends State<ChatPage> {
     JobReportTimelineItem(:final id) ||
     ToolActivityTimelineItem(:final id) => ActivityStubItemView(
       item,
+      selected: selected,
+      stoppable: stoppable,
       key: ValueKey(id),
     ),
     ModelCardTimelineItem(:final id, :final card) => ModelCardItem(
@@ -630,9 +721,11 @@ class _ChatPageState extends State<ChatPage> {
       running: running,
       snippet: running ? state.reasoningSnippet : null,
       prefillFraction: item.prefillFraction,
+      stoppable: stoppable,
     ),
     ToolCallDraftTimelineItem(:final id) => ToolCallDraftItemView(
       item,
+      stoppable: stoppable,
       key: ValueKey(id),
     ),
     MessageTimelineItem(:final id, reasoning: final reasoning?) => ReasoningRow(
@@ -711,16 +804,21 @@ class _ChatPageState extends State<ChatPage> {
     required bool split,
     required WidthClass widthClass,
   }) {
+    final chatList = _buildChatList(
+      state,
+      widthClass: widthClass,
+      stoppable: _escStopsTurn(state, workspace, split: split),
+    );
     final workspacePane = Padding(
       padding: EdgeInsets.symmetric(horizontal: insetPadding.toDouble()),
       child: _workspacePane,
     );
     if (!split) {
       if (workspace.open) return workspacePane;
-      return _buildChatList(state, widthClass: widthClass);
+      return chatList;
     }
     return SplitPane(
-      left: _buildChatList(state, widthClass: widthClass),
+      left: chatList,
       right: workspacePane,
       fraction: _splitFraction,
       collapsed: !workspace.open,

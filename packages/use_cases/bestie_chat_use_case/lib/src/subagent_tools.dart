@@ -42,7 +42,7 @@ const ToolDefinition subagentDefinition = ToolDefinition(
   onProgress: r'Starting subagent: ${title}',
   onSuccess: r'Started subagent: ${title}',
   onError: r'Could not start subagent: ${title}',
-  onBackgrounded: r'Subagent working in background: ${title}',
+  onRunningInBackground: r'Working in the background on ${title}',
   onJobSuccess: r'Subagent finished: ${title}',
   onJobError: r'Subagent failed: ${title}',
 );

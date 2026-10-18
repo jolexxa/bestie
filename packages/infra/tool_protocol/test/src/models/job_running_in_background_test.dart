@@ -10,7 +10,7 @@ void main() {
       onProgress: r'Running ${command}',
       onSuccess: r'Ran ${command}',
       onError: r'Failed to run ${command}',
-      onBackgrounded: r'Continuing in background: ${command}',
+      onRunningInBackground: r'Continuing in background: ${command}',
       onJobSuccess: r'Finished: ${command}',
       onJobError: r'Failed: ${command}',
     );
