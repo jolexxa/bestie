@@ -47,6 +47,7 @@ final class MessageTimelineItem extends TimelineItem {
     required this.blocks,
     this.responseId,
     this.running = false,
+    this.opensTurn = false,
   });
 
   @override
@@ -61,6 +62,9 @@ final class MessageTimelineItem extends TimelineItem {
 
   /// True while [blocks] are still being appended to.
   final bool running;
+
+  /// True for a user message that opened its turn: what a rewind may pick.
+  final bool opensTurn;
 
   /// Convenience: concatenates all paragraph blocks.
   String get text =>

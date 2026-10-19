@@ -96,13 +96,15 @@ TurnInProgress _turnInProgress({
 TranscriptParagraphBlock _para(String text) =>
     TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: text);
 
-MessageTimelineItem _msg(String id) => MessageTimelineItem(
-  id: id,
-  role: Role.user,
-  timestamp: DateTime.utc(2025),
-  responseId: 0,
-  blocks: [_para('hi')],
-);
+MessageTimelineItem _msg(String id, {bool opensTurn = true}) =>
+    MessageTimelineItem(
+      id: id,
+      role: Role.user,
+      timestamp: DateTime.utc(2025),
+      responseId: 0,
+      blocks: [_para('hi')],
+      opensTurn: opensTurn,
+    );
 
 MessageTimelineItem _assistant(
   List<TranscriptBlock> blocks, {
@@ -506,6 +508,29 @@ void main() {
       test('ConfirmRewind ignores a cursor off the user messages', () {
         selectionLogic.input(const SelectItem(1));
 
+        state.handleInput(const ConfirmRewind());
+
+        verifyNever(() => useCase.rewindTo(any()));
+      });
+
+      test('a follow-up that joined a turn is neither hopped to nor cut '
+          'back to', () {
+        when(() => useCase.viewedConversationState).thenReturn(
+          _idleState(
+            timelineItems: [
+              _msg('m1'),
+              _assistant([_para('a')], running: false, id: 'a1'),
+              _msg('joined', opensTurn: false),
+              _assistant([_para('b')], running: false, id: 'a2'),
+            ],
+          ),
+        );
+        selectionLogic.input(const SelectItem(3));
+
+        state.handleInput(const RewindMoveUp());
+        expect(selectionLogic.value.position.itemIndex, 0);
+
+        selectionLogic.input(const SelectItem(2));
         state.handleInput(const ConfirmRewind());
 
         verifyNever(() => useCase.rewindTo(any()));

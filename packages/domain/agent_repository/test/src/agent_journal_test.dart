@@ -20,16 +20,19 @@ AgentJournal _journal({String? conversationId}) => AgentJournal.fresh(
 
 final _time = DateTime.utc(2025);
 
-MessageEntry _message(Role role, String text) => MessageEntry(
-  id: 'entry-$text',
-  timestamp: _time,
-  responseId: 1,
-  entry: TranscriptEntry(
-    id: TranscriptEntryId.v7(),
-    role: role,
-    blocks: [TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: text)],
-  ),
-);
+MessageEntry _message(Role role, String text, {int responseId = 1}) =>
+    MessageEntry(
+      id: 'entry-$text',
+      timestamp: _time,
+      responseId: responseId,
+      entry: TranscriptEntry(
+        id: TranscriptEntryId.v7(),
+        role: role,
+        blocks: [
+          TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: text),
+        ],
+      ),
+    );
 
 void main() {
   setUpAll(
@@ -70,25 +73,120 @@ void main() {
     },
   );
 
-  group('userMessageText', () {
+  group('previewRewind', () {
+    DeliveredJobReport report(String callId) => DeliveredJobReport(
+      callId: callId,
+      toolName: 'bash',
+      succeeded: true,
+      body: 'done',
+      outstanding: 0,
+    );
+
+    MessageEntry calling(
+      String id,
+      List<String> callIds, {
+      required int responseId,
+    }) => MessageEntry(
+      id: id,
+      timestamp: _time,
+      responseId: responseId,
+      entry: TranscriptEntry(
+        id: TranscriptEntryId.v7(),
+        role: Role.assistant,
+        blocks: [
+          for (final callId in callIds)
+            TranscriptToolCallBlock(
+              id: TranscriptBlockId.v7(),
+              stat: BlockStat(startedAt: _time, endedAt: _time),
+              toolCall: ToolCallDefault(
+                id: callId,
+                name: 'bash',
+                arguments: {},
+              ),
+            ),
+        ],
+      ),
+    );
+
     late AgentJournal transcript;
 
-    setUp(() {
+    setUp(() async {
       transcript = _journal()
         ..append(_message(Role.user, 'hello'))
-        ..append(_message(Role.assistant, 'hi'));
+        ..append(calling('entry-calls', ['kept-call'], responseId: 1))
+        ..append(_message(Role.user, 'second', responseId: 2))
+        ..append(
+          JobReportEntry(
+            id: 'report-one',
+            timestamp: _time,
+            responseId: 3,
+            reports: [report('kept-call')],
+          ),
+        )
+        ..append(
+          calling('entry-cut-calls', [
+            'cut-call',
+            'other-cut-call',
+          ], responseId: 2),
+        )
+        ..append(
+          JobReportEntry(
+            id: 'report-two',
+            timestamp: _time,
+            responseId: 4,
+            reports: [report('cut-call')],
+          ),
+        );
+      await transcript.flush();
+      clearInteractions(_store);
     });
 
-    test('returns the text of a user message', () {
-      expect(transcript.userMessageText('entry-hello'), 'hello');
+    test('names the message and everything the cut would take', () {
+      final preview = transcript.previewRewind('entry-hello')!;
+
+      expect(preview.entryId, 'entry-hello');
+      expect(preview.message, 'hello');
+      expect(preview.toolCallIds, ['kept-call', 'cut-call', 'other-cut-call']);
+      expect(preview.reports.map((report) => report.callId), [
+        'kept-call',
+        'cut-call',
+      ]);
+    });
+
+    test('leaves out what comes before the message', () {
+      final preview = transcript.previewRewind('entry-second')!;
+
+      expect(preview.message, 'second');
+      expect(preview.toolCallIds, ['cut-call', 'other-cut-call']);
+      expect(preview.reports.map((report) => report.callId), [
+        'kept-call',
+        'cut-call',
+      ]);
     });
 
     test('is null for an assistant message', () {
-      expect(transcript.userMessageText('entry-hi'), isNull);
+      expect(transcript.previewRewind('entry-calls'), isNull);
+    });
+
+    test('is null for a user message that joined a turn under way', () {
+      final joined = _journal()
+        ..append(_message(Role.user, 'hello'))
+        ..append(_message(Role.assistant, 'hi'))
+        ..append(_message(Role.user, 'and also'));
+
+      expect(joined.previewRewind('entry-and also'), isNull);
+      expect(joined.previewRewind('entry-hello'), isNotNull);
     });
 
     test('is null for an unknown id', () {
-      expect(transcript.userMessageText('nope'), isNull);
+      expect(transcript.previewRewind('nope'), isNull);
+    });
+
+    test('does not change the history', () {
+      transcript.previewRewind('entry-hello');
+
+      expect(transcript.entries, hasLength(6));
+      verifyNever(() => _store.save(any()));
     });
   });
 
@@ -104,7 +202,7 @@ void main() {
     });
 
     test('keeps the entries before the id and the same identity', () {
-      expect(transcript.truncateBefore('entry-second'), isTrue);
+      transcript.truncateBefore('entry-second');
 
       expect(transcript.conversationId, 'c-1');
       expect(transcript.agentId, 'primary');
@@ -117,13 +215,13 @@ void main() {
     });
 
     test('empties the history when cutting before the first entry', () {
-      expect(transcript.truncateBefore('notice'), isTrue);
+      transcript.truncateBefore('notice');
 
       expect(transcript.isEmpty, isTrue);
     });
 
     test('leaves the history alone for an unknown id', () {
-      expect(transcript.truncateBefore('nope'), isFalse);
+      transcript.truncateBefore('nope');
 
       expect(transcript.entries, hasLength(4));
     });

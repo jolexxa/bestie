@@ -461,6 +461,140 @@ void main() {
     test('refuses an unknown id', () {
       expect(repo.rewindTo('nope'), isA<RewindTargetNotFound>());
     });
+
+    test('abandons no calls when the cut holds none', () async {
+      final abandoned = <ToolCallsAbandoned>[];
+      final subscription = repo.abandonedCalls.listen(abandoned.add);
+      addTearDown(subscription.cancel);
+
+      repo.rewindTo(second.id);
+      await pump();
+
+      expect(abandoned, isEmpty);
+    });
+
+    test('refuses a follow-up that joined a turn under way', () async {
+      final joined = msgUser('and also');
+      when(
+        () => store.load('c-2', agentId: primaryAgentSessionId),
+      ).thenAnswer(
+        (_) async => data([first, msgAsst('reply'), joined], id: 'c-2'),
+      );
+      await repo.load('c-2');
+
+      expect(repo.previewRewind(joined.id), isNull);
+      expect(repo.rewindTo(joined.id), isA<RewindTargetNotFound>());
+      expect(rowsOf(repo.primary.timelineItems), hasLength(3));
+    });
+
+    group('with jobs in the cut', () {
+      MessageEntry calling(String callId, {required int responseId}) =>
+          MessageEntry(
+            id: nextEid(),
+            timestamp: DateTime.utc(2025),
+            responseId: responseId,
+            entry: toolCallTE(callId),
+          );
+
+      JobReportEntry reporting(String callId, {required int responseId}) =>
+          JobReportEntry(
+            id: nextEid(),
+            timestamp: DateTime.utc(2025),
+            responseId: responseId,
+            reports: [deliveredReport(callId)],
+          );
+
+      setUp(() async {
+        when(
+          () => store.load('c-3', agentId: primaryAgentSessionId),
+        ).thenAnswer(
+          (_) async => data([
+            first,
+            calling('kept', responseId: 1),
+            second,
+            reporting('kept', responseId: 3),
+            calling('cut', responseId: 2),
+            reporting('cut', responseId: 4),
+          ], id: 'c-3'),
+        );
+        await repo.load('c-3');
+      });
+
+      test('previews what the cut would take without cutting', () {
+        final preview = repo.previewRewind(second.id)!;
+
+        expect(preview.entryId, second.id);
+        expect(preview.message, 'second');
+        expect(preview.toolCallIds, ['cut']);
+        expect(preview.reports.map((report) => report.callId), [
+          'kept',
+          'cut',
+        ]);
+        expect(repo.primary.transcript.entries, hasLength(6));
+      });
+
+      test('puts a report back in the queue when its call survives', () {
+        repo.rewindTo(second.id);
+
+        expect(
+          repo.primary.followUps.state.reports.map((report) => report.callId),
+          ['kept'],
+        );
+      });
+
+      test('drops the report of a cut call, now and when it comes again', () {
+        repo
+          ..rewindTo(second.id)
+          ..deliverReport(jobReport('cut'));
+
+        expect(
+          repo.primary.followUps.state.reports.map((report) => report.callId),
+          ['kept'],
+        );
+      });
+
+      test('abandons the cut calls to the tool system', () async {
+        repo.rewindTo(second.id);
+
+        final abandoned = await repo.abandonedCalls.first;
+        expect(abandoned.conversationId, 'c-3');
+        expect(abandoned.agentId, primaryAgentSessionId);
+        expect(abandoned.callIds, ['cut']);
+      });
+
+      test('a report put back waits for the next message', () async {
+        await repo.bindRuntime(runtime, contextSize: 2048);
+        repo.rewindTo(second.id);
+        await pump();
+
+        verifyNever(
+          () => agent.run(
+            any(),
+            config: any(named: 'config'),
+            goal: any(named: 'goal'),
+          ),
+        );
+
+        repo.primary.submit('second, edited', const TurnOptions.baseline('p'));
+        await pump();
+
+        final handed =
+            verify(
+                  () => agent.run(
+                    captureAny(),
+                    config: any(named: 'config'),
+                    goal: any(named: 'goal'),
+                  ),
+                ).captured.single
+                as Transcript;
+        expect(handed.entries.map((entry) => entry.role), [
+          Role.user,
+          Role.assistant,
+          Role.user,
+          Role.user,
+        ]);
+      });
+    });
   });
 
   test(

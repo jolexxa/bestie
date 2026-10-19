@@ -149,18 +149,6 @@ void main() {
   List<MessageTimelineItem> rows(AgentSession session) =>
       rowsOf(session.timelineItems);
 
-  DeliveredJobReport deliveredReport() => DeliveredJobReport.fromJobReport(
-    const JobReport(
-      conversationId: 'conversation',
-      agentId: primaryAgentSessionId,
-      callId: 'call',
-      toolName: 'subagent',
-      arguments: {},
-      outcome: JobSucceeded('report'),
-      outstanding: 0,
-    ),
-  );
-
   group('detached', () {
     late AgentSession session;
 
@@ -197,7 +185,7 @@ void main() {
     });
 
     test('a report waits for an agent, then starts its turn', () async {
-      session.deliverReport(deliveredReport());
+      session.deliverReport(deliveredReport('call'));
       expect(session.followUps.state.reports, hasLength(1));
       expect(session.transcript.entries, isEmpty);
 
@@ -535,7 +523,7 @@ void main() {
       final session = live(history: transcript);
       addTearDown(session.dispose);
 
-      session.deliverReport(deliveredReport());
+      session.deliverReport(deliveredReport('call'));
       await pump();
 
       final submitted =
@@ -559,7 +547,7 @@ void main() {
         final session = live();
         addTearDown(session.dispose);
 
-        session.deliverReport(deliveredReport());
+        session.deliverReport(deliveredReport('call'));
         await pump();
 
         final config = capturedConfig();
@@ -586,7 +574,7 @@ void main() {
       await pump();
       clearInteractions(agent);
 
-      session.deliverReport(deliveredReport());
+      session.deliverReport(deliveredReport('call'));
       await pump();
 
       final config = capturedConfig();
@@ -605,7 +593,7 @@ void main() {
 
       session
         ..submit('one more thing', options)
-        ..deliverReport(deliveredReport())
+        ..deliverReport(deliveredReport('call'))
         ..submit('and another', options);
       // Only the message that opened the turn; nothing joined it yet.
       expect(session.transcript.entries, hasLength(1));
@@ -630,7 +618,7 @@ void main() {
       events.add(started(transcript: handedToRun));
       await pump();
       session
-        ..deliverReport(deliveredReport())
+        ..deliverReport(deliveredReport('call'))
         ..submit('go on', options);
       events.add(breakpoint());
       await pump();
@@ -732,7 +720,7 @@ void main() {
       await pump();
       session
         ..cancel()
-        ..deliverReport(deliveredReport());
+        ..deliverReport(deliveredReport('call'));
       await pump();
 
       verify(

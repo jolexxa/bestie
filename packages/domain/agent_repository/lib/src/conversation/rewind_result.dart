@@ -1,4 +1,28 @@
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
+
+/// What cutting the history back to just before one user message would take
+/// with it, as the history stands right now.
+@model
+final class RewindPreview {
+  const RewindPreview({
+    required this.entryId,
+    required this.message,
+    required this.toolCallIds,
+    required this.reports,
+  });
+
+  final String entryId;
+
+  /// The message's text, handed back for editing once the cut is made.
+  final String message;
+
+  /// Calls the cut removes, whose work is no longer wanted.
+  final List<String> toolCallIds;
+
+  /// Reports the cut removes; those for calls it keeps go back in the queue.
+  final List<DeliveredJobReport> reports;
+}
 
 /// Outcome of cutting the primary session's history back to just before one
 /// of the user's messages.
@@ -16,7 +40,7 @@ final class Rewound extends RewindResult {
   final String message;
 }
 
-/// No user message carries that id.
+/// No user message that opened a turn carries that id.
 @model
 final class RewindTargetNotFound extends RewindResult {
   const RewindTargetNotFound();

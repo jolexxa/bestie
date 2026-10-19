@@ -15,6 +15,20 @@ const _hunk = DiffHunk(
 );
 
 void main() {
+  group('ToolCallsAbandoned', () {
+    test('names the calls an agent gave up', () {
+      const abandoned = ToolCallsAbandoned(
+        conversationId: 'conversation-1',
+        agentId: 'agent-1',
+        callIds: ['call-1', 'call-2'],
+      );
+
+      expect(abandoned.conversationId, 'conversation-1');
+      expect(abandoned.agentId, 'agent-1');
+      expect(abandoned.callIds, ['call-1', 'call-2']);
+    });
+  });
+
   group('FileDiff', () {
     test('writes every hunk out as unified diff text', () {
       const diff = FileDiff(hunks: [_hunk, _hunk], added: 2, removed: 2);

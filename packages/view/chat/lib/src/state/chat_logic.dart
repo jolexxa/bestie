@@ -123,10 +123,10 @@ sealed class ChatState extends StateLogic<ChatState> {
   /// True when the history could be cut back right now.
   bool get canRewind => useCase.canRewind;
 
-  /// Timeline indices of the user's own messages — the rewind targets.
-  List<int> get userMessageIndices => [
+  /// Timeline indices of the messages a rewind may cut back to.
+  List<int> get rewindTargetIndices => [
     for (final (index, item) in timelineItems.indexed)
-      if (item is MessageTimelineItem && item.role == Role.user) index,
+      if (item is MessageTimelineItem && item.opensTurn) index,
   ];
 
   // ── Local state ───────────────────────────────────────
@@ -448,7 +448,7 @@ base mixin ConversationSwitching on ChatState {
   /// or with nothing to rewind to.
   Transition onEnterRewind(EnterRewind _) {
     if (useCase.viewingSubagent || !useCase.canRewind) return toSelf();
-    final targets = userMessageIndices;
+    final targets = rewindTargetIndices;
     if (targets.isEmpty) return toSelf();
     if (zoneActive) _zone.input(const ExitZone());
     data.cursorBeforeRewind = selectionPosition;
@@ -551,7 +551,7 @@ final class RewindingState extends InitializedChatState
   /// Hop to the nearest user message above (`-1`) or below (`1`) the cursor.
   Transition _step({required int toward}) {
     final current = effectiveSelectedIndex;
-    final targets = userMessageIndices;
+    final targets = rewindTargetIndices;
     final next = toward < 0
         ? targets.where((index) => index < current).lastOrNull
         : targets.where((index) => index > current).firstOrNull;
@@ -566,9 +566,7 @@ final class RewindingState extends InitializedChatState
     final items = timelineItems;
     if (index < 0 || index >= items.length) return toSelf();
     final item = items[index];
-    if (item is! MessageTimelineItem || item.role != Role.user) {
-      return toSelf();
-    }
+    if (item is! MessageTimelineItem || !item.opensTurn) return toSelf();
     useCase.rewindTo(item.id);
     return toSelf();
   }

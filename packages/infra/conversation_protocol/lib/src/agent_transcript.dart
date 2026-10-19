@@ -41,10 +41,6 @@ abstract interface class AgentTranscript {
 
   /// Whether anything since the last compaction could be folded away.
   bool get hasFoldableHistory;
-
-  /// The text of the user message entry [entryId], or null when no user
-  /// message carries that id.
-  String? userMessageText(String entryId);
 }
 
 /// The tool calls an agent has made, read off its transcript.

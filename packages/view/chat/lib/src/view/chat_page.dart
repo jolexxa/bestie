@@ -605,13 +605,12 @@ class _ChatPageState extends State<ChatPage> {
         }
         final item = timeline[index];
         final isSelected = index == selectedIndex;
-        final isUserMessage =
-            item is MessageTimelineItem && item.role == Role.user;
-        // Rewinding is a choice among the user's own messages: only
+        final rewindTarget = item is MessageTimelineItem && item.opensTurn;
+        // Rewinding is a choice among the messages that opened a turn: only
         // those answer to the mouse, every one reserves the rows a box
         // takes, and the chosen one is boxed in the alert color.
-        final pickable = state.rewinding && isUserMessage;
-        final clickable = !state.rewinding || isUserMessage;
+        final pickable = state.rewinding && rewindTarget;
+        final clickable = !state.rewinding || rewindTarget;
 
         final row = Hoverable(
           onTap: clickable ? () => _chatCubit.selectTimelineItem(index) : null,

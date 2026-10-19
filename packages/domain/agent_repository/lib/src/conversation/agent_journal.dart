@@ -1,5 +1,6 @@
 import 'package:agent_repository/src/agent/agent_repository.dart';
 import 'package:agent_repository/src/conversation/conversation_store.dart';
+import 'package:agent_repository/src/conversation/rewind_result.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:diagnostics/diagnostics.dart';
@@ -122,17 +123,28 @@ final class AgentJournal implements AgentTranscript {
   @override
   bool get hasFoldableHistory => transcript.hasFoldableEntries;
 
-  @override
-  String? userMessageText(String entryId) {
-    final entry = _entries
-        .whereType<MessageEntry>()
-        .where((entry) => entry.id == entryId && entry.entry.role == Role.user)
-        .firstOrNull;
-    if (entry == null) return null;
-    return entry.entry.blocks
-        .whereType<TranscriptParagraphBlock>()
-        .map((block) => block.text)
-        .join();
+  /// What a rewind to just before the user message [entryId] would cut, or
+  /// null unless that message opened a turn.
+  RewindPreview? previewRewind(String entryId) {
+    if (!_entries.turnOpeningMessageIds.contains(entryId)) return null;
+    final cut = _entries.sublist(
+      _entries.indexWhere((entry) => entry.id == entryId),
+    );
+    final target = cut.first as MessageEntry;
+    return RewindPreview(
+      entryId: entryId,
+      message: target.entry.blocks
+          .whereType<TranscriptParagraphBlock>()
+          .map((block) => block.text)
+          .join(),
+      toolCallIds: [
+        for (final entry in cut.whereType<MessageEntry>())
+          for (final block in entry.entry.toolCallBlocks) block.toolCall.id,
+      ],
+      reports: [
+        for (final entry in cut.whereType<JobReportEntry>()) ...entry.reports,
+      ],
+    );
   }
 
   // ── Mutation ──────────────────────────────────────────
@@ -150,14 +162,12 @@ final class AgentJournal implements AgentTranscript {
     append(entry);
   }
 
-  /// Cuts history back to just before the entry [entryId], reporting whether
-  /// any entry carried that id.
-  bool truncateBefore(String entryId) {
+  /// Cuts history back to just before the entry [entryId].
+  void truncateBefore(String entryId) {
     final index = _entries.indexWhere((entry) => entry.id == entryId);
-    if (index < 0) return false;
+    if (index < 0) return;
     _entries.removeRange(index, _entries.length);
     _touch();
-    return true;
   }
 
   // ── Persistence ───────────────────────────────────────

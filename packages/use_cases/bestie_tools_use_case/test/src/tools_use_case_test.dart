@@ -59,6 +59,9 @@ void main() {
     records = _MockToolRecordRepository();
     config = _MockConfig();
     when(() => agents.toolRequests).thenAnswer((_) => requests.stream);
+    when(
+      () => agents.abandonedCalls,
+    ).thenAnswer((_) => const Stream<ToolCallsAbandoned>.empty());
     final transcript = _MockAgentTranscript();
     when(() => primary.transcript).thenReturn(transcript);
     when(() => primary.stream).thenAnswer((_) => const Stream.empty());

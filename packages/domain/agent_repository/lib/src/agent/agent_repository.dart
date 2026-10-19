@@ -81,6 +81,12 @@ class AgentRepository implements ToolRequester {
   @override
   Stream<ToolCallRequest> get toolRequests => _requests.stream;
 
+  final _abandoned = StreamController<ToolCallsAbandoned>();
+
+  /// Calls a rewind cut from the primary's history.
+  @override
+  Stream<ToolCallsAbandoned> get abandonedCalls => _abandoned.stream;
+
   /// Supplies the generic subagent system prompt, resolved fresh per turn.
   final SubagentSystemPromptBuilder _subagentSystemPromptBuilder;
 
@@ -243,14 +249,18 @@ class AgentRepository implements ToolRequester {
   /// Reset the current session to a fresh, empty conversation.
   void clear() => _loadIntoPrimary(_freshPrimaryJournal());
 
+  /// What cutting the primary's history back to just before the user message
+  /// [entryId] would take with it right now; null unless it opened a turn.
+  RewindPreview? previewRewind(String entryId) =>
+      primary.journal.previewRewind(entryId);
+
   /// Cuts the primary's history back to just before the user message
   /// [entryId], handing its text back for editing.
   RewindResult rewindTo(String entryId) {
     final journal = primary.journal;
-    final message = journal.userMessageText(entryId);
-    if (message == null || !journal.truncateBefore(entryId)) {
-      return const RewindTargetNotFound();
-    }
+    final cut = journal.previewRewind(entryId);
+    if (cut == null) return const RewindTargetNotFound();
+    journal.truncateBefore(entryId);
     // A conversation rewound past its first message has no history left to
     // name, so it gives way to a fresh one and its file goes.
     if (journal.isEmpty) {
@@ -259,7 +269,33 @@ class AgentRepository implements ToolRequester {
     } else {
       _loadIntoPrimary(journal);
     }
-    return Rewound(message: message);
+    primary.followUps.discard(cut.toolCallIds);
+    cut.reports.forEach(primary.followUps.addReport);
+    _abandon(journal.conversationId, cut.toolCallIds);
+    return Rewound(message: cut.message);
+  }
+
+  /// Gives up the primary's calls [callIds]: the tool system stops their jobs,
+  /// and any subagent among them leaves the roster once its run is over.
+  void _abandon(String conversationId, List<String> callIds) {
+    if (callIds.isEmpty) return;
+    _abandoned.add(
+      ToolCallsAbandoned(
+        conversationId: conversationId,
+        agentId: primaryAgentSessionId,
+        callIds: callIds,
+      ),
+    );
+    for (final sub in callIds.map((id) => _subagents[id]).nonNulls) {
+      unawaited(sub.run.then((_) => _forget(sub)));
+    }
+  }
+
+  Future<void> _forget(_Subagent sub) async {
+    if (!identical(_subagents[sub.id], sub)) return;
+    _subagents.remove(sub.id);
+    await sub.session.dispose();
+    _emitSubagents();
   }
 
   /// Drops [journal]'s conversation from disk once its own writes have
@@ -471,7 +507,7 @@ class AgentRepository implements ToolRequester {
 
     // Each cancelled turn settles its detached run, which releases the claim
     // and buffers a report; only then is it safe to drop the sessions.
-    await Future.wait([for (final sub in _subagents.values) ?sub.run]);
+    await Future.wait([for (final sub in _subagents.values) sub.run]);
 
     for (final sub in _subagents.values) {
       await sub.session.dispose();
@@ -517,6 +553,7 @@ class AgentRepository implements ToolRequester {
     await _spendController.close();
 
     unawaited(_requests.close());
+    unawaited(_abandoned.close());
   }
 
   /// (Re)binds the pool snapshot stream to [runtime]. Clearing the runtime
@@ -631,7 +668,7 @@ class _Subagent {
   bool stopped = false;
 
   /// The detached run driving this subagent to settlement.
-  Future<void>? run;
+  late final Future<void> run;
 }
 
 final class _SubagentJob implements Job {

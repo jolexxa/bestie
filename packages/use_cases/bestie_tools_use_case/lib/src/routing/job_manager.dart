@@ -65,6 +65,14 @@ final class JobManager {
     }
   }
 
+  /// Stops the jobs of the abandoned calls still held.
+  void stop(ToolCallsAbandoned abandoned) {
+    for (final callId in abandoned.callIds) {
+      _entries[_keyOf(abandoned.conversationId, abandoned.agentId, callId)]?.job
+          .stop();
+    }
+  }
+
   Future<void> dispose() => _changes.close();
 
   void _emit() {
@@ -72,5 +80,8 @@ final class JobManager {
   }
 
   String _key(JobEntry entry) =>
-      '${entry.conversationId}/${entry.agentId}/${entry.call.id}';
+      _keyOf(entry.conversationId, entry.agentId, entry.call.id);
+
+  static String _keyOf(String conversationId, String agentId, String callId) =>
+      '$conversationId/$agentId/$callId';
 }

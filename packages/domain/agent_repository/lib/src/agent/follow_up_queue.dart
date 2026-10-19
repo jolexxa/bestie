@@ -30,6 +30,7 @@ final class FollowUpQueueState with FollowUpQueueStateMappable {
 @PartOf(AgentRepository)
 class FollowUpQueue {
   final _controller = StreamController<FollowUpQueueState>.broadcast();
+  final _discarded = <String>{};
   FollowUpQueueState _state = FollowUpQueueState.empty;
 
   Stream<FollowUpQueueState> get stream => _controller.stream;
@@ -38,12 +39,30 @@ class FollowUpQueue {
 
   bool get isEmpty => _state.isEmpty;
 
-  void addReport(DeliveredJobReport report) => _set(
-    FollowUpQueueState(
-      reports: [..._state.reports, report],
-      draft: _state.draft,
-    ),
-  );
+  /// Ignored when the report's call was discarded.
+  void addReport(DeliveredJobReport report) {
+    if (_discarded.contains(report.callId)) return;
+    _set(
+      FollowUpQueueState(
+        reports: [..._state.reports, report],
+        draft: _state.draft,
+      ),
+    );
+  }
+
+  /// Drops the reports of [callIds], waiting now or arriving later.
+  void discard(Iterable<String> callIds) {
+    _discarded.addAll(callIds);
+    _set(
+      FollowUpQueueState(
+        reports: [
+          for (final report in _state.reports)
+            if (!_discarded.contains(report.callId)) report,
+        ],
+        draft: _state.draft,
+      ),
+    );
+  }
 
   /// Joins [text] onto the draft already waiting, on its own line.
   void appendDraft(String text) {
@@ -66,11 +85,15 @@ class FollowUpQueue {
   /// Everything waiting, in delivery order, leaving the queue empty.
   FollowUpQueueState drain() {
     final batch = _state;
-    clear();
+    _set(FollowUpQueueState.empty);
     return batch;
   }
 
-  void clear() => _set(FollowUpQueueState.empty);
+  /// Empties the queue and forgets which calls were discarded.
+  void clear() {
+    _discarded.clear();
+    _set(FollowUpQueueState.empty);
+  }
 
   void _set(FollowUpQueueState state) {
     _state = state;

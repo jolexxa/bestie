@@ -1654,9 +1654,6 @@ final class _Transcript implements AgentTranscript {
   @override
   List<TimelineItem> get timeline =>
       throw UnimplementedError('the use case reads the session, not this');
-
-  @override
-  String? userMessageText(String entryId) => null;
 }
 
 /// An empty primary transcript.

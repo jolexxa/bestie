@@ -354,6 +354,23 @@ void main() {
     });
   });
 
+  test('marks the user message that opened a turn, not one that joined', () {
+    final items = foldTimeline([
+      _entry('opener', [
+        TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: 'go'),
+      ], role: Role.user),
+      _entry('assistant', [
+        TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: 'ok'),
+      ]),
+      _entry('joined', [
+        TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: 'also'),
+      ], role: Role.user),
+    ]);
+
+    final rows = items.whereType<MessageTimelineItem>().toList();
+    expect(rows.map((row) => row.opensTurn), [true, false, false]);
+  });
+
   test('a user message is its own row and closes the turn before it', () {
     final items = foldTimeline([
       _entry('assistant', [

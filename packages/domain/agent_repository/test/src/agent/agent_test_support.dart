@@ -171,6 +171,19 @@ MessageEntry msgAsst(String text, {int responseId = 1}) => MessageEntry(
   entry: asstTE(text),
 );
 
+JobReport jobReport(String callId) => JobReport(
+  conversationId: 'conversation',
+  agentId: primaryAgentSessionId,
+  callId: callId,
+  toolName: 'bash',
+  arguments: const {},
+  outcome: const JobSucceeded('done'),
+  outstanding: 0,
+);
+
+DeliveredJobReport deliveredReport(String callId) =>
+    DeliveredJobReport.fromJobReport(jobReport(callId));
+
 AgentSessionData data(
   List<ConversationEntry> entries, {
   String id = 'c-1',

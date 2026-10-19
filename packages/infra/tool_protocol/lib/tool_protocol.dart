@@ -13,6 +13,7 @@ export 'src/models/job_running_in_background.dart';
 export 'src/models/label_template.dart';
 export 'src/models/tool_call.dart';
 export 'src/models/tool_call_response.dart';
+export 'src/models/tool_calls_abandoned.dart';
 export 'src/models/tool_definition.dart';
 export 'src/output_budget.dart';
 export 'src/tool_call_request.dart';

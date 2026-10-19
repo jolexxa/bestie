@@ -78,6 +78,7 @@ MessageTimelineItem _message(String id, Role role, String text) =>
       blocks: [
         TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: text),
       ],
+      opensTurn: role == Role.user,
     );
 
 /// A chat with one exchange, so the page has something to draw and select.

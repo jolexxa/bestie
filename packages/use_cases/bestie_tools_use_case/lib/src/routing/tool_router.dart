@@ -24,6 +24,7 @@ final class ToolRouter {
        _reporter = JobReporter(requester: requester),
        _records = records {
     _requests = requester.toolRequests.listen(_fulfil);
+    _abandoned = requester.abandonedCalls.listen(_jobs.stop);
   }
 
   final Map<String, ToolResponder> _responders;
@@ -35,6 +36,7 @@ final class ToolRouter {
     records: _records,
   );
   late final StreamSubscription<ToolCallRequest> _requests;
+  late final StreamSubscription<ToolCallsAbandoned> _abandoned;
 
   Stream<List<JobEntry>> get jobs => _jobs.jobs;
 
@@ -113,6 +115,7 @@ final class ToolRouter {
 
   Future<void> dispose() async {
     await _requests.cancel();
+    await _abandoned.cancel();
     _jobs.stopAll();
     await _jobs.dispose();
     await _reporter.dispose();

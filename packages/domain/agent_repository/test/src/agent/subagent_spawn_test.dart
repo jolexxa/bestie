@@ -506,6 +506,148 @@ void main() {
     );
     await subagentEvents.close();
   });
+
+  group('a rewind that cuts the spawning call', () {
+    late StreamController<AgentRuntimeEvent> subagentEvents;
+    late List<List<SubagentSummary>> rosters;
+    late String opener;
+
+    setUp(() async {
+      subagentEvents = StreamController<AgentRuntimeEvent>.broadcast();
+      _subagentMock(runtime, subagentEvents);
+      await repository.bindRuntime(runtime, contextSize: 1024);
+      opener = _recordSpawn(repository);
+      rosters = [];
+      final roster = repository.subagentsStream.listen(rosters.add);
+      addTearDown(roster.cancel);
+    });
+
+    tearDown(() => subagentEvents.close());
+
+    test('drops a settled subagent from the roster at once', () async {
+      final job = await _spawn(repository);
+      await pump();
+      subagentEvents
+        ..add(started(agent: subagentHandle))
+        ..add(
+          AgentCompleted(
+            timestamp: DateTime.utc(2025),
+            agent: subagentHandle,
+            transcript: emptyTranscript(),
+          ),
+        );
+      await job.settled;
+      expect(repository.subagents.single.status, SubagentStatus.completed);
+
+      expect(repository.rewindTo(opener), isA<Rewound>());
+      await pump();
+
+      expect(repository.subagents, isEmpty);
+      expect(rosters.last, isEmpty);
+    });
+
+    test('keeps a running subagent until its run is over, then drops it and '
+        'its report', () async {
+      final job = await _spawn(repository);
+      await pump();
+      subagentEvents.add(started(agent: subagentHandle));
+      await pump();
+
+      expect(repository.rewindTo(opener), isA<Rewound>());
+      await pump();
+
+      expect((await repository.abandonedCalls.first).callIds, ['call']);
+      expect(repository.subagents.single.status, SubagentStatus.running);
+
+      // What the tool system does with an abandoned call.
+      job.stop();
+      subagentEvents.add(
+        AgentCompleted(
+          timestamp: DateTime.utc(2025),
+          agent: subagentHandle,
+          transcript: emptyTranscript(),
+        ),
+      );
+      await job.settled;
+      await pump();
+      repository.deliverReport(jobReport('call'));
+
+      expect(repository.subagents, isEmpty);
+      expect(rosters.last, isEmpty);
+      expect(repository.primary.followUps.isEmpty, isTrue);
+    });
+
+    test('leaves a subagent spawned again under the same id alone', () async {
+      await _spawn(repository);
+      await pump();
+      subagentEvents.add(started(agent: subagentHandle));
+      await pump();
+      repository.rewindTo(opener);
+
+      final replacementEvents = StreamController<AgentRuntimeEvent>.broadcast();
+      addTearDown(replacementEvents.close);
+      _subagentMock(runtime, replacementEvents);
+      await _spawn(repository);
+      await pump();
+      replacementEvents.add(started(agent: subagentHandle));
+      subagentEvents.add(
+        AgentCompleted(
+          timestamp: DateTime.utc(2025),
+          agent: subagentHandle,
+          transcript: emptyTranscript(),
+        ),
+      );
+      await pump();
+
+      expect(repository.subagents.single.status, SubagentStatus.running);
+    });
+  });
+}
+
+/// A subagent the runtime will start next, settling through [events].
+MockAgent _subagentMock(
+  MockAgentRuntime runtime,
+  StreamController<AgentRuntimeEvent> events,
+) {
+  final subagent = MockAgent();
+  when(() => subagent.handle).thenReturn(subagentHandle);
+  when(() => subagent.kind).thenReturn(AgentKind.subagent);
+  when(() => subagent.events).thenAnswer((_) => events.stream);
+  when(
+    () => subagent.run(
+      any(),
+      config: any(named: 'config'),
+      goal: any(named: 'goal'),
+    ),
+  ).thenAnswer((_) async => const RunAccepted());
+  when(subagent.cancel).thenAnswer((_) async => const CancelAccepted());
+  when(
+    () => runtime.startSubagent(
+      config: any(named: 'config'),
+      label: any(named: 'label'),
+    ),
+  ).thenAnswer((_) async => StartSubagentStarted(subagent));
+  when(
+    () => runtime.disposeAgent(subagent),
+  ).thenAnswer((_) async => const DisposeAgentDisposed());
+  return subagent;
+}
+
+/// Writes a user message and the spawning call into the primary's history,
+/// handing back the message's id.
+String _recordSpawn(AgentRepository repository) {
+  final opener = msgUser('go');
+  repository.primary.journal
+    ..append(opener)
+    ..append(
+      MessageEntry(
+        id: nextEid(),
+        timestamp: DateTime.utc(2025),
+        responseId: 1,
+        entry: toolCallTE('call', name: 'subagent'),
+      ),
+    );
+  return opener.id;
 }
 
 Future<Job> _spawn(

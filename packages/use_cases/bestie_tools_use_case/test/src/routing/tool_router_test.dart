@@ -359,6 +359,45 @@ void main() {
     expect(held.last, isEmpty);
   });
 
+  test('stops the held jobs of the calls their agent abandoned', () async {
+    final requests = StreamController<ToolCallRequest>();
+    final abandoned = StreamController<ToolCallsAbandoned>();
+    final jobs = [
+      _DeferredJob()..handoff('one'),
+      _DeferredJob()..handoff('two'),
+    ];
+    var served = 0;
+    final router = ToolRouter(
+      requester: _requesterFor(requests, abandoned: abandoned.stream),
+      records: _MockToolRecordIndex(),
+      responders: [_Responder((_) async => jobs[served++])],
+    );
+    addTearDown(() async {
+      await requests.close();
+      await abandoned.close();
+      await router.dispose();
+    });
+    final mine = _request();
+    final theirs = _request(conversationId: 'conversation-2');
+    requests
+      ..add(mine)
+      ..add(theirs);
+    await mine.response;
+    await theirs.response;
+
+    abandoned.add(
+      const ToolCallsAbandoned(
+        conversationId: 'conversation-1',
+        agentId: 'agent-1',
+        callIds: ['call-1', 'never-held'],
+      ),
+    );
+    await _pump();
+
+    expect(jobs.first.stops, 1);
+    expect(jobs.last.stops, 0);
+  });
+
   test('stopAllJobs stops held jobs and leaves the router serving', () async {
     final requests = StreamController<ToolCallRequest>();
     final background = _DeferredJob()..handoff('working');
@@ -637,12 +676,15 @@ class _MockToolRequester extends Mock implements ToolRequester {}
 
 class _MockToolRecordIndex extends Mock implements ToolRecordIndex {}
 
-/// A requester whose calls arrive from [requests].
+/// A requester whose calls arrive from [requests], and whose abandoned calls
+/// from [abandoned].
 _MockToolRequester _requesterFor(
-  StreamController<ToolCallRequest> requests,
-) {
+  StreamController<ToolCallRequest> requests, {
+  Stream<ToolCallsAbandoned> abandoned = const Stream.empty(),
+}) {
   final requester = _MockToolRequester();
   when(() => requester.toolRequests).thenAnswer((_) => requests.stream);
+  when(() => requester.abandonedCalls).thenAnswer((_) => abandoned);
   return requester;
 }
 

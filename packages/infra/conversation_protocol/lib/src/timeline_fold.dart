@@ -11,6 +11,7 @@ import 'package:conversation_protocol/src/conversation_entry.dart';
 import 'package:conversation_protocol/src/job_report.dart';
 import 'package:conversation_protocol/src/model_snapshot.dart';
 import 'package:conversation_protocol/src/timeline_item.dart';
+import 'package:conversation_protocol/src/turn_openers.dart';
 import 'package:tool_protocol/tool_protocol.dart' show ToolCallResponse;
 
 /// Folds conversation entries into chat rows. User entries become rows; an
@@ -35,6 +36,7 @@ List<TimelineItem> foldTimeline(
       if (entry is JobReportEntry)
         for (final report in entry.reports) report.callId: report,
   };
+  final openers = entries.turnOpeningMessageIds;
   final items = <TimelineItem>[];
   _Turn? open;
 
@@ -63,6 +65,7 @@ List<TimelineItem> foldTimeline(
                 timestamp: entry.timestamp,
                 responseId: entry.responseId,
                 blocks: entry.entry.blocks,
+                opensTurn: openers.contains(entry.id),
               ),
             );
           case Role.assistant || Role.tool:

@@ -65,6 +65,37 @@ void main() {
     expect(queue.drain(), FollowUpQueueState.empty);
   });
 
+  test('drops the reports of discarded calls, waiting or arriving later', () {
+    queue
+      ..addReport(report('a'))
+      ..addReport(report('b'))
+      ..appendDraft('still here')
+      ..discard(['a', 'c'])
+      ..addReport(report('c'))
+      ..addReport(report('d'));
+
+    expect(queue.state.reports.map((report) => report.callId), ['b', 'd']);
+    expect(queue.state.draft, 'still here');
+  });
+
+  test('keeps discarded calls in mind across a drain', () {
+    queue
+      ..discard(['a'])
+      ..drain()
+      ..addReport(report('a'));
+
+    expect(queue.isEmpty, isTrue);
+  });
+
+  test('forgets discarded calls when cleared', () {
+    queue
+      ..discard(['a'])
+      ..clear()
+      ..addReport(report('a'));
+
+    expect(queue.state.reports, hasLength(1));
+  });
+
   test('publishes each change', () async {
     final states = <FollowUpQueueState>[];
     final subscription = queue.stream.listen(states.add);
