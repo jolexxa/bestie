@@ -507,6 +507,74 @@ void main() {
     await subagentEvents.close();
   });
 
+  group('a follow-up for a subagent', () {
+    late StreamController<AgentRuntimeEvent> subagentEvents;
+    late MockAgent subagent;
+
+    setUp(() async {
+      subagentEvents = StreamController<AgentRuntimeEvent>.broadcast();
+      subagent = _subagentMock(runtime, subagentEvents);
+      when(
+        () => subagent.submitToolResults(any(), any()),
+      ).thenAnswer((_) async => const SubmitToolResultsAccepted());
+      await repository.bindRuntime(runtime, contextSize: 1024);
+    });
+
+    tearDown(() => subagentEvents.close());
+
+    test('lands at the next breakpoint of a running one', () async {
+      await _spawn(repository);
+      await pump();
+      subagentEvents.add(started(agent: subagentHandle));
+      await pump();
+
+      expect(repository.sessionFor('call')!.submit('also check tests'), isTrue);
+      subagentEvents.add(
+        AgentAtBreakpoint(
+          timestamp: DateTime.utc(2025),
+          agent: subagentHandle,
+          entry: null,
+          toolCalls: const [],
+        ),
+      );
+      await pump();
+
+      final delivered =
+          verify(
+                () => subagent.submitToolResults(any(), captureAny()),
+              ).captured.single
+              as List<TranscriptEntry>;
+      expect(delivered, hasLength(1));
+      expect(
+        delivered.single.blocks
+            .whereType<TranscriptParagraphBlock>()
+            .single
+            .text,
+        'also check tests',
+      );
+    });
+
+    test('is refused once it has settled', () async {
+      final job = await _spawn(repository);
+      await pump();
+      subagentEvents
+        ..add(started(agent: subagentHandle))
+        ..add(
+          AgentCompleted(
+            timestamp: DateTime.utc(2025),
+            agent: subagentHandle,
+            transcript: emptyTranscript(),
+          ),
+        );
+      await job.settled;
+
+      final session = repository.sessionFor('call')!;
+      expect(session.canRunTurns, isFalse);
+      expect(session.submit('too late'), isFalse);
+      expect(session.followUps.isEmpty, isTrue);
+    });
+  });
+
   group('a rewind that cuts the spawning call', () {
     late StreamController<AgentRuntimeEvent> subagentEvents;
     late List<List<SubagentSummary>> rosters;

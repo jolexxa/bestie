@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:agent_repository/agent_repository.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
-    show AgentRuntime, ContextPoolSnapshot, SamplingOptions;
+    show AgentRuntime, ContextPoolSnapshot, InterruptionResult, SamplingOptions;
 import 'package:bestie_chat_use_case/src/chat_config_keys.dart';
 import 'package:bestie_chat_use_case/src/chat_strings.dart';
 import 'package:bestie_chat_use_case/src/conversation_picker.dart';
@@ -41,6 +41,7 @@ class ChatUseCase implements ToolResponder, CommandContribution {
     );
     _sessionSub = _primary.stream.listen(_conversationController.add);
     _conversationController.add(_primary.state);
+    _watchFollowUps();
     _attachIfReady(_providers.status);
     _providerStatusSub = _providers.statusStream.listen(_onProviderStatus);
     // Pool occupancy moves while the primary sits idle, so tick the render
@@ -158,6 +159,7 @@ class ChatUseCase implements ToolResponder, CommandContribution {
   late final StreamSubscription<int> _toolCharsSub;
   late final StreamSubscription<ConversationState> _sessionSub;
   StreamSubscription<ConversationState>? _viewedSub;
+  StreamSubscription<FollowUpQueueState>? _followUpsSub;
 
   /// The runtime whose model card the conversation already carries.
   AgentRuntime? _attachedRuntime;
@@ -191,6 +193,9 @@ class ChatUseCase implements ToolResponder, CommandContribution {
   /// Whether the inspector shows the literal input the model received for a
   /// row rather than the whole record of it.
   final _debugView = BehaviorSubject<bool>.seeded(false);
+
+  /// What the viewed session has waiting for the model.
+  final _followUps = BehaviorSubject<FollowUpQueueState>();
 
   /// The session driving turns and mutations — always the primary.
   AgentSession get _primary => _agents.primary;
@@ -243,6 +248,14 @@ class ChatUseCase implements ToolResponder, CommandContribution {
       _viewedSub = _viewed.stream.listen(_conversationController.add);
     }
     _conversationController.add(_viewed.state);
+    _watchFollowUps();
+  }
+
+  /// Mirrors the viewed session's queue, starting from where it stands.
+  void _watchFollowUps() {
+    unawaited(_followUpsSub?.cancel());
+    _followUpsSub = _viewed.followUps.stream.listen(_followUps.add);
+    _followUps.add(_viewed.followUps.state);
   }
 
   /// Return to viewing the primary.
@@ -300,6 +313,13 @@ class ChatUseCase implements ToolResponder, CommandContribution {
   /// row rather than the whole record of it, as it flips.
   ValueStream<bool> get debugView => _debugView.stream;
 
+  /// What the VIEWED session has waiting for the model, as it changes.
+  ValueStream<FollowUpQueueState> get followUps => _followUps.stream;
+
+  /// True while the primary has follow-ups waiting, which an interrupt would
+  /// deliver now.
+  bool get hasQueuedFollowUps => !_primary.followUps.isEmpty;
+
   /// The PRIMARY's conversation state — drives turn-lifecycle transitions.
   ConversationState get conversationState => _primary.state;
 
@@ -314,16 +334,16 @@ class ChatUseCase implements ToolResponder, CommandContribution {
   /// The PRIMARY's turn failure (drives `FailedState`).
   TurnFailure? get failure => _primary.failure;
 
-  /// True when a turn can be started right now — a live primary agent is ready
-  /// and no turn is already in flight.
-  bool get canSubmit =>
-      _modelReady &&
-      _primary.canRunTurns &&
-      _primary.conversationPhase == ConversationPhase.idle;
+  /// True when a message can be queued right now.
+  bool get canSubmit => _runnable;
 
-  /// True when the conversation can be folded right now: a turn could start
-  /// and there is history since the last compaction to fold.
-  bool get canCompact => canSubmit && _primary.transcript.hasFoldableHistory;
+  /// True when the conversation can be compacted right now.
+  bool get canCompact =>
+      _runnable &&
+      _primary.conversationPhase == ConversationPhase.idle &&
+      _primary.transcript.hasFoldableHistory;
+
+  bool get _runnable => _modelReady && _primary.canRunTurns;
 
   /// True when the history may be cut back to an earlier user message right
   /// now.
@@ -489,22 +509,25 @@ class ChatUseCase implements ToolResponder, CommandContribution {
 
   // ── Commands: turn execution ─────────────────────────────
 
-  /// Submit a user message and start a turn.
+  /// Queue a user message for the VIEWED session, under the options as
+  /// configured right now.
   Future<bool> submit({required String message}) {
     final status = _providers.status;
-    if (status is! ProviderStatusReady) return Future.value(false);
-    if (!_primary.canRunTurns) return Future.value(false);
-    if (_primary.conversationPhase != ConversationPhase.idle) {
+    if (status is! ProviderStatusReady || !_runnable) {
       return Future.value(false);
     }
-
-    return Future.value(
-      _primary.submit(
-        message,
-        _turnOptions(status, reasoningMode: _reasoningMode.value),
-      ),
+    _primary.options = _turnOptions(
+      status,
+      reasoningMode: _reasoningMode.value,
     );
+    return Future.value(_viewed.submit(message));
   }
+
+  /// Cut the primary's running step short so what is queued goes in now.
+  Future<InterruptionResult> interrupt() => _primary.interrupt();
+
+  /// Hand the VIEWED session's queued draft back for editing.
+  String? takeDraft() => _viewed.followUps.takeDraft();
 
   /// Fold the conversation so far into a summary checkpoint, as its own turn.
   Future<bool> compact() {
@@ -716,6 +739,8 @@ class ChatUseCase implements ToolResponder, CommandContribution {
     await _toolCharsSub.cancel();
     await _sessionSub.cancel();
     await _viewedSub?.cancel();
+    await _followUpsSub?.cancel();
+    await _followUps.close();
     await _conversationController.close();
     await _replacementController.close();
     await _rewindRequestController.close();

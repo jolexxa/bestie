@@ -109,9 +109,11 @@ void main() {
     compactionReasoningMode: 'low',
   );
 
-  /// Submits [message] and lets the turn it starts get under way.
+  /// Submits [message] under [options] and lets the turn it starts get
+  /// under way.
   Future<bool> begin(AgentSession session, {String message = 'hello'}) async {
-    final accepted = session.submit(message, options);
+    session.options = options;
+    final accepted = session.submit(message);
     await pump();
     return accepted;
   }
@@ -165,8 +167,19 @@ void main() {
     });
 
     test('submit rejects without a live agent', () {
-      expect(session.submit('hi', options), isFalse);
+      expect(session.submit('hi'), isFalse);
       expect(session.followUps.isEmpty, isTrue);
+    });
+
+    test('options set without an agent are forgotten', () async {
+      session.options = options;
+      expect(session.options, isNull);
+
+      attach(session);
+      session.deliverReport(deliveredReport('call'));
+      await pump();
+
+      expect(capturedConfig().systemPrompt, 'baseline prompt');
     });
 
     test('interrupt rejects without a live agent', () async {
@@ -272,7 +285,7 @@ void main() {
         session.timelineItems.whereType<NoticeTimelineItem>(),
         hasLength(1),
       );
-      expect(session.submit('hi', options), isFalse);
+      expect(session.submit('hi'), isFalse);
     });
 
     test('detaching mid-turn commits the turn and stops the agent', () async {
@@ -558,10 +571,17 @@ void main() {
       },
     );
 
-    test("runs under the last user turn's options", () async {
+    test('runs under the options last set', () async {
       final session = live();
       addTearDown(session.dispose);
       await begin(session);
+      session.options = const TurnOptions(
+        systemPrompt: 'set later',
+        sampling: SamplingOptions(seed: 7, temperature: 0.5),
+        reasoningMode: 'auto',
+        compactionReasoningMode: 'low',
+      );
+      expect(session.options?.systemPrompt, 'set later');
       events
         ..add(started(transcript: handedToRun))
         ..add(
@@ -578,7 +598,7 @@ void main() {
       await pump();
 
       final config = capturedConfig();
-      expect(config.systemPrompt, 'system prompt');
+      expect(config.systemPrompt, 'set later');
       expect(config.sampling.seed, 7);
       expect(config.compactionReasoningMode, 'low');
     });
@@ -592,9 +612,9 @@ void main() {
       await pump();
 
       session
-        ..submit('one more thing', options)
+        ..submit('one more thing')
         ..deliverReport(deliveredReport('call'))
-        ..submit('and another', options);
+        ..submit('and another');
       // Only the message that opened the turn; nothing joined it yet.
       expect(session.transcript.entries, hasLength(1));
       expect(session.followUps.state.reports, hasLength(1));
@@ -619,7 +639,7 @@ void main() {
       await pump();
       session
         ..deliverReport(deliveredReport('call'))
-        ..submit('go on', options);
+        ..submit('go on');
       events.add(breakpoint());
       await pump();
       final delivered = followUpMessages();
@@ -671,7 +691,7 @@ void main() {
       await begin(session);
       events.add(started(transcript: handedToRun));
       await pump();
-      session.submit('after the fold', options);
+      session.submit('after the fold');
       events.add(breakpoint());
       await pump();
 
@@ -687,7 +707,7 @@ void main() {
       await begin(session);
       events.add(started(transcript: handedToRun));
       await pump();
-      session.submit('and then', options);
+      session.submit('and then');
 
       events.add(
         AgentCompleted(
@@ -761,7 +781,7 @@ void main() {
       addTearDown(session.dispose);
       await begin(session);
       session
-        ..submit('for the old one', options)
+        ..submit('for the old one')
         ..loadJournal(journal(), MockPendingToolCalls());
 
       expect(session.followUps.isEmpty, isTrue);

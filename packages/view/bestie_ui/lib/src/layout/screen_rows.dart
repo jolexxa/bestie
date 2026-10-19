@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:bestie_ui/src/layout/breakpoints.dart';
 import 'package:bestie_ui/src/layout/drop_order.dart';
 import 'package:bestie_ui/src/layout/layout_tokens.dart';
@@ -38,11 +40,13 @@ const List<DropStep<ScreenPart>> screenRowSteps = [
   DropStep.remove(ScreenPart.timeline),
 ];
 
-/// The chat screen's stack for [sizeClass].
+/// The chat screen's stack for [sizeClass]. The zone and the queue take the
+/// rows their content needs, [zoneRows] and [queueRows], up to the height's
+/// cap, and are left out at zero.
 DropOrder<ScreenPart> screenRowsOrder(
   SizeClass sizeClass, {
-  bool zone = false,
-  bool queue = false,
+  int zoneRows = 0,
+  int queueRows = 0,
   bool statusBar = false,
 }) {
   final height = sizeClass.height;
@@ -51,13 +55,14 @@ DropOrder<ScreenPart> screenRowsOrder(
       const DropPart(ScreenPart.topBar, ideal: topBarRows),
       const DropPart(ScreenPart.topGap, ideal: 1),
       const DropPart(ScreenPart.timeline, ideal: timelineMin, min: timelineMin),
-      if (queue) DropPart(ScreenPart.queue, ideal: height.zoneRows),
+      if (queueRows > 0)
+        DropPart(ScreenPart.queue, ideal: math.min(queueRows, height.zoneRows)),
       const DropPart(ScreenPart.inputGap, ideal: 1),
       DropPart(ScreenPart.input, ideal: height.inputRows),
-      if (zone) ...[
+      if (zoneRows > 0) ...[
         const DropPart(ScreenPart.zoneGap, ideal: 1),
         const DropPart(ScreenPart.zoneHeader, ideal: trayHeaderRows),
-        DropPart(ScreenPart.zone, ideal: height.zoneRows),
+        DropPart(ScreenPart.zone, ideal: math.min(zoneRows, height.zoneRows)),
       ],
       if (height == HeightClass.regular)
         const DropPart(ScreenPart.statusGap, ideal: 1),
@@ -74,12 +79,12 @@ DropOrder<ScreenPart> screenRowsOrder(
 }
 
 /// Rows outside the timeline on the chat screen with the zone and the queue
-/// both showing, at a one-row status bar.
+/// both showing at full height, at a one-row status bar.
 int chromeRows(HeightClass heightClass) =>
     screenRowsOrder(
           SizeClass(width: WidthClass.s, height: heightClass),
-          zone: true,
-          queue: true,
+          zoneRows: heightClass.zoneRows,
+          queueRows: heightClass.zoneRows,
           statusBar: true,
         ).parts
         .where((part) => part.key != ScreenPart.timeline)

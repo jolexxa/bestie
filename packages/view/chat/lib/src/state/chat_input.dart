@@ -32,6 +32,12 @@ final class Cancel extends ChatInput {
   const Cancel();
 }
 
+/// Hand the queued draft back to the composer for editing.
+@model
+final class RecallDraft extends ChatInput {
+  const RecallDraft();
+}
+
 /// Clear all messages and start a fresh conversation.
 @model
 final class Clear extends ChatInput {

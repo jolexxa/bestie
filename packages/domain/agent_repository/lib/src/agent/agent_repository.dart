@@ -426,6 +426,7 @@ class AgentRepository implements ToolRequester {
     await _driveToSettle(sub.session, prompt);
     await runtime.disposeAgent(agent);
     final outcome = _subagentOutcome(sub);
+    await sub.session.detach();
     sub.status = outcome is JobSucceeded
         ? SubagentStatus.completed
         : SubagentStatus.failed;
@@ -460,9 +461,8 @@ class AgentRepository implements ToolRequester {
     _emitSubagents();
   }
 
-  /// Drives [session] through its single turn and completes when it settles
-  /// back to idle (or its stream closes). Subscribes to the session's state
-  /// stream before beginning the turn so no completion event can be missed.
+  /// Drives [session] through its single turn, under the options it was
+  /// attached with, and completes when it settles back to idle.
   Future<void> _driveToSettle(AgentSession session, String prompt) async {
     final settled = Completer<void>();
     var sawActive = false;
@@ -477,7 +477,7 @@ class AgentRepository implements ToolRequester {
       },
     );
 
-    session.submit(prompt, _subagentOptions());
+    session.submit(prompt);
     await settled.future;
     await sub.cancel();
   }

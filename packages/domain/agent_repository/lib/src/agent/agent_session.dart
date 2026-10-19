@@ -187,11 +187,17 @@ class AgentSession {
 
   // ── Turns ─────────────────────────────────────────────
 
-  /// Queues the user's [text] for the model, to run under [options].
-  bool submit(String text, TurnOptions options) {
-    final driver = _phase.driver;
-    if (driver == null) return false;
-    driver.options = options;
+  /// What the attached agent's turns run under; null without an agent.
+  TurnOptions? get options => _phase.driver?.options;
+
+  /// Ignored without an agent.
+  set options(TurnOptions options) {
+    _phase.driver?.options = options;
+  }
+
+  /// Queues the user's [text] for the model.
+  bool submit(String text) {
+    if (_phase.driver == null) return false;
     followUps.appendDraft(text);
     _startIfIdle();
     return true;

@@ -575,7 +575,7 @@ void main() {
           ),
         );
 
-        repo.primary.submit('second, edited', const TurnOptions.baseline('p'));
+        repo.primary.submit('second, edited');
         await pump();
 
         final handed =
@@ -964,7 +964,7 @@ void main() {
   group('surviving a runtime swap', () {
     test('parking a live primary commits the turn it had in flight', () async {
       await repo.bindRuntime(runtime, contextSize: 2048);
-      repo.primary.submit('asked mid-reload', const TurnOptions.baseline('p'));
+      repo.primary.submit('asked mid-reload');
       events.add(
         AgentTextDelta(
           timestamp: DateTime.utc(2025),
@@ -993,7 +993,7 @@ void main() {
 
     test('the parked primary carries the committed history forward', () async {
       await repo.bindRuntime(runtime, contextSize: 2048);
-      repo.primary.submit('asked mid-reload', const TurnOptions.baseline('p'));
+      repo.primary.submit('asked mid-reload');
       await pump();
 
       await repo.bindRuntime(null);

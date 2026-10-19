@@ -9,6 +9,8 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
+  agent_repository:
+    path: ../../domain/agent_repository
   agentic_terminal:
     path: ../../infra/agentic_terminal
   app_use_case:
@@ -58,8 +60,6 @@ dependencies:
     path: ../../infra/tool_protocol
 
 dev_dependencies:
-  agent_repository:
-    path: ../../domain/agent_repository
   agent_runtime_protocol:
     path: ../../infra/agent_runtime_protocol
   build_runner: ^2.4.12

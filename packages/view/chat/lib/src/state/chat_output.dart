@@ -32,10 +32,19 @@ final class ItemSelected extends ChatOutput {
   const ItemSelected();
 }
 
-/// A user message was accepted and the turn has started.
+/// A user message was accepted: it started a turn, or joined the one in
+/// flight.
 @model
 final class MessageAccepted extends ChatOutput {
   const MessageAccepted();
+}
+
+/// The queued draft came back for editing — carries its text.
+@model
+final class DraftRecalled extends ChatOutput {
+  const DraftRecalled(this.text);
+
+  final String text;
 }
 
 /// The whole conversation was swapped out, and why.

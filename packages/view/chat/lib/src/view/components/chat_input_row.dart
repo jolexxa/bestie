@@ -99,6 +99,7 @@ class ChatInputRow extends StatelessComponent {
     required this.fit,
     required this.onSubmitted,
     required this.onEnterZone,
+    required this.onRecallDraft,
     required this.rows,
     super.key,
   });
@@ -118,6 +119,9 @@ class ChatInputRow extends StatelessComponent {
   /// Invoked when ↓ is pressed at the end of the text and subagents exist —
   /// hands pseudo-focus to the subagent zone.
   final VoidCallback onEnterZone;
+
+  /// Invoked when the user recalls their queued message.
+  final VoidCallback onRecallDraft;
 
   /// Rows the input takes; the screen's drop order decides.
   final int rows;
@@ -190,6 +194,10 @@ class ChatInputRow extends StatelessComponent {
       onCopy: (text) => _copy(platform, text),
       onSubmitted: (_) => onSubmitted(),
       onKeyEvent: (event) {
+        if (_shouldRecallDraft(event)) {
+          onRecallDraft();
+          return true;
+        }
         // ↓ at the end of the text (with subagents present) hands
         // pseudo-focus to the zone instead of moving the cursor.
         if (_shouldEnterZone(event)) {
@@ -206,7 +214,13 @@ class ChatInputRow extends StatelessComponent {
     );
   }
 
-  /// True when a bare ↓ should enter the subagent zone: subagents exist, the
+  /// True when a recall input should pull the queued draft back.
+  bool _shouldRecallDraft(KeyboardEvent event) =>
+      state.followUps.draft != null &&
+      textController.text.isEmpty &&
+      event.matches(LogicalKey.arrowUp);
+
+  /// True when an input should enter the subagent zone: subagents exist, the
   /// zone isn't already active, and the cursor sits at the end of the text.
   bool _shouldEnterZone(KeyboardEvent event) {
     if (state.zoneActive || state.subagents.isEmpty) return false;

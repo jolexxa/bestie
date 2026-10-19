@@ -2,7 +2,12 @@ import 'dart:async';
 
 import 'package:agent_repository/agent_repository.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
-    show AgentRunFailureReason, AgentRuntime;
+    show
+        AgentRunFailureReason,
+        AgentRuntime,
+        AgentRuntimeRejectionReason,
+        InterruptionAccepted,
+        InterruptionRejected;
 import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
 import 'package:bestie_chat_view/src/state/chat_data.dart';
 import 'package:bestie_chat_view/src/state/chat_input.dart';
@@ -328,7 +333,7 @@ void main() {
       test('a second Escape inside the window enters rewind', () {
         press(Duration.zero);
 
-        final t = press(rewindChordWindow);
+        final t = press(escapeChordWindow);
 
         expect(t.stateType, RewindingState);
         expect(data.escapeArmedAt, isNull);
@@ -336,7 +341,7 @@ void main() {
 
       test('a second Escape past the window only re-arms', () {
         press(Duration.zero);
-        final late = rewindChordWindow + const Duration(milliseconds: 1);
+        final late = escapeChordWindow + const Duration(milliseconds: 1);
 
         final t = press(late);
 
@@ -849,12 +854,174 @@ void main() {
       );
     });
 
-    test('Cancel and Dispose both cancel the turn', () {
-      state
-        ..handleInput(const Cancel())
-        ..handleInput(const Dispose());
+    test('Dispose cancels the turn', () {
+      state.handleInput(const Dispose());
 
-      verify(() => useCase.cancel()).called(2);
+      verify(() => useCase.cancel()).called(1);
+    });
+  });
+
+  group('TurnActiveState.Cancel', () {
+    late TurnActiveState state;
+    late _MockChatUseCase useCase;
+    late ChatData data;
+
+    setUp(() {
+      state = TurnActiveState();
+      useCase = _MockChatUseCase();
+      data = ChatData();
+      state.createFakeContext()
+        ..set<ChatData>(data)
+        ..set<ChatUseCase>(useCase);
+      when(() => useCase.cancel()).thenReturn(null);
+      when(
+        () => useCase.interrupt(),
+      ).thenAnswer((_) async => const InterruptionAccepted());
+    });
+
+    Transition press(Duration at) => withClock(
+      Clock.fixed(_epoch.add(at)),
+      () => state.handleInput(const Cancel()),
+    );
+
+    test('with nothing queued, cancels the turn', () {
+      when(() => useCase.hasQueuedFollowUps).thenReturn(false);
+
+      final t = press(Duration.zero);
+
+      expect(t.stateType, TurnActiveState);
+      verify(() => useCase.cancel()).called(1);
+      verifyNever(() => useCase.interrupt());
+      expect(data.escapeArmedAt, isNull);
+    });
+
+    test('with follow-ups queued, interrupts and arms the chord', () {
+      when(() => useCase.hasQueuedFollowUps).thenReturn(true);
+
+      press(Duration.zero);
+
+      verify(() => useCase.interrupt()).called(1);
+      verifyNever(() => useCase.cancel());
+      expect(data.escapeArmedAt, _epoch);
+    });
+
+    test('a second Escape inside the window cancels', () {
+      when(() => useCase.hasQueuedFollowUps).thenReturn(true);
+      press(Duration.zero);
+
+      press(escapeChordWindow);
+
+      verify(() => useCase.interrupt()).called(1);
+      verify(() => useCase.cancel()).called(1);
+      expect(data.escapeArmedAt, isNull);
+    });
+
+    test('a second Escape past the window interrupts again', () {
+      when(() => useCase.hasQueuedFollowUps).thenReturn(true);
+      press(Duration.zero);
+      final late = escapeChordWindow + const Duration(milliseconds: 1);
+
+      press(late);
+
+      verify(() => useCase.interrupt()).called(2);
+      verifyNever(() => useCase.cancel());
+      expect(data.escapeArmedAt, _epoch.add(late));
+    });
+
+    test('a refused interrupt changes nothing', () {
+      when(() => useCase.hasQueuedFollowUps).thenReturn(true);
+      when(() => useCase.interrupt()).thenAnswer(
+        (_) async => const InterruptionRejected(
+          reason: AgentRuntimeRejectionReason.compacting,
+        ),
+      );
+
+      final t = press(Duration.zero);
+
+      expect(t.stateType, TurnActiveState);
+      verifyNever(() => useCase.cancel());
+    });
+
+    test('leaving the state disarms the chord', () {
+      when(() => useCase.hasQueuedFollowUps).thenReturn(true);
+      press(Duration.zero);
+
+      state.exit();
+
+      expect(data.escapeArmedAt, isNull);
+    });
+  });
+
+  group('TurnActiveState.Submit', () {
+    late TurnActiveState state;
+    late _MockChatUseCase useCase;
+    late FakeContext ctx;
+
+    setUp(() {
+      state = TurnActiveState();
+      useCase = _MockChatUseCase();
+      ctx = state.createFakeContext()
+        ..set<ChatData>(ChatData())
+        ..set<ChatUseCase>(useCase);
+      when(() => useCase.canSubmit).thenReturn(true);
+      when(
+        () => useCase.submit(message: any(named: 'message')),
+      ).thenAnswer((_) async => true);
+    });
+
+    test('queues the message and stays in the turn', () {
+      final t = state.handleInput(const Submit('and also'));
+
+      expect(t.stateType, TurnActiveState);
+      verify(() => useCase.submit(message: 'and also')).called(1);
+      expect(ctx.outputs.whereType<MessageAccepted>(), hasLength(1));
+    });
+
+    test('ignores an empty message', () {
+      state.handleInput(const Submit(''));
+
+      verifyNever(() => useCase.submit(message: any(named: 'message')));
+      expect(ctx.outputs, isEmpty);
+    });
+
+    test('ignores a message the use case cannot take', () {
+      when(() => useCase.canSubmit).thenReturn(false);
+
+      state.handleInput(const Submit('and also'));
+
+      verifyNever(() => useCase.submit(message: any(named: 'message')));
+      expect(ctx.outputs, isEmpty);
+    });
+  });
+
+  group('RecallDraft', () {
+    late TurnActiveState state;
+    late _MockChatUseCase useCase;
+    late FakeContext ctx;
+
+    setUp(() {
+      state = TurnActiveState();
+      useCase = _MockChatUseCase();
+      ctx = state.createFakeContext()
+        ..set<ChatData>(ChatData())
+        ..set<ChatUseCase>(useCase);
+    });
+
+    test('hands the queued draft back', () {
+      when(() => useCase.takeDraft()).thenReturn('later');
+
+      final t = state.handleInput(const RecallDraft());
+
+      expect(t.stateType, TurnActiveState);
+      expect(ctx.outputs.whereType<DraftRecalled>().single.text, 'later');
+    });
+
+    test('says nothing without a draft', () {
+      when(() => useCase.takeDraft()).thenReturn(null);
+
+      state.handleInput(const RecallDraft());
+
+      expect(ctx.outputs, isEmpty);
     });
   });
 
@@ -1519,6 +1686,9 @@ void main() {
       when(() => useCase.reasoningMode).thenAnswer((_) => _seeded('auto'));
       when(() => useCase.addSystemMessage(any())).thenReturn(null);
       when(() => useCase.debugView).thenAnswer((_) => _seeded(false));
+      when(
+        () => useCase.followUps,
+      ).thenAnswer((_) => _seeded(FollowUpQueueState.empty));
       when(() => tools.activeJobs).thenAnswer((_) => _seeded(0));
       when(
         () => tools.backgroundJobs,
@@ -1585,6 +1755,37 @@ void main() {
       await pumpEventQueue();
 
       expect(logic.value.backgroundJobsOf(primaryAgentSessionId), isEmpty);
+      expect(repaints, isNotEmpty);
+    });
+
+    test('reads the queue live and repaints as it changes', () async {
+      final followUps = _seeded(FollowUpQueueState.empty);
+      when(() => provider.status).thenReturn(_unconfigured);
+      when(() => useCase.followUps).thenAnswer((_) => followUps);
+      final logic =
+          ChatLogic(
+              useCase: useCase,
+              providerUseCase: provider,
+              toolsUseCase: tools,
+              sandboxUseCase: sandbox,
+            )
+            ..start()
+            ..input(const Start());
+      addTearDown(
+        () => logic
+          ..stop()
+          ..dispose(),
+      );
+      final repaints = <ChatOutput>[];
+      final binding = logic.bind()..onOutput<StateUpdated>(repaints.add);
+      addTearDown(binding.dispose);
+      expect(logic.value.followUps, FollowUpQueueState.empty);
+
+      const queued = FollowUpQueueState(reports: [], draft: 'later');
+      followUps.add(queued);
+      await pumpEventQueue();
+
+      expect(logic.value.followUps, queued);
       expect(repaints, isNotEmpty);
     });
 

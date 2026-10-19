@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:agent_repository/agent_repository.dart' show FollowUpQueueState;
 import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
 import 'package:bestie_chat_view/src/state/chat_cubit.dart';
 import 'package:bestie_chat_view/src/state/chat_data.dart';
@@ -21,8 +22,8 @@ import 'package:provider_repository/provider_repository.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
-/// How quickly a second Escape has to follow the first to enter rewind.
-const Duration rewindChordWindow = Duration(milliseconds: 500);
+/// How quickly a second Escape has to follow the first to complete a chord.
+const Duration escapeChordWindow = Duration(milliseconds: 500);
 
 /// Base state for the chat logic block.
 ///
@@ -51,6 +52,7 @@ sealed class ChatState extends StateLogic<ChatState> {
     on<ToggleWriteAccessChoice>(_onToggleWriteAccessChoice);
     on<ConfirmWriteAccess>(_onConfirmWriteAccess);
     on<ConversationStateChanged>(_onConversationStateChanged);
+    on<RecallDraft>(_onRecallDraft);
   }
 
   ChatData get data => get<ChatData>();
@@ -58,6 +60,22 @@ sealed class ChatState extends StateLogic<ChatState> {
   ProviderUseCase get provider => get<ProviderUseCase>();
   ToolsUseCase get tools => get<ToolsUseCase>();
   SandboxUseCase get sandboxUseCase => get<SandboxUseCase>();
+
+  /// Whether this Escape completes a chord with the one armed before it,
+  /// arming a new chord otherwise.
+  bool _escapeChordCompletes() {
+    final now = clock.now();
+    final armedAt = data.escapeArmedAt;
+    final completes =
+        armedAt != null && now.difference(armedAt) <= escapeChordWindow;
+    data.escapeArmedAt = completes ? null : now;
+    return completes;
+  }
+
+  Transition _onRecallDraft(RecallDraft _) {
+    if (useCase.takeDraft() case final text?) output(DraftRecalled(text));
+    return toSelf();
+  }
 
   // ── Delegation to use case (conversation side) ────────
 
@@ -71,6 +89,9 @@ sealed class ChatState extends StateLogic<ChatState> {
     TurnInProgress(:final reasoningSnippet) => reasoningSnippet,
     ConversationIdle() => null,
   };
+
+  /// What the viewed session has waiting for the model.
+  FollowUpQueueState get followUps => useCase.followUps.value;
 
   // ── Subagent zone (pseudo-focus) ──────────────────────
 
@@ -430,16 +451,10 @@ base mixin ConversationSwitching on ChatState {
   }
 
   /// A bare Escape stops background jobs, if any, and arms the rewind chord;
-  /// a second one inside [rewindChordWindow] completes it.
+  /// a second one inside [escapeChordWindow] completes it.
   Transition onEscapePressed(EscapePressed _) {
     if (activeJobs > 0) tools.stopJobs();
-    final now = clock.now();
-    final armedAt = data.escapeArmedAt;
-    data.escapeArmedAt = now;
-    if (armedAt == null || now.difference(armedAt) > rewindChordWindow) {
-      return toSelf();
-    }
-    data.escapeArmedAt = null;
+    if (!_escapeChordCompletes()) return toSelf();
     return onEnterRewind(const EnterRewind());
   }
 
@@ -612,9 +627,24 @@ final class ConnectingState extends ChatState {
 final class TurnActiveState extends InitializedChatState {
   TurnActiveState() {
     onEnter(() => _sawTurn = false);
+    onExit(() => data.escapeArmedAt = null);
 
+    on<Submit>((submitInput) {
+      if (submitInput.message.isEmpty || !useCase.canSubmit) return toSelf();
+      async(useCase.submit(message: submitInput.message));
+      output(const MessageAccepted());
+      return toSelf();
+    });
+
+    // With follow-ups waiting, the first Escape interrupts so they go in now
+    // and a second one soon after cancels; with none waiting, one cancels.
     on<Cancel>((_) {
-      useCase.cancel();
+      if (useCase.hasQueuedFollowUps && !_escapeChordCompletes()) {
+        async(useCase.interrupt());
+      } else {
+        data.escapeArmedAt = null;
+        useCase.cancel();
+      }
       return toSelf();
     });
 
@@ -760,6 +790,7 @@ final class ChatLogic extends LogicBlock<ChatState> {
   StreamSubscription<int>? _activeJobsSub;
   StreamSubscription<void>? _backgroundJobsSub;
   StreamSubscription<bool>? _debugViewSub;
+  StreamSubscription<FollowUpQueueState>? _followUpsSub;
   StreamSubscription<SandboxReadiness>? _sandboxSub;
   StreamSubscription<WriteAccessRequest?>? _writeAccessSub;
   LogicBlockBinding<SelectionState>? _selectionBinding;
@@ -801,6 +832,9 @@ final class ChatLogic extends LogicBlock<ChatState> {
     _debugViewSub = useCase.debugView.listen(
       (_) => input(const SourceChanged()),
     );
+    _followUpsSub = useCase.followUps.listen(
+      (_) => input(const SourceChanged()),
+    );
     final toolsUseCase = get<ToolsUseCase>();
     _activeJobsSub = toolsUseCase.activeJobs.listen(
       (_) => input(const SourceChanged()),
@@ -835,6 +869,8 @@ final class ChatLogic extends LogicBlock<ChatState> {
     _backgroundJobsSub = null;
     unawaited(_debugViewSub?.cancel());
     _debugViewSub = null;
+    unawaited(_followUpsSub?.cancel());
+    _followUpsSub = null;
     _providerSub = null;
     _conversationSub = null;
     _replacementSub = null;

@@ -1,4 +1,6 @@
+import 'package:agent_repository/agent_repository.dart';
 import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
+import 'package:bestie_chat_view/src/state/chat_input.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/view/components/chat_input_row.dart';
 import 'package:bestie_provider_use_case/bestie_provider_use_case.dart';
@@ -38,8 +40,9 @@ const _fieldX = 5;
 ChatInputFit _fit(ChatColumn column, {int rows = 6}) =>
     ChatInputFit.of(column: column, rightEdge: _size.width.toInt(), rows: rows);
 
-ChatLogic _logic() {
+ChatLogic _logic({FollowUpQueueState followUps = FollowUpQueueState.empty}) {
   final useCase = _MockChatUseCase();
+  when(() => useCase.followUps).thenAnswer((_) => _seeded(followUps));
   final provider = _MockProviderUseCase();
   final tools = _MockToolsUseCase();
   final sandbox = _MockSandboxUseCase();
@@ -114,6 +117,8 @@ void main() {
   late TextEditingController textController;
   late _MockOSPlatformRepository platform;
   late int quits;
+  late int recalls;
+  late int zoneEntries;
 
   setUp(() {
     logic = _logic()..start();
@@ -121,6 +126,8 @@ void main() {
     platform = _MockOSPlatformRepository();
     when(() => platform.copyToClipboard(any())).thenAnswer((_) async {});
     quits = 0;
+    recalls = 0;
+    zoneEntries = 0;
   });
 
   tearDown(() {
@@ -164,7 +171,8 @@ void main() {
                 column: column,
                 fit: fit ?? _fit(column, rows: rows),
                 onSubmitted: () {},
-                onEnterZone: () {},
+                onEnterZone: () => zoneEntries++,
+                onRecallDraft: () => recalls++,
                 rows: rows,
               ),
             ),
@@ -221,6 +229,107 @@ void main() {
 
       expect(quits, 1);
       verifyNever(() => platform.copyToClipboard(any()));
+    });
+  });
+
+  group('recalling the draft', () {
+    const queued = FollowUpQueueState(reports: [], draft: 'later');
+
+    Future<void> up(NoctermTester tester) => tester.sendKeyEvent(
+      const KeyboardEvent(logicalKey: LogicalKey.arrowUp),
+    );
+
+    test('↑ on an empty field pulls a queued draft back', () async {
+      logic
+        ..stop()
+        ..dispose();
+      logic = _logic(followUps: queued)..start();
+      await testNocterm('recall draft', size: _size, (tester) async {
+        textController.text = '';
+        await pumpRow(tester);
+
+        await up(tester);
+
+        expect(recalls, 1);
+      });
+    });
+
+    test('↑ with text in the field moves the cursor instead', () async {
+      logic
+        ..stop()
+        ..dispose();
+      logic = _logic(followUps: queued)..start();
+      await testNocterm('recall draft typed', size: _size, (tester) async {
+        await pumpRow(tester);
+
+        await up(tester);
+
+        expect(recalls, 0);
+      });
+    });
+
+    test('↑ without a draft does nothing', () async {
+      await testNocterm('recall no draft', size: _size, (tester) async {
+        textController.text = '';
+        await pumpRow(tester);
+
+        await up(tester);
+
+        expect(recalls, 0);
+      });
+    });
+  });
+
+  group('entering the zone', () {
+    const roster = [
+      SubagentSummary(
+        id: 'sub-1',
+        title: 'Research',
+        status: SubagentStatus.running,
+      ),
+    ];
+
+    Future<void> down(NoctermTester tester) => tester.sendKeyEvent(
+      const KeyboardEvent(logicalKey: LogicalKey.arrowDown),
+    );
+
+    test('↓ at the end of the text hands focus to the zone', () async {
+      logic.input(const SubagentsChanged(roster));
+      await testNocterm('enter zone', size: _size, (tester) async {
+        textController.selection = TextSelection.collapsed(
+          offset: textController.text.length,
+        );
+        await pumpRow(tester);
+
+        await down(tester);
+
+        expect(zoneEntries, 1);
+      });
+    });
+
+    test('↓ inside the text moves the cursor instead', () async {
+      logic.input(const SubagentsChanged(roster));
+      await testNocterm('enter zone mid-text', size: _size, (tester) async {
+        textController.selection = const TextSelection.collapsed(offset: 2);
+        await pumpRow(tester);
+
+        await down(tester);
+
+        expect(zoneEntries, 0);
+      });
+    });
+
+    test('↓ without subagents does nothing', () async {
+      await testNocterm('enter zone none', size: _size, (tester) async {
+        textController.selection = TextSelection.collapsed(
+          offset: textController.text.length,
+        );
+        await pumpRow(tester);
+
+        await down(tester);
+
+        expect(zoneEntries, 0);
+      });
     });
   });
 

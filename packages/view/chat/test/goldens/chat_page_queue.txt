@@ -1,0 +1,30 @@
+   ♥ bestie   Chat   Details   Tab                                                                ⚙
+
+       YOU    hi there                                                                             │
+                                                                                                   │
+    BESTIE  ┃   shell                                                       Esc Stop               │
+                                                                                                   │
+                                                                                                   │
+                                                                                                   │
+                                                                                                   │
+                                                                                                   │
+                                                                                                   │
+                                                                                                   │
+                                                                                                   │
+                                                                                                   │
+                                                                                                   │
+                                                                                                   │
+                                                                                                   │
+                                                                                                   │
+                                                                                                   │
+            ▴ ◌ ✓ dart analyze finished
+            ╎ ◌ ✗ fetch example.com
+       YOU  ╎ and then check the tests                                        ↑ Edit
+
+       YOU    Message bestie…
+
+
+
+
+
+

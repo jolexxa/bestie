@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:agent_repository/agent_repository.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
     show AgentRuntime;
 import 'package:app_use_case/app_use_case.dart';
@@ -240,6 +241,7 @@ class _Page {
     List<TimelineItem>? timeline,
     bool canRewind = false,
     bool turnActive = false,
+    FollowUpQueueState followUps = FollowUpQueueState.empty,
   }) {
     final conversation = turnActive
         ? TurnInProgress(
@@ -278,6 +280,7 @@ class _Page {
     when(() => chat.rewindRequests).thenAnswer((_) => const Stream.empty());
     when(() => chat.reasoningMode).thenAnswer((_) => _seeded('auto'));
     when(() => chat.debugView).thenAnswer((_) => _seeded(false));
+    when(() => chat.followUps).thenAnswer((_) => _seeded(followUps));
     when(() => provider.status).thenReturn(
       turnActive ? _ready : const ProviderStatusUnconfigured(),
     );
@@ -514,6 +517,99 @@ void main() {
         await _key(tester, LogicalKey.escape);
         expect(screenText(tester), contains('hi there'));
         expect(screenText(tester), isNot(contains(SummaryCard.debugKey)));
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+  });
+
+  group('the follow-up queue', () {
+    const queued = FollowUpQueueState(
+      reports: [
+        DeliveredJobReport(
+          callId: 'c-1',
+          toolName: 'shell',
+          succeeded: true,
+          body: 'ok',
+          outstanding: 0,
+          labelTemplate: 'dart analyze finished',
+        ),
+        DeliveredJobReport(
+          callId: 'c-2',
+          toolName: 'fetch',
+          succeeded: false,
+          body: 'nope',
+          outstanding: 0,
+          labelTemplate: r'fetch ${url:host}',
+          labelArguments: {'url': 'https://example.com/x'},
+        ),
+      ],
+      draft: 'and then check the tests',
+    );
+
+    test('Enter sends while a turn runs', () async {
+      await page.dispose();
+      page = _Page(timeline: _runningTurn, turnActive: true);
+      when(
+        () => page.chat.submit(message: any(named: 'message')),
+      ).thenAnswer((_) async => true);
+      await testNocterm('send mid-turn', size: _single, (tester) async {
+        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await _settle();
+        await tester.pump();
+
+        await tester.paste('and also');
+        await _key(tester, LogicalKey.enter);
+
+        verify(() => page.chat.submit(message: 'and also')).called(1);
+        expect(screenText(tester), isNot(contains('and also')));
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('↑ on the empty field pulls the draft back into it', () async {
+      await page.dispose();
+      page = _Page(
+        timeline: _runningTurn,
+        turnActive: true,
+        followUps: queued,
+      );
+      when(() => page.chat.takeDraft()).thenReturn(queued.draft);
+      await testNocterm('recall draft', size: _single, (tester) async {
+        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await _settle();
+        await tester.pump();
+
+        await _key(tester, LogicalKey.arrowUp);
+
+        verify(() => page.chat.takeDraft()).called(1);
+        final rows = screenText(tester).split('\n');
+        final field = rows.lastWhere((row) => row.contains('YOU'));
+        expect(field, contains('and then check the tests'));
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('shows between the timeline and the input', () async {
+      await page.dispose();
+      page = _Page(
+        timeline: _runningTurn,
+        turnActive: true,
+        followUps: queued,
+      );
+      await testNocterm('chat_page_queue', size: _single, (tester) async {
+        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await _settle();
+        await tester.pump();
+
+        final rows = screenText(tester).split('\n');
+        final cap = rows.indexWhere((row) => row.contains('▴'));
+        expect(rows[cap], contains('◌ ✓ dart analyze finished'));
+        expect(rows[cap + 1], contains('◌ ✗ fetch example.com'));
+        expect(rows[cap + 2], contains('YOU'));
+        expect(rows[cap + 2], contains('and then check the tests'));
+        expect(rows[cap + 2], endsWith('↑ Edit'));
+        expect(rows[cap + 2], isNot(endsWith('↑ Edit  ')));
+        await expectGolden(tester, 'chat_page_queue');
         await tester.pumpComponent(const SizedBox());
       });
     });

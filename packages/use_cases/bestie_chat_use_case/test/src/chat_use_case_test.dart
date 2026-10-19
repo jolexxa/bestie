@@ -6,6 +6,7 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
         AgentRunFailureReason,
         AgentRuntime,
         ContextPoolSnapshot,
+        InterruptionAccepted,
         SamplingOptions;
 import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
 import 'package:command_protocol/command_protocol.dart';
@@ -73,6 +74,7 @@ void main() {
     late _MockProviderRepository providers;
     late _MockAgentRepository agents;
     late _MockAgentSession session;
+    late FollowUpQueue followUps;
     late FakeConfigRepository config;
     late ChatConfigKeys configKeys;
     late ChatUseCase useCase;
@@ -92,6 +94,7 @@ void main() {
       providers = _MockProviderRepository();
       agents = _MockAgentRepository();
       session = _MockAgentSession();
+      followUps = FollowUpQueue();
       configKeys = _testConfigKeys();
       config = FakeConfigRepository();
       convController = StreamController<ConversationState>.broadcast();
@@ -126,7 +129,8 @@ void main() {
       when(() => session.addNotice(any())).thenReturn(null);
       when(() => session.recordModelChange(any())).thenReturn(null);
       when(() => session.cancel()).thenReturn(null);
-      when(() => session.submit(any(), any())).thenReturn(true);
+      when(() => session.submit(any())).thenReturn(true);
+      when(() => session.followUps).thenReturn(followUps);
 
       when(
         () => providers.reloadsStarting,
@@ -151,6 +155,7 @@ void main() {
 
     tearDown(() async {
       await useCase.dispose();
+      await followUps.dispose();
       await convController.close();
       await reloadsStartingController.close();
       await poolController.close();
@@ -587,6 +592,8 @@ void main() {
 
     // ── Viewed session (primary vs subagent) ────────────────
 
+    final subagents = <String, _MockAgentSession>{};
+
     /// Stubs subagent [id] and returns the controller that feeds its stream.
     StreamController<ConversationState> stubSubagent(
       String id,
@@ -594,10 +601,15 @@ void main() {
     ) {
       final subagent = _MockAgentSession();
       final ctrl = StreamController<ConversationState>.broadcast();
+      final queue = FollowUpQueue();
       addTearDown(ctrl.close);
+      addTearDown(queue.dispose);
       when(() => subagent.stream).thenAnswer((_) => ctrl.stream);
       when(() => subagent.state).thenReturn(state);
+      when(() => subagent.followUps).thenReturn(queue);
+      when(() => subagent.submit(any())).thenReturn(false);
       when(() => agents.sessionFor(id)).thenReturn(subagent);
+      subagents[id] = subagent;
       return ctrl;
     }
 
@@ -650,6 +662,68 @@ void main() {
       expect(ticks.length, afterUnview);
 
       await listener.cancel();
+    });
+
+    test(
+      'followUps mirrors the viewed session, from where it stands',
+      () async {
+        followUps.appendDraft('for the primary');
+        stubSubagent('subagent:x', _idle);
+        final seen = <FollowUpQueueState>[];
+        final listener = useCase.followUps.listen(seen.add);
+        await Future<void>.delayed(Duration.zero);
+        expect(useCase.followUps.value.draft, 'for the primary');
+
+        useCase.viewSession('subagent:x');
+        await Future<void>.delayed(Duration.zero);
+        expect(useCase.followUps.value, FollowUpQueueState.empty);
+
+        subagents['subagent:x']!.followUps.appendDraft('for the subagent');
+        await Future<void>.delayed(Duration.zero);
+        expect(useCase.followUps.value.draft, 'for the subagent');
+
+        useCase.viewPrimary();
+        await Future<void>.delayed(Duration.zero);
+        expect(useCase.followUps.value.draft, 'for the primary');
+
+        followUps.appendDraft('more');
+        await Future<void>.delayed(Duration.zero);
+        expect(seen.last.draft, 'for the primary\nmore');
+
+        await listener.cancel();
+      },
+    );
+
+    test('takeDraft hands back what the viewed session queued', () {
+      followUps.appendDraft('primary draft');
+      stubSubagent('subagent:x', _idle);
+      subagents['subagent:x']!.followUps.appendDraft('subagent draft');
+
+      useCase.viewSession('subagent:x');
+      expect(useCase.takeDraft(), 'subagent draft');
+      expect(useCase.takeDraft(), isNull);
+
+      useCase.viewPrimary();
+      expect(useCase.takeDraft(), 'primary draft');
+      expect(followUps.isEmpty, isTrue);
+    });
+
+    test('hasQueuedFollowUps reads the primary whatever is viewed', () {
+      stubSubagent('subagent:x', _idle);
+      useCase.viewSession('subagent:x');
+      expect(useCase.hasQueuedFollowUps, isFalse);
+
+      followUps.appendDraft('waiting');
+      expect(useCase.hasQueuedFollowUps, isTrue);
+    });
+
+    test('interrupt forwards to the primary', () async {
+      when(
+        () => session.interrupt(),
+      ).thenAnswer((_) async => const InterruptionAccepted());
+
+      expect(await useCase.interrupt(), isA<InterruptionAccepted>());
+      verify(() => session.interrupt()).called(1);
     });
 
     test('conversations forwards to the repo', () async {
@@ -706,10 +780,7 @@ void main() {
         when(
           () => agents.load('abc'),
         ).thenAnswer((_) async => const ConversationLoaded());
-        final sub = _MockAgentSession();
-        when(() => sub.stream).thenAnswer((_) => const Stream.empty());
-        when(() => sub.state).thenReturn(_idle);
-        when(() => agents.sessionFor('sub')).thenReturn(sub);
+        stubSubagent('sub', _idle);
         useCase.viewSession('sub');
         expect(useCase.viewingSubagent, isTrue);
 
@@ -758,10 +829,7 @@ void main() {
         when(
           () => agents.rewindTo('entry'),
         ).thenReturn(const Rewound(message: 'again'));
-        final sub = _MockAgentSession();
-        when(() => sub.stream).thenAnswer((_) => const Stream.empty());
-        when(() => sub.state).thenReturn(_idle);
-        when(() => agents.sessionFor('sub')).thenReturn(sub);
+        stubSubagent('sub', _idle);
 
         useCase
           ..viewSession('sub')
@@ -830,10 +898,15 @@ void main() {
       expect(useCase.canSubmit, isTrue);
     });
 
-    test('canSubmit is false when a turn is in flight', () {
+    test('canSubmit stays true while a turn is in flight', () {
       when(
         () => session.conversationPhase,
       ).thenReturn(ConversationPhase.turnInFlight);
+      expect(useCase.canSubmit, isTrue);
+    });
+
+    test('canSubmit is false without a live agent', () {
+      when(() => session.canRunTurns).thenReturn(false);
       expect(useCase.canSubmit, isFalse);
     });
 
@@ -846,15 +919,46 @@ void main() {
 
     // ── submit ──────────────────────────────────────────────
 
-    test('submit returns false when conversationPhase != idle', () async {
+    test('submit queues onto a turn in flight', () async {
       when(
         () => session.conversationPhase,
       ).thenReturn(ConversationPhase.turnInFlight);
 
       final result = await useCase.submit(message: 'hi');
 
+      expect(result, isTrue);
+      verify(() => session.submit('hi')).called(1);
+    });
+
+    test('submit returns false without a live agent', () async {
+      when(() => session.canRunTurns).thenReturn(false);
+
+      final result = await useCase.submit(message: 'hi');
+
       expect(result, isFalse);
-      verifyNever(() => session.submit(any(), any()));
+      verifyNever(() => session.submit(any()));
+    });
+
+    test("submit goes to the viewed subagent under the primary's "
+        'options', () async {
+      stubSubagent('subagent:x', _idle);
+      final subagent = subagents['subagent:x']!;
+      when(() => subagent.submit(any())).thenReturn(true);
+      useCase.viewSession('subagent:x');
+
+      final result = await useCase.submit(message: 'hi');
+
+      expect(result, isTrue);
+      verify(() => subagent.submit('hi')).called(1);
+      verifyNever(() => session.submit(any()));
+      expect(_capturedOptions(session).systemPrompt, 'prompt [dyn]');
+    });
+
+    test('submit to a settled subagent is refused', () async {
+      stubSubagent('subagent:x', _idle);
+      useCase.viewSession('subagent:x');
+
+      expect(await useCase.submit(message: 'hi'), isFalse);
     });
 
     test(
@@ -872,15 +976,20 @@ void main() {
         final result = await useCase.submit(message: 'hi');
 
         expect(result, isFalse);
-        verifyNever(() => session.submit(any(), any()));
+        verifyNever(() => session.submit(any()));
       },
     );
 
-    test('submit forwards to the session and returns its answer', () async {
+    test('submit sets the options, then forwards to the session', () async {
       final result = await useCase.submit(message: 'hi');
 
       expect(result, isTrue);
-      final options = _capturedOptions(session);
+      final options =
+          verifyInOrder([
+                () => session.options = captureAny(),
+                () => session.submit('hi'),
+              ]).first.captured.single
+              as TurnOptions;
       expect(options.systemPrompt, 'prompt [dyn]');
       expect(options.reasoningMode, 'auto');
       expect(options.compactionReasoningMode, 'auto');
@@ -1610,8 +1719,7 @@ void main() {
 }
 
 TurnOptions _capturedOptions(_MockAgentSession session) =>
-    verify(() => session.submit(any(), captureAny())).captured.single
-        as TurnOptions;
+    verify(() => session.options = captureAny()).captured.single as TurnOptions;
 
 /// A stand-in for the primary's history. The use case reads where the
 /// conversation lives and whether it could be folded; the rest of the surface

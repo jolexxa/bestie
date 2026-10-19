@@ -29,6 +29,8 @@ class ChatCubit extends LogicBloc<ChatState> {
 
   void cancel() => input(const Cancel());
 
+  void recallDraft() => input(const RecallDraft());
+
   void clear() => input(const Clear());
 
   void escapePressed() => input(const EscapePressed());

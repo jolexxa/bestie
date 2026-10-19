@@ -9,15 +9,14 @@ import 'package:nocterm/nocterm.dart';
 typedef ComposerBuilder =
     Component Function(ChatColumn column, ChatInputFit fit);
 
-/// The chat side of the screen: the timeline, the input with the mascot in
-/// its right margin, and the agents & jobs zone, each shown as [rows] fits
-/// them. The timeline and the input share one content column.
+/// The on-screen chat experience.
 @view
 class ChatPane extends StatelessComponent {
   const ChatPane({
     required this.rows,
     required this.timeline,
     required this.composer,
+    this.queue,
     this.mascot,
     this.zone,
     super.key,
@@ -28,6 +27,9 @@ class ChatPane extends StatelessComponent {
 
   final Component Function(ChatColumn column) timeline;
   final ComposerBuilder composer;
+
+  /// What is waiting for the model.
+  final Component Function(ChatColumn column)? queue;
 
   /// Stands beside the input, [MascotStatusIndicator.width] cells wide, when
   /// it fits.
@@ -55,12 +57,18 @@ class ChatPane extends StatelessComponent {
           mascotWidth: mascot == null ? null : MascotStatusIndicator.width,
         );
         final zone = this.zone;
+        final queue = this.queue;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (rows.shows(ScreenPart.topGap)) const SizedBox(height: 1),
             if ((rows.extentOf(ScreenPart.timeline) ?? 0) > 0)
               Expanded(child: timeline(column)),
+            if (queue != null && rows.shows(ScreenPart.queue))
+              SizedBox(
+                height: rows.extentOf(ScreenPart.queue)!.toDouble(),
+                child: queue(column),
+              ),
             if (rows.shows(ScreenPart.inputGap)) const SizedBox(height: 1),
             if (rows.shows(ScreenPart.input))
               SizedBox(

@@ -10,6 +10,7 @@ import 'package:bestie_chat_view/src/state/chat_output.dart'
         ChatOutput,
         ConversationSwitched,
         CursorMoved,
+        DraftRecalled,
         ItemSelected,
         MessageAccepted,
         StateUpdated,
@@ -212,6 +213,10 @@ class _ChatPageState extends State<ChatPage> {
     switch (output) {
       case MessageAccepted():
         _textController.clear();
+      case DraftRecalled(:final text):
+        _textController
+          ..text = text
+          ..selection = TextSelection.collapsed(offset: text.length);
       case ConversationSwitched(:final replacement):
         _onConversationSwitched(replacement);
         _syncPinnedTabs();
@@ -444,7 +449,7 @@ class _ChatPageState extends State<ChatPage> {
           index: 0,
           onActivate: _chatCubit.initializeSandbox,
         ),
-      if (!state.isPrimaryTurnActive && !state.loading && composer is Composing)
+      if (!state.loading && composer is Composing)
         KeyAction(
           label: 'Send',
           key: LogicalKey.enter,
@@ -851,7 +856,8 @@ class _ChatPageState extends State<ChatPage> {
     final split = splitAt(sizeClass.width);
     final rows = screenRowsOrder(
       sizeClass,
-      zone: state.subagents.isNotEmpty,
+      zoneRows: state.subagents.isEmpty ? 0 : state.subagents.length + 1,
+      queueRows: state.followUps.rowCount(sizeClass.height),
     ).fit(height);
     final chatPane = _buildChatPane(
       state,
@@ -922,6 +928,11 @@ class _ChatPageState extends State<ChatPage> {
         column: column,
         stoppable: _escStopsTurn(state, workspace, split: split),
       ),
+      queue: (column) => FollowUpQueueView(
+        state: state,
+        column: column,
+        rows: rows.extentOf(ScreenPart.queue) ?? 0,
+      ),
       composer: (column, fit) => switch (state.composer) {
         RewindingComposer() => padded(const RewindHintRow()),
         ReadOnlyComposer() => const SizedBox.shrink(),
@@ -943,6 +954,7 @@ class _ChatPageState extends State<ChatPage> {
           fit: fit,
           onSubmitted: _sendMessage,
           onEnterZone: _chatCubit.enterSubagentZone,
+          onRecallDraft: _chatCubit.recallDraft,
           rows: rows.extentOf(ScreenPart.input) ?? 0,
         ),
       },

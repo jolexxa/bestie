@@ -16,7 +16,12 @@ void main() {
     SizeClass sizeClass,
     int rows, {
     bool zone = false,
-  }) => screenRowsOrder(sizeClass, zone: zone).fit(rows);
+    int queueRows = 0,
+  }) => screenRowsOrder(
+    sizeClass,
+    zoneRows: zone ? zoneRowsRegular : 0,
+    queueRows: queueRows,
+  ).fit(rows);
 
   group('the steps', () {
     test('never remove the input', () {
@@ -46,12 +51,48 @@ void main() {
     });
   });
 
+  group('the zone and the queue', () {
+    test('are left out at zero rows', () {
+      final layout = page(m, 30);
+      expect(layout.shows(ScreenPart.queue), isFalse);
+      expect(layout.shows(ScreenPart.zone), isFalse);
+      expect(layout.shows(ScreenPart.zoneHeader), isFalse);
+      expect(layout.shows(ScreenPart.zoneGap), isFalse);
+    });
+
+    test('take the rows their content needs', () {
+      final layout = screenRowsOrder(m, zoneRows: 2, queueRows: 1).fit(30);
+      expect(layout.extentOf(ScreenPart.zone), 2);
+      expect(layout.extentOf(ScreenPart.queue), 1);
+      expect(layout.extentOf(ScreenPart.zoneHeader), trayHeaderRows);
+    });
+
+    test("are capped at the height's zone rows", () {
+      final regular = screenRowsOrder(m, zoneRows: 9, queueRows: 9).fit(30);
+      expect(regular.extentOf(ScreenPart.zone), zoneRowsRegular);
+      expect(regular.extentOf(ScreenPart.queue), zoneRowsRegular);
+      final short = screenRowsOrder(s, zoneRows: 9, queueRows: 9).fit(23);
+      expect(short.extentOf(ScreenPart.zone), zoneRowsShort);
+      expect(short.extentOf(ScreenPart.queue), zoneRowsShort);
+    });
+
+    test('shrink to one row, then go, when the screen is short', () {
+      const chrome = topBarRows + 1 + timelineMin + 1 + 3 + 1 + 1;
+      final shrunk = page(xs, chrome + 2, zone: true, queueRows: 4);
+      expect(shrunk.extentOf(ScreenPart.zone), 1);
+      expect(shrunk.extentOf(ScreenPart.queue), 1);
+      final gone = page(xs, timelineMin + 2, zone: true, queueRows: 4);
+      expect(gone.shows(ScreenPart.zone), isFalse);
+      expect(gone.shows(ScreenPart.queue), isFalse);
+    });
+  });
+
   group('at the reference sizes', () {
     test('120×30 is the first size with everything', () {
       final layout = screenRowsOrder(
         m,
-        zone: true,
-        queue: true,
+        zoneRows: zoneRowsRegular,
+        queueRows: zoneRowsRegular,
         statusBar: true,
       ).fit(referenceM.height.toInt());
       expect(layout.used, 30);

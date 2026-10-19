@@ -12,18 +12,24 @@ const _screen = Size(120, 30);
 /// bar.
 const _pane = Size(64, 29);
 
-DropLayout<ScreenPart> _rows({bool zone = false, Size screen = _screen}) =>
-    screenRowsOrder(
-      SizeClass.at(screen),
-      zone: zone,
-    ).fit(screen.height.toInt());
+DropLayout<ScreenPart> _rows({
+  bool zone = false,
+  int queueRows = 0,
+  Size screen = _screen,
+}) => screenRowsOrder(
+  SizeClass.at(screen),
+  zoneRows: zone ? zoneRowsRegular : 0,
+  queueRows: queueRows,
+).fit(screen.height.toInt());
 
 Component _chatPane({
   DropLayout<ScreenPart>? rows,
   bool mascot = false,
   bool zone = false,
+  int queueRows = 0,
   void Function(ChatColumn column)? onTimeline,
   void Function(ChatColumn column)? onComposer,
+  void Function(ChatColumn column, int height)? onQueue,
 }) => SizeClassProvider(
   child: Align(
     alignment: Alignment.topLeft,
@@ -31,11 +37,19 @@ Component _chatPane({
       width: _pane.width,
       height: _pane.height,
       child: ChatPane(
-        rows: rows ?? _rows(zone: zone),
+        rows: rows ?? _rows(zone: zone, queueRows: queueRows),
         timeline: (column) {
           onTimeline?.call(column);
           return const Text('timeline');
         },
+        queue: queueRows == 0
+            ? null
+            : (column) => LayoutBuilder(
+                builder: (context, constraints) {
+                  onQueue?.call(column, constraints.maxHeight.toInt());
+                  return const Text('queue');
+                },
+              ),
         composer: (column, fit) {
           onComposer?.call(column);
           return Padding(
@@ -81,6 +95,34 @@ void main() {
               rows.extentOf(ScreenPart.input)!,
         );
         expect(zone, greaterThan(composer));
+      });
+    });
+
+    test('gives the queue its rows between the timeline and the input, on '
+        'the same column', () async {
+      await testNocterm('pane queue', size: _screen, (tester) async {
+        final rows = _rows(queueRows: 3);
+        ChatColumn? queueColumn;
+        int? queueHeight;
+        ChatColumn? timelineColumn;
+        await tester.pumpComponent(
+          _chatPane(
+            rows: rows,
+            queueRows: 3,
+            onQueue: (column, height) {
+              queueColumn = column;
+              queueHeight = height;
+            },
+            onTimeline: (column) => timelineColumn = column,
+          ),
+        );
+
+        final queue = _rowOf(tester, 'queue');
+        expect(queue, greaterThan(_rowOf(tester, 'timeline')));
+        expect(queueHeight, 3);
+        expect(rows.extentOf(ScreenPart.queue), 3);
+        expect(_rowOf(tester, 'composer'), queue + 3 + 1);
+        expect(queueColumn, timelineColumn);
       });
     });
 

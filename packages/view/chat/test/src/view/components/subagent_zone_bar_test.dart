@@ -1,3 +1,4 @@
+import 'package:agent_repository/agent_repository.dart';
 import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
 import 'package:bestie_chat_view/src/state/chat_cubit.dart';
 import 'package:bestie_chat_view/src/state/chat_input.dart';
@@ -111,6 +112,9 @@ void main() {
     when(() => useCase.rewindRequests).thenAnswer((_) => const Stream.empty());
     when(() => useCase.reasoningMode).thenAnswer((_) => _seeded('auto'));
     when(() => useCase.debugView).thenAnswer((_) => _seeded(false));
+    when(
+      () => useCase.followUps,
+    ).thenAnswer((_) => _seeded(FollowUpQueueState.empty));
     when(() => tools.activeJobs).thenAnswer((_) => _seeded(0));
     when(() => tools.backgroundJobs).thenAnswer((_) => _seeded(_jobs));
     logic = ChatLogic(
