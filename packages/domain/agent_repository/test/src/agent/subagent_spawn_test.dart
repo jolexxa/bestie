@@ -453,7 +453,7 @@ void main() {
       isA<JobFailed>().having(
         (outcome) => outcome.message,
         'message',
-        contains('could not start'),
+        contains('failed: loopFailed: submission rejected: busy'),
       ),
     );
   });

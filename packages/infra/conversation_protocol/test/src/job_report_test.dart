@@ -1,3 +1,5 @@
+import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
+import 'package:conversation_protocol/src/conversation_entry.dart';
 import 'package:conversation_protocol/src/job_report.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
@@ -115,5 +117,25 @@ void main() {
       expect(delivered.labelTemplate, isEmpty);
       expect(delivered.labelArguments, isEmpty);
     });
+  });
+
+  test('a report entry reaches the model under its own id', () {
+    final entry = JobReportEntry(
+      id: '0199d1a0-0000-7000-8000-000000000001',
+      timestamp: DateTime.utc(2025),
+      responseId: 3,
+      reports: [failing(const JobFailed('exit 1'))],
+    );
+
+    final rendered = entry.transcriptEntry;
+
+    expect(rendered.id.value.uuid, entry.id);
+    expect(rendered.role, Role.user);
+    expect(rendered.blocks.single.id.value.uuid, entry.id);
+    expect(
+      (rendered.blocks.single as TranscriptParagraphBlock).text,
+      composeJobReportText(entry.reports),
+    );
+    expect(entry.transcriptEntry, rendered);
   });
 }

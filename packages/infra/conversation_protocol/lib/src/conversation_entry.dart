@@ -3,6 +3,7 @@ import 'package:conversation_protocol/src/job_report.dart';
 import 'package:dart_mappable/dart_mappable.dart';
 import 'package:intentions/intentions.dart';
 import 'package:tool_protocol/tool_protocol.dart';
+import 'package:uuid/uuid.dart';
 
 part 'conversation_entry.mapper.dart';
 
@@ -108,6 +109,21 @@ final class JobReportEntry extends ConversationEntry
 
   final int responseId;
   final List<DeliveredJobReport> reports;
+
+  /// Transcript entry for this job report entry.
+  TranscriptEntry get transcriptEntry {
+    final uuid = UuidValue.fromString(id);
+    return TranscriptEntry(
+      id: TranscriptEntryId(uuid),
+      role: Role.user,
+      blocks: [
+        TranscriptParagraphBlock(
+          id: TranscriptBlockId(uuid),
+          text: composeJobReportText(reports),
+        ),
+      ],
+    );
+  }
 }
 
 /// A UI-only row for one call whose work carried on after it answered.

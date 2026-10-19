@@ -45,6 +45,9 @@ void main() {
       () => agent.submitCompactionPrompt(any()),
     ).thenAnswer((_) async => const SubmitCompactionPromptAccepted());
     when(() => agent.cancel()).thenAnswer((_) async => const CancelAccepted());
+    when(
+      () => agent.interrupt(),
+    ).thenAnswer((_) async => const InterruptionAccepted());
   }
 
   setUp(() {
@@ -106,10 +109,32 @@ void main() {
     compactionReasoningMode: 'low',
   );
 
-  Future<bool> begin(
-    AgentSession session, {
-    String message = 'hello',
-  }) => session.beginTurn(message: message, options: options);
+  /// Submits [message] and lets the turn it starts get under way.
+  Future<bool> begin(AgentSession session, {String message = 'hello'}) async {
+    final accepted = session.submit(message, options);
+    await pump();
+    return accepted;
+  }
+
+  AgentAtBreakpoint breakpoint({List<ToolCall> toolCalls = const []}) =>
+      AgentAtBreakpoint(
+        timestamp: DateTime.utc(2025),
+        agent: agentHandle,
+        entry: null,
+        toolCalls: toolCalls,
+      );
+
+  /// What the session handed the agent at its last breakpoint.
+  List<TranscriptEntry> followUpMessages() =>
+      verify(
+            () => agent.submitToolResults(any(), captureAny()),
+          ).captured.single
+          as List<TranscriptEntry>;
+
+  String textOf(TranscriptEntry entry) => entry.blocks
+      .whereType<TranscriptParagraphBlock>()
+      .map((block) => block.text)
+      .join();
 
   AgentConfig capturedConfig() =>
       verify(
@@ -151,10 +176,19 @@ void main() {
       expect(session.state, isA<ConversationIdle>());
     });
 
-    test('beginTurn rejects without a live agent', () async {
+    test('submit rejects without a live agent', () {
+      expect(session.submit('hi', options), isFalse);
+      expect(session.followUps.isEmpty, isTrue);
+    });
+
+    test('interrupt rejects without a live agent', () async {
       expect(
-        await session.beginTurn(message: 'hi', options: options),
-        isFalse,
+        await session.interrupt(),
+        isA<InterruptionRejected>().having(
+          (rejected) => rejected.reason,
+          'reason',
+          AgentRuntimeRejectionReason.agentNotRunning,
+        ),
       );
     });
 
@@ -162,8 +196,23 @@ void main() {
       expect(await session.beginCompactionTurn(options), isFalse);
     });
 
-    test('beginDeliveryTurn rejects without a live agent', () async {
-      expect(await session.beginDeliveryTurn([deliveredReport()]), isFalse);
+    test('a report waits for an agent, then starts its turn', () async {
+      session.deliverReport(deliveredReport());
+      expect(session.followUps.state.reports, hasLength(1));
+      expect(session.transcript.entries, isEmpty);
+
+      attach(session);
+      await pump();
+
+      expect(session.followUps.isEmpty, isTrue);
+      expect(session.transcript.entries.single, isA<JobReportEntry>());
+      verify(
+        () => agent.run(
+          any(),
+          config: any(named: 'config'),
+          goal: any(named: 'goal'),
+        ),
+      ).called(1);
     });
 
     test('accepts notices and model cards', () {
@@ -235,10 +284,7 @@ void main() {
         session.timelineItems.whereType<NoticeTimelineItem>(),
         hasLength(1),
       );
-      expect(
-        await session.beginTurn(message: 'hi', options: options),
-        isFalse,
-      );
+      expect(session.submit('hi', options), isFalse);
     });
 
     test('detaching mid-turn commits the turn and stops the agent', () async {
@@ -276,7 +322,7 @@ void main() {
         const RunRejected(reason: AgentRuntimeRejectionReason.busy),
       );
 
-      expect(await started, isFalse);
+      expect(await started, isTrue);
       expect(session.failure, isNull);
     });
 
@@ -319,12 +365,21 @@ void main() {
     });
   });
 
-  group('beginTurn', () {
-    test('returns false when a turn is already running', () async {
+  group('submit', () {
+    test('queues a message while a turn is running', () async {
       final session = live();
       addTearDown(session.dispose);
       expect(await begin(session), isTrue);
-      expect(await begin(session, message: 'again'), isFalse);
+      expect(await begin(session, message: 'again'), isTrue);
+
+      expect(session.followUps.state.draft, 'again');
+      verify(
+        () => agent.run(
+          any(),
+          config: any(named: 'config'),
+          goal: any(named: 'goal'),
+        ),
+      ).called(1);
     });
 
     test('an accepted run moves to turnInFlight', () async {
@@ -338,7 +393,7 @@ void main() {
     test(
       'publishes the seeded user message immediately, before the agent runs',
       () async {
-        // Hold the run open so beginTurn cannot complete.
+        // Hold the run open so the turn cannot complete.
         final gate = Completer<RunResult>();
         when(
           () => agent.run(
@@ -452,50 +507,51 @@ void main() {
       final session = live();
       addTearDown(session.dispose);
 
-      expect(await begin(session), isFalse);
+      await begin(session);
       final state = session.state as ConversationIdle;
       expect(state.failure?.reason, AgentRunFailureReason.loopFailed);
     });
   });
 
-  group('beginDeliveryTurn', () {
-    test(
-      'appends reports and starts an unsolicited turn after prior replies',
-      () async {
-        final transcript = journal()
-          ..append(msgAsst('earlier', responseId: 4))
-          ..append(
-            NoticeEntry(
-              id: 'notice',
-              timestamp: DateTime.utc(2025),
-              text: 'context',
-            ),
-          )
-          ..append(
-            JobReportEntry(
-              id: 'prior-report',
-              timestamp: DateTime.utc(2025),
-              responseId: 7,
-              reports: const [],
-            ),
-          );
-        final session = live(history: transcript);
-        addTearDown(session.dispose);
+  group('follow-ups', () {
+    test('a report while idle starts a turn after prior replies', () async {
+      final transcript = journal()
+        ..append(msgAsst('earlier', responseId: 4))
+        ..append(
+          NoticeEntry(
+            id: 'notice',
+            timestamp: DateTime.utc(2025),
+            text: 'context',
+          ),
+        )
+        ..append(
+          JobReportEntry(
+            id: 'prior-report',
+            timestamp: DateTime.utc(2025),
+            responseId: 7,
+            reports: const [],
+          ),
+        );
+      final session = live(history: transcript);
+      addTearDown(session.dispose);
 
-        expect(await session.beginDeliveryTurn([deliveredReport()]), isTrue);
-        final submitted =
-            verify(
-                  () => agent.run(
-                    captureAny(),
-                    config: any(named: 'config'),
-                    goal: any(named: 'goal'),
-                  ),
-                ).captured.single
-                as Transcript;
-        expect(submitted.entries, hasLength(3));
-        expect(session.transcript.entries.last, isA<JobReportEntry>());
-      },
-    );
+      session.deliverReport(deliveredReport());
+      await pump();
+
+      final submitted =
+          verify(
+                () => agent.run(
+                  captureAny(),
+                  config: any(named: 'config'),
+                  goal: any(named: 'goal'),
+                ),
+              ).captured.single
+              as Transcript;
+      expect(submitted.entries, hasLength(3));
+      final report = session.transcript.entries.last as JobReportEntry;
+      expect(report.responseId, 8);
+      expect(submitted.entries.last.id.value.uuid, report.id);
+    });
 
     test(
       "runs under the session's initial options before any user turn",
@@ -503,7 +559,8 @@ void main() {
         final session = live();
         addTearDown(session.dispose);
 
-        expect(await session.beginDeliveryTurn([deliveredReport()]), isTrue);
+        session.deliverReport(deliveredReport());
+        await pump();
 
         final config = capturedConfig();
         expect(config.systemPrompt, 'baseline prompt');
@@ -529,7 +586,8 @@ void main() {
       await pump();
       clearInteractions(agent);
 
-      expect(await session.beginDeliveryTurn([deliveredReport()]), isTrue);
+      session.deliverReport(deliveredReport());
+      await pump();
 
       final config = capturedConfig();
       expect(config.systemPrompt, 'system prompt');
@@ -537,15 +595,188 @@ void main() {
       expect(config.compactionReasoningMode, 'low');
     });
 
-    test('does not append reports while another turn is active', () async {
+    test('queued mid-turn, reports then the draft go in at the next '
+        'breakpoint', () async {
       final session = live();
       addTearDown(session.dispose);
       await begin(session);
+      events.add(started(transcript: handedToRun));
+      await pump();
 
-      expect(await session.beginDeliveryTurn([deliveredReport()]), isFalse);
-      // Only the message that opened the turn; no report joined it.
+      session
+        ..submit('one more thing', options)
+        ..deliverReport(deliveredReport())
+        ..submit('and another', options);
+      // Only the message that opened the turn; nothing joined it yet.
       expect(session.transcript.entries, hasLength(1));
-      expect(session.transcript.entries.single, isA<MessageEntry>());
+      expect(session.followUps.state.reports, hasLength(1));
+      expect(session.followUps.state.draft, 'one more thing\nand another');
+
+      events.add(breakpoint());
+      await pump();
+
+      final delivered = followUpMessages();
+      expect(delivered.map((entry) => entry.role), [Role.user, Role.user]);
+      expect(textOf(delivered.first), contains('<job id="call"'));
+      expect(textOf(delivered.last), 'one more thing\nand another');
+      expect(session.followUps.isEmpty, isTrue);
+    });
+
+    test('a delivered follow-up shows at once and commits where it '
+        'landed', () async {
+      final session = live();
+      addTearDown(session.dispose);
+      await begin(session);
+      events.add(started(transcript: handedToRun));
+      await pump();
+      session
+        ..deliverReport(deliveredReport())
+        ..submit('go on', options);
+      events.add(breakpoint());
+      await pump();
+      final delivered = followUpMessages();
+
+      // Handed to the runtime, not yet mirrored back: shown trailing.
+      expect(
+        session.timelineItems.whereType<JobReportTimelineItem>(),
+        hasLength(1),
+      );
+      expect(rowsOf(session.timelineItems).last.text, 'go on');
+
+      final mirrored = ts([...handedToRun!.entries, ...delivered]);
+      events
+        ..add(
+          AgentUpdated(
+            timestamp: DateTime.utc(2025),
+            agent: agentHandle,
+            transcript: mirrored,
+          ),
+        )
+        ..add(text('on it'))
+        ..add(
+          AgentCompleted(
+            timestamp: DateTime.utc(2025),
+            agent: agentHandle,
+            transcript: ts([...mirrored.entries, asstTE('on it')]),
+          ),
+        );
+      await pump();
+
+      final committed = session.transcript.entries;
+      expect(committed.map((entry) => entry.runtimeType), [
+        MessageEntry,
+        JobReportEntry,
+        MessageEntry,
+        MessageEntry,
+      ]);
+      final report = committed[1] as JobReportEntry;
+      expect(report.id, delivered.first.id.value.uuid);
+      expect(report.reports.single.callId, 'call');
+      expect((committed[2] as MessageEntry).entry, delivered.last);
+      expect(session.transcript.transcript.entries[1], report.transcriptEntry);
+    });
+
+    test('a follow-up the runtime never mirrored back is still '
+        'committed', () async {
+      final session = live();
+      addTearDown(session.dispose);
+      await begin(session);
+      events.add(started(transcript: handedToRun));
+      await pump();
+      session.submit('after the fold', options);
+      events.add(breakpoint());
+      await pump();
+
+      session.cancel();
+
+      final committed = session.transcript.entries.whereType<MessageEntry>();
+      expect(textOf(committed.last.entry), 'after the fold');
+    });
+
+    test('what is left queued when a turn ends starts the next one', () async {
+      final session = live();
+      addTearDown(session.dispose);
+      await begin(session);
+      events.add(started(transcript: handedToRun));
+      await pump();
+      session.submit('and then', options);
+
+      events.add(
+        AgentCompleted(
+          timestamp: DateTime.utc(2025),
+          agent: agentHandle,
+          transcript: handedToRun!,
+        ),
+      );
+      await pump();
+
+      final runs = verify(
+        () => agent.run(
+          captureAny(),
+          config: any(named: 'config'),
+          goal: any(named: 'goal'),
+        ),
+      ).captured.cast<Transcript>();
+      expect(runs, hasLength(2));
+      expect(textOf(runs.last.entries.last), 'and then');
+      expect(session.followUps.isEmpty, isTrue);
+    });
+
+    test('a report arriving after a cancel waits for it to settle', () async {
+      final cancelled = Completer<CancelResult>();
+      when(() => agent.cancel()).thenAnswer((_) => cancelled.future);
+      final session = live();
+      addTearDown(session.dispose);
+      await begin(session);
+      events.add(started(transcript: handedToRun));
+      await pump();
+      session
+        ..cancel()
+        ..deliverReport(deliveredReport());
+      await pump();
+
+      verify(
+        () => agent.run(
+          any(),
+          config: any(named: 'config'),
+          goal: any(named: 'goal'),
+        ),
+      ).called(1);
+
+      cancelled.complete(const CancelAccepted());
+      await pump();
+
+      verify(
+        () => agent.run(
+          any(),
+          config: any(named: 'config'),
+          goal: any(named: 'goal'),
+        ),
+      ).called(1);
+      expect(session.transcript.entries.last, isA<JobReportEntry>());
+    });
+
+    test('interrupt reaches the agent only during a turn', () async {
+      final session = live();
+      addTearDown(session.dispose);
+
+      expect(await session.interrupt(), isA<InterruptionRejected>());
+      verifyNever(() => agent.interrupt());
+
+      await begin(session);
+      expect(await session.interrupt(), isA<InterruptionAccepted>());
+      verify(() => agent.interrupt()).called(1);
+    });
+
+    test('switching conversations drops what was queued', () async {
+      final session = live();
+      addTearDown(session.dispose);
+      await begin(session);
+      session
+        ..submit('for the old one', options)
+        ..loadJournal(journal(), MockPendingToolCalls());
+
+      expect(session.followUps.isEmpty, isTrue);
     });
   });
 
@@ -598,6 +829,51 @@ void main() {
       expect(transcript.entries, hasLength(2));
       expect(config.systemPrompt, 'system prompt');
       expect(config.compactionReasoningMode, 'low');
+    });
+
+    test('waits for a cancelled turn to settle first', () async {
+      final cancelled = Completer<CancelResult>();
+      when(() => agent.cancel()).thenAnswer((_) => cancelled.future);
+      final session = live(history: foldable());
+      addTearDown(session.dispose);
+      await begin(session);
+      session.cancel();
+      clearInteractions(agent);
+
+      final compacting = session.beginCompactionTurn(options);
+      await pump();
+      verifyNever(
+        () => agent.run(
+          any(),
+          config: any(named: 'config'),
+          goal: any(named: 'goal'),
+        ),
+      );
+
+      cancelled.complete(const CancelAccepted());
+      expect(await compacting, isTrue);
+      verify(
+        () => agent.run(
+          any(),
+          config: any(named: 'config'),
+          goal: TurnGoal.compact,
+        ),
+      ).called(1);
+    });
+
+    test('a detach while a cancel settles refuses the compaction', () async {
+      final cancelled = Completer<CancelResult>();
+      when(() => agent.cancel()).thenAnswer((_) => cancelled.future);
+      final session = live(history: foldable());
+      addTearDown(session.dispose);
+      await begin(session);
+      session.cancel();
+
+      final compacting = session.beginCompactionTurn(options);
+      await session.detach();
+      cancelled.complete(const CancelAccepted());
+
+      expect(await compacting, isFalse);
     });
 
     test('commits the fold as a compaction entry and idles', () async {
@@ -1095,7 +1371,7 @@ void main() {
         addTearDown(session.dispose);
         opening = session;
 
-        expect(await begin(session), isFalse);
+        await begin(session);
 
         // The message that opened the turn stays, and the job files behind it.
         expect(session.transcript.entries.map((entry) => entry.runtimeType), [

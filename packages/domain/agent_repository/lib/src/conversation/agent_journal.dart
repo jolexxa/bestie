@@ -83,10 +83,6 @@ final class AgentJournal implements AgentTranscript {
   /// Summary-checkpoint entries by [CompactionEntry] id.
   final Map<String, TranscriptEntry> _checkpoints = {};
 
-  /// Synthesized report entries by [JobReportEntry] id, so a report's
-  /// `TranscriptEntryId` stays stable across reads.
-  final Map<String, TranscriptEntry> _reportEntries = {};
-
   /// The writes scheduled so far, run one after another.
   Future<void> _writes = Future.value();
 
@@ -104,11 +100,7 @@ final class AgentJournal implements AgentTranscript {
           MessageEntry(:final entry) => entry,
           CompactionEntry(:final id, :final summary) =>
             _checkpoints.putIfAbsent(id, () => _summaryCheckpoint(summary)),
-          JobReportEntry(:final id, :final reports) =>
-            _reportEntries.putIfAbsent(
-              id,
-              () => _jobReportEntry(reports),
-            ),
+          JobReportEntry(:final transcriptEntry) => transcriptEntry,
           ModelChangeEntry() ||
           NoticeEntry() ||
           JobRunningInBackgroundEntry() => null, // UI-only.
@@ -212,16 +204,4 @@ final class AgentJournal implements AgentTranscript {
     role: Role.system,
     blocks: [TranscriptSummaryBlock(id: TranscriptBlockId.v7(), text: summary)],
   );
-
-  static TranscriptEntry _jobReportEntry(List<DeliveredJobReport> reports) =>
-      TranscriptEntry(
-        id: TranscriptEntryId.v7(),
-        role: Role.user,
-        blocks: [
-          TranscriptParagraphBlock(
-            id: TranscriptBlockId.v7(),
-            text: composeJobReportText(reports),
-          ),
-        ],
-      );
 }

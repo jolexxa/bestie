@@ -126,12 +126,7 @@ void main() {
       when(() => session.addNotice(any())).thenReturn(null);
       when(() => session.recordModelChange(any())).thenReturn(null);
       when(() => session.cancel()).thenReturn(null);
-      when(
-        () => session.beginTurn(
-          message: any(named: 'message'),
-          options: any(named: 'options'),
-        ),
-      ).thenAnswer((_) async => true);
+      when(() => session.submit(any(), any())).thenReturn(true);
 
       when(
         () => providers.reloadsStarting,
@@ -859,12 +854,7 @@ void main() {
       final result = await useCase.submit(message: 'hi');
 
       expect(result, isFalse);
-      verifyNever(
-        () => session.beginTurn(
-          message: any(named: 'message'),
-          options: any(named: 'options'),
-        ),
-      );
+      verifyNever(() => session.submit(any(), any()));
     });
 
     test(
@@ -882,16 +872,11 @@ void main() {
         final result = await useCase.submit(message: 'hi');
 
         expect(result, isFalse);
-        verifyNever(
-          () => session.beginTurn(
-            message: any(named: 'message'),
-            options: any(named: 'options'),
-          ),
-        );
+        verifyNever(() => session.submit(any(), any()));
       },
     );
 
-    test('submit forwards to beginTurn and returns the repo result', () async {
+    test('submit forwards to the session and returns its answer', () async {
       final result = await useCase.submit(message: 'hi');
 
       expect(result, isTrue);
@@ -1625,12 +1610,7 @@ void main() {
 }
 
 TurnOptions _capturedOptions(_MockAgentSession session) =>
-    verify(
-          () => session.beginTurn(
-            message: any(named: 'message'),
-            options: captureAny(named: 'options'),
-          ),
-        ).captured.single
+    verify(() => session.submit(any(), captureAny())).captured.single
         as TurnOptions;
 
 /// A stand-in for the primary's history. The use case reads where the

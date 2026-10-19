@@ -498,9 +498,11 @@ class ChatUseCase implements ToolResponder, CommandContribution {
       return Future.value(false);
     }
 
-    return _primary.beginTurn(
-      message: message,
-      options: _turnOptions(status, reasoningMode: _reasoningMode.value),
+    return Future.value(
+      _primary.submit(
+        message,
+        _turnOptions(status, reasoningMode: _reasoningMode.value),
+      ),
     );
   }
 

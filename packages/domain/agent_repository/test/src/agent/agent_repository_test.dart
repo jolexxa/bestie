@@ -830,10 +830,7 @@ void main() {
   group('surviving a runtime swap', () {
     test('parking a live primary commits the turn it had in flight', () async {
       await repo.bindRuntime(runtime, contextSize: 2048);
-      await repo.primary.beginTurn(
-        message: 'asked mid-reload',
-        options: const TurnOptions.baseline('p'),
-      );
+      repo.primary.submit('asked mid-reload', const TurnOptions.baseline('p'));
       events.add(
         AgentTextDelta(
           timestamp: DateTime.utc(2025),
@@ -862,10 +859,7 @@ void main() {
 
     test('the parked primary carries the committed history forward', () async {
       await repo.bindRuntime(runtime, contextSize: 2048);
-      await repo.primary.beginTurn(
-        message: 'asked mid-reload',
-        options: const TurnOptions.baseline('p'),
-      );
+      repo.primary.submit('asked mid-reload', const TurnOptions.baseline('p'));
       await pump();
 
       await repo.bindRuntime(null);

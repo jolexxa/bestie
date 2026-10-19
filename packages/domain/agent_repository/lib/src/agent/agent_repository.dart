@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:agent_repository/src/agent/agent_configuration.dart';
 import 'package:agent_repository/src/agent/agent_session.dart';
 import 'package:agent_repository/src/agent/subagent_read.dart';
-import 'package:agent_repository/src/agent/subagent_report_delivery.dart';
 import 'package:agent_repository/src/conversation/agent_journal.dart';
 import 'package:agent_repository/src/conversation/conversation_store.dart';
 import 'package:agent_repository/src/conversation/load_conversation_result.dart';
@@ -44,7 +43,6 @@ class AgentRepository implements ToolRequester {
       journal: journal,
       tools: _pendingToolCallsFor(journal, _toolDefinitions),
     );
-    _bindDelivery(_primarySession);
   }
 
   final ToolDefinitions _toolDefinitions;
@@ -101,9 +99,6 @@ class AgentRepository implements ToolRequester {
   final _subagentsController =
       StreamController<List<SubagentSummary>>.broadcast();
 
-  /// One report buffer per addressee. Reports to a removed session are dropped.
-  final Map<AgentSessionId, _SessionDelivery> _deliveries = {};
-
   AgentRuntime? _runtime;
   int? _runtimeContextSize;
   bool _disposed = false;
@@ -144,17 +139,15 @@ class AgentRepository implements ToolRequester {
   /// with the label its tool gives a settled job.
   @override
   void deliverReport(JobReport report) {
-    final delivery = _deliveries[report.agentId];
-    if (delivery == null) return;
+    final session = sessionFor(report.agentId);
+    if (session == null) return;
     final definitions = report.agentId == primaryAgentSessionId
         ? _toolDefinitions
         : _subagentToolDefinitions;
-    delivery.logic.input(
-      JobReportSettled(
-        DeliveredJobReport.fromJobReport(
-          report,
-          definition: definitions.definitionFor(report.toolName),
-        ),
+    session.deliverReport(
+      DeliveredJobReport.fromJobReport(
+        report,
+        definition: definitions.definitionFor(report.toolName),
       ),
     );
   }
@@ -340,7 +333,6 @@ class AgentRepository implements ToolRequester {
 
     final sub = _Subagent(id: id, session: session, title: label);
     _subagents[id] = sub;
-    _bindDelivery(session);
     _emitSubagents();
 
     final job = _SubagentJob(() => _stop(sub));
@@ -395,9 +387,9 @@ class AgentRepository implements ToolRequester {
     required String prompt,
     required _SubagentJob job,
   }) async {
-    final started = await _driveToSettle(sub.session, prompt);
+    await _driveToSettle(sub.session, prompt);
     await runtime.disposeAgent(agent);
-    final outcome = _subagentOutcome(sub, started: started);
+    final outcome = _subagentOutcome(sub);
     sub.status = outcome is JobSucceeded
         ? SubagentStatus.completed
         : SubagentStatus.failed;
@@ -426,9 +418,6 @@ class AgentRepository implements ToolRequester {
   Future<void> clearSettledSubagents() async {
     if (_subagents.isEmpty || _runningCount > 0) return;
     for (final sub in _subagents.values) {
-      final delivery = _deliveries.remove(sub.id);
-      await delivery?.subscription.cancel();
-      delivery?.logic.dispose();
       await sub.session.dispose();
     }
     _subagents.clear();
@@ -438,7 +427,7 @@ class AgentRepository implements ToolRequester {
   /// Drives [session] through its single turn and completes when it settles
   /// back to idle (or its stream closes). Subscribes to the session's state
   /// stream before beginning the turn so no completion event can be missed.
-  Future<bool> _driveToSettle(AgentSession session, String prompt) async {
+  Future<void> _driveToSettle(AgentSession session, String prompt) async {
     final settled = Completer<void>();
     var sawActive = false;
     final sub = session.stream.listen(
@@ -452,22 +441,15 @@ class AgentRepository implements ToolRequester {
       },
     );
 
-    final started = await session.beginTurn(
-      message: prompt,
-      options: _subagentOptions(),
-    );
-    if (started) await settled.future;
+    session.submit(prompt, _subagentOptions());
+    await settled.future;
     await sub.cancel();
-    return started;
   }
 
-  JobOutcome _subagentOutcome(_Subagent sub, {required bool started}) {
+  JobOutcome _subagentOutcome(_Subagent sub) {
     final label = 'Subagent ${sub.id} "${sub.title}"';
     if (sub.stopped) {
       return JobCanceled('$label stopped.');
-    }
-    if (!started) {
-      return JobFailed('$label could not start.');
     }
     final failure = sub.session.failure;
     if (failure != null) {
@@ -481,22 +463,6 @@ class AgentRepository implements ToolRequester {
     );
   }
 
-  /// Connects a session's idle edge to its addressed report buffer.
-  void _bindDelivery(AgentSession agent) {
-    final existing = _deliveries[agent.id];
-    unawaited(existing?.subscription.cancel());
-    final logic = existing?.logic ?? (JobReportDeliveryLogic()..start());
-    // The repository cancels this through its _SessionDelivery entry.
-    // ignore: cancel_subscriptions
-    final subscription = agent.stream.listen((state) {
-      if (state.conversationPhase == ConversationPhase.idle) {
-        logic.input(const AgentIdled());
-      }
-    });
-    _deliveries[agent.id] = _SessionDelivery(logic, subscription);
-    logic.input(AgentBound(agent));
-  }
-
   /// Settles and disposes every subagent session, clearing the roster.
   Future<void> _drainSubagents() async {
     if (_subagents.isEmpty) return;
@@ -508,9 +474,6 @@ class AgentRepository implements ToolRequester {
     await Future.wait([for (final sub in _subagents.values) ?sub.run]);
 
     for (final sub in _subagents.values) {
-      final delivery = _deliveries.remove(sub.id);
-      await delivery?.subscription.cancel();
-      delivery?.logic.dispose();
       await sub.session.dispose();
     }
     _subagents.clear();
@@ -542,11 +505,6 @@ class AgentRepository implements ToolRequester {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
-    for (final delivery in _deliveries.values) {
-      await delivery.subscription.cancel();
-      delivery.logic.dispose();
-    }
-    _deliveries.clear();
     await _poolSub?.cancel();
     await _spendSub?.cancel();
     await _primarySession.dispose();
@@ -703,11 +661,4 @@ final class _SubagentJob implements Job {
 
   @override
   void stop() => _stop();
-}
-
-final class _SessionDelivery {
-  _SessionDelivery(this.logic, this.subscription);
-
-  final JobReportDeliveryLogic logic;
-  final StreamSubscription<ConversationState> subscription;
 }

@@ -19,7 +19,6 @@ dependencies:
     path: ../../infra/diagnostics
   file:
   intentions:
-  logic_blocks:
   meta:
   path:
   prompt_builder:

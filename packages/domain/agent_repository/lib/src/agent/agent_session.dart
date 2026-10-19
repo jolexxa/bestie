@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:agent_repository/src/agent/agent_repository.dart';
+import 'package:agent_repository/src/agent/follow_up_queue.dart';
 import 'package:agent_repository/src/conversation/agent_journal.dart';
 import 'package:agent_repository/src/turn/interrupted_tool_reconciler.dart';
 import 'package:agent_repository/src/turn/pending_tool_calls.dart';
@@ -40,8 +41,11 @@ class AgentSession {
   /// This session's id within the repository.
   final AgentSessionId id;
 
+  /// What is waiting for the model.
+  final FollowUpQueue followUps = FollowUpQueue();
+
   /// Holds this session's outstanding tool calls, filing spilled output under
-  /// the conversation currently loaded. Replaced whenever that conversation is.
+  /// the conversation currently loaded.
   PendingToolCalls _tools;
 
   AgentJournal _journal;
@@ -133,6 +137,7 @@ class AgentSession {
       ),
     );
     emitState();
+    _startIfIdle();
   }
 
   /// Lets the attached agent go, committing whatever turn it had in flight as
@@ -182,67 +187,31 @@ class AgentSession {
 
   // ── Turns ─────────────────────────────────────────────
 
-  /// Begin a new turn under [options], seeded by the user's [message].
-  /// Commits the message to history before the turn it seeds runs, so what
-  /// was asked outlives however the turn ends. Refused without an agent.
-  Future<bool> beginTurn({
-    required String message,
-    required TurnOptions options,
-  }) async {
-    final driver = _driverAtRest;
+  /// Queues the user's [text] for the model, to run under [options].
+  bool submit(String text, TurnOptions options) {
+    final driver = _phase.driver;
     if (driver == null) return false;
     driver.options = options;
-    final responseId = _nextResponseId();
-    final seed = _lexer.lexEntry(
-      TranscriptEntry(
-        id: TranscriptEntryId.v7(),
-        role: Role.user,
-        blocks: [
-          TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: message),
-        ],
-      ),
-    );
-    _journal.append(
-      MessageEntry(
-        id: seed.id.value.uuid,
-        timestamp: DateTime.now(),
-        entry: seed,
-        responseId: responseId,
-      ),
-    );
-    _refreshCommitted();
-    emitState();
-    return _runTurn(
-      driver,
-      base: _journal.transcript,
-      responseId: responseId,
-      goal: TurnGoal.respond,
-    );
+    followUps.appendDraft(text);
+    _startIfIdle();
+    return true;
   }
 
-  /// Deliver a batch of settled job [reports] as an unsolicited follow-up
-  /// turn, returning whether the turn started.
-  Future<bool> beginDeliveryTurn(List<DeliveredJobReport> reports) async {
-    final driver = _driverAtRest;
-    if (driver == null) return false;
-    final responseId = _nextResponseId();
-    _journal.append(
-      JobReportEntry(
-        id: _nextEntryId(),
-        timestamp: DateTime.now(),
-        responseId: responseId,
-        reports: reports,
-      ),
-    );
-    _refreshCommitted();
-    emitState();
-    return _runTurn(
-      driver,
-      base: _journal.transcript,
-      responseId: responseId,
-      goal: TurnGoal.respond,
-    );
+  /// Queues a settled job [report] the same way.
+  void deliverReport(DeliveredJobReport report) {
+    followUps.addReport(report);
+    _startIfIdle();
   }
+
+  /// Cuts the running step short so what is queued goes in now.
+  Future<InterruptionResult> interrupt() => switch (_phase) {
+    _InTurn(:final driver) => driver.agent.interrupt(),
+    _ => Future.value(
+      const InterruptionRejected(
+        reason: AgentRuntimeRejectionReason.agentNotRunning,
+      ),
+    ),
+  };
 
   /// Fold everything since the last compaction into a summary checkpoint,
   /// without generating a reply. Returns whether the turn started; there must
@@ -250,6 +219,9 @@ class AgentSession {
   Future<bool> beginCompactionTurn(TurnOptions options) async {
     final driver = _driverAtRest;
     if (driver == null || !_journal.hasFoldableHistory) return false;
+    if (_phase case final _Settling settling) {
+      if (!await _settled(settling)) return false;
+    }
     driver.options = options;
     return _runTurn(
       driver,
@@ -266,21 +238,88 @@ class AgentSession {
     _Detached() || _InTurn() => null,
   };
 
-  /// The shared turn body: opens a turn over [base] — which already holds
-  /// everything this turn answers — runs the agent toward [goal], and returns
-  /// whether the turn started.
+  /// Starts a turn from the queue once the session is at rest.
+  void _startIfIdle() {
+    switch (_phase) {
+      case final _Settling settling:
+        unawaited(_startAfter(settling));
+      case _Idle(:final driver):
+        _startFromQueue(driver);
+      case _Detached() || _InTurn():
+        break;
+    }
+  }
+
+  Future<void> _startAfter(_Settling settling) async {
+    if (await _settled(settling)) _startFromQueue(settling.driver);
+  }
+
+  /// Whether the session is still where it was once [settling] lands.
+  Future<bool> _settled(_Settling settling) async {
+    await settling.cancelling;
+    return !_disposed && identical(_phase, settling);
+  }
+
+  /// Commits what is queued and runs a turn answering it.
+  void _startFromQueue(_AttachedAgent driver) {
+    if (followUps.isEmpty) return;
+    final responseId = _nextResponseId();
+    for (final followUp in _followUpsOf(followUps.drain(), responseId)) {
+      _journal.append(followUp.entry);
+    }
+    _refreshCommitted();
+    emitState();
+    unawaited(
+      _runTurn(
+        driver,
+        base: _journal.transcript,
+        responseId: responseId,
+        goal: TurnGoal.respond,
+      ),
+    );
+  }
+
+  /// The rows a drained [batch] becomes under [responseId].
+  List<_FollowUp> _followUpsOf(FollowUpQueueState batch, int responseId) {
+    final now = DateTime.now();
+    return [
+      if (batch.reports.isNotEmpty)
+        _FollowUp.report(
+          JobReportEntry(
+            id: _nextEntryId(),
+            timestamp: now,
+            responseId: responseId,
+            reports: batch.reports,
+          ),
+        ),
+      if (batch.draft case final draft?)
+        _FollowUp.message(
+          _lexer.lexEntry(
+            TranscriptEntry(
+              id: TranscriptEntryId.v7(),
+              role: Role.user,
+              blocks: [
+                TranscriptParagraphBlock(
+                  id: TranscriptBlockId.v7(),
+                  text: draft,
+                ),
+              ],
+            ),
+          ),
+          timestamp: now,
+          responseId: responseId,
+        ),
+    ];
+  }
+
+  /// The shared turn body: opens a turn over [base] and runs the agent
+  /// toward [goal], and returns whether the turn started.
   Future<bool> _runTurn(
     _AttachedAgent driver, {
     required Transcript base,
     required int responseId,
     required TurnGoal goal,
   }) async {
-    // A just-issued cancellation has to fully settle in the runtime first.
-    if (_phase case final _Settling settling) {
-      await settling.cancelling;
-      if (_disposed || !identical(_phase, settling)) return false;
-    }
-
     _failure = null;
     _tools.reset();
 
@@ -335,6 +374,7 @@ class AgentSession {
       _phase = _Settling(phase.driver, cancelling);
       _refreshCommitted();
       emitState();
+      _startIfIdle();
     }
   }
 
@@ -389,6 +429,7 @@ class AgentSession {
     _tools.dispose();
     _tools = tools;
     _failure = null;
+    followUps.clear();
     _refreshCommitted();
     emitState();
   }
@@ -400,6 +441,7 @@ class AgentSession {
     _disposed = true;
     await detach();
     _tools.dispose();
+    await followUps.dispose();
     await _stateController.close();
     await _journal.flush();
   }
@@ -444,6 +486,7 @@ class AgentSession {
     _phase = _Idle(phase.driver);
     _refreshCommitted();
     emitState();
+    _startIfIdle();
   }
 
   void _onEvent(AgentRuntimeEvent event) {
@@ -490,7 +533,20 @@ class AgentSession {
       aborted: phase.turn.cancelled.future,
     );
     if (_disposed || !identical(_phase, phase)) return;
-    await phase.driver.agent.submitToolResults(results, const []);
+    final followUpMessages = _deliverFollowUps(phase.turn);
+    await phase.driver.agent.submitToolResults(results, followUpMessages);
+  }
+
+  /// Drains the queue into [turn], rendered for the runtime.
+  List<TranscriptEntry> _deliverFollowUps(_OpenTurn turn) {
+    final delivered = _followUpsOf(
+      followUps.drain(),
+      turn.projector.responseId,
+    );
+    for (final followUp in delivered) {
+      turn.followUps[followUp.entry.id] = followUp.entry;
+    }
+    return [for (final followUp in delivered) followUp.transcriptEntry];
   }
 
   /// Ends the turn. A cancelled one settles every still-pending tool call as
@@ -503,6 +559,7 @@ class AgentSession {
     _phase = _Idle(phase.driver);
     _refreshCommitted();
     emitState();
+    _startIfIdle();
   }
 
   void _failTurn(_InTurn phase, AgentRunFailureReason reason, String? message) {
@@ -569,6 +626,8 @@ class AgentSession {
               job: job,
             ),
           );
+        case _FollowUpSlot(:final entry):
+          _journal.append(entry);
       }
     }
 
@@ -632,6 +691,7 @@ class AgentSession {
     final turn = phase.turn;
     final slots = <_TurnSlot>[];
     final pending = [...turn.jobs];
+    final undelivered = {...turn.followUps};
     final labelled = labelTurnEntries(
       entries,
       phase.driver.toolDefinitions.definitionFor,
@@ -644,6 +704,10 @@ class AgentSession {
         if (compaction < turn.compactions.length) {
           slots.add(_CompactionSlot(compaction++));
         }
+        continue;
+      }
+      if (undelivered.remove(entry.id.value.uuid) case final followUp?) {
+        slots.add(_FollowUpSlot(followUp));
         continue;
       }
       slots.add(_MessageSlot(entry));
@@ -660,6 +724,10 @@ class AgentSession {
     // and is still filed — the work is running either way.
     for (final job in pending) {
       slots.add(_JobSlot(job));
+    }
+
+    for (final followUp in undelivered.values) {
+      slots.add(_FollowUpSlot(followUp));
     }
     return slots;
   }
@@ -711,6 +779,7 @@ class AgentSession {
             timestamp,
           ),
           _JobSlot(:final job) => _liveJobEntry(job, timestamp),
+          _FollowUpSlot(:final entry) => entry,
         },
     ];
     final activity = projector.activity;
@@ -863,6 +932,30 @@ final class _OpenTurn {
 
   /// Jobs backgrounded while the turn is open, held until it ends.
   final jobs = <JobRunningInBackground>[];
+
+  /// Follow-ups delivered at this turn's breakpoints, by transcript entry id.
+  final followUps = <String, ConversationEntry>{};
+}
+
+/// A follow-up as the conversation keeps it and as the model reads it.
+final class _FollowUp {
+  _FollowUp.report(JobReportEntry report)
+    : entry = report,
+      transcriptEntry = report.transcriptEntry;
+
+  _FollowUp.message(
+    this.transcriptEntry, {
+    required DateTime timestamp,
+    required int responseId,
+  }) : entry = MessageEntry(
+         id: transcriptEntry.id.value.uuid,
+         timestamp: timestamp,
+         entry: transcriptEntry,
+         responseId: responseId,
+       );
+
+  final ConversationEntry entry;
+  final TranscriptEntry transcriptEntry;
 }
 
 /// What a session holds while an agent is attached to it.
@@ -882,8 +975,8 @@ final class _AttachedAgent {
   /// agent pauses for it.
   final CompactionPromptContentBuilder compactionPromptContentBuilder;
 
-  /// What turns run under, remembered from the last externally-started turn
-  /// so an internally-started delivery turn runs the same way.
+  /// What turns run under, remembered from the last submission so a turn
+  /// started by a report alone runs the same way.
   TurnOptions options;
 
   final StreamSubscription<AgentRuntimeEvent> events;
@@ -918,6 +1011,13 @@ final class _JobSlot extends _TurnSlot {
   const _JobSlot(this.job);
 
   final JobRunningInBackground job;
+}
+
+/// A follow-up delivered mid-turn.
+final class _FollowUpSlot extends _TurnSlot {
+  const _FollowUpSlot(this.entry);
+
+  final ConversationEntry entry;
 }
 
 /// One completed compaction pass this turn: its rolling summary and the
