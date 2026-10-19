@@ -213,6 +213,10 @@ final class AgentTurnData {
   CompactionFrame? compaction;
   String? report;
 
+  /// Follow-up messages handed in at a breakpoint, held back until the next
+  /// step passes the compaction gate so a fold never swallows them.
+  final List<TranscriptEntry> pendingFollowUps = [];
+
   int get compactAt => (contextWindow * config.compactionRatio).floor();
 
   bool get needsCompaction {
@@ -233,6 +237,15 @@ final class AgentTurnData {
       revision: transcript.revision + entries.length,
       entries: [...transcript.entries, ...entries],
     );
+  }
+
+  /// Moves the held follow-ups onto the transcript, reporting whether there
+  /// were any.
+  bool appendPendingFollowUps() {
+    if (pendingFollowUps.isEmpty) return false;
+    append(List.of(pendingFollowUps));
+    pendingFollowUps.clear();
+    return true;
   }
 
   static final _mintedCallId = RegExp(r'^[0-9a-z]{6}$');

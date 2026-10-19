@@ -168,6 +168,7 @@ AgentRuntimeRejectionReason? _reasonOf(Object result) => switch (result) {
   SubmitToolResultsRejected(:final reason) ||
   SubmitCompactionPromptRejected(:final reason) ||
   CancelRejected(:final reason) ||
+  InterruptionRejected(:final reason) ||
   DisposeAgentRejected(:final reason) => reason,
   _ => null,
 };
@@ -514,7 +515,11 @@ void main() {
           _rejected<RunRejected>(AgentRuntimeRejectionReason.disposed),
         );
         expect(
-          await harness.runtime.submitToolResults(primaryHandle, []),
+          await harness.runtime.submitToolResults(
+            primaryHandle,
+            const [],
+            const [],
+          ),
           _rejected<SubmitToolResultsRejected>(
             AgentRuntimeRejectionReason.disposed,
           ),
@@ -709,11 +714,11 @@ void main() {
         );
         await started.agent.run(transcriptOf([userEntry('hi')]));
         await pumpEventQueue();
-        expect(started.events.last, isA<AgentNeedsToolResults>());
+        expect(started.events.last, isA<AgentAtBreakpoint>());
 
         final result = await started.agent.submitToolResults(const [
           ToolCallSucceeded(callId: 'call_a', toolName: 'echo', content: 'ok'),
-        ]);
+        ], const []);
         await pumpEventQueue();
 
         expect(result, const SubmitToolResultsAccepted());
@@ -722,7 +727,7 @@ void main() {
           AgentStepStarted,
           AgentToolCallEmitted,
           AgentTelemetryUpdated,
-          AgentNeedsToolResults,
+          AgentAtBreakpoint,
           AgentToolResponseApplied,
           AgentUpdated,
           AgentStepStarted,
@@ -744,19 +749,57 @@ void main() {
         expect(harness.requests.last.tools.single.name, 'echo');
       });
 
+      test('carries follow-up messages into the next request', () async {
+        final harness = _Harness()
+          ..serveReplies([_toolReply, _textReply('done')]);
+        final started = await harness.startPrimary(
+          agentConfig: config(tools: [tool('echo')]),
+        );
+        await started.agent.run(transcriptOf([userEntry('hi')]));
+        await pumpEventQueue();
+
+        final result = await started.agent.submitToolResults(
+          const [
+            ToolCallSucceeded(
+              callId: 'call_a',
+              toolName: 'echo',
+              content: 'ok',
+            ),
+          ],
+          [userEntry('also')],
+        );
+        await pumpEventQueue();
+
+        expect(result, const SubmitToolResultsAccepted());
+        expect(started.completed, isTrue);
+        final updates = started.events.whereType<AgentUpdated>().toList();
+        expect(updates, hasLength(2));
+        expect(updates.last.transcript.entries.last.role, Role.user);
+        final messages = harness.requests.last.messages;
+        expect(
+          messages[messages.length - 2],
+          isA<CompletionToolResultMessage>(),
+        );
+        expect((messages.last as CompletionUserMessage).text, 'also');
+      });
+
       test('rejects submissions when no turn is waiting', () async {
         final harness = _Harness()
           ..serve([StreamController<CompletionEvent>().stream]);
         final started = await harness.startPrimary();
 
         expect(
-          await started.agent.submitToolResults(const []),
+          await started.agent.submitToolResults(const [], const []),
           _rejected<SubmitToolResultsRejected>(
             AgentRuntimeRejectionReason.agentNotRunning,
           ),
         );
         expect(
-          await harness.runtime.submitToolResults(subagentHandle, const []),
+          await harness.runtime.submitToolResults(
+            subagentHandle,
+            const [],
+            const [],
+          ),
           _rejected<SubmitToolResultsRejected>(
             AgentRuntimeRejectionReason.unknownAgent,
           ),
@@ -765,7 +808,7 @@ void main() {
         await started.agent.run(transcriptOf([]));
 
         expect(
-          await started.agent.submitToolResults(const []),
+          await started.agent.submitToolResults(const [], const []),
           _rejected<SubmitToolResultsRejected>(
             AgentRuntimeRejectionReason.busy,
           ),
@@ -817,6 +860,18 @@ void main() {
           AgentSummaryDelta,
           AgentSummaryDelta,
           AgentCompactionCompleted,
+          AgentUpdated,
+          AgentAtBreakpoint,
+        ]);
+
+        final resumed = await started.agent.submitToolResults(
+          const [],
+          const [],
+        );
+        await pumpEventQueue();
+
+        expect(resumed, const SubmitToolResultsAccepted());
+        expect(started.eventTypes.sublist(8), [
           AgentUpdated,
           AgentStepStarted,
           AgentTextDelta,
@@ -927,6 +982,129 @@ void main() {
         await pumpEventQueue();
 
         expect(started.events.last, isA<AgentCancelled>());
+      });
+    });
+
+    group('interrupt', () {
+      test('aborts the stream and pauses at a breakpoint', () async {
+        final controller = StreamController<CompletionEvent>();
+        final harness = _Harness()
+          ..serve([controller.stream, Stream.fromIterable(_textReply('done'))]);
+        final started = await harness.startPrimary();
+        await started.agent.run(transcriptOf([userEntry('hi')]));
+        controller.add(const CompletionTextDelta('part'));
+        await pumpEventQueue();
+
+        final result = await started.agent.interrupt();
+        controller.add(const CompletionTextDelta('late'));
+        await controller.close();
+        await pumpEventQueue();
+
+        expect(result, const InterruptionAccepted());
+        expect(harness.abortTriggers.single, completes);
+        expect(started.eventTypes, [
+          AgentStarted,
+          AgentStepStarted,
+          AgentTextDelta,
+          AgentAtBreakpoint,
+        ]);
+        final paused = started.events.last as AgentAtBreakpoint;
+        expect(
+          (paused.entry!.blocks.single as TranscriptParagraphBlock).text,
+          'part',
+        );
+        expect(paused.toolCalls, isEmpty);
+
+        final resumed = await started.agent.submitToolResults(
+          const [],
+          [userEntry('now')],
+        );
+        await pumpEventQueue();
+
+        expect(resumed, const SubmitToolResultsAccepted());
+        expect(started.completed, isTrue);
+        final messages = harness.requests.last.messages;
+        expect(
+          messages[messages.length - 2],
+          isA<CompletionAssistantMessage>(),
+        );
+        expect((messages.last as CompletionUserMessage).text, 'now');
+      });
+
+      test('changes nothing at a breakpoint', () async {
+        final harness = _Harness()..serveReplies([_toolReply]);
+        final started = await harness.startPrimary(
+          agentConfig: config(tools: [tool('echo')]),
+        );
+        await started.agent.run(transcriptOf([userEntry('hi')]));
+        await pumpEventQueue();
+        final eventCount = started.events.length;
+        expect(started.events.last, isA<AgentAtBreakpoint>());
+
+        expect(await started.agent.interrupt(), const InterruptionAccepted());
+        await pumpEventQueue();
+
+        expect(started.events, hasLength(eventCount));
+      });
+
+      test('is refused while a fold is in flight', () async {
+        final summary = StreamController<CompletionEvent>();
+        final harness = _Harness(contextWindow: 100)
+          ..serve([Stream.fromIterable(_textReply('first')), summary.stream]);
+        final started = await harness.startPrimary();
+        await started.agent.run(transcriptOf([userEntry('hi')]));
+        await pumpEventQueue();
+        final completed = started.events.whereType<AgentCompleted>().single;
+        await started.agent.run(
+          transcriptOf([...completed.transcript.entries, userEntry('more')]),
+        );
+        await pumpEventQueue();
+        expect(started.events.last, isA<AgentNeedsCompactionPrompt>());
+
+        expect(
+          await started.agent.interrupt(),
+          _rejected<InterruptionRejected>(
+            AgentRuntimeRejectionReason.compacting,
+          ),
+        );
+
+        await started.agent.submitCompactionPrompt(compactionContent);
+        await pumpEventQueue();
+
+        expect(
+          await started.agent.interrupt(),
+          _rejected<InterruptionRejected>(
+            AgentRuntimeRejectionReason.compacting,
+          ),
+        );
+        await summary.close();
+      });
+
+      test('rejects when nothing is running', () async {
+        final harness = _Harness();
+        final started = await harness.startPrimary();
+
+        expect(
+          await started.agent.interrupt(),
+          _rejected<InterruptionRejected>(
+            AgentRuntimeRejectionReason.agentNotRunning,
+          ),
+        );
+        expect(
+          await harness.runtime.interrupt(subagentHandle),
+          _rejected<InterruptionRejected>(
+            AgentRuntimeRejectionReason.unknownAgent,
+          ),
+        );
+
+        await harness.runtime.dispose();
+
+        expect(
+          await started.agent.interrupt(),
+          _rejected<InterruptionRejected>(
+            AgentRuntimeRejectionReason.disposed,
+          ),
+        );
       });
     });
 

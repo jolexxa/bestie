@@ -213,9 +213,9 @@ void main() {
 
       final entry = harness
           .drain()
-          .whereType<AgentNeedsToolResults>()
+          .whereType<AgentAtBreakpoint>()
           .single
-          .entry;
+          .entry!;
       final tokens = [for (final block in entry.blocks) block.stat!.tokenCount];
       expect(tokens, [10, 7, 3]);
     });
@@ -266,9 +266,9 @@ void main() {
 
       final entry = harness
           .drain()
-          .whereType<AgentNeedsToolResults>()
+          .whereType<AgentAtBreakpoint>()
           .single
-          .entry;
+          .entry!;
       expect(
         [for (final block in entry.blocks) block.stat!.tokenCount],
         [4, 5, 6],
@@ -310,9 +310,9 @@ void main() {
           ..streamEnded();
         final entry = harness
             .drain()
-            .whereType<AgentNeedsToolResults>()
+            .whereType<AgentAtBreakpoint>()
             .single
-            .entry;
+            .entry!;
         return [for (final block in entry.blocks) block.stat!.tokenCount];
       }
 
@@ -358,9 +358,9 @@ void main() {
 
         final entry = harness
             .drain()
-            .whereType<AgentNeedsToolResults>()
+            .whereType<AgentAtBreakpoint>()
             .single
-            .entry;
+            .entry!;
 
         expect(
           entry.blocks[1].stat,
@@ -465,7 +465,7 @@ void main() {
       final text = outputs[2] as AgentTextDelta;
       final toolCall = outputs[3] as AgentToolCallEmitted;
       final after = outputs[4] as AgentTextDelta;
-      final needsTools = outputs[5] as AgentNeedsToolResults;
+      final needsTools = outputs[5] as AgentAtBreakpoint;
       expect(reasoningAgain.blockId, reasoning.blockId);
       expect(text.blockId, isNot(reasoning.blockId));
       expect(after.blockId, isNot(text.blockId));
@@ -473,17 +473,17 @@ void main() {
       expect(toolCall.toolCall.id, matches(RegExp(r'^[0-9a-z]{6}$')));
       expect(toolCall.toolCall.arguments, {'text': 'hi'});
       expect(needsTools.toolCalls, [toolCall.toolCall]);
-      expect(needsTools.entry.blocks.map((block) => block.runtimeType), [
+      expect(needsTools.entry!.blocks.map((block) => block.runtimeType), [
         TranscriptReasoningBlock,
         TranscriptParagraphBlock,
         TranscriptToolCallBlock,
         TranscriptParagraphBlock,
       ]);
       expect(
-        (needsTools.entry.blocks[0] as TranscriptReasoningBlock).text,
+        (needsTools.entry!.blocks[0] as TranscriptReasoningBlock).text,
         'think more',
       );
-      expect(harness.logic.value, isA<WaitingForToolResultsState>());
+      expect(harness.logic.value, isA<AtBreakpointState>());
     });
 
     test('mints a fresh id when the provider reuses one', () {
@@ -540,7 +540,7 @@ void main() {
         ..streamEnded(completionId: 1)
         ..streamErrored(StateError('late'), completionId: 1);
       expect(harness.drain(), isEmpty);
-      expect(harness.logic.value, isA<WaitingForToolResultsState>());
+      expect(harness.logic.value, isA<AtBreakpointState>());
 
       harness.logic.input(
         ToolResultsSubmitted(
@@ -553,6 +553,7 @@ void main() {
               ),
             ),
           ],
+          followUpMessages: const [],
         ),
       );
 
@@ -640,6 +641,210 @@ void main() {
 
       final failed = harness.drain().single as AgentFailed;
       expect(failed.message, 'Bad state: boom');
+    });
+
+    group('follow-up messages', () {
+      const toolCall = CompletionToolCall(
+        id: 'call_a',
+        name: 'echo',
+        arguments: {},
+        rawArguments: '{}',
+      );
+      const answered = ToolCallSucceeded(
+        callId: 'call_a',
+        toolName: 'echo',
+        content: 'ok',
+      );
+
+      test('land after the tool results, before the next request', () {
+        final harness = _Harness(agentConfig: config(tools: [tool('echo')]))
+          ..logic.input(const StepRequested())
+          ..drain()
+          ..event(const CompletionToolCallEmitted(toolCall))
+          ..event(const CompletionFinished(CompletionStopReason.toolCalls))
+          ..streamEnded()
+          ..drain()
+          ..logic.input(
+            ToolResultsSubmitted(
+              entries: [toolEntry(answered)],
+              followUpMessages: [userEntry('also')],
+            ),
+          );
+
+        final outputs = harness.drain();
+        expect(outputs, hasLength(4));
+        final afterTools = outputs[0] as AgentUpdated;
+        expect(afterTools.transcript.entries, hasLength(3));
+        final afterFollowUps = outputs[1] as AgentUpdated;
+        expect(afterFollowUps.transcript.entries, hasLength(4));
+        expect(afterFollowUps.transcript.entries.last.role, Role.user);
+        expect(outputs[2], isA<AgentStepStarted>());
+        final requested = outputs[3] as CompletionRequested;
+        final messages = requested.request.messages;
+        expect(messages, hasLength(5));
+        expect(messages[3], isA<CompletionToolResultMessage>());
+        expect((messages[4] as CompletionUserMessage).text, 'also');
+        expect(harness.data.pendingFollowUps, isEmpty);
+      });
+
+      test('wait out a fold and land after the checkpoint', () {
+        final harness =
+            _Harness(
+                agentConfig: config(tools: [tool('echo')]),
+                entries: [
+                  userEntry('hi'),
+                  assistantEntry(text: 'yo'),
+                  userEntry('more'),
+                ],
+              )
+              ..logic.input(const StepRequested())
+              ..drain()
+              ..event(const CompletionToolCallEmitted(toolCall))
+              ..event(
+                const CompletionUsageReported(
+                  promptTokens: 45,
+                  completionTokens: 10,
+                ),
+              )
+              ..event(const CompletionFinished(CompletionStopReason.toolCalls))
+              ..streamEnded()
+              ..drain()
+              ..logic.input(
+                ToolResultsSubmitted(
+                  entries: [toolEntry(answered)],
+                  followUpMessages: [userEntry('also')],
+                ),
+              );
+
+        expect(harness.drain().last, isA<AgentNeedsCompactionPrompt>());
+        expect(harness.data.pendingFollowUps, hasLength(1));
+        expect(harness.data.transcript.entries.last.role, Role.tool);
+
+        harness.logic.input(
+          const CompactionPromptSubmitted(content: compactionContent),
+        );
+        final summaryRequest = harness
+            .drain()
+            .whereType<CompletionRequested>()
+            .single;
+        expect(
+          summaryRequest.request.messages
+              .whereType<CompletionUserMessage>()
+              .map((message) => message.text),
+          everyElement(isNot(contains('also'))),
+        );
+
+        harness
+          ..event(const CompletionTextDelta(' folded'))
+          ..event(
+            const CompletionUsageReported(
+              promptTokens: 30,
+              completionTokens: 8,
+            ),
+          )
+          ..event(const CompletionFinished(CompletionStopReason.stop))
+          ..streamEnded();
+        expect(harness.drain().last, isA<AgentAtBreakpoint>());
+        expect(harness.data.transcript.entries.last.role, Role.system);
+        expect(harness.data.pendingFollowUps, hasLength(1));
+
+        harness.logic.input(
+          const ToolResultsSubmitted(entries: [], followUpMessages: []),
+        );
+        final stepped = harness.drain();
+        expect(stepped, hasLength(4));
+        final landed = stepped[1] as AgentUpdated;
+        final entries = landed.transcript.entries;
+        expect(entries[entries.length - 2].role, Role.system);
+        expect(entries.last.role, Role.user);
+        expect(stepped[2], isA<AgentStepStarted>());
+        expect(harness.data.pendingFollowUps, isEmpty);
+        expect(harness.logic.value, isA<StreamingState>());
+      });
+    });
+
+    group('interrupt', () {
+      const toolCall = CompletionToolCall(
+        id: 'call_a',
+        name: 'echo',
+        arguments: {},
+        rawArguments: '{}',
+      );
+
+      test('mid-stream keeps the text and whole calls and pauses', () {
+        final harness = _Harness(agentConfig: config(tools: [tool('echo')]))
+          ..logic.input(const StepRequested())
+          ..drain()
+          ..event(const CompletionTextDelta('part'))
+          ..event(const CompletionToolCallEmitted(toolCall))
+          ..event(const CompletionToolCallStarted(name: 'echo'))
+          ..drain()
+          ..logic.input(const InterruptRequested());
+
+        final paused = harness.drain().single as AgentAtBreakpoint;
+        expect(paused.entry!.blocks.map((block) => block.runtimeType), [
+          TranscriptParagraphBlock,
+          TranscriptToolCallBlock,
+        ]);
+        expect(paused.toolCalls, hasLength(1));
+        expect(harness.data.step, isNull);
+        expect(harness.data.transcript.entries, hasLength(2));
+        expect(harness.logic.value, isA<AtBreakpointState>());
+      });
+
+      test('mid-stream without content pauses with nothing to answer', () {
+        final harness = _Harness()
+          ..logic.input(const StepRequested())
+          ..drain()
+          ..logic.input(const InterruptRequested());
+
+        final paused = harness.drain().single as AgentAtBreakpoint;
+        expect(paused.entry, isNull);
+        expect(paused.toolCalls, isEmpty);
+        expect(harness.data.transcript.entries, hasLength(1));
+        expect(harness.logic.value, isA<AtBreakpointState>());
+      });
+
+      test('resumes with only follow-up messages', () {
+        final harness = _Harness()
+          ..logic.input(const StepRequested())
+          ..drain()
+          ..event(const CompletionTextDelta('part'))
+          ..logic.input(const InterruptRequested())
+          ..drain()
+          ..logic.input(
+            ToolResultsSubmitted(
+              entries: const [],
+              followUpMessages: [userEntry('now')],
+            ),
+          );
+
+        final outputs = harness.drain();
+        expect(outputs, hasLength(4));
+        final requested = outputs[3] as CompletionRequested;
+        expect(requested.completionId, 2);
+        final messages = requested.request.messages;
+        expect(
+          messages[messages.length - 2],
+          isA<CompletionAssistantMessage>(),
+        );
+        expect((messages.last as CompletionUserMessage).text, 'now');
+        expect(harness.logic.value, isA<StreamingState>());
+      });
+
+      test('can still be cancelled afterwards', () {
+        final harness = _Harness()
+          ..logic.input(const StepRequested())
+          ..drain()
+          ..event(const CompletionTextDelta('part'))
+          ..logic.input(const InterruptRequested())
+          ..drain()
+          ..logic.input(const CancelRequested());
+
+        final cancelled = harness.drain().single as AgentCancelled;
+        expect(cancelled.transcript.entries, hasLength(2));
+        expect(harness.logic.value, isA<CancelledState>());
+      });
     });
 
     group('cancel', () {
@@ -832,7 +1037,7 @@ void main() {
 
           harness.streamEnded();
           final folded = harness.drain();
-          expect(folded, hasLength(5));
+          expect(folded, hasLength(4));
           final completed = folded[0] as AgentCompactionCompleted;
           final outcome = completed.outcome as AgentCompactionSucceeded;
           expect(outcome.summary, 'Summary: user said hi');
@@ -853,8 +1058,23 @@ void main() {
             (checkpoint.blocks.single as TranscriptSummaryBlock).text,
             'Summary: user said hi',
           );
-          expect(folded[3], isA<AgentStepStarted>());
-          final step = folded[4] as CompletionRequested;
+          expect(
+            folded[3],
+            isA<AgentAtBreakpoint>()
+                .having((event) => event.entry, 'entry', isNull)
+                .having((event) => event.toolCalls, 'toolCalls', isEmpty),
+          );
+          expect(harness.logic.value, isA<AtBreakpointState>());
+          expect(harness.data.compaction, isNull);
+
+          harness.logic.input(
+            const ToolResultsSubmitted(entries: [], followUpMessages: []),
+          );
+          final stepped = harness.drain();
+          expect(stepped, hasLength(3));
+          expect(stepped[0], isA<AgentUpdated>());
+          expect(stepped[1], isA<AgentStepStarted>());
+          final step = stepped[2] as CompletionRequested;
           expect(step.completionId, 2);
           expect(step.request.messages, hasLength(2));
           expect(
@@ -862,7 +1082,6 @@ void main() {
             contains('Summary: user said hi'),
           );
           expect(harness.logic.value, isA<StreamingState>());
-          expect(harness.data.compaction, isNull);
         });
       });
 
@@ -902,6 +1121,7 @@ void main() {
                   ),
                 ),
               ],
+              followUpMessages: const [],
             ),
           );
 

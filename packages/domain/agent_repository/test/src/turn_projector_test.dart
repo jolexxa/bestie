@@ -1,13 +1,13 @@
 import 'package:agent_repository/src/turn/turn_projector.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
     show
+        AgentAtBreakpoint,
         AgentCancelled,
         AgentCompactionCompleted,
         AgentCompactionFailed,
         AgentCompactionStarted,
         AgentHandle,
         AgentKind,
-        AgentNeedsToolResults,
         AgentReasoningDelta,
         AgentStarted,
         AgentSummaryDelta,
@@ -247,7 +247,7 @@ void main() {
         ],
       );
       final projection = projector.apply(
-        AgentNeedsToolResults(
+        AgentAtBreakpoint(
           timestamp: DateTime.utc(2025),
           agent: _agent,
           entry: finalized,
@@ -255,7 +255,7 @@ void main() {
         ),
       );
 
-      expect(projection, isA<TurnNeedsTools>());
+      expect(projection, isA<TurnAtBreakpoint>());
       final entries = projector.turnEntries.where((e) => e.id == _entryId);
       expect(entries, hasLength(1));
       expect(entries.single.blocks, hasLength(2));
@@ -279,7 +279,7 @@ void main() {
       );
       final projector = _begun()
         ..apply(
-          AgentNeedsToolResults(
+          AgentAtBreakpoint(
             timestamp: DateTime.utc(2025),
             agent: _agent,
             entry: entry,

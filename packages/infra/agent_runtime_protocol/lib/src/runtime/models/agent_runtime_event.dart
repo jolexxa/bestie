@@ -123,8 +123,9 @@ final class AgentToolCallEmitted extends AgentDeltaEvent {
   final ToolCall toolCall;
 }
 
-final class AgentNeedsToolResults extends AgentRuntimeEvent {
-  const AgentNeedsToolResults({
+/// The agent is paused and waiting for tool results and follow-up messages.
+final class AgentAtBreakpoint extends AgentRuntimeEvent {
+  const AgentAtBreakpoint({
     required super.timestamp,
     required this.agent,
     required this.entry,
@@ -132,7 +133,7 @@ final class AgentNeedsToolResults extends AgentRuntimeEvent {
   });
 
   final AgentHandle agent;
-  final TranscriptEntry entry;
+  final TranscriptEntry? entry;
   final List<ToolCall> toolCalls;
 }
 

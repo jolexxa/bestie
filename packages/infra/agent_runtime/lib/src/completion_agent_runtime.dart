@@ -230,8 +230,9 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
   Future<SubmitToolResultsResult> submitToolResults(
     AgentHandle handle,
     List<ToolCallResponse> responses,
+    List<TranscriptEntry> followUpMessages,
   ) async {
-    final rejection = _submitRejection<WaitingForToolResultsState>(handle);
+    final rejection = _submitRejection<AtBreakpointState>(handle);
     if (rejection != null) {
       return SubmitToolResultsRejected(reason: rejection);
     }
@@ -260,8 +261,48 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
         ),
       );
     }
-    record.turn!.logic.input(ToolResultsSubmitted(entries: entries));
+    record.turn!.logic.input(
+      ToolResultsSubmitted(
+        entries: entries,
+        followUpMessages: followUpMessages,
+      ),
+    );
     return const SubmitToolResultsAccepted();
+  }
+
+  @override
+  Future<InterruptionResult> interrupt(AgentHandle handle) async {
+    if (_disposed) {
+      return const InterruptionRejected(
+        reason: AgentRuntimeRejectionReason.disposed,
+      );
+    }
+    final record = _records[handle];
+    if (record == null) {
+      return const InterruptionRejected(
+        reason: AgentRuntimeRejectionReason.unknownAgent,
+      );
+    }
+    if (!record.isRunning) {
+      return const InterruptionRejected(
+        reason: AgentRuntimeRejectionReason.agentNotRunning,
+      );
+    }
+    final turn = record.turn!;
+    final state = turn.logic.value;
+    if (state is AwaitingCompactionPromptState || state is SummarizingState) {
+      return const InterruptionRejected(
+        reason: AgentRuntimeRejectionReason.compacting,
+      );
+    }
+    // Only a streaming step has anything to cut; at a breakpoint the turn is
+    // already paused.
+    if (state is StreamingState) {
+      turn
+        ..abortStream()
+        ..logic.input(const InterruptRequested());
+    }
+    return const InterruptionAccepted();
   }
 
   @override

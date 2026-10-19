@@ -455,7 +455,7 @@ class AgentSession {
         case TurnToolCallEmitted(:final toolCall):
           _tools.start(toolCall, maxOutputChars: maxOutputChars);
           emitState();
-        case TurnNeedsTools(:final toolCalls):
+        case TurnAtBreakpoint(:final toolCalls):
           unawaited(_submitTools(phase, toolCalls));
         case TurnNeedsCompactionPrompt():
           unawaited(
@@ -490,7 +490,7 @@ class AgentSession {
       aborted: phase.turn.cancelled.future,
     );
     if (_disposed || !identical(_phase, phase)) return;
-    await phase.driver.agent.submitToolResults(results);
+    await phase.driver.agent.submitToolResults(results, const []);
   }
 
   /// Ends the turn. A cancelled one settles every still-pending tool call as

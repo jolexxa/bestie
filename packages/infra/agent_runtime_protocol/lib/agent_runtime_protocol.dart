@@ -35,7 +35,7 @@ export 'src/runtime/models/agent_runtime_event.dart'
         AgentEnded,
         AgentFailed,
         AgentNeedsCompactionPrompt,
-        AgentNeedsToolResults,
+        AgentAtBreakpoint,
         AgentPrefillProgress,
         AgentReasoningDelta,
         AgentRuntimeEvent,
@@ -65,6 +65,8 @@ export 'src/runtime/models/dispose_agent_result.dart'
     show DisposeAgentDisposed, DisposeAgentRejected, DisposeAgentResult;
 export 'src/runtime/models/dispose_runtime_result.dart'
     show DisposeRuntimeFailed, DisposeRuntimeResult, DisposeRuntimeSucceeded;
+export 'src/runtime/models/interruption_result.dart'
+    show InterruptionAccepted, InterruptionRejected, InterruptionResult;
 export 'src/runtime/models/run_result.dart'
     show RunAccepted, RunRejected, RunResult;
 export 'src/runtime/models/turn_goal.dart' show TurnGoal;

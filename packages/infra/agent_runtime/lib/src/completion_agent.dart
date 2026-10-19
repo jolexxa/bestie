@@ -12,12 +12,15 @@ abstract interface class AgentRuntimeHost {
   Future<SubmitToolResultsResult> submitToolResults(
     AgentHandle handle,
     List<ToolCallResponse> responses,
+    List<TranscriptEntry> followUpMessages,
   );
 
   Future<SubmitCompactionPromptResult> submitCompactionPrompt(
     AgentHandle handle,
     CompactionPromptContent content,
   );
+
+  Future<InterruptionResult> interrupt(AgentHandle handle);
 
   Future<CancelResult> cancel(AgentHandle handle);
 }
@@ -54,12 +57,16 @@ final class CompletionAgent implements Agent {
   @override
   Future<SubmitToolResultsResult> submitToolResults(
     List<ToolCallResponse> responses,
-  ) => _host.submitToolResults(handle, responses);
+    List<TranscriptEntry> followUpMessages,
+  ) => _host.submitToolResults(handle, responses, followUpMessages);
 
   @override
   Future<SubmitCompactionPromptResult> submitCompactionPrompt(
     CompactionPromptContent content,
   ) => _host.submitCompactionPrompt(handle, content);
+
+  @override
+  Future<InterruptionResult> interrupt() => _host.interrupt(handle);
 
   @override
   Future<CancelResult> cancel() => _host.cancel(handle);

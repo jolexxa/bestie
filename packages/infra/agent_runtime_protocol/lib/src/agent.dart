@@ -2,11 +2,13 @@ import 'package:agent_runtime_protocol/src/runtime/agent_config.dart';
 import 'package:agent_runtime_protocol/src/runtime/models/agent_handle.dart';
 import 'package:agent_runtime_protocol/src/runtime/models/agent_runtime_event.dart';
 import 'package:agent_runtime_protocol/src/runtime/models/cancel_result.dart';
+import 'package:agent_runtime_protocol/src/runtime/models/interruption_result.dart';
 import 'package:agent_runtime_protocol/src/runtime/models/run_result.dart';
 import 'package:agent_runtime_protocol/src/runtime/models/submit_compaction_prompt_result.dart';
 import 'package:agent_runtime_protocol/src/runtime/models/submit_tool_results_result.dart';
 import 'package:agent_runtime_protocol/src/runtime/models/turn_goal.dart';
 import 'package:agent_runtime_protocol/src/transcript/models/transcript.dart';
+import 'package:agent_runtime_protocol/src/transcript/models/transcript_entry.dart';
 import 'package:prompt_builder/prompt_builder.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
@@ -34,10 +36,16 @@ abstract interface class Agent {
     TurnGoal goal = TurnGoal.respond,
   });
 
-  /// Continues an in-flight turn that emitted [AgentNeedsToolResults].
+  /// Continues a turn paused at an [AgentAtBreakpoint]: [responses] answer
+  /// the breakpoint's tool calls, and [followUpMessages] are user-role entries
+  /// the model reads before its next step.
   Future<SubmitToolResultsResult> submitToolResults(
     List<ToolCallResponse> responses,
+    List<TranscriptEntry> followUpMessages,
   );
+
+  /// Cuts the step being streamed short and pauses at a breakpoint.
+  Future<InterruptionResult> interrupt();
 
   /// Continues an in-flight compaction that emitted
   /// [AgentNeedsCompactionPrompt], supplying the summarizer's prompt content.

@@ -14,6 +14,11 @@ void main() {
     expect(agent.kind, AgentKind.primary);
 
     expect(await agent.run(_transcript), isA<RunAccepted>());
+    expect(await agent.interrupt(), isA<InterruptionAccepted>());
+    expect(
+      await agent.submitToolResults(const [], const []),
+      isA<SubmitToolResultsAccepted>(),
+    );
     expect(await agent.cancel(), isA<CancelAccepted>());
     expect(await runtime.disposeAgent(agent), isA<DisposeAgentDisposed>());
     expect(await runtime.dispose(), isA<DisposeRuntimeSucceeded>());
@@ -167,6 +172,7 @@ final class _FakeAgent implements Agent {
   @override
   Future<SubmitToolResultsResult> submitToolResults(
     List<ToolCallResponse> responses,
+    List<TranscriptEntry> followUpMessages,
   ) async {
     return const SubmitToolResultsAccepted();
   }
@@ -177,6 +183,9 @@ final class _FakeAgent implements Agent {
   ) async {
     return const SubmitCompactionPromptAccepted();
   }
+
+  @override
+  Future<InterruptionResult> interrupt() async => const InterruptionAccepted();
 
   @override
   Future<CancelResult> cancel() async => const CancelAccepted();

@@ -1,6 +1,7 @@
 import 'package:agent_repository/src/agent/agent_session.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
     show
+        AgentAtBreakpoint,
         AgentCancelled,
         AgentCompactionCompleted,
         AgentCompactionFailed,
@@ -11,7 +12,6 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
         AgentFailed,
         AgentHandle,
         AgentNeedsCompactionPrompt,
-        AgentNeedsToolResults,
         AgentPrefillProgress,
         AgentReasoningDelta,
         AgentRunFailureReason,
@@ -52,19 +52,17 @@ final class TurnProgressed extends TurnProjection {
   const TurnProgressed();
 }
 
-/// A tool call surfaced from the model's stream. The repository starts
-/// executing it eagerly; the later [TurnNeedsTools] barrier joins the results.
+/// A tool call surfaced from the model's stream.
 @model
 final class TurnToolCallEmitted extends TurnProjection {
   const TurnToolCallEmitted(this.toolCall);
   final ToolCall toolCall;
 }
 
-/// The agent finished generating and paused for tool results. The repository
-/// joins the already-running tools and submits them back through [agent].
+/// The agent paused for tool results and follow-up messages.
 @model
-final class TurnNeedsTools extends TurnProjection {
-  const TurnNeedsTools(this.agent, this.toolCalls);
+final class TurnAtBreakpoint extends TurnProjection {
+  const TurnAtBreakpoint(this.agent, this.toolCalls);
   final AgentHandle agent;
   final List<ToolCall> toolCalls;
 }
@@ -231,9 +229,9 @@ final class TurnProjector {
         return const TurnProgressed();
       case AgentCompactionCompleted(:final outcome):
         return _onCompaction(outcome);
-      case AgentNeedsToolResults(:final agent, :final entry, :final toolCalls):
-        _upsertEntry(entry);
-        return TurnNeedsTools(agent, toolCalls);
+      case AgentAtBreakpoint(:final agent, :final entry, :final toolCalls):
+        if (entry != null) _upsertEntry(entry);
+        return TurnAtBreakpoint(agent, toolCalls);
       case AgentNeedsCompactionPrompt(:final agent):
         return TurnNeedsCompactionPrompt(agent);
       case AgentToolResponseApplied(

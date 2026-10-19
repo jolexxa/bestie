@@ -16,7 +16,7 @@ final class AgentTurnLogic extends LogicBlock<AgentTurnState> {
     set(data);
     set(PreparingStepState());
     set(StreamingState());
-    set(WaitingForToolResultsState());
+    set(AtBreakpointState());
     set(AwaitingCompactionPromptState());
     set(SummarizingState());
     set(CompletedState());
@@ -70,10 +70,18 @@ sealed class ActiveState extends AgentTurnState {
     return to<FailedState>();
   }
 
-  /// The single gate every step passes through: fold first when the last
-  /// completion reported the context is full, else stream the next step.
+  /// Compaction gate.
   Transition startStep() {
     if (data.needsCompaction) return to<AwaitingCompactionPromptState>();
+    if (data.appendPendingFollowUps()) {
+      output(
+        AgentUpdated(
+          timestamp: stamp,
+          agent: data.handle,
+          transcript: data.transcript,
+        ),
+      );
+    }
     final frame = StepFrame(entryId: TranscriptEntryId.v7());
     data.step = frame;
     output(
@@ -84,6 +92,22 @@ sealed class ActiveState extends AgentTurnState {
       ),
     );
     return to<StreamingState>();
+  }
+
+  /// Pauses for tool results and follow-up messages.
+  Transition breakpoint({
+    required TranscriptEntry? entry,
+    required List<ToolCall> toolCalls,
+  }) {
+    output(
+      AgentAtBreakpoint(
+        timestamp: stamp,
+        agent: data.handle,
+        entry: entry,
+        toolCalls: toolCalls,
+      ),
+    );
+    return to<AtBreakpointState>();
   }
 
   Transition complete() {
@@ -196,9 +220,22 @@ final class PreparingStepState extends ActiveState {
 final class StreamingState extends ReceivingState {
   StreamingState() {
     onEnter(() => requestCompletion(stepRequest()));
+    on<InterruptRequested>((_) => _interrupt());
   }
 
   StepFrame get step => data.step!;
+
+  /// Ends the step with what has streamed so far.
+  Transition _interrupt() {
+    final frame = step;
+    TranscriptEntry? entry;
+    if (frame.hasContent) {
+      entry = frame.toEntry();
+      data.append([entry]);
+    }
+    data.step = null;
+    return breakpoint(entry: entry, toolCalls: frame.toolCalls);
+  }
 
   @override
   Transition onEvent(CompletionEvent event) => switch (event) {
@@ -309,15 +346,7 @@ final class StreamingState extends ReceivingState {
       ..append([entry])
       ..step = null;
     if (frame.toolCalls.isNotEmpty) {
-      output(
-        AgentNeedsToolResults(
-          timestamp: stamp,
-          agent: data.handle,
-          entry: entry,
-          toolCalls: frame.toolCalls,
-        ),
-      );
-      return to<WaitingForToolResultsState>();
+      return breakpoint(entry: entry, toolCalls: frame.toolCalls);
     }
     data.report = frame.report;
     return complete();
@@ -328,10 +357,13 @@ final class StreamingState extends ReceivingState {
       fail(AgentRunFailureReason.loopFailed, error.toString());
 }
 
-final class WaitingForToolResultsState extends ActiveState {
-  WaitingForToolResultsState() {
+/// Paused for tool results and follow-up messages.
+final class AtBreakpointState extends ActiveState {
+  AtBreakpointState() {
     on<ToolResultsSubmitted>((input) {
-      data.append(input.entries);
+      data
+        ..append(input.entries)
+        ..pendingFollowUps.addAll(input.followUpMessages);
       output(
         AgentUpdated(
           timestamp: stamp,
@@ -487,7 +519,7 @@ final class SummarizingState extends ReceivingState {
       ),
     );
     return switch (data.goal) {
-      TurnGoal.respond => startStep(),
+      TurnGoal.respond => breakpoint(entry: null, toolCalls: const []),
       TurnGoal.compact => complete(),
     };
   }

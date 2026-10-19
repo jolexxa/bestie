@@ -4,6 +4,7 @@
 /// carried by the result type, this only names the cause.
 enum AgentRuntimeRejectionReason {
   busy,
+  compacting,
   disposed,
   invalidConfig,
   invalidRuntimeOptions,

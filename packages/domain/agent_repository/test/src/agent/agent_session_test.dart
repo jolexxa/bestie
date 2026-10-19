@@ -39,7 +39,7 @@ void main() {
       return const RunAccepted();
     });
     when(
-      () => agent.submitToolResults(any()),
+      () => agent.submitToolResults(any(), any()),
     ).thenAnswer((_) async => const SubmitToolResultsAccepted());
     when(
       () => agent.submitCompactionPrompt(any()),
@@ -922,7 +922,7 @@ void main() {
 
       // Generation ends: the barrier joins the started tools and submits.
       events.add(
-        AgentNeedsToolResults(
+        AgentAtBreakpoint(
           timestamp: DateTime.utc(2025),
           agent: agentHandle,
           entry: TranscriptEntry(
@@ -944,7 +944,7 @@ void main() {
       );
       await pump();
 
-      verify(() => agent.submitToolResults([result])).called(1);
+      verify(() => agent.submitToolResults([result], const [])).called(1);
 
       final inProgress = session.state as TurnInProgress;
       final activity = inProgress.timelineItems

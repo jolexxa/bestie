@@ -54,7 +54,7 @@ void main() {
           blockId: blockId,
           toolCall: call,
         ),
-        AgentNeedsToolResults(
+        AgentAtBreakpoint(
           timestamp: at,
           agent: handle,
           entry: TranscriptEntry(
@@ -133,6 +133,8 @@ void main() {
       const reason = AgentRuntimeRejectionReason.busy;
       expect(const StartSubagentRejected(reason: reason).reason, reason);
       expect(const CancelRejected(reason: reason).message, isNull);
+      expect(const InterruptionRejected(reason: reason).reason, reason);
+      expect(const InterruptionRejected(reason: reason).message, isNull);
       expect(const SubmitToolResultsRejected(reason: reason).reason, reason);
       expect(const RunRejected(reason: reason, message: 'm').message, 'm');
       expect(const DisposeAgentRejected(reason: reason).reason, reason);
