@@ -1,4 +1,3 @@
-import 'package:bestie_ui/bestie_ui.dart' show TruncateFormatting;
 import 'package:characters/characters.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:dart_mappable/dart_mappable.dart';
@@ -38,7 +37,7 @@ List<LabelSpan> interpolateLabel(String template, Map<String, Object?> args) {
         LabelSpan(template.substring(cursor, match.start), SpanRole.literal),
       );
     }
-    final value = _resolve(args[match.group(1)], match.group(2));
+    final value = resolveLabelArgument(args[match.group(1)], match.group(2));
     if (value.isNotEmpty) spans.add(LabelSpan(value, SpanRole.value));
     cursor = match.end;
   }
@@ -47,16 +46,6 @@ List<LabelSpan> interpolateLabel(String template, Map<String, Object?> args) {
   }
   return _trimEnds(spans);
 }
-
-/// A line break and whatever whitespace is padding it.
-final _lineBreak = RegExp(r'\s*[\r\n]+\s*');
-
-/// Flattens an argument to one line.
-///
-/// A stub row is an index entry, and a heredoc or a multi-line script arrives
-/// here carrying its own breaks and indentation — laid out verbatim, one call
-/// pushes the rest of the conversation off the screen.
-String _oneLine(String value) => value.replaceAll(_lineBreak, ' ').trim();
 
 /// Marks a label the row was too narrow to finish.
 const String labelEllipsis = '…';
@@ -97,27 +86,6 @@ String _cut(String text, int columns) {
     used += width;
   }
   return '$head$labelEllipsis';
-}
-
-String _resolve(Object? raw, String? modifier) {
-  if (raw == null) return '';
-  final value = _oneLine('$raw');
-  switch (modifier) {
-    case 'basename':
-      final parts = value.split(RegExp(r'[/\\]')).where((s) => s.isNotEmpty);
-      return parts.isEmpty ? value : parts.last;
-    case 'host':
-      final host = Uri.tryParse(value)?.host ?? '';
-      return host.isEmpty ? value : host;
-    case 'quoted':
-      return '"$value"';
-    case 'truncate':
-      return value.truncate();
-    case 'lower':
-      return value.toLowerCase();
-    default:
-      return value;
-  }
 }
 
 /// The label spans a tool-call row renders.

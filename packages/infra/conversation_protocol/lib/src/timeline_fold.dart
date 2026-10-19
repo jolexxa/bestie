@@ -10,6 +10,7 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
 import 'package:conversation_protocol/src/conversation_entry.dart';
 import 'package:conversation_protocol/src/job_report.dart';
 import 'package:conversation_protocol/src/model_snapshot.dart';
+import 'package:conversation_protocol/src/running_jobs.dart';
 import 'package:conversation_protocol/src/timeline_item.dart';
 import 'package:conversation_protocol/src/turn_openers.dart';
 import 'package:tool_protocol/tool_protocol.dart' show ToolCallResponse;
@@ -31,11 +32,7 @@ List<TimelineItem> foldTimeline(
   bool live = false,
   bool tailOpen = true,
 }) {
-  final reports = <String, DeliveredJobReport>{
-    for (final entry in entries)
-      if (entry is JobReportEntry)
-        for (final report in entry.reports) report.callId: report,
-  };
+  final reports = entries.reportsByCall;
   final openers = entries.turnOpeningMessageIds;
   final items = <TimelineItem>[];
   _Turn? open;

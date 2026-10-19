@@ -60,6 +60,17 @@ void main() {
       expect(backgrounded.labelArguments, {'command': 'sleep 30'});
     });
 
+    test('reads its label as plain text', () {
+      expect(
+        stamped(definition: definition).labelText,
+        'Continuing in background: sleep 30',
+      );
+    });
+
+    test('reads its tool name as the label without a template', () {
+      expect(stamped().labelText, 'bash');
+    });
+
     test('leaves the label empty for a tool that declares none', () {
       final backgrounded = stamped(
         definition: const ToolDefinition(

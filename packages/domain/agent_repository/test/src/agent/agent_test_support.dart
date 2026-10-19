@@ -31,7 +31,9 @@ final class FixedCompactionPromptContentBuilder
   final CompactionPromptContent content;
 
   @override
-  CompactionPromptContent build() => content;
+  CompactionPromptContent build({
+    required List<JobRunningInBackground> runningJobs,
+  }) => content;
 }
 
 /// Shared compaction prompt content for session/repository tests.
@@ -42,6 +44,9 @@ const testCompactionPromptContent = CompactionPromptContent(
 );
 
 class MockAgent extends Mock implements Agent {}
+
+class MockCompactionPromptContentBuilder extends Mock
+    implements CompactionPromptContentBuilder {}
 
 class MockPendingToolCalls extends Mock implements PendingToolCalls {}
 
@@ -85,6 +90,7 @@ void registerFallbacks() {
   );
   registerFallbackValue(fallbackData());
   registerFallbackValue(testCompactionPromptContent);
+  registerFallbackValue(const <JobRunningInBackground>[]);
 }
 
 // ── Transcript builders ───────────────────────────────────

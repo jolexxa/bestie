@@ -1170,6 +1170,87 @@ void main() {
       expect(submitted, same(testCompactionPromptContent));
     });
 
+    test('tells the compaction prompt which jobs are still out', () async {
+      // Jobs already filed in the journal, this turn's own, and never one
+      // whose report has landed.
+      const filed = JobRunningInBackground(
+        conversationId: 'conversation',
+        agentId: 'agent',
+        callId: 'filed',
+        toolName: 'bash',
+      );
+      const reported = JobRunningInBackground(
+        conversationId: 'conversation',
+        agentId: 'agent',
+        callId: 'reported',
+        toolName: 'bash',
+      );
+      const fresh = JobRunningInBackground(
+        conversationId: 'conversation',
+        agentId: 'agent',
+        callId: 'fresh',
+        toolName: 'bash',
+      );
+      final history = journal()
+        ..append(
+          JobRunningInBackgroundEntry(
+            id: 'bg-filed',
+            timestamp: DateTime.utc(2025),
+            job: filed,
+          ),
+        )
+        ..append(
+          JobRunningInBackgroundEntry(
+            id: 'bg-reported',
+            timestamp: DateTime.utc(2025),
+            job: reported,
+          ),
+        )
+        ..append(
+          JobReportEntry(
+            id: 'reports',
+            timestamp: DateTime.utc(2025),
+            responseId: 2,
+            reports: [deliveredReport('reported')],
+          ),
+        );
+      final promptBuilder = MockCompactionPromptContentBuilder();
+      when(
+        () => promptBuilder.build(runningJobs: any(named: 'runningJobs')),
+      ).thenReturn(testCompactionPromptContent);
+      final session = detached(history: history)
+        ..attach(
+          agent,
+          options: const TurnOptions.baseline('baseline prompt'),
+          toolDefinitions: toolDefinitions,
+          compactionPromptContentBuilder: promptBuilder,
+        );
+      addTearDown(session.dispose);
+      await begin(session);
+      events.add(started(transcript: handedToRun));
+      await pump();
+      session.noteRunningInBackground(fresh);
+      events.add(
+        AgentNeedsCompactionPrompt(
+          timestamp: DateTime.utc(2025),
+          agent: agentHandle,
+        ),
+      );
+      await pump();
+
+      final asked =
+          verify(
+                () => promptBuilder.build(
+                  runningJobs: captureAny(named: 'runningJobs'),
+                ),
+              ).captured.single
+              as List<JobRunningInBackground>;
+      expect(asked, [filed, fresh]);
+      verify(
+        () => agent.submitCompactionPrompt(testCompactionPromptContent),
+      ).called(1);
+    });
+
     test('starts a streamed tool eagerly, then joins and submits', () async {
       const result = ToolCallSucceeded(
         callId: 'tc1',

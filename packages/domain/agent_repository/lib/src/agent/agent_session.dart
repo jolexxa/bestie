@@ -509,7 +509,12 @@ class AgentSession {
         case TurnNeedsCompactionPrompt():
           unawaited(
             phase.driver.agent.submitCompactionPrompt(
-              phase.driver.compactionPromptContentBuilder.build(),
+              phase.driver.compactionPromptContentBuilder.build(
+                runningJobs: [
+                  ..._journal.entries.runningJobs,
+                  ...phase.turn.jobs,
+                ],
+              ),
             ),
           );
         case CompactionCommitted(:final summary, :final tokensBefore):

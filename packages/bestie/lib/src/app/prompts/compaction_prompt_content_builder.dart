@@ -1,5 +1,6 @@
 import 'package:intentions/intentions.dart';
 import 'package:prompt_builder/prompt_builder.dart';
+import 'package:tool_protocol/tool_protocol.dart';
 
 const _instruction =
     'You are a context summarization assistant. Read the conversation between '
@@ -10,11 +11,19 @@ const _instruction =
 /// The opening the summarizer is asked to begin its reply with.
 const _prefill = '## Goal\n';
 
-const _format =
+const _formatIntro =
     'The messages above represent a conversation to compress. Reduce it to the '
     'essential information another assistant needs to continue the work. '
     'Stop when the Critical Context section is complete.\n'
-    '\n'
+    '\n';
+
+const _runningJobsIntro =
+    '## Background jobs\n'
+    'These are still running. Carry each one into Critical Context by call '
+    'id and note the reason it was started so that the next assistant can '
+    'recognize the result when it lands.\n';
+
+const _formatSpec =
     'Use this format:\n'
     '## Goal\n'
     '[what the user is trying to accomplish]\n'
@@ -38,9 +47,20 @@ final class BestieCompactionPromptContentBuilder
   const BestieCompactionPromptContentBuilder();
 
   @override
-  CompactionPromptContent build() => const CompactionPromptContent(
+  CompactionPromptContent build({
+    required List<JobRunningInBackground> runningJobs,
+  }) => CompactionPromptContent(
     instruction: _instruction,
     prefill: _prefill,
-    format: _format,
+    format: '$_formatIntro${_runningJobsSection(runningJobs)}$_formatSpec',
   );
+
+  String _runningJobsSection(List<JobRunningInBackground> jobs) {
+    if (jobs.isEmpty) return '';
+    final lines = [
+      for (final job in jobs)
+        '- ${job.callId} — ${job.toolName}: ${job.labelText}\n',
+    ];
+    return '$_runningJobsIntro${lines.join()}\n';
+  }
 }

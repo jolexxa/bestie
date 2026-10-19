@@ -55,4 +55,9 @@ final class JobRunningInBackground with JobRunningInBackgroundMappable {
 
   /// Only the arguments [labelTemplate] substitutes.
   final Map<String, Object?> labelArguments;
+
+  /// The job's label as plain text; the tool's name without a template.
+  String get labelText => labelTemplate.isEmpty
+      ? toolName
+      : renderLabel(labelTemplate, labelArguments);
 }

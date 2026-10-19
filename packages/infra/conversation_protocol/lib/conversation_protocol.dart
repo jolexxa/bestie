@@ -33,6 +33,7 @@ export 'src/conversation_state.dart';
 export 'src/conversation_summary.dart';
 export 'src/job_report.dart';
 export 'src/model_snapshot.dart';
+export 'src/running_jobs.dart';
 export 'src/subagent_summary.dart';
 export 'src/timeline_fold.dart';
 export 'src/timeline_item.dart';

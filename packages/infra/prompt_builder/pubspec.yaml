@@ -9,6 +9,8 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
+  tool_protocol:
+    path: ../tool_protocol
 
 dev_dependencies:
   test: ^1.26.3
