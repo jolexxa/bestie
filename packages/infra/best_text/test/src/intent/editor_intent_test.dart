@@ -24,6 +24,12 @@ void main() {
   test('mouse intents compare by cell and granularity', () {
     expect(const PlaceCursor(cell), const PlaceCursor(cell));
     expect(const PlaceCursor(cell).hashCode, const PlaceCursor(cell).hashCode);
+    expect(const MoveHeadTo(cell), const MoveHeadTo(cell));
+    expect(const MoveHeadTo(cell).hashCode, const MoveHeadTo(cell).hashCode);
+    expect(
+      const MoveHeadTo(cell),
+      isNot(const MoveHeadTo(EditorCell(row: 1, column: 3))),
+    );
     expect(
       const SelectAt(cell, Granularity.word),
       const SelectAt(cell, Granularity.word),

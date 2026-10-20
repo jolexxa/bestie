@@ -1,0 +1,11 @@
+# Shift+click moves the head to the click and keeps the anchor; a drag
+# after a double click grows the selection by whole words.
+open fixtures/prose.md --lines 20
+key ctrl+home
+mouse 10 0 shift+click
+expect "sel 0..10"
+mouse 2 0 click
+mouse 2 0 press
+mouse 20 0 drag
+mouse 20 0 release
+expect "sel 0..21"

@@ -7,7 +7,8 @@
 //
 // Steps: open <path> [--indent] [--resolve] [--lines N], type <text>,
 // paste <text>, key <name>,
-// mouse <col> <row> <click [n] | press | drag | release>,
+// mouse <col> <row> <click [n] | press | drag | release> with optional
+// shift+, alt+ or ctrl+ prefixes on the action,
 // wheel <col> <row> <up | down>, wait <text>, sleep <ms>, expect <text>,
 // expect-not <text>, screen, script <file>.
 import 'dart:io';
@@ -198,19 +199,27 @@ final class _Driver {
   void _mouse(_Steps steps) {
     final col = int.parse(steps.next());
     final row = int.parse(steps.next());
-    switch (steps.next()) {
+    final parts = steps.next().split('+');
+    final held = parts.sublist(0, parts.length - 1).toSet();
+    final modifiers =
+        (held.contains('shift') ? 4 : 0) +
+        (held.contains('alt') ? 8 : 0) +
+        (held.contains('ctrl') ? 16 : 0);
+    switch (parts.last) {
       case 'click':
         final count = int.tryParse(steps.peek() ?? '') ?? 1;
         if (count > 1) steps.next();
         for (var click = 0; click < count; click++) {
-          _term.writeString('${_sgr(0, col, row)}M${_sgr(0, col, row)}m');
+          _term.writeString(
+            '${_sgr(modifiers, col, row)}M${_sgr(modifiers, col, row)}m',
+          );
         }
       case 'press':
-        _term.writeString('${_sgr(0, col, row)}M');
+        _term.writeString('${_sgr(modifiers, col, row)}M');
       case 'drag':
-        _term.writeString('${_sgr(32, col, row)}M');
+        _term.writeString('${_sgr(32 + modifiers, col, row)}M');
       case 'release':
-        _term.writeString('${_sgr(0, col, row)}m');
+        _term.writeString('${_sgr(modifiers, col, row)}m');
       case final other:
         throw _StepFailed('unknown mouse action "$other"');
     }

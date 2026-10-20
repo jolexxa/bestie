@@ -325,8 +325,10 @@ final class RenderEditor extends RenderObject
 
   void _handleGesture(GestureUpdate update) {
     switch (update) {
-      case GestureBegan(:final anchor):
-        onClick(Press(_cellAt(anchor), at: _clock.now()));
+      case GestureBegan(:final anchor, :final modifiers):
+        onClick(
+          Press(_cellAt(anchor), at: _clock.now(), shift: modifiers.shift),
+        );
       case GestureDragged(:final position):
         onClick(Drag(_cellAt(position)));
       case GestureEnded():

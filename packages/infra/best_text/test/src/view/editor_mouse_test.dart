@@ -2,6 +2,16 @@ import 'package:best_text/best_text.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:test/test.dart';
 
+Future<void> _drag(NoctermTester tester, int x, int y) => tester.sendMouseEvent(
+  MouseEvent(
+    button: MouseButton.left,
+    x: x,
+    y: y,
+    pressed: true,
+    isMotion: true,
+  ),
+);
+
 void main() {
   group('Editor Mouse Interaction', () {
     group('click to position cursor', () {
@@ -640,6 +650,99 @@ void main() {
             expect(offset2, greaterThan(offset1));
           },
         );
+      });
+    });
+
+    group('shift+click', () {
+      test('extends the selection from the anchor to the click', () async {
+        await testNocterm('shift click', (tester) async {
+          final controller = EditorController(text: 'Hello World')
+            ..selection = Selection.cursor(2);
+          await tester.pumpComponent(
+            Container(
+              width: 30,
+              height: 1,
+              child: Editor(controller: controller, focused: true),
+            ),
+          );
+          await tester.sendMouseEvent(
+            const MouseEvent(
+              button: MouseButton.left,
+              x: 8,
+              y: 0,
+              pressed: true,
+              modifiers: ModifierKeys(shift: true),
+            ),
+          );
+          await tester.release(8, 0);
+          expect(
+            controller.selection.main,
+            const SelectionRange(anchor: 2, head: 8),
+          );
+          await tester.sendMouseEvent(
+            const MouseEvent(
+              button: MouseButton.left,
+              x: 0,
+              y: 0,
+              pressed: true,
+              modifiers: ModifierKeys(shift: true),
+            ),
+          );
+          await tester.release(0, 0);
+          expect(
+            controller.selection.main,
+            const SelectionRange(anchor: 2, head: 0),
+          );
+          await tester.sendMouseEvent(
+            const MouseEvent(
+              button: MouseButton.left,
+              x: 4,
+              y: 0,
+              pressed: true,
+              modifiers: ModifierKeys(shift: true),
+            ),
+          );
+          await _drag(tester, 6, 0);
+          await tester.release(6, 0);
+          expect(
+            controller.selection.main,
+            const SelectionRange(anchor: 2, head: 6),
+          );
+        });
+      });
+    });
+
+    group('drag after a double click', () {
+      test('grows the selection by whole words either way', () async {
+        await testNocterm('word drag', (tester) async {
+          final controller = EditorController(text: 'one two three four');
+          await tester.pumpComponent(
+            Container(
+              width: 30,
+              height: 1,
+              child: Editor(controller: controller, focused: true),
+            ),
+          );
+          await tester.press(5, 0);
+          await tester.release(5, 0);
+          await tester.press(5, 0);
+          expect(
+            controller.selection.main,
+            const SelectionRange(anchor: 4, head: 7),
+          );
+          await _drag(tester, 10, 0);
+          expect(
+            controller.selection.main,
+            const SelectionRange(anchor: 4, head: 13),
+          );
+          await _drag(tester, 1, 0);
+          expect(
+            controller.selection.main,
+            const SelectionRange(anchor: 7, head: 0),
+          );
+          await tester.release(1, 0);
+          expect(controller.selection.main.start, 0);
+        });
       });
     });
   });

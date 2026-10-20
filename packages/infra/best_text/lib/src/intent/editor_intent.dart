@@ -234,6 +234,21 @@ final class PlaceCursor extends EditorIntent {
   int get hashCode => cell.hashCode;
 }
 
+/// Move the head to [cell] and leave the anchor where it is.
+final class MoveHeadTo extends EditorIntent {
+  /// Extend the selection to [cell].
+  const MoveHeadTo(this.cell);
+
+  /// Where the click landed.
+  final EditorCell cell;
+
+  @override
+  bool operator ==(Object other) => other is MoveHeadTo && other.cell == cell;
+
+  @override
+  int get hashCode => cell.hashCode;
+}
+
 /// Select the word or paragraph at [cell].
 final class SelectAt extends EditorIntent {
   /// Select a [granularity]-sized unit at [cell].

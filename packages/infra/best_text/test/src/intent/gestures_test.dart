@@ -86,15 +86,17 @@ void main() {
       expect(elsewhere.intent, const PlaceCursor(other));
     });
 
-    test('shift-press extends to the cell by grapheme', () {
+    test('shift-press moves the head to the cell and then drags', () {
       var state = feed(ClickState.initial, Press(cell, at: start)).state;
       state = feed(state, const Release()).state;
       final shifted = feed(state, Press(other, at: start, shift: true));
-      expect(
-        shifted.intent,
-        const ExtendSelectionTo(other, Granularity.grapheme),
-      );
+      expect(shifted.intent, const MoveHeadTo(other));
       expect(shifted.state, isA<Dragging>());
+      final dragged = feed(shifted.state, const Drag(cell));
+      expect(
+        dragged.intent,
+        const ExtendSelectionTo(cell, Granularity.grapheme),
+      );
     });
 
     test('a press while dragging starts a fresh click', () {

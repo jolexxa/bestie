@@ -74,7 +74,7 @@ sealed class ClickState {
   ClickTransition on(ClickEvent event, {required Duration interval});
 
   /// The transition every state shares for a press: count it and select
-  /// accordingly, or extend to it when Shift is held.
+  /// accordingly, or move the head to it when Shift is held.
   ClickTransition _press(Press press, int count) {
     if (press.shift) {
       return ClickTransition(
@@ -84,7 +84,7 @@ sealed class ClickState {
           count: 1,
           at: press.at,
         ),
-        ExtendSelectionTo(press.cell, Granularity.grapheme),
+        MoveHeadTo(press.cell),
       );
     }
     final granularity = switch (count) {

@@ -538,6 +538,9 @@ class _EditorState extends State<Editor> {
       case PlaceCursor(:final cell):
         _move(_ops.moveTo(_document, _offsetAt(cell), extend: false));
         _dragAnchor = _document.selection.main;
+      case MoveHeadTo(:final cell):
+        _move(_ops.moveTo(_document, _offsetAt(cell), extend: true));
+        _dragAnchor = SelectionRange.cursor(_document.selection.main.anchor);
       case SelectAt(:final cell, :final granularity):
         final unit = _unitAt(cell, granularity);
         _move(_ops.moveTo(_document, unit.anchor, extend: false));
