@@ -22,6 +22,7 @@ export 'src/decorations/resolver.dart';
 export 'src/decorations/scope_map.dart';
 export 'src/decorations/token_state.dart';
 export 'src/decorations/tokenizer.dart';
+export 'src/display/chip_map.dart';
 export 'src/view/editor.dart';
 export 'src/view/editor_controller.dart';
 export 'src/view/editor_decoration.dart';

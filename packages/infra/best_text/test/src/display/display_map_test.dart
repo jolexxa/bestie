@@ -81,22 +81,23 @@ void main() {
     test('rewraps only the touched paragraphs through a change set', () {
       final map = mapOf('one\ntwo\nthree');
       final changes = ChangeSet.of(const [Change.insert(4, 'T')], 13);
-      map.update(changes.apply(map.text), changes);
+      map.update(changes.apply(map.text), changes: changes);
       expect(rows(map), ['one', 'Ttwo', 'three']);
       final split = ChangeSet.of(const [Change.insert(2, '\n')], 14);
-      map.update(split.apply(map.text), split);
+      map.update(split.apply(map.text), changes: split);
       expect(rows(map), ['on', 'e', 'Ttwo', 'three']);
       final join = ChangeSet.of(const [Change.delete(from: 4, to: 9)], 15);
-      map.update(join.apply(map.text), join);
+      map.update(join.apply(map.text), changes: join);
       expect(rows(map), ['on', 'e', 'three']);
-      map.update(map.text, join);
+      map.update(map.text, changes: join);
       expect(rows(map), ['on', 'e', 'three']);
     });
 
     test(
       'falls back to a full rewrap for a change set of the wrong length',
       () {
-        final map = mapOf('one')..update('one two', ChangeSet.empty(1));
+        final map = mapOf('one')
+          ..update('one two', changes: ChangeSet.empty(1));
         expect(rows(map), ['one ', 'two']);
       },
     );
@@ -109,7 +110,7 @@ void main() {
         for (var step = 0; step < 5; step++) {
           final changes = edits.changeSet(text.length);
           text = changes.apply(text);
-          map.update(text, changes);
+          map.update(text, changes: changes);
           final fresh = mapOf(text, width: map.width);
           expect(rows(map), rows(fresh), reason: '"$text" ${map.width}');
           for (var offset = 0; offset <= text.length; offset++) {

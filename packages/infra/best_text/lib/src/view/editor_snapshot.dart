@@ -1,5 +1,6 @@
 import 'package:best_text/src/core/selection.dart';
 import 'package:best_text/src/decorations/decoration.dart';
+import 'package:best_text/src/display/chip_map.dart';
 import 'package:best_text/src/view/editor_decoration.dart';
 import 'package:best_text/src/view/editor_theme.dart';
 import 'package:meta/meta.dart';
@@ -20,6 +21,7 @@ final class EditorSnapshot {
     required this.onSelectionColor,
     this.decorations = noDecorations,
     this.theme = EditorTheme.plain,
+    this.chips = ChipMap.none,
     this.maxLines,
     this.placeholder,
     this.style,
@@ -73,6 +75,9 @@ final class EditorSnapshot {
   /// What each decoration is painted with.
   final EditorTheme theme;
 
+  /// The spans drawn as pills of their own width.
+  final ChipMap chips;
+
   /// The character drawn in place of each code unit, or null to show the
   /// text itself.
   final String? obscuringCharacter;
@@ -88,6 +93,7 @@ final class EditorSnapshot {
   /// just a repaint.
   bool needsLayoutAfter(EditorSnapshot other) =>
       displayText != other.displayText ||
+      chips != other.chips ||
       multiline != other.multiline ||
       maxLines != other.maxLines ||
       placeholder != other.placeholder;

@@ -79,10 +79,14 @@ void main() {
           final controller = EditorController(text: '@real @fake');
           await tester.pumpComponent(editor(controller));
           await _settle(tester);
+          expect(
+            tester.terminalState.getTextAt(0, 0, length: 12),
+            ' real  @fake',
+          );
           expect(_backgroundAt(tester, 0), Colors.blue);
-          expect(_backgroundAt(tester, 4), Colors.blue);
-          expect(_backgroundAt(tester, 5), isNot(Colors.blue));
+          expect(_backgroundAt(tester, 5), Colors.blue);
           expect(_backgroundAt(tester, 6), isNot(Colors.blue));
+          expect(_backgroundAt(tester, 7), isNot(Colors.blue));
         });
       },
     );

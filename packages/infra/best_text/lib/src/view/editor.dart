@@ -20,6 +20,7 @@ import 'package:best_text/src/decorations/regions.dart';
 import 'package:best_text/src/decorations/resolver.dart';
 import 'package:best_text/src/decorations/token_state.dart';
 import 'package:best_text/src/decorations/tokenizer.dart';
+import 'package:best_text/src/display/chip_map.dart';
 import 'package:best_text/src/display/line_motion.dart';
 import 'package:best_text/src/intent/editor_intent.dart';
 import 'package:best_text/src/intent/editor_keymap.dart';
@@ -701,6 +702,7 @@ class _EditorState extends State<Editor> {
             : null,
         decorations: _decorations,
         theme: component.theme,
+        chips: ChipMap.fromTokens(_tokenSource, UnicodeWidth.graphemeWidth),
       ),
       changes: changes,
       scroll: _scroll,

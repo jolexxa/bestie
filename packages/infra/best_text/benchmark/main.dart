@@ -90,7 +90,18 @@ void _retype(DisplayMap map, int offset) {
     [Change(from: offset, to: offset + 1, insert: 'x')],
     map.text.length,
   );
-  map.update(changes.apply(map.text), changes);
+  map.update(
+    changes.apply(map.text),
+    changes: changes,
+    chips: ChipMap([
+      for (final override in map.chips.overrides)
+        WidthOverride(
+          span: override.span.map(changes),
+          label: override.label,
+          width: override.width,
+        ),
+    ]),
+  );
 }
 
 DisplayMap _mapOf(String text, int width) =>
@@ -123,6 +134,20 @@ final String _proseWithTokens = () {
   return words.join(' ');
 }();
 
+/// prose.md laid out with a hundred pills of ten cells each.
+final DisplayMap _chippedMap = () {
+  final step = _prose.length ~/ 101;
+  final chips = ChipMap([
+    for (var index = 0; index < 100; index++)
+      WidthOverride(
+        span: Span(index * step, index * step + 3),
+        label: ' chip ',
+        width: 6,
+      ),
+  ]);
+  return _mapOf(_prose, 79)..update(_prose, chips: chips);
+}();
+
 final Tokenizer _tokenizer = Tokenizer(const [
   Sigil('@'),
   Sigil('/', firstTokenOnly: true),
@@ -153,7 +178,7 @@ final List<_Case> _cases = [
   _Case('Paste 50k characters', const Duration(milliseconds: 50), () {
     final map = _mapOf('', 79);
     final changes = ChangeSet.of([Change.insert(0, _fiftyThousand)], 0);
-    map.update(changes.apply(map.text), changes);
+    map.update(changes.apply(map.text), changes: changes);
   }),
   _Case(
     'Resize 80 to 40 columns on prose.md',
@@ -189,6 +214,11 @@ final List<_Case> _cases = [
         controller.undo(Actor.user);
       }
     },
+  ),
+  _Case(
+    'Keystroke in prose.md with a hundred chips',
+    const Duration(milliseconds: 1),
+    () => _retype(_chippedMap, 0),
   ),
   _Case(
     'Tokenize prose.md with twenty @ tokens added',

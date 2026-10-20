@@ -1,8 +1,8 @@
 import 'package:best_text/src/core/change_set.dart';
 import 'package:best_text/src/core/editor_cell.dart';
 import 'package:best_text/src/core/string_rules.dart';
+import 'package:best_text/src/display/chip_map.dart';
 import 'package:best_text/src/display/paragraph_cache.dart';
-import 'package:characters/characters.dart';
 
 /// One visual row of the wrapped text.
 final class VisualLine {
@@ -21,8 +21,9 @@ final class VisualLine {
 
 /// Maps text offsets to cells and back through a paragraph wrap cache.
 ///
-/// A change rewraps only the paragraphs it touches; a width change
-/// rewraps everything once. Rows map to paragraphs by prefix sums.
+/// A change rewraps only the paragraphs it touches; a width change or a
+/// new set of chips rewraps everything once. Rows map to paragraphs by
+/// prefix sums. Each chip is one unit of its pill's width.
 final class DisplayMap {
   /// A map wrapping at [width] cells under [widthOf], or never wrapping
   /// when [width] is null.
@@ -33,6 +34,7 @@ final class DisplayMap {
   final GraphemeWidth _widthOf;
   int? _width;
   String _text = '';
+  ChipMap _chips = ChipMap.none;
   final _paragraphs = <WrappedParagraph>[WrappedParagraph.empty];
 
   /// The row each paragraph starts on, plus the total row count at the end.
@@ -53,14 +55,22 @@ final class DisplayMap {
     _rewrapAll();
   }
 
+  /// The spans laid out as pills.
+  ChipMap get chips => _chips;
+
   /// How many visual rows the text takes.
   int get visualLineCount => _rowStarts.last;
 
-  /// Replaces the text with [text]; [changes], when it describes how the
-  /// old text became the new one, limits the rewrap to the paragraphs it
-  /// touches.
-  void update(String text, [ChangeSet? changes]) {
-    if (text == _text) return;
+  /// Replaces the text with [text] and, when given, the chips with
+  /// [chips]. [changes], when it describes how the old text became the
+  /// new one, limits the rewrap to the paragraphs it touches; a chip
+  /// change rewraps only the paragraphs whose pills differ.
+  void update(String text, {ChangeSet? changes, ChipMap? chips}) {
+    if (chips != null) _chips = chips;
+    if (text == _text) {
+      _rewrapStale();
+      return;
+    }
     if (changes == null || changes.length != _text.length) {
       _text = text;
       _rewrapAll();
@@ -84,9 +94,10 @@ final class DisplayMap {
     _paragraphs.replaceRange(
       firstParagraph,
       lastParagraph + 1,
-      _wrapRegion(text.substring(regionStart, regionEnd)),
+      _wrapRegion(text.substring(regionStart, regionEnd), regionStart),
     );
     _rebuildPrefixSums();
+    _rewrapStale();
   }
 
   /// The visual line at [row], clamped to the text.
@@ -116,25 +127,29 @@ final class DisplayMap {
     );
   }
 
-  /// The row and column where [offset] is drawn.
+  /// The row and column where [offset] is drawn; an offset inside a pill
+  /// is drawn at the pill's start.
   EditorCell offsetToCell(int offset) {
     final line = lineOf(offset);
-    final column = cellWidth(_text.substring(line.start, offset), _widthOf);
+    var column = 0;
+    for (final unit in unitsOf(line)) {
+      if (unit.end > offset) break;
+      column += unit.width;
+    }
     return EditorCell(row: line.row, column: column);
   }
 
-  /// The grapheme boundary nearest to [cell]: a column past the end of
-  /// the row lands at the row's end, and one inside a wide character on
-  /// whichever side is closer.
+  /// The unit boundary nearest to [cell]: a column past the end of the
+  /// row lands at the row's end, and one inside a wide character or a
+  /// pill on whichever side is closer.
   int cellToOffset(EditorCell cell) {
     final line = lineAt(cell.row);
     var column = 0;
     var offset = line.start;
-    for (final grapheme in _text.substring(line.start, line.end).characters) {
-      final graphemeWidth = _widthOf(grapheme);
-      if (column + graphemeWidth / 2 > cell.column) break;
-      column += graphemeWidth;
-      offset += grapheme.length;
+    for (final unit in unitsOf(line)) {
+      if (column + unit.width / 2 > cell.column) break;
+      column += unit.width;
+      offset = unit.end;
     }
     return offset;
   }
@@ -145,13 +160,23 @@ final class DisplayMap {
     final line = lineAt(row);
     var width = 0;
     var offset = line.start;
-    for (final grapheme in _text.substring(line.start, line.end).characters) {
-      final graphemeWidth = _widthOf(grapheme);
-      if (width + graphemeWidth > column) break;
-      width += graphemeWidth;
-      offset += grapheme.length;
+    for (final unit in unitsOf(line)) {
+      if (width + unit.width > column) break;
+      width += unit.width;
+      offset = unit.end;
     }
     return offset;
+  }
+
+  /// What is drawn on [line], unit by unit.
+  Iterable<DisplayUnit> unitsOf(VisualLine line) =>
+      displayUnits(_text, line.start, line.end, _chips, _widthOf);
+
+  /// The unit starting at [offset], or null at the end of a row.
+  DisplayUnit? unitAt(int offset) {
+    final line = lineOf(offset);
+    if (offset >= line.end) return null;
+    return displayUnits(_text, offset, line.end, _chips, _widthOf).first;
   }
 
   /// The text of every row in `[firstRow, firstRow + count)`.
@@ -164,17 +189,51 @@ final class DisplayMap {
       lineAt(row),
   ];
 
+  /// Rewraps every paragraph whose share of the chips is not the one it
+  /// was wrapped with.
+  void _rewrapStale() {
+    var changed = false;
+    for (var index = 0; index < _paragraphs.length; index++) {
+      final paragraph = _paragraphs[index];
+      final start = _offsetStarts[index];
+      final chips = _chips.slice(start, start + paragraph.text.length);
+      if (chips == paragraph.chips) continue;
+      _paragraphs[index] = WrappedParagraph.wrap(
+        paragraph.text,
+        _width,
+        _widthOf,
+        chips: chips,
+      );
+      changed = true;
+    }
+    if (changed) _rebuildPrefixSums();
+  }
+
   void _rewrapAll() {
     _paragraphs
       ..clear()
-      ..addAll(_wrapRegion(_text));
+      ..addAll(_wrapRegion(_text, 0));
     _rebuildPrefixSums();
   }
 
-  List<WrappedParagraph> _wrapRegion(String region) => [
-    for (final paragraph in region.split('\n'))
-      WrappedParagraph.wrap(paragraph, _width, _widthOf),
-  ];
+  /// Wraps each paragraph of [region], which starts at [start] in the
+  /// text, with the chips that fall inside it.
+  List<WrappedParagraph> _wrapRegion(String region, int start) {
+    final paragraphs = <WrappedParagraph>[];
+    var offset = start;
+    for (final paragraph in region.split('\n')) {
+      paragraphs.add(
+        WrappedParagraph.wrap(
+          paragraph,
+          _width,
+          _widthOf,
+          chips: _chips.slice(offset, offset + paragraph.length),
+        ),
+      );
+      offset += paragraph.length + 1;
+    }
+    return paragraphs;
+  }
 
   void _rebuildPrefixSums() {
     final rows = <int>[0];

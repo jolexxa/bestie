@@ -171,12 +171,15 @@ final class RenderEditor extends RenderObject
     final width = constraints.maxWidth.isFinite
         ? constraints.maxWidth.toInt()
         : 80;
-    _map.width = _snapshot.multiline ? math.max(1, width - 1) : null;
-    if (!_mapIsCurrent) {
-      _map.update(_snapshot.displayText, _pendingChanges);
-      _pendingChanges = ChangeSet.empty(_map.text.length);
-      _mapIsCurrent = true;
-    }
+    _map
+      ..width = _snapshot.multiline ? math.max(1, width - 1) : null
+      ..update(
+        _snapshot.displayText,
+        changes: _mapIsCurrent ? null : _pendingChanges,
+        chips: _snapshot.chips,
+      );
+    _pendingChanges = ChangeSet.empty(_map.text.length);
+    _mapIsCurrent = true;
     final rows = _map.visualLineCount;
     final maxRows = _snapshot.maxLines ?? constraints.maxHeight.toInt();
     size = constraints.constrain(
@@ -264,20 +267,16 @@ final class RenderEditor extends RenderObject
       final row = offset.dy + line.row - firstRow;
       final styles = _StyledRuns(_runsIn(line), base, _snapshot);
       var column = -_firstColumn;
-      var at = line.start;
-      for (final grapheme
-          in _map.text.substring(line.start, line.end).characters) {
-        final width = UnicodeWidth.graphemeWidth(grapheme);
-        if (column + width > _textColumns) break;
+      for (final unit in _map.unitsOf(line)) {
+        if (column + unit.width > _textColumns) break;
         if (column >= 0) {
           canvas.drawText(
             Offset(offset.dx + column, row),
-            grapheme,
-            style: styles.at(at),
+            unit.text,
+            style: styles.at(unit.start),
           );
         }
-        column += width;
-        at += grapheme.length;
+        column += unit.width;
       }
     }
   }
@@ -303,16 +302,16 @@ final class RenderEditor extends RenderObject
     canvas.drawText(position, _glyphUnderCursor, style: style);
   }
 
-  /// The grapheme the cursor sits on: from the placeholder while it shows,
-  /// else from the text, else a space past the end of a line.
+  /// The glyph the cursor sits on: from the placeholder while it shows,
+  /// else the first cell of the unit at the cursor, else a space past the
+  /// end of a line.
   String get _glyphUnderCursor {
     final placeholder = _snapshot.placeholder;
     if (_snapshot.text.isEmpty && placeholder != null) {
       return placeholder.characters.firstOrNull ?? ' ';
     }
-    final head = _snapshot.selection.main.head;
-    if (head >= _map.lineOf(head).end) return ' ';
-    return _map.text.substring(head).characters.first;
+    final unit = _map.unitAt(_snapshot.selection.main.head);
+    return unit?.text.characters.first ?? ' ';
   }
 
   /// A block that inverts the cell, or fills it with the cursor color and

@@ -6,9 +6,10 @@ wait "recipes"
 expect "README"
 key down
 key tab
-expect "@recipes/"
+expect "at  recipes/"
 expect-not "README"
 key backspace
-expect "@recipes/"
+expect "at @recipes/"
 key backspace
-expect "@recipes"
+expect "at @recipes"
+expect-not "@recipes/"

@@ -16,17 +16,20 @@ sealed class Verdict extends Resolution {
 
 /// The body names something real.
 final class Resolved extends Verdict {
-  /// The body is real.
-  const Resolved();
+  /// The body is real; its chip opens with [glyph], if any.
+  const Resolved({this.glyph = ''});
+
+  /// What the chip shows before the body: a kind marker, or nothing.
+  final String glyph;
 
   @override
-  bool operator ==(Object other) => other is Resolved;
+  bool operator ==(Object other) => other is Resolved && other.glyph == glyph;
 
   @override
-  int get hashCode => (Resolved).hashCode;
+  int get hashCode => glyph.hashCode;
 
   @override
-  String toString() => 'Resolved()';
+  String toString() => 'Resolved($glyph)';
 }
 
 /// The body names nothing.
