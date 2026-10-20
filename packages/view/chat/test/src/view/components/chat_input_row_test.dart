@@ -12,15 +12,7 @@ import 'package:bestie_ui/testing.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:nocterm/nocterm.dart'
-    hide
-        CursorStyle,
-        InputDecoration,
-        RenderTextField,
-        TextEditingController,
-        TextField,
-        TextSelection,
-        ValueChanged;
+import 'package:nocterm/nocterm.dart';
 import 'package:platform_repository/platform_repository.dart';
 import 'package:provider_repository/provider_repository.dart';
 import 'package:rxdart/rxdart.dart';
@@ -133,7 +125,7 @@ Future<void> _drag(NoctermTester tester, int fromX, int toX) async {
 
 void main() {
   late ChatLogic logic;
-  late TextEditingController textController;
+  late EditorController textController;
   late _MockOSPlatformRepository platform;
   late int quits;
   late int recalls;
@@ -141,7 +133,7 @@ void main() {
 
   setUp(() {
     logic = _logic()..start();
-    textController = TextEditingController(text: 'Hello World');
+    textController = EditorController(text: 'Hello World');
     platform = _MockOSPlatformRepository();
     when(() => platform.copyToClipboard(any())).thenAnswer((_) async {});
     quits = 0;
@@ -210,7 +202,7 @@ void main() {
       verify(() => platform.copyToClipboard('ell')).called(1);
       expect(
         textController.selection,
-        const TextSelection.collapsed(offset: 4),
+        Selection.cursor(4),
       );
     });
   });
@@ -315,9 +307,7 @@ void main() {
     test('↓ at the end of the text hands focus to the zone', () async {
       logic.input(const SubagentsChanged(roster));
       await testNocterm('enter zone', size: _size, (tester) async {
-        textController.selection = TextSelection.collapsed(
-          offset: textController.text.length,
-        );
+        textController.selection = Selection.cursor(textController.text.length);
         await pumpRow(tester);
 
         await down(tester);
@@ -329,7 +319,7 @@ void main() {
     test('↓ inside the text moves the cursor instead', () async {
       logic.input(const SubagentsChanged(roster));
       await testNocterm('enter zone mid-text', size: _size, (tester) async {
-        textController.selection = const TextSelection.collapsed(offset: 2);
+        textController.selection = Selection.cursor(2);
         await pumpRow(tester);
 
         await down(tester);
@@ -340,9 +330,7 @@ void main() {
 
     test('↓ without subagents does nothing', () async {
       await testNocterm('enter zone none', size: _size, (tester) async {
-        textController.selection = TextSelection.collapsed(
-          offset: textController.text.length,
-        );
+        textController.selection = Selection.cursor(textController.text.length);
         await pumpRow(tester);
 
         await down(tester);

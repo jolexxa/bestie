@@ -6,15 +6,7 @@ import 'package:bestie_ui/legacy.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:intentions/intentions.dart';
-import 'package:nocterm/nocterm.dart'
-    hide
-        CursorStyle,
-        InputDecoration,
-        RenderTextField,
-        TextEditingController,
-        TextField,
-        TextSelection,
-        ValueChanged;
+import 'package:nocterm/nocterm.dart';
 
 /// Full-screen config overlay with two-pane layout.
 ///
@@ -36,7 +28,7 @@ class ConfigPageView extends StatefulComponent {
 class _ConfigPageViewState extends State<ConfigPageView> {
   late final ConfigCubit _cubit;
   final ScrollController _listController = ScrollController();
-  final TextEditingController _editController = TextEditingController();
+  final EditorController _editController = EditorController();
 
   @override
   void initState() {
@@ -118,11 +110,11 @@ class _ConfigPageViewState extends State<ConfigPageView> {
   void _insertNewline() {
     final text = _editController.text;
     final selection = _editController.selection;
-    final start = selection.start.clamp(0, text.length);
-    final end = selection.end.clamp(0, text.length);
+    final start = selection.main.start.clamp(0, text.length);
+    final end = selection.main.end.clamp(0, text.length);
     _editController.text =
         '${text.substring(0, start)}\n${text.substring(end)}';
-    _editController.selection = TextSelection.collapsed(offset: start + 1);
+    _editController.selection = Selection.cursor(start + 1);
   }
 
   // ── Keyboard ────────────────────────────────────────────
@@ -201,7 +193,7 @@ class _ConfigPageViewState extends State<ConfigPageView> {
 
   /// Editing-mode actions, contributed as a nested [InputActions] scope so
   /// `Esc=Cancel` shadows the base `Esc=Close` while editing. Submit is
-  /// handled by the [TextField]'s own `onSubmitted`, not a [KeyAction].
+  /// handled by the [Editor]'s own `onSubmitted`, not a [KeyAction].
   /// Returns `null` when not in edit mode.
   List<KeyAction>? _buildEditingActions(ConfigState state) {
     if (!state.editing) return null;

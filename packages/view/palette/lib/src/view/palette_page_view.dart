@@ -13,15 +13,7 @@ import 'package:bestie_ui/legacy.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:intentions/intentions.dart';
-import 'package:nocterm/nocterm.dart'
-    hide
-        CursorStyle,
-        InputDecoration,
-        RenderTextField,
-        TextEditingController,
-        TextField,
-        TextSelection,
-        ValueChanged;
+import 'package:nocterm/nocterm.dart';
 
 /// Centered command palette overlay.
 @view
@@ -35,9 +27,9 @@ class PalettePageView extends StatefulComponent {
 class _PalettePageViewState extends State<PalettePageView> {
   late final PaletteCubit _cubit;
   final ScrollController _listController = ScrollController();
-  final TextEditingController _queryController = TextEditingController();
-  final TextEditingController _valueController = TextEditingController();
-  final TextEditingController _paneQueryController = TextEditingController();
+  final EditorController _queryController = EditorController();
+  final EditorController _valueController = EditorController();
+  final EditorController _paneQueryController = EditorController();
   Param? _lastParam;
   PaneCursor? _lastCursor;
 
@@ -198,7 +190,7 @@ class _PalettePageViewState extends State<PalettePageView> {
             _header(
               theme,
               children: [
-                TextField(
+                Editor(
                   controller: _queryController,
                   focused: true,
                   placeholder: 'Type a command…',
@@ -311,7 +303,7 @@ class _PalettePageViewState extends State<PalettePageView> {
                   PaletteBreadcrumb([...state.paneTrail, title, param.label]),
                   ...switch (param) {
                     TextParam(:final hint) => [
-                      TextField(
+                      Editor(
                         controller: _valueController,
                         focused: true,
                         placeholder: hint,
@@ -321,7 +313,7 @@ class _PalettePageViewState extends State<PalettePageView> {
                       ),
                     ],
                     NumberParam() => [
-                      TextField(
+                      Editor(
                         controller: _valueController,
                         focused: true,
                         placeholder: _numberHint(param),
@@ -381,7 +373,7 @@ class _PalettePageViewState extends State<PalettePageView> {
   Component _optionQueryField(
     BuildContext ctx, {
     required String placeholder,
-  }) => TextField(
+  }) => Editor(
     controller: _valueController,
     focused: true,
     placeholder: placeholder,
@@ -497,7 +489,7 @@ class _PalettePageViewState extends State<PalettePageView> {
       children: [
         PaletteBreadcrumb(state.paneTrail),
         if (state.hasQuery)
-          TextField(
+          Editor(
             controller: _paneQueryController,
             focused: true,
             placeholder:

@@ -7,15 +7,7 @@ import 'package:bestie_chat_view/src/view/components/timeline_turns.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:intentions/intentions.dart';
-import 'package:nocterm/nocterm.dart'
-    hide
-        CursorStyle,
-        InputDecoration,
-        RenderTextField,
-        TextEditingController,
-        TextField,
-        TextSelection,
-        ValueChanged;
+import 'package:nocterm/nocterm.dart';
 import 'package:platform_repository/platform_repository.dart';
 
 /// The parts of the input's row, in layout order; the label and the mascot
@@ -119,7 +111,7 @@ class ChatInputRow extends StatelessComponent {
   /// What an empty input says.
   static const String placeholder = 'Message bestie…';
 
-  final TextEditingController textController;
+  final EditorController textController;
   final ChatState state;
   final ChatColumn column;
   final ChatInputFit fit;
@@ -137,8 +129,8 @@ class ChatInputRow extends StatelessComponent {
 
   void _copy(OSPlatformRepository platform, String text) {
     unawaited(platform.copyToClipboard(text));
-    textController.selection = TextSelection.collapsed(
-      offset: textController.selection.extentOffset,
+    textController.selection = Selection.cursor(
+      textController.selection.main.head,
     );
   }
 
@@ -190,7 +182,7 @@ class ChatInputRow extends StatelessComponent {
 
   Component _field(BuildContext context, AppThemeData theme, int fieldRows) {
     final platform = RepositoryProvider.of<OSPlatformRepository>(context);
-    return TextField(
+    return Editor(
       controller: textController,
       focused: Provider.of<RouterContext>(context).focusFor(AppMode.chat),
       style: TextStyle(color: theme.text),
@@ -236,6 +228,6 @@ class ChatInputRow extends StatelessComponent {
     if (!event.matches(LogicalKey.arrowDown)) return false;
     final selection = textController.selection;
     return selection.isCollapsed &&
-        selection.extentOffset >= textController.text.length;
+        selection.main.head >= textController.text.length;
   }
 }

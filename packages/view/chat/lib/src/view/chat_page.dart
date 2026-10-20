@@ -35,17 +35,7 @@ import 'package:blocterm/blocterm.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:markdown_highlighted/markdown_highlighted.dart';
-import 'package:nocterm/nocterm.dart'
-    hide
-        CursorStyle,
-        InputDecoration,
-        MarkdownStyleSheet,
-        MarkdownText,
-        RenderTextField,
-        TextEditingController,
-        TextField,
-        TextSelection,
-        ValueChanged;
+import 'package:nocterm/nocterm.dart' hide MarkdownStyleSheet, MarkdownText;
 import 'package:platform_repository/platform_repository.dart';
 
 /// Wires a [ChatCubit] for the surrounding [BuildContext].
@@ -120,7 +110,7 @@ class ChatPage extends StatefulComponent {
 class _ChatPageState extends State<ChatPage> {
   final ViewportListScrollController _scrollController =
       ViewportListScrollController();
-  final TextEditingController _textController = TextEditingController();
+  final EditorController _textController = EditorController();
 
   // Stable across swaps.
   final GlobalKey _mascotKey = GlobalKey();
@@ -227,7 +217,7 @@ class _ChatPageState extends State<ChatPage> {
       case DraftRecalled(:final text):
         _textController
           ..text = text
-          ..selection = TextSelection.collapsed(offset: text.length);
+          ..selection = Selection.cursor(text.length);
       case ConversationSwitched(:final replacement):
         _onConversationSwitched(replacement);
         _syncPinnedTabs();
@@ -272,7 +262,7 @@ class _ChatPageState extends State<ChatPage> {
     if (replacement case RewoundToMessage(:final message)) {
       _textController
         ..text = message
-        ..selection = TextSelection.collapsed(offset: message.length);
+        ..selection = Selection.cursor(message.length);
     }
     if (!mounted) return;
     BannerNotifier.of(context).show(
@@ -343,11 +333,11 @@ class _ChatPageState extends State<ChatPage> {
   void _insertNewline() {
     final text = _textController.text;
     final selection = _textController.selection;
-    final start = selection.start.clamp(0, text.length);
-    final end = selection.end.clamp(0, text.length);
+    final start = selection.main.start.clamp(0, text.length);
+    final end = selection.main.end.clamp(0, text.length);
     _textController.text =
         '${text.substring(0, start)}\n${text.substring(end)}';
-    _textController.selection = TextSelection.collapsed(offset: start + 1);
+    _textController.selection = Selection.cursor(start + 1);
   }
 
   /// While rewinding, the keys belong to the pick: nothing else is on offer.

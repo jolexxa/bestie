@@ -5,15 +5,7 @@ import 'package:bestie_ui/bestie_ui.dart';
 import 'package:bestie_ui/legacy.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:intentions/intentions.dart';
-import 'package:nocterm/nocterm.dart'
-    hide
-        CursorStyle,
-        InputDecoration,
-        RenderTextField,
-        TextEditingController,
-        TextField,
-        TextSelection,
-        ValueChanged;
+import 'package:nocterm/nocterm.dart';
 
 /// Renders a single config parameter.
 ///
@@ -25,7 +17,7 @@ import 'package:nocterm/nocterm.dart'
 ///
 /// **Multi-line edit** (`maxLines > 1`) — `maxLines + 3` rows:
 /// 1. Label + overridden chip
-/// 2..maxLines+1. Multi-line editor (height locked via `minLines == maxLines`)
+/// 2..maxLines+1. Multi-line editor (height locked at `maxLines`)
 /// maxLines+2. Error message or blank
 /// maxLines+3. Outline divider
 ///
@@ -50,7 +42,7 @@ class ConfigRow extends StatelessComponent {
   final bool isSelected;
   final bool isEditing;
   final bool hovered;
-  final TextEditingController? editController;
+  final EditorController? editController;
   final String? editError;
   final ValueChanged<String>? onConfirm;
 
@@ -196,11 +188,10 @@ class ConfigRow extends StatelessComponent {
         : '(default · $lines lines)';
   }
 
-  Component _buildTextField(AppThemeData theme) => TextField(
+  Component _buildTextField(AppThemeData theme) => Editor(
     controller: editController,
     focused: true,
     maxLines: field.maxLines,
-    minLines: field.maxLines,
     style: TextStyle(color: theme.info.text),
     onSubmitted: (text) => onConfirm?.call(text),
   );

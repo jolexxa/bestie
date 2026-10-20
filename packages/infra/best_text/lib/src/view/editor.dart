@@ -1,0 +1,523 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:best_text/src/core/change_set.dart';
+import 'package:best_text/src/core/editing_ops.dart';
+import 'package:best_text/src/core/editor_cell.dart';
+import 'package:best_text/src/core/editor_document.dart';
+import 'package:best_text/src/core/history.dart';
+import 'package:best_text/src/core/indent.dart';
+import 'package:best_text/src/core/selection.dart';
+import 'package:best_text/src/core/string_rules.dart';
+import 'package:best_text/src/core/word_rules.dart';
+import 'package:best_text/src/display/line_motion.dart';
+import 'package:best_text/src/intent/editor_intent.dart';
+import 'package:best_text/src/intent/editor_keymap.dart';
+import 'package:best_text/src/intent/gestures.dart';
+import 'package:best_text/src/view/editor_controller.dart';
+import 'package:best_text/src/view/editor_decoration.dart';
+import 'package:best_text/src/view/editor_snapshot.dart';
+import 'package:best_text/src/view/render_editor.dart';
+import 'package:clock/clock.dart';
+import 'package:nocterm/nocterm.dart';
+
+/// The convention of the shell the host platform ships with.
+WordJump get hostWordJump =>
+    Platform.isWindows ? WordJump.startOfNextWord : WordJump.endOfWord;
+
+/// A text editor: one line or many, with undo, mouse selection and
+/// scrolling.
+///
+/// The text lives in [controller]; without one the editor keeps its own.
+/// Keys reach the editor only while [focused]; [onKeyEvent] sees them first
+/// and may claim them.
+class Editor extends StatefulComponent {
+  /// An editor over [controller].
+  const Editor({
+    super.key,
+    this.controller,
+    this.focused = false,
+    this.onFocusChange,
+    this.decoration,
+    this.style,
+    this.placeholder,
+    this.placeholderStyle,
+    this.readOnly = false,
+    this.obscureText = false,
+    this.obscuringCharacter = '•',
+    this.maxLines = 1,
+    this.maxLength,
+    this.onChanged,
+    this.onEditingComplete,
+    this.onSubmitted,
+    this.onPaste,
+    this.onCopy,
+    this.onKeyEvent,
+    this.enabled = true,
+    this.cursorColor,
+    this.cursorShape = CursorShape.block,
+    this.cursorBlinkRate,
+    this.selectionColor,
+    this.onSelectionColor,
+    this.showCursor = true,
+    this.width,
+    this.height,
+    this.wordJump,
+    this.indent = const IndentPolicy.off(),
+    this.scrollController,
+    this.actor = Actor.user,
+    this.clickInterval = const Duration(milliseconds: 400),
+  }) : assert(maxLines == null || maxLines > 0, 'maxLines must be positive'),
+       assert(
+         !obscureText || maxLines == 1,
+         'an obscured editor has one line',
+       ),
+       assert(maxLength == null || maxLength > 0, 'maxLength must be positive');
+
+  /// The text and its history; the editor makes its own when null.
+  final EditorController? controller;
+
+  /// Whether keys reach the editor and the cursor shows.
+  final bool focused;
+
+  /// Told the editor wants focus, after a click while unfocused.
+  final ValueChanged<bool>? onFocusChange;
+
+  /// The frame around the text.
+  final EditorDecoration? decoration;
+
+  /// The style of the text.
+  final TextStyle? style;
+
+  /// Text shown while the editor is empty.
+  final String? placeholder;
+
+  /// The style of [placeholder].
+  final TextStyle? placeholderStyle;
+
+  /// Whether keys only move the cursor.
+  final bool readOnly;
+
+  /// Whether every code unit is drawn as [obscuringCharacter].
+  final bool obscureText;
+
+  /// What obscured text is drawn with.
+  final String obscuringCharacter;
+
+  /// The most rows shown at once; one makes a single-line editor and null
+  /// shows every row.
+  final int? maxLines;
+
+  /// The most graphemes the text may hold.
+  final int? maxLength;
+
+  /// Told the new text after every change.
+  final ValueChanged<String>? onChanged;
+
+  /// Told when Enter is pressed, before [onSubmitted].
+  final VoidCallback? onEditingComplete;
+
+  /// Told the text when Enter is pressed.
+  final ValueChanged<String>? onSubmitted;
+
+  /// Sees pasted text, cleaned, and returns true to keep it out of the
+  /// editor.
+  final bool Function(String text)? onPaste;
+
+  /// Receives text leaving the editor for the clipboard: a mouse drag that
+  /// selected something, or a cut. Copies through the terminal when null.
+  final ValueChanged<String>? onCopy;
+
+  /// Sees every key first and returns true to claim it.
+  final KeyEventHandler? onKeyEvent;
+
+  /// Whether keys and pastes reach the editor.
+  final bool enabled;
+
+  /// The cursor's color; null inverts the cell under it.
+  final Color? cursorColor;
+
+  /// How the cursor is drawn.
+  final CursorShape cursorShape;
+
+  /// How often the cursor blinks, or null to hold it steady.
+  final Duration? cursorBlinkRate;
+
+  /// The fill behind selected text; the theme's selection color when null.
+  final Color? selectionColor;
+
+  /// The ink of selected text; the theme's ink on selection when null.
+  final Color? onSelectionColor;
+
+  /// Whether the cursor is drawn while focused.
+  final bool showCursor;
+
+  /// A fixed width in cells.
+  final double? width;
+
+  /// A fixed height in rows.
+  final double? height;
+
+  /// Where a forward word jump lands; the host shell's convention when null.
+  final WordJump? wordJump;
+
+  /// How Tab, Enter and Backspace treat indentation.
+  final IndentPolicy indent;
+
+  /// Scrolls the rows of a multiline editor; the editor keeps its own when
+  /// null.
+  final ScrollController? scrollController;
+
+  /// Whose edits these are, for undo.
+  final Actor actor;
+
+  /// How close in time two presses must be to count as a double click.
+  final Duration clickInterval;
+
+  @override
+  State<Editor> createState() => _EditorState();
+}
+
+class _EditorState extends State<Editor> {
+  late EditorController _controller;
+  late ScrollController _scroll;
+  Timer? _blink;
+  var _cursorVisible = true;
+  var _renderedVersion = 0;
+  ClickState _clicks = ClickState.initial;
+  SelectionRange? _dragAnchor;
+  int? _targetColumn;
+  RenderEditor? _render;
+
+  bool get _multiline => component.maxLines != 1;
+
+  bool get _editable => component.enabled && !component.readOnly;
+
+  EditingOps get _ops => EditingOps(
+    words: WordRules(component.wordJump ?? hostWordJump),
+    indent: component.indent,
+    maxLength: component.maxLength,
+  );
+
+  EditorKeymap get _keymap =>
+      EditorKeymap(multiline: _multiline, indent: component.indent);
+
+  EditorDocument get _document => _controller.document;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = component.controller ?? EditorController();
+    _controller.addListener(_handleControllerChanged);
+    _scroll = component.scrollController ?? ScrollController();
+    _renderedVersion = _controller.version;
+    _restartBlink();
+  }
+
+  @override
+  void didUpdateComponent(Editor oldComponent) {
+    super.didUpdateComponent(oldComponent);
+    if (!identical(component.controller, oldComponent.controller)) {
+      _controller.removeListener(_handleControllerChanged);
+      if (oldComponent.controller == null) _controller.dispose();
+      _controller = component.controller ?? EditorController();
+      _controller.addListener(_handleControllerChanged);
+      _renderedVersion = _controller.version;
+    }
+    if (!identical(component.scrollController, oldComponent.scrollController)) {
+      if (oldComponent.scrollController == null) _scroll.dispose();
+      _scroll = component.scrollController ?? ScrollController();
+    }
+    if (component.focused != oldComponent.focused ||
+        component.cursorBlinkRate != oldComponent.cursorBlinkRate ||
+        component.showCursor != oldComponent.showCursor) {
+      _restartBlink();
+    }
+  }
+
+  @override
+  void dispose() {
+    _blink?.cancel();
+    _controller.removeListener(_handleControllerChanged);
+    if (component.controller == null) _controller.dispose();
+    if (component.scrollController == null) _scroll.dispose();
+    super.dispose();
+  }
+
+  void _handleControllerChanged() {
+    component.onChanged?.call(_controller.text);
+    setState(() {});
+  }
+
+  void _restartBlink() {
+    _blink?.cancel();
+    _blink = null;
+    _cursorVisible = component.focused && component.showCursor;
+    final rate = component.cursorBlinkRate;
+    if (!_cursorVisible || rate == null) return;
+    _blink = Timer.periodic(rate, (_) {
+      setState(() => _cursorVisible = !_cursorVisible);
+    });
+  }
+
+  bool _handleKeyEvent(KeyboardEvent event) {
+    if (!component.enabled) return false;
+    if (component.onKeyEvent?.call(event) ?? false) return true;
+    final intent = _keymap.intentFor(event);
+    if (intent == null) return false;
+    _dispatch(intent);
+    return true;
+  }
+
+  bool _handlePaste(String text) {
+    if (!_editable) return false;
+    if (cleanPaste(text, singleLine: !_multiline) case Pasted(:final text)) {
+      final claimed = component.onPaste?.call(text) ?? false;
+      if (!claimed) _edit(_ops.insert(_document, text), EditKind.other);
+    }
+    return true;
+  }
+
+  void _dispatch(EditorIntent intent) {
+    final keepsColumn = intent is MoveByLine || intent is MoveByPage;
+    if (!keepsColumn) _targetColumn = null;
+    switch (intent) {
+      case InsertText(:final text):
+        _edit(_ops.insert(_document, text), EditKind.typing);
+      case InsertNewline():
+        _edit(_ops.insertNewline(_document), EditKind.other);
+      case Submit():
+        component.onEditingComplete?.call();
+        component.onSubmitted?.call(_controller.text);
+      case DeleteBackward():
+        _edit(_ops.deleteBackward(_document), EditKind.deleting);
+      case DeleteForward():
+        _edit(_ops.deleteForward(_document), EditKind.deleting);
+      case DeleteWordBackward():
+        _edit(_ops.deleteWordBackward(_document), EditKind.deleting);
+      case DeleteWordForward():
+        _edit(_ops.deleteWordForward(_document), EditKind.deleting);
+      case MoveByGrapheme(:final direction, :final extend):
+        _move(_ops.moveByGrapheme(_document, direction, extend: extend));
+      case MoveByWord(:final direction, :final extend):
+        _move(_ops.moveByWord(_document, direction, extend: extend));
+      case MoveByLine(:final direction, :final extend):
+        _moveRows(direction.sign, extend: extend);
+      case MoveByPage(:final direction, :final extend):
+        _moveRows(direction.sign * _renderEditor.viewportRows, extend: extend);
+      case MoveToLineEdge(:final direction, :final extend):
+        _move(_lines.moveToLineEdge(_document, direction, extend: extend));
+      case MoveToDocumentEdge(:final direction, :final extend):
+        _move(switch (direction) {
+          Direction.backward => _ops.moveToDocumentStart(
+            _document,
+            extend: extend,
+          ),
+          Direction.forward => _ops.moveToDocumentEnd(
+            _document,
+            extend: extend,
+          ),
+        });
+      case SelectAll():
+        _move(_ops.selectAll(_document));
+      case Cut():
+        _cut();
+      case Transpose():
+        _edit(_ops.transpose(_document), EditKind.other);
+      case Undo():
+        if (_editable) _controller.undo(component.actor);
+      case Redo():
+        if (_editable) _controller.redo(component.actor);
+      case Indent():
+        _edit(_ops.indentSelection(_document), EditKind.other);
+      case Outdent():
+        _edit(_ops.outdentSelection(_document), EditKind.other);
+      case PlaceCursor(:final cell):
+        _move(_ops.moveTo(_document, _offsetAt(cell), extend: false));
+        _dragAnchor = _document.selection.main;
+      case SelectAt(:final cell, :final granularity):
+        final unit = _unitAt(cell, granularity);
+        _move(_ops.moveTo(_document, unit.anchor, extend: false));
+        _move(_ops.moveTo(_document, unit.head, extend: true));
+        _dragAnchor = _document.selection.main;
+      case ExtendSelectionTo(:final cell, :final granularity):
+        _extendTo(cell, granularity);
+      case EndDrag():
+        _copySelection();
+    }
+  }
+
+  /// The render object, which exists from the first build on.
+  RenderEditor get _renderEditor => _render!;
+
+  LineMotion get _lines => LineMotion(_renderEditor.map);
+
+  int _offsetAt(EditorCell cell) => _renderEditor.map.cellToOffset(cell);
+
+  SelectionRange _unitAt(EditorCell cell, Granularity granularity) {
+    final offset = _offsetAt(cell);
+    return switch (granularity) {
+      Granularity.grapheme => SelectionRange.cursor(
+        _document.text.snapToGrapheme(offset, Bias.before),
+      ),
+      Granularity.word => WordRules.rangeAt(_document.text, offset),
+      Granularity.paragraph => WordRules.paragraphAt(_document.text, offset),
+    };
+  }
+
+  void _extendTo(EditorCell cell, Granularity granularity) {
+    final unit = _unitAt(cell, granularity);
+    final anchor = _dragAnchor ?? _document.selection.main;
+    final forward = unit.end >= anchor.start;
+    final extended = forward
+        ? SelectionRange(anchor: anchor.start, head: unit.end)
+        : SelectionRange(anchor: anchor.end, head: unit.start);
+    _move(_ops.moveTo(_document, extended.anchor, extend: false));
+    _move(_ops.moveTo(_document, extended.head, extend: true));
+  }
+
+  void _moveRows(int rows, {required bool extend}) {
+    final render = _render;
+    if (render == null) return;
+    final column = _targetColumn ??= render.map
+        .offsetToCell(_document.selection.main.head)
+        .column;
+    _move(
+      _lines.moveByRows(_document, rows, targetColumn: column, extend: extend),
+    );
+  }
+
+  void _edit(OpResult result, EditKind kind) {
+    if (!_editable) return;
+    _controller.perform(result, actor: component.actor, kind: kind);
+  }
+
+  void _move(OpResult result) {
+    if (result case Moved(:final selection)) _controller.selection = selection;
+  }
+
+  void _cut() {
+    final text = _document.selectedText;
+    if (text.isEmpty || !_editable) return;
+    _edit(_ops.deleteSelection(_document), EditKind.other);
+    _sendToClipboard(text);
+  }
+
+  void _copySelection() {
+    final text = _document.selectedText;
+    if (text.isEmpty || component.obscureText) return;
+    _sendToClipboard(text);
+  }
+
+  void _sendToClipboard(String text) =>
+      (component.onCopy ?? ClipboardManager.copy)(text);
+
+  void _handleClick(ClickEvent event) {
+    final transition = _clicks.on(event, interval: component.clickInterval);
+    _clicks = transition.state;
+    if (transition.intent case final intent?) _dispatch(intent);
+    if (event is Press && !component.focused) {
+      component.onFocusChange?.call(true);
+    }
+  }
+
+  @override
+  Component build(BuildContext context) {
+    final theme = TuiTheme.of(context);
+    final decoration = component.decoration ?? const EditorDecoration();
+    final changes = _controller.changesSince(_renderedVersion);
+    _renderedVersion = _controller.version;
+    Component content = _EditorContent(
+      snapshot: EditorSnapshot(
+        text: _controller.text,
+        selection: _controller.selection,
+        multiline: _multiline,
+        maxLines: component.maxLines,
+        focused: component.focused,
+        cursorVisible: _cursorVisible,
+        cursorShape: component.cursorShape,
+        selectionColor: component.selectionColor ?? theme.selection,
+        onSelectionColor: component.onSelectionColor ?? theme.onSelection,
+        placeholder: component.placeholder,
+        style: component.style,
+        placeholderStyle: component.placeholderStyle,
+        cursorColor: component.cursorColor,
+        obscuringCharacter: component.obscureText
+            ? component.obscuringCharacter
+            : null,
+      ),
+      changes: changes,
+      scroll: _scroll,
+      onClick: _handleClick,
+      onRenderObjectCreated: (render) => _render = render,
+    );
+    if (decoration.isVisible) {
+      content = Container(
+        width: component.width,
+        height: component.height ?? (component.maxLines ?? 1) + 2,
+        padding:
+            decoration.contentPadding ??
+            const EdgeInsets.symmetric(horizontal: 1),
+        decoration: BoxDecoration(
+          border: component.focused
+              ? decoration.focusedBorder ?? decoration.border
+              : decoration.border,
+          color: decoration.fillColor,
+        ),
+        child: content,
+      );
+    } else if (component.width != null || component.height != null) {
+      content = SizedBox(
+        width: component.width,
+        height: component.height,
+        child: content,
+      );
+    }
+    return Focusable(
+      focused: component.focused,
+      onKeyEvent: _handleKeyEvent,
+      onPaste: _handlePaste,
+      child: content,
+    );
+  }
+}
+
+/// A direction as a step of one.
+extension on Direction {
+  int get sign => this == Direction.backward ? -1 : 1;
+}
+
+class _EditorContent extends SingleChildRenderObjectComponent {
+  const _EditorContent({
+    required this.snapshot,
+    required this.changes,
+    required this.scroll,
+    required this.onClick,
+    required this.onRenderObjectCreated,
+  });
+
+  final EditorSnapshot snapshot;
+  final ChangeSet? changes;
+  final ScrollController scroll;
+  final void Function(ClickEvent event) onClick;
+  final void Function(RenderEditor render) onRenderObjectCreated;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) {
+    final render = RenderEditor(
+      snapshot: snapshot,
+      scroll: scroll,
+      onClick: onClick,
+      clock: clock,
+    );
+    onRenderObjectCreated(render);
+    return render;
+  }
+
+  @override
+  void updateRenderObject(BuildContext context, RenderEditor renderObject) {
+    renderObject
+      ..scroll = scroll
+      ..update(snapshot, changes: changes);
+  }
+}
