@@ -356,6 +356,28 @@ void main() {
     });
   });
 
+  group('highlightLines', () {
+    test('has no lines for empty code and ends at a final newline', () {
+      expect(highlightLines(code: '', language: 'dart'), <InlineSpan>[]);
+      expect(highlightLines(code: 'a\nb\n', language: 'dart'), hasLength(2));
+      expect(highlightLines(code: 'a\nb', language: 'dart'), hasLength(2));
+      expect(_flatten(highlightLines(code: 'a\nb', language: 'dart')[1]), 'b');
+    });
+
+    test('is memoized like highlightSpan', () {
+      final first = highlightLines(code: 'x = 1', language: 'python');
+      expect(
+        identical(highlightLines(code: 'x = 1', language: 'python'), first),
+        isTrue,
+      );
+      clearHighlightCache();
+      expect(
+        identical(highlightLines(code: 'x = 1', language: 'python'), first),
+        isFalse,
+      );
+    });
+  });
+
   group('SyntaxHighlight widget', () {
     test('builds a RichText from a code string', () async {
       await testNocterm('SyntaxHighlight renders code', (tester) async {

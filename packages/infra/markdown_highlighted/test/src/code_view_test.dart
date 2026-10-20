@@ -54,6 +54,28 @@ void main() {
     test('omits the gutter when asked', () {
       expect(_flatten(codeSpan('a\nb', showLineNumbers: false)), 'a\nb');
     });
+
+    test('a scope that spans lines colours every one of them', () {
+      const commentColor = Color.fromRGB(10, 200, 30);
+      const theme = HighlightTheme(
+        styles: {'comment': TextStyle(color: commentColor)},
+      );
+      final span = codeSpan(
+        '/* one\n   two */\nthree',
+        language: 'dart',
+        theme: theme,
+        showLineNumbers: false,
+      );
+      final segments = (span as TextSpan).toStyledSegments();
+      expect(
+        segments.firstWhere((s) => s.text.contains('two')).style?.color,
+        commentColor,
+      );
+      expect(
+        segments.firstWhere((s) => s.text.contains('three')).style?.color,
+        isNull,
+      );
+    });
   });
 
   group('CodeView', () {

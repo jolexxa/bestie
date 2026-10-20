@@ -48,16 +48,18 @@ class CodeView extends StatelessComponent {
 }
 
 /// Renders [code] as a single [InlineSpan] tree, one row per line — the same
-/// output as the [CodeView] widget, for embedding in a larger span. A final
-/// newline ends the last line rather than starting an empty one.
+/// output as the [CodeView] widget, for embedding in a larger span.
 InlineSpan codeSpan(
   String code, {
   HighlightTheme theme = HighlightTheme.dracula,
   String? language,
   bool showLineNumbers = true,
 }) {
-  final lines = code.isEmpty ? <String>[] : code.split('\n');
-  if (lines.isNotEmpty && lines.last.isEmpty) lines.removeLast();
+  final lines = highlightLines(
+    code: code,
+    language: language ?? 'plaintext',
+    theme: theme,
+  );
   final width = lines.length.toString().length;
   return TextSpan(
     children: [
@@ -66,11 +68,7 @@ InlineSpan codeSpan(
           children: [
             if (index > 0) const TextSpan(text: '\n'),
             if (showLineNumbers) gutterSpan(index + 1, width),
-            highlightSpan(
-              code: line,
-              language: language ?? 'plaintext',
-              theme: theme,
-            ),
+            line,
           ],
         ),
     ],

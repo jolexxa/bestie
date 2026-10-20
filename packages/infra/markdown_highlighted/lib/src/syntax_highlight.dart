@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:lru_cache/lru_cache.dart';
 import 'package:markdown_highlighted/src/internal/engine.dart';
 import 'package:markdown_highlighted/src/theme/highlight_theme.dart';
@@ -72,10 +74,58 @@ InlineSpan highlightSpan({
   );
   final span = TextSpan(
     style: _wrapperStyle(theme),
-    children: _spansOf(result, theme),
+    children: _spansIn(
+      result,
+      _stackStyles(result.scopes, theme),
+      0,
+      code.length,
+    ),
   );
   _cache.put(key, span);
   return span;
+}
+
+/// [code] highlighted once, one span per line, so a scope that spans lines
+/// keeps its colour on every one of them. A final newline ends the last
+/// line rather than starting an empty one, and empty code has no lines.
+List<InlineSpan> highlightLines({
+  required String code,
+  String? language,
+  HighlightTheme theme = HighlightTheme.dracula,
+}) {
+  final key = _CacheKey(
+    code: code,
+    language: language,
+    streaming: false,
+    theme: theme,
+  );
+  final cached = _lines.take(key);
+  if (cached != null) return cached;
+
+  final result = highlighter.highlight(
+    code,
+    language: _grammarFor(code, language, streaming: false),
+  );
+  final styles = _stackStyles(result.scopes, theme);
+  final count = code.isEmpty
+      ? 0
+      : code.endsWith('\n')
+      ? result.lineCount - 1
+      : result.lineCount;
+  final lines = List<InlineSpan>.unmodifiable([
+    for (var line = 0; line < count; line++)
+      TextSpan(
+        style: _wrapperStyle(theme),
+        children: _spansIn(
+          result,
+          styles,
+          result.lineStart(line),
+          result.lineEnd(line),
+        ),
+      ),
+  ]);
+  _lines.put(key, lines);
+  return lines;
 }
 
 Grammar _grammarFor(String code, String? language, {required bool streaming}) {
@@ -99,13 +149,17 @@ TextStyle? _wrapperStyle(HighlightTheme theme) {
 
 /// Forgets every memoized span.
 @visibleForTesting
-void clearHighlightCache() => _cache.clear();
+void clearHighlightCache() {
+  _cache.clear();
+  _lines.clear();
+}
 
 /// How many spans are memoized.
 @visibleForTesting
 int get highlightCacheSize => _cache.length;
 
 final _cache = LruCache<_CacheKey, InlineSpan>(capacity: 256);
+final _lines = LruCache<_CacheKey, List<InlineSpan>>(capacity: 32);
 
 @immutable
 class _CacheKey {
@@ -134,16 +188,26 @@ class _CacheKey {
       Object.hash(code, language, streaming, identityHashCode(theme));
 }
 
-/// One span per run of tokens on the same scope stack.
-List<InlineSpan> _spansOf(HighlightResult result, HighlightTheme theme) {
-  final styles = _stackStyles(result.scopes, theme);
+/// One span per run of tokens on the same scope stack within
+/// `[start, end)`.
+List<InlineSpan> _spansIn(
+  HighlightResult result,
+  List<TextStyle?> styles,
+  int start,
+  int end,
+) {
   final spans = <InlineSpan>[];
-  var runStart = 0;
-  for (var index = 0; index < result.tokenCount; index++) {
+  var runStart = start;
+  for (var index = result.tokenAt(start); index < result.tokenCount; index++) {
+    if (result.tokenStart(index) >= end) break;
     final stack = result.tokenStack(index);
     final next = index + 1;
-    if (next < result.tokenCount && result.tokenStack(next) == stack) continue;
-    final runEnd = result.tokenEnd(index);
+    if (next < result.tokenCount &&
+        result.tokenStart(next) < end &&
+        result.tokenStack(next) == stack) {
+      continue;
+    }
+    final runEnd = math.min(result.tokenEnd(index), end);
     spans.add(
       TextSpan(
         text: result.code.substring(runStart, runEnd),
