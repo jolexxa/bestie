@@ -8,8 +8,8 @@ import 'package:test/test.dart';
 const theme = EditorTheme(
   highlight: {
     'keyword': TextStyle(color: Colors.magenta),
-    'title': TextStyle(color: Colors.green),
-    'built_in': TextStyle(color: Colors.cyan),
+    'function': TextStyle(color: Colors.green),
+    'type': TextStyle(color: Colors.cyan),
   },
   chip: TextStyle(backgroundColor: Colors.blue),
   draft: TextStyle(color: Colors.gray),
@@ -17,7 +17,7 @@ const theme = EditorTheme(
 
 void main() {
   group('EditorTheme', () {
-    test('looks a scope up through the scope map and dotted fallback', () {
+    test('looks a scope up with a dotted fallback', () {
       expect(theme.highlightStyle('keyword')?.color, Colors.magenta);
       expect(theme.highlightStyle('type.builtin')?.color, Colors.cyan);
       expect(theme.highlightStyle('function')?.color, Colors.green);

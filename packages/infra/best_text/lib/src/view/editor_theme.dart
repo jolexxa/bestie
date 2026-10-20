@@ -1,6 +1,5 @@
 import 'package:best_text/src/core/history.dart';
 import 'package:best_text/src/decorations/decoration.dart';
-import 'package:best_text/src/decorations/scope_map.dart';
 import 'package:best_text/src/decorations/token_state.dart';
 import 'package:meta/meta.dart';
 import 'package:nocterm/nocterm.dart'
@@ -8,8 +7,8 @@ import 'package:nocterm/nocterm.dart'
 
 /// The styles the editor paints decorations with.
 ///
-/// [highlight] maps theme scopes, flat or dotted, to styles; a dotted scope
-/// with no entry falls back segment by segment to a broader one.
+/// [highlight] maps the highlighter's scopes, flat or dotted, to styles; a
+/// dotted scope with no entry falls back segment by segment to a broader one.
 @immutable
 final class EditorTheme {
   /// A theme colouring syntax with [highlight], chips with [chip], tokens
@@ -50,7 +49,7 @@ final class EditorTheme {
   /// The style for the highlighter scope [scope], or null when the theme
   /// has nothing for it or anything broader.
   TextStyle? highlightStyle(String scope) {
-    var key = themeScopeFor(scope);
+    var key = scope;
     while (true) {
       final style = highlight[key];
       if (style != null) return style;

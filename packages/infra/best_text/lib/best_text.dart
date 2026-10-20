@@ -22,7 +22,6 @@ export 'src/decorations/map_resolver.dart';
 export 'src/decorations/popup_state.dart';
 export 'src/decorations/regions.dart';
 export 'src/decorations/resolver.dart';
-export 'src/decorations/scope_map.dart';
 export 'src/decorations/token_state.dart';
 export 'src/decorations/tokenizer.dart';
 export 'src/display/chip_map.dart';

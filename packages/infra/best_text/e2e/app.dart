@@ -37,7 +37,7 @@ final LanguageRegistry _languages = allLanguagesRegistry();
 final _theme = EditorTheme(
   highlight: {
     for (final MapEntry(key: scope, value: style) in darkTheme.styles.entries)
-      themeScopeFor(scope): _textStyleOf(style),
+      scope: _textStyleOf(style),
   },
   chip: const TextStyle(backgroundColor: Colors.blue),
   remote: const {'ai': TextStyle(backgroundColor: Colors.magenta)},
