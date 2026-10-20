@@ -170,11 +170,8 @@ InlineSpan _lineSpan(
     const TextSpan(text: ' '),
     highlightSpan(
       code: line.text,
-      language: language,
+      language: language ?? 'plaintext',
       theme: theme,
-      // Skip the 500-language scan per line; the diff already knows what
-      // file it's in, so unknown == we genuinely don't have a hint.
-      autoDetect: false,
     ),
   ];
   if (line.noNewlineAtEof) {

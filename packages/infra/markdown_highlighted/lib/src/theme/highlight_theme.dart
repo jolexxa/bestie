@@ -1,8 +1,8 @@
 import 'package:nocterm/nocterm.dart';
 
-/// A mapping from scope names (e.g. `keyword`, `title.function`, `string`)
-/// to terminal [TextStyle]s. Lookups walk dotted segments back toward
-/// broader scopes — `title.function` falls back to `title`, which falls
+/// A mapping from the highlighter's scope names (`keyword`, `type.builtin`,
+/// `string`) to terminal [TextStyle]s. Lookups walk dotted segments back
+/// toward broader scopes: `type.builtin` falls back to `type`, which falls
 /// back to [fallback].
 class HighlightTheme {
   /// Creates a theme from a scope-to-style map.
@@ -13,7 +13,7 @@ class HighlightTheme {
   });
 
   /// Map of scope name → terminal style. Keys may be either flat
-  /// (`keyword`) or dotted (`title.function`).
+  /// (`keyword`) or dotted (`type.builtin`).
   final Map<String, TextStyle> styles;
 
   /// Style applied to nodes whose scope is unknown (or `null`). When `null`,
@@ -64,69 +64,36 @@ const _italic = TextStyle(fontStyle: FontStyle.italic);
 const _bold = TextStyle(fontWeight: FontWeight.bold);
 
 const Map<String, TextStyle> _draculaStyles = {
-  // Keywords & control
   'keyword': TextStyle(color: _pink, fontWeight: FontWeight.bold),
   'operator': TextStyle(color: _pink),
   'literal': TextStyle(color: _purple),
-  'built_in': TextStyle(color: _cyan),
-  'type': TextStyle(color: _cyan, fontStyle: FontStyle.italic),
-
-  // Numbers & regex
   'number': TextStyle(color: _purple),
   'regexp': TextStyle(color: _red),
+  'invalid': TextStyle(color: _red),
 
-  // Strings
   'string': TextStyle(color: _yellow),
-  'symbol': TextStyle(color: _yellow),
-  'meta.string': TextStyle(color: _yellow),
+  'code': TextStyle(color: _yellow),
+  'interpolation': TextStyle(color: _pink),
 
-  // Functions / titles / classes
-  'title': TextStyle(color: _green),
-  'title.function': TextStyle(color: _green),
-  'title.class': TextStyle(color: _cyan, fontStyle: FontStyle.italic),
-  'class': TextStyle(color: _cyan, fontStyle: FontStyle.italic),
+  'type': TextStyle(color: _cyan, fontStyle: FontStyle.italic),
+  'type.builtin': TextStyle(color: _cyan),
   'function': TextStyle(color: _green),
-
-  // Params & variables
-  'params': TextStyle(color: _orange, fontStyle: FontStyle.italic),
+  'property': TextStyle(color: _green, fontStyle: FontStyle.italic),
+  'attribute': TextStyle(color: _green),
   'variable': TextStyle(color: _orange),
   'variable.language': TextStyle(color: _pink, fontStyle: FontStyle.italic),
-  'variable.constant': TextStyle(color: _purple),
 
-  // Comments
   'comment': TextStyle(color: _comment, fontStyle: FontStyle.italic),
-  'doctag': TextStyle(color: _comment, fontWeight: FontWeight.bold),
+  'comment.doc': TextStyle(color: _comment, fontWeight: FontWeight.bold),
   'quote': TextStyle(color: _comment, fontStyle: FontStyle.italic),
-
-  // Meta (preprocessor, attributes, decorators)
   'meta': TextStyle(color: _comment),
-  'meta.keyword': TextStyle(color: _pink, fontWeight: FontWeight.bold),
 
-  // Markup / template
-  'section': TextStyle(color: _green, fontWeight: FontWeight.bold),
+  'heading': TextStyle(color: _green, fontWeight: FontWeight.bold),
   'tag': TextStyle(color: _pink),
-  'name': TextStyle(color: _pink),
-  'attr': TextStyle(color: _green, fontStyle: FontStyle.italic),
-  'attribute': TextStyle(color: _green),
-  'bullet': TextStyle(color: _pink),
   'emphasis': _italic,
   'strong': _bold,
-  'formula': TextStyle(color: _pink),
   'link': TextStyle(color: _cyan, decoration: TextDecoration.underline),
 
-  // CSS-ish selectors
-  'selector-tag': TextStyle(color: _pink),
-  'selector-id': TextStyle(color: _green),
-  'selector-class': TextStyle(color: _green),
-  'selector-attr': TextStyle(color: _pink),
-  'selector-pseudo': TextStyle(color: _green),
-
-  // Templating
-  'template-tag': TextStyle(color: _pink),
-  'template-variable': TextStyle(color: _pink),
-
-  // Diff (used when highlighting language: 'diff' inside SyntaxHighlight, not
-  // by DiffView itself — DiffView paints +/- lines via its own colors)
   'addition': TextStyle(color: _green),
   'deletion': TextStyle(color: _red),
 };

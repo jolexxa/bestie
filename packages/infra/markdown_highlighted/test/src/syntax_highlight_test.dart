@@ -21,6 +21,16 @@ Iterable<TextSpan> _walk(InlineSpan span) sync* {
   }
 }
 
+const _dartBlock = '''
+import 'dart:async';
+
+Future<void> main() async {
+  final values = <String, int>{'answer': 42};
+  await Future<void>.delayed(const Duration(milliseconds: 1));
+  print(values['answer']);
+}
+''';
+
 void main() {
   // The span cache is module-level and keyed partly on theme identity, and
   // `const` themes are canonicalized — so two tests that build an equal theme
@@ -36,10 +46,7 @@ void main() {
       expect(_flatten(span), code);
     });
 
-    test('auto-detects when the language is unknown', () {
-      // Distinctively Dart-ish code: should pick up *something* (likely dart
-      // or a close relative). Either way, the flattened text round-trips
-      // exactly — highlighting only changes styling, not characters.
+    test('detects the grammar when the language is unknown', () {
       const code = 'class Foo { final int x = 1; }';
       final span = highlightSpan(code: code, language: 'fictional');
       expect(_flatten(span), code);
@@ -47,7 +54,7 @@ void main() {
       expect(styled.length, greaterThan(0));
     });
 
-    test('auto-detects when the language is null', () {
+    test('detects the grammar when the language is null', () {
       const code = "def hello():\n    return 'world'";
       final span = highlightSpan(code: code);
       expect(_flatten(span), code);
@@ -55,20 +62,31 @@ void main() {
       expect(styled.length, greaterThan(0));
     });
 
-    test('falls back to plaintext when autoDetect is disabled', () {
+    test('a streaming fence stays plain until the detector locks', () {
       const code = 'class Foo { final int x = 1; }';
-      final span = highlightSpan(code: code, autoDetect: false);
-      expect(_flatten(span), code);
-      // No language match path → no scoped nodes with colors.
-      final styled = _walk(span).where((s) => s.style?.color != null).toList();
-      expect(styled.length, 0);
+      final early = highlightSpan(code: '$code\n', streaming: true);
+      expect(_flatten(early), '$code\n');
+      expect(_walk(early).any((s) => s.style?.color != null), isFalse);
+      final late = highlightSpan(code: _dartBlock, streaming: true);
+      expect(_walk(late).any((s) => s.style?.color != null), isTrue);
     });
 
-    test('honors an explicit plaintext language without auto-detecting', () {
+    test('knows every alias the registry does', () {
+      final span = highlightSpan(code: 'const x = 1;', language: 'js');
+      expect(_walk(span).any((s) => s.style?.color != null), isTrue);
+    });
+
+    test('honors an explicit plaintext language without detecting', () {
       const code = 'class Foo {}';
       final span = highlightSpan(code: code, language: 'plaintext');
       final styled = _walk(span).where((s) => s.style?.color != null).toList();
       expect(styled.length, 0);
+    });
+
+    test('an empty block is an empty span', () {
+      final span = highlightSpan(code: '', language: 'dart');
+      expect(_flatten(span), '');
+      expect((span as TextSpan).children, <InlineSpan>[]);
     });
 
     test('applies a style to a recognized keyword node', () {
@@ -167,38 +185,74 @@ void main() {
     });
 
     test('a dotted scope falls back to the broader scope it narrows', () {
-      // highlight.js names some scopes with a dot — python spells a function
-      // name `title.function`. A theme that styles only the broad `title`
-      // has to colour it, or a theme would have to enumerate every narrowing
-      // any grammar might emit.
-      const titleColor = Color.fromRGB(10, 200, 30);
+      const commentColor = Color.fromRGB(10, 200, 30);
       const theme = HighlightTheme(
-        styles: {'title': TextStyle(color: titleColor)},
+        styles: {'comment': TextStyle(color: commentColor)},
       );
       final span = highlightSpan(
-        code: 'def foo(x):\n    return x\n',
-        language: 'python',
+        code: '/// Documented.\nvoid foo() {}\n',
+        language: 'dart',
         theme: theme,
       );
 
-      final named = (span as TextSpan).toStyledSegments().firstWhere(
-        (s) => s.text.contains('foo'),
+      final doc = (span as TextSpan).toStyledSegments().firstWhere(
+        (s) => s.text.contains('Documented'),
       );
-      expect(named.style?.color, titleColor);
+      expect(doc.style?.color, commentColor);
     });
 
     test('a dotted scope with no broader match stays unstyled', () {
       const theme = HighlightTheme(styles: {'keyword': TextStyle()});
       final span = highlightSpan(
-        code: 'def foo(x):\n    return x\n',
-        language: 'python',
+        code: '/// Documented.\nvoid foo() {}\n',
+        language: 'dart',
         theme: theme,
       );
 
-      final named = (span as TextSpan).toStyledSegments().firstWhere(
-        (s) => s.text.contains('foo'),
+      final doc = (span as TextSpan).toStyledSegments().firstWhere(
+        (s) => s.text.contains('Documented'),
       );
-      expect(named.style?.color, isNull);
+      expect(doc.style?.color, isNull);
+    });
+
+    test('a token inside a scoped parent keeps what the parent adds', () {
+      const stringColor = Color.fromRGB(240, 240, 10);
+      const interpolationColor = Color.fromRGB(255, 10, 200);
+      const theme = HighlightTheme(
+        styles: {
+          'string': TextStyle(color: stringColor, fontWeight: FontWeight.bold),
+          'interpolation': TextStyle(color: interpolationColor),
+        },
+      );
+      final span = highlightSpan(
+        code: r"final s = 'a $x';",
+        language: 'dart',
+        theme: theme,
+      );
+
+      final segments = (span as TextSpan).toStyledSegments();
+      final inner = segments.firstWhere((s) => s.text.contains('x'));
+      expect(inner.style?.color, interpolationColor);
+      expect(inner.style?.fontWeight, FontWeight.bold);
+      final outer = segments.firstWhere((s) => s.text.contains('a '));
+      expect(outer.style?.color, stringColor);
+    });
+
+    test('a token whose own scope the theme lacks inherits its parent', () {
+      const stringColor = Color.fromRGB(240, 240, 10);
+      const theme = HighlightTheme(
+        styles: {'string': TextStyle(color: stringColor)},
+      );
+      final span = highlightSpan(
+        code: r"final s = 'a $x';",
+        language: 'dart',
+        theme: theme,
+      );
+
+      final inner = (span as TextSpan).toStyledSegments().firstWhere(
+        (s) => s.text.contains('x'),
+      );
+      expect(inner.style?.color, stringColor);
     });
 
     test('wrapper has no style when neither bg nor fallback are set', () {
@@ -233,7 +287,9 @@ void main() {
       );
       final paragraph = TextSpan(
         style: const TextStyle(color: Color.fromRGB(255, 255, 255)),
-        children: [highlightSpan(code: 'class Foo {}', theme: theme)],
+        children: [
+          highlightSpan(code: 'class Foo {}', language: 'dart', theme: theme),
+        ],
       );
       final segments = paragraph.toStyledSegments();
 
@@ -310,17 +366,17 @@ void main() {
       });
     });
 
-    test('handles a null language via auto-detect', () async {
+    test('handles a null language through the detector', () async {
       await testNocterm('SyntaxHighlight handles null lang', (tester) async {
         await tester.pumpComponent(const SyntaxHighlight('hello'));
         expect(tester.terminalState, containsText('hello'));
       });
     });
 
-    test('respects autoDetect: false', () async {
-      await testNocterm('SyntaxHighlight no auto', (tester) async {
+    test('renders while streaming', () async {
+      await testNocterm('SyntaxHighlight streaming', (tester) async {
         await tester.pumpComponent(
-          const SyntaxHighlight('hello', autoDetect: false),
+          const SyntaxHighlight('hello', streaming: true),
         );
         expect(tester.terminalState, containsText('hello'));
       });
@@ -343,10 +399,10 @@ void main() {
       expect(highlightCacheSize, 2);
     });
 
-    test('treats different autoDetect flags as separate cache entries', () {
+    test('treats streaming and settled as separate cache entries', () {
       const code = 'class Foo {}';
       highlightSpan(code: code);
-      highlightSpan(code: code, autoDetect: false);
+      highlightSpan(code: code, streaming: true);
       expect(highlightCacheSize, 2);
     });
 

@@ -32,7 +32,7 @@ Future<void> main() async {
 }
 ''';
 
-Duration stream(String? language, {required bool autoDetect}) {
+Duration stream(String? language, {required bool streaming}) {
   final chunks = <String>[];
   for (var end = 24; end <= dartSource.length; end += 24) {
     chunks.add(dartSource.substring(0, end));
@@ -40,7 +40,7 @@ Duration stream(String? language, {required bool autoDetect}) {
   chunks.add(dartSource);
   final watch = Stopwatch()..start();
   for (final partial in chunks) {
-    highlightSpan(code: partial, language: language, autoDetect: autoDetect);
+    highlightSpan(code: partial, language: language, streaming: streaming);
   }
   watch.stop();
   return watch.elapsed;
@@ -48,26 +48,26 @@ Duration stream(String? language, {required bool autoDetect}) {
 
 void main() {
   highlightSpan(code: 'warm up', language: 'dart');
+  highlightSpan(code: 'warm up\n');
   final cases = <String, Duration>{
-    'untagged fence, autoDetect on (settled)': stream(null, autoDetect: true),
-    'untagged fence, autoDetect off (streaming)': stream(
-      null,
-      autoDetect: false,
-    ),
-    'tagged ```dart': stream('dart', autoDetect: true),
+    'untagged fence, streaming': stream(null, streaming: true),
+    'untagged fence, settled': stream(null, streaming: false),
+    'tagged ```dart': stream('dart', streaming: true),
   };
   final updates = (dartSource.length / 24).ceil() + 1;
   for (final MapEntry(key: name, value: elapsed) in cases.entries) {
-    final perUpdate = elapsed.inMicroseconds / updates / 1000;
+    final perUpdate = (elapsed.inMicroseconds / updates / 1000).toStringAsFixed(
+      2,
+    );
     stdout.writeln(
-      '${name.padRight(40)} ${elapsed.inMilliseconds.toString().padLeft(6)} ms'
-      ' total  ${perUpdate.toStringAsFixed(2).padLeft(8)} ms/update',
+      '${name.padRight(40)} ${elapsed.inMilliseconds.toString().padLeft(5)} ms '
+      'total ${perUpdate.padLeft(8)} ms/update',
     );
   }
   final again = Stopwatch()..start();
   highlightSpan(code: dartSource);
   again.stop();
   stdout.writeln(
-    'cached full block, autoDetect on        ${again.elapsedMicroseconds} us',
+    'cached full block, settled               ${again.elapsedMicroseconds} us',
   );
 }

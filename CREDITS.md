@@ -93,7 +93,6 @@ Copyright Microsoft Corporation.
 | [eval_ex](https://github.com/RobluScouting/EvalEx) | Udo Klimaschewski |
 | [fuzzy](https://github.com/comigor/fuzzy) | See bundled LICENSE / THIRD_PARTY_LICENSES.txt |
 | [good_intentions](https://github.com/jolexxa/good_intentions/tree/main/good_intentions) | Joanna |
-| [highlighting](https://github.com/akvelon/dart-highlighting) | Akvelon Inc |
 | [html](https://github.com/dart-lang/tools/tree/main/pkgs/html) | The Authors |
 | [humanizer](https://github.com/kentcb/humanizer) | Kent Boogaart |
 | [image](https://github.com/brendan-duncan/image) | Brendan Duncan |
@@ -181,6 +180,7 @@ Copyright 2025, Kyohei Ito.
 | [term_glyph](https://github.com/dart-lang/tools/tree/main/pkgs/term_glyph) | the Dart project authors |
 | [test_api](https://github.com/dart-lang/test/tree/master/pkgs/test_api) | the Dart project authors |
 | [typed_data](https://github.com/dart-lang/core/tree/main/pkgs/typed_data) | the Dart project authors |
+| [val_highlight](https://github.com/useval/highlight/tree/main/val_highlight) | Plusfinity AI, Inc |
 | [vm_service](https://github.com/dart-lang/sdk/tree/main/pkg/vm_service) | the Dart project authors |
 | [watcher](https://github.com/dart-lang/tools/tree/main/pkgs/watcher) | the Dart project authors |
 | [web](https://github.com/dart-lang/web) | the Dart project authors |

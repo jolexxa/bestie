@@ -11,7 +11,7 @@ void main() {
     const theme = HighlightTheme(
       styles: {
         'keyword': keyword,
-        'title.function': titleFn,
+        'type.builtin': titleFn,
       },
       fallback: fallback,
     );
@@ -25,13 +25,13 @@ void main() {
     });
 
     test('returns the most-specific dotted match', () {
-      expect(theme.styleFor('title.function'), titleFn);
+      expect(theme.styleFor('type.builtin'), titleFn);
     });
 
     test('walks dots back toward broader scopes', () {
-      const styles = {'title': titleFn};
+      const styles = {'type': titleFn};
       const t = HighlightTheme(styles: styles);
-      expect(t.styleFor('title.function'), titleFn);
+      expect(t.styleFor('type.builtin'), titleFn);
     });
 
     test('returns the fallback when nothing matches', () {
@@ -50,8 +50,6 @@ void main() {
     });
 
     test('falls back through dotted scopes', () {
-      // `meta.string` is defined explicitly; `meta.foo` should fall back to
-      // `meta`.
       expect(HighlightTheme.dracula.styleFor('meta.foo'), isNotNull);
     });
   });

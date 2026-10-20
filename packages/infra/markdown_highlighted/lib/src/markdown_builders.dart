@@ -32,11 +32,8 @@ class MarkdownBuilders {
 
   /// Default hook set:
   ///
-  /// - `codeBlock`: routes `lang == 'diff'` to [diffSpan] (gutter + signs +
-  ///   per-line highlight), everything else to [highlightSpan] using [theme].
-  ///   A bare fence is auto-detected once it has finished streaming and is
-  ///   plaintext until then, since the detection scan costs more than the
-  ///   highlight and the block changes on every chunk.
+  /// - `codeBlock`: routes `lang == 'diff'` to [diffSpan], everything else
+  ///   to [highlightSpan] using [theme].
   /// - `inlineCode`: only registered when [theme] declares a `background`. In
   ///   that case the inline span gets the same backdrop as block code (plus
   ///   bold) so inline `code` reads consistently with fenced blocks. When the
@@ -54,7 +51,7 @@ class MarkdownBuilders {
           code: code,
           language: language,
           theme: theme,
-          autoDetect: !streaming,
+          streaming: streaming,
         );
       },
       inlineCode: theme.background == null

@@ -81,15 +81,21 @@ void main() {
       expect(_flatten(span), 'arbitrary content');
     });
 
-    test('defaults() leaves an untagged fence plain while it streams', () {
+    test('defaults() leaves an untagged fence plain until it locks', () {
       clearHighlightCache();
       final builders = MarkdownBuilders.defaults();
-      final span = builders.codeBlock!(_untaggedDart, null, streaming: true);
-      expect(_flatten(span), _untaggedDart);
-      expect(_isColored(span), isFalse);
+      final early = builders.codeBlock!(
+        _untaggedDart.substring(0, _untaggedDart.indexOf('\n') + 1),
+        null,
+        streaming: true,
+      );
+      expect(_isColored(early), isFalse);
+      final locked = builders.codeBlock!(_untaggedDart, null, streaming: true);
+      expect(_flatten(locked), _untaggedDart);
+      expect(_isColored(locked), isTrue);
     });
 
-    test('defaults() auto-detects an untagged fence once it has settled', () {
+    test('defaults() detects an untagged fence once it has settled', () {
       clearHighlightCache();
       final builders = MarkdownBuilders.defaults();
       final span = builders.codeBlock!(_untaggedDart, null, streaming: false);

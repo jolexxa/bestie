@@ -1,17 +1,13 @@
-import 'package:highlighting/highlighting.dart';
-import 'package:highlighting/languages/all.dart';
 import 'package:lru_cache/lru_cache.dart';
-import 'package:markdown_highlighted/src/languages.dart';
+import 'package:markdown_highlighted/src/internal/engine.dart';
 import 'package:markdown_highlighted/src/theme/highlight_theme.dart';
 import 'package:meta/meta.dart';
 import 'package:nocterm/nocterm.dart';
+import 'package:pl_detection/pl_detection.dart';
+import 'package:val_highlight/languages/plaintext.dart';
+import 'package:val_highlight/val_highlight.dart';
 
-/// Renders a block of source code with syntax highlighting.
-///
-/// Composes through [highlightSpan]. When [language] is null or unknown and
-/// [autoDetect] is true (default), runs a cross-language relevance scan and
-/// picks the best match; set false to skip the scan and fall back to
-/// plaintext (useful in hot per-line loops).
+/// A block of source code, highlighted as [highlightSpan] would.
 class SyntaxHighlight extends StatelessComponent {
   /// Creates a syntax-highlighted code block.
   const SyntaxHighlight(
@@ -19,22 +15,21 @@ class SyntaxHighlight extends StatelessComponent {
     super.key,
     this.language,
     this.theme = HighlightTheme.dracula,
-    this.autoDetect = true,
+    this.streaming = false,
   });
 
   /// The source code to render.
   final String code;
 
-  /// Language id (e.g. `dart`, `rust`, `bash`). Null/unknown triggers
-  /// auto-detection when [autoDetect] is true, else falls back to plaintext.
+  /// A grammar name or alias such as `dart`, `rust` or `sh`; null or
+  /// unknown leaves the choice to the detector.
   final String? language;
 
-  /// Scope → style map. Defaults to [HighlightTheme.dracula].
+  /// Scope → style map.
   final HighlightTheme theme;
 
-  /// When true (default), unknown/null languages run a cross-language
-  /// relevance scan. When false, they fall straight to plaintext.
-  final bool autoDetect;
+  /// Whether [code] is still being written.
+  final bool streaming;
 
   @override
   Component build(BuildContext context) {
@@ -43,62 +38,56 @@ class SyntaxHighlight extends StatelessComponent {
         code: code,
         language: language,
         theme: theme,
-        autoDetect: autoDetect,
+        streaming: streaming,
       ),
     );
   }
 }
 
-/// Highlights [code] and returns the resulting [InlineSpan] directly, for
-/// embedding in a larger [TextSpan] tree (diff lines, markdown code blocks).
+/// [code] highlighted as an [InlineSpan], for embedding in a larger tree.
 ///
-/// With ~500 languages registered, the auto-detect scan is not free — pass
-/// `autoDetect: false` on hot per-line paths.
-///
-/// Results are memoized in an LRU keyed by `(code, language, autoDetect,
-/// theme)`. [theme] is matched by identity, so reusing a single instance
-/// (e.g. [HighlightTheme.dracula] or one constructed once at app start) keeps
-/// hit rates high.
+/// [language] is a grammar name or alias. When it names nothing, the
+/// detector chooses: the grammar it settles on, or, while [streaming], only
+/// one it has locked on, so a bare fence colours a few lines in and keeps
+/// that colour as the rest arrives. Results are memoized by code, language,
+/// streaming and the identity of [theme].
 InlineSpan highlightSpan({
   required String code,
   String? language,
   HighlightTheme theme = HighlightTheme.dracula,
-  bool autoDetect = true,
+  bool streaming = false,
 }) {
   final key = _CacheKey(
     code: code,
     language: language,
-    autoDetect: autoDetect,
+    streaming: streaming,
     theme: theme,
   );
   final cached = _cache.take(key);
   if (cached != null) return cached;
 
-  registerAllLanguages();
-  final normalized = language?.toLowerCase();
-  final Result result;
-  if (normalized != null && isLanguageSupported(normalized)) {
-    result = highlight.parse(code, languageId: normalized);
-  } else if (autoDetect) {
-    // Only entry point for the cross-language relevance scan; @internal.
-    // ignore: invalid_use_of_internal_member
-    result = highlight.highlightAuto(code, builtinLanguages.keys.toList());
-  } else {
-    result = highlight.parse(code, languageId: 'plaintext');
-  }
+  final result = highlighter.highlight(
+    code,
+    language: _grammarFor(code, language, streaming: streaming),
+  );
   final span = TextSpan(
     style: _wrapperStyle(theme),
-    children: _spansForNodes(result.nodes ?? const [], theme),
+    children: _spansOf(result, theme),
   );
   _cache.put(key, span);
   return span;
 }
 
-/// Computes the outer wrapper style for a highlighted span. Carries the
-/// theme's [HighlightTheme.fallback] (so unscoped leaves inherit the
-/// fallback color via cascade) and overlays the [HighlightTheme.background]
-/// when present. Returns `null` when neither is set so callers' own parent
-/// styles cascade through unchanged.
+Grammar _grammarFor(String code, String? language, {required bool streaming}) {
+  final named = language == null ? null : languages.lookup(language);
+  if (named != null) return named;
+  return switch (streaming ? detector.scan(code) : detector.detect(code)) {
+    Locked(:final grammar) => grammar,
+    _ => plainTextLanguage,
+  };
+}
+
+/// The theme's fallback under its background, or null when it has neither.
 TextStyle? _wrapperStyle(HighlightTheme theme) {
   final fb = theme.fallback;
   final bg = theme.background;
@@ -108,11 +97,11 @@ TextStyle? _wrapperStyle(HighlightTheme theme) {
   return fb.copyWith(backgroundColor: bg);
 }
 
-/// Clears the [highlightSpan] memoization cache.
+/// Forgets every memoized span.
 @visibleForTesting
 void clearHighlightCache() => _cache.clear();
 
-/// Current entry count in the [highlightSpan] memoization cache.
+/// How many spans are memoized.
 @visibleForTesting
 int get highlightCacheSize => _cache.length;
 
@@ -123,13 +112,13 @@ class _CacheKey {
   const _CacheKey({
     required this.code,
     required this.language,
-    required this.autoDetect,
+    required this.streaming,
     required this.theme,
   });
 
   final String code;
   final String? language;
-  final bool autoDetect;
+  final bool streaming;
   final HighlightTheme theme;
 
   @override
@@ -137,46 +126,49 @@ class _CacheKey {
       other is _CacheKey &&
       other.code == code &&
       other.language == language &&
-      other.autoDetect == autoDetect &&
+      other.streaming == streaming &&
       identical(other.theme, theme);
 
   @override
   int get hashCode =>
-      Object.hash(code, language, autoDetect, identityHashCode(theme));
+      Object.hash(code, language, streaming, identityHashCode(theme));
 }
 
-/// Walks a list of [Node]s into the equivalent [InlineSpan] tree.
-List<InlineSpan> _spansForNodes(List<Node> nodes, HighlightTheme theme) {
+/// One span per run of tokens on the same scope stack.
+List<InlineSpan> _spansOf(HighlightResult result, HighlightTheme theme) {
+  final styles = _stackStyles(result.scopes, theme);
   final spans = <InlineSpan>[];
-  for (final node in nodes) {
-    spans.add(_spanForNode(node, theme));
+  var runStart = 0;
+  for (var index = 0; index < result.tokenCount; index++) {
+    final stack = result.tokenStack(index);
+    final next = index + 1;
+    if (next < result.tokenCount && result.tokenStack(next) == stack) continue;
+    final runEnd = result.tokenEnd(index);
+    spans.add(
+      TextSpan(
+        text: result.code.substring(runStart, runEnd),
+        style: styles[stack],
+      ),
+    );
+    runStart = runEnd;
   }
   return spans;
 }
 
-InlineSpan _spanForNode(Node node, HighlightTheme theme) {
-  // Scope-only lookup: do NOT fall through to `theme.fallback` here. Plain
-  // text leaves nested inside a scoped parent must have `style: null` so they
-  // inherit the parent scope's color via cascade. If we applied the fallback
-  // at the leaf level, its `color` would override the parent scope and every
-  // token would render in the fallback color instead of its scope color.
-  // The fallback is applied once at the outer wrapper via [_wrapperStyle].
-  final style = _scopeStyle(theme, node.className);
-  if (node.value != null) {
-    return TextSpan(text: node.value, style: style);
+/// The style of every scope stack: its own scope's laid over its parent's.
+List<TextStyle?> _stackStyles(ScopeTable scopes, HighlightTheme theme) {
+  final styles = List<TextStyle?>.filled(scopes.stackCount, null);
+  for (var stack = 1; stack < scopes.stackCount; stack++) {
+    final inherited = styles[scopes.parentOf(stack)];
+    final own = _scopeStyle(theme, scopes.scopeOf(stack)!);
+    styles[stack] = inherited == null ? own : inherited.merge(own);
   }
-  return TextSpan(
-    style: style,
-    children: _spansForNodes(node.children, theme),
-  );
+  return styles;
 }
 
-/// Looks up the style for [className] in `theme.styles`, walking dotted
-/// segments back toward broader scopes. Returns `null` when nothing matches —
-/// unlike [HighlightTheme.styleFor], does NOT fall through to `theme.fallback`.
-TextStyle? _scopeStyle(HighlightTheme theme, String? className) {
-  if (className == null) return null;
-  var key = className;
+/// The theme's style for [scope] or the broadest dotted prefix it has.
+TextStyle? _scopeStyle(HighlightTheme theme, String scope) {
+  var key = scope;
   while (true) {
     final style = theme.styles[key];
     if (style != null) return style;

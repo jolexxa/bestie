@@ -14,7 +14,9 @@ void main() {
         expect(syntax.styleFor('type')?.color, theme.codeType);
         expect(syntax.styleFor('number')?.color, theme.codeNumber);
         expect(syntax.styleFor('string')?.color, theme.success.text);
-        expect(syntax.styleFor('title.function')?.color, theme.accent.text);
+        expect(syntax.styleFor('function')?.color, theme.accent.text);
+        expect(syntax.styleFor('type.builtin')?.color, theme.codeType);
+        expect(syntax.styleFor('comment.doc')?.color, theme.textFaint);
         expect(syntax.styleFor('comment')?.color, theme.textFaint);
         expect(syntax.styleFor('comment')?.fontStyle, FontStyle.italic);
         expect(syntax.styleFor('link')?.color, theme.info.text);

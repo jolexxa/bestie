@@ -68,9 +68,8 @@ InlineSpan codeSpan(
             if (showLineNumbers) gutterSpan(index + 1, width),
             highlightSpan(
               code: line,
-              language: language,
+              language: language ?? 'plaintext',
               theme: theme,
-              autoDetect: false,
             ),
           ],
         ),
