@@ -14,17 +14,25 @@ final class _Binding {
 /// Turns keyboard events into editor intents.
 ///
 /// Ctrl+C and Tab fall through so the host can quit or move focus; Tab is
-/// taken only when an [IndentPolicy] is on. Up, Down, PageUp and PageDown
-/// fall through in a single-line field.
+/// taken only when an [IndentPolicy] is on or a token is being typed. Up,
+/// Down, PageUp and PageDown fall through in a single-line field.
 final class EditorKeymap {
-  /// A keymap for a field that is [multiline] and indents per [indent].
-  const EditorKeymap({required this.multiline, required this.indent});
+  /// A keymap for a field that is [multiline], indents per [indent] and,
+  /// with [editingToken], has a token under edit for Tab to accept.
+  const EditorKeymap({
+    required this.multiline,
+    required this.indent,
+    this.editingToken = false,
+  });
 
   /// Whether vertical motion and newlines are meaningful.
   final bool multiline;
 
   /// Whether Tab and Shift+Tab indent.
   final IndentPolicy indent;
+
+  /// Whether Tab accepts the token being typed.
+  final bool editingToken;
 
   /// The intent for [event], or null when the editor leaves it alone.
   EditorIntent? intentFor(KeyboardEvent event) {
@@ -37,6 +45,13 @@ final class EditorKeymap {
   }
 
   List<_Binding> get _bindings => [
+    _Binding(
+      (event) =>
+          event.logicalKey == LogicalKey.tab &&
+          editingToken &&
+          !event.isShiftPressed,
+      (_) => const AcceptToken(),
+    ),
     _Binding(
       (event) => event.logicalKey == LogicalKey.tab && indent.isOn,
       (event) => event.isShiftPressed ? const Outdent() : const Indent(),

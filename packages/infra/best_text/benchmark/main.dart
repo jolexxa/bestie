@@ -10,6 +10,7 @@ import 'package:benchmark_harness/benchmark_harness.dart';
 import 'package:best_text/best_text.dart';
 import 'package:best_text/src/display/display_map.dart';
 import 'package:nocterm/nocterm.dart' show UnicodeWidth;
+import 'package:val_highlight/languages/all.dart';
 
 Future<void> main(List<String> args) async {
   final update = args.contains('--update');
@@ -98,6 +99,39 @@ DisplayMap _mapOf(String text, int width) =>
 DisplayMap _proseMap = _mapOf(_prose, 79);
 final DisplayMap _longMap = _mapOf(_tenThousandLines, 79);
 
+final String _goSnippet = File('fixtures/detect/go.go').readAsStringSync();
+
+/// About 213 KB of Dart, the size the highlighter was measured on.
+final String _bigDart = () {
+  final unit = File('fixtures/detect/dart.dart').readAsStringSync();
+  final buffer = StringBuffer();
+  while (buffer.length < 213 * 1024) {
+    buffer.write(unit);
+  }
+  return buffer.toString();
+}();
+
+final String _proseWithTokens = () {
+  final words = _prose.split(' ');
+  for (
+    var index = 0, added = 0;
+    index < words.length && added < 20;
+    index += 12, added++
+  ) {
+    words[index] = '@${words[index]}';
+  }
+  return words.join(' ');
+}();
+
+final Tokenizer _tokenizer = Tokenizer(const [
+  Sigil('@'),
+  Sigil('/', firstTokenOnly: true),
+]);
+final HighlightSource _bigHighlight = HighlightSource(
+  grammar: dartLanguage,
+  text: _bigDart,
+);
+
 final List<_Case> _cases = [
   _Case(
     'Open prose.md, first layout at 80 columns',
@@ -155,6 +189,33 @@ final List<_Case> _cases = [
         controller.undo(Actor.user);
       }
     },
+  ),
+  _Case(
+    'Tokenize prose.md with twenty @ tokens added',
+    const Duration(milliseconds: 1),
+    () => _tokenizer.tokenize(_proseWithTokens),
+  ),
+  _Case(
+    'Highlight 213 KB document, full',
+    const Duration(milliseconds: 16),
+    () => HighlightSource(grammar: dartLanguage, text: _bigDart),
+  ),
+  _Case(
+    'Highlight after a mid-file keystroke',
+    const Duration(milliseconds: 1),
+    () {
+      final middle = _bigDart.length ~/ 2;
+      _bigHighlight
+        ..update(
+          '${_bigDart.substring(0, middle)}x${_bigDart.substring(middle)}',
+        )
+        ..update(_bigDart);
+    },
+  ),
+  _Case(
+    'Detect language of an unfenced paste',
+    const Duration(milliseconds: 10),
+    () => Detector(allLanguages).detect(_goSnippet),
   ),
   _Case(
     'Map 1,000 anchors through a change set',

@@ -1,3 +1,4 @@
+import 'package:best_text/src/core/atomic_ranges.dart';
 import 'package:best_text/src/core/change_set.dart';
 import 'package:best_text/src/core/editor_document.dart';
 import 'package:best_text/src/core/indent.dart';
@@ -50,18 +51,23 @@ enum Direction {
 /// Pure editing operations over a document.
 ///
 /// Every operation returns an [OpResult]; none mutates anything. Motions
-/// act on the selection's main range and leave the others in place.
+/// act on the selection's main range and leave the others in place, and
+/// never land inside one of [atoms].
 final class EditingOps {
   /// Operations under [words] and [indent], refusing to grow the text past
   /// [maxLength] graphemes when set.
   const EditingOps({
     required this.words,
     this.indent = const IndentPolicy.off(),
+    this.atoms = AtomicRanges.none,
     this.maxLength,
   });
 
   /// Word boundaries for word motion and deletion.
   final WordRules words;
+
+  /// Spans the cursor steps over as one unit.
+  final AtomicRanges atoms;
 
   /// How Tab, Shift+Tab, Enter and Backspace treat indentation.
   final IndentPolicy indent;
@@ -112,6 +118,8 @@ final class EditingOps {
     final range = document.selection.main;
     if (!range.isCollapsed) return deleteSelection(document);
     if (range.head == 0) return const Unchanged();
+    final atom = atoms.endingAt(range.head, Direction.backward);
+    if (atom != null) return _replace(document, atom.start, range.head, '');
     final unitStart = _indentUnitBefore(document.text, range.head);
     final start =
         unitStart ?? document.text.previousGraphemeBoundary(range.head);
@@ -123,7 +131,8 @@ final class EditingOps {
     final range = document.selection.main;
     if (!range.isCollapsed) return deleteSelection(document);
     if (range.head >= document.length) return const Unchanged();
-    final end = document.text.nextGraphemeBoundary(range.head);
+    final atom = atoms.endingAt(range.head, Direction.forward);
+    final end = atom?.end ?? document.text.nextGraphemeBoundary(range.head);
     return _replace(document, range.head, end, '');
   }
 
@@ -183,7 +192,7 @@ final class EditingOps {
           ? text.previousGraphemeBoundary(range.head)
           : text.nextGraphemeBoundary(range.head);
     }
-    return _moveHead(document, target, extend: extend);
+    return _moveHead(document, atoms.snap(target, direction), extend: extend);
   }
 
   /// Moves the cursor by one word, extending the selection when asked.
@@ -196,7 +205,7 @@ final class EditingOps {
     final target = direction == Direction.backward
         ? words.previousStart(document.text, head)
         : words.nextStop(document.text, head);
-    return _moveHead(document, target, extend: extend);
+    return _moveHead(document, atoms.snap(target, direction), extend: extend);
   }
 
   /// Moves the cursor to the start of the text.
@@ -209,16 +218,23 @@ final class EditingOps {
   OpResult moveToDocumentEnd(EditorDocument document, {required bool extend}) =>
       _moveHead(document, document.length, extend: extend);
 
-  /// Puts the cursor at [offset], snapped to a grapheme boundary.
+  /// Puts the cursor at [offset], snapped to a grapheme boundary and out
+  /// of any atom: to its nearer edge, or past it when extending across it.
   OpResult moveTo(
     EditorDocument document,
     int offset, {
     required bool extend,
-  }) => _moveHead(
-    document,
-    document.text.snapToGrapheme(offset, Bias.before),
-    extend: extend,
-  );
+  }) {
+    final target = document.text.snapToGrapheme(offset, Bias.before);
+    final anchor = document.selection.main.anchor;
+    final snapped = extend
+        ? atoms.snap(
+            target,
+            target >= anchor ? Direction.forward : Direction.backward,
+          )
+        : atoms.snapToNearest(target);
+    return _moveHead(document, snapped, extend: extend);
+  }
 
   /// Selects everything.
   OpResult selectAll(EditorDocument document) => _select(
@@ -295,8 +311,9 @@ final class EditingOps {
   }
 
   OpResult _select(EditorDocument document, SelectionRange range) {
-    if (range == document.selection.main) return const Unchanged();
-    return Moved(document.selection.withMain(range));
+    final snapped = atoms.snapOutward(range);
+    if (snapped == document.selection.main) return const Unchanged();
+    return Moved(document.selection.withMain(snapped));
   }
 
   bool _exceedsMaxLength(

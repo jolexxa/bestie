@@ -160,6 +160,12 @@ final class Outdent extends EditorIntent {
   const Outdent();
 }
 
+/// Stop editing the token under the cursor and let it resolve.
+final class AcceptToken extends EditorIntent {
+  /// Accept the token.
+  const AcceptToken();
+}
+
 /// How much a mouse selection takes at a time.
 enum Granularity {
   /// One grapheme.

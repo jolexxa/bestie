@@ -1,0 +1,9 @@
+.card {
+  display: flex;
+  padding: 1rem 2rem;
+  border-radius: 8px;
+}
+
+.card:hover > .title {
+  color: #ff79c6;
+}

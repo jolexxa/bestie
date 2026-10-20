@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:best_text/src/core/change_set.dart';
 import 'package:best_text/src/core/editor_cell.dart';
+import 'package:best_text/src/core/span.dart';
+import 'package:best_text/src/decorations/decoration.dart';
 import 'package:best_text/src/display/display_map.dart';
 import 'package:best_text/src/intent/gestures.dart';
 import 'package:best_text/src/view/editor_decoration.dart';
@@ -257,17 +259,10 @@ final class RenderEditor extends RenderObject
   }
 
   void _paintText(TerminalCanvas canvas, Offset offset) {
-    final style = _snapshot.style ?? const TextStyle();
-    final selected = style.copyWith(
-      color: _snapshot.onSelectionColor,
-      backgroundColor: _snapshot.selectionColor,
-    );
-    final ranges = [
-      for (final range in _snapshot.selection.ranges)
-        if (!range.isCollapsed) range,
-    ];
+    final base = _snapshot.style ?? const TextStyle();
     for (final line in _map.linesInRange(firstRow, viewportRows)) {
       final row = offset.dy + line.row - firstRow;
+      final styles = _StyledRuns(_runsIn(line), base, _snapshot);
       var column = -_firstColumn;
       var at = line.start;
       for (final grapheme
@@ -275,19 +270,21 @@ final class RenderEditor extends RenderObject
         final width = UnicodeWidth.graphemeWidth(grapheme);
         if (column + width > _textColumns) break;
         if (column >= 0) {
-          final inSelection = ranges.any(
-            (range) => range.start <= at && at < range.end,
-          );
           canvas.drawText(
             Offset(offset.dx + column, row),
             grapheme,
-            style: inSelection ? selected : style,
+            style: styles.at(at),
           );
         }
         column += width;
         at += grapheme.length;
       }
     }
+  }
+
+  List<DecorationRun> _runsIn(VisualLine line) {
+    final span = Span(line.start, line.end);
+    return mergeDecorations(_snapshot.decorations(span), span);
   }
 
   void _paintCursor(TerminalCanvas canvas, Offset offset) {
@@ -351,5 +348,35 @@ final class RenderEditor extends RenderObject
       size.width.toInt(),
     );
     return EditorCell(row: row + firstRow, column: column + _firstColumn);
+  }
+}
+
+/// The style of each offset on one row, from its runs.
+final class _StyledRuns {
+  _StyledRuns(this.runs, this.base, EditorSnapshot snapshot)
+    : styles = [
+        for (final run in runs)
+          snapshot.theme.resolve(
+            run.kinds,
+            base: base,
+            selectionColor: snapshot.selectionColor,
+            onSelectionColor: snapshot.onSelectionColor,
+          ),
+      ];
+
+  final List<DecorationRun> runs;
+  final TextStyle base;
+  final List<TextStyle> styles;
+  var _index = 0;
+
+  /// The style at [offset], which never moves backward on a row.
+  TextStyle at(int offset) {
+    while (_index < runs.length && runs[_index].span.end <= offset) {
+      _index++;
+    }
+    if (_index < runs.length && runs[_index].span.contains(offset)) {
+      return styles[_index];
+    }
+    return base;
   }
 }

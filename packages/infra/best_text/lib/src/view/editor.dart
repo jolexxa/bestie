@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:best_text/src/core/atomic_ranges.dart';
 import 'package:best_text/src/core/change_set.dart';
 import 'package:best_text/src/core/editing_ops.dart';
 import 'package:best_text/src/core/editor_cell.dart';
@@ -8,8 +9,16 @@ import 'package:best_text/src/core/editor_document.dart';
 import 'package:best_text/src/core/history.dart';
 import 'package:best_text/src/core/indent.dart';
 import 'package:best_text/src/core/selection.dart';
+import 'package:best_text/src/core/span.dart';
 import 'package:best_text/src/core/string_rules.dart';
 import 'package:best_text/src/core/word_rules.dart';
+import 'package:best_text/src/decorations/decoration.dart';
+import 'package:best_text/src/decorations/detection.dart';
+import 'package:best_text/src/decorations/highlight_source.dart';
+import 'package:best_text/src/decorations/regions.dart';
+import 'package:best_text/src/decorations/resolver.dart';
+import 'package:best_text/src/decorations/token_state.dart';
+import 'package:best_text/src/decorations/tokenizer.dart';
 import 'package:best_text/src/display/line_motion.dart';
 import 'package:best_text/src/intent/editor_intent.dart';
 import 'package:best_text/src/intent/editor_keymap.dart';
@@ -17,9 +26,12 @@ import 'package:best_text/src/intent/gestures.dart';
 import 'package:best_text/src/view/editor_controller.dart';
 import 'package:best_text/src/view/editor_decoration.dart';
 import 'package:best_text/src/view/editor_snapshot.dart';
+import 'package:best_text/src/view/editor_theme.dart';
 import 'package:best_text/src/view/render_editor.dart';
 import 'package:clock/clock.dart';
 import 'package:nocterm/nocterm.dart';
+import 'package:val_highlight/val_highlight.dart'
+    show Grammar, LanguageRegistry;
 
 /// The convention of the shell the host platform ships with.
 WordJump get hostWordJump =>
@@ -67,6 +79,11 @@ class Editor extends StatefulComponent {
     this.scrollController,
     this.actor = Actor.user,
     this.clickInterval = const Duration(milliseconds: 400),
+    this.resolvers = const [],
+    this.grammar,
+    this.languages,
+    this.detector,
+    this.theme = EditorTheme.plain,
   }) : assert(maxLines == null || maxLines > 0, 'maxLines must be positive'),
        assert(
          !obscureText || maxLines == 1,
@@ -174,6 +191,22 @@ class Editor extends StatefulComponent {
   /// How close in time two presses must be to count as a double click.
   final Duration clickInterval;
 
+  /// One resolver per sigil; their sigils are the ones that open tokens.
+  final List<Resolver> resolvers;
+
+  /// The grammar the whole text is highlighted with, or null for none.
+  final Grammar? grammar;
+
+  /// Where fenced languages inside [grammar] come from.
+  final LanguageRegistry? languages;
+
+  /// Detects the language of pasted text, colouring it as its own island;
+  /// null leaves pastes plain.
+  final Detector? detector;
+
+  /// What decorations are painted with.
+  final EditorTheme theme;
+
   @override
   State<Editor> createState() => _EditorState();
 }
@@ -188,6 +221,14 @@ class _EditorState extends State<Editor> {
   SelectionRange? _dragAnchor;
   int? _targetColumn;
   RenderEditor? _render;
+  late ResolutionCache _cache;
+  late Tokenizer _tokenizer;
+  List<Token> _tokens = const [];
+  Span? _underEdit;
+  EditKind? _editing;
+  HighlightSource? _highlight;
+  RegionSource? _regions;
+  var _regionVersion = 0;
 
   bool get _multiline => component.maxLines != 1;
 
@@ -196,13 +237,22 @@ class _EditorState extends State<Editor> {
   EditingOps get _ops => EditingOps(
     words: WordRules(component.wordJump ?? hostWordJump),
     indent: component.indent,
+    atoms: _atoms,
     maxLength: component.maxLength,
   );
 
-  EditorKeymap get _keymap =>
-      EditorKeymap(multiline: _multiline, indent: component.indent);
+  EditorKeymap get _keymap => EditorKeymap(
+    multiline: _multiline,
+    indent: component.indent,
+    editingToken: _underEdit != null,
+  );
 
   EditorDocument get _document => _controller.document;
+
+  TokenSource get _tokenSource =>
+      TokenSource(tokens: _tokens, cache: _cache, underEdit: _underEdit);
+
+  AtomicRanges get _atoms => _tokenSource.atoms;
 
   @override
   void initState() {
@@ -211,8 +261,42 @@ class _EditorState extends State<Editor> {
     _controller.addListener(_handleControllerChanged);
     _scroll = component.scrollController ?? ScrollController();
     _renderedVersion = _controller.version;
+    _regionVersion = _controller.version;
+    _attachResolvers();
+    _attachHighlighting();
     _restartBlink();
   }
+
+  /// Obscured text has no tokens: what is hidden cannot be a chip.
+  void _attachResolvers() {
+    _cache = ResolutionCache(component.resolvers)..addListener(_rebuild);
+    _tokenizer = Tokenizer(
+      component.obscureText ? const [] : _cache.sigils.toList(),
+    );
+    _tokens = _tokenizer.tokenize(_controller.text);
+    _underEdit = null;
+  }
+
+  void _attachHighlighting() {
+    final grammar = component.grammar;
+    _highlight = grammar == null
+        ? null
+        : HighlightSource(
+            grammar: grammar,
+            registry: component.languages,
+            text: _controller.text,
+          );
+    final detector = component.detector;
+    _regions = detector == null
+        ? null
+        : RegionSource(
+            detector: detector,
+            base: grammar,
+            registry: component.languages,
+          );
+  }
+
+  void _rebuild() => setState(() {});
 
   @override
   void didUpdateComponent(Editor oldComponent) {
@@ -228,6 +312,19 @@ class _EditorState extends State<Editor> {
       if (oldComponent.scrollController == null) _scroll.dispose();
       _scroll = component.scrollController ?? ScrollController();
     }
+    if (!identical(component.resolvers, oldComponent.resolvers) ||
+        component.obscureText != oldComponent.obscureText ||
+        !identical(component.controller, oldComponent.controller)) {
+      _cache.dispose();
+      _attachResolvers();
+    }
+    if (!identical(component.grammar, oldComponent.grammar) ||
+        !identical(component.languages, oldComponent.languages) ||
+        !identical(component.detector, oldComponent.detector) ||
+        !identical(component.controller, oldComponent.controller)) {
+      _attachHighlighting();
+      _regionVersion = _controller.version;
+    }
     if (component.focused != oldComponent.focused ||
         component.cursorBlinkRate != oldComponent.cursorBlinkRate ||
         component.showCursor != oldComponent.showCursor) {
@@ -238,6 +335,7 @@ class _EditorState extends State<Editor> {
   @override
   void dispose() {
     _blink?.cancel();
+    _cache.dispose();
     _controller.removeListener(_handleControllerChanged);
     if (component.controller == null) _controller.dispose();
     if (component.scrollController == null) _scroll.dispose();
@@ -245,8 +343,36 @@ class _EditorState extends State<Editor> {
   }
 
   void _handleControllerChanged() {
+    _tokens = _tokenizer.tokenize(_controller.text);
+    _underEdit = _tokenUnderEdit();
+    _highlight?.update(_controller.text);
+    _followRegions();
     component.onChanged?.call(_controller.text);
     setState(() {});
+  }
+
+  /// The token the cursor is typing in: the one it sits in after a
+  /// keystroke, or the one it was already in.
+  Span? _tokenUnderEdit() {
+    final selection = _controller.selection;
+    if (!selection.isCollapsed) return null;
+    final token = Tokenizer.tokenAt(_tokens, selection.main.head)?.span;
+    return switch (_editing) {
+      EditKind.typing || EditKind.deleting => token,
+      EditKind.other || null => token == _underEdit ? _underEdit : null,
+    };
+  }
+
+  void _followRegions() {
+    final regions = _regions;
+    if (regions == null) return;
+    final changes = _controller.changesSince(_regionVersion);
+    _regionVersion = _controller.version;
+    if (changes == null) {
+      regions.clear();
+    } else {
+      regions.mapThrough(changes, _controller.text);
+    }
   }
 
   void _restartBlink() {
@@ -273,9 +399,18 @@ class _EditorState extends State<Editor> {
     if (!_editable) return false;
     if (cleanPaste(text, singleLine: !_multiline) case Pasted(:final text)) {
       final claimed = component.onPaste?.call(text) ?? false;
-      if (!claimed) _edit(_ops.insert(_document, text), EditKind.other);
+      if (!claimed) _pasteDetecting(text);
     }
     return true;
+  }
+
+  /// Inserts [text] and opens a detection region over it.
+  void _pasteDetecting(String text) {
+    final start = _document.selection.main.start;
+    final before = _controller.version;
+    _edit(_ops.insert(_document, text), EditKind.other);
+    if (_controller.version == before) return;
+    _regions?.open(Span(start, start + text.length), _controller.text);
   }
 
   void _dispatch(EditorIntent intent) {
@@ -290,9 +425,13 @@ class _EditorState extends State<Editor> {
         component.onEditingComplete?.call();
         component.onSubmitted?.call(_controller.text);
       case DeleteBackward():
-        _edit(_ops.deleteBackward(_document), EditKind.deleting);
+        if (!_unfurl(Direction.backward)) {
+          _edit(_ops.deleteBackward(_document), EditKind.deleting);
+        }
       case DeleteForward():
-        _edit(_ops.deleteForward(_document), EditKind.deleting);
+        if (!_unfurl(Direction.forward)) {
+          _edit(_ops.deleteForward(_document), EditKind.deleting);
+        }
       case DeleteWordBackward():
         _edit(_ops.deleteWordBackward(_document), EditKind.deleting);
       case DeleteWordForward():
@@ -332,6 +471,10 @@ class _EditorState extends State<Editor> {
         _edit(_ops.indentSelection(_document), EditKind.other);
       case Outdent():
         _edit(_ops.outdentSelection(_document), EditKind.other);
+      case AcceptToken():
+        _underEdit = null;
+        _controller.history.cursorMoved();
+        _rebuild();
       case PlaceCursor(:final cell):
         _move(_ops.moveTo(_document, _offsetAt(cell), extend: false));
         _dragAnchor = _document.selection.main;
@@ -349,6 +492,17 @@ class _EditorState extends State<Editor> {
 
   /// The render object, which exists from the first build on.
   RenderEditor get _renderEditor => _render!;
+
+  /// Selection over chips over detected islands over the base grammar;
+  /// obscured text shows its selection only.
+  DecorationSource get _decorations => composeSources([
+    if (!component.obscureText) ...[
+      if (_highlight case final highlight?) highlight.decorationsIn,
+      if (_regions case final regions?) regions.decorationsIn,
+    ],
+    _tokenSource.decorationsIn,
+    selectionSource(_controller.selection),
+  ]);
 
   LineMotion get _lines => LineMotion(_renderEditor.map);
 
@@ -389,7 +543,23 @@ class _EditorState extends State<Editor> {
 
   void _edit(OpResult result, EditKind kind) {
     if (!_editable) return;
+    _editing = kind;
     _controller.perform(result, actor: component.actor, kind: kind);
+    _editing = null;
+  }
+
+  /// Opens the chip whose edge the cursor sits on for editing, when the
+  /// cursor is at its end going backward or its start going forward.
+  bool _unfurl(Direction direction) {
+    if (!_editable) return false;
+    final selection = _document.selection;
+    if (!selection.isCollapsed) return false;
+    final atom = _atoms.endingAt(selection.main.head, direction);
+    if (atom == null) return false;
+    _underEdit = atom;
+    _controller.history.cursorMoved();
+    _rebuild();
+    return true;
   }
 
   void _move(OpResult result) {
@@ -445,6 +615,8 @@ class _EditorState extends State<Editor> {
         obscuringCharacter: component.obscureText
             ? component.obscuringCharacter
             : null,
+        decorations: _decorations,
+        theme: component.theme,
       ),
       changes: changes,
       scroll: _scroll,

@@ -32,6 +32,13 @@ void main() {
       expect(multiline.intentFor(key(LogicalKey.keyC, ctrl: true)), isNull);
       expect(multiline.intentFor(key(LogicalKey.tab)), isNull);
       expect(multiline.intentFor(key(LogicalKey.tab, shift: true)), isNull);
+      const editing = EditorKeymap(
+        multiline: true,
+        indent: IndentPolicy.off(),
+        editingToken: true,
+      );
+      expect(editing.intentFor(key(LogicalKey.tab)), const AcceptToken());
+      expect(editing.intentFor(key(LogicalKey.tab, shift: true)), isNull);
     });
 
     test('indents with Tab when the policy is on', () {

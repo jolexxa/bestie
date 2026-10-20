@@ -1,5 +1,7 @@
 import 'package:best_text/src/core/selection.dart';
+import 'package:best_text/src/decorations/decoration.dart';
 import 'package:best_text/src/view/editor_decoration.dart';
+import 'package:best_text/src/view/editor_theme.dart';
 import 'package:meta/meta.dart';
 import 'package:nocterm/nocterm.dart' show Color, TextStyle;
 
@@ -16,6 +18,8 @@ final class EditorSnapshot {
     required this.cursorShape,
     required this.selectionColor,
     required this.onSelectionColor,
+    this.decorations = noDecorations,
+    this.theme = EditorTheme.plain,
     this.maxLines,
     this.placeholder,
     this.style,
@@ -62,6 +66,12 @@ final class EditorSnapshot {
 
   /// The ink of selected text.
   final Color onSelectionColor;
+
+  /// Where the styling of the text comes from.
+  final DecorationSource decorations;
+
+  /// What each decoration is painted with.
+  final EditorTheme theme;
 
   /// The character drawn in place of each code unit, or null to show the
   /// text itself.

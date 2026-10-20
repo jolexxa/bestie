@@ -1,0 +1,6 @@
+{
+  "name": "bestie",
+  "version": "1.2.3",
+  "models": { "paths": ["~/.bestie/models"] },
+  "providers": [{ "id": "openrouter", "enabled": true }]
+}
