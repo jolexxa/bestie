@@ -8,11 +8,37 @@ String _flatten(InlineSpan span) {
   return buffer.toString();
 }
 
+Iterable<TextSpan> _walk(InlineSpan span) sync* {
+  if (span is TextSpan) {
+    yield span;
+    for (final child in span.children ?? const <InlineSpan>[]) {
+      yield* _walk(child);
+    }
+  }
+}
+
+bool _isColored(InlineSpan span) =>
+    _walk(span).any((leaf) => leaf.style?.color != null);
+
+const _untaggedDart = '''
+import 'dart:async';
+
+Future<void> main() async {
+  final values = <String, int>{'answer': 42};
+  await Future<void>.delayed(const Duration(milliseconds: 1));
+  print(values['answer']);
+}
+''';
+
 void main() {
   group('MarkdownBuilders', () {
     test('defaults() routes non-diff languages through highlightSpan', () {
       final builders = MarkdownBuilders.defaults();
-      final span = builders.codeBlock!('final x = 1;', 'dart');
+      final span = builders.codeBlock!(
+        'final x = 1;',
+        'dart',
+        streaming: false,
+      );
       expect(_flatten(span), 'final x = 1;');
     });
 
@@ -25,7 +51,7 @@ void main() {
 +b
 ''';
       final builders = MarkdownBuilders.defaults();
-      final span = builders.codeBlock!(diff, 'diff');
+      final span = builders.codeBlock!(diff, 'diff', streaming: false);
       final text = _flatten(span);
       // diffSpan emits the file header + signed lines; highlightSpan would
       // emit the raw input. Header is the cheapest discriminator.
@@ -41,25 +67,57 @@ void main() {
 +b
 ''';
       final builders = MarkdownBuilders.defaults();
-      final span = builders.codeBlock!(diff, 'DIFF');
+      final span = builders.codeBlock!(diff, 'DIFF', streaming: false);
       expect(_flatten(span), contains('── x'));
     });
 
     test('defaults() with a null language falls through to highlightSpan', () {
       final builders = MarkdownBuilders.defaults();
-      final span = builders.codeBlock!('arbitrary content', null);
+      final span = builders.codeBlock!(
+        'arbitrary content',
+        null,
+        streaming: false,
+      );
       expect(_flatten(span), 'arbitrary content');
     });
 
+    test('defaults() leaves an untagged fence plain while it streams', () {
+      clearHighlightCache();
+      final builders = MarkdownBuilders.defaults();
+      final span = builders.codeBlock!(_untaggedDart, null, streaming: true);
+      expect(_flatten(span), _untaggedDart);
+      expect(_isColored(span), isFalse);
+    });
+
+    test('defaults() auto-detects an untagged fence once it has settled', () {
+      clearHighlightCache();
+      final builders = MarkdownBuilders.defaults();
+      final span = builders.codeBlock!(_untaggedDart, null, streaming: false);
+      expect(_isColored(span), isTrue);
+    });
+
+    test('defaults() highlights a tagged fence even while it streams', () {
+      clearHighlightCache();
+      final builders = MarkdownBuilders.defaults();
+      final span = builders.codeBlock!(_untaggedDart, 'dart', streaming: true);
+      expect(_isColored(span), isTrue);
+    });
+
     test('constructor accepts explicit hooks', () {
-      InlineSpan myCodeBlock(String code, String? lang) =>
-          TextSpan(text: 'BLOCK<$code:$lang>');
+      InlineSpan myCodeBlock(
+        String code,
+        String? lang, {
+        required bool streaming,
+      }) => TextSpan(text: 'BLOCK<$code:$lang:$streaming>');
       InlineSpan myInline(String code) => TextSpan(text: 'INLINE<$code>');
       final builders = MarkdownBuilders(
         codeBlock: myCodeBlock,
         inlineCode: myInline,
       );
-      expect(_flatten(builders.codeBlock!('foo', 'bar')), 'BLOCK<foo:bar>');
+      expect(
+        _flatten(builders.codeBlock!('foo', 'bar', streaming: true)),
+        'BLOCK<foo:bar:true>',
+      );
       expect(_flatten(builders.inlineCode!('baz')), 'INLINE<baz>');
     });
 

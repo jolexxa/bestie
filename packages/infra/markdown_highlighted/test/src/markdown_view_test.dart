@@ -196,6 +196,36 @@ void main() {
       expect(_flatten(span), contains('var x = 1;'));
     });
 
+    test('marks only the last fence as streaming while streaming', () {
+      md.Element fence(String code) => md.Element('pre', [
+        md.Element('code', [md.Text(code)]),
+      ]);
+      final nodes = [
+        fence('first'),
+        md.Element('div', [fence('second'), fence('third')]),
+      ];
+      final seen = <String, bool>{};
+      final builders = MarkdownBuilders(
+        codeBlock: (code, language, {required streaming}) {
+          seen[code] = streaming;
+          return TextSpan(text: code);
+        },
+      );
+      MarkdownVisitor(
+        theme: MarkdownTheme.terminal(),
+        builders: builders,
+        streaming: true,
+      ).visit(nodes);
+      expect(seen, {'first': false, 'second': false, 'third': true});
+
+      seen.clear();
+      MarkdownVisitor(
+        theme: MarkdownTheme.terminal(),
+        builders: builders,
+      ).visit(nodes);
+      expect(seen, {'first': false, 'second': false, 'third': false});
+    });
+
     test('renders a diff fence through diffSpan', () {
       const md = '''
 ```diff

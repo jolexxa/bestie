@@ -54,26 +54,32 @@ class MarkdownVisitor {
 
   /// Walks [nodes] and returns the document as a list of top-level blocks.
   List<MarkdownBlock> visit(List<md.Node> nodes) => [
-    for (final node in nodes) ...blocksFor(node),
+    for (final (index, node) in nodes.indexed)
+      ...blocksFor(node, last: index == nodes.length - 1),
   ];
 
   /// The blocks one top-level [node] renders as. A `div` is a transparent
   /// group, so each of its children is a block of its own; most other nodes
-  /// are exactly one block.
-  List<MarkdownBlock> blocksFor(md.Node node) {
+  /// are exactly one block. While [streaming], the [last] node is the one
+  /// still being written.
+  List<MarkdownBlock> blocksFor(md.Node node, {bool last = false}) {
     if (node is md.Element && node.tag == 'div') {
-      return visit(node.children ?? const []);
+      final children = node.children ?? const [];
+      return [
+        for (final (index, child) in children.indexed)
+          ...blocksFor(child, last: last && index == children.length - 1),
+      ];
     }
-    final block = _blockFor(node);
+    final block = _blockFor(node, last: last);
     return block == null ? const [] : [block];
   }
 
-  MarkdownBlock? _blockFor(md.Node node) {
+  MarkdownBlock? _blockFor(md.Node node, {required bool last}) {
     if (node is md.Element) {
       switch (node.tag) {
         case 'pre':
           return CodeBlock(
-            _trimBlockTail(_codeContent(node)),
+            _trimBlockTail(_codeContent(node, streaming: streaming && last)),
             background: codeBlockBackground,
           );
         case 'hr':
@@ -198,7 +204,7 @@ class MarkdownVisitor {
         if (builder != null) return builder(code);
         return TextSpan(text: code, style: theme.inlineCodeStyle);
       case 'pre':
-        return _codeBlock(element);
+        return _codeBlock(element, streaming: streaming);
       case 'blockquote':
         return TextSpan(
           style: theme.blockquoteStyle,
@@ -316,15 +322,15 @@ class MarkdownVisitor {
     );
   }
 
-  InlineSpan _codeBlock(md.Element pre) => TextSpan(
+  InlineSpan _codeBlock(md.Element pre, {required bool streaming}) => TextSpan(
     children: [
-      _codeContent(pre),
+      _codeContent(pre, streaming: streaming),
       const TextSpan(text: '\n\n'),
     ],
   );
 
   /// The highlighted content of a fenced code block, unpadded.
-  InlineSpan _codeContent(md.Element pre) {
+  InlineSpan _codeContent(md.Element pre, {required bool streaming}) {
     // GFM lowers a fenced code block to `<pre><code class="language-X">...`.
     // Extract the language attribute, then call the builder hook with the
     // raw code body.
@@ -351,7 +357,7 @@ class MarkdownVisitor {
 
     final builder = builders.codeBlock;
     return builder != null
-        ? builder(code, language)
+        ? builder(code, language, streaming: streaming)
         : TextSpan(text: code, style: theme.codeBlockStyle);
   }
 

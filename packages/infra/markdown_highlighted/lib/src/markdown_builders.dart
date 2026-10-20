@@ -5,8 +5,14 @@ import 'package:nocterm/nocterm.dart';
 
 /// Builds an [InlineSpan] for a fenced code block. [language] is the language
 /// hint from the opening fence (` ```dart `, ` ```rust `, etc.), or `null` for
-/// a bare ` ``` ` fence.
-typedef CodeBlockBuilder = InlineSpan Function(String code, String? language);
+/// a bare ` ``` ` fence. [streaming] is true while the block is still being
+/// written, so work that only pays off on finished code can wait.
+typedef CodeBlockBuilder =
+    InlineSpan Function(
+      String code,
+      String? language, {
+      required bool streaming,
+    });
 
 /// Builds an [InlineSpan] for an inline `` `code` `` span.
 typedef InlineCodeBuilder = InlineSpan Function(String code);
@@ -28,7 +34,9 @@ class MarkdownBuilders {
   ///
   /// - `codeBlock`: routes `lang == 'diff'` to [diffSpan] (gutter + signs +
   ///   per-line highlight), everything else to [highlightSpan] using [theme].
-  ///   Unknown languages fall through to plaintext (no error).
+  ///   A bare fence is auto-detected once it has finished streaming and is
+  ///   plaintext until then, since the detection scan costs more than the
+  ///   highlight and the block changes on every chunk.
   /// - `inlineCode`: only registered when [theme] declares a `background`. In
   ///   that case the inline span gets the same backdrop as block code (plus
   ///   bold) so inline `code` reads consistently with fenced blocks. When the
@@ -38,11 +46,16 @@ class MarkdownBuilders {
     HighlightTheme theme = HighlightTheme.dracula,
   }) {
     return MarkdownBuilders(
-      codeBlock: (code, language) {
+      codeBlock: (code, language, {required streaming}) {
         if ((language ?? '').toLowerCase() == 'diff') {
           return diffSpan(code, theme: theme);
         }
-        return highlightSpan(code: code, language: language, theme: theme);
+        return highlightSpan(
+          code: code,
+          language: language,
+          theme: theme,
+          autoDetect: !streaming,
+        );
       },
       inlineCode: theme.background == null
           ? null

@@ -167,9 +167,11 @@ class _MarkdownViewState extends State<MarkdownView> {
 
   /// Keeps the blocks of the first [keeping] nodes and visits the rest.
   void _layOut({required int keeping}) {
+    final nodes = _parse.nodes;
     _blocksByNode = [
       ..._blocksByNode.take(keeping),
-      for (final node in _parse.nodes.skip(keeping)) _visitor.blocksFor(node),
+      for (var index = keeping; index < nodes.length; index++)
+        _visitor.blocksFor(nodes[index], last: index == nodes.length - 1),
     ];
     _blocks = [for (final blocks in _blocksByNode) ...blocks];
   }
