@@ -31,7 +31,9 @@ dependency_overrides:
       ref: fix/client-injection
   intl: ^0.20.0
   nocterm:
-    path: external/nocterm
+    git:
+      url: https://github.com/hobbyfarm-ai/nocterm.git
+      ref: patches
 
 melos:
   useRootAsPackage: false
