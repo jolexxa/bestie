@@ -22,7 +22,7 @@ List<DetectionState> _stream(Detector detector, String text, {int chunk = 7}) {
 }
 
 void main() {
-  final detector = Detector(allLanguages);
+  final detector = Detector(detectableLanguages);
 
   group('Detector', () {
     for (final MapEntry(key: name, value: text) in _corpus.entries) {
@@ -33,6 +33,11 @@ void main() {
         expect(locked.first.grammar.name, name);
         expect(states.last, isA<Locked>());
         expect(states.whereType<Plaintext>(), isEmpty);
+        expect(
+          states.sublist(0, states.length - 1).whereType<Locked>(),
+          isNotEmpty,
+          reason: 'only settled, never locked while streaming',
+        );
       });
     }
 
@@ -62,6 +67,7 @@ void main() {
       final first = detector.scan(go);
       expect((first as Locked).grammar.name, 'go');
       expect(identical(detector.scan('$go    partial'), first), isTrue);
+      expect(identical(detector.scan('$go\nmore lines\n'), first), isTrue);
       expect(identical(detector.detect(go), first), isTrue);
     });
 
@@ -82,7 +88,7 @@ void main() {
 
     test('the line cap locks the leader and pruning keeps the field small', () {
       final capped = Detector(
-        allLanguages,
+        detectableLanguages,
         rules: const DetectionRules(
           lockScore: 1000,
           lineCap: 4,
@@ -140,9 +146,27 @@ void main() {
           '    return _moveHead(document, target, extend: extend);\n'
           '  }\n',
         );
-        expect((state as Locked).grammar, dartLanguage);
+        expect((state as Locked).grammar.name, 'dart');
       },
     );
+
+    test('a signature may straddle the lines of the window', () {
+      const query = 'SELECT a,\n  b,\n  c\nFROM t;\n';
+      final wide = Detector(
+        [sqlLanguage],
+        rules: const DetectionRules(lockScore: 1000, minimumScore: 10),
+      );
+      expect(wide.detect(query), isA<Locked>());
+      final narrow = Detector(
+        [sqlLanguage],
+        rules: const DetectionRules(
+          lockScore: 1000,
+          minimumScore: 10,
+          signatureLines: 2,
+        ),
+      );
+      expect(narrow.detect(query), isA<Plaintext>());
+    });
 
     test('a lone candidate locks against a runner-up of nothing', () {
       final only = Detector([goLanguage]);

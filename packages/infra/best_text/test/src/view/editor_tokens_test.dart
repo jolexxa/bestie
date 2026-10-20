@@ -304,7 +304,7 @@ void main() {
               maxLines: 10,
               grammar: markdownLanguage,
               languages: allLanguagesRegistry(),
-              detector: Detector(allLanguages),
+              detector: Detector(detectableLanguages),
               theme: theme,
             ),
           );
@@ -335,7 +335,7 @@ void main() {
             maxLines: 4,
             maxLength: 3,
             grammar: markdownLanguage,
-            detector: Detector(allLanguages),
+            detector: Detector(detectableLanguages),
             theme: theme,
           ),
         );

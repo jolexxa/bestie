@@ -14,7 +14,7 @@ void main() {
 
   setUp(() {
     regions = RegionSource(
-      detector: Detector(allLanguages),
+      detector: Detector(detectableLanguages),
       base: markdownLanguage,
       registry: allLanguagesRegistry(),
     );

@@ -32,8 +32,9 @@ final class Scoring extends DetectionState {
       for (final candidate in _candidates) candidate.read(text, _text.length),
     ];
     final commented = readings.any((reading) => reading.isComment);
+    final window = text.substring(_windowStart);
     for (final (index, candidate) in _candidates.indexed) {
-      candidate.scoreLine(readings[index], line, commented: commented);
+      candidate.scoreLine(readings[index], window, commented: commented);
     }
     final ranked = List.of(_candidates)
       ..sort((left, right) => right.score.compareTo(left.score));
@@ -56,6 +57,14 @@ final class Scoring extends DetectionState {
       return const Plaintext();
     }
     return Locked(leader.grammar);
+  }
+
+  int get _windowStart {
+    var start = _text.length;
+    for (var lines = 1; lines < _rules.signatureLines && start > 0; lines++) {
+      start = start < 2 ? 0 : _text.lastIndexOf('\n', start - 2) + 1;
+    }
+    return start;
   }
 
   bool get _leaderIsClear {
@@ -106,6 +115,7 @@ final class DetectionRules {
     this.lineCap = 40,
     this.pruneAfterLines = 3,
     this.keep = 12,
+    this.signatureLines = 8,
   });
 
   /// Added once per signature pattern that matches.
@@ -137,6 +147,10 @@ final class DetectionRules {
 
   /// How many candidates survive the cut.
   final int keep;
+
+  /// How many lines, up to and including the one just completed, a
+  /// signature may span.
+  final int signatureLines;
 }
 
 /// Guesses the grammar of unmarked code, line by line.
@@ -152,6 +166,18 @@ final class Detector {
   final DetectionRules rules;
 
   final List<Grammar> _grammars;
+  late final Map<Grammar, List<RegExp>> _signatures = {
+    for (final grammar in _grammars)
+      grammar: [
+        for (final pattern in grammar.signatures)
+          RegExp(
+            pattern,
+            multiLine: true,
+            caseSensitive: !grammar.caseInsensitive,
+            unicode: grammar.unicode,
+          ),
+      ],
+  };
   final Map<String, DetectionState> _memo = {};
 
   /// How many settled scans are remembered.
@@ -160,27 +186,30 @@ final class Detector {
   /// A fresh scoring state for a new region.
   DetectionState get initial => Scoring._(
     rules,
-    [for (final grammar in _grammars) _Candidate(grammar, rules)],
+    [
+      for (final grammar in _grammars)
+        _Candidate(grammar, rules, _signatures[grammar]!),
+    ],
     '',
     0,
   );
 
-  /// The state after every completed line of [text]: still [Scoring]
-  /// while no leader is clear. A trailing partial line is not scored, so
-  /// every longer text with the same completed lines reads the same, and
-  /// a scan that settled is remembered for a repeat.
+  /// The state after the completed lines of [text], still [Scoring] while
+  /// no leader is clear; a trailing partial line waits for its newline. A
+  /// settled state holds for every text that extends its lines, and is
+  /// remembered for them.
   DetectionState scan(String text) {
     final completed = text.substring(0, text.lastIndexOf('\n') + 1);
-    final remembered = _memo[completed];
-    if (remembered != null) return remembered;
+    for (final MapEntry(key: prefix, value: settled) in _memo.entries) {
+      if (completed.startsWith(prefix)) return settled;
+    }
     final state = _score(initial, completed.split('\n')..removeLast());
     if (state is Scoring) return state;
     if (_memo.length >= memoSize) _memo.remove(_memo.keys.first);
     return _memo[completed] = state;
   }
 
-  /// [scan], then the trailing partial line, settled: the leader, or
-  /// plaintext when none scored enough.
+  /// Every line of [text] scored and settled.
   DetectionState detect(String text) {
     final tail = text.substring(text.lastIndexOf('\n') + 1);
     return switch (_score(scan(text), [if (tail.isNotEmpty) tail])) {
@@ -199,17 +228,8 @@ final class Detector {
 }
 
 final class _Candidate {
-  _Candidate(this.grammar, this.rules)
-    : highlighter = IncrementalHighlighter(language: grammar),
-      signatures = [
-        for (final pattern in grammar.signatures)
-          RegExp(
-            pattern,
-            multiLine: true,
-            caseSensitive: !grammar.caseInsensitive,
-            unicode: grammar.unicode,
-          ),
-      ];
+  _Candidate(this.grammar, this.rules, this.signatures)
+    : highlighter = IncrementalHighlighter(language: grammar);
 
   final Grammar grammar;
   final DetectionRules rules;
@@ -222,16 +242,17 @@ final class _Candidate {
   _LineReading read(String text, int lineStart) =>
       _LineReading(highlighter.update(text), lineStart);
 
-  /// Scores [line] from [reading]. Signatures always count; the tokens of
-  /// a [commented] line, one some candidate reads as a comment, count for
-  /// no one, since words in a comment are prose.
+  /// Scores the line [reading] ends with, signatures run over [window], the
+  /// last few lines. The tokens of a [commented] line, one some
+  /// candidate reads as a comment, count for no one, since words in a
+  /// comment are prose.
   void scoreLine(
     _LineReading reading,
-    String line, {
+    String window, {
     required bool commented,
   }) {
     for (var index = 0; index < signatures.length; index++) {
-      if (!matched.contains(index) && signatures[index].hasMatch(line)) {
+      if (!matched.contains(index) && signatures[index].hasMatch(window)) {
         matched.add(index);
         score += rules.signatureWeight;
       }

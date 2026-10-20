@@ -161,7 +161,7 @@ class _SampleState extends State<_Sample> {
   )..addListener(_changed);
 
   late final Detector? _detector = component.options.detect
-      ? Detector(allLanguages)
+      ? Detector(detectableLanguages)
       : null;
   final _copied = <String>[];
   Authority? _authority;

@@ -2,3 +2,4 @@
 library;
 
 export 'src/detection.dart';
+export 'src/languages.dart';

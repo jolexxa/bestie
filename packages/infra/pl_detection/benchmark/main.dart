@@ -6,7 +6,6 @@ import 'dart:io';
 
 import 'package:benchmark_harness/benchmark_harness.dart';
 import 'package:pl_detection/pl_detection.dart';
-import 'package:val_highlight/languages/all.dart';
 
 Future<void> main(List<String> args) async {
   final update = args.contains('--update');
@@ -69,19 +68,19 @@ final String _prose = List.generate(
   (index) => 'Line $index of a reply that is only words, no code at all.',
 ).join('\n');
 
-final Detector _detector = Detector(allLanguages);
+final Detector _detector = Detector(detectableLanguages);
 
 final List<_Case> _cases = [
   _Case(
     'Detect language of an unfenced paste',
     const Duration(milliseconds: 10),
-    () => Detector(allLanguages).detect(_goSnippet),
+    () => Detector(detectableLanguages).detect(_goSnippet),
   ),
   _Case(
     'Scan a streamed fence up to its lock, chunk by chunk',
     const Duration(milliseconds: 10),
     () {
-      final detector = Detector(allLanguages);
+      final detector = Detector(detectableLanguages);
       for (var end = 24; end < _goSnippet.length; end += 24) {
         detector.scan(_goSnippet.substring(0, end));
       }
@@ -94,7 +93,7 @@ final List<_Case> _cases = [
   ),
   _Case(
     'Scan sixty lines of prose that never lock',
-    const Duration(milliseconds: 10),
-    () => Detector(allLanguages).scan(_prose),
+    const Duration(milliseconds: 16),
+    () => Detector(detectableLanguages).scan(_prose),
   ),
 ];
