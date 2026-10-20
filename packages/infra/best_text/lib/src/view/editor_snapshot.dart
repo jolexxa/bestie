@@ -1,3 +1,4 @@
+import 'package:best_text/src/collab/remote_cursor.dart';
 import 'package:best_text/src/core/selection.dart';
 import 'package:best_text/src/decorations/decoration.dart';
 import 'package:best_text/src/display/chip_map.dart';
@@ -22,6 +23,7 @@ final class EditorSnapshot {
     this.decorations = noDecorations,
     this.theme = EditorTheme.plain,
     this.chips = ChipMap.none,
+    this.remoteCursors = const [],
     this.maxLines,
     this.placeholder,
     this.style,
@@ -77,6 +79,9 @@ final class EditorSnapshot {
 
   /// The spans drawn as pills of their own width.
   final ChipMap chips;
+
+  /// Other actors' cursors, painted at their heads.
+  final List<RemoteCursor> remoteCursors;
 
   /// The character drawn in place of each code unit, or null to show the
   /// text itself.

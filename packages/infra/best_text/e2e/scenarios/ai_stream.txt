@@ -1,0 +1,11 @@
+# An AI peer streams chunks after the text while the user types at the top;
+# each chunk lands after the last and the user's typing stays where it was.
+open fixtures/prose.md --ai --lines 5
+wait "alpha"
+key ctrl+home
+type "Z"
+expect "ZHey, quick"
+sleep 1200
+key ctrl+end
+expect "alpha bravo charlie"
+expect "ai "

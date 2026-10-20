@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:best_text/src/collab/remote_cursor.dart';
 import 'package:best_text/src/core/atomic_ranges.dart';
 import 'package:best_text/src/core/change_set.dart';
 import 'package:best_text/src/core/editing_ops.dart';
@@ -88,6 +89,7 @@ class Editor extends StatefulComponent {
     this.detector,
     this.theme = EditorTheme.plain,
     this.suggestDebounce = const Duration(milliseconds: 150),
+    this.remoteCursors,
   }) : assert(maxLines == null || maxLines > 0, 'maxLines must be positive'),
        assert(
          !obscureText || maxLines == 1,
@@ -214,6 +216,10 @@ class Editor extends StatefulComponent {
   /// How long typing must pause before a resolver is asked for suggestions.
   final Duration suggestDebounce;
 
+  /// Other actors' cursors and selections, kept by an authority over the
+  /// same controller.
+  final RemoteCursors? remoteCursors;
+
   @override
   State<Editor> createState() => _EditorState();
 }
@@ -287,6 +293,7 @@ class _EditorState extends State<Editor> {
     _regionVersion = _controller.version;
     _attachResolvers();
     _attachHighlighting();
+    component.remoteCursors?.addListener(_rebuild);
     _restartBlink();
   }
 
@@ -373,6 +380,10 @@ class _EditorState extends State<Editor> {
       _attachHighlighting();
       _regionVersion = _controller.version;
     }
+    if (!identical(component.remoteCursors, oldComponent.remoteCursors)) {
+      oldComponent.remoteCursors?.removeListener(_rebuild);
+      component.remoteCursors?.addListener(_rebuild);
+    }
     if (component.focused != oldComponent.focused ||
         component.cursorBlinkRate != oldComponent.cursorBlinkRate ||
         component.showCursor != oldComponent.showCursor) {
@@ -385,6 +396,7 @@ class _EditorState extends State<Editor> {
     _blink?.cancel();
     _cache.dispose();
     _suggester.dispose();
+    component.remoteCursors?.removeListener(_rebuild);
     _controller.removeListener(_handleControllerChanged);
     if (component.controller == null) _controller.dispose();
     if (component.scrollController == null) _scroll.dispose();
@@ -556,14 +568,15 @@ class _EditorState extends State<Editor> {
   /// The render object, which exists from the first build on.
   RenderEditor get _renderEditor => _render!;
 
-  /// Selection over chips over detected islands over the base grammar;
-  /// obscured text shows its selection only.
+  /// Selection over remote selections over chips over detected islands
+  /// over the base grammar; obscured text shows its selection only.
   DecorationSource get _decorations => composeSources([
     if (!component.obscureText) ...[
       if (_highlight case final highlight?) highlight.decorationsIn,
       if (_regions case final regions?) regions.decorationsIn,
     ],
     _tokenSource.decorationsIn,
+    if (component.remoteCursors case final cursors?) cursors.decorationsIn,
     selectionSource(_controller.selection),
   ]);
 
@@ -706,6 +719,7 @@ class _EditorState extends State<Editor> {
         decorations: _decorations,
         theme: component.theme,
         chips: ChipMap.fromTokens(_tokenSource, UnicodeWidth.graphemeWidth),
+        remoteCursors: component.remoteCursors?.all ?? const [],
       ),
       changes: changes,
       scroll: _scroll,

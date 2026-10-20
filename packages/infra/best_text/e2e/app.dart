@@ -1,6 +1,7 @@
 // The sample app the e2e driver spawns under a PTY: one editor filling the
 // screen, with a status line that reports the selection and the version so
 // a scenario can assert on state that is not visible as text.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:best_text/best_text.dart';
@@ -20,6 +21,7 @@ final class _Options {
     required this.path,
     required this.indent,
     required this.resolve,
+    required this.ai,
     required this.lines,
   });
 
@@ -27,6 +29,7 @@ final class _Options {
     String? path;
     var indent = false;
     var resolve = false;
+    var ai = false;
     int? lines;
     for (var index = 0; index < args.length; index++) {
       switch (args[index]) {
@@ -38,12 +41,15 @@ final class _Options {
           lines = int.parse(args[++index]);
         case '--resolve':
           resolve = true;
+        case '--ai':
+          ai = true;
       }
     }
     return _Options(
       path: path,
       indent: indent,
       resolve: resolve,
+      ai: ai,
       lines: lines,
     );
   }
@@ -51,8 +57,13 @@ final class _Options {
   final String? path;
   final bool indent;
   final bool resolve;
+  final bool ai;
   final int? lines;
 }
+
+/// What the sample AI peer streams after the text, one chunk at a time.
+const _chunks = [' alpha', ' bravo', ' charlie'];
+const _chunkInterval = Duration(milliseconds: 500);
 
 /// The bodies the sample app's `@` and `/` tokens resolve to.
 const _resolvers = [
@@ -83,9 +94,33 @@ class _SampleState extends State<_Sample> {
   )..addListener(_changed);
 
   final _copied = <String>[];
+  Authority? _authority;
+  Timer? _streaming;
+
+  @override
+  void initState() {
+    super.initState();
+    if (component.options.ai) _startStreaming();
+  }
+
+  /// Streams the sample chunks after the opened text as an AI peer.
+  void _startStreaming() {
+    final authority = _authority = Authority(_controller);
+    final stream = AiPeer(authority).stream(
+      authority.text.length,
+      readAt: authority.version,
+    );
+    var sent = 0;
+    _streaming = Timer.periodic(_chunkInterval, (timer) {
+      stream.write(_chunks[sent++]);
+      if (sent == _chunks.length) timer.cancel();
+    });
+  }
 
   @override
   void dispose() {
+    _streaming?.cancel();
+    _authority?.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -95,9 +130,11 @@ class _SampleState extends State<_Sample> {
   @override
   Component build(BuildContext context) {
     final selection = _controller.selection.main;
+    final remote = _authority?.cursors.all.firstOrNull;
     final status =
         'sel ${selection.anchor}..${selection.head} '
-        'v${_controller.version} copied ${_copied.length}';
+        'v${_controller.version} copied ${_copied.length}'
+        '${remote == null ? '' : ' ai ${remote.head}'}';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -114,7 +151,9 @@ class _SampleState extends State<_Sample> {
             resolvers: component.options.resolve ? _resolvers : const [],
             theme: const EditorTheme(
               chip: TextStyle(backgroundColor: Colors.blue),
+              remote: {'ai': TextStyle(backgroundColor: Colors.magenta)},
             ),
+            remoteCursors: _authority?.cursors,
           ),
         ),
         Text(status, style: const TextStyle(reverse: true)),

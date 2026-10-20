@@ -1,4 +1,5 @@
 import 'package:best_text/src/core/change_set.dart';
+import 'package:best_text/src/core/history.dart';
 import 'package:best_text/src/core/selection.dart';
 import 'package:best_text/src/core/span.dart';
 import 'package:best_text/src/decorations/token_state.dart';
@@ -70,6 +71,28 @@ final class TokenMark extends DecorationKind {
   String toString() => 'TokenMark($state)';
 }
 
+/// Text another actor has selected.
+@immutable
+final class RemoteMark extends DecorationKind {
+  /// Marks text as selected by [actor].
+  const RemoteMark(this.actor);
+
+  /// Whose selection it is.
+  final Actor actor;
+
+  @override
+  int get priority => 3;
+
+  @override
+  bool operator ==(Object other) => other is RemoteMark && other.actor == actor;
+
+  @override
+  int get hashCode => actor.hashCode;
+
+  @override
+  String toString() => 'RemoteMark($actor)';
+}
+
 /// Selected text.
 @immutable
 final class SelectionMark extends DecorationKind {
@@ -77,7 +100,7 @@ final class SelectionMark extends DecorationKind {
   const SelectionMark();
 
   @override
-  int get priority => 3;
+  int get priority => 4;
 
   @override
   bool operator ==(Object other) => other is SelectionMark;

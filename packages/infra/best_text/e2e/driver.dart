@@ -5,7 +5,7 @@
 //   dart run e2e/driver.dart open fixtures/prose.md type "hi" key ctrl+z screen
 //   dart run e2e/driver.dart script e2e/scenarios/undo_typing.txt
 //
-// Steps: open <path> [--indent] [--resolve] [--lines N], type <text>,
+// Steps: open <path> [--indent] [--resolve] [--ai] [--lines N], type <text>,
 // paste <text>, key <name>,
 // mouse <col> <row> <click [n] | press | drag | release> with optional
 // shift+, alt+ or ctrl+ prefixes on the action,
@@ -173,6 +173,7 @@ final class _Driver {
     final arguments = ['run', 'e2e/app.dart', '--open', steps.next()];
     while (steps.peek() == '--indent' ||
         steps.peek() == '--resolve' ||
+        steps.peek() == '--ai' ||
         steps.peek() == '--lines') {
       final flag = steps.next();
       arguments.add(flag);

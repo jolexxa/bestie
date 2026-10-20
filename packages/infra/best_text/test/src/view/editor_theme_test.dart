@@ -1,3 +1,4 @@
+import 'package:best_text/src/core/history.dart';
 import 'package:best_text/src/decorations/decoration.dart';
 import 'package:best_text/src/decorations/token_state.dart';
 import 'package:best_text/src/view/editor_theme.dart';
@@ -54,6 +55,28 @@ void main() {
         onSelectionColor: Colors.black,
       );
       expect(chip.backgroundColor, Colors.blue);
+    });
+
+    test('styles remote actors by entry or by the fallback', () {
+      const theme = EditorTheme(
+        remote: {'ai': TextStyle(color: Colors.green)},
+      );
+      expect(theme.remoteStyle(const Actor('ai')).color, Colors.green);
+      expect(
+        theme.remoteStyle(const Actor('other')),
+        const TextStyle(decoration: TextDecoration.underline),
+      );
+      expect(
+        theme
+            .resolve(
+              const [RemoteMark(Actor('ai'))],
+              base: const TextStyle(),
+              selectionColor: Colors.blue,
+              onSelectionColor: Colors.white,
+            )
+            .color,
+        Colors.green,
+      );
     });
 
     test('the plain theme styles chips and drafts only', () {

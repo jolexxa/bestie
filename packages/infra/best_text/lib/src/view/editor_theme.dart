@@ -1,3 +1,4 @@
+import 'package:best_text/src/core/history.dart';
 import 'package:best_text/src/decorations/decoration.dart';
 import 'package:best_text/src/decorations/scope_map.dart';
 import 'package:best_text/src/decorations/token_state.dart';
@@ -11,8 +12,9 @@ import 'package:nocterm/nocterm.dart'
 /// with no entry falls back segment by segment to a broader one.
 @immutable
 final class EditorTheme {
-  /// A theme colouring syntax with [highlight], chips with [chip] and
-  /// tokens under edit with [draft].
+  /// A theme colouring syntax with [highlight], chips with [chip], tokens
+  /// under edit with [draft] and each remote actor's cursor and selection
+  /// with its entry in [remote], or [remoteFallback] when it has none.
   const EditorTheme({
     this.highlight = const {},
     this.chip = const TextStyle(
@@ -20,6 +22,8 @@ final class EditorTheme {
       decoration: TextDecoration.underline,
     ),
     this.draft = const TextStyle(fontStyle: FontStyle.italic),
+    this.remote = const {},
+    this.remoteFallback = const TextStyle(decoration: TextDecoration.underline),
   });
 
   /// Colours nothing but chips and drafts.
@@ -33,6 +37,15 @@ final class EditorTheme {
 
   /// The style of the token being typed.
   final TextStyle draft;
+
+  /// The style of each remote actor's cursor and selection, by actor id.
+  final Map<String, TextStyle> remote;
+
+  /// The style of a remote actor [remote] has no entry for.
+  final TextStyle remoteFallback;
+
+  /// The style [actor]'s cursor and selection are painted with.
+  TextStyle remoteStyle(Actor actor) => remote[actor.id] ?? remoteFallback;
 
   /// The style for the highlighter scope [scope], or null when the theme
   /// has nothing for it or anything broader.
@@ -62,6 +75,7 @@ final class EditorTheme {
         TokenMark(state: Chip()) => style.merge(chip),
         TokenMark(state: Draft()) => style.merge(draft),
         TokenMark(state: Plain()) => style,
+        RemoteMark(:final actor) => style.merge(remoteStyle(actor)),
         SelectionMark() => style.copyWith(
           color: onSelectionColor,
           backgroundColor: selectionColor,

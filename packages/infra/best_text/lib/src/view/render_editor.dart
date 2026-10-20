@@ -224,8 +224,11 @@ final class RenderEditor extends RenderObject
   /// Columns the text may occupy, leaving one for the cursor past the end.
   int get _textColumns => math.max(1, size.width.toInt() - 1);
 
-  EditorCell get _cursorCell {
-    final cell = _map.offsetToCell(_snapshot.selection.main.head);
+  EditorCell get _cursorCell => _viewportCell(_snapshot.selection.main.head);
+
+  /// Where [offset] is drawn, relative to the visible rows and columns.
+  EditorCell _viewportCell(int offset) {
+    final cell = _map.offsetToCell(offset);
     return EditorCell(
       row: cell.row - firstRow,
       column: cell.column - _firstColumn,
@@ -240,8 +243,24 @@ final class RenderEditor extends RenderObject
     } else {
       _paintText(canvas, offset);
     }
+    _paintRemoteCursors(canvas, offset);
     if (_snapshot.cursorVisible && _snapshot.focused) {
       _paintCursor(canvas, offset);
+    }
+  }
+
+  /// Each remote actor's head, in its style over the text's.
+  void _paintRemoteCursors(TerminalCanvas canvas, Offset offset) {
+    final base = _snapshot.style ?? const TextStyle();
+    for (final cursor in _snapshot.remoteCursors) {
+      final cell = _viewportCell(cursor.head);
+      if (cell.row < 0 || cell.row >= viewportRows) continue;
+      if (cell.column < 0 || cell.column >= _textColumns) continue;
+      canvas.drawText(
+        offset + Offset(cell.column.toDouble(), cell.row.toDouble()),
+        _glyphAt(cursor.head),
+        style: base.merge(_snapshot.theme.remoteStyle(cursor.actor)),
+      );
     }
   }
 
@@ -310,9 +329,13 @@ final class RenderEditor extends RenderObject
     if (_snapshot.text.isEmpty && placeholder != null) {
       return placeholder.characters.firstOrNull ?? ' ';
     }
-    final unit = _map.unitAt(_snapshot.selection.main.head);
-    return unit?.text.characters.first ?? ' ';
+    return _glyphAt(_snapshot.selection.main.head);
   }
+
+  /// The first cell of the unit at [offset], or a space past the end of a
+  /// line.
+  String _glyphAt(int offset) =>
+      _map.unitAt(offset)?.text.characters.first ?? ' ';
 
   /// A block that inverts the cell, or fills it with the cursor color and
   /// whichever ink stays readable on it.

@@ -1,4 +1,5 @@
 import 'package:best_text/src/core/change_set.dart';
+import 'package:best_text/src/core/history.dart';
 import 'package:best_text/src/core/selection.dart';
 import 'package:best_text/src/core/span.dart';
 import 'package:best_text/src/decorations/decoration.dart';
@@ -9,13 +10,15 @@ const keyword = HighlightMark('keyword');
 const island = HighlightMark('string', layer: HighlightLayer.region);
 const chip = TokenMark(Chip());
 const selected = SelectionMark();
+const remote = RemoteMark(Actor('ai'));
 
 void main() {
   group('DecorationKind', () {
     test('ranks selection over chips over regions over the base', () {
       expect(keyword.priority, lessThan(island.priority));
       expect(island.priority, lessThan(chip.priority));
-      expect(chip.priority, lessThan(selected.priority));
+      expect(chip.priority, lessThan(remote.priority));
+      expect(remote.priority, lessThan(selected.priority));
     });
 
     test('compares by value', () {
@@ -30,6 +33,10 @@ void main() {
       expect(selected, const SelectionMark());
       expect(selected.hashCode, const SelectionMark().hashCode);
       expect(selected.toString(), 'SelectionMark()');
+      expect(remote, const RemoteMark(Actor('ai')));
+      expect(remote.hashCode, const RemoteMark(Actor('ai')).hashCode);
+      expect(remote, isNot(const RemoteMark(Actor('other'))));
+      expect(remote.toString(), 'RemoteMark(Actor(ai))');
     });
   });
 

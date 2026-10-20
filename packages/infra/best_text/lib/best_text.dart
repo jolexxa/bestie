@@ -1,6 +1,10 @@
 /// A text editor for nocterm with a pure core.
 library;
 
+export 'src/collab/anchors.dart';
+export 'src/collab/authority.dart';
+export 'src/collab/peers.dart';
+export 'src/collab/remote_cursor.dart';
 export 'src/core/atomic_ranges.dart';
 export 'src/core/change_set.dart';
 export 'src/core/editing_ops.dart' show Direction;
