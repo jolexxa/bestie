@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:best_text/src/decorations/detection.dart';
 import 'package:path/path.dart' as path;
+import 'package:pl_detection/pl_detection.dart';
 import 'package:test/test.dart';
 import 'package:val_highlight/languages/all.dart';
 
@@ -11,29 +11,14 @@ final Map<String, String> _corpus = {
     path.basenameWithoutExtension(file.path): file.readAsStringSync(),
 };
 
-/// Streams [text] into a fresh detector in [chunk]-character pieces,
-/// completing lines as they arrive, and returns every state seen.
+/// Every state the detector reports as [text] arrives in [chunk]-character
+/// pieces.
 List<DetectionState> _stream(Detector detector, String text, {int chunk = 7}) {
-  final states = <DetectionState>[detector.initial];
-  final pending = StringBuffer();
-  for (var offset = 0; offset < text.length; offset += chunk) {
-    pending.write(
-      text.substring(offset, (offset + chunk).clamp(0, text.length)),
-    );
-    final buffered = pending.toString();
-    final lastNewline = buffered.lastIndexOf('\n');
-    if (lastNewline < 0) continue;
-    for (final line in buffered.substring(0, lastNewline).split('\n')) {
-      if (states.last case final Scoring scoring) {
-        states.add(scoring.completeLine(line));
-      }
-    }
-    pending
-      ..clear()
-      ..write(buffered.substring(lastNewline + 1));
+  final states = <DetectionState>[];
+  for (var end = chunk; end < text.length + chunk; end += chunk) {
+    states.add(detector.scan(text.substring(0, end.clamp(0, text.length))));
   }
-  if (states.last case final Scoring scoring) states.add(scoring.finish());
-  return states;
+  return states..add(detector.detect(text));
 }
 
 void main() {
@@ -72,20 +57,27 @@ void main() {
       expect((detector.initial as Scoring).finish(), isA<Plaintext>());
     });
 
-    test('detecting all at once scores every line and remembers the text', () {
-      final first = detector.detect(_corpus['go']!);
-      expect(first, isA<Locked>());
+    test('a scan settles on completed lines and remembers that', () {
+      final go = _corpus['go']!;
+      final first = detector.scan(go);
       expect((first as Locked).grammar.name, 'go');
-      expect(identical(detector.detect(_corpus['go']!), first), isTrue);
+      expect(identical(detector.scan('$go    partial'), first), isTrue);
+      expect(identical(detector.detect(go), first), isTrue);
     });
 
-    test('forgets the oldest text past the memo size', () {
+    test('a scan leaves the trailing partial line to detect', () {
+      expect(detector.scan('#!/usr/bin/env python3'), isA<Scoring>());
+      final settled = detector.detect('#!/usr/bin/env python3');
+      expect((settled as Locked).grammar.name, 'python');
+    });
+
+    test('forgets the oldest settled scan past the memo size', () {
       final small = Detector([goLanguage, pythonLanguage]);
-      final first = small.detect('package main\n');
+      final first = small.scan('#!/usr/bin/env python3\n');
       for (var index = 0; index < Detector.memoSize; index++) {
-        small.detect('package main // $index\n');
+        small.scan('#!/usr/bin/env python3 # $index\n');
       }
-      expect(identical(small.detect('package main\n'), first), isFalse);
+      expect(identical(small.scan('#!/usr/bin/env python3\n'), first), isFalse);
     });
 
     test('the line cap locks the leader and pruning keeps the field small', () {

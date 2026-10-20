@@ -1,8 +1,8 @@
 import 'package:best_text/src/core/change_set.dart';
 import 'package:best_text/src/core/span.dart';
 import 'package:best_text/src/decorations/decoration.dart';
-import 'package:best_text/src/decorations/detection.dart';
 import 'package:best_text/src/decorations/regions.dart';
+import 'package:pl_detection/pl_detection.dart';
 import 'package:test/test.dart';
 import 'package:val_highlight/languages/all.dart';
 

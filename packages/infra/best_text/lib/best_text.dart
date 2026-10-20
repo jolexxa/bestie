@@ -17,7 +17,6 @@ export 'src/core/selection.dart';
 export 'src/core/span.dart';
 export 'src/core/word_rules.dart' show WordJump;
 export 'src/decorations/decoration.dart';
-export 'src/decorations/detection.dart';
 export 'src/decorations/highlight_source.dart';
 export 'src/decorations/map_resolver.dart';
 export 'src/decorations/popup_state.dart';

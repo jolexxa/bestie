@@ -21,7 +21,7 @@ dart run e2e/app.dart --open fixtures/prose_with_code.md \
 - `--grammar <name>` highlights the whole text with a val_highlight grammar;
   fences inside markdown embed their info-string language.
 - `--detect` guesses the language of pasted code and colours it as its own
-  island; `fixtures/detect/` has a snippet per language.
+  island; `pl_detection/fixtures/detect/` has a snippet per language.
 - `--resolve` turns `@` and `/` into chips with a suggestion popup.
 - `--indent` makes Tab and Shift+Tab indent, and Enter keep the indentation.
 - `--ai` streams text from a fake AI peer while you type.

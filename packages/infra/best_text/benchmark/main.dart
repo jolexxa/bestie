@@ -110,11 +110,9 @@ DisplayMap _mapOf(String text, int width) =>
 DisplayMap _proseMap = _mapOf(_prose, 79);
 final DisplayMap _longMap = _mapOf(_tenThousandLines, 79);
 
-final String _goSnippet = File('fixtures/detect/go.go').readAsStringSync();
-
 /// About 213 KB of Dart, the size the highlighter was measured on.
 final String _bigDart = () {
-  final unit = File('fixtures/detect/dart.dart').readAsStringSync();
+  final unit = File('fixtures/dart.dart').readAsStringSync();
   final buffer = StringBuffer();
   while (buffer.length < 213 * 1024) {
     buffer.write(unit);
@@ -241,11 +239,6 @@ final List<_Case> _cases = [
         )
         ..update(_bigDart);
     },
-  ),
-  _Case(
-    'Detect language of an unfenced paste',
-    const Duration(milliseconds: 10),
-    () => Detector(allLanguages).detect(_goSnippet),
   ),
   _Case(
     'Map 1,000 anchors through a change set',

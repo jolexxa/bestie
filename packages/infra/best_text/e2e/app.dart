@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:best_text/best_text.dart';
 import 'package:nocterm/nocterm.dart';
+import 'package:pl_detection/pl_detection.dart';
 import 'package:val_highlight/languages/all.dart';
 import 'package:val_highlight/themes/dark.dart';
 import 'package:val_highlight/val_highlight.dart';

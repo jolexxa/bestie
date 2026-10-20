@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:best_text/best_text.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:nocterm/nocterm.dart';
+import 'package:pl_detection/pl_detection.dart';
 import 'package:test/test.dart';
 import 'package:val_highlight/languages/all.dart';
 

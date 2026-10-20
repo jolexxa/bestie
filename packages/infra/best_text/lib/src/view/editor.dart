@@ -14,7 +14,6 @@ import 'package:best_text/src/core/span.dart';
 import 'package:best_text/src/core/string_rules.dart';
 import 'package:best_text/src/core/word_rules.dart';
 import 'package:best_text/src/decorations/decoration.dart';
-import 'package:best_text/src/decorations/detection.dart';
 import 'package:best_text/src/decorations/highlight_source.dart';
 import 'package:best_text/src/decorations/popup_state.dart';
 import 'package:best_text/src/decorations/regions.dart';
@@ -34,6 +33,7 @@ import 'package:best_text/src/view/popup_host.dart';
 import 'package:best_text/src/view/render_editor.dart';
 import 'package:clock/clock.dart';
 import 'package:nocterm/nocterm.dart';
+import 'package:pl_detection/pl_detection.dart';
 import 'package:val_highlight/val_highlight.dart'
     show Grammar, LanguageRegistry;
 

@@ -1,8 +1,8 @@
 import 'package:best_text/src/core/change_set.dart';
 import 'package:best_text/src/core/span.dart';
 import 'package:best_text/src/decorations/decoration.dart';
-import 'package:best_text/src/decorations/detection.dart';
 import 'package:best_text/src/decorations/highlight_source.dart';
+import 'package:pl_detection/pl_detection.dart';
 import 'package:val_highlight/val_highlight.dart';
 
 /// A stretch of the text highlighted with its own detected grammar.

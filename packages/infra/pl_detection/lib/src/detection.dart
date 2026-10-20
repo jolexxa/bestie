@@ -154,7 +154,7 @@ final class Detector {
   final List<Grammar> _grammars;
   final Map<String, DetectionState> _memo = {};
 
-  /// How many finished texts are remembered.
+  /// How many settled scans are remembered.
   static const memoSize = 16;
 
   /// A fresh scoring state for a new region.
@@ -165,19 +165,36 @@ final class Detector {
     0,
   );
 
-  /// The state for all of [text] at once, remembered for a repeat.
-  DetectionState detect(String text) {
-    final remembered = _memo[text];
+  /// The state after every completed line of [text]: still [Scoring]
+  /// while no leader is clear. A trailing partial line is not scored, so
+  /// every longer text with the same completed lines reads the same, and
+  /// a scan that settled is remembered for a repeat.
+  DetectionState scan(String text) {
+    final completed = text.substring(0, text.lastIndexOf('\n') + 1);
+    final remembered = _memo[completed];
     if (remembered != null) return remembered;
-    final lines = text.split('\n');
-    if (lines.last.isEmpty) lines.removeLast();
-    var state = initial;
+    final state = _score(initial, completed.split('\n')..removeLast());
+    if (state is Scoring) return state;
+    if (_memo.length >= memoSize) _memo.remove(_memo.keys.first);
+    return _memo[completed] = state;
+  }
+
+  /// [scan], then the trailing partial line, settled: the leader, or
+  /// plaintext when none scored enough.
+  DetectionState detect(String text) {
+    final tail = text.substring(text.lastIndexOf('\n') + 1);
+    return switch (_score(scan(text), [if (tail.isNotEmpty) tail])) {
+      final Scoring scoring => scoring.finish(),
+      final settled => settled,
+    };
+  }
+
+  static DetectionState _score(DetectionState from, List<String> lines) {
+    var state = from;
     for (final line in lines) {
       if (state case final Scoring scoring) state = scoring.completeLine(line);
     }
-    if (state case final Scoring scoring) state = scoring.finish();
-    if (_memo.length >= memoSize) _memo.remove(_memo.keys.first);
-    return _memo[text] = state;
+    return state;
   }
 }
 
