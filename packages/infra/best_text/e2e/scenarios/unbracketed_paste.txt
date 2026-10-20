@@ -1,0 +1,8 @@
+# A terminal that does not bracket pastes delivers the chunk in one read; it lands as one edit and its code is detected and coloured.
+open fixtures/prose.md --grammar markdown --detect --lines 8
+key ctrl+end
+write "\n  OpResult _moveHead(\n    EditorDocument document,\n    int target, {\n    required bool extend,\n  }) {\n    final range = document.selection.main;\n"
+expect "v1 "
+expect-fg "final range" 255,122,182
+key ctrl+z
+expect-not "OpResult"
