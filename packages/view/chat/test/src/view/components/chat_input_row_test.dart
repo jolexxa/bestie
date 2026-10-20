@@ -1,4 +1,5 @@
 import 'package:agent_repository/agent_repository.dart';
+import 'package:best_text/best_text.dart';
 import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
 import 'package:bestie_chat_view/src/state/chat_input.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
@@ -11,7 +12,15 @@ import 'package:bestie_ui/testing.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:nocterm/nocterm.dart';
+import 'package:nocterm/nocterm.dart'
+    hide
+        CursorStyle,
+        InputDecoration,
+        RenderTextField,
+        TextEditingController,
+        TextField,
+        TextSelection,
+        ValueChanged;
 import 'package:platform_repository/platform_repository.dart';
 import 'package:provider_repository/provider_repository.dart';
 import 'package:rxdart/rxdart.dart';

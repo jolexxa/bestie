@@ -653,11 +653,9 @@ packages:
   nocterm:
     dependency: "direct overridden"
     description:
-      path: "."
-      ref: patches
-      resolved-ref: "0447a3f720d320127f5819c5453c02b8cfbbac01"
-      url: "https://github.com/hobbyfarm-ai/nocterm.git"
-    source: git
+      path: "external/nocterm"
+      relative: true
+    source: path
     version: "0.8.0"
   node_preamble:
     dependency: transitive

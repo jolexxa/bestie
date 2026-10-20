@@ -7,7 +7,6 @@ import 'package:bestie_ui/src/terminal/terminal_grid.dart';
 import 'package:nocterm/nocterm.dart';
 // TerminalCanvas is not on the public nocterm surface; the paint tests
 // need it to read back the cells the grid drew.
-import 'package:nocterm/src/framework/terminal_canvas.dart';
 import 'package:terminal_screen/terminal_screen.dart' as ts;
 import 'package:test/test.dart';
 import 'package:vt_parser/vt_parser.dart';

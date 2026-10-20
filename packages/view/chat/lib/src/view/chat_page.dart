@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:app_use_case/app_use_case.dart';
+import 'package:best_text/best_text.dart';
 import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
 import 'package:bestie_chat_view/src/state/chat_cubit.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
@@ -34,7 +35,17 @@ import 'package:blocterm/blocterm.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:markdown_highlighted/markdown_highlighted.dart';
-import 'package:nocterm/nocterm.dart' hide MarkdownStyleSheet, MarkdownText;
+import 'package:nocterm/nocterm.dart'
+    hide
+        CursorStyle,
+        InputDecoration,
+        MarkdownStyleSheet,
+        MarkdownText,
+        RenderTextField,
+        TextEditingController,
+        TextField,
+        TextSelection,
+        ValueChanged;
 import 'package:platform_repository/platform_repository.dart';
 
 /// Wires a [ChatCubit] for the surrounding [BuildContext].

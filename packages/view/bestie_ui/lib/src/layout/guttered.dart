@@ -1,9 +1,8 @@
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
+
 // TerminalCanvas isn't in nocterm's public exports; mirrors the direct
 // import done by nocterm's own Divider / Padding renders.
-// ignore: implementation_imports
-import 'package:nocterm/src/framework/terminal_canvas.dart';
 
 /// Wraps a child with a 2-col left gutter that paints [glyph] on every
 /// visual row of the child's height.

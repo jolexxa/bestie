@@ -1,10 +1,19 @@
+import 'package:best_text/best_text.dart';
 import 'package:bestie_config_view/src/view/components/origin_label.dart';
 import 'package:bestie_config_view/src/view/components/selectable_block.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:bestie_ui/legacy.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:intentions/intentions.dart';
-import 'package:nocterm/nocterm.dart';
+import 'package:nocterm/nocterm.dart'
+    hide
+        CursorStyle,
+        InputDecoration,
+        RenderTextField,
+        TextEditingController,
+        TextField,
+        TextSelection,
+        ValueChanged;
 
 /// Renders a single config parameter.
 ///

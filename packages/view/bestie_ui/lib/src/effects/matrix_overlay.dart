@@ -6,10 +6,9 @@ import 'package:bestie_ui/src/theme/ambient_effect.dart';
 import 'package:bestie_ui/src/theme/app_theme.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
+
 // TerminalCanvas isn't in nocterm's public exports; mirrors the direct
 // import used by guttered.dart and nocterm's own renders.
-// ignore: implementation_imports
-import 'package:nocterm/src/framework/terminal_canvas.dart';
 
 const Color _headColor = Color(0xCCFFCC);
 const Color _brightTail = Color(0x00FF41);

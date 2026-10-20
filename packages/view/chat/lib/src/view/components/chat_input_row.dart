@@ -1,12 +1,21 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:best_text/best_text.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/view/components/timeline_turns.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:intentions/intentions.dart';
-import 'package:nocterm/nocterm.dart';
+import 'package:nocterm/nocterm.dart'
+    hide
+        CursorStyle,
+        InputDecoration,
+        RenderTextField,
+        TextEditingController,
+        TextField,
+        TextSelection,
+        ValueChanged;
 import 'package:platform_repository/platform_repository.dart';
 
 /// The parts of the input's row, in layout order; the label and the mascot

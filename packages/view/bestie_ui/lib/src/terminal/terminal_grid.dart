@@ -5,13 +5,9 @@ import 'package:nocterm/nocterm.dart' as ui show Cell, Color, Colors;
 import 'package:nocterm/nocterm.dart' hide Cell, Color;
 // TerminalCanvas is not exported via the public nocterm.dart surface
 // but is needed for direct cell paint.
-// ignore: implementation_imports
-import 'package:nocterm/src/framework/terminal_canvas.dart';
 // TextLayoutResult is consumed by the Selectable mixin contract but
 // not re-exported. The shape is small (just lines + dims) so the
 // implementation import is contained to constructing the result.
-// ignore: implementation_imports
-import 'package:nocterm/src/text/text_layout_engine.dart';
 import 'package:terminal_screen/terminal_screen.dart' as ts;
 
 /// Paints a [ts.Screen] directly into nocterm's canvas via

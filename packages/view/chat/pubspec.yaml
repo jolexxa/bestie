@@ -15,6 +15,8 @@ dependencies:
     path: ../../infra/agentic_terminal
   app_use_case:
     path: ../../use_cases/app_use_case
+  best_text:
+    path: ../../infra/best_text
   bestie_chat_use_case:
     path: ../../use_cases/bestie_chat_use_case
   bestie_mascot_use_case:

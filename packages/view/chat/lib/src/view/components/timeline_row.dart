@@ -3,9 +3,6 @@ import 'package:bestie_ui/bestie_ui.dart';
 import 'package:intentions/intentions.dart';
 import 'package:markdown_highlighted/markdown_highlighted.dart';
 import 'package:nocterm/nocterm.dart';
-// TerminalCanvas and BorderStyle aren't in nocterm's public exports.
-// ignore: implementation_imports
-import 'package:nocterm/src/framework/terminal_canvas.dart';
 
 /// How the pointer or the selection rests on a row.
 enum RowHighlight { none, hovered, selected }

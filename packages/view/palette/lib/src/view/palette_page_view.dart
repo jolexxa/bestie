@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:best_text/best_text.dart';
 import 'package:bestie_palette_view/src/models/indexed_option.dart';
 import 'package:bestie_palette_view/src/models/palette_row.dart';
 import 'package:bestie_palette_view/src/models/pane_cursor.dart';
@@ -12,7 +13,15 @@ import 'package:bestie_ui/legacy.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:intentions/intentions.dart';
-import 'package:nocterm/nocterm.dart';
+import 'package:nocterm/nocterm.dart'
+    hide
+        CursorStyle,
+        InputDecoration,
+        RenderTextField,
+        TextEditingController,
+        TextField,
+        TextSelection,
+        ValueChanged;
 
 /// Centered command palette overlay.
 @view

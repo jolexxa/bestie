@@ -7,8 +7,6 @@ import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 // TerminalCanvas isn't in nocterm's public exports; mirrors the direct
 // import used by the other effect overlays.
-// ignore: implementation_imports
-import 'package:nocterm/src/framework/terminal_canvas.dart';
 
 part 'glitter_field.mapper.dart';
 

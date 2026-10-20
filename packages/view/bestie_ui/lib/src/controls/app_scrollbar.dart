@@ -6,15 +6,10 @@ import 'package:nocterm/nocterm.dart';
 // Pointer capture is not part of nocterm's public barrel.
 // ignore: implementation_imports
 import 'package:nocterm/src/binding/mouse_router.dart';
+
 // Custom scrollbar style demands it.
-// ignore: implementation_imports
-import 'package:nocterm/src/framework/terminal_canvas.dart';
 // Absorbing the hit test on grip rows demands the mouse result type.
-// ignore: implementation_imports
-import 'package:nocterm/src/rendering/mouse_hit_test.dart';
 // The mouse tracker that owns pointer capture is not exported either.
-// ignore: implementation_imports
-import 'package:nocterm/src/rendering/mouse_tracker.dart';
 
 /// Light box-drawing vertical for the always-present rail.
 const String railGlyph = '│';

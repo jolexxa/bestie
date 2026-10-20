@@ -7,14 +7,11 @@ import 'package:nocterm/nocterm.dart';
 // ignore: implementation_imports
 import 'package:nocterm/src/binding/mouse_router.dart';
 // Painting the handle demands the canvas, which is not exported.
-// ignore: implementation_imports
-import 'package:nocterm/src/framework/terminal_canvas.dart';
 // The barrel exports the MouseRegion component, not its render object.
 // ignore: implementation_imports
 import 'package:nocterm/src/rendering/mouse_region.dart';
+
 // The mouse tracker that owns pointer capture is not exported either.
-// ignore: implementation_imports
-import 'package:nocterm/src/rendering/mouse_tracker.dart';
 
 /// Heavy box-drawing vertical, painted over the child's right-most column while
 /// the handle is hot.
