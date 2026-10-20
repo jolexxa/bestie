@@ -53,6 +53,13 @@ final class StatusBarLogic extends LogicBlock<StatusBarState> {
   final CommandsUseCase _commands;
   final List<StreamSubscription<void>> _subs = [];
 
+  void _refreshConversation(Object? _) => input(
+    ConversationChanged(
+      _chat.conversationState,
+      stats: _chat.statsFor(_chat.viewedSessionId),
+    ),
+  );
+
   @override
   void onStart() {
     _subs
@@ -66,13 +73,8 @@ final class StatusBarLogic extends LogicBlock<StatusBarState> {
           (credits) => input(CreditsChanged(credits)),
         ),
       )
-      ..add(
-        _chat.conversationStream.listen(
-          (_) => input(
-            ConversationChanged(_chat.conversationState, stats: _chat.stats),
-          ),
-        ),
-      )
+      ..add(_chat.conversationStream.listen(_refreshConversation))
+      ..add(_chat.viewedSessionStream.listen(_refreshConversation))
       ..add(
         _chat.reasoningMode.listen((mode) => input(ReasoningModeChanged(mode))),
       )

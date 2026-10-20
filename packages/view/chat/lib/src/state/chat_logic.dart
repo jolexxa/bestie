@@ -73,25 +73,30 @@ sealed class ChatState extends StateLogic<ChatState> {
   }
 
   Transition _onRecallDraft(RecallDraft _) {
-    if (useCase.takeDraft() case final text?) output(DraftRecalled(text));
+    if (useCase.takeDraft(viewedSessionId) case final text?) {
+      output(DraftRecalled(text));
+    }
     return toSelf();
   }
 
-  // ── Delegation to use case (conversation side) ────────
+  /// Whose timeline is on screen: the primary, or a selected subagent.
+  AgentSessionId get viewedSessionId => useCase.viewedSessionId;
 
-  /// Rendering follows the VIEWED session (primary or a selected subagent);
-  /// turn-lifecycle logic reads `useCase.conversationState` (always primary).
-  List<TimelineItem> get timelineItems =>
-      useCase.viewedConversationState.timelineItems;
+  /// The viewed session's conversation, which rendering follows.
+  ConversationState get viewed =>
+      useCase.conversationStateOf(viewedSessionId) ?? useCase.conversationState;
+
+  List<TimelineItem> get timelineItems => viewed.timelineItems;
 
   /// One-line snippet of the in-flight turn's latest reasoning block, if any.
-  String? get reasoningSnippet => switch (useCase.viewedConversationState) {
+  String? get reasoningSnippet => switch (viewed) {
     TurnInProgress(:final reasoningSnippet) => reasoningSnippet,
     ConversationIdle() => null,
   };
 
   /// What the viewed session has waiting for the model.
-  FollowUpQueueState get followUps => useCase.followUps.value;
+  FollowUpQueueState get followUps =>
+      useCase.followUpsStateOf(viewedSessionId) ?? FollowUpQueueState.empty;
 
   // ── Subagent zone (pseudo-focus) ──────────────────────
 
@@ -111,10 +116,7 @@ sealed class ChatState extends StateLogic<ChatState> {
 
   /// True while the agent at hand is read-only — any agent but the primary.
   /// The input is hidden/disabled as a read-only cue.
-  bool get readonly => useCase.viewingSubagent;
-
-  /// Whose timeline is on screen.
-  AgentSessionId get viewedSessionId => useCase.viewedSessionId;
+  bool get readonly => viewedSessionId != primaryAgentSessionId;
 
   /// Where the sandbox stands.
   SandboxReadiness get sandboxReadiness => sandboxUseCase.readiness.value;
@@ -178,13 +180,13 @@ sealed class ChatState extends StateLogic<ChatState> {
   String? get error => null;
 
   /// True while the agent at hand is mid-turn.
-  bool get generating => useCase.viewedConversationState is TurnInProgress;
+  bool get generating => viewed is TurnInProgress;
 
   /// True while the primary's turn lifecycle is active.
   bool get isPrimaryTurnActive => false;
 
   /// The phase the agent at hand presents as.
-  ChatPhase get phase => _phaseOf(useCase.viewedConversationState);
+  ChatPhase get phase => _phaseOf(viewed);
 
   SelectionLogic get _selection => get<SelectionLogic>();
 
@@ -443,7 +445,10 @@ base mixin ConversationSwitching on ChatState {
     return toSelf();
   }
 
+  /// A replaced history is the primary's, so the view returns there.
   Transition onConversationReplaced(ConversationReplaced input) {
+    _zone.input(const ExitZone());
+    useCase.viewSession(primaryAgentSessionId);
     _selection.input(const ResetSelection());
     output(const StateUpdated());
     output(ConversationSwitched(input.replacement));
@@ -462,7 +467,7 @@ base mixin ConversationSwitching on ChatState {
   /// Refused while a subagent is viewed, while the history can't be swapped,
   /// or with nothing to rewind to.
   Transition onEnterRewind(EnterRewind _) {
-    if (useCase.viewingSubagent || !useCase.canRewind) return toSelf();
+    if (readonly || !useCase.canRewind) return toSelf();
     final targets = rewindTargetIndices;
     if (targets.isEmpty) return toSelf();
     if (zoneActive) _zone.input(const ExitZone());
@@ -518,7 +523,7 @@ final class ReadyState extends InitializedChatState with ConversationSwitching {
       // never starts. The repo also rejects internally as a backstop.
       if (!useCase.canSubmit) return toSelf();
 
-      async(useCase.submit(message: submitInput.message));
+      async(useCase.submit(message: submitInput.message, to: viewedSessionId));
 
       // Sending is the natural moment to reclaim the zone bar: if every
       // subagent has settled, drop them (their reports live on as chat stubs).
@@ -631,7 +636,7 @@ final class TurnActiveState extends InitializedChatState {
 
     on<Submit>((submitInput) {
       if (submitInput.message.isEmpty || !useCase.canSubmit) return toSelf();
-      async(useCase.submit(message: submitInput.message));
+      async(useCase.submit(message: submitInput.message, to: viewedSessionId));
       output(const MessageAccepted());
       return toSelf();
     });
@@ -790,6 +795,8 @@ final class ChatLogic extends LogicBlock<ChatState> {
   StreamSubscription<int>? _activeJobsSub;
   StreamSubscription<void>? _backgroundJobsSub;
   StreamSubscription<bool>? _debugViewSub;
+  StreamSubscription<AgentSessionId>? _viewedSessionSub;
+  StreamSubscription<ConversationState>? _viewedSub;
   StreamSubscription<FollowUpQueueState>? _followUpsSub;
   StreamSubscription<SandboxReadiness>? _sandboxSub;
   StreamSubscription<WriteAccessRequest?>? _writeAccessSub;
@@ -832,9 +839,7 @@ final class ChatLogic extends LogicBlock<ChatState> {
     _debugViewSub = useCase.debugView.listen(
       (_) => input(const SourceChanged()),
     );
-    _followUpsSub = useCase.followUps.listen(
-      (_) => input(const SourceChanged()),
-    );
+    _viewedSessionSub = useCase.viewedSessionStream.listen(_watchViewed);
     final toolsUseCase = get<ToolsUseCase>();
     _activeJobsSub = toolsUseCase.activeJobs.listen(
       (_) => input(const SourceChanged()),
@@ -849,6 +854,19 @@ final class ChatLogic extends LogicBlock<ChatState> {
     _writeAccessSub = sandboxUseCase.pendingWriteAccess.listen(
       (_) => input(const WriteAccessRequestChanged()),
     );
+  }
+
+  /// Follows session [id]'s conversation and queue.
+  void _watchViewed(AgentSessionId id) {
+    final useCase = get<ChatUseCase>();
+    unawaited(_viewedSub?.cancel());
+    unawaited(_followUpsSub?.cancel());
+    _viewedSub = useCase
+        .conversationStreamOf(id)
+        .listen((_) => input(const SourceChanged()));
+    _followUpsSub = useCase
+        .followUpsOf(id)
+        .listen((_) => input(const SourceChanged()));
   }
 
   @override
@@ -869,6 +887,10 @@ final class ChatLogic extends LogicBlock<ChatState> {
     _backgroundJobsSub = null;
     unawaited(_debugViewSub?.cancel());
     _debugViewSub = null;
+    unawaited(_viewedSessionSub?.cancel());
+    _viewedSessionSub = null;
+    unawaited(_viewedSub?.cancel());
+    _viewedSub = null;
     unawaited(_followUpsSub?.cancel());
     _followUpsSub = null;
     _providerSub = null;

@@ -68,8 +68,18 @@ ChatLogic _logic(FollowUpQueueState followUps) {
     conversationPhase: ConversationPhase.idle,
   );
   when(() => useCase.conversationState).thenReturn(idle);
-  when(() => useCase.viewedConversationState).thenReturn(idle);
-  when(() => useCase.followUps).thenAnswer((_) => _seeded(followUps));
+  when(() => useCase.conversationStateOf(any())).thenReturn(idle);
+  when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
+  when(
+    () => useCase.viewedSessionStream,
+  ).thenAnswer((_) => _seeded(primaryAgentSessionId));
+  when(
+    () => useCase.conversationStreamOf(any()),
+  ).thenAnswer((_) => const Stream.empty());
+  when(() => useCase.followUpsStateOf(any())).thenReturn(followUps);
+  when(
+    () => useCase.followUpsOf(any()),
+  ).thenAnswer((_) => const Stream.empty());
   when(() => provider.status).thenReturn(const ProviderStatusUnconfigured());
   when(() => provider.statusStream).thenAnswer((_) => const Stream.empty());
   when(
@@ -113,6 +123,7 @@ Future<void> _golden(
   int? rows,
 }) => testNocterm(name, size: size, (tester) async {
   final logic = _logic(queue);
+  await pumpEventQueue();
   await tester.pumpComponent(
     SizeClassProvider(
       child: AppTheme(

@@ -42,7 +42,10 @@ ChatInputFit _fit(ChatColumn column, {int rows = 6}) =>
 
 ChatLogic _logic({FollowUpQueueState followUps = FollowUpQueueState.empty}) {
   final useCase = _MockChatUseCase();
-  when(() => useCase.followUps).thenAnswer((_) => _seeded(followUps));
+  when(() => useCase.followUpsStateOf(any())).thenReturn(followUps);
+  when(
+    () => useCase.followUpsOf(any()),
+  ).thenAnswer((_) => const Stream.empty());
   final provider = _MockProviderUseCase();
   final tools = _MockToolsUseCase();
   final sandbox = _MockSandboxUseCase();
@@ -57,7 +60,14 @@ ChatLogic _logic({FollowUpQueueState followUps = FollowUpQueueState.empty}) {
     conversationPhase: ConversationPhase.idle,
   );
   when(() => useCase.conversationState).thenReturn(idle);
-  when(() => useCase.viewedConversationState).thenReturn(idle);
+  when(() => useCase.conversationStateOf(any())).thenReturn(idle);
+  when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
+  when(
+    () => useCase.viewedSessionStream,
+  ).thenAnswer((_) => _seeded(primaryAgentSessionId));
+  when(
+    () => useCase.conversationStreamOf(any()),
+  ).thenAnswer((_) => const Stream.empty());
   when(() => provider.status).thenReturn(const ProviderStatusUnconfigured());
   when(() => provider.statusStream).thenAnswer((_) => const Stream.empty());
   when(

@@ -37,8 +37,8 @@ void main() {
       contains(
         '## Background jobs\n'
         'These are still running. Carry each one into Critical Context by '
-        'call id, with what it was started for, so the next assistant '
-        'recognizes its result when it lands.\n'
+        'call id and note the reason it was started so that the next '
+        'assistant can recognize the result when it lands.\n'
         '- call-1 — shell: running dart test\n'
         '- call-2 — shell: shell\n'
         '\n'

@@ -95,7 +95,14 @@ void main() {
       conversationPhase: ConversationPhase.idle,
     );
     when(() => useCase.conversationState).thenReturn(idle);
-    when(() => useCase.viewedConversationState).thenReturn(idle);
+    when(() => useCase.conversationStateOf(any())).thenReturn(idle);
+    when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
+    when(
+      () => useCase.viewedSessionStream,
+    ).thenAnswer((_) => _seeded(primaryAgentSessionId));
+    when(
+      () => useCase.conversationStreamOf(any()),
+    ).thenAnswer((_) => const Stream.empty());
     when(() => useCase.viewSession(any())).thenReturn(null);
     when(() => useCase.stopSubagent(any())).thenReturn(null);
     when(() => provider.status).thenReturn(const ProviderStatusUnconfigured());
@@ -113,8 +120,11 @@ void main() {
     when(() => useCase.reasoningMode).thenAnswer((_) => _seeded('auto'));
     when(() => useCase.debugView).thenAnswer((_) => _seeded(false));
     when(
-      () => useCase.followUps,
-    ).thenAnswer((_) => _seeded(FollowUpQueueState.empty));
+      () => useCase.followUpsStateOf(any()),
+    ).thenReturn(FollowUpQueueState.empty);
+    when(
+      () => useCase.followUpsOf(any()),
+    ).thenAnswer((_) => const Stream.empty());
     when(() => tools.activeJobs).thenAnswer((_) => _seeded(0));
     when(() => tools.backgroundJobs).thenAnswer((_) => _seeded(_jobs));
     logic = ChatLogic(

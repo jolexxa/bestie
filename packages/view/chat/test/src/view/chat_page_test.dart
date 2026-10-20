@@ -260,13 +260,17 @@ class _Page {
       () => sandbox.pendingWriteAccess,
     ).thenAnswer((_) => _seeded<WriteAccessRequest?>(null));
     when(() => chat.conversationState).thenReturn(conversation);
-    when(() => chat.viewedConversationState).thenReturn(conversation);
+    when(() => chat.conversationStateOf(any())).thenReturn(conversation);
     when(() => chat.viewedSessionId).thenReturn(primaryAgentSessionId);
-    when(() => chat.viewingSubagent).thenReturn(false);
+    when(
+      () => chat.viewedSessionStream,
+    ).thenAnswer((_) => _seeded(primaryAgentSessionId));
+    when(
+      () => chat.conversationStreamOf(any()),
+    ).thenAnswer((_) => const Stream.empty());
     when(() => chat.canSubmit).thenReturn(true);
     when(() => chat.canRewind).thenReturn(canRewind);
     when(() => chat.failure).thenReturn(null);
-    when(() => chat.stats).thenReturn(null);
     when(() => chat.subagents).thenReturn(subagents);
     when(() => chat.conversationStream).thenAnswer(
       (_) => turnActive ? Stream.value(conversation) : const Stream.empty(),
@@ -280,7 +284,10 @@ class _Page {
     when(() => chat.rewindRequests).thenAnswer((_) => const Stream.empty());
     when(() => chat.reasoningMode).thenAnswer((_) => _seeded('auto'));
     when(() => chat.debugView).thenAnswer((_) => _seeded(false));
-    when(() => chat.followUps).thenAnswer((_) => _seeded(followUps));
+    when(() => chat.followUpsStateOf(any())).thenReturn(followUps);
+    when(
+      () => chat.followUpsOf(any()),
+    ).thenAnswer((_) => const Stream.empty());
     when(() => provider.status).thenReturn(
       turnActive ? _ready : const ProviderStatusUnconfigured(),
     );
@@ -550,7 +557,10 @@ void main() {
       await page.dispose();
       page = _Page(timeline: _runningTurn, turnActive: true);
       when(
-        () => page.chat.submit(message: any(named: 'message')),
+        () => page.chat.submit(
+          message: any(named: 'message'),
+          to: any(named: 'to'),
+        ),
       ).thenAnswer((_) async => true);
       await testNocterm('send mid-turn', size: _single, (tester) async {
         await tester.pumpComponent(page.mounted(workspaceOpen: false));
@@ -560,7 +570,10 @@ void main() {
         await tester.paste('and also');
         await _key(tester, LogicalKey.enter);
 
-        verify(() => page.chat.submit(message: 'and also')).called(1);
+        verify(
+          () =>
+              page.chat.submit(message: 'and also', to: primaryAgentSessionId),
+        ).called(1);
         expect(screenText(tester), isNot(contains('and also')));
         await tester.pumpComponent(const SizedBox());
       });
@@ -573,7 +586,9 @@ void main() {
         turnActive: true,
         followUps: queued,
       );
-      when(() => page.chat.takeDraft()).thenReturn(queued.draft);
+      when(
+        () => page.chat.takeDraft(primaryAgentSessionId),
+      ).thenReturn(queued.draft);
       await testNocterm('recall draft', size: _single, (tester) async {
         await tester.pumpComponent(page.mounted(workspaceOpen: false));
         await _settle();
@@ -581,7 +596,7 @@ void main() {
 
         await _key(tester, LogicalKey.arrowUp);
 
-        verify(() => page.chat.takeDraft()).called(1);
+        verify(() => page.chat.takeDraft(primaryAgentSessionId)).called(1);
         final rows = screenText(tester).split('\n');
         final field = rows.lastWhere((row) => row.contains('YOU'));
         expect(field, contains('and then check the tests'));

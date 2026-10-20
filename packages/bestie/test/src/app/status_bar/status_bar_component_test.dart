@@ -86,7 +86,11 @@ class _Bar {
     );
     when(() => chat.conversationStream).thenAnswer((_) => conversations.stream);
     when(() => chat.conversationState).thenReturn(_idle);
-    when(() => chat.stats).thenReturn(null);
+    when(() => chat.viewedSessionId).thenReturn(primaryAgentSessionId);
+    when(
+      () => chat.viewedSessionStream,
+    ).thenAnswer((_) => BehaviorSubject.seeded(primaryAgentSessionId));
+    when(() => chat.statsFor(any())).thenReturn(null);
     when(() => chat.reasoningMode).thenAnswer((_) => reasoning);
     when(() => sandboxes.readiness).thenAnswer((_) => readiness);
     when(
@@ -188,7 +192,7 @@ void main() {
   test('reads the model, its think level and the context fill', () async {
     await testNocterm('model', size: _size, (tester) async {
       bar.status = _thinking;
-      when(() => bar.chat.stats).thenReturn(_stats);
+      when(() => bar.chat.statsFor(any())).thenReturn(_stats);
       await pump(tester);
       bar.conversations.add(_idle);
       await _settle();

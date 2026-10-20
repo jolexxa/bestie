@@ -104,6 +104,8 @@ void main() {
       statusController = StreamController<ProviderStatus>.broadcast();
 
       when(() => agents.primary).thenReturn(session);
+      when(() => agents.sessionFor(any())).thenReturn(null);
+      when(() => agents.sessionFor(primaryAgentSessionId)).thenReturn(session);
       when(() => agents.workingDirectory).thenReturn('/work');
       when(() => agents.subagents).thenReturn(const []);
       when(
@@ -576,7 +578,7 @@ void main() {
       }
     });
 
-    test('forwards conversationState, stats, and failure', () {
+    test('forwards conversationState and failure', () {
       const idle = ConversationIdle(
         timelineItems: [],
         conversationPhase: ConversationPhase.idle,
@@ -586,7 +588,6 @@ void main() {
       when(() => session.failure).thenReturn(failure);
 
       expect(useCase.conversationState, idle);
-      expect(useCase.stats, isNull);
       expect(useCase.failure, failure);
     });
 
@@ -613,104 +614,128 @@ void main() {
       return ctrl;
     }
 
-    test('defaults to viewing the primary', () {
+    test('shows the primary until told otherwise', () {
       expect(useCase.viewedSessionId, primaryAgentSessionId);
-      expect(useCase.viewingSubagent, isFalse);
-      expect(useCase.viewedConversationState, same(_idle));
+      expect(useCase.viewedSessionStream.value, primaryAgentSessionId);
     });
 
-    test('viewSession renders the subagent but turn logic stays on '
-        'the primary', () {
+    test('viewSession records the session shown, once per change', () async {
+      final seen = <AgentSessionId>[];
+      final listener = useCase.viewedSessionStream.listen(seen.add);
+      addTearDown(listener.cancel);
+
+      useCase
+        ..viewSession('subagent:x')
+        ..viewSession('subagent:x')
+        ..viewSession(primaryAgentSessionId);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(useCase.viewedSessionId, primaryAgentSessionId);
+      expect(seen, [
+        primaryAgentSessionId,
+        'subagent:x',
+        primaryAgentSessionId,
+      ]);
+    });
+
+    test('viewing a session leaves the turn-lifecycle stream alone', () async {
+      final subagentStates = stubSubagent('subagent:x', _idle);
+      final ticks = <ConversationState>[];
+      final listener = useCase.conversationStream.listen(ticks.add);
+      addTearDown(listener.cancel);
+
+      useCase.viewSession('subagent:x');
+      subagentStates.add(_idle);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(ticks, isEmpty);
+    });
+
+    test('conversationStateOf reads a session by id, nothing for an '
+        'unknown one', () {
       const subState = ConversationIdle(
         timelineItems: [],
         conversationPhase: ConversationPhase.idle,
       );
       stubSubagent('subagent:x', subState);
 
-      useCase.viewSession('subagent:x');
-
-      expect(useCase.viewingSubagent, isTrue);
-      expect(useCase.viewedConversationState, same(subState));
-      // The turn-lifecycle source must NOT follow the view.
-      expect(useCase.conversationState, same(_idle));
-
-      useCase.viewPrimary();
-      expect(useCase.viewingSubagent, isFalse);
-      expect(useCase.viewedConversationState, same(_idle));
+      expect(useCase.conversationStateOf('subagent:x'), same(subState));
+      expect(useCase.conversationStateOf(primaryAgentSessionId), same(_idle));
+      expect(useCase.conversationStateOf('nobody'), isNull);
     });
 
-    test('a viewed subagent ticks the stream; unviewing detaches it', () async {
+    test('conversationStreamOf follows a session by id, nothing for an '
+        'unknown one', () async {
       final subagentStates = stubSubagent('subagent:x', _idle);
-      final ticks = <ConversationState>[];
-      final listener = useCase.conversationStream.listen(ticks.add);
+      final seen = <ConversationState>[];
+      final listener = useCase
+          .conversationStreamOf('subagent:x')
+          .listen(
+            seen.add,
+          );
+      addTearDown(listener.cancel);
 
-      useCase.viewSession('subagent:x'); // immediate re-emit
+      subagentStates.add(_idle);
       await Future<void>.delayed(Duration.zero);
-      final afterView = ticks.length;
-      expect(afterView, greaterThan(0));
 
-      subagentStates.add(_idle); // subagent update flows through
-      await Future<void>.delayed(Duration.zero);
-      expect(ticks.length, greaterThan(afterView));
-
-      useCase.viewPrimary(); // detaches the subagent subscription
-      await Future<void>.delayed(Duration.zero);
-      final afterUnview = ticks.length;
-
-      subagentStates.add(_idle); // must no longer tick
-      await Future<void>.delayed(Duration.zero);
-      expect(ticks.length, afterUnview);
-
-      await listener.cancel();
+      expect(seen, [_idle]);
+      expect(await useCase.conversationStreamOf('nobody').isEmpty, isTrue);
     });
 
-    test(
-      'followUps mirrors the viewed session, from where it stands',
-      () async {
-        followUps.appendDraft('for the primary');
-        stubSubagent('subagent:x', _idle);
-        final seen = <FollowUpQueueState>[];
-        final listener = useCase.followUps.listen(seen.add);
-        await Future<void>.delayed(Duration.zero);
-        expect(useCase.followUps.value.draft, 'for the primary');
+    test('followUpsStateOf reads a queue by id, nothing for an unknown '
+        'one', () {
+      stubSubagent('subagent:x', _idle);
+      subagents['subagent:x']!.followUps.appendDraft('first');
 
-        useCase.viewSession('subagent:x');
-        await Future<void>.delayed(Duration.zero);
-        expect(useCase.followUps.value, FollowUpQueueState.empty);
+      expect(useCase.followUpsStateOf('subagent:x')?.draft, 'first');
+      expect(
+        useCase.followUpsStateOf(primaryAgentSessionId),
+        FollowUpQueueState.empty,
+      );
+      expect(useCase.followUpsStateOf('nobody'), isNull);
+    });
 
-        subagents['subagent:x']!.followUps.appendDraft('for the subagent');
-        await Future<void>.delayed(Duration.zero);
-        expect(useCase.followUps.value.draft, 'for the subagent');
+    test('followUpsOf follows a queue by id, nothing for an unknown '
+        'one', () async {
+      stubSubagent('subagent:x', _idle);
+      final seen = <FollowUpQueueState>[];
+      final listener = useCase.followUpsOf('subagent:x').listen(seen.add);
+      addTearDown(listener.cancel);
 
-        useCase.viewPrimary();
-        await Future<void>.delayed(Duration.zero);
-        expect(useCase.followUps.value.draft, 'for the primary');
+      subagents['subagent:x']!.followUps.appendDraft('more');
+      await Future<void>.delayed(Duration.zero);
 
-        followUps.appendDraft('more');
-        await Future<void>.delayed(Duration.zero);
-        expect(seen.last.draft, 'for the primary\nmore');
+      expect(seen.map((state) => state.draft), ['more']);
+      expect(await useCase.followUpsOf('nobody').isEmpty, isTrue);
+    });
 
-        await listener.cancel();
-      },
-    );
+    test('statsFor reads the repository for that id', () {
+      const stats = ChatContextStats(
+        contextSize: 100,
+        budgetTokens: 80,
+        cachedTokens: 40,
+        maxOutputTokens: 10,
+        safetyMarginTokens: 5,
+      );
+      when(() => agents.statsFor('subagent:x')).thenReturn(stats);
 
-    test('takeDraft hands back what the viewed session queued', () {
+      expect(useCase.statsFor('subagent:x'), stats);
+      expect(useCase.statsFor(primaryAgentSessionId), isNull);
+    });
+
+    test('takeDraft hands back what that session queued', () {
       followUps.appendDraft('primary draft');
       stubSubagent('subagent:x', _idle);
       subagents['subagent:x']!.followUps.appendDraft('subagent draft');
 
-      useCase.viewSession('subagent:x');
-      expect(useCase.takeDraft(), 'subagent draft');
-      expect(useCase.takeDraft(), isNull);
-
-      useCase.viewPrimary();
-      expect(useCase.takeDraft(), 'primary draft');
+      expect(useCase.takeDraft('subagent:x'), 'subagent draft');
+      expect(useCase.takeDraft('subagent:x'), isNull);
+      expect(useCase.takeDraft(primaryAgentSessionId), 'primary draft');
+      expect(useCase.takeDraft('nobody'), isNull);
       expect(followUps.isEmpty, isTrue);
     });
 
-    test('hasQueuedFollowUps reads the primary whatever is viewed', () {
-      stubSubagent('subagent:x', _idle);
-      useCase.viewSession('subagent:x');
+    test('hasQueuedFollowUps reads the primary', () {
       expect(useCase.hasQueuedFollowUps, isFalse);
 
       followUps.appendDraft('waiting');
@@ -776,19 +801,6 @@ void main() {
         ).called(1);
       });
 
-      test('snaps the view back to the primary first', () async {
-        when(
-          () => agents.load('abc'),
-        ).thenAnswer((_) async => const ConversationLoaded());
-        stubSubagent('sub', _idle);
-        useCase.viewSession('sub');
-        expect(useCase.viewingSubagent, isTrue);
-
-        await useCase.load('abc');
-
-        expect(useCase.viewingSubagent, isFalse);
-      });
-
       test('a missing conversation changes nothing', () async {
         when(
           () => agents.load('abc'),
@@ -823,19 +835,6 @@ void main() {
           replacements.single,
           isA<RewoundToMessage>().having((r) => r.message, 'message', 'again'),
         );
-      });
-
-      test('snaps the view back to the primary first', () {
-        when(
-          () => agents.rewindTo('entry'),
-        ).thenReturn(const Rewound(message: 'again'));
-        stubSubagent('sub', _idle);
-
-        useCase
-          ..viewSession('sub')
-          ..rewindTo('entry');
-
-        expect(useCase.viewingSubagent, isFalse);
       });
 
       test('a missing target changes nothing', () async {
@@ -924,7 +923,10 @@ void main() {
         () => session.conversationPhase,
       ).thenReturn(ConversationPhase.turnInFlight);
 
-      final result = await useCase.submit(message: 'hi');
+      final result = await useCase.submit(
+        message: 'hi',
+        to: primaryAgentSessionId,
+      );
 
       expect(result, isTrue);
       verify(() => session.submit('hi')).called(1);
@@ -933,20 +935,22 @@ void main() {
     test('submit returns false without a live agent', () async {
       when(() => session.canRunTurns).thenReturn(false);
 
-      final result = await useCase.submit(message: 'hi');
+      final result = await useCase.submit(
+        message: 'hi',
+        to: primaryAgentSessionId,
+      );
 
       expect(result, isFalse);
       verifyNever(() => session.submit(any()));
     });
 
-    test("submit goes to the viewed subagent under the primary's "
+    test("submit goes to the named subagent under the primary's "
         'options', () async {
       stubSubagent('subagent:x', _idle);
       final subagent = subagents['subagent:x']!;
       when(() => subagent.submit(any())).thenReturn(true);
-      useCase.viewSession('subagent:x');
 
-      final result = await useCase.submit(message: 'hi');
+      final result = await useCase.submit(message: 'hi', to: 'subagent:x');
 
       expect(result, isTrue);
       verify(() => subagent.submit('hi')).called(1);
@@ -954,11 +958,11 @@ void main() {
       expect(_capturedOptions(session).systemPrompt, 'prompt [dyn]');
     });
 
-    test('submit to a settled subagent is refused', () async {
+    test('submit to a settled or unknown subagent is refused', () async {
       stubSubagent('subagent:x', _idle);
-      useCase.viewSession('subagent:x');
 
-      expect(await useCase.submit(message: 'hi'), isFalse);
+      expect(await useCase.submit(message: 'hi', to: 'subagent:x'), isFalse);
+      expect(await useCase.submit(message: 'hi', to: 'nobody'), isFalse);
     });
 
     test(
@@ -973,7 +977,10 @@ void main() {
           ),
         );
 
-        final result = await useCase.submit(message: 'hi');
+        final result = await useCase.submit(
+          message: 'hi',
+          to: primaryAgentSessionId,
+        );
 
         expect(result, isFalse);
         verifyNever(() => session.submit(any()));
@@ -981,7 +988,10 @@ void main() {
     );
 
     test('submit sets the options, then forwards to the session', () async {
-      final result = await useCase.submit(message: 'hi');
+      final result = await useCase.submit(
+        message: 'hi',
+        to: primaryAgentSessionId,
+      );
 
       expect(result, isTrue);
       final options =
@@ -1002,7 +1012,7 @@ void main() {
         ..cycleReasoning()
         ..cycleReasoning();
 
-      await useCase.submit(message: 'hi');
+      await useCase.submit(message: 'hi', to: primaryAgentSessionId);
 
       expect(_capturedOptions(session).reasoningMode, 'medium');
     });
@@ -1015,7 +1025,7 @@ void main() {
         ..['provider.sampling.frequency_penalty'] = 0.5
         ..['provider.sampling.presence_penalty'] = 0.25;
 
-      await useCase.submit(message: 'hi');
+      await useCase.submit(message: 'hi', to: primaryAgentSessionId);
 
       final captured = _capturedOptions(session).sampling;
       expect(captured.seed, 11);
@@ -1026,7 +1036,7 @@ void main() {
     });
 
     test('submit leaves unset sampling to the model', () async {
-      await useCase.submit(message: 'hi');
+      await useCase.submit(message: 'hi', to: primaryAgentSessionId);
 
       expect(
         _capturedOptions(session).sampling,
@@ -1037,7 +1047,7 @@ void main() {
     test('submit runs compaction at the cheapest thinking mode', () async {
       stubReadyPrimary(supportsReasoning: true);
 
-      await useCase.submit(message: 'hi');
+      await useCase.submit(message: 'hi', to: primaryAgentSessionId);
 
       expect(_capturedOptions(session).compactionReasoningMode, 'low');
     });

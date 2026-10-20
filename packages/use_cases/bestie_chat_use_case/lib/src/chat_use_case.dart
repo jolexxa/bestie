@@ -41,17 +41,16 @@ class ChatUseCase implements ToolResponder, CommandContribution {
     );
     _sessionSub = _primary.stream.listen(_conversationController.add);
     _conversationController.add(_primary.state);
-    _watchFollowUps();
     _attachIfReady(_providers.status);
     _providerStatusSub = _providers.statusStream.listen(_onProviderStatus);
     // Pool occupancy moves while the primary sits idle, so tick the render
     // surface on every snapshot.
     _poolSub = _agents.poolStream.listen(
-      (_) => _conversationController.add(_viewed.state),
+      (_) => _conversationController.add(_primary.state),
     );
     // Whether a conversation may be swapped out depends on the roster too.
     _subagentsSub = _agents.subagentsStream.listen(
-      (_) => _conversationController.add(_viewed.state),
+      (_) => _conversationController.add(_primary.state),
     );
     // The repository is told what to run under rather than reading it; a
     // change to one field still sends the whole composite.
@@ -158,21 +157,16 @@ class ChatUseCase implements ToolResponder, CommandContribution {
   late final StreamSubscription<double> _compactionSub;
   late final StreamSubscription<int> _toolCharsSub;
   late final StreamSubscription<ConversationState> _sessionSub;
-  StreamSubscription<ConversationState>? _viewedSub;
-  StreamSubscription<FollowUpQueueState>? _followUpsSub;
 
   /// The runtime whose model card the conversation already carries.
   AgentRuntime? _attachedRuntime;
 
-  /// Single source of truth for which session the UI renders. Commands
-  /// (submit/cancel/clear) and turn-lifecycle decisions always target the
-  /// primary regardless of this — only rendering follows the view.
-  AgentSessionId _viewedId = primaryAgentSessionId;
+  /// Which session the chat shows, as the view sets it.
+  final _viewedSession = BehaviorSubject<AgentSessionId>.seeded(
+    primaryAgentSessionId,
+  );
 
-  /// Ticks whenever the primary OR the viewed subagent emits, so downstream
-  /// re-evaluates. Turn logic reads [conversationState] (primary); rendering
-  /// reads [viewedConversationState] (viewed). The stream itself only says
-  /// "something changed".
+  /// Re-evaluate ticks; the state carried is the primary's.
   final _conversationController =
       StreamController<ConversationState>.broadcast();
 
@@ -194,14 +188,8 @@ class ChatUseCase implements ToolResponder, CommandContribution {
   /// row rather than the whole record of it.
   final _debugView = BehaviorSubject<bool>.seeded(false);
 
-  /// What the viewed session has waiting for the model.
-  final _followUps = BehaviorSubject<FollowUpQueueState>();
-
   /// The session driving turns and mutations — always the primary.
   AgentSession get _primary => _agents.primary;
-
-  /// The session being rendered — the primary, or a selected subagent.
-  AgentSession get _viewed => _agents.sessionFor(_viewedId) ?? _agents.primary;
 
   void _onProviderStatus(ProviderStatus status) {
     _showLoading(status);
@@ -230,40 +218,45 @@ class ChatUseCase implements ToolResponder, CommandContribution {
 
   // ── Viewed session ────────────────────────────────────────
 
-  /// Which session the UI is currently rendering.
-  AgentSessionId get viewedSessionId => _viewedId;
+  /// Which session the chat shows.
+  AgentSessionId get viewedSessionId => _viewedSession.value;
 
-  /// True while a subagent (not the primary) is being viewed.
-  bool get viewingSubagent => _viewedId != primaryAgentSessionId;
+  /// Which session the chat shows, now and as it changes.
+  ValueStream<AgentSessionId> get viewedSessionStream => _viewedSession.stream;
 
-  /// Switch which session feeds the render surface. A subagent's own stream is
-  /// tracked only while it's viewed; the primary always ticks via [_sessionSub]
-  /// so turn logic is never starved. Re-emits immediately for an instant swap.
+  /// Records that the chat now shows session [id].
   void viewSession(AgentSessionId id) {
-    if (id == _viewedId) return;
-    _viewedId = id;
-    unawaited(_viewedSub?.cancel());
-    _viewedSub = null;
-    if (id != primaryAgentSessionId) {
-      _viewedSub = _viewed.stream.listen(_conversationController.add);
-    }
-    _conversationController.add(_viewed.state);
-    _watchFollowUps();
+    if (id != _viewedSession.value) _viewedSession.add(id);
   }
 
-  /// Mirrors the viewed session's queue, starting from where it stands.
-  void _watchFollowUps() {
-    unawaited(_followUpsSub?.cancel());
-    _followUpsSub = _viewed.followUps.stream.listen(_followUps.add);
-    _followUps.add(_viewed.followUps.state);
-  }
+  // ── Sessions by id ────────────────────────────────────────
 
-  /// Return to viewing the primary.
-  void viewPrimary() => viewSession(primaryAgentSessionId);
+  /// Session [id]'s conversation state; null for one that is not here.
+  ConversationState? conversationStateOf(AgentSessionId id) =>
+      _agents.sessionFor(id)?.state;
+
+  /// Session [id]'s conversation state as it changes; nothing for one that
+  /// is not here.
+  Stream<ConversationState> conversationStreamOf(AgentSessionId id) =>
+      _agents.sessionFor(id)?.stream ?? const Stream.empty();
+
+  /// What session [id] has waiting for the model; null for one that is not
+  /// here.
+  FollowUpQueueState? followUpsStateOf(AgentSessionId id) =>
+      _agents.sessionFor(id)?.followUps.state;
+
+  /// What session [id] has waiting for the model as it changes; nothing for
+  /// one that is not here.
+  Stream<FollowUpQueueState> followUpsOf(AgentSessionId id) =>
+      _agents.sessionFor(id)?.followUps.stream ?? const Stream.empty();
+
+  /// Context stats of session [id]; null without a live agent or a pool
+  /// snapshot.
+  ChatContextStats? statsFor(AgentSessionId id) => _agents.statsFor(id);
 
   // ── Streams ───────────────────────────────────────────────
 
-  /// Fires on any primary- or viewed-session change. A re-evaluate tick.
+  /// Fires whenever the primary's conversation may have changed.
   Stream<ConversationState> get conversationStream =>
       _conversationController.stream;
 
@@ -313,23 +306,12 @@ class ChatUseCase implements ToolResponder, CommandContribution {
   /// row rather than the whole record of it, as it flips.
   ValueStream<bool> get debugView => _debugView.stream;
 
-  /// What the VIEWED session has waiting for the model, as it changes.
-  ValueStream<FollowUpQueueState> get followUps => _followUps.stream;
-
   /// True while the primary has follow-ups waiting, which an interrupt would
   /// deliver now.
   bool get hasQueuedFollowUps => !_primary.followUps.isEmpty;
 
   /// The PRIMARY's conversation state — drives turn-lifecycle transitions.
   ConversationState get conversationState => _primary.state;
-
-  /// The VIEWED session's conversation state — drives rendering (timeline,
-  /// reasoning snippet).
-  ConversationState get viewedConversationState => _viewed.state;
-
-  /// Context stats of the VIEWED session (shown in the header), projected from
-  /// the shared-pool snapshot the repository mirrors.
-  ChatContextStats? get stats => _agents.statsFor(_viewedId);
 
   /// The PRIMARY's turn failure (drives `FailedState`).
   TurnFailure? get failure => _primary.failure;
@@ -356,7 +338,6 @@ class ChatUseCase implements ToolResponder, CommandContribution {
 
   /// Swap the saved conversation [id] in for the current one.
   Future<LoadConversationResult> load(String id) async {
-    viewPrimary();
     final result = await _agents.load(id);
     if (result is ConversationLoaded) _announceLoaded();
     return result;
@@ -379,7 +360,6 @@ class ChatUseCase implements ToolResponder, CommandContribution {
 
   /// Cut the history back to just before the user message [entryId].
   RewindResult rewindTo(String entryId) {
-    viewPrimary();
     final result = _agents.rewindTo(entryId);
     if (result case Rewound(:final message)) {
       _replacementController.add(RewoundToMessage(message: message));
@@ -509,9 +489,9 @@ class ChatUseCase implements ToolResponder, CommandContribution {
 
   // ── Commands: turn execution ─────────────────────────────
 
-  /// Queue a user message for the VIEWED session, under the options as
-  /// configured right now.
-  Future<bool> submit({required String message}) {
+  /// Queue a user message for session [to], under the options as configured
+  /// right now; false for a session that is not here or cannot run.
+  Future<bool> submit({required String message, required AgentSessionId to}) {
     final status = _providers.status;
     if (status is! ProviderStatusReady || !_runnable) {
       return Future.value(false);
@@ -520,14 +500,15 @@ class ChatUseCase implements ToolResponder, CommandContribution {
       status,
       reasoningMode: _reasoningMode.value,
     );
-    return Future.value(_viewed.submit(message));
+    return Future.value(_agents.sessionFor(to)?.submit(message) ?? false);
   }
 
   /// Cut the primary's running step short so what is queued goes in now.
   Future<InterruptionResult> interrupt() => _primary.interrupt();
 
-  /// Hand the VIEWED session's queued draft back for editing.
-  String? takeDraft() => _viewed.followUps.takeDraft();
+  /// Hand session [id]'s queued draft back for editing.
+  String? takeDraft(AgentSessionId id) =>
+      _agents.sessionFor(id)?.followUps.takeDraft();
 
   /// Fold the conversation so far into a summary checkpoint, as its own turn.
   Future<bool> compact() {
@@ -720,12 +701,8 @@ class ChatUseCase implements ToolResponder, CommandContribution {
   // ── Commands: reload pipeline ────────────────────────────
 
   /// Detaches the live runtime before a reconnect tears it down. The fresh
-  /// runtime is rebound when the provider reaches ready. Snaps the
-  /// view back to the primary so a reload never leaves us on a stale subagent.
-  void _prepareForReload(void _) {
-    viewPrimary();
-    unawaited(_agents.bindRuntime(null));
-  }
+  /// runtime is rebound when the provider reaches ready.
+  void _prepareForReload(void _) => unawaited(_agents.bindRuntime(null));
 
   /// Releases resources owned by this use case. The upstream
   /// [ProviderRepository] and [AgentRepository] are owned by the
@@ -738,9 +715,7 @@ class ChatUseCase implements ToolResponder, CommandContribution {
     await _compactionSub.cancel();
     await _toolCharsSub.cancel();
     await _sessionSub.cancel();
-    await _viewedSub?.cancel();
-    await _followUpsSub?.cancel();
-    await _followUps.close();
+    await _viewedSession.close();
     await _conversationController.close();
     await _replacementController.close();
     await _rewindRequestController.close();

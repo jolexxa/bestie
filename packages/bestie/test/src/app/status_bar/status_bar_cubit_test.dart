@@ -125,6 +125,7 @@ void main() {
     late StreamController<ProviderStatus> statuses;
     late StreamController<CreditsResult> credits;
     late StreamController<ConversationState> conversations;
+    late BehaviorSubject<AgentSessionId> viewedSession;
     late BehaviorSubject<SandboxReadiness> readiness;
     late StreamController<WriteGrantsForgotten> forgotten;
     late ConversationState primary;
@@ -150,6 +151,7 @@ void main() {
       statuses = StreamController<ProviderStatus>.broadcast();
       credits = StreamController<CreditsResult>.broadcast();
       conversations = StreamController<ConversationState>.broadcast();
+      viewedSession = BehaviorSubject.seeded(primaryAgentSessionId);
       readiness = BehaviorSubject.seeded(const SandboxReady());
       forgotten = StreamController<WriteGrantsForgotten>.broadcast();
       primary = _idle;
@@ -170,7 +172,12 @@ void main() {
         () => chat.conversationStream,
       ).thenAnswer((_) => conversations.stream);
       when(() => chat.conversationState).thenAnswer((_) => primary);
-      when(() => chat.stats).thenAnswer((_) => stats);
+      when(() => chat.viewedSessionId).thenAnswer((_) => viewedSession.value);
+      when(() => chat.viewedSessionStream).thenAnswer((_) => viewedSession);
+      when(() => chat.statsFor(any())).thenReturn(null);
+      when(
+        () => chat.statsFor(primaryAgentSessionId),
+      ).thenAnswer((_) => stats);
       when(() => chat.reasoningMode).thenAnswer((_) => reasoning);
     });
 
@@ -178,6 +185,7 @@ void main() {
       await statuses.close();
       await credits.close();
       await conversations.close();
+      await viewedSession.close();
       await readiness.close();
       await forgotten.close();
       await reasoning.close();
@@ -376,6 +384,29 @@ void main() {
       await _settle();
       expect(updates, hasLength(1));
       await sub.cancel();
+      await cubit.close();
+    });
+
+    test('reads the context fill of the session on screen', () async {
+      const subagentStats = ChatContextStats(
+        contextSize: 1000,
+        budgetTokens: 900,
+        cachedTokens: 300,
+        maxOutputTokens: 50,
+        safetyMarginTokens: 10,
+      );
+      when(() => chat.statsFor('subagent:a')).thenReturn(subagentStats);
+      final cubit = build();
+      await _settle();
+      expect(cubit.state.stats, isNull);
+
+      viewedSession.add('subagent:a');
+      await _settle();
+      expect(cubit.state.stats, subagentStats);
+
+      viewedSession.add(primaryAgentSessionId);
+      await _settle();
+      expect(cubit.state.stats, isNull);
       await cubit.close();
     });
 
