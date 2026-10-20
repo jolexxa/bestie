@@ -1,0 +1,10 @@
+ascii line with a	tab	inside
+emoji 🎉 🐩 🚀 🧪
+flags 🇯🇵 🇺🇸 🇩🇪 🇫🇷
+skin tones 👍🏻 👍🏽 👍🏿 🧑🏾‍💻
+zwj families 👨‍👩‍👧‍👦 👩‍❤️‍👩 🏳️‍🌈
+combining marks é ä ñ ộ ź̵̧̤
+cjk 日本語のテキストと中文和한국어
+fullwidth ＡＢＣ　１２３　！？
+variation selectors ❤️ ☺️ ✈︎ ✈️
+mixed 日本🎉éabc🇯🇵def

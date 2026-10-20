@@ -98,6 +98,7 @@ class ChatInputRow extends StatelessComponent {
     required this.state,
     required this.column,
     required this.fit,
+    required this.scrollController,
     required this.onSubmitted,
     required this.onEnterZone,
     required this.onRecallDraft,
@@ -115,6 +116,10 @@ class ChatInputRow extends StatelessComponent {
   final ChatState state;
   final ChatColumn column;
   final ChatInputFit fit;
+
+  /// Scrolls the rows of the field once the text outgrows them.
+  final ScrollController scrollController;
+
   final VoidCallback onSubmitted;
 
   /// Invoked when ↓ is pressed at the end of the text and subagents exist —
@@ -182,36 +187,41 @@ class ChatInputRow extends StatelessComponent {
 
   Component _field(BuildContext context, AppThemeData theme, int fieldRows) {
     final platform = RepositoryProvider.of<OSPlatformRepository>(context);
-    return Editor(
-      controller: textController,
-      focused: Provider.of<RouterContext>(context).focusFor(AppMode.chat),
-      style: TextStyle(color: theme.text),
-      maxLines: fieldRows,
-      placeholder: placeholder,
-      placeholderStyle: TextStyle(
-        color: theme.textFaint,
-        fontStyle: FontStyle.italic,
+    return AppScrollbar(
+      controller: scrollController,
+      showRailWhenEmpty: false,
+      child: Editor(
+        controller: textController,
+        scrollController: scrollController,
+        focused: Provider.of<RouterContext>(context).focusFor(AppMode.chat),
+        style: TextStyle(color: theme.text),
+        maxLines: fieldRows,
+        placeholder: placeholder,
+        placeholderStyle: TextStyle(
+          color: theme.textFaint,
+          fontStyle: FontStyle.italic,
+        ),
+        onCopy: (text) => _copy(platform, text),
+        onSubmitted: (_) => onSubmitted(),
+        onKeyEvent: (event) {
+          if (_shouldRecallDraft(event)) {
+            onRecallDraft();
+            return true;
+          }
+          // ↓ at the end of the text (with subagents present) hands
+          // pseudo-focus to the zone instead of moving the cursor.
+          if (_shouldEnterZone(event)) {
+            onEnterZone();
+            return true;
+          }
+          // A selected rich timeline item — or the active zone.
+          if (SelectionInputHost.of(context).tryHandle(event)) {
+            return true;
+          }
+          if (InputActions.dispatch(context, event)) return true;
+          return false;
+        },
       ),
-      onCopy: (text) => _copy(platform, text),
-      onSubmitted: (_) => onSubmitted(),
-      onKeyEvent: (event) {
-        if (_shouldRecallDraft(event)) {
-          onRecallDraft();
-          return true;
-        }
-        // ↓ at the end of the text (with subagents present) hands
-        // pseudo-focus to the zone instead of moving the cursor.
-        if (_shouldEnterZone(event)) {
-          onEnterZone();
-          return true;
-        }
-        // A selected rich timeline item — or the active zone.
-        if (SelectionInputHost.of(context).tryHandle(event)) {
-          return true;
-        }
-        if (InputActions.dispatch(context, event)) return true;
-        return false;
-      },
     );
   }
 

@@ -1,0 +1,10 @@
+# Typing past the row budget scrolls the viewport to follow the cursor.
+open fixtures/prose.md --lines 5
+key ctrl+home
+expect "Hey, quick one"
+key ctrl+end
+type "tail"
+expect-not "Hey, quick one"
+expect "tail"
+wheel 2 2 up
+expect-not "tail"

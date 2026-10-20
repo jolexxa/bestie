@@ -181,6 +181,7 @@ void main() {
                 state: logic.value,
                 column: column,
                 fit: fit ?? _fit(column, rows: rows),
+                scrollController: ScrollController(),
                 onSubmitted: () {},
                 onEnterZone: () => zoneEntries++,
                 onRecallDraft: () => recalls++,

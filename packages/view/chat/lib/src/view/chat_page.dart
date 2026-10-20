@@ -111,6 +111,7 @@ class _ChatPageState extends State<ChatPage> {
   final ViewportListScrollController _scrollController =
       ViewportListScrollController();
   final EditorController _textController = EditorController();
+  final ScrollController _inputScrollController = ScrollController();
 
   // Stable across swaps.
   final GlobalKey _mascotKey = GlobalKey();
@@ -236,6 +237,7 @@ class _ChatPageState extends State<ChatPage> {
     unawaited(_chatOutputs.cancel());
     unawaited(_workspaceCubit.close());
     _textController.dispose();
+    _inputScrollController.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -953,6 +955,7 @@ class _ChatPageState extends State<ChatPage> {
           state: state,
           column: column,
           fit: fit,
+          scrollController: _inputScrollController,
           onSubmitted: _sendMessage,
           onEnterZone: _chatCubit.enterSubagentZone,
           onRecallDraft: _chatCubit.recallDraft,

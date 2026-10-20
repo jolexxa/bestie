@@ -7,3 +7,4 @@
 *.bin -text
 
 *.dylib filter=lfs diff=lfs merge=lfs -text
+packages/infra/best_text/fixtures/endings/* -text

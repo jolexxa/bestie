@@ -1,0 +1,11 @@
+# A triple click selects a paragraph and Ctrl+X cuts it to the clipboard;
+# the second and third releases each copy the selection, then the cut does.
+open fixtures/prose.md --lines 20
+key ctrl+home
+mouse 2 0 click 3
+expect "sel 0.."
+key ctrl+x
+expect-not "Hey, quick one"
+expect "copied 3"
+key ctrl+z
+expect "Hey, quick one"

@@ -1,0 +1,9 @@
+# Typing joins one undo group; Ctrl+Z takes it all back, Ctrl+Y returns it.
+open fixtures/prose.md --lines 20
+key ctrl+end
+type " The end."
+expect "The end."
+key ctrl+z
+expect-not "The end."
+key ctrl+y
+expect "The end."

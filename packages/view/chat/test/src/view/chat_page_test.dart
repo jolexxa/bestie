@@ -376,7 +376,11 @@ class _Page {
 /// The row the input's prompt sits on, or -1.
 int _inputRow(NoctermTester tester) => screenText(
   tester,
-).split('\n').indexWhere((row) => row.contains('Message'));
+).split('\n').indexWhere((row) => row.contains(_placeholderMark));
+
+/// The start of the composer's placeholder, as much as the narrowest frame
+/// shows of it.
+const _placeholderMark = 'Messag';
 
 Future<void> _key(
   NoctermTester tester,

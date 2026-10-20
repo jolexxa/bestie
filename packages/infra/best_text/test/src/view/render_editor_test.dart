@@ -26,6 +26,32 @@ void main() {
       });
     });
 
+    test(
+      'the scroll controller reports rows, so a scrollbar can wrap it',
+      () async {
+        await testNocterm('scroll metrics', (tester) async {
+          final scroll = ScrollController();
+          final lines = List.generate(10, (index) => 'line $index');
+          final controller = EditorController(text: lines.join('\n'));
+          await tester.pumpComponent(
+            Editor(
+              controller: controller,
+              focused: true,
+              maxLines: 4,
+              scrollController: scroll,
+            ),
+          );
+          expect(scroll.viewportDimension, 4);
+          expect(scroll.maxScrollExtent, 6);
+          expect(scroll.offset, 6);
+          controller.text = 'short';
+          await tester.pump();
+          expect(scroll.maxScrollExtent, 0);
+          expect(scroll.offset, 0);
+        });
+      },
+    );
+
     test('the wheel leaves a single-line editor alone', () async {
       await testNocterm('wheel single line', (tester) async {
         await tester.pumpComponent(

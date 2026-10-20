@@ -1,0 +1,285 @@
+// Drives the sample app under a real PTY from the shell, printing the
+// screen after every step so a scenario can be watched or replayed.
+//
+//   dart run e2e/driver.dart [--cols 80] [--rows 24] <step>...
+//   dart run e2e/driver.dart open fixtures/prose.md type "hi" key ctrl+z screen
+//   dart run e2e/driver.dart script e2e/scenarios/undo_typing.txt
+//
+// Steps: open <path> [--indent] [--lines N], type <text>, key <name>,
+// mouse <col> <row> <click [n] | press | drag | release>,
+// wheel <col> <row> <up | down>, wait <text>, expect <text>,
+// expect-not <text>, screen, script <file>.
+import 'dart:io';
+
+import 'package:agentic_terminal/agentic_terminal.dart';
+import 'package:posix_spawner/test_support.dart';
+import 'package:process_host_posix/process_host_posix.dart';
+
+Future<void> main(List<String> args) async {
+  final spawner = await const RepoSpawnerLocator().locate();
+  if (spawner == null) {
+    stderr.writeln(
+      'spawner binary not found; run `dart run melos run build:spawner`',
+    );
+    exitCode = 2;
+    return;
+  }
+  final driver = _Driver(
+    ProcessHostTerminalHost(PosixProcessHost(spawnerBinaryPath: spawner)),
+  );
+  try {
+    await driver.run(_Steps.parse(args));
+  } on _StepFailed catch (failure) {
+    stdout.writeln('FAIL ${failure.message}');
+    exitCode = 1;
+  } finally {
+    await driver.close();
+  }
+}
+
+/// A scenario step that did not hold.
+final class _StepFailed implements Exception {
+  const _StepFailed(this.message);
+
+  final String message;
+}
+
+/// The words of a command line, consumed left to right.
+final class _Steps {
+  _Steps(this.words);
+
+  factory _Steps.parse(List<String> args) => _Steps(List.of(args));
+
+  /// A scenario file: one step per line, blank lines and `#` comments
+  /// skipped, quoted arguments allowed.
+  factory _Steps.fromFile(String path) => _Steps([
+    for (final line in File(path).readAsLinesSync())
+      if (line.trim().isNotEmpty && !line.trimLeft().startsWith('#'))
+        ..._split(line),
+  ]);
+
+  final List<String> words;
+  var _index = 0;
+
+  bool get hasMore => _index < words.length;
+
+  String next() => words[_index++];
+
+  String? peek() => hasMore ? words[_index] : null;
+
+  static List<String> _split(String line) {
+    final out = <String>[];
+    final buffer = StringBuffer();
+    String? quote;
+    for (final char in line.split('')) {
+      if (quote != null) {
+        if (char == quote) {
+          quote = null;
+        } else {
+          buffer.write(char);
+        }
+      } else if (char == '"' || char == "'") {
+        quote = char;
+      } else if (char == ' ') {
+        if (buffer.isNotEmpty) {
+          out.add(buffer.toString());
+          buffer.clear();
+        }
+      } else {
+        buffer.write(char);
+      }
+    }
+    if (buffer.isNotEmpty) out.add(buffer.toString());
+    return out;
+  }
+}
+
+final class _Driver {
+  _Driver(this._host);
+
+  final TerminalHost _host;
+  AgentTerminal? _terminal;
+  var _cols = 80;
+  var _rows = 24;
+
+  Future<void> run(_Steps steps) async {
+    while (steps.hasMore) {
+      final step = steps.next();
+      switch (step) {
+        case '--cols':
+          _cols = int.parse(steps.next());
+        case '--rows':
+          _rows = int.parse(steps.next());
+        case 'open':
+          await _open(steps);
+        case 'type':
+          _term.writeString(steps.next());
+        case 'key':
+          _term.writeString(_keySequence(steps.next()));
+        case 'mouse':
+          _mouse(steps);
+        case 'wheel':
+          _wheel(steps);
+        case 'wait':
+          await _term.waitForText(
+            steps.next(),
+            timeout: const Duration(seconds: 5),
+          );
+        case 'expect':
+          await _expect(steps.next(), present: true);
+        case 'expect-not':
+          await _expect(steps.next(), present: false);
+        case 'screen':
+          break;
+        case 'script':
+          await run(_Steps.fromFile(steps.next()));
+          continue;
+        default:
+          throw _StepFailed('unknown step "$step"');
+      }
+      await _settle();
+      stdout
+        ..writeln('--- $step')
+        ..writeln(_frame());
+    }
+  }
+
+  Future<void> close() async {
+    await _terminal?.close();
+  }
+
+  AgentTerminal get _term =>
+      _terminal ?? (throw const _StepFailed('open a fixture first'));
+
+  Future<void> _open(_Steps steps) async {
+    await _terminal?.close();
+    final arguments = ['run', 'e2e/app.dart', '--open', steps.next()];
+    while (steps.peek() == '--indent' || steps.peek() == '--lines') {
+      final flag = steps.next();
+      arguments.add(flag);
+      if (flag == '--lines') arguments.add(steps.next());
+    }
+    _terminal = switch (await _host.spawn(
+      rows: _rows,
+      cols: _cols,
+      scrollbackBytes: 0,
+      environment: Platform.environment,
+      executable: Platform.resolvedExecutable,
+      arguments: arguments,
+      launchMode: ShellLaunchMode.raw,
+      forwardHostResize: false,
+    )) {
+      TerminalSpawnSucceeded(:final terminal) => terminal,
+      TerminalSpawnFailed(:final failure) => throw _StepFailed(
+        'spawn: $failure',
+      ),
+    };
+    await _term.waitForText('sel ', timeout: const Duration(seconds: 60));
+  }
+
+  void _mouse(_Steps steps) {
+    final col = int.parse(steps.next());
+    final row = int.parse(steps.next());
+    switch (steps.next()) {
+      case 'click':
+        final count = int.tryParse(steps.peek() ?? '') ?? 1;
+        if (count > 1) steps.next();
+        for (var click = 0; click < count; click++) {
+          _term.writeString('${_sgr(0, col, row)}M${_sgr(0, col, row)}m');
+        }
+      case 'press':
+        _term.writeString('${_sgr(0, col, row)}M');
+      case 'drag':
+        _term.writeString('${_sgr(32, col, row)}M');
+      case 'release':
+        _term.writeString('${_sgr(0, col, row)}m');
+      case final other:
+        throw _StepFailed('unknown mouse action "$other"');
+    }
+  }
+
+  void _wheel(_Steps steps) {
+    final col = int.parse(steps.next());
+    final row = int.parse(steps.next());
+    final button = switch (steps.next()) {
+      'up' => 64,
+      'down' => 65,
+      final other => throw _StepFailed('unknown wheel direction "$other"'),
+    };
+    _term.writeString('${_sgr(button, col, row)}M');
+  }
+
+  /// An SGR mouse report for [button] at the zero-based [col] and [row].
+  static String _sgr(int button, int col, int row) =>
+      '\x1b[<$button;${col + 1};${row + 1}';
+
+  Future<void> _expect(String text, {required bool present}) async {
+    final found = await _settle();
+    if (found.contains(text) != present) {
+      throw _StepFailed(
+        '${present ? 'missing' : 'unexpected'} "$text" on screen:\n$found',
+      );
+    }
+  }
+
+  /// Waits for the screen to stop changing, then returns its text.
+  Future<String> _settle() async {
+    var last = _term.snapshot().text;
+    for (var quiet = 0; quiet < 3;) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final now = _term.snapshot().text;
+      quiet = now == last ? quiet + 1 : 0;
+      last = now;
+    }
+    return last;
+  }
+
+  String _frame() {
+    final lines = _term.snapshot().text.split('\n');
+    final bar = '+${'-' * _cols}+';
+    return [
+      bar,
+      for (final line in lines) '|${line.padRight(_cols)}|',
+      bar,
+    ].join('\n');
+  }
+}
+
+/// The bytes a terminal sends for a key name such as `enter`, `ctrl+z`,
+/// `shift+left` or `alt+backspace`. A modified letter goes as a kitty
+/// keyboard report, the way a terminal that supports the protocol sends
+/// it, so the line discipline never sees it.
+String _keySequence(String name) {
+  final parts = name.toLowerCase().split('+');
+  final key = parts.last;
+  final modifiers = parts.sublist(0, parts.length - 1).toSet();
+  final modifier =
+      1 +
+      (modifiers.contains('shift') ? 1 : 0) +
+      (modifiers.contains('alt') ? 2 : 0) +
+      (modifiers.contains('ctrl') ? 4 : 0);
+  String csi(String code, String suffix) => modifier == 1
+      ? '\x1b[$code$suffix'
+      : '\x1b[${code == '' ? '1' : code};$modifier$suffix';
+  String tilde(String code) =>
+      modifier == 1 ? '\x1b[$code~' : '\x1b[$code;$modifier~';
+  return switch (key) {
+    'enter' => '\r',
+    'tab' => modifiers.contains('shift') ? '\x1b[Z' : '\t',
+    'escape' => '\x1b',
+    'backspace' => modifiers.contains('alt') ? '\x1b\x7f' : '\x7f',
+    'delete' => tilde('3'),
+    'up' => csi('', 'A'),
+    'down' => csi('', 'B'),
+    'right' => csi('', 'C'),
+    'left' => csi('', 'D'),
+    'home' => csi('', 'H'),
+    'end' => csi('', 'F'),
+    'pageup' => tilde('5'),
+    'pagedown' => tilde('6'),
+    'space' => ' ',
+    _ when modifier > 1 && key.length == 1 =>
+      '\x1b[${key.codeUnitAt(0)};${modifier}u',
+    _ => throw _StepFailed('unknown key "$name"'),
+  };
+}
