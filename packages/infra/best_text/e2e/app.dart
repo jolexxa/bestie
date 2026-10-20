@@ -6,14 +6,63 @@ import 'dart:io';
 
 import 'package:best_text/best_text.dart';
 import 'package:nocterm/nocterm.dart';
+import 'package:val_highlight/languages/all.dart';
+import 'package:val_highlight/themes/dark.dart';
+import 'package:val_highlight/val_highlight.dart';
 
 Future<void> main(List<String> args) async {
   final options = _Options.parse(args);
+  final grammar = switch (options.grammar) {
+    null => null,
+    final name => _languages.lookup(name),
+  };
+  if (options.grammar != null && grammar == null) {
+    stderr.writeln('no grammar called ${options.grammar}');
+    exit(2);
+  }
   final text = options.path == null
       ? ''
       : File(options.path!).readAsStringSync();
-  await runApp(_Sample(options: options, text: text), enableHotReload: false);
+  await runApp(
+    _Sample(options: options, grammar: grammar, text: text),
+    enableHotReload: false,
+  );
 }
+
+final LanguageRegistry _languages = allLanguagesRegistry();
+
+/// The sample's palette: the highlighter's dark theme under the chip and
+/// remote styles.
+final _theme = EditorTheme(
+  highlight: {
+    for (final MapEntry(key: scope, value: style) in darkTheme.styles.entries)
+      themeScopeFor(scope): _textStyleOf(style),
+  },
+  chip: const TextStyle(backgroundColor: Colors.blue),
+  remote: const {'ai': TextStyle(backgroundColor: Colors.magenta)},
+);
+
+TextStyle _textStyleOf(Style style) => TextStyle(
+  color: _colorOf(style.color),
+  backgroundColor: _colorOf(style.background),
+  fontWeight: style.bold ?? false ? FontWeight.bold : null,
+  fontStyle: style.italic ?? false ? FontStyle.italic : null,
+  decoration: switch ((
+    style.underline ?? false,
+    style.strikethrough ?? false,
+  )) {
+    (true, true) => TextDecoration.combine(
+      const [TextDecoration.underline, TextDecoration.lineThrough],
+    ),
+    (true, false) => TextDecoration.underline,
+    (false, true) => TextDecoration.lineThrough,
+    (false, false) => null,
+  },
+);
+
+Color? _colorOf(int? argb) => argb == null
+    ? null
+    : Color.fromRGB((argb >> 16) & 0xff, (argb >> 8) & 0xff, argb & 0xff);
 
 /// What the driver asked for on the command line.
 final class _Options {
@@ -22,6 +71,8 @@ final class _Options {
     required this.indent,
     required this.resolve,
     required this.ai,
+    required this.detect,
+    required this.grammar,
     required this.lines,
   });
 
@@ -30,6 +81,8 @@ final class _Options {
     var indent = false;
     var resolve = false;
     var ai = false;
+    var detect = false;
+    String? grammar;
     int? lines;
     for (var index = 0; index < args.length; index++) {
       switch (args[index]) {
@@ -43,6 +96,10 @@ final class _Options {
           resolve = true;
         case '--ai':
           ai = true;
+        case '--detect':
+          detect = true;
+        case '--grammar':
+          grammar = args[++index];
       }
     }
     return _Options(
@@ -50,6 +107,8 @@ final class _Options {
       indent: indent,
       resolve: resolve,
       ai: ai,
+      detect: detect,
+      grammar: grammar,
       lines: lines,
     );
   }
@@ -58,6 +117,8 @@ final class _Options {
   final bool indent;
   final bool resolve;
   final bool ai;
+  final bool detect;
+  final String? grammar;
   final int? lines;
 }
 
@@ -79,9 +140,14 @@ const _resolvers = [
 ];
 
 class _Sample extends StatefulComponent {
-  const _Sample({required this.options, required this.text});
+  const _Sample({
+    required this.options,
+    required this.grammar,
+    required this.text,
+  });
 
   final _Options options;
+  final Grammar? grammar;
   final String text;
 
   @override
@@ -149,10 +215,10 @@ class _SampleState extends State<_Sample> {
                 : const IndentPolicy.off(),
             onCopy: (text) => setState(() => _copied.add(text)),
             resolvers: component.options.resolve ? _resolvers : const [],
-            theme: const EditorTheme(
-              chip: TextStyle(backgroundColor: Colors.blue),
-              remote: {'ai': TextStyle(backgroundColor: Colors.magenta)},
-            ),
+            grammar: component.grammar,
+            languages: _languages,
+            detector: component.options.detect ? Detector(allLanguages) : null,
+            theme: _theme,
             remoteCursors: _authority?.cursors,
           ),
         ),

@@ -5,8 +5,8 @@
 //   dart run e2e/driver.dart open fixtures/prose.md type "hi" key ctrl+z screen
 //   dart run e2e/driver.dart script e2e/scenarios/undo_typing.txt
 //
-// Steps: open <path> [--indent] [--resolve] [--ai] [--lines N], type <text>,
-// paste <text>, key <name>,
+// Steps: open <path> [--indent] [--resolve] [--ai] [--detect]
+// [--grammar <name>] [--lines N], type <text>, paste <text>, key <name>,
 // mouse <col> <row> <click [n] | press | drag | release> with optional
 // shift+, alt+ or ctrl+ prefixes on the action,
 // wheel <col> <row> <up | down>, wait <text>, sleep <ms>, expect <text>,
@@ -47,6 +47,18 @@ final class _StepFailed implements Exception {
 }
 
 /// The words of a command line, consumed left to right.
+/// The flags an open step forwards to the sample app, and which of them
+/// take a value.
+const _openFlags = {
+  '--indent',
+  '--resolve',
+  '--ai',
+  '--detect',
+  '--grammar',
+  '--lines',
+};
+const _valuedFlags = {'--grammar', '--lines'};
+
 final class _Steps {
   _Steps(this.words);
 
@@ -171,13 +183,10 @@ final class _Driver {
   Future<void> _open(_Steps steps) async {
     await _terminal?.close();
     final arguments = ['run', 'e2e/app.dart', '--open', steps.next()];
-    while (steps.peek() == '--indent' ||
-        steps.peek() == '--resolve' ||
-        steps.peek() == '--ai' ||
-        steps.peek() == '--lines') {
+    while (_openFlags.contains(steps.peek())) {
       final flag = steps.next();
       arguments.add(flag);
-      if (flag == '--lines') arguments.add(steps.next());
+      if (_valuedFlags.contains(flag)) arguments.add(steps.next());
     }
     _terminal = switch (await _host.spawn(
       rows: _rows,
