@@ -120,6 +120,38 @@ void main() {
       expect((broken as Scoring).finish(), isA<Plaintext>());
     });
 
+    test('a line some grammar reads as a comment scores for no one', () {
+      final pair = Detector(
+        [ocamlLanguage, dartLanguage],
+        rules: const DetectionRules(lockScore: 1000, minimumScore: 1),
+      );
+      final commented = (pair.initial as Scoring).completeLine(
+        '/// Moves the cursor to the start or end of its visual row.',
+      );
+      expect((commented as Scoring).finish(), isA<Plaintext>());
+      final coded = commented.completeLine('  required bool extend,');
+      expect(((coded as Scoring).finish() as Locked).grammar, dartLanguage);
+    });
+
+    test(
+      'a doc-commented Dart method is Dart, not whatever its prose spells',
+      () {
+        final state = detector.detect(
+          '  /// Moves the cursor to the start or end of its visual row.\n'
+          '  OpResult moveToLineEdge(\n'
+          '    EditorDocument document,\n'
+          '    Direction direction, {\n'
+          '    required bool extend,\n'
+          '  }) {\n'
+          '    final line = map.lineOf(document.selection.main.head);\n'
+          '    final target = direction == Direction.backward ? a : b;\n'
+          '    return _moveHead(document, target, extend: extend);\n'
+          '  }\n',
+        );
+        expect((state as Locked).grammar, dartLanguage);
+      },
+    );
+
     test('a lone candidate locks against a runner-up of nothing', () {
       final only = Detector([goLanguage]);
       final state = _stream(only, _corpus['go']!).last;

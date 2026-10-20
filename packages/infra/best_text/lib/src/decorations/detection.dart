@@ -28,8 +28,12 @@ final class Scoring extends DetectionState {
       if (locked != null) return Locked(locked);
     }
     final text = '$_text$line\n';
-    for (final candidate in _candidates) {
-      candidate.scoreLine(text, _text.length, line);
+    final readings = [
+      for (final candidate in _candidates) candidate.read(text, _text.length),
+    ];
+    final commented = readings.any((reading) => reading.isComment);
+    for (final (index, candidate) in _candidates.indexed) {
+      candidate.scoreLine(readings[index], line, commented: commented);
     }
     final ranked = List.of(_candidates)
       ..sort((left, right) => right.score.compareTo(left.score));
@@ -197,22 +201,26 @@ final class _Candidate {
   final Set<int> matched = {};
   double score = 0;
 
-  void scoreLine(String text, int lineStart, String line) {
+  /// Highlights through [text] and reads the line starting at [lineStart].
+  _LineReading read(String text, int lineStart) =>
+      _LineReading(highlighter.update(text), lineStart);
+
+  /// Scores [line] from [reading]. Signatures always count; the tokens of
+  /// a [commented] line, one some candidate reads as a comment, count for
+  /// no one, since words in a comment are prose.
+  void scoreLine(
+    _LineReading reading,
+    String line, {
+    required bool commented,
+  }) {
     for (var index = 0; index < signatures.length; index++) {
       if (!matched.contains(index) && signatures[index].hasMatch(line)) {
         matched.add(index);
         score += rules.signatureWeight;
       }
     }
-    final result = highlighter.update(text);
-    final scopes = result.scopes;
-    for (
-      var token = result.tokenAt(lineStart);
-      token < result.tokenCount;
-      token++
-    ) {
-      final scope = scopes.scopeOf(result.tokenStack(token));
-      if (scope == null) continue;
+    if (commented) return;
+    for (final scope in reading.scopes) {
       if (scope.startsWith('keyword') ||
           scope.startsWith('literal') ||
           scope.startsWith('type.builtin')) {
@@ -222,4 +230,27 @@ final class _Candidate {
       }
     }
   }
+}
+
+/// The scoped tokens of one line as a grammar read it.
+final class _LineReading {
+  const _LineReading(this._result, this._lineStart);
+
+  final HighlightResult _result;
+  final int _lineStart;
+
+  /// The scope of each scoped token on the line, in order.
+  Iterable<String> get scopes sync* {
+    for (
+      var token = _result.tokenAt(_lineStart);
+      token < _result.tokenCount;
+      token++
+    ) {
+      final scope = _result.scopes.scopeOf(_result.tokenStack(token));
+      if (scope != null) yield scope;
+    }
+  }
+
+  /// Whether the line opens with a comment.
+  bool get isComment => scopes.firstOrNull?.startsWith('comment') ?? false;
 }
