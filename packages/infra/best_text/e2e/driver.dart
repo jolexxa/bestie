@@ -6,11 +6,14 @@
 //   dart run e2e/driver.dart script e2e/scenarios/undo_typing.txt
 //
 // Steps: open <path> [--indent] [--resolve] [--ai] [--detect]
-// [--grammar <name>] [--lines N], type <text>, paste <text>, key <name>,
+// [--grammar <name>] [--lines N], type <text> one key at a time,
+// write <text> in one read as a terminal that does not bracket pastes would,
+// paste <text> bracketed, key <name>,
 // mouse <col> <row> <click [n] | press | drag | release> with optional
 // shift+, alt+ or ctrl+ prefixes on the action,
 // wheel <col> <row> <up | down>, wait <text>, sleep <ms>, expect <text>,
-// expect-not <text>, screen, script <file>.
+// expect-not <text>, expect-fg <text> <r,g,b | default>, color <text>, screen,
+// script <file>.
 import 'dart:io';
 
 import 'package:agentic_terminal/agentic_terminal.dart';
@@ -65,7 +68,7 @@ final class _Steps {
   factory _Steps.parse(List<String> args) => _Steps(List.of(args));
 
   /// A scenario file: one step per line, blank lines and `#` comments
-  /// skipped, quoted arguments allowed.
+  /// skipped, quoted arguments allowed with `\n` for a newline inside them.
   factory _Steps.fromFile(String path) => _Steps([
     for (final line in File(path).readAsLinesSync())
       if (line.trim().isNotEmpty && !line.trimLeft().startsWith('#'))
@@ -85,9 +88,15 @@ final class _Steps {
     final out = <String>[];
     final buffer = StringBuffer();
     String? quote;
+    var escaped = false;
     for (final char in line.split('')) {
       if (quote != null) {
-        if (char == quote) {
+        if (escaped) {
+          buffer.write(char == 'n' ? '\n' : char);
+          escaped = false;
+        } else if (char == r'\') {
+          escaped = true;
+        } else if (char == quote) {
           quote = null;
         } else {
           buffer.write(char);
@@ -130,6 +139,11 @@ final class _Driver {
           await _type(steps.next());
         case 'paste':
           _term.writeString('\x1b[200~${steps.next()}\x1b[201~');
+        case 'write':
+          _term.writeString(steps.next());
+        case 'color':
+          await _settle();
+          stdout.writeln(_colorOf(steps.next()));
         case 'key':
           _term.writeString(_keySequence(steps.next()));
         case 'mouse':
@@ -145,6 +159,8 @@ final class _Driver {
           await _expect(steps.next(), present: true);
         case 'expect-not':
           await _expect(steps.next(), present: false);
+        case 'expect-fg':
+          await _expectForeground(steps.next(), steps.next());
         case 'sleep':
           await Future<void>.delayed(
             Duration(milliseconds: int.parse(steps.next())),
@@ -257,6 +273,34 @@ final class _Driver {
         '${present ? 'missing' : 'unexpected'} "$text" on screen:\n$found',
       );
     }
+  }
+
+  /// The first cell of [text] on screen, or null when it is not there.
+  CellData? _cellOf(String text) {
+    final snapshot = _term.snapshot();
+    for (final (row, line) in snapshot.text.split('\n').indexed) {
+      final col = line.indexOf(text);
+      if (col >= 0) return snapshot.grid[row][col];
+    }
+    return null;
+  }
+
+  String _colorOf(String text) => switch (_cellOf(text)) {
+    null => '$text not on screen',
+    final cell => '$text: fg ${cell.fg} bg ${cell.bg}',
+  };
+
+  /// Fails unless the first cell of [text] is painted in the foreground
+  /// [expected], written as `r,g,b` or `default`.
+  Future<void> _expectForeground(String text, String expected) async {
+    await _settle();
+    final matches = switch (_cellOf(text)?.fg) {
+      DefaultForeground() => expected == 'default',
+      RgbColor(:final r, :final g, :final b) => expected == '$r,$g,$b',
+      _ => false,
+    };
+    if (matches) return;
+    throw _StepFailed('expected "$text" in $expected, got ${_colorOf(text)}');
   }
 
   /// Waits for the screen to stop changing, then returns its text.

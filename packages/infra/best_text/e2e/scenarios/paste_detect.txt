@@ -1,0 +1,10 @@
+# Code pasted into prose under the markdown grammar locks on its language and keeps its colour as the user types on.
+open fixtures/prose.md --grammar markdown --detect --lines 8
+key ctrl+end
+paste "\n  OpResult _moveHead(\n    EditorDocument document,\n    int target, {\n    required bool extend,\n  }) {\n    final range = document.selection.main;\n"
+expect-fg "final range" 255,122,182
+expect-fg "required" 255,122,182
+type "x"
+expect-fg "final range" 255,122,182
+key ctrl+home
+expect-fg "Hey" default

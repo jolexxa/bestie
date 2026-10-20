@@ -159,6 +159,9 @@ class _SampleState extends State<_Sample> {
     text: component.text,
   )..addListener(_changed);
 
+  late final Detector? _detector = component.options.detect
+      ? Detector(allLanguages)
+      : null;
   final _copied = <String>[];
   Authority? _authority;
   Timer? _streaming;
@@ -217,7 +220,7 @@ class _SampleState extends State<_Sample> {
             resolvers: component.options.resolve ? _resolvers : const [],
             grammar: component.grammar,
             languages: _languages,
-            detector: component.options.detect ? Detector(allLanguages) : null,
+            detector: _detector,
             theme: _theme,
             remoteCursors: _authority?.cursors,
           ),
