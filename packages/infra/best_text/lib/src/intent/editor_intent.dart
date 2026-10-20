@@ -166,6 +166,47 @@ final class AcceptToken extends EditorIntent {
   const AcceptToken();
 }
 
+/// Move the popup's highlight one item in [direction].
+final class MoveSuggestion extends EditorIntent {
+  /// Move toward [direction]; backward is up.
+  const MoveSuggestion(this.direction);
+
+  /// Which way the highlight goes.
+  final Direction direction;
+
+  @override
+  bool operator ==(Object other) =>
+      other is MoveSuggestion && other.direction == direction;
+
+  @override
+  int get hashCode => direction.hashCode;
+}
+
+/// Replace the token under edit with the highlighted suggestion.
+final class AcceptSuggestion extends EditorIntent {
+  /// Accept the highlighted suggestion.
+  const AcceptSuggestion();
+}
+
+/// Close the popup and keep typing.
+final class DismissPopup extends EditorIntent {
+  /// Close the popup.
+  const DismissPopup();
+}
+
+/// What the keys around a token do: nothing special, accept a draft, or
+/// drive the suggestion popup.
+enum TokenMode {
+  /// No token is under edit.
+  none,
+
+  /// A token is under edit and Tab accepts it.
+  draft,
+
+  /// The popup is open and the arrows, Tab, Enter and Escape drive it.
+  popup,
+}
+
 /// How much a mouse selection takes at a time.
 enum Granularity {
   /// One grapheme.

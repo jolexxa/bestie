@@ -55,6 +55,7 @@ void main() {
     when(
       () => resolver.resolve('real'),
     ).thenAnswer((_) async => const Resolved());
+    when(() => resolver.suggest(any())).thenAnswer((_) async => const []);
   });
 
   Editor editor(

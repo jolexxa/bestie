@@ -15,14 +15,15 @@ final class _Binding {
 ///
 /// Ctrl+C and Tab fall through so the host can quit or move focus; Tab is
 /// taken only when an [IndentPolicy] is on or a token is being typed. Up,
-/// Down, PageUp and PageDown fall through in a single-line field.
+/// Down, PageUp and PageDown fall through in a single-line field. While
+/// the popup is open the arrows, Tab, Enter and Escape drive it.
 final class EditorKeymap {
-  /// A keymap for a field that is [multiline], indents per [indent] and,
-  /// with [editingToken], has a token under edit for Tab to accept.
+  /// A keymap for a field that is [multiline], indents per [indent] and
+  /// treats the keys around a token per [tokenMode].
   const EditorKeymap({
     required this.multiline,
     required this.indent,
-    this.editingToken = false,
+    this.tokenMode = TokenMode.none,
   });
 
   /// Whether vertical motion and newlines are meaningful.
@@ -31,8 +32,8 @@ final class EditorKeymap {
   /// Whether Tab and Shift+Tab indent.
   final IndentPolicy indent;
 
-  /// Whether Tab accepts the token being typed.
-  final bool editingToken;
+  /// What Tab, the arrows, Enter and Escape do around a token.
+  final TokenMode tokenMode;
 
   /// The intent for [event], or null when the editor leaves it alone.
   EditorIntent? intentFor(KeyboardEvent event) {
@@ -45,10 +46,11 @@ final class EditorKeymap {
   }
 
   List<_Binding> get _bindings => [
+    ..._popupBindings,
     _Binding(
       (event) =>
           event.logicalKey == LogicalKey.tab &&
-          editingToken &&
+          tokenMode == TokenMode.draft &&
           !event.isShiftPressed,
       (_) => const AcceptToken(),
     ),
@@ -170,6 +172,31 @@ final class EditorKeymap {
       (_) => const Undo(),
     ),
   ];
+
+  List<_Binding> get _popupBindings => switch (tokenMode) {
+    TokenMode.none || TokenMode.draft => const [],
+    TokenMode.popup => [
+      _Binding(
+        (event) => event.logicalKey == LogicalKey.arrowUp,
+        (_) => const MoveSuggestion(Direction.backward),
+      ),
+      _Binding(
+        (event) => event.logicalKey == LogicalKey.arrowDown,
+        (_) => const MoveSuggestion(Direction.forward),
+      ),
+      _Binding(
+        (event) =>
+            (event.logicalKey == LogicalKey.tab ||
+                event.logicalKey == LogicalKey.enter) &&
+            !event.isShiftPressed,
+        (_) => const AcceptSuggestion(),
+      ),
+      _Binding(
+        (event) => event.logicalKey == LogicalKey.escape,
+        (_) => const DismissPopup(),
+      ),
+    ],
+  };
 
   /// Ctrl or Alt (Option on macOS terminals) makes a key act word-wise.
   static bool _wordModifier(KeyboardEvent event) =>

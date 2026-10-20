@@ -1,0 +1,14 @@
+# Typing a sigil opens the popup; Down then Tab accepts a suggestion as a chip.
+open fixtures/endings/lf.txt --resolve --lines 5
+key ctrl+end
+type " look at @re"
+wait "recipes"
+expect "README"
+key down
+key tab
+expect "@recipes/"
+expect-not "README"
+key backspace
+expect "@recipes/"
+key backspace
+expect "@recipes"

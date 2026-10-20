@@ -35,10 +35,31 @@ void main() {
       const editing = EditorKeymap(
         multiline: true,
         indent: IndentPolicy.off(),
-        editingToken: true,
+        tokenMode: TokenMode.draft,
       );
       expect(editing.intentFor(key(LogicalKey.tab)), const AcceptToken());
       expect(editing.intentFor(key(LogicalKey.tab, shift: true)), isNull);
+      const popup = EditorKeymap(
+        multiline: true,
+        indent: IndentPolicy.off(),
+        tokenMode: TokenMode.popup,
+      );
+      expect(
+        popup.intentFor(key(LogicalKey.arrowUp)),
+        const MoveSuggestion(Direction.backward),
+      );
+      expect(
+        popup.intentFor(key(LogicalKey.arrowDown)),
+        const MoveSuggestion(Direction.forward),
+      );
+      expect(popup.intentFor(key(LogicalKey.tab)), const AcceptSuggestion());
+      expect(popup.intentFor(key(LogicalKey.enter)), const AcceptSuggestion());
+      expect(
+        popup.intentFor(key(LogicalKey.enter, shift: true)),
+        const InsertNewline(),
+      );
+      expect(popup.intentFor(key(LogicalKey.escape)), const DismissPopup());
+      expect(multiline.intentFor(key(LogicalKey.escape)), isNull);
     });
 
     test('indents with Tab when the policy is on', () {

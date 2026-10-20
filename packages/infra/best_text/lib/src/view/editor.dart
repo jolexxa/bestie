@@ -6,7 +6,7 @@ import 'package:best_text/src/core/change_set.dart';
 import 'package:best_text/src/core/editing_ops.dart';
 import 'package:best_text/src/core/editor_cell.dart';
 import 'package:best_text/src/core/editor_document.dart';
-import 'package:best_text/src/core/history.dart';
+import 'package:best_text/src/core/history.dart' hide Closed, Open;
 import 'package:best_text/src/core/indent.dart';
 import 'package:best_text/src/core/selection.dart';
 import 'package:best_text/src/core/span.dart';
@@ -15,6 +15,7 @@ import 'package:best_text/src/core/word_rules.dart';
 import 'package:best_text/src/decorations/decoration.dart';
 import 'package:best_text/src/decorations/detection.dart';
 import 'package:best_text/src/decorations/highlight_source.dart';
+import 'package:best_text/src/decorations/popup_state.dart';
 import 'package:best_text/src/decorations/regions.dart';
 import 'package:best_text/src/decorations/resolver.dart';
 import 'package:best_text/src/decorations/token_state.dart';
@@ -27,6 +28,7 @@ import 'package:best_text/src/view/editor_controller.dart';
 import 'package:best_text/src/view/editor_decoration.dart';
 import 'package:best_text/src/view/editor_snapshot.dart';
 import 'package:best_text/src/view/editor_theme.dart';
+import 'package:best_text/src/view/popup_host.dart';
 import 'package:best_text/src/view/render_editor.dart';
 import 'package:clock/clock.dart';
 import 'package:nocterm/nocterm.dart';
@@ -84,6 +86,7 @@ class Editor extends StatefulComponent {
     this.languages,
     this.detector,
     this.theme = EditorTheme.plain,
+    this.suggestDebounce = const Duration(milliseconds: 150),
   }) : assert(maxLines == null || maxLines > 0, 'maxLines must be positive'),
        assert(
          !obscureText || maxLines == 1,
@@ -207,6 +210,9 @@ class Editor extends StatefulComponent {
   /// What decorations are painted with.
   final EditorTheme theme;
 
+  /// How long typing must pause before a resolver is asked for suggestions.
+  final Duration suggestDebounce;
+
   @override
   State<Editor> createState() => _EditorState();
 }
@@ -222,9 +228,11 @@ class _EditorState extends State<Editor> {
   int? _targetColumn;
   RenderEditor? _render;
   late ResolutionCache _cache;
+  late Suggester _suggester;
   late Tokenizer _tokenizer;
   List<Token> _tokens = const [];
   Span? _underEdit;
+  PopupState _popup = PopupState.initial;
   EditKind? _editing;
   HighlightSource? _highlight;
   RegionSource? _regions;
@@ -244,8 +252,22 @@ class _EditorState extends State<Editor> {
   EditorKeymap get _keymap => EditorKeymap(
     multiline: _multiline,
     indent: component.indent,
-    editingToken: _underEdit != null,
+    tokenMode: switch (_popup) {
+      Open() => TokenMode.popup,
+      Loading() || Closed() when _underEdit != null => TokenMode.draft,
+      Loading() || Closed() => TokenMode.none,
+    },
   );
+
+  /// The token under edit, as the text reads now.
+  Token? get _draft {
+    final span = _underEdit;
+    if (span == null) return null;
+    for (final token in _tokens) {
+      if (token.span == span) return token;
+    }
+    return null;
+  }
 
   EditorDocument get _document => _controller.document;
 
@@ -270,11 +292,35 @@ class _EditorState extends State<Editor> {
   /// Obscured text has no tokens: what is hidden cannot be a chip.
   void _attachResolvers() {
     _cache = ResolutionCache(component.resolvers)..addListener(_rebuild);
+    _suggester = Suggester(
+      component.resolvers,
+      debounce: component.suggestDebounce,
+      onResults: _handleSuggestions,
+    );
     _tokenizer = Tokenizer(
       component.obscureText ? const [] : _cache.sigils.toList(),
     );
     _tokens = _tokenizer.tokenize(_controller.text);
     _underEdit = null;
+    _popup = PopupState.initial;
+  }
+
+  void _handleSuggestions(String query, List<Suggestion> items) =>
+      setState(() => _popup = _popup.on(ResultsArrived(query, items)));
+
+  /// Follows the token under edit with the popup: a new query asks the
+  /// resolver, no token closes the popup.
+  void _syncPopup() {
+    final draft = _draft;
+    final next = _popup.on(
+      QueryChanged(draft == null ? null : Suggester.queryOf(draft)),
+    );
+    if (draft == null) {
+      _suggester.cancel();
+    } else if (next is Loading && next != _popup) {
+      _suggester.suggestFor(draft);
+    }
+    _popup = next;
   }
 
   void _attachHighlighting() {
@@ -316,6 +362,7 @@ class _EditorState extends State<Editor> {
         component.obscureText != oldComponent.obscureText ||
         !identical(component.controller, oldComponent.controller)) {
       _cache.dispose();
+      _suggester.dispose();
       _attachResolvers();
     }
     if (!identical(component.grammar, oldComponent.grammar) ||
@@ -336,6 +383,7 @@ class _EditorState extends State<Editor> {
   void dispose() {
     _blink?.cancel();
     _cache.dispose();
+    _suggester.dispose();
     _controller.removeListener(_handleControllerChanged);
     if (component.controller == null) _controller.dispose();
     if (component.scrollController == null) _scroll.dispose();
@@ -345,6 +393,7 @@ class _EditorState extends State<Editor> {
   void _handleControllerChanged() {
     _tokens = _tokenizer.tokenize(_controller.text);
     _underEdit = _tokenUnderEdit();
+    _syncPopup();
     _highlight?.update(_controller.text);
     _followRegions();
     component.onChanged?.call(_controller.text);
@@ -473,7 +522,17 @@ class _EditorState extends State<Editor> {
         _edit(_ops.outdentSelection(_document), EditKind.other);
       case AcceptToken():
         _underEdit = null;
+        _syncPopup();
         _controller.history.cursorMoved();
+        _rebuild();
+      case MoveSuggestion(:final direction):
+        _popup = _popup.on(MoveHighlight(direction));
+        _rebuild();
+      case AcceptSuggestion():
+        _acceptSuggestion();
+      case DismissPopup():
+        _popup = _popup.on(const Dismiss());
+        _suggester.cancel();
         _rebuild();
       case PlaceCursor(:final cell):
         _move(_ops.moveTo(_document, _offsetAt(cell), extend: false));
@@ -548,6 +607,30 @@ class _EditorState extends State<Editor> {
     _editing = null;
   }
 
+  /// Replaces the draft's body with the highlighted suggestion and a space,
+  /// so the token resolves as a chip and typing goes on after it.
+  void _acceptSuggestion() {
+    final draft = _draft;
+    if (draft == null || _popup is! Open) return;
+    final body = '${(_popup as Open).chosen.body} ';
+    final from = draft.span.start + draft.sigil.character.length;
+    final changes = ChangeSet.of(
+      [Change(from: from, to: draft.span.end, insert: body)],
+      _document.length,
+    );
+    _edit(
+      Edited(
+        changes: changes,
+        selection: _document.selection
+            .map(changes)
+            .withMain(
+              SelectionRange.cursor(from + body.length),
+            ),
+      ),
+      EditKind.other,
+    );
+  }
+
   /// Opens the chip whose edge the cursor sits on for editing, when the
   /// cursor is at its end going backward or its start going forward.
   bool _unfurl(Direction direction) {
@@ -557,6 +640,7 @@ class _EditorState extends State<Editor> {
     final atom = _atoms.endingAt(selection.main.head, direction);
     if (atom == null) return false;
     _underEdit = atom;
+    _syncPopup();
     _controller.history.cursorMoved();
     _rebuild();
     return true;
@@ -649,7 +733,41 @@ class _EditorState extends State<Editor> {
       focused: component.focused,
       onKeyEvent: _handleKeyEvent,
       onPaste: _handlePaste,
-      child: content,
+      child: _withPopup(content, padding: decoration.isVisible ? 1 : 0),
+    );
+  }
+
+  /// [content] with the suggestion popup floating at the draft token's
+  /// column, [padding] cells in from the content's left edge: above the
+  /// editor when the screen has room there, else under the draft's row.
+  Component _withPopup(Component content, {required int padding}) {
+    final draft = _draft;
+    final render = _render;
+    if (_popup is! Open || draft == null || render == null) return content;
+    final open = _popup as Open;
+    final cell = render.map.offsetToCell(draft.span.start);
+    final column = cell.column - render.firstColumn;
+    final height = SuggestionPopup.heightFor(open);
+    final roomAbove = globalPaintOffsetOf(render).dy >= height;
+    final top = roomAbove ? -height : padding + cell.row - render.firstRow + 1;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        content,
+        Positioned(
+          left: (padding + column).toDouble(),
+          top: top.toDouble(),
+          child: SuggestionPopup(
+            state: open,
+            style: component.style,
+            highlightStyle: TextStyle(
+              color: component.onSelectionColor,
+              backgroundColor: component.selectionColor,
+              reverse: component.selectionColor == null,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

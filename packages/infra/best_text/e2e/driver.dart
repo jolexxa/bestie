@@ -5,9 +5,10 @@
 //   dart run e2e/driver.dart open fixtures/prose.md type "hi" key ctrl+z screen
 //   dart run e2e/driver.dart script e2e/scenarios/undo_typing.txt
 //
-// Steps: open <path> [--indent] [--lines N], type <text>, key <name>,
+// Steps: open <path> [--indent] [--resolve] [--lines N], type <text>,
+// paste <text>, key <name>,
 // mouse <col> <row> <click [n] | press | drag | release>,
-// wheel <col> <row> <up | down>, wait <text>, expect <text>,
+// wheel <col> <row> <up | down>, wait <text>, sleep <ms>, expect <text>,
 // expect-not <text>, screen, script <file>.
 import 'dart:io';
 
@@ -113,7 +114,9 @@ final class _Driver {
         case 'open':
           await _open(steps);
         case 'type':
-          _term.writeString(steps.next());
+          await _type(steps.next());
+        case 'paste':
+          _term.writeString('\x1b[200~${steps.next()}\x1b[201~');
         case 'key':
           _term.writeString(_keySequence(steps.next()));
         case 'mouse':
@@ -129,6 +132,10 @@ final class _Driver {
           await _expect(steps.next(), present: true);
         case 'expect-not':
           await _expect(steps.next(), present: false);
+        case 'sleep':
+          await Future<void>.delayed(
+            Duration(milliseconds: int.parse(steps.next())),
+          );
         case 'screen':
           break;
         case 'script':
@@ -151,10 +158,21 @@ final class _Driver {
   AgentTerminal get _term =>
       _terminal ?? (throw const _StepFailed('open a fixture first'));
 
+  /// Sends [text] one character at a time, since a burst in one read is
+  /// taken for a paste.
+  Future<void> _type(String text) async {
+    for (final character in text.split('')) {
+      _term.writeString(character);
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+  }
+
   Future<void> _open(_Steps steps) async {
     await _terminal?.close();
     final arguments = ['run', 'e2e/app.dart', '--open', steps.next()];
-    while (steps.peek() == '--indent' || steps.peek() == '--lines') {
+    while (steps.peek() == '--indent' ||
+        steps.peek() == '--resolve' ||
+        steps.peek() == '--lines') {
       final flag = steps.next();
       arguments.add(flag);
       if (flag == '--lines') arguments.add(steps.next());

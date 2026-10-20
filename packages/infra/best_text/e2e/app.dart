@@ -19,12 +19,14 @@ final class _Options {
   const _Options({
     required this.path,
     required this.indent,
+    required this.resolve,
     required this.lines,
   });
 
   factory _Options.parse(List<String> args) {
     String? path;
     var indent = false;
+    var resolve = false;
     int? lines;
     for (var index = 0; index < args.length; index++) {
       switch (args[index]) {
@@ -34,15 +36,36 @@ final class _Options {
           indent = true;
         case '--lines':
           lines = int.parse(args[++index]);
+        case '--resolve':
+          resolve = true;
       }
     }
-    return _Options(path: path, indent: indent, lines: lines);
+    return _Options(
+      path: path,
+      indent: indent,
+      resolve: resolve,
+      lines: lines,
+    );
   }
 
   final String? path;
   final bool indent;
+  final bool resolve;
   final int? lines;
 }
+
+/// The bodies the sample app's `@` and `/` tokens resolve to.
+const _resolvers = [
+  MapResolver(Sigil('@'), {
+    'readme.md': 'README',
+    'recipes/': 'recipes',
+    'src/main.dart': 'main',
+  }),
+  MapResolver(Sigil('/', firstTokenOnly: true), {
+    'help': 'help',
+    'clear': 'clear',
+  }),
+];
 
 class _Sample extends StatefulComponent {
   const _Sample({required this.options, required this.text});
@@ -88,6 +111,10 @@ class _SampleState extends State<_Sample> {
                 ? const IndentPolicy(unit: '  ')
                 : const IndentPolicy.off(),
             onCopy: (text) => setState(() => _copied.add(text)),
+            resolvers: component.options.resolve ? _resolvers : const [],
+            theme: const EditorTheme(
+              chip: TextStyle(backgroundColor: Colors.blue),
+            ),
           ),
         ),
         Text(status, style: const TextStyle(reverse: true)),

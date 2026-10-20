@@ -59,13 +59,40 @@ final class Pending extends Resolution {
   String toString() => 'Pending()';
 }
 
-/// Answers whether the bodies of one sigil's tokens are real.
+/// One completion the popup can offer for a token body.
+@immutable
+final class Suggestion {
+  /// Offers [body], shown as [label].
+  const Suggestion({required this.body, String? label}) : label = label ?? body;
+
+  /// What the token's body becomes when accepted.
+  final String body;
+
+  /// What the popup shows for it.
+  final String label;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Suggestion && other.body == body && other.label == label;
+
+  @override
+  int get hashCode => Object.hash(body, label);
+
+  @override
+  String toString() => 'Suggestion($body)';
+}
+
+/// Answers for one sigil's tokens: whether a body is real, and what bodies
+/// a partial one could become.
 abstract interface class Resolver {
   /// The sigil whose tokens this resolver answers for.
   Sigil get sigil;
 
   /// Whether [body] names something real.
   Future<Verdict> resolve(String body);
+
+  /// The bodies that [query] could be completed to.
+  Future<List<Suggestion>> suggest(String query);
 }
 
 /// Remembers every answer by sigil and body, asking each resolver once.

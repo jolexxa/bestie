@@ -1,9 +1,25 @@
+import 'package:best_text/src/core/editing_ops.dart';
 import 'package:best_text/src/core/editor_cell.dart';
 import 'package:best_text/src/intent/editor_intent.dart';
 import 'package:test/test.dart';
 
 void main() {
   const cell = EditorCell(row: 0, column: 3);
+
+  test('suggestion motion compares by direction', () {
+    expect(
+      MoveSuggestion(Direction.values.first),
+      const MoveSuggestion(Direction.backward),
+    );
+    expect(
+      MoveSuggestion(Direction.values.first).hashCode,
+      const MoveSuggestion(Direction.backward).hashCode,
+    );
+    expect(
+      const MoveSuggestion(Direction.backward),
+      isNot(const MoveSuggestion(Direction.forward)),
+    );
+  });
 
   test('mouse intents compare by cell and granularity', () {
     expect(const PlaceCursor(cell), const PlaceCursor(cell));
