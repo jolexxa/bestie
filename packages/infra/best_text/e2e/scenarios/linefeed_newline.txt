@@ -1,0 +1,10 @@
+# Ctrl+J from a terminal without the kitty protocol arrives as a bare line feed and inserts a newline instead of submitting.
+open fixtures/prose.md --lines 5
+key ctrl+home
+type "X"
+key linefeed
+type "Y"
+expect "sel 3..3"
+key up
+key end
+expect "sel 1..1"

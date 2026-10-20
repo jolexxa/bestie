@@ -285,7 +285,8 @@ final class _Driver {
 /// The bytes a terminal sends for a key name such as `enter`, `ctrl+z`,
 /// `shift+left` or `alt+backspace`. A modified letter goes as a kitty
 /// keyboard report, the way a terminal that supports the protocol sends
-/// it, so the line discipline never sees it.
+/// it, so the line discipline never sees it; `linefeed` is the bare byte
+/// a terminal without the protocol sends for Ctrl+J.
 String _keySequence(String name) {
   final parts = name.toLowerCase().split('+');
   final key = parts.last;
@@ -302,6 +303,7 @@ String _keySequence(String name) {
       modifier == 1 ? '\x1b[$code~' : '\x1b[$code;$modifier~';
   return switch (key) {
     'enter' => '\r',
+    'linefeed' => '\n',
     'tab' => modifiers.contains('shift') ? '\x1b[Z' : '\t',
     'escape' => '\x1b',
     'backspace' => modifiers.contains('alt') ? '\x1b\x7f' : '\x7f',
