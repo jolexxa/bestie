@@ -165,23 +165,6 @@ void main() {
       });
     });
 
-    test('the cursor blinks at the given rate', () async {
-      await testNocterm('blink', (tester) async {
-        await tester.pumpComponent(
-          Editor(
-            controller: EditorController(text: 'a'),
-            focused: true,
-            cursorBlinkRate: const Duration(milliseconds: 40),
-          ),
-        );
-        final lit = tester.terminalState.getCellAt(1, 0)!.style.reverse;
-        await tester.pump(const Duration(milliseconds: 60));
-        expect(tester.terminalState.getCellAt(1, 0)!.style.reverse, !lit);
-        await tester.pump(const Duration(milliseconds: 40));
-        expect(tester.terminalState.getCellAt(1, 0)!.style.reverse, lit);
-      });
-    });
-
     test('a rebuild picks up new controllers and a focus change', () async {
       await testNocterm('rebuilt props', (tester) async {
         final first = EditorController(text: 'first');

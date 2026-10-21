@@ -26,15 +26,3 @@ final class EditorDecoration {
   /// True when the decoration draws anything.
   bool get isVisible => border != null || fillColor != null;
 }
-
-/// How the text cursor is drawn.
-enum CursorShape {
-  /// A filled block over the character.
-  block,
-
-  /// An underline beneath the character.
-  underline,
-
-  /// An outlined block; drawn as a filled block in a terminal.
-  blockOutline,
-}

@@ -2,9 +2,14 @@
 open fixtures/prose.md --lines 5
 key ctrl+home
 expect "Hey, quick one"
+cursor 0 0
 key ctrl+end
 type "tail"
 expect-not "Hey, quick one"
 expect "tail"
 wheel 2 2 up
 expect-not "tail"
+cursor hidden
+type "!"
+expect "tail!"
+cursor shown

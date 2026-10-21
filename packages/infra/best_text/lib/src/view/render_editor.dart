@@ -6,7 +6,6 @@ import 'package:best_text/src/core/span.dart';
 import 'package:best_text/src/decorations/decoration.dart';
 import 'package:best_text/src/display/display_map.dart';
 import 'package:best_text/src/intent/gestures.dart';
-import 'package:best_text/src/view/editor_decoration.dart';
 import 'package:best_text/src/view/editor_snapshot.dart';
 import 'package:characters/characters.dart';
 import 'package:clock/clock.dart';
@@ -19,8 +18,7 @@ import 'package:nocterm/nocterm.dart';
 /// editor scrolls by column instead. The cursor is kept in view whenever
 /// the selection or the text changes.
 final class RenderEditor extends RenderObject
-    with MouseTrackerAnnotationProvider, ScrollableRenderObjectMixin
-    implements ImeCursorAnchor {
+    with MouseTrackerAnnotationProvider, ScrollableRenderObjectMixin {
   /// Draws [snapshot], scrolling rows with [scroll] and reporting clicks
   /// to [onClick], stamped with the time from [clock].
   RenderEditor({
@@ -158,15 +156,6 @@ final class RenderEditor extends RenderObject
   }
 
   @override
-  Offset? getImeCursorPosition() {
-    if (!_snapshot.focused) return null;
-    final cell = _cursorCell;
-    if (cell.row < 0 || cell.row >= viewportRows) return null;
-    final origin = globalPaintOffsetOf(this);
-    return Offset(origin.dx + cell.column, origin.dy + cell.row);
-  }
-
-  @override
   void performLayout() {
     final width = constraints.maxWidth.isFinite
         ? constraints.maxWidth.toInt()
@@ -244,8 +233,8 @@ final class RenderEditor extends RenderObject
       _paintText(canvas, offset);
     }
     _paintRemoteCursors(canvas, offset);
-    if (_snapshot.cursorVisible && _snapshot.focused) {
-      _paintCursor(canvas, offset);
+    if (_snapshot.cursor case final shape?) {
+      _declareCursor(canvas, offset, shape);
     }
   }
 
@@ -305,46 +294,21 @@ final class RenderEditor extends RenderObject
     return mergeDecorations(_snapshot.decorations(span), span);
   }
 
-  void _paintCursor(TerminalCanvas canvas, Offset offset) {
+  /// Asks the frame for a [shape] cursor at the head, when it is inside
+  /// the viewport.
+  void _declareCursor(TerminalCanvas canvas, Offset offset, CursorShape shape) {
     final cell = _cursorCell;
     if (cell.row < 0 || cell.row >= viewportRows) return;
-    final position =
-        offset + Offset(cell.column.toDouble(), cell.row.toDouble());
-    final style = switch (_snapshot.cursorShape) {
-      CursorShape.block || CursorShape.blockOutline => _blockCursorStyle(),
-      CursorShape.underline => TextStyle(
-        color: _snapshot.style?.color,
-        backgroundColor: _snapshot.style?.backgroundColor,
-        decoration: TextDecoration.underline,
-      ),
-    };
-    canvas.drawText(position, _glyphUnderCursor, style: style);
-  }
-
-  /// The glyph the cursor sits on: from the placeholder while it shows,
-  /// else the first cell of the unit at the cursor, else a space past the
-  /// end of a line.
-  String get _glyphUnderCursor {
-    final placeholder = _snapshot.placeholder;
-    if (_snapshot.text.isEmpty && placeholder != null) {
-      return placeholder.characters.firstOrNull ?? ' ';
-    }
-    return _glyphAt(_snapshot.selection.main.head);
+    canvas.setCursor(
+      offset + Offset(cell.column.toDouble(), cell.row.toDouble()),
+      shape: shape,
+    );
   }
 
   /// The first cell of the unit at [offset], or a space past the end of a
   /// line.
   String _glyphAt(int offset) =>
       _map.unitAt(offset)?.text.characters.first ?? ' ';
-
-  /// A block that inverts the cell, or fills it with the cursor color and
-  /// whichever ink stays readable on it.
-  TextStyle _blockCursorStyle() {
-    final color = _snapshot.cursorColor;
-    if (color == null) return const TextStyle(reverse: true);
-    final ink = color.computeLuminance() > 0.5 ? Colors.black : Colors.white;
-    return TextStyle(color: ink, backgroundColor: color);
-  }
 
   void _handleGesture(GestureUpdate update) {
     switch (update) {

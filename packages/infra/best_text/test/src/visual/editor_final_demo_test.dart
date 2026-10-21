@@ -32,7 +32,6 @@ void main() {
                   border: BoxBorder(),
                   contentPadding: EdgeInsets.symmetric(horizontal: 1),
                 ),
-                cursorColor: Colors.cyan,
               ),
               const SizedBox(height: 2),
               const Text('Single-line Editor (scrolls horizontally):'),

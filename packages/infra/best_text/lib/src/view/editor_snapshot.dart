@@ -2,10 +2,9 @@ import 'package:best_text/src/collab/remote_cursor.dart';
 import 'package:best_text/src/core/selection.dart';
 import 'package:best_text/src/decorations/decoration.dart';
 import 'package:best_text/src/display/chip_map.dart';
-import 'package:best_text/src/view/editor_decoration.dart';
 import 'package:best_text/src/view/editor_theme.dart';
 import 'package:meta/meta.dart';
-import 'package:nocterm/nocterm.dart' show Color, TextStyle;
+import 'package:nocterm/nocterm.dart' show Color, CursorShape, TextStyle;
 
 /// Everything the render object needs to draw one frame of the editor.
 @immutable
@@ -16,8 +15,7 @@ final class EditorSnapshot {
     required this.selection,
     required this.multiline,
     required this.focused,
-    required this.cursorVisible,
-    required this.cursorShape,
+    required this.cursor,
     required this.selectionColor,
     required this.onSelectionColor,
     this.decorations = noDecorations,
@@ -28,7 +26,6 @@ final class EditorSnapshot {
     this.placeholder,
     this.style,
     this.placeholderStyle,
-    this.cursorColor,
     this.obscuringCharacter,
   });
 
@@ -47,11 +44,8 @@ final class EditorSnapshot {
   /// Whether the editor has keyboard focus.
   final bool focused;
 
-  /// Whether the cursor is in its visible blink phase.
-  final bool cursorVisible;
-
-  /// How the cursor is drawn.
-  final CursorShape cursorShape;
+  /// The shape of the terminal cursor at the head, or null to show none.
+  final CursorShape? cursor;
 
   /// Text shown in place of empty [text].
   final String? placeholder;
@@ -61,9 +55,6 @@ final class EditorSnapshot {
 
   /// The style of [placeholder].
   final TextStyle? placeholderStyle;
-
-  /// The cursor's color, or null to invert the cell under it.
-  final Color? cursorColor;
 
   /// The fill behind selected text.
   final Color selectionColor;

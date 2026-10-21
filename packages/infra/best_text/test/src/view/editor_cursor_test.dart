@@ -19,7 +19,6 @@ void main() {
                 controller: controller,
                 focused: true,
                 selectionColor: Colors.blue, // Explicitly set selection color
-                cursorColor: Colors.green,
                 style: const TextStyle(color: Colors.white),
               ),
             ),
@@ -64,7 +63,6 @@ void main() {
                 controller: controller,
                 focused: true,
                 selectionColor: Colors.cyan,
-                cursorColor: Colors.yellow,
               ),
             ),
           );
@@ -141,7 +139,6 @@ void main() {
                 controller: controller,
                 focused: true,
                 selectionColor: Colors.blue,
-                cursorColor: Colors.white,
                 style: const TextStyle(
                   color: Colors.white,
                   backgroundColor: Colors.black,

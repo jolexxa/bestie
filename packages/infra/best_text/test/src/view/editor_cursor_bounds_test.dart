@@ -24,7 +24,6 @@ void main() {
                     border: BoxBorder(),
                     contentPadding: EdgeInsets.symmetric(horizontal: 1),
                   ),
-                  cursorColor: Colors.cyan,
                 ),
               ],
             ),

@@ -28,7 +28,6 @@ void main() {
                   contentPadding: EdgeInsets.symmetric(horizontal: 1),
                 ),
                 style: const TextStyle(color: Colors.white),
-                cursorColor: Colors.cyan,
               ),
               const SizedBox(height: 1),
               const Text('✅ Cursor now stays within bounds when text wraps!'),

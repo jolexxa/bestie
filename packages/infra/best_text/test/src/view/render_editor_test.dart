@@ -52,6 +52,42 @@ void main() {
       },
     );
 
+    test('a multiline editor in a one-row box wraps and scrolls', () async {
+      await testNocterm('one-row box', (tester) async {
+        final lines = List.generate(6, (index) => 'line $index');
+        final controller = EditorController(text: lines.join('\n'))
+          ..selection = Selection.cursor(0);
+        await tester.pumpComponent(
+          Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              height: 1,
+              width: 20,
+              child: Editor(
+                controller: controller,
+                focused: true,
+                maxLines: null,
+              ),
+            ),
+          ),
+        );
+        final render = findRenderEditor();
+        expect(render.viewportRows, 1);
+        expect(tester.terminalState, containsText('line 0'));
+        await tester.sendMouseEvent(
+          const MouseEvent(
+            button: MouseButton.wheelDown,
+            x: 1,
+            y: 0,
+            pressed: true,
+          ),
+        );
+        expect(render.firstRow, 3);
+        expect(tester.terminalState, containsText('line 3'));
+        expect(tester.cursor, isNull);
+      });
+    });
+
     test('the wheel leaves a single-line editor alone', () async {
       await testNocterm('wheel single line', (tester) async {
         await tester.pumpComponent(

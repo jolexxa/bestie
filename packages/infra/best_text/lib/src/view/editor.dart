@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:best_text/src/collab/remote_cursor.dart';
@@ -70,9 +69,7 @@ class Editor extends StatefulComponent {
     this.onCopy,
     this.onKeyEvent,
     this.enabled = true,
-    this.cursorColor,
     this.cursorShape = CursorShape.block,
-    this.cursorBlinkRate,
     this.selectionColor,
     this.onSelectionColor,
     this.showCursor = true,
@@ -128,7 +125,7 @@ class Editor extends StatefulComponent {
   final String obscuringCharacter;
 
   /// The most rows shown at once; one makes a single-line editor and null
-  /// shows every row.
+  /// lets the box decide.
   final int? maxLines;
 
   /// The most graphemes the text may hold.
@@ -157,14 +154,8 @@ class Editor extends StatefulComponent {
   /// Whether keys and pastes reach the editor.
   final bool enabled;
 
-  /// The cursor's color; null inverts the cell under it.
-  final Color? cursorColor;
-
-  /// How the cursor is drawn.
+  /// How the terminal draws the cursor; it blinks it itself.
   final CursorShape cursorShape;
-
-  /// How often the cursor blinks, or null to hold it steady.
-  final Duration? cursorBlinkRate;
 
   /// The fill behind selected text; the theme's selection color when null.
   final Color? selectionColor;
@@ -172,7 +163,7 @@ class Editor extends StatefulComponent {
   /// The ink of selected text; the theme's ink on selection when null.
   final Color? onSelectionColor;
 
-  /// Whether the cursor is drawn while focused.
+  /// Whether the terminal cursor shows while focused.
   final bool showCursor;
 
   /// A fixed width in cells.
@@ -227,8 +218,6 @@ class Editor extends StatefulComponent {
 class _EditorState extends State<Editor> {
   late EditorController _controller;
   late ScrollController _scroll;
-  Timer? _blink;
-  var _cursorVisible = true;
   var _renderedVersion = 0;
   ClickState _clicks = ClickState.initial;
   SelectionRange? _dragAnchor;
@@ -294,7 +283,6 @@ class _EditorState extends State<Editor> {
     _attachResolvers();
     _attachHighlighting();
     component.remoteCursors?.addListener(_rebuild);
-    _restartBlink();
   }
 
   /// Obscured text has no tokens: what is hidden cannot be a chip.
@@ -384,16 +372,10 @@ class _EditorState extends State<Editor> {
       oldComponent.remoteCursors?.removeListener(_rebuild);
       component.remoteCursors?.addListener(_rebuild);
     }
-    if (component.focused != oldComponent.focused ||
-        component.cursorBlinkRate != oldComponent.cursorBlinkRate ||
-        component.showCursor != oldComponent.showCursor) {
-      _restartBlink();
-    }
   }
 
   @override
   void dispose() {
-    _blink?.cancel();
     _cache.dispose();
     _suggester.dispose();
     component.remoteCursors?.removeListener(_rebuild);
@@ -435,17 +417,6 @@ class _EditorState extends State<Editor> {
     } else {
       regions.mapThrough(changes, _controller.text);
     }
-  }
-
-  void _restartBlink() {
-    _blink?.cancel();
-    _blink = null;
-    _cursorVisible = component.focused && component.showCursor;
-    final rate = component.cursorBlinkRate;
-    if (!_cursorVisible || rate == null) return;
-    _blink = Timer.periodic(rate, (_) {
-      setState(() => _cursorVisible = !_cursorVisible);
-    });
   }
 
   bool _handleKeyEvent(KeyboardEvent event) {
@@ -705,14 +676,14 @@ class _EditorState extends State<Editor> {
         multiline: _multiline,
         maxLines: component.maxLines,
         focused: component.focused,
-        cursorVisible: _cursorVisible,
-        cursorShape: component.cursorShape,
+        cursor: component.focused && component.showCursor
+            ? component.cursorShape
+            : null,
         selectionColor: component.selectionColor ?? theme.selection,
         onSelectionColor: component.onSelectionColor ?? theme.onSelection,
         placeholder: component.placeholder,
         style: component.style,
         placeholderStyle: component.placeholderStyle,
-        cursorColor: component.cursorColor,
         obscuringCharacter: component.obscureText
             ? component.obscuringCharacter
             : null,

@@ -12,8 +12,8 @@
 // mouse <col> <row> <click [n] | press | drag | release> with optional
 // shift+, alt+ or ctrl+ prefixes on the action,
 // wheel <col> <row> <up | down>, wait <text>, sleep <ms>, expect <text>,
-// expect-not <text>, expect-fg <text> <r,g,b | default>, color <text>, screen,
-// script <file>.
+// expect-not <text>, expect-fg <text> <r,g,b | default>, color <text>,
+// cursor <col> <row> | shown | hidden, screen, script <file>.
 import 'dart:io';
 
 import 'package:agentic_terminal/agentic_terminal.dart';
@@ -131,8 +131,10 @@ final class _Driver {
       switch (step) {
         case '--cols':
           _cols = int.parse(steps.next());
+          continue;
         case '--rows':
           _rows = int.parse(steps.next());
+          continue;
         case 'open':
           await _open(steps);
         case 'type':
@@ -161,6 +163,8 @@ final class _Driver {
           await _expect(steps.next(), present: false);
         case 'expect-fg':
           await _expectForeground(steps.next(), steps.next());
+        case 'cursor':
+          await _expectCursor(steps);
         case 'sleep':
           await Future<void>.delayed(
             Duration(milliseconds: int.parse(steps.next())),
@@ -301,6 +305,25 @@ final class _Driver {
     };
     if (matches) return;
     throw _StepFailed('expected "$text" in $expected, got ${_colorOf(text)}');
+  }
+
+  /// Fails unless the terminal cursor is `shown`, `hidden`, or shown at
+  /// the zero-based `<col> <row>`.
+  Future<void> _expectCursor(_Steps steps) async {
+    await _settle();
+    final cursor = _term.snapshot().cursor;
+    final where =
+        '${cursor.visible ? 'shown' : 'hidden'} at '
+        '${cursor.col} ${cursor.row}';
+    final holds = switch (steps.next()) {
+      'shown' => cursor.visible,
+      'hidden' => !cursor.visible,
+      final col =>
+        cursor.visible &&
+            cursor.col == int.parse(col) &&
+            cursor.row == int.parse(steps.next()),
+    };
+    if (!holds) throw _StepFailed('cursor is $where');
   }
 
   /// Waits for the screen to stop changing, then returns its text.

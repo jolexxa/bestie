@@ -17,9 +17,6 @@ import 'package:nocterm/nocterm.dart';
 import 'package:test/test.dart';
 
 // Distinct cursor / selection colors so tests can locate them unambiguously
-// by background color (the default theme.primary may overlap with other ANSI
-// colors used elsewhere in the buffer).
-const Color _cursorColor = Colors.red;
 const Color _selectionColor = Colors.blue;
 
 Component _frame({
@@ -36,7 +33,6 @@ Component _frame({
         controller: controller,
         focused: true,
         maxLines: maxLines,
-        cursorColor: _cursorColor,
         selectionColor: _selectionColor,
       ),
     ),
@@ -56,24 +52,12 @@ List<String> _visibleRows(
   ];
 }
 
-/// Returns the (x, y) of the (first) cursor cell, identified by [_cursorColor]
-/// as background. Returns null when no cursor cell is found.
-({int x, int y})? _findCursor(
-  NoctermTester tester, {
-  required int maxLines,
-  required int width,
-}) {
-  for (var y = 0; y < maxLines; y++) {
-    for (var x = 0; x < width; x++) {
-      final cell = tester.terminalState.getCellAt(x, y);
-      if (cell == null) continue;
-      if (cell.style.backgroundColor == _cursorColor) {
-        return (x: x, y: y);
-      }
-    }
-  }
-  return null;
-}
+/// The cell the frame shows the terminal cursor at, or null while it is
+/// hidden.
+({int x, int y})? _findCursor(NoctermTester tester) => switch (tester.cursor) {
+  null => null,
+  final cursor => (x: cursor.x, y: cursor.y),
+};
 
 void main() {
   group('Editor viewport scroll', () {
@@ -95,7 +79,7 @@ void main() {
           _visibleRows(tester, maxLines: 3, width: 10),
           equals(['L0', 'L1', 'L2']),
         );
-        final cursor = _findCursor(tester, maxLines: 3, width: 10);
+        final cursor = _findCursor(tester);
         expect(cursor, isNotNull);
         expect(cursor!.y, equals(0));
       });
@@ -116,7 +100,7 @@ void main() {
           _visibleRows(tester, maxLines: 3, width: 10),
           equals(['L3', 'L4', 'L5']),
         );
-        final cursor = _findCursor(tester, maxLines: 3, width: 10);
+        final cursor = _findCursor(tester);
         expect(cursor, isNotNull);
         expect(cursor!.y, equals(2));
       });
@@ -430,20 +414,7 @@ void main() {
             _frame(controller: controller, maxLines: 3, width: 10),
           );
 
-          var cursorCells = 0;
-          for (var y = 0; y < 3; y++) {
-            for (var x = 0; x < 10; x++) {
-              final cell = tester.terminalState.getCellAt(x, y);
-              if (cell != null && cell.style.backgroundColor == _cursorColor) {
-                cursorCells++;
-              }
-            }
-          }
-          expect(
-            cursorCells,
-            equals(1),
-            reason: 'one and only one cursor cell',
-          );
+          expect(_findCursor(tester), (x: 0, y: 0));
         });
       },
     );
@@ -559,7 +530,7 @@ void main() {
           equals(['L3', 'L4', 'L5X']),
         );
         // Cursor still visible at the bottom row.
-        final cursor = _findCursor(tester, maxLines: 3, width: 10);
+        final cursor = _findCursor(tester);
         expect(cursor, isNotNull);
         expect(cursor!.y, equals(2));
       });
@@ -593,7 +564,7 @@ void main() {
           width: 10,
         ).any((r) => r.contains(needle));
         expect(anyRowContains('L2L3'), isTrue);
-        final cursor = _findCursor(tester, maxLines: 3, width: 10);
+        final cursor = _findCursor(tester);
         expect(cursor, isNotNull);
       });
     });
