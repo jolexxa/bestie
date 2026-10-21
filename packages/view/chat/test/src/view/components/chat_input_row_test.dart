@@ -13,12 +13,15 @@ import 'package:blocterm/blocterm.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:nocterm/nocterm.dart';
+import 'package:pl_detection/pl_detection.dart';
 import 'package:platform_repository/platform_repository.dart';
 import 'package:provider_repository/provider_repository.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
+import 'package:val_highlight/languages/all.dart';
+import 'package:val_highlight/val_highlight.dart';
 
 class _MockChatUseCase extends Mock implements ChatUseCase {}
 
@@ -123,6 +126,9 @@ Future<void> _drag(NoctermTester tester, int fromX, int toX) async {
   await tester.pump();
 }
 
+final LanguageRegistry _languages = allLanguagesRegistry();
+final Detector _detector = Detector(detectableLanguages);
+
 void main() {
   late ChatLogic logic;
   late EditorController textController;
@@ -182,6 +188,8 @@ void main() {
                 column: column,
                 fit: fit ?? _fit(column, rows: rows),
                 scrollController: ScrollController(),
+                languages: _languages,
+                detector: _detector,
                 onSubmitted: () {},
                 onEnterZone: () => zoneEntries++,
                 onRecallDraft: () => recalls++,
@@ -218,6 +226,28 @@ void main() {
 
       expect(textController.text.split('\n'), lines);
       verifyNever(() => platform.copyToClipboard(any()));
+    });
+  });
+
+  test('a one-row composer still wraps, scrolls and keeps newlines', () async {
+    await testNocterm('composer one row', size: _size, (tester) async {
+      textController.text = '';
+      await pumpRow(tester, rows: 1);
+      await tester.paste('first\r\nsecond');
+      expect(textController.text, 'first\nsecond');
+      expect(tester.terminalState, containsText('second'));
+      expect(tester.terminalState, isNot(containsText('first')));
+
+      await tester.sendMouseEvent(
+        const MouseEvent(
+          button: MouseButton.wheelUp,
+          x: 10,
+          y: 0,
+          pressed: true,
+        ),
+      );
+      expect(tester.terminalState, containsText('first'));
+      expect(tester.terminalState, isNot(containsText('second')));
     });
   });
 

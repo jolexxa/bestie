@@ -47,6 +47,8 @@ dependencies:
     path: ../../infra/markdown_highlighted
   meta:
   nocterm:
+  pl_detection:
+    path: ../../infra/pl_detection
   platform_repository:
     path: ../../domain/platform_repository
   provider_repository:
@@ -60,6 +62,7 @@ dependencies:
     path: ../../infra/terminal_screen
   tool_protocol:
     path: ../../infra/tool_protocol
+  val_highlight: ^0.1.1
 
 dev_dependencies:
   agent_runtime_protocol:

@@ -8,7 +8,9 @@ import 'package:bestie_ui/bestie_ui.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
+import 'package:pl_detection/pl_detection.dart';
 import 'package:platform_repository/platform_repository.dart';
+import 'package:val_highlight/val_highlight.dart';
 
 /// The parts of the input's row, in layout order; the label and the mascot
 /// each carry their gap to the field.
@@ -99,6 +101,8 @@ class ChatInputRow extends StatelessComponent {
     required this.column,
     required this.fit,
     required this.scrollController,
+    required this.languages,
+    required this.detector,
     required this.onSubmitted,
     required this.onEnterZone,
     required this.onRecallDraft,
@@ -119,6 +123,12 @@ class ChatInputRow extends StatelessComponent {
 
   /// Scrolls the rows of the field once the text outgrows them.
   final ScrollController scrollController;
+
+  /// The grammars the field highlights with; it is markdown throughout.
+  final LanguageRegistry languages;
+
+  /// Colours pasted code by the language it locks on.
+  final Detector detector;
 
   final VoidCallback onSubmitted;
 
@@ -189,38 +199,46 @@ class ChatInputRow extends StatelessComponent {
     final platform = RepositoryProvider.of<OSPlatformRepository>(context);
     return AppScrollbar(
       controller: scrollController,
+      thumbVisibility: true,
       showRailWhenEmpty: false,
-      child: Editor(
-        controller: textController,
-        scrollController: scrollController,
-        focused: Provider.of<RouterContext>(context).focusFor(AppMode.chat),
-        style: TextStyle(color: theme.text),
-        maxLines: fieldRows,
-        placeholder: placeholder,
-        placeholderStyle: TextStyle(
-          color: theme.textFaint,
-          fontStyle: FontStyle.italic,
+      child: Padding(
+        padding: EdgeInsets.only(right: ScrollableShell.railInset.toDouble()),
+        child: Editor(
+          controller: textController,
+          scrollController: scrollController,
+          focused: Provider.of<RouterContext>(context).focusFor(AppMode.chat),
+          style: TextStyle(color: theme.text),
+          maxLines: null,
+          grammar: languages.lookup('markdown'),
+          languages: languages,
+          detector: detector,
+          theme: theme.editor,
+          placeholder: placeholder,
+          placeholderStyle: TextStyle(
+            color: theme.textFaint,
+            fontStyle: FontStyle.italic,
+          ),
+          onCopy: (text) => _copy(platform, text),
+          onSubmitted: (_) => onSubmitted(),
+          onKeyEvent: (event) {
+            if (_shouldRecallDraft(event)) {
+              onRecallDraft();
+              return true;
+            }
+            // ↓ at the end of the text (with subagents present) hands
+            // pseudo-focus to the zone instead of moving the cursor.
+            if (_shouldEnterZone(event)) {
+              onEnterZone();
+              return true;
+            }
+            // A selected rich timeline item — or the active zone.
+            if (SelectionInputHost.of(context).tryHandle(event)) {
+              return true;
+            }
+            if (InputActions.dispatch(context, event)) return true;
+            return false;
+          },
         ),
-        onCopy: (text) => _copy(platform, text),
-        onSubmitted: (_) => onSubmitted(),
-        onKeyEvent: (event) {
-          if (_shouldRecallDraft(event)) {
-            onRecallDraft();
-            return true;
-          }
-          // ↓ at the end of the text (with subagents present) hands
-          // pseudo-focus to the zone instead of moving the cursor.
-          if (_shouldEnterZone(event)) {
-            onEnterZone();
-            return true;
-          }
-          // A selected rich timeline item — or the active zone.
-          if (SelectionInputHost.of(context).tryHandle(event)) {
-            return true;
-          }
-          if (InputActions.dispatch(context, event)) return true;
-          return false;
-        },
       ),
     );
   }

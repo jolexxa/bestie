@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:best_text/best_text.dart' show EditorTheme;
 import 'package:bestie_ui/src/theme/ambient_effect.dart';
 import 'package:bestie_ui/src/theme/contrast.dart';
 import 'package:bestie_ui/src/theme/oklab.dart';
@@ -229,6 +230,9 @@ class AppThemeData {
   /// Syntax colours drawn from the palette, with code blocks on the raised
   /// surface.
   late final HighlightTheme syntax = _syntaxFor(this);
+
+  /// The editor painting [syntax] scopes.
+  late final EditorTheme editor = EditorTheme(highlight: syntax.styles);
 
   /// Math coloured by identifier, four slots from the palette.
   late final MathTheme math = _mathFor(this);

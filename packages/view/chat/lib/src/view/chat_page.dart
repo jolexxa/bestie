@@ -36,7 +36,10 @@ import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:markdown_highlighted/markdown_highlighted.dart';
 import 'package:nocterm/nocterm.dart' hide MarkdownStyleSheet, MarkdownText;
+import 'package:pl_detection/pl_detection.dart';
 import 'package:platform_repository/platform_repository.dart';
+import 'package:val_highlight/languages/all.dart';
+import 'package:val_highlight/val_highlight.dart';
 
 /// Wires a [ChatCubit] for the surrounding [BuildContext].
 ///
@@ -112,6 +115,8 @@ class _ChatPageState extends State<ChatPage> {
       ViewportListScrollController();
   final EditorController _textController = EditorController();
   final ScrollController _inputScrollController = ScrollController();
+  final LanguageRegistry _languages = allLanguagesRegistry();
+  final Detector _detector = Detector(detectableLanguages);
 
   // Stable across swaps.
   final GlobalKey _mascotKey = GlobalKey();
@@ -956,6 +961,8 @@ class _ChatPageState extends State<ChatPage> {
           column: column,
           fit: fit,
           scrollController: _inputScrollController,
+          languages: _languages,
+          detector: _detector,
           onSubmitted: _sendMessage,
           onEnterZone: _chatCubit.enterSubagentZone,
           onRecallDraft: _chatCubit.recallDraft,

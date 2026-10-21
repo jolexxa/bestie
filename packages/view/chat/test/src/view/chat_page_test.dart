@@ -380,7 +380,7 @@ int _inputRow(NoctermTester tester) => screenText(
 
 /// The start of the composer's placeholder, as much as the narrowest frame
 /// shows of it.
-const _placeholderMark = 'Messag';
+const _placeholderMark = 'Messa';
 
 Future<void> _key(
   NoctermTester tester,

@@ -9,6 +9,8 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
+  best_text:
+    path: ../../infra/best_text
   blocterm:
     path: ../../infra/blocterm
   characters: ^1.4.0
