@@ -10069,6 +10069,49 @@ class LlamaCppBindings {
         )
       >();
 
+  ffi.Pointer<ggml_tensor> ggml_top_k_mask(
+    ffi.Pointer<ggml_context> ctx,
+    ffi.Pointer<ggml_tensor> mask,
+    ffi.Pointer<ggml_tensor> top_k,
+    ffi.Pointer<ggml_tensor> score,
+    ffi.Pointer<ggml_tensor> blocks,
+    ffi.Pointer<ggml_tensor> extra,
+  ) {
+    return _ggml_top_k_mask(
+      ctx,
+      mask,
+      top_k,
+      score,
+      blocks,
+      extra,
+    );
+  }
+
+  late final _ggml_top_k_maskPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ggml_tensor> Function(
+            ffi.Pointer<ggml_context>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+          )
+        >
+      >('ggml_top_k_mask');
+  late final _ggml_top_k_mask = _ggml_top_k_maskPtr
+      .asFunction<
+        ffi.Pointer<ggml_tensor> Function(
+          ffi.Pointer<ggml_context>,
+          ffi.Pointer<ggml_tensor>,
+          ffi.Pointer<ggml_tensor>,
+          ffi.Pointer<ggml_tensor>,
+          ffi.Pointer<ggml_tensor>,
+          ffi.Pointer<ggml_tensor>,
+        )
+      >();
+
   ffi.Pointer<ggml_tensor> ggml_map_custom1(
     ffi.Pointer<ggml_context> ctx,
     ffi.Pointer<ggml_tensor> a,
@@ -13920,6 +13963,38 @@ class LlamaCppBindings {
             void Function(
               ggml_backend_sched_t,
               ggml_backend_sched_copy_callback,
+              ffi.Pointer<ffi.Void>,
+            )
+          >();
+
+  void ggml_backend_sched_set_realloc_callback(
+    ggml_backend_sched_t sched,
+    ggml_backend_sched_realloc_callback callback,
+    ffi.Pointer<ffi.Void> user_data,
+  ) {
+    return _ggml_backend_sched_set_realloc_callback(
+      sched,
+      callback,
+      user_data,
+    );
+  }
+
+  late final _ggml_backend_sched_set_realloc_callbackPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ggml_backend_sched_t,
+            ggml_backend_sched_realloc_callback,
+            ffi.Pointer<ffi.Void>,
+          )
+        >
+      >('ggml_backend_sched_set_realloc_callback');
+  late final _ggml_backend_sched_set_realloc_callback =
+      _ggml_backend_sched_set_realloc_callbackPtr
+          .asFunction<
+            void Function(
+              ggml_backend_sched_t,
+              ggml_backend_sched_realloc_callback,
               ffi.Pointer<ffi.Void>,
             )
           >();
@@ -23250,17 +23325,18 @@ enum ggml_op {
   GGML_OP_DSV4_HC_COMB(88),
   GGML_OP_DSV4_HC_PRE(89),
   GGML_OP_DSV4_HC_POST(90),
-  GGML_OP_UNARY(91),
-  GGML_OP_MAP_CUSTOM1(92),
-  GGML_OP_MAP_CUSTOM2(93),
-  GGML_OP_MAP_CUSTOM3(94),
-  GGML_OP_CUSTOM(95),
-  GGML_OP_CROSS_ENTROPY_LOSS(96),
-  GGML_OP_CROSS_ENTROPY_LOSS_BACK(97),
-  GGML_OP_OPT_STEP_ADAMW(98),
-  GGML_OP_OPT_STEP_SGD(99),
-  GGML_OP_GLU(100),
-  GGML_OP_COUNT(101);
+  GGML_OP_TOP_K_MASK(91),
+  GGML_OP_UNARY(92),
+  GGML_OP_MAP_CUSTOM1(93),
+  GGML_OP_MAP_CUSTOM2(94),
+  GGML_OP_MAP_CUSTOM3(95),
+  GGML_OP_CUSTOM(96),
+  GGML_OP_CROSS_ENTROPY_LOSS(97),
+  GGML_OP_CROSS_ENTROPY_LOSS_BACK(98),
+  GGML_OP_OPT_STEP_ADAMW(99),
+  GGML_OP_OPT_STEP_SGD(100),
+  GGML_OP_GLU(101),
+  GGML_OP_COUNT(102);
 
   final int value;
   const ggml_op(this.value);
@@ -23357,17 +23433,18 @@ enum ggml_op {
     88 => GGML_OP_DSV4_HC_COMB,
     89 => GGML_OP_DSV4_HC_PRE,
     90 => GGML_OP_DSV4_HC_POST,
-    91 => GGML_OP_UNARY,
-    92 => GGML_OP_MAP_CUSTOM1,
-    93 => GGML_OP_MAP_CUSTOM2,
-    94 => GGML_OP_MAP_CUSTOM3,
-    95 => GGML_OP_CUSTOM,
-    96 => GGML_OP_CROSS_ENTROPY_LOSS,
-    97 => GGML_OP_CROSS_ENTROPY_LOSS_BACK,
-    98 => GGML_OP_OPT_STEP_ADAMW,
-    99 => GGML_OP_OPT_STEP_SGD,
-    100 => GGML_OP_GLU,
-    101 => GGML_OP_COUNT,
+    91 => GGML_OP_TOP_K_MASK,
+    92 => GGML_OP_UNARY,
+    93 => GGML_OP_MAP_CUSTOM1,
+    94 => GGML_OP_MAP_CUSTOM2,
+    95 => GGML_OP_MAP_CUSTOM3,
+    96 => GGML_OP_CUSTOM,
+    97 => GGML_OP_CROSS_ENTROPY_LOSS,
+    98 => GGML_OP_CROSS_ENTROPY_LOSS_BACK,
+    99 => GGML_OP_OPT_STEP_ADAMW,
+    100 => GGML_OP_OPT_STEP_SGD,
+    101 => GGML_OP_GLU,
+    102 => GGML_OP_COUNT,
     _ => throw ArgumentError('Unknown value for ggml_op: $value'),
   };
 }
@@ -24146,6 +24223,26 @@ typedef Dartggml_backend_sched_copy_callbackFunction =
     );
 typedef ggml_backend_sched_copy_callback =
     ffi.Pointer<ffi.NativeFunction<ggml_backend_sched_copy_callbackFunction>>;
+typedef ggml_backend_sched_realloc_callbackFunction =
+    ffi.Void Function(
+      ggml_backend_sched_t sched,
+      ffi.Pointer<ggml_cgraph> graph,
+      ffi.Bool backend_ids_changed,
+      ffi.Bool graph_size_changed,
+      ffi.Pointer<ffi.Void> user_data,
+    );
+typedef Dartggml_backend_sched_realloc_callbackFunction =
+    void Function(
+      ggml_backend_sched_t sched,
+      ffi.Pointer<ggml_cgraph> graph,
+      bool backend_ids_changed,
+      bool graph_size_changed,
+      ffi.Pointer<ffi.Void> user_data,
+    );
+typedef ggml_backend_sched_realloc_callback =
+    ffi.Pointer<
+      ffi.NativeFunction<ggml_backend_sched_realloc_callbackFunction>
+    >;
 
 enum ggml_backend_meta_split_axis {
   GGML_BACKEND_SPLIT_AXIS_0(0),
@@ -25509,6 +25606,12 @@ final class llama_perf_context_data extends ffi.Struct {
 
   @ffi.Int32()
   external int n_reused;
+
+  @ffi.Int32()
+  external int n_reallocs_same;
+
+  @ffi.Int32()
+  external int n_reallocs_diff;
 }
 
 final class llama_perf_sampler_data extends ffi.Struct {
