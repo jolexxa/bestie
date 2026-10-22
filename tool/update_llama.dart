@@ -2,9 +2,10 @@
 // dart tool/update_llama.dart <tag>
 //
 // Moves bestie to another hobbyfarm-ai/llama.cpp release: refreshes the
-// header snapshot from the fork at <tag>, regenerates the FFI bindings
-// against it, downloads the matching prebuilt libraries for this host, and
-// only then pins <tag>, so a failed step leaves the old pin in place.
+// header snapshot from the fork at <tag>, regenerates and formats the FFI
+// bindings against it, downloads the matching prebuilt libraries for this
+// host, and only then pins <tag>, so a failed step leaves the old pin in
+// place.
 
 import 'dart:convert';
 import 'dart:io';
@@ -50,6 +51,15 @@ Future<void> main(List<String> args) async {
   ], workingDirectory: p.join(root, llamaPackageDir));
   if (code != 0) {
     stderr.writeln('ffigen failed.');
+    exitCode = code;
+    return;
+  }
+  code = await runCommand('dart', [
+    'format',
+    llamaBindingsFile,
+  ], workingDirectory: root);
+  if (code != 0) {
+    stderr.writeln('Formatting the bindings failed.');
     exitCode = code;
     return;
   }

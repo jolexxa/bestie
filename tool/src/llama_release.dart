@@ -13,6 +13,10 @@ const llamaPackageDir = 'packages/ffi/llama_cpp_dart';
 /// The file holding the pinned release tag, relative to the repo root.
 const llamaReleaseFile = '$llamaPackageDir/llama_release.txt';
 
+/// The ffigen output, relative to the repo root.
+const llamaBindingsFile =
+    '$llamaPackageDir/lib/src/bindings/llama_cpp_bindings.dart';
+
 /// Where the header snapshot lives, relative to the repo root.
 const llamaHeaderDir = '$llamaPackageDir/third_party/include';
 
