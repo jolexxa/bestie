@@ -1,0 +1,9 @@
+# A drag held on the last row keeps scrolling until the text runs out.
+open fixtures/prose.md --lines 4
+key ctrl+home
+expect "Hey, quick one"
+mouse 0 0 press
+mouse 5 3 drag
+mouse 5 3 release
+expect-not "Hey, quick one"
+expect "Ship it."

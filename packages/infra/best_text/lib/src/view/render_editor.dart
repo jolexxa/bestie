@@ -47,6 +47,10 @@ final class RenderEditor extends RenderObject
   final void Function(ClickEvent event) onClick;
 
   final Clock _clock;
+  late final Stopwatch _dragTime = _clock.stopwatch()..start();
+  late final EdgeAutoScroller _autoScroll = EdgeAutoScroller(
+    clock: () => _dragTime.elapsed,
+  );
   final DisplayMap _map;
   EditorSnapshot _snapshot;
   ScrollController _scroll;
@@ -54,6 +58,8 @@ final class RenderEditor extends RenderObject
   var _mapIsCurrent = false;
   var _revealPending = true;
   var _firstColumn = 0;
+  Offset? _dragPointer;
+  var _tickScheduled = false;
   late final MouseTrackerAnnotation _annotation;
 
   @override
@@ -144,11 +150,13 @@ final class RenderEditor extends RenderObject
   @override
   void detach() {
     _annotation.validForMouseTracker = false;
+    _dragPointer = null;
     super.detach();
   }
 
   @override
   void dispose() {
+    _dragPointer = null;
     _scroll
       ..removeListener(markNeedsPaint)
       ..detach(this);
@@ -313,29 +321,87 @@ final class RenderEditor extends RenderObject
   void _handleGesture(GestureUpdate update) {
     switch (update) {
       case GestureBegan(:final anchor, :final modifiers):
+        _dragPointer = null;
+        _autoScroll.arm(_viewport, anchor, _dragAxis);
         onClick(
           Press(_cellAt(anchor), at: _clock.now(), shift: modifiers.shift),
         );
       case GestureDragged(:final position):
-        onClick(Drag(_cellAt(position)));
+        _dragPointer = position;
+        _followPointer();
       case GestureEnded():
+        _dragPointer = null;
         onClick(const Release());
       case GestureCancelled():
+        _dragPointer = null;
         onClick(const CancelGesture());
     }
   }
 
-  /// The editor cell under the terminal position [global], one row or
-  /// column past the viewport when the pointer is outside it, so a drag
-  /// past the edge keeps selecting.
+  /// The visible rows and columns, in terminal coordinates.
+  Rect get _viewport {
+    final origin = globalPaintOffsetOf(this);
+    return Rect.fromLTWH(
+      origin.dx,
+      origin.dy,
+      size.width,
+      viewportRows.toDouble(),
+    );
+  }
+
+  Axis get _dragAxis => _snapshot.multiline ? Axis.vertical : Axis.horizontal;
+
+  /// Scrolls toward the dragged pointer when it sits in an edge band, then
+  /// extends the selection to the cell under it; keeps ticking each frame
+  /// while the pointer stays in the band.
+  void _followPointer() {
+    final pointer = _dragPointer;
+    if (pointer == null) return;
+    final units = _autoScroll.step(_viewport, pointer, _dragAxis);
+    if (units != 0) _scrollDrag(units);
+    onClick(Drag(_cellAt(pointer)));
+    if (_autoScroll.scrolling) _scheduleTick();
+  }
+
+  /// Moves the view by [units] rows, or columns in a single-line editor,
+  /// keeping the end of the text in reach.
+  void _scrollDrag(int units) {
+    if (_snapshot.multiline) {
+      scrollBy(units);
+      return;
+    }
+    final lineWidth = _map.offsetToCell(_map.text.length).column;
+    final lastFirst = math.max(0, lineWidth - _textColumns + 1);
+    _firstColumn = (_firstColumn + units).clamp(0, lastFirst);
+    markNeedsPaint();
+  }
+
+  void _scheduleTick() {
+    if (_tickScheduled) return;
+    _tickScheduled = true;
+    SchedulerBinding.instance.scheduleFrameCallback((_) {
+      _tickScheduled = false;
+      _followPointer();
+    });
+  }
+
+  /// The editor cell under the terminal position [global], clamped to the
+  /// visible rows of a multiline editor or the visible columns of a
+  /// single-line one; a drag past that edge scrolls instead.
   EditorCell _cellAt(Offset global) {
     final origin = globalPaintOffsetOf(this);
-    final row = (global.dy - origin.dy).toInt().clamp(-1, viewportRows);
-    final column = (global.dx - origin.dx).toInt().clamp(
-      -1,
-      size.width.toInt(),
+    final row = (global.dy - origin.dy).toInt();
+    final column = (global.dx - origin.dx).toInt();
+    if (!_snapshot.multiline) {
+      return EditorCell(
+        row: 0,
+        column: column.clamp(0, _textColumns - 1) + _firstColumn,
+      );
+    }
+    return EditorCell(
+      row: row.clamp(0, viewportRows - 1) + firstRow,
+      column: column.clamp(-1, size.width.toInt()),
     );
-    return EditorCell(row: row + firstRow, column: column + _firstColumn);
   }
 }
 

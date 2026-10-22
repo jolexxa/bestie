@@ -202,9 +202,9 @@ void main() {
     late Duration now;
     setUp(() {
       now = Duration.zero;
-      SelectionAutoScroller.debugClockOverride = () => now;
+      EdgeAutoScroller.debugClockOverride = () => now;
     });
-    tearDown(() => SelectionAutoScroller.debugClockOverride = null);
+    tearDown(() => EdgeAutoScroller.debugClockOverride = null);
 
     void advance() => now += const Duration(milliseconds: 100);
 
