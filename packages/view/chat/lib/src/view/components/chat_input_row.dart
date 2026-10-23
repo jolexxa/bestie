@@ -107,6 +107,7 @@ class ChatInputRow extends StatelessComponent {
     required this.onSubmitted,
     required this.onEnterZone,
     required this.onRecallDraft,
+    required this.focused,
     required this.rows,
     super.key,
   });
@@ -139,6 +140,10 @@ class ChatInputRow extends StatelessComponent {
 
   /// Invoked when the user recalls their queued message.
   final VoidCallback onRecallDraft;
+
+  /// Whether keystrokes reach the field: the page is on screen and the chat
+  /// has the keys.
+  final bool focused;
 
   /// Rows the input takes; the screen's drop order decides.
   final int rows;
@@ -207,7 +212,7 @@ class ChatInputRow extends StatelessComponent {
         child: Editor(
           controller: textController,
           scrollController: scrollController,
-          focused: Provider.of<RouterContext>(context).focusFor(AppMode.chat),
+          focused: focused,
           style: TextStyle(color: theme.text),
           maxLines: null,
           grammar: languages.lookup('markdown'),

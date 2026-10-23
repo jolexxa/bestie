@@ -1,6 +1,6 @@
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:bestie_ui/testing.dart';
-import 'package:nocterm/nocterm.dart';
+import 'package:nocterm/nocterm.dart' hide isEmpty;
 import 'package:test/test.dart';
 
 import 'chrome_harness.dart';
@@ -12,10 +12,23 @@ const _geometry = TopBarGeometry(
   workspaceLeft: 65 + insetPadding,
 );
 
-const _tabs = [
-  TopBarTab(id: 'properties', label: '{ }'),
+const _inspectorTabs = [
   TopBarTab(id: 'details', label: 'Details'),
-  TopBarTab(id: 'shell-1', label: 'zsh', closable: true),
+  TopBarTab(id: 'properties', label: '{ }'),
+];
+
+const _shellTabs = [TopBarTab(id: 'shell-1', label: 'zsh', closable: true)];
+
+const _views = [
+  TopBarTab(id: 'chat', label: 'Chat'),
+  TopBarTab(id: 'details', label: 'Details'),
+  TopBarTab(id: 'properties', label: '{ }'),
+];
+
+/// The inspector's tabs with `{ }` keeping its slot but not on offer.
+const _spaced = [
+  TopBarTab(id: 'details', label: 'Details'),
+  TopBarTab(id: 'properties', label: '{ }', placeholder: true),
 ];
 
 final class _Calls {
@@ -31,7 +44,8 @@ final class _Calls {
 Component _split(
   _Calls calls, {
   bool collapsed = false,
-  List<TopBarTab> tabs = _tabs,
+  List<TopBarTab> inspectorTabs = _inspectorTabs,
+  List<TopBarTab> shellTabs = _shellTabs,
   TopBarGeometry geometry = _geometry,
 }) => chromed(
   TopBar(
@@ -40,7 +54,8 @@ Component _split(
       geometry: geometry,
       collapsed: collapsed,
       onToggle: () => calls.toggles++,
-      tabs: tabs,
+      inspectorTabs: inspectorTabs,
+      shellTabs: shellTabs,
       activeId: 'details',
       onSelect: calls.selected.add,
       onClose: calls.closed.add,
@@ -49,11 +64,11 @@ Component _split(
   ),
 );
 
-Component _views(_Calls calls) => chromed(
+Component _viewsBar(_Calls calls, {List<TopBarTab> views = _views}) => chromed(
   TopBar(
     onConfig: () => calls.configs++,
     content: ViewsContent(
-      labels: const ['Chat', '{ }', 'Details'],
+      views: views,
       activeIndex: 0,
       onSelect: calls.views.add,
       onCycle: calls.cycles.add,
@@ -122,20 +137,53 @@ void main() {
     );
 
     test(
-      'drops the Tab hint before the gear gap',
+      'clips the shell tabs before the gear gap',
       () => _golden(
         'top_bar_m_crowded',
         referenceM,
         _split(
           _Calls(),
-          tabs: [
-            ..._tabs,
-            for (var index = 2; index < 6; index++)
+          shellTabs: [
+            ..._shellTabs,
+            for (var index = 2; index < 7; index++)
               TopBarTab(id: 'shell-$index', label: 'zsh', closable: true),
           ],
         ),
       ),
     );
+
+    test(
+      'keeps the shell tabs put while { } is not on offer',
+      () => _golden(
+        'top_bar_m_spacer',
+        referenceM,
+        _split(_Calls(), inspectorTabs: _spaced),
+      ),
+    );
+
+    test('a placeholder tab answers no click', () async {
+      await testNocterm('spacer click', size: referenceM, (tester) async {
+        final calls = _Calls();
+        await tester.pumpComponent(_split(calls, inspectorTabs: _spaced));
+        final text = screenText(tester);
+        expect(text, isNot(contains('{ }')));
+
+        await tester.tap(text.indexOf('zsh') - tabGroupGap - 2, 0);
+        expect(calls.selected, isEmpty);
+      });
+    });
+
+    test('leads the tabs with the Tab hint over the workspace', () async {
+      await testNocterm('hint leads', size: referenceM, (tester) async {
+        await tester.pumpComponent(_split(_Calls()));
+        final text = screenText(tester);
+        expect(text.indexOf(TopBar.tabHint), _geometry.workspaceLeft);
+        expect(
+          text.indexOf('Details'),
+          _geometry.workspaceLeft + TopBar.tabHintWidth + hintGap + pillPadding,
+        );
+      });
+    });
 
     test('answers clicks on every part', () async {
       await testNocterm('top bar clicks', size: referenceM, (tester) async {
@@ -181,16 +229,44 @@ void main() {
   group('TopBar at S', () {
     test(
       'shows view chips after the brand',
-      () => _golden('top_bar_s', referenceS, _views(_Calls())),
+      () => _golden('top_bar_s', referenceS, _viewsBar(_Calls())),
     );
 
     test('selects a view from its chip', () async {
       await testNocterm('view chip click', (tester) async {
         final calls = _Calls();
-        await tester.pumpComponent(_views(calls));
+        await tester.pumpComponent(_viewsBar(calls));
 
-        await tester.tap(screenText(tester).indexOf('Details'), 0);
+        await tester.tap(screenText(tester).indexOf('{ }'), 0);
         expect(calls.views, [2]);
+      });
+    });
+
+    test('a placeholder view keeps its cells and answers no click', () async {
+      await testNocterm('view spacer', (tester) async {
+        final calls = _Calls();
+        await tester.pumpComponent(
+          _viewsBar(
+            calls,
+            views: const [
+              TopBarTab(id: 'chat', label: 'Chat'),
+              TopBarTab(id: 'details', label: 'Details', placeholder: true),
+              TopBarTab(id: 'properties', label: '{ }'),
+            ],
+          ),
+        );
+        final text = screenText(tester);
+        expect(text, isNot(contains('Details')));
+        expect(
+          text.indexOf('{ }') - text.indexOf('Chat'),
+          Chip.widthOf('Chat', closable: false) +
+              chipGap +
+              Chip.widthOf('Details', closable: false) +
+              chipGap,
+        );
+
+        await tester.tap(text.indexOf('Chat') + 8, 0);
+        expect(calls.views, isEmpty);
       });
     });
   });
@@ -198,13 +274,13 @@ void main() {
   group('TopBar at XS', () {
     test(
       'shows the view pill with the Tab hint',
-      () => _golden('top_bar_xs', referenceXs, _views(_Calls())),
+      () => _golden('top_bar_xs', referenceXs, _viewsBar(_Calls())),
     );
 
     test('cycles views from the pill arrows', () async {
       await testNocterm('pill arrows', size: referenceXs, (tester) async {
         final calls = _Calls();
-        await tester.pumpComponent(_views(calls));
+        await tester.pumpComponent(_viewsBar(calls));
         final text = screenText(tester);
 
         await tester.tap(text.indexOf('‹'), 0);
@@ -215,7 +291,7 @@ void main() {
 
     test(
       'drops the Tab hint when the pill leaves no room',
-      () => _golden('top_bar_tiny', referenceTiny, _views(_Calls())),
+      () => _golden('top_bar_tiny', referenceTiny, _viewsBar(_Calls())),
     );
   });
 

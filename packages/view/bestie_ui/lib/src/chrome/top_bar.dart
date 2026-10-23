@@ -43,11 +43,16 @@ final class TopBarTab {
     required this.id,
     required this.label,
     this.closable = false,
+    this.placeholder = false,
   });
 
   final String id;
   final String label;
   final bool closable;
+
+  /// Whether the tab keeps its cells but is not on offer: nothing drawn,
+  /// nothing to click, so the chips after it never move.
+  final bool placeholder;
 }
 
 /// What the top bar shows after the brand.
@@ -60,13 +65,13 @@ sealed class TopBarContent {
 @model
 final class ViewsContent extends TopBarContent {
   const ViewsContent({
-    required this.labels,
+    required this.views,
     required this.activeIndex,
     required this.onSelect,
     required this.onCycle,
   });
 
-  final List<String> labels;
+  final List<TopBarTab> views;
   final int activeIndex;
   final void Function(int index) onSelect;
 
@@ -74,16 +79,17 @@ final class ViewsContent extends TopBarContent {
   final void Function(int delta) onCycle;
 }
 
-/// The split: the collapse toggle at the chat content's right edge, the
-/// workspace's tabs over the workspace. Collapsed, the toggle tucks in beside
-/// the gear.
+/// The split: the collapse toggle at the chat content's right edge, then the
+/// Tab hint, the inspector's tabs and the shell tabs over the workspace.
+/// Collapsed, the toggle tucks in beside the gear.
 @model
 final class SplitContent extends TopBarContent {
   const SplitContent({
     required this.geometry,
     required this.collapsed,
     required this.onToggle,
-    required this.tabs,
+    required this.inspectorTabs,
+    required this.shellTabs,
     required this.activeId,
     required this.onSelect,
     required this.onClose,
@@ -93,7 +99,12 @@ final class SplitContent extends TopBarContent {
   final TopBarGeometry geometry;
   final bool collapsed;
   final VoidCallback onToggle;
-  final List<TopBarTab> tabs;
+
+  /// The pinned tabs, every one keeping its slot.
+  final List<TopBarTab> inspectorTabs;
+
+  /// One per open shell, closable.
+  final List<TopBarTab> shellTabs;
   final String? activeId;
   final void Function(String id) onSelect;
   final void Function(String id) onClose;
@@ -197,13 +208,12 @@ class TopBar extends StatelessComponent {
     final room = width - gearInset - gearGap;
     final toggleEnd = split.collapsed ? room : geometry.contentRight;
     final toggleLeft = toggleEnd - toggleWidth;
-    final chipsLeft = math.max(
+    final hintLeft = math.max(
       geometry.workspaceLeft,
       geometry.contentRight + toggleGap,
     );
-    final chipsWidth = _tabsWidth(split.tabs);
-    final chipsEnd = chipsLeft + chipsWidth;
-    final showsTab = chipsEnd + hintGap + tabHintWidth <= room;
+    final chipsLeft = hintLeft + tabHintWidth + hintGap;
+    final chipsWidth = _tabsWidth(split);
     return [
       Positioned(
         left: geometry.contentLeft.toDouble(),
@@ -220,18 +230,13 @@ class TopBar extends StatelessComponent {
         ),
       ),
       if (!split.collapsed) ...[
+        Positioned(left: hintLeft.toDouble(), top: 0, child: _tabHint(theme)),
         Positioned(
           left: chipsLeft.toDouble(),
           top: 0,
           width: math.max(0, math.min(chipsWidth, room - chipsLeft)).toDouble(),
           child: ClipRect(child: _tabs(split)),
         ),
-        if (showsTab)
-          Positioned(
-            left: (chipsEnd + hintGap).toDouble(),
-            top: 0,
-            child: _tabHint(theme),
-          ),
       ],
       Positioned(
         right: (gearInset - 1).toDouble(),
@@ -247,8 +252,8 @@ class TopBar extends StatelessComponent {
     final sidePadding = widthClass.sidePadding;
     final pill = widthClass == WidthClass.xs;
     final chipsWidth = pill
-        ? _pillWidth(views.labels[views.activeIndex])
-        : _labelsWidth(views.labels);
+        ? _pillWidth(views.views[views.activeIndex].label)
+        : _labelsWidth(views.views);
     final room = width - gearInset - gearGap;
     final layout = DropOrder(
       parts: [
@@ -289,20 +294,23 @@ class TopBar extends StatelessComponent {
     ];
   }
 
-  static int _labelsWidth(List<String> labels) =>
-      labels.fold(
+  static int _labelsWidth(List<TopBarTab> views) =>
+      views.fold(
         0,
-        (sum, label) => sum + Chip.widthOf(label, closable: false),
+        (sum, view) => sum + Chip.widthOf(view.label, closable: false),
       ) +
-      chipGap * (labels.length - 1);
+      chipGap * (views.length - 1);
 
-  static int _tabsWidth(List<TopBarTab> tabs) =>
-      tabs.fold(
+  /// The inspector's tabs, the group gap, then every shell tab and the `+`.
+  static int _tabsWidth(SplitContent split) =>
+      _labelsWidth(split.inspectorTabs) +
+      tabGroupGap +
+      split.shellTabs.fold<int>(
         0,
         (sum, tab) => sum + Chip.widthOf(tab.label, closable: tab.closable),
       ) +
       Chip.widthOf(newTab, closable: false) +
-      chipGap * tabs.length;
+      chipGap * split.shellTabs.length;
 
   static int _pillWidth(String label) =>
       UnicodeWidth.stringWidth(_pillText(label));
@@ -383,7 +391,7 @@ class TopBar extends StatelessComponent {
         ),
         _arrow(theme, '‹', () => views.onCycle(-1)),
         Text(
-          ' ${views.labels[views.activeIndex]} ',
+          ' ${views.views[views.activeIndex].label} ',
           style: TextStyle(
             color: theme.text,
             backgroundColor: theme.surfaceChip,
@@ -413,29 +421,39 @@ class TopBar extends StatelessComponent {
 
   Component _viewChips(ViewsContent views) => Row(
     children: [
-      for (var index = 0; index < views.labels.length; index++) ...[
+      for (final (index, view) in views.views.indexed) ...[
         if (index > 0) Text(' ' * chipGap),
-        Chip(
-          label: views.labels[index],
-          active: index == views.activeIndex,
-          onTap: () => views.onSelect(index),
-        ),
+        if (view.placeholder)
+          Chip.spacer(view.label)
+        else
+          Chip(
+            label: view.label,
+            active: index == views.activeIndex,
+            onTap: () => views.onSelect(index),
+          ),
       ],
     ],
   );
 
   Component _tabs(SplitContent split) => Row(
     children: [
-      for (final tab in split.tabs) ...[
-        Chip(
-          label: tab.label,
-          active: tab.id == split.activeId,
-          onTap: () => split.onSelect(tab.id),
-          onClose: tab.closable ? () => split.onClose(tab.id) : null,
-        ),
+      for (final (index, tab) in split.inspectorTabs.indexed) ...[
+        if (index > 0) Text(' ' * chipGap),
+        if (tab.placeholder) Chip.spacer(tab.label) else _tab(split, tab),
+      ],
+      Text(' ' * tabGroupGap),
+      for (final tab in split.shellTabs) ...[
+        _tab(split, tab),
         Text(' ' * chipGap),
       ],
       Chip(label: newTab, active: false, onTap: split.onNew),
     ],
+  );
+
+  Component _tab(SplitContent split, TopBarTab tab) => Chip(
+    label: tab.label,
+    active: tab.id == split.activeId,
+    onTap: () => split.onSelect(tab.id),
+    onClose: tab.closable ? () => split.onClose(tab.id) : null,
   );
 }

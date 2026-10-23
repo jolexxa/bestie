@@ -1,11 +1,10 @@
-import 'package:agentic_terminal/agentic_terminal.dart'
-    show MouseButton, parseHostInput;
 import 'package:bestie_chat_view/src/workspace/shell_pane.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_cubit.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_state.dart';
+import 'package:bestie_ui/bestie_ui.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:intentions/intentions.dart';
-import 'package:nocterm/nocterm.dart' hide MouseButton;
+import 'package:nocterm/nocterm.dart';
 
 export 'package:bestie_chat_view/src/workspace/state/shell_workspace_data.dart'
     show detailsTabId, propertiesTabId;
@@ -27,14 +26,15 @@ final class WorkspacePinnedTab {
   final Component child;
 }
 
-/// The workspace's content: the active shell pane, or the active pinned tab.
-/// Its tabs live in the page's top bar.
+/// The workspace's content: the active shell pane, or the active pinned tab,
+/// dimmed while the chat has the keys. Its tabs live in the page's top bar.
 @view
 class ShellWorkspace extends StatelessComponent {
   const ShellWorkspace({
     required this.cubit,
     required this.pinnedTabs,
     required this.active,
+    this.onTerminalHoverChanged,
     super.key,
   });
 
@@ -49,19 +49,32 @@ class ShellWorkspace extends StatelessComponent {
   /// shell tab only captures input while this is `true`.
   final bool active;
 
+  /// Reports the mouse entering or leaving the shown shell's box, so the
+  /// page can tell a press on the terminal from one on the workspace.
+  final void Function({required bool hovered})? onTerminalHoverChanged;
+
   @override
   Component build(BuildContext context) =>
       BlocProvider<ShellWorkspaceCubit>.value(
         value: cubit,
-        child: _ShellWorkspaceView(pinnedTabs: pinnedTabs, active: active),
+        child: _ShellWorkspaceView(
+          pinnedTabs: pinnedTabs,
+          active: active,
+          onTerminalHoverChanged: onTerminalHoverChanged,
+        ),
       );
 }
 
 class _ShellWorkspaceView extends StatefulComponent {
-  const _ShellWorkspaceView({required this.pinnedTabs, required this.active});
+  const _ShellWorkspaceView({
+    required this.pinnedTabs,
+    required this.active,
+    required this.onTerminalHoverChanged,
+  });
 
   final List<WorkspacePinnedTab> pinnedTabs;
   final bool active;
+  final void Function({required bool hovered})? onTerminalHoverChanged;
 
   @override
   State<_ShellWorkspaceView> createState() => _ShellWorkspaceViewState();
@@ -72,19 +85,6 @@ class _ShellWorkspaceViewState extends State<_ShellWorkspaceView> {
     context,
     listen: false,
   );
-
-  /// Whether the mouse is over the active pane's box right now, reported
-  /// upward by the pane.
-  bool _paneHovered = false;
-
-  /// Routes raw left presses to the cubit with the hit test pre-computed.
-  bool _onRawInput(List<int> bytes) {
-    for (final event in parseHostInput(bytes).mouseEvents) {
-      if (event.button != MouseButton.left || !event.press) continue;
-      _cubit.clickedAt(overActivePane: _paneHovered);
-    }
-    return false;
-  }
 
   /// Less the frame the pane draws around the grid.
   static const int _frame = 2;
@@ -103,7 +103,7 @@ class _ShellWorkspaceViewState extends State<_ShellWorkspaceView> {
         key: ValueKey(session.id),
         surface: session,
         focused: state.terminalFocused && component.active,
-        onHoverChanged: ({required hovered}) => _paneHovered = hovered,
+        onHoverChanged: component.onTerminalHoverChanged,
       );
     }
     return _pinnedContent(state.activeId);
@@ -121,10 +121,12 @@ class _ShellWorkspaceViewState extends State<_ShellWorkspaceView> {
 
   @override
   Component build(BuildContext context) {
+    final theme = AppTheme.of(context);
     return BlocBuilder<ShellWorkspaceCubit, ShellWorkspaceState>(
       bloc: _cubit,
-      builder: (context, state) => InputListener(
-        onInput: _onRawInput,
+      builder: (context, state) => PaneDim(
+        dimmed: state.split && !state.workspaceLit,
+        color: theme.workspaceDim,
         child: LayoutBuilder(
           builder: (context, constraints) {
             _reportPaneSize(state, constraints);

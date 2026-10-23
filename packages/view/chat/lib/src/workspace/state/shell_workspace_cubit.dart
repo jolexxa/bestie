@@ -30,16 +30,17 @@ final class ShellWorkspaceLogic extends LogicBlock<ShellWorkspaceState> {
     );
     set(shell);
     set(app);
-    set(DetailsActiveState());
-    set(ShellFocusedState());
-    set(ShellUnfocusedState());
+    set(ChatFocusedState());
+    set(WorkspaceFocusedState());
+    set(TerminalOverChatState());
+    set(TerminalOverWorkspaceState());
   }
 
   StreamSubscription<List<ShellSessionSummary>>? _rosterSub;
   StreamSubscription<void>? _toggleSub;
 
   @override
-  Transition getInitialState() => to<DetailsActiveState>();
+  Transition getInitialState() => to<ChatFocusedState>();
 
   @override
   void onStart() {
@@ -109,8 +110,12 @@ class ShellWorkspaceCubit extends LogicBloc<ShellWorkspaceState> {
   /// Closes the tab registered under [id], tearing down its shell.
   void closeTab(ShellSessionId id) => input(CloseTab(id));
 
-  /// Routes a raw left press: over the active pane takes the keyboard,
-  /// anywhere else releases it.
-  void clickedAt({required bool overActivePane}) =>
-      input(ClickedAt(overActivePane: overActivePane));
+  /// Routes a raw left press to the pane it landed in.
+  void clickedAt(ClickRegion region) => input(ClickedAt(region));
+
+  /// Steps into the workspace from the chat.
+  void enterWorkspace() => input(const EnterWorkspace());
+
+  /// Hands the keys back to the chat.
+  void focusChat() => input(const FocusChat());
 }

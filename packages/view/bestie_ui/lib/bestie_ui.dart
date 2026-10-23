@@ -52,6 +52,7 @@ export 'src/layout/full_screen_modal.dart';
 export 'src/layout/guttered.dart';
 export 'src/layout/layout_tokens.dart';
 export 'src/layout/overlay_card.dart';
+export 'src/layout/pane_dim.dart';
 export 'src/layout/pane_resize_handle.dart';
 export 'src/layout/reference_sizes.dart';
 export 'src/layout/screen_rows.dart';

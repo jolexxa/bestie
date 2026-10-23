@@ -102,6 +102,29 @@ void main() {
       }, size: const Size(12, 6));
     });
 
+    test(
+      'grounds the screen in the sunken surface with the theme ink',
+      () async {
+        await testNocterm('colors', (tester) async {
+          final screen = _screenWith('hi');
+          await tester.pumpComponent(
+            _themed(
+              SizedBox(
+                width: 12,
+                height: 6,
+                child: TerminalView(screen: screen),
+              ),
+            ),
+          );
+          final cell = tester.terminalState.getCellAt(0, 0)!.style;
+          expect(cell.color, appThemeDefault.text);
+          expect(cell.backgroundColor, appThemeDefault.surfaceSunken);
+          final blank = tester.terminalState.getCellAt(5, 3)!.style;
+          expect(blank.backgroundColor, appThemeDefault.surfaceSunken);
+        }, size: const Size(12, 6));
+      },
+    );
+
     test('reports the laid-out size when it differs from the screen', () async {
       await testNocterm('resize', (tester) async {
         final screen = _screenWith('hi', rows: 2, cols: 4);

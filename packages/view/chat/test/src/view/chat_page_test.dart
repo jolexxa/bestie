@@ -1,12 +1,17 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:agent_repository/agent_repository.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
     show AgentRuntime;
+import 'package:agentic_terminal/agentic_terminal.dart'
+    hide Color, MouseButton, MouseEvent;
 import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
 import 'package:bestie_chat_view/src/state/chat_cubit.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
+import 'package:bestie_chat_view/src/state/inspector/inspector_logic.dart';
+import 'package:bestie_chat_view/src/state/models/write_access_choice.dart';
 import 'package:bestie_chat_view/src/view/chat_page.dart';
 import 'package:bestie_chat_view/src/view/components/timeline_row.dart';
 import 'package:bestie_chat_view/src/view/details/summary_card.dart';
@@ -27,8 +32,10 @@ import 'package:provider_repository/provider_repository.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:shell_repository/shell_repository.dart';
+import 'package:terminal_screen/terminal_screen.dart' as ts;
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
+import 'package:vt_parser/vt_parser.dart';
 
 class _MockChatUseCase extends Mock implements ChatUseCase {}
 
@@ -45,6 +52,10 @@ class _MockAppUseCase extends Mock implements AppUseCase {}
 class _MockMascotUseCase extends Mock implements MascotUseCase {}
 
 class _MockOSPlatformRepository extends Mock implements OSPlatformRepository {}
+
+class _MockTerminalHost extends Mock implements TerminalHost {}
+
+class _MockAgentTerminal extends Mock implements AgentTerminal {}
 
 const _split = Size(140, 40);
 const _tiny = Size(40, 12);
@@ -67,6 +78,49 @@ const _subagents = [
 ];
 
 BehaviorSubject<T> _seeded<T>(T value) => BehaviorSubject<T>.seeded(value);
+
+const _shellRequest = ShellSessionRequest(
+  executable: '/opt/bestie/bin/brush',
+  environment: {'SHELL': '/opt/bestie/bin/brush'},
+  launchMode: ShellLaunchMode.interactive,
+  rows: 24,
+  cols: 80,
+  scrollbackBytes: 10000 * 4096,
+  forwardHostResize: false,
+);
+
+const _writeAccess = WriteAccessRequest(
+  id: 'write-access-1',
+  path: '/home/cow/.pub-cache',
+  shownPath: '~/.pub-cache',
+  reason: 'dart pub get needs to fill the package cache',
+  agentId: 'primary',
+);
+
+/// A terminal showing one line, quiet otherwise.
+_MockAgentTerminal _liveTerminal() {
+  final terminal = _MockAgentTerminal();
+  final screen = ts.Screen(rows: 4, cols: 8, scrollbackBytes: 0);
+  VtParser(sink: screen).advance(utf8.encode('hi'));
+  screen.snapshot();
+  when(() => terminal.screen).thenReturn(screen);
+  when(() => terminal.screenChanges).thenAnswer((_) => const Stream.empty());
+  when(() => terminal.exit).thenAnswer((_) => Completer<ProcessExit>().future);
+  when(terminal.close).thenAnswer((_) async {});
+  when(() => terminal.writeBytes(any())).thenReturn(null);
+  when(
+    () => terminal.resize(
+      rows: any(named: 'rows'),
+      cols: any(named: 'cols'),
+    ),
+  ).thenAnswer((invocation) {
+    screen.resize(
+      rows: invocation.namedArguments[#rows] as int,
+      cols: invocation.namedArguments[#cols] as int,
+    );
+  });
+  return terminal;
+}
 
 Future<void> _settle() => Future<void>.delayed(Duration.zero);
 
@@ -243,6 +297,7 @@ class _Page {
     bool canRewind = false,
     bool turnActive = false,
     FollowUpQueueState followUps = FollowUpQueueState.empty,
+    WriteAccessRequest? writeAccess,
   }) {
     final conversation = turnActive
         ? TurnInProgress(
@@ -259,7 +314,7 @@ class _Page {
     ).thenAnswer((_) => _seeded(const SandboxReady()));
     when(
       () => sandbox.pendingWriteAccess,
-    ).thenAnswer((_) => _seeded<WriteAccessRequest?>(null));
+    ).thenAnswer((_) => _seeded<WriteAccessRequest?>(writeAccess));
     when(() => chat.conversationState).thenReturn(conversation);
     when(() => chat.conversationStateOf(any())).thenReturn(conversation);
     when(() => chat.viewedSessionId).thenReturn(primaryAgentSessionId);
@@ -299,11 +354,50 @@ class _Page {
     ).thenAnswer(
       (_) => _seeded(const <AgentSessionId, List<JobRunningInBackground>>{}),
     );
-    when(() => shell.userShells).thenReturn(const []);
+    when(() => shell.userShells).thenAnswer((_) => _shellSummaries);
     when(() => shell.userShellsStream).thenAnswer((_) => roster.stream);
+    when(() => shell.sessionFor(any())).thenAnswer((invocation) {
+      final id = invocation.positionalArguments.first as ShellSessionId;
+      return shells.where((session) => session.id == id).firstOrNull;
+    });
+    when(
+      () => shell.openUserShell(
+        rows: any(named: 'rows'),
+        cols: any(named: 'cols'),
+      ),
+    ).thenAnswer((_) {
+      final session = InteractiveShell(
+        id: 'shell:${shells.length + 1}',
+        host: host,
+        request: _shellRequest,
+      );
+      shells.add(session);
+      roster.add(_shellSummaries);
+      return session;
+    });
+    when(() => shell.close(any())).thenAnswer((invocation) async {
+      final id = invocation.positionalArguments.first as ShellSessionId;
+      final session = shells.firstWhere((session) => session.id == id);
+      shells.remove(session);
+      await session.dispose();
+      roster.add(_shellSummaries);
+    });
+    when(
+      () => host.spawn(
+        executable: _shellRequest.executable,
+        arguments: _shellRequest.arguments,
+        environment: _shellRequest.environment,
+        launchMode: _shellRequest.launchMode,
+        rows: _shellRequest.rows,
+        cols: _shellRequest.cols,
+        scrollbackBytes: _shellRequest.scrollbackBytes,
+        forwardHostResize: _shellRequest.forwardHostResize,
+      ),
+    ).thenAnswer((_) async => TerminalSpawnSucceeded(terminal));
     when(() => app.workspaceToggles).thenAnswer((_) => workspaceToggles.stream);
     when(() => app.uiState).thenReturn(const UiState());
     when(() => mascot.mascot).thenReturn(Mascot.cow);
+    when(() => platform.copyToClipboard(any())).thenAnswer((_) async {});
     when(() => mascot.mascotChanges).thenAnswer((_) => const Stream.empty());
     cubit = ChatCubit(
       logic: ChatLogic(
@@ -324,7 +418,23 @@ class _Page {
   final workspaceToggles = StreamController<void>.broadcast();
   final mascot = _MockMascotUseCase();
   final roster = StreamController<List<ShellSessionSummary>>.broadcast();
+  final platform = _MockOSPlatformRepository();
+  final host = _MockTerminalHost();
+  final _MockAgentTerminal terminal = _liveTerminal();
+
+  /// The user shells open right now, in the order they were opened.
+  final shells = <ShellSession>[];
   final banners = BannerNotifier();
+
+  List<ShellSessionSummary> get _shellSummaries => [
+    for (final session in shells)
+      ShellSessionSummary(
+        id: session.id,
+        title: session.title,
+        status: ShellSessionStatus.running,
+        kind: ShellSessionKind.interactive,
+      ),
+  ];
   late final ChatCubit cubit;
   int configToggles = 0;
 
@@ -344,9 +454,7 @@ class _Page {
           RepositoryProvider<AppUseCase>.value(value: app),
           RepositoryProvider<ToolsUseCase>.value(value: tools),
           RepositoryProvider<MascotUseCase>.value(value: mascot),
-          RepositoryProvider<OSPlatformRepository>.value(
-            value: _MockOSPlatformRepository(),
-          ),
+          RepositoryProvider<OSPlatformRepository>.value(value: platform),
           Provider<BannerNotifier>(value: banners),
           Provider<RouterContext>(
             value: RouterContext(
@@ -362,12 +470,19 @@ class _Page {
           data: appThemeDefault,
           child: TuiTheme(
             data: appThemeDefault.tui,
-            child: SizeClassProvider(
-              child: Column(
-                children: [
-                  Expanded(child: ChatPage(split: split)),
-                  SizedBox(height: statusRows.toDouble()),
-                ],
+            child: MarkdownScope(
+              data: MarkdownStyles(
+                markdown: appThemeDefault.markdown,
+                highlight: appThemeDefault.syntax,
+                math: MathTheme.none,
+              ),
+              child: SizeClassProvider(
+                child: Column(
+                  children: [
+                    Expanded(child: ChatPage(split: split)),
+                    SizedBox(height: statusRows.toDouble()),
+                  ],
+                ),
               ),
             ),
           ),
@@ -399,6 +514,47 @@ Future<void> _key(
   await _settle();
   await tester.pump();
 }
+
+/// A raw left press at the 0-based cell, with the mouse hovering there.
+Future<void> _press(NoctermTester tester, int x, int y) async {
+  await tester.hover(x, y);
+  await tester.sendRawBytes(utf8.encode('\x1B[<0;${x + 1};${y + 1}M'));
+  await _settle();
+  await tester.pump();
+}
+
+/// Where [text] first shows in the chat pane, left of the split handle.
+Offset _inChat(NoctermTester tester, String text) {
+  final rows = screenText(tester).split('\n');
+  for (final (row, line) in rows.indexed) {
+    final handle = line.indexOf('│');
+    final chat = handle < 0 ? line : line.substring(0, handle);
+    final column = chat.indexOf(text);
+    if (column >= 0) return Offset(column.toDouble(), row.toDouble());
+  }
+  throw StateError('$text is not in the chat');
+}
+
+/// The first cell of the first exchange's prompt, in the chat pane.
+Cell _chatCell(NoctermTester tester) {
+  final at = _inChat(tester, 'hi there');
+  return tester.terminalState.getCellAt(at.dx.toInt(), at.dy.toInt())!;
+}
+
+/// The split seam on the row [_chatCell] sits on: the chat's last column,
+/// which dims with it.
+Cell _seamCell(NoctermTester tester) {
+  final row = _inChat(tester, 'hi there').dy.toInt();
+  final column =
+      SplitPane.leftWidth(total: _split.width.toInt(), fraction: null) - 1;
+  return tester.terminalState.getCellAt(column, row)!;
+}
+
+final Color _chatInk = appThemeDefault.text;
+final Color _chatDimmedInk = Color.alphaBlend(
+  appThemeDefault.chatDim,
+  appThemeDefault.text,
+);
 
 void main() {
   late _Page page;
@@ -446,9 +602,9 @@ void main() {
       });
     });
 
-    test('Tab and Shift+Tab step along the workspace tabs', () async {
+    test('Tab enters the workspace and dims the chat; Tab again steps the '
+        'tabs', () async {
       await testNocterm('tab cycle', size: _split, (tester) async {
-        when(() => page.shell.sessionFor(any())).thenReturn(null);
         await tester.pumpComponent(page.mounted(split: true));
         await _settle();
         await tester.pump();
@@ -469,6 +625,20 @@ void main() {
             tester.terminalState.getCellAt(column, 0)!.style.backgroundColor;
         expect(fill(details), appThemeDefault.accent.solid);
         expect(fill(zsh), appThemeDefault.surfaceChip);
+        expect(_chatCell(tester).style.color, _chatInk);
+        expect(_seamCell(tester).char, railGlyph);
+        expect(_seamCell(tester).style.color, appThemeDefault.scrollbarTrack);
+
+        await _key(tester, LogicalKey.tab);
+        expect(fill(details), appThemeDefault.accent.solid);
+        expect(_chatCell(tester).style.color, _chatDimmedInk);
+        expect(
+          _seamCell(tester).style.color,
+          Color.alphaBlend(
+            appThemeDefault.chatDim,
+            appThemeDefault.scrollbarTrack,
+          ),
+        );
 
         await _key(tester, LogicalKey.tab);
         expect(fill(zsh), appThemeDefault.accent.solid);
@@ -476,6 +646,182 @@ void main() {
 
         await _key(tester, LogicalKey.tab, shift: true);
         expect(fill(details), appThemeDefault.accent.solid);
+
+        // Shift+Tab from the chat enters the workspace just the same.
+        await _key(tester, LogicalKey.escape);
+        expect(_chatCell(tester).style.color, _chatInk);
+        await _key(tester, LogicalKey.tab, shift: true);
+        expect(_chatCell(tester).style.color, _chatDimmedInk);
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('Esc hands the keys back without closing the workspace', () async {
+      await testNocterm('esc keeps split', size: _split, (tester) async {
+        await tester.pumpComponent(page.mounted(split: true));
+        await _settle();
+        await tester.pump();
+        await _key(tester, LogicalKey.tab);
+        expect(_chatCell(tester).style.color, _chatDimmedInk);
+
+        await _key(tester, LogicalKey.escape);
+        expect(_chatCell(tester).style.color, _chatInk);
+        final row = screenText(tester).split('\n')[0];
+        expect(row, contains('Details'));
+        expect(row, contains(TopBar.panesOpen));
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('typing goes nowhere while the workspace has the keys', () async {
+      await testNocterm('typing parked', size: _split, (tester) async {
+        await tester.pumpComponent(page.mounted(split: true));
+        await _settle();
+        await tester.pump();
+        await _key(tester, LogicalKey.tab);
+        await tester.paste('lost');
+        await _settle();
+        await tester.pump();
+        expect(screenText(tester), isNot(contains('lost')));
+
+        await _key(tester, LogicalKey.escape);
+        await tester.paste('kept');
+        await _settle();
+        await tester.pump();
+        expect(screenText(tester), contains('kept'));
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('Esc climbs out of a drilled step before leaving', () async {
+      await page.dispose();
+      page = _Page(timeline: _stubbedTurn);
+      await testNocterm('esc climbs', size: _split, (tester) async {
+        await tester.pumpComponent(page.mounted(split: true));
+        await _settle();
+        await tester.pump();
+        InspectorState inspector() => page.cubit.state.inspector;
+        expect(inspector(), isA<TurnViewState>());
+
+        await _key(tester, LogicalKey.tab);
+        await _key(tester, LogicalKey.arrowUp);
+        await _key(tester, LogicalKey.arrowDown);
+        await _key(tester, LogicalKey.enter);
+        expect(inspector(), isA<TurnViewState>());
+        await _key(tester, LogicalKey.arrowUp);
+        await _key(tester, LogicalKey.enter);
+        expect(inspector(), isA<DrilledBodyState>());
+        expect(_chatCell(tester).style.color, _chatDimmedInk);
+
+        await _key(tester, LogicalKey.escape);
+        expect(inspector(), isA<TurnViewState>());
+        expect(_chatCell(tester).style.color, _chatDimmedInk);
+
+        await _key(tester, LogicalKey.escape);
+        expect(_chatCell(tester).style.color, _chatInk);
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('the write-access prompt keeps Tab for its choice', () async {
+      await page.dispose();
+      page = _Page(writeAccess: _writeAccess);
+      await testNocterm('write access tab', size: _split, (tester) async {
+        await tester.pumpComponent(page.mounted(split: true));
+        await _settle();
+        await tester.pump();
+        expect(page.cubit.state.writeAccessChoice, WriteAccessChoice.deny);
+
+        await _key(tester, LogicalKey.tab);
+        expect(page.cubit.state.writeAccessChoice, WriteAccessChoice.allow);
+        expect(_chatCell(tester).style.color, _chatInk);
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('a click on the selected row closes the workspace; another reopens '
+        'it', () async {
+      await testNocterm('reclick', size: _split, (tester) async {
+        await tester.pumpComponent(page.mounted(split: true));
+        await _settle();
+        await tester.pump();
+        Future<void> tapReply() async {
+          final reply = _inChat(tester, 'Hello!');
+          await tester.tap(reply.dx.toInt(), reply.dy.toInt());
+          await _settle();
+          await tester.pump();
+        }
+
+        await tapReply();
+        expect(screenText(tester).split('\n')[0], contains(TopBar.panesClosed));
+
+        await tapReply();
+        expect(screenText(tester).split('\n')[0], contains(TopBar.panesOpen));
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('a click moves the keys between the chat and the workspace', () async {
+      await testNocterm('click panes', size: _split, (tester) async {
+        await tester.pumpComponent(page.mounted(split: true));
+        await _settle();
+        await tester.pump();
+        final workspaceLeft = splitGeometry(
+          width: _split.width.toInt(),
+          fraction: null,
+        ).workspaceLeft;
+
+        await _press(tester, 10, 20);
+        expect(_chatCell(tester).style.color, _chatInk);
+
+        await _press(tester, workspaceLeft + 10, 20);
+        expect(_chatCell(tester).style.color, _chatDimmedInk);
+
+        // The top bar is neither pane: nothing moves.
+        await _press(tester, 1, 0);
+        expect(_chatCell(tester).style.color, _chatDimmedInk);
+
+        await _press(tester, 10, 20);
+        expect(_chatCell(tester).style.color, _chatInk);
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('a click on a shell takes the keyboard; one away gives it '
+        'back', () async {
+      await testNocterm('click shell', size: _split, (tester) async {
+        await tester.pumpComponent(page.mounted(split: true));
+        await _settle();
+        await tester.pump();
+        final add = screenText(tester).split('\n')[0].indexOf('+');
+        await tester.tap(add, 0);
+        await _settle();
+        await tester.pump();
+        await _settle();
+        await tester.pump();
+        expect(page.shells, hasLength(1));
+        final workspaceLeft = splitGeometry(
+          width: _split.width.toInt(),
+          fraction: null,
+        ).workspaceLeft;
+
+        // Opening a shell hands it the keyboard outright.
+        await tester.sendRawBytes(const [0x61]);
+        verify(() => page.terminal.writeBytes(const [0x61])).called(1);
+        expect(_chatCell(tester).style.color, _chatDimmedInk);
+
+        // A press on the chat takes it back and lights the chat.
+        await _press(tester, 10, 20);
+        await tester.sendRawBytes(const [0x62]);
+        verifyNever(() => page.terminal.writeBytes(const [0x62]));
+        expect(_chatCell(tester).style.color, _chatInk);
+
+        // A press on the shell borrows the keyboard without moving the
+        // chat's focus: the chat stays lit.
+        await _press(tester, workspaceLeft + 10, 20);
+        await tester.sendRawBytes(const [0x63]);
+        verify(() => page.terminal.writeBytes(const [0x63])).called(1);
+        expect(_chatCell(tester).style.color, _chatInk);
         await tester.pumpComponent(const SizedBox());
       });
     });
@@ -530,6 +876,31 @@ void main() {
         await _key(tester, LogicalKey.escape);
         expect(screenText(tester), contains('hi there'));
         expect(screenText(tester), isNot(contains(SummaryCard.debugKey)));
+
+        // Past the last view, Tab wraps to the chat.
+        await _key(tester, LogicalKey.tab);
+        await _key(tester, LogicalKey.tab);
+        expect(screenText(tester), contains('hi there'));
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('the views bar picks a view and takes the chat back', () async {
+      await testNocterm('views bar', size: _single, (tester) async {
+        await tester.pumpComponent(page.mounted(split: false));
+        await _settle();
+        await tester.pump();
+        String topBar() => screenText(tester).split('\n')[0];
+
+        await tester.tap(topBar().indexOf('Details'), 0);
+        await _settle();
+        await tester.pump();
+        expect(screenText(tester), contains(SummaryCard.debugKey));
+
+        await tester.tap(topBar().indexOf('Chat'), 0);
+        await _settle();
+        await tester.pump();
+        expect(screenText(tester), contains('hi there'));
         await tester.pumpComponent(const SizedBox());
       });
     });
@@ -1102,8 +1473,15 @@ void main() {
         final bottom = referenceM.height.toInt() - statusBarRows - 1;
         Color? groundAt(int x, int y) =>
             tester.terminalState.getCellAt(x, y)?.style.backgroundColor;
+        // Set back while the chat has the keys.
         expect(groundAt(width - 1, bottom), appThemeDefault.surfaceInspector);
-        expect(groundAt(width - 1, 1), appThemeDefault.surfaceCard);
+        expect(
+          groundAt(width - 1, 1),
+          Color.alphaBlend(
+            appThemeDefault.workspaceDim,
+            appThemeDefault.surfaceCard,
+          ),
+        );
         final rows = screenText(tester).split('\n');
         final input = _inputRow(tester);
         expect(rows[input].length, lessThan(width ~/ 2 + 8));

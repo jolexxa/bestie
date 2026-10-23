@@ -110,10 +110,36 @@ final class CloseTab extends ShellWorkspaceInput {
   final ShellSessionId id;
 }
 
-/// A raw left press landed either over the active pane or elsewhere.
+/// Where a raw left press landed, as the page attributes it from what the
+/// mouse was over.
+@model
+enum ClickRegion { chat, workspace, terminal, elsewhere }
+
+/// A raw left press landed in [region].
 @model
 final class ClickedAt extends ShellWorkspaceInput {
-  const ClickedAt({required this.overActivePane});
+  const ClickedAt(this.region);
 
-  final bool overActivePane;
+  final ClickRegion region;
+}
+
+/// The user stepped into the workspace from the chat: it comes on screen
+/// and takes the keys.
+@model
+final class EnterWorkspace extends ShellWorkspaceInput {
+  const EnterWorkspace();
+}
+
+/// The user handed the keys back to the chat; below the split that also
+/// takes the workspace off screen.
+@model
+final class FocusChat extends ShellWorkspaceInput {
+  const FocusChat();
+}
+
+/// The user toggled the shown shell's keyboard: a terminal that has the keys
+/// hands them back to the pane that had them, otherwise the shell takes them.
+@model
+final class ToggleTerminalInput extends ShellWorkspaceInput {
+  const ToggleTerminalInput();
 }

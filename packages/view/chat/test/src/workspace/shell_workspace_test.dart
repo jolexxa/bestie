@@ -412,90 +412,40 @@ void main() {
       }, size: const Size(40, 12));
     });
 
-    test(
-      'a click away releases input; a click on the pane captures it again',
-      () async {
-        await testNocterm('click-focus', (tester) async {
-          final shell = _Shell();
-          await tester.pumpComponent(_mounted(shell));
+    test('a mode switch away and back keeps the shell on its keys', () async {
+      await testNocterm('mode-switch-cubit', (tester) async {
+        final shell = _Shell();
+        final workspace = GlobalKey();
+        await tester.pumpComponent(
+          _providers(
+            shell,
+            _FreshWorkspace(key: workspace, cubit: shell.cubit),
+          ),
+        );
 
-          shell.cubit.openShell();
-          await settle();
-          await tester.pump();
+        shell.cubit.openShell();
+        await settle();
+        await tester.pump();
 
-          // A raw left press while the mouse is over the header — not the
-          // pane — hands the keyboard back to bestie.
-          await tester.hover(2, 0);
-          await tester.sendRawBytes(utf8.encode('\x1B[<0;3;1M'));
-          await settle();
-          await tester.pump();
-          await tester.sendRawBytes(const [0x61]);
+        _FreshWorkspaceState state() =>
+            workspace.currentState! as _FreshWorkspaceState;
 
-          final terminal = shell.opened.single.state.terminal!;
-          verifyNever(() => terminal.writeBytes(any()));
+        // Switched away, the workspace rebuilds as a fresh instance with
+        // active off and typing goes nowhere.
+        state().setActive(value: false);
+        await tester.pump();
+        await tester.sendRawBytes(const [0x61]);
 
-          // A raw left press over the pane takes it back.
-          await tester.hover(20, 6);
-          await tester.sendRawBytes(utf8.encode('\x1B[<0;21;7M'));
-          await settle();
-          await tester.pump();
-          await tester.sendRawBytes(const [0x61]);
+        final terminal = shell.opened.single.state.terminal!;
+        verifyNever(() => terminal.writeBytes(any()));
 
-          verify(() => terminal.writeBytes(const [0x61])).called(1);
-        }, size: const Size(40, 12));
-      },
-    );
-
-    test(
-      'a mode switch away and back keeps the cubit answering raw presses',
-      () async {
-        await testNocterm('mode-switch-cubit', (tester) async {
-          final shell = _Shell();
-          final workspace = GlobalKey();
-          await tester.pumpComponent(
-            _providers(
-              shell,
-              _FreshWorkspace(key: workspace, cubit: shell.cubit),
-            ),
-          );
-
-          shell.cubit.openShell();
-          await settle();
-          await tester.pump();
-
-          _FreshWorkspaceState state() =>
-              workspace.currentState! as _FreshWorkspaceState;
-
-          // Mode switch away: the workspace rebuilds as a fresh component
-          // instance with active off. The cubit must survive the rebuild —
-          // it is still the raw-input hook for every left press app-wide.
-          state().setActive(value: false);
-          await tester.pump();
-
-          // A raw left press over the header while switched away. With a
-          // torn-down cubit this threw a StateError mid-dispatch and killed
-          // the chunk before nocterm could parse it.
-          await tester.hover(2, 0);
-          await tester.sendRawBytes(utf8.encode('\x1B[<0;3;1M'));
-          await settle();
-          await tester.pump();
-
-          // Mode switch back: a press over the pane refocuses it and typing
-          // reaches the shell again.
-          state().setActive(value: true);
-          await tester.pump();
-
-          await tester.hover(20, 6);
-          await tester.sendRawBytes(utf8.encode('\x1B[<0;21;7M'));
-          await settle();
-          await tester.pump();
-          await tester.sendRawBytes(const [0x61]);
-
-          final terminal = shell.opened.single.state.terminal!;
-          verify(() => terminal.writeBytes(const [0x61])).called(1);
-        }, size: const Size(40, 12));
-      },
-    );
+        // Switched back, the shell still has the keys.
+        state().setActive(value: true);
+        await tester.pump();
+        await tester.sendRawBytes(const [0x61]);
+        verify(() => terminal.writeBytes(const [0x61])).called(1);
+      }, size: const Size(40, 12));
+    });
 
     test('opens a second tab alongside the first', () async {
       await testNocterm('two-tabs', (tester) async {

@@ -193,6 +193,7 @@ void main() {
                 onSubmitted: () {},
                 onEnterZone: () => zoneEntries++,
                 onRecallDraft: () => recalls++,
+                focused: true,
                 rows: rows,
               ),
             ),

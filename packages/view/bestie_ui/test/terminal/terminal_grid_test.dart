@@ -470,6 +470,48 @@ void main() {
       expect(buffer.getCell(1, 0).style.backgroundColor, Colors.white);
     });
 
+    test('paints its own colors into cells that set none', () {
+      const ink = Color.fromRGB(1, 2, 3);
+      const ground = Color.fromRGB(4, 5, 6);
+      final screen = _screenWith('a\x1B[31mb\x1B[7mc', rows: 1, cols: 4);
+      final buffer = paintGrid(
+        RenderTerminalGrid(
+          screen: screen,
+          showCursor: false,
+          foreground: ink,
+          background: ground,
+        ),
+        rows: 1,
+        cols: 4,
+      );
+
+      expect(buffer.getCell(0, 0).style.color, ink);
+      expect(buffer.getCell(0, 0).style.backgroundColor, ground);
+      expect(buffer.getCell(1, 0).style.color, isNot(ink));
+      expect(buffer.getCell(1, 0).style.backgroundColor, ground);
+      // Inverse swaps the grid's ground into the ink.
+      expect(buffer.getCell(2, 0).style.color, ground);
+    });
+
+    test('repaints when its colors change', () {
+      final screen = _screenWith('a', rows: 1, cols: 2);
+      final grid = RenderTerminalGrid(screen: screen, showCursor: false);
+      paintGrid(grid, rows: 1, cols: 2);
+
+      grid
+        ..foreground = const Color.fromRGB(9, 9, 9)
+        ..background = const Color.fromRGB(8, 8, 8);
+      expect(grid.foreground, const Color.fromRGB(9, 9, 9));
+      expect(grid.background, const Color.fromRGB(8, 8, 8));
+      final buffer = paintGrid(grid, rows: 1, cols: 2);
+
+      expect(buffer.getCell(0, 0).style.color, const Color.fromRGB(9, 9, 9));
+      expect(
+        buffer.getCell(1, 0).style.backgroundColor,
+        const Color.fromRGB(8, 8, 8),
+      );
+    });
+
     test('blanks the continuation half of a wide glyph', () {
       final screen = _screenWith('世', rows: 1, cols: 4);
       final buffer = paintGrid(

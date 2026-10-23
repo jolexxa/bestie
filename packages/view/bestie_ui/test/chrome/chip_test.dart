@@ -12,6 +12,16 @@ void main() {
       expect(Chip.widthOf('zsh', closable: true), 7);
     });
 
+    test('a spacer keeps the cells of the chip it stands in for', () async {
+      await testNocterm('spacer', size: referenceXs, (tester) async {
+        await tester.pumpComponent(
+          chromed(Row(children: [Chip.spacer('{ }'), const Text('|')])),
+        );
+
+        expect(screenText(tester), startsWith('     |'));
+      });
+    });
+
     test('lights up when active', () async {
       await testNocterm('active chip', size: referenceXs, (tester) async {
         await tester.pumpComponent(

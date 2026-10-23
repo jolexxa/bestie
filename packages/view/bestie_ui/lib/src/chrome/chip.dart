@@ -37,6 +37,11 @@ class Chip extends StatelessComponent {
   /// The space and the `×`.
   static const int _closeWidth = 2;
 
+  /// The cells a chip for [label] would take, left blank: a tab's slot while
+  /// the tab is not on offer.
+  static Component spacer(String label) =>
+      SizedBox(width: widthOf(label, closable: false).toDouble());
+
   @override
   Component build(BuildContext context) {
     final theme = AppTheme.of(context);

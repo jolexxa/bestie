@@ -1,5 +1,6 @@
 import 'package:bestie_ui/src/controls/app_scrollbar.dart';
 import 'package:bestie_ui/src/terminal/terminal_grid.dart';
+import 'package:bestie_ui/src/theme/app_theme.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:terminal_screen/terminal_screen.dart';
@@ -119,6 +120,7 @@ class _TerminalViewState extends State<TerminalView> {
   @override
   Component build(BuildContext context) {
     final screen = component.screen;
+    final theme = AppTheme.of(context);
     _syncScrollController(screen);
 
     return LayoutBuilder(
@@ -166,6 +168,8 @@ class _TerminalViewState extends State<TerminalView> {
                     key: component.gridKey,
                     screen: screen,
                     showCursor: component.showCursor,
+                    foreground: theme.text,
+                    background: theme.surfaceSunken,
                     onScrolled: () => _syncScrollController(screen),
                   );
                 },

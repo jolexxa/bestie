@@ -10,7 +10,8 @@ import 'package:intentions/intentions.dart';
 import 'package:logic_blocks/logic_blocks.dart';
 import 'package:shell_repository/shell_repository.dart';
 
-/// Base state for the shell workspace logic block.
+/// Who has the keys: the chat, the workspace, or a shell's terminal over
+/// one of them. The shown tab is data; the state is the focus.
 @model
 sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
   ShellWorkspaceState() {
@@ -27,6 +28,10 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
     on<CycleTab>(_onCycleTab);
     on<CycleView>(_onCycleView);
     on<CloseTab>(_onCloseTab);
+    on<ClickedAt>(_onClickedAt);
+    on<EnterWorkspace>(_onEnterWorkspace);
+    on<FocusChat>(_onFocusChat);
+    on<ToggleTerminalInput>(_onToggleTerminalInput);
   }
 
   ShellWorkspaceData get data => get<ShellWorkspaceData>();
@@ -44,6 +49,9 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
 
   /// Whether the workspace is on screen.
   bool get open => data.open;
+
+  /// Whether the screen is wide enough for the workspace beside the chat.
+  bool get split => data.split;
 
   /// The chat's share of a split screen, or null for the chat-first default.
   double? get splitFraction => data.splitFraction;
@@ -74,7 +82,7 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
     return true;
   }
 
-  /// The roster entry for the shown shell tab, or null on the details tab.
+  /// The roster entry for the shown shell tab, or null on a pinned tab.
   ShellSessionSummary? get activeShell {
     for (final summary in data.shells) {
       if (summary.id == data.activeShellId) return summary;
@@ -82,15 +90,31 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
     return null;
   }
 
-  /// The live session behind the shown shell tab, or null on the details
-  /// tab or when the session has already been closed underneath us.
+  /// The live session behind the shown shell tab, or null on a pinned tab
+  /// or when the session has already been closed underneath us.
   ShellSession? get activeSession {
     final summary = activeShell;
     return summary == null ? null : shell.sessionFor(summary.id);
   }
 
-  /// Whether the active shell pane holds the keyboard.
+  /// Whether the chat is the pane with the keys, a terminal over it or not.
+  bool get chatFocused => false;
+
+  /// Whether the workspace is the pane with the keys, a terminal over it or
+  /// not.
+  bool get workspaceFocused => false;
+
+  /// Whether the shown shell's terminal holds the keyboard.
   bool get terminalFocused => false;
+
+  /// Whether keystrokes reach the chat.
+  bool get keysInChat => chatFocused && !terminalFocused;
+
+  /// Whether keystrokes reach the workspace's own keys.
+  bool get keysInWorkspace => workspaceFocused && !terminalFocused;
+
+  /// Whether the workspace draws lit: it or a terminal in it has the keys.
+  bool get workspaceLit => workspaceFocused || terminalFocused;
 
   /// A session that vanished underneath us — closed by someone other than
   /// [CloseTab] — folds its tab away here.
@@ -100,26 +124,30 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
     final active = data.activeShellId;
     if (active != null && !input.shells.any((s) => s.id == active)) {
       data.activeShellId = null;
-      return to<DetailsActiveState>();
+      return _shownShellGone();
     }
     return toSelf();
   }
 
-  /// Selecting a shell tab also hands it the keyboard.
+  /// A terminal whose shell left the screen hands the keys to the workspace.
+  Transition _shownShellGone() =>
+      terminalFocused ? to<WorkspaceFocusedState>() : toSelf();
+
+  /// A chip click shows the tab and gives the workspace the keys.
   Transition _onSelectTab(SelectTab input) {
     final id = input.id;
-    if (id == activeId) return toSelf();
     if (data.shells.any((s) => s.id == id)) {
       data.activeShellId = id;
-      output(const StateUpdated());
-      return to<ShellFocusedState>();
+    } else if (data.pinnedIds.contains(id)) {
+      data
+        ..activeShellId = null
+        ..activePinnedId = id;
+    } else {
+      return toSelf();
     }
-    if (!data.pinnedIds.contains(id)) return toSelf();
-    data
-      ..activeShellId = null
-      ..activePinnedId = id;
+    if (!data.open) _setOpen(true);
     output(const StateUpdated());
-    return to<DetailsActiveState>();
+    return to<WorkspaceFocusedState>();
   }
 
   /// The selection's pinned tabs changed underneath us.
@@ -133,12 +161,19 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
     return toSelf();
   }
 
-  /// Bring the pinned area forward on its sticky tab, leaving any shell tab
-  /// running behind it.
+  /// A row the inspector is to show brings the pinned area forward on its
+  /// sticky tab, leaving any shell tab running behind it. The keys stay
+  /// where they are: a click moved them already, and a key press stepping
+  /// the selection from inside the workspace keeps them there.
   Transition _onPinnedAreaShown(PinnedAreaShown input) {
+    _showPinnedArea();
+    return toSelf();
+  }
+
+  void _showPinnedArea() {
     data.activeShellId = null;
+    if (data.split && !data.open) _setOpen(true);
     output(const StateUpdated());
-    return to<DetailsActiveState>();
   }
 
   Transition _onOpenShell(OpenShell input) {
@@ -151,7 +186,7 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
       ..shells = shell.userShells
       ..activeShellId = session.id;
     output(const StateUpdated());
-    return to<ShellFocusedState>();
+    return to<TerminalOverWorkspaceState>();
   }
 
   /// At split sizes, whether the workspace is open is worth remembering.
@@ -168,24 +203,27 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
     return toSelf();
   }
 
+  /// Closing takes the keys back to the chat; opening over the chat, where
+  /// the chat leaves the screen, hands them to the workspace.
   Transition _onToggleOpen(ToggleOpen input) {
     _setOpen(!data.open);
     output(const StateUpdated());
-    return toSelf();
+    if (!data.open) return to<ChatFocusedState>();
+    return data.split ? toSelf() : to<WorkspaceFocusedState>();
   }
 
   /// Each side of the breakpoint gets its default: the workspace beside the
-  /// chat at split sizes, as it was last left there; the chat alone below
-  /// them. A shell tab steps back behind the pinned area so the next split
-  /// shows it again.
+  /// chat at split sizes, as it was last left there; the chat alone, with
+  /// the keys, below them. A shell tab steps back behind the pinned area so
+  /// the next split shows it again.
   Transition _onSplitSizeChanged(SplitSizeChanged input) {
     data
       ..split = input.split
       ..open = input.split && (app.uiState.workspaceOpen ?? true);
     output(const StateUpdated());
-    if (input.split || data.activeShellId == null) return toSelf();
+    if (input.split) return toSelf();
     data.activeShellId = null;
-    return to<DetailsActiveState>();
+    return to<ChatFocusedState>();
   }
 
   Transition _onSplitDragged(SplitDragged input) {
@@ -200,24 +238,25 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
     return toSelf();
   }
 
-  /// Stepping onto a shell tab only shows it; a click is what focuses it.
+  /// Stepping along the strip shows each tab in turn; a shell tab is shown
+  /// without its terminal taking the keys.
   Transition _onCycleTab(CycleTab input) {
     final ids = tabIds;
     final next = ids[_wrapped(ids.indexOf(activeId) + input.delta, ids.length)];
-    if (next == activeId) return toSelf();
-    output(const StateUpdated());
+    if (next == activeId) return to<WorkspaceFocusedState>();
     if (data.shells.any((summary) => summary.id == next)) {
       data.activeShellId = next;
-      return to<ShellUnfocusedState>();
+    } else {
+      data
+        ..activeShellId = null
+        ..activePinnedId = next;
     }
-    data
-      ..activeShellId = null
-      ..activePinnedId = next;
-    return to<DetailsActiveState>();
+    output(const StateUpdated());
+    return to<WorkspaceFocusedState>();
   }
 
-  /// View zero is Chat, the workspace closed; the rest are the pinned tabs
-  /// with the workspace open on them.
+  /// View zero is Chat, the workspace closed and the keys in the chat; the
+  /// rest are the pinned tabs with the workspace open on them.
   Transition _onCycleView(CycleView input) {
     final views = data.pinnedIds.length + 1;
     final current = data.open ? 1 + data.pinnedIds.indexOf(activeId) : 0;
@@ -225,13 +264,13 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
     output(const StateUpdated());
     if (next == 0) {
       _setOpen(false);
-      return toSelf();
+      return to<ChatFocusedState>();
     }
     _setOpen(true);
     data
       ..activeShellId = null
       ..activePinnedId = data.pinnedIds[next - 1];
-    return to<DetailsActiveState>();
+    return to<WorkspaceFocusedState>();
   }
 
   static int _wrapped(int index, int length) => index % length;
@@ -249,42 +288,93 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
     data.shells = remaining;
     output(const StateUpdated());
     if (data.activeShellId != input.id) return toSelf();
-    if (remaining.isEmpty) {
-      data.activeShellId = null;
-      return to<DetailsActiveState>();
-    }
-    data.activeShellId = remaining[math.min(index, remaining.length - 1)].id;
-    return to<ShellFocusedState>();
+    data.activeShellId = remaining.isEmpty
+        ? null
+        : remaining[math.min(index, remaining.length - 1)].id;
+    return _shownShellGone();
   }
+
+  /// A click gives the pane it landed in the keys; one on a terminal gives
+  /// the terminal the keys without moving them between the panes.
+  Transition _onClickedAt(ClickedAt input) => switch (input.region) {
+    ClickRegion.chat => to<ChatFocusedState>(),
+    ClickRegion.workspace => to<WorkspaceFocusedState>(),
+    ClickRegion.terminal when data.activeShellId == null =>
+      to<WorkspaceFocusedState>(),
+    ClickRegion.terminal =>
+      chatFocused
+          ? to<TerminalOverChatState>()
+          : to<TerminalOverWorkspaceState>(),
+    ClickRegion.elsewhere => toSelf(),
+  };
+
+  Transition _onEnterWorkspace(EnterWorkspace input) {
+    if (!data.open) _setOpen(true);
+    output(const StateUpdated());
+    return to<WorkspaceFocusedState>();
+  }
+
+  Transition _onFocusChat(FocusChat input) {
+    if (!data.split) _setOpen(false);
+    output(const StateUpdated());
+    return to<ChatFocusedState>();
+  }
+
+  /// With a shell shown, its terminal takes the keys.
+  Transition _onToggleTerminalInput(ToggleTerminalInput input) =>
+      data.activeShellId == null ? toSelf() : to<TerminalOverWorkspaceState>();
 }
 
-/// The pinned details tab is shown; no shell holds the keyboard.
+/// The chat has the keys.
 @model
-final class DetailsActiveState extends ShellWorkspaceState {}
+final class ChatFocusedState extends ShellWorkspaceState {
+  @override
+  bool get chatFocused => true;
+}
 
-/// A shell tab is shown.
+/// The workspace has the keys: its tabs and the inspector's cursor.
 @model
-sealed class ShellActiveState extends ShellWorkspaceState {}
+final class WorkspaceFocusedState extends ShellWorkspaceState {
+  @override
+  bool get workspaceFocused => true;
+}
 
-/// The shown shell pane holds the keyboard.
+/// The shown shell's terminal has the keys, over the pane that had them.
 @model
-final class ShellFocusedState extends ShellActiveState {
-  ShellFocusedState() {
-    on<ClickedAt>(
-      (input) => input.overActivePane ? toSelf() : to<ShellUnfocusedState>(),
-    );
-  }
-
+sealed class TerminalFocusedState extends ShellWorkspaceState {
   @override
   bool get terminalFocused => true;
+
+  /// Hands the keys back to the pane that had them.
+  Transition release();
+
+  @override
+  Transition _onToggleTerminalInput(ToggleTerminalInput input) => release();
+
+  /// The shell tab steps back, so the terminal gives up the keys.
+  @override
+  Transition _onPinnedAreaShown(PinnedAreaShown input) {
+    _showPinnedArea();
+    return release();
+  }
 }
 
-/// A shell tab is shown but a click elsewhere released the keyboard.
+/// The terminal took the keys from the chat, which gets them back.
 @model
-final class ShellUnfocusedState extends ShellActiveState {
-  ShellUnfocusedState() {
-    on<ClickedAt>(
-      (input) => input.overActivePane ? to<ShellFocusedState>() : toSelf(),
-    );
-  }
+final class TerminalOverChatState extends TerminalFocusedState {
+  @override
+  bool get chatFocused => true;
+
+  @override
+  Transition release() => to<ChatFocusedState>();
+}
+
+/// The terminal took the keys from the workspace, which gets them back.
+@model
+final class TerminalOverWorkspaceState extends TerminalFocusedState {
+  @override
+  bool get workspaceFocused => true;
+
+  @override
+  Transition release() => to<WorkspaceFocusedState>();
 }

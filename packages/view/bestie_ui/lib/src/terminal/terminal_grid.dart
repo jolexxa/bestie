@@ -17,12 +17,19 @@ class TerminalGrid extends SingleChildRenderObjectComponent {
   const TerminalGrid({
     required this.screen,
     this.showCursor = true,
+    this.foreground = ui.Colors.white,
+    this.background,
     this.onScrolled,
     super.key,
   });
 
   final ts.Screen screen;
   final bool showCursor;
+
+  /// The ink and ground of a cell that sets none, so every cell carries a
+  /// concrete color.
+  final ui.Color foreground;
+  final ui.Color? background;
 
   /// Called when the grid moves the displayed viewport itself, which a
   /// selection dragged past an edge does.
@@ -33,6 +40,8 @@ class TerminalGrid extends SingleChildRenderObjectComponent {
       RenderTerminalGrid(
         screen: screen,
         showCursor: showCursor,
+        foreground: foreground,
+        background: background,
         onScrolled: onScrolled,
       )..registrar = SelectionRegistrarScope.maybeOf(context);
 
@@ -44,6 +53,8 @@ class TerminalGrid extends SingleChildRenderObjectComponent {
     renderObject
       ..screen = screen
       ..showCursor = showCursor
+      ..foreground = foreground
+      ..background = background
       ..onScrolled = onScrolled
       ..registrar = SelectionRegistrarScope.maybeOf(context);
   }
@@ -60,9 +71,13 @@ class RenderTerminalGrid extends RenderObject
   RenderTerminalGrid({
     required ts.Screen screen,
     bool showCursor = true,
+    ui.Color foreground = ui.Colors.white,
+    ui.Color? background,
     this.onScrolled,
   }) : _screen = screen,
-       _showCursor = showCursor;
+       _showCursor = showCursor,
+       _foreground = foreground,
+       _background = background;
 
   /// Notified when the grid moves the displayed viewport itself — a
   /// selection dragged past an edge, or a wheel tick over the grid.
@@ -86,6 +101,22 @@ class RenderTerminalGrid extends RenderObject
   set showCursor(bool value) {
     if (_showCursor == value) return;
     _showCursor = value;
+    markNeedsPaint();
+  }
+
+  ui.Color _foreground;
+  ui.Color get foreground => _foreground;
+  set foreground(ui.Color value) {
+    if (_foreground == value) return;
+    _foreground = value;
+    markNeedsPaint();
+  }
+
+  ui.Color? _background;
+  ui.Color? get background => _background;
+  set background(ui.Color? value) {
+    if (_background == value) return;
+    _background = value;
     markNeedsPaint();
   }
 
@@ -509,9 +540,9 @@ class RenderTerminalGrid extends RenderObject
     backgroundColor: ui.Colors.white,
   );
 
-  static TextStyle _cellStyle(int attrs, int packedFg, int packedBg) {
-    var fg = _toUiColor(packedFg) ?? ui.Colors.white;
-    var bg = _toUiColor(packedBg);
+  TextStyle _cellStyle(int attrs, int packedFg, int packedBg) {
+    var fg = _toUiColor(packedFg) ?? _foreground;
+    var bg = _toUiColor(packedBg) ?? _background;
 
     if (ts.CellAttrs.isInverse(attrs)) {
       final tmp = fg;
