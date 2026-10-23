@@ -1,18 +1,17 @@
 // Tests are clearer with explicit `repo.x; repo.y;` than cascades.
 // ignore_for_file: cascade_invocations
 
-import 'dart:io';
-
 import 'package:bestie_built_in_server_use_case/bestie_built_in_server_use_case.dart';
-import 'package:bestie_config/bestie_config.dart';
 import 'package:bestie_config_use_case/bestie_config_use_case.dart';
 import 'package:bestie_config_view/src/schema/bestie_config_keys.dart';
 import 'package:bestie_config_view/src/schema/config_schema.dart';
 import 'package:bestie_config_view/src/state/config_cubit.dart';
 import 'package:bestie_config_view/src/state/config_logic.dart';
 import 'package:bestie_config_view/src/state/info_layout.dart';
-import 'package:config_repository/config_repository.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
+
+import '../config_stub.dart';
 
 const _defaultPrompt = 'test prompt';
 
@@ -22,22 +21,15 @@ ConfigCubit _buildCubit({
   int toolCount = 0,
 }) => ConfigCubit(configUseCase: useCase, layout: layout, toolCount: toolCount);
 
-bool _hasUserValue(
-  ConfigView resolver,
-  ConfigAddressBase address,
-) => resolver.isExplicitBase(address);
-
 void main() {
-  late Directory tmp;
-  late ConfigRepository repo;
-  late ConfigUseCase useCase;
+  late StubbedConfig config;
+  late MockConfigUseCase useCase;
   late BestieConfigKeys keys;
   late ConfigLayout layout;
 
+  setUpAll(registerConfigFallbacks);
+
   setUp(() {
-    tmp = Directory.systemTemp.createTempSync('cow_config_cubit_test_');
-    final store = ConfigDataSource(configFile: '${tmp.path}/bestie.json')
-      ..load();
     final schema = buildConfigSchema(
       defaultSystemPrompt: _defaultPrompt,
       defaultTheme: 'Jelly Bean',
@@ -45,16 +37,11 @@ void main() {
     );
     keys = schema.keys;
     layout = schema.layout;
-    repo = ConfigRepository(
-      dataSource: store,
-    );
-    useCase = ConfigUseCase(repo);
+    config = StubbedConfig();
+    useCase = config.useCase;
   });
 
-  tearDown(() async {
-    await useCase.dispose();
-    tmp.deleteSync(recursive: true);
-  });
+  tearDown(() => config.dispose());
 
   test('openSession refreshes the tool count', () async {
     final cubit = _buildCubit(
@@ -70,8 +57,10 @@ void main() {
     await Future<void>.delayed(Duration.zero);
 
     expect(cubit.state.data.toolCount, 7);
+    verify(useCase.beginSession).called(1);
 
     cubit.closeSession();
+    verify(useCase.endSession).called(1);
   });
 
   test('selectedPageId survives across openSession calls', () async {
@@ -149,7 +138,12 @@ void main() {
     cubit.closeSession();
     await Future<void>.delayed(Duration.zero);
 
-    expect(repo.resolve(keys.app.themeName.global), 'Neo');
+    verify(
+      () => useCase.updateBase(
+        keys.app.themeName.global,
+        any(that: setsTo('Neo')),
+      ),
+    ).called(1);
   });
 
   test('provider sampling writes through the config use case', () async {
@@ -170,10 +164,12 @@ void main() {
     cubit.closeSession();
     await Future<void>.delayed(Duration.zero);
 
-    expect(
-      _hasUserValue(repo, keys.chat.sampling.temperature.global),
-      true,
-    );
+    verify(
+      () => useCase.updateBase(
+        keys.chat.sampling.temperature.global,
+        any(that: isA<SetConfigValue<Object?>>()),
+      ),
+    ).called(2);
   });
 
   test('provider max agents writes through the config use case', () async {
@@ -193,7 +189,12 @@ void main() {
     cubit.closeSession();
     await Future<void>.delayed(Duration.zero);
 
-    expect(_hasUserValue(repo, keys.provider.maxAgents.global), true);
+    verify(
+      () => useCase.updateBase(
+        keys.provider.maxAgents.global,
+        any(that: isA<SetConfigValue<Object?>>()),
+      ),
+    ).called(1);
   });
 
   test('local context cap writes through the config use case', () async {
@@ -212,13 +213,12 @@ void main() {
     cubit.closeSession();
     await Future<void>.delayed(Duration.zero);
 
-    expect(
-      _hasUserValue(
-        repo,
+    verify(
+      () => useCase.updateBase(
         keys.builtInServer.contextCap.global,
+        any(that: isA<SetConfigValue<Object?>>()),
       ),
-      true,
-    );
+    ).called(1);
   });
 
   test('local KV cache type writes through the config use case', () async {
@@ -237,10 +237,12 @@ void main() {
     cubit.closeSession();
     await Future<void>.delayed(Duration.zero);
 
-    expect(
-      repo.resolve(keys.builtInServer.kvCacheType.global),
-      KvCacheType.q4_0,
-    );
+    verify(
+      () => useCase.updateBase(
+        keys.builtInServer.kvCacheType.global,
+        any(that: setsTo(KvCacheType.q4_0)),
+      ),
+    ).called(1);
   });
 
   test(
@@ -290,8 +292,7 @@ void main() {
     cubit.closeSession();
     await Future<void>.delayed(Duration.zero);
 
-    expect(_hasUserValue(repo, keys.chat.systemPrompt.global), isFalse);
-    expect(repo.resolve(keys.chat.systemPrompt.global), _defaultPrompt);
+    verifyNever(() => useCase.updateBase(any(), any()));
   });
 
   test('cancel edit does not pin default value', () async {
@@ -314,8 +315,9 @@ void main() {
     cubit.closeSession();
     await Future<void>.delayed(Duration.zero);
 
-    expect(_hasUserValue(repo, keys.chat.systemPrompt.global), isFalse);
-    expect(repo.resolve(keys.chat.systemPrompt.global), _defaultPrompt);
+    verify(useCase.endEditing).called(1);
+    verifyNever(() => useCase.updateBase(any(), any()));
+    verifyNever(() => useCase.applyText(any(), any()));
   });
 
   test('typing a value goes through the use case and back', () async {
@@ -330,15 +332,18 @@ void main() {
     cubit.beginEdit();
     await Future<void>.delayed(Duration.zero);
 
-    expect(useCase.editingAddress, keys.chat.systemPrompt.global);
+    verify(
+      () => useCase.beginEditing(keys.chat.systemPrompt.global),
+    ).called(1);
 
     cubit.confirmEdit('be brief');
     await Future<void>.delayed(Duration.zero);
 
     expect(cubit.state, isA<BrowsingState>());
     expect(cubit.state.editError, isNull);
-    expect(useCase.editingAddress, isNull);
-    expect(useCase.resolve(keys.chat.systemPrompt.global), 'be brief');
+    verify(
+      () => useCase.applyText(keys.chat.systemPrompt.global, 'be brief'),
+    ).called(1);
   });
 
   test('a refused value keeps editing and shows why', () async {
@@ -355,12 +360,15 @@ void main() {
     cubit.beginEdit();
     await Future<void>.delayed(Duration.zero);
 
+    when(
+      () => useCase.applyText(keys.builtInServer.contextCap.global, 'plenty'),
+    ).thenReturn(const ConfigTextRejected('Invalid value'));
     cubit.confirmEdit('plenty');
     await Future<void>.delayed(Duration.zero);
 
     expect(cubit.state, isA<EditingState>());
     expect(cubit.state.editError, 'Invalid value');
-    expect(useCase.editingAddress, keys.builtInServer.contextCap.global);
+    verifyNever(useCase.endEditing);
   });
 
   test('closing while editing ends the edit before closing', () async {
@@ -379,7 +387,7 @@ void main() {
     await Future<void>.delayed(Duration.zero);
 
     expect(cubit.state, isA<BrowsingState>());
-    expect(useCase.editingAddress, isNull);
+    verify(useCase.endEditing).called(1);
     expect(closes, 0);
 
     cubit.requestClose();
@@ -408,12 +416,14 @@ void main() {
     await Future<void>.delayed(Duration.zero);
 
     expect(cubit.state, isA<BrowsingState>());
+    verify(useCase.endEditing).called(1);
+    verify(useCase.endSession).called(1);
 
     cubit.openSession(toolCount: 0);
     await Future<void>.delayed(Duration.zero);
 
     expect(cubit.state, isA<BrowsingState>());
-    expect(repo.resolve(keys.chat.systemPrompt.global), _defaultPrompt);
+    verifyNever(() => useCase.updateBase(any(), any()));
   });
 
   test(

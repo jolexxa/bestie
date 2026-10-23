@@ -4,7 +4,7 @@ import 'package:bestie_config_view/bestie_config_view.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
-class _MockConfigUseCase extends Mock implements ConfigUseCase {}
+import '../config_stub.dart';
 
 final _temperature = ConfigKey<double>(
   id: 'provider.sampling.temperature',
@@ -47,7 +47,7 @@ void main() {
     registerFallbackValue(const ConfigEditBase.clear());
   });
 
-  late _MockConfigUseCase useCase;
+  late MockConfigUseCase useCase;
   late StreamController<ConfigChange> changes;
   late List<ConfigOutput> outputs;
 
@@ -68,7 +68,7 @@ void main() {
   }
 
   setUp(() {
-    useCase = _MockConfigUseCase();
+    useCase = MockConfigUseCase();
     changes = StreamController<ConfigChange>.broadcast();
     when(() => useCase.changes).thenAnswer((_) => changes.stream);
     when(() => useCase.resolveBase(any())).thenReturn(0.3);
@@ -146,6 +146,16 @@ void main() {
     expect(state.selectionMax, -1);
     expect(state.selectedIndex, 0);
     expect(outputs, isEmpty);
+  });
+
+  test('redraws when config changes while browsing', () async {
+    final logic = start();
+
+    changes.add(ConfigChange([_temperature.global]));
+    await Future<void>.delayed(Duration.zero);
+
+    expect(logic.value, isA<BrowsingState>());
+    expect(outputs, [isA<ConfigStateUpdated>()]);
   });
 
   test('redraws when config changes while editing', () async {

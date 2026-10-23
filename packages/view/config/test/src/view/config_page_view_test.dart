@@ -6,7 +6,6 @@ import 'package:bestie_provider_use_case/bestie_provider_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:bestie_ui/testing.dart';
 import 'package:blocterm/blocterm.dart';
-import 'package:config_repository/testing.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:platform_repository/platform_repository.dart';
@@ -15,6 +14,7 @@ import 'package:provider_repository/provider_repository.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
+import '../config_stub.dart';
 import 'view_harness.dart';
 
 class _MockOSPlatform extends Mock implements OSPlatform {}
@@ -111,17 +111,19 @@ const _missingPages = <ConfigPage>[
 ];
 
 void main() {
-  late FakeConfigRepository repository;
-  late ConfigUseCase useCase;
+  late StubbedConfig config;
+  late MockConfigUseCase useCase;
   late _MockOSPlatform platform;
   late _MockOSPlatformRepository platformRepository;
   late _MockProviderUseCase provider;
   late StreamController<CreditsResult> credits;
   late int closes;
 
+  setUpAll(registerConfigFallbacks);
+
   setUp(() {
-    repository = FakeConfigRepository();
-    useCase = ConfigUseCase(repository);
+    config = StubbedConfig();
+    useCase = config.useCase;
     platform = _MockOSPlatform();
     when(() => platform.os).thenReturn(OSKind.macos);
     when(() => platform.architecture).thenReturn(OSArchitecture.macosArm64);
@@ -140,7 +142,7 @@ void main() {
 
   tearDown(() async {
     await credits.close();
-    await useCase.dispose();
+    await config.dispose();
   });
 
   ConfigCubit cubitFor(ConfigLayout layout) {
@@ -222,10 +224,20 @@ void main() {
         await tester.pumpComponent(page(cubit));
 
         await key(tester, LogicalKey.arrowRight);
-        expect(useCase.resolve(_temperature.global), closeTo(0.8, 1e-9));
+        verify(
+          () => useCase.updateBase(
+            _temperature.global,
+            any(that: setsTo(closeTo(0.8, 1e-9))),
+          ),
+        ).called(1);
         expect(screenText(tester), contains('0.8'));
         await key(tester, LogicalKey.arrowLeft);
-        expect(useCase.resolve(_temperature.global), closeTo(0.7, 1e-9));
+        verify(
+          () => useCase.updateBase(
+            _temperature.global,
+            any(that: setsTo(closeTo(0.7, 1e-9))),
+          ),
+        ).called(1);
 
         await key(tester, LogicalKey.arrowDown);
         expect(cubit.state.selectedIndex, 1);
@@ -238,10 +250,14 @@ void main() {
       await testNocterm('config page reset', size: size, (tester) async {
         await tester.pumpComponent(page(cubitFor(_layout())));
         await key(tester, LogicalKey.arrowRight);
-        expect(useCase.isExplicit(_temperature.global), isTrue);
-
         await key(tester, LogicalKey.keyR);
-        expect(useCase.isExplicit(_temperature.global), isFalse);
+        verify(
+          () => useCase.updateBase(
+            _temperature.global,
+            any(that: isA<ClearConfigValue<Object?>>()),
+          ),
+        ).called(1);
+        expect(screenText(tester), contains('0.7'));
       });
     });
 
@@ -357,7 +373,9 @@ void main() {
           await tester.enterText('9');
           await key(tester, LogicalKey.enter);
           expect(cubit.state.editing, isFalse);
-          expect(useCase.resolve(_temperature.global), closeTo(0.9, 1e-9));
+          verify(
+            () => useCase.applyText(_temperature.global, '0.9'),
+          ).called(1);
         });
       },
     );
@@ -372,7 +390,8 @@ void main() {
         await key(tester, LogicalKey.escape);
         expect(cubit.state.editing, isFalse);
         expect(closes, 0);
-        expect(useCase.isExplicit(_temperature.global), isFalse);
+        verifyNever(() => useCase.applyText(any(), any()));
+        verifyNever(() => useCase.updateBase(any(), any()));
       });
     });
 

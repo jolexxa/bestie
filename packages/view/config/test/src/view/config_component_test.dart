@@ -8,7 +8,7 @@ import 'package:nocterm/nocterm.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
-class _MockConfigUseCase extends Mock implements ConfigUseCase {}
+import '../config_stub.dart';
 
 final ConfigKey<double> _temperature = ConfigKey<double>(
   id: 'temperature',
@@ -27,14 +27,14 @@ final ConfigKey<double> _temperature = ConfigKey<double>(
 void main() {
   setUpAll(() => registerFallbackValue(_temperature.global));
 
-  late _MockConfigUseCase useCase;
+  late MockConfigUseCase useCase;
   late StreamController<ConfigChange> changes;
   late StreamController<AppOverlay> overlays;
   late ConfigCubit cubit;
   late int closes;
 
   setUp(() {
-    useCase = _MockConfigUseCase();
+    useCase = MockConfigUseCase();
     changes = StreamController<ConfigChange>.broadcast();
     overlays = StreamController<AppOverlay>.broadcast();
     when(() => useCase.changes).thenAnswer((_) => changes.stream);
