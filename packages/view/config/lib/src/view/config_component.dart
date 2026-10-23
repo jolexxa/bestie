@@ -36,10 +36,10 @@ class ConfigComponent extends StatefulComponent {
 }
 
 class _ConfigComponentState extends State<ConfigComponent> {
-  StreamSubscription<AppOverlay>? _sub;
+  late final StreamSubscription<AppOverlay> _subscription;
 
   /// The provided cubit, captured at creation.
-  ConfigCubit? _cubit;
+  late final ConfigCubit _cubit;
 
   /// Whether the config overlay was up at the last report.
   bool _open = false;
@@ -47,12 +47,12 @@ class _ConfigComponentState extends State<ConfigComponent> {
   @override
   void initState() {
     super.initState();
-    _sub = component.overlayChanges.listen(_onOverlayChanged);
+    _subscription = component.overlayChanges.listen(_onOverlayChanged);
   }
 
   @override
   void dispose() {
-    unawaited(_sub?.cancel());
+    unawaited(_subscription.cancel());
     super.dispose();
   }
 
@@ -60,14 +60,12 @@ class _ConfigComponentState extends State<ConfigComponent> {
     final open = overlay == AppOverlay.config;
     if (open == _open) return;
     _open = open;
-    final cubit = _cubit;
-    if (cubit == null) return;
     if (!open) {
-      cubit.closeSession();
+      _cubit.closeSession();
       return;
     }
     final tools = RepositoryProvider.of<ToolDefinitions>(context);
-    cubit.openSession(toolCount: tools.definitions.length);
+    _cubit.openSession(toolCount: tools.definitions.length);
   }
 
   @override

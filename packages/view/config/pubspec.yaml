@@ -65,6 +65,8 @@ dependencies:
     path: ../../infra/tool_protocol
 
 dev_dependencies:
+  agent_runtime_protocol:
+    path: ../../infra/agent_runtime_protocol
   bestie_config:
     path: ../../data/bestie_config
   mocktail: ^1.0.4

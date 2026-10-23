@@ -403,19 +403,19 @@ class _CreditsFollower extends StatefulComponent {
 
 class _CreditsFollowerState extends State<_CreditsFollower> {
   late CreditsResult? _credits = component.provider.lastCredits;
-  StreamSubscription<CreditsResult>? _sub;
+  late final StreamSubscription<CreditsResult> _subscription;
 
   @override
   void initState() {
     super.initState();
-    _sub = component.provider.creditsStream.listen(
+    _subscription = component.provider.creditsStream.listen(
       (credits) => setState(() => _credits = credits),
     );
   }
 
   @override
   void dispose() {
-    unawaited(_sub?.cancel());
+    unawaited(_subscription.cancel());
     super.dispose();
   }
 

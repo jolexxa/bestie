@@ -90,7 +90,9 @@ int infoSelectableCount({required int toolCount}) =>
 
 /// Visual-list index of the [selectionIndex]-th selectable entry, used
 /// to scroll the focused row into view on arrow-key navigation.
-int infoVisualIndexFor(int selectionIndex, {required int toolCount}) =>
-    infoLayout(
-      toolCount: toolCount,
-    ).indexed.where((pair) => pair.$2.selectable).elementAt(selectionIndex).$1;
+int infoVisualIndexFor(int selectionIndex, {required int toolCount}) {
+  final layout = infoLayout(toolCount: toolCount);
+  return layout.indexOf(
+    layout.where((entry) => entry.selectable).elementAt(selectionIndex),
+  );
+}

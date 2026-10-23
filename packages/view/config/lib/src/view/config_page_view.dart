@@ -474,15 +474,15 @@ class _ConfigPageViewState extends State<ConfigPageView> {
   }
 }
 
+/// [paramIdx] past the heading of its own section and of every section
+/// before it.
 int _visualIndexFor(ConfigParamPage page, int paramIdx) {
-  if (paramIdx < 0) return 0;
-  var offset = 0;
+  var headings = 0;
   var remaining = paramIdx;
   for (final section in page.sections) {
-    final count = section.addresses.length;
-    if (remaining < count) return offset + 1 + remaining;
-    remaining -= count;
-    offset += count + 1;
+    headings++;
+    if (remaining < section.addresses.length) break;
+    remaining -= section.addresses.length;
   }
-  return offset;
+  return paramIdx + headings;
 }

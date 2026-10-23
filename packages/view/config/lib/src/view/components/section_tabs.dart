@@ -28,10 +28,11 @@ class SectionTabs extends StatelessComponent {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 1),
-        for (final (index, page) in pages.indexed)
+        for (var index = 0; index < pages.length; index++)
           Hoverable(
             onTap: () => onSelectPage?.call(index),
             builder: (context, {required hovered}) {
+              final page = pages[index];
               final isSelected = page.id == selectedPageId;
               return Container(
                 height: 1,

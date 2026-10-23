@@ -1,0 +1,20 @@
+   ♥ bestie                                                           Config ⚙
+
+    ┃ Model       Model
+      Agent       ─────────────────────────────────────────────────────────
+      None
+      Blank     ┃ Temperature                                    0.7  ◂ ▸   │
+      Info      ┃ Temperature, from 0 to 2                                  │
+      Credits   ┃                                                           │
+                  ───────────────────────────────────────────────────────   │
+                  Effects                                            true   │
+                  Animated overlays.                                        │
+                                                                            │
+                  ───────────────────────────────────────────────────────   │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
