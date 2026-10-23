@@ -18,6 +18,7 @@ Component _card(
   Color? fill,
   ThemeRole? pillAccent,
   Component? factsTrailing,
+  Component? leading,
 }) => AppTheme(
   data: appThemeDefault,
   child: TuiTheme(
@@ -36,6 +37,7 @@ Component _card(
             fill: fill,
             pillAccent: pillAccent,
             factsTrailing: factsTrailing,
+            leading: leading,
           ),
         ],
       ),
@@ -78,6 +80,14 @@ void main() {
           tester.terminalState.getCellAt(0, 0)!.style.backgroundColor,
           appThemeDefault.surfaceCard,
         );
+      });
+    });
+
+    test('puts a lead a cell before the pill', () async {
+      await testNocterm('card lead', size: _regular, (tester) async {
+        await tester.pumpComponent(_card(_tool(), leading: const Text('‹')));
+
+        expect(_rows(tester)[1], startsWith(' ‹  ✓ edit  Edited lib/a.dart'));
       });
     });
 

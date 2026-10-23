@@ -946,7 +946,7 @@ void main() {
         await _key(tester, LogicalKey.enter);
         expect(page.cubit.state.inspector, isA<DrilledItemState>());
         final link = thread().indexWhere(
-          (line) => line.trim() == BackLink.glyph,
+          (line) => line.trimLeft().startsWith(BackLink.glyph),
         );
         expect(link, greaterThan(0));
 
@@ -955,7 +955,10 @@ void main() {
         expect(thread(), before);
 
         await _key(tester, LogicalKey.enter);
-        await tester.tap(workspaceLeft + insetPadding, link);
+        await tester.tap(
+          workspaceLeft + thread()[link].indexOf(BackLink.glyph),
+          link,
+        );
         await _settle();
         await tester.pump();
         expect((page.cubit.state.inspector as TurnViewState).cursor, 20);

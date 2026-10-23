@@ -4,8 +4,8 @@ import 'package:bestie_ui/bestie_ui.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
-/// The inspector's header: a pill and the title, the facts under them, and
-/// the Dbg switch at the right with its key beneath.
+/// The inspector's header: an optional lead, a pill and the title, the facts
+/// under them, and the Dbg switch at the right with its key beneath.
 @view
 class SummaryCard extends StatelessComponent {
   const SummaryCard({
@@ -18,6 +18,7 @@ class SummaryCard extends StatelessComponent {
     this.fill,
     this.pillAccent,
     this.factsTrailing,
+    this.leading,
     super.key,
   });
 
@@ -46,6 +47,9 @@ class SummaryCard extends StatelessComponent {
 
   /// Drawn at the right of the facts row when the switch is not.
   final Component? factsTrailing;
+
+  /// Drawn before the pill, a cell clear of it.
+  final Component? leading;
 
   /// The switch's label, off and on.
   static const String debugOff = '○━ Dbg';
@@ -76,6 +80,10 @@ class SummaryCard extends StatelessComponent {
     };
     final titleRow = Row(
       children: [
+        if (leading case final leading?) ...[
+          leading,
+          const SizedBox(width: 1),
+        ],
         if (details.pill case final pill?) ...[
           _Pill(pill: pill, role: pillRole),
           const SizedBox(width: 1),

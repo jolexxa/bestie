@@ -183,7 +183,7 @@ void main() {
         await testNocterm('pane drilled', size: _size, (tester) async {
           expect(harness.logic.value, isA<DrilledItemState>());
           await tester.pumpComponent(harness.pane(focused: true));
-          expect(_rows(tester)[0].trim(), BackLink.glyph);
+          expect(_rows(tester)[0].trimLeft(), startsWith(BackLink.glyph));
           expect(screenText(tester), contains('Searched s1'));
           expect(screenText(tester), isNot(contains(TurnView.responseTitle)));
           expect(
@@ -196,7 +196,7 @@ void main() {
           }
           expect(harness.cards, isEmpty);
 
-          await tester.tap(insetPadding, 0);
+          await tester.tap(_rows(tester)[0].indexOf(BackLink.glyph), 0);
           expect(harness.backs, 1);
         });
       },

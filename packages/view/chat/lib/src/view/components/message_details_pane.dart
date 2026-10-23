@@ -128,7 +128,6 @@ class _MessageDetailsPaneState extends State<MessageDetailsPane>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (component.back case final back?) BackLink(onTap: back),
           SummaryCard(
             details: details,
             debug: component.view == DetailsView.debug,
@@ -136,6 +135,10 @@ class _MessageDetailsPaneState extends State<MessageDetailsPane>
             onToggleDebug: component.onToggleDebug,
             showsDebugSwitch: component.tab == DetailsTab.details,
             focused: component.focused,
+            leading: switch (component.back) {
+              final back? => BackLink(onTap: back),
+              null => null,
+            },
           ),
           Expanded(
             child: switch (component.tab) {

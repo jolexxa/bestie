@@ -1,8 +1,8 @@
     ♥ bestie                                                 Ctrl+D ─►      Tab   Details           +                              Ctrl+O ⚙
-                                                                       │ ‹
-      YOU                                                              │
-      hi there                                                         │  ⚠ shell  shell                                           ○━ Dbg
-                                                                       │ —   at 12:00 AM                                           Ctrl+F
+                                                                       │
+      YOU                                                              │ ‹  ⚠ shell  shell                                         ○━ Dbg
+      hi there                                                         │ —   at 12:00 AM                                           Ctrl+F
+                                                                       │
        BESTIE  ▸ Thought for 1.2s                                      │
       ⚠ shell                                                          │
                                                                        │

@@ -17,23 +17,17 @@ Component _link({VoidCallback? onTap}) => AppTheme(
   ),
 );
 
-Cell _glyphCell(NoctermTester tester) =>
-    tester.terminalState.getCellAt(insetPadding, 0)!;
+Cell _glyphCell(NoctermTester tester) => tester.terminalState.getCellAt(0, 0)!;
 
 void main() {
   group('BackLink', () {
-    test('rests muted on the inspector ground, inset from the edge', () async {
+    test('rests muted and bold, one cell wide', () async {
       await testNocterm('back muted', size: _size, (tester) async {
         await tester.pumpComponent(_link());
 
-        final rows = screenText(tester).split('\n');
-        expect(rows[0], '${' ' * insetPadding}${BackLink.glyph}');
+        expect(screenText(tester).split('\n')[0].trimRight(), BackLink.glyph);
         expect(_glyphCell(tester).style.color, appThemeDefault.textMuted);
         expect(_glyphCell(tester).style.fontWeight, FontWeight.bold);
-        expect(
-          _glyphCell(tester).style.backgroundColor,
-          appThemeDefault.surfaceInspector,
-        );
       });
     });
 
@@ -41,11 +35,11 @@ void main() {
       var climbed = 0;
       await testNocterm('back hover', size: _size, (tester) async {
         await tester.pumpComponent(_link(onTap: () => climbed++));
-        await tester.hover(insetPadding, 0);
+        await tester.hover(0, 0);
         await tester.pump();
         expect(_glyphCell(tester).style.color, appThemeDefault.accent.text);
 
-        await tester.tap(insetPadding, 0);
+        await tester.tap(0, 0);
         expect(climbed, 1);
       });
     });
