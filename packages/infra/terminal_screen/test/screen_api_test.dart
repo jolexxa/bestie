@@ -35,6 +35,19 @@ void main() {
     });
   });
 
+  group('Screen.fromAnsi', () {
+    test('parses the transcript onto the screen it builds', () {
+      final screen = Screen.fromAnsi(
+        utf8.encode('hello\r\nworld'),
+        rows: 3,
+        cols: 10,
+        scrollbackBytes: 0,
+      );
+
+      expect(screen.selectionText().text, 'hello\nworld');
+    });
+  });
+
   group('diffing', () {
     test('a diff against an earlier snapshot reports what changed', () {
       final screen = _screen();

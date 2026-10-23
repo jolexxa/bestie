@@ -148,6 +148,24 @@ void main() {
       expectMatchesText(screen);
     });
 
+    test('with a cleared viewport under history ending in empty lines', () {
+      final screen = _term(rows: 3, cols: 8);
+      _feed(screen, 'alpha${'\r\n' * 6}');
+      _feed(screen, '\x1b[2J');
+
+      expect(screen.scrollbackLength, greaterThan(0));
+      expectMatchesText(screen);
+    });
+
+    test('with a blank viewport still carrying the tail line onward', () {
+      final screen = _term(rows: 2, cols: 4);
+      _feed(screen, 'abcde\r\n');
+      _feed(screen, '\x1b[1;1H\x1b[K');
+
+      expect(screen.scrollbackLength, greaterThan(0));
+      expectMatchesText(screen);
+    });
+
     test('with a cleared viewport under history ending in blank rows', () {
       final screen = _term(rows: 3, cols: 9);
       _feed(screen, 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxa');

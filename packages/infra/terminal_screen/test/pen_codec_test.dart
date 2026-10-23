@@ -181,6 +181,16 @@ void main() {
       expect('\x1b[0'.allMatches(drawn), hasLength(2));
     });
 
+    test('declares a truecolor background by its channels', () {
+      expect(_ansi('hi', _run(byteLen: 2, bg: blue)), '\x1b[0;48;2;0;0;255mhi');
+    });
+
+    test('declares an underline by its style', () {
+      final curly = CellAttrs.setUnderlineStyle(CellAttrs.none, 3);
+
+      expect(_ansi('hi', _run(byteLen: 2, attrs: curly)), '\x1b[0;4:3mhi');
+    });
+
     test('leaves every byte on screen when the runs fall short', () {
       final drawn = _ansi('abcdef', _run(byteLen: 2, fg: red));
 

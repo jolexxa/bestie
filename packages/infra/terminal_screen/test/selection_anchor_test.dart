@@ -202,6 +202,17 @@ void main() {
       expect(_textAt(screen, anchor, 6), 'TARGET');
     });
 
+    test('a shorter, narrower viewport pushing it into history', () {
+      final screen = Screen(rows: 6, cols: 40, scrollbackBytes: 1 << 16);
+      _feed(screen, 'alpha\r\nbravo charlie\r\ndelta\r\necho\r\nfoxtrot');
+      final anchor = _anchorOn(screen, 'bravo charlie');
+
+      screen.resize(rows: 2, cols: 30);
+
+      expect(screen.scrollbackLength, greaterThan(0));
+      expect(_textAt(screen, anchor, 13), 'bravo charlie');
+    });
+
     test('a resize while the anchor is still in the live viewport', () {
       final screen = Screen(rows: 6, cols: 40, scrollbackBytes: 1 << 16);
       _feed(screen, 'alpha\r\nbravo charlie\r\ndelta\r\n');
@@ -214,6 +225,60 @@ void main() {
   });
 
   group('an anchor whose content is gone', () {
+    test('reads as gone once its row is deleted', () {
+      final screen = Screen(rows: 4, cols: 12, scrollbackBytes: 1 << 16);
+      _feed(screen, 'alpha\r\nbravo\r\ncharlie');
+      final anchor = _anchorOn(screen, 'bravo');
+
+      _feed(screen, '\x1b[2;1H\x1b[M');
+
+      expect(screen.offsetOfAnchor(anchor), isNull);
+    });
+
+    test('reads as gone once its row scrolls off a screen keeping no '
+        'history', () {
+      final screen = Screen(rows: 3, cols: 12, scrollbackBytes: 0);
+      _feed(screen, 'alpha\r\nbravo\r\ncharlie');
+      final anchor = _anchorOn(screen, 'alpha');
+
+      _feed(screen, '\r\ndelta');
+
+      expect(screen.offsetOfAnchor(anchor), isNull);
+    });
+
+    test('reads as gone once a resize pushes it out of history too small to '
+        'keep it', () {
+      final screen = Screen(rows: 6, cols: 40, scrollbackBytes: 1);
+      _feed(screen, 'alpha\r\nbravo\r\ncharlie\r\ndelta\r\necho');
+      final anchor = _anchorOn(screen, 'alpha');
+
+      screen.resize(rows: 2, cols: 30);
+
+      expect(screen.offsetOfAnchor(anchor), isNull);
+    });
+
+    test('reads as gone once a shorter viewport squeezes its line out of a '
+        'history too small to keep it', () {
+      final screen = Screen(rows: 4, cols: 5, scrollbackBytes: 1);
+      _feed(screen, 'hello world hello\r\nab\r\n\r\n\r\nab');
+      final anchor = screen.anchorAt(4)!;
+
+      screen.resize(rows: 1, cols: 5);
+
+      expect(screen.offsetOfAnchor(anchor), isNull);
+    });
+
+    test('reads as gone once released from history', () {
+      final screen = Screen(rows: 3, cols: 12, scrollbackBytes: 1 << 16);
+      _feed(screen, 'alpha\r\nbravo\r\ncharlie\r\ndelta\r\necho');
+      final anchor = _anchorOn(screen, 'alpha');
+      expect(screen.scrollbackLength, greaterThan(0));
+
+      screen.releaseAnchor(anchor);
+
+      expect(screen.offsetOfAnchor(anchor), isNull);
+    });
+
     test('collapses to the front once its line evicts', () {
       final screen = Screen(rows: 3, cols: 12, scrollbackBytes: 700);
       _feed(screen, 'alpha\r\nbravo\r\ncharlie\r\n');
