@@ -14,6 +14,7 @@ import 'package:bestie_chat_view/src/state/chat_input.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/state/chat_output.dart';
 import 'package:bestie_chat_view/src/state/composer_mode.dart';
+import 'package:bestie_chat_view/src/state/inspector/inspector.dart';
 import 'package:bestie_chat_view/src/state/models/chat_phase.dart';
 import 'package:bestie_chat_view/src/state/models/write_access_choice.dart';
 import 'package:bestie_chat_view/src/state/selection/selection.dart';
@@ -198,7 +199,8 @@ void main() {
         ..set<ChatData>(ChatData())
         ..set<ChatUseCase>(useCase)
         ..set<ProviderUseCase>(provider)
-        ..set<SelectionLogic>(selectionLogic);
+        ..set<SelectionLogic>(selectionLogic)
+        ..set<InspectorLogic>(InspectorLogic()..start());
       when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
       when(() => useCase.conversationStateOf(any())).thenReturn(_idleState());
     });
@@ -281,6 +283,7 @@ void main() {
       ..set<ProviderUseCase>(provider)
       ..set<ToolsUseCase>(tools)
       ..set<SelectionLogic>(selectionLogic)
+      ..set<InspectorLogic>(InspectorLogic()..start())
       ..set<SubagentZoneLogic>(zoneLogic);
 
     setUp(() {
@@ -807,7 +810,8 @@ void main() {
         ..set<ChatData>(ChatData())
         ..set<ChatUseCase>(useCase)
         ..set<ProviderUseCase>(provider)
-        ..set<SelectionLogic>(selectionLogic);
+        ..set<SelectionLogic>(selectionLogic)
+        ..set<InspectorLogic>(InspectorLogic()..start());
       when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
       when(() => useCase.conversationStateOf(any())).thenReturn(_idleState());
       when(() => useCase.cancel()).thenReturn(null);
@@ -971,8 +975,11 @@ void main() {
       useCase = _MockChatUseCase();
       ctx = state.createFakeContext()
         ..set<ChatData>(ChatData())
-        ..set<ChatUseCase>(useCase);
+        ..set<ChatUseCase>(useCase)
+        ..set<SelectionLogic>(SelectionLogic()..start())
+        ..set<InspectorLogic>(InspectorLogic()..start());
       when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
+      when(() => useCase.conversationStateOf(any())).thenReturn(_idleState());
       when(() => useCase.canSubmit).thenReturn(true);
       when(
         () => useCase.submit(
@@ -1113,14 +1120,19 @@ void main() {
     });
 
     test('a replaced conversation lands in ReadyState', () {
+      final inspectorLogic = InspectorLogic()
+        ..start()
+        ..input(TimelineReshaped(ConversationTimeline.of(_twoMessages())));
       ctx
         ..set<SelectionLogic>(SelectionLogic()..start())
+        ..set<InspectorLogic>(inspectorLogic)
         ..set<SubagentZoneLogic>(SubagentZoneLogic()..start());
       when(() => useCase.viewSession(any())).thenReturn(null);
 
       final t = state.handleInput(const ConversationReplaced(StartedFresh()));
 
       expect(t.stateType, ReadyState);
+      expect(inspectorLogic.value, isA<EmptyState>());
       expect(
         ctx.outputs.whereType<ConversationSwitched>().single.replacement,
         isA<StartedFresh>(),
@@ -1432,6 +1444,7 @@ void main() {
         ..set<ChatUseCase>(useCase)
         ..set<ProviderUseCase>(_MockProviderUseCase())
         ..set<SelectionLogic>(selectionLogic)
+        ..set<InspectorLogic>(InspectorLogic()..start())
         ..set<SubagentZoneLogic>(zoneLogic);
       when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
       when(() => useCase.conversationStateOf(any())).thenReturn(_idleState());
@@ -1498,6 +1511,7 @@ void main() {
     late _MockProviderUseCase provider;
     late ChatData data;
     late SelectionLogic selectionLogic;
+    late InspectorLogic inspectorLogic;
     late FakeContext ctx;
 
     setUp(() {
@@ -1509,11 +1523,15 @@ void main() {
         ..start()
         // Observed, position at the tail (1, 0).
         ..input(const TimelineShapeChanged([0, 0]));
+      inspectorLogic = InspectorLogic()
+        ..start()
+        ..input(TimelineReshaped(ConversationTimeline.of(_twoMessages())));
       ctx = state.createFakeContext()
         ..set<ChatData>(data)
         ..set<ChatUseCase>(useCase)
         ..set<ProviderUseCase>(provider)
-        ..set<SelectionLogic>(selectionLogic);
+        ..set<SelectionLogic>(selectionLogic)
+        ..set<InspectorLogic>(inspectorLogic);
       when(
         () => useCase.conversationState,
       ).thenReturn(_idleState(timelineItems: _twoMessages()));
@@ -1525,6 +1543,107 @@ void main() {
 
     tearDown(() {
       selectionLogic.dispose();
+      inspectorLogic.dispose();
+    });
+
+    group('the inspector', () {
+      test('shows what a picked row opens', () {
+        state.handleInput(const SelectTimelineItem(0));
+
+        final shown = inspectorLogic.value as TurnViewState;
+        expect(shown.face, TurnFace.prompt);
+        expect(shown.subjectItem.id, 'm1');
+      });
+
+      test('a click on the row it shows repeats the selection', () {
+        state
+          ..handleInput(const SelectTimelineItem(0))
+          ..handleInput(const SelectTimelineItem(0));
+
+        expect(ctx.outputs.whereType<ItemSelected>(), hasLength(1));
+        expect(ctx.outputs.whereType<SelectionRepeated>(), hasLength(1));
+        expect(selectionLogic.value.position.itemIndex, 0);
+      });
+
+      test(
+        'a click on the reply while the prompt shows opens the response',
+        () {
+          final exchange = [
+            _msg('m1', turn: 1),
+            _assistant([_para('a')], running: false, id: 'a1', turn: 1),
+          ];
+          when(
+            () => useCase.conversationStateOf(any()),
+          ).thenReturn(_idleState(timelineItems: exchange));
+          inspectorLogic
+            ..input(TimelineReshaped(ConversationTimeline.of(exchange)))
+            ..input(const ShowSubmittedTurn());
+
+          state.handleInput(const SelectTimelineItem(1));
+
+          expect(ctx.outputs.whereType<SelectionRepeated>(), isEmpty);
+          expect(
+            (inspectorLogic.value as TurnViewState).face,
+            TurnFace.response,
+          );
+        },
+      );
+
+      test('a page snap shows the row it lands on', () {
+        state.handleInput(const SelectVisibleItem(0));
+
+        expect(inspectorLogic.value.subjectItem?.id, 'm1');
+      });
+
+      test('a cursor riding the tail leaves the subject alone', () {
+        state
+          ..handleInput(const SelectTimelineItem(0))
+          ..handleInput(
+            const SelectionPositionChanged(
+              SelectionPosition(itemIndex: 1, subIndex: 0),
+            ),
+          );
+
+        expect(inspectorLogic.value.subjectItem?.id, 'm1');
+      });
+
+      test('driving it forwards the key and repaints', () {
+        final thread = [
+          _msg('m1', turn: 1),
+          _assistant([_para('a')], running: false, id: 'a1', turn: 1),
+          _assistant([_para('b')], running: false, id: 'a2', turn: 1),
+          _msg('m3', turn: 3),
+          _assistant([_para('c')], id: 'a3', turn: 3),
+        ];
+        when(
+          () => useCase.conversationStateOf(any()),
+        ).thenReturn(_idleState(timelineItems: thread));
+        inspectorLogic.input(TimelineReshaped(ConversationTimeline.of(thread)));
+        state
+          ..handleInput(const SelectTimelineItem(0))
+          ..handleInput(const MoveInspectorCursor(1));
+        expect((inspectorLogic.value as TurnViewState).cursor, 1);
+
+        state.handleInput(const ActivateInspectorCard());
+        expect(inspectorLogic.value, isA<DrilledBodyState>());
+
+        state.handleInput(const MoveInspectorCursor(-1));
+        expect(inspectorLogic.value, isA<DrilledBackLinkState>());
+
+        state.handleInput(const ClimbInspector());
+        expect(inspectorLogic.value, isA<TurnViewState>());
+
+        state.handleInput(const PlaceInspectorCursor(0));
+        expect((inspectorLogic.value as TurnViewState).cursor, 0);
+
+        state.handleInput(const ResumeInspectorFollowing());
+        expect((inspectorLogic.value as TurnViewState).cursor, 1);
+
+        state.handleInput(const FollowLiveTurn());
+        expect((inspectorLogic.value as TurnViewState).turn.responseId, 3);
+
+        expect(ctx.outputs.whereType<StateUpdated>(), hasLength(8));
+      });
     });
 
     test('SelectTimelineItem jumps to the item', () {
@@ -1664,6 +1783,21 @@ void main() {
         expect(selectionLogic.value.position.itemIndex, 2);
         expect(selectionLogic.value.followsTail, isTrue);
         expect(ctx.outputs.whereType<CursorMoved>(), isNotEmpty);
+      });
+
+      test('shows the turn the sent message opened', () {
+        stubSubmit();
+        state.handleInput(const SelectTimelineItem(0));
+        when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
+        when(() => useCase.conversationStateOf(any())).thenReturn(
+          _idleState(timelineItems: [_msg('m1'), _msg('m2'), _msg('m3')]),
+        );
+
+        state.handleInput(const Submit('hi'));
+
+        final shown = inspectorLogic.value as TurnViewState;
+        expect(shown.face, TurnFace.prompt);
+        expect(shown.subjectItem.id, 'm3');
       });
 
       test('advances a tail-following cursor onto the sent message', () {
@@ -1959,6 +2093,42 @@ void main() {
 
       expect(logic.value.debugView, isFalse);
       expect(repaints, isNotEmpty);
+    });
+
+    test('an activated excerpt reveals its row in the chat', () {
+      when(() => provider.status).thenReturn(_ready());
+      when(
+        () => useCase.conversationStateOf(any()),
+      ).thenReturn(_idleState(timelineItems: _twoExchanges()));
+      when(
+        () => useCase.conversationState,
+      ).thenReturn(_idleState(timelineItems: _twoExchanges()));
+      final logic =
+          ChatLogic(
+              useCase: useCase,
+              providerUseCase: provider,
+              toolsUseCase: tools,
+              sandboxUseCase: sandbox,
+            )
+            ..start()
+            ..input(const Start());
+      addTearDown(
+        () => logic
+          ..stop()
+          ..dispose(),
+      );
+      final outputs = <ChatOutput>[];
+      final binding = logic.bind()
+        ..onOutput<CursorMoved>(outputs.add)
+        ..onOutput<ItemSelected>(outputs.add);
+      addTearDown(binding.dispose);
+
+      logic
+        ..input(const SelectTimelineItem(2))
+        ..input(const ActivateInspectorCard());
+
+      expect(outputs.whereType<ItemSelected>(), hasLength(2));
+      expect(outputs.whereType<CursorMoved>().last.position.itemIndex, 2);
     });
 
     test('a toggle asks the use case and changes nothing itself', () {

@@ -51,6 +51,24 @@ class ChatCubit extends LogicBloc<ChatState> {
 
   void selectVisibleItem(int index) => input(SelectVisibleItem(index));
 
+  /// Steps the inspector's cursor [delta] cards along its thread.
+  void inspectorMove(int delta) => input(MoveInspectorCursor(delta));
+
+  /// Puts the inspector's cursor on card [card].
+  void inspectorPlace(int card) => input(PlaceInspectorCursor(card));
+
+  /// Opens what the inspector's cursor rests on.
+  void inspectorActivate() => input(const ActivateInspectorCard());
+
+  /// Climbs out of a drilled step to its thread.
+  void inspectorBack() => input(const ClimbInspector());
+
+  /// Puts the inspector's cursor back on the thread's end.
+  void inspectorResumeFollowing() => input(const ResumeInspectorFollowing());
+
+  /// Points the inspector at the turn in flight.
+  void inspectorGoLive() => input(const FollowLiveTurn());
+
   void enterSubagentZone() => input(const EnterSubagentZone());
 
   void exitSubagentZone() => input(const ExitSubagentZone());

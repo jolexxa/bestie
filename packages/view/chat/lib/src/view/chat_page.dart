@@ -14,6 +14,7 @@ import 'package:bestie_chat_view/src/state/chat_output.dart'
         DraftRecalled,
         ItemSelected,
         MessageAccepted,
+        SelectionRepeated,
         StateUpdated,
         TurnErrorLog;
 import 'package:bestie_chat_view/src/state/composer_mode.dart';
@@ -157,7 +158,7 @@ class _ChatPageState extends State<ChatPage> {
       child: BlocBuilder<ChatCubit, ChatState>(
         bloc: _chatCubit,
         builder: (context, state) => MessageDetailsPane(
-          selected: state.selectedTimelineItem,
+          selected: state.inspector.subjectItem,
           agentId: state.viewedSessionId,
           tab: DetailsTab.properties,
           view: state.debugView ? DetailsView.debug : DetailsView.normal,
@@ -171,7 +172,7 @@ class _ChatPageState extends State<ChatPage> {
       child: BlocBuilder<ChatCubit, ChatState>(
         bloc: _chatCubit,
         builder: (context, state) => MessageDetailsPane(
-          selected: state.selectedTimelineItem,
+          selected: state.inspector.subjectItem,
           agentId: state.viewedSessionId,
           view: state.debugView ? DetailsView.debug : DetailsView.normal,
           onToggleDebug: _chatCubit.toggleDebugView,
@@ -225,6 +226,8 @@ class _ChatPageState extends State<ChatPage> {
         _syncPinnedTabs();
       case ItemSelected():
         _onItemSelected();
+      case SelectionRepeated():
+        _workspaceCubit.toggleOpen();
       case CursorMoved(:final position):
         _syncPinnedTabs();
         _onCursorMoved(position);
@@ -250,11 +253,14 @@ class _ChatPageState extends State<ChatPage> {
     _workspaceCubit.showPinnedArea();
   }
 
-  /// Tells the workspace which pinned tabs the current selection can show.
+  /// Tells the workspace which pinned tabs the inspector's subject can
+  /// show: `{ }` for a row with inputs, Details for a row with output and
+  /// always for a thread.
   void _syncPinnedTabs() {
-    final details = _chatCubit.state.selectedTimelineItem?.details;
+    final source = _chatCubit.state.inspector.propertiesSource;
+    final details = source?.details;
     final hasProperties = details?.properties.isNotEmpty ?? false;
-    final hasContent = details?.content.isNotEmpty ?? false;
+    final hasContent = source == null || details!.content.isNotEmpty;
     _workspaceCubit.syncPinnedTabs([
       if (hasProperties) propertiesTabId,
       if (hasContent || !hasProperties) detailsTabId,

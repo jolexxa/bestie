@@ -7,6 +7,7 @@ import 'package:bestie_chat_view/src/state/chat_data.dart';
 import 'package:bestie_chat_view/src/state/chat_input.dart';
 import 'package:bestie_chat_view/src/state/chat_output.dart';
 import 'package:bestie_chat_view/src/state/composer_mode.dart';
+import 'package:bestie_chat_view/src/state/inspector/inspector.dart';
 import 'package:bestie_chat_view/src/state/models/chat_phase.dart';
 import 'package:bestie_chat_view/src/state/models/write_access_choice.dart';
 import 'package:bestie_chat_view/src/state/selection/selection.dart';
@@ -37,6 +38,12 @@ sealed class ChatState extends StateLogic<ChatState> {
     on<RevealTimelineItem>(_onRevealTimelineItem);
     on<SelectVisibleItem>(_onSelectVisibleItem);
     on<SelectionPositionChanged>(_onSelectionPositionChanged);
+    on<MoveInspectorCursor>((input) => _drive(MoveCursor(input.delta)));
+    on<PlaceInspectorCursor>((input) => _drive(PlaceCursor(input.card)));
+    on<ActivateInspectorCard>((_) => _drive(const Activate()));
+    on<ClimbInspector>((_) => _drive(const Back()));
+    on<ResumeInspectorFollowing>((_) => _drive(const ResumeFollowing()));
+    on<FollowLiveTurn>((_) => _drive(const GoLive()));
     on<EnterSubagentZone>(_onEnterSubagentZone);
     on<ExitSubagentZone>(_onExitSubagentZone);
     on<MoveSubagentUp>(_onMoveSubagentUp);
@@ -213,6 +220,11 @@ sealed class ChatState extends StateLogic<ChatState> {
     return items[effectiveSelectedIndex];
   }
 
+  InspectorLogic get _inspector => get<InspectorLogic>();
+
+  /// What the inspector shows: a turn's thread, one row, or nothing.
+  InspectorState get inspector => _inspector.value;
+
   // ── Shared handlers ───────────────────────────────────
 
   Transition _onSourceChanged(SourceChanged _) {
@@ -254,15 +266,22 @@ sealed class ChatState extends StateLogic<ChatState> {
     }
   }
 
+  /// A click on the selected row, with the inspector already showing what
+  /// it opens, is a request to toggle the workspace instead.
   Transition _onSelectTimelineItem(SelectTimelineItem input) {
-    _selection.input(SelectItem(input.itemIndex));
+    final index = input.itemIndex;
+    if (index == selectionPosition.itemIndex && inspector.isOpenedBy(index)) {
+      output(const SelectionRepeated());
+      return toSelf();
+    }
+    _select(index);
     output(const ItemSelected());
     output(const StateUpdated());
     return toSelf();
   }
 
   Transition _onRevealTimelineItem(RevealTimelineItem input) {
-    _selection.input(SelectItem(input.itemIndex));
+    _select(input.itemIndex);
     output(CursorMoved(_selection.value.position));
     output(const ItemSelected());
     output(const StateUpdated());
@@ -270,7 +289,22 @@ sealed class ChatState extends StateLogic<ChatState> {
   }
 
   Transition _onSelectVisibleItem(SelectVisibleItem input) {
-    _selection.input(SelectItem(input.itemIndex));
+    _select(input.itemIndex);
+    output(const StateUpdated());
+    return toSelf();
+  }
+
+  /// A deliberate pick: the cursor lands on the row and the inspector shows
+  /// what it opens.
+  void _select(int itemIndex) {
+    _selection.input(SelectItem(itemIndex));
+    _inspector.input(ShowSelection(_selection.value.position.itemIndex));
+  }
+
+  /// The user drove the inspector; the key is the input's own type, so the
+  /// inspector sees a concrete input, never the sealed base.
+  Transition _drive<TInput extends InspectorInput>(TInput input) {
+    _inspector.input(input);
     output(const StateUpdated());
     return toSelf();
   }
@@ -287,6 +321,7 @@ sealed class ChatState extends StateLogic<ChatState> {
   /// shape, and repaint.
   Transition _switchViewTo(AgentSessionId id) {
     useCase.viewSession(id);
+    _inspector.input(const ResetInspector());
     _observeTimelineShape();
     output(const StateUpdated());
     return toSelf();
@@ -356,9 +391,10 @@ sealed class ChatState extends StateLogic<ChatState> {
     return _routeStatus(status);
   }
 
-  /// Notify the selection that the timeline shape changed.
+  /// Notify the selection and the inspector that the timeline changed shape.
   void _observeTimelineShape() {
     _selection.input(TimelineShapeChanged(_childCounts));
+    _inspector.input(TimelineReshaped(timeline));
   }
 
   /// Snap the selection cursor back onto the live tail.
@@ -453,6 +489,7 @@ base mixin ConversationSwitching on ChatState {
     _zone.input(const ExitZone());
     useCase.viewSession(primaryAgentSessionId);
     _selection.input(const ResetSelection());
+    _inspector.input(const ResetInspector());
     output(const StateUpdated());
     output(ConversationSwitched(input.replacement));
     return to<ReadyState>();
@@ -475,7 +512,7 @@ base mixin ConversationSwitching on ChatState {
     if (targets.isEmpty) return toSelf();
     if (zoneActive) _zone.input(const ExitZone());
     data.cursorBeforeRewind = selectionPosition;
-    _selection.input(SelectItem(targets.last));
+    _select(targets.last);
     output(CursorMoved(_selection.value.position));
     output(const StateUpdated());
     return to<RewindingState>();
@@ -535,6 +572,7 @@ final class ReadyState extends InitializedChatState with ConversationSwitching {
       output(const MessageAccepted());
       _observeTimelineShape();
       _followTail();
+      _inspector.input(const ShowSubmittedTurn());
       output(CursorMoved(_selection.value.position));
       return to<TurnActiveState>();
     });
@@ -579,7 +617,7 @@ final class RewindingState extends InitializedChatState
         ? targets.where((index) => index < current).lastOrNull
         : targets.where((index) => index > current).firstOrNull;
     if (next == null) return toSelf();
-    _selection.input(SelectItem(next));
+    _select(next);
     output(CursorMoved(_selection.value.position));
     output(const StateUpdated());
     return toSelf();
@@ -595,7 +633,7 @@ final class RewindingState extends InitializedChatState
 
   Transition _onCancel(CancelRewind _) {
     final previous = data.cursorBeforeRewind;
-    if (previous != null) _selection.input(SelectItem(previous.itemIndex));
+    if (previous != null) _select(previous.itemIndex);
     output(CursorMoved(_selection.value.position));
     output(const StateUpdated());
     return to<ReadyState>();
@@ -640,6 +678,9 @@ final class TurnActiveState extends InitializedChatState {
       if (submitInput.message.isEmpty || !useCase.canSubmit) return toSelf();
       async(useCase.submit(message: submitInput.message, to: viewedSessionId));
       output(const MessageAccepted());
+      _observeTimelineShape();
+      _inspector.input(const ShowSubmittedTurn());
+      output(const StateUpdated());
       return toSelf();
     });
 
@@ -786,6 +827,7 @@ final class ChatLogic extends LogicBlock<ChatState> {
     set(FailedState());
     set(SelectionLogic());
     set(SubagentZoneLogic());
+    set(InspectorLogic());
   }
 
   StreamSubscription<ProviderStatus>? _providerSub;
@@ -804,6 +846,7 @@ final class ChatLogic extends LogicBlock<ChatState> {
   StreamSubscription<WriteAccessRequest?>? _writeAccessSub;
   LogicBlockBinding<SelectionState>? _selectionBinding;
   LogicBlockBinding<SubagentZoneState>? _zoneBinding;
+  LogicBlockBinding<InspectorState>? _inspectorBinding;
 
   @override
   void onStart() {
@@ -817,6 +860,13 @@ final class ChatLogic extends LogicBlock<ChatState> {
     final zoneLogic = get<SubagentZoneLogic>();
     _zoneBinding = zoneLogic.bind();
     zoneLogic.start();
+
+    final inspectorLogic = get<InspectorLogic>();
+    _inspectorBinding = inspectorLogic.bind()
+      ..onOutput<JumpRequested>(
+        (output) => input(RevealTimelineItem(output.itemIndex)),
+      );
+    inspectorLogic.start();
 
     final providerUseCase = get<ProviderUseCase>();
     _providerSub = providerUseCase.statusStream.listen(
@@ -905,8 +955,11 @@ final class ChatLogic extends LogicBlock<ChatState> {
     _selectionBinding = null;
     _zoneBinding?.dispose();
     _zoneBinding = null;
+    _inspectorBinding?.dispose();
+    _inspectorBinding = null;
     get<SelectionLogic>().stop();
     get<SubagentZoneLogic>().stop();
+    get<InspectorLogic>().stop();
   }
 
   @override

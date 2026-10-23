@@ -32,6 +32,13 @@ final class ItemSelected extends ChatOutput {
   const ItemSelected();
 }
 
+/// The user clicked the selected row again, and the inspector was already
+/// showing what that row opens.
+@model
+final class SelectionRepeated extends ChatOutput {
+  const SelectionRepeated();
+}
+
 /// A user message was accepted: it started a turn, or joined the one in
 /// flight.
 @model

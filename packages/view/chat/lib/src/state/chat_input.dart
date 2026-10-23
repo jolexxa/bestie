@@ -113,6 +113,46 @@ final class SelectVisibleItem extends ChatInput {
   final int itemIndex;
 }
 
+/// Step the inspector's cursor [delta] cards along its thread.
+@model
+final class MoveInspectorCursor extends ChatInput {
+  const MoveInspectorCursor(this.delta);
+
+  final int delta;
+}
+
+/// Put the inspector's cursor on card [card].
+@model
+final class PlaceInspectorCursor extends ChatInput {
+  const PlaceInspectorCursor(this.card);
+
+  final int card;
+}
+
+/// Open what the inspector's cursor rests on.
+@model
+final class ActivateInspectorCard extends ChatInput {
+  const ActivateInspectorCard();
+}
+
+/// Climb out of a drilled step to its thread.
+@model
+final class ClimbInspector extends ChatInput {
+  const ClimbInspector();
+}
+
+/// Put the inspector's cursor back on the thread's end.
+@model
+final class ResumeInspectorFollowing extends ChatInput {
+  const ResumeInspectorFollowing();
+}
+
+/// Point the inspector at the turn in flight.
+@model
+final class FollowLiveTurn extends ChatInput {
+  const FollowLiveTurn();
+}
+
 /// Bridge input — fires when the embedded `SelectionLogic` emits
 /// `PositionChanged`. The base `ChatState` handler re-emits this as
 /// a `CursorMoved` chat-level output so the view's `onCursorMoved`
