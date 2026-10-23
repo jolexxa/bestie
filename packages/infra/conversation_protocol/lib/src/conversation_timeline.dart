@@ -31,7 +31,8 @@ final class ConversationTurn {
   /// Every row of the turn but the prompt and the reply, in order.
   final List<int> stepIndices;
 
-  /// The last assistant message, or null while none has landed.
+  /// The last assistant message with something to read, or null while none
+  /// has landed. A thought alone is a step.
   final int? replyIndex;
 
   /// Whether any row of the turn is still going.
@@ -245,9 +246,9 @@ final class _OpenTurn {
     switch (item.role) {
       case Role.user:
         promptIndex ??= index;
-      case Role.assistant:
+      case Role.assistant when item.text.trim().isNotEmpty:
         replyIndex = index;
-      case Role.system || Role.tool:
+      case Role.assistant || Role.system || Role.tool:
         break;
     }
   }

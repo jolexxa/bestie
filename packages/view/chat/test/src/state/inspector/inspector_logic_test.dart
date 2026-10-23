@@ -11,7 +11,7 @@ MessageTimelineItem _message(String id, Role role, {int? turn}) =>
       role: role,
       timestamp: _when,
       responseId: turn,
-      blocks: const [],
+      blocks: [TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: id)],
     );
 
 MessageTimelineItem _prompt(String id, {required int turn}) =>

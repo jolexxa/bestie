@@ -14,9 +14,25 @@ MessageTimelineItem _message(
   role: role,
   timestamp: _when,
   responseId: turn,
-  blocks: const [],
+  blocks: [TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: id)],
   running: running,
 );
+
+/// An assistant message that is only a thought.
+MessageTimelineItem _thought(String id, {required int turn}) =>
+    MessageTimelineItem(
+      id: id,
+      role: Role.assistant,
+      timestamp: _when,
+      responseId: turn,
+      blocks: [
+        TranscriptReasoningBlock(
+          id: TranscriptBlockId.v7(),
+          text: 'hmm',
+          stat: BlockStat(startedAt: _when, endedAt: _when),
+        ),
+      ],
+    );
 
 ReasoningStubTimelineItem _reasoning(
   String id, {
@@ -133,6 +149,18 @@ void main() {
       expect(turn.stepIndices, isEmpty);
       expect(turn.replyIndex, isNull);
       expect(turn.lastIndex, 0);
+    });
+
+    test('a thought alone is a step, never the reply', () {
+      final timeline = ConversationTimeline.of([
+        _message('p', Role.user, turn: 1),
+        _thought('t', turn: 1),
+        _tool('s', turn: 1),
+      ]);
+
+      final turn = timeline.turns.single;
+      expect(turn.replyIndex, isNull);
+      expect(turn.stepIndices, [1, 2]);
     });
 
     test('the last assistant message is the reply; earlier ones are steps', () {
