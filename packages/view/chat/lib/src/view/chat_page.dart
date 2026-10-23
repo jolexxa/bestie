@@ -90,7 +90,7 @@ class ChatPageView extends StatelessComponent {
       create: _createChatCubit,
       child: Builder(
         builder: (context) =>
-            ChatPage(workspaceOpen: splitAt(SizeClass.of(context).width)),
+            ChatPage(split: splitAt(SizeClass.of(context).width)),
       ),
     );
   }
@@ -98,10 +98,10 @@ class ChatPageView extends StatelessComponent {
 
 @view
 class ChatPage extends StatefulComponent {
-  const ChatPage({required this.workspaceOpen, super.key});
+  const ChatPage({required this.split, super.key});
 
-  /// Whether the workspace starts on screen.
-  final bool workspaceOpen;
+  /// Whether the screen starts wide enough for the workspace beside the chat.
+  final bool split;
 
   /// The single-view switcher's first entry: the chat alone.
   static const String chatViewLabel = 'Chat';
@@ -133,10 +133,6 @@ class _ChatPageState extends State<ChatPage> {
   /// The page's subscription to the chat's outputs, for the signals it has to
   /// act on: clearing the input, scrolling to the cursor, showing a banner.
   late final StreamSubscription<ChatOutput> _chatOutputs;
-
-  /// The chat's share of a split screen once the handle has been dragged;
-  /// null keeps the chat-first default.
-  double? _splitFraction;
 
   /// The width class last seen, to notice the screen crossing the split
   /// breakpoint.
@@ -195,7 +191,7 @@ class _ChatPageState extends State<ChatPage> {
       logic: ShellWorkspaceLogic(
         shell: RepositoryProvider.of<ShellUseCase>(context),
         app: _app,
-        open: component.workspaceOpen,
+        split: component.split,
       ),
     );
     _chatCubit = BlocProvider.of<ChatCubit>(context, listen: false);
@@ -804,7 +800,7 @@ class _ChatPageState extends State<ChatPage> {
     ShellWorkspaceState workspace, {
     required int width,
   }) => SplitContent(
-    geometry: splitGeometry(width: width, fraction: _splitFraction),
+    geometry: splitGeometry(width: width, fraction: workspace.splitFraction),
     collapsed: !workspace.open,
     onToggle: _workspaceCubit.toggleOpen,
     tabs: [
@@ -898,10 +894,10 @@ class _ChatPageState extends State<ChatPage> {
                         ? SplitPane(
                             left: chatPane,
                             right: _workspacePane,
-                            fraction: _splitFraction,
+                            fraction: workspace.splitFraction,
                             collapsed: !workspace.open,
-                            onResize: (fraction) =>
-                                setState(() => _splitFraction = fraction),
+                            onResize: _workspaceCubit.splitDragged,
+                            onResizeEnd: _workspaceCubit.splitDragEnded,
                           )
                         : workspace.open
                         ? _workspacePane

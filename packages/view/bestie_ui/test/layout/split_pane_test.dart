@@ -81,6 +81,26 @@ void main() {
       });
     });
 
+    test('reports the end of a drag after the boundary settles', () async {
+      await testNocterm('split drag end', (tester) async {
+        var ends = 0;
+        await tester.pumpComponent(
+          SplitHarness(
+            left: const SizedBox.expand(child: Text('L')),
+            right: const SizedBox.expand(child: Text('R')),
+            fraction: _defaultFraction,
+            onResizeEnd: () => ends++,
+            minLeftWidth: _minPaneWidth,
+            minRightWidth: _minPaneWidth,
+          ),
+        );
+
+        await _dragBoundaryTo(tester, from: _defaultBoundary, to: 40);
+        expect(_boundaryOf(tester), 40);
+        expect(ends, 1);
+      });
+    });
+
     test('splits two to one by default', () async {
       await testNocterm('default split', (tester) async {
         await tester.pumpComponent(_split());

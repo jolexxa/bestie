@@ -1,6 +1,10 @@
 import 'package:app_use_case/app_use_case.dart';
 import 'package:command_protocol/command_protocol.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
+import 'package:ui_state_repository/ui_state_repository.dart';
+
+class _MockUiStateRepository extends Mock implements UiStateRepository {}
 
 extension on Command {
   CommandFlow get flow => body as CommandFlow;
@@ -9,9 +13,13 @@ extension on Command {
 Future<void> _settle() => Future<void>.delayed(Duration.zero);
 
 void main() {
+  late _MockUiStateRepository uiState;
   late AppUseCase useCase;
 
-  setUp(() => useCase = AppUseCase());
+  setUp(() {
+    uiState = _MockUiStateRepository();
+    useCase = AppUseCase(uiState: uiState);
+  });
 
   tearDown(() => useCase.dispose());
 
@@ -147,8 +155,27 @@ void main() {
     });
   });
 
+  group('remembered layout', () {
+    test('reads what the repository remembers', () {
+      when(
+        () => uiState.current,
+      ).thenReturn(const UiState(workspaceFraction: 0.6));
+      expect(useCase.uiState.workspaceFraction, 0.6);
+    });
+
+    test('remembers the split through the repository', () {
+      useCase.rememberWorkspaceSplit(0.55);
+      verify(() => uiState.rememberWorkspaceFraction(0.55)).called(1);
+    });
+
+    test('remembers the open state through the repository', () {
+      useCase.rememberWorkspaceOpen(open: false);
+      verify(() => uiState.rememberWorkspaceOpen(open: false)).called(1);
+    });
+  });
+
   test('dispose ends the workspace requests', () async {
-    final disposed = AppUseCase();
+    final disposed = AppUseCase(uiState: uiState);
     final done = disposed.workspaceToggles.isEmpty;
     await disposed.dispose();
     expect(await done, isTrue);

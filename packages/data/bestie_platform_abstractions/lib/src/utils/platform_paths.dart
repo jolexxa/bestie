@@ -51,6 +51,10 @@ String conversationsDirFor(String bestieDir, p.Context context) =>
 String sandboxesFileFor(String bestieDir, p.Context context) =>
     context.join(bestieDir, 'sandboxes.json');
 
+/// What the app remembers about its own layout.
+String uiStateFileFor(String bestieDir, p.Context context) =>
+    context.join(bestieDir, 'ui-state.json');
+
 /// Directory holding every per-run log file (native stderr capture +
 /// managed Dart-side diag). Truncated by each consumer on open.
 String logsDirFor(String bestieDir, p.Context context) =>

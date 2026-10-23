@@ -302,6 +302,7 @@ class _Page {
     when(() => shell.userShells).thenReturn(const []);
     when(() => shell.userShellsStream).thenAnswer((_) => roster.stream);
     when(() => app.workspaceToggles).thenAnswer((_) => workspaceToggles.stream);
+    when(() => app.uiState).thenReturn(const UiState());
     when(() => mascot.mascot).thenReturn(Mascot.cow);
     when(() => mascot.mascotChanges).thenAnswer((_) => const Stream.empty());
     cubit = ChatCubit(
@@ -336,7 +337,7 @@ class _Page {
 
   /// The page over [statusRows] left for the router's status bar, sized as
   /// the whole terminal.
-  Component mounted({required bool workspaceOpen, int statusRows = 0}) =>
+  Component mounted({required bool split, int statusRows = 0}) =>
       MultiRepositoryProvider(
         providers: [
           RepositoryProvider<ShellUseCase>.value(value: shell),
@@ -364,7 +365,7 @@ class _Page {
             child: SizeClassProvider(
               child: Column(
                 children: [
-                  Expanded(child: ChatPage(workspaceOpen: workspaceOpen)),
+                  Expanded(child: ChatPage(split: split)),
                   SizedBox(height: statusRows.toDouble()),
                 ],
               ),
@@ -432,7 +433,7 @@ void main() {
   group('at a split size', () {
     test('draws the top bar over the chat and the workspace', () async {
       await testNocterm('split', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(workspaceOpen: true));
+        await tester.pumpComponent(page.mounted(split: true));
         await _settle();
         await tester.pump();
         await expectGolden(tester, 'chat_page_split');
@@ -448,7 +449,7 @@ void main() {
     test('Tab and Shift+Tab step along the workspace tabs', () async {
       await testNocterm('tab cycle', size: _split, (tester) async {
         when(() => page.shell.sessionFor(any())).thenReturn(null);
-        await tester.pumpComponent(page.mounted(workspaceOpen: true));
+        await tester.pumpComponent(page.mounted(split: true));
         await _settle();
         await tester.pump();
         page.roster.add(const [
@@ -481,7 +482,7 @@ void main() {
 
     test('Ctrl+D hides the workspace and shows the collapsed toggle', () async {
       await testNocterm('collapse', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(workspaceOpen: true));
+        await tester.pumpComponent(page.mounted(split: true));
         await _settle();
         await tester.pump();
         expect(screenText(tester).split('\n')[0], contains(TopBar.panesOpen));
@@ -500,7 +501,7 @@ void main() {
 
     test('the gear opens config', () async {
       await testNocterm('gear', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(workspaceOpen: true));
+        await tester.pumpComponent(page.mounted(split: true));
         await _settle();
         await tester.pump();
         final gear = screenText(tester).split('\n')[0].trimRight().length - 1;
@@ -515,7 +516,7 @@ void main() {
   group('at a single-view size', () {
     test('Tab cycles the views and Esc returns to the chat', () async {
       await testNocterm('views', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await tester.pumpComponent(page.mounted(split: false));
         await _settle();
         await tester.pump();
         expect(screenText(tester).split('\n')[0], contains('Chat'));
@@ -568,7 +569,7 @@ void main() {
         ),
       ).thenAnswer((_) async => true);
       await testNocterm('send mid-turn', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await tester.pumpComponent(page.mounted(split: false));
         await _settle();
         await tester.pump();
 
@@ -595,7 +596,7 @@ void main() {
         () => page.chat.takeDraft(primaryAgentSessionId),
       ).thenReturn(queued.draft);
       await testNocterm('recall draft', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await tester.pumpComponent(page.mounted(split: false));
         await _settle();
         await tester.pump();
 
@@ -617,7 +618,7 @@ void main() {
         followUps: queued,
       );
       await testNocterm('chat_page_queue', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await tester.pumpComponent(page.mounted(split: false));
         await _settle();
         await tester.pump();
 
@@ -642,7 +643,7 @@ void main() {
 
     test('hangs the labels right-aligned beside the content', () async {
       await testNocterm('hanging labels', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await tester.pumpComponent(page.mounted(split: false));
         await _settle();
         await tester.pump();
 
@@ -663,7 +664,7 @@ void main() {
       await page.dispose();
       page = _Page(timeline: _runningTurn, turnActive: true);
       await testNocterm('running row stop', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await tester.pumpComponent(page.mounted(split: false));
         await _settle();
         await tester.pump();
 
@@ -679,7 +680,7 @@ void main() {
       await page.dispose();
       page = _Page(timeline: _runningTurn);
       await testNocterm('running row idle', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await tester.pumpComponent(page.mounted(split: false));
         await _settle();
         await tester.pump();
 
@@ -692,7 +693,7 @@ void main() {
       await page.dispose();
       page = _Page(timeline: _stubbedTurn);
       await testNocterm('stacked stubs', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await tester.pumpComponent(page.mounted(split: false));
         await _settle();
         await tester.pump();
 
@@ -719,7 +720,7 @@ void main() {
       await page.dispose();
       page = _Page(timeline: _thoughtfulTurn);
       await testNocterm('thoughtful turn', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await tester.pumpComponent(page.mounted(split: false));
         await _settle();
         await tester.pump();
         page.cubit.selectTimelineItem(1);
@@ -760,7 +761,7 @@ void main() {
       await page.dispose();
       page = _Page(timeline: _longThoughtfulTurn);
       await testNocterm('floating lead', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await tester.pumpComponent(page.mounted(split: false));
         await _settle();
         await tester.pump();
 
@@ -777,7 +778,7 @@ void main() {
       await page.dispose();
       page = _Page(timeline: _longToolTurn());
       await testNocterm('floating label', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await tester.pumpComponent(page.mounted(split: false));
         await _settle();
         await tester.pump();
 
@@ -823,7 +824,7 @@ void main() {
       await testNocterm('run-in floating label', size: _tinyPage, (
         tester,
       ) async {
-        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await tester.pumpComponent(page.mounted(split: false));
         await _settle();
         await tester.pump();
 
@@ -847,7 +848,7 @@ void main() {
           page = _Page(timeline: _longToolTurn(replyLines: replyLines));
           late List<String> rows;
           await testNocterm('label leaving', size: _single, (tester) async {
-            await tester.pumpComponent(page.mounted(workspaceOpen: false));
+            await tester.pumpComponent(page.mounted(split: false));
             await _settle();
             await tester.pump();
             rows = screenText(tester).split('\n');
@@ -870,7 +871,7 @@ void main() {
       await page.dispose();
       page = _Page(timeline: _everyLead);
       await testNocterm('every lead', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await tester.pumpComponent(page.mounted(split: false));
         await _settle();
         await tester.pump();
 
@@ -886,7 +887,7 @@ void main() {
       await page.dispose();
       page = _Page(timeline: _twoExchanges, canRewind: true);
       await testNocterm('rewind box', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await tester.pumpComponent(page.mounted(split: false));
         await _settle();
         page.cubit.enterRewind();
         await _settle();
@@ -917,7 +918,7 @@ void main() {
 
   group('paging', () {
     Future<void> mountLongTurn(NoctermTester tester) async {
-      await tester.pumpComponent(page.mounted(workspaceOpen: false));
+      await tester.pumpComponent(page.mounted(split: false));
       await _settle();
       await tester.pump();
     }
@@ -1023,7 +1024,7 @@ void main() {
     Future<void> frame(
       Size size,
       String golden, {
-      required bool workspaceOpen,
+      required bool split,
       bool agents = false,
       int statusRows = statusBarRows,
     }) async {
@@ -1033,7 +1034,7 @@ void main() {
       }
       await testNocterm(golden, size: size, (tester) async {
         await tester.pumpComponent(
-          page.mounted(workspaceOpen: workspaceOpen, statusRows: statusRows),
+          page.mounted(split: split, statusRows: statusRows),
         );
         await _settle();
         await tester.pump();
@@ -1046,20 +1047,20 @@ void main() {
       await frame(
         referenceM,
         'chat_page_m',
-        workspaceOpen: true,
+        split: true,
         agents: true,
       );
     });
 
     test('S keeps the input and the zone under the chat', () async {
-      await frame(referenceS, 'chat_page_s', workspaceOpen: false);
+      await frame(referenceS, 'chat_page_s', split: false);
     });
 
     test('S gives Details everything under the top bar', () async {
       await frame(
         referenceS,
         'chat_page_s_details',
-        workspaceOpen: true,
+        split: true,
       );
     });
 
@@ -1068,7 +1069,7 @@ void main() {
         referenceXs,
         'chat_page_xs_details',
         statusRows: statusBarRowsXs,
-        workspaceOpen: true,
+        split: true,
       );
     });
 
@@ -1076,7 +1077,7 @@ void main() {
       await frame(
         _tiny,
         'chat_page_40x12',
-        workspaceOpen: false,
+        split: false,
         agents: true,
       );
     });
@@ -1085,7 +1086,7 @@ void main() {
       await frame(
         const Size(20, 5),
         'chat_page_20x5',
-        workspaceOpen: false,
+        split: false,
         agents: true,
       );
     });
@@ -1093,7 +1094,7 @@ void main() {
     test('M draws the workspace flush and down to the bottom', () async {
       await testNocterm('flush', size: referenceM, (tester) async {
         await tester.pumpComponent(
-          page.mounted(workspaceOpen: true, statusRows: statusBarRows),
+          page.mounted(split: true, statusRows: statusBarRows),
         );
         await _settle();
         await tester.pump();
@@ -1113,7 +1114,7 @@ void main() {
     test('S with Details open draws no input', () async {
       await testNocterm('no input', (tester) async {
         await tester.pumpComponent(
-          page.mounted(workspaceOpen: true),
+          page.mounted(split: true),
         );
         await _settle();
         await tester.pump();
@@ -1128,7 +1129,7 @@ void main() {
       'Short gives the input three rows and no blank above the status bar',
       () async {
         await testNocterm('short input', (tester) async {
-          await tester.pumpComponent(page.mounted(workspaceOpen: false));
+          await tester.pumpComponent(page.mounted(split: false));
           await _settle();
           await tester.pump();
           expect(_inputRow(tester), referenceS.height.toInt() - 3);
@@ -1143,7 +1144,7 @@ void main() {
         await page.dispose();
         page = _Page(subagents: _subagents);
         await testNocterm('short zone', (tester) async {
-          await tester.pumpComponent(page.mounted(workspaceOpen: false));
+          await tester.pumpComponent(page.mounted(split: false));
           await _settle();
           await tester.pump();
           final rows = screenText(tester).split('\n');
@@ -1160,7 +1161,7 @@ void main() {
 
     test('Regular gives the input six rows under a blank', () async {
       await testNocterm('regular input', size: referenceM, (tester) async {
-        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await tester.pumpComponent(page.mounted(split: false));
         await _settle();
         await tester.pump();
         expect(_inputRow(tester), referenceM.height.toInt() - 1 - 6);
@@ -1170,7 +1171,7 @@ void main() {
 
     test('a tiny screen shrinks the input and keeps the top bar', () async {
       await testNocterm('tiny', size: _tiny, (tester) async {
-        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await tester.pumpComponent(page.mounted(split: false));
         await _settle();
         await tester.pump();
         await expectGolden(tester, 'chat_page_tiny');
@@ -1187,7 +1188,7 @@ void main() {
         await page.dispose();
         page = _Page(subagents: _subagents);
         await testNocterm('tiny zone', size: _tinyPage, (tester) async {
-          await tester.pumpComponent(page.mounted(workspaceOpen: false));
+          await tester.pumpComponent(page.mounted(split: false));
           await _settle();
           await tester.pump();
           final rows = screenText(tester).split('\n');
@@ -1203,7 +1204,7 @@ void main() {
 
     test('one row is the input alone', () async {
       await testNocterm('one row', size: const Size(20, 1), (tester) async {
-        await tester.pumpComponent(page.mounted(workspaceOpen: false));
+        await tester.pumpComponent(page.mounted(split: false));
         await _settle();
         await tester.pump();
         expect(_inputRow(tester), 0);

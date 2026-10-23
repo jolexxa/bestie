@@ -69,6 +69,21 @@ final class SplitSizeChanged extends ShellWorkspaceInput {
   final bool split;
 }
 
+/// The split's handle is being dragged: the chat now takes [fraction] of the
+/// width.
+@model
+final class SplitDragged extends ShellWorkspaceInput {
+  const SplitDragged(this.fraction);
+
+  final double fraction;
+}
+
+/// The split's handle was let go.
+@model
+final class SplitDragEnded extends ShellWorkspaceInput {
+  const SplitDragEnded();
+}
+
 /// The user stepped [delta] tabs along the strip, pinned tabs then shells,
 /// wrapping at either end.
 @model

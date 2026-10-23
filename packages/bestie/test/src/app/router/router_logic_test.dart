@@ -1,7 +1,11 @@
 import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie/src/app/router/router.dart';
 import 'package:bestie_ui/bestie_ui.dart' show AppMode;
+import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
+import 'package:ui_state_repository/ui_state_repository.dart';
+
+class _MockUiStateRepository extends Mock implements UiStateRepository {}
 
 void main() {
   group('RouterLogic', () {
@@ -9,7 +13,7 @@ void main() {
     late RouterLogic logic;
 
     setUp(() {
-      app = AppUseCase();
+      app = AppUseCase(uiState: _MockUiStateRepository());
       logic = RouterLogic(app: app)..start();
     });
 

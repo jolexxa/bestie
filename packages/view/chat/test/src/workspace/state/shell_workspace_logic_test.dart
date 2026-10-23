@@ -71,7 +71,8 @@ void main() {
     app = _MockAppUseCase();
     toggles = StreamController<void>.broadcast();
     when(() => app.workspaceToggles).thenAnswer((_) => toggles.stream);
-    logic = ShellWorkspaceLogic(shell: shell, app: app, open: true);
+    when(() => app.uiState).thenReturn(const UiState());
+    logic = ShellWorkspaceLogic(shell: shell, app: app, split: true);
   });
 
   tearDown(() async {
@@ -112,7 +113,7 @@ void main() {
 
   group('OpenShell', () {
     test('brings a closed workspace on screen', () {
-      final closed = ShellWorkspaceLogic(shell: shell, app: app, open: false);
+      final closed = ShellWorkspaceLogic(shell: shell, app: app, split: false);
       addTearDown(closed.stop);
       closed.start();
       final live = session('s1');
@@ -434,10 +435,79 @@ void main() {
       expect(toggles.hasListener, isFalse);
     });
 
-    test('seeds closed when asked', () {
-      final closed = ShellWorkspaceLogic(shell: shell, app: app, open: false);
+    test('seeds closed below the split, whatever was remembered', () {
+      when(() => app.uiState).thenReturn(const UiState(workspaceOpen: true));
+      final closed = ShellWorkspaceLogic(shell: shell, app: app, split: false);
       addTearDown(closed.stop);
       expect(closed.start().open, isFalse);
+    });
+
+    test('seeds at the split as the workspace was last left', () {
+      when(() => app.uiState).thenReturn(const UiState(workspaceOpen: false));
+      final closed = ShellWorkspaceLogic(shell: shell, app: app, split: true);
+      addTearDown(closed.stop);
+      expect(closed.start().open, isFalse);
+    });
+
+    test('remembers each toggle at the split', () {
+      logic
+        ..start()
+        ..input(const ToggleOpen());
+      verify(() => app.rememberWorkspaceOpen(open: false)).called(1);
+      logic.input(const ToggleOpen());
+      verify(() => app.rememberWorkspaceOpen(open: true)).called(1);
+    });
+
+    test('remembers nothing below the split', () {
+      final single = ShellWorkspaceLogic(shell: shell, app: app, split: false);
+      addTearDown(single.stop);
+      single
+        ..start()
+        ..input(const ToggleOpen());
+      verifyNever(() => app.rememberWorkspaceOpen(open: any(named: 'open')));
+    });
+  });
+
+  group('the split handle', () {
+    test('seeds the remembered share', () {
+      when(
+        () => app.uiState,
+      ).thenReturn(const UiState(workspaceFraction: 0.6));
+      final remembered = ShellWorkspaceLogic(
+        shell: shell,
+        app: app,
+        split: true,
+      );
+      addTearDown(remembered.stop);
+      expect(remembered.start().splitFraction, 0.6);
+    });
+
+    test('follows a drag and asks for a rebuild each step', () {
+      final updates = <StateUpdated>[];
+      final binding = logic.bind()..onOutput<StateUpdated>(updates.add);
+      addTearDown(binding.dispose);
+      expect(logic.start().splitFraction, isNull);
+
+      expect(logic.input(const SplitDragged(0.55)).splitFraction, 0.55);
+      expect(logic.input(const SplitDragged(0.5)).splitFraction, 0.5);
+      expect(updates, hasLength(2));
+      verifyNever(() => app.rememberWorkspaceSplit(any()));
+    });
+
+    test('remembers the share once the drag ends', () {
+      logic
+        ..start()
+        ..input(const SplitDragged(0.55))
+        ..input(const SplitDragged(0.5))
+        ..input(const SplitDragEnded());
+      verify(() => app.rememberWorkspaceSplit(0.5)).called(1);
+    });
+
+    test('a release without a drag remembers nothing', () {
+      logic
+        ..start()
+        ..input(const SplitDragEnded());
+      verifyNever(() => app.rememberWorkspaceSplit(any()));
     });
   });
 
@@ -451,6 +521,22 @@ void main() {
       expect(logic.input(const SplitSizeChanged(split: false)).open, isFalse);
       expect(logic.input(const SplitSizeChanged(split: true)).open, isTrue);
       expect(updates, hasLength(2));
+      verifyNever(() => app.rememberWorkspaceOpen(open: any(named: 'open')));
+    });
+
+    test('reopens above the split as the workspace was last left', () {
+      logic.start();
+      when(() => app.uiState).thenReturn(const UiState(workspaceOpen: false));
+      logic.input(const SplitSizeChanged(split: false));
+      expect(logic.input(const SplitSizeChanged(split: true)).open, isFalse);
+    });
+
+    test('a toggle below the split is not remembered', () {
+      logic
+        ..start()
+        ..input(const SplitSizeChanged(split: false))
+        ..input(const ToggleOpen());
+      verifyNever(() => app.rememberWorkspaceOpen(open: any(named: 'open')));
     });
 
     test('a shell tab steps behind the pinned area below the split', () {

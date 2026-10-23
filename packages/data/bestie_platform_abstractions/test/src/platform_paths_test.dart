@@ -109,6 +109,10 @@ void main() {
       );
     });
 
+    test('keeps the remembered layout beside the config', () {
+      expect(uiStateFileFor(bestieDir, p.posix), '$bestieDir/ui-state.json');
+    });
+
     test('a windows layout joins with backslashes', () {
       final winDir = bestieDirFor(r'C:\Users\cow', p.windows);
 

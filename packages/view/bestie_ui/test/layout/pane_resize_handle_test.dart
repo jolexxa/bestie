@@ -15,6 +15,7 @@ Component _themed(Component child, {required AppThemeData theme}) => AppTheme(
 
 Component _handle(
   void Function(int) onResize, {
+  VoidCallback? onResizeEnd,
   AppThemeData? theme,
   bool enabled = true,
   Component pane = const Text('pane'),
@@ -28,6 +29,7 @@ Component _handle(
         height: _paneHeight.toDouble(),
         child: PaneResizeHandle(
           onResize: onResize,
+          onResizeEnd: onResizeEnd,
           enabled: enabled,
           child: SizedBox.expand(child: pane),
         ),
@@ -199,6 +201,38 @@ void main() {
         await _dragTo(tester, _handleColumn + 8);
 
         expect(widths, [_paneWidth + 4]);
+      });
+    });
+
+    test('reports the end of a drag once, after its last width', () async {
+      await testNocterm('release reports end', (tester) async {
+        final events = <String>[];
+        await tester.pumpComponent(
+          _handle(
+            (width) => events.add('width $width'),
+            onResizeEnd: () => events.add('end'),
+          ),
+        );
+
+        await tester.press(_handleColumn, 0);
+        await _dragTo(tester, _handleColumn + 4);
+        expect(events, ['width ${_paneWidth + 4}']);
+
+        await tester.release(_handleColumn + 4, 0);
+        await _dragTo(tester, _handleColumn + 8);
+        expect(events, ['width ${_paneWidth + 4}', 'end']);
+      });
+    });
+
+    test('a release without a drag reports no end', () async {
+      await testNocterm('idle release', (tester) async {
+        var ends = 0;
+        await tester.pumpComponent(_handle((_) {}, onResizeEnd: () => ends++));
+
+        await tester.press(0, 0);
+        await tester.release(0, 0);
+
+        expect(ends, 0);
       });
     });
 

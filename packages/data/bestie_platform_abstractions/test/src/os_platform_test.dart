@@ -88,6 +88,7 @@ void main() {
     expect(platform.configFile, '/home/cow/.bestie/bestie.json');
     expect(platform.conversationsDir, '/home/cow/.bestie/conversations');
     expect(platform.sandboxesFile, '/home/cow/.bestie/sandboxes.json');
+    expect(platform.uiStateFile, '/home/cow/.bestie/ui-state.json');
     expect(platform.logsDir, '/home/cow/.bestie/logs');
     expect(platform.crashLogFile, '/home/cow/.bestie/logs/crash.log');
     expect(platform.nativeLogFile, '/home/cow/.bestie/logs/native.log');

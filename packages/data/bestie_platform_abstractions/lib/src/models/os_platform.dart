@@ -83,6 +83,9 @@ abstract class OSPlatform {
   /// The Windows sandbox grants document.
   String get sandboxesFile => sandboxesFileFor(bestieDir, _context);
 
+  /// What the app remembers about its own layout.
+  String get uiStateFile => uiStateFileFor(bestieDir, _context);
+
   /// Downloaded models and the model index.
   String get modelsDir => modelsDirFor(bestieDir, _context);
 

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_data.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_input.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_output.dart';
@@ -21,6 +22,8 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
     on<PaneSized>(_onPaneSized);
     on<ToggleOpen>(_onToggleOpen);
     on<SplitSizeChanged>(_onSplitSizeChanged);
+    on<SplitDragged>(_onSplitDragged);
+    on<SplitDragEnded>(_onSplitDragEnded);
     on<CycleTab>(_onCycleTab);
     on<CycleView>(_onCycleView);
     on<CloseTab>(_onCloseTab);
@@ -28,6 +31,7 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
 
   ShellWorkspaceData get data => get<ShellWorkspaceData>();
   ShellUseCase get shell => get<ShellUseCase>();
+  AppUseCase get app => get<AppUseCase>();
 
   /// The open user shells, one tab each.
   List<ShellSessionSummary> get shells => data.shells;
@@ -40,6 +44,9 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
 
   /// Whether the workspace is on screen.
   bool get open => data.open;
+
+  /// The chat's share of a split screen, or null for the chat-first default.
+  double? get splitFraction => data.splitFraction;
 
   /// Rows the content area was last laid out at.
   int get paneRows => data.paneRows;
@@ -139,12 +146,18 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
       rows: data.paneRows,
       cols: data.paneCols,
     );
+    _setOpen(true);
     data
-      ..open = true
       ..shells = shell.userShells
       ..activeShellId = session.id;
     output(const StateUpdated());
     return to<ShellFocusedState>();
+  }
+
+  /// At split sizes, whether the workspace is open is worth remembering.
+  void _setOpen(bool open) {
+    data.open = open;
+    if (data.split) app.rememberWorkspaceOpen(open: open);
   }
 
   /// A size report changes nothing on screen, so it asks for no rebuild.
@@ -156,20 +169,35 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
   }
 
   Transition _onToggleOpen(ToggleOpen input) {
-    data.open = !data.open;
+    _setOpen(!data.open);
     output(const StateUpdated());
     return toSelf();
   }
 
   /// Each side of the breakpoint gets its default: the workspace beside the
-  /// chat at split sizes, the chat alone below them. A shell tab steps back
-  /// behind the pinned area so the next split shows it again.
+  /// chat at split sizes, as it was last left there; the chat alone below
+  /// them. A shell tab steps back behind the pinned area so the next split
+  /// shows it again.
   Transition _onSplitSizeChanged(SplitSizeChanged input) {
-    data.open = input.split;
+    data
+      ..split = input.split
+      ..open = input.split && (app.uiState.workspaceOpen ?? true);
     output(const StateUpdated());
     if (input.split || data.activeShellId == null) return toSelf();
     data.activeShellId = null;
     return to<DetailsActiveState>();
+  }
+
+  Transition _onSplitDragged(SplitDragged input) {
+    data.splitFraction = input.fraction;
+    output(const StateUpdated());
+    return toSelf();
+  }
+
+  Transition _onSplitDragEnded(SplitDragEnded input) {
+    final fraction = data.splitFraction;
+    if (fraction != null) app.rememberWorkspaceSplit(fraction);
+    return toSelf();
   }
 
   /// Stepping onto a shell tab only shows it; a click is what focuses it.
@@ -196,11 +224,11 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
     final next = _wrapped(current + input.delta, views);
     output(const StateUpdated());
     if (next == 0) {
-      data.open = false;
+      _setOpen(false);
       return toSelf();
     }
+    _setOpen(true);
     data
-      ..open = true
       ..activeShellId = null
       ..activePinnedId = data.pinnedIds[next - 1];
     return to<DetailsActiveState>();

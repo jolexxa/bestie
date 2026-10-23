@@ -19,6 +19,7 @@ class SplitPane extends StatelessComponent {
     required this.fraction,
     required this.collapsed,
     required this.onResize,
+    this.onResizeEnd,
     this.minLeftWidth = chatMin,
     this.minRightWidth = workspaceMin,
     super.key,
@@ -34,6 +35,9 @@ class SplitPane extends StatelessComponent {
 
   /// Called with the new share as the boundary is dragged.
   final void Function(double fraction) onResize;
+
+  /// Called once the drag ends, after the last [onResize].
+  final VoidCallback? onResizeEnd;
 
   /// Columns the left pane keeps however far the boundary is dragged.
   final int minLeftWidth;
@@ -83,6 +87,7 @@ class SplitPane extends StatelessComponent {
                     ) /
                     total,
               ),
+              onResizeEnd: onResizeEnd,
               child: left,
             ),
           ),

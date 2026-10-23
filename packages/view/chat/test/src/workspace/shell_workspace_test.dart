@@ -103,6 +103,7 @@ class _Shell {
     when(
       () => app.workspaceToggles,
     ).thenAnswer((_) => const Stream<void>.empty());
+    when(() => app.uiState).thenReturn(const UiState());
 
     when(() => useCase.sessionFor(any())).thenAnswer((invocation) {
       final id = invocation.positionalArguments.first as ShellSessionId;
@@ -150,7 +151,7 @@ class _Shell {
 
   /// The view model the chat page owns and hands to the workspace.
   late final cubit = ShellWorkspaceCubit(
-    logic: ShellWorkspaceLogic(shell: useCase, app: app, open: true),
+    logic: ShellWorkspaceLogic(shell: useCase, app: app, split: true),
   );
 
   final opened = <ShellSession>[];

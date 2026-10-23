@@ -70,6 +70,8 @@ import 'package:shell_repository/shell_repository.dart';
 import 'package:tool_output_store/tool_output_store.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tool_record_repository/tool_record_repository.dart';
+import 'package:ui_state_repository/ui_state_repository.dart';
+import 'package:ui_state_store/ui_state_store.dart';
 import 'package:win32_dart/win32_dart.dart'
     show Capabilities, SidSucceeded, bestieReadCapabilityName, win32;
 
@@ -635,7 +637,11 @@ class AppContext {
       configKeys: parameters.tools,
     );
 
-    final appUseCase = AppUseCase();
+    final appUseCase = AppUseCase(
+      uiState: UiStateRepository(
+        store: UiStateStore(file: platform.uiStateFile, fileSystem: fileSystem),
+      ),
+    );
 
     final localModelsRepository = LocalModelsRepository(
       modelsDir: platform.modelsDir,

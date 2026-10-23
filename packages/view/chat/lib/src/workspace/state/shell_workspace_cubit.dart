@@ -18,9 +18,16 @@ final class ShellWorkspaceLogic extends LogicBlock<ShellWorkspaceState> {
   ShellWorkspaceLogic({
     required ShellUseCase shell,
     required AppUseCase app,
-    required bool open,
+    required bool split,
   }) {
-    set(ShellWorkspaceData(open: open)..shells = shell.userShells);
+    final remembered = app.uiState;
+    set(
+      ShellWorkspaceData(
+        split: split,
+        open: split && (remembered.workspaceOpen ?? true),
+        splitFraction: remembered.workspaceFraction,
+      )..shells = shell.userShells,
+    );
     set(shell);
     set(app);
     set(DetailsActiveState());
@@ -86,6 +93,12 @@ class ShellWorkspaceCubit extends LogicBloc<ShellWorkspaceState> {
   /// screen is now on.
   void splitSizeChanged({required bool split}) =>
       input(SplitSizeChanged(split: split));
+
+  /// Follows the split's handle as it is dragged.
+  void splitDragged(double fraction) => input(SplitDragged(fraction));
+
+  /// Lets the split's handle go.
+  void splitDragEnded() => input(const SplitDragEnded());
 
   /// Steps [delta] tabs along the strip, wrapping.
   void cycleTab(int delta) => input(CycleTab(delta));

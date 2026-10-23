@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:rxdart/rxdart.dart';
+import 'package:ui_state_repository/ui_state_repository.dart';
 
 /// What covers the app: nothing, the command palette, or the config screen.
 /// The two overlays never show together.
@@ -12,7 +13,7 @@ enum AppOverlay { none, palette, config }
 /// App-wide state and operations.
 @useCase
 class AppUseCase implements CommandContribution {
-  AppUseCase() {
+  AppUseCase({required UiStateRepository uiState}) : _uiState = uiState {
     commands = List.unmodifiable([
       Command(
         id: 'nav.openConfig',
@@ -40,6 +41,19 @@ class AppUseCase implements CommandContribution {
 
   @override
   late final List<Command> commands;
+
+  final UiStateRepository _uiState;
+
+  /// What the app remembers about its own layout.
+  UiState get uiState => _uiState.current;
+
+  /// Keeps the chat's share of a split screen for the next run.
+  void rememberWorkspaceSplit(double fraction) =>
+      _uiState.rememberWorkspaceFraction(fraction);
+
+  /// Keeps whether the workspace is beside the chat for the next run.
+  void rememberWorkspaceOpen({required bool open}) =>
+      _uiState.rememberWorkspaceOpen(open: open);
 
   final _overlay = BehaviorSubject<AppOverlay>.seeded(AppOverlay.none);
 

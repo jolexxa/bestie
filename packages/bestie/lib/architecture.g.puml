@@ -210,6 +210,8 @@ package "bestie" {
     class ToolSettlements << useCase >>
     ToolsUseCase +-- ToolSettlements
   }
+  class UiStateRepository << repository >>
+  class UiStateStore << dataSource >>
   package "UtilityToolsUseCase" as _UtilityToolsUseCase {
     class UtilityToolsUseCase << useCase >>
     class ToolCommandHandler << useCase >>
@@ -233,6 +235,7 @@ package "bestie" {
   AgentJournal --> ConversationStore
   AgentRepository --> ConversationStore
   AppTerminalEnvironmentUseCase --> OSPlatformRepository
+  AppUseCase --> UiStateRepository
   ArxivTools --> ArxivSearchClient
   ArxivTools --> FilesDataSource
   BuiltInAgentSessions --> BuiltInServerLink
@@ -393,6 +396,7 @@ package "bestie" {
   ToolsUseCase --> ToolRecordIndex
   ToolsUseCase --> ToolRecordRepository
   ToolsUseCase --> ToolRouter
+  UiStateRepository --> UiStateStore
   UtilityToolsUseCase --> ConfigRepository
   UtilityToolsUseCase --> SandboxRepository
   UtilityToolsUseCase --> ToolWorkerPool

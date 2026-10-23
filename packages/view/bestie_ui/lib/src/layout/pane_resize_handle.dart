@@ -26,6 +26,7 @@ class PaneResizeHandle extends StatelessComponent {
   const PaneResizeHandle({
     required this.child,
     required this.onResize,
+    this.onResizeEnd,
     this.enabled = true,
     super.key,
   });
@@ -40,11 +41,15 @@ class PaneResizeHandle extends StatelessComponent {
   /// dragged. Values are unclamped and may fall outside the child's bounds.
   final void Function(int leftWidth) onResize;
 
+  /// Called once when the button is released and the drag ends.
+  final VoidCallback? onResizeEnd;
+
   @override
   Component build(BuildContext context) {
     final appTheme = AppTheme.of(context);
     return _PaneResizeHandleRenderObject(
       onResize: onResize,
+      onResizeEnd: onResizeEnd,
       enabled: enabled,
       seamColor: appTheme.scrollbarTrack,
       hoverColor: appTheme.info.text,
@@ -57,6 +62,7 @@ class PaneResizeHandle extends StatelessComponent {
 class _PaneResizeHandleRenderObject extends SingleChildRenderObjectComponent {
   const _PaneResizeHandleRenderObject({
     required this.onResize,
+    required this.onResizeEnd,
     required this.enabled,
     required this.seamColor,
     required this.hoverColor,
@@ -65,6 +71,7 @@ class _PaneResizeHandleRenderObject extends SingleChildRenderObjectComponent {
   });
 
   final void Function(int) onResize;
+  final VoidCallback? onResizeEnd;
   final bool enabled;
   final Color seamColor;
   final Color hoverColor;
@@ -74,6 +81,7 @@ class _PaneResizeHandleRenderObject extends SingleChildRenderObjectComponent {
   RenderObject createRenderObject(BuildContext context) {
     return RenderPaneResizeHandle(
       onResize: onResize,
+      onResizeEnd: onResizeEnd,
       enabled: enabled,
       seamColor: seamColor,
       hoverColor: hoverColor,
@@ -93,6 +101,7 @@ class _PaneResizeHandleRenderObject extends SingleChildRenderObjectComponent {
         renderObject.dragColor != dragColor;
     renderObject
       ..onResize = onResize
+      ..onResizeEnd = onResizeEnd
       ..enabled = enabled
       ..seamColor = seamColor
       ..hoverColor = hoverColor
@@ -106,6 +115,7 @@ class _PaneResizeHandleRenderObject extends SingleChildRenderObjectComponent {
 class RenderPaneResizeHandle extends RenderMouseRegion {
   RenderPaneResizeHandle({
     required this.onResize,
+    required this.onResizeEnd,
     required this.enabled,
     required this.seamColor,
     required this.hoverColor,
@@ -116,6 +126,7 @@ class RenderPaneResizeHandle extends RenderMouseRegion {
   }
 
   void Function(int) onResize;
+  VoidCallback? onResizeEnd;
   bool enabled;
   Color seamColor;
   Color hoverColor;
@@ -151,6 +162,7 @@ class RenderPaneResizeHandle extends RenderMouseRegion {
       _dragging = false;
       _mouseTracker?.releaseCapture();
       _setHovered(value: _isOnHandle(localX));
+      onResizeEnd?.call();
       return;
     }
 

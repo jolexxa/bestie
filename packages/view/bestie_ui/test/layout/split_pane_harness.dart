@@ -9,6 +9,7 @@ class SplitHarness extends StatefulComponent {
     required this.right,
     this.fraction,
     this.collapsed,
+    this.onResizeEnd,
     this.minLeftWidth = chatMin,
     this.minRightWidth = workspaceMin,
     super.key,
@@ -20,6 +21,8 @@ class SplitHarness extends StatefulComponent {
 
   /// Toggled from the test, the way a page toggles the pane.
   final Collapsed? collapsed;
+
+  final VoidCallback? onResizeEnd;
   final int minLeftWidth;
   final int minRightWidth;
 
@@ -49,6 +52,7 @@ class _SplitHarnessState extends State<SplitHarness> {
           fraction: _fraction,
           collapsed: collapsed,
           onResize: (fraction) => setState(() => _fraction = fraction),
+          onResizeEnd: component.onResizeEnd,
           minLeftWidth: component.minLeftWidth,
           minRightWidth: component.minRightWidth,
         ),
