@@ -2,7 +2,7 @@
                                                                        │ ‹
       YOU                                                              │
       hi there                                                         │  ⚠ shell  shell                                           ○━ Dbg
-                                                                       │ —   — tok   — tok/s   at 12:00 AM                         Ctrl+F
+                                                                       │ —   at 12:00 AM                                           Ctrl+F
        BESTIE  ▸ Thought for 1.2s                                      │
       ⚠ shell                                                          │
                                                                        │

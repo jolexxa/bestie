@@ -211,7 +211,6 @@ ItemDetails _tool(ToolActivityTimelineItem item, ActivityBadge? badge) {
       else
         _elapsed(result?.elapsedMs),
       ?_exit(contribution),
-      ..._cost(item.stat),
       _at(item.timestamp),
     ],
     content: [

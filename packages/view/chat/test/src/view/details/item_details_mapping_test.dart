@@ -631,7 +631,7 @@ void main() {
       );
     });
 
-    test('cost what the model spent writing the call', () {
+    test('say nothing of what the model spent writing the call', () {
       final displays = [
         for (final measurement in _tool(
           stat: BlockStat(
@@ -643,8 +643,7 @@ void main() {
           measurement.displayAt(_t0),
       ];
 
-      expect(displays, contains('10 tok'));
-      expect(displays, contains('20.0 tok/s'));
+      expect(displays.where((display) => display.contains('tok')), isEmpty);
     });
 
     test('still list the files a failed call changed', () {
