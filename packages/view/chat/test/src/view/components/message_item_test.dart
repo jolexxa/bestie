@@ -67,7 +67,7 @@ void main() {
       await testNocterm('empty message', (tester) async {
         await tester.pumpComponent(_themed(MessageItem(item: _message())));
 
-        expect(tester.terminalState, containsText('(no content)'));
+        expect(tester.terminalState, containsText(MessageItem.empty));
         expect(
           tester.terminalState.getCellAt(0, 0)?.style.color,
           appThemeDefault.textMuted,

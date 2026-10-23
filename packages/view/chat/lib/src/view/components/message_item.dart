@@ -11,6 +11,9 @@ class MessageItem extends StatelessComponent {
 
   final MessageTimelineItem item;
 
+  /// What a message with nothing in it reads as.
+  static const String empty = '(no content)';
+
   @override
   Component build(BuildContext context) {
     final children = <Component>[];
@@ -34,7 +37,7 @@ class MessageItem extends StatelessComponent {
     flushParagraph();
 
     if (children.isEmpty) {
-      children.add(_mutedRow('(no content)', AppTheme.of(context)));
+      children.add(_mutedRow(empty, AppTheme.of(context)));
     }
 
     return Column(

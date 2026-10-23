@@ -936,8 +936,10 @@ class _ChatPageState extends State<ChatPage> {
     MessageTimelineItem() || NoticeTimelineItem() => null,
   };
 
-  /// The block of a timeline row: a message's text or a notice.
+  /// The block of a timeline row: a message's text or a notice. A message
+  /// that is only a thought is its thought row alone.
   Component? _bodyOf(TimelineItem item) => switch (item) {
+    MessageTimelineItem(reasoning: _?, text: '') => null,
     MessageTimelineItem(:final id) => MessageItem(
       key: ValueKey(id),
       item: item,

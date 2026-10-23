@@ -13,6 +13,7 @@ import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/state/inspector/inspector_logic.dart';
 import 'package:bestie_chat_view/src/state/models/write_access_choice.dart';
 import 'package:bestie_chat_view/src/view/chat_page.dart';
+import 'package:bestie_chat_view/src/view/components/message_item.dart';
 import 'package:bestie_chat_view/src/view/components/timeline_row.dart';
 import 'package:bestie_chat_view/src/view/details/back_link.dart';
 import 'package:bestie_chat_view/src/view/inspector/inspector_pane.dart';
@@ -215,6 +216,27 @@ final _thoughtfulTurn = <TimelineItem>[
         ),
       ),
       TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: 'Hello!'),
+    ],
+  ),
+];
+
+/// An answer that is only a thought.
+final _thoughtOnlyTurn = <TimelineItem>[
+  _message('m-1', Role.user, 'hi there'),
+  MessageTimelineItem(
+    id: 'm-2',
+    role: Role.assistant,
+    timestamp: _when,
+    responseId: 0,
+    blocks: [
+      TranscriptReasoningBlock(
+        id: TranscriptBlockId.v7(),
+        text: 'x',
+        stat: BlockStat(
+          startedAt: _when,
+          endedAt: _when.add(const Duration(milliseconds: 1200)),
+        ),
+      ),
     ],
   ),
 ];
@@ -1507,6 +1529,22 @@ void main() {
             appThemeDefault.surfaceSunken,
           );
         }
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('an answer that is only a thought is its thought row', () async {
+      await page.dispose();
+      page = _Page(timeline: _thoughtOnlyTurn);
+      await testNocterm('thought only', size: _single, (tester) async {
+        await tester.pumpComponent(page.mounted(split: false));
+        await _settle();
+        await tester.pump();
+
+        final rows = screenText(tester).split('\n');
+        expect(rows[4], contains('Thought for 1.2s'));
+        expect(rows[5].replaceAll('│', '').trim(), '');
+        expect(screenText(tester), isNot(contains(MessageItem.empty)));
         await tester.pumpComponent(const SizedBox());
       });
     });
