@@ -253,7 +253,6 @@ package "bestie" {
   BuiltInServerUseCase --> ConfigRepository
   BuiltInServerUseCase --> ProviderRepository
   ChatCubit --> ChatLogic
-  ChatCubit --> ChatUseCase
   ChatLogic --> ChatUseCase
   ChatLogic --> ProviderUseCase
   ChatLogic --> SandboxUseCase

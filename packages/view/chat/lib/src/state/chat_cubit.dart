@@ -1,5 +1,4 @@
 import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
-import 'package:bestie_chat_view/src/state/chat_data.dart';
 import 'package:bestie_chat_view/src/state/chat_input.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/state/chat_output.dart';
@@ -12,10 +11,7 @@ class ChatCubit extends LogicBloc<ChatState> {
     binding.onOutput<StateUpdated>((_) => emit(state));
   }
 
-  ChatData get data => get<ChatData>();
-  ChatUseCase get useCase => get<ChatUseCase>();
-
-  void cycleReasoning() => useCase.cycleReasoning();
+  void cycleReasoning() => get<ChatUseCase>().cycleReasoning();
 
   void toggleDebugView() => input(const ToggleDebugView());
 
@@ -72,8 +68,6 @@ class ChatCubit extends LogicBloc<ChatState> {
   void inspectorGoLive() => input(const FollowLiveTurn());
 
   void enterSubagentZone() => input(const EnterSubagentZone());
-
-  void exitSubagentZone() => input(const ExitSubagentZone());
 
   void moveSubagentUp() => input(const MoveSubagentUp());
 

@@ -406,13 +406,10 @@ class _AnimatedAsciiFramesState extends State<_AnimatedAsciiFrames> {
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(component.interval, (_) {
-      if (!mounted) return;
-      setState(() {
-        final length = component.frames.length;
-        _index = length == 0 ? 0 : (_index + 1) % length;
-      });
-    });
+    _timer = Timer.periodic(
+      component.interval,
+      (_) => setState(() => _index++),
+    );
   }
 
   @override
@@ -424,11 +421,8 @@ class _AnimatedAsciiFramesState extends State<_AnimatedAsciiFrames> {
   @override
   Component build(BuildContext context) {
     final frames = component.frames;
-    final frame = frames.isEmpty
-        ? MascotBubbles.blank
-        : frames[_index % frames.length];
     return _AsciiFrame(
-      frame: frame,
+      frame: frames[_index % frames.length],
       padding: component.padding,
     );
   }

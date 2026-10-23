@@ -1150,6 +1150,37 @@ void main() {
       });
     });
 
+    test('stops watching the record once the pane closes', () async {
+      final attachments = StreamController<ToolRecordAttachment>();
+      final tools = _MockToolsUseCase();
+      when(
+        () => tools.watchRecord(any(), agentId: any(named: 'agentId')),
+      ).thenAnswer((_) => attachments.stream);
+      await testNocterm('tool record closed', size: _regular, (tester) async {
+        const created = CreatedFileContribution(
+          path: 'lib/new.dart',
+          lines: 3,
+          chars: 30,
+        );
+        await tester.pumpComponent(
+          _themed(
+            MessageDetailsPane(
+              agentId: 'primary',
+              selected: _tool(contribution: created),
+            ),
+            tools: tools,
+          ),
+        );
+        await tester.pump();
+        expect(attachments.hasListener, isTrue);
+
+        await tester.pumpComponent(const SizedBox());
+        await Future<void>.delayed(Duration.zero);
+        expect(attachments.hasListener, isFalse);
+      });
+      await attachments.close();
+    });
+
     test('shows an answer message as sender plus telemetry', () async {
       await testNocterm('answer detail', size: _regular, (tester) async {
         await tester.pumpComponent(

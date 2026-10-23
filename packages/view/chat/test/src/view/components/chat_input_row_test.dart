@@ -136,6 +136,7 @@ void main() {
   late int quits;
   late int recalls;
   late int zoneEntries;
+  late int submits;
 
   setUp(() {
     logic = _logic()..start();
@@ -145,6 +146,7 @@ void main() {
     quits = 0;
     recalls = 0;
     zoneEntries = 0;
+    submits = 0;
   });
 
   tearDown(() {
@@ -190,7 +192,7 @@ void main() {
                 scrollController: ScrollController(),
                 languages: _languages,
                 detector: _detector,
-                onSubmitted: () {},
+                onSubmitted: () => submits++,
                 onEnterZone: () => zoneEntries++,
                 onRecallDraft: () => recalls++,
                 focused: true,
@@ -272,6 +274,18 @@ void main() {
 
       expect(quits, 1);
       verifyNever(() => platform.copyToClipboard(any()));
+    });
+  });
+
+  test('Enter in the field sends what it holds', () async {
+    await testNocterm('composer submit', size: _size, (tester) async {
+      await pumpRow(tester);
+
+      await tester.sendKeyEvent(
+        const KeyboardEvent(logicalKey: LogicalKey.enter),
+      );
+
+      expect(submits, 1);
     });
   });
 

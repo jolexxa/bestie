@@ -116,6 +116,30 @@ void main() {
       logic.dispose();
     });
 
+    test('steps through the child sub-slots of an item both ways', () {
+      final logic = observed(counts: [2, 0, 0])
+        ..input(const MoveUp()) // → (1, 0)
+        ..input(const MoveUp()) // → (0, 2)
+        ..input(const MoveUp()); // → (0, 1)
+      expect(
+        logic.value.position,
+        equals(const SelectionPosition(itemIndex: 0, subIndex: 1)),
+      );
+
+      logic.input(const MoveDown()); // → (0, 2)
+      expect(
+        logic.value.position,
+        equals(const SelectionPosition(itemIndex: 0, subIndex: 2)),
+      );
+
+      logic.input(const MoveDown()); // → (1, 0)
+      expect(
+        logic.value.position,
+        equals(const SelectionPosition(itemIndex: 1, subIndex: 0)),
+      );
+      logic.dispose();
+    });
+
     test('ResetSelection transitions to Unobserved with fresh data', () {
       final logic = observed()..input(const ResetSelection());
       expect(logic.value, isA<Unobserved>());

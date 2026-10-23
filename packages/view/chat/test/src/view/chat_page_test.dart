@@ -13,6 +13,7 @@ import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/state/inspector/inspector_logic.dart';
 import 'package:bestie_chat_view/src/state/models/write_access_choice.dart';
 import 'package:bestie_chat_view/src/view/chat_page.dart';
+import 'package:bestie_chat_view/src/view/components/mascot_icon.dart';
 import 'package:bestie_chat_view/src/view/components/message_item.dart';
 import 'package:bestie_chat_view/src/view/components/timeline_row.dart';
 import 'package:bestie_chat_view/src/view/details/back_link.dart';
@@ -324,20 +325,25 @@ class _Page {
     bool turnActive = false,
     FollowUpQueueState followUps = FollowUpQueueState.empty,
     WriteAccessRequest? writeAccess,
+    TurnActivity activity = TurnActivity.executingTools,
+    SandboxReadiness readiness = const SandboxReady(),
+    int activeJobs = 0,
   }) {
     final conversation = turnActive
         ? TurnInProgress(
             timeline: ConversationTimeline.of(timeline ?? _exchange),
             conversationPhase: ConversationPhase.idle,
-            activity: TurnActivity.executingTools,
+            activity: activity,
           )
         : ConversationIdle(
             timeline: ConversationTimeline.of(timeline ?? _exchange),
             conversationPhase: ConversationPhase.idle,
           );
+    when(() => sandbox.readiness).thenAnswer((_) => _seeded(readiness));
+    when(sandbox.initialize).thenAnswer((_) async {});
     when(
-      () => sandbox.readiness,
-    ).thenAnswer((_) => _seeded(const SandboxReady()));
+      () => sandbox.answerWriteAccess(any(), allow: any(named: 'allow')),
+    ).thenReturn(null);
     when(
       () => sandbox.pendingWriteAccess,
     ).thenAnswer((_) => _seeded<WriteAccessRequest?>(writeAccess));
@@ -362,10 +368,18 @@ class _Page {
     ).thenAnswer((_) => _seeded(subagents));
     when(
       () => chat.conversationReplacements,
-    ).thenAnswer((_) => const Stream.empty());
+    ).thenAnswer((_) => replacements.stream);
     when(() => chat.rewindRequests).thenAnswer((_) => const Stream.empty());
     when(() => chat.reasoningMode).thenAnswer((_) => _seeded('auto'));
     when(() => chat.debugView).thenAnswer((_) => _seeded(false));
+    when(() => chat.viewSession(any())).thenReturn(null);
+    when(
+      () => chat.rewindTo(any()),
+    ).thenReturn(const RewindTargetNotFound());
+    when(chat.cycleReasoning).thenReturn(null);
+    when(chat.toggleDebugView).thenReturn(null);
+    when(chat.clear).thenReturn(null);
+    when(() => chat.stopSubagent(any())).thenReturn(null);
     when(() => chat.followUpsStateOf(any())).thenReturn(followUps);
     when(
       () => chat.followUpsOf(any()),
@@ -374,7 +388,8 @@ class _Page {
       turnActive ? _ready : const ProviderStatusUnconfigured(),
     );
     when(() => provider.statusStream).thenAnswer((_) => const Stream.empty());
-    when(() => tools.activeJobs).thenAnswer((_) => _seeded(0));
+    when(() => tools.activeJobs).thenAnswer((_) => _seeded(activeJobs));
+    when(tools.stopJobs).thenReturn(null);
     when(
       () => tools.backgroundJobs,
     ).thenAnswer(
@@ -424,7 +439,7 @@ class _Page {
     when(() => app.uiState).thenReturn(const UiState());
     when(() => mascot.mascot).thenReturn(Mascot.cow);
     when(() => platform.copyToClipboard(any())).thenAnswer((_) async {});
-    when(() => mascot.mascotChanges).thenAnswer((_) => const Stream.empty());
+    when(() => mascot.mascotChanges).thenAnswer((_) => mascots.stream);
     cubit = ChatCubit(
       logic: ChatLogic(
         useCase: chat,
@@ -444,6 +459,8 @@ class _Page {
   final workspaceToggles = StreamController<void>.broadcast();
   final mascot = _MockMascotUseCase();
   final roster = StreamController<List<ShellSessionSummary>>.broadcast();
+  final replacements = StreamController<ConversationReplacement>.broadcast();
+  final mascots = StreamController<Mascot>.broadcast();
   final platform = _MockOSPlatformRepository();
   final host = _MockTerminalHost();
   final _MockAgentTerminal terminal = _liveTerminal();
@@ -468,45 +485,63 @@ class _Page {
   Future<void> dispose() async {
     await cubit.close();
     await roster.close();
+    await replacements.close();
+    await mascots.close();
     await workspaceToggles.close();
     await banners.dispose();
   }
 
   /// The page over [statusRows] left for the router's status bar, sized as
   /// the whole terminal.
-  Component mounted({required bool split, int statusRows = 0}) =>
-      MultiRepositoryProvider(
-        providers: [
-          RepositoryProvider<ShellUseCase>.value(value: shell),
-          RepositoryProvider<AppUseCase>.value(value: app),
-          RepositoryProvider<ToolsUseCase>.value(value: tools),
-          RepositoryProvider<MascotUseCase>.value(value: mascot),
-          RepositoryProvider<OSPlatformRepository>.value(value: platform),
-          Provider<BannerNotifier>(value: banners),
-          Provider<RouterContext>(
-            value: RouterContext(
-              mode: AppMode.chat,
-              overlayOpen: false,
-              switchToMode: (_) {},
-              toggleConfig: () => configToggles++,
-            ),
+  Component mounted({
+    required bool split,
+    int statusRows = 0,
+    Size? size,
+    bool ownCubit = false,
+  }) => MultiRepositoryProvider(
+    providers: [
+      RepositoryProvider<ChatUseCase>.value(value: chat),
+      RepositoryProvider<ProviderUseCase>.value(value: provider),
+      RepositoryProvider<SandboxUseCase>.value(value: sandbox),
+      RepositoryProvider<ShellUseCase>.value(value: shell),
+      RepositoryProvider<AppUseCase>.value(value: app),
+      RepositoryProvider<ToolsUseCase>.value(value: tools),
+      RepositoryProvider<MascotUseCase>.value(value: mascot),
+      RepositoryProvider<OSPlatformRepository>.value(value: platform),
+      Provider<BannerNotifier>(value: banners),
+      Provider<RouterContext>(
+        value: RouterContext(
+          mode: AppMode.chat,
+          overlayOpen: false,
+          switchToMode: (_) {},
+          toggleConfig: () => configToggles++,
+        ),
+      ),
+      if (!ownCubit) BlocProvider<ChatCubit>.value(value: cubit),
+    ],
+    child: AppTheme(
+      data: appThemeDefault,
+      child: TuiTheme(
+        data: appThemeDefault.tui,
+        child: MarkdownScope(
+          data: MarkdownStyles(
+            markdown: appThemeDefault.markdown,
+            highlight: appThemeDefault.syntax,
+            math: MathTheme.none,
           ),
-          BlocProvider<ChatCubit>.value(value: cubit),
-        ],
-        child: AppTheme(
-          data: appThemeDefault,
-          child: TuiTheme(
-            data: appThemeDefault.tui,
-            child: MarkdownScope(
-              data: MarkdownStyles(
-                markdown: appThemeDefault.markdown,
-                highlight: appThemeDefault.syntax,
-                math: MathTheme.none,
-              ),
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: size?.width,
+              height: size?.height,
               child: SizeClassProvider(
                 child: Column(
                   children: [
-                    Expanded(child: ChatPage(split: split)),
+                    Expanded(
+                      child: ownCubit
+                          ? const ChatPageView()
+                          : ChatPage(split: split),
+                    ),
                     SizedBox(height: statusRows.toDouble()),
                   ],
                 ),
@@ -514,7 +549,9 @@ class _Page {
             ),
           ),
         ),
-      );
+      ),
+    ),
+  );
 }
 
 /// The row the input's prompt sits on, or -1.
@@ -2176,4 +2213,290 @@ void main() {
       });
     });
   });
+
+  group('the page wiring', () {
+    test('ChatPageView builds its own chat from the use cases around it, '
+        'split or not by its size', () async {
+      await testNocterm('chat page view', size: _split, (tester) async {
+        await tester.pumpComponent(page.mounted(split: true, ownCubit: true));
+        await _settle();
+        await tester.pump();
+        expect(screenText(tester), contains('hi there'));
+        expect(screenText(tester), contains(TopBar.panesOpen));
+        await tester.pumpComponent(const SizedBox());
+      });
+      await testNocterm('chat page view single', size: _single, (
+        tester,
+      ) async {
+        await tester.pumpComponent(page.mounted(split: true, ownCubit: true));
+        await _settle();
+        await tester.pump();
+        expect(screenText(tester), contains('hi there'));
+        expect(screenText(tester), isNot(contains(TopBar.panesOpen)));
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test(
+      'crossing the split breakpoint hands the workspace that side',
+      () async {
+        final room = _Room(_split);
+        await testNocterm('breakpoint', size: _split, (tester) async {
+          await tester.pumpComponent(
+            ValueListenableBuilder<Size>(
+              valueListenable: room,
+              builder: (context, size, _) =>
+                  page.mounted(split: true, size: size),
+            ),
+          );
+          await _settle();
+          await tester.pump();
+          expect(screenText(tester), contains(TopBar.panesOpen));
+
+          room.value = _single;
+          await _settle();
+          await tester.pump();
+          expect(screenText(tester), isNot(contains(TopBar.panesOpen)));
+
+          room.value = _split;
+          await _settle();
+          await tester.pump();
+          expect(screenText(tester), contains(TopBar.panesOpen));
+          await tester.pumpComponent(const SizedBox());
+        });
+        room.dispose();
+      },
+    );
+
+    test('a switched conversation says so, and a rewind hands its message '
+        'back to the input', () async {
+      final shown = <String>[];
+      final listening = page.banners.notifications.listen(
+        (banner) => shown.add(banner.message),
+      );
+      await testNocterm('conversation switch', size: _split, (tester) async {
+        await tester.pumpComponent(page.mounted(split: true));
+        await _settle();
+
+        page.replacements.add(const StartedFresh());
+        await _settle();
+        page.replacements.add(const LoadedFromDisk());
+        await _settle();
+        page.replacements.add(const RewoundToMessage(message: 'again please'));
+        await _settle();
+        await tester.pump();
+
+        expect(shown, [
+          'New conversation started',
+          'Conversation loaded',
+          'Rewound to your message',
+        ]);
+        expect(screenText(tester), contains('again please'));
+        await tester.pumpComponent(const SizedBox());
+      });
+      await listening.cancel();
+    });
+
+    test('a picked tool call with inputs offers its { } tab', () async {
+      await page.dispose();
+      page = _Page(
+        timeline: [
+          _message('m-1', Role.user, 'hi there'),
+          ToolActivityTimelineItem(
+            id: 't-1',
+            timestamp: _when,
+            stat: BlockStat(startedAt: _when, endedAt: _when),
+            toolCall: const ToolCallDefault(
+              id: 'tc-1',
+              name: 'shell',
+              arguments: {'command': 'ls'},
+            ),
+          ),
+        ],
+      );
+      await testNocterm('properties tab', size: _split, (tester) async {
+        await tester.pumpComponent(page.mounted(split: true));
+        await _settle();
+        await tester.pump();
+        expect(screenText(tester).split('\n').first, isNot(contains('{ }')));
+
+        page.cubit.selectTimelineItem(1);
+        await _settle();
+        await tester.pump();
+        expect(screenText(tester).split('\n').first, contains('{ }'));
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+  });
+
+  group('the chat keys', () {
+    test('Enter sets up a sandbox that waits for it', () async {
+      await page.dispose();
+      page = _Page(readiness: const SandboxAwaitingInitialization());
+      await testNocterm('sandbox enter', size: _single, (tester) async {
+        await tester.pumpComponent(page.mounted(split: false));
+        await _settle();
+        await tester.pump();
+        expect(screenText(tester), contains('Press Enter to initialize'));
+
+        await _key(tester, LogicalKey.enter);
+        verify(page.sandbox.initialize).called(1);
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test(
+      'Y allows, N denies and Enter confirms the ask for write access',
+      () async {
+        await page.dispose();
+        page = _Page(writeAccess: _writeAccess);
+        await testNocterm('write access keys', size: _single, (tester) async {
+          await tester.pumpComponent(page.mounted(split: false));
+          await _settle();
+          await tester.pump();
+          final answers = <bool>[];
+          when(
+            () => page.sandbox.answerWriteAccess(
+              _writeAccess.id,
+              allow: any(named: 'allow'),
+            ),
+          ).thenAnswer((invocation) {
+            answers.add(invocation.namedArguments[#allow] as bool);
+          });
+
+          await _key(tester, LogicalKey.keyY);
+          await _key(tester, LogicalKey.keyN);
+          await _key(tester, LogicalKey.enter);
+          expect(answers, [true, false, false]);
+          await tester.pumpComponent(const SizedBox());
+        });
+      },
+    );
+
+    test('Esc stops the background jobs while any run', () async {
+      await page.dispose();
+      page = _Page(activeJobs: 2);
+      await testNocterm('stop jobs', size: _single, (tester) async {
+        await tester.pumpComponent(page.mounted(split: false));
+        await _settle();
+        await tester.pump();
+
+        await _key(tester, LogicalKey.escape);
+        verify(page.tools.stopJobs).called(1);
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('Esc twice rewinds; the arrows pick, Esc cancels and Enter cuts '
+        'back', () async {
+      await page.dispose();
+      page = _Page(timeline: _twoExchanges, canRewind: true);
+      await testNocterm('rewind keys', size: _single, (tester) async {
+        await tester.pumpComponent(page.mounted(split: false));
+        await _settle();
+        await tester.pump();
+        final first = _twoExchanges.indexWhere((item) => item.id == 'm-1');
+        final second = _twoExchanges.indexWhere((item) => item.id == 'm-3');
+
+        await _key(tester, LogicalKey.escape);
+        await _key(tester, LogicalKey.escape);
+        expect(page.cubit.state.rewinding, isTrue);
+        expect(page.cubit.state.effectiveSelectedIndex, second);
+
+        await _key(tester, LogicalKey.arrowUp);
+        expect(page.cubit.state.effectiveSelectedIndex, first);
+        await _key(tester, LogicalKey.arrowDown);
+        expect(page.cubit.state.effectiveSelectedIndex, second);
+
+        await _key(tester, LogicalKey.escape);
+        expect(page.cubit.state.rewinding, isFalse);
+
+        await _key(tester, LogicalKey.escape);
+        await _key(tester, LogicalKey.escape);
+        await _key(tester, LogicalKey.enter);
+        verify(() => page.chat.rewindTo('m-3')).called(1);
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('↓ off the input browses the subagents, and Esc stops the one '
+        'picked', () async {
+      await page.dispose();
+      page = _Page(subagents: _subagents);
+      await testNocterm('zone keys', size: _single, (tester) async {
+        await tester.pumpComponent(page.mounted(split: false));
+        await _settle();
+        await tester.pump();
+
+        await _key(tester, LogicalKey.arrowDown);
+        expect(page.cubit.state.zoneActive, isTrue);
+        await _key(tester, LogicalKey.arrowDown);
+        expect(page.cubit.state.zoneHighlightsSubagent, isTrue);
+
+        await _key(tester, LogicalKey.escape);
+        verify(() => page.chat.stopSubagent(any())).called(1);
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('Ctrl+E steps the effort, Ctrl+R clears and Ctrl+F flips the '
+        'debug view', () async {
+      await testNocterm('chat ctrl keys', size: _single, (tester) async {
+        await tester.pumpComponent(page.mounted(split: false));
+        await _settle();
+        await tester.pump();
+
+        await _key(tester, LogicalKey.keyE, ctrl: true);
+        verify(page.chat.cycleReasoning).called(1);
+        await _key(tester, LogicalKey.keyR, ctrl: true);
+        verify(page.chat.clear).called(1);
+        await _key(tester, LogicalKey.keyF, ctrl: true);
+        verify(page.chat.toggleDebugView).called(1);
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+  });
+
+  group('the mascot', () {
+    test('talks along with a reply and follows a new pick', () async {
+      await page.dispose();
+      page = _Page(
+        timeline: _runningTurn,
+        turnActive: true,
+        activity: TurnActivity.responding,
+      );
+      await testNocterm('mascot talks', size: _split, (tester) async {
+        await tester.pumpComponent(page.mounted(split: true));
+        await _settle();
+        await tester.pump();
+        final cow = MascotIcons.cow.talkingFrames.first[1].trim();
+        expect(screenText(tester), contains(cow));
+
+        page.mascots.add(Mascot.cow);
+        page.mascots.add(Mascot.values.last);
+        await _settle();
+        await tester.pump();
+        final other = mascotIconsFor(
+          Mascot.values.last,
+        ).talkingFrames.first[1].trim();
+        expect(screenText(tester), contains(other));
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+  });
+}
+
+/// The room around the page, which a test can change while it stays mounted.
+class _Room extends ChangeNotifier implements ValueListenable<Size> {
+  _Room(this._value);
+
+  Size _value;
+
+  @override
+  Size get value => _value;
+
+  set value(Size size) {
+    _value = size;
+    notifyListeners();
+  }
 }

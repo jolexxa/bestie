@@ -677,6 +677,12 @@ void main() {
       expect(t.stateType, FailedState);
       verify(() => useCase.addSystemMessage('boom')).called(1);
     });
+
+    test('sits idle, neither loading nor in error', () {
+      expect(state.phase, ChatPhase.idle);
+      expect(state.loading, isFalse);
+      expect(state.error, isNull);
+    });
   });
 
   group('InitializingState.ProviderStatusChanged', () {
@@ -731,6 +737,11 @@ void main() {
 
       expect(t.stateType, FailedState);
       verify(() => useCase.addSystemMessage('boom')).called(1);
+    });
+
+    test('is loading', () {
+      expect(state.phase, ChatPhase.loading);
+      expect(state.loading, isTrue);
     });
   });
 
@@ -1234,6 +1245,10 @@ void main() {
     test('falls back to an unknown error', () {
       when(() => useCase.failure).thenReturn(null);
       expect(state.error, 'Unknown error');
+    });
+
+    test('is in error', () {
+      expect(state.phase, ChatPhase.error);
     });
   });
 
