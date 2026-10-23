@@ -72,7 +72,6 @@ final class RoutingState extends RouterState {
       return toSelf();
     });
     on<SwitchToMode>((input) {
-      if (input.mode == data.mode) return toSelf();
       data.mode = input.mode;
       output(const RouterStateUpdated());
       return toSelf();
