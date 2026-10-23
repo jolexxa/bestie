@@ -296,6 +296,24 @@ void main() {
     registerFallbackValue(<int>[]);
   });
 
+  group('ShellWorkspaceCubit', () {
+    test('hands the split and view verbs to its logic', () async {
+      final shell = _Shell();
+      final cubit = shell.cubit..splitDragged(0.4);
+      expect(cubit.state.splitFraction, 0.4);
+      cubit.splitDragEnded();
+      verify(() => shell.app.rememberWorkspaceSplit(0.4)).called(1);
+
+      cubit.splitSizeChanged(split: false);
+      expect(cubit.state.split, isFalse);
+      expect(cubit.state.open, isFalse);
+      cubit.cycleView(1);
+      expect(cubit.state.open, isTrue);
+      expect(cubit.state.activeId, detailsTabId);
+      await cubit.close();
+    });
+  });
+
   group('ShellWorkspace', () {
     test('starts on the pinned details tab', () async {
       await testNocterm('initial', (tester) async {
