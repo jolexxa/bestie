@@ -45,14 +45,17 @@ TerminalHost _inertHost() {
   return host;
 }
 
-ShellSessionSummary _summary(String id, {String title = 'zsh'}) =>
-    ShellSessionSummary(
-      workingDirectory: '/home/cow',
-      id: id,
-      title: title,
-      status: ShellSessionStatus.running,
-      kind: ShellSessionKind.interactive,
-    );
+ShellSessionSummary _summary(
+  String id, {
+  String title = 'zsh',
+  ShellSessionStatus status = ShellSessionStatus.running,
+}) => ShellSessionSummary(
+  workingDirectory: '/home/cow',
+  id: id,
+  title: title,
+  status: status,
+  kind: ShellSessionKind.interactive,
+);
 
 void main() {
   late _MockShellUseCase shell;
@@ -243,22 +246,28 @@ void main() {
       verify(() => shell.close('s1')).called(1);
     });
 
-    test('closing the shown tab leaves Details in its place', () {
+    test('closing the shown tab shows the one that followed it', () {
       openThree();
-      logic
-        ..input(const PinnedTabsSynced([detailsTabId, propertiesTabId]))
-        ..input(const SelectTab(propertiesTabId))
-        ..input(const SelectTab('s2'));
+      logic.input(const SelectTab('s2'));
       final state = logic.input(const CloseTab('s2'));
       expect(state, isA<WorkspaceFocusedState>());
-      expect(state.activeId, detailsTabId);
+      expect(state.activeId, 's3');
     });
 
-    test('a terminal whose tab closes hands the keys to the workspace', () {
+    test('closing the last tab shows the one before it, and a terminal '
+        'that had the keys hands them to the workspace', () {
       openThree();
       final state = logic.input(const CloseTab('s3'));
       expect(state, isA<WorkspaceFocusedState>());
-      expect(state.activeId, detailsTabId);
+      expect(state.activeId, 's2');
+    });
+
+    test('closing the only shell shows the last pinned tab', () {
+      logic.start();
+      open('s1');
+      logic.input(const PinnedTabsSynced([detailsTabId, propertiesTabId]));
+      final state = logic.input(const CloseTab('s1'));
+      expect(state.activeId, propertiesTabId);
     });
 
     test('closing a background tab keeps the selection and the keys', () {
@@ -269,7 +278,7 @@ void main() {
       expect(state.shells.map((s) => s.id), ['s2', 's3']);
     });
 
-    test('closing the only tab returns to details', () {
+    test('closing the only tab with only Details pinned shows Details', () {
       logic.start();
       open('s1');
       final state = logic.input(const CloseTab('s1'));
@@ -312,6 +321,32 @@ void main() {
       expect(state, isA<WorkspaceFocusedState>());
       expect(state.activeId, detailsTabId);
       expect(state.shells, isEmpty);
+    });
+
+    test('a shown session closed elsewhere hands its place to the one '
+        'that followed it', () {
+      logic.start();
+      open('s1');
+      open('s2');
+      open('s3');
+      logic
+        ..input(RosterUpdated([_summary('s1'), _summary('s2'), _summary('s3')]))
+        ..input(const SelectTab('s2'));
+      final state = logic.input(
+        RosterUpdated([_summary('s1'), _summary('s3')]),
+      );
+      expect(state.activeId, 's3');
+    });
+
+    test('a shell that exits keeps its tab on screen', () {
+      logic.start();
+      open('s1');
+      final state = logic.input(
+        RosterUpdated([_summary('s1', status: ShellSessionStatus.exited)]),
+      );
+      expect(state, isA<TerminalOverWorkspaceState>());
+      expect(state.activeId, 's1');
+      expect(state.shells.single.status, ShellSessionStatus.exited);
     });
 
     test('a session closed elsewhere leaves the chat its keys', () {

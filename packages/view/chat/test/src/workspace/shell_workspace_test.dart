@@ -635,7 +635,7 @@ void main() {
       }, size: const Size(40, 12));
     });
 
-    test('closing the active tab leaves Details in its place', () async {
+    test('closing the active tab shows the one that followed it', () async {
       await testNocterm('close-neighbor', (tester) async {
         var spawned = 0;
         final screens = [_screenWith('one'), _screenWith('two')];
@@ -659,8 +659,8 @@ void main() {
         await tester.pump();
 
         expect(shell.closed, ['shell:0']);
-        expect(shell.cubit.state.activeId, detailsTabId);
-        expect(tester.terminalState, isNot(containsText('two')));
+        expect(shell.cubit.state.activeId, 'shell:1');
+        expect(tester.terminalState, containsText('two'));
       }, size: const Size(40, 12));
     });
   });
