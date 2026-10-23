@@ -17,7 +17,7 @@ class KeyAction {
     this.index,
   });
 
-  /// Human-readable action name (e.g., 'Send', 'Reset', 'Think: ON').
+  /// Human-readable action name (e.g., 'Send', 'Reset', 'Effort').
   final String label;
 
   /// The logical key that triggers this action.

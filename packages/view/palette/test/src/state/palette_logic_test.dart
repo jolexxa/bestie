@@ -440,5 +440,19 @@ void main() {
       expect(entries.rows().firstAvailable, 0);
       expect(entries.rows(matching: 'a.one').firstAvailable, 0);
     });
+
+    test('finds a command by its keywords alone', () {
+      final entries = browsing([
+        _one,
+        simpleCommand(
+          'chat.effort',
+          title: 'Reasoning effort',
+          keywords: 'think thinking',
+        ),
+      ]).entries;
+      expect(entries.rows(matching: 'think').map((row) => row.command.id), [
+        'chat.effort',
+      ]);
+    });
   });
 }

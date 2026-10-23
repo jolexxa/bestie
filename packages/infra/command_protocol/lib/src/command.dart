@@ -17,6 +17,7 @@ final class Command {
     this.tier = CommandTier.normal,
     this.glyph,
     this.shortcut,
+    this.keywords = '',
     this.status = const Stream.empty(),
   });
 
@@ -37,6 +38,10 @@ final class Command {
   /// Display label of the key binding that also runs this command, e.g.
   /// `Ctrl+O`, when one exists.
   final String? shortcut;
+
+  /// More words the palette finds the command by, past its group and
+  /// title.
+  final String keywords;
 
   /// Bucket label the palette groups rows under, e.g. `Tools`.
   final String group;

@@ -84,8 +84,14 @@ void main() {
     late StreamController<List<SubagentSummary>> subagentsController;
     late StreamController<ProviderStatus> statusController;
 
-    ProviderStatusReady stubReadyPrimary({bool supportsReasoning = false}) {
-      final ready = _ready(supportsReasoning: supportsReasoning);
+    ProviderStatusReady stubReadyPrimary({
+      bool supportsReasoning = false,
+      String? defaultEffort,
+    }) {
+      final ready = _ready(
+        supportsReasoning: supportsReasoning,
+        defaultEffort: defaultEffort,
+      );
       when(() => providers.status).thenReturn(ready);
       return ready;
     }
@@ -1192,6 +1198,15 @@ void main() {
       expect(useCase.reasoningMode.value, 'auto');
     });
 
+    test('sets a mode the model offers and ignores one it does not', () {
+      stubReadyPrimary(supportsReasoning: true);
+
+      useCase.setReasoning('high');
+      expect(useCase.reasoningMode.value, 'high');
+      useCase.setReasoning('max');
+      expect(useCase.reasoningMode.value, 'high');
+    });
+
     test('offers only auto, and does not cycle, without reasoning', () {
       stubReadyPrimary();
 
@@ -1372,11 +1387,67 @@ void main() {
           containsAll([
             'chat.stop',
             'chat.clear',
+            'chat.reasoning_effort',
             'chat.load',
             'chat.rewind',
             'chat.compact',
             'chat.debugView',
           ]),
+        );
+      });
+
+      group('reasoning effort', () {
+        const effortKey = ParamKey<String>('effort');
+
+        test('is found by think, and runs on what the model offers', () async {
+          final command = commandById('chat.reasoning_effort');
+          expect(command.keywords, contains('think'));
+          expect(command.shortcut, 'Ctrl+E');
+
+          stubReadyPrimary();
+          expect(await firstGate(command), isA<Unavailable>());
+          stubReadyPrimary(supportsReasoning: true);
+          expect(await firstGate(command), isA<Available>());
+        });
+
+        test('offers each mode, marking the current one and what auto comes '
+            'to', () async {
+          stubReadyPrimary(supportsReasoning: true, defaultEffort: 'medium');
+          useCase.setReasoning('low');
+          final command = commandById('chat.reasoning_effort');
+
+          final param = command.flow.next(const Answers.empty())!;
+          final options = await (param as ChoiceParam<String>).options.first;
+          expect(options.map((option) => option.value), [
+            'auto',
+            'off',
+            'low',
+            'medium',
+            'high',
+          ]);
+          expect(options.first.detail, 'the provider picks medium');
+          expect(options[2].detail, 'current');
+          expect(options[1].detail, isNull);
+
+          final answers = const Answers.empty().put(effortKey, 'high');
+          expect(command.flow.next(answers), isNull);
+          expect(await command.flow.invoke(answers), isA<CommandRan>());
+          expect(useCase.reasoningMode.value, 'high');
+        });
+
+        test(
+          'marks auto current with the provider default beside it',
+          () async {
+            stubReadyPrimary(supportsReasoning: true, defaultEffort: 'medium');
+            final param = commandById(
+              'chat.reasoning_effort',
+            ).flow.next(const Answers.empty())!;
+            final options = await (param as ChoiceParam<String>).options.first;
+            expect(
+              options.first.detail,
+              'current · the provider picks medium',
+            );
+          },
         );
       });
 
@@ -1793,28 +1864,31 @@ ConversationSummary _summary(String id, {required String firstUserMessage}) =>
 /// A transcript with a user message since its last compaction.
 AgentTranscript _foldableTranscript() => _Transcript(hasFoldableHistory: true);
 
-ProviderStatusReady _ready({required bool supportsReasoning}) =>
-    ProviderStatusReady(
-      model: ResolvedModel(
-        ref: const ProviderModelRef(
-          providerId: 'openrouter',
-          modelId: 'openai/gpt-4o-mini',
-        ),
-        name: 'GPT-4o mini',
-        providerName: 'OpenRouter',
-        contextWindow: 1024,
-        supportsTools: true,
-        reasoning: supportsReasoning
-            ? const ProviderReasoningEfforts(
-                efforts: ['low', 'medium', 'high'],
-                canDisable: true,
-              )
-            : null,
-      ),
-      runtime: _MockAgentRuntime(),
-      maxAgents: 3,
-      deviceBytes: null,
-    );
+ProviderStatusReady _ready({
+  required bool supportsReasoning,
+  String? defaultEffort,
+}) => ProviderStatusReady(
+  model: ResolvedModel(
+    ref: const ProviderModelRef(
+      providerId: 'openrouter',
+      modelId: 'openai/gpt-4o-mini',
+    ),
+    name: 'GPT-4o mini',
+    providerName: 'OpenRouter',
+    contextWindow: 1024,
+    supportsTools: true,
+    reasoning: supportsReasoning
+        ? ProviderReasoningEfforts(
+            efforts: const ['low', 'medium', 'high'],
+            canDisable: true,
+            defaultEffort: defaultEffort,
+          )
+        : null,
+  ),
+  runtime: _MockAgentRuntime(),
+  maxAgents: 3,
+  deviceBytes: null,
+);
 
 ChatConfigKeys _testConfigKeys() {
   return ChatConfigKeys(

@@ -62,13 +62,15 @@ extension PaletteRowsOf on List<CommandEntry> {
     status: entry.status,
   );
 
-  /// Entry indexes [query] matches; every index when nothing is typed.
+  /// Entry indexes [query] matches by group, title and keywords; every index
+  /// when nothing is typed.
   Set<int> _matching(String query) {
     if (query.isEmpty) {
       return {for (var index = 0; index < length; index++) index};
     }
     return fuzzyRank(query, [
-      for (final entry in this) '${entry.command.group} ${entry.command.title}',
+      for (final CommandEntry(:command) in this)
+        '${command.group} ${command.title} ${command.keywords}'.trimRight(),
     ], threshold: paletteMatchThreshold).toSet();
   }
 }

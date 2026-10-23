@@ -83,6 +83,17 @@ class ChatUseCase implements ToolResponder, CommandContribution {
         body: CommandFlow(next: _clearFlow, invoke: _clearInvoke),
       ),
       Command(
+        id: 'chat.reasoning_effort',
+        title: 'Reasoning effort',
+        glyph: '◔',
+        shortcut: 'Ctrl+E',
+        keywords: 'think thinking reasoning',
+        description: 'Set how hard the model thinks on the next turn',
+        group: 'Chat',
+        availability: _effortAvailability(),
+        body: CommandFlow(next: _effortFlow, invoke: _effortInvoke),
+      ),
+      Command(
         id: 'chat.load',
         title: 'Load conversation',
         glyph: '⟲',
@@ -130,6 +141,7 @@ class ChatUseCase implements ToolResponder, CommandContribution {
 
   static const _clearConfirmKey = ParamKey<bool>('clearConfirm');
   static const _conversationKey = ParamKey<String>('conversation');
+  static const _effortKey = ParamKey<String>('effort');
 
   /// What the repository's agents should run under, as configured right now.
   AgentConfiguration get _agentConfiguration => AgentConfiguration(
@@ -282,6 +294,12 @@ class ChatUseCase implements ToolResponder, CommandContribution {
 
   /// Whether the model offers more than one way to think.
   bool get canCycleReasoning => reasoningModes.length > 1;
+
+  /// Sets the reasoning mode to [mode] when the model offers it.
+  void setReasoning(String mode) {
+    if (!reasoningModes.contains(mode)) return;
+    _reasoningMode.add(mode);
+  }
 
   /// Steps the reasoning mode to the next one the model offers, wrapping.
   void cycleReasoning() {
@@ -643,6 +661,48 @@ class ChatUseCase implements ToolResponder, CommandContribution {
   Future<CommandResult> _clearInvoke(Answers answers) async {
     if (!_modelReady) return const CommandRejected('no model loaded');
     clear();
+    return const CommandRan();
+  }
+
+  Stream<Availability> _effortAvailability() => gatedAvailability<Object?>(
+    () => null,
+    _providers.statusStream,
+    (_) => canCycleReasoning
+        ? const Available()
+        : const Unavailable('the model has one way to think'),
+  );
+
+  Param? _effortFlow(Answers soFar) => soFar.maybe(_effortKey) == null
+      ? ChoiceParam<String>.fixed(
+          key: _effortKey,
+          label: 'Reasoning effort',
+          options: [
+            for (final mode in reasoningModes)
+              Option(
+                value: mode,
+                label: mode,
+                detail: _effortDetail(mode),
+              ),
+          ],
+        )
+      : null;
+
+  /// What sets [mode] apart in the picker: the one in use, and what `auto`
+  /// comes to when the provider says.
+  String? _effortDetail(String mode) {
+    final notes = [
+      if (mode == _reasoningMode.value) 'current',
+      if (mode == ProviderStatusReady.reasoningAuto)
+        if (_providers.status case ProviderStatusReady(
+          defaultEffortLabel: final effort?,
+        ))
+          'the provider picks $effort',
+    ];
+    return notes.isEmpty ? null : notes.join(' · ');
+  }
+
+  Future<CommandResult> _effortInvoke(Answers answers) async {
+    setReasoning(answers.get(_effortKey));
     return const CommandRan();
   }
 
