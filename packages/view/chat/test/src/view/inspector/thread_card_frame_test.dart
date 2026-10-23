@@ -6,12 +6,8 @@ import 'package:test/test.dart';
 
 const _size = Size(24, 6);
 
-/// The columns Guttered keeps for the bar and its gap.
-const _gutter = 2;
-
 Component _frame({
   required bool cursored,
-  required bool barred,
   VoidCallback? onTap,
 }) => AppTheme(
   data: appThemeDefault,
@@ -23,7 +19,6 @@ Component _frame({
         children: [
           ThreadCardFrame(
             cursored: cursored,
-            barred: barred,
             onTap: onTap,
             child: const Text('body'),
           ),
@@ -44,11 +39,11 @@ void main() {
   group('ThreadCardFrame', () {
     test('pads the body on the card surface and leaves a row after', () async {
       await testNocterm('frame plain', size: _size, (tester) async {
-        await tester.pumpComponent(_frame(cursored: false, barred: false));
+        await tester.pumpComponent(_frame(cursored: false));
 
         final rows = screenText(tester).split('\n');
         expect(rows[0].trim(), isEmpty);
-        expect(rows[1], '${' ' * (_gutter + cardPaddingColumnsNarrow)}body');
+        expect(rows[1], '${' ' * cardPaddingColumnsNarrow}body');
         expect(rows[2].trim(), isEmpty);
         expect(rows[3].trim(), isEmpty);
         expect(rows[4], 'after');
@@ -61,7 +56,7 @@ void main() {
 
     test('lifts under the mouse and is selected under the cursor', () async {
       await testNocterm('frame fills', size: _size, (tester) async {
-        await tester.pumpComponent(_frame(cursored: false, barred: false));
+        await tester.pumpComponent(_frame(cursored: false));
         await tester.hover(4, 1);
         await tester.pump();
         expect(
@@ -69,24 +64,11 @@ void main() {
           appThemeDefault.surfaceCardFocus,
         );
 
-        await tester.pumpComponent(_frame(cursored: true, barred: false));
+        await tester.pumpComponent(_frame(cursored: true));
         expect(
           _bodyCell(tester).style.backgroundColor,
           appThemeDefault.surfaceSelected,
         );
-        expect(tester.terminalState.getCellAt(0, 1)!.char, ' ');
-      });
-    });
-
-    test('bars the cursored card only while the pane has the keys', () async {
-      await testNocterm('frame bar', size: _size, (tester) async {
-        await tester.pumpComponent(_frame(cursored: true, barred: true));
-        final bar = tester.terminalState.getCellAt(0, 1)!;
-        expect(bar.char, ThreadCardFrame.bar);
-        expect(bar.style.color, appThemeDefault.accent.text);
-
-        await tester.pumpComponent(_frame(cursored: false, barred: true));
-        expect(tester.terminalState.getCellAt(0, 1)!.char, ' ');
       });
     });
 
@@ -94,7 +76,7 @@ void main() {
       var taps = 0;
       await testNocterm('frame click', size: _size, (tester) async {
         await tester.pumpComponent(
-          _frame(cursored: false, barred: false, onTap: () => taps++),
+          _frame(cursored: false, onTap: () => taps++),
         );
         await tester.tap(4, 1);
         expect(taps, 1);

@@ -13,14 +13,12 @@ class ExcerptCardView extends StatelessComponent {
   const ExcerptCardView({
     required this.message,
     required this.cursored,
-    required this.barred,
     this.onTap,
     super.key,
   });
 
   final MessageTimelineItem message;
   final bool cursored;
-  final bool barred;
   final VoidCallback? onTap;
 
   /// Rows of the message shown.
@@ -46,7 +44,6 @@ class ExcerptCardView extends StatelessComponent {
     final role = message.timelineRole ?? TimelineRole.system;
     return ThreadCardFrame(
       cursored: cursored,
-      barred: barred,
       onTap: onTap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -1,5 +1,4 @@
 import 'package:bestie_chat_view/src/view/inspector/step_card_view.dart';
-import 'package:bestie_chat_view/src/view/inspector/thread_card_frame.dart';
 import 'package:bestie_shell_use_case/bestie_shell_use_case.dart';
 import 'package:bestie_tools_use_case/bestie_tools_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
@@ -22,7 +21,6 @@ final _when = DateTime.utc(2026);
 Component _card(
   TimelineItem item, {
   bool cursored = false,
-  bool barred = false,
 }) {
   final shell = _MockShellUseCase();
   when(
@@ -48,7 +46,6 @@ Component _card(
                   item: item,
                   agentId: 'primary',
                   cursored: cursored,
-                  barred: barred,
                 ),
               ],
             ),
@@ -148,19 +145,6 @@ void main() {
         );
 
         expect(_rows(tester)[1].trim(), startsWith('System'));
-      });
-    });
-
-    test('bars the cursored card while the pane has the keys', () async {
-      await testNocterm('step bar', size: _size, (tester) async {
-        await tester.pumpComponent(
-          _card(_tool(), cursored: true, barred: true),
-        );
-
-        expect(
-          tester.terminalState.getCellAt(0, 1)!.char,
-          ThreadCardFrame.bar,
-        );
       });
     });
   });

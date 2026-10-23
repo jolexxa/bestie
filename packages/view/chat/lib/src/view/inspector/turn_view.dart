@@ -157,14 +157,12 @@ class _TurnViewState extends State<TurnView> with RunningClock {
         item: item,
         agentId: component.agentId,
         cursored: cursored,
-        barred: component.focused,
         onTap: open,
       ),
       PromptExcerptCard() || ReplyExcerptCard() => ExcerptCardView(
         key: ValueKey(item.id),
         message: item as MessageTimelineItem,
         cursored: cursored,
-        barred: component.focused,
         onTap: open,
       ),
     };

@@ -1,7 +1,6 @@
 import 'package:bestie_chat_view/src/view/components/timeline_roles.dart';
 import 'package:bestie_chat_view/src/view/components/timeline_row.dart';
 import 'package:bestie_chat_view/src/view/inspector/excerpt_card_view.dart';
-import 'package:bestie_chat_view/src/view/inspector/thread_card_frame.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:bestie_ui/testing.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
@@ -27,7 +26,6 @@ MessageTimelineItem _message(
 Component _card(
   MessageTimelineItem message, {
   bool cursored = false,
-  bool barred = false,
 }) => AppTheme(
   data: appThemeDefault,
   child: TuiTheme(
@@ -36,7 +34,7 @@ Component _card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ExcerptCardView(message: message, cursored: cursored, barred: barred),
+          ExcerptCardView(message: message, cursored: cursored),
         ],
       ),
     ),
@@ -92,19 +90,6 @@ void main() {
         expect(
           _styleOf(tester, ExcerptCardView.caret).color,
           appThemeDefault.textFaint,
-        );
-      });
-    });
-
-    test('bars the cursored card while the pane has the keys', () async {
-      await testNocterm('excerpt bar', size: _size, (tester) async {
-        await tester.pumpComponent(
-          _card(_message(Role.user, 'hi'), cursored: true, barred: true),
-        );
-
-        expect(
-          tester.terminalState.getCellAt(0, 1)!.char,
-          ThreadCardFrame.bar,
         );
       });
     });

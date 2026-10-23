@@ -16,7 +16,6 @@ class StepCardView extends StatelessComponent {
     required this.item,
     required this.agentId,
     required this.cursored,
-    required this.barred,
     this.onTap,
     super.key,
   });
@@ -27,7 +26,6 @@ class StepCardView extends StatelessComponent {
   final String agentId;
 
   final bool cursored;
-  final bool barred;
   final VoidCallback? onTap;
 
   /// Says the card opens.
@@ -43,7 +41,6 @@ class StepCardView extends StatelessComponent {
         .firstOrNull;
     return ThreadCardFrame(
       cursored: cursored,
-      barred: barred,
       onTap: onTap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

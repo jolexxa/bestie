@@ -1,6 +1,5 @@
 import 'package:bestie_chat_view/src/state/inspector/inspector.dart';
 import 'package:bestie_chat_view/src/view/components/timeline_roles.dart';
-import 'package:bestie_chat_view/src/view/inspector/thread_card_frame.dart';
 import 'package:bestie_chat_view/src/view/inspector/turn_view.dart';
 import 'package:bestie_shell_use_case/bestie_shell_use_case.dart';
 import 'package:bestie_tools_use_case/bestie_tools_use_case.dart';
@@ -264,32 +263,6 @@ void main() {
         expect(
           tester.terminalState.getCellAt(0, 0)!.style.backgroundColor,
           appThemeDefault.accent.subtleStrong,
-        );
-      });
-    });
-
-    test('bars the cursored card only while the pane has the keys', () async {
-      harness = _Harness(_settled());
-      await testNocterm('turn bar', size: _size, (tester) async {
-        await tester.pumpComponent(harness.view);
-        final reply = _rowOf(tester, TimelineRole.agent.label);
-        expect(tester.terminalState.getCellAt(0, reply)!.char, ' ');
-        expect(
-          _cellOf(tester, TimelineRole.agent.label).style.backgroundColor,
-          appThemeDefault.surfaceSelected,
-        );
-
-        harness.focused.value = true;
-        await tester.pump();
-        expect(
-          tester.terminalState.getCellAt(0, reply)!.char,
-          ThreadCardFrame.bar,
-        );
-        expect(
-          tester.terminalState
-              .getCellAt(0, _rowOf(tester, 'Searched s1'))!
-              .char,
-          ' ',
         );
       });
     });

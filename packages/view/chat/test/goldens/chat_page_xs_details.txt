@@ -1,8 +1,8 @@
   ♥ bestie   ‹ Details ›   Tab         Ctrl+O ⚙
   ✓ DONE  RESPONSE
 
-   BESTIE
-   Hello! How can I help?
+ BESTIE
+ Hello! How can I help?
 
 
 
