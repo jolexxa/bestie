@@ -1,5 +1,4 @@
 import 'package:bestie_ui/bestie_ui.dart';
-import 'package:bestie_ui/legacy.dart';
 import 'package:nocterm/nocterm.dart' hide isEmpty;
 import 'package:test/test.dart';
 
@@ -88,7 +87,7 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(highlightAt(2), appThemeDefault.selection);
+      expect(highlightAt(2), appThemeDefault.surfaceSelected);
 
       await tester.sendMouseEvent(
         const MouseEvent(button: MouseButton.left, x: 4, y: 0, pressed: false),
@@ -96,7 +95,7 @@ void main() {
       await tester.pump();
 
       expect(completed, ['hell']);
-      expect(highlightAt(2), isNot(appThemeDefault.selection));
+      expect(highlightAt(2), isNot(appThemeDefault.surfaceSelected));
     });
   });
 
@@ -141,7 +140,7 @@ void main() {
 
       expect(
         tester.terminalState.getCellAt(0, 2)!.style.backgroundColor,
-        appThemeDefault.background,
+        appThemeDefault.surfaceBase,
       );
 
       await tester.pumpComponent(const SizedBox());

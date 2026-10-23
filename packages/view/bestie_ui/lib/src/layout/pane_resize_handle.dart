@@ -1,4 +1,3 @@
-import 'package:bestie_ui/legacy.dart';
 import 'package:bestie_ui/src/controls/app_scrollbar.dart';
 import 'package:bestie_ui/src/theme/app_theme.dart';
 import 'package:intentions/intentions.dart';
@@ -53,7 +52,7 @@ class PaneResizeHandle extends StatelessComponent {
       enabled: enabled,
       seamColor: appTheme.scrollbarTrack,
       hoverColor: appTheme.info.text,
-      dragColor: appTheme.highVisibility,
+      dragColor: appTheme.special.text,
       child: child,
     );
   }

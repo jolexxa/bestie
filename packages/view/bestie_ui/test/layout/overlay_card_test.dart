@@ -1,5 +1,4 @@
 import 'package:bestie_ui/bestie_ui.dart';
-import 'package:bestie_ui/legacy.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:test/test.dart';
 
@@ -51,7 +50,7 @@ void main() {
       expect(_row(tester, 5, 0, 9), '└────────┘');
       expect(
         tester.terminalState.getCellAt(0, 3)?.style.color,
-        appThemeDefault.outlineVariant,
+        appThemeDefault.border,
       );
     }, size: const Size(10, 6));
   });

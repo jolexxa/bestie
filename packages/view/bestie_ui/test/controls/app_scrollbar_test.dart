@@ -1,5 +1,4 @@
 import 'package:bestie_ui/bestie_ui.dart';
-import 'package:bestie_ui/legacy.dart';
 import 'package:nocterm/nocterm.dart' hide RenderScrollbar;
 import 'package:test/test.dart';
 
@@ -90,8 +89,8 @@ class _RestyleState extends State<_Restyle> {
 
   void restyle() => setState(() {
     _theme = hotCocoa;
-    _trackColor = hotCocoa.mutedAccent;
-    _thumbColor = hotCocoa.scrollGrip;
+    _trackColor = hotCocoa.textFaint;
+    _thumbColor = hotCocoa.scrollbarGrip;
     _thickness = 2;
     _thumbVisibility = false;
     _showRailWhenEmpty = false;

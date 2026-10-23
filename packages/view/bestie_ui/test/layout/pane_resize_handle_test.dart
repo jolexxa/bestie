@@ -1,5 +1,4 @@
 import 'package:bestie_ui/bestie_ui.dart';
-import 'package:bestie_ui/legacy.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:test/test.dart';
 
@@ -174,7 +173,7 @@ void main() {
 
         final cell = tester.terminalState.getCellAt(_handleColumn, 0);
         expect(cell?.char, handleGlyph);
-        expect(cell?.style.color, appThemeDefault.highVisibility);
+        expect(cell?.style.color, appThemeDefault.special.text);
       });
     });
 
