@@ -30,7 +30,6 @@ class MessageDetailsPane extends StatefulComponent {
     this.view = DetailsView.normal,
     this.focused = false,
     this.back,
-    this.backCursored = false,
     this.onToggleDebug,
     super.key,
   });
@@ -51,9 +50,6 @@ class MessageDetailsPane extends StatefulComponent {
   /// Climbs back to the thread the row was opened from, or null when it was
   /// picked from the chat.
   final VoidCallback? back;
-
-  /// Whether the cursor rests on the way back.
-  final bool backCursored;
 
   /// Which face of [selected] to draw — its inputs or its output.
   final DetailsTab tab;
@@ -132,8 +128,7 @@ class _MessageDetailsPaneState extends State<MessageDetailsPane>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (component.back case final back?)
-            BackLink(cursored: component.backCursored, onTap: back),
+          if (component.back case final back?) BackLink(onTap: back),
           SummaryCard(
             details: details,
             debug: component.view == DetailsView.debug,

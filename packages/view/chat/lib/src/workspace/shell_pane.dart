@@ -11,6 +11,7 @@ import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:platform_repository/platform_repository.dart';
 import 'package:shell_repository/shell_repository.dart';
+import 'package:terminal_screen/terminal_screen.dart' as ts;
 
 /// Draws a [TerminalSurface], framed by a box that highlights while the pane
 /// holds the keyboard, under a [ShellHeader] when it has a [summary].
@@ -157,20 +158,35 @@ class _ShellPaneState extends State<ShellPane> {
     );
   }
 
-  /// The last [rows] of the live screen, up to the cursor's row.
+  /// The last [rows] of the live screen, up to the cursor's row, the shell
+  /// fitted to the window's width so its output reflows to fill it.
   Component _window(BuildContext context, ShellPaneReady state, int rows) {
     final theme = AppTheme.of(context);
-    final cursorRow = state.screen.cursor.row;
-    return SizedBox(
-      height: math.min(rows, cursorRow + 1).toDouble(),
-      child: TerminalGrid(
-        screen: state.screen,
-        showCursor: state.showCursor,
-        firstRow: math.max(0, cursorRow + 1 - rows),
-        foreground: theme.text,
-        background: theme.surfaceSunken,
-      ),
+    final screen = state.screen;
+    final cursorRow = screen.cursor.row;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        _fitWidth(screen, constraints.maxWidth.toInt());
+        return SizedBox(
+          height: math.min(rows, cursorRow + 1).toDouble(),
+          child: TerminalGrid(
+            screen: screen,
+            showCursor: state.showCursor,
+            firstRow: math.max(0, cursorRow + 1 - rows),
+            foreground: theme.text,
+            background: theme.surfaceSunken,
+          ),
+        );
+      },
     );
+  }
+
+  /// Resizes the shell to [cols] after this frame, keeping its rows.
+  void _fitWidth(ts.Screen screen, int cols) {
+    if (cols <= 0 || cols == screen.cols) return;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _cubit.resize(rows: screen.rows, cols: cols);
+    });
   }
 
   Component _terminal(BuildContext context) {

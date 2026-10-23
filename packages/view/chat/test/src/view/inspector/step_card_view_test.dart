@@ -97,7 +97,7 @@ void main() {
 
         final title = _rows(tester)[1];
         expect(title, contains('✓ calculator Calculated 2+2'));
-        expect(title, contains('took 35ms ${StepCardView.opens}'));
+        expect(title, contains('35ms ${StepCardView.opens}'));
         expect(_styleOf(tester, '✓').color, appThemeDefault.textMuted);
         expect(
           _styleOf(tester, 'Calculated').color,
@@ -118,7 +118,7 @@ void main() {
 
           final title = _rows(tester)[1];
           expect(title, contains('calculator Calculated 2+2'));
-          expect(title, contains('took 2.0s'));
+          expect(title, contains('2s ${StepCardView.opens}'));
           expect(
             _styleOf(tester, 'calculator').color,
             appThemeDefault.info.text,
@@ -135,7 +135,7 @@ void main() {
 
         final title = _rows(tester)[1];
         expect(title, contains('Tool call'));
-        expect(title, isNot(contains('took')));
+        expect(title, isNot(contains('—')));
         expect(title.trim(), endsWith(StepCardView.opens));
         expect(title.trim().length, greaterThan('Tool call ›'.length));
       });

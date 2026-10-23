@@ -14,7 +14,7 @@ import 'package:bestie_chat_view/src/state/chat_output.dart'
         ConversationSwitched,
         CursorMoved,
         DraftRecalled,
-        ItemSelected,
+        ItemClicked,
         MessageAccepted,
         SelectionRepeated,
         StateUpdated,
@@ -154,6 +154,7 @@ class _ChatPageState extends State<ChatPage> {
   /// What the mouse is over, so a raw press can be told apart by pane. The
   /// terminal sits inside the workspace, so it is checked first.
   bool _chatHovered = false;
+  bool _pressFocusesChat = false;
   bool _workspaceHovered = false;
   bool _terminalHovered = false;
 
@@ -260,8 +261,8 @@ class _ChatPageState extends State<ChatPage> {
       case ConversationSwitched(:final replacement):
         _onConversationSwitched(replacement);
         _syncPinnedTabs();
-      case ItemSelected():
-        _onItemSelected();
+      case ItemClicked():
+        _onItemClicked();
       case SelectionRepeated():
         _workspaceCubit.toggleOpen();
       case CursorMoved(:final position):
@@ -286,7 +287,7 @@ class _ChatPageState extends State<ChatPage> {
 
   /// Picking a message is a request to read it, so the pinned area comes
   /// forward — even when a shell tab was covering it — on its sticky tab.
-  void _onItemSelected() {
+  void _onItemClicked() {
     _syncPinnedTabs();
     _workspaceCubit.showPinnedArea();
   }
@@ -338,9 +339,18 @@ class _ChatPageState extends State<ChatPage> {
   bool _onRawInput(List<int> bytes) {
     for (final event in parseHostInput(bytes).mouseEvents) {
       if (event.button != MouseButton.left || !event.press) continue;
-      _workspaceCubit.clickedAt(_clickRegion);
+      final region = _clickRegion;
+      _pressFocusesChat =
+          region == ClickRegion.chat && !_workspaceCubit.state.chatFocused;
+      _workspaceCubit.clickedAt(region);
     }
     return false;
+  }
+
+  /// A click that hands the chat the keys back only does that.
+  void _pickRow(int index) {
+    if (_pressFocusesChat) return;
+    _chatCubit.selectTimelineItem(index);
   }
 
   ClickRegion get _clickRegion => _terminalHovered
@@ -369,45 +379,10 @@ class _ChatPageState extends State<ChatPage> {
       case SnapToEdge(:final index):
         _chatCubit.selectVisibleItem(index);
       case StepTo(:final index):
-        _chatCubit.revealTimelineItem(index);
+        _chatCubit.pageToTimelineItem(index);
       case ScrollPage() || NoMove():
         _scrollController.pageBy(_pageFraction, up: up);
     }
-  }
-
-  /// The same rule along a thread's cards.
-  void _pageThread(TurnViewState inspector, {required bool up}) {
-    final move = _threadController.pageMove(
-      selected: inspector.cursor,
-      count: inspector.cards.length,
-      up: up,
-    );
-    switch (move) {
-      case SnapToEdge(:final index) || StepTo(:final index):
-        _chatCubit.inspectorPlace(index);
-      case ScrollPage() || NoMove():
-        _threadController.pageBy(_pageFraction, up: up);
-    }
-  }
-
-  /// Up through an item: its body a row at a time, then onto the way back
-  /// when there is one.
-  void _itemUp(InspectorState inspector) {
-    if (inspector.canClimb && _detailsController.offset <= 0) {
-      _chatCubit.inspectorMove(-1);
-      return;
-    }
-    _detailsController.scrollBy(-1);
-  }
-
-  /// Down through an item: off the way back into the body, then a row at a
-  /// time.
-  void _itemDown(InspectorState inspector) {
-    if (inspector is DrilledBackLinkState) {
-      _chatCubit.inspectorMove(1);
-      return;
-    }
-    _detailsController.scrollBy(1);
   }
 
   void _pageItem({required bool up}) {
@@ -705,15 +680,21 @@ class _ChatPageState extends State<ChatPage> {
       if (onPinned && inspector is TurnViewState) ...[
         KeyAction(
           label: 'Card',
-          key: LogicalKey.arrowUp,
+          key: LogicalKey.pageDown,
           index: 0,
-          onActivate: () => _chatCubit.inspectorMove(-1),
+          onActivate: () => _chatCubit.inspectorMove(1),
         ),
         KeyAction(
           label: 'Card',
-          key: LogicalKey.arrowDown,
+          key: LogicalKey.pageUp,
           visible: false,
-          onActivate: () => _chatCubit.inspectorMove(1),
+          onActivate: () => _chatCubit.inspectorMove(-1),
+        ),
+        KeyAction(
+          label: 'Open',
+          key: LogicalKey.enter,
+          index: 1,
+          onActivate: _chatCubit.inspectorActivate,
         ),
         KeyAction(
           label: 'Follow',
@@ -721,34 +702,8 @@ class _ChatPageState extends State<ChatPage> {
           visible: false,
           onActivate: _chatCubit.inspectorResumeFollowing,
         ),
-        if (split) ...[
-          KeyAction(
-            label: 'Page',
-            key: LogicalKey.pageUp,
-            visible: false,
-            onActivate: () => _pageThread(inspector, up: true),
-          ),
-          KeyAction(
-            label: 'Page',
-            key: LogicalKey.pageDown,
-            visible: false,
-            onActivate: () => _pageThread(inspector, up: false),
-          ),
-        ],
       ],
       if (onPinned && inspector is ItemViewState) ...[
-        KeyAction(
-          label: 'Scroll',
-          key: LogicalKey.arrowUp,
-          visible: false,
-          onActivate: () => _itemUp(inspector),
-        ),
-        KeyAction(
-          label: 'Scroll',
-          key: LogicalKey.arrowDown,
-          visible: false,
-          onActivate: () => _itemDown(inspector),
-        ),
         KeyAction(
           label: 'End',
           key: LogicalKey.end,
@@ -768,18 +723,9 @@ class _ChatPageState extends State<ChatPage> {
             visible: false,
             onActivate: () => _pageItem(up: false),
           ),
-        ],
+        ] else
+          ..._pageActions(state, label: 'Item', move: _step),
       ],
-      if (onPinned)
-        KeyAction(
-          label: 'Open',
-          key: LogicalKey.enter,
-          index: 1,
-          visible: inspector is TurnViewState,
-          onActivate: _chatCubit.inspectorActivate,
-        ),
-      if (onPinned && !split)
-        ..._pageActions(state, label: 'Item', move: _step),
       KeyAction(
         label: climbs ? 'Back' : 'Chat',
         key: LogicalKey.escape,
@@ -847,7 +793,7 @@ class _ChatPageState extends State<ChatPage> {
         final clickable = !state.rewinding || rewindTarget;
 
         final row = Hoverable(
-          onTap: clickable ? () => _chatCubit.selectTimelineItem(index) : null,
+          onTap: clickable ? () => _pickRow(index) : null,
           builder: (context, {required hovered}) => TimelineRow(
             column: column,
             role: timeline.labelAt(index),
@@ -929,7 +875,7 @@ class _ChatPageState extends State<ChatPage> {
     );
     final tappable = GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () => _chatCubit.selectTimelineItem(floating.spanFirst),
+      onTap: () => _pickRow(floating.spanFirst),
       child: label,
     );
     return switch (floating) {

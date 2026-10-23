@@ -6,8 +6,9 @@ import 'package:bestie_ui/bestie_ui.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
-/// What the inspector shows: a placeholder, a turn's thread, or one row
-/// with its way back, and the live turn while one runs elsewhere.
+/// What the inspector shows: a placeholder, a turn's thread, or one row,
+/// and the live turn while one runs elsewhere. A drilled row covers its
+/// thread, which stays mounted so the way back finds it as it was left.
 @view
 class InspectorPane extends StatelessComponent {
   const InspectorPane({
@@ -59,55 +60,71 @@ class InspectorPane extends StatelessComponent {
   @override
   Component build(BuildContext context) {
     final theme = AppTheme.of(context);
-    final body = switch (inspector) {
-      EmptyState() => Container(
-        color: theme.surfaceInspector,
-        child: Center(
-          child: Text(placeholder, style: TextStyle(color: theme.textMuted)),
-        ),
-      ),
-      final TurnViewState state => TurnView(
-        state: state,
-        agentId: agentId,
-        focused: focused,
-        controller: threadController,
-        onCardCursor: onCardCursor,
-        onActivateCard: onActivateCard,
-        onFollowChanged: onFollowChanged,
-      ),
-      final ItemViewState state => MessageDetailsPane(
-        selected: state.item,
-        agentId: agentId,
-        tab: tab,
-        view: view,
-        focused: focused,
-        controller: detailsController,
-        back: state.canClimb ? onBack : null,
-        backCursored: state is DrilledBackLinkState,
-        onToggleDebug: onToggleDebug,
-      ),
-    };
-    if (!inspector.offersLiveJump) return body;
+    final inspector = this.inspector;
     return Stack(
       children: [
-        Positioned.fill(child: body),
-        Positioned(
-          right: ScrollableShell.railInset.toDouble(),
-          bottom: 0,
-          child: Hoverable(
-            onTap: onGoLive,
-            builder: (context, {required hovered}) => Container(
-              color: theme.accent.solid,
-              child: Text(
-                ' $liveJump ',
-                style: TextStyle(
-                  color: theme.accent.onSolid,
-                  fontWeight: FontWeight.bold,
+        if (inspector is ThreadState)
+          Positioned.fill(
+            key: const ValueKey('thread'),
+            child: TurnView(
+              state: inspector,
+              agentId: agentId,
+              focused: focused && inspector is TurnViewState,
+              controller: threadController,
+              onCardCursor: onCardCursor,
+              onActivateCard: onActivateCard,
+              onFollowChanged: onFollowChanged,
+            ),
+          ),
+        if (inspector is ItemViewState)
+          Positioned.fill(
+            key: const ValueKey('item'),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              child: MessageDetailsPane(
+                selected: inspector.item,
+                agentId: agentId,
+                tab: tab,
+                view: view,
+                focused: focused,
+                controller: detailsController,
+                back: inspector.canClimb ? onBack : null,
+                onToggleDebug: onToggleDebug,
+              ),
+            ),
+          ),
+        if (inspector is EmptyState)
+          Positioned.fill(
+            key: const ValueKey('empty'),
+            child: Container(
+              color: theme.surfaceInspector,
+              child: Center(
+                child: Text(
+                  placeholder,
+                  style: TextStyle(color: theme.textMuted),
                 ),
               ),
             ),
           ),
-        ),
+        if (inspector.offersLiveJump)
+          Positioned(
+            key: const ValueKey('live'),
+            right: ScrollableShell.railInset.toDouble(),
+            bottom: 0,
+            child: Hoverable(
+              onTap: onGoLive,
+              builder: (context, {required hovered}) => Container(
+                color: theme.accent.solid,
+                child: Text(
+                  ' $liveJump ',
+                  style: TextStyle(
+                    color: theme.accent.onSolid,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }

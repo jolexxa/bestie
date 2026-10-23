@@ -120,9 +120,10 @@ final class PageContent extends TopBarContent {
 }
 
 /// What the S and XS top bar gives up, first to go first.
-enum TopBarPart { brand, labelGap, chips, hintGap, tabHint }
+enum TopBarPart { brand, labelGap, chips, hintGap, tabHint, configKey }
 
 const List<DropStep<TopBarPart>> topBarSteps = [
+  DropStep.remove(TopBarPart.configKey),
   DropStep.remove(TopBarPart.tabHint),
   DropStep.remove(TopBarPart.hintGap),
   DropStep.remove(TopBarPart.brand),
@@ -130,7 +131,8 @@ const List<DropStep<TopBarPart>> topBarSteps = [
 ];
 
 /// Row 0: the brand at the left, the config gear one cell in from the right,
-/// and between them the [content] the screen's size class calls for.
+/// and between them the [content] the screen's size class calls for. The
+/// gear and the split's toggle lead with their keys when there is room.
 @view
 class TopBar extends StatelessComponent {
   const TopBar({required this.content, required this.onConfig, super.key});
@@ -141,6 +143,8 @@ class TopBar extends StatelessComponent {
   static const String brand = '♥ bestie';
   static const String gear = '⚙';
   static const String tabHint = 'Tab';
+  static const String configKey = 'Ctrl+O';
+  static const String toggleKey = 'Ctrl+D';
   static const String newTab = '+';
   static const String panesOpen = '─►';
   static const String panesClosed = '◄─';
@@ -151,6 +155,10 @@ class TopBar extends StatelessComponent {
   static final int brandWidth = UnicodeWidth.stringWidth(brand);
   static final int tabHintWidth = UnicodeWidth.stringWidth(tabHint);
   static final int toggleWidth = UnicodeWidth.stringWidth(panesOpen);
+
+  /// The cells a key takes before its button, the space after it included.
+  static final int configKeyWidth = UnicodeWidth.stringWidth(configKey) + 1;
+  static final int toggleKeyWidth = UnicodeWidth.stringWidth(toggleKey) + 1;
 
   @override
   Component build(BuildContext context) {
@@ -206,14 +214,22 @@ class TopBar extends StatelessComponent {
   ) {
     final theme = AppTheme.of(context);
     final room = width - gearInset - gearGap;
-    final toggleEnd = split.collapsed ? room : geometry.contentRight;
-    final toggleLeft = toggleEnd - toggleWidth;
+    final brandRight = geometry.contentLeft + brandWidth + labelGap;
     final hintLeft = math.max(
       geometry.workspaceLeft,
       geometry.contentRight + toggleGap,
     );
     final chipsLeft = hintLeft + tabHintWidth + hintGap;
     final chipsWidth = _tabsWidth(split);
+    final configKeyed = split.collapsed
+        ? brandRight + toggleWidth + configKeyWidth <= room
+        : chipsLeft + chipsWidth <= room - configKeyWidth;
+    final toggleEnd = split.collapsed
+        ? room - (configKeyed ? configKeyWidth : 0)
+        : geometry.contentRight;
+    final toggleKeyed = brandRight + toggleKeyWidth + toggleWidth <= toggleEnd;
+    final toggleLeft =
+        toggleEnd - toggleWidth - (toggleKeyed ? toggleKeyWidth : 0);
     return [
       Positioned(
         left: geometry.contentLeft.toDouble(),
@@ -226,6 +242,7 @@ class TopBar extends StatelessComponent {
         child: _toggle(
           theme,
           collapsed: split.collapsed,
+          keyed: toggleKeyed,
           onTap: split.onToggle,
         ),
       ),
@@ -241,7 +258,7 @@ class TopBar extends StatelessComponent {
       Positioned(
         right: (gearInset - 1).toDouble(),
         top: 0,
-        child: _gear(theme),
+        child: _gear(theme, keyed: configKeyed),
       ),
     ];
   }
@@ -262,14 +279,17 @@ class TopBar extends StatelessComponent {
         DropPart(TopBarPart.chips, ideal: chipsWidth),
         const DropPart(TopBarPart.hintGap, ideal: hintGap),
         DropPart(TopBarPart.tabHint, ideal: tabHintWidth),
+        DropPart(TopBarPart.configKey, ideal: configKeyWidth),
       ],
       steps: topBarSteps,
     ).fit(room - sidePadding);
+    final configKeyed = layout.shows(TopBarPart.configKey);
+    final rowWidth = room - sidePadding - (configKeyed ? configKeyWidth : 0);
     return [
       Positioned(
         left: sidePadding.toDouble(),
         top: 0,
-        width: math.max(0, room - sidePadding).toDouble(),
+        width: math.max(0, rowWidth).toDouble(),
         child: ClipRect(
           child: Row(
             children: [
@@ -289,7 +309,7 @@ class TopBar extends StatelessComponent {
       Positioned(
         right: (gearInset - 1).toDouble(),
         top: 0,
-        child: _gear(theme),
+        child: _gear(theme, keyed: configKeyed),
       ),
     ];
   }
@@ -343,16 +363,51 @@ class TopBar extends StatelessComponent {
     style: TextStyle(color: theme.textMuted, fontWeight: FontWeight.bold),
   );
 
-  Component _gear(AppThemeData theme) => Hoverable(
+  Component _gear(AppThemeData theme, {required bool keyed}) => Hoverable(
     onTap: onConfig,
-    builder: (context, {required hovered}) => Text(
-      gear,
-      style: TextStyle(
-        color: hovered ? theme.accent.text : theme.textSecondary,
-        backgroundColor: hovered ? theme.surfaceHover : theme.surfaceBase,
-      ),
+    builder: (context, {required hovered}) => _keyed(
+      theme,
+      key: keyed ? configKey : null,
+      glyph: gear,
+      hovered: hovered,
+      ink: theme.textSecondary,
     ),
   );
+
+  /// A button's glyph, after its key when there is room for it.
+  Component _keyed(
+    AppThemeData theme, {
+    required String? key,
+    required String glyph,
+    required bool hovered,
+    required Color ink,
+  }) {
+    final ground = hovered ? theme.surfaceHover : theme.surfaceBase;
+    return RichText(
+      text: TextSpan(
+        children: [
+          if (key != null)
+            TextSpan(
+              text: '$key ',
+              style: TextStyle(
+                color: theme.textMuted,
+                backgroundColor: ground,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          TextSpan(
+            text: glyph,
+            style: TextStyle(
+              color: hovered ? theme.accent.text : ink,
+              backgroundColor: ground,
+            ),
+          ),
+        ],
+      ),
+      softWrap: false,
+      maxLines: 1,
+    );
+  }
 
   Component _configPill(AppThemeData theme, String title) => Hoverable(
     onTap: onConfig,
@@ -369,15 +424,16 @@ class TopBar extends StatelessComponent {
   Component _toggle(
     AppThemeData theme, {
     required bool collapsed,
+    required bool keyed,
     required VoidCallback onTap,
   }) => Hoverable(
     onTap: onTap,
-    builder: (context, {required hovered}) => Text(
-      collapsed ? panesClosed : panesOpen,
-      style: TextStyle(
-        color: hovered ? theme.accent.text : theme.textMuted,
-        backgroundColor: hovered ? theme.surfaceHover : theme.surfaceBase,
-      ),
+    builder: (context, {required hovered}) => _keyed(
+      theme,
+      key: keyed ? toggleKey : null,
+      glyph: collapsed ? panesClosed : panesOpen,
+      hovered: hovered,
+      ink: theme.textMuted,
     ),
   );
 

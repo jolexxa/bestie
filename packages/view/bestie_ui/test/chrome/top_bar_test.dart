@@ -200,11 +200,32 @@ void main() {
         await tester.tap(text.indexOf('×'), 0);
         expect(calls.closed, ['shell-1']);
 
-        await tester.tap(text.indexOf('+'), 0);
+        await tester.tap(text.indexOf('+', text.indexOf('×')), 0);
         expect(calls.news, 1);
 
         await tester.tap(text.indexOf(TopBar.gear), 0);
         expect(calls.configs, 1);
+      });
+    });
+
+    test('leads the gear and the toggle with their keys', () async {
+      await testNocterm('top bar keys', size: referenceM, (tester) async {
+        final calls = _Calls();
+        await tester.pumpComponent(_split(calls));
+        final text = screenText(tester);
+        final configKey = text.indexOf(TopBar.configKey);
+        final toggleKey = text.indexOf(TopBar.toggleKey);
+
+        expect(text, contains('${TopBar.configKey} ${TopBar.gear}'));
+        expect(text, contains('${TopBar.toggleKey} ${TopBar.panesOpen}'));
+        final key = tester.terminalState.getCellAt(configKey, 0)!.style;
+        expect(key.color, appThemeDefault.textMuted);
+        expect(key.fontWeight, FontWeight.bold);
+
+        await tester.tap(configKey, 0);
+        expect(calls.configs, 1);
+        await tester.tap(toggleKey, 0);
+        expect(calls.toggles, 1);
       });
     });
 

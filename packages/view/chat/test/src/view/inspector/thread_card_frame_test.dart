@@ -13,7 +13,6 @@ Component _frame({
   required bool cursored,
   required bool barred,
   VoidCallback? onTap,
-  VoidCallback? onActivate,
 }) => AppTheme(
   data: appThemeDefault,
   child: TuiTheme(
@@ -26,7 +25,6 @@ Component _frame({
             cursored: cursored,
             barred: barred,
             onTap: onTap,
-            onActivate: onActivate,
             child: const Text('body'),
           ),
           const Text('after'),
@@ -68,7 +66,7 @@ void main() {
         await tester.pump();
         expect(
           _bodyCell(tester).style.backgroundColor,
-          appThemeDefault.surfaceHover,
+          appThemeDefault.surfaceCardFocus,
         );
 
         await tester.pumpComponent(_frame(cursored: true, barred: false));
@@ -92,23 +90,14 @@ void main() {
       });
     });
 
-    test('a click taps and a double click activates', () async {
+    test('a click opens it', () async {
       var taps = 0;
-      var activations = 0;
-      await testNocterm('frame clicks', size: _size, (tester) async {
+      await testNocterm('frame click', size: _size, (tester) async {
         await tester.pumpComponent(
-          _frame(
-            cursored: false,
-            barred: false,
-            onTap: () => taps++,
-            onActivate: () => activations++,
-          ),
+          _frame(cursored: false, barred: false, onTap: () => taps++),
         );
         await tester.tap(4, 1);
         expect(taps, 1);
-        expect(activations, 0);
-        await tester.tap(4, 1);
-        expect(activations, 1);
       });
     });
   });

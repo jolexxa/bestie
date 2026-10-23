@@ -223,7 +223,7 @@ void main() {
 
         expect(tester.terminalState, containsText('Reasoning'));
         expect(tester.terminalState, containsText('thinking hard'));
-        expect(tester.terminalState, containsText('took 1.2s   51 tok'));
+        expect(tester.terminalState, containsText('1.2s   51 tok'));
       });
     });
 
@@ -256,7 +256,7 @@ void main() {
         expect(tester.terminalState, containsText('Calculated 2+2'));
         expect(tester.terminalState, containsText('Output'));
         expect(tester.terminalState, containsText('4'));
-        expect(tester.terminalState, containsText('took 35ms'));
+        expect(tester.terminalState, containsText('35ms'));
         expect(tester.terminalState, isNot(containsText('expression')));
 
         // The arguments live behind the {} tab, its own pinned pane.
@@ -1157,7 +1157,7 @@ void main() {
         );
 
         expect(tester.terminalState, containsText('Bestie'));
-        expect(tester.terminalState, containsText('took 800ms   20 tok'));
+        expect(tester.terminalState, containsText('800ms   20 tok'));
       });
     });
 
@@ -1190,7 +1190,7 @@ void main() {
         );
 
         // Earliest start to latest end, whichever block each came from.
-        expect(tester.terminalState, containsText('took 3.0s   42 tok'));
+        expect(tester.terminalState, containsText('3.0s   42 tok'));
       });
     });
 

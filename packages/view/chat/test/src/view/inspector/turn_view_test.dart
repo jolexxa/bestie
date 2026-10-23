@@ -246,7 +246,7 @@ void main() {
 
           final rows = _rows(tester);
           expect(rows[1], contains('RUNNING  ${TurnView.promptTitle}'));
-          expect(rows[2], contains('took 2.0s'));
+          expect(rows[2], contains('2s'));
           expect(rows[2], contains('2 steps'));
           expect(
             tester.terminalState.getCellAt(0, 0)!.style.backgroundColor,
@@ -294,24 +294,16 @@ void main() {
       });
     });
 
-    test(
-      'a click puts the cursor on a card; a double click opens it',
-      () async {
-        harness = _Harness(_settled());
-        await testNocterm('turn clicks', size: _size, (tester) async {
-          await tester.pumpComponent(harness.view);
-          final first = _rowOf(tester, 'Searched s0');
+    test('a click opens the card it lands on', () async {
+      harness = _Harness(_settled());
+      await testNocterm('turn clicks', size: _size, (tester) async {
+        await tester.pumpComponent(harness.view);
 
-          await tester.tap(10, first);
-          expect(harness.cursors, [0]);
-          expect(harness.activations, 0);
-
-          await tester.tap(10, first);
-          expect(harness.cursors, [0, 0, 0]);
-          expect(harness.activations, 1);
-        });
-      },
-    );
+        await tester.tap(10, _rowOf(tester, 'Searched s1'));
+        expect(harness.cursors, [1]);
+        expect(harness.activations, 1);
+      });
+    });
 
     test('keeps the cursored card on screen as the cursor moves', () async {
       harness = _Harness(_settled(steps: 40));

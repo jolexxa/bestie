@@ -710,13 +710,13 @@ void main() {
         expect(inspector(), isA<TurnViewState>());
 
         await _key(tester, LogicalKey.tab);
-        await _key(tester, LogicalKey.arrowUp);
-        await _key(tester, LogicalKey.arrowDown);
+        await _key(tester, LogicalKey.pageUp);
+        await _key(tester, LogicalKey.pageDown);
         await _key(tester, LogicalKey.enter);
         expect(inspector(), isA<TurnViewState>());
-        await _key(tester, LogicalKey.arrowUp);
+        await _key(tester, LogicalKey.pageUp);
         await _key(tester, LogicalKey.enter);
-        expect(inspector(), isA<DrilledBodyState>());
+        expect(inspector(), isA<DrilledItemState>());
         expect(_chatCell(tester).style.color, _chatDimmedInk);
 
         await _key(tester, LogicalKey.escape);
@@ -729,7 +729,7 @@ void main() {
       });
     });
 
-    test("the thread's keys walk, page, and re-follow the cards", () async {
+    test("the thread's keys step a card at a time and re-follow", () async {
       await page.dispose();
       page = _Page(timeline: _longToolTurn());
       await testNocterm('thread keys', size: _split, (tester) async {
@@ -740,38 +740,47 @@ void main() {
         expect(thread().cursor, 0);
         await _key(tester, LogicalKey.tab);
 
-        await _key(tester, LogicalKey.pageDown);
-        expect(thread().cursor, 1);
-        await _key(tester, LogicalKey.arrowDown);
-        await _key(tester, LogicalKey.arrowDown);
-        expect(thread().cursor, 3);
-        for (var step = 0; step < 4; step++) {
-          await _key(tester, LogicalKey.pageUp);
+        for (var step = 0; step < 3; step++) {
+          await _key(tester, LogicalKey.pageDown);
         }
-        expect(thread().cursor, 0);
+        expect(thread().cursor, 3);
+        await _key(tester, LogicalKey.pageUp);
+        expect(thread().cursor, 2);
 
-        // Scrolled off the cursor, a page key snaps it back onto the edge.
+        // ↑↓ stay the composer's, wherever the keys are.
+        await _key(tester, LogicalKey.arrowDown);
+        await _key(tester, LogicalKey.arrowUp);
+        expect(thread().cursor, 2);
+
+        await _key(tester, LogicalKey.end);
+        expect(thread().cursor, thread().cards.length - 1);
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('a click on a card opens it', () async {
+      await page.dispose();
+      page = _Page(timeline: _stubbedTurn);
+      await testNocterm('card click', size: _split, (tester) async {
+        await tester.pumpComponent(page.mounted(split: true));
+        await _settle();
+        await tester.pump();
         final workspaceLeft = splitGeometry(
           width: _split.width.toInt(),
           fraction: null,
         ).workspaceLeft;
-        for (var notch = 0; notch < 30; notch++) {
-          await tester.sendMouseEvent(
-            MouseEvent(
-              button: MouseButton.wheelDown,
-              x: workspaceLeft + 10,
-              y: 20,
-              pressed: true,
-            ),
-          );
-        }
+        final rows = screenText(tester).split('\n');
+        final row = rows.indexWhere(
+          (line) =>
+              line.length > workspaceLeft &&
+              line.substring(workspaceLeft).contains('Reasoning'),
+        );
+        await tester.tap(workspaceLeft + 10, row);
         await _settle();
         await tester.pump();
-        await _key(tester, LogicalKey.pageDown);
-        expect(thread().cursor, greaterThan(0));
 
-        await _key(tester, LogicalKey.end);
-        expect(thread().cursor, thread().cards.length - 1);
+        final inspector = page.cubit.state.inspector as DrilledItemState;
+        expect(inspector.item.id, 'r-1');
         await tester.pumpComponent(const SizedBox());
       });
     });
@@ -828,7 +837,7 @@ void main() {
       },
     );
 
-    test('the item view scrolls a row at a time, pages, and ends', () async {
+    test('the item view pages and ends', () async {
       await page.dispose();
       page = _Page(
         timeline: [
@@ -867,21 +876,17 @@ void main() {
         expect(screenText(tester), contains('out 1'));
         expect(screenText(tester), isNot(contains('out 60')));
 
-        // Nothing to climb to: ↑ at the top stays put.
-        await _key(tester, LogicalKey.arrowUp);
-        expect(inspector(), isA<ItemFromTimelineState>());
-        expect(screenText(tester), contains('out 1'));
-
         int rowOf(String text) => screenText(
           tester,
         ).split('\n').indexWhere((line) => line.contains(text));
         await _key(tester, LogicalKey.end);
         final bottom = rowOf('out 60');
         expect(bottom, greaterThan(0));
+
+        // ↑↓ stay the composer's, wherever the keys are.
         await _key(tester, LogicalKey.arrowUp);
-        expect(rowOf('out 60'), bottom + 1);
-        await _key(tester, LogicalKey.arrowDown);
         expect(rowOf('out 60'), bottom);
+
         await _key(tester, LogicalKey.pageUp);
         expect(rowOf('out 60'), -1);
         await _key(tester, LogicalKey.pageDown);
@@ -890,42 +895,52 @@ void main() {
       });
     });
 
-    test(
-      "a drilled step's way back takes the cursor, and Enter climbs",
-      () async {
-        await page.dispose();
-        page = _Page(timeline: _stubbedTurn);
-        await testNocterm('back link', size: _split, (tester) async {
-          await tester.pumpComponent(page.mounted(split: true));
-          await _settle();
-          await tester.pump();
-          InspectorState inspector() => page.cubit.state.inspector;
-          await _key(tester, LogicalKey.tab);
-          await _key(tester, LogicalKey.arrowUp);
-          await _key(tester, LogicalKey.enter);
-          expect(inspector(), isA<DrilledBodyState>());
-          expect(screenText(tester), contains(BackLink.glyph));
-          expect(screenText(tester), isNot(contains(BackLink.hint)));
+    test('the way back keeps the thread as it was left', () async {
+      await page.dispose();
+      page = _Page(timeline: _longToolTurn());
+      await testNocterm('way back', size: _split, (tester) async {
+        await tester.pumpComponent(page.mounted(split: true));
+        await _settle();
+        await tester.pump();
+        final workspaceLeft = splitGeometry(
+          width: _split.width.toInt(),
+          fraction: null,
+        ).workspaceLeft;
+        List<String> thread() => [
+          for (final line in screenText(tester).split('\n'))
+            if (line.length > workspaceLeft)
+              line.substring(workspaceLeft)
+            else
+              '',
+        ];
+        await _key(tester, LogicalKey.tab);
+        for (var step = 0; step < 20; step++) {
+          await _key(tester, LogicalKey.pageDown);
+        }
+        await tester.pump();
+        final before = thread();
+        expect((page.cubit.state.inspector as TurnViewState).cursor, 20);
 
-          await _key(tester, LogicalKey.arrowUp);
-          expect(inspector(), isA<DrilledBackLinkState>());
-          expect(
-            screenText(tester),
-            contains('${BackLink.glyph} ${BackLink.hint}'),
-          );
+        await _key(tester, LogicalKey.enter);
+        expect(page.cubit.state.inspector, isA<DrilledItemState>());
+        final link = thread().indexWhere(
+          (line) => line.trim() == BackLink.glyph,
+        );
+        expect(link, greaterThan(0));
 
-          await _key(tester, LogicalKey.arrowDown);
-          expect(inspector(), isA<DrilledBodyState>());
-          expect(screenText(tester), isNot(contains(BackLink.hint)));
+        await _key(tester, LogicalKey.escape);
+        expect((page.cubit.state.inspector as TurnViewState).cursor, 20);
+        expect(thread(), before);
 
-          await _key(tester, LogicalKey.arrowUp);
-          await _key(tester, LogicalKey.enter);
-          expect(inspector(), isA<TurnViewState>());
-          expect((inspector() as TurnViewState).cursor, 1);
-          await tester.pumpComponent(const SizedBox());
-        });
-      },
-    );
+        await _key(tester, LogicalKey.enter);
+        await tester.tap(workspaceLeft + insetPadding, link);
+        await _settle();
+        await tester.pump();
+        expect((page.cubit.state.inspector as TurnViewState).cursor, 20);
+        expect(thread(), before);
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
 
     test('the live turn is a click away while reading another', () async {
       await page.dispose();
@@ -983,7 +998,7 @@ void main() {
         await _settle();
         await tester.pump();
         await _key(tester, LogicalKey.tab);
-        await _key(tester, LogicalKey.arrowUp);
+        await _key(tester, LogicalKey.pageUp);
         await _key(tester, LogicalKey.enter);
         await expectGolden(tester, 'chat_page_split_item');
         await tester.pumpComponent(const SizedBox());
@@ -1041,6 +1056,49 @@ void main() {
       });
     });
 
+    test('a click that hands the chat its keys back picks no row', () async {
+      await testNocterm('click focuses', size: _split, (tester) async {
+        await tester.pumpComponent(page.mounted(split: true));
+        await _settle();
+        await tester.pump();
+        final selected = page.cubit.state.effectiveSelectedIndex;
+        await _key(tester, LogicalKey.tab);
+        Future<void> clickPrompt() async {
+          final prompt = _inChat(tester, 'hi there');
+          await _press(tester, prompt.dx.toInt(), prompt.dy.toInt());
+          await tester.tap(prompt.dx.toInt(), prompt.dy.toInt());
+          await _settle();
+          await tester.pump();
+        }
+
+        await clickPrompt();
+        expect(_chatCell(tester).style.color, _chatInk);
+        expect(page.cubit.state.effectiveSelectedIndex, selected);
+
+        await clickPrompt();
+        expect(page.cubit.state.effectiveSelectedIndex, 0);
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('paging the chat leaves a closed workspace closed', () async {
+      await testNocterm('page closed', size: _split, (tester) async {
+        await tester.pumpComponent(page.mounted(split: true));
+        await _settle();
+        await tester.pump();
+        final reply = _inChat(tester, 'Hello!');
+        await tester.tap(reply.dx.toInt(), reply.dy.toInt());
+        await _settle();
+        await tester.pump();
+        final selected = page.cubit.state.effectiveSelectedIndex;
+
+        await _key(tester, LogicalKey.pageUp);
+        expect(page.cubit.state.effectiveSelectedIndex, lessThan(selected));
+        expect(screenText(tester).split('\n')[0], contains(TopBar.panesClosed));
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
     test('a click moves the keys between the chat and the workspace', () async {
       await testNocterm('click panes', size: _split, (tester) async {
         await tester.pumpComponent(page.mounted(split: true));
@@ -1073,7 +1131,8 @@ void main() {
         await tester.pumpComponent(page.mounted(split: true));
         await _settle();
         await tester.pump();
-        final add = screenText(tester).split('\n')[0].indexOf('+');
+        final bar = screenText(tester).split('\n')[0];
+        final add = bar.indexOf('+', bar.indexOf('Details'));
         await tester.tap(add, 0);
         await _settle();
         await tester.pump();
@@ -1112,7 +1171,8 @@ void main() {
         await tester.pumpComponent(page.mounted(split: true));
         await _settle();
         await tester.pump();
-        final add = screenText(tester).split('\n')[0].indexOf('+');
+        final bar = screenText(tester).split('\n')[0];
+        final add = bar.indexOf('+', bar.indexOf('Details'));
         await tester.tap(add, 0);
         await _settle();
         await tester.pump();
@@ -1666,7 +1726,8 @@ void main() {
       });
     });
 
-    test('steps between items while the inspector covers the chat', () async {
+    test("steps items, then a thread's cards, while the inspector covers "
+        'the chat', () async {
       await page.dispose();
       page = _Page(timeline: _longToolTurn());
       await testNocterm('page inspector', size: _single, (tester) async {
@@ -1676,19 +1737,18 @@ void main() {
         await tester.pump();
         await _key(tester, LogicalKey.tab);
 
+        await _key(tester, LogicalKey.pageDown);
+        expect(selected(), 2);
+        await _key(tester, LogicalKey.pageUp);
         await _key(tester, LogicalKey.pageUp);
         expect(selected(), 0);
-        await _key(tester, LogicalKey.pageUp);
-        expect(selected(), 0);
+
+        final thread = page.cubit.state.inspector as TurnViewState;
         for (var step = 0; step < 3; step++) {
           await _key(tester, LogicalKey.pageDown);
         }
-        expect(selected(), 3);
-
-        page.cubit.selectTimelineItem(41);
-        await _settle();
-        await _key(tester, LogicalKey.pageDown);
-        expect(selected(), 41);
+        expect(selected(), 0);
+        expect(thread.cursor, 3);
         await tester.pumpComponent(const SizedBox());
       });
     });

@@ -3,7 +3,7 @@ import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
 /// The chrome every thread card shares: lifts under the mouse, selected
-/// under the cursor, barred while the pane has the keys.
+/// under the cursor, barred while the pane has the keys. A click opens it.
 @view
 class ThreadCardFrame extends StatelessComponent {
   const ThreadCardFrame({
@@ -11,7 +11,6 @@ class ThreadCardFrame extends StatelessComponent {
     required this.barred,
     required this.child,
     this.onTap,
-    this.onActivate,
     super.key,
   });
 
@@ -22,8 +21,6 @@ class ThreadCardFrame extends StatelessComponent {
   final bool barred;
 
   final VoidCallback? onTap;
-
-  final VoidCallback? onActivate;
 
   final Component child;
 
@@ -37,7 +34,6 @@ class ThreadCardFrame extends StatelessComponent {
       padding: const EdgeInsets.only(bottom: 1),
       child: Hoverable(
         onTap: onTap,
-        onActivate: onActivate,
         builder: (context, {required hovered}) => Guttered(
           glyph: barred && cursored ? bar : ' ',
           color: theme.accent.text,
@@ -45,7 +41,7 @@ class ThreadCardFrame extends StatelessComponent {
             color: cursored
                 ? theme.surfaceSelected
                 : hovered
-                ? theme.surfaceHover
+                ? theme.surfaceCardFocus
                 : theme.surfaceCard,
             padding: EdgeInsets.symmetric(
               horizontal: columns,

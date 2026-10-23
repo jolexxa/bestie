@@ -664,22 +664,17 @@ void main() {
       }, size: const Size(12, 6));
     });
 
-    test('never resizes the shell it looks at', () async {
-      await testNocterm('window no resize', (tester) async {
+    test('fits the shell to its width, keeping its rows', () async {
+      await testNocterm('window fits', (tester) async {
         final terminal = _liveTerminal(
           screen: _screenWith('wide output here', rows: 24, cols: 80),
         );
         final session = _spawnedWith(terminal);
         await settle();
         await tester.pumpComponent(window(session));
+        await tester.pump();
 
-        verifyNever(
-          () => terminal.resize(
-            rows: any(named: 'rows'),
-            cols: any(named: 'cols'),
-          ),
-        );
-        expect(tester.terminalState, containsText('wide output '));
+        verify(() => terminal.resize(rows: 24, cols: 12)).called(1);
         await session.dispose();
       }, size: const Size(12, 6));
     });

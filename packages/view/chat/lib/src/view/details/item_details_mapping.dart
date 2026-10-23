@@ -117,17 +117,17 @@ List<Measurement> _costed(
 }) => [
   if (stat != null) ...[
     if (running)
-      Measurement.running(stat.startedAt, label: 'took')
+      Measurement.running(stat.startedAt)
     else
-      _took(stat.elapsedMs > 0 ? stat.elapsedMs : null),
+      _elapsed(stat.elapsedMs > 0 ? stat.elapsedMs : null),
     ..._cost(stat),
   ],
   _at(timestamp),
 ];
 
 /// A finished run's duration, or a hole until it is known.
-Measurement _took(int? elapsedMs) =>
-    Measurement(value: elapsedMs?.asDuration, label: 'took');
+Measurement _elapsed(int? elapsedMs) =>
+    Measurement.elapsed(elapsedMs?.asDuration);
 
 /// What the model spent producing a block.
 List<Measurement> _cost(BlockStat stat) => [
@@ -191,9 +191,9 @@ ItemDetails _tool(ToolActivityTimelineItem item, ActivityBadge? badge) {
     pill: _toolPill(badge, item.toolCall.name),
     measurements: [
       if (item.running)
-        Measurement.running(item.stat.endedAt, label: 'took')
+        Measurement.running(item.stat.endedAt)
       else
-        _took(result?.elapsedMs),
+        _elapsed(result?.elapsedMs),
       ?_exit(contribution),
       ..._cost(item.stat),
       _at(item.timestamp),

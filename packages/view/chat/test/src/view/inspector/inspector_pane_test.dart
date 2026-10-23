@@ -9,7 +9,7 @@ import 'package:bestie_ui/testing.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:nocterm/nocterm.dart';
+import 'package:nocterm/nocterm.dart' hide isEmpty;
 import 'package:platform_repository/platform_repository.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
@@ -84,6 +84,7 @@ class _Harness {
   final details = AutoScrollController();
   int backs = 0;
   int lives = 0;
+  final cards = <int>[];
 
   Component pane({bool focused = false}) =>
       RepositoryProvider<ShellUseCase>.value(
@@ -103,7 +104,7 @@ class _Harness {
                     focused: focused,
                     threadController: thread,
                     detailsController: details,
-                    onCardCursor: (_) {},
+                    onCardCursor: cards.add,
                     onActivateCard: () {},
                     onFollowChanged: ({required following}) {},
                     onBack: () => backs++,
@@ -173,28 +174,33 @@ void main() {
       });
     });
 
-    test('draws a drilled step over its way back, cursored or not', () async {
-      harness = _Harness(_settled)
-        ..logic.input(const PlaceCursor(0))
-        ..logic.input(const Activate());
-      await testNocterm('pane drilled', size: _size, (tester) async {
-        expect(harness.logic.value, isA<DrilledBodyState>());
-        await tester.pumpComponent(harness.pane(focused: true));
-        expect(_rows(tester)[0].trim(), BackLink.glyph);
-        expect(screenText(tester), contains('Searched s1'));
-        expect(
-          _cellOf(tester, 'Searched').style.backgroundColor,
-          appThemeDefault.surfaceCardFocus,
-        );
+    test(
+      "draws a drilled step over its thread, out of the mouse's reach",
+      () async {
+        harness = _Harness(_settled)
+          ..logic.input(const PlaceCursor(0))
+          ..logic.input(const Activate());
+        await testNocterm('pane drilled', size: _size, (tester) async {
+          expect(harness.logic.value, isA<DrilledItemState>());
+          await tester.pumpComponent(harness.pane(focused: true));
+          expect(_rows(tester)[0].trim(), BackLink.glyph);
+          expect(screenText(tester), contains('Searched s1'));
+          expect(screenText(tester), isNot(contains(TurnView.responseTitle)));
+          expect(
+            _cellOf(tester, 'Searched').style.backgroundColor,
+            appThemeDefault.surfaceCardFocus,
+          );
 
-        harness.logic.input(const MoveCursor(-1));
-        await tester.pumpComponent(harness.pane(focused: true));
-        expect(_rows(tester)[0].trim(), '${BackLink.glyph} ${BackLink.hint}');
+          for (var row = 1; row < _size.height.toInt(); row++) {
+            await tester.tap(10, row);
+          }
+          expect(harness.cards, isEmpty);
 
-        await tester.tap(insetPadding, 0);
-        expect(harness.backs, 1);
-      });
-    });
+          await tester.tap(insetPadding, 0);
+          expect(harness.backs, 1);
+        });
+      },
+    );
 
     test(
       'offers the live turn while reading another, and jumps on a click',

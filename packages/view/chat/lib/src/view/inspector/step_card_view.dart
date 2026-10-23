@@ -18,7 +18,6 @@ class StepCardView extends StatelessComponent {
     required this.cursored,
     required this.barred,
     this.onTap,
-    this.onActivate,
     super.key,
   });
 
@@ -30,7 +29,6 @@ class StepCardView extends StatelessComponent {
   final bool cursored;
   final bool barred;
   final VoidCallback? onTap;
-  final VoidCallback? onActivate;
 
   /// Says the card opens.
   static const String opens = '›';
@@ -40,14 +38,13 @@ class StepCardView extends StatelessComponent {
     final theme = AppTheme.of(context);
     final details = item.details;
     final muted = TextStyle(color: theme.textMuted);
-    final took = details.measurements
-        .where((measurement) => measurement.label == 'took')
+    final duration = details.measurements
+        .where((measurement) => measurement.elapsed)
         .firstOrNull;
     return ThreadCardFrame(
       cursored: cursored,
       barred: barred,
       onTap: onTap,
-      onActivate: onActivate,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -62,9 +59,9 @@ class StepCardView extends StatelessComponent {
                   style: TextStyle(color: theme.textSecondary),
                 ),
               ),
-              if (took != null) ...[
+              if (duration != null) ...[
                 const SizedBox(width: 1),
-                Text(took.displayAt(clock.now()), style: muted),
+                Text(duration.displayAt(clock.now()), style: muted),
               ],
               const SizedBox(width: 1),
               Text(opens, style: TextStyle(color: theme.textFaint)),

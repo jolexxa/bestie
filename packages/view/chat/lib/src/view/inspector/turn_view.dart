@@ -27,7 +27,7 @@ class TurnView extends StatefulComponent {
     super.key,
   });
 
-  final TurnViewState state;
+  final ThreadState state;
 
   /// Whose timeline the turn is on.
   final String agentId;
@@ -37,10 +37,10 @@ class TurnView extends StatefulComponent {
 
   final ViewportListScrollController controller;
 
-  /// The mouse put the cursor on a card, given by its index in the thread.
+  /// A click put the cursor on a card, given by its index in the thread.
   final void Function(int card) onCardCursor;
 
-  /// The mouse opened the cursored card.
+  /// A click opened the card it put the cursor on.
   final VoidCallback onActivateCard;
 
   /// The mouse left the end of a running thread, or came back to it.
@@ -115,7 +115,7 @@ class _TurnViewState extends State<TurnView> with RunningClock {
     });
   }
 
-  ItemDetails _header(TurnViewState state) {
+  ItemDetails _header(ThreadState state) {
     final turn = state.turn;
     final items = state.timeline.items;
     final prompt = turn.promptIndex;
@@ -134,7 +134,6 @@ class _TurnViewState extends State<TurnView> with RunningClock {
           if (prompt != null)
             Measurement.running(
               (items[prompt] as MessageTimelineItem).timestamp,
-              label: 'took',
             ),
           Measurement(value: '${turn.stepIndices.length}', unit: 'steps'),
         ] else if (reply != null)
@@ -143,12 +142,11 @@ class _TurnViewState extends State<TurnView> with RunningClock {
     );
   }
 
-  Component _card(TurnViewState state, int index) {
+  Component _card(ThreadState state, int index) {
     final card = state.cards[index];
     final item = state.timeline.items[card.itemIndex];
     final cursored = state.cursor == index;
-    void tap() => component.onCardCursor(index);
-    void activate() {
+    void open() {
       component.onCardCursor(index);
       component.onActivateCard();
     }
@@ -160,16 +158,14 @@ class _TurnViewState extends State<TurnView> with RunningClock {
         agentId: component.agentId,
         cursored: cursored,
         barred: component.focused,
-        onTap: tap,
-        onActivate: activate,
+        onTap: open,
       ),
       PromptExcerptCard() || ReplyExcerptCard() => ExcerptCardView(
         key: ValueKey(item.id),
         message: item as MessageTimelineItem,
         cursored: cursored,
         barred: component.focused,
-        onTap: tap,
-        onActivate: activate,
+        onTap: open,
       ),
     };
   }

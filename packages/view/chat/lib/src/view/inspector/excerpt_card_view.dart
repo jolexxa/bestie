@@ -15,7 +15,6 @@ class ExcerptCardView extends StatelessComponent {
     required this.cursored,
     required this.barred,
     this.onTap,
-    this.onActivate,
     super.key,
   });
 
@@ -23,13 +22,23 @@ class ExcerptCardView extends StatelessComponent {
   final bool cursored;
   final bool barred;
   final VoidCallback? onTap;
-  final VoidCallback? onActivate;
 
   /// Rows of the message shown.
   static const int lines = 2;
 
   /// Follows text still being written.
   static const String caret = '▍';
+
+  /// Ends an excerpt with more lines than it shows.
+  static const String more = '…';
+
+  /// The message's first [lines] lines, marked when there are more. A line
+  /// too long for the card is cut and marked as it wraps.
+  String get _excerpt {
+    final all = message.text.trimRight().split('\n');
+    if (all.length <= lines) return all.join('\n');
+    return '${all.take(lines).join('\n')}$more';
+  }
 
   @override
   Component build(BuildContext context) {
@@ -39,7 +48,6 @@ class ExcerptCardView extends StatelessComponent {
       cursored: cursored,
       barred: barred,
       onTap: onTap,
-      onActivate: onActivate,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -56,7 +64,7 @@ class ExcerptCardView extends StatelessComponent {
             text: TextSpan(
               children: [
                 TextSpan(
-                  text: message.text,
+                  text: _excerpt,
                   style: TextStyle(color: theme.textSecondary),
                 ),
                 if (message.running)

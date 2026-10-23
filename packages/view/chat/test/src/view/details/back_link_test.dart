@@ -6,13 +6,13 @@ import 'package:test/test.dart';
 
 const _size = Size(20, 3);
 
-Component _link({required bool cursored, VoidCallback? onTap}) => AppTheme(
+Component _link({VoidCallback? onTap}) => AppTheme(
   data: appThemeDefault,
   child: TuiTheme(
     data: appThemeDefault.tui,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [BackLink(cursored: cursored, onTap: onTap ?? () {})],
+      children: [BackLink(onTap: onTap ?? () {})],
     ),
   ),
 );
@@ -24,7 +24,7 @@ void main() {
   group('BackLink', () {
     test('rests muted on the inspector ground, inset from the edge', () async {
       await testNocterm('back muted', size: _size, (tester) async {
-        await tester.pumpComponent(_link(cursored: false));
+        await tester.pumpComponent(_link());
 
         final rows = screenText(tester).split('\n');
         expect(rows[0], '${' ' * insetPadding}${BackLink.glyph}');
@@ -37,31 +37,13 @@ void main() {
       });
     });
 
-    test('lights under the cursor and names its key', () async {
-      await testNocterm('back cursored', size: _size, (tester) async {
-        await tester.pumpComponent(_link(cursored: true));
-
-        final rows = screenText(tester).split('\n');
-        expect(rows[0].trim(), '${BackLink.glyph} ${BackLink.hint}');
-        expect(_glyphCell(tester).style.color, appThemeDefault.accent.text);
-        final hint = tester.terminalState
-            .getCellAt(rows[0].indexOf(BackLink.hint), 0)!
-            .style;
-        expect(hint.color, appThemeDefault.textMuted);
-        expect(hint.fontWeight, FontWeight.bold);
-      });
-    });
-
     test('lights under the mouse and climbs on a click', () async {
       var climbed = 0;
       await testNocterm('back hover', size: _size, (tester) async {
-        await tester.pumpComponent(
-          _link(cursored: false, onTap: () => climbed++),
-        );
+        await tester.pumpComponent(_link(onTap: () => climbed++));
         await tester.hover(insetPadding, 0);
         await tester.pump();
         expect(_glyphCell(tester).style.color, appThemeDefault.accent.text);
-        expect(screenText(tester), isNot(contains(BackLink.hint)));
 
         await tester.tap(insetPadding, 0);
         expect(climbed, 1);

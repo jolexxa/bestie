@@ -41,6 +41,7 @@ sealed class InspectorState extends StateLogic<InspectorState> {
   InspectorState() {
     on<TimelineReshaped>(_onReshaped);
     on<ShowSelection>((input) => _show(input.itemIndex));
+    on<BrowseSelection>((input) => _browse(input.itemIndex));
     on<ShowSubmittedTurn>((_) => _showLastTurn());
     on<GoLive>(_onGoLive);
     on<ResetInspector>(_onReset);
@@ -109,6 +110,28 @@ sealed class InspectorState extends StateLogic<InspectorState> {
     return _enter<ItemFromTimelineState>();
   }
 
+  /// Row [itemIndex] as a card in its turn's thread, from the face already
+  /// shown or the prompt's; a row in no turn, or a prompt or reply, is
+  /// shown as a click would show it.
+  Transition _browse(int itemIndex) {
+    final turn = timeline.turnOf(itemIndex);
+    if (turn == null) return _show(itemIndex);
+    final turnIndex = timeline.turns.indexOf(turn);
+    final shown = this;
+    final face = shown is ThreadState && data.turnIndex == turnIndex
+        ? data.face
+        : TurnFace.prompt;
+    final at = cardsOf(turn, face).indexWhere(
+      (card) => card is StepCard && card.itemIndex == itemIndex,
+    );
+    if (at < 0) return _show(itemIndex);
+    data
+      ..turnIndex = turnIndex
+      ..face = face
+      ..cursor = at;
+    return _enter<TurnViewState>();
+  }
+
   /// Turn [turnIndex] from [face], the cursor on the face's excerpt, or on
   /// the last card while the turn is still going.
   Transition _showTurn(int turnIndex, TurnFace face) {
@@ -159,22 +182,9 @@ sealed class InspectorState extends StateLogic<InspectorState> {
   }
 }
 
-// ── States ──────────────────────────────────────────────────
-
-/// Nothing to read yet.
-@model
-final class EmptyState extends InspectorState {}
-
-/// A turn's thread of cards under one of its faces.
-@model
-final class TurnViewState extends InspectorState {
-  TurnViewState() {
-    on<MoveCursor>((input) => _placeCursor(data.cursor + input.delta));
-    on<PlaceCursor>((input) => _placeCursor(input.card));
-    on<ResumeFollowing>((_) => _placeCursor(cards.length - 1));
-    on<Activate>(_onActivate);
-  }
-
+/// A thread the inspector is in: the turn on screen, or the one a drilled
+/// item was opened from and climbs back to.
+base mixin ThreadState on InspectorState {
   ConversationTurn get turn => timeline.turns[data.turnIndex];
 
   TurnFace get face => data.face;
@@ -185,6 +195,23 @@ final class TurnViewState extends InspectorState {
 
   /// Whether the cursor rides the end of a turn still going.
   bool get following => turn.running && cursor == cards.length - 1;
+}
+
+// ── States ──────────────────────────────────────────────────
+
+/// Nothing to read yet.
+@model
+final class EmptyState extends InspectorState {}
+
+/// A turn's thread of cards under one of its faces.
+@model
+final class TurnViewState extends InspectorState with ThreadState {
+  TurnViewState() {
+    on<MoveCursor>((input) => _placeCursor(data.cursor + input.delta));
+    on<PlaceCursor>((input) => _placeCursor(input.card));
+    on<ResumeFollowing>((_) => _placeCursor(cards.length - 1));
+    on<Activate>(_onActivate);
+  }
 
   /// The row of the face's message, while the turn has one.
   int? get _faceMessage => switch (face) {
@@ -213,7 +240,7 @@ final class TurnViewState extends InspectorState {
     switch (cards[cursor]) {
       case StepCard(:final itemIndex):
         data.itemIndex = itemIndex;
-        return to<DrilledBodyState>();
+        return to<DrilledItemState>();
       case PromptExcerptCard(:final itemIndex) ||
           ReplyExcerptCard(:final itemIndex):
         output(JumpRequested(itemIndex));
@@ -266,9 +293,10 @@ final class ItemFromTimelineState extends ItemViewState {
   }
 }
 
-/// A step opened from a thread, which stays the way back.
+/// A step opened from a thread, which stays mounted beneath it as the way
+/// back.
 @model
-sealed class DrilledItemState extends ItemViewState {
+final class DrilledItemState extends ItemViewState with ThreadState {
   DrilledItemState() {
     on<Back>((_) => _climb());
   }
@@ -276,11 +304,8 @@ sealed class DrilledItemState extends ItemViewState {
   @override
   bool get canClimb => true;
 
-  ConversationTurn get _origin => timeline.turns[data.turnIndex];
-
   /// Back to the thread, the cursor on this step's card.
   Transition _climb() {
-    final cards = cardsOf(_origin, data.face);
     final at = cards.indexWhere((card) => card.itemIndex == itemIndex);
     data.cursor = at < 0 ? cards.length - 1 : at;
     return to<TurnViewState>();
@@ -291,7 +316,7 @@ sealed class DrilledItemState extends ItemViewState {
   @override
   Transition _onReshaped(TimelineReshaped input) {
     final itemAnchor = item.id;
-    final turnAnchor = _origin.responseId;
+    final turnAnchor = turn.responseId;
     data.timeline = input.timeline;
     final index = _itemIndexOf(itemAnchor);
     if (index == null) return _showTail();
@@ -300,27 +325,6 @@ sealed class DrilledItemState extends ItemViewState {
     if (turnIndex == null) return to<ItemFromTimelineState>();
     data.turnIndex = turnIndex;
     return toSelf();
-  }
-}
-
-/// The cursor is in the step's body.
-@model
-final class DrilledBodyState extends DrilledItemState {
-  DrilledBodyState() {
-    on<MoveCursor>(
-      (input) => input.delta < 0 ? to<DrilledBackLinkState>() : toSelf(),
-    );
-  }
-}
-
-/// The cursor is on the way back, above the body.
-@model
-final class DrilledBackLinkState extends DrilledItemState {
-  DrilledBackLinkState() {
-    on<MoveCursor>(
-      (input) => input.delta > 0 ? to<DrilledBodyState>() : toSelf(),
-    );
-    on<Activate>((_) => _climb());
   }
 }
 
@@ -333,8 +337,7 @@ final class InspectorLogic extends LogicBlock<InspectorState> {
     set(EmptyState());
     set(TurnViewState());
     set(ItemFromTimelineState());
-    set(DrilledBodyState());
-    set(DrilledBackLinkState());
+    set(DrilledItemState());
   }
 
   @override

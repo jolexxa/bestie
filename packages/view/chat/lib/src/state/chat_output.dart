@@ -25,11 +25,10 @@ final class CursorMoved extends ChatOutput {
   final SelectionPosition position;
 }
 
-/// The user deliberately put the cursor on a timeline item — by key or by
-/// click.
+/// The user clicked a timeline item to read it.
 @model
-final class ItemSelected extends ChatOutput {
-  const ItemSelected();
+final class ItemClicked extends ChatOutput {
+  const ItemClicked();
 }
 
 /// The user clicked the selected row again, and the inspector was already

@@ -216,7 +216,7 @@ void main() {
     test('holds a slot for a call that has not landed', () {
       expect(
         _tool().details.measurements.map((m) => m.displayAt(_t0)),
-        contains('took —'),
+        contains('—'),
       );
     });
 
@@ -229,7 +229,7 @@ void main() {
       expect(details.live, isTrue);
       expect(
         details.measurements.map((m) => m.displayAt(later)),
-        contains('took 2.5s'),
+        contains('2s'),
       );
     });
 
@@ -243,7 +243,7 @@ void main() {
       expect(details.live, isFalse);
       expect(
         details.measurements.map((m) => m.displayAt(muchLater)),
-        contains('took 2.0s'),
+        contains('2.0s'),
       );
     });
 
@@ -270,7 +270,7 @@ void main() {
         details.measurements.map(
           (m) => m.displayAt(_t0.add(const Duration(seconds: 4))),
         ),
-        contains('took 4.0s'),
+        contains('4s'),
       );
     });
   });
@@ -427,7 +427,7 @@ void main() {
 
       expect(
         details.measurements.map((m) => m.displayAt(_t0)),
-        contains('took 35ms'),
+        contains('35ms'),
       );
       expect(
         _sections<TextSection>(details).single.text,
@@ -627,7 +627,7 @@ void main() {
           (measurement) =>
               measurement.displayAt(written.add(const Duration(seconds: 3))),
         ),
-        contains('took 3.0s'),
+        contains('3s'),
       );
     });
 
@@ -820,7 +820,7 @@ void main() {
       );
       expect(
         details.measurements.map((m) => m.displayAt(_t0)),
-        contains('took 900ms'),
+        contains('900ms'),
       );
     });
   });

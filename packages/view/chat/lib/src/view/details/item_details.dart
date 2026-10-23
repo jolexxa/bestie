@@ -1,4 +1,3 @@
-import 'package:bestie_ui/bestie_ui.dart';
 import 'package:intentions/intentions.dart';
 
 /// How prominently a value reads. The mapping is a pure function dealing in
@@ -51,25 +50,39 @@ enum DetailsView {
 @model
 final class Measurement {
   const Measurement({required this.value, this.unit = '', this.label})
-    : runningSince = null;
+    : runningSince = null,
+      elapsed = false;
 
-  /// A fact still counting: it reads how long since [runningSince].
-  const Measurement.running(DateTime this.runningSince, {this.label})
+  /// How long something took, or a hole until it is known.
+  const Measurement.elapsed(this.value)
+    : unit = '',
+      label = null,
+      runningSince = null,
+      elapsed = true;
+
+  /// How long something has been going: it counts whole seconds since
+  /// [runningSince], one tick a second.
+  const Measurement.running(DateTime this.runningSince)
     : value = null,
-      unit = '';
+      unit = '',
+      label = null,
+      elapsed = true;
 
   final String? value;
   final String unit;
 
-  /// Drawn before the value, as in `took 2.4s`.
+  /// Drawn before the value, as in `at 2:02 PM`.
   final String? label;
   final DateTime? runningSince;
+
+  /// Whether this is a duration.
+  final bool elapsed;
 
   /// What the card draws for this fact as of [now].
   String displayAt(DateTime now) {
     final since = runningSince;
     final shown = since != null
-        ? now.difference(since).inMilliseconds.asDuration
+        ? '${now.difference(since).inSeconds}s'
         : (value ?? '—');
     return [?label, shown, if (unit.isNotEmpty) unit].join(' ');
   }

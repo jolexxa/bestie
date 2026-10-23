@@ -220,7 +220,7 @@ void main() {
           _card(
             _tool(
               title: 'x' * _regular.width.toInt(),
-              measurements: [const Measurement(value: '2.4s', label: 'took')],
+              measurements: [const Measurement.elapsed('2.4s')],
             ),
             showsDebugSwitch: false,
           ),
@@ -239,7 +239,7 @@ void main() {
     test('drops facts whole from the right when they do not fit', () async {
       final details = _tool(
         measurements: [
-          const Measurement(value: '2.4s', label: 'took'),
+          const Measurement.elapsed('2.4s'),
           const Measurement(value: 'exit 3'),
           const Measurement(value: '41.7', unit: 'tok/s'),
           const Measurement(value: '2:02 PM', label: 'at'),
@@ -250,16 +250,16 @@ void main() {
 
         expect(
           _rows(tester)[2],
-          startsWith(' took 2.4s   exit 3   41.7 tok/s   at 2:02 PM'),
+          startsWith(' 2.4s   exit 3   41.7 tok/s   at 2:02 PM'),
         );
       });
-      await testNocterm('facts narrow', size: const Size(40, 30), (
+      await testNocterm('facts narrow', size: const Size(34, 30), (
         tester,
       ) async {
         await tester.pumpComponent(_card(details));
 
         final facts = _rows(tester)[2];
-        expect(facts, startsWith(' took 2.4s   exit 3 '));
+        expect(facts, startsWith(' 2.4s   exit 3 '));
         expect(facts, isNot(contains('tok/s')));
         expect(facts, isNot(contains('PM')));
       });
@@ -271,12 +271,12 @@ void main() {
         await tester.pumpComponent(
           _card(details, now: _t0.add(const Duration(seconds: 2))),
         );
-        expect(_rows(tester)[2], contains('2.0s'));
+        expect(_rows(tester)[2], contains('2s'));
 
         await tester.pumpComponent(
           _card(details, now: _t0.add(const Duration(seconds: 5))),
         );
-        expect(_rows(tester)[2], contains('5.0s'));
+        expect(_rows(tester)[2], contains('5s'));
       });
     });
 
@@ -285,7 +285,7 @@ void main() {
         await tester.pumpComponent(
           _card(
             _tool(
-              measurements: [const Measurement(value: '2.4s', label: 'took')],
+              measurements: [const Measurement.elapsed('2.4s')],
             ),
           ),
         );
@@ -293,7 +293,7 @@ void main() {
         final rows = _rows(tester);
         expect(rows[0], startsWith('  ✓ edit  Edited lib/a.dart'));
         expect(screenText(tester), isNot(contains('Dbg')));
-        expect(screenText(tester), isNot(contains('took')));
+        expect(screenText(tester), isNot(contains('2.4s')));
       });
     });
 
@@ -345,14 +345,14 @@ void main() {
         await tester.pumpComponent(
           _card(
             _tool(
-              measurements: [const Measurement(value: '2.4s', label: 'took')],
+              measurements: [const Measurement.elapsed('2.4s')],
             ),
             showsDebugSwitch: false,
             factsTrailing: const Text('tail'),
           ),
         );
 
-        expect(_rows(tester)[2].trim(), startsWith('took 2.4s'));
+        expect(_rows(tester)[2].trim(), startsWith('2.4s'));
         expect(_rows(tester)[2].trimRight(), endsWith('tail'));
         expect(screenText(tester), isNot(contains('Dbg')));
 

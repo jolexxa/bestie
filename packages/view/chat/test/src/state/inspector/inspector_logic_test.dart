@@ -246,6 +246,72 @@ void main() {
     });
   });
 
+  group('BrowseSelection', () {
+    TurnViewState thread() => logic.value as TurnViewState;
+
+    test('keeps a step in its thread, on the face already shown', () {
+      logic
+        ..input(TimelineReshaped(_settled()))
+        ..input(const ShowSelection(3))
+        ..input(const BrowseSelection(2));
+
+      expect(thread().face, TurnFace.response);
+      expect(_describe([thread().cards[thread().cursor]]), ['step:2']);
+    });
+
+    test("opens another turn's step from the prompt face", () {
+      logic
+        ..input(
+          TimelineReshaped(
+            _timeline([
+              _prompt('p1', turn: 1),
+              _reply('r1', turn: 1),
+              _prompt('p2', turn: 2),
+              _tool('s2', turn: 2),
+              _reply('r2', turn: 2),
+            ]),
+          ),
+        )
+        ..input(const ShowSelection(1))
+        ..input(const BrowseSelection(3));
+
+      expect(thread().turn.responseId, 2);
+      expect(thread().face, TurnFace.prompt);
+      expect(_describe([thread().cards[thread().cursor]]), ['step:3']);
+    });
+
+    test('climbs out of a drilled step onto the step it passes', () {
+      logic
+        ..input(TimelineReshaped(_settled()))
+        ..input(const ShowSelection(3))
+        ..input(const PlaceCursor(0))
+        ..input(const Activate())
+        ..input(const BrowseSelection(2));
+
+      expect(_describe([thread().cards[thread().cursor]]), ['step:2']);
+    });
+
+    test('opens a prompt or a reply as a click would', () {
+      logic
+        ..input(TimelineReshaped(_settled()))
+        ..input(const BrowseSelection(0));
+
+      expect(thread().face, TurnFace.prompt);
+      expect(thread().cursor, 0);
+    });
+
+    test('reads a row in no turn on its own', () {
+      logic
+        ..input(
+          TimelineReshaped(_timeline([_card('m'), _prompt('p1', turn: 1)])),
+        )
+        ..input(const BrowseSelection(0));
+
+      expect(logic.value, isA<ItemFromTimelineState>());
+      expect(logic.value.subjectItem?.id, 'm');
+    });
+  });
+
   group('TurnViewState cursor', () {
     setUp(() {
       logic
@@ -551,7 +617,7 @@ void main() {
     });
 
     test('reads the step with a way back', () {
-      final state = logic.value as DrilledBodyState;
+      final state = logic.value as DrilledItemState;
       expect(state.item.id, 's2');
       expect(state.canClimb, isTrue);
       expect(state.propertiesSource.id, 's2');
@@ -568,28 +634,21 @@ void main() {
       expect(state.cursor, 2);
     });
 
-    test('the cursor leaves the body upward onto the way back', () {
-      logic.input(const MoveCursor(1));
-      expect(logic.value, isA<DrilledBodyState>());
-
-      logic.input(const MoveCursor(-1));
-      expect(logic.value, isA<DrilledBackLinkState>());
-      expect(logic.value.canClimb, isTrue);
-
-      logic.input(const MoveCursor(-1));
-      expect(logic.value, isA<DrilledBackLinkState>());
-
-      logic.input(const MoveCursor(1));
-      expect(logic.value, isA<DrilledBodyState>());
+    test('keeps the thread it climbs back to, cursor and all', () {
+      final state = logic.value as DrilledItemState;
+      expect(state.face, TurnFace.prompt);
+      expect(state.cursor, 2);
+      expect(state.turn.promptIndex, 0);
+      expect(state.following, isFalse);
     });
 
-    test('activating the way back climbs', () {
+    test('the cursor and the activate key do nothing while drilled', () {
       logic
         ..input(const MoveCursor(-1))
         ..input(const Activate());
 
-      final state = logic.value as TurnViewState;
-      expect(state.cursor, 2);
+      expect(logic.value, isA<DrilledItemState>());
+      expect((logic.value as DrilledItemState).cursor, 2);
     });
 
     test('the step re-anchors where it moved', () {
@@ -597,7 +656,7 @@ void main() {
         TimelineReshaped(_timeline([_card('seed'), ..._settled().items])),
       );
 
-      final state = logic.value as DrilledBodyState;
+      final state = logic.value as DrilledItemState;
       expect(state.itemIndex, 3);
       expect(state.item.id, 's2');
 

@@ -23,6 +23,15 @@ final class ShowSelection extends InspectorInput {
   final int itemIndex;
 }
 
+/// A key paged the chat's cursor onto row [itemIndex]: a step shows as its
+/// card in the thread rather than on its own.
+@model
+final class BrowseSelection extends InspectorInput {
+  const BrowseSelection(this.itemIndex);
+
+  final int itemIndex;
+}
+
 /// The user sent a message: the inspector follows the turn it opened.
 @model
 final class ShowSubmittedTurn extends InspectorInput {

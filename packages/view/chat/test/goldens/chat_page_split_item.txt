@@ -1,8 +1,8 @@
-    ♥ bestie                                                        ─►      Tab   Details           +                                     ⚙
+    ♥ bestie                                                 Ctrl+D ─►      Tab   Details           +                              Ctrl+O ⚙
                                                                        │ ‹
       YOU                                                              │
       hi there                                                         │  ⚠ shell  shell                                           ○━ Dbg
-                                                                       │ took —   — tok   — tok/s   at 12:00 AM                    Ctrl+F
+                                                                       │ —   — tok   — tok/s   at 12:00 AM                         Ctrl+F
        BESTIE  ▸ Thought for 1.2s                                      │
       ⚠ shell                                                          │
                                                                        │

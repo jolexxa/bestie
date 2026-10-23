@@ -1560,7 +1560,7 @@ void main() {
           ..handleInput(const SelectTimelineItem(0))
           ..handleInput(const SelectTimelineItem(0));
 
-        expect(ctx.outputs.whereType<ItemSelected>(), hasLength(1));
+        expect(ctx.outputs.whereType<ItemClicked>(), hasLength(1));
         expect(ctx.outputs.whereType<SelectionRepeated>(), hasLength(1));
         expect(selectionLogic.value.position.itemIndex, 0);
       });
@@ -1625,10 +1625,7 @@ void main() {
         expect((inspectorLogic.value as TurnViewState).cursor, 1);
 
         state.handleInput(const ActivateInspectorCard());
-        expect(inspectorLogic.value, isA<DrilledBodyState>());
-
-        state.handleInput(const MoveInspectorCursor(-1));
-        expect(inspectorLogic.value, isA<DrilledBackLinkState>());
+        expect(inspectorLogic.value, isA<DrilledItemState>());
 
         state.handleInput(const ClimbInspector());
         expect(inspectorLogic.value, isA<TurnViewState>());
@@ -1642,7 +1639,7 @@ void main() {
         state.handleInput(const FollowLiveTurn());
         expect((inspectorLogic.value as TurnViewState).turn.responseId, 3);
 
-        expect(ctx.outputs.whereType<StateUpdated>(), hasLength(8));
+        expect(ctx.outputs.whereType<StateUpdated>(), hasLength(7));
       });
     });
 
@@ -1674,6 +1671,23 @@ void main() {
       expect(ctx.outputs.whereType<CursorMoved>(), isNotEmpty);
     });
 
+    test('PageToTimelineItem scrolls to a step and keeps it in its '
+        'thread', () {
+      final thread = [
+        _msg('m1', turn: 1),
+        _assistant([_para('a')], running: false, id: 'a1', turn: 1),
+        _assistant([_para('b')], running: false, id: 'a2', turn: 1),
+      ];
+      inspectorLogic.input(TimelineReshaped(ConversationTimeline.of(thread)));
+      state.handleInput(const PageToTimelineItem(1));
+
+      expect(selectionLogic.value.position.itemIndex, 1);
+      final turn = inspectorLogic.value as TurnViewState;
+      expect(turn.cards[turn.cursor].itemIndex, 1);
+      expect(ctx.outputs.whereType<CursorMoved>(), isNotEmpty);
+      expect(ctx.outputs.whereType<ItemClicked>(), isEmpty);
+    });
+
     test('SelectVisibleItem follows the viewport quietly', () {
       state.handleInput(const SelectVisibleItem(0));
 
@@ -1683,7 +1697,7 @@ void main() {
       );
       expect(ctx.outputs.whereType<StateUpdated>(), isNotEmpty);
       expect(ctx.outputs.whereType<CursorMoved>(), isEmpty);
-      expect(ctx.outputs.whereType<ItemSelected>(), isEmpty);
+      expect(ctx.outputs.whereType<ItemClicked>(), isEmpty);
     });
 
     test('Clear asks the use case and waits for the replacement', () {
@@ -1731,15 +1745,15 @@ void main() {
       expect(ctx.outputs.whereType<StateUpdated>(), isNotEmpty);
     });
 
-    group('ItemSelected marks deliberate selection only', () {
+    group('ItemClicked marks a click only', () {
       test('SelectTimelineItem announces it', () {
         state.handleInput(const SelectTimelineItem(0));
-        expect(ctx.outputs.whereType<ItemSelected>(), isNotEmpty);
+        expect(ctx.outputs.whereType<ItemClicked>(), isNotEmpty);
       });
 
-      test('RevealTimelineItem announces it', () {
+      test('a key stepping onto an item does not', () {
         state.handleInput(const RevealTimelineItem(0));
-        expect(ctx.outputs.whereType<ItemSelected>(), isNotEmpty);
+        expect(ctx.outputs.whereType<ItemClicked>(), isEmpty);
       });
 
       // The cursor riding the tail onto an item the agent just appended is
@@ -1752,7 +1766,7 @@ void main() {
           ),
         );
         expect(ctx.outputs.whereType<CursorMoved>(), isNotEmpty);
-        expect(ctx.outputs.whereType<ItemSelected>(), isEmpty);
+        expect(ctx.outputs.whereType<ItemClicked>(), isEmpty);
       });
     });
 
@@ -2120,14 +2134,14 @@ void main() {
       final outputs = <ChatOutput>[];
       final binding = logic.bind()
         ..onOutput<CursorMoved>(outputs.add)
-        ..onOutput<ItemSelected>(outputs.add);
+        ..onOutput<ItemClicked>(outputs.add);
       addTearDown(binding.dispose);
 
       logic
         ..input(const SelectTimelineItem(2))
         ..input(const ActivateInspectorCard());
 
-      expect(outputs.whereType<ItemSelected>(), hasLength(2));
+      expect(outputs.whereType<ItemClicked>(), hasLength(1));
       expect(outputs.whereType<CursorMoved>().last.position.itemIndex, 2);
     });
 
