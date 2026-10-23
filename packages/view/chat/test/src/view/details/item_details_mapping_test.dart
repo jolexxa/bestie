@@ -868,6 +868,7 @@ void main() {
 
     expect(details.title, 'Reasoning');
     expect(details.accent, DetailAccent.muted);
+    expect(details.pill, _toolPill('✓', 'thought'));
     expect(_sections<TextSection>(details).map((section) => section.text), [
       'hmm',
     ]);
@@ -998,7 +999,7 @@ void main() {
   });
 
   group('the pill says what kind of row it is', () {
-    test('a running reasoning stub is running, a finished one is plain', () {
+    test('reasoning is running, then a muted thought', () {
       ReasoningStubTimelineItem reasoning({required bool running}) =>
           ReasoningStubTimelineItem(
             id: 'r1',
@@ -1010,7 +1011,9 @@ void main() {
         reasoning(running: true).details.pill,
         isA<RunningPill>(),
       );
-      expect(reasoning(running: false).details.pill, isNull);
+      final settled = reasoning(running: false).details;
+      expect(settled.pill, _toolPill('✓', 'thought'));
+      expect(settled.accent, DetailAccent.muted);
     });
 
     test('a job report wears its outcome and its tool', () {

@@ -158,6 +158,7 @@ ItemDetails _thought(MessageTimelineItem item, Reasoning reasoning) =>
     ItemDetails(
       title: 'Reasoning',
       accent: DetailAccent.muted,
+      pill: _thinking(running: item.running),
       measurements: _costed(
         item.timestamp,
         reasoning.stat,
@@ -165,6 +166,12 @@ ItemDetails _thought(MessageTimelineItem item, Reasoning reasoning) =>
       ),
       content: [TextSection(reasoning.text, streaming: item.running)],
     );
+
+/// Reasoning's pill: running while the model thinks, a muted `✓ thought`
+/// once it has.
+SummaryPill _thinking({required bool running}) => running
+    ? const RunningPill()
+    : const ToolPill(glyph: '✓', name: 'thought');
 
 /// A message's reasoning heading: how long the model thought.
 String _reasoningLabel(Reasoning reasoning) =>
@@ -174,7 +181,7 @@ ItemDetails _reasoning(ReasoningStubTimelineItem item, ActivityBadge? badge) =>
     ItemDetails(
       title: 'Reasoning',
       accent: badge?.accent ?? DetailAccent.muted,
-      pill: item.running ? const RunningPill() : null,
+      pill: _thinking(running: item.running),
       measurements: _costed(
         item.timestamp,
         item.stat,
