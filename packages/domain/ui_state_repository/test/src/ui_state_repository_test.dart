@@ -9,16 +9,22 @@ void main() {
   late _MockUiStateStore store;
   late UiStateRepository repository;
 
+  /// The document as the store holds it, whoever wrote it last.
+  late UiState document;
+
   setUpAll(() => registerFallbackValue(const UiState()));
 
   setUp(() {
+    document = const UiState(workspaceOpen: false);
     store = _MockUiStateStore();
-    when(() => store.load()).thenReturn(const UiState(workspaceOpen: false));
-    when(() => store.save(any())).thenReturn(null);
+    when(() => store.load()).thenAnswer((_) => document);
+    when(() => store.save(any())).thenAnswer((invocation) {
+      document = invocation.positionalArguments.first as UiState;
+    });
     repository = UiStateRepository(store: store);
   });
 
-  test('reads the store once, on first use', () {
+  test('reads the store on first use', () {
     verifyNever(() => store.load());
     expect(repository.current.workspaceOpen, isFalse);
     expect(repository.current.workspaceOpen, isFalse);
@@ -53,5 +59,16 @@ void main() {
         const UiState(workspaceFraction: 0.6, workspaceOpen: true),
       ),
     ).called(1);
+  });
+
+  test('a fact remembered by another instance survives a write', () {
+    expect(repository.current, const UiState(workspaceOpen: false));
+    document = const UiState(workspaceFraction: 0.3, workspaceOpen: true);
+
+    repository.rememberWorkspaceOpen(open: false);
+
+    const merged = UiState(workspaceFraction: 0.3, workspaceOpen: false);
+    expect(repository.current, merged);
+    verify(() => store.save(merged)).called(1);
   });
 }

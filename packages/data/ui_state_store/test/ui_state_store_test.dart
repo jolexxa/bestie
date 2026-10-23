@@ -64,7 +64,10 @@ void main() {
 
   test('save leaves no temp file behind', () {
     store.save(remembered);
-    expect(fs.file('$path.tmp').existsSync(), isFalse);
+    expect(
+      fs.directory('/home/.bestie').listSync().map((entry) => entry.path),
+      [path],
+    );
   });
 
   test('save overwrites a prior document', () {

@@ -1,8 +1,9 @@
 import 'package:intentions/intentions.dart';
 import 'package:ui_state_store/ui_state_store.dart';
 
-/// What the app remembers about its own layout, read once and written
-/// through as each fact is remembered.
+/// What the app remembers about its own layout. Each fact is written over
+/// what the document holds by then, so two instances of the app remembering
+/// different facts keep each other's.
 @repository
 class UiStateRepository {
   UiStateRepository({required UiStateStore store}) : _store = store;
@@ -14,13 +15,13 @@ class UiStateRepository {
   UiState get current => _current;
 
   void rememberWorkspaceFraction(double fraction) =>
-      _remember(_current.copyWith(workspaceFraction: fraction));
+      _remember((state) => state.copyWith(workspaceFraction: fraction));
 
   void rememberWorkspaceOpen({required bool open}) =>
-      _remember(_current.copyWith(workspaceOpen: open));
+      _remember((state) => state.copyWith(workspaceOpen: open));
 
-  void _remember(UiState next) {
-    _current = next;
-    _store.save(next);
+  void _remember(UiState Function(UiState state) change) {
+    _current = change(_store.load());
+    _store.save(_current);
   }
 }
