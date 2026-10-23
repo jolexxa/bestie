@@ -38,6 +38,12 @@ abstract final class ConfigCodecs {
     decode: _decodeStringList,
     encode: _identity,
   );
+
+  /// One of [values], kept by its name.
+  static ConfigCodec<T> enums<T extends Enum>(List<T> values) => ConfigCodec<T>(
+    decode: (raw) => raw is String ? values.asNameMap()[raw] : null,
+    encode: (value) => value?.name,
+  );
 }
 
 double? _decodeDouble(Object? raw) => switch (raw) {

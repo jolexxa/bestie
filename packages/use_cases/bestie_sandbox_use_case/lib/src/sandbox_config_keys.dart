@@ -2,16 +2,6 @@ import 'package:config_protocol/config_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:sandbox/sandbox.dart';
 
-const networkTierCodec = ConfigCodec<NetworkTier>(
-  decode: _decodeNetworkTier,
-  encode: _encodeNetworkTier,
-);
-
-NetworkTier? _decodeNetworkTier(Object? raw) =>
-    raw is String ? NetworkTier.values.asNameMap()[raw] : null;
-
-Object? _encodeNetworkTier(NetworkTier? tier) => tier?.name;
-
 @model
 final class SandboxConfigKeys {
   const SandboxConfigKeys({
@@ -49,7 +39,7 @@ final class SandboxConfigKeys {
     sandboxNetworkTier: ConfigKey<NetworkTier>(
       id: 'app.sandbox_network_tier',
       path: const ['app', 'sandboxNetworkTier'],
-      codec: networkTierCodec,
+      codec: ConfigCodecs.enums(NetworkTier.values),
       defaultValue: () => NetworkTier.all,
       field: EnumField(
         label: 'Network Access',

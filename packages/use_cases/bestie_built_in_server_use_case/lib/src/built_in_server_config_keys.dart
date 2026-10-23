@@ -2,16 +2,6 @@ import 'package:built_in_server_client/built_in_server_client.dart';
 import 'package:config_protocol/config_protocol.dart';
 import 'package:intentions/intentions.dart';
 
-const _kvCacheTypeCodec = ConfigCodec<KvCacheType>(
-  decode: _decodeKvCacheType,
-  encode: _encodeKvCacheType,
-);
-
-KvCacheType? _decodeKvCacheType(Object? raw) =>
-    raw is String ? KvCacheType.values.asNameMap()[raw] : null;
-
-Object? _encodeKvCacheType(KvCacheType? type) => type?.name;
-
 /// How the built-in server loads models, kept under `provider.local`.
 @model
 final class BuiltInServerConfigKeys {
@@ -40,7 +30,7 @@ final class BuiltInServerConfigKeys {
     kvCacheType: ConfigKey<KvCacheType>(
       id: 'provider.local.kv_cache_type',
       path: const ['provider', 'local', 'kvCacheType'],
-      codec: _kvCacheTypeCodec,
+      codec: ConfigCodecs.enums(KvCacheType.values),
       defaultValue: () => KvCacheType.q8_0,
       field: EnumField(
         label: 'KV cache type',

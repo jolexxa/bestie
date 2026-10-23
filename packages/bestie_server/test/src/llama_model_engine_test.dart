@@ -408,7 +408,13 @@ void main() {
   });
 
   test('does not start loading until listened to', () async {
-    engine.load(const ModelEngineRequest(entry: _entry, maxAgents: 3));
+    engine.load(
+      const ModelEngineRequest(
+        entry: _entry,
+        maxAgents: 3,
+        kvCacheType: KvCacheType.q8_0,
+      ),
+    );
     await pumpEventQueue();
 
     verifyNever(loader.getDeviceInfo);
@@ -417,7 +423,13 @@ void main() {
   test('a load abandoned once fitted never reads the weights', () async {
     late final StreamSubscription<ModelEngineEvent> subscription;
     subscription = engine
-        .load(const ModelEngineRequest(entry: _entry, maxAgents: 3))
+        .load(
+          const ModelEngineRequest(
+            entry: _entry,
+            maxAgents: 3,
+            kvCacheType: KvCacheType.q8_0,
+          ),
+        )
         .listen((event) {
           if (event is ModelEngineFitted) unawaited(subscription.cancel());
         });
@@ -429,7 +441,13 @@ void main() {
   test('weights read after the load was abandoned are freed', () async {
     late final StreamSubscription<ModelEngineEvent> subscription;
     subscription = engine
-        .load(const ModelEngineRequest(entry: _entry, maxAgents: 3))
+        .load(
+          const ModelEngineRequest(
+            entry: _entry,
+            maxAgents: 3,
+            kvCacheType: KvCacheType.q8_0,
+          ),
+        )
         .listen((event) {
           if (event is ModelEngineProgressed) unawaited(subscription.cancel());
         });
@@ -443,7 +461,13 @@ void main() {
     final creating = Completer<LlamaCreateContextResult>();
     when(() => model.createContext(any())).thenAnswer((_) => creating.future);
     final subscription = engine
-        .load(const ModelEngineRequest(entry: _entry, maxAgents: 3))
+        .load(
+          const ModelEngineRequest(
+            entry: _entry,
+            maxAgents: 3,
+            kvCacheType: KvCacheType.q8_0,
+          ),
+        )
         .listen((_) {});
     await pumpEventQueue();
 
@@ -463,7 +487,13 @@ void main() {
       () => loader.load(any(), onProgress: any(named: 'onProgress')),
     ).thenAnswer((_) => reading.future);
     final subscription = engine
-        .load(const ModelEngineRequest(entry: _entry, maxAgents: 3))
+        .load(
+          const ModelEngineRequest(
+            entry: _entry,
+            maxAgents: 3,
+            kvCacheType: KvCacheType.q8_0,
+          ),
+        )
         .listen((_) {});
     await pumpEventQueue();
     await subscription.cancel();

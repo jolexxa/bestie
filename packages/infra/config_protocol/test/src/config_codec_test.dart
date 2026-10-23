@@ -43,9 +43,21 @@ void main() {
       expect(ConfigCodecs.stringLists.decode('a'), isNull);
     });
 
+    test('enums keep a value by its name', () {
+      final codec = ConfigCodecs.enums(_Tier.values);
+
+      expect(codec.encode(_Tier.local), 'local');
+      expect(codec.decode('none'), _Tier.none);
+      expect(codec.decode('nonsense'), isNull);
+      expect(codec.decode(42), isNull);
+      expect(codec.encode(null), isNull);
+    });
+
     test('encode passes values through', () {
       expect(ConfigCodecs.doubles.encode(0.7), 0.7);
       expect(ConfigCodecs.strings.encode(null), isNull);
     });
   });
 }
+
+enum _Tier { all, local, none }

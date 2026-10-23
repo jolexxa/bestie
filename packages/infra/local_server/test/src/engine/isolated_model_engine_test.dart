@@ -6,13 +6,18 @@ import 'package:local_server/local_server.dart';
 import 'package:local_server/src/engine/engine_dispatcher.dart';
 import 'package:local_server/src/engine/engine_messages.dart';
 import 'package:local_server/src/engine/isolated_model_engine.dart';
+import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
 import '../../helpers/index.dart';
 import '../../helpers/mocks.dart';
 
-const _request = ModelEngineRequest(entry: qwenEntry, maxAgents: 2);
+const _request = ModelEngineRequest(
+  entry: qwenEntry,
+  maxAgents: 2,
+  kvCacheType: KvCacheType.q8_0,
+);
 
 const _completion = EngineCompletionRequest(
   messages: [],

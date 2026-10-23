@@ -2,13 +2,18 @@ import 'dart:async';
 import 'dart:isolate';
 
 import 'package:local_server/local_server.dart';
+import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
 import '../../helpers/index.dart';
 import '../../helpers/mocks.dart';
 
-const _request = ModelEngineRequest(entry: qwenEntry, maxAgents: 1);
+const _request = ModelEngineRequest(
+  entry: qwenEntry,
+  maxAgents: 1,
+  kvCacheType: KvCacheType.q8_0,
+);
 
 enum _Behavior { serve, missing, refuse, crash }
 
@@ -92,7 +97,13 @@ void main() {
     final engine = (await start(_Behavior.serve) as ModelEngineStarted).engine;
 
     final events = await engine
-        .load(const ModelEngineRequest(entry: qwenEntry, maxAgents: 2))
+        .load(
+          const ModelEngineRequest(
+            entry: qwenEntry,
+            maxAgents: 2,
+            kvCacheType: KvCacheType.q8_0,
+          ),
+        )
         .toList();
     await engine.close();
 

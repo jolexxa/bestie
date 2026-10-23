@@ -29,11 +29,10 @@ void main() {
     expect(field.optionLabel(NetworkTier.none), 'No network');
   });
 
-  test('round-trips a network tier through its codec by name', () {
-    expect(networkTierCodec.encode(NetworkTier.local), 'local');
-    expect(networkTierCodec.decode('none'), NetworkTier.none);
-    expect(networkTierCodec.decode('nonsense'), isNull);
-    expect(networkTierCodec.decode(42), isNull);
-    expect(networkTierCodec.encode(null), isNull);
+  test('keeps the network tier by name', () {
+    final codec = keys.sandboxNetworkTier.codec;
+
+    expect(codec.encode(NetworkTier.local), 'local');
+    expect(codec.decode('none'), NetworkTier.none);
   });
 }

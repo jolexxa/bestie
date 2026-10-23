@@ -3,5 +3,8 @@
 /// restarted.
 library;
 
+export 'package:built_in_server_client/built_in_server_client.dart'
+    show KvCacheType;
+
 export 'src/built_in_server_config_keys.dart' show BuiltInServerConfigKeys;
 export 'src/built_in_server_use_case.dart' show BuiltInServerUseCase;

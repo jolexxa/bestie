@@ -24,10 +24,22 @@ void main() {
   });
 
   test('compares load options by value', () {
-    const capped = ModelLoadOptions(contextCap: 4096);
+    const capped = ModelLoadOptions(
+      contextCap: 4096,
+      kvCacheType: KvCacheType.q8_0,
+    );
 
-    expect(capped, const ModelLoadOptions(contextCap: 4096));
-    expect(capped.hashCode, const ModelLoadOptions(contextCap: 4096).hashCode);
+    expect(
+      capped,
+      const ModelLoadOptions(contextCap: 4096, kvCacheType: KvCacheType.q8_0),
+    );
+    expect(
+      capped.hashCode,
+      const ModelLoadOptions(
+        contextCap: 4096,
+        kvCacheType: KvCacheType.q8_0,
+      ).hashCode,
+    );
     expect(capped, isNot(ModelLoadOptions.defaults));
     expect(
       capped.toString(),

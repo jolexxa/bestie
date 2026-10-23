@@ -123,8 +123,6 @@ void main() {
       expect(keys.kvCacheType.path, ['provider', 'local', 'kvCacheType']);
       expect(keys.kvCacheType.defaultValue(), KvCacheType.q8_0);
       expect(keys.kvCacheType.codec.decode('q4_0'), KvCacheType.q4_0);
-      expect(keys.kvCacheType.codec.decode('q2'), isNull);
-      expect(keys.kvCacheType.codec.decode(4), isNull);
       expect(keys.kvCacheType.codec.encode(KvCacheType.f16), 'f16');
       final field = keys.kvCacheType.field as EnumField<KvCacheType>;
       expect(field.options(), KvCacheType.values);
@@ -166,7 +164,7 @@ void main() {
 
       expect(harness.configured, [
         ModelLoadOptions.defaults,
-        const ModelLoadOptions(contextCap: 4096),
+        const ModelLoadOptions(contextCap: 4096, kvCacheType: KvCacheType.q8_0),
       ]);
     });
 

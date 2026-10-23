@@ -59,8 +59,8 @@ final class ModelEngineRequest {
   const ModelEngineRequest({
     required this.entry,
     required this.maxAgents,
+    required this.kvCacheType,
     this.contextCap,
-    this.kvCacheType = KvCacheType.q8_0,
   });
 
   final ModelIndexEntry entry;

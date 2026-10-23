@@ -191,7 +191,10 @@ void main() {
   });
 
   test('configure hands the load options to the client', () {
-    const options = ModelLoadOptions(contextCap: 8192);
+    const options = ModelLoadOptions(
+      contextCap: 8192,
+      kvCacheType: KvCacheType.q8_0,
+    );
 
     repository.configure(options);
 

@@ -52,7 +52,11 @@ void main() {
 
   setUpAll(() {
     registerFallbackValue(
-      const ModelEngineRequest(entry: qwenEntry, maxAgents: 1),
+      const ModelEngineRequest(
+        entry: qwenEntry,
+        maxAgents: 1,
+        kvCacheType: KvCacheType.q8_0,
+      ),
     );
     registerFallbackValue(
       const EngineCompletionRequest(

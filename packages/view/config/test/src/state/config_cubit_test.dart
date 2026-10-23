@@ -3,6 +3,7 @@
 
 import 'dart:io';
 
+import 'package:bestie_built_in_server_use_case/bestie_built_in_server_use_case.dart';
 import 'package:bestie_config/bestie_config.dart';
 import 'package:bestie_config_use_case/bestie_config_use_case.dart';
 import 'package:bestie_config_view/src/schema/bestie_config_keys.dart';
@@ -238,9 +239,7 @@ void main() {
 
     expect(
       repo.resolve(keys.builtInServer.kvCacheType.global),
-      isNot(
-        keys.builtInServer.kvCacheType.defaultValue(),
-      ),
+      KvCacheType.q4_0,
     );
   });
 
