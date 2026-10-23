@@ -41,6 +41,7 @@ class AppThemeData {
     required this.surfaceInspector,
     required this.surfaceInspectorWell,
     required this.surfaceCard,
+    required this.surfaceCardFocus,
     required this.borderSubtle,
     required this.border,
     required this.borderStrong,
@@ -56,6 +57,7 @@ class AppThemeData {
     required this.warning,
     required this.danger,
     required this.special,
+    required this.dimAlpha,
   });
 
   /// The theme [recipe] builds from [seed].
@@ -83,6 +85,7 @@ class AppThemeData {
       surfaceInspector: surfaces[SurfaceName.inspector]!,
       surfaceInspectorWell: surfaces[SurfaceName.inspectorWell]!,
       surfaceCard: surfaces[SurfaceName.card]!,
+      surfaceCardFocus: surfaces[SurfaceName.cardFocus]!,
       borderSubtle: derived.inkRung(rungs.borderSubtle),
       border: derived.inkRung(rungs.border),
       borderStrong: derived.inkRung(rungs.borderStrong),
@@ -98,6 +101,7 @@ class AppThemeData {
       warning: derived.role(seed.warning),
       danger: derived.role(seed.danger),
       special: derived.role(seed.special),
+      dimAlpha: derived.mode.dimAlpha,
     );
   }
 
@@ -148,6 +152,9 @@ class AppThemeData {
   /// The inspector's summary card, the one lit thing in the pane.
   final Color surfaceCard;
 
+  /// The card while its pane has the keys.
+  final Color surfaceCardFocus;
+
   final Color borderSubtle;
   final Color border;
   final Color borderStrong;
@@ -180,6 +187,10 @@ class AppThemeData {
 
   /// The model's own thinking.
   final RoleColors special;
+
+  /// How much of a pane's own ground covers it while another pane has the
+  /// keys, out of 255.
+  final int dimAlpha;
 
   /// The colors [role] wears in this theme.
   RoleColors roleOf(ThemeRole role) => switch (role) {
@@ -215,6 +226,14 @@ class AppThemeData {
 
   /// The page at partial alpha, for dimming behind an overlay.
   Color get scrim => surfaceBase.withAlpha(_scrimAlpha);
+
+  /// The chat's ground at partial alpha, over the chat while the workspace
+  /// has the keys.
+  Color get chatDim => surfaceBase.withAlpha(dimAlpha);
+
+  /// The inspector's ground at partial alpha, over the workspace while the
+  /// chat has the keys.
+  Color get workspaceDim => surfaceInspector.withAlpha(dimAlpha);
 
   Color get cursorBackground => text;
   Color get cursorText => surfaceBase;

@@ -26,6 +26,11 @@ class RoleColorsMapper extends ClassMapperBase<RoleColors> {
   static const Field<RoleColors, Color> _f$text = Field('text', _$text);
   static Color _$subtle(RoleColors v) => v.subtle;
   static const Field<RoleColors, Color> _f$subtle = Field('subtle', _$subtle);
+  static Color _$subtleStrong(RoleColors v) => v.subtleStrong;
+  static const Field<RoleColors, Color> _f$subtleStrong = Field(
+    'subtleStrong',
+    _$subtleStrong,
+  );
   static Color _$border(RoleColors v) => v.border;
   static const Field<RoleColors, Color> _f$border = Field('border', _$border);
   static Color _$solid(RoleColors v) => v.solid;
@@ -40,6 +45,7 @@ class RoleColorsMapper extends ClassMapperBase<RoleColors> {
   final MappableFields<RoleColors> fields = const {
     #text: _f$text,
     #subtle: _f$subtle,
+    #subtleStrong: _f$subtleStrong,
     #border: _f$border,
     #solid: _f$solid,
     #onSolid: _f$onSolid,
@@ -49,6 +55,7 @@ class RoleColorsMapper extends ClassMapperBase<RoleColors> {
     return RoleColors(
       text: data.dec(_f$text),
       subtle: data.dec(_f$subtle),
+      subtleStrong: data.dec(_f$subtleStrong),
       border: data.dec(_f$border),
       solid: data.dec(_f$solid),
       onSolid: data.dec(_f$onSolid),
@@ -118,6 +125,7 @@ abstract class RoleColorsCopyWith<$R, $In extends RoleColors, $Out>
   $R call({
     Color? text,
     Color? subtle,
+    Color? subtleStrong,
     Color? border,
     Color? solid,
     Color? onSolid,
@@ -137,6 +145,7 @@ class _RoleColorsCopyWithImpl<$R, $Out>
   $R call({
     Color? text,
     Color? subtle,
+    Color? subtleStrong,
     Color? border,
     Color? solid,
     Color? onSolid,
@@ -144,6 +153,7 @@ class _RoleColorsCopyWithImpl<$R, $Out>
     FieldCopyWithData({
       if (text != null) #text: text,
       if (subtle != null) #subtle: subtle,
+      if (subtleStrong != null) #subtleStrong: subtleStrong,
       if (border != null) #border: border,
       if (solid != null) #solid: solid,
       if (onSolid != null) #onSolid: onSolid,
@@ -153,6 +163,7 @@ class _RoleColorsCopyWithImpl<$R, $Out>
   RoleColors $make(CopyWithData data) => RoleColors(
     text: data.get(#text, or: $value.text),
     subtle: data.get(#subtle, or: $value.subtle),
+    subtleStrong: data.get(#subtleStrong, or: $value.subtleStrong),
     border: data.get(#border, or: $value.border),
     solid: data.get(#solid, or: $value.solid),
     onSolid: data.get(#onSolid, or: $value.onSolid),

@@ -47,6 +47,21 @@ void main() {
     });
   });
 
+  group('inspector tokens', () {
+    test('a thread card previews three properties and windows eight rows', () {
+      expect(previewRows, 3);
+      expect(threadWindowRows, 8);
+    });
+
+    test("an agent's shell keeps a classic 24 rows", () {
+      expect(agentShellRows, 24);
+    });
+
+    test('the tab groups sit a word apart', () {
+      expect(tabGroupGap, 3);
+    });
+  });
+
   group('per-class tokens', () {
     test('side padding grows with the class', () {
       expect(WidthClass.xs.sidePadding, 2);

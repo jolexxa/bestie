@@ -12,6 +12,7 @@ extension on AppThemeData {
     'surface-raised': surfaceRaised,
     'surface-raised-hover': surfaceRaisedHover,
     'surface-card': surfaceCard,
+    'surface-card-focus': surfaceCardFocus,
     'surface-hover': surfaceHover,
     'surface-chrome': surfaceChrome,
     'surface-overlay': surfaceOverlay,
@@ -37,6 +38,7 @@ extension on AppThemeData {
     }.entries) ...{
       '$name-text': role.text,
       '$name-subtle': role.subtle,
+      '$name-subtle-strong': role.subtleStrong,
       '$name-border': role.border,
       '$name-solid': role.solid,
       '$name-on-solid': role.onSolid,
@@ -119,6 +121,45 @@ void main() {
       );
       expect(theme.brightness, Brightness.light);
       expect(theme.surfaceCard, theme.surfaceSunken);
+    });
+
+    test('lifts the focused card off the card, toward the ink', () {
+      final dark = AppThemeData.derive(_seed());
+      expect(
+        _lightness(dark.surfaceCardFocus) - _lightness(dark.surfaceCard),
+        greaterThanOrEqualTo(3),
+      );
+      final light = AppThemeData.derive(
+        _seed(ground: const Color(0xF3F1ED), ink: const Color(0x222222)),
+      );
+      expect(
+        _lightness(light.surfaceCard) - _lightness(light.surfaceCardFocus),
+        greaterThanOrEqualTo(2.5),
+      );
+    });
+
+    test('mixes the firmer subtle fill further toward the solid', () {
+      final theme = AppThemeData.derive(_seed());
+      final ground = theme.surfaceBase.oklab;
+      final solid = theme.accent.solid.oklab;
+      expect(
+        theme.accent.subtleStrong.oklab.distanceTo(solid),
+        lessThan(theme.accent.subtle.oklab.distanceTo(solid)),
+      );
+      expect(
+        theme.accent.subtleStrong.oklab.distanceTo(ground),
+        greaterThan(theme.accent.subtle.oklab.distanceTo(ground)),
+      );
+    });
+
+    test("dims a pane by its mode's share", () {
+      expect(AppThemeData.derive(_seed()).dimAlpha, 89);
+      expect(
+        AppThemeData.derive(
+          _seed(ground: const Color(0xF3F1ED), ink: const Color(0x222222)),
+        ).dimAlpha,
+        77,
+      );
     });
 
     test('takes the ground hue for selection when the accent clashes', () {

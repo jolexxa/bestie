@@ -5,6 +5,7 @@ import 'package:test/test.dart';
 const RoleColors _grey = RoleColors(
   text: Color(0x333333),
   subtle: Color(0xEEEEEE),
+  subtleStrong: Color(0xDDDDDD),
   border: Color(0x999999),
   solid: Color(0x4D4D4D),
   onSolid: Color(0xFFFFFF),
@@ -28,6 +29,7 @@ final AppThemeData _monochrome = AppThemeData(
   surfaceInspector: const Color(0xF0F0F0),
   surfaceInspectorWell: const Color(0xE8E8E8),
   surfaceCard: const Color(0xFFFFFF),
+  surfaceCardFocus: const Color(0xF4F4F4),
   borderSubtle: const Color(0xCCCCCC),
   border: const Color(0xB3B3B3),
   borderStrong: const Color(0x999999),
@@ -43,6 +45,7 @@ final AppThemeData _monochrome = AppThemeData(
   warning: _grey,
   danger: _grey,
   special: _grey,
+  dimAlpha: 77,
 );
 
 void main() {

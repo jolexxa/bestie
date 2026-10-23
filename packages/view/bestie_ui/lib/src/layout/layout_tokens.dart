@@ -108,6 +108,19 @@ const int gearGap = 3;
 /// Least gap between the collapse toggle and the workspace tabs.
 const int toggleGap = 6;
 
+/// Between the inspector's tabs and the shell tabs.
+const int tabGroupGap = 3;
+
+/// Property rows a thread card shows before the first content section.
+const int previewRows = 3;
+
+/// Rows of a thread card's body: the last of its output or prose, the first
+/// of a diff.
+const int threadWindowRows = 8;
+
+/// Rows an agent's shell keeps, whatever the pane that views it.
+const int agentShellRows = 24;
+
 // Rows the chrome takes, by height class.
 
 const int topBarRows = 1;

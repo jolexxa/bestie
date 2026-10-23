@@ -43,6 +43,27 @@ void main() {
         }
       });
 
+      test('text still reads through a dimmed pane', () {
+        expect(
+          Color.alphaBlend(theme.chatDim, theme.text).apcaOn(theme.surfaceBase),
+          greaterThanOrEqualTo(46),
+        );
+        expect(
+          Color.alphaBlend(
+            theme.workspaceDim,
+            theme.text,
+          ).apcaOn(theme.surfaceInspector),
+          greaterThanOrEqualTo(46),
+        );
+      });
+
+      test('role text reads on its own subtle fills', () {
+        for (final role in [theme.accent, theme.info]) {
+          expect(role.text.apcaOn(role.subtle), greaterThanOrEqualTo(60));
+          expect(role.text.apcaOn(role.subtleStrong), greaterThanOrEqualTo(60));
+        }
+      });
+
       test('surfaces that touch stay told apart', () {
         for (final pair in theme.touchingSurfaces) {
           final lightness = (pair.top.oklab.l - pair.under.oklab.l).abs() * 100;
@@ -92,6 +113,15 @@ extension on AppThemeData {
     ),
     _Touching(surfaceInspector, surfaceBase, 'the inspector beside the chat'),
     _Touching(surfaceCard, surfaceInspector, 'the card in the inspector'),
+    _Touching(surfaceCardFocus, surfaceCard, 'the focused card'),
+    for (final MapEntry(key: name, value: role) in {
+      'accent': accent,
+      'info': info,
+    }.entries) ...[
+      _Touching(role.subtle, surfaceInspector, 'a $name header at rest'),
+      _Touching(role.subtleStrong, surfaceInspector, 'a focused $name header'),
+      _Touching(role.subtleStrong, role.subtle, 'a $name header taking focus'),
+    ],
     _Touching(
       surfaceInspectorWell,
       surfaceInspector,

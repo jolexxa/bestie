@@ -141,6 +141,7 @@ class _Derivation {
     return RoleColors(
       text: _roleText(solidLab, recipe),
       subtle: groundLab.mix(solidLab, recipe.subtleToward).color,
+      subtleStrong: groundLab.mix(solidLab, recipe.subtleStrongToward).color,
       border: groundLab.mix(solidLab, recipe.borderToward).color,
       solid: solid,
       onSolid: _white.apcaOn(solid) > sunken.apcaOn(solid) ? _white : sunken,

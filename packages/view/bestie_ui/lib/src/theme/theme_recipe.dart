@@ -8,6 +8,7 @@ enum SurfaceName {
   raised,
   raisedHover,
   card,
+  cardFocus,
   hover,
   chrome,
   overlay,
@@ -139,6 +140,7 @@ final class RoleRecipe {
     required this.textLc,
     required this.textChroma,
     required this.subtleToward,
+    required this.subtleStrongToward,
     required this.borderToward,
   });
 
@@ -150,6 +152,9 @@ final class RoleRecipe {
 
   /// How far the subtle fill mixes the ground toward the solid.
   final double subtleToward;
+
+  /// How far the firmer subtle fill, for the focused thing, mixes toward it.
+  final double subtleStrongToward;
 
   /// How far the border mixes the ground toward the solid.
   final double borderToward;
@@ -164,6 +169,7 @@ final class ModeRecipe {
     required this.surfaces,
     required this.ink,
     required this.role,
+    required this.dimAlpha,
   });
 
   /// The dimmest the chat ground may be, in lightness points; dimmer seeds
@@ -178,6 +184,10 @@ final class ModeRecipe {
 
   final InkRungs ink;
   final RoleRecipe role;
+
+  /// How much of the pane's own ground covers it while another pane has the
+  /// keys, out of 255.
+  final int dimAlpha;
 }
 
 /// How a theme is built from its seed.
@@ -220,6 +230,7 @@ final class ThemeRecipe {
         SurfaceName.raised: SurfaceStep(FromGround(6.5)),
         SurfaceName.raisedHover: SurfaceStep(FromStep(SurfaceName.raised, 3.4)),
         SurfaceName.card: SurfaceStep(FromGround(6)),
+        SurfaceName.cardFocus: SurfaceStep(FromStep(SurfaceName.card, 3.4)),
         SurfaceName.hover: SurfaceStep(FromGround(6.4)),
         SurfaceName.chrome: SurfaceStep(
           FromGround(8),
@@ -252,8 +263,10 @@ final class ThemeRecipe {
         textLc: 80,
         textChroma: 0.8,
         subtleToward: 0.2,
+        subtleStrongToward: 0.3,
         borderToward: 0.79,
       ),
+      dimAlpha: 89,
     ),
     light: ModeRecipe(
       groundFloor: 93,
@@ -276,6 +289,7 @@ final class ThemeRecipe {
           FromStep(SurfaceName.raised, -2.8),
         ),
         SurfaceName.card: SurfaceStep(SameAs(SurfaceName.sunken)),
+        SurfaceName.cardFocus: SurfaceStep(FromStep(SurfaceName.card, -2.8)),
         SurfaceName.hover: SurfaceStep(FromGround(-5.8)),
         SurfaceName.chrome: SurfaceStep(
           FromGround(-5.5),
@@ -305,9 +319,11 @@ final class ThemeRecipe {
       role: RoleRecipe(
         textLc: 80,
         textChroma: 0.8,
-        subtleToward: 0.11,
+        subtleToward: 0.12,
+        subtleStrongToward: 0.18,
         borderToward: 0.51,
       ),
+      dimAlpha: 77,
     ),
   );
 
