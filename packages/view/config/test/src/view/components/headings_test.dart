@@ -1,6 +1,5 @@
 import 'package:bestie_config_view/bestie_config_view.dart';
 import 'package:bestie_ui/bestie_ui.dart';
-import 'package:bestie_ui/legacy.dart';
 import 'package:bestie_ui/testing.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:test/test.dart';
@@ -13,7 +12,7 @@ void main() {
       await tester.pumpComponent(themed(const PageHeader(title: 'Model')));
       await expectGolden(tester, 'page_header');
       final title = tester.terminalState.getCellAt(2, 1)!.style;
-      expect(title.color, appThemeDefault.primary);
+      expect(title.color, appThemeDefault.accent.text);
       expect(title.fontWeight, FontWeight.bold);
     });
   });
