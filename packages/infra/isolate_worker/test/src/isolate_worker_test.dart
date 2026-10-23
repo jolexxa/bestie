@@ -189,6 +189,29 @@ void main() {
       expect(spawner.killed, isTrue);
     });
 
+    test('force-kills a real isolate stuck in a busy handler', () async {
+      final result = await IsolateWorker.spawn<String, String>(
+        commandHandler: (request, _) {
+          while (true) {}
+        },
+        debugName: 'busy-worker',
+      );
+      final worker = (result as IsolateSpawnSucceeded<String, String>).worker;
+
+      final pending = worker.send('spin');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await worker.close(timeout: const Duration(milliseconds: 50));
+
+      expect(await pending, isA<IsolateWorkerClosed<String>>());
+    });
+
+    test('a context without an event sink drops what is emitted', () {
+      expect(
+        () => IsolateRequestContext.none.events.emit('cow'),
+        returnsNormally,
+      );
+    });
+
     test('closed worker resolves pending sends after a force-kill', () async {
       final spawner = WedgedIsolateSpawner();
       final result = await IsolateWorker.spawn<String, String>(
