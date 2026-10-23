@@ -45,7 +45,7 @@ void main() {
     expect(topic.description, 'Cattle are bovines');
   });
 
-  test('builds an address when the service gives none', () async {
+  test('addresses the topic on English Wikipedia by its title', () async {
     final client = clientReturning(
       (_) async => _search([_page('Dairy cattle')]),
     );

@@ -25,7 +25,7 @@ class WikimediaClient {
         for (final topic in topics)
           WikipediaTopic(
             title: topic.title,
-            url: topic.url ?? _addressOf(topic.title),
+            url: _addressOf(topic.title),
             description: topic.description.replaceAll(_markup, '').trim(),
           ),
       ]);

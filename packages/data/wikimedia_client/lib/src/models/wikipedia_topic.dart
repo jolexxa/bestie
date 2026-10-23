@@ -10,8 +10,7 @@ final class WikipediaTopic {
 
   final String title;
 
-  /// Always an address, whether the service gave one or it had to be built
-  /// from the title.
+  /// The English Wikipedia address built from the title.
   final String url;
 
   /// Plain text, with the service's markup taken back out.
