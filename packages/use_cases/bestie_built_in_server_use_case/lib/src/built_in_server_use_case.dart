@@ -97,7 +97,10 @@ class BuiltInServerUseCase implements CommandContribution {
   /// How the server loads models, as configured right now.
   ModelLoadOptions get options {
     final contextCap = _config.resolve(_configKeys.contextCap.global);
-    return ModelLoadOptions(contextCap: contextCap > 0 ? contextCap : null);
+    return ModelLoadOptions(
+      contextCap: contextCap > 0 ? contextCap : null,
+      kvCacheType: _config.resolve(_configKeys.kvCacheType.global),
+    );
   }
 
   Future<void> dispose() => _configSub.cancel();

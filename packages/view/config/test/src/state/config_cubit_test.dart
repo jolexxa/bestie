@@ -162,7 +162,7 @@ void main() {
     // folders, the provider rows and max agents.
     cubit.changePage(1);
     cubit.changePage(1);
-    cubit.moveSelection(8);
+    cubit.moveSelection(9);
     cubit.adjustValue(1);
     cubit.adjustValue(1);
     await Future<void>.delayed(Duration.zero);
@@ -186,7 +186,7 @@ void main() {
     // the provider rows.
     cubit.changePage(1);
     cubit.changePage(1);
-    cubit.moveSelection(7);
+    cubit.moveSelection(8);
     cubit.adjustValue(1);
     await Future<void>.delayed(Duration.zero);
     cubit.closeSession();
@@ -217,6 +217,30 @@ void main() {
         keys.builtInServer.contextCap.global,
       ),
       true,
+    );
+  });
+
+  test('local KV cache type writes through the config use case', () async {
+    final cubit = _buildCubit(useCase: useCase, layout: layout);
+    addTearDown(cubit.close);
+
+    cubit.openSession(toolCount: 0);
+    await Future<void>.delayed(Duration.zero);
+
+    // App -> Agent -> Provider. The KV cache type follows the cap.
+    cubit.changePage(1);
+    cubit.changePage(1);
+    cubit.moveSelection(2);
+    cubit.adjustValue(1);
+    await Future<void>.delayed(Duration.zero);
+    cubit.closeSession();
+    await Future<void>.delayed(Duration.zero);
+
+    expect(
+      repo.resolve(keys.builtInServer.kvCacheType.global),
+      isNot(
+        keys.builtInServer.kvCacheType.defaultValue(),
+      ),
     );
   });
 

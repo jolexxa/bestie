@@ -216,6 +216,7 @@ class BuiltInServerClient implements ProviderClient, BuiltInServerLink {
           localId: request.modelId,
           maxAgents: request.maxAgents,
           contextCap: _options.contextCap,
+          kvCacheType: _options.kvCacheType,
         ),
         reply: reply,
       ),

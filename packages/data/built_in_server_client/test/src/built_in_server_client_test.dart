@@ -25,7 +25,10 @@ void main() {
     contextWindow: 40960,
     maxAgents: 3,
   );
-  const capped = ModelLoadOptions(contextCap: 16384);
+  const capped = ModelLoadOptions(
+    contextCap: 16384,
+    kvCacheType: KvCacheType.q4_0,
+  );
   const primary = AgentIdentity(
     id: 'primary:1',
     kind: AgentIdentityKind.primary,
@@ -120,9 +123,12 @@ void main() {
         [
           for (final sent in server.requests)
             if (sent.url.path == bestieModelPath && sent.method == 'POST')
-              ModelLoadRequestMapper.fromJson(sent.body).contextCap,
+              ModelLoadRequestMapper.fromJson(sent.body),
+        ].map((request) => [request.contextCap, request.kvCacheType]),
+        [
+          [null, KvCacheType.q8_0],
+          [16384, KvCacheType.q4_0],
         ],
-        [null, 16384],
       );
     });
   });
@@ -504,6 +510,7 @@ void main() {
           localId: 'qwen',
           maxAgents: 3,
           contextCap: 16384,
+          kvCacheType: KvCacheType.q4_0,
         ),
       );
     });

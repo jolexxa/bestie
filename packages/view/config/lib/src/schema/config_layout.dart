@@ -64,7 +64,10 @@ ConfigLayout buildConfigLayout(BestieConfigKeys keys) {
           ),
           ConfigSection(
             heading: 'Built-in server',
-            addresses: [keys.builtInServer.contextCap.global],
+            addresses: [
+              keys.builtInServer.contextCap.global,
+              keys.builtInServer.kvCacheType.global,
+            ],
           ),
           ConfigSection(
             heading: 'Custom endpoint',

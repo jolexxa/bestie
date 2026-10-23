@@ -29,7 +29,16 @@ void main() {
     expect(capped, const ModelLoadOptions(contextCap: 4096));
     expect(capped.hashCode, const ModelLoadOptions(contextCap: 4096).hashCode);
     expect(capped, isNot(ModelLoadOptions.defaults));
-    expect(capped.toString(), 'ModelLoadOptions(contextCap: 4096)');
+    expect(
+      capped.toString(),
+      'ModelLoadOptions(contextCap: 4096, kvCacheType: q8_0)',
+    );
+    expect(
+      capped,
+      isNot(
+        const ModelLoadOptions(contextCap: 4096, kvCacheType: KvCacheType.f16),
+      ),
+    );
   });
 
   test('describes where this bestie stands with the server', () {

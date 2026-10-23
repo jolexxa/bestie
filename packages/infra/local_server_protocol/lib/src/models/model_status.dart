@@ -1,4 +1,5 @@
 import 'package:dart_mappable/dart_mappable.dart';
+import 'package:local_server_protocol/src/models/kv_cache_type.dart';
 
 part 'model_status.mapper.dart';
 
@@ -71,6 +72,7 @@ final class ModelLoadRequest with ModelLoadRequestMappable {
     required this.localId,
     required this.maxAgents,
     this.contextCap,
+    this.kvCacheType = KvCacheType.q8_0,
   });
 
   /// The model's id in the model index.
@@ -80,4 +82,7 @@ final class ModelLoadRequest with ModelLoadRequestMappable {
 
   /// The most context to fit, or null to fit as much as the device allows.
   final int? contextCap;
+
+  /// How the KV cache stores what it holds.
+  final KvCacheType kvCacheType;
 }

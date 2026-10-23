@@ -33,6 +33,7 @@ export 'src/models/bestie_model_list.dart'
     show BestieModel, BestieModelFacts, BestieModelList, BestieModelListMapper;
 export 'src/models/health_response.dart'
     show HealthResponse, HealthResponseMapper;
+export 'src/models/kv_cache_type.dart' show KvCacheType, KvCacheTypeMapper;
 export 'src/models/model_index.dart'
     show
         ModelDownloaded,

@@ -62,6 +62,7 @@ void main() {
         localId: 'qwen3-1.7b',
         maxAgents: 3,
         contextCap: 9000,
+        kvCacheType: KvCacheType.q4_0,
       ),
     );
 
@@ -90,6 +91,7 @@ void main() {
     expect(request.entry, qwenEntry);
     expect(request.maxAgents, 3);
     expect(request.contextCap, 9000);
+    expect(request.kvCacheType, KvCacheType.q4_0);
   });
 
   test('refuses fewer than one agent', () async {

@@ -92,6 +92,7 @@ final class ModelHost {
         entry: entry,
         maxAgents: request.maxAgents,
         contextCap: request.contextCap,
+        kvCacheType: request.kvCacheType,
       ),
     );
   }

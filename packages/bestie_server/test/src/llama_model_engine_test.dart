@@ -196,11 +196,32 @@ void main() {
   Future<List<ModelEngineEvent>> load({
     ModelIndexEntry entry = _entry,
     int? contextCap,
+    KvCacheType kvCacheType = KvCacheType.q8_0,
   }) => engine
       .load(
-        ModelEngineRequest(entry: entry, maxAgents: 3, contextCap: contextCap),
+        ModelEngineRequest(
+          entry: entry,
+          maxAgents: 3,
+          contextCap: contextCap,
+          kvCacheType: kvCacheType,
+        ),
       )
       .toList();
+
+  test('fits and runs the KV cache in the type asked for', () async {
+    for (final MapEntry(key: asked, value: runs) in {
+      KvCacheType.f16: LlamaKvCacheType.f16,
+      KvCacheType.q8_0: LlamaKvCacheType.q8_0,
+      KvCacheType.q4_0: LlamaKvCacheType.q4_0,
+    }.entries) {
+      clearInteractions(loader);
+      await load(kvCacheType: asked);
+      final fit =
+          verify(() => loader.fitMaxContext(captureAny())).captured.single
+              as LlamaFitMaxContextRequest;
+      expect(fit.contextOptions.kvCacheType, runs);
+    }
+  });
 
   String failureOf(List<ModelEngineEvent> events) =>
       (events.last as ModelEngineFailed).reason;

@@ -5,6 +5,7 @@ import 'package:bestie_built_in_server_use_case/bestie_built_in_server_use_case.
 import 'package:built_in_server_client/built_in_server_client.dart';
 import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:command_protocol/command_protocol.dart';
+import 'package:config_protocol/config_protocol.dart';
 import 'package:config_repository/testing.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:fake_async/fake_async.dart';
@@ -114,17 +115,38 @@ void main() {
       expect(keys.contextCap.defaultValue(), 0);
       expect(keys.contextCap.field.label, 'Context cap');
       expect(keys.contextCap.field.secret, isFalse);
-      expect(keys.optionsKeys, [keys.contextCap]);
+      expect(keys.optionsKeys, [keys.contextCap, keys.kvCacheType]);
+    });
+
+    test('keeps the KV cache type by name, q8_0 by default', () {
+      expect(keys.kvCacheType.id, 'provider.local.kv_cache_type');
+      expect(keys.kvCacheType.path, ['provider', 'local', 'kvCacheType']);
+      expect(keys.kvCacheType.defaultValue(), KvCacheType.q8_0);
+      expect(keys.kvCacheType.codec.decode('q4_0'), KvCacheType.q4_0);
+      expect(keys.kvCacheType.codec.decode('q2'), isNull);
+      expect(keys.kvCacheType.codec.decode(4), isNull);
+      expect(keys.kvCacheType.codec.encode(KvCacheType.f16), 'f16');
+      final field = keys.kvCacheType.field as EnumField<KvCacheType>;
+      expect(field.options(), KvCacheType.values);
+      expect(field.optionLabel(KvCacheType.q4_0), 'q4_0');
     });
   });
 
   group('BuiltInServerUseCase', () {
     test('configures the server from config, then starts it', () {
-      final harness = _Harness(values: {'provider.local.context_cap': 8192});
+      final harness = _Harness(
+        values: {
+          'provider.local.context_cap': 8192,
+          'provider.local.kv_cache_type': KvCacheType.q4_0,
+        },
+      );
 
       verifyInOrder([
         () => harness.server.configure(
-          const ModelLoadOptions(contextCap: 8192),
+          const ModelLoadOptions(
+            contextCap: 8192,
+            kvCacheType: KvCacheType.q4_0,
+          ),
         ),
         harness.server.start,
       ]);

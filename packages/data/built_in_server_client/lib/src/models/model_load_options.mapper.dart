@@ -15,6 +15,7 @@ class ModelLoadOptionsMapper extends ClassMapperBase<ModelLoadOptions> {
   static ModelLoadOptionsMapper ensureInitialized() {
     if (_instance == null) {
       MapperContainer.globals.use(_instance = ModelLoadOptionsMapper._());
+      KvCacheTypeMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -28,14 +29,25 @@ class ModelLoadOptionsMapper extends ClassMapperBase<ModelLoadOptions> {
     _$contextCap,
     opt: true,
   );
+  static KvCacheType _$kvCacheType(ModelLoadOptions v) => v.kvCacheType;
+  static const Field<ModelLoadOptions, KvCacheType> _f$kvCacheType = Field(
+    'kvCacheType',
+    _$kvCacheType,
+    opt: true,
+    def: KvCacheType.q8_0,
+  );
 
   @override
   final MappableFields<ModelLoadOptions> fields = const {
     #contextCap: _f$contextCap,
+    #kvCacheType: _f$kvCacheType,
   };
 
   static ModelLoadOptions _instantiate(DecodingData data) {
-    return ModelLoadOptions(contextCap: data.dec(_f$contextCap));
+    return ModelLoadOptions(
+      contextCap: data.dec(_f$contextCap),
+      kvCacheType: data.dec(_f$kvCacheType),
+    );
   }
 
   @override
@@ -100,7 +112,7 @@ extension ModelLoadOptionsValueCopy<$R, $Out>
 
 abstract class ModelLoadOptionsCopyWith<$R, $In extends ModelLoadOptions, $Out>
     implements ClassCopyWith<$R, $In, $Out> {
-  $R call({int? contextCap});
+  $R call({int? contextCap, KvCacheType? kvCacheType});
   ModelLoadOptionsCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
   );
@@ -115,12 +127,16 @@ class _ModelLoadOptionsCopyWithImpl<$R, $Out>
   late final ClassMapperBase<ModelLoadOptions> $mapper =
       ModelLoadOptionsMapper.ensureInitialized();
   @override
-  $R call({Object? contextCap = $none}) => $apply(
-    FieldCopyWithData({if (contextCap != $none) #contextCap: contextCap}),
+  $R call({Object? contextCap = $none, KvCacheType? kvCacheType}) => $apply(
+    FieldCopyWithData({
+      if (contextCap != $none) #contextCap: contextCap,
+      if (kvCacheType != null) #kvCacheType: kvCacheType,
+    }),
   );
   @override
   ModelLoadOptions $make(CopyWithData data) => ModelLoadOptions(
     contextCap: data.get(#contextCap, or: $value.contextCap),
+    kvCacheType: data.get(#kvCacheType, or: $value.kvCacheType),
   );
 
   @override

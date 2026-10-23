@@ -8,9 +8,10 @@ import 'package:engine_scheduler/engine_scheduler.dart';
 import 'package:engine_templates/engine_templates.dart';
 import 'package:intentions/intentions.dart';
 import 'package:local_server/local_server.dart';
+import 'package:local_server_protocol/local_server_protocol.dart';
 
 /// The context settings every model loads with: flash attention, a KV cache
-/// shared by every sequence (q8_0, the options' default), and a ring of
+/// shared by every sequence in the type the request asks for, and a ring of
 /// checkpoints for models whose reused prefixes need restoring.
 @model
 abstract final class LlamaServerDefaults {
@@ -116,6 +117,7 @@ final class LlamaModelEngine implements ModelEngine {
       useFlashAttn: true,
       maxSequences: request.maxAgents,
       useUnifiedKvCache: true,
+      kvCacheType: request.kvCacheType.llama,
       contextCheckpointCount: LlamaServerDefaults.contextCheckpoints,
     );
     final BestFitMaxContextResult fit;
@@ -261,4 +263,12 @@ final class _LlamaLoadedModel implements LoadedModel {
     await _context.dispose();
     await _model.dispose();
   }
+}
+
+extension on KvCacheType {
+  LlamaKvCacheType get llama => switch (this) {
+    KvCacheType.f16 => LlamaKvCacheType.f16,
+    KvCacheType.q8_0 => LlamaKvCacheType.q8_0,
+    KvCacheType.q4_0 => LlamaKvCacheType.q4_0,
+  };
 }

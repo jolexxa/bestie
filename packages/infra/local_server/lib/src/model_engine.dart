@@ -60,6 +60,7 @@ final class ModelEngineRequest {
     required this.entry,
     required this.maxAgents,
     this.contextCap,
+    this.kvCacheType = KvCacheType.q8_0,
   });
 
   final ModelIndexEntry entry;
@@ -68,6 +69,9 @@ final class ModelEngineRequest {
 
   /// The largest context to fit, or null to fit up to the trained length.
   final int? contextCap;
+
+  /// How the KV cache stores what it holds.
+  final KvCacheType kvCacheType;
 }
 
 sealed class ModelEngineEvent {

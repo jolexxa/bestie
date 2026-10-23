@@ -760,6 +760,7 @@ class ModelLoadRequestMapper extends ClassMapperBase<ModelLoadRequest> {
   static ModelLoadRequestMapper ensureInitialized() {
     if (_instance == null) {
       MapperContainer.globals.use(_instance = ModelLoadRequestMapper._());
+      KvCacheTypeMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -786,12 +787,21 @@ class ModelLoadRequestMapper extends ClassMapperBase<ModelLoadRequest> {
     key: r'context_cap',
     opt: true,
   );
+  static KvCacheType _$kvCacheType(ModelLoadRequest v) => v.kvCacheType;
+  static const Field<ModelLoadRequest, KvCacheType> _f$kvCacheType = Field(
+    'kvCacheType',
+    _$kvCacheType,
+    key: r'kv_cache_type',
+    opt: true,
+    def: KvCacheType.q8_0,
+  );
 
   @override
   final MappableFields<ModelLoadRequest> fields = const {
     #localId: _f$localId,
     #maxAgents: _f$maxAgents,
     #contextCap: _f$contextCap,
+    #kvCacheType: _f$kvCacheType,
   };
 
   static ModelLoadRequest _instantiate(DecodingData data) {
@@ -799,6 +809,7 @@ class ModelLoadRequestMapper extends ClassMapperBase<ModelLoadRequest> {
       localId: data.dec(_f$localId),
       maxAgents: data.dec(_f$maxAgents),
       contextCap: data.dec(_f$contextCap),
+      kvCacheType: data.dec(_f$kvCacheType),
     );
   }
 
@@ -864,7 +875,12 @@ extension ModelLoadRequestValueCopy<$R, $Out>
 
 abstract class ModelLoadRequestCopyWith<$R, $In extends ModelLoadRequest, $Out>
     implements ClassCopyWith<$R, $In, $Out> {
-  $R call({String? localId, int? maxAgents, int? contextCap});
+  $R call({
+    String? localId,
+    int? maxAgents,
+    int? contextCap,
+    KvCacheType? kvCacheType,
+  });
   ModelLoadRequestCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
   );
@@ -879,19 +895,25 @@ class _ModelLoadRequestCopyWithImpl<$R, $Out>
   late final ClassMapperBase<ModelLoadRequest> $mapper =
       ModelLoadRequestMapper.ensureInitialized();
   @override
-  $R call({String? localId, int? maxAgents, Object? contextCap = $none}) =>
-      $apply(
-        FieldCopyWithData({
-          if (localId != null) #localId: localId,
-          if (maxAgents != null) #maxAgents: maxAgents,
-          if (contextCap != $none) #contextCap: contextCap,
-        }),
-      );
+  $R call({
+    String? localId,
+    int? maxAgents,
+    Object? contextCap = $none,
+    KvCacheType? kvCacheType,
+  }) => $apply(
+    FieldCopyWithData({
+      if (localId != null) #localId: localId,
+      if (maxAgents != null) #maxAgents: maxAgents,
+      if (contextCap != $none) #contextCap: contextCap,
+      if (kvCacheType != null) #kvCacheType: kvCacheType,
+    }),
+  );
   @override
   ModelLoadRequest $make(CopyWithData data) => ModelLoadRequest(
     localId: data.get(#localId, or: $value.localId),
     maxAgents: data.get(#maxAgents, or: $value.maxAgents),
     contextCap: data.get(#contextCap, or: $value.contextCap),
+    kvCacheType: data.get(#kvCacheType, or: $value.kvCacheType),
   );
 
   @override

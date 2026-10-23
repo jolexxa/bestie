@@ -259,6 +259,7 @@ void main() {
         localId: 'qwen3-4b-1a2b3c4d',
         maxAgents: 4,
         contextCap: 16384,
+        kvCacheType: KvCacheType.q4_0,
       );
       const uncapped = ModelLoadRequest(
         localId: 'qwen3-4b-1a2b3c4d',
@@ -269,9 +270,18 @@ void main() {
         'local_id': 'qwen3-4b-1a2b3c4d',
         'max_agents': 4,
         'context_cap': 16384,
+        'kv_cache_type': 'q4_0',
       });
       expect(ModelLoadRequestMapper.fromJson(capped.toJson()), capped);
       expect(ModelLoadRequestMapper.fromJson(uncapped.toJson()), uncapped);
+    });
+
+    test('reads a request without a KV cache type as q8_0', () {
+      final request = ModelLoadRequestMapper.fromMap({
+        'local_id': 'qwen3-4b-1a2b3c4d',
+        'max_agents': 1,
+      });
+      expect(request.kvCacheType, KvCacheType.q8_0);
     });
   });
 

@@ -69,6 +69,12 @@
               "minimum": 0,
               "default": 0,
               "description": "The most context a local model may run with. 0 runs it with as much context as fits in memory."
+            },
+            "kvCacheType": {
+              "type": "string",
+              "enum": ["f16", "q8_0", "q4_0"],
+              "default": "q8_0",
+              "description": "How a local model's KV cache stores what it holds. q8_0 halves it with negligible loss; q4_0 quarters it with some loss, leaving room for more context."
             }
           }
         },

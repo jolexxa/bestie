@@ -2,6 +2,9 @@
 /// session, and serves its models as the `local` provider.
 library;
 
+export 'package:local_server_protocol/local_server_protocol.dart'
+    show KvCacheType;
+
 export 'src/built_in_server_client.dart' show BuiltInServerClient;
 export 'src/models/built_in_server_connection.dart'
     show
