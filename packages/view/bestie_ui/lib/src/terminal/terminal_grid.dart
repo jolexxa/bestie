@@ -153,10 +153,11 @@ class RenderTerminalGrid extends RenderObject
   static const _wheelLines = 3;
 
   /// Wheel-over-the-grid scrolls scrollback, dispatched positionally by the
-  /// binding.
+  /// binding. A window never scrolls, so the wheel passes on to whatever
+  /// holds it.
   @override
   bool handleMouseWheel(MouseEvent event) {
-    if (_screen.onAltScreen) return false;
+    if (_firstRow != null || _screen.onAltScreen) return false;
     final delta = event.button == MouseButton.wheelUp
         ? _wheelLines
         : -_wheelLines;

@@ -669,6 +669,58 @@ void main() {
       });
     });
   });
+
+  group('RenderTerminalGrid wheel', () {
+    ts.Screen scrolledBack() {
+      final screen = ts.Screen(rows: 2, cols: 4, scrollbackBytes: 5 * 4096);
+      VtParser(sink: screen).advance(utf8.encode('aa\r\nbb\r\ncc\r\ndd'));
+      screen.snapshot();
+      return screen;
+    }
+
+    const wheelUp = MouseEvent(
+      button: MouseButton.wheelUp,
+      x: 0,
+      y: 0,
+      pressed: false,
+    );
+
+    test('scrolls the viewport into scrollback', () {
+      final screen = scrolledBack();
+      var scrolls = 0;
+      final grid = RenderTerminalGrid(
+        screen: screen,
+        onScrolled: () => scrolls++,
+      );
+
+      expect(grid.handleMouseWheel(wheelUp), isTrue);
+      expect(screen.viewOffset, 2);
+      expect(scrolls, 1);
+    });
+
+    test('scrolls back down, and lets go at the live screen', () {
+      final screen = scrolledBack()..setViewOffset(2);
+      final grid = RenderTerminalGrid(screen: screen);
+      const wheelDown = MouseEvent(
+        button: MouseButton.wheelDown,
+        x: 0,
+        y: 0,
+        pressed: false,
+      );
+
+      expect(grid.handleMouseWheel(wheelDown), isTrue);
+      expect(screen.viewOffset, 0);
+      expect(grid.handleMouseWheel(wheelDown), isFalse);
+    });
+
+    test('passes the wheel on from a window', () {
+      final screen = scrolledBack();
+      final grid = RenderTerminalGrid(screen: screen, firstRow: 0);
+
+      expect(grid.handleMouseWheel(wheelUp), isFalse);
+      expect(screen.viewOffset, 0);
+    });
+  });
 }
 
 /// Drives [TerminalGrid] through a setState rebuild so the framework
