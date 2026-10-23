@@ -294,11 +294,11 @@ void main() {
           expect(rows[1], contains('/home/cow'));
           expect(rows[2], contains('pid 4242'));
           expect(rows[2], endsWith('Ctrl+] or click to toggle focus  '));
-          expect(_cellOf(tester, 'Ctrl+]').style.fontWeight, FontWeight.bold);
           expect(
-            _cellOf(tester, 'or click').style.fontWeight,
+            _cellOf(tester, 'Ctrl+]').style.fontWeight,
             isNot(FontWeight.bold),
           );
+          expect(_cellOf(tester, 'or click').style.fontWeight, FontWeight.bold);
           expect(rows[4], startsWith('┌'));
           expect(tester.terminalState, containsText('hi'));
           await session.dispose();

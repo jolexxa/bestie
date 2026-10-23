@@ -26,12 +26,27 @@ class KeyHintMapper extends ClassMapperBase<KeyHint> {
   static const Field<KeyHint, String> _f$key = Field('key', _$key);
   static String _$label(KeyHint v) => v.label;
   static const Field<KeyHint, String> _f$label = Field('label', _$label);
+  static bool _$icon(KeyHint v) => v.icon;
+  static const Field<KeyHint, bool> _f$icon = Field(
+    'icon',
+    _$icon,
+    opt: true,
+    def: false,
+  );
 
   @override
-  final MappableFields<KeyHint> fields = const {#key: _f$key, #label: _f$label};
+  final MappableFields<KeyHint> fields = const {
+    #key: _f$key,
+    #label: _f$label,
+    #icon: _f$icon,
+  };
 
   static KeyHint _instantiate(DecodingData data) {
-    return KeyHint(data.dec(_f$key), data.dec(_f$label));
+    return KeyHint(
+      data.dec(_f$key),
+      data.dec(_f$label),
+      icon: data.dec(_f$icon),
+    );
   }
 
   @override
@@ -91,7 +106,7 @@ extension KeyHintValueCopy<$R, $Out> on ObjectCopyWith<$R, KeyHint, $Out> {
 
 abstract class KeyHintCopyWith<$R, $In extends KeyHint, $Out>
     implements ClassCopyWith<$R, $In, $Out> {
-  $R call({String? key, String? label});
+  $R call({String? key, String? label, bool? icon});
   KeyHintCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
 
@@ -104,16 +119,18 @@ class _KeyHintCopyWithImpl<$R, $Out>
   late final ClassMapperBase<KeyHint> $mapper =
       KeyHintMapper.ensureInitialized();
   @override
-  $R call({String? key, String? label}) => $apply(
+  $R call({String? key, String? label, bool? icon}) => $apply(
     FieldCopyWithData({
       if (key != null) #key: key,
       if (label != null) #label: label,
+      if (icon != null) #icon: icon,
     }),
   );
   @override
   KeyHint $make(CopyWithData data) => KeyHint(
     data.get(#key, or: $value.key),
     data.get(#label, or: $value.label),
+    icon: data.get(#icon, or: $value.icon),
   );
 
   @override

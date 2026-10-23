@@ -27,7 +27,7 @@ void main() {
       expect(keyHintsWidth(const []), 0);
     });
 
-    test('draws each key bold and muted, its word fainter', () async {
+    test('draws each key faint, its word bold and muted', () async {
       await testNocterm('key hint line', size: referenceXs, (tester) async {
         await tester.pumpComponent(
           chromed(
@@ -40,12 +40,11 @@ void main() {
 
         expect(screenText(tester), startsWith('Esc Close   Tab Pages'));
         final key = tester.terminalState.getCellAt(0, 0)!.style;
-        expect(key.color, appThemeDefault.textMuted);
-        expect(key.fontWeight, FontWeight.bold);
-        expect(
-          tester.terminalState.getCellAt(4, 0)!.style.color,
-          appThemeDefault.textFaint,
-        );
+        expect(key.color, appThemeDefault.textFaint);
+        expect(key.fontWeight, isNot(FontWeight.bold));
+        final word = tester.terminalState.getCellAt(4, 0)!.style;
+        expect(word.color, appThemeDefault.textMuted);
+        expect(word.fontWeight, FontWeight.bold);
       });
     });
   });
@@ -68,7 +67,7 @@ void main() {
   });
 
   group('KeyHintButton', () {
-    const hint = KeyHint('Esc', '‹');
+    const hint = KeyHint('Esc', '‹', icon: true);
 
     test('is as wide as its key, a space and its glyph, chip padding too', () {
       expect(KeyHintButton.widthOf(hint), 5);
@@ -76,7 +75,7 @@ void main() {
       expect(KeyHintButton.widthOf(hint, chip: true), 5 + 2 * pillPadding);
     });
 
-    test('draws the key bold and muted, then the glyph, and taps', () async {
+    test('draws the key faint, then the glyph, and taps', () async {
       var taps = 0;
       await testNocterm('key hint button', size: referenceXs, (tester) async {
         await tester.pumpComponent(
@@ -85,15 +84,28 @@ void main() {
 
         expect(screenText(tester), startsWith('Esc ‹'));
         final key = tester.terminalState.getCellAt(0, 0)!.style;
-        expect(key.color, appThemeDefault.textMuted);
-        expect(key.fontWeight, FontWeight.bold);
-        expect(
-          tester.terminalState.getCellAt(4, 0)!.style.color,
-          appThemeDefault.textMuted,
-        );
+        expect(key.color, appThemeDefault.textFaint);
+        expect(key.fontWeight, isNot(FontWeight.bold));
+        final glyph = tester.terminalState.getCellAt(4, 0)!.style;
+        expect(glyph.color, appThemeDefault.textMuted);
+        expect(glyph.fontWeight, isNot(FontWeight.bold));
 
         await tester.tap(4, 0);
         expect(taps, 1);
+      });
+    });
+
+    test('draws a word bold', () async {
+      await testNocterm('key hint word', size: referenceXs, (tester) async {
+        await tester.pumpComponent(
+          chromed(
+            KeyHintButton(hint: const KeyHint('Esc', 'Stop'), onTap: () {}),
+          ),
+        );
+
+        final word = tester.terminalState.getCellAt(4, 0)!.style;
+        expect(word.color, appThemeDefault.textMuted);
+        expect(word.fontWeight, FontWeight.bold);
       });
     });
 

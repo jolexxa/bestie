@@ -144,7 +144,7 @@ class TopBar extends StatelessComponent {
   static const String brand = '♥ bestie';
   static const String gear = '⚙';
   static const String tabKey = 'Tab';
-  static const KeyHint configHint = KeyHint('Ctrl+O', gear);
+  static const KeyHint configHint = KeyHint('Ctrl+O', gear, icon: true);
   static const String toggleKey = 'Ctrl+D';
   static const String newTab = '+';
   static const String panesOpen = '─►';
@@ -389,7 +389,11 @@ class TopBar extends StatelessComponent {
     required bool keyed,
     required VoidCallback onTap,
   }) => KeyHintButton(
-    hint: KeyHint(toggleKey, collapsed ? panesClosed : panesOpen),
+    hint: KeyHint(
+      toggleKey,
+      collapsed ? panesClosed : panesOpen,
+      icon: true,
+    ),
     onTap: onTap,
     keyed: keyed,
   );

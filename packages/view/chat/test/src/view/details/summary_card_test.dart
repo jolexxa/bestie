@@ -181,8 +181,8 @@ void main() {
           chipEnd,
         );
         final key = _styleAt(tester, 2, SummaryCard.debugHint.key);
-        expect(key.color, appThemeDefault.textMuted);
-        expect(key.fontWeight, FontWeight.bold);
+        expect(key.color, appThemeDefault.textFaint);
+        expect(key.fontWeight, isNot(FontWeight.bold));
       });
     });
 

@@ -18,6 +18,7 @@ import 'package:bestie_chat_view/src/state/chat_output.dart'
         MessageAccepted,
         SelectionRepeated,
         StateUpdated,
+        TimelinePageScrolled,
         TurnErrorLog;
 import 'package:bestie_chat_view/src/state/composer_mode.dart';
 import 'package:bestie_chat_view/src/state/inspector/inspector_logic.dart';
@@ -267,6 +268,8 @@ class _ChatPageState extends State<ChatPage> {
       case CursorMoved(:final position):
         _syncPinnedTabs();
         _onCursorMoved(position);
+      case TimelinePageScrolled(:final up):
+        _scrollController.pageBy(_pageFraction, up: up);
       case StateUpdated() || TurnErrorLog():
         break;
     }
@@ -365,34 +368,31 @@ class _ChatPageState extends State<ChatPage> {
   /// on screen; otherwise scrolls a quarter viewport, which is how a message
   /// taller than the viewport gets read. A cursor that drifted off screen
   /// first snaps back onto the visible edge.
-  void _page(ChatState state, {required bool up}) {
-    final move = _scrollController.pageMove(
-      selected: state.effectiveSelectedIndex,
-      count: state.timelineItems.length,
-      up: up,
-    );
-    switch (move) {
-      case SnapToEdge(:final index):
-        _chatCubit.selectVisibleItem(index);
-      case StepTo(:final index):
-        _chatCubit.revealTimelineItem(index);
-      case ScrollPage() || NoMove():
-        _scrollController.pageBy(_pageFraction, up: up);
-    }
-  }
+  void _page(ChatState state, {required bool up}) => _chatCubit.pageTimeline(
+    up: up,
+    landing: _scrollController
+        .pageMove(
+          selected: state.effectiveSelectedIndex,
+          count: state.timelineItems.length,
+          up: up,
+        )
+        .landing,
+  );
 
   void _pageItem({required bool up}) {
     final rows = _detailsController.viewportDimension * _pageFraction;
     _detailsController.scrollBy(up ? -rows : rows);
   }
 
-  /// Selects the item before or after the selection, scrolling the chat to
-  /// it so it is in place once the inspector steps aside.
-  void _step(ChatState state, {required bool up}) {
-    final neighbor = state.effectiveSelectedIndex + (up ? -1 : 1);
-    if (neighbor < 0 || neighbor >= state.timelineItems.length) return;
-    _chatCubit.revealTimelineItem(neighbor);
-  }
+  /// Offers the item before or after the selection, so it is in place once
+  /// the inspector steps aside.
+  void _step(ChatState state, {required bool up}) => _chatCubit.pageTimeline(
+    up: up,
+    landing: (state.effectiveSelectedIndex + (up ? -1 : 1)).clamp(
+      0,
+      state.timelineItems.length - 1,
+    ),
+  );
 
   void _insertNewline() {
     final text = _textController.text;

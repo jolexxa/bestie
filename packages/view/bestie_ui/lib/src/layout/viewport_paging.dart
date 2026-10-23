@@ -5,6 +5,10 @@ import 'package:intentions/intentions.dart';
 @model
 sealed class PageMove {
   const PageMove();
+
+  /// The row the selection lands on, or null when the viewport scrolls
+  /// instead.
+  int? get landing => null;
 }
 
 /// The selection had drifted off screen: it snaps back onto the visible
@@ -14,6 +18,9 @@ final class SnapToEdge extends PageMove {
   const SnapToEdge(this.index);
 
   final int index;
+
+  @override
+  int get landing => index;
 }
 
 /// The neighbor at [index] starts on screen, so the selection steps onto it.
@@ -22,6 +29,9 @@ final class StepTo extends PageMove {
   const StepTo(this.index);
 
   final int index;
+
+  @override
+  int get landing => index;
 }
 
 /// The neighbor is off screen or does not exist: the viewport scrolls, which

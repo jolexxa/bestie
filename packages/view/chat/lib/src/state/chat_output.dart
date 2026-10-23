@@ -25,6 +25,15 @@ final class CursorMoved extends ChatOutput {
   final SelectionPosition position;
 }
 
+/// The chat scrolls a page [up] or down: the page key found nothing on
+/// screen to land on.
+@model
+final class TimelinePageScrolled extends ChatOutput {
+  const TimelinePageScrolled({required this.up});
+
+  final bool up;
+}
+
 /// The user clicked a timeline item to read it.
 @model
 final class ItemClicked extends ChatOutput {

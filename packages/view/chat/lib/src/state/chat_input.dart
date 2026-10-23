@@ -103,14 +103,15 @@ final class RevealTimelineItem extends ChatInput {
   final int itemIndex;
 }
 
-/// The viewport drifted away from the cursor (mouse scrolling, say) and the
-/// view reports the item at its edge; the cursor snaps onto it without
-/// scrolling or pulling the details pane forward.
+/// PgUp ([up]) or PgDn through the timeline. [landing] is the row the
+/// view offers the cursor, or null when there is nothing on screen to land
+/// on and the page should scroll instead.
 @model
-final class SelectVisibleItem extends ChatInput {
-  const SelectVisibleItem(this.itemIndex);
+final class PageTimeline extends ChatInput {
+  const PageTimeline({required this.up, this.landing});
 
-  final int itemIndex;
+  final bool up;
+  final int? landing;
 }
 
 /// Step the inspector's cursor [delta] cards along its thread.

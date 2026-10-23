@@ -511,6 +511,17 @@ void main() {
         expect(ctx.outputs, isEmpty);
       });
 
+      test('a page key hops between messages, whatever the view offers', () {
+        state.handleInput(const PageTimeline(up: true, landing: 1));
+
+        expect(selectionLogic.value.position.itemIndex, 0);
+
+        state.handleInput(const PageTimeline(up: false));
+
+        expect(selectionLogic.value.position.itemIndex, 2);
+        expect(ctx.outputs.whereType<TimelinePageScrolled>(), isEmpty);
+      });
+
       test('ConfirmRewind cuts back to the message under the cursor', () {
         final t = state.handleInput(const ConfirmRewind());
 
@@ -1610,7 +1621,7 @@ void main() {
       );
 
       test('a page snap shows the row it lands on', () {
-        state.handleInput(const SelectVisibleItem(0));
+        state.handleInput(const PageTimeline(up: true, landing: 0));
 
         expect(inspectorLogic.value.subjectItem?.id, 'm1');
       });
@@ -1691,16 +1702,25 @@ void main() {
       expect(ctx.outputs.whereType<CursorMoved>(), isNotEmpty);
     });
 
-    test('SelectVisibleItem follows the viewport quietly', () {
-      state.handleInput(const SelectVisibleItem(0));
+    test('PageTimeline lands where the view offers and shows it', () {
+      state.handleInput(const PageTimeline(up: true, landing: 0));
 
       expect(
         selectionLogic.value.position,
         equals(const SelectionPosition(itemIndex: 0, subIndex: 0)),
       );
-      expect(ctx.outputs.whereType<StateUpdated>(), isNotEmpty);
-      expect(ctx.outputs.whereType<CursorMoved>(), isEmpty);
+      expect(ctx.outputs.whereType<CursorMoved>(), isNotEmpty);
       expect(ctx.outputs.whereType<ItemClicked>(), isEmpty);
+    });
+
+    test('PageTimeline scrolls a page when the view offers no row', () {
+      state.handleInput(const PageTimeline(up: true));
+
+      expect(
+        ctx.outputs.whereType<TimelinePageScrolled>().single.up,
+        isTrue,
+      );
+      expect(ctx.outputs.whereType<CursorMoved>(), isEmpty);
     });
 
     test('Clear asks the use case and waits for the replacement', () {

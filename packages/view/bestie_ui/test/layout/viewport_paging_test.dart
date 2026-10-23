@@ -13,6 +13,15 @@ Component _list(ScrollController controller, {int count = 40, int tall = 0}) =>
     );
 
 void main() {
+  group('PageMove.landing', () {
+    test('is the row a step or a snap lands on, and nothing to scroll', () {
+      expect(const StepTo(4).landing, 4);
+      expect(const SnapToEdge(7).landing, 7);
+      expect(const ScrollPage().landing, isNull);
+      expect(const NoMove().landing, isNull);
+    });
+  });
+
   group('pageMove', () {
     test('steps onto a neighbor that starts on screen', () {
       return testNocterm('step', size: const Size(20, 8), (tester) async {

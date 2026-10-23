@@ -70,13 +70,8 @@ class TimelineRow extends StatelessComponent {
       label: label?.label,
       labelColor: (label ?? TimelineRole.user).ink(theme),
       labelWidth: SpanRoleLabel.width,
-      lineFill: selected
+      gutterFill: selected
           ? theme.surfaceSelected
-          : hovered
-          ? theme.surfaceHover
-          : null,
-      blockFill: selected
-          ? theme.surfaceSunken
           : hovered
           ? theme.surfaceHover
           : null,
@@ -146,8 +141,7 @@ class _RowFurniture extends SingleChildRenderObjectComponent {
     required this.label,
     required this.labelColor,
     required this.labelWidth,
-    required this.lineFill,
-    required this.blockFill,
+    required this.gutterFill,
     required this.bar,
     required this.chip,
     required this.labelRowOwn,
@@ -161,9 +155,9 @@ class _RowFurniture extends SingleChildRenderObjectComponent {
   final Color labelColor;
   final int labelWidth;
 
-  /// The fill behind one row of content, and behind more than one.
-  final Color? lineFill;
-  final Color? blockFill;
+  /// The fill of the margin left of the bar, so the content keeps its
+  /// ground.
+  final Color? gutterFill;
   final Color? bar;
   final TextStyle? chip;
 
@@ -184,8 +178,7 @@ class _RowFurniture extends SingleChildRenderObjectComponent {
     label: label,
     labelColor: labelColor,
     labelWidth: labelWidth,
-    lineFill: lineFill,
-    blockFill: blockFill,
+    gutterFill: gutterFill,
     bar: bar,
     chip: chip,
     labelRowOwn: labelRowOwn,
@@ -202,8 +195,7 @@ class _RowFurniture extends SingleChildRenderObjectComponent {
     label: label,
     labelColor: labelColor,
     labelWidth: labelWidth,
-    lineFill: lineFill,
-    blockFill: blockFill,
+    gutterFill: gutterFill,
     bar: bar,
     chip: chip,
     labelRowOwn: labelRowOwn,
@@ -219,8 +211,7 @@ class _RenderRow extends RenderObject
     required String? label,
     required Color labelColor,
     required int labelWidth,
-    required Color? lineFill,
-    required Color? blockFill,
+    required Color? gutterFill,
     required Color? bar,
     required TextStyle? chip,
     required bool labelRowOwn,
@@ -230,8 +221,7 @@ class _RenderRow extends RenderObject
        _label = label,
        _labelColor = labelColor,
        _labelWidth = labelWidth,
-       _lineFill = lineFill,
-       _blockFill = blockFill,
+       _gutterFill = gutterFill,
        _bar = bar,
        _chip = chip,
        _labelRowOwn = labelRowOwn,
@@ -242,8 +232,7 @@ class _RenderRow extends RenderObject
   String? _label;
   Color _labelColor;
   int _labelWidth;
-  Color? _lineFill;
-  Color? _blockFill;
+  Color? _gutterFill;
   Color? _bar;
   TextStyle? _chip;
   bool _labelRowOwn;
@@ -256,8 +245,7 @@ class _RenderRow extends RenderObject
     required String? label,
     required Color labelColor,
     required int labelWidth,
-    required Color? lineFill,
-    required Color? blockFill,
+    required Color? gutterFill,
     required Color? bar,
     required TextStyle? chip,
     required bool labelRowOwn,
@@ -272,8 +260,7 @@ class _RenderRow extends RenderObject
         rimmed != _rimmed;
     final recolored =
         labelColor != _labelColor ||
-        lineFill != _lineFill ||
-        blockFill != _blockFill ||
+        gutterFill != _gutterFill ||
         bar != _bar ||
         chip != _chip ||
         frame != _frame;
@@ -281,8 +268,7 @@ class _RenderRow extends RenderObject
     _label = label;
     _labelColor = labelColor;
     _labelWidth = labelWidth;
-    _lineFill = lineFill;
-    _blockFill = blockFill;
+    _gutterFill = gutterFill;
     _bar = bar;
     _chip = chip;
     _labelRowOwn = labelRowOwn;
@@ -296,10 +282,6 @@ class _RenderRow extends RenderObject
   }
 
   int get _rimRows => _rimmed ? 1 : 0;
-
-  /// Rows the content itself takes, inside the rim and under a label row.
-  int get _contentRows =>
-      size.height.toInt() - 2 * _rimRows - (_labelRowOwn ? 1 : 0);
 
   Offset get _childOffset => Offset(
     _column.contentLeft.toDouble(),
@@ -354,10 +336,14 @@ class _RenderRow extends RenderObject
     final left = offset.dx + _column.barColumn;
     final span = (_column.contentRight - _column.barColumn).toDouble();
 
-    final fill = _contentRows == 1 ? _lineFill : _blockFill;
-    if (fill != null) {
+    if (_gutterFill case final fill?) {
       canvas.fillRect(
-        Rect.fromLTWH(offset.dx, offset.dy, size.width, size.height),
+        Rect.fromLTWH(
+          offset.dx,
+          offset.dy,
+          _column.barColumn.toDouble(),
+          size.height,
+        ),
         ' ',
         style: TextStyle(backgroundColor: fill),
       );

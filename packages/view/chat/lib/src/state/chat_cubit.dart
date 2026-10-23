@@ -49,7 +49,9 @@ class ChatCubit extends LogicBloc<ChatState> {
 
   void revealTimelineItem(int index) => input(RevealTimelineItem(index));
 
-  void selectVisibleItem(int index) => input(SelectVisibleItem(index));
+  /// PgUp ([up]) or PgDn, landing on [landing] when the view offers a row.
+  void pageTimeline({required bool up, int? landing}) =>
+      input(PageTimeline(up: up, landing: landing));
 
   /// Steps the inspector's cursor [delta] cards along its thread.
   void inspectorMove(int delta) => input(MoveInspectorCursor(delta));

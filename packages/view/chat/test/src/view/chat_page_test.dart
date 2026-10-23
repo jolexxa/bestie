@@ -1560,7 +1560,7 @@ void main() {
                 .getCellAt(contentLeft, row)
                 ?.style
                 .backgroundColor,
-            appThemeDefault.surfaceSunken,
+            appThemeDefault.surfaceBase,
           );
         }
         await tester.pumpComponent(const SizedBox());
@@ -1629,11 +1629,14 @@ void main() {
         await tester.pump();
         final underLabel = page.cubit.state.effectiveSelectedIndex;
         expect(underLabel, greaterThan(1));
-        final fill = tester.terminalState.getCellAt(30, 2)?.style;
         expect(
           tester.terminalState.getCellAt(0, 2)?.style.backgroundColor,
-          fill?.backgroundColor,
+          appThemeDefault.surfaceSelected,
           reason: 'the row selected under the label still fills the margin',
+        );
+        expect(
+          tester.terminalState.getCellAt(30, 2)?.style.backgroundColor,
+          appThemeDefault.surfaceBase,
         );
         expect(tester.terminalState.getCellAt(4, 2)?.char, 'B');
 
@@ -1737,6 +1740,60 @@ void main() {
           startsWith('${' ' * (contentLeft - 2)}┃ second question'),
         );
         expect(rows[picked + 1], startsWith('${' ' * (contentLeft - 2)}┗━'));
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+    test('a rewind pick taller than the chat shows from its start', () async {
+      await page.dispose();
+      final long = [for (var line = 1; line <= 60; line++) 'line $line'];
+      page = _Page(
+        timeline: [
+          _message('m-1', Role.user, long.join('\n')),
+          _message('m-2', Role.assistant, 'Hello!'),
+          _message('m-3', Role.user, long.join('\n'), turn: 2),
+          _message('m-4', Role.assistant, 'Again!', turn: 2),
+        ],
+        canRewind: true,
+      );
+      await testNocterm('rewind long', size: _single, (tester) async {
+        await tester.pumpComponent(page.mounted(split: false));
+        await _settle();
+        page.cubit.enterRewind();
+        await _settle();
+        await tester.pump();
+        await tester.pump();
+        expect(screenText(tester), contains('line 1 '));
+
+        await _key(tester, LogicalKey.pageUp);
+        await tester.pump();
+        expect(page.cubit.state.effectiveSelectedIndex, 0);
+        expect(screenText(tester), contains('line 1 '));
+
+        await _key(tester, LogicalKey.pageDown);
+        await tester.pump();
+        expect(page.cubit.state.effectiveSelectedIndex, 2);
+        expect(screenText(tester), contains('line 1 '));
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('the page keys hop between rewind picks like the arrows', () async {
+      await page.dispose();
+      page = _Page(timeline: _twoExchanges, canRewind: true);
+      await testNocterm('rewind paging', size: _single, (tester) async {
+        await tester.pumpComponent(page.mounted(split: false));
+        await _settle();
+        page.cubit.enterRewind();
+        await _settle();
+        await tester.pump();
+        final second = _twoExchanges.indexWhere((item) => item.id == 'm-3');
+        final first = _twoExchanges.indexWhere((item) => item.id == 'm-1');
+        expect(page.cubit.state.effectiveSelectedIndex, second);
+
+        await _key(tester, LogicalKey.pageUp);
+        expect(page.cubit.state.effectiveSelectedIndex, first);
+        await _key(tester, LogicalKey.pageDown);
+        expect(page.cubit.state.effectiveSelectedIndex, second);
         await tester.pumpComponent(const SizedBox());
       });
     });

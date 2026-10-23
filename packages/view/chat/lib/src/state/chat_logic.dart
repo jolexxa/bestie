@@ -36,7 +36,7 @@ sealed class ChatState extends StateLogic<ChatState> {
   ChatState() {
     on<SelectTimelineItem>(_onSelectTimelineItem);
     on<RevealTimelineItem>(_onRevealTimelineItem);
-    on<SelectVisibleItem>(_onSelectVisibleItem);
+    on<PageTimeline>(_onPageTimeline);
     on<SelectionPositionChanged>(_onSelectionPositionChanged);
     on<MoveInspectorCursor>((input) => _drive(MoveCursor(input.delta)));
     on<PlaceInspectorCursor>((input) => _drive(PlaceCursor(input.card)));
@@ -280,16 +280,25 @@ sealed class ChatState extends StateLogic<ChatState> {
     return toSelf();
   }
 
-  Transition _onRevealTimelineItem(RevealTimelineItem input) {
-    _select(input.itemIndex);
+  Transition _onRevealTimelineItem(RevealTimelineItem input) =>
+      _reveal(input.itemIndex);
+
+  /// Lands the cursor where the view offers, or scrolls a page when it
+  /// offers nothing.
+  Transition _onPageTimeline(PageTimeline input) => switch (input.landing) {
+    final landing? => _reveal(landing),
+    null => _scrollPage(up: input.up),
+  };
+
+  Transition _reveal(int itemIndex) {
+    _select(itemIndex);
     output(CursorMoved(_selection.value.position));
     output(const StateUpdated());
     return toSelf();
   }
 
-  Transition _onSelectVisibleItem(SelectVisibleItem input) {
-    _select(input.itemIndex);
-    output(const StateUpdated());
+  Transition _scrollPage({required bool up}) {
+    output(TimelinePageScrolled(up: up));
     return toSelf();
   }
 
@@ -607,6 +616,12 @@ final class RewindingState extends InitializedChatState
   @override
   Transition _onSelectTimelineItem(SelectTimelineItem input) =>
       _confirm(input.itemIndex);
+
+  /// A page key hops between the messages a rewind can cut back to, as the
+  /// arrows do.
+  @override
+  Transition _onPageTimeline(PageTimeline input) =>
+      _step(toward: input.up ? -1 : 1);
 
   /// Hop to the nearest user message above (`-1`) or below (`1`) the cursor.
   Transition _step({required int toward}) {

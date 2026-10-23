@@ -10,7 +10,7 @@ class BackLink extends StatelessComponent {
 
   final VoidCallback onTap;
 
-  static const KeyHint hint = KeyHint('Esc', '‹');
+  static const KeyHint hint = KeyHint('Esc', '‹', icon: true);
 
   @override
   Component build(BuildContext context) =>

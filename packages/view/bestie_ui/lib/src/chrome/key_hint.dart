@@ -12,17 +12,20 @@ part 'key_hint.mapper.dart';
 @model
 @MappableClass()
 final class KeyHint with KeyHintMappable {
-  const KeyHint(this.key, this.label);
+  const KeyHint(this.key, this.label, {this.icon = false});
 
   final String key;
   final String label;
+
+  /// Whether [label] is a glyph rather than a word.
+  final bool icon;
 
   /// Cells the hint takes: the key, a space and the label.
   int get width => UnicodeWidth.stringWidth('$key $label');
 }
 
-/// A hint's [key] alone, bold in the muted text, or the disabled text when
-/// it does nothing right now.
+/// A hint's [key] alone, in the faint text, or the disabled text when it
+/// does nothing right now.
 TextSpan keyHintKeySpan(
   String key,
   AppThemeData theme, {
@@ -31,13 +34,19 @@ TextSpan keyHintKeySpan(
 }) => TextSpan(
   text: key,
   style: TextStyle(
-    color: enabled ? theme.textMuted : theme.textDisabled,
+    color: enabled ? theme.textFaint : theme.textDisabled,
     backgroundColor: background,
-    fontWeight: FontWeight.bold,
   ),
 );
 
-/// [hints] as spans: each key bold in the muted text, its word fainter,
+/// The style of a hint's word: bold in the muted text, or the disabled
+/// text when it does nothing right now.
+TextStyle _labelStyle(AppThemeData theme, {bool enabled = true}) => TextStyle(
+  color: enabled ? theme.textMuted : theme.textDisabled,
+  fontWeight: FontWeight.bold,
+);
+
+/// [hints] as spans: each key faint, its word bold in the muted text,
 /// [readingGap] cells between one hint and the next. Disabled, both read
 /// in the disabled text.
 TextSpan keyHintSpans(
@@ -51,9 +60,7 @@ TextSpan keyHintSpans(
       keyHintKeySpan(hints[index].key, theme, enabled: enabled),
       TextSpan(
         text: ' ${hints[index].label}',
-        style: TextStyle(
-          color: enabled ? theme.textFaint : theme.textDisabled,
-        ),
+        style: _labelStyle(theme, enabled: enabled),
       ),
     ],
   ],
@@ -137,6 +144,7 @@ class KeyHintButton extends StatelessComponent {
                 style: TextStyle(
                   color: hovered ? theme.accent.text : ink ?? theme.textMuted,
                   backgroundColor: glyphGround,
+                  fontWeight: hint.icon ? null : FontWeight.bold,
                 ),
               ),
             ],

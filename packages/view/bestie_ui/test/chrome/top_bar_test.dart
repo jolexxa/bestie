@@ -222,8 +222,8 @@ void main() {
         expect(text, contains('${TopBar.configHint.key} ${TopBar.gear}'));
         expect(text, contains('${TopBar.toggleKey} ${TopBar.panesOpen}'));
         final key = tester.terminalState.getCellAt(configKey, 0)!.style;
-        expect(key.color, appThemeDefault.textMuted);
-        expect(key.fontWeight, FontWeight.bold);
+        expect(key.color, appThemeDefault.textFaint);
+        expect(key.fontWeight, isNot(FontWeight.bold));
 
         await tester.tap(configKey, 0);
         expect(calls.configs, 1);

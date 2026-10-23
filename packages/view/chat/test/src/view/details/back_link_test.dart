@@ -33,8 +33,8 @@ void main() {
           '${BackLink.hint.key} ${' ' * pillPadding}${BackLink.hint.label}',
         );
         final key = tester.terminalState.getCellAt(0, 0)!.style;
-        expect(key.color, appThemeDefault.textMuted);
-        expect(key.fontWeight, FontWeight.bold);
+        expect(key.color, appThemeDefault.textFaint);
+        expect(key.fontWeight, isNot(FontWeight.bold));
         expect(
           _glyphCell(tester).style.backgroundColor,
           appThemeDefault.surfaceChip,

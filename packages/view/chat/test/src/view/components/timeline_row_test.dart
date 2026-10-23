@@ -111,6 +111,8 @@ void main() {
                   role: TimelineRole.user,
                   running: false,
                   highlight: RowHighlight.selected,
+                  rimmed: true,
+                  frame: appThemeDefault.danger.text,
                   body: _block,
                 ),
               ],
@@ -118,11 +120,8 @@ void main() {
           ),
         );
 
-        expect(rows(tester)[0], '       YOU  ┃ one');
-        expect(
-          cell(tester, 69, 1)?.style.backgroundColor,
-          appThemeDefault.surfaceSunken,
-        );
+        expect(rows(tester)[1], contains('┃ one'));
+        expect(cell(tester, _hanging.contentRight, 1)?.char, '┃');
       });
     });
 
@@ -162,7 +161,7 @@ void main() {
         expect(cell(tester, 2, 0)?.char, ' ');
         expect(
           cell(tester, 2, 0)?.style.backgroundColor,
-          appThemeDefault.surfaceSunken,
+          appThemeDefault.surfaceSelected,
         );
         expect(
           cell(tester, 3, 0)?.style.backgroundColor,
@@ -172,7 +171,8 @@ void main() {
     });
 
     test(
-      'selected block: sunken fill across the row, focus bar, and a chip',
+      'selected block: the gutter fills, the content keeps its ground, focus '
+      'bar, and a chip',
       () async {
         await testNocterm('selected block', size: _size, (tester) async {
           await tester.pumpComponent(
@@ -193,7 +193,7 @@ void main() {
           );
           expect(
             cell(tester, 11, 0)?.style.backgroundColor,
-            appThemeDefault.surfaceSunken,
+            appThemeDefault.surfaceSelected,
           );
 
           for (final y in [0, 1, 2]) {
@@ -202,17 +202,22 @@ void main() {
             expect(bar?.style.color, appThemeDefault.borderFocus);
           }
 
-          for (final x in [0, 11, 13, 14, 40, 69, 70, 79]) {
-            expect(
-              cell(tester, x, 1)?.style.backgroundColor,
-              appThemeDefault.surfaceSunken,
-              reason: 'column $x',
-            );
+          for (final y in [0, 1, 2]) {
+            for (final x in [0, 11]) {
+              expect(
+                cell(tester, x, y)?.style.backgroundColor,
+                appThemeDefault.surfaceSelected,
+                reason: 'gutter $x, row $y',
+              );
+            }
+            for (final x in [12, 13, 14, 40, 69, 70, 79]) {
+              expect(
+                cell(tester, x, y)?.style.backgroundColor,
+                isNull,
+                reason: 'column $x, row $y',
+              );
+            }
           }
-          expect(
-            cell(tester, 14, 0)?.style.backgroundColor,
-            appThemeDefault.surfaceSunken,
-          );
         });
       },
     );
@@ -241,7 +246,7 @@ void main() {
           expect(cell(tester, 12, 0)?.char, TimelineRow.barGlyph);
           expect(
             cell(tester, 5, 0)?.style.backgroundColor,
-            appThemeDefault.surfaceSunken,
+            appThemeDefault.surfaceSelected,
           );
         });
       },
@@ -269,19 +274,16 @@ void main() {
           expect(rows(tester)[2], '            ┃ one');
           expect(rows(tester)[4], '            ┃ three');
           expect(
-            cell(tester, 14, 1)?.style.backgroundColor,
-            appThemeDefault.surfaceSunken,
+            cell(tester, 11, 4)?.style.backgroundColor,
+            appThemeDefault.surfaceSelected,
           );
-          expect(
-            cell(tester, 14, 4)?.style.backgroundColor,
-            appThemeDefault.surfaceSunken,
-          );
+          expect(cell(tester, 14, 4)?.style.backgroundColor, isNull);
           expect(rows(tester)[5], 'below');
         });
       },
     );
 
-    test('a selected one-row body takes the selected fill', () async {
+    test('a selected one-row body fills the gutter as a block does', () async {
       await testNocterm('selected one-row body', size: _size, (tester) async {
         await tester.pumpComponent(
           _row(
@@ -293,14 +295,15 @@ void main() {
 
         expect(rows(tester)[0], '       YOU  ┃ hi there');
         expect(
-          cell(tester, 14, 0)?.style.backgroundColor,
+          cell(tester, 11, 0)?.style.backgroundColor,
           appThemeDefault.surfaceSelected,
         );
+        expect(cell(tester, 14, 0)?.style.backgroundColor, isNull);
         expect(rows(tester)[1], 'below');
       });
     });
 
-    test('a selected single row takes the selected fill', () async {
+    test('a selected lead fills the gutter alone', () async {
       await testNocterm('selected line', size: _size, (tester) async {
         await tester.pumpComponent(
           _row(
@@ -310,28 +313,26 @@ void main() {
         );
 
         expect(
-          cell(tester, 14, 0)?.style.backgroundColor,
+          cell(tester, 0, 0)?.style.backgroundColor,
           appThemeDefault.surfaceSelected,
         );
+        expect(cell(tester, 14, 0)?.style.backgroundColor, isNull);
         expect(cell(tester, 12, 0)?.char, TimelineRow.barGlyph);
         expect(rows(tester)[1], 'below');
       });
     });
 
-    test('hover paints the hover fill and the subtle bar', () async {
+    test('hover fills the gutter and draws the subtle bar', () async {
       await testNocterm('hovered', size: _size, (tester) async {
         await tester.pumpComponent(
           _row(role: TimelineRole.user, highlight: RowHighlight.hovered),
         );
 
         expect(
-          cell(tester, 14, 1)?.style.backgroundColor,
+          cell(tester, 11, 1)?.style.backgroundColor,
           appThemeDefault.surfaceHover,
         );
-        expect(
-          cell(tester, 12, 0)?.style.backgroundColor,
-          appThemeDefault.surfaceHover,
-        );
+        expect(cell(tester, 14, 1)?.style.backgroundColor, isNull);
         expect(cell(tester, 12, 0)?.char, TimelineRow.barGlyph);
         expect(cell(tester, 12, 1)?.char, TimelineRow.barGlyph);
         expect(cell(tester, 12, 1)?.style.color, appThemeDefault.borderSubtle);
@@ -375,7 +376,7 @@ void main() {
           );
           expect(
             cell(tester, 11, 0)?.style.backgroundColor,
-            appThemeDefault.surfaceSunken,
+            appThemeDefault.surfaceSelected,
           );
           expect(cell(tester, 13, 0)?.char, '━');
           expect(cell(tester, 13, 0)?.style.color, appThemeDefault.danger.text);
@@ -391,10 +392,7 @@ void main() {
             cell(tester, 9, 0)?.style.color,
             appThemeDefault.danger.onSolid,
           );
-          expect(
-            cell(tester, 14, 1)?.style.backgroundColor,
-            appThemeDefault.surfaceSunken,
-          );
+          expect(cell(tester, 14, 1)?.style.backgroundColor, isNull);
           expect(rows(tester)[1], contains('┃ one'));
         });
       },
@@ -516,10 +514,12 @@ void main() {
             ),
           );
 
-          expect(
-            cell(tester, 1, 0)?.style.backgroundColor,
-            appThemeDefault.surfaceSunken,
-          );
+          for (final y in [0, 1]) {
+            expect(
+              cell(tester, 1, y)?.style.backgroundColor,
+              appThemeDefault.surfaceSelected,
+            );
+          }
           expect(cell(tester, 2, 0)?.char, TimelineRow.barGlyph);
           expect(cell(tester, 2, 1)?.char, TimelineRow.barGlyph);
           expect(
@@ -535,14 +535,7 @@ void main() {
             appThemeDefault.accent.solid,
           );
           expect(rows(tester)[0], '  ┃  YOU');
-          expect(
-            cell(tester, 43, 1)?.style.backgroundColor,
-            appThemeDefault.surfaceSunken,
-          );
-          expect(
-            cell(tester, 83, 1)?.style.backgroundColor,
-            appThemeDefault.surfaceSunken,
-          );
+          expect(cell(tester, 43, 1)?.style.backgroundColor, isNull);
         });
       },
     );
