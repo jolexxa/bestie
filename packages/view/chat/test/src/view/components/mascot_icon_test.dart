@@ -3,7 +3,6 @@ import 'dart:math';
 import 'package:bestie_chat_view/src/view/components/mascot_icon.dart';
 import 'package:bestie_mascot_use_case/bestie_mascot_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
-import 'package:bestie_ui/legacy.dart';
 import 'package:bestie_ui/testing.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:test/test.dart';
@@ -91,7 +90,7 @@ void main() {
         // first art row, which sits under the icon's one-row top padding.
         final glyph = tester.terminalState.getCellAt(2, 1);
         expect(glyph?.char, ')');
-        expect(glyph?.style.color, appThemeDefault.primary);
+        expect(glyph?.style.color, appThemeDefault.accent.text);
         expect(glyph?.style.backgroundColor, backdrop);
         final gap = tester.terminalState.getCellAt(0, 1);
         expect(gap?.style.backgroundColor, backdrop);

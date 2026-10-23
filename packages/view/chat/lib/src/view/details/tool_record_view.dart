@@ -4,7 +4,6 @@ import 'package:bestie_chat_view/src/view/details/state/tool_record_cubit.dart';
 import 'package:bestie_chat_view/src/view/details/state/tool_record_state.dart';
 import 'package:bestie_tools_use_case/bestie_tools_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
-import 'package:bestie_ui/legacy.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
@@ -55,11 +54,11 @@ class _ToolRecordViewState extends State<ToolRecordView> {
         builder: (context, state) => switch (state) {
           ToolRecordEmpty() => Text(
             'no record on disk',
-            style: TextStyle(color: AppTheme.of(context).muted),
+            style: TextStyle(color: AppTheme.of(context).textMuted),
           ),
           ToolRecordPending(:final bytes) => Text(
             'reading ${bytes.asByteSize} from disk',
-            style: TextStyle(color: AppTheme.of(context).muted),
+            style: TextStyle(color: AppTheme.of(context).textMuted),
           ),
           ToolRecordAttached(:final text) => component.render(text),
         },

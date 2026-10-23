@@ -5,7 +5,6 @@ import 'dart:async';
 
 import 'package:bestie_mascot_use_case/bestie_mascot_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
-import 'package:bestie_ui/legacy.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
@@ -367,7 +366,7 @@ class _AsciiFrame extends StatelessComponent {
 
   @override
   Component build(BuildContext context) {
-    final glyph = TextStyle(color: AppTheme.of(context).primary);
+    final glyph = TextStyle(color: AppTheme.of(context).accent.text);
     return Padding(
       padding: padding,
       child: Column(

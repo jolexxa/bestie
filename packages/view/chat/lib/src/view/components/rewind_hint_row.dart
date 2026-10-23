@@ -1,5 +1,4 @@
 import 'package:bestie_ui/bestie_ui.dart';
-import 'package:bestie_ui/legacy.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
@@ -21,10 +20,13 @@ class RewindHintRow extends StatelessComponent {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('⟲ ', style: TextStyle(color: theme.error)),
+        Text('⟲ ', style: TextStyle(color: theme.danger.text)),
         Text(
           'Rewind',
-          style: TextStyle(color: theme.error, fontWeight: FontWeight.bold),
+          style: TextStyle(
+            color: theme.danger.text,
+            fontWeight: FontWeight.bold,
+          ),
         ),
         const SizedBox(width: 2),
         Expanded(child: const KeyHintLine(hints)),

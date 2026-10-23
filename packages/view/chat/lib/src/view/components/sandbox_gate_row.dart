@@ -1,5 +1,4 @@
 import 'package:bestie_ui/bestie_ui.dart';
-import 'package:bestie_ui/legacy.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
@@ -16,7 +15,7 @@ class SandboxGateRow extends StatelessComponent {
   Component build(BuildContext context) {
     final theme = AppTheme.of(context);
     final failed = readiness is SandboxInitializationFailed;
-    final accent = failed ? theme.error : theme.accent.border;
+    final accent = failed ? theme.danger.text : theme.accent.border;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -30,7 +29,7 @@ class SandboxGateRow extends StatelessComponent {
           child: Text(
             readiness.gateHint,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: theme.muted),
+            style: TextStyle(color: theme.textMuted),
           ),
         ),
       ],

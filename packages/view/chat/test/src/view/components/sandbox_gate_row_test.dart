@@ -1,6 +1,5 @@
 import 'package:bestie_chat_view/src/view/components/sandbox_gate_row.dart';
 import 'package:bestie_ui/bestie_ui.dart';
-import 'package:bestie_ui/legacy.dart';
 import 'package:bestie_ui/testing.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
@@ -26,7 +25,7 @@ Future<void> _expectGate(
   expect(title.color, accent);
   expect(title.fontWeight, FontWeight.bold);
   final hintCell = tester.terminalState.getCellAt(11, 0)!.style;
-  expect(hintCell.color, appThemeDefault.muted);
+  expect(hintCell.color, appThemeDefault.textMuted);
 });
 
 void main() {
@@ -64,7 +63,7 @@ void main() {
       () => _expectGate(
         const SandboxInitializationFailed('no admin'),
         'Sandbox initialization failed: no admin. Press Enter to try again.',
-        accent: appThemeDefault.error,
+        accent: appThemeDefault.danger.text,
       ),
     );
 
