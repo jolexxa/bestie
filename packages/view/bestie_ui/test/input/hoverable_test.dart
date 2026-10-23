@@ -33,5 +33,39 @@ void main() {
         expect(tester.terminalState, isNot(containsText('hovered')));
       });
     });
+
+    test('gives the click to the innermost Hoverable under it', () async {
+      final taps = <String>[];
+      await testNocterm('innermost click', size: const Size(20, 2), (
+        tester,
+      ) async {
+        await tester.pumpComponent(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Hoverable(
+                onTap: () => taps.add('row'),
+                builder: (context, {required hovered}) => Row(
+                  children: [
+                    const Text('row '),
+                    Hoverable(
+                      onTap: () => taps.add('button'),
+                      builder: (context, {required hovered}) =>
+                          const Text('button'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+
+        await tester.tap(5, 0);
+        expect(taps, ['button']);
+
+        await tester.tap(1, 0);
+        expect(taps, ['button', 'row']);
+      });
+    });
   });
 }

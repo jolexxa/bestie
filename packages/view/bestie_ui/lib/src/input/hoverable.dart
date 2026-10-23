@@ -17,6 +17,8 @@ class Hoverable extends StatefulComponent {
   builder;
 
   /// Called on a single click — the equivalent of moving selection here.
+  /// The innermost Hoverable under the pointer takes the click; the ones
+  /// around it let it go.
   final VoidCallback? onTap;
 
   /// Called on a double click — the equivalent of pressing Enter.
@@ -29,6 +31,9 @@ class Hoverable extends StatefulComponent {
 class _HoverableState extends State<Hoverable> {
   bool _hovered = false;
 
+  /// Whether a Hoverable inside this one took the click in flight.
+  bool _claimed = false;
+
   void _setHovered({required bool value}) {
     if (!mounted || _hovered == value) return;
     setState(() => _hovered = value);
@@ -38,6 +43,23 @@ class _HoverableState extends State<Hoverable> {
 
   void _exit(MouseEvent _) => _setHovered(value: false);
 
+  void _pressed(TapDownDetails _) => _claimed = false;
+
+  void _tapped() {
+    if (_claimed) {
+      _claimed = false;
+      return;
+    }
+    for (
+      var outer = context.findAncestorStateOfType<_HoverableState>();
+      outer != null;
+      outer = outer.context.findAncestorStateOfType<_HoverableState>()
+    ) {
+      outer._claimed = true;
+    }
+    component.onTap?.call();
+  }
+
   @override
   Component build(BuildContext context) {
     return MouseRegion(
@@ -45,8 +67,8 @@ class _HoverableState extends State<Hoverable> {
       onExit: _exit,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-
-        onTap: component.onTap,
+        onTapDown: component.onTap == null ? null : _pressed,
+        onTap: component.onTap == null ? null : _tapped,
         onDoubleTap: component.onActivate,
         child: component.builder(context, hovered: _hovered),
       ),
