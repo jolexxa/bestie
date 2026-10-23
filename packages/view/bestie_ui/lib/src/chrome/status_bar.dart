@@ -31,7 +31,7 @@ final class ModelReading extends StatusLeading with ModelReadingMappable {
   /// The effort level when the model offers more than one, else null.
   final String? effortLevel;
 
-  /// The key that steps the effort, named before it room allowing.
+  /// The key that steps the effort, shown before it when there is room.
   final String? effortKey;
 }
 
@@ -240,7 +240,7 @@ class StatusBar extends StatelessComponent {
     place(
       StatusPart.leading,
       StatusPart.focusGap,
-      _leadingSpans(theme, keyed: layout.shows(StatusPart.effortKey)),
+      _leadingSpans(theme, showsEffortKey: layout.shows(StatusPart.effortKey)),
     );
     place(
       StatusPart.palette,
@@ -288,7 +288,7 @@ class StatusBar extends StatelessComponent {
 
   TextSpan _leadingSpans(
     AppThemeData theme, {
-    required bool keyed,
+    required bool showsEffortKey,
   }) => switch (leading) {
     ModelReading(:final model, :final effortLevel, :final effortKey) =>
       TextSpan(
@@ -299,7 +299,7 @@ class StatusBar extends StatelessComponent {
           ),
           if (effortLevel != null) ...[
             TextSpan(text: ' ' * labelGap),
-            if (keyed && effortKey != null) ...[
+            if (effortKey case final effortKey? when showsEffortKey) ...[
               keyHintKeySpan(effortKey, theme),
               const TextSpan(text: ' '),
             ],

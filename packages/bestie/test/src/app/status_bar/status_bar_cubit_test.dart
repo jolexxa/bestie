@@ -111,6 +111,14 @@ CommandSessionPane _paneSession(int id, {PaneStatus? status}) =>
       ],
     );
 
+const _ask = WriteAccessRequest(
+  id: 'write-access-1',
+  path: '/home/cow/.pub-cache',
+  shownPath: '~/.pub-cache',
+  reason: 'dart pub get needs to fill the package cache',
+  agentId: 'primary',
+);
+
 void main() {
   group('StatusBarCubit', () {
     late _MockProviderUseCase providers;
@@ -121,6 +129,7 @@ void main() {
     late _MockCommandsUseCase commands;
     late BehaviorSubject<AppOverlay> overlays;
     late BehaviorSubject<KeyFocus> focuses;
+    late BehaviorSubject<WriteAccessRequest?> asks;
     late BehaviorSubject<ConfigAddressBase?> editing;
     late BehaviorSubject<CommandSession> sessions;
     late StreamController<ProviderStatus> statuses;
@@ -164,6 +173,8 @@ void main() {
         () => sandboxes.writeGrantsForgotten,
       ).thenAnswer((_) => forgotten.stream);
       when(() => sandboxes.readiness).thenAnswer((_) => readiness);
+      asks = BehaviorSubject.seeded(null);
+      when(() => sandboxes.pendingWriteAccess).thenAnswer((_) => asks);
       when(() => providers.statusStream).thenAnswer((_) => statuses.stream);
       when(() => providers.creditsStream).thenAnswer((_) => credits.stream);
       when(
@@ -194,6 +205,7 @@ void main() {
       await reasoning.close();
       await overlays.close();
       await focuses.close();
+      await asks.close();
       await editing.close();
       await sessions.close();
     });
@@ -471,6 +483,25 @@ void main() {
       focuses.add(KeyFocus.terminal);
       await _settle();
       expect(cubit.state.keyFocus, KeyFocus.terminal);
+      await cubit.close();
+    });
+
+    test('says where Tab moves the keys from, unless an ask for write '
+        'access or an overlay has Tab', () async {
+      final cubit = build();
+      expect(cubit.state.tabFocus, KeyFocus.chat);
+
+      asks.add(_ask);
+      await _settle();
+      expect(cubit.state.tabFocus, isNull);
+
+      asks.add(null);
+      await _settle();
+      expect(cubit.state.tabFocus, KeyFocus.chat);
+
+      overlays.add(AppOverlay.palette);
+      await _settle();
+      expect(cubit.state.tabFocus, isNull);
       await cubit.close();
     });
 

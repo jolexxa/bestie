@@ -79,6 +79,14 @@ final class KeyFocusChanged extends StatusBarInput {
   final KeyFocus focus;
 }
 
+/// An agent's ask for write access came up or was answered.
+@model
+final class WriteAccessAskChanged extends StatusBarInput {
+  const WriteAccessAskChanged({required this.asked});
+
+  final bool asked;
+}
+
 /// The config overlay started or stopped typing into [address].
 @model
 final class ConfigEditingChanged extends StatusBarInput {

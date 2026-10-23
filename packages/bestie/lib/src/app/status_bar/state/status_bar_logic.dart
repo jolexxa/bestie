@@ -85,6 +85,11 @@ final class StatusBarLogic extends LogicBlock<StatusBarState> {
         ),
       )
       ..add(
+        _sandboxes.pendingWriteAccess.listen(
+          (request) => input(WriteAccessAskChanged(asked: request != null)),
+        ),
+      )
+      ..add(
         _sandboxes.writeGrantsForgotten.listen(
           (forgotten) => input(WriteGrantsForgottenReported(forgotten)),
         ),
@@ -158,6 +163,13 @@ sealed class StatusBarState extends StateLogic<StatusBarState> {
   /// Where the chat screen's keys go.
   KeyFocus get keyFocus => data.keyFocus;
 
+  /// Where Tab moves the keys from, or null while an overlay or an ask for
+  /// write access has Tab.
+  KeyFocus? get tabFocus =>
+      data.overlay == AppOverlay.none && !data.writeAccessAsked
+      ? data.keyFocus
+      : null;
+
   /// Whether a config value is being typed.
   bool get configEditing => data.configEditing != null;
 
@@ -208,6 +220,12 @@ final class WatchingState extends StatusBarState {
     on<KeyFocusChanged>((input) {
       if (input.focus == data.keyFocus) return toSelf();
       data.keyFocus = input.focus;
+      output(const StatusBarStateUpdated());
+      return toSelf();
+    });
+    on<WriteAccessAskChanged>((input) {
+      if (input.asked == data.writeAccessAsked) return toSelf();
+      data.writeAccessAsked = input.asked;
       output(const StatusBarStateUpdated());
       return toSelf();
     });

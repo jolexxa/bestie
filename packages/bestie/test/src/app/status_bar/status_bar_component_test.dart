@@ -93,6 +93,7 @@ class _Bar {
     when(() => chat.statsFor(any())).thenReturn(null);
     when(() => chat.reasoningMode).thenAnswer((_) => reasoning);
     when(() => sandboxes.readiness).thenAnswer((_) => readiness);
+    when(() => sandboxes.pendingWriteAccess).thenAnswer((_) => asks);
     when(
       () => sandboxes.writeGrantsForgotten,
     ).thenAnswer((_) => forgotten.stream);
@@ -123,6 +124,7 @@ class _Bar {
   );
   final overlays = BehaviorSubject<AppOverlay>.seeded(AppOverlay.none);
   final focuses = BehaviorSubject<KeyFocus>.seeded(KeyFocus.chat);
+  final asks = BehaviorSubject<WriteAccessRequest?>.seeded(null);
   final editing = BehaviorSubject<ConfigAddressBase?>.seeded(null);
   final sessions = BehaviorSubject<CommandSession>.seeded(
     const CommandSessionClosed(),
@@ -139,6 +141,7 @@ class _Bar {
     await reasoning.close();
     await overlays.close();
     await focuses.close();
+    await asks.close();
     await editing.close();
     await sessions.close();
     await banners.dispose();
@@ -179,6 +182,14 @@ class _Bar {
       );
 }
 
+const _ask = WriteAccessRequest(
+  id: 'write-access-1',
+  path: '/home/cow/.pub-cache',
+  shownPath: '~/.pub-cache',
+  reason: 'dart pub get needs to fill the package cache',
+  agentId: 'primary',
+);
+
 void main() {
   late _Bar bar;
 
@@ -212,7 +223,7 @@ void main() {
   });
 
   test('names where Tab sends the keys, and nothing while a terminal has '
-      'them or an overlay is up', () async {
+      'them, an ask for write access takes Tab or an overlay is up', () async {
     await testNocterm('focus hint', size: _size, (tester) async {
       await pump(tester);
       expect(screenText(tester), startsWith('   Tab Inspector'));
@@ -228,6 +239,16 @@ void main() {
       expect(screenText(tester), isNot(contains('Tab')));
 
       bar.focuses.add(KeyFocus.chat);
+      bar.asks.add(_ask);
+      await _settle();
+      await tester.pump();
+      expect(screenText(tester), isNot(contains('Inspector')));
+
+      bar.asks.add(null);
+      await _settle();
+      await tester.pump();
+      expect(screenText(tester), startsWith('   Tab Inspector'));
+
       bar.overlays.add(AppOverlay.config);
       await _settle();
       await tester.pump();

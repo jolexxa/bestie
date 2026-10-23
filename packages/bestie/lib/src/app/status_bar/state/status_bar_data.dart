@@ -37,6 +37,9 @@ class StatusBarData {
   /// Where the chat screen's keys go.
   KeyFocus keyFocus;
 
+  /// Whether an agent's ask for write access awaits the user, taking Tab.
+  bool writeAccessAsked = false;
+
   /// The config address being typed into, if any.
   ConfigAddressBase? configEditing;
 

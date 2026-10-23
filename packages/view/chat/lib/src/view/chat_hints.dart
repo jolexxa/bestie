@@ -1,9 +1,6 @@
 import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 
-/// Ctrl+E, which steps the reasoning effort.
-const String effortKey = 'Ctrl+E';
-
 /// Tab from the chat, which hands the keys to the inspector.
 const KeyHint inspectorFocusHint = KeyHint('Tab', 'Inspector');
 
