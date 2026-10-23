@@ -1,6 +1,6 @@
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
 import 'package:conversation_protocol/src/conversation_entry.dart';
-import 'package:conversation_protocol/src/timeline_item.dart';
+import 'package:conversation_protocol/src/conversation_timeline.dart';
 import 'package:intentions/intentions.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
@@ -33,8 +33,8 @@ abstract interface class AgentTranscript {
   /// Token-stable transcript fed to `AgentRuntime.startPrimary`.
   Transcript get transcript;
 
-  /// Committed chat rows for the view.
-  List<TimelineItem> get timeline;
+  /// Committed chat rows for the view, with their turns and runs.
+  ConversationTimeline get timeline;
 
   /// Whether anything has been committed yet.
   bool get isEmpty;

@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:bestie_chat_view/src/view/components/floating_label.dart';
-import 'package:bestie_chat_view/src/view/components/timeline_turns.dart';
+import 'package:bestie_chat_view/src/view/components/timeline_voices.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:test/test.dart';
@@ -92,7 +92,7 @@ final class _Frame {
   String toString() => 'offset $offset in $rows rows';
 }
 
-List<_Laid> _layOut(TimelineTurns turns) {
+List<_Laid> _layOut(ConversationTimeline turns) {
   final laid = <_Laid>[];
   var start = 0;
   final contentRows = _timeline.values.toList();
@@ -105,7 +105,7 @@ List<_Laid> _layOut(TimelineTurns turns) {
 }
 
 void main() {
-  final turns = TimelineTurns(_timeline.keys.toList());
+  final turns = ConversationTimeline.of(_timeline.keys.toList());
   final laid = _layOut(turns);
   final total = laid.last.end;
 
@@ -113,10 +113,11 @@ void main() {
   /// above a turn's first item.
   int? turnAtRow(int row) {
     final item = laid.firstWhere((item) => row >= item.start && row < item.end);
-    final opensTurn = turns.turnFirstAt(item.index) == item.index;
-    final betweenTurns = opensTurn && row < item.start + item.gap;
-    if (betweenTurns || turns.items[item.index].speaker == null) return null;
-    return turns.turnFirstAt(item.index);
+    final run = turns.runOf(item.index);
+    if (run == null) return null;
+    final opensRun = run.firstIndex == item.index;
+    final betweenRuns = opensRun && row < item.start + item.gap;
+    return betweenRuns ? null : run.firstIndex;
   }
 
   FloatingLabel floatingAt(int offset, int rows, {required bool hanging}) {
@@ -152,7 +153,7 @@ void main() {
     }
     return _LabelPast(
       turn: turn,
-      lastRow: laid[turns.turnLastAt(turn)].end - 1 - offset,
+      lastRow: laid[turns.runOf(turn)!.lastIndex].end - 1 - offset,
     );
   }
 
@@ -179,11 +180,11 @@ void main() {
                     'rows',
                     math.min(FloatingLabel.fullRows, lastRow),
                   )
-                  .having((label) => label.turnFirst, 'turnFirst', turn)
+                  .having((label) => label.runFirst, 'runFirst', turn)
                   .having(
-                    (label) => label.speaker,
-                    'speaker',
-                    turns.items[turn].speaker,
+                    (label) => label.voice,
+                    'voice',
+                    turns.items[turn].voice,
                   ),
               reason: '$frame',
             );
@@ -205,11 +206,11 @@ void main() {
             expect(
               floating,
               isA<FloatingLabelInMargin>()
-                  .having((label) => label.turnFirst, 'turnFirst', turn)
+                  .having((label) => label.runFirst, 'runFirst', turn)
                   .having(
-                    (label) => label.speaker,
-                    'speaker',
-                    turns.items[turn].speaker,
+                    (label) => label.voice,
+                    'voice',
+                    turns.items[turn].voice,
                   ),
               reason: '$frame',
             );
@@ -245,7 +246,7 @@ void main() {
   });
 
   test('carries the turn running and the selection resting in it', () {
-    final live = TimelineTurns([
+    final live = ConversationTimeline.of([
       _message('ask', Role.user),
       _tool('a'),
       _message('streaming', Role.assistant, running: true),
@@ -263,21 +264,21 @@ void main() {
     expect(
       over(selected: 1),
       isA<FloatingLabelShown>()
-          .having((label) => label.turnFirst, 'turnFirst', 1)
+          .having((label) => label.runFirst, 'runFirst', 1)
           .having((label) => label.running, 'running', isTrue)
-          .having((label) => label.turnSelected, 'turnSelected', isTrue),
+          .having((label) => label.runSelected, 'runSelected', isTrue),
     );
     expect(
       over(selected: 1, hanging: true),
       isA<FloatingLabelShown>()
           .having((label) => label.running, 'running', isTrue)
-          .having((label) => label.turnSelected, 'turnSelected', isTrue),
+          .having((label) => label.runSelected, 'runSelected', isTrue),
     );
     expect(
       over(selected: 0),
       isA<FloatingLabelShown>().having(
-        (label) => label.turnSelected,
-        'turnSelected',
+        (label) => label.runSelected,
+        'runSelected',
         isFalse,
       ),
     );

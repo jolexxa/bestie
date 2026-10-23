@@ -82,7 +82,7 @@ final class _Harness {
     phase = ConversationPhase.turnInFlight;
     conversationChanges.add(
       const TurnInProgress(
-        timelineItems: [],
+        timeline: ConversationTimeline.empty,
         conversationPhase: ConversationPhase.turnInFlight,
         activity: TurnActivity.thinking,
       ),

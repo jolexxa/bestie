@@ -1,7 +1,8 @@
 import 'dart:math' as math;
 
-import 'package:bestie_chat_view/src/view/components/timeline_turns.dart';
+import 'package:bestie_chat_view/src/view/components/timeline_voices.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 
 /// The turn label floated over the top of the chat list, if any.
@@ -10,7 +11,7 @@ sealed class FloatingLabel {
   const FloatingLabel();
 
   /// What floats over a viewport whose top row shows [first], with every
-  /// other item placed by [placementOf]. The label shows while its turn fills
+  /// other item placed by [placementOf]. The label shows while its run fills
   /// the top row but its own label row has scrolled past.
   ///
   /// A [hanging] label floats in the margin, clear of the content. Otherwise
@@ -18,7 +19,7 @@ sealed class FloatingLabel {
   /// row, then itself, so it never covers the turn's last row and nothing
   /// that slid under it comes back out.
   factory FloatingLabel.over(
-    TimelineTurns turns, {
+    ConversationTimeline timeline, {
     required ItemInView? first,
     required ItemInView? Function(int index) placementOf,
     required int selectedIndex,
@@ -26,30 +27,29 @@ sealed class FloatingLabel {
   }) {
     if (first == null) return const FloatingLabelHidden();
     final ItemInView(:index, :top) = first;
-    final speaker = turns.items[index].speaker;
-    final turnFirst = turns.turnFirstAt(index);
+    final run = timeline.runOf(index);
+    if (run == null) return const FloatingLabelHidden();
     final labelPast =
-        turnFirst < index || top + (turns.gapAbove(index) ? 1 : 0) < 0;
-    if (speaker == null || !labelPast) return const FloatingLabelHidden();
-    final running = turns.turnRunningAt(index);
-    final turnSelected = turns.sharesTurn(index, selectedIndex);
+        run.firstIndex < index || top + (timeline.gapAbove(index) ? 1 : 0) < 0;
+    if (!labelPast) return const FloatingLabelHidden();
+    final runSelected = timeline.sharesRun(index, selectedIndex);
     if (hanging) {
       return FloatingLabelInMargin(
-        speaker: speaker,
-        turnFirst: turnFirst,
-        running: running,
-        turnSelected: turnSelected,
+        voice: run.voice,
+        runFirst: run.firstIndex,
+        running: run.running,
+        runSelected: runSelected,
       );
     }
-    final turnEnd = placementOf(turns.turnLastAt(index))?.bottom;
+    final turnEnd = placementOf(run.lastIndex)?.bottom;
     final rows = turnEnd == null ? fullRows : math.min(fullRows, turnEnd - 1);
     if (rows < 1) return const FloatingLabelHidden();
     return FloatingLabelOverContent(
       rows: rows,
-      speaker: speaker,
-      turnFirst: turnFirst,
-      running: running,
-      turnSelected: turnSelected,
+      voice: run.voice,
+      runFirst: run.firstIndex,
+      running: run.running,
+      runSelected: runSelected,
     );
   }
 
@@ -64,34 +64,34 @@ final class FloatingLabelHidden extends FloatingLabel {
   const FloatingLabelHidden();
 }
 
-/// [speaker]'s label floats for the turn opening at [turnFirst].
+/// [voice]'s label floats for the run opening at [runFirst].
 @model
 sealed class FloatingLabelShown extends FloatingLabel {
   const FloatingLabelShown({
-    required this.speaker,
-    required this.turnFirst,
+    required this.voice,
+    required this.runFirst,
     required this.running,
-    required this.turnSelected,
+    required this.runSelected,
   });
 
-  final Speaker speaker;
-  final int turnFirst;
+  final Voice voice;
+  final int runFirst;
 
-  /// Whether anything in the turn is still going.
+  /// Whether anything in the run is still going.
   final bool running;
 
-  /// Whether the selection rests in the turn.
-  final bool turnSelected;
+  /// Whether the selection rests in the run.
+  final bool runSelected;
 }
 
 /// The label hangs in the margin and covers none of the content.
 @model
 final class FloatingLabelInMargin extends FloatingLabelShown {
   const FloatingLabelInMargin({
-    required super.speaker,
-    required super.turnFirst,
+    required super.voice,
+    required super.runFirst,
     required super.running,
-    required super.turnSelected,
+    required super.runSelected,
   });
 }
 
@@ -100,10 +100,10 @@ final class FloatingLabelInMargin extends FloatingLabelShown {
 final class FloatingLabelOverContent extends FloatingLabelShown {
   const FloatingLabelOverContent({
     required this.rows,
-    required super.speaker,
-    required super.turnFirst,
+    required super.voice,
+    required super.runFirst,
     required super.running,
-    required super.turnSelected,
+    required super.runSelected,
   });
 
   /// The label alone, or the label over a blank row.

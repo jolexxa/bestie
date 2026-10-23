@@ -115,7 +115,7 @@ final class AgentJournal implements AgentTranscript {
   }
 
   @override
-  List<TimelineItem> get timeline => foldTimeline(_entries);
+  ConversationTimeline get timeline => foldTimeline(_entries);
 
   @override
   bool get isEmpty => _entries.isEmpty;
@@ -126,7 +126,9 @@ final class AgentJournal implements AgentTranscript {
   /// What a rewind to just before the user message [entryId] would cut, or
   /// null unless that message opened a turn.
   RewindPreview? previewRewind(String entryId) {
-    if (!_entries.turnOpeningMessageIds.contains(entryId)) return null;
+    final timeline = this.timeline;
+    final row = timeline.items.indexWhere((item) => item.id == entryId);
+    if (row < 0 || !timeline.opensTurn(row)) return null;
     final cut = _entries.sublist(
       _entries.indexWhere((entry) => entry.id == entryId),
     );

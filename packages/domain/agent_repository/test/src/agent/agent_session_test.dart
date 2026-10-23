@@ -149,7 +149,7 @@ void main() {
           as AgentConfig;
 
   List<MessageTimelineItem> rows(AgentSession session) =>
-      rowsOf(session.timelineItems);
+      rowsOf(session.timeline.items);
 
   group('detached', () {
     late AgentSession session;
@@ -222,11 +222,11 @@ void main() {
         ..setLiveModelStatus(modelSnapshot());
 
       expect(
-        session.timelineItems.whereType<NoticeTimelineItem>(),
+        session.timeline.items.whereType<NoticeTimelineItem>(),
         hasLength(1),
       );
       expect(
-        session.timelineItems.whereType<ModelCardTimelineItem>(),
+        session.timeline.items.whereType<ModelCardTimelineItem>(),
         hasLength(1),
       );
     });
@@ -240,7 +240,7 @@ void main() {
         );
 
       expect(rows(session), hasLength(2));
-      expect(session.timelineItems.whereType<NoticeTimelineItem>(), isEmpty);
+      expect(session.timeline.items.whereType<NoticeTimelineItem>(), isEmpty);
     });
 
     test('turn getters are inert and cancel is a no-op', () {
@@ -282,7 +282,7 @@ void main() {
       expect(session.agentHandle, isNull);
       expect(session.state, isA<ConversationIdle>());
       expect(
-        session.timelineItems.whereType<NoticeTimelineItem>(),
+        session.timeline.items.whereType<NoticeTimelineItem>(),
         hasLength(1),
       );
       expect(session.submit('hi'), isFalse);
@@ -646,10 +646,10 @@ void main() {
 
       // Handed to the runtime, not yet mirrored back: shown trailing.
       expect(
-        session.timelineItems.whereType<JobReportTimelineItem>(),
+        session.timeline.items.whereType<JobReportTimelineItem>(),
         hasLength(1),
       );
-      expect(rowsOf(session.timelineItems).last.text, 'go on');
+      expect(rowsOf(session.timeline.items).last.text, 'go on');
 
       final mirrored = ts([...handedToRun!.entries, ...delivered]);
       events
@@ -1312,7 +1312,7 @@ void main() {
       verify(() => agent.submitToolResults([result], const [])).called(1);
 
       final inProgress = session.state as TurnInProgress;
-      final activity = inProgress.timelineItems
+      final activity = inProgress.timeline.items
           .whereType<ToolActivityTimelineItem>()
           .single;
       expect(activity.toolCall.name, 'search');
@@ -1346,7 +1346,7 @@ void main() {
         await pump();
 
         // The failure lives on the tool result block, not as a floating notice.
-        expect(session.timelineItems.whereType<NoticeTimelineItem>(), isEmpty);
+        expect(session.timeline.items.whereType<NoticeTimelineItem>(), isEmpty);
       },
     );
 
@@ -1406,7 +1406,7 @@ void main() {
 
         // Visible at once all the same, without waiting for the turn to end.
         expect(
-          session.timelineItems.whereType<BackgroundJobTimelineItem>(),
+          session.timeline.items.whereType<BackgroundJobTimelineItem>(),
           hasLength(1),
         );
 
@@ -1436,7 +1436,7 @@ void main() {
           session.transcript.entries.single,
           isA<JobRunningInBackgroundEntry>(),
         );
-        expect(session.timelineItems.single, isA<BackgroundJobTimelineItem>());
+        expect(session.timeline.items.single, isA<BackgroundJobTimelineItem>());
       });
 
       test('keeps one from a turn the runtime refuses to start', () async {
@@ -1683,7 +1683,7 @@ void main() {
       await pump();
 
       expect(
-        session.timelineItems.whereType<CompactionMarkerTimelineItem>(),
+        session.timeline.items.whereType<CompactionMarkerTimelineItem>(),
         isEmpty,
       );
     });
@@ -1811,12 +1811,12 @@ void main() {
         ),
       );
       await pump();
-      final committed = session.timelineItems.length;
+      final committed = session.timeline.items.length;
 
       events.add(text('ghost'));
       await pump();
 
-      expect(session.timelineItems, hasLength(committed));
+      expect(session.timeline.items, hasLength(committed));
     });
   });
 
@@ -2082,7 +2082,7 @@ void main() {
         ..add(text('half'));
       await pump();
       session.cancel();
-      final committed = session.timelineItems.length;
+      final committed = session.timeline.items.length;
 
       events.add(
         AgentCancelled(
@@ -2093,7 +2093,7 @@ void main() {
       );
       await pump();
 
-      expect(session.timelineItems, hasLength(committed));
+      expect(session.timeline.items, hasLength(committed));
     });
 
     test('is a no-op when no turn is active', () {
@@ -2135,7 +2135,7 @@ void main() {
       session.cancel();
 
       // A tool failure is not turned into a committed notice.
-      expect(session.timelineItems.whereType<NoticeTimelineItem>(), isEmpty);
+      expect(session.timeline.items.whereType<NoticeTimelineItem>(), isEmpty);
     });
 
     test('commits line-split paragraph blocks with the mirror stat', () async {
@@ -2328,7 +2328,7 @@ void main() {
         ..setLiveModelStatus(null);
 
       expect(
-        session.timelineItems.whereType<ModelCardTimelineItem>(),
+        session.timeline.items.whereType<ModelCardTimelineItem>(),
         isEmpty,
       );
     });
@@ -2342,7 +2342,7 @@ void main() {
         await pump();
 
         expect(
-          session.timelineItems.whereType<ModelCardTimelineItem>(),
+          session.timeline.items.whereType<ModelCardTimelineItem>(),
           hasLength(1),
         );
         verify(() => store.save(any())).called(1);

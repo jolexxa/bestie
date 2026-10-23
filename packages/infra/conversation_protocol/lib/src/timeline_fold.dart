@@ -8,38 +8,37 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
         TranscriptToolCallBlock,
         TranscriptToolCallResponseBlock;
 import 'package:conversation_protocol/src/conversation_entry.dart';
+import 'package:conversation_protocol/src/conversation_timeline.dart';
 import 'package:conversation_protocol/src/job_report.dart';
 import 'package:conversation_protocol/src/model_snapshot.dart';
 import 'package:conversation_protocol/src/running_jobs.dart';
 import 'package:conversation_protocol/src/timeline_item.dart';
-import 'package:conversation_protocol/src/turn_openers.dart';
 import 'package:tool_protocol/tool_protocol.dart' show ToolCallResponse;
 
-/// Folds conversation entries into chat rows. User entries become rows; an
-/// assistant turn (its assistant + tool entries, merged by `responseId`) is
-/// split into ordered activity stubs — one [ReasoningStubTimelineItem] per
-/// reasoning run, one [ToolActivityTimelineItem] per tool call, with a
-/// [BackgroundJobTimelineItem] tucked under the call whose work carried on —
-/// followed by the answer as a [MessageTimelineItem]. Other UI-only entries
-/// become their own item kinds.
+/// Folds conversation entries into chat rows, grouped into the turns and
+/// voice runs they fall into. User entries become rows; a burst of assistant
+/// and tool entries is split into ordered activity stubs — one
+/// [ReasoningStubTimelineItem] per reasoning run, one
+/// [ToolActivityTimelineItem] per tool call, with a [BackgroundJobTimelineItem]
+/// tucked under the call whose work carried on — followed by the answer as a
+/// [MessageTimelineItem]. Other UI-only entries become their own item kinds.
 ///
 /// Pass [live] `true` for the in-flight turn so unresolved tool calls read as
 /// running. Pass [tailOpen] `false` when something the fold cannot see — a
 /// tool call still being drafted — already follows the last block, so the
 /// trailing reasoning run and answer read as settled.
-List<TimelineItem> foldTimeline(
+ConversationTimeline foldTimeline(
   Iterable<ConversationEntry> entries, {
   bool live = false,
   bool tailOpen = true,
 }) {
   final reports = entries.reportsByCall;
-  final openers = entries.turnOpeningMessageIds;
   final items = <TimelineItem>[];
-  _Turn? open;
+  _Burst? open;
 
   void flush() {
     if (open == null) return;
-    _splitTurn(
+    _splitBurst(
       open!,
       live: live,
       tailOpen: tailOpen,
@@ -62,7 +61,6 @@ List<TimelineItem> foldTimeline(
                 timestamp: entry.timestamp,
                 responseId: entry.responseId,
                 blocks: entry.entry.blocks,
-                opensTurn: openers.contains(entry.id),
               ),
             );
           case Role.assistant || Role.tool:
@@ -70,7 +68,7 @@ List<TimelineItem> foldTimeline(
               open!.blocks.addAll(entry.entry.blocks);
             } else {
               flush();
-              open = _Turn(
+              open = _Burst(
                 id: entry.id,
                 timestamp: entry.timestamp,
                 responseId: entry.responseId,
@@ -118,7 +116,7 @@ List<TimelineItem> foldTimeline(
         if (open != null) {
           open!.jobs.add(entry);
         } else {
-          items.add(_backgroundJob(entry, reports));
+          items.add(_backgroundJob(entry, reports, responseId: null));
         }
       case JobReportEntry():
         flush();
@@ -128,19 +126,19 @@ List<TimelineItem> foldTimeline(
               id: '${entry.id}#report-$i',
               timestamp: entry.timestamp,
               report: report,
+              responseId: entry.responseId,
             ),
           );
         }
     }
   }
   flush();
-  return items;
+  return ConversationTimeline.of(items);
 }
 
-/// Splits an assistant turn's blocks into ordered stub items, appending to
-/// [into].
-void _splitTurn(
-  _Turn turn, {
+/// Splits a burst's blocks into ordered stub items, appending to [into].
+void _splitBurst(
+  _Burst turn, {
   required bool live,
   required bool tailOpen,
   required Map<String, DeliveredJobReport> reports,
@@ -173,6 +171,7 @@ void _splitTurn(
         timestamp: turn.timestamp,
         text: visible.map((block) => block.text).join(),
         stat: visible.map((block) => block.stat).merged,
+        responseId: turn.responseId,
         running: live && tail,
       ),
     );
@@ -219,11 +218,14 @@ void _splitTurn(
             toolCall: block.toolCall,
             result: result,
             labelTemplate: block.labelTemplate,
+            responseId: turn.responseId,
             running: live && result == null,
           ),
         );
         final job = jobsByCall.remove(block.toolCall.id);
-        if (job != null) into.add(_backgroundJob(job, reports));
+        if (job != null) {
+          into.add(_backgroundJob(job, reports, responseId: turn.responseId));
+        }
       case TranscriptToolCallResponseBlock():
         break; // Consumed into its tool activity above.
       default:
@@ -235,22 +237,26 @@ void _splitTurn(
   flushReasoning(tail: tailOpen);
   flushAnswer(tail: tailOpen);
   for (final job in jobsByCall.values) {
-    into.add(_backgroundJob(job, reports));
+    into.add(_backgroundJob(job, reports, responseId: turn.responseId));
   }
 }
 
 BackgroundJobTimelineItem _backgroundJob(
   JobRunningInBackgroundEntry entry,
-  Map<String, DeliveredJobReport> reports,
-) => BackgroundJobTimelineItem(
+  Map<String, DeliveredJobReport> reports, {
+  required int? responseId,
+}) => BackgroundJobTimelineItem(
   id: entry.id,
   timestamp: entry.timestamp,
   job: entry.job,
+  responseId: responseId,
   settled: reports[entry.job.callId],
 );
 
-class _Turn {
-  _Turn({
+/// A stretch of assistant and tool entries under one `responseId`, with the
+/// jobs its calls sent to the background.
+class _Burst {
+  _Burst({
     required this.id,
     required this.timestamp,
     required this.responseId,
@@ -262,6 +268,6 @@ class _Turn {
   final int? responseId;
   final List<TranscriptBlock> blocks;
 
-  /// Calls of this turn whose work carried on past their answer.
+  /// Calls of this burst whose work carried on past their answer.
   final List<JobRunningInBackgroundEntry> jobs = [];
 }

@@ -1,5 +1,4 @@
 import 'package:bestie_chat_view/src/view/components/activity_stub_row.dart';
-import 'package:bestie_chat_view/src/view/components/timeline_turns.dart';
 import 'package:bestie_chat_view/src/view/components/tool_label.dart';
 import 'package:bestie_chat_view/src/view/details/activity_badge.dart';
 import 'package:bestie_chat_view/src/view/details/detail_accent_theme.dart';

@@ -597,10 +597,10 @@ class _ChatPageState extends State<ChatPage> {
     required ChatColumn column,
     required bool stoppable,
   }) {
-    final timeline = state.timelineItems;
-    final turns = TimelineTurns(timeline);
+    final timeline = state.timeline;
+    final items = timeline.items;
     final selectedIndex = state.effectiveSelectedIndex;
-    final itemCount = timeline.isEmpty ? 1 : timeline.length;
+    final itemCount = items.isEmpty ? 1 : items.length;
     final theme = AppTheme.of(context);
 
     final list = ScrollableListShell(
@@ -613,12 +613,12 @@ class _ChatPageState extends State<ChatPage> {
             context,
           ).copyToClipboard(text),
       itemBuilder: (context, index) {
-        if (timeline.isEmpty) {
+        if (items.isEmpty) {
           return const Center(child: Text('No messages yet.'));
         }
-        final item = timeline[index];
+        final item = items[index];
         final isSelected = index == selectedIndex;
-        final rewindTarget = item is MessageTimelineItem && item.opensTurn;
+        final rewindTarget = timeline.opensTurn(index);
         // Rewinding is a choice among the messages that opened a turn: only
         // those answer to the mouse, every one reserves the rows a box
         // takes, and the chosen one is boxed in the alert color.
@@ -629,9 +629,9 @@ class _ChatPageState extends State<ChatPage> {
           onTap: clickable ? () => _chatCubit.selectTimelineItem(index) : null,
           builder: (context, {required hovered}) => TimelineRow(
             column: column,
-            speaker: turns.turnStartAt(index),
-            running: turns.spinsAt(index),
-            turnSelected: turns.sharesTurn(index, selectedIndex),
+            voice: timeline.labelAt(index),
+            running: timeline.spinsAt(index),
+            runSelected: timeline.sharesRun(index, selectedIndex),
             highlight: isSelected
                 ? RowHighlight.selected
                 : hovered
@@ -648,14 +648,14 @@ class _ChatPageState extends State<ChatPage> {
             body: _bodyOf(item),
           ),
         );
-        if (!turns.gapAbove(index)) return row;
+        if (!timeline.gapAbove(index)) return row;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [const SizedBox(height: 1), row],
         );
       },
     );
-    if (timeline.isEmpty || state.rewinding) return list;
+    if (items.isEmpty || state.rewinding) return list;
     return Stack(
       children: [
         list,
@@ -673,7 +673,7 @@ class _ChatPageState extends State<ChatPage> {
               builder: (context, _) => LayoutBuilder(
                 builder: (context, _) => _buildFloatingHeader(
                   state,
-                  turns: turns,
+                  timeline: timeline,
                   column: column,
                 ),
               ),
@@ -687,11 +687,11 @@ class _ChatPageState extends State<ChatPage> {
   /// The label of the turn at the viewport's top, floated over the list.
   Component _buildFloatingHeader(
     ChatState state, {
-    required TimelineTurns turns,
+    required ConversationTimeline timeline,
     required ChatColumn column,
   }) {
     final floating = FloatingLabel.over(
-      turns,
+      timeline,
       first: _scrollController.firstItemInView,
       placementOf: _scrollController.itemInView,
       selectedIndex: state.effectiveSelectedIndex,
@@ -700,15 +700,15 @@ class _ChatPageState extends State<ChatPage> {
     if (floating is! FloatingLabelShown) return const SizedBox();
     final label = TimelineRow(
       column: column,
-      speaker: floating.speaker,
+      voice: floating.voice,
       running: floating.running,
       highlight: RowHighlight.none,
-      turnSelected: floating.turnSelected,
+      runSelected: floating.runSelected,
       lead: const SizedBox(height: 1),
     );
     final tappable = GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () => _chatCubit.selectTimelineItem(floating.turnFirst),
+      onTap: () => _chatCubit.selectTimelineItem(floating.runFirst),
       child: label,
     );
     return switch (floating) {

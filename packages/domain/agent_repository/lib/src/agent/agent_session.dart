@@ -49,7 +49,7 @@ class AgentSession {
   PendingToolCalls _tools;
 
   AgentJournal _journal;
-  List<TimelineItem> _committedTimeline = const [];
+  ConversationTimeline _committedTimeline = ConversationTimeline.empty;
   ModelCardTimelineItem? _liveModelStatus;
   bool _disposed = false;
 
@@ -89,7 +89,7 @@ class AgentSession {
   int maxOutputChars;
 
   /// Current committed + live chat rows.
-  List<TimelineItem> get timelineItems => _currentTimeline();
+  ConversationTimeline get timeline => _currentTimeline();
 
   // ── The agent ─────────────────────────────────────────
 
@@ -460,16 +460,21 @@ class AgentSession {
     _committedTimeline = _journal.timeline;
   }
 
-  /// Committed history, any in-flight turn rows, then the live model card.
-  List<TimelineItem> _currentTimeline() {
-    final items = <TimelineItem>[..._committedTimeline, ..._liveTurnRows()];
-    final live = _liveModelStatus;
-    if (live != null) items.add(live);
-    return items;
+  /// Committed history, any in-flight turn rows, then the live model card,
+  /// regrouped only when there is something past the committed rows.
+  ConversationTimeline _currentTimeline() {
+    final live = _liveTurnRows();
+    final status = _liveModelStatus;
+    if (live.isEmpty && status == null) return _committedTimeline;
+    return ConversationTimeline.of([
+      ..._committedTimeline.items,
+      ...live,
+      ?status,
+    ]);
   }
 
   ConversationIdle _buildIdleState() => ConversationIdle(
-    timelineItems: _currentTimeline(),
+    timeline: _currentTimeline(),
     conversationPhase: ConversationPhase.idle,
     failure: failure,
   );
@@ -799,7 +804,7 @@ class AgentSession {
         live,
         live: true,
         tailOpen: activity != TurnActivity.draftingToolCall,
-      ),
+      ).items,
       ..._frontierRow(projector, timestamp),
     ];
   }
@@ -845,6 +850,7 @@ class AgentSession {
       ToolCallDraftTimelineItem(
         id: 'live-tool-draft',
         timestamp: timestamp,
+        responseId: projector.responseId,
       ),
     ],
     TurnActivity.thinking when _stepHasNothingYet(projector) => [
@@ -852,6 +858,7 @@ class AgentSession {
         id: 'live-thinking',
         timestamp: timestamp,
         text: '',
+        responseId: projector.responseId,
         running: true,
         prefillFraction: projector.prefillFraction,
       ),
@@ -875,7 +882,7 @@ class AgentSession {
 
   ConversationState _buildState() => switch (_phase) {
     _InTurn(:final turn) => TurnInProgress(
-      timelineItems: _currentTimeline(),
+      timeline: _currentTimeline(),
       conversationPhase: ConversationPhase.turnInFlight,
       activity: turn.projector.activity,
       reasoningSnippet: _reasoningSnippet(),

@@ -17,6 +17,6 @@ export 'sandbox_gate_row.dart';
 export 'subagent_zone_bar.dart';
 export 'timeline_marker.dart';
 export 'timeline_row.dart';
-export 'timeline_turns.dart';
+export 'timeline_voices.dart';
 export 'tool_call_draft_item_view.dart';
 export 'write_access_prompt_row.dart';

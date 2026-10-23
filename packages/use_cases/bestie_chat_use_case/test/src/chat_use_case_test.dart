@@ -32,7 +32,7 @@ class _MockAgentRuntime extends Mock implements AgentRuntime {}
 class _FakeAgentRuntime extends Fake implements AgentRuntime {}
 
 const _idle = ConversationIdle(
-  timelineItems: [],
+  timeline: ConversationTimeline.empty,
   conversationPhase: ConversationPhase.idle,
 );
 
@@ -580,7 +580,7 @@ void main() {
 
     test('forwards conversationState and failure', () {
       const idle = ConversationIdle(
-        timelineItems: [],
+        timeline: ConversationTimeline.empty,
         conversationPhase: ConversationPhase.idle,
       );
       const failure = TurnFailure(reason: AgentRunFailureReason.loopFailed);
@@ -654,7 +654,7 @@ void main() {
     test('conversationStateOf reads a session by id, nothing for an '
         'unknown one', () {
       const subState = ConversationIdle(
-        timelineItems: [],
+        timeline: ConversationTimeline.empty,
         conversationPhase: ConversationPhase.idle,
       );
       stubSubagent('subagent:x', subState);
@@ -1361,7 +1361,7 @@ void main() {
       }
 
       const turnInFlight = TurnInProgress(
-        timelineItems: [],
+        timeline: ConversationTimeline.empty,
         conversationPhase: ConversationPhase.turnInFlight,
         activity: TurnActivity.thinking,
       );
@@ -1770,7 +1770,7 @@ final class _Transcript implements AgentTranscript {
       throw UnimplementedError('the use case reads the session, not this');
 
   @override
-  List<TimelineItem> get timeline =>
+  ConversationTimeline get timeline =>
       throw UnimplementedError('the use case reads the session, not this');
 }
 

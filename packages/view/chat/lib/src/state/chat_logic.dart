@@ -86,7 +86,10 @@ sealed class ChatState extends StateLogic<ChatState> {
   ConversationState get viewed =>
       useCase.conversationStateOf(viewedSessionId) ?? useCase.conversationState;
 
-  List<TimelineItem> get timelineItems => viewed.timelineItems;
+  /// The viewed rows with their turns and runs.
+  ConversationTimeline get timeline => viewed.timeline;
+
+  List<TimelineItem> get timelineItems => timeline.items;
 
   /// One-line snippet of the in-flight turn's latest reasoning block, if any.
   String? get reasoningSnippet => switch (viewed) {
@@ -146,10 +149,10 @@ sealed class ChatState extends StateLogic<ChatState> {
   /// True when the history could be cut back right now.
   bool get canRewind => useCase.canRewind;
 
-  /// Timeline indices of the messages a rewind may cut back to.
+  /// Timeline indices of the messages a rewind may cut back to: the prompt
+  /// that opened each turn.
   List<int> get rewindTargetIndices => [
-    for (final (index, item) in timelineItems.indexed)
-      if (item is MessageTimelineItem && item.opensTurn) index,
+    for (final turn in timeline.turns) ?turn.promptIndex,
   ];
 
   // ── Local state ───────────────────────────────────────
@@ -583,11 +586,10 @@ final class RewindingState extends InitializedChatState
   }
 
   Transition _confirm(int index) {
-    final items = timelineItems;
-    if (index < 0 || index >= items.length) return toSelf();
-    final item = items[index];
-    if (item is! MessageTimelineItem || !item.opensTurn) return toSelf();
-    useCase.rewindTo(item.id);
+    final timeline = this.timeline;
+    if (index < 0 || index >= timeline.length) return toSelf();
+    if (!timeline.opensTurn(index)) return toSelf();
+    useCase.rewindTo(timeline.items[index].id);
     return toSelf();
   }
 

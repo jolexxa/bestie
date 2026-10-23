@@ -85,7 +85,7 @@ const ProviderStatus _failed = ProviderStatusFailed(
 
 ConversationIdle _idleState({List<TimelineItem> timelineItems = const []}) =>
     ConversationIdle(
-      timelineItems: timelineItems,
+      timeline: ConversationTimeline.of(timelineItems),
       conversationPhase: ConversationPhase.idle,
     );
 
@@ -93,7 +93,7 @@ TurnInProgress _turnInProgress({
   List<TimelineItem> timelineItems = const [],
   TurnActivity activity = TurnActivity.thinking,
 }) => TurnInProgress(
-  timelineItems: timelineItems,
+  timeline: ConversationTimeline.of(timelineItems),
   conversationPhase: ConversationPhase.turnInFlight,
   activity: activity,
 );
@@ -101,25 +101,26 @@ TurnInProgress _turnInProgress({
 TranscriptParagraphBlock _para(String text) =>
     TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: text);
 
-MessageTimelineItem _msg(String id, {bool opensTurn = true}) =>
-    MessageTimelineItem(
-      id: id,
-      role: Role.user,
-      timestamp: DateTime.utc(2025),
-      responseId: 0,
-      blocks: [_para('hi')],
-      opensTurn: opensTurn,
-    );
+/// A user message opening the turn [turn]; its id doubles as the turn by
+/// default, so consecutive messages open consecutive turns.
+MessageTimelineItem _msg(String id, {int? turn}) => MessageTimelineItem(
+  id: id,
+  role: Role.user,
+  timestamp: DateTime.utc(2025),
+  responseId: turn ?? id.hashCode,
+  blocks: [_para('hi')],
+);
 
 MessageTimelineItem _assistant(
   List<TranscriptBlock> blocks, {
   bool running = true,
   String id = 'a',
+  int turn = 0,
 }) => MessageTimelineItem(
   id: id,
   role: Role.assistant,
   timestamp: DateTime.utc(2025),
-  responseId: 0,
+  responseId: turn,
   blocks: blocks,
   running: running,
 );
@@ -128,10 +129,10 @@ List<TimelineItem> _twoMessages() => [_msg('m1'), _msg('m2')];
 
 /// Two user messages, each answered: rewind targets sit at 0 and 2.
 List<TimelineItem> _twoExchanges() => [
-  _msg('m1'),
-  _assistant([_para('a')], running: false, id: 'a1'),
-  _msg('m2'),
-  _assistant([_para('b')], running: false, id: 'a2'),
+  _msg('m1', turn: 1),
+  _assistant([_para('a')], running: false, id: 'a1', turn: 1),
+  _msg('m2', turn: 2),
+  _assistant([_para('b')], running: false, id: 'a2', turn: 2),
 ];
 
 final _epoch = DateTime.utc(2026);
@@ -528,10 +529,10 @@ void main() {
         when(() => useCase.conversationStateOf(any())).thenReturn(
           _idleState(
             timelineItems: [
-              _msg('m1'),
-              _assistant([_para('a')], running: false, id: 'a1'),
-              _msg('joined', opensTurn: false),
-              _assistant([_para('b')], running: false, id: 'a2'),
+              _msg('m1', turn: 1),
+              _assistant([_para('a')], running: false, id: 'a1', turn: 1),
+              _msg('joined', turn: 1),
+              _assistant([_para('b')], running: false, id: 'a2', turn: 1),
             ],
           ),
         );
@@ -844,7 +845,7 @@ void main() {
 
     test('a failed turn logs the failure and fails', () {
       const failed = ConversationIdle(
-        timelineItems: [],
+        timeline: ConversationTimeline.empty,
         conversationPhase: ConversationPhase.idle,
         failure: TurnFailure(
           reason: AgentRunFailureReason.loopFailed,
@@ -2394,7 +2395,7 @@ void main() {
         await converse(_turnInProgress());
         await converse(
           const ConversationIdle(
-            timelineItems: [],
+            timeline: ConversationTimeline.empty,
             conversationPhase: ConversationPhase.idle,
             failure: TurnFailure(
               reason: AgentRunFailureReason.loopFailed,

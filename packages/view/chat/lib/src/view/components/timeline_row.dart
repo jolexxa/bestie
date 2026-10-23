@@ -1,5 +1,6 @@
-import 'package:bestie_chat_view/src/view/components/timeline_turns.dart';
+import 'package:bestie_chat_view/src/view/components/timeline_voices.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:markdown_highlighted/markdown_highlighted.dart';
 import 'package:nocterm/nocterm.dart';
@@ -13,12 +14,12 @@ enum RowHighlight { none, hovered, selected }
 class TimelineRow extends StatelessComponent {
   const TimelineRow({
     required this.column,
-    required this.speaker,
+    required this.voice,
     required this.running,
     required this.highlight,
     this.lead,
     this.body,
-    this.turnSelected = false,
+    this.runSelected = false,
     this.rimmed = false,
     this.frame,
     super.key,
@@ -26,15 +27,15 @@ class TimelineRow extends StatelessComponent {
 
   final ChatColumn column;
 
-  /// The label this row opens a turn with, or null when it continues one.
-  final Speaker? speaker;
+  /// The label this row opens a run with, or null when it continues one.
+  final Voice? voice;
 
   final bool running;
   final RowHighlight highlight;
 
   /// Whether the selection rests anywhere in this row's turn, which puts the
   /// label in its chip.
-  final bool turnSelected;
+  final bool runSelected;
 
   /// One row of text at the content's left; a run-in label sits beside it.
   final Component? lead;
@@ -54,7 +55,7 @@ class TimelineRow extends StatelessComponent {
   @override
   Component build(BuildContext context) {
     final theme = AppTheme.of(context);
-    final label = speaker;
+    final label = voice;
     final selected = highlight == RowHighlight.selected;
     final hovered = highlight == RowHighlight.hovered;
     final chipRole = frame == null ? theme.accent : theme.danger;
@@ -62,13 +63,13 @@ class TimelineRow extends StatelessComponent {
     final body = this.body;
     final runIn = label != null && !column.hanging;
     final leadIndent = runIn && lead != null
-        ? pillPadding + Speaker.labelWidth + labelGap
+        ? pillPadding + VoiceLabel.width + labelGap
         : 0;
     final furniture = _RowFurniture(
       column: column,
       label: label?.label,
-      labelColor: (label ?? Speaker.user).ink(theme),
-      labelWidth: Speaker.labelWidth,
+      labelColor: (label ?? Voice.user).ink(theme),
+      labelWidth: VoiceLabel.width,
       lineFill: selected
           ? theme.surfaceSelected
           : hovered
@@ -84,7 +85,7 @@ class TimelineRow extends StatelessComponent {
           : hovered
           ? theme.borderSubtle
           : null,
-      chip: (selected || turnSelected) && label != null
+      chip: (selected || runSelected) && label != null
           ? TextStyle(
               color: chipRole.onSolid,
               backgroundColor: chipRole.solid,
@@ -115,7 +116,7 @@ class TimelineRow extends StatelessComponent {
       children: [
         furniture,
         Positioned(
-          left: _RowFurniture.slotColumn(column, Speaker.labelWidth).toDouble(),
+          left: _RowFurniture.slotColumn(column, VoiceLabel.width).toDouble(),
           top: 0,
           width: 1,
           height: 1,
@@ -126,12 +127,12 @@ class TimelineRow extends StatelessComponent {
   }
 }
 
-/// The ink a speaker's label takes.
-extension SpeakerInk on Speaker {
+/// The ink a voice's label takes.
+extension VoiceInk on Voice {
   Color ink(AppThemeData theme) => switch (this) {
-    Speaker.user => theme.chatUser,
-    Speaker.bestie => theme.chatAssistant,
-    Speaker.system => theme.chatSystem,
+    Voice.user => theme.chatUser,
+    Voice.agent => theme.chatAssistant,
+    Voice.system => theme.chatSystem,
   };
 }
 

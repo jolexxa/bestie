@@ -52,12 +52,12 @@ final _ready = ProviderStatusReady(
 );
 
 const _idle = ConversationIdle(
-  timelineItems: [],
+  timeline: ConversationTimeline.empty,
   conversationPhase: ConversationPhase.idle,
 );
 
 const _inFlight = TurnInProgress(
-  timelineItems: [],
+  timeline: ConversationTimeline.empty,
   conversationPhase: ConversationPhase.turnInFlight,
   activity: TurnActivity.thinking,
 );

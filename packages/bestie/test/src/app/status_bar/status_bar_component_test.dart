@@ -64,7 +64,7 @@ const _stats = ChatContextStats(
 );
 
 const _idle = ConversationIdle(
-  timelineItems: [],
+  timeline: ConversationTimeline.empty,
   conversationPhase: ConversationPhase.idle,
 );
 

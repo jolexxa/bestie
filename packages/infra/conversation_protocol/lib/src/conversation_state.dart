@@ -1,3 +1,4 @@
+import 'package:conversation_protocol/src/conversation_timeline.dart';
 import 'package:conversation_protocol/src/timeline_item.dart';
 import 'package:conversation_protocol/src/turn_activity.dart';
 import 'package:conversation_protocol/src/turn_failure.dart';
@@ -19,8 +20,12 @@ enum ConversationPhase {
 sealed class ConversationState {
   const ConversationState();
 
-  /// Chat rows: committed history plus, mid-turn, the live rows.
-  List<TimelineItem> get timelineItems;
+  /// Chat rows: committed history plus, mid-turn, the live rows, with the
+  /// turns and runs they fall into.
+  ConversationTimeline get timeline;
+
+  /// The rows alone.
+  List<TimelineItem> get timelineItems => timeline.items;
 
   /// The current lifecycle phase.
   ConversationPhase get conversationPhase;
@@ -30,13 +35,13 @@ sealed class ConversationState {
 @model
 final class ConversationIdle extends ConversationState {
   const ConversationIdle({
-    required this.timelineItems,
+    required this.timeline,
     required this.conversationPhase,
     this.failure,
   });
 
   @override
-  final List<TimelineItem> timelineItems;
+  final ConversationTimeline timeline;
 
   @override
   final ConversationPhase conversationPhase;
@@ -49,14 +54,14 @@ final class ConversationIdle extends ConversationState {
 @model
 final class TurnInProgress extends ConversationState {
   const TurnInProgress({
-    required this.timelineItems,
+    required this.timeline,
     required this.conversationPhase,
     required this.activity,
     this.reasoningSnippet,
   });
 
   @override
-  final List<TimelineItem> timelineItems;
+  final ConversationTimeline timeline;
 
   @override
   final ConversationPhase conversationPhase;

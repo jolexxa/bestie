@@ -19,6 +19,10 @@ sealed class TimelineItem {
 
   String get id;
 
+  /// The turn this row belongs to, by the id the session gave it; null for
+  /// a marker, which lands between or among turns on its own.
+  int? get responseId;
+
   /// Extra selectable sub-slots beneath this row, on top of the row
   /// itself. Default 0 — the row is selectable as a single slot.
   ///
@@ -47,7 +51,6 @@ final class MessageTimelineItem extends TimelineItem {
     required this.blocks,
     this.responseId,
     this.running = false,
-    this.opensTurn = false,
   });
 
   @override
@@ -57,14 +60,13 @@ final class MessageTimelineItem extends TimelineItem {
   final Role role;
 
   final DateTime timestamp;
+
+  @override
   final int? responseId;
   final List<TranscriptBlock> blocks;
 
   /// True while [blocks] are still being appended to.
   final bool running;
-
-  /// True for a user message that opened its turn: what a rewind may pick.
-  final bool opensTurn;
 
   /// Convenience: concatenates all paragraph blocks.
   String get text =>
@@ -103,12 +105,16 @@ sealed class ActivityStubTimelineItem extends TimelineItem {
   const ActivityStubTimelineItem({
     required this.id,
     required this.timestamp,
+    this.responseId,
     this.running = false,
   });
 
   @override
   final String id;
   final DateTime timestamp;
+
+  @override
+  final int? responseId;
 
   /// True while still in flight — live turns only.
   final bool running;
@@ -123,6 +129,7 @@ final class ReasoningStubTimelineItem extends ActivityStubTimelineItem
     required super.timestamp,
     required this.text,
     this.stat,
+    super.responseId,
     super.running,
     this.prefillFraction,
   });
@@ -147,6 +154,7 @@ final class ToolActivityTimelineItem extends ActivityStubTimelineItem {
     required this.toolCall,
     this.result,
     this.labelTemplate,
+    super.responseId,
     super.running,
   });
 
@@ -171,6 +179,7 @@ final class BackgroundJobTimelineItem extends ActivityStubTimelineItem {
     required super.id,
     required super.timestamp,
     required this.job,
+    super.responseId,
     this.settled,
   });
 
@@ -183,11 +192,18 @@ final class BackgroundJobTimelineItem extends ActivityStubTimelineItem {
 /// The frontier row while the model is still writing a tool call.
 @model
 final class ToolCallDraftTimelineItem extends TimelineItem {
-  const ToolCallDraftTimelineItem({required this.id, required this.timestamp});
+  const ToolCallDraftTimelineItem({
+    required this.id,
+    required this.timestamp,
+    this.responseId,
+  });
 
   @override
   final String id;
   final DateTime timestamp;
+
+  @override
+  final int? responseId;
 }
 
 /// A UI-only system notice row (welcome / reset / alert lines).
@@ -203,6 +219,9 @@ final class NoticeTimelineItem extends TimelineItem {
   final String id;
   final DateTime timestamp;
   final String text;
+
+  @override
+  int? get responseId => null;
 }
 
 /// A model card row: a persisted model change, or the live runtime model
@@ -219,6 +238,9 @@ final class ModelCardTimelineItem extends TimelineItem {
   final String id;
   final DateTime timestamp;
   final ModelSnapshot card;
+
+  @override
+  int? get responseId => null;
 }
 
 /// The visible compaction frontier marker.
@@ -253,6 +275,9 @@ final class CompactionMarkerTimelineItem extends TimelineItem {
 
   /// What the model reads for this marker.
   late final String modelText = composeCompactionMemoryText(summary);
+
+  @override
+  int? get responseId => null;
 }
 
 /// One settled background job report, shown as a one-line stub in the chat
@@ -263,10 +288,14 @@ final class JobReportTimelineItem extends TimelineItem {
     required this.id,
     required this.timestamp,
     required this.report,
+    this.responseId,
   });
 
   @override
   final String id;
   final DateTime timestamp;
   final DeliveredJobReport report;
+
+  @override
+  final int? responseId;
 }

@@ -78,7 +78,7 @@ void main() {
   group('construction', () {
     test('starts with a primary that has no agent to run turns', () {
       expect(repo.primary.canRunTurns, isFalse);
-      expect(repo.primary.timelineItems, isEmpty);
+      expect(repo.primary.timeline.items, isEmpty);
       expect(repo.sessionFor(primaryAgentSessionId), same(repo.primary));
     });
 
@@ -198,7 +198,7 @@ void main() {
         await repo.bindRuntime(runtime, contextSize: 2048);
 
         expect(
-          repo.primary.timelineItems.whereType<NoticeTimelineItem>(),
+          repo.primary.timeline.items.whereType<NoticeTimelineItem>(),
           hasLength(1),
         );
       },
@@ -350,7 +350,7 @@ void main() {
       expect(repo.primary.transcript.workingDirectory, '/elsewhere');
       expect(
         rowsOf(
-          repo.primary.timelineItems,
+          repo.primary.timeline.items,
         ).firstWhere((m) => m.role == Role.user).text,
         'old',
       );
@@ -363,7 +363,7 @@ void main() {
       expect(await repo.load('nope'), isA<ConversationNotFound>());
 
       expect(repo.primary.transcript.conversationId, before);
-      expect(repo.primary.timelineItems, hasLength(1));
+      expect(repo.primary.timeline.items, hasLength(1));
     });
   });
 
@@ -371,13 +371,13 @@ void main() {
     test('resets the current session to a fresh conversation', () {
       repo.primary.addNotice('welcome');
       expect(
-        repo.primary.timelineItems.whereType<NoticeTimelineItem>(),
+        repo.primary.timeline.items.whereType<NoticeTimelineItem>(),
         hasLength(1),
       );
 
       repo.clear();
 
-      expect(repo.primary.timelineItems, isEmpty);
+      expect(repo.primary.timeline.items, isEmpty);
     });
   });
 
@@ -404,7 +404,7 @@ void main() {
         result,
         isA<Rewound>().having((r) => r.message, 'message', 'second'),
       );
-      expect(rowsOf(repo.primary.timelineItems).map((row) => row.text), [
+      expect(rowsOf(repo.primary.timeline.items).map((row) => row.text), [
         'first',
         'reply',
       ]);
@@ -426,7 +426,7 @@ void main() {
       repo.rewindTo(first.id);
       await pump();
 
-      expect(repo.primary.timelineItems, isEmpty);
+      expect(repo.primary.timeline.items, isEmpty);
       verify(() => store.delete('c-1')).called(1);
       verifyNever(() => store.save(any()));
     });
@@ -437,7 +437,7 @@ void main() {
       repo.rewindTo(second.id);
       await pump();
 
-      expect(rowsOf(repo.primary.timelineItems), hasLength(2));
+      expect(rowsOf(repo.primary.timeline.items), hasLength(2));
     });
 
     test('survives a delete that fails', () async {
@@ -446,7 +446,7 @@ void main() {
       repo.rewindTo(first.id);
       await pump();
 
-      expect(repo.primary.timelineItems, isEmpty);
+      expect(repo.primary.timeline.items, isEmpty);
     });
 
     test('refuses an assistant message and keeps the history', () {
@@ -454,7 +454,7 @@ void main() {
 
       expect(repo.rewindTo(reply.id), isA<RewindTargetNotFound>());
 
-      expect(rowsOf(repo.primary.timelineItems), hasLength(4));
+      expect(rowsOf(repo.primary.timeline.items), hasLength(4));
       verifyNever(() => store.save(any()));
     });
 
@@ -484,7 +484,7 @@ void main() {
 
       expect(repo.previewRewind(joined.id), isNull);
       expect(repo.rewindTo(joined.id), isA<RewindTargetNotFound>());
-      expect(rowsOf(repo.primary.timelineItems), hasLength(3));
+      expect(rowsOf(repo.primary.timeline.items), hasLength(3));
     });
 
     group('with jobs in the cut', () {
@@ -675,7 +675,8 @@ void main() {
         );
 
     BackgroundJobTimelineItem? rowOn(AgentSession session) => session
-        .timelineItems
+        .timeline
+        .items
         .whereType<BackgroundJobTimelineItem>()
         .singleOrNull;
 
@@ -1000,7 +1001,7 @@ void main() {
 
       expect(repo.primary.canRunTurns, isFalse);
       expect(
-        rowsOf(repo.primary.timelineItems).single.text,
+        rowsOf(repo.primary.timeline.items).single.text,
         'asked mid-reload',
       );
     });

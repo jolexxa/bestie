@@ -31,9 +31,16 @@ TranscriptToolCallResponseBlock _response(ToolCallResponse response) =>
       response: response,
     );
 
+/// The rows alone; the turns and runs have their own tests.
+List<TimelineItem> _fold(
+  Iterable<ConversationEntry> entries, {
+  bool live = false,
+  bool tailOpen = true,
+}) => foldTimeline(entries, live: live, tailOpen: tailOpen).items;
+
 void main() {
   test('splits reasoning, tool activity, and answer in prompt order', () {
-    final items = foldTimeline([
+    final items = _fold([
       _entry('assistant', [
         TranscriptReasoningBlock(id: TranscriptBlockId.v7(), text: 'think'),
         _call(),
@@ -56,7 +63,7 @@ void main() {
   });
 
   test('folds reasoning into the text it produced', () {
-    final items = foldTimeline([
+    final items = _fold([
       _entry('assistant', [
         TranscriptReasoningBlock(id: TranscriptBlockId.v7(), text: 'hmm '),
         TranscriptReasoningBlock(id: TranscriptBlockId.v7(), text: 'yes'),
@@ -71,7 +78,7 @@ void main() {
   });
 
   test('gives each answer the thought before it', () {
-    final items = foldTimeline([
+    final items = _fold([
       _entry('assistant', [
         TranscriptReasoningBlock(id: TranscriptBlockId.v7(), text: 'one'),
         TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: 'first'),
@@ -85,7 +92,7 @@ void main() {
   });
 
   test('a live answer carries its thought while it streams', () {
-    final items = foldTimeline([
+    final items = _fold([
       _entry('assistant', [
         TranscriptReasoningBlock(id: TranscriptBlockId.v7(), text: 'hmm'),
         TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: 'so'),
@@ -98,7 +105,7 @@ void main() {
   });
 
   test('blank reasoning before text leaves the answer without a thought', () {
-    final items = foldTimeline([
+    final items = _fold([
       _entry('assistant', [
         TranscriptReasoningBlock(id: TranscriptBlockId.v7(), text: '  '),
         TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: 'answer'),
@@ -128,7 +135,7 @@ void main() {
     final first = _time.add(const Duration(seconds: 5));
     final second = _time.add(const Duration(seconds: 9));
 
-    final items = foldTimeline([
+    final items = _fold([
       _entry('assistant', [callAt('one', first), callAt('two', second)]),
     ]).cast<ToolActivityTimelineItem>();
 
@@ -141,10 +148,10 @@ void main() {
   });
 
   test('marks unresolved tool calls as running only for a live turn', () {
-    final settled = foldTimeline([
+    final settled = _fold([
       _entry('assistant', [_call()]),
     ]);
-    final live = foldTimeline([
+    final live = _fold([
       _entry('assistant', [_call()]),
     ], live: true);
 
@@ -156,8 +163,8 @@ void main() {
     final reasoning = [
       TranscriptReasoningBlock(id: TranscriptBlockId.v7(), text: 'hmm'),
     ];
-    final open = foldTimeline([_entry('assistant', reasoning)], live: true);
-    final closed = foldTimeline(
+    final open = _fold([_entry('assistant', reasoning)], live: true);
+    final closed = _fold(
       [_entry('assistant', reasoning)],
       live: true,
       tailOpen: false,
@@ -171,8 +178,8 @@ void main() {
     final answer = [
       TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: 'so'),
     ];
-    final open = foldTimeline([_entry('assistant', answer)], live: true);
-    final closed = foldTimeline(
+    final open = _fold([_entry('assistant', answer)], live: true);
+    final closed = _fold(
       [_entry('assistant', answer)],
       live: true,
       tailOpen: false,
@@ -183,7 +190,7 @@ void main() {
   });
 
   test('keeps unresolved tool calls running when the tail closes', () {
-    final closed = foldTimeline(
+    final closed = _fold(
       [
         _entry('assistant', [_call()]),
       ],
@@ -195,7 +202,7 @@ void main() {
   });
 
   test('renders each delivered job report as its own timeline item', () {
-    final items = foldTimeline([
+    final items = _fold([
       JobReportEntry(
         id: 'reports',
         timestamp: _time,
@@ -247,7 +254,7 @@ void main() {
         items.whereType<BackgroundJobTimelineItem>().single;
 
     test('renders a backgrounded job as its own row', () {
-      final item = only(foldTimeline([backgrounded('a')]));
+      final item = only(_fold([backgrounded('a')]));
 
       expect(item.job.callId, 'a');
       expect(item.settled, isNull);
@@ -256,19 +263,19 @@ void main() {
     test('settles the row from the report that shares its call id', () {
       // The report comes after the job in the entry list, so pairing it needs
       // the whole list read before the walk.
-      final item = only(foldTimeline([backgrounded('a'), reporting('a')]));
+      final item = only(_fold([backgrounded('a'), reporting('a')]));
 
       expect(item.settled?.body, 'done');
     });
 
     test('leaves a job unsettled when the report is for another call', () {
-      final item = only(foldTimeline([backgrounded('a'), reporting('b')]));
+      final item = only(_fold([backgrounded('a'), reporting('b')]));
 
       expect(item.settled, isNull);
     });
 
     test('keeps the report row alongside the job it settles', () {
-      final items = foldTimeline([backgrounded('a'), reporting('a')]);
+      final items = _fold([backgrounded('a'), reporting('a')]);
 
       expect(items.map((i) => i.runtimeType), [
         BackgroundJobTimelineItem,
@@ -298,7 +305,7 @@ void main() {
     test('pairs every parallel call with its answer when jobs interleave', () {
       // The session files each job right after the entry answering its call,
       // so the second call's answer arrives after the first call's job.
-      final items = foldTimeline([
+      final items = _fold([
         _entry('assistant', [call('a'), call('b')]),
         answered('a'),
         backgrounded('a'),
@@ -314,7 +321,7 @@ void main() {
     });
 
     test('seats each job under the call that started it', () {
-      final items = foldTimeline([
+      final items = _fold([
         _entry('assistant', [call('a'), call('b')]),
         answered('a'),
         backgrounded('a'),
@@ -339,7 +346,7 @@ void main() {
     });
 
     test('trails a job no call in the turn claims', () {
-      final items = foldTimeline([
+      final items = _fold([
         _entry('assistant', [call('a')]),
         answered('a'),
         backgrounded('a'),
@@ -354,8 +361,9 @@ void main() {
     });
   });
 
-  test('marks the user message that opened a turn, not one that joined', () {
-    final items = foldTimeline([
+  test('groups a turn around the message that opened it, joined ones '
+      'included', () {
+    final timeline = foldTimeline([
       _entry('opener', [
         TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: 'go'),
       ], role: Role.user),
@@ -367,12 +375,28 @@ void main() {
       ], role: Role.user),
     ]);
 
-    final rows = items.whereType<MessageTimelineItem>().toList();
-    expect(rows.map((row) => row.opensTurn), [true, false, false]);
+    expect(timeline.items.map((item) => item.responseId), [1, 1, 1]);
+    final turn = timeline.turns.single;
+    expect(turn.promptIndex, 0);
+    expect(turn.replyIndex, 1);
+    expect(turn.stepIndices, [2]);
+    expect(timeline.opensTurn(0), isTrue);
+    expect(timeline.opensTurn(2), isFalse);
+  });
+
+  test('every row of a burst carries its turn', () {
+    final timeline = foldTimeline([
+      _entry('assistant', [
+        TranscriptReasoningBlock(id: TranscriptBlockId.v7(), text: 'think'),
+        _call(),
+      ]),
+    ]);
+
+    expect(timeline.items.map((item) => item.responseId), [1, 1]);
   });
 
   test('a user message is its own row and closes the turn before it', () {
-    final items = foldTimeline([
+    final items = _fold([
       _entry('assistant', [
         TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: 'hi'),
       ]),
@@ -386,7 +410,7 @@ void main() {
   });
 
   test('a notice, a model change and a compaction each make a row', () {
-    final items = foldTimeline([
+    final items = _fold([
       NoticeEntry(id: 'n', timestamp: _time, text: 'Welcome'),
       ModelChangeEntry(
         id: 'm',
@@ -416,7 +440,7 @@ void main() {
 
   test('keeps system transcript entries out of timeline rows', () {
     expect(
-      foldTimeline([
+      _fold([
         _entry(
           'summary',
           [

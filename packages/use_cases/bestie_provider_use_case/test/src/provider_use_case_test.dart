@@ -90,7 +90,7 @@ final class _Harness {
     phase = ConversationPhase.turnInFlight;
     conversationController.add(
       const TurnInProgress(
-        timelineItems: [],
+        timeline: ConversationTimeline.empty,
         conversationPhase: ConversationPhase.turnInFlight,
         activity: TurnActivity.thinking,
       ),
@@ -101,7 +101,7 @@ final class _Harness {
     phase = ConversationPhase.idle;
     conversationController.add(
       const ConversationIdle(
-        timelineItems: [],
+        timeline: ConversationTimeline.empty,
         conversationPhase: ConversationPhase.idle,
       ),
     );

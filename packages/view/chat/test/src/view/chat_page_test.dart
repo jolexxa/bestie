@@ -70,17 +70,18 @@ BehaviorSubject<T> _seeded<T>(T value) => BehaviorSubject<T>.seeded(value);
 
 Future<void> _settle() => Future<void>.delayed(Duration.zero);
 
-MessageTimelineItem _message(String id, Role role, String text) =>
-    MessageTimelineItem(
-      id: id,
-      role: role,
-      timestamp: DateTime.utc(2026),
-      responseId: 0,
-      blocks: [
-        TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: text),
-      ],
-      opensTurn: role == Role.user,
-    );
+MessageTimelineItem _message(
+  String id,
+  Role role,
+  String text, {
+  int turn = 1,
+}) => MessageTimelineItem(
+  id: id,
+  role: role,
+  timestamp: DateTime.utc(2026),
+  responseId: turn,
+  blocks: [TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: text)],
+);
 
 /// A chat with one exchange, so the page has something to draw and select.
 final _exchange = <TimelineItem>[
@@ -230,8 +231,8 @@ final _everyLead = <TimelineItem>[
 /// Two exchanges, so rewind has a choice to make.
 final _twoExchanges = <TimelineItem>[
   ..._exchange,
-  _message('m-3', Role.user, 'second question'),
-  _message('m-4', Role.assistant, 'Second answer.'),
+  _message('m-3', Role.user, 'second question', turn: 2),
+  _message('m-4', Role.assistant, 'Second answer.', turn: 2),
 ];
 
 /// Everything the page reads from its surroundings, stubbed quiet.
@@ -245,12 +246,12 @@ class _Page {
   }) {
     final conversation = turnActive
         ? TurnInProgress(
-            timelineItems: timeline ?? _exchange,
+            timeline: ConversationTimeline.of(timeline ?? _exchange),
             conversationPhase: ConversationPhase.idle,
             activity: TurnActivity.executingTools,
           )
         : ConversationIdle(
-            timelineItems: timeline ?? _exchange,
+            timeline: ConversationTimeline.of(timeline ?? _exchange),
             conversationPhase: ConversationPhase.idle,
           );
     when(

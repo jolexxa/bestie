@@ -85,17 +85,18 @@ void main() {
 
   test('projects idle and in-progress conversation state fields', () {
     const idle = ConversationIdle(
-      timelineItems: [],
+      timeline: ConversationTimeline.empty,
       conversationPhase: ConversationPhase.idle,
     );
     const active = TurnInProgress(
-      timelineItems: [],
+      timeline: ConversationTimeline.empty,
       conversationPhase: ConversationPhase.turnInFlight,
       activity: TurnActivity.executingTools,
       reasoningSnippet: 'thinking',
     );
 
     expect(idle.failure, isNull);
+    expect(idle.timelineItems, isEmpty);
     expect(active.activity, TurnActivity.executingTools);
     expect(active.reasoningSnippet, 'thinking');
   });

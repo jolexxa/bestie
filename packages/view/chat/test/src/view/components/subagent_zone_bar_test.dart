@@ -91,7 +91,7 @@ void main() {
       () => sandbox.pendingWriteAccess,
     ).thenAnswer((_) => _seeded<WriteAccessRequest?>(null));
     const idle = ConversationIdle(
-      timelineItems: <TimelineItem>[],
+      timeline: ConversationTimeline.empty,
       conversationPhase: ConversationPhase.idle,
     );
     when(() => useCase.conversationState).thenReturn(idle);

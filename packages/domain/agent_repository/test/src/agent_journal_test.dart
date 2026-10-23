@@ -65,7 +65,7 @@ void main() {
         Role.assistant,
       ]);
       expect(
-        transcript.timeline.whereType<MessageTimelineItem>().map(
+        transcript.timeline.items.whereType<MessageTimelineItem>().map(
           (item) => item.text,
         ),
         ['hello', 'hi'],

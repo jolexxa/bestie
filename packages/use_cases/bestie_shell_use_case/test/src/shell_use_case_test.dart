@@ -26,7 +26,7 @@ class _MockAgentSession extends Mock implements AgentSession {}
 class _MockAgentTranscript extends Mock implements AgentTranscript {}
 
 const _idle = ConversationIdle(
-  timelineItems: [],
+  timeline: ConversationTimeline.empty,
   conversationPhase: ConversationPhase.idle,
 );
 
