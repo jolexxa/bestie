@@ -14,7 +14,9 @@ import 'package:bestie_chat_view/src/state/inspector/inspector_logic.dart';
 import 'package:bestie_chat_view/src/state/models/write_access_choice.dart';
 import 'package:bestie_chat_view/src/view/chat_page.dart';
 import 'package:bestie_chat_view/src/view/components/timeline_row.dart';
-import 'package:bestie_chat_view/src/view/details/summary_card.dart';
+import 'package:bestie_chat_view/src/view/details/back_link.dart';
+import 'package:bestie_chat_view/src/view/inspector/inspector_pane.dart';
+import 'package:bestie_chat_view/src/view/inspector/turn_view.dart';
 import 'package:bestie_mascot_use_case/bestie_mascot_use_case.dart';
 import 'package:bestie_provider_use_case/bestie_provider_use_case.dart';
 import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
@@ -727,6 +729,280 @@ void main() {
       });
     });
 
+    test("the thread's keys walk, page, and re-follow the cards", () async {
+      await page.dispose();
+      page = _Page(timeline: _longToolTurn());
+      await testNocterm('thread keys', size: _split, (tester) async {
+        await tester.pumpComponent(page.mounted(split: true));
+        await _settle();
+        await tester.pump();
+        TurnViewState thread() => page.cubit.state.inspector as TurnViewState;
+        expect(thread().cursor, 0);
+        await _key(tester, LogicalKey.tab);
+
+        await _key(tester, LogicalKey.pageDown);
+        expect(thread().cursor, 1);
+        await _key(tester, LogicalKey.arrowDown);
+        await _key(tester, LogicalKey.arrowDown);
+        expect(thread().cursor, 3);
+        for (var step = 0; step < 4; step++) {
+          await _key(tester, LogicalKey.pageUp);
+        }
+        expect(thread().cursor, 0);
+
+        // Scrolled off the cursor, a page key snaps it back onto the edge.
+        final workspaceLeft = splitGeometry(
+          width: _split.width.toInt(),
+          fraction: null,
+        ).workspaceLeft;
+        for (var notch = 0; notch < 30; notch++) {
+          await tester.sendMouseEvent(
+            MouseEvent(
+              button: MouseButton.wheelDown,
+              x: workspaceLeft + 10,
+              y: 20,
+              pressed: true,
+            ),
+          );
+        }
+        await _settle();
+        await tester.pump();
+        await _key(tester, LogicalKey.pageDown);
+        expect(thread().cursor, greaterThan(0));
+
+        await _key(tester, LogicalKey.end);
+        expect(thread().cursor, thread().cards.length - 1);
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test(
+      'the mouse leaving the end of a running thread stops it following',
+      () async {
+        await page.dispose();
+        page = _Page(
+          turnActive: true,
+          timeline: [
+            _message('m-1', Role.user, 'hi there'),
+            for (var call = 0; call < 40; call++)
+              ToolActivityTimelineItem(
+                id: 't-$call',
+                timestamp: _when,
+                stat: BlockStat(startedAt: _when, endedAt: _when),
+                toolCall: ToolCallDefault(
+                  id: 'tc-$call',
+                  name: 'shell',
+                  arguments: {},
+                ),
+                running: call == 39,
+              ),
+          ],
+        );
+        await testNocterm('thread unfollow', size: _split, (tester) async {
+          await tester.pumpComponent(page.mounted(split: true));
+          await _settle();
+          await tester.pump();
+          TurnViewState thread() => page.cubit.state.inspector as TurnViewState;
+          expect(thread().following, isTrue);
+
+          final workspaceLeft = splitGeometry(
+            width: _split.width.toInt(),
+            fraction: null,
+          ).workspaceLeft;
+          for (var notch = 0; notch < 30; notch++) {
+            await tester.sendMouseEvent(
+              MouseEvent(
+                button: MouseButton.wheelUp,
+                x: workspaceLeft + 10,
+                y: 20,
+                pressed: true,
+              ),
+            );
+          }
+          await _settle();
+          await tester.pump();
+          expect(thread().following, isFalse);
+          expect(thread().cursor, lessThan(thread().cards.length - 1));
+          await tester.pumpComponent(const SizedBox());
+        });
+      },
+    );
+
+    test('the item view scrolls a row at a time, pages, and ends', () async {
+      await page.dispose();
+      page = _Page(
+        timeline: [
+          _message('m-1', Role.user, 'hi there'),
+          ToolActivityTimelineItem(
+            id: 't-1',
+            timestamp: _when,
+            stat: BlockStat(startedAt: _when, endedAt: _when),
+            toolCall: const ToolCallDefault(
+              id: 'tc-1',
+              name: 'shell',
+              arguments: {},
+            ),
+            result: ToolCallSucceeded(
+              callId: 'tc-1',
+              toolName: 'shell',
+              content: [
+                for (var line = 1; line <= 60; line++) 'out $line',
+              ].join('\n'),
+              elapsedMs: 1,
+            ),
+          ),
+          _message('m-2', Role.assistant, 'Hello! How can I help?'),
+        ],
+      );
+      await testNocterm('item keys', size: _split, (tester) async {
+        await tester.pumpComponent(page.mounted(split: true));
+        await _settle();
+        await tester.pump();
+        page.cubit.selectTimelineItem(1);
+        await _settle();
+        await tester.pump();
+        InspectorState inspector() => page.cubit.state.inspector;
+        expect(inspector(), isA<ItemFromTimelineState>());
+        await _key(tester, LogicalKey.tab);
+        expect(screenText(tester), contains('out 1'));
+        expect(screenText(tester), isNot(contains('out 60')));
+
+        // Nothing to climb to: ↑ at the top stays put.
+        await _key(tester, LogicalKey.arrowUp);
+        expect(inspector(), isA<ItemFromTimelineState>());
+        expect(screenText(tester), contains('out 1'));
+
+        int rowOf(String text) => screenText(
+          tester,
+        ).split('\n').indexWhere((line) => line.contains(text));
+        await _key(tester, LogicalKey.end);
+        final bottom = rowOf('out 60');
+        expect(bottom, greaterThan(0));
+        await _key(tester, LogicalKey.arrowUp);
+        expect(rowOf('out 60'), bottom + 1);
+        await _key(tester, LogicalKey.arrowDown);
+        expect(rowOf('out 60'), bottom);
+        await _key(tester, LogicalKey.pageUp);
+        expect(rowOf('out 60'), -1);
+        await _key(tester, LogicalKey.pageDown);
+        expect(rowOf('out 60'), bottom);
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test(
+      "a drilled step's way back takes the cursor, and Enter climbs",
+      () async {
+        await page.dispose();
+        page = _Page(timeline: _stubbedTurn);
+        await testNocterm('back link', size: _split, (tester) async {
+          await tester.pumpComponent(page.mounted(split: true));
+          await _settle();
+          await tester.pump();
+          InspectorState inspector() => page.cubit.state.inspector;
+          await _key(tester, LogicalKey.tab);
+          await _key(tester, LogicalKey.arrowUp);
+          await _key(tester, LogicalKey.enter);
+          expect(inspector(), isA<DrilledBodyState>());
+          expect(screenText(tester), contains(BackLink.glyph));
+          expect(screenText(tester), isNot(contains(BackLink.hint)));
+
+          await _key(tester, LogicalKey.arrowUp);
+          expect(inspector(), isA<DrilledBackLinkState>());
+          expect(
+            screenText(tester),
+            contains('${BackLink.glyph} ${BackLink.hint}'),
+          );
+
+          await _key(tester, LogicalKey.arrowDown);
+          expect(inspector(), isA<DrilledBodyState>());
+          expect(screenText(tester), isNot(contains(BackLink.hint)));
+
+          await _key(tester, LogicalKey.arrowUp);
+          await _key(tester, LogicalKey.enter);
+          expect(inspector(), isA<TurnViewState>());
+          expect((inspector() as TurnViewState).cursor, 1);
+          await tester.pumpComponent(const SizedBox());
+        });
+      },
+    );
+
+    test('the live turn is a click away while reading another', () async {
+      await page.dispose();
+      page = _Page(
+        turnActive: true,
+        timeline: [
+          ..._exchange,
+          _message('m-3', Role.user, 'and then?', turn: 2),
+          ToolActivityTimelineItem(
+            id: 't-2',
+            timestamp: _when,
+            stat: BlockStat(startedAt: _when, endedAt: _when),
+            toolCall: const ToolCallDefault(
+              id: 'tc-2',
+              name: 'shell',
+              arguments: {},
+            ),
+            responseId: 2,
+            running: true,
+          ),
+        ],
+      );
+      await testNocterm('live jump', size: _split, (tester) async {
+        await tester.pumpComponent(page.mounted(split: true));
+        await _settle();
+        await tester.pump();
+        TurnViewState thread() => page.cubit.state.inspector as TurnViewState;
+        expect(thread().turn.running, isTrue);
+        expect(screenText(tester), isNot(contains(InspectorPane.liveJump)));
+
+        page.cubit.selectTimelineItem(0);
+        await _settle();
+        await tester.pump();
+        expect(thread().turn.running, isFalse);
+        final rows = screenText(tester).split('\n');
+        final row = rows.indexWhere(
+          (line) => line.contains(InspectorPane.liveJump),
+        );
+        expect(row, greaterThan(0));
+
+        await tester.tap(rows[row].indexOf(InspectorPane.liveJump) + 1, row);
+        await _settle();
+        await tester.pump();
+        expect(thread().turn.running, isTrue);
+        expect(screenText(tester), isNot(contains(InspectorPane.liveJump)));
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('a drilled step draws under its way back', () async {
+      await page.dispose();
+      page = _Page(timeline: _stubbedTurn);
+      await testNocterm('chat_page_split_item', size: _split, (tester) async {
+        await tester.pumpComponent(page.mounted(split: true));
+        await _settle();
+        await tester.pump();
+        await _key(tester, LogicalKey.tab);
+        await _key(tester, LogicalKey.arrowUp);
+        await _key(tester, LogicalKey.enter);
+        await expectGolden(tester, 'chat_page_split_item');
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('the chat dims while the workspace has the keys', () async {
+      await testNocterm('chat_page_split_dimmed', size: _split, (
+        tester,
+      ) async {
+        await tester.pumpComponent(page.mounted(split: true));
+        await _settle();
+        await tester.pump();
+        await _key(tester, LogicalKey.tab);
+        await expectGolden(tester, 'chat_page_split_dimmed');
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
     test('the write-access prompt keeps Tab for its choice', () async {
       await page.dispose();
       page = _Page(writeAccess: _writeAccess);
@@ -914,15 +1190,15 @@ void main() {
         await tester.pump();
         expect(screenText(tester).split('\n')[0], contains('Chat'));
         expect(screenText(tester), contains('hi there'));
-        expect(screenText(tester), isNot(contains(SummaryCard.debugKey)));
+        expect(screenText(tester), isNot(contains(TurnView.responseTitle)));
 
         await _key(tester, LogicalKey.tab);
-        expect(screenText(tester), contains(SummaryCard.debugKey));
+        expect(screenText(tester), contains(TurnView.responseTitle));
         expect(screenText(tester), isNot(contains('hi there')));
 
         await _key(tester, LogicalKey.escape);
         expect(screenText(tester), contains('hi there'));
-        expect(screenText(tester), isNot(contains(SummaryCard.debugKey)));
+        expect(screenText(tester), isNot(contains(TurnView.responseTitle)));
 
         // Past the last view, Tab wraps to the chat.
         await _key(tester, LogicalKey.tab);
@@ -942,7 +1218,7 @@ void main() {
         await tester.tap(topBar().indexOf('Details'), 0);
         await _settle();
         await tester.pump();
-        expect(screenText(tester), contains(SummaryCard.debugKey));
+        expect(screenText(tester), contains(TurnView.responseTitle));
 
         await tester.tap(topBar().indexOf('Chat'), 0);
         await _settle();
@@ -1521,12 +1797,18 @@ void main() {
         Color? groundAt(int x, int y) =>
             tester.terminalState.getCellAt(x, y)?.style.backgroundColor;
         // Set back while the chat has the keys.
-        expect(groundAt(width - 1, bottom), appThemeDefault.surfaceInspector);
+        expect(
+          groundAt(width - 1, bottom),
+          Color.alphaBlend(
+            appThemeDefault.workspaceDim,
+            appThemeDefault.surfaceInspectorWell,
+          ),
+        );
         expect(
           groundAt(width - 1, 1),
           Color.alphaBlend(
             appThemeDefault.workspaceDim,
-            appThemeDefault.surfaceCard,
+            appThemeDefault.accent.subtle,
           ),
         );
         final rows = screenText(tester).split('\n');

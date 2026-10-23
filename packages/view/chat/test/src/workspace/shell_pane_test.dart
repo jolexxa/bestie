@@ -573,4 +573,115 @@ void main() {
       }, size: const Size(12, 6));
     });
   });
+
+  group('ShellPane.window', () {
+    Component window(ShellSession session, {int rows = 3}) => _themed(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ShellPane.window(surface: session, rows: rows),
+          const Text('after'),
+        ],
+      ),
+    );
+
+    String lines(int count) =>
+        [for (var line = 1; line <= count; line++) 'l$line\r\n'].join();
+
+    test('says it is starting until the shell is up', () async {
+      await testNocterm('window spawning', (tester) async {
+        final session = _notSpawned();
+        await tester.pumpComponent(window(session));
+
+        final rows = tester.terminalState
+            .getText()
+            .split('\n')
+            .map((row) => row.trimRight())
+            .toList();
+        expect(rows[0], 'Starting…');
+        expect(rows[1], 'after');
+        await session.dispose();
+      }, size: const Size(12, 6));
+    });
+
+    test('is as tall as the cursor has reached, up to its rows', () async {
+      await testNocterm('window grows', (tester) async {
+        final terminal = _liveTerminal(
+          screen: _screenWith('l1\r\nl2', rows: 24, cols: 12),
+        );
+        final session = _spawnedWith(terminal);
+        await settle();
+        await tester.pumpComponent(window(session));
+
+        final rows = tester.terminalState
+            .getText()
+            .split('\n')
+            .map((row) => row.trimRight())
+            .toList();
+        expect(rows.sublist(0, 3), ['l1', 'l2', 'after']);
+        await session.dispose();
+      }, size: const Size(12, 6));
+    });
+
+    test('shows the last rows up to the cursor', () async {
+      await testNocterm('window tail', (tester) async {
+        final terminal = _liveTerminal(
+          screen: _screenWith(lines(6), rows: 24, cols: 12),
+        );
+        final session = _spawnedWith(terminal);
+        await settle();
+        await tester.pumpComponent(window(session));
+
+        final rows = tester.terminalState
+            .getText()
+            .split('\n')
+            .map((row) => row.trimRight())
+            .toList();
+        expect(rows.sublist(0, 4), ['l5', 'l6', '', 'after']);
+        expect(
+          tester.terminalState.getCellAt(0, 0)!.style.backgroundColor,
+          appThemeDefault.surfaceSunken,
+        );
+        await session.dispose();
+      }, size: const Size(12, 6));
+    });
+
+    test('reads the live screen however the viewer scrolled it', () async {
+      await testNocterm('window live', (tester) async {
+        final screen = _screenWith(lines(8), cols: 12)..setViewOffset(3);
+        final terminal = _liveTerminal(screen: screen);
+        final session = _spawnedWith(terminal);
+        await settle();
+        await tester.pumpComponent(window(session));
+
+        final rows = tester.terminalState
+            .getText()
+            .split('\n')
+            .map((row) => row.trimRight())
+            .toList();
+        expect(rows.sublist(0, 3), ['l7', 'l8', '']);
+        await session.dispose();
+      }, size: const Size(12, 6));
+    });
+
+    test('never resizes the shell it looks at', () async {
+      await testNocterm('window no resize', (tester) async {
+        final terminal = _liveTerminal(
+          screen: _screenWith('wide output here', rows: 24, cols: 80),
+        );
+        final session = _spawnedWith(terminal);
+        await settle();
+        await tester.pumpComponent(window(session));
+
+        verifyNever(
+          () => terminal.resize(
+            rows: any(named: 'rows'),
+            cols: any(named: 'cols'),
+          ),
+        );
+        expect(tester.terminalState, containsText('wide output '));
+        await session.dispose();
+      }, size: const Size(12, 6));
+    });
+  });
 }

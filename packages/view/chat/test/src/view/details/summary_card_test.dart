@@ -14,6 +14,10 @@ Component _card(
   DateTime? now,
   VoidCallback? onToggleDebug,
   bool showsDebugSwitch = true,
+  bool focused = false,
+  Color? fill,
+  ThemeRole? pillAccent,
+  Component? factsTrailing,
 }) => AppTheme(
   data: appThemeDefault,
   child: TuiTheme(
@@ -28,6 +32,10 @@ Component _card(
             now: now ?? _t0,
             onToggleDebug: onToggleDebug,
             showsDebugSwitch: showsDebugSwitch,
+            focused: focused,
+            fill: fill,
+            pillAccent: pillAccent,
+            factsTrailing: factsTrailing,
           ),
         ],
       ),
@@ -286,6 +294,73 @@ void main() {
         expect(rows[0], startsWith('  ✓ edit  Edited lib/a.dart'));
         expect(screenText(tester), isNot(contains('Dbg')));
         expect(screenText(tester), isNot(contains('took')));
+      });
+    });
+
+    test('lights when the pane holding it has the keys', () async {
+      await testNocterm('focused fill', size: _regular, (tester) async {
+        await tester.pumpComponent(_card(_tool(), focused: true));
+
+        expect(
+          tester.terminalState.getCellAt(0, 0)!.style.backgroundColor,
+          appThemeDefault.surfaceCardFocus,
+        );
+      });
+    });
+
+    test('takes a ground of its own over the card surface', () async {
+      await testNocterm('own fill', size: _regular, (tester) async {
+        await tester.pumpComponent(
+          _card(_tool(), focused: true, fill: appThemeDefault.accent.subtle),
+        );
+
+        expect(
+          tester.terminalState.getCellAt(0, 0)!.style.backgroundColor,
+          appThemeDefault.accent.subtle,
+        );
+      });
+    });
+
+    test('lets the pill wear a role of its own', () async {
+      await testNocterm('pill role', size: _regular, (tester) async {
+        await tester.pumpComponent(
+          _card(
+            _tool(accent: DetailAccent.emphasis),
+            pillAccent: ThemeRole.success,
+          ),
+        );
+
+        expect(
+          _styleAt(tester, 1, 'Edited').color,
+          appThemeDefault.accent.text,
+        );
+        final pill = _styleAt(tester, 1, 'edit ');
+        expect(pill.backgroundColor, appThemeDefault.success.solid);
+        expect(pill.color, appThemeDefault.success.onSolid);
+      });
+    });
+
+    test('draws what trails the facts where the switch is not', () async {
+      await testNocterm('facts trailing', size: _regular, (tester) async {
+        await tester.pumpComponent(
+          _card(
+            _tool(
+              measurements: [const Measurement(value: '2.4s', label: 'took')],
+            ),
+            showsDebugSwitch: false,
+            factsTrailing: const Text('tail'),
+          ),
+        );
+
+        expect(_rows(tester)[2].trim(), startsWith('took 2.4s'));
+        expect(_rows(tester)[2].trimRight(), endsWith('tail'));
+        expect(screenText(tester), isNot(contains('Dbg')));
+
+        await tester.pumpComponent(
+          _card(_tool(), factsTrailing: const Text('tail')),
+        );
+        expect(screenText(tester), contains('Dbg'));
+        expect(screenText(tester), isNot(contains('tail')));
       });
     });
   });

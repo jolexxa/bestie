@@ -62,6 +62,7 @@ export 'src/layout/size_class.dart';
 export 'src/layout/span_line.dart';
 export 'src/layout/split_pane.dart';
 export 'src/layout/viewport_list_scroll_controller.dart';
+export 'src/layout/viewport_paging.dart';
 export 'src/layout/well.dart';
 export 'src/nav/app_mode.dart';
 export 'src/nav/router_context.dart';

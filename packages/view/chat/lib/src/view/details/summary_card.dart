@@ -14,6 +14,10 @@ class SummaryCard extends StatelessComponent {
     required this.now,
     this.onToggleDebug,
     this.showsDebugSwitch = true,
+    this.focused = false,
+    this.fill,
+    this.pillAccent,
+    this.factsTrailing,
     super.key,
   });
 
@@ -30,6 +34,18 @@ class SummaryCard extends StatelessComponent {
   /// Whether the Dbg switch and its key are drawn. A short card never draws
   /// them.
   final bool showsDebugSwitch;
+
+  /// Whether the pane holding the card has the keys: the card lights.
+  final bool focused;
+
+  /// The card's ground, in place of the card surface.
+  final Color? fill;
+
+  /// The role the pill wears when it differs from the title's.
+  final ThemeRole? pillAccent;
+
+  /// Drawn at the right of the facts row when the switch is not.
+  final Component? factsTrailing;
 
   /// The switch's label, off and on.
   static const String debugOff = '○━ Dbg';
@@ -54,10 +70,14 @@ class SummaryCard extends StatelessComponent {
       final role? => theme.roleOf(role),
       null => null,
     };
+    final pillRole = switch (pillAccent) {
+      final accent? => theme.roleOf(accent),
+      null => role,
+    };
     final titleRow = Row(
       children: [
         if (details.pill case final pill?) ...[
-          _Pill(pill: pill, role: role),
+          _Pill(pill: pill, role: pillRole),
           const SizedBox(width: 1),
         ],
         Expanded(
@@ -84,7 +104,7 @@ class SummaryCard extends StatelessComponent {
       ],
     );
     return Container(
-      color: theme.surfaceCard,
+      color: fill ?? (focused ? theme.surfaceCardFocus : theme.surfaceCard),
       padding: EdgeInsets.only(
         left: insetPadding.toDouble(),
         right: hintGap.toDouble(),
@@ -119,7 +139,9 @@ class SummaryCard extends StatelessComponent {
                         fontWeight: FontWeight.bold,
                       ),
                     ),
-                  ),
+                  )
+                else
+                  ?factsTrailing,
               ],
             ),
         ],

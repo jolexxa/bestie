@@ -53,6 +53,21 @@ void main() {
       }
     });
 
+    test(
+      'liveRowBase reads the live screen while the viewport is scrolled',
+      () {
+        final screen = _feed(
+          'aa\r\nbb\r\ncc\r\ndd\r\nee',
+          rows: 2,
+          scrollback: 4,
+        )..setViewOffset(2);
+
+        expect(screen.charAt(screen.viewportRowBase(0), 0), 'b');
+        expect(screen.charAt(screen.liveRowBase(0), 0), 'd');
+        expect(screen.charAt(screen.liveRowBase(1), 0), 'e');
+      },
+    );
+
     test('report the packed color variants without unpacking', () {
       final screen = _feed('\x1B[38;5;9;48;2;1;2;3mx');
       final base = screen.viewportRowBase(0);

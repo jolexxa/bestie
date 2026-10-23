@@ -18,7 +18,16 @@ class ShellCallView extends StatefulComponent {
     required this.agentId,
     this.fallback,
     super.key,
-  });
+  }) : windowRows = null;
+
+  /// The last [rows] of the shell, for a card that previews it.
+  const ShellCallView.window({
+    required this.toolCallId,
+    required this.agentId,
+    required int rows,
+    super.key,
+  }) : windowRows = rows,
+       fallback = null;
 
   /// The call whose shell to follow.
   final String toolCallId;
@@ -28,6 +37,9 @@ class ShellCallView extends StatefulComponent {
 
   /// Drawn instead when the call ran no shell and left no record of one.
   final Component? fallback;
+
+  /// Rows a window shows, or null to fill the space given.
+  final int? windowRows;
 
   @override
   State<ShellCallView> createState() => _ShellCallViewState();
@@ -62,6 +74,10 @@ class _ShellCallViewState extends State<ShellCallView> {
             ),
           ),
           ShellCallAttached(:final surface, :final replay) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: component.windowRows == null
+                ? MainAxisSize.max
+                : MainAxisSize.min,
             children: [
               if (replay != null && replay.clipped)
                 Text(
@@ -69,13 +85,20 @@ class _ShellCallViewState extends State<ShellCallView> {
                   'chars',
                   style: TextStyle(color: AppTheme.of(context).textMuted),
                 ),
-              Expanded(
-                child: ShellPane(
+              switch (component.windowRows) {
+                final rows? => ShellPane.window(
                   key: ValueKey(surface),
                   surface: surface,
-                  interactive: false,
+                  rows: rows,
                 ),
-              ),
+                null => Expanded(
+                  child: ShellPane(
+                    key: ValueKey(surface),
+                    surface: surface,
+                    interactive: false,
+                  ),
+                ),
+              },
             ],
           ),
         },

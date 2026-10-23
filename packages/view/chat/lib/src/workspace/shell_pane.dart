@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:bestie_chat_view/src/workspace/interactive_terminal_view.dart';
 import 'package:bestie_chat_view/src/workspace/shell_header.dart';
@@ -26,10 +27,27 @@ class ShellPane extends StatefulComponent {
     this.onHoverChanged,
     this.onToggleInput,
     super.key,
-  });
+  }) : windowRows = null;
+
+  /// The last [rows] of [surface], unframed and read-only, as tall as the
+  /// cursor has reached.
+  const ShellPane.window({
+    required this.surface,
+    required int rows,
+    super.key,
+  }) : windowRows = rows,
+       summary = null,
+       focused = false,
+       lit = false,
+       interactive = false,
+       onHoverChanged = null,
+       onToggleInput = null;
 
   /// What to render and, when [interactive], write to.
   final TerminalSurface surface;
+
+  /// Rows a window shows, or null for a pane that fills its box.
+  final int? windowRows;
 
   /// The shell the header describes. None draws no header.
   final ShellSessionSummary? summary;
@@ -139,8 +157,37 @@ class _ShellPaneState extends State<ShellPane> {
     );
   }
 
+  /// The last [rows] of the live screen, up to the cursor's row.
+  Component _window(BuildContext context, ShellPaneReady state, int rows) {
+    final theme = AppTheme.of(context);
+    final cursorRow = state.screen.cursor.row;
+    return SizedBox(
+      height: math.min(rows, cursorRow + 1).toDouble(),
+      child: TerminalGrid(
+        screen: state.screen,
+        showCursor: state.showCursor,
+        firstRow: math.max(0, cursorRow + 1 - rows),
+        foreground: theme.text,
+        background: theme.surfaceSunken,
+      ),
+    );
+  }
+
   Component _terminal(BuildContext context) {
     final theme = AppTheme.of(context);
+    final window = component.windowRows;
+    if (window != null) {
+      return BlocBuilder<ShellPaneCubit, ShellPaneState>(
+        bloc: _cubit,
+        builder: (context, state) => switch (state) {
+          ShellPaneSpawning() => Text(
+            'Starting…',
+            style: TextStyle(color: theme.textMuted),
+          ),
+          final ShellPaneReady ready => _window(context, ready, window),
+        },
+      );
+    }
     return BlocBuilder<ShellPaneCubit, ShellPaneState>(
       bloc: _cubit,
       builder: (context, state) => _framed(

@@ -19,6 +19,7 @@ class TerminalGrid extends SingleChildRenderObjectComponent {
     this.showCursor = true,
     this.foreground = ui.Colors.white,
     this.background,
+    this.firstRow,
     this.onScrolled,
     super.key,
   });
@@ -31,6 +32,10 @@ class TerminalGrid extends SingleChildRenderObjectComponent {
   final ui.Color foreground;
   final ui.Color? background;
 
+  /// Paints a window of the live screen from this row down, whatever the
+  /// viewport is scrolled to. Null paints the viewport.
+  final int? firstRow;
+
   /// Called when the grid moves the displayed viewport itself, which a
   /// selection dragged past an edge does.
   final void Function()? onScrolled;
@@ -42,6 +47,7 @@ class TerminalGrid extends SingleChildRenderObjectComponent {
         showCursor: showCursor,
         foreground: foreground,
         background: background,
+        firstRow: firstRow,
         onScrolled: onScrolled,
       )..registrar = SelectionRegistrarScope.maybeOf(context);
 
@@ -55,6 +61,7 @@ class TerminalGrid extends SingleChildRenderObjectComponent {
       ..showCursor = showCursor
       ..foreground = foreground
       ..background = background
+      ..firstRow = firstRow
       ..onScrolled = onScrolled
       ..registrar = SelectionRegistrarScope.maybeOf(context);
   }
@@ -73,11 +80,13 @@ class RenderTerminalGrid extends RenderObject
     bool showCursor = true,
     ui.Color foreground = ui.Colors.white,
     ui.Color? background,
+    int? firstRow,
     this.onScrolled,
   }) : _screen = screen,
        _showCursor = showCursor,
        _foreground = foreground,
-       _background = background;
+       _background = background,
+       _firstRow = firstRow;
 
   /// Notified when the grid moves the displayed viewport itself — a
   /// selection dragged past an edge, or a wheel tick over the grid.
@@ -119,6 +128,26 @@ class RenderTerminalGrid extends RenderObject
     _background = value;
     markNeedsPaint();
   }
+
+  int? _firstRow;
+  int? get firstRow => _firstRow;
+  set firstRow(int? value) {
+    if (_firstRow == value) return;
+    _firstRow = value;
+    markNeedsPaint();
+  }
+
+  /// The buffer row shown at viewport row [row]: a window counts from its
+  /// first live row, the viewport from wherever it is scrolled to.
+  int _bufferRowAt(int row) => switch (_firstRow) {
+    final first? => _screen.scrollbackLength + first + row,
+    null => _screen.scrollbackLength + row - _screen.viewOffset,
+  };
+
+  int _rowBaseAt(int row) => switch (_firstRow) {
+    final first? => _screen.liveRowBase(first + row),
+    null => _screen.viewportRowBase(row),
+  };
 
   /// How many rows one wheel tick scrolls.
   static const _wheelLines = 3;
@@ -406,11 +435,7 @@ class RenderTerminalGrid extends RenderObject
     if (_cachedTotalRows == 0) return 0;
     _ensureMetrics();
     final viewportRow = localPos.dy.toInt().clamp(0, _screen.rows - 1);
-    final bufferRow =
-        (_cachedScrollbackLength + viewportRow - _screen.viewOffset).clamp(
-          0,
-          _cachedTotalRows - 1,
-        );
+    final bufferRow = _bufferRowAt(viewportRow).clamp(0, _cachedTotalRows - 1);
     final cellOffsets = _cellOffsetsForBufferRow(bufferRow);
     // targetCol clamps to _cachedCols and cellOffsets has _cachedCols + 1
     // entries, so the lookup is always in bounds.
@@ -442,8 +467,11 @@ class RenderTerminalGrid extends RenderObject
     screen.flushPending();
 
     final cursor = screen.cursor;
+    final window = _firstRow ?? 0;
     final cursorVisible =
-        _showCursor && cursor.visible && screen.viewOffset == 0;
+        _showCursor &&
+        cursor.visible &&
+        (screen.viewOffset == 0 || _firstRow != null);
     final ox = offset.dx.round();
     final oy = offset.dy.round();
 
@@ -456,12 +484,10 @@ class RenderTerminalGrid extends RenderObject
       _invalidateCacheIfStale();
       _ensureMetrics();
     }
-    final scrollbackLen = screen.scrollbackLength;
-    final viewOffset = screen.viewOffset;
     final selBg = selection ?? const ui.Color.fromRGB(50, 100, 200);
     final selFg = onSelection ?? ui.Colors.white;
 
-    final rows = math.min(screen.rows, size.height.floor());
+    final rows = math.min(screen.rows - window, size.height.floor());
     final cols = math.min(screen.cols, size.width.floor());
 
     // A clipped canvas moves where [TerminalCanvas.setRaw] writes but does
@@ -475,7 +501,7 @@ class RenderTerminalGrid extends RenderObject
     final lastCol = math.min(cols, area.width.floor() - ox);
 
     for (var r = firstRow; r < lastRow; r++) {
-      final bufferRow = scrollbackLen + r - viewOffset;
+      final bufferRow = _bufferRowAt(r);
       final rowVisibleForSelection =
           hasSel && bufferRow >= 0 && bufferRow < _cachedTotalRows;
       final rowStart = rowVisibleForSelection
@@ -485,7 +511,7 @@ class RenderTerminalGrid extends RenderObject
           ? _cellOffsetsForBufferRow(bufferRow)
           : null;
 
-      final rowBase = screen.viewportRowBase(r);
+      final rowBase = _rowBaseAt(r);
 
       for (var c = firstCol; c < lastCol; c++) {
         if (screen.widthAt(rowBase, c) == ts.CellWidth.continuation) {
@@ -493,7 +519,8 @@ class RenderTerminalGrid extends RenderObject
           continue;
         }
 
-        final isCursor = cursorVisible && r == cursor.row && c == cursor.col;
+        final isCursor =
+            cursorVisible && window + r == cursor.row && c == cursor.col;
         final baseStyle = isCursor
             ? _cursorStyle
             : _cellStyle(

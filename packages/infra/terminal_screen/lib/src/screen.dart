@@ -331,6 +331,9 @@ class Screen implements ParserSink {
   /// viewport. Returns the actually-applied offset.
   int scrollViewportBy(int delta) => setViewOffset(_viewOffset + delta);
 
+  /// Flat index where live row [row] begins, whatever the viewport shows.
+  int liveRowBase(int row) => _activeBuffer.rowBase(row);
+
   /// Flat index where the row displayed at viewport [row] begins,
   /// consulting scrollback when [viewOffset] > 0.
   int viewportRowBase(int row) {

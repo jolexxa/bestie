@@ -470,6 +470,68 @@ void main() {
       expect(buffer.getCell(1, 0).style.backgroundColor, Colors.white);
     });
 
+    test('a window paints the live rows from its first row', () {
+      // Four live rows; the window starts at row 2 and is two rows tall.
+      final screen = _screenWith('a\r\nb\r\nc\r\nd', rows: 4, cols: 2);
+      final buffer = paintGrid(
+        RenderTerminalGrid(screen: screen, firstRow: 2),
+        cols: 2,
+      );
+
+      expect(buffer.getCell(0, 0).char, 'c');
+      expect(buffer.getCell(0, 1).char, 'd');
+    });
+
+    test('a window ignores the scrolled viewport and keeps the cursor', () {
+      final screen = ts.Screen(rows: 2, cols: 3, scrollbackBytes: 4 * 4096);
+      VtParser(sink: screen).advance(utf8.encode('aa\r\nbb\r\ncc\r\nd'));
+      screen
+        ..snapshot()
+        ..setViewOffset(2);
+      final buffer = paintGrid(
+        RenderTerminalGrid(screen: screen, firstRow: 1),
+        rows: 1,
+        cols: 3,
+      );
+
+      expect(buffer.getCell(0, 0).char, 'd');
+      // After "d" the cursor sits on col 1 of live row 1.
+      expect(buffer.getCell(1, 0).style.backgroundColor, Colors.white);
+    });
+
+    test("a window never paints past the screen's last row", () {
+      final screen = _screenWith('a\r\nb', rows: 2, cols: 2);
+      final buffer = paintGrid(
+        RenderTerminalGrid(screen: screen, showCursor: false, firstRow: 1),
+        rows: 3,
+        cols: 2,
+      );
+
+      expect(buffer.getCell(0, 0).char, 'b');
+      expect(buffer.getCell(0, 1).char, ' ');
+      expect(buffer.getCell(0, 1).style.backgroundColor, isNull);
+    });
+
+    test('repaints when its window moves', () {
+      final screen = _screenWith('a\r\nb', rows: 2, cols: 2);
+      final grid = RenderTerminalGrid(screen: screen, firstRow: 0)
+        ..layout(BoxConstraints.tight(const Size(2, 1)));
+      final buffer = Buffer(6, 5);
+      grid.paint(
+        TerminalCanvas(buffer, const Rect.fromLTWH(0, 0, 2, 1)),
+        Offset.zero,
+      );
+      expect(buffer.getCell(0, 0).char, 'a');
+
+      grid.firstRow = 1;
+      expect(grid.firstRow, 1);
+      grid.paint(
+        TerminalCanvas(buffer, const Rect.fromLTWH(0, 0, 2, 1)),
+        Offset.zero,
+      );
+      expect(buffer.getCell(0, 0).char, 'b');
+    });
+
     test('paints its own colors into cells that set none', () {
       const ink = Color.fromRGB(1, 2, 3);
       const ground = Color.fromRGB(4, 5, 6);

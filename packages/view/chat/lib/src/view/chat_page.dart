@@ -27,6 +27,7 @@ import 'package:bestie_chat_view/src/view/components/floating_label.dart';
 import 'package:bestie_chat_view/src/view/details/item_details.dart'
     show DetailsTab, DetailsView;
 import 'package:bestie_chat_view/src/view/details/item_details_mapping.dart';
+import 'package:bestie_chat_view/src/view/inspector/inspector_pane.dart';
 import 'package:bestie_chat_view/src/workspace/shell_workspace.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_cubit.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_input.dart'
@@ -120,6 +121,11 @@ class ChatPage extends StatefulComponent {
 class _ChatPageState extends State<ChatPage> {
   final ViewportListScrollController _scrollController =
       ViewportListScrollController();
+
+  /// The inspector's scrolls: the thread's, and the item view's.
+  final ViewportListScrollController _threadController =
+      ViewportListScrollController();
+  final AutoScrollController _detailsController = AutoScrollController();
   final EditorController _textController = EditorController();
   final ScrollController _inputScrollController = ScrollController();
   final LanguageRegistry _languages = allLanguagesRegistry();
@@ -173,31 +179,46 @@ class _ChatPageState extends State<ChatPage> {
     WorkspacePinnedTab(
       id: detailsTabId,
       label: 'Details',
-      child: BlocBuilder<ChatCubit, ChatState>(
-        bloc: _chatCubit,
-        builder: (context, state) => MessageDetailsPane(
-          selected: state.inspector.subjectItem,
-          agentId: state.viewedSessionId,
-          view: state.debugView ? DetailsView.debug : DetailsView.normal,
-          onToggleDebug: _chatCubit.toggleDebugView,
-        ),
-      ),
+      child: _inspector(DetailsTab.details),
     ),
     WorkspacePinnedTab(
       id: propertiesTabId,
       label: '{ }',
-      child: BlocBuilder<ChatCubit, ChatState>(
-        bloc: _chatCubit,
-        builder: (context, state) => MessageDetailsPane(
-          selected: state.inspector.subjectItem,
-          agentId: state.viewedSessionId,
-          tab: DetailsTab.properties,
-          view: state.debugView ? DetailsView.debug : DetailsView.normal,
-          onToggleDebug: _chatCubit.toggleDebugView,
-        ),
-      ),
+      child: _inspector(DetailsTab.properties),
     ),
   ];
+
+  /// The inspector on one of its faces, lit while the workspace has the keys.
+  Component _inspector(DetailsTab tab) =>
+      BlocBuilder<ShellWorkspaceCubit, ShellWorkspaceState>(
+        bloc: _workspaceCubit,
+        builder: (context, workspace) => BlocBuilder<ChatCubit, ChatState>(
+          bloc: _chatCubit,
+          builder: (context, state) => InspectorPane(
+            inspector: state.inspector,
+            agentId: state.viewedSessionId,
+            tab: tab,
+            view: state.debugView ? DetailsView.debug : DetailsView.normal,
+            focused: workspace.workspaceFocused,
+            threadController: _threadController,
+            detailsController: _detailsController,
+            onCardCursor: _chatCubit.inspectorPlace,
+            onActivateCard: _chatCubit.inspectorActivate,
+            onFollowChanged: _onFollowChanged,
+            onBack: _chatCubit.inspectorBack,
+            onGoLive: _chatCubit.inspectorGoLive,
+            onToggleDebug: _chatCubit.toggleDebugView,
+          ),
+        ),
+      );
+
+  /// The mouse scrolled a running thread off its end: the cursor lands on
+  /// the last card still in view, so the thread stops following.
+  void _onFollowChanged({required bool following}) {
+    if (following) return;
+    final last = _threadController.lastVisibleIndex;
+    if (last != null) _chatCubit.inspectorPlace(last);
+  }
 
   @override
   void initState() {
@@ -258,6 +279,8 @@ class _ChatPageState extends State<ChatPage> {
     _textController.dispose();
     _inputScrollController.dispose();
     _scrollController.dispose();
+    _threadController.dispose();
+    _detailsController.dispose();
     super.dispose();
   }
 
@@ -268,9 +291,8 @@ class _ChatPageState extends State<ChatPage> {
     _workspaceCubit.showPinnedArea();
   }
 
-  /// Tells the workspace which pinned tabs the inspector's subject can
-  /// show: `{ }` for a row with inputs, Details for a row with output and
-  /// always for a thread.
+  /// The pinned tabs the inspector's subject can show: `{ }` for a row with
+  /// inputs, Details for a row with output and always for a thread.
   void _syncPinnedTabs() {
     final source = _chatCubit.state.inspector.propertiesSource;
     final details = source?.details;
@@ -338,22 +360,59 @@ class _ChatPageState extends State<ChatPage> {
   /// taller than the viewport gets read. A cursor that drifted off screen
   /// first snaps back onto the visible edge.
   void _page(ChatState state, {required bool up}) {
-    final itemCount = state.timelineItems.length;
-    final selected = state.effectiveSelectedIndex;
-    if (!_scrollController.isItemVisible(selected)) {
-      final edge = up
-          ? _scrollController.firstVisibleIndex
-          : _scrollController.lastVisibleIndex;
-      if (edge != null) _chatCubit.selectVisibleItem(edge);
+    final move = _scrollController.pageMove(
+      selected: state.effectiveSelectedIndex,
+      count: state.timelineItems.length,
+      up: up,
+    );
+    switch (move) {
+      case SnapToEdge(:final index):
+        _chatCubit.selectVisibleItem(index);
+      case StepTo(:final index):
+        _chatCubit.revealTimelineItem(index);
+      case ScrollPage() || NoMove():
+        _scrollController.pageBy(_pageFraction, up: up);
+    }
+  }
+
+  /// The same rule along a thread's cards.
+  void _pageThread(TurnViewState inspector, {required bool up}) {
+    final move = _threadController.pageMove(
+      selected: inspector.cursor,
+      count: inspector.cards.length,
+      up: up,
+    );
+    switch (move) {
+      case SnapToEdge(:final index) || StepTo(:final index):
+        _chatCubit.inspectorPlace(index);
+      case ScrollPage() || NoMove():
+        _threadController.pageBy(_pageFraction, up: up);
+    }
+  }
+
+  /// Up through an item: its body a row at a time, then onto the way back
+  /// when there is one.
+  void _itemUp(InspectorState inspector) {
+    if (inspector.canClimb && _detailsController.offset <= 0) {
+      _chatCubit.inspectorMove(-1);
       return;
     }
-    final neighbor = up ? selected - 1 : selected + 1;
-    final neighborExists = neighbor >= 0 && neighbor < itemCount;
-    if (neighborExists && _scrollController.isItemStartVisible(neighbor)) {
-      _chatCubit.revealTimelineItem(neighbor);
+    _detailsController.scrollBy(-1);
+  }
+
+  /// Down through an item: off the way back into the body, then a row at a
+  /// time.
+  void _itemDown(InspectorState inspector) {
+    if (inspector is DrilledBackLinkState) {
+      _chatCubit.inspectorMove(1);
       return;
     }
-    _scrollController.pageBy(_pageFraction, up: up);
+    _detailsController.scrollBy(1);
+  }
+
+  void _pageItem({required bool up}) {
+    final rows = _detailsController.viewportDimension * _pageFraction;
+    _detailsController.scrollBy(up ? -rows : rows);
   }
 
   /// Selects the item before or after the selection, scrolling the chat to
@@ -633,9 +692,7 @@ class _ChatPageState extends State<ChatPage> {
     ];
   }
 
-  /// The keys while the workspace has them: the inspector's cursor on a
-  /// pinned tab, PgUp/PgDn between items while the inspector covers the
-  /// chat, the tabs, and Esc back to the chat or up out of a step.
+  /// The keys while the workspace has them.
   List<KeyAction> _workspaceActions(
     ChatState state,
     ShellWorkspaceState workspace, {
@@ -664,6 +721,54 @@ class _ChatPageState extends State<ChatPage> {
           visible: false,
           onActivate: _chatCubit.inspectorResumeFollowing,
         ),
+        if (split) ...[
+          KeyAction(
+            label: 'Page',
+            key: LogicalKey.pageUp,
+            visible: false,
+            onActivate: () => _pageThread(inspector, up: true),
+          ),
+          KeyAction(
+            label: 'Page',
+            key: LogicalKey.pageDown,
+            visible: false,
+            onActivate: () => _pageThread(inspector, up: false),
+          ),
+        ],
+      ],
+      if (onPinned && inspector is ItemViewState) ...[
+        KeyAction(
+          label: 'Scroll',
+          key: LogicalKey.arrowUp,
+          visible: false,
+          onActivate: () => _itemUp(inspector),
+        ),
+        KeyAction(
+          label: 'Scroll',
+          key: LogicalKey.arrowDown,
+          visible: false,
+          onActivate: () => _itemDown(inspector),
+        ),
+        KeyAction(
+          label: 'End',
+          key: LogicalKey.end,
+          visible: false,
+          onActivate: _detailsController.scrollToBottom,
+        ),
+        if (split) ...[
+          KeyAction(
+            label: 'Page',
+            key: LogicalKey.pageUp,
+            visible: false,
+            onActivate: () => _pageItem(up: true),
+          ),
+          KeyAction(
+            label: 'Page',
+            key: LogicalKey.pageDown,
+            visible: false,
+            onActivate: () => _pageItem(up: false),
+          ),
+        ],
       ],
       if (onPinned)
         KeyAction(

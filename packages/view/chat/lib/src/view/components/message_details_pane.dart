@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bestie_chat_view/src/view/details/back_link.dart';
 import 'package:bestie_chat_view/src/view/details/change_text.dart';
 import 'package:bestie_chat_view/src/view/details/detail_accent_theme.dart';
 import 'package:bestie_chat_view/src/view/details/item_details.dart';
@@ -16,25 +17,43 @@ import 'package:markdown_highlighted/markdown_highlighted.dart';
 import 'package:nocterm/nocterm.dart' hide MarkdownStyleSheet, MarkdownText;
 import 'package:platform_repository/platform_repository.dart';
 
-/// One face of the row under the selection cursor — either its `{ }` inputs or
-/// its Details output, chosen by [tab]. Each face is a pinned tab in the
+/// One face of the row the inspector reads — either its `{ }` inputs or its
+/// Details output, chosen by [tab]. Each face is a pinned tab in the
 /// workspace, so the pane draws exactly one of them.
 @view
 class MessageDetailsPane extends StatefulComponent {
   const MessageDetailsPane({
     required this.selected,
     required this.agentId,
+    this.controller,
     this.tab = DetailsTab.details,
     this.view = DetailsView.normal,
+    this.focused = false,
+    this.back,
+    this.backCursored = false,
     this.onToggleDebug,
     super.key,
   });
 
-  /// The timeline item currently parked under the selection cursor.
-  final TimelineItem? selected;
+  /// The timeline item the inspector reads.
+  final TimelineItem selected;
 
   /// Whose timeline [selected] is on.
   final String agentId;
+
+  /// The body's scroll, or the pane's own when null. Streaming text opens
+  /// at its tail and follows it; anything else parks at the top.
+  final AutoScrollController? controller;
+
+  /// Whether the pane has the keys: the card lights.
+  final bool focused;
+
+  /// Climbs back to the thread the row was opened from, or null when it was
+  /// picked from the chat.
+  final VoidCallback? back;
+
+  /// Whether the cursor rests on the way back.
+  final bool backCursored;
 
   /// Which face of [selected] to draw — its inputs or its output.
   final DetailsTab tab;
@@ -52,9 +71,8 @@ class MessageDetailsPane extends StatefulComponent {
 
 class _MessageDetailsPaneState extends State<MessageDetailsPane>
     with RunningClock {
-  /// The body's scroll. On the Details tab an item that is streaming text opens
-  /// at its tail and follows it as it grows; anything else parks at the top.
-  final AutoScrollController _controller = AutoScrollController();
+  late final AutoScrollController _controller =
+      component.controller ?? AutoScrollController();
 
   @override
   void initState() {
@@ -64,19 +82,24 @@ class _MessageDetailsPaneState extends State<MessageDetailsPane>
   }
 
   @override
+  void dispose() {
+    if (component.controller == null) _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   void didUpdateComponent(MessageDetailsPane oldComponent) {
     super.didUpdateComponent(oldComponent);
-    if (component.selected?.id != oldComponent.selected?.id ||
+    if (component.selected.id != oldComponent.selected.id ||
         component.view != oldComponent.view) {
       _reset();
     }
     _syncClock();
   }
 
-  ItemDetails? get _details =>
-      component.selected?.details.seenIn(component.view);
+  ItemDetails get _details => component.selected.details.seenIn(component.view);
 
-  void _syncClock() => syncRunningClock(running: _details?.live ?? false);
+  void _syncClock() => syncRunningClock(running: _details.live);
 
   void _reset() {
     if (component.tab == DetailsTab.details && _streams) {
@@ -88,17 +111,9 @@ class _MessageDetailsPaneState extends State<MessageDetailsPane>
     }
   }
 
-  bool get _streams =>
-      _details?.content.any(
-        (section) => section is TextSection && section.streaming,
-      ) ??
-      false;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
+  bool get _streams => _details.content.any(
+    (section) => section is TextSection && section.streaming,
+  );
 
   void _copyToClipboard(String text) {
     unawaited(
@@ -114,39 +129,29 @@ class _MessageDetailsPaneState extends State<MessageDetailsPane>
     final details = _details;
     return Container(
       color: theme.surfaceInspector,
-      child: details == null
-          ? _nothingSelected(theme)
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SummaryCard(
-                  details: details,
-                  debug: component.view == DetailsView.debug,
-                  now: clock.now(),
-                  onToggleDebug: component.onToggleDebug,
-                  showsDebugSwitch: component.tab == DetailsTab.details,
-                ),
-                Expanded(
-                  child: switch (component.tab) {
-                    DetailsTab.properties => _propertiesBody(details, theme),
-                    DetailsTab.details => _detailsBody(details, theme),
-                  },
-                ),
-              ],
-            ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (component.back case final back?)
+            BackLink(cursored: component.backCursored, onTap: back),
+          SummaryCard(
+            details: details,
+            debug: component.view == DetailsView.debug,
+            now: clock.now(),
+            onToggleDebug: component.onToggleDebug,
+            showsDebugSwitch: component.tab == DetailsTab.details,
+            focused: component.focused,
+          ),
+          Expanded(
+            child: switch (component.tab) {
+              DetailsTab.properties => _propertiesBody(details, theme),
+              DetailsTab.details => _detailsBody(details, theme),
+            },
+          ),
+        ],
+      ),
     );
   }
-
-  Component _nothingSelected(AppThemeData theme) => Center(
-    child: Column(
-      children: [
-        Text(
-          'Pick a message to read it here.',
-          style: TextStyle(color: theme.textMuted),
-        ),
-      ],
-    ),
-  );
 
   /// The `{ }` tab: the inputs behind the row, drawn as scrolling fact tables.
   Component _propertiesBody(ItemDetails details, AppThemeData theme) {

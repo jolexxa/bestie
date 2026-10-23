@@ -97,22 +97,22 @@ Future<void> _drag(
 }
 
 class _Selection extends ChangeNotifier
-    implements ValueListenable<TimelineItem?> {
+    implements ValueListenable<TimelineItem> {
   _Selection(this._value);
 
-  TimelineItem? _value;
+  TimelineItem _value;
 
   @override
-  TimelineItem? get value => _value;
+  TimelineItem get value => _value;
 
-  set value(TimelineItem? item) {
+  set value(TimelineItem item) {
     _value = item;
     notifyListeners();
   }
 }
 
 Component _paneOver(_Selection selection, {ShellUseCase? shell}) => _themed(
-  ValueListenableBuilder<TimelineItem?>(
+  ValueListenableBuilder<TimelineItem>(
     valueListenable: selection,
     builder: (context, item, _) =>
         MessageDetailsPane(agentId: 'primary', selected: item),
@@ -1240,22 +1240,6 @@ void main() {
         await _drag(tester, from: (0, 4), to: (13, 4));
 
         expect(copied.single, contains('thinking'));
-      });
-    });
-
-    test('renders the placeholder when nothing is selected', () async {
-      await testNocterm('placeholder', size: _regular, (tester) async {
-        await tester.pumpComponent(
-          _themed(const MessageDetailsPane(agentId: 'primary', selected: null)),
-        );
-        expect(
-          tester.terminalState,
-          containsText('Pick a message to read it here.'),
-        );
-        expect(
-          tester.terminalState.getCellAt(0, 0)!.style.backgroundColor,
-          appThemeDefault.surfaceInspector,
-        );
       });
     });
 
