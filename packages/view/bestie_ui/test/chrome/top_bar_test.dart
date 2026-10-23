@@ -48,22 +48,45 @@ Component _split(
   List<TopBarTab> shellTabs = _shellTabs,
   TopBarGeometry geometry = _geometry,
   String activeId = 'details',
+  int rows = topBarRows,
 }) => chromed(
   TopBar(
     onConfig: () => calls.configs++,
-    content: SplitContent(
-      geometry: geometry,
+    rows: rows,
+    content: _splitContent(
+      calls,
       collapsed: collapsed,
-      onToggle: () => calls.toggles++,
       inspectorTabs: inspectorTabs,
       shellTabs: shellTabs,
+      geometry: geometry,
       activeId: activeId,
-      onSelect: calls.selected.add,
-      onClose: calls.closed.add,
-      onNew: () => calls.news++,
     ),
   ),
 );
+
+SplitContent _splitContent(
+  _Calls calls, {
+  bool collapsed = false,
+  List<TopBarTab> inspectorTabs = _inspectorTabs,
+  List<TopBarTab> shellTabs = _shellTabs,
+  TopBarGeometry geometry = _geometry,
+  String activeId = 'details',
+}) => SplitContent(
+  geometry: geometry,
+  collapsed: collapsed,
+  onToggle: () => calls.toggles++,
+  inspectorTabs: inspectorTabs,
+  shellTabs: shellTabs,
+  activeId: activeId,
+  onSelect: calls.selected.add,
+  onClose: calls.closed.add,
+  onNew: () => calls.news++,
+);
+
+List<TopBarTab> _shells(int count) => [
+  for (var index = 1; index <= count; index++)
+    TopBarTab(id: 'shell-$index', label: 'zsh', closable: true),
+];
 
 Component _viewsBar(_Calls calls, {List<TopBarTab> views = _views}) => chromed(
   TopBar(
@@ -138,20 +161,20 @@ void main() {
     );
 
     test(
-      'clips the shell tabs before the gear gap',
+      'wraps the shell tabs onto a row under the first chip',
       () => _golden(
         'top_bar_m_crowded',
-        referenceM,
-        _split(
-          _Calls(),
-          shellTabs: [
-            ..._shellTabs,
-            for (var index = 2; index < 7; index++)
-              TopBarTab(id: 'shell-$index', label: 'zsh', closable: true),
-          ],
-        ),
+        const Size(120, 4),
+        _split(_Calls(), shellTabs: _shells(6), rows: 3),
       ),
     );
+
+    test('leaves rows past the ones it was given off', () async {
+      await testNocterm('one row', size: const Size(120, 4), (tester) async {
+        await tester.pumpComponent(_split(_Calls(), shellTabs: _shells(6)));
+        expect(screenText(tester).split('\n')[1], isEmpty);
+      });
+    });
 
     test(
       'keeps the shell tabs put while { } is not on offer',
@@ -180,18 +203,22 @@ void main() {
       });
     });
 
-    test('leads the tabs with the Tab hint over the workspace', () async {
+    test('leads the tabs with the Ctrl+T hint over the workspace', () async {
       await testNocterm('hint leads', size: referenceM, (tester) async {
-        await tester.pumpComponent(_split(_Calls()));
+        await tester.pumpComponent(_split(_Calls(), shellTabs: const []));
         final text = screenText(tester);
-        expect(
-          text.indexOf(TopBar.tabKey),
-          _geometry.workspaceLeft,
-        );
+        expect(text.indexOf(TopBar.nextTabKey), _geometry.workspaceLeft);
         expect(
           text.indexOf('Details'),
-          _geometry.workspaceLeft + TopBar.tabHintWidth + hintGap + pillPadding,
+          _geometry.workspaceLeft +
+              TopBar.nextTabHintWidth +
+              hintGap +
+              pillPadding,
         );
+        final key = tester.terminalState
+            .getCellAt(_geometry.workspaceLeft, 0)!
+            .style;
+        expect(key.color, appThemeDefault.textFaint);
       });
     });
 
@@ -218,115 +245,73 @@ void main() {
       });
     });
 
-    test('names the shell keys: Ctrl+T before the shells, Ctrl+N on the '
-        '+, Ctrl+W on the shown shell', () async {
-      await testNocterm('shell keys', size: const Size(140, 1), (tester) async {
+    test('names Ctrl+N on the + and Ctrl+W on the shown shell only while '
+        'hovered', () async {
+      await testNocterm('shell keys', size: referenceM, (tester) async {
         final calls = _Calls();
         await tester.pumpComponent(_split(calls, activeId: 'shell-1'));
-        final text = screenText(tester);
+        var text = screenText(tester);
+        expect(text, isNot(contains(TopBar.newShellHint.key)));
+        expect(text, isNot(contains(TopBar.closeShellKey)));
 
-        expect(
-          text,
-          contains(
-            '{ }${' ' * (pillPadding + hintGap)}${TopBar.nextTabKey}'
-            '${' ' * hintGap} zsh ${TopBar.closeShellKey} × ',
-          ),
-        );
+        await tester.hover(text.indexOf('+', text.indexOf('×')), 0);
+        text = screenText(tester);
         expect(text, contains('${TopBar.newShellHint.key}  +'));
-        final key = tester.terminalState
-            .getCellAt(
-              text.indexOf(TopBar.nextTabKey),
-              0,
-            )!
-            .style;
-        expect(key.color, appThemeDefault.textFaint);
-
         await tester.tap(text.indexOf(TopBar.newShellHint.key), 0);
         expect(calls.news, 1);
+
+        await tester.hover(screenText(tester).indexOf('×'), 0);
+        text = screenText(tester);
+        expect(text, contains(' zsh ${TopBar.closeShellKey} × '));
+        expect(text, isNot(contains(TopBar.newShellHint.key)));
         await tester.tap(text.indexOf(TopBar.closeShellKey), 0);
         expect(calls.closed, ['shell-1']);
       });
     });
 
-    test(
-      'gives up Ctrl+W, then Ctrl+N, then Ctrl+T as room runs out',
-      () async {
-        final namedAt = {
-          127: [
-            TopBar.nextTabKey,
-            TopBar.newShellHint.key,
-            TopBar.closeShellKey,
-          ],
-          120: [TopBar.nextTabKey, TopBar.newShellHint.key],
-          113: [TopBar.nextTabKey],
-          106: <String>[],
-        };
-        for (final MapEntry(key: width, value: named) in namedAt.entries) {
-          await testNocterm(
-            'shell keys at $width',
-            size: Size(width.toDouble(), 1),
-            (
-              tester,
-            ) async {
-              await tester.pumpComponent(_split(_Calls(), activeId: 'shell-1'));
-              final text = screenText(tester);
-              for (final key in [
-                TopBar.nextTabKey,
-                TopBar.newShellHint.key,
-                TopBar.closeShellKey,
-              ]) {
-                expect(
-                  text.contains(key),
-                  named.contains(key),
-                  reason: '$key at $width',
-                );
-              }
-            },
-          );
-        }
-      },
-    );
-
-    test('keeps a blank gap and no close key without a shown shell', () async {
-      await testNocterm('no shells', size: referenceM, (tester) async {
-        await tester.pumpComponent(_split(_Calls(), shellTabs: const []));
-        final text = screenText(tester);
-
-        expect(text, isNot(contains(TopBar.nextTabKey)));
-        expect(
-          text,
-          contains(
-            '{ }${' ' * (pillPadding + tabGroupGap)}'
-            '${TopBar.newShellHint.key}',
-          ),
-        );
-      });
+    test('a shell in the background names no key on its ×', () async {
       await testNocterm('background shell', size: referenceM, (tester) async {
         await tester.pumpComponent(_split(_Calls()));
+        await tester.hover(screenText(tester).indexOf('×'), 0);
         expect(screenText(tester), isNot(contains(TopBar.closeShellKey)));
       });
     });
 
-    test('leads the gear and the toggle with their keys', () async {
-      await testNocterm('top bar keys', size: referenceM, (tester) async {
-        final calls = _Calls();
-        await tester.pumpComponent(_split(calls, shellTabs: const []));
-        final text = screenText(tester);
-        final configKey = text.indexOf(TopBar.configHint.key);
-        final toggleKey = text.indexOf(TopBar.toggleKey);
-
-        expect(text, contains('${TopBar.configHint.key} ${TopBar.gear}'));
-        expect(text, contains('${TopBar.toggleKey} ${TopBar.panesOpen}'));
-        final key = tester.terminalState.getCellAt(configKey, 0)!.style;
-        expect(key.color, appThemeDefault.textFaint);
-        expect(key.fontWeight, isNot(FontWeight.bold));
-
-        await tester.tap(configKey, 0);
-        expect(calls.configs, 1);
-        await tester.tap(toggleKey, 0);
-        expect(calls.toggles, 1);
+    test('keeps a blank gap before the + without shells', () async {
+      await testNocterm('no shells', size: referenceM, (tester) async {
+        await tester.pumpComponent(_split(_Calls(), shellTabs: const []));
+        expect(
+          screenText(tester),
+          contains('{ }${' ' * (2 * pillPadding + tabGroupGap)}+'),
+        );
       });
     });
+
+    test(
+      'leads the toggle with its key, and the gear only while hovered',
+      () async {
+        await testNocterm('top bar keys', size: referenceM, (tester) async {
+          final calls = _Calls();
+          await tester.pumpComponent(_split(calls, shellTabs: const []));
+          var text = screenText(tester);
+          expect(text, contains('${TopBar.toggleKey} ${TopBar.panesOpen}'));
+          expect(text, isNot(contains(TopBar.configHint.key)));
+
+          await tester.hover(text.indexOf(TopBar.gear), 0);
+          text = screenText(tester);
+          expect(text, contains('${TopBar.configHint.key} ${TopBar.gear}'));
+          final configKey = text.indexOf(TopBar.configHint.key);
+          final key = tester.terminalState.getCellAt(configKey, 0)!.style;
+          expect(key.color, appThemeDefault.textFaint);
+          expect(key.fontWeight, isNot(FontWeight.bold));
+
+          await tester.tap(configKey, 0);
+          expect(calls.configs, 1);
+          await tester.tap(text.indexOf(TopBar.toggleKey), 0);
+          expect(calls.toggles, 1);
+        });
+      },
+    );
 
     test('lifts the toggle out of muted when hovered', () async {
       await testNocterm('toggle hover', size: referenceM, (tester) async {
@@ -343,6 +328,69 @@ void main() {
           appThemeDefault.accent.text,
         );
       });
+    });
+  });
+
+  group('TopBar.rowsFor', () {
+    int rowsAt(int width, {int shells = 1, bool collapsed = false}) =>
+        TopBar.rowsFor(
+          _splitContent(
+            _Calls(),
+            shellTabs: _shells(shells),
+            collapsed: collapsed,
+            activeId: 'shell-1',
+          ),
+          width,
+        );
+
+    test('wants one row while every tab fits', () {
+      expect(rowsAt(120), 1);
+    });
+
+    test('wraps the shells that run out of room', () {
+      expect(rowsAt(120, shells: 4), 2);
+      expect(rowsAt(120, shells: 6), 3);
+    });
+
+    test('wants one row collapsed, for views and for a page', () {
+      expect(rowsAt(120, shells: 20, collapsed: true), 1);
+      expect(
+        TopBar.rowsFor(
+          ViewsContent(
+            views: _views,
+            activeIndex: 0,
+            onSelect: (_) {},
+            onCycle: (_) {},
+          ),
+          40,
+        ),
+        1,
+      );
+      expect(TopBar.rowsFor(const PageContent('Config'), 40), 1);
+    });
+
+    test('keeps room for every hover key, so hovering never runs past the '
+        'row', () async {
+      final fits = [
+        for (var width = 100; width < 160; width++)
+          if (rowsAt(width) == 1) width,
+      ].first;
+      expect(rowsAt(fits - 1), 2);
+      await testNocterm(
+        'hover at the edge',
+        size: Size(fits.toDouble(), 1),
+        (tester) async {
+          await tester.pumpComponent(_split(_Calls(), activeId: 'shell-1'));
+          final text = screenText(tester);
+          await tester.hover(text.indexOf('+', text.indexOf('×')), 0);
+          expect(screenText(tester), contains('${TopBar.newShellHint.key}  +'));
+          await tester.hover(text.indexOf(TopBar.gear), 0);
+          expect(
+            screenText(tester),
+            contains('${TopBar.configHint.key} ${TopBar.gear}'),
+          );
+        },
+      );
     });
   });
 
@@ -393,7 +441,7 @@ void main() {
 
   group('TopBar at XS', () {
     test(
-      'shows the view pill with the Tab hint',
+      'shows the view pill with the Ctrl+T hint',
       () => _golden('top_bar_xs', referenceXs, _viewsBar(_Calls())),
     );
 
@@ -410,7 +458,7 @@ void main() {
     });
 
     test(
-      'drops the Tab hint when the pill leaves no room',
+      'drops the Ctrl+T hint when the pill leaves no room',
       () => _golden('top_bar_tiny', referenceTiny, _viewsBar(_Calls())),
     );
   });

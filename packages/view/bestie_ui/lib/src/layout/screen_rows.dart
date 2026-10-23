@@ -27,6 +27,7 @@ const List<DropStep<ScreenPart>> screenRowSteps = [
   DropStep.shrink(ScreenPart.queue, to: 1),
   DropStep.shrink(ScreenPart.input, to: 1),
   DropStep.shrink(ScreenPart.statusBar, to: statusBarRows),
+  DropStep.shrink(ScreenPart.topBar, to: topBarRows),
   DropStep.remove(ScreenPart.topGap),
   DropStep.remove(ScreenPart.inputGap),
   DropStep.remove(ScreenPart.zoneGap),
@@ -42,9 +43,11 @@ const List<DropStep<ScreenPart>> screenRowSteps = [
 
 /// The chat screen's stack for [sizeClass]. The zone and the queue take the
 /// rows their content needs, [zoneRows] and [queueRows], up to the height's
-/// cap, and are left out at zero.
+/// cap, and are left out at zero; the top bar takes [topBar] rows, its tabs
+/// wrapped.
 DropOrder<ScreenPart> screenRowsOrder(
   SizeClass sizeClass, {
+  int topBar = topBarRows,
   int zoneRows = 0,
   int queueRows = 0,
   bool statusBar = false,
@@ -52,7 +55,7 @@ DropOrder<ScreenPart> screenRowsOrder(
   final height = sizeClass.height;
   return DropOrder(
     parts: [
-      const DropPart(ScreenPart.topBar, ideal: topBarRows),
+      DropPart(ScreenPart.topBar, ideal: topBar),
       const DropPart(ScreenPart.topGap, ideal: 1),
       const DropPart(ScreenPart.timeline, ideal: timelineMin, min: timelineMin),
       if (queueRows > 0)

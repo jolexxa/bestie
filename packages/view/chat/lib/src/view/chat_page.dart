@@ -922,18 +922,6 @@ class _ChatPageState extends State<ChatPage> {
 
   /// Row 0 of the page: the brand, the workspace's tabs or the view switcher,
   /// and the config gear.
-  Component _buildTopBar(
-    BuildContext context,
-    ShellWorkspaceState workspace, {
-    required bool split,
-    required int width,
-  }) => TopBar(
-    content: split
-        ? _splitContent(workspace, width: width)
-        : _viewsContent(workspace),
-    onConfig: Provider.of<RouterContext>(context).toggleConfig,
-  );
-
   /// Every pinned tab keeps its slot; one the subject cannot show is a
   /// placeholder.
   List<TopBarTab> _inspectorTabs(ShellWorkspaceState workspace) => [
@@ -1012,8 +1000,12 @@ class _ChatPageState extends State<ChatPage> {
     final theme = AppTheme.of(context);
     final sizeClass = SizeClass.of(context);
     final split = splitAt(sizeClass.width);
+    final topBar = split
+        ? _splitContent(workspace, width: width)
+        : _viewsContent(workspace);
     final rows = screenRowsOrder(
       sizeClass,
+      topBar: TopBar.rowsFor(topBar, width),
       zoneRows: state.subagents.isEmpty ? 0 : state.subagents.length + 1,
       queueRows: state.followUps.rowCount(sizeClass.height),
     ).fit(height);
@@ -1045,8 +1037,14 @@ class _ChatPageState extends State<ChatPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (rows.shows(ScreenPart.topBar))
-                      _buildTopBar(ctx, workspace, split: split, width: width),
+                    if (rows.extentOf(ScreenPart.topBar) case final topBarRows?)
+                      TopBar(
+                        content: topBar,
+                        rows: topBarRows,
+                        onConfig: Provider.of<RouterContext>(
+                          context,
+                        ).toggleConfig,
+                      ),
                     Expanded(
                       child: split
                           ? SplitPane(

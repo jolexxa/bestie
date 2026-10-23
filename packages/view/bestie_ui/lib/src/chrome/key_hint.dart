@@ -92,13 +92,15 @@ class KeyHintLine extends StatelessComponent {
 /// A control that is its own hint: the key, then the control's glyph as
 /// the hint's label. The whole button lifts under the mouse and the glyph
 /// lights. [keyed] false draws the glyph alone, for when room runs out;
-/// [chip] sets the glyph on a chip so it reads as a button on its own.
+/// [revealKey] draws the key only while the button is hovered; [chip] sets
+/// the glyph on a chip so it reads as a button on its own.
 @view
 class KeyHintButton extends StatelessComponent {
   const KeyHintButton({
     required this.hint,
     required this.onTap,
     this.keyed = true,
+    this.revealKey = false,
     this.chip = false,
     this.ink,
     super.key,
@@ -107,6 +109,7 @@ class KeyHintButton extends StatelessComponent {
   final KeyHint hint;
   final VoidCallback onTap;
   final bool keyed;
+  final bool revealKey;
   final bool chip;
 
   /// The glyph's color at rest, in place of the muted text.
@@ -132,7 +135,7 @@ class KeyHintButton extends StatelessComponent {
         return RichText(
           text: TextSpan(
             children: [
-              if (keyed) ...[
+              if (keyed && (hovered || !revealKey)) ...[
                 keyHintKeySpan(hint.key, theme, background: ground),
                 TextSpan(
                   text: ' ',

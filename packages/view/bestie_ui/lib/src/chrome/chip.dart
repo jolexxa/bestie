@@ -7,8 +7,8 @@ import 'package:nocterm/nocterm.dart';
 
 /// A tab chip: the label inside [pillPadding], lit in its [role] when
 /// [active]. A chip with [onClose] carries a `×` after its label, filled in
-/// [ThemeRole.danger] while hovered, and [closeKey] before the `×` when a
-/// key closes it too.
+/// [ThemeRole.danger] while hovered, naming [closeKey] before the `×` then
+/// when a key closes it too.
 /// A chip that is not [enabled] ignores taps and draws inert.
 @view
 class Chip extends StatelessComponent {
@@ -31,17 +31,11 @@ class Chip extends StatelessComponent {
   final ThemeRole role;
   final bool enabled;
 
-  /// Cells a chip for [label] takes, with or without its `×` and the
-  /// [closeKey] before it.
-  static int widthOf(
-    String label, {
-    required bool closable,
-    String? closeKey,
-  }) =>
+  /// Cells a chip for [label] takes at rest, with or without its `×`.
+  static int widthOf(String label, {required bool closable}) =>
       pillPadding * 2 +
       UnicodeWidth.stringWidth(label) +
-      (closable ? _closeWidth : 0) +
-      (closeKey == null ? 0 : UnicodeWidth.stringWidth(closeKey) + 1);
+      (closable ? _closeWidth : 0);
 
   /// The space and the `×`.
   static const int _closeWidth = 2;
@@ -97,8 +91,8 @@ class Chip extends StatelessComponent {
                         children: [
                           TextSpan(
                             text: switch (closeKey) {
-                              final key? => ' $key ',
-                              null => ' ',
+                              final key? when hovered => ' $key ',
+                              _ => ' ',
                             },
                           ),
                           TextSpan(

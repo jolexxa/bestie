@@ -623,8 +623,34 @@ void main() {
         final rows = screenText(tester).split('\n');
         expect(rows[0], startsWith('${' ' * sidePaddingM}♥ bestie'));
         expect(rows[0], contains('Details'));
-        expect(rows[0], contains('Tab'));
+        expect(rows[0], contains(TopBar.nextTabKey));
         expect(rows[0].trimRight(), endsWith('⚙'));
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('wraps a crowd of shells onto more top bar rows, the panes under '
+        'them', () async {
+      await testNocterm('wrapped shells', size: _split, (tester) async {
+        await tester.pumpComponent(page.mounted(split: true));
+        await _settle();
+        await tester.pump();
+        page.roster.add([
+          for (var index = 0; index < 12; index++)
+            ShellSessionSummary(
+              workingDirectory: '/home/cow',
+              id: 'shell:$index',
+              title: 'zsh',
+              status: ShellSessionStatus.running,
+              kind: ShellSessionKind.interactive,
+            ),
+        ]);
+        await _settle();
+        await tester.pump();
+        final rows = screenText(tester).split('\n');
+        expect(rows[0], contains('♥ bestie'));
+        expect(rows[1], contains('zsh ×'));
+        expect(rows[1], isNot(contains('♥ bestie')));
         await tester.pumpComponent(const SizedBox());
       });
     });
