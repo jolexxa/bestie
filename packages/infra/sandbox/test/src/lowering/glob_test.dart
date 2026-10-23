@@ -1,7 +1,13 @@
+import 'package:file/file.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:sandbox/src/lowering/glob.dart';
 import 'package:test/test.dart';
 
 import 'support.dart';
+
+class _MockFileSystem extends Mock implements FileSystem {}
+
+class _MockDirectory extends Mock implements Directory {}
 
 void main() {
   group('isGlob', () {
@@ -107,5 +113,17 @@ void main() {
       expect(matches, containsAll(['/d/a.txt', '/d/b.txt']));
       expect(matches, isNot(contains('/d/c.txt')));
     });
+  });
+
+  test('a directory it is refused a listing of has no children', () {
+    final fs = _MockFileSystem();
+    final directory = _MockDirectory();
+    when(() => fs.isDirectorySync('/locked')).thenReturn(true);
+    when(() => fs.directory('/locked')).thenReturn(directory);
+    when(
+      () => directory.listSync(followLinks: false),
+    ).thenThrow(const FileSystemException('Permission denied', '/locked'));
+
+    expect(GlobExpander(fs).children('/locked'), isEmpty);
   });
 }

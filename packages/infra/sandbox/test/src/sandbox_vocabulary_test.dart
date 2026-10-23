@@ -43,6 +43,18 @@ void main() {
       expect(_enforcement, isNot(_enforcement.copyWith(backend: 'Seatbelt')));
     });
 
+    test('a tier that partly stuck names what could not be provided', () {
+      const enforcement = NetworkPartiallyConfined(
+        NetworkTier.all,
+        'loopback',
+        'Developer Mode is off',
+      );
+
+      expect(enforcement.requested, NetworkTier.all);
+      expect(enforcement.unavailable, 'loopback');
+      expect(enforcement.reason, 'Developer Mode is off');
+    });
+
     test('a tier that could not be enforced names what was asked for', () {
       const enforcement = NetworkIneligibleForConfinement(
         NetworkTier.local,
