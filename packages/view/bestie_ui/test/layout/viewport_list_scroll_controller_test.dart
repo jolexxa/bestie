@@ -126,4 +126,17 @@ void main() {
     expect(controller.itemInView(0), isNull);
     expect(controller.firstItemInView, isNull);
   });
+
+  test('forgets its viewport once the list is gone', () {
+    return testNocterm('detach', size: const Size(20, 8), (tester) async {
+      final controller = ViewportListScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpComponent(_list(controller));
+      expect(controller.isItemVisible(39), isTrue);
+
+      await tester.pumpComponent(const SizedBox());
+      expect(controller.isItemVisible(39), isFalse);
+      expect(controller.itemInView(39), isNull);
+    });
+  });
 }

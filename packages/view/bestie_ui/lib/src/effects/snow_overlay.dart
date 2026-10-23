@@ -21,13 +21,17 @@ const double _spawnProbability = 0.35;
 
 @view
 class SnowOverlay extends StatefulComponent {
-  const SnowOverlay({super.key});
+  const SnowOverlay({this.random, super.key});
+
+  /// Where the flakes come from; a fresh generator when null.
+  final math.Random? random;
 
   @override
   State<SnowOverlay> createState() => _SnowOverlayState();
 }
 
 class _SnowOverlayState extends State<SnowOverlay> {
+  late final math.Random _random = component.random ?? math.Random();
   Timer? _timer;
   int _tick = 0;
 
@@ -57,18 +61,19 @@ class _SnowOverlayState extends State<SnowOverlay> {
     if (AppTheme.of(context).ambient != AmbientEffect.snow) {
       return const SizedBox.shrink();
     }
-    return _SnowField(tick: _tick);
+    return _SnowField(tick: _tick, random: _random);
   }
 }
 
 class _SnowField extends SingleChildRenderObjectComponent {
-  const _SnowField({required this.tick});
+  const _SnowField({required this.tick, required this.random});
 
   final int tick;
+  final math.Random random;
 
   @override
   RenderObject createRenderObject(BuildContext context) {
-    return _RenderSnowField(tick: tick);
+    return _RenderSnowField(tick: tick, random: random);
   }
 
   @override
@@ -76,7 +81,7 @@ class _SnowField extends SingleChildRenderObjectComponent {
     BuildContext context,
     covariant _RenderSnowField renderObject,
   ) {
-    renderObject.tick = tick;
+    renderObject.advanceTo(tick);
   }
 }
 
@@ -102,14 +107,16 @@ class _Flake {
 }
 
 class _RenderSnowField extends RenderObject {
-  _RenderSnowField({required int tick}) : _tick = tick;
+  _RenderSnowField({required int tick, required math.Random random})
+    : _tick = tick,
+      _rng = random;
 
   int _tick;
-  final math.Random _rng = math.Random();
+  final math.Random _rng;
   final List<_Flake> _flakes = <_Flake>[];
 
-  int get tick => _tick;
-  set tick(int value) {
+  /// Steps the field once when [value] is a new tick.
+  void advanceTo(int value) {
     if (_tick == value) return;
     _tick = value;
     _advance();

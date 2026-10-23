@@ -141,8 +141,8 @@ class _GlitterFieldRender extends SingleChildRenderObjectComponent {
     covariant _RenderGlitterField renderObject,
   ) {
     renderObject
-      ..palette = palette
-      ..tick = tick;
+      ..paintIn(palette)
+      ..advanceTo(tick);
   }
 }
 
@@ -225,15 +225,15 @@ class _RenderGlitterField extends RenderObject {
 
   GlitterPalette _palette;
 
-  GlitterPalette get palette => _palette;
-  set palette(GlitterPalette value) {
+  /// Repaints in [value] when it differs from the palette in use.
+  void paintIn(GlitterPalette value) {
     if (_palette == value) return;
     _palette = value;
     markNeedsPaint();
   }
 
-  int get tick => _tick;
-  set tick(int value) {
+  /// Owes the field the advances up to [value], settled at the next paint.
+  void advanceTo(int value) {
     if (value == _tick) return;
     _pendingTicks += math.max(0, value - _tick);
     _tick = value;

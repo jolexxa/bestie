@@ -112,8 +112,9 @@ class _InputActionsScope extends InheritedComponent {
   static _InputActionsScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedComponentOfExactType<_InputActionsScope>();
 
+  /// [dispatchOrder] is derived from [renderOrder], so one comparison
+  /// covers both.
   @override
   bool updateShouldNotify(_InputActionsScope oldComponent) =>
-      !identical(renderOrder, oldComponent.renderOrder) ||
-      !identical(dispatchOrder, oldComponent.dispatchOrder);
+      !identical(renderOrder, oldComponent.renderOrder);
 }

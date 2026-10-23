@@ -42,13 +42,17 @@ double _tierScale(int tier) => switch (tier) {
 
 @view
 class WindOverlay extends StatefulComponent {
-  const WindOverlay({super.key});
+  const WindOverlay({this.random, super.key});
+
+  /// Where the motes come from; a fresh generator when null.
+  final math.Random? random;
 
   @override
   State<WindOverlay> createState() => _WindOverlayState();
 }
 
 class _WindOverlayState extends State<WindOverlay> {
+  late final math.Random _random = component.random ?? math.Random();
   Timer? _timer;
   int _tick = 0;
 
@@ -78,18 +82,19 @@ class _WindOverlayState extends State<WindOverlay> {
     if (AppTheme.of(context).ambient != AmbientEffect.wind) {
       return const SizedBox.shrink();
     }
-    return _WindField(tick: _tick);
+    return _WindField(tick: _tick, random: _random);
   }
 }
 
 class _WindField extends SingleChildRenderObjectComponent {
-  const _WindField({required this.tick});
+  const _WindField({required this.tick, required this.random});
 
   final int tick;
+  final math.Random random;
 
   @override
   RenderObject createRenderObject(BuildContext context) {
-    return _RenderWindField(tick: tick);
+    return _RenderWindField(tick: tick, random: random);
   }
 
   @override
@@ -97,7 +102,7 @@ class _WindField extends SingleChildRenderObjectComponent {
     BuildContext context,
     covariant _RenderWindField renderObject,
   ) {
-    renderObject.tick = tick;
+    renderObject.advanceTo(tick);
   }
 }
 
@@ -125,15 +130,17 @@ class _Mote {
 }
 
 class _RenderWindField extends RenderObject {
-  _RenderWindField({required int tick}) : _tick = tick;
+  _RenderWindField({required int tick, required math.Random random})
+    : _tick = tick,
+      _rng = random;
 
   int _tick;
   double _windPhase = 0;
-  final math.Random _rng = math.Random();
+  final math.Random _rng;
   final List<_Mote> _motes = <_Mote>[];
 
-  int get tick => _tick;
-  set tick(int value) {
+  /// Steps the field once when [value] is a new tick.
+  void advanceTo(int value) {
     if (_tick == value) return;
     _tick = value;
     _advance();

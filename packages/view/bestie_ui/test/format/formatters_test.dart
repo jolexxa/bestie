@@ -2,6 +2,14 @@ import 'package:bestie_ui/bestie_ui.dart';
 import 'package:test/test.dart';
 
 void main() {
+  group('asByteSizeConcise', () {
+    test('keeps one decimal place', () {
+      expect((1536 * 1024 * 1024).asByteSizeConcise, '1.5 GB');
+      expect((1100 * 1024).asByteSizeConcise, '1.1 MB');
+      expect(512.asByteSizeConcise, '512 B');
+    });
+  });
+
   group('asByteSize', () {
     test('formats binary magnitudes with desktop KB/MB/GB labels', () {
       expect((2 * 1024 * 1024 * 1024).asByteSize, '2 GB');

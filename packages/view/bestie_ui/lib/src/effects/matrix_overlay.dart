@@ -21,13 +21,17 @@ const double _maxSpeed = 1.5;
 
 @view
 class MatrixOverlay extends StatefulComponent {
-  const MatrixOverlay({super.key});
+  const MatrixOverlay({this.random, super.key});
+
+  /// Where the drops come from; a fresh generator when null.
+  final math.Random? random;
 
   @override
   State<MatrixOverlay> createState() => _MatrixOverlayState();
 }
 
 class _MatrixOverlayState extends State<MatrixOverlay> {
+  late final math.Random _random = component.random ?? math.Random();
   Timer? _timer;
   int _tick = 0;
 
@@ -57,18 +61,19 @@ class _MatrixOverlayState extends State<MatrixOverlay> {
     if (AppTheme.of(context).ambient != AmbientEffect.matrixRain) {
       return const SizedBox.shrink();
     }
-    return _MatrixRain(tick: _tick);
+    return _MatrixRain(tick: _tick, random: _random);
   }
 }
 
 class _MatrixRain extends SingleChildRenderObjectComponent {
-  const _MatrixRain({required this.tick});
+  const _MatrixRain({required this.tick, required this.random});
 
   final int tick;
+  final math.Random random;
 
   @override
   RenderObject createRenderObject(BuildContext context) {
-    return _RenderMatrixRain(tick: tick);
+    return _RenderMatrixRain(tick: tick, random: random);
   }
 
   @override
@@ -76,7 +81,7 @@ class _MatrixRain extends SingleChildRenderObjectComponent {
     BuildContext context,
     covariant _RenderMatrixRain renderObject,
   ) {
-    renderObject.tick = tick;
+    renderObject.advanceTo(tick);
   }
 }
 
@@ -93,15 +98,17 @@ class _Drop {
 }
 
 class _RenderMatrixRain extends RenderObject {
-  _RenderMatrixRain({required int tick}) : _tick = tick;
+  _RenderMatrixRain({required int tick, required math.Random random})
+    : _tick = tick,
+      _rng = random;
 
   int _tick;
-  final math.Random _rng = math.Random();
+  final math.Random _rng;
   List<_Drop?> _drops = const <_Drop?>[];
   int _columns = 0;
 
-  int get tick => _tick;
-  set tick(int value) {
+  /// Steps the field once when [value] is a new tick.
+  void advanceTo(int value) {
     if (_tick == value) return;
     _tick = value;
     _advance();

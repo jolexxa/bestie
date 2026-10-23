@@ -28,7 +28,6 @@ export 'src/controls/app_scrollbar.dart';
 export 'src/controls/block_progress_bar.dart';
 export 'src/controls/loading/flowing_dots.dart';
 export 'src/controls/loading/inline_spinner.dart';
-export 'src/controls/model_list_item.dart';
 export 'src/effects/glitter_clock.dart';
 export 'src/effects/glitter_field.dart';
 export 'src/effects/matrix_overlay.dart';

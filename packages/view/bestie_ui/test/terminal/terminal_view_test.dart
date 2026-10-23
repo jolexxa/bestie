@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:bestie_ui/bestie_ui.dart';
-import 'package:nocterm/nocterm.dart' hide RenderScrollbar;
+import 'package:nocterm/nocterm.dart' hide RenderScrollbar, isEmpty;
 import 'package:terminal_screen/terminal_screen.dart' as ts;
 import 'package:test/test.dart';
 import 'package:vt_parser/vt_parser.dart';
@@ -451,6 +451,29 @@ void main() {
         await tester.pumpComponent(
           _themed(const SizedBox(width: 12, height: 6)),
         );
+      }, size: const Size(12, 6));
+    });
+
+    test("holds the screen's width under an unbounded one", () async {
+      final resizes = <int>[];
+      await testNocterm('unbounded width', (tester) async {
+        final screen = _screenWith('hi');
+        await tester.pumpComponent(
+          _themed(
+            Row(
+              children: [
+                TerminalView(
+                  screen: screen,
+                  onResize: ({required rows, required cols}) =>
+                      resizes.add(cols),
+                ),
+              ],
+            ),
+          ),
+        );
+
+        expect(tester.terminalState, containsText('hi'));
+        expect(resizes, isEmpty);
       }, size: const Size(12, 6));
     });
   });

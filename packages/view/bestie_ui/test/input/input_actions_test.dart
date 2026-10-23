@@ -42,9 +42,17 @@ KeyboardEvent _press(
   modifiers: ModifierKeys(ctrl: ctrl, shift: shift, alt: alt),
 );
 
+/// The build context and merged actions a leaf saw at its first build.
+class _Captured {
+  const _Captured({required this.context, required this.merged});
+
+  final BuildContext context;
+  final List<KeyAction> merged;
+}
+
 /// Pumps [tree] with a [_Capture] spliced as the deepest leaf, then returns
-/// the captured (context, merged) pair.
-Future<({BuildContext context, List<KeyAction> merged})> _capture(
+/// what it saw.
+Future<_Captured> _capture(
   NoctermTester tester,
   Component tree,
 ) async {
@@ -57,7 +65,7 @@ Future<({BuildContext context, List<KeyAction> merged})> _capture(
     },
   );
   await tester.pumpComponent(_injectChild(tree, captor));
-  return (context: capturedContext, merged: capturedMerged);
+  return _Captured(context: capturedContext, merged: capturedMerged);
 }
 
 /// Replaces the deepest [InputActions]'s child with [leaf]. Tests build a
@@ -73,7 +81,54 @@ Component _injectChild(Component tree, Component leaf) {
   return leaf;
 }
 
+/// One [InputActions] scope over a leaf that stays put while the scope's
+/// actions change.
+class _Rescoping extends StatefulComponent {
+  const _Rescoping({required this.leaf, super.key});
+
+  final Component leaf;
+
+  @override
+  State<_Rescoping> createState() => _RescopingState();
+}
+
+class _RescopingState extends State<_Rescoping> {
+  List<KeyAction> _actions = [
+    _action('Send', key: LogicalKey.enter, onActivate: () {}),
+  ];
+
+  void rescope(List<KeyAction> actions) => setState(() => _actions = actions);
+
+  @override
+  Component build(BuildContext context) =>
+      InputActions(actions: _actions, child: component.leaf);
+}
+
 void main() {
+  test('a scope whose actions change rebuilds what reads them', () async {
+    await testNocterm('rescope', (tester) async {
+      final seen = <List<String>>[];
+      final scope = GlobalKey<_RescopingState>();
+      await tester.pumpComponent(
+        _Rescoping(
+          key: scope,
+          leaf: _Capture(
+            onBuild: (_, merged) =>
+                seen.add([for (final action in merged) action.label]),
+          ),
+        ),
+      );
+      scope.currentState!.rescope([
+        _action('Stop', key: LogicalKey.escape, onActivate: () {}),
+      ]);
+      await tester.pump();
+      expect(seen, [
+        ['Send'],
+        ['Stop'],
+      ]);
+    });
+  });
+
   group('InputActions.mergedOf', () {
     test('returns empty list when no scope ancestor exists', () async {
       await testNocterm('mergedOf empty', (tester) async {
