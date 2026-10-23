@@ -158,7 +158,7 @@ void main() {
 
         expect(screenText(tester), contains(TurnView.responseTitle));
         expect(screenText(tester), contains('Searched s1'));
-        expect(screenText(tester), isNot(contains(BackLink.glyph)));
+        expect(screenText(tester), isNot(contains(BackLink.hint.label)));
         expect(screenText(tester), isNot(contains(InspectorPane.liveJump)));
       });
     });
@@ -170,7 +170,7 @@ void main() {
 
         expect(screenText(tester), contains('Searched s1'));
         expect(screenText(tester), isNot(contains(TurnView.responseTitle)));
-        expect(screenText(tester), isNot(contains(BackLink.glyph)));
+        expect(screenText(tester), isNot(contains(BackLink.hint.label)));
       });
     });
 
@@ -183,7 +183,7 @@ void main() {
         await testNocterm('pane drilled', size: _size, (tester) async {
           expect(harness.logic.value, isA<DrilledItemState>());
           await tester.pumpComponent(harness.pane(focused: true));
-          expect(_rows(tester)[0].trimLeft(), startsWith(BackLink.glyph));
+          expect(_rows(tester)[0].trimLeft(), startsWith(BackLink.hint.key));
           expect(screenText(tester), contains('Searched s1'));
           expect(screenText(tester), isNot(contains(TurnView.responseTitle)));
           expect(
@@ -196,7 +196,7 @@ void main() {
           }
           expect(harness.cards, isEmpty);
 
-          await tester.tap(_rows(tester)[0].indexOf(BackLink.glyph), 0);
+          await tester.tap(_rows(tester)[0].indexOf(BackLink.hint.label), 0);
           expect(harness.backs, 1);
         });
       },

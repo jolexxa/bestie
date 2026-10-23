@@ -16,7 +16,7 @@ class ActivityStubItemView extends StatelessComponent {
   const ActivityStubItemView(
     this.item, {
     this.selected = false,
-    this.stoppable = false,
+    this.onStop,
     super.key,
   });
 
@@ -26,8 +26,8 @@ class ActivityStubItemView extends StatelessComponent {
   /// Whether the row is selected, which brightens and bolds its label.
   final bool selected;
 
-  /// Whether Esc stops the turn this row runs in.
-  final bool stoppable;
+  /// Stops the turn this row runs in, or null when it cannot be stopped.
+  final VoidCallback? onStop;
 
   @override
   Component build(BuildContext context) {
@@ -37,7 +37,8 @@ class ActivityStubItemView extends StatelessComponent {
     final badge =
         ActivityBadge.fromTimelineItem(item) ??
         const ActivityBadge(glyph: '·', accent: DetailAccent.muted);
-    final fact = RowFact.fromTimelineItem(item, stoppable: stoppable);
+    final fact = RowFact.fromTimelineItem(item);
+    final stop = onStop;
     return ActivityStubRow(
       accent: badge.accent.resolve(theme),
       glyph: badge.glyph,
@@ -48,7 +49,13 @@ class ActivityStubItemView extends StatelessComponent {
         value: theme.textSecondary,
         bold: selected,
       ),
-      trailing: fact == null ? null : RowFactView(fact),
+      trailing: switch (item) {
+        ActivityStubTimelineItem(running: true) when stop != null => StopButton(
+          onStop: stop,
+        ),
+        _ when fact != null => RowFactView(fact),
+        _ => null,
+      },
     );
   }
 }

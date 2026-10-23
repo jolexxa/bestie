@@ -41,16 +41,17 @@ void main() {
     });
 
     test('offers Esc Stop while the turn can be stopped', () async {
+      var stops = 0;
       await testNocterm('tool call draft stop', size: const Size(24, 1), (
         tester,
       ) async {
         await tester.pumpComponent(
-          _themed(ToolCallDraftItemView(_item, stoppable: true)),
+          _themed(ToolCallDraftItemView(_item, onStop: () => stops++)),
         );
-        expect(
-          tester.terminalState.getText().trimRight(),
-          endsWith('Esc Stop'),
-        );
+        final text = tester.terminalState.getText().trimRight();
+        expect(text, endsWith('Esc Stop'));
+        await tester.tap(text.indexOf('Stop'), 0);
+        expect(stops, 1);
       });
     });
   });

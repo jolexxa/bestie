@@ -25,7 +25,7 @@ class ThreadCardFrame extends StatelessComponent {
     final theme = AppTheme.of(context);
     final columns = SizeClass.of(context).width.cardPaddingColumns.toDouble();
     return Padding(
-      padding: const EdgeInsets.only(bottom: 1),
+      padding: EdgeInsets.only(left: threadCardInset.toDouble(), bottom: 1),
       child: Hoverable(
         onTap: onTap,
         builder: (context, {required hovered}) => Container(

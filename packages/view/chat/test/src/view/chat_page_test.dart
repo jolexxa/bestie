@@ -795,7 +795,7 @@ void main() {
         final row = rows.indexWhere(
           (line) =>
               line.length > workspaceLeft &&
-              line.substring(workspaceLeft).contains('Reasoning'),
+              line.substring(workspaceLeft).contains('reasoned'),
         );
         await tester.tap(workspaceLeft + 10, row);
         await _settle();
@@ -946,7 +946,7 @@ void main() {
         await _key(tester, LogicalKey.enter);
         expect(page.cubit.state.inspector, isA<DrilledItemState>());
         final link = thread().indexWhere(
-          (line) => line.trimLeft().startsWith(BackLink.glyph),
+          (line) => line.trimLeft().startsWith(BackLink.hint.key),
         );
         expect(link, greaterThan(0));
 
@@ -956,7 +956,7 @@ void main() {
 
         await _key(tester, LogicalKey.enter);
         await tester.tap(
-          workspaceLeft + thread()[link].indexOf(BackLink.glyph),
+          workspaceLeft + thread()[link].indexOf(BackLink.hint.label),
           link,
         );
         await _settle();
@@ -1456,21 +1456,35 @@ void main() {
       });
     });
 
-    test('offers Esc Stop on the running row of a live turn', () async {
-      await page.dispose();
-      page = _Page(timeline: _runningTurn, turnActive: true);
-      await testNocterm('running row stop', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
-        await _settle();
-        await tester.pump();
+    test(
+      'a click on Esc Stop stops the turn and leaves the selection be',
+      () async {
+        await page.dispose();
+        page = _Page(timeline: _runningTurn, turnActive: true);
+        await testNocterm('running row stop', size: _single, (tester) async {
+          await tester.pumpComponent(page.mounted(split: false));
+          await _settle();
+          await tester.pump();
 
-        final row = screenText(
-          tester,
-        ).split('\n').firstWhere((row) => row.contains('shell'));
-        expect(row, contains('Esc Stop'));
-        await tester.pumpComponent(const SizedBox());
-      });
-    });
+          final rows = screenText(tester).split('\n');
+          final rowIndex = rows.indexWhere((row) => row.contains('shell'));
+          final row = rows[rowIndex];
+          expect(row, contains('Esc Stop'));
+
+          final prompt = _inChat(tester, 'hi there');
+          await tester.tap(prompt.dx.toInt(), prompt.dy.toInt());
+          await _settle();
+          expect(page.cubit.state.effectiveSelectedIndex, 0);
+
+          when(() => page.chat.hasQueuedFollowUps).thenReturn(false);
+          await tester.tap(row.indexOf('Stop'), rowIndex);
+          await _settle();
+          verify(page.chat.cancel).called(1);
+          expect(page.cubit.state.effectiveSelectedIndex, 0);
+          await tester.pumpComponent(const SizedBox());
+        });
+      },
+    );
 
     test('offers no Esc Stop once the turn is over', () async {
       await page.dispose();

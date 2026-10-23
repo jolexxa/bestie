@@ -122,7 +122,7 @@ void main() {
             const ItemDetails(
               title: 'Reasoning',
               accent: DetailAccent.running,
-              pill: RunningPill(),
+              pill: RunningPill('RUNNING'),
             ),
           ),
         );
@@ -147,18 +147,25 @@ void main() {
       });
     });
 
-    test('truncates the title two cells before the switch', () async {
+    test('truncates the title two cells before the switch column', () async {
       await testNocterm('title ellipsis', size: _regular, (tester) async {
         await tester.pumpComponent(_card(_tool(title: 'word ' * 20)));
 
         final row = _rows(tester)[1];
         final ellipsis = row.indexOf('...');
         expect(ellipsis, greaterThan(0));
-        expect(row.indexOf(SummaryCard.debugOff) - (ellipsis + 3), 3);
+        final hintOverhang =
+            SummaryCard.debugHint.width -
+            Chip.widthOf(SummaryCard.debugOff, closable: false);
+        expect(
+          row.indexOf(SummaryCard.debugOff) - (ellipsis + 3),
+          3 + hintOverhang,
+        );
       });
     });
 
-    test('puts the switch two cells in with its key beneath', () async {
+    test('puts the switch two cells in with its hint beneath, both '
+        'flush right', () async {
       await testNocterm('switch', size: _regular, (tester) async {
         await tester.pumpComponent(_card(_tool()));
 
@@ -169,10 +176,11 @@ void main() {
             Chip.widthOf(SummaryCard.debugOff, closable: false);
         expect(chipEnd, _regular.width - hintGap);
         expect(
-          _columnOf(tester, 2, SummaryCard.debugKey),
-          _columnOf(tester, 1, 'Dbg') - 3,
+          _columnOf(tester, 2, SummaryCard.debugHint.label) +
+              SummaryCard.debugHint.label.length,
+          chipEnd,
         );
-        final key = _styleAt(tester, 2, SummaryCard.debugKey);
+        final key = _styleAt(tester, 2, SummaryCard.debugHint.key);
         expect(key.color, appThemeDefault.textMuted);
         expect(key.fontWeight, FontWeight.bold);
       });
@@ -218,7 +226,7 @@ void main() {
         expect(chip.color, appThemeDefault.textDisabled);
         expect(chip.backgroundColor, appThemeDefault.surfaceChip);
         expect(
-          _styleAt(tester, 2, SummaryCard.debugKey).color,
+          _styleAt(tester, 2, SummaryCard.debugHint.key).color,
           appThemeDefault.textDisabled,
         );
       });
@@ -237,7 +245,7 @@ void main() {
         );
 
         expect(screenText(tester), isNot(contains('Dbg')));
-        expect(screenText(tester), isNot(contains(SummaryCard.debugKey)));
+        expect(screenText(tester), isNot(contains(SummaryCard.debugHint.key)));
         expect(
           _rows(tester)[1].trimRight().length,
           _regular.width - hintGap,

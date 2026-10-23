@@ -85,8 +85,9 @@ class StepCardView extends StatelessComponent {
           ),
           const SizedBox(width: 1),
         ],
-        RunningPill() => [
+        RunningPill(:final label) => [
           InlineSpinner(color: theme.info.text),
+          Text(' $label', style: TextStyle(color: theme.info.text)),
           const SizedBox(width: 1),
         ],
         null => const [],

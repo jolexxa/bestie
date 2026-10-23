@@ -1,5 +1,4 @@
 import 'package:bestie_chat_view/src/view/components/activity_stub_row.dart';
-import 'package:bestie_chat_view/src/view/details/row_fact.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
@@ -10,12 +9,13 @@ import 'package:nocterm/nocterm.dart';
 /// is whole.
 @view
 class ToolCallDraftItemView extends StatelessComponent {
-  const ToolCallDraftItemView(this.item, {this.stoppable = false, super.key});
+  const ToolCallDraftItemView(this.item, {this.onStop, super.key});
 
   final ToolCallDraftTimelineItem item;
 
-  /// Whether Esc stops the turn the call is being written in.
-  final bool stoppable;
+  /// Stops the turn the call is being written in, or null when it cannot
+  /// be stopped.
+  final VoidCallback? onStop;
 
   @override
   Component build(BuildContext context) {
@@ -24,7 +24,10 @@ class ToolCallDraftItemView extends StatelessComponent {
       accent: theme.textMuted,
       glyph: '·',
       label: FlowingDots(color: theme.accent.text),
-      trailing: stoppable ? const RowFactView(StopHint()) : null,
+      trailing: switch (onStop) {
+        final stop? => StopButton(onStop: stop),
+        null => null,
+      },
     );
   }
 }

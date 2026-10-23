@@ -221,7 +221,7 @@ void main() {
           ),
         );
 
-        expect(tester.terminalState, containsText('Reasoning'));
+        expect(tester.terminalState, containsText('reason'));
         expect(tester.terminalState, containsText('thinking hard'));
         expect(tester.terminalState, containsText('1.2s   51 tok'));
       });
@@ -780,7 +780,7 @@ void main() {
         tester,
       ) async {
         await tester.pumpComponent(_paneOver(selection));
-        expect(tester.terminalState, containsText('Reasoning'));
+        expect(tester.terminalState, containsText('reason'));
 
         selection.value = _thinking(30);
         await tester.pump();
@@ -823,7 +823,7 @@ void main() {
         selection.value = _reasoning();
         await tester.pump();
 
-        expect(tester.terminalState, containsText('Reasoning'));
+        expect(tester.terminalState, containsText('reason'));
         expect(tester.terminalState, containsText('thinking hard'));
       }, size: const Size(40, 12));
     });

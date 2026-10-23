@@ -177,7 +177,10 @@ void main() {
       await testNocterm('hint leads', size: referenceM, (tester) async {
         await tester.pumpComponent(_split(_Calls()));
         final text = screenText(tester);
-        expect(text.indexOf(TopBar.tabHint), _geometry.workspaceLeft);
+        expect(
+          text.indexOf(TopBar.tabKey),
+          _geometry.workspaceLeft,
+        );
         expect(
           text.indexOf('Details'),
           _geometry.workspaceLeft + TopBar.tabHintWidth + hintGap + pillPadding,
@@ -213,10 +216,10 @@ void main() {
         final calls = _Calls();
         await tester.pumpComponent(_split(calls));
         final text = screenText(tester);
-        final configKey = text.indexOf(TopBar.configKey);
+        final configKey = text.indexOf(TopBar.configHint.key);
         final toggleKey = text.indexOf(TopBar.toggleKey);
 
-        expect(text, contains('${TopBar.configKey} ${TopBar.gear}'));
+        expect(text, contains('${TopBar.configHint.key} ${TopBar.gear}'));
         expect(text, contains('${TopBar.toggleKey} ${TopBar.panesOpen}'));
         final key = tester.terminalState.getCellAt(configKey, 0)!.style;
         expect(key.color, appThemeDefault.textMuted);

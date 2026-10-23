@@ -293,8 +293,8 @@ void main() {
           expect(rows[1], contains(' zsh '));
           expect(rows[1], contains('/home/cow'));
           expect(rows[2], contains('pid 4242'));
-          expect(rows[2], endsWith('ctrl+] or click to toggle focus  '));
-          expect(_cellOf(tester, 'ctrl+]').style.fontWeight, FontWeight.bold);
+          expect(rows[2], endsWith('Ctrl+] or click to toggle focus  '));
+          expect(_cellOf(tester, 'Ctrl+]').style.fontWeight, FontWeight.bold);
           expect(
             _cellOf(tester, 'or click').style.fontWeight,
             isNot(FontWeight.bold),
@@ -374,7 +374,7 @@ void main() {
           );
 
           expect(tester.terminalState, isNot(containsText('pid')));
-          expect(tester.terminalState, containsText('ctrl+]'));
+          expect(tester.terminalState, containsText('Ctrl+]'));
           await session.dispose();
         }, size: size);
       });

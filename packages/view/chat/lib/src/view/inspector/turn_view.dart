@@ -127,7 +127,7 @@ class _TurnViewState extends State<TurnView> with RunningClock {
       },
       accent: turn.running ? DetailAccent.running : DetailAccent.emphasis,
       pill: turn.running
-          ? const RunningPill()
+          ? const RunningPill('RUNNING')
           : const ToolPill(glyph: '✓', name: TurnView.doneLabel),
       measurements: [
         if (turn.running) ...[

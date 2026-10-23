@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:bestie_ui/src/chrome/chip.dart';
+import 'package:bestie_ui/src/chrome/key_hint.dart';
 import 'package:bestie_ui/src/input/hoverable.dart';
 import 'package:bestie_ui/src/layout/breakpoints.dart';
 import 'package:bestie_ui/src/layout/drop_order.dart';
@@ -142,8 +143,8 @@ class TopBar extends StatelessComponent {
 
   static const String brand = '♥ bestie';
   static const String gear = '⚙';
-  static const String tabHint = 'Tab';
-  static const String configKey = 'Ctrl+O';
+  static const String tabKey = 'Tab';
+  static const KeyHint configHint = KeyHint('Ctrl+O', gear);
   static const String toggleKey = 'Ctrl+D';
   static const String newTab = '+';
   static const String panesOpen = '─►';
@@ -153,11 +154,12 @@ class TopBar extends StatelessComponent {
   static const int gearInset = 2;
 
   static final int brandWidth = UnicodeWidth.stringWidth(brand);
-  static final int tabHintWidth = UnicodeWidth.stringWidth(tabHint);
+  static final int tabHintWidth = UnicodeWidth.stringWidth(tabKey);
   static final int toggleWidth = UnicodeWidth.stringWidth(panesOpen);
 
   /// The cells a key takes before its button, the space after it included.
-  static final int configKeyWidth = UnicodeWidth.stringWidth(configKey) + 1;
+  static final int configKeyWidth =
+      UnicodeWidth.stringWidth(configHint.key) + 1;
   static final int toggleKeyWidth = UnicodeWidth.stringWidth(toggleKey) + 1;
 
   @override
@@ -247,7 +249,11 @@ class TopBar extends StatelessComponent {
         ),
       ),
       if (!split.collapsed) ...[
-        Positioned(left: hintLeft.toDouble(), top: 0, child: _tabHint(theme)),
+        Positioned(
+          left: hintLeft.toDouble(),
+          top: 0,
+          child: RichText(text: keyHintKeySpan(tabKey, theme)),
+        ),
         Positioned(
           left: chipsLeft.toDouble(),
           top: 0,
@@ -300,7 +306,7 @@ class TopBar extends StatelessComponent {
               if (pill) _pill(theme, views) else _viewChips(views),
               if (layout.shows(TopBarPart.tabHint)) ...[
                 Text(' ' * hintGap),
-                _tabHint(theme),
+                RichText(text: keyHintKeySpan(tabKey, theme)),
               ],
             ],
           ),
@@ -358,56 +364,12 @@ class TopBar extends StatelessComponent {
     maxLines: 1,
   );
 
-  Component _tabHint(AppThemeData theme) => Text(
-    tabHint,
-    style: TextStyle(color: theme.textMuted, fontWeight: FontWeight.bold),
-  );
-
-  Component _gear(AppThemeData theme, {required bool keyed}) => Hoverable(
+  Component _gear(AppThemeData theme, {required bool keyed}) => KeyHintButton(
+    hint: configHint,
     onTap: onConfig,
-    builder: (context, {required hovered}) => _keyed(
-      theme,
-      key: keyed ? configKey : null,
-      glyph: gear,
-      hovered: hovered,
-      ink: theme.textSecondary,
-    ),
+    keyed: keyed,
+    ink: theme.textSecondary,
   );
-
-  /// A button's glyph, after its key when there is room for it.
-  Component _keyed(
-    AppThemeData theme, {
-    required String? key,
-    required String glyph,
-    required bool hovered,
-    required Color ink,
-  }) {
-    final ground = hovered ? theme.surfaceHover : theme.surfaceBase;
-    return RichText(
-      text: TextSpan(
-        children: [
-          if (key != null)
-            TextSpan(
-              text: '$key ',
-              style: TextStyle(
-                color: theme.textMuted,
-                backgroundColor: ground,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          TextSpan(
-            text: glyph,
-            style: TextStyle(
-              color: hovered ? theme.accent.text : ink,
-              backgroundColor: ground,
-            ),
-          ),
-        ],
-      ),
-      softWrap: false,
-      maxLines: 1,
-    );
-  }
 
   Component _configPill(AppThemeData theme, String title) => Hoverable(
     onTap: onConfig,
@@ -426,15 +388,10 @@ class TopBar extends StatelessComponent {
     required bool collapsed,
     required bool keyed,
     required VoidCallback onTap,
-  }) => Hoverable(
+  }) => KeyHintButton(
+    hint: KeyHint(toggleKey, collapsed ? panesClosed : panesOpen),
     onTap: onTap,
-    builder: (context, {required hovered}) => _keyed(
-      theme,
-      key: keyed ? toggleKey : null,
-      glyph: collapsed ? panesClosed : panesOpen,
-      hovered: hovered,
-      ink: theme.textMuted,
-    ),
+    keyed: keyed,
   );
 
   Component _pill(AppThemeData theme, ViewsContent views) => Container(

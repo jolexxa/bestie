@@ -53,6 +53,9 @@ const int spinnerSlot = 2;
 /// The selection bar and the cell between it and the content.
 const int barInset = 2;
 
+/// A thread card from the left edge of the inspector's well.
+const int threadCardInset = 2;
+
 /// A hanging speaker label to its content.
 const int speakerGap = 4;
 

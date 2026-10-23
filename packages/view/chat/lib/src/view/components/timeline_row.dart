@@ -332,6 +332,9 @@ class _RenderRow extends RenderObject
       ),
       parentUsesSize: true,
     );
+    if (child?.parentData case final BoxParentData childData) {
+      childData.offset = _childOffset;
+    }
     final childHeight = child?.size.height ?? 0;
     final rowWidth = constraints.maxWidth.isFinite
         ? constraints.maxWidth
@@ -340,6 +343,10 @@ class _RenderRow extends RenderObject
       Size(rowWidth, childHeight + _childOffset.dy + _rimRows),
     );
   }
+
+  @override
+  bool hitTestChildren(HitTestResult result, {required Offset position}) =>
+      child?.hitTest(result, position: position - _childOffset) ?? false;
 
   @override
   void paint(TerminalCanvas canvas, Offset offset) {
@@ -368,9 +375,7 @@ class _RenderRow extends RenderObject
     }
 
     if (child case final child?) {
-      final childData = child.parentData! as BoxParentData
-        ..offset = _childOffset;
-      child.paint(canvas, offset + childData.offset);
+      child.paint(canvas, offset + _childOffset);
     }
 
     final label = _label;

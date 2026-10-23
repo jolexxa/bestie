@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:bestie_chat_view/src/view/details/detail_accent_theme.dart';
 import 'package:bestie_chat_view/src/view/details/item_details.dart';
 import 'package:bestie_ui/bestie_ui.dart';
@@ -56,14 +58,15 @@ class SummaryCard extends StatelessComponent {
   static const String debugOn = '━● Dbg';
 
   /// The key that flips the switch, drawn under it.
-  static const String debugKey = 'Ctrl+F';
+  static const KeyHint debugHint = KeyHint('Ctrl+F', 'Debug');
 
   /// Between the facts.
   static const int factGap = 3;
 
-  /// The switch and the room the title and facts leave it.
+  /// The switch over its hint, right-aligned, and the gap before them.
   static final int _switchColumn =
-      hintGap + Chip.widthOf(debugOff, closable: false);
+      hintGap +
+      math.max(Chip.widthOf(debugOff, closable: false), debugHint.width);
 
   @override
   Component build(BuildContext context) {
@@ -99,16 +102,16 @@ class SummaryCard extends StatelessComponent {
             ),
           ),
         ),
-        if (switchShown) ...[
-          SizedBox(width: hintGap.toDouble()),
-          Chip(
-            label: debug ? debugOn : debugOff,
-            active: debug,
-            role: ThemeRole.warning,
-            enabled: details.debuggable,
-            onTap: onToggleDebug,
+        if (switchShown)
+          _SwitchColumn(
+            child: Chip(
+              label: debug ? debugOn : debugOff,
+              active: debug,
+              role: ThemeRole.warning,
+              enabled: details.debuggable,
+              onTap: onToggleDebug,
+            ),
           ),
-        ],
       ],
     );
     return Container(
@@ -136,16 +139,10 @@ class SummaryCard extends StatelessComponent {
                   ),
                 ),
                 if (switchShown)
-                  SizedBox(
-                    width: _switchColumn.toDouble(),
-                    child: Text(
-                      '${' ' * (hintGap + pillPadding)}$debugKey',
-                      style: TextStyle(
-                        color: details.debuggable
-                            ? theme.textMuted
-                            : theme.textDisabled,
-                        fontWeight: FontWeight.bold,
-                      ),
+                  _SwitchColumn(
+                    child: KeyHintLine(
+                      const [debugHint],
+                      enabled: details.debuggable,
                     ),
                   )
                 else
@@ -156,6 +153,20 @@ class SummaryCard extends StatelessComponent {
       ),
     );
   }
+}
+
+/// The column at the card's right that the switch and its hint share,
+/// each set against its right edge.
+class _SwitchColumn extends StatelessComponent {
+  const _SwitchColumn({required this.child});
+
+  final Component child;
+
+  @override
+  Component build(BuildContext context) => SizedBox(
+    width: SummaryCard._switchColumn.toDouble(),
+    child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [child]),
+  );
 }
 
 /// A solid pill in the item's role, or a neutral one when it has none.
@@ -183,10 +194,10 @@ class _Pill extends StatelessComponent {
           ToolPill(:final glyph, :final name) => [
             Text('$padding$glyph $name$padding', style: style),
           ],
-          RunningPill() => [
+          RunningPill(:final label) => [
             Text(padding, style: style),
             InlineSpinner(color: style.color, backgroundColor: fill),
-            Text(' RUNNING$padding', style: style),
+            Text(' $label$padding', style: style),
           ],
         },
       ),

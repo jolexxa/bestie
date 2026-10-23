@@ -113,9 +113,6 @@ class ActivityStubRow extends StatelessComponent {
 class RowFactView extends StatelessComponent {
   const RowFactView(this.fact, {super.key});
 
-  /// The hint the running row carries.
-  static const KeyHint stop = KeyHint('Esc', 'Stop');
-
   final RowFact fact;
 
   @override
@@ -143,7 +140,20 @@ class RowFactView extends StatelessComponent {
           ],
         ),
       ),
-      StopHint() => const KeyHintLine([stop]),
     };
   }
+}
+
+/// `Esc Stop` on a running row: the key stops the turn, and so does a click.
+@view
+class StopButton extends StatelessComponent {
+  const StopButton({required this.onStop, super.key});
+
+  static const KeyHint hint = KeyHint('Esc', 'Stop');
+
+  final VoidCallback onStop;
+
+  @override
+  Component build(BuildContext context) =>
+      KeyHintButton(hint: hint, onTap: onStop);
 }

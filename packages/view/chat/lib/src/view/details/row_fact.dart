@@ -8,13 +8,7 @@ sealed class RowFact {
   const RowFact();
 
   /// The fact [item] carries, or null when there is nothing worth saying.
-  /// A running row offers to stop the turn while [stoppable].
-  static RowFact? fromTimelineItem(
-    TimelineItem item, {
-    required bool stoppable,
-  }) => switch (item) {
-    ActivityStubTimelineItem(running: true) ||
-    ToolCallDraftTimelineItem() => stoppable ? const StopHint() : null,
+  static RowFact? fromTimelineItem(TimelineItem item) => switch (item) {
     ToolActivityTimelineItem(:final result) => result?.contribution?.fact,
     BackgroundJobTimelineItem(:final settled) => settled?.contribution?.fact,
     JobReportTimelineItem(:final report) => report.contribution?.fact,
@@ -43,12 +37,6 @@ final class ChangeFact extends RowFact {
     final removed? => '+$added −$removed',
     null => '+$added',
   };
-}
-
-/// `Esc Stop` on the running row.
-@model
-final class StopHint extends RowFact {
-  const StopHint();
 }
 
 /// How a process ended, as a row or the inspector says it.

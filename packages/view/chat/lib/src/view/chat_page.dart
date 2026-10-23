@@ -758,7 +758,7 @@ class _ChatPageState extends State<ChatPage> {
   Component _buildChatList(
     ChatState state, {
     required ChatColumn column,
-    required bool stoppable,
+    VoidCallback? onStop,
   }) {
     final timeline = state.timeline;
     final items = timeline.items;
@@ -806,7 +806,7 @@ class _ChatPageState extends State<ChatPage> {
               item,
               state,
               selected: isSelected,
-              stoppable: stoppable,
+              onStop: onStop,
             ),
             body: _bodyOf(item),
           ),
@@ -896,7 +896,7 @@ class _ChatPageState extends State<ChatPage> {
     TimelineItem item,
     ChatState state, {
     required bool selected,
-    required bool stoppable,
+    VoidCallback? onStop,
   }) => switch (item) {
     CompactionMarkerTimelineItem() => CompactionMarkerView(
       item,
@@ -907,7 +907,7 @@ class _ChatPageState extends State<ChatPage> {
     ToolActivityTimelineItem(:final id) => ActivityStubItemView(
       item,
       selected: selected,
-      stoppable: stoppable,
+      onStop: onStop,
       key: ValueKey(id),
     ),
     ModelCardTimelineItem(:final id, :final card) => ModelCardItem(
@@ -921,11 +921,11 @@ class _ChatPageState extends State<ChatPage> {
       running: running,
       snippet: running ? state.reasoningSnippet : null,
       prefillFraction: item.prefillFraction,
-      stoppable: stoppable,
+      onStop: onStop,
     ),
     ToolCallDraftTimelineItem(:final id) => ToolCallDraftItemView(
       item,
-      stoppable: stoppable,
+      onStop: onStop,
       key: ValueKey(id),
     ),
     MessageTimelineItem(:final id, reasoning: final reasoning?) => ReasoningRow(
@@ -1124,7 +1124,7 @@ class _ChatPageState extends State<ChatPage> {
       timeline: (column) => _buildChatList(
         state,
         column: column,
-        stoppable: _escStopsTurn(state, workspace),
+        onStop: _escStopsTurn(state, workspace) ? _chatCubit.cancel : null,
       ),
       queue: (column) => FollowUpQueueView(
         state: state,

@@ -236,19 +236,11 @@ class StatusBar extends StatelessComponent {
     );
   }
 
-  static TextSpan _paletteSpans(AppThemeData theme, int extent) => TextSpan(
-    children: [
-      TextSpan(
-        text: paletteHint.key,
-        style: TextStyle(color: theme.textMuted, fontWeight: FontWeight.bold),
-      ),
-      if (extent >= paletteHint.width)
-        TextSpan(
-          text: ' ${paletteHint.label}',
-          style: TextStyle(color: theme.textFaint),
-        ),
-    ],
-  );
+  /// The palette hint, or its key alone when its word does not fit.
+  static TextSpan _paletteSpans(AppThemeData theme, int extent) =>
+      extent >= paletteHint.width
+      ? keyHintSpans(const [paletteHint], theme)
+      : keyHintKeySpan(paletteHint.key, theme);
 
   TextSpan _leadingSpans(AppThemeData theme) => switch (leading) {
     ModelReading(:final model, :final thinkLevel) => TextSpan(

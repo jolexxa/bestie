@@ -611,7 +611,7 @@ void main() {
         await tester.settle();
         final text = tester.terminalState.getText();
         expect(text, contains('models.delete › Delete Bessie?'));
-        expect(text, contains('Enter to confirm'));
+        expect(text, contains('Enter Confirm   Esc Cancel'));
 
         // Esc backs out of the confirm without confirming.
         await tester.sendEscape();

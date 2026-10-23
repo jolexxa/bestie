@@ -6,6 +6,7 @@ import 'package:bestie_palette_view/src/models/palette_row.dart';
 import 'package:bestie_palette_view/src/models/pane_cursor.dart';
 import 'package:bestie_palette_view/src/state/palette_cubit.dart';
 import 'package:bestie_palette_view/src/state/palette_logic.dart';
+import 'package:bestie_palette_view/src/view/palette_hints.dart';
 import 'package:bestie_palette_view/src/view/palette_list_parts.dart';
 import 'package:bestie_palette_view/src/view/pane_parts.dart';
 import 'package:bestie_ui/bestie_ui.dart';
@@ -331,15 +332,16 @@ class _PalettePageViewState extends State<PalettePageView> {
                     ChoiceParam(filter: NoFilter()) ||
                     MultiChoiceParam() => const [],
                     ConfirmParam(:final danger) => [
-                      SizedBox(
-                        height: 1,
-                        child: Text(
-                          danger
-                              ? '⚠ Enter to confirm · Esc to cancel'
-                              : 'Enter to confirm · Esc to cancel',
-                          style: TextStyle(
-                            color: danger ? theme.error : theme.secondary,
-                          ),
+                      SpanLine(
+                        TextSpan(
+                          children: [
+                            if (danger)
+                              TextSpan(
+                                text: '⚠ ',
+                                style: TextStyle(color: theme.error),
+                              ),
+                            keyHintSpans(confirmHints, AppTheme.of(ctx)),
+                          ],
                         ),
                       ),
                     ],

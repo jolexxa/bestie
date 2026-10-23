@@ -112,18 +112,19 @@ void main() {
     });
 
     test('offers Esc Stop while it thinks in a turn Esc stops', () async {
+      var stops = 0;
       await testNocterm('reasoning stop', size: const Size(40, 1), (
         tester,
       ) async {
         await tester.pumpComponent(
           _themed(
-            const ReasoningRow(stat: null, running: true, stoppable: true),
+            ReasoningRow(stat: null, running: true, onStop: () => stops++),
           ),
         );
-        expect(
-          tester.terminalState.getText().trimRight(),
-          endsWith('Esc Stop'),
-        );
+        final text = tester.terminalState.getText().trimRight();
+        expect(text, endsWith('Esc Stop'));
+        await tester.tap(text.indexOf('Stop'), 0);
+        expect(stops, 1);
       });
     });
 
@@ -133,7 +134,7 @@ void main() {
           _themed(
             ReasoningRow(
               running: false,
-              stoppable: true,
+              onStop: () {},
               stat: BlockStat(startedAt: _t0, endedAt: _t0),
             ),
           ),

@@ -43,7 +43,10 @@ void main() {
 
         final rows = screenText(tester).split('\n');
         expect(rows[0].trim(), isEmpty);
-        expect(rows[1], '${' ' * cardPaddingColumnsNarrow}body');
+        expect(
+          rows[1],
+          '${' ' * (threadCardInset + cardPaddingColumnsNarrow)}body',
+        );
         expect(rows[2].trim(), isEmpty);
         expect(rows[3].trim(), isEmpty);
         expect(rows[4], 'after');
@@ -51,13 +54,17 @@ void main() {
           _bodyCell(tester).style.backgroundColor,
           appThemeDefault.surfaceCard,
         );
+        expect(
+          tester.terminalState.getCellAt(0, 1)!.style.backgroundColor,
+          isNot(appThemeDefault.surfaceCard),
+        );
       });
     });
 
     test('lifts under the mouse and is selected under the cursor', () async {
       await testNocterm('frame fills', size: _size, (tester) async {
         await tester.pumpComponent(_frame(cursored: false));
-        await tester.hover(4, 1);
+        await tester.hover(threadCardInset + 4, 1);
         await tester.pump();
         expect(
           _bodyCell(tester).style.backgroundColor,
@@ -78,7 +85,7 @@ void main() {
         await tester.pumpComponent(
           _frame(cursored: false, onTap: () => taps++),
         );
-        await tester.tap(4, 1);
+        await tester.tap(threadCardInset + 4, 1);
         expect(taps, 1);
       });
     });

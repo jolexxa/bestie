@@ -18,24 +18,23 @@ Component _link({VoidCallback? onTap}) => AppTheme(
 );
 
 Cell _glyphCell(NoctermTester tester) => tester.terminalState.getCellAt(
-  screenText(tester).split('\n')[0].indexOf(BackLink.glyph),
+  screenText(tester).split('\n')[0].indexOf(BackLink.hint.label),
   0,
 )!;
 
 void main() {
   group('BackLink', () {
-    test('is a chip around the glyph', () async {
+    test('is Esc and a chip around the glyph', () async {
       await testNocterm('back chip', size: _size, (tester) async {
         await tester.pumpComponent(_link());
 
         expect(
           screenText(tester).split('\n')[0].trimRight(),
-          '${' ' * pillPadding}${BackLink.glyph}',
+          '${BackLink.hint.key} ${' ' * pillPadding}${BackLink.hint.label}',
         );
-        expect(
-          tester.terminalState.getCellAt(0, 0)!.style.backgroundColor,
-          appThemeDefault.surfaceChip,
-        );
+        final key = tester.terminalState.getCellAt(0, 0)!.style;
+        expect(key.color, appThemeDefault.textMuted);
+        expect(key.fontWeight, FontWeight.bold);
         expect(
           _glyphCell(tester).style.backgroundColor,
           appThemeDefault.surfaceChip,
@@ -47,14 +46,15 @@ void main() {
       var climbed = 0;
       await testNocterm('back hover', size: _size, (tester) async {
         await tester.pumpComponent(_link(onTap: () => climbed++));
-        await tester.hover(pillPadding, 0);
+        await tester.hover(0, 0);
         await tester.pump();
         expect(
           _glyphCell(tester).style.backgroundColor,
           appThemeDefault.surfaceChipHover,
         );
+        expect(_glyphCell(tester).style.color, appThemeDefault.accent.text);
 
-        await tester.tap(pillPadding, 0);
+        await tester.tap(0, 0);
         expect(climbed, 1);
       });
     });

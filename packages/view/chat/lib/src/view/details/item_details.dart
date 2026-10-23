@@ -103,10 +103,13 @@ final class ToolPill extends SummaryPill {
   final String name;
 }
 
-/// Something the model is still writing.
+/// Something the model is still writing, and the word for what it is
+/// doing.
 @model
 final class RunningPill extends SummaryPill {
-  const RunningPill();
+  const RunningPill(this.label);
+
+  final String label;
 }
 
 /// One label/value pair in a facts table.

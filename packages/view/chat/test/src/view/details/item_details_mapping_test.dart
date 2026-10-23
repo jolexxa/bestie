@@ -107,9 +107,13 @@ void main() {
     };
 
     for (final MapEntry(key: name, value: item) in items.entries) {
-      test('$name has a title and ends its facts with the time', () {
+      test('$name is named and ends its facts with the time', () {
         final details = item.details;
-        expect(details.title, isNotEmpty, reason: '$name needs a title');
+        expect(
+          details.title.isNotEmpty || details.pill != null,
+          isTrue,
+          reason: '$name needs a title or a pill that names it',
+        );
         expect(
           details.measurements.last.displayAt(_t0),
           'at 2:30 PM',
@@ -866,9 +870,9 @@ void main() {
       ],
     ).details;
 
-    expect(details.title, 'Reasoning');
+    expect(details.title, isEmpty);
     expect(details.accent, DetailAccent.muted);
-    expect(details.pill, _toolPill('✓', 'thought'));
+    expect(details.pill, _toolPill('✓', 'reasoned'));
     expect(_sections<TextSection>(details).map((section) => section.text), [
       'hmm',
     ]);
@@ -999,7 +1003,7 @@ void main() {
   });
 
   group('the pill says what kind of row it is', () {
-    test('reasoning is running, then a muted thought', () {
+    test('reasoning is reasoning, then a muted reasoned', () {
       ReasoningStubTimelineItem reasoning({required bool running}) =>
           ReasoningStubTimelineItem(
             id: 'r1',
@@ -1009,10 +1013,11 @@ void main() {
           );
       expect(
         reasoning(running: true).details.pill,
-        isA<RunningPill>(),
+        isA<RunningPill>().having((pill) => pill.label, 'label', 'reasoning'),
       );
       final settled = reasoning(running: false).details;
-      expect(settled.pill, _toolPill('✓', 'thought'));
+      expect(settled.pill, _toolPill('✓', 'reasoned'));
+      expect(settled.title, isEmpty);
       expect(settled.accent, DetailAccent.muted);
     });
 

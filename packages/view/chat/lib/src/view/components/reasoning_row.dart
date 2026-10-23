@@ -2,7 +2,6 @@ import 'package:bestie_chat_view/src/view/components/activity_stub_row.dart';
 import 'package:bestie_chat_view/src/view/components/tool_label.dart';
 import 'package:bestie_chat_view/src/view/details/detail_accent_theme.dart';
 import 'package:bestie_chat_view/src/view/details/item_details.dart';
-import 'package:bestie_chat_view/src/view/details/row_fact.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
@@ -17,7 +16,7 @@ class ReasoningRow extends StatelessComponent {
     required this.running,
     this.snippet,
     this.prefillFraction,
-    this.stoppable = false,
+    this.onStop,
     super.key,
   });
 
@@ -32,8 +31,9 @@ class ReasoningRow extends StatelessComponent {
   /// Prompt-prefill progress, or null when not reprocessing.
   final double? prefillFraction;
 
-  /// Whether Esc stops the turn this run is thinking in.
-  final bool stoppable;
+  /// Stops the turn this run is thinking in, or null when it cannot be
+  /// stopped.
+  final VoidCallback? onStop;
 
   /// The glyph a thought wears, running or not.
   static const String glyph = '▸';
@@ -59,7 +59,10 @@ class ReasoningRow extends StatelessComponent {
         literal: color,
         value: color,
       ),
-      trailing: running && stoppable ? const RowFactView(StopHint()) : null,
+      trailing: switch (onStop) {
+        final stop? when running => StopButton(onStop: stop),
+        _ => null,
+      },
       secondLine: fraction == null
           ? null
           : BlockProgressBar(

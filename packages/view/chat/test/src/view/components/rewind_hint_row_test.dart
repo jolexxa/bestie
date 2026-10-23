@@ -16,7 +16,7 @@ void main() {
         await tester.pumpComponent(_themed(const RewindHintRow()));
 
         expect(tester.terminalState, containsText('⟲ Rewind'));
-        expect(tester.terminalState, containsText(RewindHintRow.hint));
+        expect(tester.terminalState, containsText('↑↓ Pick   Enter Rewind'));
         expect(
           tester.terminalState.getCellAt(2, 0)?.style.color,
           appThemeDefault.error,

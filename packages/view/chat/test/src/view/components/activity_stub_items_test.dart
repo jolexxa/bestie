@@ -502,13 +502,20 @@ void main() {
     });
 
     test('offers Esc Stop on a running row that can stop', () async {
+      var stops = 0;
       await testNocterm('fact stop', size: const Size(40, 1), (tester) async {
         await tester.pumpComponent(
           _themed(
-            ActivityStubItemView(failedRun(running: true), stoppable: true),
+            ActivityStubItemView(
+              failedRun(running: true),
+              onStop: () => stops++,
+            ),
           ),
         );
-        expect(firstRow(tester), endsWith('Esc Stop'));
+        final row = firstRow(tester);
+        expect(row, endsWith('Esc Stop'));
+        await tester.tap(row.indexOf('Stop'), 0);
+        expect(stops, 1);
       });
     });
 

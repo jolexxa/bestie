@@ -15,10 +15,10 @@ class ShellHeader extends StatelessComponent {
   final bool lit;
 
   /// The key that gives the shell its keyboard, or takes it back.
-  static const String toggleKey = 'ctrl+]';
-
-  /// What follows [toggleKey] in the facts row.
-  static const String toggleHint = ' or click to toggle focus';
+  static const KeyHint toggleHint = KeyHint(
+    'Ctrl+]',
+    'or click to toggle focus',
+  );
 
   /// Rows the card takes on a [short] screen or otherwise.
   static int rows({required bool short}) => short ? 1 : 2 + 2 * cardPaddingRows;
@@ -76,15 +76,7 @@ class ShellHeader extends StatelessComponent {
                     textAlign: TextAlign.right,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    text: TextSpan(
-                      children: [
-                        TextSpan(
-                          text: toggleKey,
-                          style: muted.copyWith(fontWeight: FontWeight.bold),
-                        ),
-                        TextSpan(text: toggleHint, style: muted),
-                      ],
-                    ),
+                    text: keyHintSpans(const [toggleHint], theme),
                   ),
                 ),
               ],

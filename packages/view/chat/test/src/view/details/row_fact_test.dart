@@ -26,10 +26,8 @@ ToolActivityTimelineItem _tool({
 
 void main() {
   group('RowFact.fromTimelineItem', () {
-    RowFact? factOf(Contribution? contribution) => RowFact.fromTimelineItem(
-      _tool(contribution: contribution),
-      stoppable: true,
-    );
+    RowFact? factOf(Contribution? contribution) =>
+        RowFact.fromTimelineItem(_tool(contribution: contribution));
 
     test('says nothing for a clean exit', () {
       expect(
@@ -73,27 +71,6 @@ void main() {
       expect(factOf(null), isNull);
     });
 
-    test('offers to stop a running row only while Esc stops the turn', () {
-      expect(
-        RowFact.fromTimelineItem(_tool(running: true), stoppable: true),
-        isA<StopHint>(),
-      );
-      expect(
-        RowFact.fromTimelineItem(_tool(running: true), stoppable: false),
-        isNull,
-      );
-    });
-
-    test('offers to stop a call still being written', () {
-      expect(
-        RowFact.fromTimelineItem(
-          ToolCallDraftTimelineItem(id: 'd1', timestamp: _t0),
-          stoppable: true,
-        ),
-        isA<StopHint>(),
-      );
-    });
-
     test('reads a settled job and its report', () {
       const report = DeliveredJobReport(
         callId: 'tc1',
@@ -117,14 +94,12 @@ void main() {
             job: job,
             settled: report,
           ),
-          stoppable: false,
         ),
         isA<ExitFact>(),
       );
       expect(
         RowFact.fromTimelineItem(
           JobReportTimelineItem(id: 'r1', timestamp: _t0, report: report),
-          stoppable: false,
         ),
         isA<ExitFact>(),
       );

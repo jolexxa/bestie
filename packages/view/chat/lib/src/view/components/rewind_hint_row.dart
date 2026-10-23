@@ -9,8 +9,11 @@ import 'package:nocterm/nocterm.dart';
 class RewindHintRow extends StatelessComponent {
   const RewindHintRow({super.key});
 
-  static const String hint =
-      '↑/↓ pick a message · Enter or click to rewind · Esc to cancel';
+  static const List<KeyHint> hints = [
+    KeyHint('↑↓', 'Pick'),
+    KeyHint('Enter', 'Rewind'),
+    KeyHint('Esc', 'Cancel'),
+  ];
 
   @override
   Component build(BuildContext context) {
@@ -24,13 +27,7 @@ class RewindHintRow extends StatelessComponent {
           style: TextStyle(color: theme.error, fontWeight: FontWeight.bold),
         ),
         const SizedBox(width: 2),
-        Expanded(
-          child: Text(
-            hint,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: theme.muted),
-          ),
-        ),
+        Expanded(child: const KeyHintLine(hints)),
       ],
     );
   }
