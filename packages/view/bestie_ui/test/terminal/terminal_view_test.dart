@@ -172,6 +172,29 @@ void main() {
       }, size: const Size(12, 6));
     });
 
+    test('does not report resize while covered', () async {
+      await testNocterm('covered', (tester) async {
+        final screen = _screenWith('hi', rows: 24, cols: 80);
+        var reported = false;
+        await tester.pumpComponent(
+          _themed(
+            Covered(
+              covered: true,
+              child: SizedBox(
+                width: 12,
+                height: 6,
+                child: TerminalView(
+                  screen: screen,
+                  onResize: ({required rows, required cols}) => reported = true,
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(reported, isFalse);
+      }, size: const Size(12, 6));
+    });
+
     test('forwards a non-empty completed selection', () async {
       await testNocterm('select', (tester) async {
         final screen = _screenWith('abc');

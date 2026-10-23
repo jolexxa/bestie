@@ -66,14 +66,17 @@ class InspectorPane extends StatelessComponent {
         if (inspector is ThreadState)
           Positioned.fill(
             key: const ValueKey('thread'),
-            child: TurnView(
-              state: inspector,
-              agentId: agentId,
-              focused: focused && inspector is TurnViewState,
-              controller: threadController,
-              onCardCursor: onCardCursor,
-              onActivateCard: onActivateCard,
-              onFollowChanged: onFollowChanged,
+            child: Covered(
+              covered: inspector is! TurnViewState,
+              child: TurnView(
+                state: inspector,
+                agentId: agentId,
+                focused: focused && inspector is TurnViewState,
+                controller: threadController,
+                onCardCursor: onCardCursor,
+                onActivateCard: onActivateCard,
+                onFollowChanged: onFollowChanged,
+              ),
             ),
           ),
         if (inspector is ItemViewState)

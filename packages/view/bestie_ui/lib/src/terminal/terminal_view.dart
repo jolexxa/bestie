@@ -1,4 +1,5 @@
 import 'package:bestie_ui/src/controls/app_scrollbar.dart';
+import 'package:bestie_ui/src/layout/covered.dart';
 import 'package:bestie_ui/src/terminal/terminal_grid.dart';
 import 'package:bestie_ui/src/theme/app_theme.dart';
 import 'package:intentions/intentions.dart';
@@ -121,6 +122,7 @@ class _TerminalViewState extends State<TerminalView> {
   Component build(BuildContext context) {
     final screen = component.screen;
     final theme = AppTheme.of(context);
+    final covered = Covered.of(context);
     _syncScrollController(screen);
 
     return LayoutBuilder(
@@ -161,6 +163,7 @@ class _TerminalViewState extends State<TerminalView> {
                   final cols = constraints.maxWidth.toInt();
                   final rows = constraints.maxHeight.toInt();
                   if (reflowing &&
+                      !covered &&
                       (rows != screen.rows || cols != screen.cols)) {
                     component.onResize?.call(rows: rows, cols: cols);
                   }

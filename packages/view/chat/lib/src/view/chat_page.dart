@@ -154,7 +154,6 @@ class _ChatPageState extends State<ChatPage> {
   /// What the mouse is over, so a raw press can be told apart by pane. The
   /// terminal sits inside the workspace, so it is checked first.
   bool _chatHovered = false;
-  bool _pressFocusesChat = false;
   bool _workspaceHovered = false;
   bool _terminalHovered = false;
 
@@ -339,17 +338,14 @@ class _ChatPageState extends State<ChatPage> {
   bool _onRawInput(List<int> bytes) {
     for (final event in parseHostInput(bytes).mouseEvents) {
       if (event.button != MouseButton.left || !event.press) continue;
-      final region = _clickRegion;
-      _pressFocusesChat =
-          region == ClickRegion.chat && !_workspaceCubit.state.chatFocused;
-      _workspaceCubit.clickedAt(region);
+      _workspaceCubit.clickedAt(_clickRegion);
     }
     return false;
   }
 
   /// A click that hands the chat the keys back only does that.
   void _pickRow(int index) {
-    if (_pressFocusesChat) return;
+    if (_workspaceCubit.state.pressFocusedChat) return;
     _chatCubit.selectTimelineItem(index);
   }
 

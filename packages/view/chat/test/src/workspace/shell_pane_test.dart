@@ -664,6 +664,28 @@ void main() {
       }, size: const Size(12, 6));
     });
 
+    test('leaves the shell alone while covered', () async {
+      await testNocterm('window covered', (tester) async {
+        final terminal = _liveTerminal(
+          screen: _screenWith('wide output here', rows: 24, cols: 80),
+        );
+        final session = _spawnedWith(terminal);
+        await settle();
+        await tester.pumpComponent(
+          Covered(covered: true, child: window(session)),
+        );
+        await tester.pump();
+
+        verifyNever(
+          () => terminal.resize(
+            rows: any(named: 'rows'),
+            cols: any(named: 'cols'),
+          ),
+        );
+        await session.dispose();
+      }, size: const Size(12, 6));
+    });
+
     test('fits the shell to its width, keeping its rows', () async {
       await testNocterm('window fits', (tester) async {
         final terminal = _liveTerminal(

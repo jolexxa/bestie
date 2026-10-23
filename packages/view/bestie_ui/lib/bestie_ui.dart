@@ -45,6 +45,7 @@ export 'src/input/selection_input_host.dart';
 export 'src/layout/app_modal_barrier.dart';
 export 'src/layout/breakpoints.dart';
 export 'src/layout/chat_column.dart';
+export 'src/layout/covered.dart';
 export 'src/layout/detail_table.dart';
 export 'src/layout/directionality.dart';
 export 'src/layout/drop_order.dart';

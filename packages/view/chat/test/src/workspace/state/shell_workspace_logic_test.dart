@@ -335,6 +335,23 @@ void main() {
   });
 
   group('ClickedAt', () {
+    test('a press that hands the chat its keys back says so, until the '
+        'next press', () {
+      logic.start();
+      expect(logic.value.pressFocusedChat, isFalse);
+
+      logic.input(const ClickedAt(ClickRegion.workspace));
+      expect(logic.value.pressFocusedChat, isFalse);
+      expect(
+        logic.input(const ClickedAt(ClickRegion.chat)).pressFocusedChat,
+        isTrue,
+      );
+      expect(
+        logic.input(const ClickedAt(ClickRegion.chat)).pressFocusedChat,
+        isFalse,
+      );
+    });
+
     test('a click in the chat gives it the keys', () {
       logic.start();
       open('s1');

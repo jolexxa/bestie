@@ -45,4 +45,7 @@ class ShellWorkspaceData {
 
   /// The pinned tab shown when no shell is.
   String activePinnedId = detailsTabId;
+
+  /// Whether the last press only handed the chat its keys back.
+  bool pressFocusedChat = false;
 }

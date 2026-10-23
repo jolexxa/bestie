@@ -50,6 +50,10 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
   /// Whether the workspace is on screen.
   bool get open => data.open;
 
+  /// Whether the last press only handed the chat its keys back, so the
+  /// click it starts picks nothing.
+  bool get pressFocusedChat => data.pressFocusedChat;
+
   /// Whether the screen is wide enough for the workspace beside the chat.
   bool get split => data.split;
 
@@ -296,7 +300,12 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
 
   /// A click gives the pane it landed in the keys; one on a terminal gives
   /// the terminal the keys without moving them between the panes.
-  Transition _onClickedAt(ClickedAt input) => switch (input.region) {
+  Transition _onClickedAt(ClickedAt input) {
+    data.pressFocusedChat = input.region == ClickRegion.chat && !chatFocused;
+    return _focusAt(input.region);
+  }
+
+  Transition _focusAt(ClickRegion region) => switch (region) {
     ClickRegion.chat => to<ChatFocusedState>(),
     ClickRegion.workspace => to<WorkspaceFocusedState>(),
     ClickRegion.terminal when data.activeShellId == null =>
