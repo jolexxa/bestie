@@ -210,6 +210,40 @@ void main() {
       expect(state.isOpenedBy(0), isFalse);
     });
 
+    test('an earlier answer in a turn is read on its own', () {
+      logic
+        ..input(
+          TimelineReshaped(
+            _timeline([
+              _prompt('p1', turn: 1),
+              _reply('thought', turn: 1),
+              _tool('s1', turn: 1),
+              _reply('r1', turn: 1),
+            ]),
+          ),
+        )
+        ..input(const ShowSelection(1));
+
+      expect((logic.value as ItemFromTimelineState).item.id, 'thought');
+    });
+
+    test('a follow-up joined to a turn is read on its own', () {
+      logic
+        ..input(
+          TimelineReshaped(
+            _timeline([
+              _prompt('p1', turn: 1),
+              _tool('s1', turn: 1),
+              _prompt('joined', turn: 1),
+              _reply('r1', turn: 1),
+            ]),
+          ),
+        )
+        ..input(const ShowSelection(2));
+
+      expect((logic.value as ItemFromTimelineState).item.id, 'joined');
+    });
+
     test('a system message is read on its own', () {
       logic
         ..input(

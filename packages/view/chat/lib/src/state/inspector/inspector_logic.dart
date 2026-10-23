@@ -96,15 +96,16 @@ sealed class InspectorState extends StateLogic<InspectorState> {
   /// that face, anything else is read on its own.
   Transition _show(int itemIndex) {
     if (itemIndex < 0 || itemIndex >= timeline.length) return toSelf();
-    final item = timeline.items[itemIndex];
     final turn = timeline.turnOf(itemIndex);
-    if (item is MessageTimelineItem && turn != null) {
-      final face = switch (item.role) {
-        Role.user => TurnFace.prompt,
-        Role.assistant => TurnFace.response,
-        Role.system || Role.tool => null,
-      };
-      if (face != null) return _showTurn(timeline.turns.indexOf(turn), face);
+    final face = switch (turn) {
+      ConversationTurn(:final promptIndex) when promptIndex == itemIndex =>
+        TurnFace.prompt,
+      ConversationTurn(:final replyIndex) when replyIndex == itemIndex =>
+        TurnFace.response,
+      _ => null,
+    };
+    if (turn != null && face != null) {
+      return _showTurn(timeline.turns.indexOf(turn), face);
     }
     data.itemIndex = itemIndex;
     return _enter<ItemFromTimelineState>();
