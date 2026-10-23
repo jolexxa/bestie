@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_data.dart';
@@ -79,10 +78,10 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
     return data.pinnedIds.isEmpty ? detailsTabId : data.pinnedIds.first;
   }
 
-  static bool _sameIds(List<String> a, List<String> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
+  static bool _sameIds(List<String> first, List<String> second) {
+    if (first.length != second.length) return false;
+    for (var index = 0; index < first.length; index++) {
+      if (first[index] != second[index]) return false;
     }
     return true;
   }
@@ -128,26 +127,30 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
     data.shells = input.shells;
     output(const StateUpdated());
     final active = data.activeShellId;
-    if (active != null && !input.shells.any((s) => s.id == active)) {
+    if (active != null &&
+        !input.shells.any((summary) => summary.id == active)) {
       return _shownShellGone(strip, active);
     }
     return toSelf();
   }
 
-  /// A shell that left the screen hands its place to the tab that followed
-  /// it along [strip], else the one before it, and a terminal that had the
-  /// keys hands them to the workspace.
+  /// A shell that left the screen hands its place to the nearest tab still
+  /// open along [strip]: those after it first, then those before it, else
+  /// Details. A terminal that had the keys hands them to the workspace.
   Transition _shownShellGone(List<String> strip, ShellSessionId gone) {
-    final remaining = [...strip]..remove(gone);
-    _show(
-      remaining.isEmpty
-          ? detailsTabId
-          : remaining[math.min(strip.indexOf(gone), remaining.length - 1)],
+    final position = strip.indexOf(gone);
+    final open = tabIds;
+    _showTab(
+      [
+        ...strip.skip(position + 1),
+        ...strip.take(position).toList().reversed,
+      ].firstWhere(open.contains, orElse: () => detailsTabId),
     );
     return terminalFocused ? to<WorkspaceFocusedState>() : toSelf();
   }
 
-  void _show(String id) {
+  /// Shows the tab [id], which must be one of [tabIds].
+  void _showTab(String id) {
     if (data.shells.any((summary) => summary.id == id)) {
       data.activeShellId = id;
     } else {
@@ -160,7 +163,7 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
   /// A chip click shows the tab and gives the workspace the keys.
   Transition _onSelectTab(SelectTab input) {
     if (!tabIds.contains(input.id)) return toSelf();
-    _show(input.id);
+    _showTab(input.id);
     if (!data.open) _setOpen(true);
     output(const StateUpdated());
     return to<WorkspaceFocusedState>();
@@ -261,7 +264,7 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
     final ids = data.split ? tabIds : data.pinnedIds;
     final next = ids[_wrapped(ids.indexOf(activeId) + 1, ids.length)];
     if (next == activeId && data.open) return to<WorkspaceFocusedState>();
-    _show(next);
+    _showTab(next);
     if (!data.open) _setOpen(true);
     output(const StateUpdated());
     return to<WorkspaceFocusedState>();
@@ -297,7 +300,7 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
 
   /// A closed tab that was on screen hands its place to its neighbour.
   Transition _close(ShellSessionId id) {
-    if (!data.shells.any((s) => s.id == id)) return toSelf();
+    if (!data.shells.any((summary) => summary.id == id)) return toSelf();
     final strip = tabIds;
     unawaited(shell.close(id));
     data.shells = [

@@ -340,6 +340,44 @@ void main() {
       expect(state.activeId, 's3');
     });
 
+    test('a shown session closed elsewhere with the one that followed it '
+        'hands its place to the next tab still open', () {
+      logic.start();
+      open('s1');
+      open('s2');
+      open('s3');
+      open('s4');
+      logic
+        ..input(
+          RosterUpdated([
+            _summary('s1'),
+            _summary('s2'),
+            _summary('s3'),
+            _summary('s4'),
+          ]),
+        )
+        ..input(const SelectTab('s2'));
+      final state = logic.input(
+        RosterUpdated([_summary('s1'), _summary('s4')]),
+      );
+      expect(state.activeId, 's4');
+      expect(state.activeShell?.id, 's4');
+    });
+
+    test('a shown session closed elsewhere with every tab after it hands '
+        'its place to the nearest one before it', () {
+      logic.start();
+      open('s1');
+      open('s2');
+      open('s3');
+      logic
+        ..input(RosterUpdated([_summary('s1'), _summary('s2'), _summary('s3')]))
+        ..input(const SelectTab('s2'));
+      final state = logic.input(RosterUpdated([_summary('s1')]));
+      expect(state.activeId, 's1');
+      expect(state.activeShell?.id, 's1');
+    });
+
     test('a shell that exits keeps its tab on screen', () {
       logic.start();
       open('s1');
@@ -941,6 +979,40 @@ void main() {
       final state = logic.input(const CycleView(1));
       expect(state, isA<WorkspaceFocusedState>());
       expect(state.activeShell, isNull);
+    });
+  });
+
+  group('ShellWorkspaceCubit', () {
+    late ShellWorkspaceCubit cubit;
+
+    setUp(() {
+      cubit = ShellWorkspaceCubit(logic: logic);
+      addTearDown(cubit.close);
+    });
+
+    test('splitDragged follows the handle', () {
+      cubit.splitDragged(0.4);
+      expect(cubit.state.splitFraction, 0.4);
+    });
+
+    test('splitDragEnded remembers the share', () {
+      cubit
+        ..splitDragged(0.4)
+        ..splitDragEnded();
+      verify(() => app.rememberWorkspaceSplit(0.4)).called(1);
+    });
+
+    test('splitSizeChanged takes the workspace off a narrow screen', () {
+      cubit.splitSizeChanged(split: false);
+      expect(cubit.state.open, isFalse);
+    });
+
+    test('cycleView steps onto the pinned tabs', () {
+      cubit
+        ..splitSizeChanged(split: false)
+        ..cycleView(1);
+      expect(cubit.state.open, isTrue);
+      expect(cubit.state.activeId, detailsTabId);
     });
   });
 
