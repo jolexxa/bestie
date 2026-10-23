@@ -120,6 +120,17 @@ final class PageContent extends TopBarContent {
   final String title;
 }
 
+/// The shell keys the top bar names, given up last to first as room runs
+/// out.
+enum ShellKey {
+  nextTab,
+  newShell,
+  closeShell;
+
+  /// Whether this key is among the first [named].
+  bool isNamed(int named) => index < named;
+}
+
 /// What the S and XS top bar gives up, first to go first.
 enum TopBarPart { brand, labelGap, chips, hintGap, tabHint, configKey }
 
@@ -146,7 +157,13 @@ class TopBar extends StatelessComponent {
   static const String tabKey = 'Tab';
   static const KeyHint configHint = KeyHint('Ctrl+O', gear, icon: true);
   static const String toggleKey = 'Ctrl+D';
-  static const String newTab = '+';
+  static const KeyHint newShellHint = KeyHint('Ctrl+N', '+', icon: true);
+
+  /// Steps the workspace tabs, named in the gap before the shells.
+  static const String nextTabKey = 'Ctrl+T';
+
+  /// Closes the shown shell, named in its chip's close button.
+  static const String closeShellKey = 'Ctrl+W';
   static const String panesOpen = '─►';
   static const String panesClosed = '◄─';
 
@@ -222,7 +239,15 @@ class TopBar extends StatelessComponent {
       geometry.contentRight + toggleGap,
     );
     final chipsLeft = hintLeft + tabHintWidth + hintGap;
-    final chipsWidth = _tabsWidth(split);
+    final shellKeys =
+        ShellKey.values.length -
+        ShellKey.values.reversed
+            .takeWhile(
+              (key) =>
+                  chipsLeft + _tabsWidth(split, named: key.index + 1) > room,
+            )
+            .length;
+    final chipsWidth = _tabsWidth(split, named: shellKeys);
     final configKeyed = split.collapsed
         ? brandRight + toggleWidth + configKeyWidth <= room
         : chipsLeft + chipsWidth <= room - configKeyWidth;
@@ -258,7 +283,7 @@ class TopBar extends StatelessComponent {
           left: chipsLeft.toDouble(),
           top: 0,
           width: math.max(0, math.min(chipsWidth, room - chipsLeft)).toDouble(),
-          child: ClipRect(child: _tabs(split)),
+          child: ClipRect(child: _tabs(theme, split, named: shellKeys)),
         ),
       ],
       Positioned(
@@ -327,16 +352,49 @@ class TopBar extends StatelessComponent {
       ) +
       chipGap * (views.length - 1);
 
-  /// The inspector's tabs, the group gap, then every shell tab and the `+`.
-  static int _tabsWidth(SplitContent split) =>
+  /// The inspector's tabs, the group gap, then every shell tab and the `+`,
+  /// with the first [named] [ShellKey]s that work them.
+  static int _tabsWidth(SplitContent split, {required int named}) =>
       _labelsWidth(split.inspectorTabs) +
-      tabGroupGap +
+      _groupGapWidth(split, named: named) +
       split.shellTabs.fold<int>(
         0,
-        (sum, tab) => sum + Chip.widthOf(tab.label, closable: tab.closable),
+        (sum, tab) =>
+            sum +
+            Chip.widthOf(
+              tab.label,
+              closable: tab.closable,
+              closeKey: _closeKeyOf(split, tab, named: named),
+            ),
       ) +
-      Chip.widthOf(newTab, closable: false) +
+      KeyHintButton.widthOf(
+        newShellHint,
+        keyed: ShellKey.newShell.isNamed(named),
+        chip: true,
+      ) +
       chipGap * split.shellTabs.length;
+
+  /// Between the pinned tabs and the shells: [nextTabKey] while there are
+  /// shells to step to and room to name it, a blank otherwise.
+  static int _groupGapWidth(SplitContent split, {required int named}) =>
+      _namesNextTab(split, named: named)
+      ? 2 * hintGap + UnicodeWidth.stringWidth(nextTabKey)
+      : tabGroupGap;
+
+  static bool _namesNextTab(SplitContent split, {required int named}) =>
+      ShellKey.nextTab.isNamed(named) && split.shellTabs.isNotEmpty;
+
+  /// The shown shell names the key that closes it, room allowing.
+  static String? _closeKeyOf(
+    SplitContent split,
+    TopBarTab tab, {
+    required int named,
+  }) =>
+      ShellKey.closeShell.isNamed(named) &&
+          tab.closable &&
+          tab.id == split.activeId
+      ? closeShellKey
+      : null;
 
   static int _pillWidth(String label) =>
       UnicodeWidth.stringWidth(_pillText(label));
@@ -452,25 +510,53 @@ class TopBar extends StatelessComponent {
     ],
   );
 
-  Component _tabs(SplitContent split) => Row(
+  Component _tabs(
+    AppThemeData theme,
+    SplitContent split, {
+    required int named,
+  }) => Row(
     children: [
       for (final (index, tab) in split.inspectorTabs.indexed) ...[
         if (index > 0) Text(' ' * chipGap),
-        if (tab.placeholder) Chip.spacer(tab.label) else _tab(split, tab),
+        if (tab.placeholder)
+          Chip.spacer(tab.label)
+        else
+          _tab(split, tab, named: named),
       ],
-      Text(' ' * tabGroupGap),
+      if (!_namesNextTab(split, named: named))
+        Text(' ' * tabGroupGap)
+      else
+        RichText(
+          text: TextSpan(
+            children: [
+              TextSpan(text: ' ' * hintGap),
+              keyHintKeySpan(nextTabKey, theme),
+              TextSpan(text: ' ' * hintGap),
+            ],
+          ),
+        ),
       for (final tab in split.shellTabs) ...[
-        _tab(split, tab),
+        _tab(split, tab, named: named),
         Text(' ' * chipGap),
       ],
-      Chip(label: newTab, active: false, onTap: split.onNew),
+      KeyHintButton(
+        hint: newShellHint,
+        onTap: split.onNew,
+        keyed: ShellKey.newShell.isNamed(named),
+        chip: true,
+      ),
     ],
   );
 
-  Component _tab(SplitContent split, TopBarTab tab) => Chip(
+  Component _tab(
+    SplitContent split,
+    TopBarTab tab, {
+    required int named,
+  }) => Chip(
     label: tab.label,
     active: tab.id == split.activeId,
     onTap: () => split.onSelect(tab.id),
     onClose: tab.closable ? () => split.onClose(tab.id) : null,
+    closeKey: _closeKeyOf(split, tab, named: named),
   );
 }

@@ -101,8 +101,8 @@ class ShellWorkspaceCubit extends LogicBloc<ShellWorkspaceState> {
   /// Lets the split's handle go.
   void splitDragEnded() => input(const SplitDragEnded());
 
-  /// Steps [delta] tabs along the strip, wrapping.
-  void cycleTab(int delta) => input(CycleTab(delta));
+  /// Steps to the next tab along the strip, wrapping.
+  void nextTab() => input(const NextTab());
 
   /// Steps [delta] views along Chat and the pinned tabs, wrapping.
   void cycleView(int delta) => input(CycleView(delta));
@@ -110,11 +110,14 @@ class ShellWorkspaceCubit extends LogicBloc<ShellWorkspaceState> {
   /// Closes the tab registered under [id], tearing down its shell.
   void closeTab(ShellSessionId id) => input(CloseTab(id));
 
+  /// Closes the shell on screen, if one is.
+  void closeShownShell() => input(const CloseShownShell());
+
   /// Routes a raw left press to the pane it landed in.
   void clickedAt(ClickRegion region) => input(ClickedAt(region));
 
-  /// Steps into the workspace from the chat.
-  void enterWorkspace() => input(const EnterWorkspace());
+  /// Moves the keys between the chat and the workspace.
+  void toggleFocus() => input(const ToggleFocus());
 
   /// Hands the keys back to the chat.
   void focusChat() => input(const FocusChat());

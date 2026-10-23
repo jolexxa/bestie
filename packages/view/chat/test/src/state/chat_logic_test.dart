@@ -840,6 +840,40 @@ void main() {
       expect(state.isPrimaryTurnActive, isTrue);
     });
 
+    test('a queued message starting the next turn takes the inspector that '
+        'showed the last', () {
+      void observe(TurnInProgress conversation) {
+        when(() => useCase.conversationState).thenReturn(conversation);
+        when(
+          () => useCase.conversationStateOf(any()),
+        ).thenReturn(conversation);
+        state.handleInput(ConversationStateChanged(conversation));
+      }
+
+      observe(
+        _turnInProgress(
+          timelineItems: [
+            _msg('m1', turn: 1),
+            _assistant([_para('a')], id: 'a1', turn: 1),
+          ],
+        ),
+      );
+      expect((state.inspector as TurnViewState).turn.responseId, 1);
+
+      observe(
+        _turnInProgress(
+          timelineItems: [
+            _msg('m1', turn: 1),
+            _assistant([_para('a')], running: false, id: 'a1', turn: 1),
+            _msg('m2', turn: 2),
+          ],
+        ),
+      );
+      final shown = state.inspector as TurnViewState;
+      expect(shown.turn.responseId, 2);
+      expect(shown.face, TurnFace.prompt);
+    });
+
     test('ignores an idle that landed before the turn was seen', () {
       when(() => useCase.conversationState).thenReturn(_idleState());
 

@@ -189,7 +189,7 @@ void main() {
     await tester.pump();
   }
 
-  test('reads the model, its think level and the context fill', () async {
+  test('reads the model, its effort level and the context fill', () async {
     await testNocterm('model', size: _size, (tester) async {
       bar.status = _thinking;
       when(() => bar.chat.statsFor(any())).thenReturn(_stats);
@@ -200,7 +200,7 @@ void main() {
       await expectGolden(tester, 'status_bar_model');
       final row = screenText(tester);
       expect(row, contains('Why'));
-      expect(row, contains('think auto'));
+      expect(row, contains('effort auto'));
       expect(row, contains('Ctrl+P Palette'));
       expect(row, contains('48k/262k'));
       expect(row, isNot(contains('left')));

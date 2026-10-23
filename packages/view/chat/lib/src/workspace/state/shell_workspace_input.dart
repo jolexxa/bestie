@@ -84,13 +84,11 @@ final class SplitDragEnded extends ShellWorkspaceInput {
   const SplitDragEnded();
 }
 
-/// The user stepped [delta] tabs along the strip, pinned tabs then shells,
-/// wrapping at either end.
+/// The user stepped to the next tab along the strip, pinned tabs then
+/// shells, wrapping at the end.
 @model
-final class CycleTab extends ShellWorkspaceInput {
-  const CycleTab(this.delta);
-
-  final int delta;
+final class NextTab extends ShellWorkspaceInput {
+  const NextTab();
 }
 
 /// The user stepped [delta] views along Chat, then each pinned tab, wrapping
@@ -110,6 +108,12 @@ final class CloseTab extends ShellWorkspaceInput {
   final ShellSessionId id;
 }
 
+/// The user closed the shell on screen, if one is.
+@model
+final class CloseShownShell extends ShellWorkspaceInput {
+  const CloseShownShell();
+}
+
 /// Where a raw left press landed, as the page attributes it from what the
 /// mouse was over.
 @model
@@ -123,11 +127,11 @@ final class ClickedAt extends ShellWorkspaceInput {
   final ClickRegion region;
 }
 
-/// The user stepped into the workspace from the chat: it comes on screen
-/// and takes the keys.
+/// The user moved the keys to the other pane: from the chat into the
+/// workspace on its shown tab, or from the workspace back to the chat.
 @model
-final class EnterWorkspace extends ShellWorkspaceInput {
-  const EnterWorkspace();
+final class ToggleFocus extends ShellWorkspaceInput {
+  const ToggleFocus();
 }
 
 /// The user handed the keys back to the chat; below the split that also

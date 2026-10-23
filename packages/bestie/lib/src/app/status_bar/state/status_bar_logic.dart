@@ -138,8 +138,8 @@ sealed class StatusBarState extends StateLogic<StatusBarState> {
     _ => null,
   };
 
-  /// The think level, when the model offers more than one.
-  String? get thinkLevel => switch (data.status) {
+  /// The effort level, when the model offers more than one.
+  String? get effortLevel => switch (data.status) {
     ProviderStatusReady(:final reasoningModes) when reasoningModes.length > 1 =>
       data.reasoningMode,
     _ => null,

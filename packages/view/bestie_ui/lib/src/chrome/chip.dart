@@ -7,7 +7,8 @@ import 'package:nocterm/nocterm.dart';
 
 /// A tab chip: the label inside [pillPadding], lit in its [role] when
 /// [active]. A chip with [onClose] carries a `×` after its label, filled in
-/// [ThemeRole.danger] while hovered.
+/// [ThemeRole.danger] while hovered, and [closeKey] before the `×` when a
+/// key closes it too.
 /// A chip that is not [enabled] ignores taps and draws inert.
 @view
 class Chip extends StatelessComponent {
@@ -16,6 +17,7 @@ class Chip extends StatelessComponent {
     required this.active,
     this.onTap,
     this.onClose,
+    this.closeKey,
     this.role = ThemeRole.accent,
     this.enabled = true,
     super.key,
@@ -25,14 +27,21 @@ class Chip extends StatelessComponent {
   final bool active;
   final VoidCallback? onTap;
   final VoidCallback? onClose;
+  final String? closeKey;
   final ThemeRole role;
   final bool enabled;
 
-  /// Cells a chip for [label] takes, with or without its `×`.
-  static int widthOf(String label, {required bool closable}) =>
+  /// Cells a chip for [label] takes, with or without its `×` and the
+  /// [closeKey] before it.
+  static int widthOf(
+    String label, {
+    required bool closable,
+    String? closeKey,
+  }) =>
       pillPadding * 2 +
       UnicodeWidth.stringWidth(label) +
-      (closable ? _closeWidth : 0);
+      (closable ? _closeWidth : 0) +
+      (closeKey == null ? 0 : UnicodeWidth.stringWidth(closeKey) + 1);
 
   /// The space and the `×`.
   static const int _closeWidth = 2;
@@ -75,16 +84,35 @@ class Chip extends StatelessComponent {
               if (onClose != null)
                 Hoverable(
                   onTap: onClose,
-                  builder: (context, {required hovered}) => Text(
-                    ' ×$padding',
-                    style: TextStyle(
+                  builder: (context, {required hovered}) {
+                    final style = TextStyle(
                       color: hovered ? theme.danger.onSolid : ink,
                       backgroundColor: hovered
                           ? theme.danger.solid
                           : background,
-                      fontWeight: hovered ? FontWeight.bold : null,
-                    ),
-                  ),
+                    );
+                    return RichText(
+                      text: TextSpan(
+                        style: style,
+                        children: [
+                          TextSpan(
+                            text: switch (closeKey) {
+                              final key? => ' $key ',
+                              null => ' ',
+                            },
+                          ),
+                          TextSpan(
+                            text: '×$padding',
+                            style: TextStyle(
+                              fontWeight: hovered ? FontWeight.bold : null,
+                            ),
+                          ),
+                        ],
+                      ),
+                      softWrap: false,
+                      maxLines: 1,
+                    );
+                  },
                 ),
             ],
           ),

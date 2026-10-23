@@ -232,14 +232,17 @@ final class TurnViewState extends InspectorState with ThreadState {
   }
 
   /// The thread rides along: a cursor on the last card stays last, any
-  /// other keeps its place.
+  /// other keeps its place. A turn that opens after the last one, as a
+  /// queued message starts it, takes over a view that showed the last.
   @override
   Transition _onReshaped(TimelineReshaped input) {
     final anchor = turn.responseId;
+    final wasLast = data.turnIndex == timeline.turns.length - 1;
     final rodeTheEnd = cursor == cards.length - 1;
     data.timeline = input.timeline;
     final index = _turnIndexOf(anchor);
     if (index == null) return _showTail();
+    if (wasLast && index < timeline.turns.length - 1) return _showLastTurn();
     data.turnIndex = index;
     return _placeCursor(rodeTheEnd ? cards.length - 1 : cursor);
   }

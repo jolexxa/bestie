@@ -116,7 +116,7 @@ class _StatusBarBandState extends State<_StatusBarBand> {
         leading: switch (state.overlay) {
           AppOverlay.none => modelReading(
             state.status,
-            thinkLevel: state.thinkLevel,
+            effortLevel: state.effortLevel,
           ),
           AppOverlay.config => HintReading(
             configHintsFor(editing: state.configEditing),
@@ -133,8 +133,8 @@ class _StatusBarBandState extends State<_StatusBarBand> {
 }
 
 /// The model answering by its short name once it is up, else the configured
-/// id, with the [thinkLevel] it is set to.
-ModelReading modelReading(ProviderStatus status, {String? thinkLevel}) =>
+/// id, with the [effortLevel] it is set to.
+ModelReading modelReading(ProviderStatus status, {String? effortLevel}) =>
     ModelReading(
       model: switch (status) {
         ProviderStatusUnconfigured() => '',
@@ -142,7 +142,7 @@ ModelReading modelReading(ProviderStatus status, {String? thinkLevel}) =>
         ProviderStatusFailed(:final model) => model.modelId,
         ProviderStatusReady(:final model) => model.name,
       },
-      thinkLevel: thinkLevel,
+      effortLevel: effortLevel,
     );
 
 /// The context meter's reading of [stats], or null before there are any.

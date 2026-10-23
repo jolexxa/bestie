@@ -513,6 +513,54 @@ void main() {
     });
   });
 
+  group('a turn that opens after the last', () {
+    ConversationTimeline queued() => _timeline([
+      ..._settled().items,
+      _prompt('p2', turn: 2),
+      _tool('s3', turn: 2, running: true),
+    ]);
+
+    test('takes over a view of the last turn, from any card', () {
+      logic
+        ..input(TimelineReshaped(_settled()))
+        ..input(const ShowSelection(0))
+        ..input(const PlaceCursor(1))
+        ..input(TimelineReshaped(queued()));
+
+      final state = logic.value as TurnViewState;
+      expect(state.turn.responseId, 2);
+      expect(state.face, TurnFace.prompt);
+      expect(state.following, isTrue);
+    });
+
+    test('leaves a view of an older turn be', () {
+      logic
+        ..input(TimelineReshaped(_withLive()))
+        ..input(const ShowSelection(0))
+        ..input(
+          TimelineReshaped(
+            _timeline([
+              ..._withLive().items,
+              _prompt('p3', turn: 3),
+            ]),
+          ),
+        );
+
+      expect((logic.value as TurnViewState).turn.responseId, 1);
+    });
+
+    test('leaves a step drilled from the last turn be', () {
+      logic
+        ..input(TimelineReshaped(_settled()))
+        ..input(const ShowSelection(0))
+        ..input(const PlaceCursor(1))
+        ..input(const Activate())
+        ..input(TimelineReshaped(queued()));
+
+      expect(logic.value, isA<DrilledItemState>());
+    });
+  });
+
   group('the subject of a face without its message', () {
     test("is the last card's row", () {
       logic.input(

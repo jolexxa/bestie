@@ -24,23 +24,23 @@ class ModelReadingMapper extends ClassMapperBase<ModelReading> {
 
   static String _$model(ModelReading v) => v.model;
   static const Field<ModelReading, String> _f$model = Field('model', _$model);
-  static String? _$thinkLevel(ModelReading v) => v.thinkLevel;
-  static const Field<ModelReading, String> _f$thinkLevel = Field(
-    'thinkLevel',
-    _$thinkLevel,
+  static String? _$effortLevel(ModelReading v) => v.effortLevel;
+  static const Field<ModelReading, String> _f$effortLevel = Field(
+    'effortLevel',
+    _$effortLevel,
     opt: true,
   );
 
   @override
   final MappableFields<ModelReading> fields = const {
     #model: _f$model,
-    #thinkLevel: _f$thinkLevel,
+    #effortLevel: _f$effortLevel,
   };
 
   static ModelReading _instantiate(DecodingData data) {
     return ModelReading(
       model: data.dec(_f$model),
-      thinkLevel: data.dec(_f$thinkLevel),
+      effortLevel: data.dec(_f$effortLevel),
     );
   }
 
@@ -106,7 +106,7 @@ extension ModelReadingValueCopy<$R, $Out>
 
 abstract class ModelReadingCopyWith<$R, $In extends ModelReading, $Out>
     implements ClassCopyWith<$R, $In, $Out> {
-  $R call({String? model, String? thinkLevel});
+  $R call({String? model, String? effortLevel});
   ModelReadingCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
 
@@ -119,16 +119,16 @@ class _ModelReadingCopyWithImpl<$R, $Out>
   late final ClassMapperBase<ModelReading> $mapper =
       ModelReadingMapper.ensureInitialized();
   @override
-  $R call({String? model, Object? thinkLevel = $none}) => $apply(
+  $R call({String? model, Object? effortLevel = $none}) => $apply(
     FieldCopyWithData({
       if (model != null) #model: model,
-      if (thinkLevel != $none) #thinkLevel: thinkLevel,
+      if (effortLevel != $none) #effortLevel: effortLevel,
     }),
   );
   @override
   ModelReading $make(CopyWithData data) => ModelReading(
     model: data.get(#model, or: $value.model),
-    thinkLevel: data.get(#thinkLevel, or: $value.thinkLevel),
+    effortLevel: data.get(#effortLevel, or: $value.effortLevel),
   );
 
   @override

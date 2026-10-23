@@ -635,7 +635,7 @@ void main() {
       }, size: const Size(40, 12));
     });
 
-    test('closing the active tab selects its neighbor', () async {
+    test('closing the active tab leaves Details in its place', () async {
       await testNocterm('close-neighbor', (tester) async {
         var spawned = 0;
         final screens = [_screenWith('one'), _screenWith('two')];
@@ -651,7 +651,6 @@ void main() {
         await settle();
         await tester.pump();
 
-        // Back to the first tab, then close it: the second should show.
         shell.cubit.select('shell:0');
         await settle();
         await tester.pump();
@@ -660,7 +659,8 @@ void main() {
         await tester.pump();
 
         expect(shell.closed, ['shell:0']);
-        expect(tester.terminalState, containsText('two'));
+        expect(shell.cubit.state.activeId, detailsTabId);
+        expect(tester.terminalState, isNot(containsText('two')));
       }, size: const Size(40, 12));
     });
   });

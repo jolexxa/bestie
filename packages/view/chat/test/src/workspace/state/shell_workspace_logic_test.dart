@@ -243,27 +243,22 @@ void main() {
       verify(() => shell.close('s1')).called(1);
     });
 
-    test('closing the shown tab selects the next one', () {
+    test('closing the shown tab leaves Details in its place', () {
       openThree();
-      logic.input(const SelectTab('s2'));
+      logic
+        ..input(const PinnedTabsSynced([detailsTabId, propertiesTabId]))
+        ..input(const SelectTab(propertiesTabId))
+        ..input(const SelectTab('s2'));
       final state = logic.input(const CloseTab('s2'));
       expect(state, isA<WorkspaceFocusedState>());
-      expect(state.activeId, 's3');
-    });
-
-    test('closing the shown last tab selects the previous one', () {
-      openThree();
-      logic.input(const ClickedAt(ClickRegion.workspace));
-      final state = logic.input(const CloseTab('s3'));
-      expect(state, isA<WorkspaceFocusedState>());
-      expect(state.activeId, 's2');
+      expect(state.activeId, detailsTabId);
     });
 
     test('a terminal whose tab closes hands the keys to the workspace', () {
       openThree();
       final state = logic.input(const CloseTab('s3'));
       expect(state, isA<WorkspaceFocusedState>());
-      expect(state.activeId, 's2');
+      expect(state.activeId, detailsTabId);
     });
 
     test('closing a background tab keeps the selection and the keys', () {
@@ -289,6 +284,23 @@ void main() {
       final state = logic.input(const CloseTab('nope'));
       expect(state, isA<TerminalOverWorkspaceState>());
       verifyNever(() => shell.close('nope'));
+    });
+  });
+
+  group('CloseShownShell', () {
+    test('closes the shell on screen', () {
+      logic.start();
+      open('s1');
+      final state = logic.input(const CloseShownShell());
+      verify(() => shell.close('s1')).called(1);
+      expect(state.activeId, detailsTabId);
+    });
+
+    test('closes nothing on a pinned tab', () {
+      logic.start();
+      final state = logic.input(const CloseShownShell());
+      verifyNever(() => shell.close(any()));
+      expect(state.activeId, detailsTabId);
     });
   });
 
@@ -429,31 +441,53 @@ void main() {
     });
   });
 
-  group('EnterWorkspace and FocusChat', () {
-    test('Tab steps into the workspace and Esc steps back out', () {
+  group('ToggleFocus and FocusChat', () {
+    test('Tab steps into the workspace and back out, Esc out too', () {
       final updates = <StateUpdated>[];
       final binding = logic.bind()..onOutput<StateUpdated>(updates.add);
       addTearDown(binding.dispose);
       logic.start();
 
-      final entered = logic.input(const EnterWorkspace());
+      final entered = logic.input(const ToggleFocus());
       expect(entered, isA<WorkspaceFocusedState>());
       expect(entered.open, isTrue);
 
-      final left = logic.input(const FocusChat());
+      final left = logic.input(const ToggleFocus());
       expect(left, isA<ChatFocusedState>());
       expect(left.open, isTrue);
-      expect(updates, hasLength(2));
+
+      logic.input(const ToggleFocus());
+      expect(logic.input(const FocusChat()), isA<ChatFocusedState>());
+      expect(updates, hasLength(4));
       verifyNever(() => app.rememberWorkspaceOpen(open: any(named: 'open')));
+    });
+
+    test('stepping in keeps the tab on show', () {
+      logic.start();
+      open('s1');
+      logic.input(const ClickedAt(ClickRegion.chat));
+      final state = logic.input(const ToggleFocus());
+      expect(state, isA<WorkspaceFocusedState>());
+      expect(state.activeId, 's1');
+      expect(state.terminalFocused, isFalse);
     });
 
     test('stepping in opens a closed workspace and remembers it', () {
       logic
         ..start()
         ..input(const ToggleOpen());
-      final state = logic.input(const EnterWorkspace());
+      final state = logic.input(const ToggleFocus());
       expect(state.open, isTrue);
       verify(() => app.rememberWorkspaceOpen(open: true)).called(1);
+    });
+
+    test('a terminal with the keys keeps them', () {
+      logic.start();
+      open('s1');
+      expect(
+        logic.input(const ToggleFocus()),
+        isA<TerminalOverWorkspaceState>(),
+      );
     });
 
     test('below the split, stepping out takes the workspace off screen', () {
@@ -461,10 +495,10 @@ void main() {
       addTearDown(single.stop);
       single
         ..start()
-        ..input(const EnterWorkspace());
+        ..input(const ToggleFocus());
       expect(single.value.open, isTrue);
 
-      final state = single.input(const FocusChat());
+      final state = single.input(const ToggleFocus());
       expect(state, isA<ChatFocusedState>());
       expect(state.open, isFalse);
     });
@@ -545,7 +579,7 @@ void main() {
     test('keeps the keys in the workspace', () {
       logic
         ..start()
-        ..input(const EnterWorkspace());
+        ..input(const ToggleFocus());
       expect(
         logic.input(const PinnedAreaShown()),
         isA<WorkspaceFocusedState>(),
@@ -594,7 +628,7 @@ void main() {
     test('closing takes the keys back to the chat', () {
       logic
         ..start()
-        ..input(const EnterWorkspace());
+        ..input(const ToggleFocus());
       final state = logic.input(const ToggleOpen());
       expect(state, isA<ChatFocusedState>());
       expect(state.open, isFalse);
@@ -751,7 +785,7 @@ void main() {
     });
   });
 
-  group('CycleTab', () {
+  group('NextTab', () {
     setUp(() {
       logic
         ..start()
@@ -764,17 +798,35 @@ void main() {
       logic.input(RosterUpdated([_summary('s1')]));
       expect(logic.value.activeId, detailsTabId);
 
-      var state = logic.input(const CycleTab(1));
+      var state = logic.input(const NextTab());
       expect(state.activeId, 's1');
       expect(state, isA<WorkspaceFocusedState>());
       expect(state.terminalFocused, isFalse);
 
-      state = logic.input(const CycleTab(1));
+      state = logic.input(const NextTab());
       expect(state.activeId, propertiesTabId);
       expect(state, isA<WorkspaceFocusedState>());
+    });
 
-      state = logic.input(const CycleTab(-1));
-      expect(state.activeId, 's1');
+    test('opens a closed workspace on the next tab', () {
+      logic.input(const ToggleOpen());
+      final state = logic.input(const NextTab());
+      expect(state.open, isTrue);
+      expect(state.activeId, propertiesTabId);
+      expect(state, isA<WorkspaceFocusedState>());
+    });
+
+    test('below the split, steps the pinned tabs alone', () {
+      final single = ShellWorkspaceLogic(shell: shell, app: app, split: false);
+      addTearDown(single.stop);
+      when(() => shell.userShells).thenReturn([_summary('s1')]);
+      single
+        ..start()
+        ..input(const PinnedTabsSynced([propertiesTabId, detailsTabId]))
+        ..input(RosterUpdated([_summary('s1')]));
+
+      expect(single.input(const NextTab()).activeId, propertiesTabId);
+      expect(single.input(const NextTab()).activeId, detailsTabId);
     });
 
     test('a single tab stays put without a repaint', () {
@@ -783,7 +835,7 @@ void main() {
       final binding = logic.bind()..onOutput<StateUpdated>(updates.add);
       addTearDown(binding.dispose);
 
-      final state = logic.input(const CycleTab(1));
+      final state = logic.input(const NextTab());
       expect(state.activeId, detailsTabId);
       expect(state, isA<WorkspaceFocusedState>());
       expect(updates, isEmpty);

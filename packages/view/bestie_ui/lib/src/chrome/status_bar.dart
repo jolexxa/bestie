@@ -23,13 +23,13 @@ sealed class StatusLeading {
 @model
 @MappableClass()
 final class ModelReading extends StatusLeading with ModelReadingMappable {
-  const ModelReading({required this.model, this.thinkLevel});
+  const ModelReading({required this.model, this.effortLevel});
 
   /// The model's short name, or empty while none is up.
   final String model;
 
-  /// The think level when the model offers more than one, else null.
-  final String? thinkLevel;
+  /// The effort level when the model offers more than one, else null.
+  final String? effortLevel;
 }
 
 /// The keys an overlay answers to, in place of the model.
@@ -70,7 +70,7 @@ List<DropStep<StatusPart>> statusBarSteps({required int numbersWidth}) => [
 /// Cells the palette key alone takes.
 final int paletteKeyWidth = UnicodeWidth.stringWidth(paletteHint.key);
 
-/// One static row (two at XS) on the chrome surface: the model and think
+/// One static row (two at XS) on the chrome surface: the model and effort
 /// level or an overlay's keys at the left; the palette key, the balance and
 /// the context meter at the right.
 @view
@@ -97,8 +97,8 @@ class StatusBar extends StatelessComponent {
   /// Below this balance the amount warns.
   static const double lowBalance = 1;
 
-  /// The think label before the level.
-  static const String thinkWord = 'think';
+  /// The effort label before the level.
+  static const String effortWord = 'effort';
 
   /// `left` after the balance.
   static const String leftWord = 'left';
@@ -160,11 +160,12 @@ class StatusBar extends StatelessComponent {
   ];
 
   int get _leadingWidth => switch (leading) {
-    ModelReading(:final model, :final thinkLevel) =>
+    ModelReading(:final model, :final effortLevel) =>
       UnicodeWidth.stringWidth(model) +
-          (thinkLevel == null
+          (effortLevel == null
               ? 0
-              : labelGap + UnicodeWidth.stringWidth('$thinkWord $thinkLevel')),
+              : labelGap +
+                    UnicodeWidth.stringWidth('$effortWord $effortLevel')),
     HintReading(:final hints) => keyHintsWidth(hints),
   };
 
@@ -243,19 +244,19 @@ class StatusBar extends StatelessComponent {
       : keyHintKeySpan(paletteHint.key, theme);
 
   TextSpan _leadingSpans(AppThemeData theme) => switch (leading) {
-    ModelReading(:final model, :final thinkLevel) => TextSpan(
+    ModelReading(:final model, :final effortLevel) => TextSpan(
       children: [
         TextSpan(
           text: model,
           style: TextStyle(color: theme.textMuted),
         ),
-        if (thinkLevel != null) ...[
+        if (effortLevel != null) ...[
           TextSpan(
-            text: '${' ' * labelGap}$thinkWord ',
+            text: '${' ' * labelGap}$effortWord ',
             style: TextStyle(color: theme.textFaint),
           ),
           TextSpan(
-            text: thinkLevel,
+            text: effortLevel,
             style: TextStyle(color: theme.chatReasoning),
           ),
         ],

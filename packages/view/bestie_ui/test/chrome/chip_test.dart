@@ -10,6 +10,32 @@ void main() {
     test('is its label inside the pill padding, plus the close glyph', () {
       expect(Chip.widthOf('{ }', closable: false), 5);
       expect(Chip.widthOf('zsh', closable: true), 7);
+      expect(Chip.widthOf('zsh', closable: true, closeKey: 'Ctrl+W'), 14);
+    });
+
+    test('names the key that closes it in its close button', () async {
+      await testNocterm('chip close key', size: referenceXs, (tester) async {
+        var closed = 0;
+        await tester.pumpComponent(
+          chromed(
+            Row(
+              children: [
+                Chip(
+                  label: 'zsh',
+                  active: true,
+                  onClose: () => closed++,
+                  closeKey: 'Ctrl+W',
+                ),
+                const Text('|'),
+              ],
+            ),
+          ),
+        );
+
+        expect(screenText(tester), startsWith(' zsh Ctrl+W × |'));
+        await tester.tap(6, 0);
+        expect(closed, 1);
+      });
     });
 
     test('a spacer keeps the cells of the chip it stands in for', () async {

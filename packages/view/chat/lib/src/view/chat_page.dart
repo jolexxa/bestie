@@ -394,16 +394,6 @@ class _ChatPageState extends State<ChatPage> {
     ),
   );
 
-  void _insertNewline() {
-    final text = _textController.text;
-    final selection = _textController.selection;
-    final start = selection.main.start.clamp(0, text.length);
-    final end = selection.main.end.clamp(0, text.length);
-    _textController.text =
-        '${text.substring(0, start)}\n${text.substring(end)}';
-    _textController.selection = Selection.cursor(start + 1);
-  }
-
   /// While rewinding, the keys belong to the pick: nothing else is on offer.
   List<KeyAction> _buildRewindActions(ChatState state) => [
     KeyAction(
@@ -453,18 +443,6 @@ class _ChatPageState extends State<ChatPage> {
       onActivate: () => move(state, up: false),
     ),
   ];
-
-  /// Steps the workspace: along its tabs beside the chat, along the views
-  /// Chat → Details → `{ }` when only one fits.
-  void _cycleWorkspace(int delta, {required bool split}) => split
-      ? _workspaceCubit.cycleTab(delta)
-      : _workspaceCubit.cycleView(delta);
-
-  /// Tab from the chat steps into the workspace beside it, or to the next
-  /// view when only one fits.
-  void _leaveChat(int delta, {required bool split}) => split
-      ? _workspaceCubit.enterWorkspace()
-      : _workspaceCubit.cycleView(delta);
 
   /// Ctrl+] as a terminal without the kitty protocol sends it.
   static const LogicalKey _groupSeparator = LogicalKey(0x1D, 'groupSeparator');
@@ -519,7 +497,38 @@ class _ChatPageState extends State<ChatPage> {
       if (workspace.keysInWorkspace)
         ..._workspaceActions(state, workspace, split: split)
       else
-        ..._chatActions(state, workspace, split: split),
+        ..._chatActions(state, workspace),
+      // The write-access prompt's Tab wins while it is up.
+      if (composer is! WriteAccessPrompt)
+        for (final shift in [false, true])
+          KeyAction(
+            label: 'Focus',
+            key: LogicalKey.tab,
+            shift: shift,
+            visible: false,
+            onActivate: _workspaceCubit.toggleFocus,
+          ),
+      KeyAction(
+        label: 'Next tab',
+        key: LogicalKey.keyT,
+        ctrl: true,
+        visible: false,
+        onActivate: _workspaceCubit.nextTab,
+      ),
+      KeyAction(
+        label: 'New shell',
+        key: LogicalKey.keyN,
+        ctrl: true,
+        visible: false,
+        onActivate: _workspaceCubit.openShell,
+      ),
+      KeyAction(
+        label: 'Close shell',
+        key: LogicalKey.keyW,
+        ctrl: true,
+        visible: false,
+        onActivate: _workspaceCubit.closeShownShell,
+      ),
       KeyAction(
         label: 'Workspace',
         key: LogicalKey.keyD,
@@ -556,9 +565,8 @@ class _ChatPageState extends State<ChatPage> {
   /// The keys while the chat has them.
   List<KeyAction> _chatActions(
     ChatState state,
-    ShellWorkspaceState workspace, {
-    required bool split,
-  }) {
+    ShellWorkspaceState workspace,
+  ) {
     final composer = state.composer;
     return [
       if (composer is SandboxGate && composer.acceptsEnter)
@@ -576,31 +584,7 @@ class _ChatPageState extends State<ChatPage> {
           onActivate: _sendMessage,
           visible: false,
         ),
-      KeyAction(
-        label: 'Newline',
-        key: LogicalKey.keyN,
-        ctrl: true,
-        index: 1,
-        visible: false,
-        onActivate: _insertNewline,
-      ),
       ..._pageActions(state, label: 'Page', move: _page),
-      // The write-access prompt's Tab wins while it is up.
-      if (composer is! WriteAccessPrompt) ...[
-        KeyAction(
-          label: 'Workspace',
-          key: LogicalKey.tab,
-          visible: false,
-          onActivate: () => _leaveChat(1, split: split),
-        ),
-        KeyAction(
-          label: 'Workspace',
-          key: LogicalKey.tab,
-          shift: true,
-          visible: false,
-          onActivate: () => _leaveChat(-1, split: split),
-        ),
-      ],
       // Esc stops something when there is something to stop: the highlighted
       // subagent while the zone sits on one, otherwise the primary turn. A
       // bare Esc past that goes to the chat, where it stops background jobs
@@ -635,8 +619,8 @@ class _ChatPageState extends State<ChatPage> {
           onActivate: _chatCubit.escapePressed,
         ),
       KeyAction(
-        label: 'Think',
-        key: LogicalKey.keyT,
+        label: 'Effort',
+        key: LogicalKey.keyE,
         ctrl: true,
         visible: false,
         index: 1,
@@ -730,21 +714,6 @@ class _ChatPageState extends State<ChatPage> {
             ? _chatCubit.inspectorBack
             : _workspaceCubit.focusChat,
       ),
-      if (state.composer is! WriteAccessPrompt) ...[
-        KeyAction(
-          label: 'Next tab',
-          key: LogicalKey.tab,
-          visible: false,
-          onActivate: () => _cycleWorkspace(1, split: split),
-        ),
-        KeyAction(
-          label: 'Previous tab',
-          key: LogicalKey.tab,
-          shift: true,
-          visible: false,
-          onActivate: () => _cycleWorkspace(-1, split: split),
-        ),
-      ],
     ];
   }
 

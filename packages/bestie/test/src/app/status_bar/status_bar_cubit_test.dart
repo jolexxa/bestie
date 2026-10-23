@@ -341,30 +341,36 @@ void main() {
       await cubit.close();
     });
 
-    test('follows the think level, shown once the model offers more', () async {
-      final cubit = build();
-      expect(cubit.state.thinkLevel, isNull);
+    test(
+      'follows the effort level, shown once the model offers more',
+      () async {
+        final cubit = build();
+        expect(cubit.state.effortLevel, isNull);
 
-      statuses.add(_thinking);
-      await _settle();
-      expect(cubit.state.thinkLevel, ProviderStatusReady.reasoningAuto);
+        statuses.add(_thinking);
+        await _settle();
+        expect(cubit.state.effortLevel, ProviderStatusReady.reasoningAuto);
 
-      reasoning.add(ProviderStatusReady.reasoningOn);
-      await _settle();
-      expect(cubit.state.thinkLevel, ProviderStatusReady.reasoningOn);
+        reasoning.add(ProviderStatusReady.reasoningOn);
+        await _settle();
+        expect(cubit.state.effortLevel, ProviderStatusReady.reasoningOn);
 
-      statuses.add(const ProviderStatusConnecting(model: _modelRef));
-      await _settle();
-      expect(cubit.state.thinkLevel, isNull);
-      await cubit.close();
-    });
+        statuses.add(const ProviderStatusConnecting(model: _modelRef));
+        await _settle();
+        expect(cubit.state.effortLevel, isNull);
+        await cubit.close();
+      },
+    );
 
-    test('keeps a think level to itself when the model has one way', () async {
-      when(() => providers.status).thenReturn(_ready);
-      final cubit = build();
-      expect(cubit.state.thinkLevel, isNull);
-      await cubit.close();
-    });
+    test(
+      'keeps an effort level to itself when the model has one way',
+      () async {
+        when(() => providers.status).thenReturn(_ready);
+        final cubit = build();
+        expect(cubit.state.effortLevel, isNull);
+        await cubit.close();
+      },
+    );
 
     test('reads the context fill as the conversation moves', () async {
       final cubit = build();
@@ -513,8 +519,8 @@ void main() {
   group('readings', () {
     test('the model reads by short name once up, else by its id', () {
       expect(
-        modelReading(_ready, thinkLevel: 'high'),
-        const ModelReading(model: 'Why', thinkLevel: 'high'),
+        modelReading(_ready, effortLevel: 'high'),
+        const ModelReading(model: 'Why', effortLevel: 'high'),
       );
       expect(
         modelReading(const ProviderStatusUnconfigured()),

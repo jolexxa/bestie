@@ -11,7 +11,7 @@ const _reading = ContextReading(
   remainingPercent: 81,
 );
 
-const _model = ModelReading(model: 'qwen3-coder', thinkLevel: 'medium');
+const _model = ModelReading(model: 'qwen3-coder', effortLevel: 'medium');
 
 Component _bar({
   int rows = 1,
@@ -42,11 +42,14 @@ void main() {
     test('a model reading compares by value', () {
       expect(
         _model,
-        const ModelReading(model: 'qwen3-coder', thinkLevel: 'medium'),
+        const ModelReading(model: 'qwen3-coder', effortLevel: 'medium'),
       );
       expect(
         _model.hashCode,
-        const ModelReading(model: 'qwen3-coder', thinkLevel: 'medium').hashCode,
+        const ModelReading(
+          model: 'qwen3-coder',
+          effortLevel: 'medium',
+        ).hashCode,
       );
       expect(_model, isNot(const ModelReading(model: 'qwen3-coder')));
     });
@@ -148,7 +151,7 @@ void main() {
       });
     });
 
-    test('colors the model muted and the think level as reasoning', () async {
+    test('colors the model muted and the effort level as reasoning', () async {
       await testNocterm('model colors', size: referenceM, (tester) async {
         await tester.pumpComponent(_bar());
         final text = screenText(tester);
@@ -164,7 +167,10 @@ void main() {
           appThemeDefault.chatReasoning,
         );
         expect(
-          tester.terminalState.getCellAt(text.indexOf('think'), 0)!.style.color,
+          tester.terminalState
+              .getCellAt(text.indexOf('effort'), 0)!
+              .style
+              .color,
           appThemeDefault.textFaint,
         );
       });

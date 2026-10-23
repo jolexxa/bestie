@@ -629,8 +629,8 @@ void main() {
       });
     });
 
-    test('Tab enters the workspace and dims the chat; Tab again steps the '
-        'tabs', () async {
+    test('Tab enters the workspace and dims the chat; Tab again leaves it, '
+        'Ctrl+T steps the tabs', () async {
       await testNocterm('tab cycle', size: _split, (tester) async {
         await tester.pumpComponent(page.mounted(split: true));
         await _settle();
@@ -669,17 +669,24 @@ void main() {
         );
 
         await _key(tester, LogicalKey.tab);
-        expect(fill(zsh), appThemeDefault.accent.solid);
-        expect(fill(details), appThemeDefault.surfaceChip);
-
-        await _key(tester, LogicalKey.tab, shift: true);
+        expect(_chatCell(tester).style.color, _chatInk);
         expect(fill(details), appThemeDefault.accent.solid);
 
-        // Shift+Tab from the chat enters the workspace just the same.
-        await _key(tester, LogicalKey.escape);
+        // Ctrl+T steps the tabs from the chat, taking the keys along.
+        await _key(tester, LogicalKey.keyT, ctrl: true);
+        expect(fill(zsh), appThemeDefault.accent.solid);
+        expect(fill(details), appThemeDefault.surfaceChip);
+        expect(_chatCell(tester).style.color, _chatDimmedInk);
+
+        // Out and back in, the shell is still the tab on show.
+        await _key(tester, LogicalKey.tab, shift: true);
         expect(_chatCell(tester).style.color, _chatInk);
         await _key(tester, LogicalKey.tab, shift: true);
         expect(_chatCell(tester).style.color, _chatDimmedInk);
+        expect(fill(zsh), appThemeDefault.accent.solid);
+
+        await _key(tester, LogicalKey.keyT, ctrl: true);
+        expect(fill(details), appThemeDefault.accent.solid);
         await tester.pumpComponent(const SizedBox());
       });
     });
@@ -1203,6 +1210,40 @@ void main() {
         await tester.sendRawBytes(const [0x63]);
         verify(() => page.terminal.writeBytes(const [0x63])).called(1);
         expect(_chatCell(tester).style.color, _chatInk);
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('Ctrl+N opens a shell and Ctrl+W closes it back to Details, the '
+        'terminal keeping both while it has the keys', () async {
+      await testNocterm('shell keys', size: _split, (tester) async {
+        await tester.pumpComponent(page.mounted(split: true));
+        await _settle();
+        await tester.pump();
+
+        await _key(tester, LogicalKey.keyN, ctrl: true);
+        await _settle();
+        await tester.pump();
+        expect(page.shells, hasLength(1));
+
+        await tester.sendRawBytes(const [0x17]);
+        await tester.pump();
+        verify(() => page.terminal.writeBytes(const [0x17])).called(1);
+        expect(page.shells, hasLength(1));
+
+        await _key(tester, LogicalKey.bracketRight, ctrl: true);
+        await _key(tester, LogicalKey.keyW, ctrl: true);
+        await _settle();
+        await tester.pump();
+        expect(page.shells, hasLength(0));
+        final row = screenText(tester).split('\n')[0];
+        expect(
+          tester.terminalState
+              .getCellAt(row.indexOf('Details'), 0)!
+              .style
+              .backgroundColor,
+          appThemeDefault.accent.solid,
+        );
         await tester.pumpComponent(const SizedBox());
       });
     });

@@ -47,6 +47,7 @@ Component _split(
   List<TopBarTab> inspectorTabs = _inspectorTabs,
   List<TopBarTab> shellTabs = _shellTabs,
   TopBarGeometry geometry = _geometry,
+  String activeId = 'details',
 }) => chromed(
   TopBar(
     onConfig: () => calls.configs++,
@@ -56,7 +57,7 @@ Component _split(
       onToggle: () => calls.toggles++,
       inspectorTabs: inspectorTabs,
       shellTabs: shellTabs,
-      activeId: 'details',
+      activeId: activeId,
       onSelect: calls.selected.add,
       onClose: calls.closed.add,
       onNew: () => calls.news++,
@@ -168,7 +169,13 @@ void main() {
         final text = screenText(tester);
         expect(text, isNot(contains('{ }')));
 
-        await tester.tap(text.indexOf('zsh') - tabGroupGap - 2, 0);
+        final spacer =
+            text.indexOf('Details') +
+            'Details'.length +
+            pillPadding +
+            chipGap +
+            1;
+        await tester.tap(spacer, 0);
         expect(calls.selected, isEmpty);
       });
     });
@@ -211,10 +218,99 @@ void main() {
       });
     });
 
+    test('names the shell keys: Ctrl+T before the shells, Ctrl+N on the '
+        '+, Ctrl+W on the shown shell', () async {
+      await testNocterm('shell keys', size: const Size(140, 1), (tester) async {
+        final calls = _Calls();
+        await tester.pumpComponent(_split(calls, activeId: 'shell-1'));
+        final text = screenText(tester);
+
+        expect(
+          text,
+          contains(
+            '{ }${' ' * (pillPadding + hintGap)}${TopBar.nextTabKey}'
+            '${' ' * hintGap} zsh ${TopBar.closeShellKey} × ',
+          ),
+        );
+        expect(text, contains('${TopBar.newShellHint.key}  +'));
+        final key = tester.terminalState
+            .getCellAt(
+              text.indexOf(TopBar.nextTabKey),
+              0,
+            )!
+            .style;
+        expect(key.color, appThemeDefault.textFaint);
+
+        await tester.tap(text.indexOf(TopBar.newShellHint.key), 0);
+        expect(calls.news, 1);
+        await tester.tap(text.indexOf(TopBar.closeShellKey), 0);
+        expect(calls.closed, ['shell-1']);
+      });
+    });
+
+    test(
+      'gives up Ctrl+W, then Ctrl+N, then Ctrl+T as room runs out',
+      () async {
+        final namedAt = {
+          127: [
+            TopBar.nextTabKey,
+            TopBar.newShellHint.key,
+            TopBar.closeShellKey,
+          ],
+          120: [TopBar.nextTabKey, TopBar.newShellHint.key],
+          113: [TopBar.nextTabKey],
+          106: <String>[],
+        };
+        for (final MapEntry(key: width, value: named) in namedAt.entries) {
+          await testNocterm(
+            'shell keys at $width',
+            size: Size(width.toDouble(), 1),
+            (
+              tester,
+            ) async {
+              await tester.pumpComponent(_split(_Calls(), activeId: 'shell-1'));
+              final text = screenText(tester);
+              for (final key in [
+                TopBar.nextTabKey,
+                TopBar.newShellHint.key,
+                TopBar.closeShellKey,
+              ]) {
+                expect(
+                  text.contains(key),
+                  named.contains(key),
+                  reason: '$key at $width',
+                );
+              }
+            },
+          );
+        }
+      },
+    );
+
+    test('keeps a blank gap and no close key without a shown shell', () async {
+      await testNocterm('no shells', size: referenceM, (tester) async {
+        await tester.pumpComponent(_split(_Calls(), shellTabs: const []));
+        final text = screenText(tester);
+
+        expect(text, isNot(contains(TopBar.nextTabKey)));
+        expect(
+          text,
+          contains(
+            '{ }${' ' * (pillPadding + tabGroupGap)}'
+            '${TopBar.newShellHint.key}',
+          ),
+        );
+      });
+      await testNocterm('background shell', size: referenceM, (tester) async {
+        await tester.pumpComponent(_split(_Calls()));
+        expect(screenText(tester), isNot(contains(TopBar.closeShellKey)));
+      });
+    });
+
     test('leads the gear and the toggle with their keys', () async {
       await testNocterm('top bar keys', size: referenceM, (tester) async {
         final calls = _Calls();
-        await tester.pumpComponent(_split(calls));
+        await tester.pumpComponent(_split(calls, shellTabs: const []));
         final text = screenText(tester);
         final configKey = text.indexOf(TopBar.configHint.key);
         final toggleKey = text.indexOf(TopBar.toggleKey);

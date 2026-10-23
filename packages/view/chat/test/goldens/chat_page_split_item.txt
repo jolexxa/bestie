@@ -1,4 +1,4 @@
-    ♥ bestie                                                 Ctrl+D ─►      Tab   Details           +                              Ctrl+O ⚙
+    ♥ bestie                                                 Ctrl+D ─►      Tab   Details          Ctrl+N  +                       Ctrl+O ⚙
                                                                        │
       YOU                                                              │ Esc  ‹   ⚠ shell  shell                                   ○━ Dbg
       hi there                                                         │ —   at 12:00 AM                                      Ctrl+F Debug
