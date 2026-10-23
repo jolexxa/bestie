@@ -1201,9 +1201,16 @@ void main() {
     test('sets a mode the model offers and ignores one it does not', () {
       stubReadyPrimary(supportsReasoning: true);
 
-      useCase.setReasoning('high');
+      expect(useCase.setReasoning('high'), isA<ReasoningSet>());
       expect(useCase.reasoningMode.value, 'high');
-      useCase.setReasoning('max');
+      expect(
+        useCase.setReasoning('max'),
+        isA<ReasoningNotOffered>().having(
+          (change) => change.mode,
+          'mode',
+          'max',
+        ),
+      );
       expect(useCase.reasoningMode.value, 'high');
     });
 
@@ -1408,6 +1415,38 @@ void main() {
           expect(await firstGate(command), isA<Unavailable>());
           stubReadyPrimary(supportsReasoning: true);
           expect(await firstGate(command), isA<Available>());
+        });
+
+        test('is unavailable without a model', () async {
+          when(
+            () => providers.status,
+          ).thenReturn(const ProviderStatusUnconfigured());
+
+          final gate = await firstGate(commandById('chat.reasoning_effort'));
+          expect((gate as Unavailable).reason, 'no model loaded');
+        });
+
+        test('rejects a mode the model stopped offering since the pick '
+            'opened', () async {
+          stubReadyPrimary(supportsReasoning: true);
+          final command = commandById('chat.reasoning_effort');
+          final param = command.flow.next(const Answers.empty())!;
+          final options = await (param as ChoiceParam<String>).options.first;
+          expect(options.map((option) => option.value), contains('high'));
+
+          stubReadyPrimary();
+          final answers = const Answers.empty().put(effortKey, 'high');
+          final result = await command.flow.invoke(answers);
+
+          expect(
+            result,
+            isA<CommandRejected>().having(
+              (rejected) => rejected.reason,
+              'reason',
+              'the model no longer offers high',
+            ),
+          );
+          expect(useCase.reasoningMode.value, 'auto');
         });
 
         test('offers each mode, marking the current one and what auto comes '

@@ -7,6 +7,7 @@ import 'package:bestie_chat_use_case/src/chat_config_keys.dart';
 import 'package:bestie_chat_use_case/src/chat_strings.dart';
 import 'package:bestie_chat_use_case/src/conversation_picker.dart';
 import 'package:bestie_chat_use_case/src/conversation_replacement.dart';
+import 'package:bestie_chat_use_case/src/reasoning_change.dart';
 import 'package:bestie_chat_use_case/src/subagent_tools.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
@@ -86,7 +87,7 @@ class ChatUseCase implements ToolResponder, CommandContribution {
         id: 'chat.reasoning_effort',
         title: 'Reasoning effort',
         glyph: '◔',
-        shortcut: 'Ctrl+E',
+        shortcut: reasoningEffortShortcut,
         keywords: 'think thinking reasoning',
         description: 'Set how hard the model thinks on the next turn',
         group: 'Chat',
@@ -138,6 +139,9 @@ class ChatUseCase implements ToolResponder, CommandContribution {
 
   @override
   late final List<Command> commands;
+
+  /// The key that steps the reasoning effort.
+  static const String reasoningEffortShortcut = 'Ctrl+E';
 
   static const _clearConfirmKey = ParamKey<bool>('clearConfirm');
   static const _conversationKey = ParamKey<String>('conversation');
@@ -296,9 +300,10 @@ class ChatUseCase implements ToolResponder, CommandContribution {
   bool get canCycleReasoning => reasoningModes.length > 1;
 
   /// Sets the reasoning mode to [mode] when the model offers it.
-  void setReasoning(String mode) {
-    if (!reasoningModes.contains(mode)) return;
+  ReasoningChange setReasoning(String mode) {
+    if (!reasoningModes.contains(mode)) return ReasoningNotOffered(mode);
     _reasoningMode.add(mode);
+    return ReasoningSet(mode);
   }
 
   /// Steps the reasoning mode to the next one the model offers, wrapping.
@@ -306,7 +311,7 @@ class ChatUseCase implements ToolResponder, CommandContribution {
     final modes = reasoningModes;
     if (modes.length <= 1) return;
     final current = modes.indexOf(_reasoningMode.value);
-    _reasoningMode.add(modes[(current + 1) % modes.length]);
+    setReasoning(modes[(current + 1) % modes.length]);
   }
 
   /// The subagent roster for the zone bar. Replays the current roster to the
@@ -667,9 +672,13 @@ class ChatUseCase implements ToolResponder, CommandContribution {
   Stream<Availability> _effortAvailability() => gatedAvailability<Object?>(
     () => null,
     _providers.statusStream,
-    (_) => canCycleReasoning
-        ? const Available()
-        : const Unavailable('the model has one way to think'),
+    (_) {
+      if (!_modelReady) return const Unavailable('no model loaded');
+      if (!canCycleReasoning) {
+        return const Unavailable('the model has one way to think');
+      }
+      return const Available();
+    },
   );
 
   Param? _effortFlow(Answers soFar) => soFar.maybe(_effortKey) == null
@@ -702,8 +711,12 @@ class ChatUseCase implements ToolResponder, CommandContribution {
   }
 
   Future<CommandResult> _effortInvoke(Answers answers) async {
-    setReasoning(answers.get(_effortKey));
-    return const CommandRan();
+    return switch (setReasoning(answers.get(_effortKey))) {
+      ReasoningSet() => const CommandRan(),
+      ReasoningNotOffered(:final mode) => CommandRejected(
+        'the model no longer offers $mode',
+      ),
+    };
   }
 
   Param? _loadFlow(Answers soFar) {

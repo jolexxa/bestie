@@ -70,7 +70,7 @@ extension PaletteRowsOf on List<CommandEntry> {
     }
     return fuzzyRank(query, [
       for (final CommandEntry(:command) in this)
-        '${command.group} ${command.title} ${command.keywords}'.trimRight(),
+        '${command.group} ${command.title} ${command.keywords}',
     ], threshold: paletteMatchThreshold).toSet();
   }
 }
