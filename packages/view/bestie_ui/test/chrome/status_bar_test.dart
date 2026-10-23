@@ -16,12 +16,14 @@ const _model = ModelReading(model: 'qwen3-coder', effortLevel: 'medium');
 Component _bar({
   int rows = 1,
   StatusLeading leading = _model,
+  KeyHint? focusHint,
   double? remaining = 15.88,
   ContextReading? reading = _reading,
 }) => chromed(
   StatusBar(
     rows: rows,
     leading: leading,
+    focusHint: focusHint,
     remaining: remaining,
     reading: reading,
   ),
@@ -74,6 +76,53 @@ void main() {
   });
 
   group('StatusBar', () {
+    const tab = KeyHint('Tab', 'Inspector');
+    const keyed = ModelReading(
+      model: 'qwen3-coder',
+      effortLevel: 'medium',
+      effortKey: 'Ctrl+E',
+    );
+
+    test('leads with where Tab goes and names the effort key', () async {
+      await testNocterm('focus and effort', size: referenceM, (tester) async {
+        await tester.pumpComponent(_bar(leading: keyed, focusHint: tab));
+        final text = screenText(tester);
+        expect(
+          text,
+          startsWith('    Tab Inspector   qwen3-coder  Ctrl+E effort medium'),
+        );
+        final key = tester.terminalState
+            .getCellAt(text.indexOf('Ctrl+E'), 0)!
+            .style;
+        expect(key.color, appThemeDefault.textFaint);
+      });
+    });
+
+    test('gives up the effort key first, then the Tab hint', () async {
+      final widths = {
+        for (var width = 120; width > 40; width--) width: '',
+      };
+      for (final width in widths.keys) {
+        await testNocterm('drop at $width', size: Size(width.toDouble(), 1), (
+          tester,
+        ) async {
+          await tester.pumpComponent(
+            _bar(leading: keyed, focusHint: tab, remaining: null),
+          );
+          widths[width] = screenText(tester);
+        });
+      }
+      final rows = widths.values.toList();
+      final lastKeyed = rows.lastIndexWhere((row) => row.contains('Ctrl+E'));
+      final lastTab = rows.lastIndexWhere((row) => row.contains('Inspector'));
+      final lastModel = rows.lastIndexWhere(
+        (row) => row.contains('qwen3-coder'),
+      );
+      expect(lastKeyed, lessThan(lastTab));
+      expect(lastTab, lessThan(lastModel));
+      expect(rows[lastKeyed + 1], contains('Inspector'));
+    });
+
     test(
       'at M reads the model, the palette key, the balance and the meter',
       () => _golden('status_bar_m', referenceM, _bar()),

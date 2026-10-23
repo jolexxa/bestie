@@ -41,13 +41,24 @@ void main() {
     test('drop the top bar after the blank rows and before the summaries', () {
       final parts = screenRowSteps.map((step) => step.part).toList();
       expect(
-        parts.indexOf(ScreenPart.topBar),
+        parts.lastIndexOf(ScreenPart.topBar),
         greaterThan(parts.indexOf(ScreenPart.statusGap)),
       );
       expect(
-        parts.indexOf(ScreenPart.topBar),
+        parts.lastIndexOf(ScreenPart.topBar),
         lessThan(parts.indexOf(ScreenPart.zoneHeader)),
       );
+    });
+
+    test('a wrapped top bar gives up its extra rows before the blank rows', () {
+      final roomy = screenRowsOrder(m, topBar: 3).fit(40);
+      expect(roomy.extentOf(ScreenPart.topBar), 3);
+      final short = [
+        for (var height = 40; height > 0; height--)
+          screenRowsOrder(m, topBar: 3).fit(height),
+      ].firstWhere((layout) => layout.extentOf(ScreenPart.topBar) != 3);
+      expect(short.extentOf(ScreenPart.topBar), topBarRows);
+      expect(short.shows(ScreenPart.topGap), isTrue);
     });
   });
 

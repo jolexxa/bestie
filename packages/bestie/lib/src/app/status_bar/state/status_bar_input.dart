@@ -71,6 +71,14 @@ final class OverlayVisibilityChanged extends StatusBarInput {
   final AppOverlay overlay;
 }
 
+/// The chat screen's keys moved.
+@model
+final class KeyFocusChanged extends StatusBarInput {
+  const KeyFocusChanged(this.focus);
+
+  final KeyFocus focus;
+}
+
 /// The config overlay started or stopped typing into [address].
 @model
 final class ConfigEditingChanged extends StatusBarInput {

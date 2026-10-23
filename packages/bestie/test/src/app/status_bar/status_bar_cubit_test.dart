@@ -120,6 +120,7 @@ void main() {
     late _MockConfigUseCase config;
     late _MockCommandsUseCase commands;
     late BehaviorSubject<AppOverlay> overlays;
+    late BehaviorSubject<KeyFocus> focuses;
     late BehaviorSubject<ConfigAddressBase?> editing;
     late BehaviorSubject<CommandSession> sessions;
     late StreamController<ProviderStatus> statuses;
@@ -140,6 +141,8 @@ void main() {
       overlays = BehaviorSubject.seeded(AppOverlay.none);
       when(() => app.overlay).thenAnswer((_) => overlays.value);
       when(() => app.overlayStream).thenAnswer((_) => overlays);
+      focuses = BehaviorSubject.seeded(KeyFocus.chat);
+      when(() => app.keyFocusStream).thenAnswer((_) => focuses);
       config = _MockConfigUseCase();
       editing = BehaviorSubject.seeded(null);
       when(() => config.editingAddress).thenAnswer((_) => editing.value);
@@ -190,6 +193,7 @@ void main() {
       await forgotten.close();
       await reasoning.close();
       await overlays.close();
+      await focuses.close();
       await editing.close();
       await sessions.close();
     });
@@ -456,6 +460,17 @@ void main() {
       overlays.add(AppOverlay.none);
       await _settle();
       expect(cubit.state.overlay, AppOverlay.none);
+      await cubit.close();
+    });
+
+    test('opens on where the keys are and follows them', () async {
+      focuses.add(KeyFocus.workspace);
+      final cubit = build();
+      expect(cubit.state.keyFocus, KeyFocus.workspace);
+
+      focuses.add(KeyFocus.terminal);
+      await _settle();
+      expect(cubit.state.keyFocus, KeyFocus.terminal);
       await cubit.close();
     });
 

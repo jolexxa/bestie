@@ -30,17 +30,25 @@ class ModelReadingMapper extends ClassMapperBase<ModelReading> {
     _$effortLevel,
     opt: true,
   );
+  static String? _$effortKey(ModelReading v) => v.effortKey;
+  static const Field<ModelReading, String> _f$effortKey = Field(
+    'effortKey',
+    _$effortKey,
+    opt: true,
+  );
 
   @override
   final MappableFields<ModelReading> fields = const {
     #model: _f$model,
     #effortLevel: _f$effortLevel,
+    #effortKey: _f$effortKey,
   };
 
   static ModelReading _instantiate(DecodingData data) {
     return ModelReading(
       model: data.dec(_f$model),
       effortLevel: data.dec(_f$effortLevel),
+      effortKey: data.dec(_f$effortKey),
     );
   }
 
@@ -106,7 +114,7 @@ extension ModelReadingValueCopy<$R, $Out>
 
 abstract class ModelReadingCopyWith<$R, $In extends ModelReading, $Out>
     implements ClassCopyWith<$R, $In, $Out> {
-  $R call({String? model, String? effortLevel});
+  $R call({String? model, String? effortLevel, String? effortKey});
   ModelReadingCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
 
@@ -119,16 +127,22 @@ class _ModelReadingCopyWithImpl<$R, $Out>
   late final ClassMapperBase<ModelReading> $mapper =
       ModelReadingMapper.ensureInitialized();
   @override
-  $R call({String? model, Object? effortLevel = $none}) => $apply(
+  $R call({
+    String? model,
+    Object? effortLevel = $none,
+    Object? effortKey = $none,
+  }) => $apply(
     FieldCopyWithData({
       if (model != null) #model: model,
       if (effortLevel != $none) #effortLevel: effortLevel,
+      if (effortKey != $none) #effortKey: effortKey,
     }),
   );
   @override
   ModelReading $make(CopyWithData data) => ModelReading(
     model: data.get(#model, or: $value.model),
     effortLevel: data.get(#effortLevel, or: $value.effortLevel),
+    effortKey: data.get(#effortKey, or: $value.effortKey),
   );
 
   @override

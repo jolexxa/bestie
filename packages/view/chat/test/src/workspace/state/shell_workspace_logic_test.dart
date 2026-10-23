@@ -58,6 +58,8 @@ ShellSessionSummary _summary(
 );
 
 void main() {
+  setUpAll(() => registerFallbackValue(KeyFocus.chat));
+
   late _MockShellUseCase shell;
   late _MockAppUseCase app;
   late StreamController<void> toggles;
@@ -473,6 +475,30 @@ void main() {
     test('changes nothing on a pinned tab', () {
       final state = logic.start();
       expect(logic.input(const ToggleTerminalInput()), same(state));
+    });
+  });
+
+  group('KeyFocus', () {
+    test('each focus tells the app where the keys went', () {
+      final told = <KeyFocus>[];
+      when(() => app.focus(any())).thenAnswer(
+        (invocation) =>
+            told.add(invocation.positionalArguments.single as KeyFocus),
+      );
+      logic
+        ..start()
+        ..input(const ToggleFocus());
+      open('s1');
+      logic
+        ..input(const ToggleTerminalInput())
+        ..input(const ToggleFocus());
+      expect(told, [
+        KeyFocus.chat,
+        KeyFocus.workspace,
+        KeyFocus.terminal,
+        KeyFocus.workspace,
+        KeyFocus.chat,
+      ]);
     });
   });
 

@@ -10,6 +10,11 @@ import 'package:ui_state_repository/ui_state_repository.dart';
 @model
 enum AppOverlay { none, palette, config }
 
+/// Where the chat screen's keys go: the chat, the workspace beside it, or a
+/// shell's terminal.
+@model
+enum KeyFocus { chat, workspace, terminal }
+
 /// App-wide state and operations.
 @useCase
 class AppUseCase implements CommandContribution {
@@ -58,6 +63,17 @@ class AppUseCase implements CommandContribution {
   final _overlay = BehaviorSubject<AppOverlay>.seeded(AppOverlay.none);
 
   final _workspaceToggles = StreamController<void>.broadcast();
+
+  final _keyFocus = BehaviorSubject<KeyFocus>.seeded(KeyFocus.chat);
+
+  /// Where the chat screen's keys go, now and as it changes.
+  ValueStream<KeyFocus> get keyFocusStream => _keyFocus.stream;
+
+  /// Reports that the chat screen's keys moved to [focus].
+  void focus(KeyFocus focus) {
+    if (_keyFocus.value == focus) return;
+    _keyFocus.add(focus);
+  }
 
   /// Each time something asks for the workspace to be shown or hidden.
   Stream<void> get workspaceToggles => _workspaceToggles.stream;
@@ -108,5 +124,6 @@ class AppUseCase implements CommandContribution {
   Future<void> dispose() async {
     await _overlay.close();
     await _workspaceToggles.close();
+    await _keyFocus.close();
   }
 }

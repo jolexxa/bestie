@@ -38,6 +38,7 @@ final class StatusBarLogic extends LogicBlock<StatusBarState> {
         credits: providers.lastCredits,
         sandbox: const SandboxReady(),
         overlay: app.overlay,
+        keyFocus: app.keyFocusStream.value,
         configEditing: config.editingAddress,
         commandSession: commands.session,
       ),
@@ -92,6 +93,9 @@ final class StatusBarLogic extends LogicBlock<StatusBarState> {
         _app.overlayStream.listen(
           (overlay) => input(OverlayVisibilityChanged(overlay)),
         ),
+      )
+      ..add(
+        _app.keyFocusStream.listen((focus) => input(KeyFocusChanged(focus))),
       )
       ..add(
         _config.editingStream.listen(
@@ -151,6 +155,9 @@ sealed class StatusBarState extends StateLogic<StatusBarState> {
   /// The overlay covering the app, if any.
   AppOverlay get overlay => data.overlay;
 
+  /// Where the chat screen's keys go.
+  KeyFocus get keyFocus => data.keyFocus;
+
   /// Whether a config value is being typed.
   bool get configEditing => data.configEditing != null;
 
@@ -195,6 +202,12 @@ final class WatchingState extends StatusBarState {
     on<OverlayVisibilityChanged>((input) {
       if (input.overlay == data.overlay) return toSelf();
       data.overlay = input.overlay;
+      output(const StatusBarStateUpdated());
+      return toSelf();
+    });
+    on<KeyFocusChanged>((input) {
+      if (input.focus == data.keyFocus) return toSelf();
+      data.keyFocus = input.focus;
       output(const StatusBarStateUpdated());
       return toSelf();
     });

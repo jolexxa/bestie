@@ -174,6 +174,20 @@ void main() {
     });
   });
 
+  group('keyFocus', () {
+    test('starts in the chat and replays where the keys went', () async {
+      final seen = <KeyFocus>[];
+      useCase.keyFocusStream.listen(seen.add);
+      useCase
+        ..focus(KeyFocus.workspace)
+        ..focus(KeyFocus.workspace)
+        ..focus(KeyFocus.terminal);
+      await _settle();
+      expect(seen, [KeyFocus.chat, KeyFocus.workspace, KeyFocus.terminal]);
+      expect(useCase.keyFocusStream.value, KeyFocus.terminal);
+    });
+  });
+
   test('dispose ends the workspace requests', () async {
     final disposed = AppUseCase(uiState: uiState);
     final done = disposed.workspaceToggles.isEmpty;

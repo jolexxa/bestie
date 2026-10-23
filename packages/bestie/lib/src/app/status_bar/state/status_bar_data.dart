@@ -14,6 +14,7 @@ class StatusBarData {
     required this.credits,
     required this.sandbox,
     required this.overlay,
+    required this.keyFocus,
     required this.configEditing,
     required this.commandSession,
   });
@@ -32,6 +33,9 @@ class StatusBarData {
 
   /// The overlay covering the app, if any.
   AppOverlay overlay;
+
+  /// Where the chat screen's keys go.
+  KeyFocus keyFocus;
 
   /// The config address being typed into, if any.
   ConfigAddressBase? configEditing;

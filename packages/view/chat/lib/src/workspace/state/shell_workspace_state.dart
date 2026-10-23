@@ -347,6 +347,10 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
 /// The chat has the keys.
 @model
 final class ChatFocusedState extends ShellWorkspaceState {
+  ChatFocusedState() {
+    onEnter(() => app.focus(KeyFocus.chat));
+  }
+
   @override
   bool get chatFocused => true;
 
@@ -363,6 +367,10 @@ final class ChatFocusedState extends ShellWorkspaceState {
 /// The workspace has the keys: its tabs and the inspector's cursor.
 @model
 final class WorkspaceFocusedState extends ShellWorkspaceState {
+  WorkspaceFocusedState() {
+    onEnter(() => app.focus(KeyFocus.workspace));
+  }
+
   @override
   bool get workspaceFocused => true;
 
@@ -373,6 +381,10 @@ final class WorkspaceFocusedState extends ShellWorkspaceState {
 /// The shown shell's terminal has the keys, over the pane that had them.
 @model
 sealed class TerminalFocusedState extends ShellWorkspaceState {
+  TerminalFocusedState() {
+    onEnter(() => app.focus(KeyFocus.terminal));
+  }
+
   @override
   bool get terminalFocused => true;
 

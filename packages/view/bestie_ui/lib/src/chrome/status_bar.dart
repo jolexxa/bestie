@@ -23,13 +23,16 @@ sealed class StatusLeading {
 @model
 @MappableClass()
 final class ModelReading extends StatusLeading with ModelReadingMappable {
-  const ModelReading({required this.model, this.effortLevel});
+  const ModelReading({required this.model, this.effortLevel, this.effortKey});
 
   /// The model's short name, or empty while none is up.
   final String model;
 
   /// The effort level when the model offers more than one, else null.
   final String? effortLevel;
+
+  /// The key that steps the effort, named before it room allowing.
+  final String? effortKey;
 }
 
 /// The keys an overlay answers to, in place of the model.
@@ -41,9 +44,13 @@ final class HintReading extends StatusLeading with HintReadingMappable {
   final List<KeyHint> hints;
 }
 
-/// The status bar's parts, in row order.
+/// The status bar's parts, in row order. [effortKey] is drawn inside
+/// [leading], before the effort.
 enum StatusPart {
+  focus,
+  focusGap,
   leading,
+  effortKey,
   paletteGap,
   palette,
   spendGap,
@@ -59,6 +66,9 @@ const KeyHint paletteHint = KeyHint('Ctrl+P', 'Palette');
 /// and the meter's [numbersWidth]. The gaps between readings close from
 /// [readingGap] to [hintGap] before any step applies.
 List<DropStep<StatusPart>> statusBarSteps({required int numbersWidth}) => [
+  const DropStep.remove(StatusPart.effortKey),
+  const DropStep.remove(StatusPart.focus),
+  const DropStep.remove(StatusPart.focusGap),
   const DropStep.remove(StatusPart.leading),
   const DropStep.remove(StatusPart.paletteGap),
   const DropStep.remove(StatusPart.spend),
@@ -70,14 +80,15 @@ List<DropStep<StatusPart>> statusBarSteps({required int numbersWidth}) => [
 /// Cells the palette key alone takes.
 final int paletteKeyWidth = UnicodeWidth.stringWidth(paletteHint.key);
 
-/// One static row (two at XS) on the chrome surface: the model and effort
-/// level or an overlay's keys at the left; the palette key, the balance and
-/// the context meter at the right.
+/// One static row (two at XS) on the chrome surface: where Tab sends the
+/// keys, then the model and effort level or an overlay's keys at the left;
+/// the palette key, the balance and the context meter at the right.
 @view
 class StatusBar extends StatelessComponent {
   const StatusBar({
     required this.rows,
     required this.leading,
+    this.focusHint,
     this.remaining,
     this.reading,
     super.key,
@@ -87,6 +98,9 @@ class StatusBar extends StatelessComponent {
   final int rows;
 
   final StatusLeading leading;
+
+  /// Where Tab sends the keys, when it sends them anywhere.
+  final KeyHint? focusHint;
 
   /// Money left on the provider's account, when it keeps a balance.
   final double? remaining;
@@ -139,14 +153,31 @@ class StatusBar extends StatelessComponent {
   }
 
   static bool _firstRow(DropPart<StatusPart> part) => switch (part.key) {
-    StatusPart.leading || StatusPart.paletteGap || StatusPart.palette => true,
+    StatusPart.focus ||
+    StatusPart.focusGap ||
+    StatusPart.leading ||
+    StatusPart.effortKey ||
+    StatusPart.paletteGap ||
+    StatusPart.palette => true,
     _ => false,
   };
 
   static bool _secondRow(DropPart<StatusPart> part) => !_firstRow(part);
 
   List<DropPart<StatusPart>> _parts() => [
+    if (focusHint case final focusHint?) ...[
+      DropPart(StatusPart.focus, ideal: focusHint.width),
+      const DropPart(StatusPart.focusGap, ideal: readingGap, min: hintGap),
+    ],
     DropPart(StatusPart.leading, ideal: _leadingWidth),
+    if (leading case ModelReading(
+      effortLevel: _?,
+      effortKey: final effortKey?,
+    ))
+      DropPart(
+        StatusPart.effortKey,
+        ideal: UnicodeWidth.stringWidth(effortKey) + 1,
+      ),
     const DropPart(StatusPart.paletteGap, ideal: readingGap, min: hintGap),
     DropPart(StatusPart.palette, ideal: paletteHint.width),
     if (remaining case final remaining?) ...[
@@ -186,10 +217,11 @@ class StatusBar extends StatelessComponent {
     void place(StatusPart part, StatusPart gap, TextSpan span) {
       final extent = layout.extentOf(part);
       if (extent == null) return;
-      final side =
-          part == StatusPart.leading || (spendLeads && part == StatusPart.spend)
-          ? left
-          : right;
+      final side = switch (part) {
+        StatusPart.focus || StatusPart.leading => left,
+        StatusPart.spend when spendLeads => left,
+        _ => right,
+      };
       if (side.isNotEmpty) {
         side.add(
           TextSpan(text: ' ' * math.min(layout.extentOf(gap) ?? 0, readingGap)),
@@ -198,7 +230,18 @@ class StatusBar extends StatelessComponent {
       side.add(span);
     }
 
-    place(StatusPart.leading, StatusPart.leading, _leadingSpans(theme));
+    if (focusHint case final focusHint?) {
+      place(
+        StatusPart.focus,
+        StatusPart.focus,
+        keyHintSpans([focusHint], theme),
+      );
+    }
+    place(
+      StatusPart.leading,
+      StatusPart.focusGap,
+      _leadingSpans(theme, keyed: layout.shows(StatusPart.effortKey)),
+    );
     place(
       StatusPart.palette,
       StatusPart.paletteGap,
@@ -243,25 +286,34 @@ class StatusBar extends StatelessComponent {
       ? keyHintSpans(const [paletteHint], theme)
       : keyHintKeySpan(paletteHint.key, theme);
 
-  TextSpan _leadingSpans(AppThemeData theme) => switch (leading) {
-    ModelReading(:final model, :final effortLevel) => TextSpan(
-      children: [
-        TextSpan(
-          text: model,
-          style: TextStyle(color: theme.textMuted),
-        ),
-        if (effortLevel != null) ...[
+  TextSpan _leadingSpans(
+    AppThemeData theme, {
+    required bool keyed,
+  }) => switch (leading) {
+    ModelReading(:final model, :final effortLevel, :final effortKey) =>
+      TextSpan(
+        children: [
           TextSpan(
-            text: '${' ' * labelGap}$effortWord ',
-            style: TextStyle(color: theme.textFaint),
+            text: model,
+            style: TextStyle(color: theme.textMuted),
           ),
-          TextSpan(
-            text: effortLevel,
-            style: TextStyle(color: theme.chatReasoning),
-          ),
+          if (effortLevel != null) ...[
+            TextSpan(text: ' ' * labelGap),
+            if (keyed && effortKey != null) ...[
+              keyHintKeySpan(effortKey, theme),
+              const TextSpan(text: ' '),
+            ],
+            TextSpan(
+              text: '$effortWord ',
+              style: TextStyle(color: theme.textFaint),
+            ),
+            TextSpan(
+              text: effortLevel,
+              style: TextStyle(color: theme.chatReasoning),
+            ),
+          ],
         ],
-      ],
-    ),
+      ),
     HintReading(:final hints) => keyHintSpans(hints, theme),
   };
 

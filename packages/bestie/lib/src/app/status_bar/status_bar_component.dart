@@ -5,6 +5,8 @@ import 'package:bestie/src/app/status_bar/state/status_bar_cubit.dart';
 import 'package:bestie/src/app/status_bar/state/status_bar_logic.dart';
 import 'package:bestie/src/app/status_bar/state/status_bar_output.dart';
 import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
+import 'package:bestie_chat_view/bestie_chat_view.dart'
+    show KeyFocusHints, effortKey;
 import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
 import 'package:bestie_config_use_case/bestie_config_use_case.dart';
 import 'package:bestie_config_view/bestie_config_view.dart' show configHintsFor;
@@ -117,6 +119,7 @@ class _StatusBarBandState extends State<_StatusBarBand> {
           AppOverlay.none => modelReading(
             state.status,
             effortLevel: state.effortLevel,
+            effortKey: effortKey,
           ),
           AppOverlay.config => HintReading(
             configHintsFor(editing: state.configEditing),
@@ -125,6 +128,9 @@ class _StatusBarBandState extends State<_StatusBarBand> {
             paletteHintsFor(state.commandSession),
           ),
         },
+        focusHint: state.overlay == AppOverlay.none
+            ? state.keyFocus.tabHint
+            : null,
         remaining: state.remaining,
         reading: contextReadingOf(state.stats),
       ),
@@ -133,17 +139,21 @@ class _StatusBarBandState extends State<_StatusBarBand> {
 }
 
 /// The model answering by its short name once it is up, else the configured
-/// id, with the [effortLevel] it is set to.
-ModelReading modelReading(ProviderStatus status, {String? effortLevel}) =>
-    ModelReading(
-      model: switch (status) {
-        ProviderStatusUnconfigured() => '',
-        ProviderStatusConnecting(:final model) ||
-        ProviderStatusFailed(:final model) => model.modelId,
-        ProviderStatusReady(:final model) => model.name,
-      },
-      effortLevel: effortLevel,
-    );
+/// id, with the [effortLevel] it is set to and the [effortKey] that steps it.
+ModelReading modelReading(
+  ProviderStatus status, {
+  String? effortLevel,
+  String? effortKey,
+}) => ModelReading(
+  model: switch (status) {
+    ProviderStatusUnconfigured() => '',
+    ProviderStatusConnecting(:final model) ||
+    ProviderStatusFailed(:final model) => model.modelId,
+    ProviderStatusReady(:final model) => model.name,
+  },
+  effortLevel: effortLevel,
+  effortKey: effortKey,
+);
 
 /// The context meter's reading of [stats], or null before there are any.
 ContextReading? contextReadingOf(ChatContextStats? stats) => switch (stats) {

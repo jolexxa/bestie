@@ -98,6 +98,7 @@ class _Bar {
     ).thenAnswer((_) => forgotten.stream);
     when(() => app.overlay).thenAnswer((_) => overlays.value);
     when(() => app.overlayStream).thenAnswer((_) => overlays);
+    when(() => app.keyFocusStream).thenAnswer((_) => focuses);
     when(() => config.editingAddress).thenAnswer((_) => editing.value);
     when(() => config.editingStream).thenAnswer((_) => editing);
     when(() => commands.session).thenAnswer((_) => sessions.value);
@@ -121,6 +122,7 @@ class _Bar {
     ProviderStatusReady.reasoningAuto,
   );
   final overlays = BehaviorSubject<AppOverlay>.seeded(AppOverlay.none);
+  final focuses = BehaviorSubject<KeyFocus>.seeded(KeyFocus.chat);
   final editing = BehaviorSubject<ConfigAddressBase?>.seeded(null);
   final sessions = BehaviorSubject<CommandSession>.seeded(
     const CommandSessionClosed(),
@@ -136,6 +138,7 @@ class _Bar {
     await readiness.close();
     await reasoning.close();
     await overlays.close();
+    await focuses.close();
     await editing.close();
     await sessions.close();
     await banners.dispose();
@@ -204,6 +207,40 @@ void main() {
       expect(row, contains('Ctrl+P Palette'));
       expect(row, contains('48k/262k'));
       expect(row, isNot(contains('left')));
+      await tester.pumpComponent(const SizedBox());
+    });
+  });
+
+  test('names where Tab sends the keys, and nothing while a terminal has '
+      'them or an overlay is up', () async {
+    await testNocterm('focus hint', size: _size, (tester) async {
+      await pump(tester);
+      expect(screenText(tester), startsWith('   Tab Inspector'));
+
+      bar.focuses.add(KeyFocus.workspace);
+      await _settle();
+      await tester.pump();
+      expect(screenText(tester), startsWith('   Tab Chat'));
+
+      bar.focuses.add(KeyFocus.terminal);
+      await _settle();
+      await tester.pump();
+      expect(screenText(tester), isNot(contains('Tab')));
+
+      bar.focuses.add(KeyFocus.chat);
+      bar.overlays.add(AppOverlay.config);
+      await _settle();
+      await tester.pump();
+      expect(screenText(tester), isNot(contains('Inspector')));
+      await tester.pumpComponent(const SizedBox());
+    });
+  });
+
+  test('names the effort key before the effort, room allowing', () async {
+    await testNocterm('effort key', size: const Size(120, 1), (tester) async {
+      bar.status = _thinking;
+      await pump(tester);
+      expect(screenText(tester), contains('Why  Ctrl+E effort auto'));
       await tester.pumpComponent(const SizedBox());
     });
   });
