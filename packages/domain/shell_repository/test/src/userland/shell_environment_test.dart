@@ -19,6 +19,7 @@ void main() {
     ShellUserland shell,
     Map<String, String> base,
   ) => ShellEnvironment(
+    workingDirectory: '/home/cow',
     userland: shell,
     hostEnvironment: base,
     homeDir: homeDir,

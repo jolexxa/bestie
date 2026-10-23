@@ -15,6 +15,7 @@ class InteractiveTerminalView extends StatefulComponent {
     required this.screen,
     required this.focused,
     required this.cubit,
+    required this.onToggleInput,
     this.onSelectionCompleted,
     this.gridKey,
     super.key,
@@ -29,6 +30,9 @@ class InteractiveTerminalView extends StatefulComponent {
   /// Takes the decisions this view decodes its way to: what to write, and
   /// where to put the viewport.
   final ShellPaneCubit cubit;
+
+  /// Ctrl+] while [focused]: the key is the pane's, never the child's.
+  final VoidCallback onToggleInput;
 
   /// Keys the inner grid so the owner can locate its render object.
   final GlobalKey? gridKey;
@@ -61,6 +65,11 @@ class _InteractiveTerminalViewState extends State<InteractiveTerminalView> {
         return false;
       }
       return _forwardMouse(bytes, screen, wheelOnly: true);
+    }
+
+    if (isCtrlRightBracket(bytes)) {
+      component.onToggleInput();
+      return true;
     }
 
     final parsed = parseHostInput(bytes);

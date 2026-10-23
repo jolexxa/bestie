@@ -27,6 +27,8 @@ final class ShellSessionSummary {
     required this.title,
     required this.status,
     required this.kind,
+    required this.workingDirectory,
+    this.pid,
   });
 
   /// The session this row describes.
@@ -40,4 +42,10 @@ final class ShellSessionSummary {
 
   /// Which lifecycle the session follows.
   final ShellSessionKind kind;
+
+  /// The directory the shell started in.
+  final String workingDirectory;
+
+  /// The child's process id, or null until the platform has reported it.
+  final int? pid;
 }

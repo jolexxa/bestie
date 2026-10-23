@@ -51,6 +51,12 @@ sealed class ShellSession implements TerminalSurface {
   /// What this session was asked to run.
   final ShellSessionRequest request;
 
+  /// The directory the shell started in.
+  String get workingDirectory => request.workingDirectory;
+
+  /// The child's process id, once the platform has reported it.
+  int? get pid => _lastState.pid;
+
   final ShellSessionLogic _logic;
   late final LogicBlockBinding<ShellSessionState> _binding;
   final _controller = StreamController<ShellSessionState>.broadcast();

@@ -62,6 +62,7 @@ _MockAgentTerminal _liveTerminal({
   when(
     () => terminal.exit,
   ).thenAnswer((_) => (exiting ?? Completer<ProcessExit>()).future);
+  when(() => terminal.pid).thenAnswer((_) async => 4242);
   when(terminal.close).thenAnswer((_) async {});
   when(() => terminal.screen).thenReturn(screen ?? _FakeScreen());
   return terminal;
@@ -76,6 +77,7 @@ final _loginShell = ShellSessionRequest.userShell(
   cols: 80,
   scrollbackBytes: 10000 * 4096,
   environment: const ShellEnvironment(
+    workingDirectory: '/home/cow',
     userland: ShellUserland(
       binDir: '/opt/bestie/bin',
       shellPath: '/opt/bestie/bin/brush',
@@ -124,6 +126,7 @@ void main() {
 
     test('spawns the request it was given', () async {
       const request = ShellSessionRequest(
+        workingDirectory: '/home/cow',
         executable: 'brush',
         arguments: ['-l', '-c', 'echo hi'],
         environment: {'TERM': 'xterm-256color'},
@@ -167,6 +170,7 @@ void main() {
         cols: 80,
         scrollbackBytes: 4096,
         environment: const ShellEnvironment(
+          workingDirectory: '/home/cow',
           userland: ShellUserland(
             binDir: '/opt/bestie/bin',
             shellPath: '/opt/bestie/bin/brush',
@@ -340,8 +344,43 @@ void main() {
 
       await settle();
 
-      expect(seen, [isA<ShellSessionRunning>()]);
+      // Running, then running again once the platform reports the pid.
+      expect(seen, [isA<ShellSessionRunning>(), isA<ShellSessionRunning>()]);
       await sub.cancel();
+      await session.dispose();
+    });
+  });
+
+  group('process', () {
+    test('knows the directory it started in', () async {
+      final session = await runningSession(_liveTerminal());
+      expect(session.workingDirectory, '/home/cow');
+      await session.dispose();
+    });
+
+    test('learns its pid once the platform reports it', () async {
+      final reported = Completer<int>();
+      final terminal = _liveTerminal();
+      when(() => terminal.pid).thenAnswer((_) => reported.future);
+      final session = await runningSession(terminal);
+      expect(session.pid, isNull);
+
+      reported.complete(4242);
+      await settle();
+      expect(session.pid, 4242);
+      await session.dispose();
+    });
+
+    test('forgets the pid when the shell is brought back up', () async {
+      final exiting = Completer<ProcessExit>();
+      final terminal = _liveTerminal(exiting: exiting);
+      final session = await runningSession(terminal);
+      expect(session.pid, 4242);
+
+      exiting.complete(const ProcessExited(0));
+      await settle();
+      session.restart();
+      expect(session.pid, isNull);
       await session.dispose();
     });
   });

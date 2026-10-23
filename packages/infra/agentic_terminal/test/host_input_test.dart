@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:agentic_terminal/src/host_input.dart';
 import 'package:test/test.dart';
 
@@ -424,6 +426,15 @@ void main() {
       expect(decodeKittySequence(kitty), [0x1B, 0x5B, 0x5A]);
     });
 
+    test('decodes kitty Ctrl+bracket and friends to the control bytes', () {
+      // Ctrl + [ \ ] ^ _ → 0x1B..0x1F
+      expect(decodeKittySequence(utf8.encode('\x1B[91;5u')), [0x1B]);
+      expect(decodeKittySequence(utf8.encode('\x1B[92;5u')), [0x1C]);
+      expect(decodeKittySequence(utf8.encode('\x1B[93;5u')), [0x1D]);
+      expect(decodeKittySequence(utf8.encode('\x1B[94;5u')), [0x1E]);
+      expect(decodeKittySequence(utf8.encode('\x1B[95;5u')), [0x1F]);
+    });
+
     test('decodes kitty Ctrl+uppercase letter', () {
       // ESC[65;5u → Ctrl+A (uppercase A=0x41, 0x41-0x40=0x01)
       final kitty = [0x1B, 0x5B, 0x36, 0x35, 0x3B, 0x35, 0x75];
@@ -729,6 +740,24 @@ void main() {
         route(router, x10(35, 12, 6), dx: 1, dy: 1),
         [...x10(3, 9, 4), ...x10(35, 11, 5)],
       );
+    });
+  });
+
+  group('isCtrlRightBracket', () {
+    test('recognises the legacy control byte', () {
+      expect(isCtrlRightBracket([0x1D]), isTrue);
+    });
+
+    test('recognises the kitty press, with or without an event type', () {
+      expect(isCtrlRightBracket(utf8.encode('\x1B[93;5u')), isTrue);
+      expect(isCtrlRightBracket(utf8.encode('\x1B[93;5:1u')), isTrue);
+    });
+
+    test('ignores a kitty release and anything else', () {
+      expect(isCtrlRightBracket(utf8.encode('\x1B[93;5:3u')), isFalse);
+      expect(isCtrlRightBracket([0x1D, 0x61]), isFalse);
+      expect(isCtrlRightBracket([0x5D]), isFalse);
+      expect(isCtrlRightBracket(utf8.encode('\x1B[93;1u')), isFalse);
     });
   });
 }

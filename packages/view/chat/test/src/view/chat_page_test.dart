@@ -80,6 +80,7 @@ const _subagents = [
 BehaviorSubject<T> _seeded<T>(T value) => BehaviorSubject<T>.seeded(value);
 
 const _shellRequest = ShellSessionRequest(
+  workingDirectory: '/home/cow',
   executable: '/opt/bestie/bin/brush',
   environment: {'SHELL': '/opt/bestie/bin/brush'},
   launchMode: ShellLaunchMode.interactive,
@@ -106,6 +107,7 @@ _MockAgentTerminal _liveTerminal() {
   when(() => terminal.screen).thenReturn(screen);
   when(() => terminal.screenChanges).thenAnswer((_) => const Stream.empty());
   when(() => terminal.exit).thenAnswer((_) => Completer<ProcessExit>().future);
+  when(() => terminal.pid).thenAnswer((_) async => 4242);
   when(terminal.close).thenAnswer((_) async {});
   when(() => terminal.writeBytes(any())).thenReturn(null);
   when(
@@ -429,6 +431,7 @@ class _Page {
   List<ShellSessionSummary> get _shellSummaries => [
     for (final session in shells)
       ShellSessionSummary(
+        workingDirectory: '/home/cow',
         id: session.id,
         title: session.title,
         status: ShellSessionStatus.running,
@@ -610,6 +613,7 @@ void main() {
         await tester.pump();
         page.roster.add(const [
           ShellSessionSummary(
+            workingDirectory: '/home/cow',
             id: 's1',
             title: 'zsh',
             status: ShellSessionStatus.running,
@@ -822,6 +826,49 @@ void main() {
         await tester.sendRawBytes(const [0x63]);
         verify(() => page.terminal.writeBytes(const [0x63])).called(1);
         expect(_chatCell(tester).style.color, _chatInk);
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('Ctrl+] passes a shell its keys and takes them back, however the '
+        'terminal spells it', () async {
+      await testNocterm('ctrl+]', size: _split, (tester) async {
+        await tester.pumpComponent(page.mounted(split: true));
+        await _settle();
+        await tester.pump();
+        final add = screenText(tester).split('\n')[0].indexOf('+');
+        await tester.tap(add, 0);
+        await _settle();
+        await tester.pump();
+        await _settle();
+        await tester.pump();
+        expect(page.shells, hasLength(1));
+
+        // The shell has the keys: it keeps the legacy byte for itself.
+        await tester.sendRawBytes(const [0x1D]);
+        await tester.pump();
+        await tester.sendRawBytes(const [0x61]);
+        verifyNever(() => page.terminal.writeBytes(any()));
+
+        // Now the page has them, and the kitty key hands them back.
+        await _key(tester, LogicalKey.bracketRight, ctrl: true);
+        await tester.sendRawBytes(const [0x62]);
+        verify(() => page.terminal.writeBytes(const [0x62])).called(1);
+
+        // The kitty spelling in the shell releases; the legacy byte, as the
+        // parser hands it to the page, takes the shell again.
+        await tester.sendRawBytes(utf8.encode('\x1B[93;5u'));
+        await tester.pump();
+        await tester.sendKeyEvent(
+          const KeyboardEvent(
+            logicalKey: LogicalKey(0x1D, 'unknown'),
+            character: '\x1D',
+          ),
+        );
+        await _settle();
+        await tester.pump();
+        await tester.sendRawBytes(const [0x63]);
+        verify(() => page.terminal.writeBytes(const [0x63])).called(1);
         await tester.pumpComponent(const SizedBox());
       });
     });

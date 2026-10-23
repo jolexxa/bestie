@@ -36,6 +36,7 @@ class _OpenSize {
 }
 
 const _request = ShellSessionRequest(
+  workingDirectory: '/home/cow',
   executable: '/opt/bestie/bin/brush',
   environment: {'SHELL': '/opt/bestie/bin/brush'},
   launchMode: ShellLaunchMode.interactive,
@@ -63,6 +64,7 @@ _MockAgentTerminal _liveTerminal({
     () => terminal.screenChanges,
   ).thenAnswer((_) => screenChanges ?? const Stream<void>.empty());
   when(() => terminal.exit).thenAnswer((_) => Completer<ProcessExit>().future);
+  when(() => terminal.pid).thenAnswer((_) async => 4242);
   when(terminal.close).thenAnswer((_) async {});
   when(() => terminal.writeBytes(any())).thenReturn(null);
   // A real resize reaches the screen, and TerminalView only reports a size
@@ -165,6 +167,7 @@ class _Shell {
   List<ShellSessionSummary> _summaries() => [
     for (final session in live)
       ShellSessionSummary(
+        workingDirectory: '/home/cow',
         id: session.id,
         title: session.title,
         status: ShellSessionStatus.running,
@@ -184,7 +187,10 @@ Component _providers(_Shell shell, Component child) =>
         value: _MockOSPlatformRepository(),
         child: AppTheme(
           data: appThemeDefault,
-          child: TuiTheme(data: appThemeDefault.tui, child: child),
+          child: TuiTheme(
+            data: appThemeDefault.tui,
+            child: SizeClassProvider(child: child),
+          ),
         ),
       ),
     );
@@ -322,9 +328,9 @@ void main() {
         await settle();
 
         // 40x12 under a one-row header, less two per axis for the frame the
-        // pane draws.
+        // pane draws and the one-row shell header a short screen gets.
         expect(shell.openedAt.single.cols, 38);
-        expect(shell.openedAt.single.rows, 9);
+        expect(shell.openedAt.single.rows, 8);
       }, size: const Size(40, 12));
     });
 
@@ -377,6 +383,38 @@ void main() {
 
         final terminal = shell.opened.single.state.terminal!;
         verify(() => terminal.writeBytes(const [0x61])).called(1);
+      }, size: const Size(40, 12));
+    });
+
+    test('the shell pane is headed by its roster row', () async {
+      await testNocterm('header', (tester) async {
+        final shell = _Shell();
+        await tester.pumpComponent(_mounted(shell));
+
+        shell.cubit.openShell();
+        await settle();
+        await tester.pump();
+
+        expect(tester.terminalState, containsText('/home/cow'));
+      }, size: const Size(40, 12));
+    });
+
+    test('Ctrl+] in the shell hands its keys to the workspace', () async {
+      await testNocterm('toggle', (tester) async {
+        final shell = _Shell();
+        await tester.pumpComponent(_mounted(shell));
+
+        shell.cubit.openShell();
+        await settle();
+        await tester.pump();
+
+        await tester.sendRawBytes(const [0x1D]);
+        await tester.pump();
+        await tester.sendRawBytes(const [0x61]); // 'a'
+
+        expect(shell.cubit.state.workspaceFocused, isTrue);
+        final terminal = shell.opened.single.state.terminal!;
+        verifyNever(() => terminal.writeBytes(any()));
       }, size: const Size(40, 12));
     });
 

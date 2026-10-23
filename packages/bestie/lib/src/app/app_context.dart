@@ -610,6 +610,7 @@ class AppContext {
       userland: shellUserland,
       hostEnvironment: hostEnvironment,
       homeDir: platform.homeDir,
+      workingDirectory: workingDirectory,
     );
 
     final shellUseCase = ShellUseCase(

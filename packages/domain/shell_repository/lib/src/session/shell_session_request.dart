@@ -11,6 +11,7 @@ final class ShellSessionRequest {
     required this.cols,
     required this.scrollbackBytes,
     required this.environment,
+    required this.workingDirectory,
     this.executable,
     this.arguments = const [],
     this.launchMode = ShellLaunchMode.login,
@@ -30,6 +31,7 @@ final class ShellSessionRequest {
     scrollbackBytes: scrollbackBytes,
     executable: environment.shellPath,
     environment: environment.forUserShell(),
+    workingDirectory: environment.workingDirectory,
     launchMode: ShellLaunchMode.interactive,
     forwardHostResize: false,
   );
@@ -49,6 +51,7 @@ final class ShellSessionRequest {
     scrollbackBytes: scrollbackBytes,
     executable: environment.shellPath,
     environment: environment.forAgentShell(),
+    workingDirectory: environment.workingDirectory,
     arguments: ['-c', command],
     launchMode: ShellLaunchMode.raw,
     forwardHostResize: false,
@@ -64,6 +67,9 @@ final class ShellSessionRequest {
 
   /// The child's environment.
   final Map<String, String> environment;
+
+  /// The directory the child starts in.
+  final String workingDirectory;
 
   /// How the shell itself is launched — login, interactive, or raw.
   final ShellLaunchMode launchMode;

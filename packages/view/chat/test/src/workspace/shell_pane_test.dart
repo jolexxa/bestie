@@ -21,6 +21,7 @@ class _MockAgentTerminal extends Mock implements AgentTerminal {}
 class _MockOSPlatformRepository extends Mock implements OSPlatformRepository {}
 
 const _request = ShellSessionRequest(
+  workingDirectory: '/home/cow',
   executable: '/opt/bestie/bin/brush',
   environment: {'SHELL': '/opt/bestie/bin/brush'},
   launchMode: ShellLaunchMode.interactive,
@@ -47,6 +48,7 @@ _MockAgentTerminal _liveTerminal({
     () => terminal.screenChanges,
   ).thenAnswer((_) => screenChanges ?? const Stream<void>.empty());
   when(() => terminal.exit).thenAnswer((_) => Completer<ProcessExit>().future);
+  when(() => terminal.pid).thenAnswer((_) async => 4242);
   when(terminal.close).thenAnswer((_) async {});
   when(() => terminal.writeBytes(any())).thenReturn(null);
   when(
@@ -96,27 +98,57 @@ Component _themed(Component child, {OSPlatformRepository? platform}) =>
       value: platform ?? _MockOSPlatformRepository(),
       child: AppTheme(
         data: appThemeDefault,
-        child: TuiTheme(data: appThemeDefault.tui, child: child),
+        child: TuiTheme(
+          data: appThemeDefault.tui,
+          child: SizeClassProvider(child: child),
+        ),
       ),
     );
+
+const _summary = ShellSessionSummary(
+  id: 'shell:1',
+  title: 'zsh',
+  status: ShellSessionStatus.running,
+  kind: ShellSessionKind.interactive,
+  workingDirectory: '/home/cow',
+  pid: 4242,
+);
 
 Component _pane(
   ShellSession session, {
   bool focused = true,
   bool interactive = true,
+  ShellSessionSummary? summary,
+  bool lit = false,
   void Function({required bool hovered})? onHoverChanged,
+  VoidCallback? onToggleInput,
   Key? key,
+  double width = 12,
+  double height = 6,
 }) => SizedBox(
-  width: 12,
-  height: 6,
+  width: width,
+  height: height,
   child: ShellPane(
     key: key,
     surface: session,
+    summary: summary,
     focused: focused,
+    lit: lit,
     interactive: interactive,
     onHoverChanged: onHoverChanged,
+    onToggleInput: onToggleInput,
   ),
 );
+
+/// The cell under the first character of [text].
+Cell _cellOf(NoctermTester tester, String text) {
+  final rows = tester.terminalState.getText().split('\n');
+  for (var row = 0; row < rows.length; row++) {
+    final column = rows[row].indexOf(text);
+    if (column >= 0) return tester.terminalState.getCellAt(column, row)!;
+  }
+  throw StateError('no "$text" on screen');
+}
 
 /// Drags the left button along [row] from column [from] to column [to].
 Future<void> _drag(
@@ -192,6 +224,160 @@ void main() {
         verify(() => terminal.writeBytes(const [0x61])).called(1);
         await session.dispose();
       }, size: const Size(12, 6));
+    });
+
+    test('the frame lights with the keyboard and sinks without it', () async {
+      await testNocterm('frame', (tester) async {
+        final session = _spawnedWith(_liveTerminal());
+        await settle();
+        await tester.pumpComponent(_themed(_pane(session)));
+        expect(
+          tester.terminalState.getCellAt(0, 0)?.style.color,
+          appThemeDefault.borderFocus,
+        );
+
+        await tester.pumpComponent(_themed(_pane(session, focused: false)));
+        expect(
+          tester.terminalState.getCellAt(0, 0)?.style.color,
+          appThemeDefault.surfaceSunken,
+        );
+        await session.dispose();
+      }, size: const Size(12, 6));
+    });
+
+    test('Ctrl+] reaches the owner, never the session', () async {
+      await testNocterm('toggle', (tester) async {
+        final terminal = _liveTerminal();
+        final session = _spawnedWith(terminal);
+        await settle();
+        var toggles = 0;
+        await tester.pumpComponent(
+          _themed(_pane(session, onToggleInput: () => toggles++)),
+        );
+
+        await tester.sendRawBytes(const [0x1D]);
+
+        expect(toggles, 1);
+        verifyNever(() => terminal.writeBytes(any()));
+        await session.dispose();
+      }, size: const Size(12, 6));
+    });
+
+    test('Ctrl+] with no owner listening is still kept from the '
+        'session', () async {
+      await testNocterm('toggle-unowned', (tester) async {
+        final terminal = _liveTerminal();
+        final session = _spawnedWith(terminal);
+        await settle();
+        await tester.pumpComponent(_themed(_pane(session)));
+
+        await tester.sendRawBytes(const [0x1D]);
+
+        verifyNever(() => terminal.writeBytes(any()));
+        await session.dispose();
+      }, size: const Size(12, 6));
+    });
+
+    group('header', () {
+      const size = Size(60, 40);
+
+      test('names the shell, where it runs, its process and the key', () async {
+        await testNocterm('header', (tester) async {
+          final session = _spawnedWith(_liveTerminal());
+          await settle();
+          await tester.pumpComponent(
+            _themed(_pane(session, summary: _summary, width: 60, height: 40)),
+          );
+
+          final rows = tester.terminalState.getText().split('\n');
+          expect(rows[1], contains(' zsh '));
+          expect(rows[1], contains('/home/cow'));
+          expect(rows[2], contains('pid 4242'));
+          expect(rows[2], endsWith('ctrl+] or click to toggle focus  '));
+          expect(_cellOf(tester, 'ctrl+]').style.fontWeight, FontWeight.bold);
+          expect(
+            _cellOf(tester, 'or click').style.fontWeight,
+            isNot(FontWeight.bold),
+          );
+          expect(rows[4], startsWith('┌'));
+          expect(tester.terminalState, containsText('hi'));
+          await session.dispose();
+        }, size: size);
+      });
+
+      test('lights while the workspace has the keys', () async {
+        await testNocterm('header-lit', (tester) async {
+          final session = _spawnedWith(_liveTerminal());
+          await settle();
+          await tester.pumpComponent(
+            _themed(_pane(session, summary: _summary, width: 60, height: 40)),
+          );
+          expect(
+            _cellOf(tester, '/home/cow').style.backgroundColor,
+            appThemeDefault.surfaceCard,
+          );
+
+          await tester.pumpComponent(
+            _themed(
+              _pane(
+                session,
+                summary: _summary,
+                lit: true,
+                width: 60,
+                height: 40,
+              ),
+            ),
+          );
+          expect(
+            _cellOf(tester, '/home/cow').style.backgroundColor,
+            appThemeDefault.surfaceCardFocus,
+          );
+          await session.dispose();
+        }, size: size);
+      });
+
+      test('a short screen keeps the title row only', () async {
+        await testNocterm('header-short', (tester) async {
+          final session = _spawnedWith(_liveTerminal());
+          await settle();
+          await tester.pumpComponent(
+            _themed(_pane(session, summary: _summary, width: 60, height: 12)),
+          );
+
+          final rows = tester.terminalState.getText().split('\n');
+          expect(rows[0], contains('/home/cow'));
+          expect(rows[1], startsWith('┌'));
+          expect(tester.terminalState, isNot(containsText('pid')));
+          await session.dispose();
+        }, size: const Size(60, 12));
+      });
+
+      test('a shell still waiting on its process shows no pid', () async {
+        await testNocterm('header-no-pid', (tester) async {
+          final session = _spawnedWith(_liveTerminal());
+          await settle();
+          await tester.pumpComponent(
+            _themed(
+              _pane(
+                session,
+                summary: const ShellSessionSummary(
+                  id: 'shell:1',
+                  title: 'zsh',
+                  status: ShellSessionStatus.starting,
+                  kind: ShellSessionKind.interactive,
+                  workingDirectory: '/home/cow',
+                ),
+                width: 60,
+                height: 40,
+              ),
+            ),
+          );
+
+          expect(tester.terminalState, isNot(containsText('pid')));
+          expect(tester.terminalState, containsText('ctrl+]'));
+          await session.dispose();
+        }, size: size);
+      });
     });
 
     test('interactive: forwards a bare Esc to the session', () async {

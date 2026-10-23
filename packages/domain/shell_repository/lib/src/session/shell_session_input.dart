@@ -32,3 +32,12 @@ final class ShellExited extends ShellSessionInput {
   /// How the child terminated.
   final ProcessExit exit;
 }
+
+/// The platform reported the child's process id.
+@model
+final class ProcessIdentified extends ShellSessionInput {
+  const ProcessIdentified(this.pid);
+
+  /// The child's process id.
+  final int pid;
+}

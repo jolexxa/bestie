@@ -186,6 +186,7 @@ _MockAgentTerminal _liveTerminal({
   when(
     () => terminal.exit,
   ).thenAnswer((_) => (exiting ?? Completer<ProcessExit>()).future);
+  when(() => terminal.pid).thenAnswer((_) async => 4242);
   when(terminal.close).thenAnswer((_) async {});
   when(() => terminal.screen).thenReturn(screen ?? _FakeScreen(title: title));
   return terminal;
@@ -194,6 +195,7 @@ _MockAgentTerminal _liveTerminal({
 Future<void> settle() => Future<void>.delayed(Duration.zero);
 
 const _environment = ShellEnvironment(
+  workingDirectory: '/home/cow',
   userland: ShellUserland(
     binDir: '/opt/bestie/bin',
     shellPath: '/opt/bestie/bin/brush',
@@ -382,6 +384,7 @@ void main() {
 
       repository.open(
         const ShellSessionRequest(
+          workingDirectory: '/home/cow',
           executable: 'brush',
           environment: <String, String>{},
           rows: 24,
@@ -417,6 +420,7 @@ void main() {
 
       repository.open(
         const ShellSessionRequest(
+          workingDirectory: '/home/cow',
           environment: <String, String>{},
           rows: 24,
           cols: 80,

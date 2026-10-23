@@ -1,3 +1,4 @@
+import 'package:bestie_chat_view/src/workspace/shell_header.dart';
 import 'package:bestie_chat_view/src/workspace/shell_pane.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_cubit.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_state.dart';
@@ -89,8 +90,15 @@ class _ShellWorkspaceViewState extends State<_ShellWorkspaceView> {
   /// Less the frame the pane draws around the grid.
   static const int _frame = 2;
 
-  void _reportPaneSize(ShellWorkspaceState state, BoxConstraints constraints) {
-    final rows = constraints.maxHeight.toInt() - _frame;
+  /// The grid a shell gets: the content area less the pane's frame and the
+  /// header above it.
+  void _reportPaneSize(
+    ShellWorkspaceState state,
+    BoxConstraints constraints, {
+    required bool short,
+  }) {
+    final rows =
+        constraints.maxHeight.toInt() - _frame - ShellHeader.rows(short: short);
     final cols = constraints.maxWidth.toInt() - _frame;
     if (rows == state.paneRows && cols == state.paneCols) return;
     _cubit.paneSized(rows: rows, cols: cols);
@@ -102,8 +110,11 @@ class _ShellWorkspaceViewState extends State<_ShellWorkspaceView> {
       return ShellPane(
         key: ValueKey(session.id),
         surface: session,
+        summary: state.activeShell,
         focused: state.terminalFocused && component.active,
+        lit: state.workspaceFocused,
         onHoverChanged: component.onTerminalHoverChanged,
+        onToggleInput: _cubit.toggleTerminalInput,
       );
     }
     return _pinnedContent(state.activeId);
@@ -122,6 +133,7 @@ class _ShellWorkspaceViewState extends State<_ShellWorkspaceView> {
   @override
   Component build(BuildContext context) {
     final theme = AppTheme.of(context);
+    final short = SizeClass.of(context).height == HeightClass.short;
     return BlocBuilder<ShellWorkspaceCubit, ShellWorkspaceState>(
       bloc: _cubit,
       builder: (context, state) => PaneDim(
@@ -129,7 +141,7 @@ class _ShellWorkspaceViewState extends State<_ShellWorkspaceView> {
         color: theme.workspaceDim,
         child: LayoutBuilder(
           builder: (context, constraints) {
-            _reportPaneSize(state, constraints);
+            _reportPaneSize(state, constraints, short: short);
             return _buildContent(state);
           },
         ),

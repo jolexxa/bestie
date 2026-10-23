@@ -9,6 +9,7 @@ class ShellEnvironment {
     required this.userland,
     required this.hostEnvironment,
     required this.homeDir,
+    required this.workingDirectory,
   });
 
   /// The userland the shell runs out of.
@@ -19,6 +20,10 @@ class ShellEnvironment {
 
   /// Where `~` points when the host names no `HOME`.
   final String homeDir;
+
+  /// Where every shell starts: the directory bestie was launched in, which
+  /// a child inherits.
+  final String workingDirectory;
 
   /// The shell every session runs.
   String get shellPath => userland.shellPath;

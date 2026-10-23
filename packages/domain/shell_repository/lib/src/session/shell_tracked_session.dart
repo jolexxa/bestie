@@ -25,6 +25,8 @@ class ShellTrackedSession {
     title: session.title,
     status: _status,
     kind: session.kind,
+    workingDirectory: session.workingDirectory,
+    pid: session.pid,
   );
 
   ShellSessionStatus get _status => switch (session.state) {

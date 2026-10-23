@@ -542,6 +542,10 @@ List<int> decodeKittySequence(List<int> bytes) {
       // Ctrl + uppercase letter → control byte
       return [codepoint - 0x40];
     }
+    if (ctrl && codepoint >= 0x5B && codepoint <= 0x5F) {
+      // Ctrl + [ \ ] ^ _ → 0x1B..0x1F, as a legacy terminal sends them
+      return [codepoint - 0x40];
+    }
     // Alt + key → ESC prefix (standard terminal Alt encoding)
     if (alt) return [0x1B, codepoint];
     // Non-modified: emit the codepoint as UTF-8
@@ -556,6 +560,13 @@ List<int> decodeKittySequence(List<int> bytes) {
   }
 
   return bytes;
+}
+
+/// Whether [bytes] is one Ctrl+] press: the legacy control byte `0x1D`, or
+/// the kitty encoding `ESC [ 93 ; 5 u` with any event type.
+bool isCtrlRightBracket(List<int> bytes) {
+  final decoded = decodeKittySequence(bytes);
+  return decoded.length == 1 && decoded[0] == 0x1D;
 }
 
 /// Whether [byte] is a CSI final that xterm-256color terminfo

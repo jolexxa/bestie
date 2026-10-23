@@ -69,6 +69,7 @@ Component _pane(
   ts.Screen screen, {
   bool focused = true,
   void Function(List<int> bytes)? onBytes,
+  VoidCallback? onToggleInput,
   double width = 12,
   double height = 6,
 }) => SizedBox(
@@ -78,8 +79,15 @@ Component _pane(
     screen: screen,
     focused: focused,
     cubit: _Harness(screen, onWrite: onBytes).cubit,
+    onToggleInput: onToggleInput ?? () {},
   ),
 );
+
+/// Ctrl+] under the kitty keyboard protocol.
+final List<int> _kittyCtrlRightBracket = utf8.encode('\x1B[93;5u');
+
+/// Ctrl+] as a legacy terminal sends it.
+const List<int> _legacyCtrlRightBracket = [0x1D];
 
 void main() {
   setUpAll(() {
@@ -287,6 +295,27 @@ void main() {
       }, size: const Size(12, 6));
     });
 
+    test(
+      'a key for a mouse-tracking child leaves any scrollback view',
+      () async {
+        await testNocterm('key-mouse-mode', (tester) async {
+          final screen =
+              _screenWith('a\r\nb\r\nc\r\nd\r\ne\r\nf', scrollbackBytes: 4096)
+                ..modes.mouseMode = ts.MouseMode.vt200
+                ..setViewOffset(1);
+          final sent = <int>[];
+          await tester.pumpComponent(
+            _themed(_pane(screen, onBytes: sent.addAll)),
+          );
+
+          await tester.sendRawBytes(const [0x61]); // 'a'
+
+          expect(sent, [0x61]);
+          expect(screen.viewOffset, 0);
+        }, size: const Size(12, 6));
+      },
+    );
+
     test('declines a mouse click outside the grid even when focused', () async {
       await testNocterm('mouse-outside', (tester) async {
         final screen = _screenWith('hi')..modes.mouseMode = ts.MouseMode.vt200;
@@ -317,6 +346,60 @@ void main() {
           _themed(const SizedBox(width: 12, height: 6)),
         );
       }, size: const Size(12, 6));
+    });
+
+    group('Ctrl+]', () {
+      test('focused: reports the toggle and keeps it from the child', () async {
+        await testNocterm('toggle', (tester) async {
+          final screen = _screenWith('hi');
+          final sent = <int>[];
+          var toggles = 0;
+          await tester.pumpComponent(
+            _themed(
+              _pane(
+                screen,
+                onBytes: sent.addAll,
+                onToggleInput: () => toggles++,
+              ),
+            ),
+          );
+
+          await tester.sendRawBytes(_legacyCtrlRightBracket);
+          expect(toggles, 1);
+          await tester.sendRawBytes(_kittyCtrlRightBracket);
+          expect(toggles, 2);
+
+          expect(sent.isEmpty, isTrue);
+        }, size: const Size(12, 6));
+      });
+
+      test('unfocused: leaves the key to whoever has the keyboard', () async {
+        await testNocterm('toggle-unfocused', (tester) async {
+          final screen = _screenWith('hi');
+          final passed = <int>[];
+          var toggles = 0;
+          await tester.pumpComponent(
+            _themed(
+              InputListener(
+                onInput: (bytes) {
+                  passed.addAll(bytes);
+                  return true;
+                },
+                child: _pane(
+                  screen,
+                  focused: false,
+                  onToggleInput: () => toggles++,
+                ),
+              ),
+            ),
+          );
+
+          await tester.sendRawBytes(_legacyCtrlRightBracket);
+
+          expect(toggles, 0);
+          expect(passed, _legacyCtrlRightBracket);
+        }, size: const Size(12, 6));
+      });
     });
   });
 }

@@ -118,4 +118,7 @@ class ShellWorkspaceCubit extends LogicBloc<ShellWorkspaceState> {
 
   /// Hands the keys back to the chat.
   void focusChat() => input(const FocusChat());
+
+  /// Toggles the shown shell's keyboard.
+  void toggleTerminalInput() => input(const ToggleTerminalInput());
 }

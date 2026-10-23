@@ -20,6 +20,9 @@ sealed class ShellSessionState extends StateLogic<ShellSessionState> {
   /// The live terminal, once the spawn has succeeded.
   AgentTerminal? get terminal => data.terminal;
 
+  /// The child's process id, once the platform has reported it.
+  int? get pid => data.pid;
+
   /// The child's exit status, once it has exited. Not `exit` — that name is
   /// taken by [StateLogic]'s own lifecycle hook.
   ProcessExit? get exitStatus => data.exit;
@@ -110,8 +113,15 @@ final class ShellSessionRunning extends ShellSessionState {
       output(const ShellSessionChanged());
       final terminal = data.terminal;
       if (terminal != null) {
+        async(terminal.pid).input(ProcessIdentified.new);
         async(terminal.exit).input(ShellExited.new);
       }
+    });
+
+    on<ProcessIdentified>((input) {
+      data.pid = input.pid;
+      output(const ShellSessionChanged());
+      return toSelf();
     });
 
     on<ShellExited>((input) {
@@ -134,6 +144,7 @@ final class ShellSessionExited extends ShellSessionState {
       final terminal = data.terminal;
       data
         ..terminal = null
+        ..pid = null
         ..exit = null
         ..failure = null;
       if (terminal != null) {

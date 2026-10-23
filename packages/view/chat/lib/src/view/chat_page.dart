@@ -436,6 +436,9 @@ class _ChatPageState extends State<ChatPage> {
       ? _workspaceCubit.enterWorkspace()
       : _workspaceCubit.cycleView(delta);
 
+  /// Ctrl+] as a terminal without the kitty protocol sends it.
+  static const LogicalKey _groupSeparator = LogicalKey(0x1D, 'groupSeparator');
+
   List<KeyAction> _buildActions(
     ChatState state,
     ShellWorkspaceState workspace, {
@@ -502,6 +505,21 @@ class _ChatPageState extends State<ChatPage> {
         index: 3,
         onActivate: _chatCubit.toggleDebugView,
       ),
+      if (workspace.activeShell != null) ...[
+        KeyAction(
+          label: 'Shell keys',
+          key: LogicalKey.bracketRight,
+          ctrl: true,
+          visible: false,
+          onActivate: _workspaceCubit.toggleTerminalInput,
+        ),
+        KeyAction(
+          label: 'Shell keys',
+          key: _groupSeparator,
+          visible: false,
+          onActivate: _workspaceCubit.toggleTerminalInput,
+        ),
+      ],
     ];
   }
 

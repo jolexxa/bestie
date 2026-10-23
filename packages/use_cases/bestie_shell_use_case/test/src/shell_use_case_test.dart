@@ -147,6 +147,7 @@ extension on Command {
 
 void main() {
   const environment = ShellEnvironment(
+    workingDirectory: '/home/cow',
     userland: ShellUserland(
       binDir: '/opt/bestie/bin',
       shellPath: '/opt/bestie/bin/brush',
@@ -219,6 +220,7 @@ void main() {
   setUpAll(() {
     registerFallbackValue(
       const ShellSessionRequest(
+        workingDirectory: '/home/cow',
         rows: 1,
         cols: 1,
         scrollbackBytes: 0 * 4096,
@@ -311,6 +313,7 @@ void main() {
       () => terminal.screenChanges,
     ).thenAnswer((_) => const Stream<void>.empty());
     when(() => terminal.exit).thenAnswer((_) => exiting.future);
+    when(() => terminal.pid).thenAnswer((_) async => 4242);
     when(terminal.close).thenAnswer((_) async {});
     when(() => terminal.screen).thenReturn(_FakeScreen());
 
@@ -439,12 +442,14 @@ void main() {
 
   group('roster', () {
     const user = ShellSessionSummary(
+      workingDirectory: '/home/cow',
       id: 'shell:0',
       title: 'brush',
       status: ShellSessionStatus.running,
       kind: ShellSessionKind.interactive,
     );
     const agent = ShellSessionSummary(
+      workingDirectory: '/home/cow',
       id: 'shell:1',
       title: 'ls',
       status: ShellSessionStatus.running,
@@ -481,6 +486,7 @@ void main() {
 
   group('close terminal command', () {
     const user = ShellSessionSummary(
+      workingDirectory: '/home/cow',
       id: 'shell:0',
       title: 'brush',
       status: ShellSessionStatus.running,
@@ -1726,6 +1732,7 @@ final _agentRequest = ShellSessionRequest.agentShell(
   cols: 120,
   scrollbackBytes: 4096,
   environment: const ShellEnvironment(
+    workingDirectory: '/home/cow',
     userland: ShellUserland(
       binDir: '/opt/bestie/bin',
       shellPath: '/opt/bestie/bin/brush',

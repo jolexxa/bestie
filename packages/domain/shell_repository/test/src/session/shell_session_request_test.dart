@@ -5,6 +5,7 @@ import 'package:test/test.dart';
 
 void main() {
   const environment = ShellEnvironment(
+    workingDirectory: '/home/cow',
     userland: ShellUserland(
       binDir: '/opt/bestie/bin',
       shellPath: '/opt/bestie/bin/brush',
@@ -55,6 +56,10 @@ void main() {
       expect(request.cols, 120);
     });
 
+    test('starts where bestie did', () {
+      expect(userShell().workingDirectory, environment.workingDirectory);
+    });
+
     test('runs no command of its own, because the user types them', () {
       expect(userShell().arguments, isEmpty);
     });
@@ -82,6 +87,10 @@ void main() {
   group('agentShell', () {
     test('runs the command through the shell', () {
       expect(agentShell().arguments, ['-c', 'ls -la']);
+    });
+
+    test('starts where bestie did', () {
+      expect(agentShell().workingDirectory, environment.workingDirectory);
     });
 
     test('runs the same shell the user gets', () {

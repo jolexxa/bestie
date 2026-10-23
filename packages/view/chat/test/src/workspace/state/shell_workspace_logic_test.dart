@@ -19,6 +19,7 @@ class _MockAppUseCase extends Mock implements AppUseCase {}
 class _MockTerminalHost extends Mock implements TerminalHost {}
 
 const _request = ShellSessionRequest(
+  workingDirectory: '/home/cow',
   executable: '/opt/bestie/bin/brush',
   environment: {'SHELL': '/opt/bestie/bin/brush'},
   rows: 24,
@@ -46,6 +47,7 @@ TerminalHost _inertHost() {
 
 ShellSessionSummary _summary(String id, {String title = 'zsh'}) =>
     ShellSessionSummary(
+      workingDirectory: '/home/cow',
       id: id,
       title: title,
       status: ShellSessionStatus.running,

@@ -34,6 +34,7 @@ export 'src/host_input.dart'
         MouseEvent,
         MouseGestureRouter,
         decodeKittySequence,
+        isCtrlRightBracket,
         parseHostInput,
         stripMouseSequences;
 export 'src/terminal_host.dart' show ProcessHostTerminalHost, TerminalHost;
