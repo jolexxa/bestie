@@ -278,6 +278,37 @@ void main() {
       expect(state.cursor, 1);
       expect(state.following, isTrue);
     });
+
+    test('the last row of a running turn follows that turn', () {
+      logic
+        ..input(TimelineReshaped(_withLive()))
+        ..input(const ShowSelection(3));
+
+      final state = logic.value as TurnViewState;
+      expect(state.turn.responseId, 2);
+      expect(state.face, TurnFace.prompt);
+      expect(state.following, isTrue);
+      expect(state.isOpenedBy(3), isTrue);
+
+      logic.input(const PlaceCursor(0));
+      expect(state.isOpenedBy(3), isFalse);
+    });
+
+    test('an earlier step of a running turn is read on its own', () {
+      logic
+        ..input(
+          TimelineReshaped(
+            _timeline([
+              _prompt('p1', turn: 1),
+              _tool('s1', turn: 1),
+              _tool('s2', turn: 1, running: true),
+            ]),
+          ),
+        )
+        ..input(const ShowSelection(1));
+
+      expect((logic.value as ItemFromTimelineState).item.id, 's1');
+    });
   });
 
   group('TurnViewState cursor', () {
@@ -416,8 +447,18 @@ void main() {
       expect(state.offersLiveJump, isFalse);
     });
 
-    test('is not offered from a step of its own', () {
-      logic.input(const ShowSelection(3));
+    test('is offered from a step of its own', () {
+      logic
+        ..input(
+          TimelineReshaped(
+            _timeline([
+              _prompt('p2', turn: 2),
+              _tool('s1', turn: 2),
+              _tool('s2', turn: 2, running: true),
+            ]),
+          ),
+        )
+        ..input(const ShowSelection(1));
 
       expect(logic.value, isA<ItemFromTimelineState>());
       expect(logic.value.offersLiveJump, isTrue);

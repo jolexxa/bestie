@@ -92,7 +92,8 @@ sealed class InspectorState extends StateLogic<InspectorState> {
       this is T ? toSelf() : to<T>();
 
   /// Row [itemIndex] as a subject: a prompt or reply opens its turn from
-  /// that face, anything else is read on its own.
+  /// that face, the last row of a running turn follows that turn, and
+  /// anything else is read on its own.
   Transition _show(int itemIndex) {
     if (itemIndex < 0 || itemIndex >= timeline.length) return toSelf();
     final turn = timeline.turnOf(itemIndex);
@@ -101,6 +102,9 @@ sealed class InspectorState extends StateLogic<InspectorState> {
         TurnFace.prompt,
       ConversationTurn(:final replyIndex) when replyIndex == itemIndex =>
         TurnFace.response,
+      ConversationTurn(:final running, :final lastIndex)
+          when running && lastIndex == itemIndex =>
+        TurnFace.prompt,
       _ => null,
     };
     if (turn != null && face != null) {
@@ -203,7 +207,9 @@ final class TurnViewState extends InspectorState with ThreadState {
       timeline.items[_faceMessage ?? cards.last.itemIndex];
 
   @override
-  bool isOpenedBy(int itemIndex) => _faceMessage == itemIndex;
+  bool isOpenedBy(int itemIndex) =>
+      _faceMessage == itemIndex ||
+      (following && itemIndex == turn.lastIndex);
 
   @override
   bool showsTurn(ConversationTurn turn) =>
