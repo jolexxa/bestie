@@ -1565,6 +1565,26 @@ void main() {
         expect(selectionLogic.value.position.itemIndex, 0);
       });
 
+      test('a click on the row a drilled step came from repeats it', () {
+        final thread = [
+          _msg('m1', turn: 1),
+          _assistant([_para('a')], running: false, id: 'a1', turn: 1),
+          _assistant([_para('b')], running: false, id: 'a2', turn: 1),
+        ];
+        when(
+          () => useCase.conversationStateOf(any()),
+        ).thenReturn(_idleState(timelineItems: thread));
+        inspectorLogic.input(TimelineReshaped(ConversationTimeline.of(thread)));
+        state
+          ..handleInput(const SelectTimelineItem(0))
+          ..handleInput(const PlaceInspectorCursor(1))
+          ..handleInput(const ActivateInspectorCard())
+          ..handleInput(const SelectTimelineItem(0));
+
+        expect(ctx.outputs.whereType<SelectionRepeated>(), hasLength(1));
+        expect(inspectorLogic.value, isA<DrilledItemState>());
+      });
+
       test(
         'a click on the reply while the prompt shows opens the response',
         () {

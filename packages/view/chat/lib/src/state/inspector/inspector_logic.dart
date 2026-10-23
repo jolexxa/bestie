@@ -177,6 +177,12 @@ base mixin ThreadState on InspectorState {
 
   /// Whether the cursor rides the end of a turn still going.
   bool get following => turn.running && cursor == cards.length - 1;
+
+  /// The row of the face's message, while the turn has one.
+  int? get faceMessage => switch (face) {
+    TurnFace.prompt => turn.promptIndex,
+    TurnFace.response => turn.replyIndex,
+  };
 }
 
 // ── States ──────────────────────────────────────────────────
@@ -195,20 +201,14 @@ final class TurnViewState extends InspectorState with ThreadState {
     on<Activate>(_onActivate);
   }
 
-  /// The row of the face's message, while the turn has one.
-  int? get _faceMessage => switch (face) {
-    TurnFace.prompt => turn.promptIndex,
-    TurnFace.response => turn.replyIndex,
-  };
-
   /// The face's message, or the last card's row while it has none.
   @override
   TimelineItem get subjectItem =>
-      timeline.items[_faceMessage ?? cards.last.itemIndex];
+      timeline.items[faceMessage ?? cards.last.itemIndex];
 
   @override
   bool isOpenedBy(int itemIndex) =>
-      _faceMessage == itemIndex || (following && itemIndex == turn.lastIndex);
+      faceMessage == itemIndex || (following && itemIndex == turn.lastIndex);
 
   @override
   bool showsTurn(ConversationTurn turn) =>
@@ -286,6 +286,11 @@ final class DrilledItemState extends ItemViewState with ThreadState {
 
   @override
   bool get canClimb => true;
+
+  /// The step, or the row that opened the thread it was drilled from.
+  @override
+  bool isOpenedBy(int itemIndex) =>
+      super.isOpenedBy(itemIndex) || itemIndex == faceMessage;
 
   /// Back to the thread, the cursor on this step's card.
   Transition _climb() {

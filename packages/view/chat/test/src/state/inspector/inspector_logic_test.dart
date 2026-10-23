@@ -633,6 +633,13 @@ void main() {
       expect(state.isOpenedBy(2), isTrue);
     });
 
+    test('is what the row that opened its thread opens', () {
+      final state = logic.value as DrilledItemState;
+      expect(state.isOpenedBy(0), isTrue);
+      expect(state.isOpenedBy(1), isFalse);
+      expect(state.isOpenedBy(3), isFalse);
+    });
+
     test('Back climbs to the thread with the cursor on the step', () {
       logic
         ..input(const Back())
