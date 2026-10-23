@@ -850,6 +850,30 @@ void main() {
     }
   });
 
+  test('a message that is only a thought reads as reasoning', () {
+    final details = MessageTimelineItem(
+      id: 'm1',
+      role: Role.assistant,
+      timestamp: _t0,
+      blocks: [
+        TranscriptReasoningBlock(
+          id: TranscriptBlockId.v7(),
+          text: 'hmm',
+          stat: BlockStat(
+            startedAt: _t0,
+            endedAt: _t0.add(const Duration(milliseconds: 1200)),
+          ),
+        ),
+      ],
+    ).details;
+
+    expect(details.title, 'Reasoning');
+    expect(details.accent, DetailAccent.muted);
+    expect(_sections<TextSection>(details).map((section) => section.text), [
+      'hmm',
+    ]);
+  });
+
   test('a message renders its thought, then its body', () {
     final details = MessageTimelineItem(
       id: 'm1',

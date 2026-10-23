@@ -208,8 +208,7 @@ final class TurnViewState extends InspectorState with ThreadState {
 
   @override
   bool isOpenedBy(int itemIndex) =>
-      _faceMessage == itemIndex ||
-      (following && itemIndex == turn.lastIndex);
+      _faceMessage == itemIndex || (following && itemIndex == turn.lastIndex);
 
   @override
   bool showsTurn(ConversationTurn turn) =>

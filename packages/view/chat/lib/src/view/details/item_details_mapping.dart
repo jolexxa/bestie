@@ -50,6 +50,9 @@ extension TimelineItemDetails on TimelineItem {
   ItemDetails get _record {
     final badge = ActivityBadge.fromTimelineItem(this);
     return switch (this) {
+      final MessageTimelineItem item &&
+          MessageTimelineItem(text: '', reasoning: final reasoning?) =>
+        _thought(item, reasoning),
       final MessageTimelineItem item => _message(item),
       final ReasoningStubTimelineItem item => _reasoning(item, badge),
       final ToolCallDraftTimelineItem item => _toolCallDraft(item, badge),
@@ -149,6 +152,19 @@ ItemDetails _message(MessageTimelineItem item) => ItemDetails(
     if (item.text.isNotEmpty) TextSection(item.text, streaming: item.running),
   ],
 );
+
+/// A message that is only a thought reads as the reasoning it is.
+ItemDetails _thought(MessageTimelineItem item, Reasoning reasoning) =>
+    ItemDetails(
+      title: 'Reasoning',
+      accent: DetailAccent.muted,
+      measurements: _costed(
+        item.timestamp,
+        reasoning.stat,
+        running: item.running,
+      ),
+      content: [TextSection(reasoning.text, streaming: item.running)],
+    );
 
 /// A message's reasoning heading: how long the model thought.
 String _reasoningLabel(Reasoning reasoning) =>
