@@ -38,6 +38,6 @@ export 'src/running_jobs.dart';
 export 'src/subagent_summary.dart';
 export 'src/timeline_fold.dart';
 export 'src/timeline_item.dart';
+export 'src/timeline_role.dart';
 export 'src/turn_activity.dart';
 export 'src/turn_failure.dart';
-export 'src/voice.dart';

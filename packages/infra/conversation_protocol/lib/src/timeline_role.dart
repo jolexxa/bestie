@@ -4,21 +4,21 @@ import 'package:intentions/intentions.dart';
 
 /// Who a timeline row speaks for.
 @model
-enum Voice { user, agent, system }
+enum TimelineRole { user, agent, system }
 
 /// Who a row speaks for, and whether it is still going.
-extension TimelineItemVoice on TimelineItem {
-  /// The voice of this row, or null for a marker, which speaks for no one.
-  Voice? get voice => switch (this) {
+extension TimelineItemRole on TimelineItem {
+  /// The role of this row, or null for a marker, which speaks for no one.
+  TimelineRole? get timelineRole => switch (this) {
     MessageTimelineItem(:final role) => switch (role) {
-      Role.user => Voice.user,
-      Role.assistant => Voice.agent,
-      Role.system || Role.tool => Voice.system,
+      Role.user => TimelineRole.user,
+      Role.assistant => TimelineRole.agent,
+      Role.system || Role.tool => TimelineRole.system,
     },
     ActivityStubTimelineItem() ||
     ToolCallDraftTimelineItem() ||
-    JobReportTimelineItem() => Voice.agent,
-    NoticeTimelineItem() => Voice.system,
+    JobReportTimelineItem() => TimelineRole.agent,
+    NoticeTimelineItem() => TimelineRole.system,
     ModelCardTimelineItem() || CompactionMarkerTimelineItem() => null,
   };
 

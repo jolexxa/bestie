@@ -84,7 +84,7 @@ void main() {
 
       expect(timeline.isEmpty, isTrue);
       expect(timeline.turns, isEmpty);
-      expect(timeline.runs, isEmpty);
+      expect(timeline.spans, isEmpty);
       expect(timeline.live, isNull);
       expect(ConversationTimeline.empty.length, 0);
     });
@@ -278,8 +278,8 @@ void main() {
     });
   });
 
-  group('runs', () {
-    test('consecutive rows in one voice share a run', () {
+  group('spans', () {
+    test('consecutive rows in one role share a span', () {
       final timeline = ConversationTimeline.of([
         _message('prompt', Role.user, turn: 1),
         _reasoning('think', turn: 1),
@@ -287,31 +287,31 @@ void main() {
         _message('reply', Role.assistant, turn: 1),
       ]);
 
-      expect(timeline.runs.map((run) => run.voice), [
-        Voice.user,
-        Voice.agent,
+      expect(timeline.spans.map((span) => span.role), [
+        TimelineRole.user,
+        TimelineRole.agent,
       ]);
-      expect(timeline.runs.last.firstIndex, 1);
-      expect(timeline.runs.last.lastIndex, 3);
-      expect(timeline.sharesRun(1, 3), isTrue);
-      expect(timeline.sharesRun(0, 1), isFalse);
-      expect(timeline.runOf(2), same(timeline.runs.last));
+      expect(timeline.spans.last.firstIndex, 1);
+      expect(timeline.spans.last.lastIndex, 3);
+      expect(timeline.sharesSpan(1, 3), isTrue);
+      expect(timeline.sharesSpan(0, 1), isFalse);
+      expect(timeline.spanOf(2), same(timeline.spans.last));
     });
 
-    test('a marker breaks the run and belongs to none', () {
+    test('a marker breaks the span and belongs to none', () {
       final timeline = ConversationTimeline.of([
         _tool('before', turn: 1),
         _compaction('fold'),
         _tool('after', turn: 1),
       ]);
 
-      expect(timeline.runs, hasLength(2));
-      expect(timeline.runOf(1), isNull);
-      expect(timeline.sharesRun(0, 2), isFalse);
-      expect(timeline.sharesRun(1, 1), isFalse);
+      expect(timeline.spans, hasLength(2));
+      expect(timeline.spanOf(1), isNull);
+      expect(timeline.sharesSpan(0, 2), isFalse);
+      expect(timeline.sharesSpan(1, 1), isFalse);
     });
 
-    test('a joined follow-up splits the agent run', () {
+    test('a joined follow-up splits the agent span', () {
       final timeline = ConversationTimeline.of([
         _message('prompt', Role.user, turn: 1),
         _message('reply', Role.assistant, turn: 1),
@@ -319,11 +319,11 @@ void main() {
         _message('again', Role.assistant, turn: 1),
       ]);
 
-      expect(timeline.runs.map((run) => run.voice), [
-        Voice.user,
-        Voice.agent,
-        Voice.user,
-        Voice.agent,
+      expect(timeline.spans.map((span) => span.role), [
+        TimelineRole.user,
+        TimelineRole.agent,
+        TimelineRole.user,
+        TimelineRole.agent,
       ]);
       expect(timeline.turns, hasLength(1));
     });
@@ -334,17 +334,17 @@ void main() {
         _tool('grep', turn: 1, running: true),
       ]);
 
-      expect(timeline.runs.first.running, isFalse);
-      expect(timeline.runs.last.running, isTrue);
+      expect(timeline.spans.first.running, isFalse);
+      expect(timeline.spans.last.running, isTrue);
     });
 
-    test('a row shares no run with one off the end', () {
+    test('a row shares no span with one off the end', () {
       final timeline = ConversationTimeline.of([
         _message('prompt', Role.user, turn: 1),
       ]);
 
-      expect(timeline.sharesRun(0, -1), isFalse);
-      expect(timeline.sharesRun(0, 1), isFalse);
+      expect(timeline.sharesSpan(0, -1), isFalse);
+      expect(timeline.sharesSpan(0, 1), isFalse);
     });
   });
 }

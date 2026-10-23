@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:bestie_chat_view/src/view/components/timeline_voices.dart';
+import 'package:bestie_chat_view/src/view/components/timeline_roles.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
@@ -11,7 +11,7 @@ sealed class FloatingLabel {
   const FloatingLabel();
 
   /// What floats over a viewport whose top row shows [first], with every
-  /// other item placed by [placementOf]. The label shows while its run fills
+  /// other item placed by [placementOf]. The label shows while its span fills
   /// the top row but its own label row has scrolled past.
   ///
   /// A [hanging] label floats in the margin, clear of the content. Otherwise
@@ -27,29 +27,29 @@ sealed class FloatingLabel {
   }) {
     if (first == null) return const FloatingLabelHidden();
     final ItemInView(:index, :top) = first;
-    final run = timeline.runOf(index);
-    if (run == null) return const FloatingLabelHidden();
+    final span = timeline.spanOf(index);
+    if (span == null) return const FloatingLabelHidden();
     final labelPast =
-        run.firstIndex < index || top + (timeline.gapAbove(index) ? 1 : 0) < 0;
+        span.firstIndex < index || top + (timeline.gapAbove(index) ? 1 : 0) < 0;
     if (!labelPast) return const FloatingLabelHidden();
-    final runSelected = timeline.sharesRun(index, selectedIndex);
+    final spanSelected = timeline.sharesSpan(index, selectedIndex);
     if (hanging) {
       return FloatingLabelInMargin(
-        voice: run.voice,
-        runFirst: run.firstIndex,
-        running: run.running,
-        runSelected: runSelected,
+        role: span.role,
+        spanFirst: span.firstIndex,
+        running: span.running,
+        spanSelected: spanSelected,
       );
     }
-    final turnEnd = placementOf(run.lastIndex)?.bottom;
+    final turnEnd = placementOf(span.lastIndex)?.bottom;
     final rows = turnEnd == null ? fullRows : math.min(fullRows, turnEnd - 1);
     if (rows < 1) return const FloatingLabelHidden();
     return FloatingLabelOverContent(
       rows: rows,
-      voice: run.voice,
-      runFirst: run.firstIndex,
-      running: run.running,
-      runSelected: runSelected,
+      role: span.role,
+      spanFirst: span.firstIndex,
+      running: span.running,
+      spanSelected: spanSelected,
     );
   }
 
@@ -64,34 +64,34 @@ final class FloatingLabelHidden extends FloatingLabel {
   const FloatingLabelHidden();
 }
 
-/// [voice]'s label floats for the run opening at [runFirst].
+/// [role]'s label floats for the span opening at [spanFirst].
 @model
 sealed class FloatingLabelShown extends FloatingLabel {
   const FloatingLabelShown({
-    required this.voice,
-    required this.runFirst,
+    required this.role,
+    required this.spanFirst,
     required this.running,
-    required this.runSelected,
+    required this.spanSelected,
   });
 
-  final Voice voice;
-  final int runFirst;
+  final TimelineRole role;
+  final int spanFirst;
 
-  /// Whether anything in the run is still going.
+  /// Whether anything in the span is still going.
   final bool running;
 
-  /// Whether the selection rests in the run.
-  final bool runSelected;
+  /// Whether the selection rests in the span.
+  final bool spanSelected;
 }
 
 /// The label hangs in the margin and covers none of the content.
 @model
 final class FloatingLabelInMargin extends FloatingLabelShown {
   const FloatingLabelInMargin({
-    required super.voice,
-    required super.runFirst,
+    required super.role,
+    required super.spanFirst,
     required super.running,
-    required super.runSelected,
+    required super.spanSelected,
   });
 }
 
@@ -100,10 +100,10 @@ final class FloatingLabelInMargin extends FloatingLabelShown {
 final class FloatingLabelOverContent extends FloatingLabelShown {
   const FloatingLabelOverContent({
     required this.rows,
-    required super.voice,
-    required super.runFirst,
+    required super.role,
+    required super.spanFirst,
     required super.running,
-    required super.runSelected,
+    required super.spanSelected,
   });
 
   /// The label alone, or the label over a blank row.

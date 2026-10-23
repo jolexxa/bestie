@@ -1,6 +1,6 @@
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart' show Role;
 import 'package:conversation_protocol/src/timeline_item.dart';
-import 'package:conversation_protocol/src/voice.dart';
+import 'package:conversation_protocol/src/timeline_role.dart';
 import 'package:intentions/intentions.dart';
 
 /// One prompt and everything the agent did in answer to it: the rows that
@@ -38,26 +38,26 @@ final class ConversationTurn {
   final bool running;
 }
 
-/// Consecutive rows in one voice: where the chat labels once, spins once,
+/// Consecutive rows in one role: where the chat labels once, spins once,
 /// and breaks for a marker.
 @model
-final class VoiceRun {
-  const VoiceRun({
-    required this.voice,
+final class RoleSpan {
+  const RoleSpan({
+    required this.role,
     required this.firstIndex,
     required this.lastIndex,
     required this.running,
   });
 
-  final Voice voice;
+  final TimelineRole role;
   final int firstIndex;
   final int lastIndex;
 
-  /// Whether any row of the run is still going.
+  /// Whether any row of the span is still going.
   final bool running;
 }
 
-/// Chat rows with the turns they fall into and the runs they draw as, built
+/// Chat rows with the turns they fall into and the spans they draw as, built
 /// in one pass so nothing above re-derives either.
 @model
 final class ConversationTimeline {
@@ -67,18 +67,18 @@ final class ConversationTimeline {
   const ConversationTimeline._({
     required this.items,
     required this.turns,
-    required this.runs,
+    required this.spans,
     required List<int> turnIndices,
-    required List<int> runIndices,
+    required List<int> spanIndices,
   }) : _turnIndices = turnIndices,
-       _runIndices = runIndices;
+       _spanIndices = spanIndices;
 
   static const empty = ConversationTimeline._(
     items: [],
     turns: [],
-    runs: [],
+    spans: [],
     turnIndices: [],
-    runIndices: [],
+    spanIndices: [],
   );
 
   final List<TimelineItem> items;
@@ -87,10 +87,10 @@ final class ConversationTimeline {
   final List<ConversationTurn> turns;
 
   /// In order; a marker row belongs to none.
-  final List<VoiceRun> runs;
+  final List<RoleSpan> spans;
 
   final List<int> _turnIndices;
-  final List<int> _runIndices;
+  final List<int> _spanIndices;
 
   bool get isEmpty => items.isEmpty;
 
@@ -102,20 +102,20 @@ final class ConversationTimeline {
     return at < 0 ? null : turns[at];
   }
 
-  /// The run the row at [index] belongs to, if any.
-  VoiceRun? runOf(int index) {
-    final at = _runIndices[index];
-    return at < 0 ? null : runs[at];
+  /// The span the row at [index] belongs to, if any.
+  RoleSpan? spanOf(int index) {
+    final at = _spanIndices[index];
+    return at < 0 ? null : spans[at];
   }
 
   /// Whether the row at [index] is the user message that opened its turn.
   bool opensTurn(int index) => turnOf(index)?.promptIndex == index;
 
-  /// Whether [index] and [other] are rows of one run.
-  bool sharesRun(int index, int other) {
-    if (other < 0 || other >= _runIndices.length) return false;
-    final run = _runIndices[index];
-    return run >= 0 && run == _runIndices[other];
+  /// Whether [index] and [other] are rows of one span.
+  bool sharesSpan(int index, int other) {
+    if (other < 0 || other >= _spanIndices.length) return false;
+    final span = _spanIndices[index];
+    return span >= 0 && span == _spanIndices[other];
   }
 
   /// The last turn while it is still going.
@@ -124,27 +124,27 @@ final class ConversationTimeline {
 }
 
 /// Walks the rows once, closing a turn where the `responseId` changes and a
-/// run where the voice does.
+/// span where the role does.
 final class _TimelineBuilder {
   _TimelineBuilder(this.items)
     : turnIndices = List.filled(items.length, -1),
-      runIndices = List.filled(items.length, -1);
+      spanIndices = List.filled(items.length, -1);
 
   final List<TimelineItem> items;
   final List<ConversationTurn> turns = [];
-  final List<VoiceRun> runs = [];
+  final List<RoleSpan> spans = [];
   final List<int> turnIndices;
-  final List<int> runIndices;
+  final List<int> spanIndices;
 
   ConversationTimeline build() {
     _foldTurns();
-    _foldRuns();
+    _foldSpans();
     return ConversationTimeline._(
       items: items,
       turns: turns,
-      runs: runs,
+      spans: spans,
       turnIndices: turnIndices,
-      runIndices: runIndices,
+      spanIndices: spanIndices,
     );
   }
 
@@ -192,25 +192,25 @@ final class _TimelineBuilder {
     turns.add(turn);
   }
 
-  void _foldRuns() {
+  void _foldSpans() {
     var start = 0;
     while (start < items.length) {
-      final voice = items[start].voice;
-      if (voice == null) {
+      final role = items[start].timelineRole;
+      if (role == null) {
         start++;
         continue;
       }
       var end = start;
-      while (end + 1 < items.length && items[end + 1].voice == voice) {
+      while (end + 1 < items.length && items[end + 1].timelineRole == role) {
         end++;
       }
       final running = items.getRange(start, end + 1).any((item) => item.live);
       for (var index = start; index <= end; index++) {
-        runIndices[index] = runs.length;
+        spanIndices[index] = spans.length;
       }
-      runs.add(
-        VoiceRun(
-          voice: voice,
+      spans.add(
+        RoleSpan(
+          role: role,
           firstIndex: start,
           lastIndex: end,
           running: running,

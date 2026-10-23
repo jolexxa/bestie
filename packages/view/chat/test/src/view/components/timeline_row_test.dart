@@ -1,5 +1,5 @@
+import 'package:bestie_chat_view/src/view/components/timeline_roles.dart';
 import 'package:bestie_chat_view/src/view/components/timeline_row.dart';
-import 'package:bestie_chat_view/src/view/components/timeline_voices.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:bestie_ui/testing.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
@@ -10,14 +10,14 @@ import 'package:test/test.dart';
 final ChatColumn _hanging = chatColumn(
   width: 84,
   sidePadding: sidePaddingM,
-  labelWidth: VoiceLabel.width,
+  labelWidth: SpanRoleLabel.width,
 );
 
 /// The XS board's pane: the bar on the side padding, content at 4.
 final ChatColumn _runIn = chatColumn(
   width: 46,
   sidePadding: sidePaddingXs,
-  labelWidth: VoiceLabel.width,
+  labelWidth: SpanRoleLabel.width,
 );
 
 const _size = Size(84, 6);
@@ -41,10 +41,10 @@ Component _themed(Component child) => AppTheme(
 
 Component _row({
   ChatColumn? column,
-  Voice? voice,
+  TimelineRole? role,
   bool running = false,
   RowHighlight highlight = RowHighlight.none,
-  bool runSelected = false,
+  bool spanSelected = false,
   bool rimmed = false,
   Color? frame,
   Component? lead,
@@ -52,10 +52,10 @@ Component _row({
 }) => _themed(
   TimelineRow(
     column: column ?? _hanging,
-    voice: voice,
+    role: role,
     running: running,
     highlight: highlight,
-    runSelected: runSelected,
+    spanSelected: spanSelected,
     rimmed: rimmed,
     frame: frame,
     lead: lead,
@@ -71,7 +71,7 @@ void main() {
   group('TimelineRow hanging', () {
     test('puts the content in the column and labels in the margin', () async {
       await testNocterm('hanging label', size: _size, (tester) async {
-        await tester.pumpComponent(_row(voice: Voice.agent));
+        await tester.pumpComponent(_row(role: TimelineRole.agent));
 
         expect(rows(tester)[0], '    BESTIE    one');
         expect(rows(tester)[1], '              two');
@@ -84,7 +84,7 @@ void main() {
 
     test('right-aligns every label to the same column', () async {
       await testNocterm('hanging you', size: _size, (tester) async {
-        await tester.pumpComponent(_row(voice: Voice.user));
+        await tester.pumpComponent(_row(role: TimelineRole.user));
 
         expect(rows(tester)[0], '       YOU    one');
         expect(cell(tester, 7, 0)?.style.color, appThemeDefault.chatUser);
@@ -93,7 +93,7 @@ void main() {
 
     test('colors a system label in the system role', () async {
       await testNocterm('system label', size: _size, (tester) async {
-        await tester.pumpComponent(_row(voice: Voice.system));
+        await tester.pumpComponent(_row(role: TimelineRole.system));
 
         expect(rows(tester)[0], '    SYSTEM    one');
         expect(cell(tester, 4, 0)?.style.color, appThemeDefault.chatSystem);
@@ -108,7 +108,7 @@ void main() {
               children: [
                 TimelineRow(
                   column: _hanging,
-                  voice: Voice.user,
+                  role: TimelineRole.user,
                   running: false,
                   highlight: RowHighlight.selected,
                   body: _block,
@@ -137,13 +137,13 @@ void main() {
     test('lights the spinner slot while the turn runs', () async {
       await testNocterm('spinner slot', size: _size, (tester) async {
         await tester.pumpComponent(
-          _row(voice: Voice.agent, running: true),
+          _row(role: TimelineRole.agent, running: true),
         );
 
         expect(cell(tester, 1, 0)?.style.color, appThemeDefault.info.text);
         expect(rows(tester)[0], endsWith('BESTIE    one'));
 
-        await tester.pumpComponent(_row(voice: Voice.agent));
+        await tester.pumpComponent(_row(role: TimelineRole.agent));
         expect(cell(tester, 1, 0)?.style.color, isNull);
       });
     });
@@ -152,7 +152,7 @@ void main() {
       await testNocterm('spinner beside chip', size: _size, (tester) async {
         await tester.pumpComponent(
           _row(
-            voice: Voice.agent,
+            role: TimelineRole.agent,
             running: true,
             highlight: RowHighlight.selected,
           ),
@@ -176,7 +176,7 @@ void main() {
       () async {
         await testNocterm('selected block', size: _size, (tester) async {
           await tester.pumpComponent(
-            _row(voice: Voice.agent, highlight: RowHighlight.selected),
+            _row(role: TimelineRole.agent, highlight: RowHighlight.selected),
           );
 
           expect(rows(tester)[0], '    BESTIE  ┃ one');
@@ -220,7 +220,7 @@ void main() {
     test('a selection elsewhere in the turn chips the label alone', () async {
       await testNocterm('turn selected', size: _size, (tester) async {
         await tester.pumpComponent(
-          _row(voice: Voice.agent, runSelected: true),
+          _row(role: TimelineRole.agent, spanSelected: true),
         );
 
         expect(
@@ -253,7 +253,7 @@ void main() {
         await testNocterm('lead and body', size: _size, (tester) async {
           await tester.pumpComponent(
             _row(
-              voice: Voice.agent,
+              role: TimelineRole.agent,
               highlight: RowHighlight.selected,
               lead: const Text('· Thought for 1.2s'),
               body: _block,
@@ -285,7 +285,7 @@ void main() {
       await testNocterm('selected one-row body', size: _size, (tester) async {
         await tester.pumpComponent(
           _row(
-            voice: Voice.user,
+            role: TimelineRole.user,
             highlight: RowHighlight.selected,
             body: const Text('hi there'),
           ),
@@ -321,7 +321,7 @@ void main() {
     test('hover paints the hover fill and the subtle bar', () async {
       await testNocterm('hovered', size: _size, (tester) async {
         await tester.pumpComponent(
-          _row(voice: Voice.user, highlight: RowHighlight.hovered),
+          _row(role: TimelineRole.user, highlight: RowHighlight.hovered),
         );
 
         expect(
@@ -344,7 +344,7 @@ void main() {
 
     test('rimmed without a frame keeps the rows and draws nothing', () async {
       await testNocterm('rimmed', size: _size, (tester) async {
-        await tester.pumpComponent(_row(voice: Voice.user, rimmed: true));
+        await tester.pumpComponent(_row(role: TimelineRole.user, rimmed: true));
 
         expect(rows(tester)[0], '       YOU');
         expect(rows(tester)[1], '              one');
@@ -359,7 +359,7 @@ void main() {
         await testNocterm('framed', size: _size, (tester) async {
           await tester.pumpComponent(
             _row(
-              voice: Voice.user,
+              role: TimelineRole.user,
               highlight: RowHighlight.selected,
               rimmed: true,
               frame: appThemeDefault.danger.text,
@@ -420,7 +420,7 @@ void main() {
     test('a block puts its label on a row of its own', () async {
       await testNocterm('run-in block', size: _size, (tester) async {
         await tester.pumpComponent(
-          _row(column: _runIn, voice: Voice.agent),
+          _row(column: _runIn, role: TimelineRole.agent),
         );
 
         expect(rows(tester)[0], '    BESTIE');
@@ -436,7 +436,7 @@ void main() {
           await tester.pumpComponent(
             _row(
               column: _runIn,
-              voice: Voice.agent,
+              role: TimelineRole.agent,
               lead: const Text('· Thought for 1.2s'),
               body: _block,
             ),
@@ -458,7 +458,7 @@ void main() {
         await tester.pumpComponent(
           _row(
             column: _runIn,
-            voice: Voice.agent,
+            role: TimelineRole.agent,
             running: true,
             highlight: RowHighlight.selected,
             lead: const Text('▸ Thought'),
@@ -491,7 +491,7 @@ void main() {
         await tester.pumpComponent(
           _row(
             column: _runIn,
-            voice: Voice.agent,
+            role: TimelineRole.agent,
             running: true,
             lead: const Text('▸ Thought'),
           ),
@@ -511,7 +511,7 @@ void main() {
           await tester.pumpComponent(
             _row(
               column: _runIn,
-              voice: Voice.user,
+              role: TimelineRole.user,
               highlight: RowHighlight.selected,
             ),
           );
@@ -552,7 +552,7 @@ void main() {
         await tester.pumpComponent(
           _row(
             column: _runIn,
-            voice: Voice.user,
+            role: TimelineRole.user,
             rimmed: true,
             frame: appThemeDefault.danger.text,
           ),

@@ -1,6 +1,6 @@
 import 'package:bestie_chat_view/src/view/components/chat_input_row.dart';
 import 'package:bestie_chat_view/src/view/components/mascot_status_indicator.dart';
-import 'package:bestie_chat_view/src/view/components/timeline_voices.dart';
+import 'package:bestie_chat_view/src/view/components/timeline_roles.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
@@ -46,7 +46,7 @@ class ChatPane extends StatelessComponent {
         final column = chatColumn(
           width: width - scrollbarWidth - ScrollableShell.railInset,
           sidePadding: sidePadding,
-          labelWidth: VoiceLabel.width,
+          labelWidth: SpanRoleLabel.width,
         );
         final inputRows = rows.extentOf(ScreenPart.input) ?? 0;
         final mascot = this.mascot;

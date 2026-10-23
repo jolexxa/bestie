@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:agent_repository/agent_repository.dart' show FollowUpQueueState;
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/view/components/activity_stub_row.dart';
-import 'package:bestie_chat_view/src/view/components/timeline_voices.dart';
+import 'package:bestie_chat_view/src/view/components/timeline_roles.dart';
 import 'package:bestie_chat_view/src/view/components/tool_label.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
@@ -197,7 +197,7 @@ class _FollowUpQueueViewState extends State<FollowUpQueueView> {
   /// The draft beside a faint `YOU`, placed as the input places its own,
   /// cut to [rows] rows with the edit hint right-aligned on the last.
   Component _draft(AppThemeData theme, String draft, {required int rows}) {
-    final label = Voice.user.label;
+    final label = TimelineRole.user.label;
     final labelWidth = UnicodeWidth.stringWidth(label);
     final faint = TextStyle(color: theme.textFaint);
     final labelLeft = column.hanging

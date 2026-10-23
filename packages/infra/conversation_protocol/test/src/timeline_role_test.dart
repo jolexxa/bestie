@@ -89,23 +89,23 @@ final _reportRow = JobReportTimelineItem(
 );
 
 void main() {
-  group('voice', () {
+  group('timelineRole', () {
     test('reads messages by role and the rest by kind', () {
-      expect(_message(Role.user).voice, Voice.user);
-      expect(_message(Role.assistant).voice, Voice.agent);
-      expect(_message(Role.system).voice, Voice.system);
-      expect(_message(Role.tool).voice, Voice.system);
-      expect(_reasoning().voice, Voice.agent);
-      expect(_tool().voice, Voice.agent);
-      expect(_job().voice, Voice.agent);
-      expect(_draft.voice, Voice.agent);
-      expect(_reportRow.voice, Voice.agent);
-      expect(_notice.voice, Voice.system);
+      expect(_message(Role.user).timelineRole, TimelineRole.user);
+      expect(_message(Role.assistant).timelineRole, TimelineRole.agent);
+      expect(_message(Role.system).timelineRole, TimelineRole.system);
+      expect(_message(Role.tool).timelineRole, TimelineRole.system);
+      expect(_reasoning().timelineRole, TimelineRole.agent);
+      expect(_tool().timelineRole, TimelineRole.agent);
+      expect(_job().timelineRole, TimelineRole.agent);
+      expect(_draft.timelineRole, TimelineRole.agent);
+      expect(_reportRow.timelineRole, TimelineRole.agent);
+      expect(_notice.timelineRole, TimelineRole.system);
     });
 
     test('a marker speaks for no one', () {
-      expect(_compaction.voice, isNull);
-      expect(_card.voice, isNull);
+      expect(_compaction.timelineRole, isNull);
+      expect(_card.timelineRole, isNull);
     });
   });
 
@@ -129,7 +129,7 @@ void main() {
       expect(_draft.live, isTrue);
     });
 
-    test('cards, notices and reports never run', () {
+    test('cards, notices and reports never span', () {
       expect(_card.live, isFalse);
       expect(_notice.live, isFalse);
       expect(_reportRow.live, isFalse);

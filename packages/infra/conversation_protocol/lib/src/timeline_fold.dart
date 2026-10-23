@@ -16,7 +16,7 @@ import 'package:conversation_protocol/src/timeline_item.dart';
 import 'package:tool_protocol/tool_protocol.dart' show ToolCallResponse;
 
 /// Folds conversation entries into chat rows, grouped into the turns and
-/// voice runs they fall into. User entries become rows; a burst of assistant
+/// role spans they fall into. User entries become rows; a burst of assistant
 /// and tool entries is split into ordered activity stubs — one
 /// [ReasoningStubTimelineItem] per reasoning run, one
 /// [ToolActivityTimelineItem] per tool call, with a [BackgroundJobTimelineItem]

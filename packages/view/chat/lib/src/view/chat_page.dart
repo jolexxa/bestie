@@ -631,9 +631,9 @@ class _ChatPageState extends State<ChatPage> {
           onTap: clickable ? () => _chatCubit.selectTimelineItem(index) : null,
           builder: (context, {required hovered}) => TimelineRow(
             column: column,
-            voice: timeline.labelAt(index),
+            role: timeline.labelAt(index),
             running: timeline.spinsAt(index),
-            runSelected: timeline.sharesRun(index, selectedIndex),
+            spanSelected: timeline.sharesSpan(index, selectedIndex),
             highlight: isSelected
                 ? RowHighlight.selected
                 : hovered
@@ -702,15 +702,15 @@ class _ChatPageState extends State<ChatPage> {
     if (floating is! FloatingLabelShown) return const SizedBox();
     final label = TimelineRow(
       column: column,
-      voice: floating.voice,
+      role: floating.role,
       running: floating.running,
       highlight: RowHighlight.none,
-      runSelected: floating.runSelected,
+      spanSelected: floating.spanSelected,
       lead: const SizedBox(height: 1),
     );
     final tappable = GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () => _chatCubit.selectTimelineItem(floating.runFirst),
+      onTap: () => _chatCubit.selectTimelineItem(floating.spanFirst),
       child: label,
     );
     return switch (floating) {

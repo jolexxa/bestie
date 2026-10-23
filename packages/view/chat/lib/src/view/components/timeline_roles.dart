@@ -3,17 +3,17 @@ import 'dart:math' as math;
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:nocterm/nocterm.dart' show UnicodeWidth;
 
-/// What each voice is called in the chat.
-extension VoiceLabel on Voice {
+/// What each role is called in the chat.
+extension SpanRoleLabel on TimelineRole {
   String get label => switch (this) {
-    Voice.user => 'YOU',
-    Voice.agent => 'BESTIE',
-    Voice.system => 'SYSTEM',
+    TimelineRole.user => 'YOU',
+    TimelineRole.agent => 'BESTIE',
+    TimelineRole.system => 'SYSTEM',
   };
 
   /// Cells the widest label takes; every label column is this wide.
-  static final int width = Voice.values
-      .map((voice) => UnicodeWidth.stringWidth(voice.label))
+  static final int width = TimelineRole.values
+      .map((role) => UnicodeWidth.stringWidth(role.label))
       .reduce(math.max);
 }
 
@@ -30,24 +30,24 @@ extension TimelineItemShape on TimelineItem {
   };
 }
 
-/// How the chat labels, spins and spaces its rows, read off the runs.
+/// How the chat labels, spins and spaces its rows, read off the spans.
 extension TimelineDrawing on ConversationTimeline {
-  /// The voice whose run opens at [index], or null when the row continues
+  /// The role whose span opens at [index], or null when the row continues
   /// one or is a marker.
-  Voice? labelAt(int index) {
-    final run = runOf(index);
-    return run != null && run.firstIndex == index ? run.voice : null;
+  TimelineRole? labelAt(int index) {
+    final span = spanOf(index);
+    return span != null && span.firstIndex == index ? span.role : null;
   }
 
-  /// Whether the spinner slot beside [index] spins: the label row of a run
+  /// Whether the spinner slot beside [index] spins: the label row of a span
   /// that is still going.
   bool spinsAt(int index) {
-    final run = runOf(index);
-    return run != null && run.firstIndex == index && run.running;
+    final span = spanOf(index);
+    return span != null && span.firstIndex == index && span.running;
   }
 
   /// Whether a blank row separates [index] from the row above it: anything
-  /// but a stub stacked on another of its own voice.
+  /// but a stub stacked on another of its own role.
   bool gapAbove(int index) {
     if (index == 0) return false;
     final item = items[index];
@@ -55,8 +55,8 @@ extension TimelineDrawing on ConversationTimeline {
     final stacked =
         item.oneLine &&
         previous.oneLine &&
-        item.voice != null &&
-        item.voice == previous.voice;
+        item.timelineRole != null &&
+        item.timelineRole == previous.timelineRole;
     return !stacked;
   }
 }

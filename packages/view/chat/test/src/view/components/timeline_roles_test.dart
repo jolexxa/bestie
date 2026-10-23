@@ -1,4 +1,4 @@
-import 'package:bestie_chat_view/src/view/components/timeline_voices.dart';
+import 'package:bestie_chat_view/src/view/components/timeline_roles.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
@@ -60,36 +60,36 @@ void main() {
   final user = _message(Role.user);
   final bestie = _message(Role.assistant);
 
-  group('VoiceLabel', () {
-    test('names each voice', () {
-      expect(Voice.user.label, 'YOU');
-      expect(Voice.agent.label, 'BESTIE');
-      expect(Voice.system.label, 'SYSTEM');
+  group('SpanRoleLabel', () {
+    test('names each role', () {
+      expect(TimelineRole.user.label, 'YOU');
+      expect(TimelineRole.agent.label, 'BESTIE');
+      expect(TimelineRole.system.label, 'SYSTEM');
     });
 
     test('measures the label column from the widest label', () {
-      expect(VoiceLabel.width, 6);
+      expect(SpanRoleLabel.width, 6);
     });
   });
 
   group('labelAt', () {
-    test('labels the first row of a run and none of the rest', () {
+    test('labels the first row of a span and none of the rest', () {
       final timeline = _timeline([user, _reasoning(), _tool(), bestie]);
-      expect(timeline.labelAt(0), Voice.user);
-      expect(timeline.labelAt(1), Voice.agent);
+      expect(timeline.labelAt(0), TimelineRole.user);
+      expect(timeline.labelAt(1), TimelineRole.agent);
       expect(timeline.labelAt(2), isNull);
       expect(timeline.labelAt(3), isNull);
     });
 
-    test('a marker breaks the run and takes no label itself', () {
+    test('a marker breaks the span and takes no label itself', () {
       final timeline = _timeline([bestie, _compaction, bestie]);
       expect(timeline.labelAt(1), isNull);
-      expect(timeline.labelAt(2), Voice.agent);
+      expect(timeline.labelAt(2), TimelineRole.agent);
     });
   });
 
   group('spinsAt', () {
-    test('spins the label row while the run goes on', () {
+    test('spins the label row while the span goes on', () {
       final timeline = _timeline([
         user,
         _reasoning(),
@@ -138,7 +138,7 @@ void main() {
       expect(_timeline([user]).gapAbove(0), isFalse);
     });
 
-    test('stubs of one run stack', () {
+    test('stubs of one span stack', () {
       expect(_timeline([_reasoning(), _tool()]).gapAbove(1), isFalse);
     });
 
@@ -146,7 +146,7 @@ void main() {
       expect(_timeline([_tool(), bestie]).gapAbove(1), isTrue);
     });
 
-    test('runs are set apart', () {
+    test('spans are set apart', () {
       expect(_timeline([user, bestie]).gapAbove(1), isTrue);
     });
 
