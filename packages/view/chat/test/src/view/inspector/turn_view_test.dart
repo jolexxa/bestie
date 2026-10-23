@@ -231,6 +231,10 @@ void main() {
           lessThan(_rowOf(tester, 'Searched s0')),
         );
         expect(screenText(tester), isNot(contains(TimelineRole.agent.label)));
+        expect(
+          tester.terminalState.getCellAt(0, 0)!.style.backgroundColor,
+          appThemeDefault.info.subtle,
+        );
       });
     });
 

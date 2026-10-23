@@ -178,7 +178,10 @@ class _TurnViewState extends State<TurnView> with RunningClock {
   Component build(BuildContext context) {
     final theme = AppTheme.of(context);
     final state = component.state;
-    final role = state.turn.running ? theme.info : theme.accent;
+    final role = switch (state.face) {
+      TurnFace.prompt => theme.info,
+      TurnFace.response => theme.accent,
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
