@@ -91,9 +91,11 @@ class _CreateSwitchRootState extends State<_CreateSwitchRoot> {
 class _CreateToBlocRoot extends StatefulComponent {
   const _CreateToBlocRoot({
     required this.provided,
+    this.startsCreating = true,
   });
 
   final CloseTrackingCubit provided;
+  final bool startsCreating;
 
   @override
   State<_CreateToBlocRoot> createState() => _CreateToBlocRootState();
@@ -102,7 +104,7 @@ class _CreateToBlocRoot extends StatefulComponent {
 class _CreateToBlocRootState extends State<_CreateToBlocRoot> {
   late final CloseTrackingCubit Function(BuildContext) _create;
   CloseTrackingCubit? created;
-  bool _useCreate = true;
+  late bool _useCreate = component.startsCreating;
 
   @override
   void initState() {
@@ -117,6 +119,12 @@ class _CreateToBlocRootState extends State<_CreateToBlocRoot> {
   void switchToProvided() {
     setState(() {
       _useCreate = false;
+    });
+  }
+
+  void switchToCreate() {
+    setState(() {
+      _useCreate = true;
     });
   }
 
@@ -229,6 +237,35 @@ void main() {
         await tester.pump();
 
         expect(created.closed, isTrue);
+        expect(provided.closed, isFalse);
+      } finally {
+        await provided.close();
+      }
+    });
+  });
+
+  test('BlocProvider switches from bloc to create', () async {
+    await testNocterm('creates and owns a bloc when switching to create', (
+      tester,
+    ) async {
+      final provided = CloseTrackingCubit();
+      try {
+        await tester.pumpComponent(
+          _CreateToBlocRoot(provided: provided, startsCreating: false),
+        );
+
+        final state = tester.findState<_CreateToBlocRootState>();
+        expect(state.created, isNull);
+
+        state.switchToCreate();
+        await tester.pump();
+        final created = state.created;
+        expect(created, isNotNull);
+        expect(provided.closed, isFalse);
+
+        await tester.pumpComponent(Text('gone'));
+        await tester.pump();
+        expect(created!.closed, isTrue);
         expect(provided.closed, isFalse);
       } finally {
         await provided.close();
