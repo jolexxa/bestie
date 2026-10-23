@@ -71,7 +71,8 @@ void main() {
 
     test('is as wide as its key, a space and its glyph, chip padding too', () {
       expect(KeyHintButton.widthOf(hint), 5);
-      expect(KeyHintButton.widthOf(hint, keyed: false), 1);
+      expect(KeyHintButton.widthOf(hint, keyShown: KeyShown.never), 1);
+      expect(KeyHintButton.widthOf(hint, keyShown: KeyShown.onHover), 1);
       expect(KeyHintButton.widthOf(hint, chip: true), 5 + 2 * pillPadding);
     });
 
@@ -139,7 +140,7 @@ void main() {
             KeyHintButton(
               hint: hint,
               onTap: () {},
-              keyed: false,
+              keyShown: KeyShown.never,
               ink: appThemeDefault.accent.text,
             ),
           ),
@@ -181,6 +182,41 @@ void main() {
         expect(
           tester.terminalState.getCellAt(0, 0)!.style.backgroundColor,
           isNot(appThemeDefault.surfaceHover),
+        );
+      });
+    });
+
+    test('names its key inside the chip only while hovered', () async {
+      await testNocterm('key hint button reveal', size: referenceXs, (
+        tester,
+      ) async {
+        await tester.pumpComponent(
+          chromed(
+            KeyHintButton(
+              hint: hint,
+              onTap: () {},
+              keyShown: KeyShown.onHover,
+              chip: true,
+            ),
+          ),
+        );
+        expect(screenText(tester), startsWith('${' ' * pillPadding}‹'));
+
+        await tester.hover(pillPadding, 0);
+        await tester.pump();
+        expect(
+          screenText(tester),
+          startsWith('${' ' * pillPadding}Esc ‹'),
+        );
+        for (var column = 0; column < 4 + 2 * pillPadding; column++) {
+          expect(
+            tester.terminalState.getCellAt(column, 0)!.style.backgroundColor,
+            appThemeDefault.surfaceChipHover,
+          );
+        }
+        expect(
+          tester.terminalState.getCellAt(pillPadding, 0)!.style.color,
+          appThemeDefault.textFaint,
         );
       });
     });

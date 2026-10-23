@@ -7,8 +7,8 @@ import 'package:nocterm/nocterm.dart';
 
 /// A tab chip: the label inside [pillPadding], lit in its [role] when
 /// [active]. A chip with [onClose] carries a `×` after its label, filled in
-/// [ThemeRole.danger] while hovered, naming [closeKey] before the `×` then
-/// when a key closes it too.
+/// [ThemeRole.danger] while hovered, naming [closeKey] before the `×` while
+/// hovered.
 /// A chip that is not [enabled] ignores taps and draws inert.
 @view
 class Chip extends StatelessComponent {

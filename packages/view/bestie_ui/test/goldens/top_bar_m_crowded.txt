@@ -1,4 +1,4 @@
-    ♥ bestie                                       Ctrl+D ─►      Ctrl+T   Details   { }     zsh ×   zsh ×            ⚙
-                                                                           zsh ×   zsh ×   zsh ×   zsh ×
-                                                                           +
+    ♥ bestie                                       Ctrl+D ─►      Ctrl+T   Details   { }     zsh ×                   ⚙
+                                                                   zsh ×   zsh ×   zsh ×   zsh ×   zsh ×   +
+
 

@@ -89,18 +89,28 @@ class KeyHintLine extends StatelessComponent {
   );
 }
 
+/// When a [KeyHintButton] names its key.
+enum KeyShown {
+  always,
+
+  /// Only while hovered, on the button's hovered ground.
+  onHover,
+
+  /// Never, for when room runs out.
+  never,
+}
+
 /// A control that is its own hint: the key, then the control's glyph as
 /// the hint's label. The whole button lifts under the mouse and the glyph
-/// lights. [keyed] false draws the glyph alone, for when room runs out;
-/// [revealKey] draws the key only while the button is hovered; [chip] sets
-/// the glyph on a chip so it reads as a button on its own.
+/// lights. [keyShown] says when the key is named; [chip] sets the glyph on
+/// a chip so it reads as a button on its own, and a key named on hover
+/// joins it inside the chip.
 @view
 class KeyHintButton extends StatelessComponent {
   const KeyHintButton({
     required this.hint,
     required this.onTap,
-    this.keyed = true,
-    this.revealKey = false,
+    this.keyShown = KeyShown.always,
     this.chip = false,
     this.ink,
     super.key,
@@ -108,16 +118,21 @@ class KeyHintButton extends StatelessComponent {
 
   final KeyHint hint;
   final VoidCallback onTap;
-  final bool keyed;
-  final bool revealKey;
+  final KeyShown keyShown;
   final bool chip;
 
   /// The glyph's color at rest, in place of the muted text.
   final Color? ink;
 
-  /// Cells the button takes.
-  static int widthOf(KeyHint hint, {bool keyed = true, bool chip = false}) =>
-      (keyed ? UnicodeWidth.stringWidth(hint.key) + 1 : 0) +
+  /// Cells the button takes at rest.
+  static int widthOf(
+    KeyHint hint, {
+    KeyShown keyShown = KeyShown.always,
+    bool chip = false,
+  }) =>
+      (keyShown == KeyShown.always
+          ? UnicodeWidth.stringWidth(hint.key) + 1
+          : 0) +
       UnicodeWidth.stringWidth(hint.label) +
       (chip ? 2 * pillPadding : 0);
 
@@ -131,25 +146,39 @@ class KeyHintButton extends StatelessComponent {
         final glyphGround = chip
             ? (hovered ? theme.surfaceChipHover : theme.surfaceChip)
             : ground;
-        final padding = chip ? ' ' * pillPadding : '';
+        final padding = TextSpan(
+          text: chip ? ' ' * pillPadding : '',
+          style: TextStyle(backgroundColor: glyphGround),
+        );
+        final keySpans = [
+          keyHintKeySpan(hint.key, theme, background: ground),
+          TextSpan(
+            text: ' ',
+            style: TextStyle(backgroundColor: ground),
+          ),
+        ];
+        final revealedKeySpans = [
+          keyHintKeySpan(hint.key, theme, background: glyphGround),
+          TextSpan(
+            text: ' ',
+            style: TextStyle(backgroundColor: glyphGround),
+          ),
+        ];
         return RichText(
           text: TextSpan(
             children: [
-              if (keyed && (hovered || !revealKey)) ...[
-                keyHintKeySpan(hint.key, theme, background: ground),
-                TextSpan(
-                  text: ' ',
-                  style: TextStyle(backgroundColor: ground),
-                ),
-              ],
+              if (keyShown == KeyShown.always) ...keySpans,
+              padding,
+              if (keyShown == KeyShown.onHover && hovered) ...revealedKeySpans,
               TextSpan(
-                text: '$padding${hint.label}$padding',
+                text: hint.label,
                 style: TextStyle(
                   color: hovered ? theme.accent.text : ink ?? theme.textMuted,
                   backgroundColor: glyphGround,
                   fontWeight: hint.icon ? null : FontWeight.bold,
                 ),
               ),
+              padding,
             ],
           ),
           softWrap: false,

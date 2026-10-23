@@ -1005,7 +1005,7 @@ class _ChatPageState extends State<ChatPage> {
         : _viewsContent(workspace);
     final rows = screenRowsOrder(
       sizeClass,
-      topBar: TopBar.rowsFor(topBar, width),
+      topBar: topBar.rowsAt(width),
       zoneRows: state.subagents.isEmpty ? 0 : state.subagents.length + 1,
       queueRows: state.followUps.rowCount(sizeClass.height),
     ).fit(height);

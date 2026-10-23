@@ -161,7 +161,7 @@ void main() {
     );
 
     test(
-      'wraps the shell tabs onto a row under the first chip',
+      'wraps the shell tabs onto rows from the workspace edge',
       () => _golden(
         'top_bar_m_crowded',
         const Size(120, 4),
@@ -254,9 +254,17 @@ void main() {
         expect(text, isNot(contains(TopBar.newShellHint.key)));
         expect(text, isNot(contains(TopBar.closeShellKey)));
 
-        await tester.hover(text.indexOf('+', text.indexOf('×')), 0);
+        final plus = text.indexOf('+', text.indexOf('×'));
+        await tester.hover(plus, 0);
         text = screenText(tester);
-        expect(text, contains('${TopBar.newShellHint.key}  +'));
+        expect(text, contains(' ${TopBar.newShellHint.key} + '));
+        expect(
+          tester.terminalState
+              .getCellAt(text.indexOf(TopBar.newShellHint.key), 0)!
+              .style
+              .backgroundColor,
+          appThemeDefault.surfaceChipHover,
+        );
         await tester.tap(text.indexOf(TopBar.newShellHint.key), 0);
         expect(calls.news, 1);
 
@@ -296,6 +304,13 @@ void main() {
           var text = screenText(tester);
           expect(text, contains('${TopBar.toggleKey} ${TopBar.panesOpen}'));
           expect(text, isNot(contains(TopBar.configHint.key)));
+          expect(
+            tester.terminalState
+                .getCellAt(text.indexOf(TopBar.gear), 0)!
+                .style
+                .backgroundColor,
+            appThemeDefault.surfaceChip,
+          );
 
           await tester.hover(text.indexOf(TopBar.gear), 0);
           text = screenText(tester);
@@ -304,6 +319,7 @@ void main() {
           final key = tester.terminalState.getCellAt(configKey, 0)!.style;
           expect(key.color, appThemeDefault.textFaint);
           expect(key.fontWeight, isNot(FontWeight.bold));
+          expect(key.backgroundColor, appThemeDefault.surfaceChipHover);
 
           await tester.tap(configKey, 0);
           expect(calls.configs, 1);
@@ -331,50 +347,49 @@ void main() {
     });
   });
 
-  group('TopBar.rowsFor', () {
-    int rowsAt(int width, {int shells = 1, bool collapsed = false}) =>
-        TopBar.rowsFor(
-          _splitContent(
-            _Calls(),
-            shellTabs: _shells(shells),
-            collapsed: collapsed,
-            activeId: 'shell-1',
-          ),
-          width,
+  group('TopBarRows', () {
+    TopBarContent content({int shells = 1, bool collapsed = false}) =>
+        _splitContent(
+          _Calls(),
+          shellTabs: _shells(shells),
+          collapsed: collapsed,
+          activeId: 'shell-1',
         );
+
+    int rowsAt(int width, {int shells = 1, bool collapsed = false}) =>
+        content(shells: shells, collapsed: collapsed).rowsAt(width);
+
+    int narrowestOneRow({int shells = 1}) => [
+      for (var width = 60; width < 200; width++)
+        if (rowsAt(width, shells: shells) == 1) width,
+    ].first;
 
     test('wants one row while every tab fits', () {
       expect(rowsAt(120), 1);
     });
 
     test('wraps the shells that run out of room', () {
-      expect(rowsAt(120, shells: 4), 2);
-      expect(rowsAt(120, shells: 6), 3);
+      expect(rowsAt(120, shells: 6), 2);
+      expect(rowsAt(120, shells: 12), 3);
     });
 
     test('wants one row collapsed, for views and for a page', () {
       expect(rowsAt(120, shells: 20, collapsed: true), 1);
       expect(
-        TopBar.rowsFor(
-          ViewsContent(
-            views: _views,
-            activeIndex: 0,
-            onSelect: (_) {},
-            onCycle: (_) {},
-          ),
-          40,
-        ),
+        ViewsContent(
+          views: _views,
+          activeIndex: 0,
+          onSelect: (_) {},
+          onCycle: (_) {},
+        ).rowsAt(40),
         1,
       );
-      expect(TopBar.rowsFor(const PageContent('Config'), 40), 1);
+      expect(const PageContent('Config').rowsAt(40), 1);
     });
 
-    test('keeps room for every hover key, so hovering never runs past the '
-        'row', () async {
-      final fits = [
-        for (var width = 100; width < 160; width++)
-          if (rowsAt(width) == 1) width,
-      ].first;
+    test('keeps the + on the first row while it fits at rest, naming its key '
+        'in the room kept for the gear', () async {
+      final fits = narrowestOneRow();
       expect(rowsAt(fits - 1), 2);
       await testNocterm(
         'hover at the edge',
@@ -383,14 +398,49 @@ void main() {
           await tester.pumpComponent(_split(_Calls(), activeId: 'shell-1'));
           final text = screenText(tester);
           await tester.hover(text.indexOf('+', text.indexOf('×')), 0);
-          expect(screenText(tester), contains('${TopBar.newShellHint.key}  +'));
+          expect(
+            screenText(tester),
+            contains(' ${TopBar.newShellHint.key} + '),
+          );
           await tester.hover(text.indexOf(TopBar.gear), 0);
           expect(
             screenText(tester),
-            contains('${TopBar.configHint.key} ${TopBar.gear}'),
+            contains(' ${TopBar.configHint.key} ${TopBar.gear}'),
           );
         },
       );
+    });
+
+    test('a hovered × clips what follows it rather than rewrap', () async {
+      final fits = narrowestOneRow();
+      await testNocterm(
+        'clip at the edge',
+        size: Size(fits.toDouble(), 2),
+        (tester) async {
+          await tester.pumpComponent(
+            _split(_Calls(), activeId: 'shell-1', rows: 2),
+          );
+          await tester.hover(screenText(tester).indexOf('×'), 0);
+          final lines = screenText(tester).split('\n');
+          expect(lines[0], contains(' zsh ${TopBar.closeShellKey} × '));
+          expect(lines[1].trim(), isEmpty);
+        },
+      );
+    });
+
+    test('starts the rows after the first at the workspace edge', () async {
+      await testNocterm('wrapped row', size: const Size(120, 2), (
+        tester,
+      ) async {
+        await tester.pumpComponent(
+          _split(_Calls(), shellTabs: _shells(6), rows: 2),
+        );
+        final lines = screenText(tester).split('\n');
+        expect(
+          lines[1].length - lines[1].trimLeft().length,
+          lines[0].indexOf(TopBar.nextTabKey) + pillPadding,
+        );
+      });
     });
   });
 
