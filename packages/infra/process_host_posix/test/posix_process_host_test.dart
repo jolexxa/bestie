@@ -3,11 +3,16 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:mocktail/mocktail.dart';
 
 import 'package:posix_spawner/test_support.dart';
 import 'package:process_host/process_host.dart';
 import 'package:process_host_posix/process_host_posix.dart';
 import 'package:test/test.dart';
+
+class _MockPosixSandbox extends Mock implements PosixSandbox {}
 
 /// A winsize source with no real terminal behind it, so tests never
 /// depend on the shape of the window running them and never install a
@@ -161,6 +166,40 @@ Future<void> main() async {
           isNonZero,
         ),
       );
+    });
+  });
+
+  group('a sandboxed spawn', () {
+    late _MockPosixSandbox sandbox;
+    const host = PosixProcessHost(
+      spawnerBinaryPath: '/definitely/not/a/real/spawner',
+    );
+
+    setUp(() {
+      sandbox = _MockPosixSandbox();
+      when(() => sandbox.confineProgram).thenReturn(Uint8List(0));
+    });
+
+    test('reads the confine program off the sandbox for a terminal', () {
+      host.terminal(
+        environment: Platform.environment,
+        executable: '/bin/sh',
+        launchMode: ShellLaunchMode.raw,
+        forwardHostResize: false,
+        sandbox: sandbox,
+      );
+
+      verify(() => sandbox.confineProgram).called(1);
+    });
+
+    test('reads the confine program off the sandbox for a pipe', () {
+      host.piped(
+        environment: Platform.environment,
+        executable: '/bin/sh',
+        sandbox: sandbox,
+      );
+
+      verify(() => sandbox.confineProgram).called(1);
     });
   });
 
