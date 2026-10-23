@@ -169,9 +169,8 @@ ItemDetails _thought(MessageTimelineItem item, Reasoning reasoning) =>
 
 /// Reasoning's pill: running while the model thinks, a muted `✓ thought`
 /// once it has.
-SummaryPill _thinking({required bool running}) => running
-    ? const RunningPill()
-    : const ToolPill(glyph: '✓', name: 'thought');
+SummaryPill _thinking({required bool running}) =>
+    running ? const RunningPill() : const ToolPill(glyph: '✓', name: 'thought');
 
 /// A message's reasoning heading: how long the model thought.
 String _reasoningLabel(Reasoning reasoning) =>

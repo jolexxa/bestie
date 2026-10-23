@@ -11,35 +11,50 @@ Component _link({VoidCallback? onTap}) => AppTheme(
   child: TuiTheme(
     data: appThemeDefault.tui,
     child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [BackLink(onTap: onTap ?? () {})],
     ),
   ),
 );
 
-Cell _glyphCell(NoctermTester tester) => tester.terminalState.getCellAt(0, 0)!;
+Cell _glyphCell(NoctermTester tester) => tester.terminalState.getCellAt(
+  screenText(tester).split('\n')[0].indexOf(BackLink.glyph),
+  0,
+)!;
 
 void main() {
   group('BackLink', () {
-    test('rests muted and bold, one cell wide', () async {
-      await testNocterm('back muted', size: _size, (tester) async {
+    test('is a chip around the glyph', () async {
+      await testNocterm('back chip', size: _size, (tester) async {
         await tester.pumpComponent(_link());
 
-        expect(screenText(tester).split('\n')[0].trimRight(), BackLink.glyph);
-        expect(_glyphCell(tester).style.color, appThemeDefault.textMuted);
-        expect(_glyphCell(tester).style.fontWeight, FontWeight.bold);
+        expect(
+          screenText(tester).split('\n')[0].trimRight(),
+          '${' ' * pillPadding}${BackLink.glyph}',
+        );
+        expect(
+          tester.terminalState.getCellAt(0, 0)!.style.backgroundColor,
+          appThemeDefault.surfaceChip,
+        );
+        expect(
+          _glyphCell(tester).style.backgroundColor,
+          appThemeDefault.surfaceChip,
+        );
       });
     });
 
-    test('lights under the mouse and climbs on a click', () async {
+    test('lifts under the mouse and climbs on a click', () async {
       var climbed = 0;
       await testNocterm('back hover', size: _size, (tester) async {
         await tester.pumpComponent(_link(onTap: () => climbed++));
-        await tester.hover(0, 0);
+        await tester.hover(pillPadding, 0);
         await tester.pump();
-        expect(_glyphCell(tester).style.color, appThemeDefault.accent.text);
+        expect(
+          _glyphCell(tester).style.backgroundColor,
+          appThemeDefault.surfaceChipHover,
+        );
 
-        await tester.tap(0, 0);
+        await tester.tap(pillPadding, 0);
         expect(climbed, 1);
       });
     });
