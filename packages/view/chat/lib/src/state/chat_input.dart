@@ -103,15 +103,6 @@ final class RevealTimelineItem extends ChatInput {
   final int itemIndex;
 }
 
-/// A key paged the cursor onto timeline item [itemIndex]: it scrolls into
-/// view, and a step keeps the inspector on its thread.
-@model
-final class PageToTimelineItem extends ChatInput {
-  const PageToTimelineItem(this.itemIndex);
-
-  final int itemIndex;
-}
-
 /// The viewport drifted away from the cursor (mouse scrolling, say) and the
 /// view reports the item at its edge; the cursor snaps onto it without
 /// scrolling or pulling the details pane forward.

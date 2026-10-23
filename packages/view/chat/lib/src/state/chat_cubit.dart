@@ -49,8 +49,6 @@ class ChatCubit extends LogicBloc<ChatState> {
 
   void revealTimelineItem(int index) => input(RevealTimelineItem(index));
 
-  void pageToTimelineItem(int index) => input(PageToTimelineItem(index));
-
   void selectVisibleItem(int index) => input(SelectVisibleItem(index));
 
   /// Steps the inspector's cursor [delta] cards along its thread.

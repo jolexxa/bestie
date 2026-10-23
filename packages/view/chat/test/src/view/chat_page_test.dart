@@ -1103,6 +1103,23 @@ void main() {
       });
     });
 
+    test('paging the chat onto a step shows its details', () async {
+      await page.dispose();
+      page = _Page(timeline: _stubbedTurn);
+      await testNocterm('page details', size: _split, (tester) async {
+        await tester.pumpComponent(page.mounted(split: true));
+        await _settle();
+        await tester.pump();
+
+        await _key(tester, LogicalKey.pageUp);
+        expect(page.cubit.state.effectiveSelectedIndex, 2);
+        final inspector = page.cubit.state.inspector;
+        expect(inspector, isA<ItemFromTimelineState>());
+        expect(inspector.subjectItem?.id, 't-1');
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
     test('paging the chat leaves a closed workspace closed', () async {
       await testNocterm('page closed', size: _split, (tester) async {
         await tester.pumpComponent(page.mounted(split: true));

@@ -375,7 +375,7 @@ class _ChatPageState extends State<ChatPage> {
       case SnapToEdge(:final index):
         _chatCubit.selectVisibleItem(index);
       case StepTo(:final index):
-        _chatCubit.pageToTimelineItem(index);
+        _chatCubit.revealTimelineItem(index);
       case ScrollPage() || NoMove():
         _scrollController.pageBy(_pageFraction, up: up);
     }

@@ -1671,23 +1671,6 @@ void main() {
       expect(ctx.outputs.whereType<CursorMoved>(), isNotEmpty);
     });
 
-    test('PageToTimelineItem scrolls to a step and keeps it in its '
-        'thread', () {
-      final thread = [
-        _msg('m1', turn: 1),
-        _assistant([_para('a')], running: false, id: 'a1', turn: 1),
-        _assistant([_para('b')], running: false, id: 'a2', turn: 1),
-      ];
-      inspectorLogic.input(TimelineReshaped(ConversationTimeline.of(thread)));
-      state.handleInput(const PageToTimelineItem(1));
-
-      expect(selectionLogic.value.position.itemIndex, 1);
-      final turn = inspectorLogic.value as TurnViewState;
-      expect(turn.cards[turn.cursor].itemIndex, 1);
-      expect(ctx.outputs.whereType<CursorMoved>(), isNotEmpty);
-      expect(ctx.outputs.whereType<ItemClicked>(), isEmpty);
-    });
-
     test('SelectVisibleItem follows the viewport quietly', () {
       state.handleInput(const SelectVisibleItem(0));
 

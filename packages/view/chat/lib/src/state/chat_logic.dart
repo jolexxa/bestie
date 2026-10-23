@@ -36,7 +36,6 @@ sealed class ChatState extends StateLogic<ChatState> {
   ChatState() {
     on<SelectTimelineItem>(_onSelectTimelineItem);
     on<RevealTimelineItem>(_onRevealTimelineItem);
-    on<PageToTimelineItem>(_onPageToTimelineItem);
     on<SelectVisibleItem>(_onSelectVisibleItem);
     on<SelectionPositionChanged>(_onSelectionPositionChanged);
     on<MoveInspectorCursor>((input) => _drive(MoveCursor(input.delta)));
@@ -288,15 +287,8 @@ sealed class ChatState extends StateLogic<ChatState> {
     return toSelf();
   }
 
-  Transition _onPageToTimelineItem(PageToTimelineItem input) {
-    _browse(input.itemIndex);
-    output(CursorMoved(_selection.value.position));
-    output(const StateUpdated());
-    return toSelf();
-  }
-
   Transition _onSelectVisibleItem(SelectVisibleItem input) {
-    _browse(input.itemIndex);
+    _select(input.itemIndex);
     output(const StateUpdated());
     return toSelf();
   }
@@ -306,13 +298,6 @@ sealed class ChatState extends StateLogic<ChatState> {
   void _select(int itemIndex) {
     _selection.input(SelectItem(itemIndex));
     _inspector.input(ShowSelection(_selection.value.position.itemIndex));
-  }
-
-  /// A key passing over a row: the cursor lands on it and the inspector
-  /// keeps to the thread the row belongs to.
-  void _browse(int itemIndex) {
-    _selection.input(SelectItem(itemIndex));
-    _inspector.input(BrowseSelection(_selection.value.position.itemIndex));
   }
 
   /// The user drove the inspector; the key is the input's own type, so the

@@ -41,7 +41,6 @@ sealed class InspectorState extends StateLogic<InspectorState> {
   InspectorState() {
     on<TimelineReshaped>(_onReshaped);
     on<ShowSelection>((input) => _show(input.itemIndex));
-    on<BrowseSelection>((input) => _browse(input.itemIndex));
     on<ShowSubmittedTurn>((_) => _showLastTurn());
     on<GoLive>(_onGoLive);
     on<ResetInspector>(_onReset);
@@ -109,28 +108,6 @@ sealed class InspectorState extends StateLogic<InspectorState> {
     }
     data.itemIndex = itemIndex;
     return _enter<ItemFromTimelineState>();
-  }
-
-  /// Row [itemIndex] as a card in its turn's thread, from the face already
-  /// shown or the prompt's; a row in no turn, or a prompt or reply, is
-  /// shown as a click would show it.
-  Transition _browse(int itemIndex) {
-    final turn = timeline.turnOf(itemIndex);
-    if (turn == null) return _show(itemIndex);
-    final turnIndex = timeline.turns.indexOf(turn);
-    final shown = this;
-    final face = shown is ThreadState && data.turnIndex == turnIndex
-        ? data.face
-        : TurnFace.prompt;
-    final at = cardsOf(turn, face).indexWhere(
-      (card) => card is StepCard && card.itemIndex == itemIndex,
-    );
-    if (at < 0) return _show(itemIndex);
-    data
-      ..turnIndex = turnIndex
-      ..face = face
-      ..cursor = at;
-    return _enter<TurnViewState>();
   }
 
   /// Turn [turnIndex] from [face], the cursor on the face's excerpt, or on
