@@ -1,10 +1,14 @@
 import 'dart:math' as math;
 
-import 'package:agent_repository/agent_repository.dart' show FollowUpQueueState;
+import 'package:agent_repository/agent_repository.dart'
+    show AgentMessageFollowUp, FollowUp, FollowUpQueueState, JobReportFollowUp;
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/view/components/activity_stub_row.dart';
 import 'package:bestie_chat_view/src/view/components/timeline_roles.dart';
 import 'package:bestie_chat_view/src/view/components/tool_label.dart';
+import 'package:bestie_chat_view/src/view/details/activity_badge.dart';
+import 'package:bestie_chat_view/src/view/details/detail_accent_theme.dart';
+import 'package:bestie_chat_view/src/view/details/item_details.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
@@ -31,12 +35,29 @@ extension FollowUpQueueRows on FollowUpQueueState {
     final draft => math.min(draftRowsMax, '\n'.allMatches(draft).length + 1),
   };
 
-  /// The reports that show at [height].
-  List<DeliveredJobReport> reportsShown(HeightClass height) =>
-      height == HeightClass.short && draft != null ? const [] : reports;
+  /// The follow-ups that show at [height].
+  List<FollowUp> waitingShown(HeightClass height) =>
+      height == HeightClass.short && draft != null ? const [] : waiting;
 
   /// Rows the whole queue asks for at [height].
-  int rowCount(HeightClass height) => reportsShown(height).length + draftRows;
+  int rowCount(HeightClass height) => waitingShown(height).length + draftRows;
+}
+
+/// How a queued follow-up reads on its row.
+extension FollowUpRow on FollowUp {
+  ActivityBadge get badge => switch (this) {
+    JobReportFollowUp(:final report) => ActivityBadge.outcome(
+      succeeded: report.succeeded,
+    ),
+    AgentMessageFollowUp(:final message) =>
+      ActivityBadge.fromAgentMessage(message) ??
+          const ActivityBadge(glyph: '·', accent: DetailAccent.muted),
+  };
+
+  List<LabelSpan> get labelSpans => switch (this) {
+    JobReportFollowUp(:final report) => report.labelSpans,
+    AgentMessageFollowUp(:final message) => message.labelSpans,
+  };
 }
 
 /// Follow-up queue shown near the chat input.
@@ -55,7 +76,7 @@ class FollowUpQueueView extends StatefulComponent {
   /// The glyph the rail ends in on the top row.
   static const String capGlyph = '▴';
 
-  /// The glyph a report leads with: it is waiting to go in.
+  /// The glyph a follow-up leads with: it is waiting to go in.
   static const String queuedGlyph = '◌';
 
   static const KeyHint edit = KeyHint('↑', 'Edit');
@@ -89,8 +110,8 @@ class _FollowUpQueueViewState extends State<FollowUpQueueView> {
     final theme = AppTheme.of(context);
     final height = SizeClass.of(context).height;
     final draftRows = math.min(queue.draftRows, rows);
-    final reportRows = rows - draftRows;
-    final reports = queue.reportsShown(height);
+    final waitingRows = rows - draftRows;
+    final waiting = queue.waitingShown(height);
     return Stack(
       children: [
         Positioned(
@@ -100,18 +121,18 @@ class _FollowUpQueueViewState extends State<FollowUpQueueView> {
           height: rows.toDouble(),
           child: _rail(theme, rows),
         ),
-        if (reportRows > 0)
+        if (waitingRows > 0)
           Positioned(
             left: column.contentLeft.toDouble(),
             top: 0,
             width: column.measure.toDouble(),
-            height: reportRows.toDouble(),
-            child: _reports(theme, reports, rows: reportRows),
+            height: waitingRows.toDouble(),
+            child: _waiting(theme, waiting, rows: waitingRows),
           ),
         if (queue.draft case final draft? when draftRows > 0)
           Positioned(
             left: 0,
-            top: reportRows.toDouble(),
+            top: waitingRows.toDouble(),
             right: 0,
             height: draftRows.toDouble(),
             child: _draft(theme, draft, rows: draftRows),
@@ -134,15 +155,15 @@ class _FollowUpQueueViewState extends State<FollowUpQueueView> {
     ],
   );
 
-  /// The newest reports in the [rows] above the draft, scrolling only once
+  /// The newest follow-ups in the [rows] above the draft, scrolling only once
   /// they overflow.
-  Component _reports(
+  Component _waiting(
     AppThemeData theme,
-    List<DeliveredJobReport> reports, {
+    List<FollowUp> waiting, {
     required int rows,
   }) {
-    final items = [for (final report in reports) _report(theme, report)];
-    if (reports.length <= rows) {
+    final items = [for (final followUp in waiting) _queued(theme, followUp)];
+    if (waiting.length <= rows) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: items,
@@ -172,7 +193,7 @@ class _FollowUpQueueViewState extends State<FollowUpQueueView> {
     });
   }
 
-  Component _report(AppThemeData theme, DeliveredJobReport report) => Row(
+  Component _queued(AppThemeData theme, FollowUp followUp) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Text(
@@ -182,10 +203,10 @@ class _FollowUpQueueViewState extends State<FollowUpQueueView> {
       const SizedBox(width: 1),
       Expanded(
         child: ActivityStubRow(
-          accent: report.succeeded ? theme.success.text : theme.danger.text,
-          glyph: report.succeeded ? '✓' : '✗',
+          accent: followUp.badge.accent.resolve(theme),
+          glyph: followUp.badge.glyph,
           label: ActivityLabel(
-            report.labelSpans,
+            followUp.labelSpans,
             literal: theme.textFaint,
             value: theme.textFaint,
           ),
@@ -211,6 +232,7 @@ class _FollowUpQueueViewState extends State<FollowUpQueueView> {
       0,
       column.contentRight - textLeft - hintWidth - labelGap,
     );
+    final lines = clampDraft(draft, rows: rows);
     return Stack(
       children: [
         Positioned(
@@ -221,7 +243,7 @@ class _FollowUpQueueViewState extends State<FollowUpQueueView> {
             style: faint.copyWith(fontWeight: FontWeight.bold),
           ),
         ),
-        for (final (row, line) in clampDraft(draft, rows: rows).indexed)
+        for (var row = 0; row < lines.length; row++)
           Positioned(
             left: textLeft.toDouble(),
             top: row.toDouble(),
@@ -229,7 +251,7 @@ class _FollowUpQueueViewState extends State<FollowUpQueueView> {
             height: 1,
             child: Text(
               fitLabel([
-                LabelSpan(line, SpanRole.literal),
+                LabelSpan(lines[row], SpanRole.literal),
               ], textWidth).map((span) => span.text).join(),
               style: faint,
             ),

@@ -58,13 +58,16 @@ class SubagentRoster {
     _emit();
   }
 
-  /// Cancels a running subagent's turn so its run settles as stopped.
+  /// Cancels a running subagent's turn, and drops what it has waiting, so its
+  /// run settles as stopped.
   void stop(AgentSessionId id) => _stop(_subagents[id]);
 
   void _stop(Subagent? subagent) {
     if (subagent == null || !subagent.isRunning) return;
     subagent.stopped = true;
-    subagent.session.cancel();
+    subagent.session
+      ..followUps.clear()
+      ..cancel();
   }
 
   /// Each of [ids] on the roster leaves it once its run is over.

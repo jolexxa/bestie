@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:agent_repository/src/agent/agent_configuration.dart';
 import 'package:agent_repository/src/agent/agent_session.dart';
+import 'package:agent_repository/src/agent/follow_up_queue.dart';
+import 'package:agent_repository/src/agent/send_result.dart';
 import 'package:agent_repository/src/agent/subagent_read.dart';
 import 'package:agent_repository/src/agent/subagent_roster.dart';
 import 'package:agent_repository/src/conversation/agent_journal.dart';
@@ -147,12 +149,31 @@ class AgentRepository implements ToolRequester {
     final definitions = report.agentId == primaryAgentSessionId
         ? _toolDefinitions
         : _subagentToolDefinitions;
-    session.deliverReport(
-      DeliveredJobReport.fromJobReport(
-        report,
-        definition: definitions.definitionFor(report.toolName),
+    session.deliver(
+      JobReportFollowUp(
+        DeliveredJobReport.fromJobReport(
+          report,
+          definition: definitions.definitionFor(report.toolName),
+        ),
       ),
     );
+  }
+
+  /// Hands [message] to the agent [to], which reads it at its next breakpoint
+  /// or, at rest, starts a turn to answer it.
+  SendResult send(AgentMessage message, {required AgentSessionId to}) {
+    if (to == primaryAgentSessionId) return _deliver(message, to: primary);
+    return switch (_roster[to]) {
+      null => const NoSuchAgent(),
+      Subagent(isRunning: false) ||
+      Subagent(stopped: true) => const AgentSettled(),
+      Subagent(:final session) => _deliver(message, to: session),
+    };
+  }
+
+  SendResult _deliver(AgentMessage message, {required AgentSession to}) {
+    to.deliver(AgentMessageFollowUp(message));
+    return const Sent();
   }
 
   /// Emits the current subagent roster each time it changes. The zone bar
@@ -263,7 +284,7 @@ class AgentRepository implements ToolRequester {
       _loadIntoPrimary(journal);
     }
     primary.followUps.discard(cut.toolCallIds);
-    cut.reports.forEach(primary.followUps.addReport);
+    cut.followUps.forEach(primary.followUps.add);
     _abandon(journal.conversationId, cut.toolCallIds);
     return Rewound(message: cut.message);
   }
@@ -407,15 +428,15 @@ class AgentRepository implements ToolRequester {
     required _SubagentJob job,
   }) async {
     await _driveToSettle(sub.session, prompt);
-    await runtime.disposeAgent(agent);
     final outcome = _subagentOutcome(sub);
-    await sub.session.detach();
     _roster.settle(
       sub,
       outcome is JobSucceeded
           ? SubagentStatus.completed
           : SubagentStatus.failed,
     );
+    await runtime.disposeAgent(agent);
+    await sub.session.detach();
     job.complete(outcome);
   }
 
@@ -438,7 +459,9 @@ class AgentRepository implements ToolRequester {
           case ConversationPhase.turnInFlight:
             sawActive = true;
           case ConversationPhase.idle:
-            if (sawActive && !settled.isCompleted) settled.complete();
+            if (sawActive && session.isAtRest && !settled.isCompleted) {
+              settled.complete();
+            }
         }
       },
     );

@@ -504,6 +504,16 @@ void main() {
             reports: [deliveredReport(callId)],
           );
 
+      AgentMessageEntry messaging(String from, {required int responseId}) =>
+          AgentMessageEntry(
+            id: nextEid(),
+            timestamp: DateTime.utc(2025),
+            responseId: responseId,
+            messages: [
+              AgentMessage(from: from, title: from, body: const TextBody('hi')),
+            ],
+          );
+
       setUp(() async {
         when(
           () => store.load('c-3', agentId: primaryAgentSessionId),
@@ -513,8 +523,10 @@ void main() {
             calling('kept', responseId: 1),
             second,
             reporting('kept', responseId: 3),
+            messaging('kept', responseId: 3),
             calling('cut', responseId: 2),
             reporting('cut', responseId: 4),
+            messaging('cut', responseId: 4),
           ], id: 'c-3'),
         );
         await repo.load('c-3');
@@ -526,30 +538,39 @@ void main() {
         expect(preview.entryId, second.id);
         expect(preview.message, 'second');
         expect(preview.toolCallIds, ['cut']);
-        expect(preview.reports.map((report) => report.callId), [
+        expect(preview.followUps.map((followUp) => followUp.source), [
+          'kept',
           'kept',
           'cut',
+          'cut',
         ]);
-        expect(repo.primary.transcript.entries, hasLength(6));
+        expect(preview.followUps[1], isA<AgentMessageFollowUp>());
+        expect(repo.primary.transcript.entries, hasLength(8));
       });
 
-      test('puts a report back in the queue when its call survives', () {
+      test('puts reports and messages back in the queue when their call '
+          'survives', () {
         repo.rewindTo(second.id);
 
-        expect(
-          repo.primary.followUps.state.reports.map((report) => report.callId),
-          ['kept'],
-        );
+        final waiting = repo.primary.followUps.state.waiting;
+        expect(waiting.map((followUp) => followUp.source), ['kept', 'kept']);
+        expect(waiting.last, isA<AgentMessageFollowUp>());
       });
 
-      test('drops the report of a cut call, now and when it comes again', () {
+      test('drops what a cut call sends, now and when it comes again', () {
         repo
           ..rewindTo(second.id)
-          ..deliverReport(jobReport('cut'));
+          ..deliverReport(jobReport('cut'))
+          ..send(
+            const AgentMessage(from: 'cut', title: 'cut', body: TextBody('x')),
+            to: primaryAgentSessionId,
+          );
 
         expect(
-          repo.primary.followUps.state.reports.map((report) => report.callId),
-          ['kept'],
+          repo.primary.followUps.state.waiting.map(
+            (followUp) => followUp.source,
+          ),
+          ['kept', 'kept'],
         );
       });
 
@@ -562,7 +583,7 @@ void main() {
         expect(abandoned.callIds, ['cut']);
       });
 
-      test('a report put back waits for the next message', () async {
+      test('what is put back waits for the next message', () async {
         await repo.bindRuntime(runtime, contextSize: 2048);
         repo.rewindTo(second.id);
         await pump();
@@ -592,7 +613,14 @@ void main() {
           Role.assistant,
           Role.user,
           Role.user,
+          Role.user,
         ]);
+        expect(
+          repo.primary.transcript.entries
+              .skip(2)
+              .map((entry) => entry.runtimeType),
+          [JobReportEntry, AgentMessageEntry, MessageEntry],
+        );
       });
     });
   });

@@ -575,6 +575,133 @@ void main() {
     });
   });
 
+  group('a message', () {
+    const message = AgentMessage(
+      from: primaryAgentSessionId,
+      title: 'Primary',
+      body: TextBody('also check the tests'),
+    );
+    late StreamController<AgentRuntimeEvent> subagentEvents;
+    late MockAgent subagent;
+
+    setUp(() async {
+      subagentEvents = StreamController<AgentRuntimeEvent>.broadcast();
+      subagent = _subagentMock(runtime, subagentEvents);
+      when(
+        () => subagent.submitToolResults(any(), any()),
+      ).thenAnswer((_) async => const SubmitToolResultsAccepted());
+      await repository.bindRuntime(runtime, contextSize: 1024);
+    });
+
+    tearDown(() => subagentEvents.close());
+
+    Future<void> spawnRunning() async {
+      await _spawn(repository);
+      await pump();
+      subagentEvents.add(started(agent: subagentHandle));
+      await pump();
+    }
+
+    AgentCompleted completed() => AgentCompleted(
+      timestamp: DateTime.utc(2025),
+      agent: subagentHandle,
+      transcript: emptyTranscript(),
+    );
+
+    test('to the primary at rest starts its turn', () async {
+      expect(repository.send(message, to: primaryAgentSessionId), isA<Sent>());
+      await pump();
+
+      expect(
+        repository.primary.transcript.entries.single,
+        isA<AgentMessageEntry>(),
+      );
+      verify(
+        () => primary.run(
+          any(),
+          config: any(named: 'config'),
+          goal: any(named: 'goal'),
+        ),
+      ).called(1);
+    });
+
+    test('to an id no agent goes by is refused', () {
+      expect(repository.send(message, to: 'nobody'), isA<NoSuchAgent>());
+    });
+
+    test('lands at the next breakpoint of a running subagent', () async {
+      await spawnRunning();
+
+      expect(repository.send(message, to: 'call'), isA<Sent>());
+      subagentEvents.add(
+        AgentAtBreakpoint(
+          timestamp: DateTime.utc(2025),
+          agent: subagentHandle,
+          entry: null,
+          toolCalls: const [],
+        ),
+      );
+      await pump();
+
+      final delivered =
+          verify(
+                () => subagent.submitToolResults(any(), captureAny()),
+              ).captured.single
+              as List<TranscriptEntry>;
+      expect(
+        delivered.single.blocks
+            .whereType<TranscriptParagraphBlock>()
+            .single
+            .text,
+        composeAgentMessageText([message]),
+      );
+    });
+
+    test('to a settled subagent is refused', () async {
+      await spawnRunning();
+      subagentEvents.add(completed());
+      await pump();
+
+      expect(repository.send(message, to: 'call'), isA<AgentSettled>());
+    });
+
+    test('to a stopped subagent is refused, and stopping drops what it had '
+        'waiting', () async {
+      await spawnRunning();
+      repository
+        ..send(message, to: 'call')
+        ..stopSubagent('call');
+
+      expect(repository.sessionFor('call')!.followUps.isEmpty, isTrue);
+      expect(repository.send(message, to: 'call'), isA<AgentSettled>());
+    });
+
+    test('arriving as its turn ends keeps the subagent running to answer '
+        'it', () async {
+      await spawnRunning();
+
+      subagentEvents.add(completed());
+      repository.send(message, to: 'call');
+      await pump();
+
+      expect(repository.subagents.single.status, SubagentStatus.running);
+      verify(
+        () => subagent.run(
+          any(),
+          config: any(named: 'config'),
+          goal: any(named: 'goal'),
+        ),
+      ).called(2);
+
+      subagentEvents
+        ..add(started(agent: subagentHandle))
+        ..add(completed());
+      await pump();
+
+      expect(repository.subagents.single.status, SubagentStatus.completed);
+    });
+  });
+
   group('a rewind that cuts the spawning call', () {
     late StreamController<AgentRuntimeEvent> subagentEvents;
     late List<List<SubagentSummary>> rosters;

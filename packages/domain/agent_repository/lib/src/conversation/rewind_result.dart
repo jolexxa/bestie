@@ -1,4 +1,4 @@
-import 'package:conversation_protocol/conversation_protocol.dart';
+import 'package:agent_repository/src/agent/follow_up_queue.dart';
 import 'package:intentions/intentions.dart';
 
 /// What cutting the history back to just before one user message would take
@@ -9,7 +9,7 @@ final class RewindPreview {
     required this.entryId,
     required this.message,
     required this.toolCallIds,
-    required this.reports,
+    required this.followUps,
   });
 
   final String entryId;
@@ -20,8 +20,9 @@ final class RewindPreview {
   /// Calls the cut removes, whose work is no longer wanted.
   final List<String> toolCallIds;
 
-  /// Reports the cut removes; those for calls it keeps go back in the queue.
-  final List<DeliveredJobReport> reports;
+  /// Follow-ups the cut removes; those from calls it keeps go back in the
+  /// queue.
+  final List<FollowUp> followUps;
 }
 
 /// Outcome of cutting the primary session's history back to just before one

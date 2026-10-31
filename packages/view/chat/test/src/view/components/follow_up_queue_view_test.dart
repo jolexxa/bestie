@@ -2,6 +2,8 @@ import 'package:agent_repository/agent_repository.dart';
 import 'package:agents_use_case/agents_use_case.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/view/components/follow_up_queue_view.dart';
+import 'package:bestie_chat_view/src/view/components/tool_label.dart';
+import 'package:bestie_chat_view/src/view/details/item_details.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:bestie_ui/testing.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
@@ -36,15 +38,21 @@ const _hanging = ChatColumn(contentLeft: 12, measure: 44, hanging: true);
 /// Labels run in at the pane's edge.
 const _runIn = ChatColumn(contentLeft: 2, measure: 56, hanging: false);
 
-DeliveredJobReport _report(int number, {bool succeeded = true}) =>
-    DeliveredJobReport(
-      callId: 'c-$number',
-      toolName: 'shell',
-      succeeded: succeeded,
-      body: 'done',
-      outstanding: 0,
-      labelTemplate: 'job $number ${succeeded ? 'finished' : 'failed'}',
+JobReportFollowUp _report(int number, {bool succeeded = true}) =>
+    JobReportFollowUp(
+      DeliveredJobReport(
+        callId: 'c-$number',
+        toolName: 'shell',
+        succeeded: succeeded,
+        body: 'done',
+        outstanding: 0,
+        labelTemplate: 'job $number ${succeeded ? 'finished' : 'failed'}',
+      ),
     );
+
+AgentMessageFollowUp _message(MessageBody body) => AgentMessageFollowUp(
+  AgentMessage(from: 'call-1', title: 'Research', body: body),
+);
 
 BehaviorSubject<T> _seeded<T>(T value) {
   final subject = BehaviorSubject<T>.seeded(value);
@@ -152,35 +160,54 @@ Future<void> _golden(
 
 void main() {
   group('FollowUpQueueRows', () {
-    test('counts a row per report and per draft line, up to two', () {
+    test('counts a row per follow-up and per draft line, up to two', () {
       const queue = FollowUpQueueState(
-        reports: [],
+        waiting: [],
         draft: 'one\ntwo\nthree',
       );
       expect(queue.draftRows, draftRowsMax);
       expect(
-        const FollowUpQueueState(reports: [], draft: 'one').draftRows,
+        const FollowUpQueueState(waiting: [], draft: 'one').draftRows,
         1,
       );
       expect(FollowUpQueueState.empty.draftRows, 0);
       final full = FollowUpQueueState(
-        reports: [_report(1), _report(2), _report(3)],
+        waiting: [_report(1), _report(2), _report(3)],
         draft: 'one\ntwo',
       );
       expect(full.rowCount(HeightClass.regular), 5);
     });
 
-    test('a Short screen shows the draft alone, or the reports without '
+    test('a Short screen shows the draft alone, or the follow-ups without '
         'one', () {
       final withDraft = FollowUpQueueState(
-        reports: [_report(1)],
+        waiting: [_report(1)],
         draft: 'one',
       );
-      expect(withDraft.reportsShown(HeightClass.short), isEmpty);
+      expect(withDraft.waitingShown(HeightClass.short), isEmpty);
       expect(withDraft.rowCount(HeightClass.short), 1);
-      final reportsOnly = FollowUpQueueState(reports: [_report(1)]);
-      expect(reportsOnly.reportsShown(HeightClass.short), hasLength(1));
-      expect(reportsOnly.rowCount(HeightClass.short), 1);
+      final waitingOnly = FollowUpQueueState(waiting: [_report(1)]);
+      expect(waitingOnly.waitingShown(HeightClass.short), hasLength(1));
+      expect(waitingOnly.rowCount(HeightClass.short), 1);
+    });
+  });
+
+  group('FollowUpRow', () {
+    test('a report reads as its job settled', () {
+      expect(_report(1).badge.glyph, '✓');
+      expect(_report(1, succeeded: false).badge.accent, DetailAccent.error);
+      expect(_report(1).labelSpans, _report(1).report.labelSpans);
+    });
+
+    test('a message reads as who sent it and how their run ended', () {
+      final settled = _message(const SettledBody(RunStopped()));
+      expect(settled.badge.glyph, '⚠');
+      expect(settled.labelSpans, settled.message.labelSpans);
+      expect(_message(const TextBody('hi')).badge.glyph, '·');
+      expect(
+        _message(const TextBody('hi')).badge.accent,
+        DetailAccent.muted,
+      );
     });
   });
 
@@ -199,28 +226,36 @@ void main() {
     test('one report rides the cap', () async {
       await _golden(
         'follow_up_queue_one_report',
-        queue: FollowUpQueueState(reports: [_report(1)]),
+        queue: FollowUpQueueState(waiting: [_report(1)]),
         size: _regular,
         rows: 1,
       );
     });
 
-    test('reports stack over the draft, YOU hanging in the margin', () async {
-      await _golden(
-        'follow_up_queue_reports_and_draft',
-        queue: FollowUpQueueState(
-          reports: [_report(1), _report(2, succeeded: false)],
-          draft: 'and then\ncheck the tests',
-        ),
-        size: _regular,
-      );
-    });
+    test(
+      'follow-ups stack over the draft, YOU hanging in the margin',
+      () async {
+        await _golden(
+          'follow_up_queue_reports_and_draft',
+          queue: FollowUpQueueState(
+            waiting: [
+              _report(1),
+              _message(const SettledBody(RunFinished(tokens: 3))),
+              _report(2, succeeded: false),
+            ],
+            draft: 'and then\ncheck the tests',
+          ),
+          size: _regular,
+          rows: 5,
+        );
+      },
+    );
 
     test('YOU runs in before the draft when labels do', () async {
       await _golden(
         'follow_up_queue_run_in',
         queue: FollowUpQueueState(
-          reports: [_report(1)],
+          waiting: [_report(1)],
           draft: 'and then check the tests',
         ),
         size: _regular,
@@ -233,7 +268,7 @@ void main() {
       await _golden(
         'follow_up_queue_short_draft',
         queue: FollowUpQueueState(
-          reports: [_report(1), _report(2)],
+          waiting: [_report(1), _report(2)],
           draft: 'and then check the tests',
         ),
         size: _short,
@@ -241,12 +276,12 @@ void main() {
       );
     });
 
-    test('reports scroll to the newest once they overflow the rows above '
+    test('follow-ups scroll to the newest once they overflow the rows above '
         'the draft', () async {
       await _golden(
         'follow_up_queue_overflow',
         queue: FollowUpQueueState(
-          reports: [
+          waiting: [
             for (var number = 1; number <= 5; number++) _report(number),
           ],
           draft: 'and then check the tests',
@@ -259,7 +294,7 @@ void main() {
       await _golden(
         'follow_up_queue_long_draft',
         queue: const FollowUpQueueState(
-          reports: [],
+          waiting: [],
           draft:
               'first line runs on and on, well past the edge of the room '
               'it has\nsecond line\nthird line never shows',

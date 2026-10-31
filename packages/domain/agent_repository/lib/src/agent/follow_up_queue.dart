@@ -7,21 +7,62 @@ import 'package:intentions/intentions.dart';
 
 part 'follow_up_queue.mapper.dart';
 
-/// What one session has waiting for the model: settled job reports in the
-/// order they arrived, then at most one user draft.
+/// Something waiting to go in to the model besides the user's draft.
+@model
+@MappableClass(
+  generateMethods: GenerateMethods.equals | GenerateMethods.stringify,
+)
+sealed class FollowUp with FollowUpMappable {
+  const FollowUp();
+
+  /// The call or agent it came from, which a discard names.
+  String get source;
+}
+
+/// A background job settled.
+@model
+@MappableClass(
+  generateMethods: GenerateMethods.equals | GenerateMethods.stringify,
+)
+final class JobReportFollowUp extends FollowUp with JobReportFollowUpMappable {
+  const JobReportFollowUp(this.report);
+
+  final DeliveredJobReport report;
+
+  @override
+  String get source => report.callId;
+}
+
+/// Another agent said something.
+@model
+@MappableClass(
+  generateMethods: GenerateMethods.equals | GenerateMethods.stringify,
+)
+final class AgentMessageFollowUp extends FollowUp
+    with AgentMessageFollowUpMappable {
+  const AgentMessageFollowUp(this.message);
+
+  final AgentMessage message;
+
+  @override
+  String get source => message.from;
+}
+
+/// What one session has waiting for the model: follow-ups in the order they
+/// arrived, then at most one user draft.
 @model
 @MappableClass(
   generateMethods: GenerateMethods.equals | GenerateMethods.stringify,
 )
 final class FollowUpQueueState with FollowUpQueueStateMappable {
-  const FollowUpQueueState({required this.reports, this.draft});
+  const FollowUpQueueState({required this.waiting, this.draft});
 
-  static const empty = FollowUpQueueState(reports: []);
+  static const empty = FollowUpQueueState(waiting: []);
 
-  final List<DeliveredJobReport> reports;
+  final List<FollowUp> waiting;
   final String? draft;
 
-  bool get isEmpty => reports.isEmpty && draft == null;
+  bool get isEmpty => waiting.isEmpty && draft == null;
 }
 
 /// Follow-ups waiting for a session's next breakpoint, or for it to come to
@@ -39,25 +80,25 @@ class FollowUpQueue {
 
   bool get isEmpty => _state.isEmpty;
 
-  /// Ignored when the report's call was discarded.
-  void addReport(DeliveredJobReport report) {
-    if (_discarded.contains(report.callId)) return;
+  /// Ignored when its source was discarded.
+  void add(FollowUp followUp) {
+    if (_discarded.contains(followUp.source)) return;
     _set(
       FollowUpQueueState(
-        reports: [..._state.reports, report],
+        waiting: [..._state.waiting, followUp],
         draft: _state.draft,
       ),
     );
   }
 
-  /// Drops the reports of [callIds], waiting now or arriving later.
-  void discard(Iterable<String> callIds) {
-    _discarded.addAll(callIds);
+  /// Drops what [sources] send, waiting now or arriving later.
+  void discard(Iterable<String> sources) {
+    _discarded.addAll(sources);
     _set(
       FollowUpQueueState(
-        reports: [
-          for (final report in _state.reports)
-            if (!_discarded.contains(report.callId)) report,
+        waiting: [
+          for (final followUp in _state.waiting)
+            if (!_discarded.contains(followUp.source)) followUp,
         ],
         draft: _state.draft,
       ),
@@ -69,16 +110,16 @@ class FollowUpQueue {
     final draft = _state.draft;
     _set(
       FollowUpQueueState(
-        reports: _state.reports,
+        waiting: _state.waiting,
         draft: draft == null ? text : '$draft\n$text',
       ),
     );
   }
 
-  /// Hands the draft back for editing, leaving the reports waiting.
+  /// Hands the draft back for editing, leaving the follow-ups waiting.
   String? takeDraft() {
     final draft = _state.draft;
-    if (draft != null) _set(FollowUpQueueState(reports: _state.reports));
+    if (draft != null) _set(FollowUpQueueState(waiting: _state.waiting));
     return draft;
   }
 
@@ -89,7 +130,7 @@ class FollowUpQueue {
     return batch;
   }
 
-  /// Empties the queue and forgets which calls were discarded.
+  /// Empties the queue and forgets which sources were discarded.
   void clear() {
     _discarded.clear();
     _set(FollowUpQueueState.empty);

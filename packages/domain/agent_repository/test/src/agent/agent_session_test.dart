@@ -176,7 +176,7 @@ void main() {
       expect(session.options, isNull);
 
       attach(session);
-      session.deliverReport(deliveredReport('call'));
+      session.deliver(JobReportFollowUp(deliveredReport('call')));
       await pump();
 
       expect(capturedConfig().systemPrompt, 'baseline prompt');
@@ -198,8 +198,8 @@ void main() {
     });
 
     test('a report waits for an agent, then starts its turn', () async {
-      session.deliverReport(deliveredReport('call'));
-      expect(session.followUps.state.reports, hasLength(1));
+      session.deliver(JobReportFollowUp(deliveredReport('call')));
+      expect(session.followUps.state.waiting, hasLength(1));
       expect(session.transcript.entries, isEmpty);
 
       attach(session);
@@ -536,7 +536,7 @@ void main() {
       final session = live(history: transcript);
       addTearDown(session.dispose);
 
-      session.deliverReport(deliveredReport('call'));
+      session.deliver(JobReportFollowUp(deliveredReport('call')));
       await pump();
 
       final submitted =
@@ -560,7 +560,7 @@ void main() {
         final session = live();
         addTearDown(session.dispose);
 
-        session.deliverReport(deliveredReport('call'));
+        session.deliver(JobReportFollowUp(deliveredReport('call')));
         await pump();
 
         final config = capturedConfig();
@@ -594,7 +594,7 @@ void main() {
       await pump();
       clearInteractions(agent);
 
-      session.deliverReport(deliveredReport('call'));
+      session.deliver(JobReportFollowUp(deliveredReport('call')));
       await pump();
 
       final config = capturedConfig();
@@ -613,11 +613,11 @@ void main() {
 
       session
         ..submit('one more thing')
-        ..deliverReport(deliveredReport('call'))
+        ..deliver(JobReportFollowUp(deliveredReport('call')))
         ..submit('and another');
       // Only the message that opened the turn; nothing joined it yet.
       expect(session.transcript.entries, hasLength(1));
-      expect(session.followUps.state.reports, hasLength(1));
+      expect(session.followUps.state.waiting, hasLength(1));
       expect(session.followUps.state.draft, 'one more thing\nand another');
 
       events.add(breakpoint());
@@ -630,6 +630,74 @@ void main() {
       expect(session.followUps.isEmpty, isTrue);
     });
 
+    test('follow-ups go in as one entry per run of a kind, in the order '
+        'they came', () async {
+      AgentMessageFollowUp message(String text) => AgentMessageFollowUp(
+        AgentMessage(from: 'sub', title: 'Sub', body: TextBody(text)),
+      );
+      final session = live();
+      addTearDown(session.dispose);
+      await begin(session);
+      events.add(started(transcript: handedToRun));
+      await pump();
+
+      session
+        ..deliver(JobReportFollowUp(deliveredReport('a')))
+        ..deliver(JobReportFollowUp(deliveredReport('b')))
+        ..deliver(message('first'))
+        ..deliver(message('second'))
+        ..deliver(JobReportFollowUp(deliveredReport('c')));
+      events.add(breakpoint());
+      await pump();
+
+      final delivered = followUpMessages().map(textOf).toList();
+      expect(delivered, hasLength(3));
+      expect(delivered[0], allOf(contains('id="a"'), contains('id="b"')));
+      expect(delivered[1], allOf(contains('first'), contains('second')));
+      expect(delivered[1], startsWith(agentMessagePreamble));
+      expect(delivered[2], contains('id="c"'));
+    });
+
+    test('a message at rest starts a turn to answer it', () async {
+      final session = live();
+      addTearDown(session.dispose);
+
+      session.deliver(
+        const AgentMessageFollowUp(
+          AgentMessage(
+            from: 'sub',
+            title: 'Sub',
+            body: SettledBody(RunStopped()),
+          ),
+        ),
+      );
+      await pump();
+
+      final entry = session.transcript.entries.single as AgentMessageEntry;
+      expect(entry.messages.single.from, 'sub');
+      verify(
+        () => agent.run(
+          any(),
+          config: any(named: 'config'),
+          goal: any(named: 'goal'),
+        ),
+      ).called(1);
+    });
+
+    test('is at rest only with no turn running and nothing waiting', () async {
+      final session = detached();
+      addTearDown(session.dispose);
+      expect(session.isAtRest, isTrue);
+
+      session.deliver(JobReportFollowUp(deliveredReport('call')));
+      expect(session.isAtRest, isFalse);
+
+      attach(session);
+      await pump();
+      expect(session.followUps.isEmpty, isTrue);
+      expect(session.isAtRest, isFalse);
+    });
+
     test('a delivered follow-up shows at once and commits where it '
         'landed', () async {
       final session = live();
@@ -638,7 +706,7 @@ void main() {
       events.add(started(transcript: handedToRun));
       await pump();
       session
-        ..deliverReport(deliveredReport('call'))
+        ..deliver(JobReportFollowUp(deliveredReport('call')))
         ..submit('go on');
       events.add(breakpoint());
       await pump();
@@ -740,7 +808,7 @@ void main() {
       await pump();
       session
         ..cancel()
-        ..deliverReport(deliveredReport('call'));
+        ..deliver(JobReportFollowUp(deliveredReport('call')));
       await pump();
 
       verify(

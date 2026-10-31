@@ -2,6 +2,7 @@ export 'src/agent/agent_configuration.dart';
 export 'src/agent/agent_repository.dart';
 export 'src/agent/agent_session.dart';
 export 'src/agent/follow_up_queue.dart';
+export 'src/agent/send_result.dart';
 export 'src/agent/subagent_read.dart';
 export 'src/conversation/conversation_store.dart';
 export 'src/conversation/load_conversation_result.dart';

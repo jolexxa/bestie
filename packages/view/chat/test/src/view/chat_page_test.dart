@@ -1437,23 +1437,27 @@ void main() {
 
   group('the follow-up queue', () {
     const queued = FollowUpQueueState(
-      reports: [
-        DeliveredJobReport(
-          callId: 'c-1',
-          toolName: 'shell',
-          succeeded: true,
-          body: 'ok',
-          outstanding: 0,
-          labelTemplate: 'dart analyze finished',
+      waiting: [
+        JobReportFollowUp(
+          DeliveredJobReport(
+            callId: 'c-1',
+            toolName: 'shell',
+            succeeded: true,
+            body: 'ok',
+            outstanding: 0,
+            labelTemplate: 'dart analyze finished',
+          ),
         ),
-        DeliveredJobReport(
-          callId: 'c-2',
-          toolName: 'fetch',
-          succeeded: false,
-          body: 'nope',
-          outstanding: 0,
-          labelTemplate: r'fetch ${url:host}',
-          labelArguments: {'url': 'https://example.com/x'},
+        JobReportFollowUp(
+          DeliveredJobReport(
+            callId: 'c-2',
+            toolName: 'fetch',
+            succeeded: false,
+            body: 'nope',
+            outstanding: 0,
+            labelTemplate: r'fetch ${url:host}',
+            labelArguments: {'url': 'https://example.com/x'},
+          ),
         ),
       ],
       draft: 'and then check the tests',

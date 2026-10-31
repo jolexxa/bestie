@@ -1,4 +1,5 @@
 import 'package:agent_repository/src/agent/agent_repository.dart';
+import 'package:agent_repository/src/agent/follow_up_queue.dart';
 import 'package:agent_repository/src/conversation/conversation_store.dart';
 import 'package:agent_repository/src/conversation/rewind_result.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
@@ -144,8 +145,17 @@ final class AgentJournal implements AgentTranscript {
         for (final entry in cut.whereType<MessageEntry>())
           for (final block in entry.entry.toolCallBlocks) block.toolCall.id,
       ],
-      reports: [
-        for (final entry in cut.whereType<JobReportEntry>()) ...entry.reports,
+      followUps: [
+        for (final entry in cut)
+          ...switch (entry) {
+            JobReportEntry(:final reports) => reports.map(
+              JobReportFollowUp.new,
+            ),
+            AgentMessageEntry(:final messages) => messages.map(
+              AgentMessageFollowUp.new,
+            ),
+            _ => const <FollowUp>[],
+          },
       ],
     );
   }

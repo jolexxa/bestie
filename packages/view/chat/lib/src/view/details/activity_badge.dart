@@ -8,6 +8,11 @@ import 'package:intentions/intentions.dart';
 final class ActivityBadge {
   const ActivityBadge({required this.glyph, required this.accent});
 
+  /// ✓ for work that went well, ✗ for work that did not.
+  factory ActivityBadge.outcome({required bool succeeded}) => succeeded
+      ? const ActivityBadge(glyph: '✓', accent: DetailAccent.success)
+      : const ActivityBadge(glyph: '✗', accent: DetailAccent.error);
+
   final String glyph;
   final DetailAccent accent;
 
@@ -22,30 +27,20 @@ final class ActivityBadge {
       glyph: '●',
       accent: DetailAccent.running,
     ),
-    BackgroundJobTimelineItem(:final settled) => _outcome(
+    BackgroundJobTimelineItem(:final settled) => ActivityBadge.outcome(
       succeeded: settled!.succeeded,
     ),
-    JobReportTimelineItem(:final report) => _outcome(
+    JobReportTimelineItem(:final report) => ActivityBadge.outcome(
       succeeded: report.succeeded,
     ),
-    AgentMessageTimelineItem(
-      message: AgentMessage(body: SettledBody(:final outcome)),
-    ) =>
-      switch (outcome) {
-        RunFinished() => _outcome(succeeded: true),
-        RunFailed() => _outcome(succeeded: false),
-        RunStopped() => const ActivityBadge(
-          glyph: '⚠',
-          accent: DetailAccent.muted,
-        ),
-      },
+    AgentMessageTimelineItem(:final message) => fromAgentMessage(message),
     ToolActivityTimelineItem(:final result) => switch (result) {
       ToolCallCanceled() || null => const ActivityBadge(
         glyph: '⚠',
         accent: DetailAccent.muted,
       ),
-      ToolCallFailed() => _outcome(succeeded: false),
-      ToolCallSucceeded() => _outcome(succeeded: true),
+      ToolCallFailed() => ActivityBadge.outcome(succeeded: false),
+      ToolCallSucceeded() => ActivityBadge.outcome(succeeded: true),
     },
     ReasoningStubTimelineItem() => const ActivityBadge(
       glyph: '·',
@@ -57,8 +52,20 @@ final class ActivityBadge {
     ),
     _ => null,
   };
-}
 
-ActivityBadge _outcome({required bool succeeded}) => succeeded
-    ? const ActivityBadge(glyph: '✓', accent: DetailAccent.success)
-    : const ActivityBadge(glyph: '✗', accent: DetailAccent.error);
+  /// The badge for [message], or null for words that carry no status.
+  static ActivityBadge? fromAgentMessage(AgentMessage message) =>
+      switch (message.body) {
+        TextBody() => null,
+        SettledBody(outcome: RunFinished()) => ActivityBadge.outcome(
+          succeeded: true,
+        ),
+        SettledBody(outcome: RunFailed()) => ActivityBadge.outcome(
+          succeeded: false,
+        ),
+        SettledBody(outcome: RunStopped()) => const ActivityBadge(
+          glyph: '⚠',
+          accent: DetailAccent.muted,
+        ),
+      };
+}

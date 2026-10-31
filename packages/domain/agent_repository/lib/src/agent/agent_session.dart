@@ -96,6 +96,9 @@ class AgentSession {
   /// Whether an agent is attached to run turns.
   bool get canRunTurns => _phase is! _Detached;
 
+  /// Whether no turn is running and nothing waits to start one.
+  bool get isAtRest => _phase is! _InTurn && followUps.isEmpty;
+
   /// Current lifecycle phase.
   ConversationPhase get conversationPhase => _phase is _InTurn
       ? ConversationPhase.turnInFlight
@@ -203,9 +206,9 @@ class AgentSession {
     return true;
   }
 
-  /// Queues a settled job [report] the same way.
-  void deliverReport(DeliveredJobReport report) {
-    followUps.addReport(report);
+  /// Queues [followUp] the same way.
+  void deliver(FollowUp followUp) {
+    followUps.add(followUp);
     _startIfIdle();
   }
 
@@ -285,21 +288,38 @@ class AgentSession {
     );
   }
 
-  /// The rows a drained [batch] becomes under [responseId].
-  List<_FollowUp> _followUpsOf(FollowUpQueueState batch, int responseId) {
+  /// The rows a drained [batch] becomes under [responseId]: one per run of
+  /// follow-ups of a kind, then the draft.
+  List<_Delivery> _followUpsOf(FollowUpQueueState batch, int responseId) {
     final now = DateTime.now();
     return [
-      if (batch.reports.isNotEmpty)
-        _FollowUp.report(
-          JobReportEntry(
-            id: _nextEntryId(),
-            timestamp: now,
-            responseId: responseId,
-            reports: batch.reports,
+      for (final run in batch.waiting.runs)
+        switch (run.first) {
+          JobReportFollowUp() => _Delivery.jobReports(
+            JobReportEntry(
+              id: _nextEntryId(),
+              timestamp: now,
+              responseId: responseId,
+              reports: [
+                for (final followUp in run.cast<JobReportFollowUp>())
+                  followUp.report,
+              ],
+            ),
           ),
-        ),
+          AgentMessageFollowUp() => _Delivery.agentMessages(
+            AgentMessageEntry(
+              id: _nextEntryId(),
+              timestamp: now,
+              responseId: responseId,
+              messages: [
+                for (final followUp in run.cast<AgentMessageFollowUp>())
+                  followUp.message,
+              ],
+            ),
+          ),
+        },
       if (batch.draft case final draft?)
-        _FollowUp.message(
+        _Delivery.message(
           _lexer.lexEntry(
             TranscriptEntry(
               id: TranscriptEntryId.v7(),
@@ -956,12 +976,16 @@ final class _OpenTurn {
 }
 
 /// A follow-up as the conversation keeps it and as the model reads it.
-final class _FollowUp {
-  _FollowUp.report(JobReportEntry report)
-    : entry = report,
-      transcriptEntry = report.transcriptEntry;
+final class _Delivery {
+  _Delivery.jobReports(JobReportEntry reports)
+    : entry = reports,
+      transcriptEntry = reports.transcriptEntry;
 
-  _FollowUp.message(
+  _Delivery.agentMessages(AgentMessageEntry messages)
+    : entry = messages,
+      transcriptEntry = messages.transcriptEntry;
+
+  _Delivery.message(
     this.transcriptEntry, {
     required DateTime timestamp,
     required int responseId,
@@ -1051,4 +1075,20 @@ class _CompactionRecord {
   final String id;
   final String summary;
   final int tokensBefore;
+}
+
+extension on List<FollowUp> {
+  /// Consecutive follow-ups of one kind, in order.
+  List<List<FollowUp>> get runs {
+    final runs = <List<FollowUp>>[];
+    for (final followUp in this) {
+      final run = runs.lastOrNull;
+      if (run != null && run.first.runtimeType == followUp.runtimeType) {
+        run.add(followUp);
+      } else {
+        runs.add([followUp]);
+      }
+    }
+    return runs;
+  }
 }

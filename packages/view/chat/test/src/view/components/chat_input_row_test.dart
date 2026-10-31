@@ -290,7 +290,7 @@ void main() {
   });
 
   group('recalling the draft', () {
-    const queued = FollowUpQueueState(reports: [], draft: 'later');
+    const queued = FollowUpQueueState(waiting: [], draft: 'later');
 
     Future<void> up(NoctermTester tester) => tester.sendKeyEvent(
       const KeyboardEvent(logicalKey: LogicalKey.arrowUp),

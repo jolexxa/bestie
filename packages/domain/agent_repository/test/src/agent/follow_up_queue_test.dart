@@ -3,12 +3,18 @@ import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:test/test.dart';
 
 void main() {
-  DeliveredJobReport report(String callId) => DeliveredJobReport(
-    callId: callId,
-    toolName: 'subagent',
-    succeeded: true,
-    body: 'done',
-    outstanding: 0,
+  JobReportFollowUp report(String callId) => JobReportFollowUp(
+    DeliveredJobReport(
+      callId: callId,
+      toolName: 'shell',
+      succeeded: true,
+      body: 'done',
+      outstanding: 0,
+    ),
+  );
+
+  AgentMessageFollowUp message(String from) => AgentMessageFollowUp(
+    AgentMessage(from: from, title: from, body: const TextBody('hi')),
   );
 
   late FollowUpQueue queue;
@@ -22,15 +28,19 @@ void main() {
     expect(queue.state, FollowUpQueueState.empty);
   });
 
-  test('keeps reports in arrival order beside the draft', () {
+  test('keeps follow-ups in arrival order beside the draft', () {
     queue
       ..appendDraft('hey')
-      ..addReport(report('a'))
-      ..addReport(report('b'));
+      ..add(report('a'))
+      ..add(message('m'))
+      ..add(report('b'));
 
     expect(
       queue.state,
-      FollowUpQueueState(reports: [report('a'), report('b')], draft: 'hey'),
+      FollowUpQueueState(
+        waiting: [report('a'), message('m'), report('b')],
+        draft: 'hey',
+      ),
     );
     expect(queue.isEmpty, isFalse);
   });
@@ -43,57 +53,59 @@ void main() {
     expect(queue.state.draft, 'one\ntwo');
   });
 
-  test('hands the draft back and keeps the reports', () {
+  test('hands the draft back and keeps the follow-ups', () {
     queue
-      ..addReport(report('a'))
+      ..add(report('a'))
       ..appendDraft('edit me');
 
     expect(queue.takeDraft(), 'edit me');
-    expect(queue.state, FollowUpQueueState(reports: [report('a')]));
+    expect(queue.state, FollowUpQueueState(waiting: [report('a')]));
     expect(queue.takeDraft(), isNull);
   });
 
   test('drains everything at once', () {
     queue
-      ..addReport(report('a'))
+      ..add(report('a'))
       ..appendDraft('go');
 
     final batch = queue.drain();
 
-    expect(batch, FollowUpQueueState(reports: [report('a')], draft: 'go'));
+    expect(batch, FollowUpQueueState(waiting: [report('a')], draft: 'go'));
     expect(queue.isEmpty, isTrue);
     expect(queue.drain(), FollowUpQueueState.empty);
   });
 
-  test('drops the reports of discarded calls, waiting or arriving later', () {
+  test('drops what discarded sources send, waiting or arriving later', () {
     queue
-      ..addReport(report('a'))
-      ..addReport(report('b'))
+      ..add(report('a'))
+      ..add(message('a'))
+      ..add(report('b'))
       ..appendDraft('still here')
       ..discard(['a', 'c'])
-      ..addReport(report('c'))
-      ..addReport(report('d'));
+      ..add(report('c'))
+      ..add(message('c'))
+      ..add(message('d'));
 
-    expect(queue.state.reports.map((report) => report.callId), ['b', 'd']);
+    expect(queue.state.waiting, [report('b'), message('d')]);
     expect(queue.state.draft, 'still here');
   });
 
-  test('keeps discarded calls in mind across a drain', () {
+  test('keeps discarded sources in mind across a drain', () {
     queue
       ..discard(['a'])
       ..drain()
-      ..addReport(report('a'));
+      ..add(report('a'));
 
     expect(queue.isEmpty, isTrue);
   });
 
-  test('forgets discarded calls when cleared', () {
+  test('forgets discarded sources when cleared', () {
     queue
       ..discard(['a'])
       ..clear()
-      ..addReport(report('a'));
+      ..add(report('a'));
 
-    expect(queue.state.reports, hasLength(1));
+    expect(queue.state.waiting, hasLength(1));
   });
 
   test('publishes each change', () async {
@@ -107,7 +119,7 @@ void main() {
     await subscription.cancel();
 
     expect(states, [
-      const FollowUpQueueState(reports: [], draft: 'a'),
+      const FollowUpQueueState(waiting: [], draft: 'a'),
       FollowUpQueueState.empty,
     ]);
     expect(states.first.toString(), contains('a'));

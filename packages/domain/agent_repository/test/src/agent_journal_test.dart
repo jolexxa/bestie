@@ -147,7 +147,7 @@ void main() {
       expect(preview.entryId, 'entry-hello');
       expect(preview.message, 'hello');
       expect(preview.toolCallIds, ['kept-call', 'cut-call', 'other-cut-call']);
-      expect(preview.reports.map((report) => report.callId), [
+      expect(preview.followUps.map((followUp) => followUp.source), [
         'kept-call',
         'cut-call',
       ]);
@@ -158,7 +158,7 @@ void main() {
 
       expect(preview.message, 'second');
       expect(preview.toolCallIds, ['cut-call', 'other-cut-call']);
-      expect(preview.reports.map((report) => report.callId), [
+      expect(preview.followUps.map((followUp) => followUp.source), [
         'kept-call',
         'cut-call',
       ]);

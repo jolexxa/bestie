@@ -1,8 +1,8 @@
           ▴ ◌ ✓ job 1 finished
+          ╎ ◌ ✓ Agent finished: Research
           ╎ ◌ ✗ job 2 failed
      YOU  ╎ and then
           ╎ check the tests                       ↑ Edit
-
 
 
 
