@@ -541,6 +541,9 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
 
   void addSystemMessage(String text) => _primary.addNotice(text);
 
+  /// What the agent [id] is called, or null when no agent here has that id.
+  AgentName? nameOf(AgentSessionId id) => _agents.nameOf(id);
+
   /// Stop a running subagent; its parent hears it stopped by message.
   AgentStopResult endSubagent(AgentSessionId id) => _agents.endSubagent(id);
 

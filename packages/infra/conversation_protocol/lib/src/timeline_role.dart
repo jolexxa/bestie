@@ -1,10 +1,50 @@
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart' show Role;
+import 'package:conversation_protocol/src/agent_name.dart';
 import 'package:conversation_protocol/src/timeline_item.dart';
 import 'package:intentions/intentions.dart';
+import 'package:meta/meta.dart';
 
 /// Who a timeline row speaks for.
 @model
-enum TimelineRole { user, agent, system }
+sealed class TimelineRole {
+  const TimelineRole();
+
+  static const TimelineRole user = UserRole();
+  static const TimelineRole agent = AgentRole();
+  static const TimelineRole system = SystemRole();
+}
+
+/// The person at the keyboard.
+@model
+final class UserRole extends TimelineRole {
+  const UserRole();
+}
+
+/// The agent whose timeline this is.
+@model
+final class AgentRole extends TimelineRole {
+  const AgentRole();
+}
+
+@model
+final class SystemRole extends TimelineRole {
+  const SystemRole();
+}
+
+/// Another agent, writing in by message.
+@model
+@immutable
+final class PeerRole extends TimelineRole {
+  const PeerRole(this.name);
+
+  final AgentName name;
+
+  @override
+  bool operator ==(Object other) => other is PeerRole && other.name == name;
+
+  @override
+  int get hashCode => name.hashCode;
+}
 
 /// Who a row speaks for, and whether it is still going.
 extension TimelineItemRole on TimelineItem {
@@ -17,8 +57,8 @@ extension TimelineItemRole on TimelineItem {
     },
     ActivityStubTimelineItem() ||
     ToolCallDraftTimelineItem() ||
-    JobReportTimelineItem() ||
-    AgentMessageTimelineItem() => TimelineRole.agent,
+    JobReportTimelineItem() => TimelineRole.agent,
+    AgentMessageTimelineItem(:final message) => PeerRole(message.name),
     NoticeTimelineItem() => TimelineRole.system,
     ModelCardTimelineItem() || CompactionMarkerTimelineItem() => null,
   };

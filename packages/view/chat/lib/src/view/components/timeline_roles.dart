@@ -5,16 +5,23 @@ import 'package:nocterm/nocterm.dart' show UnicodeWidth;
 
 /// What each role is called in the chat.
 extension SpanRoleLabel on TimelineRole {
-  String get label => switch (this) {
-    TimelineRole.user => 'YOU',
-    TimelineRole.agent => 'BESTIE',
-    TimelineRole.system => 'SYSTEM',
+  /// The label, where the agent whose timeline it is goes by [self].
+  String labelAs(AgentName self) => switch (this) {
+    UserRole() => userLabel,
+    AgentRole() => self,
+    SystemRole() => systemLabel,
+    PeerRole(:final name) => name,
   };
 
+  static const String userLabel = 'YOU';
+  static const String systemLabel = 'SYSTEM';
+
   /// Cells the widest label takes; every label column is this wide.
-  static final int width = TimelineRole.values
-      .map((role) => UnicodeWidth.stringWidth(role.label))
-      .reduce(math.max);
+  static final int width = [
+    UnicodeWidth.stringWidth(userLabel),
+    UnicodeWidth.stringWidth(systemLabel),
+    AgentName.maxLength,
+  ].reduce(math.max);
 }
 
 /// How a row draws.

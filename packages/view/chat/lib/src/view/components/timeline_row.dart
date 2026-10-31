@@ -1,3 +1,4 @@
+import 'package:bestie_chat_view/src/view/components/speaker_scope.dart';
 import 'package:bestie_chat_view/src/view/components/timeline_roles.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
@@ -67,7 +68,7 @@ class TimelineRow extends StatelessComponent {
         : 0;
     final furniture = _RowFurniture(
       column: column,
-      label: label?.label,
+      label: label?.labelAs(SpeakerScope.of(context)),
       labelColor: (label ?? TimelineRole.user).ink(theme),
       labelWidth: SpanRoleLabel.width,
       gutterFill: selected
@@ -128,9 +129,9 @@ class TimelineRow extends StatelessComponent {
 /// The ink a role's label takes.
 extension SpanRoleInk on TimelineRole {
   Color ink(AppThemeData theme) => switch (this) {
-    TimelineRole.user => theme.chatUser,
-    TimelineRole.agent => theme.chatAssistant,
-    TimelineRole.system => theme.chatSystem,
+    UserRole() => theme.chatUser,
+    AgentRole() || PeerRole() => theme.chatAssistant,
+    SystemRole() => theme.chatSystem,
   };
 }
 

@@ -213,9 +213,9 @@ void main() {
         );
         expect(
           _rowOf(tester, 'Searched s1'),
-          lessThan(_rowOf(tester, TimelineRole.agent.label)),
+          lessThan(_rowOf(tester, primaryAgentName)),
         );
-        expect(screenText(tester), isNot(contains(TimelineRole.user.label)));
+        expect(screenText(tester), isNot(contains(SpanRoleLabel.userLabel)));
       });
     });
 
@@ -226,10 +226,10 @@ void main() {
 
         expect(_rows(tester)[1], contains(TurnView.promptTitle));
         expect(
-          _rowOf(tester, TimelineRole.user.label),
+          _rowOf(tester, SpanRoleLabel.userLabel),
           lessThan(_rowOf(tester, 'Searched s0')),
         );
-        expect(screenText(tester), isNot(contains(TimelineRole.agent.label)));
+        expect(screenText(tester), isNot(contains(primaryAgentName)));
         expect(
           tester.terminalState.getCellAt(0, 0)!.style.backgroundColor,
           appThemeDefault.info.subtle,
@@ -283,13 +283,13 @@ void main() {
       await testNocterm('turn reveal', size: _size, (tester) async {
         await tester.pumpComponent(harness.view);
         await tester.pump();
-        expect(screenText(tester), contains(TimelineRole.agent.label));
+        expect(screenText(tester), contains(primaryAgentName));
         expect(screenText(tester), isNot(contains('Searched s0 ')));
 
         harness.logic.input(const PlaceCursor(0));
         await harness.refresh(tester);
         expect(screenText(tester), contains('Searched s0 '));
-        expect(screenText(tester), isNot(contains(TimelineRole.agent.label)));
+        expect(screenText(tester), isNot(contains(primaryAgentName)));
       });
     });
 

@@ -94,12 +94,14 @@ extension StubLabel on TimelineItem {
     final ToolActivityTimelineItem item => item.labelSpans,
     final BackgroundJobTimelineItem item => item.job.labelSpans,
     final JobReportTimelineItem item => item.report.labelSpans,
-    final AgentMessageTimelineItem item => item.message.labelSpans,
+    final AgentMessageTimelineItem item => item.message.spokenLabelSpans,
     _ => null,
   };
 }
 
 extension AgentMessageLabel on AgentMessage {
+  /// What the message is and who sent it, for where nothing else names the
+  /// sender.
   List<LabelSpan> get labelSpans => [
     LabelSpan(switch (body) {
       TextBody() => 'Message from ',
@@ -108,6 +110,29 @@ extension AgentMessageLabel on AgentMessage {
       SettledBody(outcome: RunStopped()) => 'Agent stopped: ',
     }, SpanRole.literal),
     LabelSpan(name, SpanRole.value),
+  ];
+
+  /// The message's first line, or how the run ended, for a row whose speaker
+  /// label names the sender.
+  List<LabelSpan> get spokenLabelSpans => [
+    switch (body) {
+      TextBody(:final text) => LabelSpan(
+        text.trim().split('\n').first,
+        SpanRole.value,
+      ),
+      SettledBody(outcome: RunFinished()) => const LabelSpan(
+        'Finished',
+        SpanRole.literal,
+      ),
+      SettledBody(outcome: RunFailed()) => const LabelSpan(
+        'Failed',
+        SpanRole.literal,
+      ),
+      SettledBody(outcome: RunStopped()) => const LabelSpan(
+        'Stopped',
+        SpanRole.literal,
+      ),
+    },
   ];
 }
 

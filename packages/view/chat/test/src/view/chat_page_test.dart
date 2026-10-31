@@ -328,6 +328,8 @@ class _Page {
     TurnActivity activity = TurnActivity.executingTools,
     SandboxReadiness readiness = const SandboxReady(),
     int activeJobs = 0,
+    AgentSessionId viewed = primaryAgentSessionId,
+    AgentName viewedName = primaryAgentName,
   }) {
     final conversation = turnActive
         ? TurnInProgress(
@@ -349,10 +351,11 @@ class _Page {
     ).thenAnswer((_) => _seeded<WriteAccessRequest?>(writeAccess));
     when(() => chat.conversationState).thenReturn(conversation);
     when(() => chat.conversationStateOf(any())).thenReturn(conversation);
-    when(() => chat.viewedSessionId).thenReturn(primaryAgentSessionId);
+    when(() => chat.viewedSessionId).thenReturn(viewed);
+    when(() => chat.nameOf(viewed)).thenReturn(viewedName);
     when(
       () => chat.viewedSessionStream,
-    ).thenAnswer((_) => _seeded(primaryAgentSessionId));
+    ).thenAnswer((_) => _seeded(viewed));
     when(
       () => chat.conversationStreamOf(any()),
     ).thenAnswer((_) => const Stream.empty());
@@ -1537,6 +1540,47 @@ void main() {
         expect(rows[cap + 2], endsWith('↑ Edit'));
         expect(rows[cap + 2], isNot(endsWith('↑ Edit  ')));
         await expectGolden(tester, 'chat_page_queue');
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+  });
+
+  group("a subagent's view", () {
+    test('labels its own rows with its name and its opening prompt with '
+        'the agent that sent it', () async {
+      await page.dispose();
+      page = _Page(
+        viewed: 'call-1',
+        viewedName: const AgentName('SCOUT'),
+        timeline: [
+          AgentMessageTimelineItem(
+            id: 'am-1',
+            timestamp: _when,
+            responseId: 1,
+            message: const AgentMessage(
+              from: primaryAgentSessionId,
+              name: primaryAgentName,
+              body: TextBody('Find the flaky test.'),
+            ),
+          ),
+          _message('m-2', Role.assistant, 'It is the clock test.'),
+        ],
+      );
+      await testNocterm('chat_page_subagent_view', size: _single, (
+        tester,
+      ) async {
+        await tester.pumpComponent(page.mounted(split: false));
+        await _settle();
+        await tester.pump();
+
+        final rows = screenText(tester).split('\n');
+        expect(
+          rows.indexWhere(
+            (row) => row.contains('BESTIE    · Find the flaky test.'),
+          ),
+          lessThan(rows.indexWhere((row) => row.contains('SCOUT'))),
+        );
+        await expectGolden(tester, 'chat_page_subagent_view');
         await tester.pumpComponent(const SizedBox());
       });
     });

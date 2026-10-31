@@ -6,7 +6,7 @@ ChatColumn _runIn(int measure) =>
     ChatColumn(contentLeft: 0, measure: measure, hanging: false);
 
 /// Cells `YOU` and its gap take before a run-in field.
-final int _inlineLabel = ChatInputRow.label.length + labelGap;
+const int _inlineLabel = ChatInputRow.label.length + labelGap;
 
 void main() {
   group('ChatInputFit', () {

@@ -157,7 +157,8 @@ void main() {
       expect(settled.stubLabel, report.labelSpans);
     });
 
-    test('reads an agent message', () {
+    test('reads an agent message without its sender, whom the speaker label '
+        'names', () {
       const message = AgentMessage(
         from: 'call-1',
         name: AgentName('RSRCH'),
@@ -169,7 +170,7 @@ void main() {
         message: message,
       );
 
-      expect(row.stubLabel, message.labelSpans);
+      expect(row.stubLabel, message.spokenLabelSpans);
     });
 
     test('is null for a row without one', () {
@@ -241,6 +242,22 @@ void main() {
         labelOf(const SettledBody(RunStopped())).first.text,
         'Agent stopped: ',
       );
+    });
+
+    test('says only what the message says, or how the run ended, where its '
+        'sender is named beside it', () {
+      List<String> spoken(MessageBody body) => AgentMessage(
+        from: 'call-1',
+        name: const AgentName('RSRCH'),
+        body: body,
+      ).spokenLabelSpans.map((span) => span.text).toList();
+
+      expect(spoken(const TextBody('  check the tests\nthen lint')), [
+        'check the tests',
+      ]);
+      expect(spoken(const SettledBody(RunFinished(tokens: 1))), ['Finished']);
+      expect(spoken(const SettledBody(RunFailed(summary: 'boom'))), ['Failed']);
+      expect(spoken(const SettledBody(RunStopped())), ['Stopped']);
     });
   });
 }

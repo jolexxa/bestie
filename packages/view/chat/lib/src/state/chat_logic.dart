@@ -89,6 +89,10 @@ sealed class ChatState extends StateLogic<ChatState> {
   /// Whose timeline is on screen: the primary, or a selected subagent.
   AgentSessionId get viewedSessionId => useCase.viewedSessionId;
 
+  /// What the viewed agent is called, which its own rows are labelled with.
+  AgentName get viewedName =>
+      useCase.nameOf(viewedSessionId) ?? primaryAgentName;
+
   /// The viewed session's conversation, which rendering follows.
   ConversationState get viewed =>
       useCase.conversationStateOf(viewedSessionId) ?? useCase.conversationState;

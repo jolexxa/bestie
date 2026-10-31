@@ -10,7 +10,6 @@ import 'package:bestie_chat_view/src/view/details/activity_badge.dart';
 import 'package:bestie_chat_view/src/view/details/detail_accent_theme.dart';
 import 'package:bestie_chat_view/src/view/details/item_details.dart';
 import 'package:bestie_ui/bestie_ui.dart';
-import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
@@ -218,7 +217,7 @@ class _FollowUpQueueViewState extends State<FollowUpQueueView> {
   /// The draft beside a faint `YOU`, placed as the input places its own,
   /// cut to [rows] rows with the edit hint right-aligned on the last.
   Component _draft(AppThemeData theme, String draft, {required int rows}) {
-    final label = TimelineRole.user.label;
+    const label = SpanRoleLabel.userLabel;
     final labelWidth = UnicodeWidth.stringWidth(label);
     final faint = TextStyle(color: theme.textFaint);
     final labelLeft = column.hanging

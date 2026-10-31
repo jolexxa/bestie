@@ -1516,6 +1516,12 @@ void main() {
 
     // ── subagents ───────────────────────────────────────────
 
+    test('nameOf reads the name from the repo', () {
+      when(() => agents.nameOf('sub-1')).thenReturn(const AgentName('SCOUT'));
+
+      expect(useCase.nameOf('sub-1'), 'SCOUT');
+    });
+
     test('endSubagent answers with what the repo did', () {
       when(
         () => agents.endSubagent(any()),

@@ -110,8 +110,16 @@ void main() {
       expect(_job().timelineRole, TimelineRole.agent);
       expect(_draft.timelineRole, TimelineRole.agent);
       expect(_reportRow.timelineRole, TimelineRole.agent);
-      expect(_messageRow.timelineRole, TimelineRole.agent);
       expect(_notice.timelineRole, TimelineRole.system);
+    });
+
+    test('a message speaks as the agent that sent it', () {
+      expect(_messageRow.timelineRole, const PeerRole(AgentName('A')));
+      expect(_messageRow.timelineRole, isNot(const PeerRole(AgentName('B'))));
+      expect(
+        const PeerRole(AgentName('A')).hashCode,
+        const AgentName('A').hashCode,
+      );
     });
 
     test('a marker speaks for no one', () {

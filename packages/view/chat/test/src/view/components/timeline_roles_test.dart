@@ -71,10 +71,13 @@ void main() {
   final bestie = _message(Role.assistant);
 
   group('SpanRoleLabel', () {
-    test('names each role', () {
-      expect(TimelineRole.user.label, 'YOU');
-      expect(TimelineRole.agent.label, 'BESTIE');
-      expect(TimelineRole.system.label, 'SYSTEM');
+    test('names each role, the agent itself by its own name and another '
+        'agent by its', () {
+      const self = AgentName('SCOUT');
+      expect(TimelineRole.user.labelAs(self), 'YOU');
+      expect(TimelineRole.agent.labelAs(self), 'SCOUT');
+      expect(TimelineRole.system.labelAs(self), 'SYSTEM');
+      expect(const PeerRole(primaryAgentName).labelAs(self), 'BESTIE');
     });
 
     test('measures the label column from the widest label', () {

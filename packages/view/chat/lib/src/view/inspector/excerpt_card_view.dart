@@ -1,3 +1,4 @@
+import 'package:bestie_chat_view/src/view/components/speaker_scope.dart';
 import 'package:bestie_chat_view/src/view/components/timeline_roles.dart';
 import 'package:bestie_chat_view/src/view/components/timeline_row.dart';
 import 'package:bestie_chat_view/src/view/inspector/thread_card_frame.dart';
@@ -49,7 +50,7 @@ class ExcerptCardView extends StatelessComponent {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            role.label,
+            role.labelAs(SpeakerScope.of(context)),
             style: TextStyle(
               color: role.ink(theme),
               fontWeight: FontWeight.bold,

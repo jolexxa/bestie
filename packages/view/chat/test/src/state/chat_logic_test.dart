@@ -1319,6 +1319,18 @@ void main() {
       expect((state.composer as SandboxGate).acceptsEnter, isFalse);
     });
 
+    test('names the viewed agent, or the primary when no agent has its '
+        'id', () {
+      when(() => useCase.viewedSessionId).thenReturn('subagent:x');
+      when(
+        () => useCase.nameOf('subagent:x'),
+      ).thenReturn(const AgentName('SCOUT'));
+      expect(state.viewedName, 'SCOUT');
+
+      when(() => useCase.nameOf('subagent:x')).thenReturn(null);
+      expect(state.viewedName, primaryAgentName);
+    });
+
     test('a read-only agent leaves the composer empty, gate or not', () {
       when(() => useCase.viewedSessionId).thenReturn('subagent:x');
       when(

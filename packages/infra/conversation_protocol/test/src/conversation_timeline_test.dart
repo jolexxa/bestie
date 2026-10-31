@@ -356,6 +356,29 @@ void main() {
       expect(timeline.turns, hasLength(1));
     });
 
+    test('messages from two agents in a row get a span each', () {
+      AgentMessageTimelineItem message(String id, String name) =>
+          AgentMessageTimelineItem(
+            id: id,
+            timestamp: DateTime.utc(2026),
+            message: AgentMessage(
+              from: id,
+              name: AgentName(name),
+              body: const TextBody('hi'),
+            ),
+          );
+      final timeline = ConversationTimeline.of([
+        message('a1', 'SCOUT'),
+        message('a2', 'SCOUT'),
+        message('b1', 'TESTS'),
+      ]);
+
+      expect(timeline.spans.map((span) => span.role), [
+        const PeerRole(AgentName('SCOUT')),
+        const PeerRole(AgentName('TESTS')),
+      ]);
+    });
+
     test('runs only from its own rows', () {
       final timeline = ConversationTimeline.of([
         _message('prompt', Role.user, turn: 1),

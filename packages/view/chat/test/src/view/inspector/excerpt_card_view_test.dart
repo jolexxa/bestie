@@ -56,9 +56,9 @@ void main() {
         await tester.pumpComponent(_card(_message(Role.user, 'hi there')));
 
         final rows = _rows(tester);
-        expect(rows[1].trim(), TimelineRole.user.label);
+        expect(rows[1].trim(), SpanRoleLabel.userLabel);
         expect(rows[2].trim(), 'hi there');
-        final label = _styleOf(tester, TimelineRole.user.label);
+        final label = _styleOf(tester, SpanRoleLabel.userLabel);
         expect(label.color, TimelineRole.user.ink(appThemeDefault));
         expect(label.fontWeight, FontWeight.bold);
         expect(_styleOf(tester, 'hi').color, appThemeDefault.textSecondary);
@@ -73,7 +73,7 @@ void main() {
         );
 
         final rows = _rows(tester);
-        expect(rows[1].trim(), TimelineRole.agent.label);
+        expect(rows[1].trim(), primaryAgentName);
         expect(rows[2].trim(), 'one');
         expect(rows[3].trim(), startsWith('two'));
         expect(screenText(tester), isNot(contains('three')));

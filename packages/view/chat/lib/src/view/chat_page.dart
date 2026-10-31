@@ -25,6 +25,7 @@ import 'package:bestie_chat_view/src/state/inspector/inspector_logic.dart';
 import 'package:bestie_chat_view/src/state/selection/selection_position.dart';
 import 'package:bestie_chat_view/src/view/components/components.dart';
 import 'package:bestie_chat_view/src/view/components/floating_label.dart';
+import 'package:bestie_chat_view/src/view/components/speaker_scope.dart';
 import 'package:bestie_chat_view/src/view/details/item_details.dart'
     show DetailsTab, DetailsView;
 import 'package:bestie_chat_view/src/view/details/item_details_mapping.dart';
@@ -1035,36 +1036,40 @@ class _ChatPageState extends State<ChatPage> {
                   }
                   return InputActions.dispatch(ctx, event);
                 },
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (rows.extentOf(ScreenPart.topBar) case final topBarRows?)
-                      TopBar(
-                        content: topBar,
-                        rows: topBarRows,
-                        onConfig: Provider.of<RouterContext>(
-                          context,
-                        ).toggleConfig,
+                child: SpeakerScope(
+                  name: state.viewedName,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (rows.extentOf(ScreenPart.topBar)
+                          case final topBarRows?)
+                        TopBar(
+                          content: topBar,
+                          rows: topBarRows,
+                          onConfig: Provider.of<RouterContext>(
+                            context,
+                          ).toggleConfig,
+                        ),
+                      Expanded(
+                        child: split
+                            ? SplitPane(
+                                left: PaneDim(
+                                  dimmed: !workspace.chatFocused,
+                                  color: theme.chatDim,
+                                  child: chatPane,
+                                ),
+                                right: _workspacePane,
+                                fraction: workspace.splitFraction,
+                                collapsed: !workspace.open,
+                                onResize: _workspaceCubit.splitDragged,
+                                onResizeEnd: _workspaceCubit.splitDragEnded,
+                              )
+                            : workspace.open
+                            ? _workspacePane
+                            : chatPane,
                       ),
-                    Expanded(
-                      child: split
-                          ? SplitPane(
-                              left: PaneDim(
-                                dimmed: !workspace.chatFocused,
-                                color: theme.chatDim,
-                                child: chatPane,
-                              ),
-                              right: _workspacePane,
-                              fraction: workspace.splitFraction,
-                              collapsed: !workspace.open,
-                              onResize: _workspaceCubit.splitDragged,
-                              onResizeEnd: _workspaceCubit.splitDragEnded,
-                            )
-                          : workspace.open
-                          ? _workspacePane
-                          : chatPane,
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

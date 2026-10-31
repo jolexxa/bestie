@@ -1,3 +1,4 @@
+import 'package:bestie_chat_view/src/view/components/speaker_scope.dart';
 import 'package:bestie_chat_view/src/view/components/timeline_roles.dart';
 import 'package:bestie_chat_view/src/view/components/timeline_row.dart';
 import 'package:bestie_ui/bestie_ui.dart';
@@ -88,6 +89,36 @@ void main() {
 
         expect(rows(tester)[0], '       YOU    one');
         expect(cell(tester, 7, 0)?.style.color, appThemeDefault.chatUser);
+      });
+    });
+
+    test("labels the agent's own rows with the name its scope gives, and "
+        "another agent's with that agent's", () async {
+      await testNocterm('speaker names', size: _size, (tester) async {
+        await tester.pumpComponent(
+          SpeakerScope(
+            name: const AgentName('SCOUT'),
+            child: _row(role: TimelineRole.agent),
+          ),
+        );
+        expect(rows(tester)[0], '     SCOUT    one');
+
+        await tester.pumpComponent(
+          SpeakerScope(
+            name: const AgentName('SCOUT'),
+            child: _row(role: const PeerRole(primaryAgentName)),
+          ),
+        );
+        expect(rows(tester)[0], '    BESTIE    one');
+        expect(cell(tester, 4, 0)?.style.color, appThemeDefault.chatAssistant);
+
+        await tester.pumpComponent(
+          SpeakerScope(
+            name: const AgentName('TESTS'),
+            child: _row(role: TimelineRole.agent),
+          ),
+        );
+        expect(rows(tester)[0], '     TESTS    one');
       });
     });
 

@@ -6,7 +6,6 @@ import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/view/components/timeline_roles.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:blocterm/blocterm.dart';
-import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:pl_detection/pl_detection.dart';
@@ -113,7 +112,7 @@ class ChatInputRow extends StatelessComponent {
   });
 
   /// The label the input wears.
-  static final String label = TimelineRole.user.label;
+  static const String label = SpanRoleLabel.userLabel;
 
   /// What an empty input says.
   static const String placeholder = 'Message bestie…';
