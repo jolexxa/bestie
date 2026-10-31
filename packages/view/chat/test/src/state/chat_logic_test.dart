@@ -1509,7 +1509,9 @@ void main() {
       when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
       when(() => useCase.conversationStateOf(any())).thenReturn(_idleState());
       when(() => useCase.viewSession(any())).thenReturn(null);
-      when(() => useCase.stopSubagent(any())).thenReturn(null);
+      when(
+        () => useCase.endSubagent(any()),
+      ).thenReturn(const AgentStopping());
     });
 
     tearDown(() {
@@ -1552,7 +1554,7 @@ void main() {
         ..handleInput(const EnterSubagentZone())
         ..handleInput(const StopHighlightedSubagent());
 
-      verifyNever(() => useCase.stopSubagent(any()));
+      verifyNever(() => useCase.endSubagent(any()));
     });
 
     test('StopHighlightedSubagent stops the highlighted subagent', () {
@@ -1561,7 +1563,7 @@ void main() {
         ..handleInput(const MoveSubagentDown())
         ..handleInput(const StopHighlightedSubagent());
 
-      verify(() => useCase.stopSubagent('subagent:a')).called(1);
+      verify(() => useCase.endSubagent('subagent:a')).called(1);
     });
   });
 
@@ -1995,7 +1997,7 @@ void main() {
       );
     });
 
-    test("reads each agent's background jobs live, spawns aside", () async {
+    test("reads each agent's background jobs live", () async {
       final jobs = _seeded(<AgentSessionId, List<JobRunningInBackground>>{
         primaryAgentSessionId: const [
           JobRunningInBackground(
@@ -2003,12 +2005,6 @@ void main() {
             agentId: 'agent',
             callId: 'c-1',
             toolName: 'bash',
-          ),
-          JobRunningInBackground(
-            conversationId: 'conversation',
-            agentId: 'agent',
-            callId: 'c-2',
-            toolName: subagentName,
           ),
         ],
         'sub-1': const [

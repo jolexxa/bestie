@@ -3,12 +3,12 @@ import 'dart:async';
 import 'package:agent_repository/agent_repository.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
     show AgentRuntime, ContextPoolSnapshot, InterruptionResult, SamplingOptions;
+import 'package:agents_use_case/src/agent_tools.dart';
 import 'package:agents_use_case/src/chat_config_keys.dart';
 import 'package:agents_use_case/src/chat_strings.dart';
 import 'package:agents_use_case/src/conversation_picker.dart';
 import 'package:agents_use_case/src/conversation_replacement.dart';
 import 'package:agents_use_case/src/reasoning_change.dart';
-import 'package:agents_use_case/src/subagent_tools.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
@@ -417,58 +417,103 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
       _config.resolve(_configKeys.systemPrompt.global) + _dynamicSystemPrompt;
 
   @override
-  ToolDefinitions get definitions => subagentControlDefinitions;
+  ToolDefinitions get definitions => primaryAgentToolDefinitions;
 
   @override
   Future<Job> respond(ToolCallInvocation invocation) =>
       switch (invocation.toolName) {
-        subagentReadName => _readSubagent(invocation),
-        _ => _spawnSubagent(invocation),
+        agentEndName => _endAgent(invocation),
+        agentReadName => _readAgent(invocation),
+        agentMessageName => _messageAgent(invocation),
+        _ => _startAgent(invocation),
       };
 
-  Future<Job> _spawnSubagent(ToolCallInvocation invocation) async {
-    final prompt = (invocation.arguments['prompt'] as String?)?.trim() ?? '';
+  Future<Job> _startAgent(ToolCallInvocation invocation) async {
+    final prompt = invocation.text('prompt');
     if (prompt.isEmpty) {
-      return Job.failed('$subagentName requires a non-empty "prompt".');
+      return Job.failed('$agentStartName requires a non-empty "prompt".');
     }
-    final title = (invocation.arguments['title'] as String?)?.trim() ?? '';
+    final title = invocation.text('title');
     if (title.isEmpty) {
-      return Job.failed('$subagentName requires a non-empty "title".');
+      return Job.failed('$agentStartName requires a non-empty "title".');
     }
-    return _agents.startSubagent(
-      callId: invocation.callId,
+    return switch (await _agents.startSubagent(
+      parent: invocation.agentId,
+      id: invocation.callId,
       prompt: prompt,
-      label: title,
-    );
+      title: title,
+    )) {
+      SubagentStarted(:final id) => Job.done(
+        'Started agent "$id". A message arrives when it finishes; read what '
+        'it wrote with $agentReadName.',
+      ),
+      SubagentRejected(:final reason) => Job.failed(reason),
+    };
   }
 
-  Future<Job> _readSubagent(ToolCallInvocation invocation) async {
-    final id = (invocation.arguments['id'] as String?)?.trim() ?? '';
+  Future<Job> _endAgent(ToolCallInvocation invocation) async {
+    final id = invocation.text('id');
     if (id.isEmpty) {
-      return Job.failed('$subagentReadName requires a non-empty "id".');
+      return Job.failed('$agentEndName requires a non-empty "id".');
+    }
+    return switch (_agents.endSubagent(id)) {
+      AgentStopping() => Job.done(
+        'Ending agent "$id"; a message follows once it has stopped.',
+      ),
+      AgentNotRunning() => Job.failed('No running agent "$id".'),
+    };
+  }
+
+  Future<Job> _messageAgent(ToolCallInvocation invocation) async {
+    final to = invocation.text('to');
+    if (to.isEmpty) {
+      return Job.failed('$agentMessageName requires a non-empty "to".');
+    }
+    final text = invocation.text('text');
+    if (text.isEmpty) {
+      return Job.failed('$agentMessageName requires a non-empty "text".');
+    }
+    if (to == invocation.agentId) {
+      return Job.failed('An agent cannot message itself.');
+    }
+    final message = AgentMessage(
+      from: invocation.agentId,
+      title: _agents.titleOf(invocation.agentId),
+      body: TextBody(text),
+    );
+    return switch (_agents.send(message, to: to)) {
+      Sent() => Job.done('Sent to "$to".'),
+      NoSuchAgent() => Job.failed('No agent "$to" here.'),
+      AgentSettled() => Job.failed('Agent "$to" is no longer running.'),
+    };
+  }
+
+  Future<Job> _readAgent(ToolCallInvocation invocation) async {
+    final id = invocation.text('id');
+    if (id.isEmpty) {
+      return Job.failed('$agentReadName requires a non-empty "id".');
     }
     final after = invocation.arguments['after'] as String?;
     final read = await _agents.readSubagent(
       id: id,
-      wholeTranscript:
-          invocation.arguments['include'] == subagentTranscriptView,
+      wholeTranscript: invocation.arguments['include'] == agentTranscriptView,
       maxChars: invocation.maxOutputChars - _readTrailerChars,
       after: after,
     );
 
     return switch (read) {
       SubagentReadBusy() => Job.done(
-        'Subagent is busy, wait until notified of its completion.',
+        'Agent "$id" is still running; wait for its message.',
       ),
-      SubagentReadUnknown() => Job.failed('No subagent "$id" here.'),
+      SubagentReadUnknown() => Job.failed('No agent "$id" here.'),
       SubagentReadPage(:final text, :final next, :final remaining) => Job.done(
         next == null
             ? text
             : '$text\n\n[$remaining more — '
-                  '$subagentReadName(id: "$id", after: "$next")]',
+                  '$agentReadName(id: "$id", after: "$next")]',
       ),
       SubagentReadEnd() when after != null => Job.done('Fully read.'),
-      SubagentReadEnd() => Job.done('Subagent "$id" produced nothing.'),
+      SubagentReadEnd() => Job.done('Agent "$id" produced nothing.'),
       SubagentReadCursorLost() => Job.failed(
         'Unknown cursor. Read again without "after" to start over.',
       ),
@@ -483,8 +528,8 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
 
   void addSystemMessage(String text) => _primary.addNotice(text);
 
-  /// Stop a running subagent.
-  void stopSubagent(AgentSessionId id) => _agents.stopSubagent(id);
+  /// Stop a running subagent; its parent hears it stopped by message.
+  AgentStopResult endSubagent(AgentSessionId id) => _agents.endSubagent(id);
 
   /// Drop settled subagents from the roster to reclaim zone-bar space, once
   /// none are still running.
@@ -802,3 +847,8 @@ CommandStatus? _debugViewRowStatus(bool on) =>
 
 /// Room a read page holds back for the trailer naming its next cursor.
 const int _readTrailerChars = 128;
+
+extension on ToolCallInvocation {
+  /// The string argument [name], trimmed, or empty when absent.
+  String text(String name) => (arguments[name] as String?)?.trim() ?? '';
+}

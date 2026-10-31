@@ -2,17 +2,34 @@ import 'dart:async';
 
 import 'package:agent_repository/src/agent/agent_repository.dart';
 import 'package:agent_repository/src/agent/agent_session.dart';
+import 'package:agent_repository/src/agent/agent_stop_result.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
+
+/// How a run that ended this way leaves its subagent.
+extension RunOutcomeStatus on RunOutcome {
+  SubagentStatus get subagentStatus => switch (this) {
+    RunFinished() => SubagentStatus.completed,
+    RunFailed() || RunStopped() => SubagentStatus.failed,
+  };
+}
 
 /// One subagent on the roster: its session, title, live status, and whether
 /// it was stopped.
 @model
 @PartOf(AgentRepository)
 class Subagent {
-  Subagent({required this.id, required this.session, required this.title});
+  Subagent({
+    required this.id,
+    required this.parent,
+    required this.session,
+    required this.title,
+  });
 
   final AgentSessionId id;
+
+  /// The agent that started this one, which hears how its run ended.
+  final AgentSessionId parent;
   final AgentSession session;
   final String title;
   SubagentStatus status = SubagentStatus.running;
@@ -60,14 +77,17 @@ class SubagentRoster {
 
   /// Cancels a running subagent's turn, and drops what it has waiting, so its
   /// run settles as stopped.
-  void stop(AgentSessionId id) => _stop(_subagents[id]);
+  AgentStopResult stop(AgentSessionId id) => _stop(_subagents[id]);
 
-  void _stop(Subagent? subagent) {
-    if (subagent == null || !subagent.isRunning) return;
+  AgentStopResult _stop(Subagent? subagent) {
+    if (subagent == null || !subagent.isRunning || subagent.stopped) {
+      return const AgentNotRunning();
+    }
     subagent.stopped = true;
     subagent.session
       ..followUps.clear()
       ..cancel();
+    return const AgentStopping();
   }
 
   /// Each of [ids] on the roster leaves it once its run is over.
@@ -103,21 +123,30 @@ class SubagentRoster {
   }
 
   Future<void> _clear() async {
-    for (final subagent in _subagents.values) {
-      await subagent.session.dispose();
-    }
-    _subagents.clear();
+    final leaving = _takeAll();
     _emit();
+    await _disposeSessions(leaving);
   }
 
   /// Disposes every session and closes the stream. Idempotent.
   Future<void> dispose() async {
     if (_controller.isClosed) return;
-    for (final subagent in _subagents.values) {
+    await _disposeSessions(_takeAll());
+    await _controller.close();
+  }
+
+  /// Empties the roster at once, so nothing else sees a subagent on its way
+  /// out.
+  List<Subagent> _takeAll() {
+    final leaving = [..._subagents.values];
+    _subagents.clear();
+    return leaving;
+  }
+
+  Future<void> _disposeSessions(List<Subagent> leaving) async {
+    for (final subagent in leaving) {
       await subagent.session.dispose();
     }
-    _subagents.clear();
-    await _controller.close();
   }
 
   void _emit() {

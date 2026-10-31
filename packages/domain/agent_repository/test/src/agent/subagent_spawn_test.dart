@@ -63,132 +63,117 @@ void main() {
     await events.close();
   });
 
-  test('rejects a subagent request until a runtime is bound', () async {
-    final job = await _spawn(repository);
+  group('starting', () {
+    test('is refused until a runtime is bound', () async {
+      expect(
+        await _spawn(repository),
+        isA<SubagentRejected>().having(
+          (rejected) => rejected.reason,
+          'reason',
+          contains('No model is loaded'),
+        ),
+      );
+    });
 
-    switch (await job.settled) {
-      case final JobFailed failure:
-        expect(failure.message, contains('No model is loaded'));
-      case JobSucceeded():
-        fail('Expected a failed job.');
-    }
-  });
-
-  test('maps a runtime reservation rejection into a failed job', () async {
-    await repository.bindRuntime(runtime, contextSize: 1024);
-    when(
-      () => runtime.startSubagent(
-        config: any(named: 'config'),
-        label: any(named: 'label'),
-      ),
-    ).thenAnswer(
-      (_) async => const StartSubagentRejected(
-        reason: AgentRuntimeRejectionReason.agentCapacityReached,
-      ),
-    );
-
-    final job = await _spawn(repository);
-
-    switch (await job.settled) {
-      case final JobFailed failure:
-        expect(failure.message, contains('capacity'));
-      case JobSucceeded():
-        fail('Expected a failed job.');
-    }
-  });
-
-  test(
-    'explains compaction, context, and generic reservation rejections',
-    () async {
+    test('is refused to a subagent, which cannot start agents', () async {
       await repository.bindRuntime(runtime, contextSize: 1024);
-      final cases = [
-        (AgentRuntimeRejectionReason.primaryCompactionPending, 'compacting'),
-        (AgentRuntimeRejectionReason.insufficientContextSpace, 'free context'),
-        (AgentRuntimeRejectionReason.busy, 'busy'),
-      ];
-      for (final entry in cases) {
+
+      expect(
+        await repository.startSubagent(
+          parent: 'call',
+          id: 'nested',
+          prompt: 'Investigate',
+          title: 'Nested',
+        ),
+        isA<SubagentRejected>(),
+      );
+      verifyNever(
+        () => runtime.startSubagent(
+          config: any(named: 'config'),
+          label: any(named: 'label'),
+        ),
+      );
+    });
+
+    test('explains why the runtime turned it down', () async {
+      await repository.bindRuntime(runtime, contextSize: 1024);
+      const explanations = {
+        AgentRuntimeRejectionReason.agentCapacityReached: 'capacity',
+        AgentRuntimeRejectionReason.primaryCompactionPending: 'compacting',
+        AgentRuntimeRejectionReason.insufficientContextSpace: 'free context',
+        AgentRuntimeRejectionReason.busy: 'busy',
+      };
+      for (final MapEntry(key: reason, value: explanation)
+          in explanations.entries) {
         when(
           () => runtime.startSubagent(
             config: any(named: 'config'),
             label: any(named: 'label'),
           ),
-        ).thenAnswer((_) async => StartSubagentRejected(reason: entry.$1));
-        final outcome = await (await _spawn(repository)).settled;
+        ).thenAnswer((_) async => StartSubagentRejected(reason: reason));
+
         expect(
-          outcome,
-          isA<JobFailed>().having(
-            (failure) => failure.message,
-            'message',
-            contains(entry.$2),
+          await _spawn(repository),
+          isA<SubagentRejected>().having(
+            (rejected) => rejected.reason,
+            'reason',
+            contains(explanation),
           ),
         );
       }
-    },
-  );
+      expect(repository.subagents, isEmpty);
+    });
 
-  test('holds a settled report for a subagent mid-turn', () async {
-    final subagent = MockAgent();
-    final subagentEvents = StreamController<AgentRuntimeEvent>.broadcast();
-    addTearDown(subagentEvents.close);
-    when(() => subagent.handle).thenReturn(subagentHandle);
-    when(() => subagent.kind).thenReturn(AgentKind.subagent);
-    when(() => subagent.events).thenAnswer((_) => subagentEvents.stream);
-    when(
-      () => subagent.run(
-        any(),
-        config: any(named: 'config'),
-        goal: any(named: 'goal'),
-      ),
-    ).thenAnswer((_) async => const RunAccepted());
-    when(subagent.cancel).thenAnswer((_) async => const CancelAccepted());
-    when(
-      () => runtime.startSubagent(
-        config: any(named: 'config'),
-        label: any(named: 'label'),
-      ),
-    ).thenAnswer((_) async => StartSubagentStarted(subagent));
-    when(
-      () => runtime.disposeAgent(subagent),
-    ).thenAnswer((_) async => const DisposeAgentDisposed());
+    test('puts it on the roster, running on its prompt', () async {
+      final subagentEvents = StreamController<AgentRuntimeEvent>.broadcast();
+      addTearDown(subagentEvents.close);
+      final subagent = _subagentMock(runtime, subagentEvents);
+      await repository.bindRuntime(runtime, contextSize: 1024);
 
-    await repository.bindRuntime(runtime, contextSize: 1024);
-    await _spawn(repository);
-    await pump();
-    subagentEvents.add(started(agent: subagentHandle));
-    await pump();
+      expect(
+        await _spawn(repository, title: 'Investigation'),
+        isA<SubagentStarted>().having((started) => started.id, 'id', 'call'),
+      );
+      await pump();
 
-    repository.deliverReport(
-      const JobReport(
-        conversationId: 'conversation',
-        agentId: 'call',
-        callId: 'bash-1',
-        toolName: 'bash',
-        arguments: {},
-        outcome: JobSucceeded('done'),
-        outstanding: 0,
-      ),
-    );
-    await pump();
-
-    expect(repository.subagents.single.status, SubagentStatus.running);
-    verify(
-      () => subagent.run(
-        any(),
-        config: any(named: 'config'),
-        goal: any(named: 'goal'),
-      ),
-    ).called(1);
+      final summary = repository.subagents.single;
+      expect(summary.id, 'call');
+      expect(summary.title, 'Investigation');
+      expect(summary.status, SubagentStatus.running);
+      expect(repository.titleOf('call'), 'Investigation');
+      final handed =
+          verify(
+                () => subagent.run(
+                  captureAny(),
+                  config: any(named: 'config'),
+                  goal: any(named: 'goal'),
+                ),
+              ).captured.single
+              as Transcript;
+      expect(
+        handed.entries.last.blocks
+            .whereType<TranscriptParagraphBlock>()
+            .single
+            .text,
+        'Investigate',
+      );
+    });
   });
 
-  test(
-    'runs a detached subagent and settles its job with a pointer',
-    () async {
-      final subagent = MockAgent();
-      final subagentEvents = StreamController<AgentRuntimeEvent>.broadcast();
+  group('settling', () {
+    late StreamController<AgentRuntimeEvent> subagentEvents;
+    late MockAgent subagent;
+
+    setUp(() async {
+      subagentEvents = StreamController<AgentRuntimeEvent>.broadcast();
+      subagent = _subagentMock(runtime, subagentEvents);
+      await repository.bindRuntime(runtime, contextSize: 1024);
+    });
+
+    tearDown(() => subagentEvents.close());
+
+    test('tells the parent it finished, by how much it wrote', () async {
       Transcript? handedToSubagent;
-      when(() => subagent.handle).thenReturn(subagentHandle);
-      when(() => subagent.kind).thenReturn(AgentKind.subagent);
-      when(() => subagent.events).thenAnswer((_) => subagentEvents.stream);
       when(
         () => subagent.run(
           any(),
@@ -199,20 +184,9 @@ void main() {
         handedToSubagent = invocation.positionalArguments.first as Transcript;
         return const RunAccepted();
       });
-      when(subagent.cancel).thenAnswer((_) async => const CancelAccepted());
-      when(
-        () => runtime.startSubagent(
-          config: any(named: 'config'),
-          label: any(named: 'label'),
-        ),
-      ).thenAnswer((_) async => StartSubagentStarted(subagent));
-      when(
-        () => runtime.disposeAgent(subagent),
-      ).thenAnswer((_) async => const DisposeAgentDisposed());
-
-      await repository.bindRuntime(runtime, contextSize: 1024);
-      final job = await _spawn(repository, label: 'Investigation');
+      await _spawn(repository, title: 'Investigation');
       await pump();
+      final heard = _heard(repository);
       subagentEvents
         ..add(started(agent: subagentHandle))
         ..add(
@@ -226,21 +200,18 @@ void main() {
           ),
         );
 
-      final handoff = await job.inBackground;
-      expect(handoff, contains('Dispatched subagent'));
-      expect(repository.subagents.single.id, 'call');
+      final message = await heard;
+      expect(message.from, 'call');
+      expect(message.title, 'Investigation');
       expect(
-        await job.settled,
-        isA<JobSucceeded>().having(
-          (outcome) => outcome.content,
-          'content',
-          allOf(
-            'Subagent call "Investigation" finished: 5 tokens.',
-            isNot(contains('Confidential findings.')),
-          ),
+        message.body,
+        isA<SettledBody>().having(
+          (body) => body.outcome,
+          'outcome',
+          isA<RunFinished>().having((outcome) => outcome.tokens, 'tokens', 5),
         ),
       );
-      expect(job.outcome, isA<JobSucceeded>());
+      expect(message.body.text, isNot(contains('Confidential findings.')));
       expect(repository.subagents.single.status, SubagentStatus.completed);
       verify(() => runtime.disposeAgent(subagent)).called(1);
 
@@ -255,256 +226,210 @@ void main() {
 
       await repository.clearSettledSubagents();
       expect(repository.subagents, isEmpty);
-      await subagentEvents.close();
-    },
-  );
-
-  test('stops a detached subagent through its job handle', () async {
-    final subagent = MockAgent();
-    final subagentEvents = StreamController<AgentRuntimeEvent>.broadcast();
-    when(() => subagent.handle).thenReturn(subagentHandle);
-    when(() => subagent.kind).thenReturn(AgentKind.subagent);
-    when(() => subagent.events).thenAnswer((_) => subagentEvents.stream);
-    when(
-      () => subagent.run(
-        any(),
-        config: any(named: 'config'),
-        goal: any(named: 'goal'),
-      ),
-    ).thenAnswer((_) async => const RunAccepted());
-    when(subagent.cancel).thenAnswer((_) async => const CancelAccepted());
-    when(
-      () => runtime.startSubagent(
-        config: any(named: 'config'),
-        label: any(named: 'label'),
-      ),
-    ).thenAnswer((_) async => StartSubagentStarted(subagent));
-    when(
-      () => runtime.disposeAgent(subagent),
-    ).thenAnswer((_) async => const DisposeAgentDisposed());
-
-    await repository.bindRuntime(runtime, contextSize: 1024);
-    final job = await _spawn(repository);
-    await pump();
-    subagentEvents.add(started(agent: subagentHandle));
-    job.stop();
-    subagentEvents.add(
-      AgentCompleted(
-        timestamp: DateTime.utc(2025),
-        agent: subagentHandle,
-        transcript: emptyTranscript(),
-      ),
-    );
-
-    expect(await job.settled, isA<JobCanceled>());
-    expect(repository.subagents.single.status, SubagentStatus.failed);
-    await repository.bindRuntime(null);
-    expect(repository.subagents, isEmpty);
-    await subagentEvents.close();
-  });
-
-  test('reads a settled subagent from the roster, not from disk', () async {
-    final subagent = MockAgent();
-    final subagentEvents = StreamController<AgentRuntimeEvent>.broadcast();
-    Transcript? handedToSubagent;
-    when(() => subagent.handle).thenReturn(subagentHandle);
-    when(() => subagent.kind).thenReturn(AgentKind.subagent);
-    when(() => subagent.events).thenAnswer((_) => subagentEvents.stream);
-    when(
-      () => subagent.run(
-        any(),
-        config: any(named: 'config'),
-        goal: any(named: 'goal'),
-      ),
-    ).thenAnswer((invocation) async {
-      handedToSubagent = invocation.positionalArguments.first as Transcript;
-      return const RunAccepted();
     });
-    when(subagent.cancel).thenAnswer((_) async => const CancelAccepted());
-    when(
-      () => runtime.startSubagent(
-        config: any(named: 'config'),
-        label: any(named: 'label'),
-      ),
-    ).thenAnswer((_) async => StartSubagentStarted(subagent));
-    when(
-      () => runtime.disposeAgent(subagent),
-    ).thenAnswer((_) async => const DisposeAgentDisposed());
 
-    await repository.bindRuntime(runtime, contextSize: 1024);
-    final job = await _spawn(repository);
-    await pump();
-    subagentEvents
-      ..add(started(agent: subagentHandle))
-      ..add(
-        AgentCompleted(
-          timestamp: DateTime.utc(2025),
-          agent: subagentHandle,
-          transcript: ts([
-            ...handedToSubagent!.entries,
-            asstTE('What it found.'),
-          ]),
+    test('reads a run that wrote nothing as finished with no output', () async {
+      await _spawn(repository);
+      await pump();
+      final heard = _heard(repository);
+      subagentEvents
+        ..add(started(agent: subagentHandle))
+        ..add(_completed());
+
+      expect(
+        (await heard).body,
+        isA<SettledBody>().having(
+          (body) => body.outcome,
+          'outcome',
+          isA<RunFinished>().having((outcome) => outcome.tokens, 'tokens', 0),
         ),
       );
-    await job.settled;
-    clearInteractions(store);
+    });
 
-    final read = await repository.readSubagent(
-      id: 'call',
-      wholeTranscript: false,
-      maxChars: testMaxToolCallCharacters,
-    );
-
-    expect(
-      read,
-      isA<SubagentReadPage>().having(
-        (page) => page.text,
-        'text',
-        contains('What it found.'),
-      ),
-    );
-    verifyNever(() => store.load(any(), agentId: any(named: 'agentId')));
-
-    await repository.clearSettledSubagents();
-    await subagentEvents.close();
-  });
-
-  test(
-    'settles a reportless detached subagent with an explicit outcome',
-    () async {
-      final subagent = MockAgent();
-      final subagentEvents = StreamController<AgentRuntimeEvent>.broadcast();
-      when(() => subagent.handle).thenReturn(subagentHandle);
-      when(() => subagent.kind).thenReturn(AgentKind.subagent);
-      when(() => subagent.events).thenAnswer((_) => subagentEvents.stream);
+    test('tells the parent a turn the runtime refused failed', () async {
       when(
         () => subagent.run(
           any(),
           config: any(named: 'config'),
           goal: any(named: 'goal'),
         ),
-      ).thenAnswer((_) async => const RunAccepted());
-      when(subagent.cancel).thenAnswer((_) async => const CancelAccepted());
-      when(
-        () => runtime.startSubagent(
-          config: any(named: 'config'),
-          label: any(named: 'label'),
-        ),
-      ).thenAnswer((_) async => StartSubagentStarted(subagent));
-      when(
-        () => runtime.disposeAgent(subagent),
-      ).thenAnswer((_) async => const DisposeAgentDisposed());
+      ).thenAnswer(
+        (_) async =>
+            const RunRejected(reason: AgentRuntimeRejectionReason.busy),
+      );
+      final heard = _heard(repository);
+      await _spawn(repository);
 
-      await repository.bindRuntime(runtime, contextSize: 1024);
-      final job = await _spawn(repository);
+      expect(
+        (await heard).body,
+        isA<SettledBody>().having(
+          (body) => body.outcome,
+          'outcome',
+          isA<RunFailed>().having(
+            (outcome) => outcome.summary,
+            'summary',
+            contains('submission rejected: busy'),
+          ),
+        ),
+      );
+      expect(repository.subagents.single.status, SubagentStatus.failed);
+    });
+
+    test('tells the parent a run the runtime failed failed', () async {
+      await _spawn(repository);
       await pump();
+      final heard = _heard(repository);
+      subagentEvents
+        ..add(started(agent: subagentHandle))
+        ..add(
+          AgentFailed(
+            timestamp: DateTime.utc(2025),
+            agent: subagentHandle,
+            reason: AgentRunFailureReason.loopFailed,
+            message: 'runtime stopped',
+          ),
+        );
+
+      expect(
+        (await heard).body,
+        isA<SettledBody>().having(
+          (body) => body.outcome,
+          'outcome',
+          isA<RunFailed>().having(
+            (outcome) => outcome.summary,
+            'summary',
+            contains('runtime stopped'),
+          ),
+        ),
+      );
+    });
+
+    test('reads a settled subagent from the roster, not from disk', () async {
+      Transcript? handedToSubagent;
+      when(
+        () => subagent.run(
+          any(),
+          config: any(named: 'config'),
+          goal: any(named: 'goal'),
+        ),
+      ).thenAnswer((invocation) async {
+        handedToSubagent = invocation.positionalArguments.first as Transcript;
+        return const RunAccepted();
+      });
+      await _spawn(repository);
+      await pump();
+      final heard = _heard(repository);
       subagentEvents
         ..add(started(agent: subagentHandle))
         ..add(
           AgentCompleted(
             timestamp: DateTime.utc(2025),
             agent: subagentHandle,
-            transcript: emptyTranscript(),
+            transcript: ts([
+              ...handedToSubagent!.entries,
+              asstTE('What it found.'),
+            ]),
           ),
         );
+      await heard;
+      clearInteractions(store);
+
+      final read = await repository.readSubagent(
+        id: 'call',
+        wholeTranscript: false,
+        maxChars: testMaxToolCallCharacters,
+      );
 
       expect(
-        await job.settled,
-        isA<JobSucceeded>().having(
-          (outcome) => outcome.content,
-          'content',
-          'Subagent call "Subagent" finished: no output.',
+        read,
+        isA<SubagentReadPage>().having(
+          (page) => page.text,
+          'text',
+          contains('What it found.'),
         ),
       );
-      await subagentEvents.close();
-    },
-  );
+      verifyNever(() => store.load(any(), agentId: any(named: 'agentId')));
+    });
 
-  test('reports a detached subagent turn rejection to its caller', () async {
-    final subagent = MockAgent();
-    when(() => subagent.handle).thenReturn(subagentHandle);
-    when(() => subagent.kind).thenReturn(AgentKind.subagent);
-    when(() => subagent.events).thenAnswer((_) => const Stream.empty());
-    when(
-      () => subagent.run(
-        any(),
-        config: any(named: 'config'),
-        goal: any(named: 'goal'),
-      ),
-    ).thenAnswer(
-      (_) async => const RunRejected(reason: AgentRuntimeRejectionReason.busy),
-    );
-    when(subagent.cancel).thenAnswer((_) async => const CancelAccepted());
-    when(
-      () => runtime.startSubagent(
-        config: any(named: 'config'),
-        label: any(named: 'label'),
-      ),
-    ).thenAnswer((_) async => StartSubagentStarted(subagent));
-    when(
-      () => runtime.disposeAgent(subagent),
-    ).thenAnswer((_) async => const DisposeAgentDisposed());
+    test('holds a report of its own while its turn runs', () async {
+      await _spawn(repository);
+      await pump();
+      subagentEvents.add(started(agent: subagentHandle));
+      await pump();
 
-    await repository.bindRuntime(runtime, contextSize: 1024);
-    final job = await _spawn(repository);
+      repository.deliverReport(
+        const JobReport(
+          conversationId: 'conversation',
+          agentId: 'call',
+          callId: 'bash-1',
+          toolName: 'bash',
+          arguments: {},
+          outcome: JobSucceeded('done'),
+          outstanding: 0,
+        ),
+      );
+      await pump();
 
-    expect(
-      await job.settled,
-      isA<JobFailed>().having(
-        (outcome) => outcome.message,
-        'message',
-        contains('failed: loopFailed: submission rejected: busy'),
-      ),
-    );
+      expect(repository.subagents.single.status, SubagentStatus.running);
+      verify(
+        () => subagent.run(
+          any(),
+          config: any(named: 'config'),
+          goal: any(named: 'goal'),
+        ),
+      ).called(1);
+    });
   });
 
-  test('reports a detached subagent runtime failure to its caller', () async {
-    final subagent = MockAgent();
-    final subagentEvents = StreamController<AgentRuntimeEvent>.broadcast();
-    when(() => subagent.handle).thenReturn(subagentHandle);
-    when(() => subagent.kind).thenReturn(AgentKind.subagent);
-    when(() => subagent.events).thenAnswer((_) => subagentEvents.stream);
-    when(
-      () => subagent.run(
-        any(),
-        config: any(named: 'config'),
-        goal: any(named: 'goal'),
-      ),
-    ).thenAnswer((_) async => const RunAccepted());
-    when(subagent.cancel).thenAnswer((_) async => const CancelAccepted());
-    when(
-      () => runtime.startSubagent(
-        config: any(named: 'config'),
-        label: any(named: 'label'),
-      ),
-    ).thenAnswer((_) async => StartSubagentStarted(subagent));
-    when(
-      () => runtime.disposeAgent(subagent),
-    ).thenAnswer((_) async => const DisposeAgentDisposed());
+  group('ending', () {
+    late StreamController<AgentRuntimeEvent> subagentEvents;
 
-    await repository.bindRuntime(runtime, contextSize: 1024);
-    final job = await _spawn(repository);
-    await pump();
-    subagentEvents
-      ..add(started(agent: subagentHandle))
-      ..add(
-        AgentFailed(
-          timestamp: DateTime.utc(2025),
-          agent: subagentHandle,
-          reason: AgentRunFailureReason.loopFailed,
-          message: 'runtime stopped',
+    setUp(() async {
+      subagentEvents = StreamController<AgentRuntimeEvent>.broadcast();
+      _subagentMock(runtime, subagentEvents);
+      await repository.bindRuntime(runtime, contextSize: 1024);
+      await _spawn(repository);
+      await pump();
+      subagentEvents.add(started(agent: subagentHandle));
+      await pump();
+    });
+
+    tearDown(() => subagentEvents.close());
+
+    test('stops a running subagent, and its parent hears it stopped', () async {
+      final heard = _heard(repository);
+
+      expect(repository.endSubagent('call'), isA<AgentStopping>());
+
+      expect(
+        (await heard).body,
+        isA<SettledBody>().having(
+          (body) => body.outcome,
+          'outcome',
+          isA<RunStopped>(),
         ),
       );
+      expect(repository.subagents.single.status, SubagentStatus.failed);
+    });
 
-    expect(
-      await job.settled,
-      isA<JobFailed>().having(
-        (outcome) => outcome.message,
-        'message',
-        contains('runtime stopped'),
-      ),
-    );
-    await subagentEvents.close();
+    test('says when there is nothing running to end', () async {
+      expect(repository.endSubagent('nobody'), isA<AgentNotRunning>());
+      repository.endSubagent('call');
+      expect(repository.endSubagent('call'), isA<AgentNotRunning>());
+    });
+
+    test('happens to every subagent when the runtime goes', () async {
+      await repository.bindRuntime(null);
+
+      expect(repository.subagents, isEmpty);
+    });
+
+    test('happens to every subagent on dispose, telling no one', () async {
+      await repository.dispose();
+
+      expect(repository.subagents, isEmpty);
+      expect(repository.primary.followUps.isEmpty, isTrue);
+    });
   });
 
   group('a follow-up for a subagent', () {
@@ -555,18 +480,13 @@ void main() {
     });
 
     test('is refused once it has settled', () async {
-      final job = await _spawn(repository);
+      await _spawn(repository);
       await pump();
+      final heard = _heard(repository);
       subagentEvents
         ..add(started(agent: subagentHandle))
-        ..add(
-          AgentCompleted(
-            timestamp: DateTime.utc(2025),
-            agent: subagentHandle,
-            transcript: emptyTranscript(),
-          ),
-        );
-      await job.settled;
+        ..add(_completed());
+      await heard;
 
       final session = repository.sessionFor('call')!;
       expect(session.canRunTurns, isFalse);
@@ -601,12 +521,6 @@ void main() {
       subagentEvents.add(started(agent: subagentHandle));
       await pump();
     }
-
-    AgentCompleted completed() => AgentCompleted(
-      timestamp: DateTime.utc(2025),
-      agent: subagentHandle,
-      transcript: emptyTranscript(),
-    );
 
     test('to the primary at rest starts its turn', () async {
       expect(repository.send(message, to: primaryAgentSessionId), isA<Sent>());
@@ -659,7 +573,7 @@ void main() {
 
     test('to a settled subagent is refused', () async {
       await spawnRunning();
-      subagentEvents.add(completed());
+      subagentEvents.add(_completed());
       await pump();
 
       expect(repository.send(message, to: 'call'), isA<AgentSettled>());
@@ -670,7 +584,7 @@ void main() {
       await spawnRunning();
       repository
         ..send(message, to: 'call')
-        ..stopSubagent('call');
+        ..endSubagent('call');
 
       expect(repository.sessionFor('call')!.followUps.isEmpty, isTrue);
       expect(repository.send(message, to: 'call'), isA<AgentSettled>());
@@ -680,7 +594,7 @@ void main() {
         'it', () async {
       await spawnRunning();
 
-      subagentEvents.add(completed());
+      subagentEvents.add(_completed());
       repository.send(message, to: 'call');
       await pump();
 
@@ -695,7 +609,7 @@ void main() {
 
       subagentEvents
         ..add(started(agent: subagentHandle))
-        ..add(completed());
+        ..add(_completed());
       await pump();
 
       expect(repository.subagents.single.status, SubagentStatus.completed);
@@ -720,18 +634,13 @@ void main() {
     tearDown(() => subagentEvents.close());
 
     test('drops a settled subagent from the roster at once', () async {
-      final job = await _spawn(repository);
+      await _spawn(repository);
       await pump();
+      final heard = _heard(repository);
       subagentEvents
         ..add(started(agent: subagentHandle))
-        ..add(
-          AgentCompleted(
-            timestamp: DateTime.utc(2025),
-            agent: subagentHandle,
-            transcript: emptyTranscript(),
-          ),
-        );
-      await job.settled;
+        ..add(_completed());
+      await heard;
       expect(repository.subagents.single.status, SubagentStatus.completed);
 
       expect(repository.rewindTo(opener), isA<Rewound>());
@@ -741,9 +650,9 @@ void main() {
       expect(rosters.last, isEmpty);
     });
 
-    test('keeps a running subagent until its run is over, then drops it and '
-        'its report', () async {
-      final job = await _spawn(repository);
+    test('stops a running subagent, drops it once its run is over, and '
+        'never tells the parent', () async {
+      await _spawn(repository);
       await pump();
       subagentEvents.add(started(agent: subagentHandle));
       await pump();
@@ -752,27 +661,12 @@ void main() {
       await pump();
 
       expect((await repository.abandonedCalls.first).callIds, ['call']);
-      expect(repository.subagents.single.status, SubagentStatus.running);
-
-      // What the tool system does with an abandoned call.
-      job.stop();
-      subagentEvents.add(
-        AgentCompleted(
-          timestamp: DateTime.utc(2025),
-          agent: subagentHandle,
-          transcript: emptyTranscript(),
-        ),
-      );
-      await job.settled;
-      await pump();
-      repository.deliverReport(jobReport('call'));
-
       expect(repository.subagents, isEmpty);
       expect(rosters.last, isEmpty);
       expect(repository.primary.followUps.isEmpty, isTrue);
     });
 
-    test('leaves a subagent spawned again under the same id alone', () async {
+    test('leaves a subagent started again under the same id alone', () async {
       await _spawn(repository);
       await pump();
       subagentEvents.add(started(agent: subagentHandle));
@@ -785,13 +679,7 @@ void main() {
       await _spawn(repository);
       await pump();
       replacementEvents.add(started(agent: subagentHandle));
-      subagentEvents.add(
-        AgentCompleted(
-          timestamp: DateTime.utc(2025),
-          agent: subagentHandle,
-          transcript: emptyTranscript(),
-        ),
-      );
+      subagentEvents.add(_completed());
       await pump();
 
       expect(repository.subagents.single.status, SubagentStatus.running);
@@ -845,12 +733,26 @@ String _recordSpawn(AgentRepository repository) {
   return opener.id;
 }
 
-Future<Job> _spawn(
+Future<SubagentStartResult> _spawn(
   AgentRepository repository, {
-  String prompt = 'Investigate',
-  String label = 'Subagent',
+  String title = 'Subagent',
 }) => repository.startSubagent(
-  callId: 'call',
-  prompt: prompt,
-  label: label,
+  parent: primaryAgentSessionId,
+  id: 'call',
+  prompt: 'Investigate',
+  title: title,
 );
+
+AgentCompleted _completed() => AgentCompleted(
+  timestamp: DateTime.utc(2025),
+  agent: subagentHandle,
+  transcript: emptyTranscript(),
+);
+
+/// The next message the primary hears; listen before it is sent.
+Future<AgentMessage> _heard(AgentRepository repository) async {
+  final state = await repository.primary.followUps.stream.firstWhere(
+    (state) => state.waiting.whereType<AgentMessageFollowUp>().isNotEmpty,
+  );
+  return state.waiting.whereType<AgentMessageFollowUp>().single.message;
+}

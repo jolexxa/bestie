@@ -145,9 +145,10 @@ void main() {
 
     await repository.bindRuntime(runtime, contextSize: 1024);
     await repository.startSubagent(
-      callId: 'call',
+      parent: primaryAgentSessionId,
+      id: 'call',
       prompt: 'Investigate',
-      label: 'Subagent',
+      title: 'Subagent',
     );
     await pump();
 

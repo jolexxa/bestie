@@ -174,13 +174,9 @@ sealed class ChatState extends StateLogic<ChatState> {
   /// Unsettled tool jobs — drives the idle-state stop affordance.
   int get activeJobs => tools.activeJobs.value;
 
-  /// The background jobs the agent [id] is running, its subagents aside: a
-  /// spawn is a job of the primary's too, but it already has a row of its own.
-  List<JobRunningInBackground> backgroundJobsOf(AgentSessionId id) => [
-    for (final job
-        in tools.backgroundJobs.value[id] ?? const <JobRunningInBackground>[])
-      if (job.toolName != subagentName) job,
-  ];
+  /// The background jobs the agent [id] is running.
+  List<JobRunningInBackground> backgroundJobsOf(AgentSessionId id) =>
+      tools.backgroundJobs.value[id] ?? const [];
 
   /// True while the details pane shows the model's own input rather than the
   /// whole record.
@@ -360,7 +356,7 @@ sealed class ChatState extends StateLogic<ChatState> {
 
   Transition _onStopHighlightedSubagent(StopHighlightedSubagent _) {
     final id = _zone.value.selectedSubagentId;
-    if (id != null) useCase.stopSubagent(id);
+    if (id != null) useCase.endSubagent(id);
     output(const StateUpdated());
     return toSelf();
   }

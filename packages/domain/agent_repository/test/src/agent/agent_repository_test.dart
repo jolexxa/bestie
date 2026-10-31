@@ -686,7 +686,7 @@ void main() {
           outstanding: 0,
         ),
       )
-      ..stopSubagent('missing');
+      ..endSubagent('missing');
 
     expect(repo.subagents, isEmpty);
   });
@@ -819,9 +819,10 @@ void main() {
     ).thenAnswer((_) async => const DisposeAgentDisposed());
     await repo.bindRuntime(runtime, contextSize: 100);
     await repo.startSubagent(
-      callId: 'call',
+      parent: primaryAgentSessionId,
+      id: 'call',
       prompt: 'Investigate',
-      label: 'Subagent',
+      title: 'Subagent',
     );
     pool.add(
       const ContextPoolSnapshot(

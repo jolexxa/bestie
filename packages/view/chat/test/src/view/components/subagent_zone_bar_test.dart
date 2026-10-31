@@ -57,12 +57,6 @@ final _jobs = <AgentSessionId, List<JobRunningInBackground>>{
       callId: 'c-2',
       toolName: 'fetch',
     ),
-    JobRunningInBackground(
-      conversationId: 'conversation',
-      agentId: 'agent',
-      callId: 'c-3',
-      toolName: subagentName,
-    ),
   ],
   'sub-1': const [
     JobRunningInBackground(
@@ -104,7 +98,9 @@ void main() {
       () => useCase.conversationStreamOf(any()),
     ).thenAnswer((_) => const Stream.empty());
     when(() => useCase.viewSession(any())).thenReturn(null);
-    when(() => useCase.stopSubagent(any())).thenReturn(null);
+    when(
+      () => useCase.endSubagent(any()),
+    ).thenReturn(const AgentStopping());
     when(() => provider.status).thenReturn(const ProviderStatusUnconfigured());
     when(() => provider.statusStream).thenAnswer((_) => const Stream.empty());
     when(
@@ -228,7 +224,7 @@ void main() {
       );
       await tester.pump();
 
-      verify(() => useCase.stopSubagent('sub-1')).called(1);
+      verify(() => useCase.endSubagent('sub-1')).called(1);
 
       await tester.sendKeyEvent(
         const KeyboardEvent(logicalKey: LogicalKey.arrowUp),

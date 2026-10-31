@@ -431,11 +431,14 @@ class AppContext {
       ...sandboxToolDefinitions.definitions,
     ];
 
-    // Subagents can do everything except use other subagents.
-    final subagentToolDefinitions = ToolDefinitions([...tools]);
+    // Subagents can message other agents but cannot start their own.
+    final subagentToolDefinitions = ToolDefinitions([
+      ...tools,
+      ...subagentAgentToolDefinitions.definitions,
+    ]);
     final toolDefinitions = ToolDefinitions([
       ...tools,
-      ...subagentControlDefinitions.definitions,
+      ...primaryAgentToolDefinitions.definitions,
     ]);
 
     final conversationLayout = ConversationLayout(

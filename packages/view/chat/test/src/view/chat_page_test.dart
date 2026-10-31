@@ -379,7 +379,9 @@ class _Page {
     when(chat.cycleReasoning).thenReturn(null);
     when(chat.toggleDebugView).thenReturn(null);
     when(chat.clear).thenReturn(null);
-    when(() => chat.stopSubagent(any())).thenReturn(null);
+    when(
+      () => chat.endSubagent(any()),
+    ).thenReturn(const AgentStopping());
     when(() => chat.followUpsStateOf(any())).thenReturn(followUps);
     when(
       () => chat.followUpsOf(any()),
@@ -2438,7 +2440,7 @@ void main() {
         expect(page.cubit.state.zoneHighlightsSubagent, isTrue);
 
         await _key(tester, LogicalKey.escape);
-        verify(() => page.chat.stopSubagent(any())).called(1);
+        verify(() => page.chat.endSubagent(any())).called(1);
         await tester.pumpComponent(const SizedBox());
       });
     });

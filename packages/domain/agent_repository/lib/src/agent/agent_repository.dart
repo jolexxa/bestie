@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:agent_repository/src/agent/agent_configuration.dart';
 import 'package:agent_repository/src/agent/agent_session.dart';
+import 'package:agent_repository/src/agent/agent_stop_result.dart';
 import 'package:agent_repository/src/agent/follow_up_queue.dart';
 import 'package:agent_repository/src/agent/send_result.dart';
 import 'package:agent_repository/src/agent/subagent_read.dart';
 import 'package:agent_repository/src/agent/subagent_roster.dart';
+import 'package:agent_repository/src/agent/subagent_start_result.dart';
 import 'package:agent_repository/src/conversation/agent_journal.dart';
 import 'package:agent_repository/src/conversation/conversation_store.dart';
 import 'package:agent_repository/src/conversation/load_conversation_result.dart';
@@ -171,6 +173,12 @@ class AgentRepository implements ToolRequester {
     };
   }
 
+  /// What the agent [id] is called: its title, or its id when no agent here
+  /// goes by it.
+  String titleOf(AgentSessionId id) => id == primaryAgentSessionId
+      ? primaryAgentTitle
+      : _roster[id]?.title ?? id;
+
   SendResult _deliver(AgentMessage message, {required AgentSession to}) {
     to.deliver(AgentMessageFollowUp(message));
     return const Sent();
@@ -290,7 +298,8 @@ class AgentRepository implements ToolRequester {
   }
 
   /// Gives up the primary's calls [callIds]: the tool system stops their jobs,
-  /// and any subagent among them leaves the roster once its run is over.
+  /// and any subagent among them stops and leaves the roster once its run is
+  /// over.
   void _abandon(String conversationId, List<String> callIds) {
     if (callIds.isEmpty) return;
     _abandoned.add(
@@ -300,6 +309,7 @@ class AgentRepository implements ToolRequester {
         callIds: callIds,
       ),
     );
+    callIds.forEach(_roster.stop);
     _roster.forgetWhenSettled(callIds);
   }
 
@@ -323,72 +333,93 @@ class AgentRepository implements ToolRequester {
     store: _conversationStore,
   );
 
-  void _loadIntoPrimary(AgentJournal journal) => primary.loadJournal(
-    journal,
-    _pendingToolCallsFor(journal, _toolDefinitions),
-  );
+  void _loadIntoPrimary(AgentJournal journal) {
+    primary.loadJournal(
+      journal,
+      _pendingToolCallsFor(journal, _toolDefinitions),
+    );
+    unawaited(_roster.clearSettled());
+  }
 
   // ── Subagents ─────────────────────────────────────────
 
-  /// Dispatches one subagent and answers immediately with an acknowledgement,
-  /// leaving it running — its report is delivered later, as its own entry.
-  Future<Job> startSubagent({
-    required String callId,
+  /// Starts a subagent of [parent] on [prompt] under [id], leaving it running.
+  /// [parent] hears how its run ended by message.
+  Future<SubagentStartResult> startSubagent({
+    required AgentSessionId parent,
+    required AgentSessionId id,
     required String prompt,
-    required String label,
+    required String title,
   }) async {
+    if (parent != primaryAgentSessionId) {
+      return const SubagentRejected('Subagents cannot start agents.');
+    }
     final runtime = _runtime;
     if (runtime == null) {
-      return Job.failed('No model is loaded; cannot spawn a subagent.');
+      return const SubagentRejected(
+        'No model is loaded; cannot start an agent.',
+      );
     }
-
-    final start = await runtime.startSubagent(
+    return switch (await runtime.startSubagent(
       config: _subagentConfig(),
-      label: label,
-    );
-    if (start is StartSubagentRejected) {
-      return Job.failed(_rejectionMessage(start.reason));
-    }
-    final agent = (start as StartSubagentStarted).agent;
+      label: title,
+    )) {
+      StartSubagentRejected(:final reason) => SubagentRejected(
+        _rejectionMessage(reason),
+      ),
+      StartSubagentStarted(:final agent) => _enrol(
+        Subagent(
+          id: id,
+          parent: parent,
+          session: _subagentSession(id, agent),
+          title: title,
+        ),
+        agent: agent,
+        runtime: runtime,
+        prompt: prompt,
+      ),
+    };
+  }
 
-    final id = callId;
+  /// A session for the subagent [id], filed beside the primary's conversation
+  /// and driven by [agent].
+  AgentSession _subagentSession(AgentSessionId id, Agent agent) {
     final journal = AgentJournal.fresh(
       conversationId: primary.transcript.conversationId,
       agentId: id,
       workingDirectory: primary.transcript.workingDirectory,
       store: _conversationStore,
     );
-    final session =
-        AgentSession(
-          id: id,
-          compactionRatio: _configuration.compactionRatio,
-          maxOutputChars: _configuration.maxToolCallCharacters,
-          journal: journal,
-          tools: _pendingToolCallsFor(journal, _subagentToolDefinitions),
-        )..attach(
-          agent,
-          options: _subagentOptions(),
-          toolDefinitions: _subagentToolDefinitions,
-          compactionPromptContentBuilder: _compactionPromptContentBuilder,
-        );
+    return AgentSession(
+      id: id,
+      compactionRatio: _configuration.compactionRatio,
+      maxOutputChars: _configuration.maxToolCallCharacters,
+      journal: journal,
+      tools: _pendingToolCallsFor(journal, _subagentToolDefinitions),
+    )..attach(
+      agent,
+      options: _subagentOptions(),
+      toolDefinitions: _subagentToolDefinitions,
+      compactionPromptContentBuilder: _compactionPromptContentBuilder,
+    );
+  }
 
-    final sub = Subagent(id: id, session: session, title: label);
+  /// Puts [sub] on the roster and sets its run going.
+  SubagentStarted _enrol(
+    Subagent sub, {
+    required Agent agent,
+    required AgentRuntime runtime,
+    required String prompt,
+  }) {
     _roster.add(sub);
-
-    final job = _SubagentJob(() => _roster.stop(id));
     sub.run = _runDetached(
       sub: sub,
       agent: agent,
       runtime: runtime,
       prompt: prompt,
-      job: job,
     );
     unawaited(sub.run);
-    job.handoff(
-      'Dispatched subagent as $callId. When finished, a '
-      'notification will arrive as a follow-up message.',
-    );
-    return job;
+    return SubagentStarted(sub.id);
   }
 
   /// One page of subagent [id]'s output, up to [maxChars] of block text.
@@ -419,30 +450,29 @@ class AgentRepository implements ToolRequester {
     return view.page(maxChars: maxChars, after: after);
   }
 
-  /// Drives a dispatched subagent to settlement off the caller's turn.
+  /// Drives a started subagent to settlement off its parent's turn, then
+  /// tells its parent how the run ended.
   Future<void> _runDetached({
     required Subagent sub,
     required Agent agent,
     required AgentRuntime runtime,
     required String prompt,
-    required _SubagentJob job,
   }) async {
     await _driveToSettle(sub.session, prompt);
-    final outcome = _subagentOutcome(sub);
-    _roster.settle(
-      sub,
-      outcome is JobSucceeded
-          ? SubagentStatus.completed
-          : SubagentStatus.failed,
-    );
+    final outcome = _outcomeOf(sub);
+    _roster.settle(sub, outcome.subagentStatus);
     await runtime.disposeAgent(agent);
     await sub.session.detach();
-    job.complete(outcome);
+    if (_disposed) return;
+    send(
+      AgentMessage(from: sub.id, title: sub.title, body: SettledBody(outcome)),
+      to: sub.parent,
+    );
   }
 
-  /// Stops a running subagent: cancels its turn so [_runDetached]'s settle
-  /// unblocks and resolves as a user-stopped failure the primary can act on.
-  void stopSubagent(AgentSessionId id) => _roster.stop(id);
+  /// Ends a running subagent: cancels its turn so its run settles as stopped,
+  /// which its parent hears by message.
+  AgentStopResult endSubagent(AgentSessionId id) => _roster.stop(id);
 
   /// Drops every subagent from the roster once none are still running. A
   /// no-op while any subagent is in flight.
@@ -471,22 +501,15 @@ class AgentRepository implements ToolRequester {
     await sub.cancel();
   }
 
-  JobOutcome _subagentOutcome(Subagent sub) {
-    final label = 'Subagent ${sub.id} "${sub.title}"';
-    if (sub.stopped) {
-      return JobCanceled('$label stopped.');
-    }
-    final failure = sub.session.failure;
-    if (failure != null) {
-      return JobFailed('$label failed: ${failure.summary}');
-    }
-    final tokens = SubagentReadView.answer(
-      sub.session.transcript.entries,
-    ).tokens;
-    return JobSucceeded(
-      '$label finished: ${tokens == 0 ? 'no output' : '$tokens tokens'}.',
-    );
-  }
+  RunOutcome _outcomeOf(Subagent sub) => switch (sub) {
+    Subagent(stopped: true) => const RunStopped(),
+    Subagent(session: AgentSession(failure: final failure?)) => RunFailed(
+      summary: failure.summary,
+    ),
+    _ => RunFinished(
+      tokens: SubagentReadView.answer(sub.session.transcript.entries).tokens,
+    ),
+  };
 
   /// Maps a rejection into a message the model can act on: transient for
   /// compaction, capacity guidance for lease exhaustion, else generic.
@@ -511,6 +534,7 @@ class AgentRepository implements ToolRequester {
     _disposed = true;
     await _poolSub?.cancel();
     await _spendSub?.cancel();
+    await _roster.drain();
     await _primarySession.dispose();
     await _roster.dispose();
     await _poolController.close();
@@ -619,33 +643,4 @@ class AgentRepository implements ToolRequester {
   /// What a subagent's turns run under: the generic worker prompt.
   TurnOptions _subagentOptions() =>
       TurnOptions.baseline(_subagentSystemPromptBuilder.build());
-}
-
-final class _SubagentJob implements Job {
-  _SubagentJob(this._stop);
-
-  final void Function() _stop;
-  final _settled = Completer<JobOutcome>();
-  final _inBackground = Completer<String>();
-  JobOutcome? _outcome;
-
-  @override
-  JobOutcome? get outcome => _outcome;
-
-  @override
-  Future<JobOutcome> get settled => _settled.future;
-
-  @override
-  Future<String> get inBackground => _inBackground.future;
-
-  void handoff(String content) => _inBackground.complete(content);
-
-  void complete(JobOutcome outcome) {
-    if (_settled.isCompleted) return;
-    _outcome = outcome;
-    _settled.complete(outcome);
-  }
-
-  @override
-  void stop() => _stop();
 }

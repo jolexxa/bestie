@@ -43,6 +43,9 @@ extension on Command {
 void main() {
   setUpAll(() {
     registerFallbackValue(_FakeAgentRuntime());
+    registerFallbackValue(
+      const AgentMessage(from: 'a', title: 'A', body: TextBody('')),
+    );
     registerFallbackValue(const SamplingOptions(seed: 0));
     registerFallbackValue(const TurnOptions.baseline(''));
     registerFallbackValue(
@@ -319,82 +322,221 @@ void main() {
           JobFailed(:final message) => message,
         };
 
-    test('advertises both subagent tools', () {
+    test('advertises every agent tool', () {
       expect(useCase.definitions.definitions.map((d) => d.name), [
-        subagentName,
-        subagentReadName,
+        agentStartName,
+        agentEndName,
+        agentReadName,
+        agentMessageName,
       ]);
     });
 
-    test('spawns with the prompt and title the call carried', () async {
-      when(
+    test('gives subagents only the message tool', () {
+      expect(subagentAgentToolDefinitions.definitions.map((d) => d.name), [
+        agentMessageName,
+      ]);
+    });
+
+    group(agentStartName, () {
+      void starting(SubagentStartResult result) => when(
         () => agents.startSubagent(
-          callId: any(named: 'callId'),
+          parent: any(named: 'parent'),
+          id: any(named: 'id'),
           prompt: any(named: 'prompt'),
-          label: any(named: 'label'),
+          title: any(named: 'title'),
         ),
-      ).thenAnswer((_) async => Job.done('dispatched'));
+      ).thenAnswer((_) async => result);
 
-      final content = await answer(
-        invocation(
-          subagentName,
-          arguments: {'prompt': ' Investigate ', 'title': ' Research '},
-        ),
-      );
+      test('starts a subagent of the caller, under the call id', () async {
+        starting(const SubagentStarted('c'));
 
-      expect(content, 'dispatched');
-      verify(
-        () => agents.startSubagent(
-          callId: 'c',
-          prompt: 'Investigate',
-          label: 'Research',
-        ),
-      ).called(1);
-    });
+        final content = await answer(
+          invocation(
+            agentStartName,
+            arguments: {'prompt': ' Investigate ', 'title': ' Research '},
+          ),
+        );
 
-    test('requires a prompt and a title of every spawn', () {
-      final definition = useCase.definitions.definitions.first;
-      expect(definition.parameters['required'], ['prompt', 'title']);
-    });
+        expect(content, allOf(contains('"c"'), contains(agentReadName)));
+        verify(
+          () => agents.startSubagent(
+            parent: primaryAgentSessionId,
+            id: 'c',
+            prompt: 'Investigate',
+            title: 'Research',
+          ),
+        ).called(1);
+      });
 
-    test(
-      'refuses an untitled subagent without reaching the repository',
-      () async {
+      test('fails with the reason no subagent started', () async {
+        starting(const SubagentRejected('At capacity.'));
+
+        final job = await useCase.respond(
+          invocation(
+            agentStartName,
+            arguments: {'prompt': 'Investigate', 'title': 'Research'},
+          ),
+        );
+
+        expect(
+          await job.settled,
+          isA<JobFailed>().having(
+            (failed) => failed.message,
+            'message',
+            'At capacity.',
+          ),
+        );
+      });
+
+      test('requires a prompt and a title', () {
+        expect(agentStartDefinition.parameters['required'], [
+          'prompt',
+          'title',
+        ]);
+      });
+
+      test('refuses a missing title or prompt without reaching the '
+          'repository', () async {
         expect(
           await answer(
-            invocation(subagentName, arguments: {'prompt': 'Investigate'}),
+            invocation(agentStartName, arguments: {'prompt': 'Investigate'}),
           ),
           contains('"title"'),
         );
+        expect(
+          await answer(invocation(agentStartName, arguments: {'prompt': ' '})),
+          contains('"prompt"'),
+        );
         verifyNever(
           () => agents.startSubagent(
-            callId: any(named: 'callId'),
+            parent: any(named: 'parent'),
+            id: any(named: 'id'),
             prompt: any(named: 'prompt'),
-            label: any(named: 'label'),
+            title: any(named: 'title'),
           ),
         );
-      },
-    );
+      });
+    });
 
-    test('refuses an empty prompt without reaching the repository', () async {
-      expect(
-        await answer(
-          invocation(subagentName, arguments: {'prompt': '  '}),
+    group(agentEndName, () {
+      test('answers at once that the subagent is stopping', () async {
+        when(
+          () => agents.endSubagent('sub-1'),
+        ).thenReturn(const AgentStopping());
+
+        expect(
+          await answer(invocation(agentEndName, arguments: {'id': 'sub-1'})),
+          contains('a message follows'),
+        );
+      });
+
+      test('fails when nothing by that id is running', () async {
+        when(
+          () => agents.endSubagent('sub-1'),
+        ).thenReturn(const AgentNotRunning());
+
+        final job = await useCase.respond(
+          invocation(agentEndName, arguments: {'id': 'sub-1'}),
+        );
+
+        expect(await job.settled, isA<JobFailed>());
+      });
+
+      test('refuses a missing id without reaching the repository', () async {
+        expect(
+          await answer(invocation(agentEndName)),
+          contains('non-empty "id"'),
+        );
+        verifyNever(() => agents.endSubagent(any()));
+      });
+    });
+
+    group(agentMessageName, () {
+      Future<Job> messaging(
+        Map<String, Object?> arguments, {
+        String from = 'sub-1',
+      }) => useCase.respond(
+        ToolCallInvocation(
+          conversationId: 'conversation-1',
+          agentId: from,
+          callId: 'c',
+          toolName: agentMessageName,
+          outputPath: 'outputs/c',
+          maxOutputChars: defaultMaxToolCallCharacters,
+          arguments: arguments,
         ),
-        contains('non-empty'),
       );
-      verifyNever(
-        () => agents.startSubagent(
-          callId: any(named: 'callId'),
-          prompt: any(named: 'prompt'),
-          label: any(named: 'label'),
-        ),
-      );
+
+      void sending(SendResult result) => when(
+        () => agents.send(any(), to: any(named: 'to')),
+      ).thenReturn(result);
+
+      setUp(() => when(() => agents.titleOf('sub-1')).thenReturn('Research'));
+
+      test('sends the text as the caller, under its title', () async {
+        sending(const Sent());
+
+        final job = await messaging({'to': ' primary ', 'text': ' done? '});
+
+        expect(await job.settled, isA<JobSucceeded>());
+        final sent =
+            verify(
+                  () => agents.send(captureAny(), to: primaryAgentSessionId),
+                ).captured.single
+                as AgentMessage;
+        expect(sent.from, 'sub-1');
+        expect(sent.title, 'Research');
+        expect(
+          sent.body,
+          isA<TextBody>().having((body) => body.text, 'text', 'done?'),
+        );
+      });
+
+      test('fails when no running agent can read it', () async {
+        sending(const NoSuchAgent());
+        final nobody = await messaging({'to': 'nobody', 'text': 'hi'});
+        expect(
+          await nobody.settled,
+          isA<JobFailed>().having(
+            (failed) => failed.message,
+            'message',
+            contains('No agent'),
+          ),
+        );
+
+        sending(const AgentSettled());
+        final settled = await messaging({'to': 'sub-2', 'text': 'hi'});
+        expect(
+          await settled.settled,
+          isA<JobFailed>().having(
+            (failed) => failed.message,
+            'message',
+            contains('no longer running'),
+          ),
+        );
+      });
+
+      test('refuses a missing recipient, missing text, or itself without '
+          'sending', () async {
+        Future<String> refusal(Map<String, Object?> arguments) async =>
+            switch (await (await messaging(arguments)).settled) {
+              JobFailed(:final message) => message,
+              JobSucceeded() => fail('Expected a refusal.'),
+            };
+
+        expect(await refusal({'text': 'hi'}), contains('"to"'));
+        expect(await refusal({'to': 'primary'}), contains('"text"'));
+        expect(
+          await refusal({'to': 'sub-1', 'text': 'hi'}),
+          contains('itself'),
+        );
+        verifyNever(() => agents.send(any(), to: any(named: 'to')));
+      });
     });
 
     test('refuses a read with no id without reaching the repository', () async {
       expect(
-        await answer(invocation(subagentReadName, arguments: {'id': ' '})),
+        await answer(invocation(agentReadName, arguments: {'id': ' '})),
         contains('non-empty'),
       );
       verifyNever(
@@ -419,12 +561,12 @@ void main() {
 
       await answer(
         invocation(
-          subagentReadName,
-          arguments: {'id': 'sub-1', 'include': subagentTranscriptView},
+          agentReadName,
+          arguments: {'id': 'sub-1', 'include': agentTranscriptView},
         ),
       );
       await answer(
-        invocation(subagentReadName, arguments: {'id': 'sub-1'}),
+        invocation(agentReadName, arguments: {'id': 'sub-1'}),
       );
 
       final asked = verify(
@@ -450,7 +592,7 @@ void main() {
 
       await answer(
         invocation(
-          subagentReadName,
+          agentReadName,
           arguments: {'id': 'sub-1'},
           maxOutputChars: 1000,
         ),
@@ -487,9 +629,9 @@ void main() {
 
       expect(
         await answer(
-          invocation(subagentReadName, arguments: {'id': 'sub-1'}),
+          invocation(agentReadName, arguments: {'id': 'sub-1'}),
         ),
-        'part one\n\n[3 more — subagent_read(id: "sub-1", after: "cursor-9")]',
+        'part one\n\n[3 more — agent_read(id: "sub-1", after: "cursor-9")]',
       );
     });
 
@@ -508,7 +650,7 @@ void main() {
 
       expect(
         await answer(
-          invocation(subagentReadName, arguments: {'id': 'sub-1'}),
+          invocation(agentReadName, arguments: {'id': 'sub-1'}),
         ),
         'all of it',
       );
@@ -525,11 +667,11 @@ void main() {
       ).thenAnswer((_) async => const SubagentReadBusy());
 
       final job = await useCase.respond(
-        invocation(subagentReadName, arguments: {'id': 'sub-1'}),
+        invocation(agentReadName, arguments: {'id': 'sub-1'}),
       );
 
       expect(await job.settled, isA<JobSucceeded>());
-      expect((job.outcome! as JobSucceeded).content, contains('busy'));
+      expect((job.outcome! as JobSucceeded).content, contains('wait for'));
     });
 
     test('distinguishes the end of a read from an empty one', () async {
@@ -545,7 +687,7 @@ void main() {
       expect(
         await answer(
           invocation(
-            subagentReadName,
+            agentReadName,
             arguments: {'id': 'sub-1', 'after': 'cursor-9'},
           ),
         ),
@@ -553,7 +695,7 @@ void main() {
       );
       expect(
         await answer(
-          invocation(subagentReadName, arguments: {'id': 'sub-1'}),
+          invocation(agentReadName, arguments: {'id': 'sub-1'}),
         ),
         contains('produced nothing'),
       );
@@ -561,7 +703,7 @@ void main() {
 
     test('explains an unknown subagent, cursor, and oversized block', () async {
       final cases = <SubagentRead, String>{
-        const SubagentReadUnknown(): 'No subagent "sub-1"',
+        const SubagentReadUnknown(): 'No agent "sub-1"',
         const SubagentReadCursorLost(): 'start over',
         const SubagentReadBlockTooWide(9000): '9000 characters',
       };
@@ -577,7 +719,7 @@ void main() {
 
         expect(
           await answer(
-            invocation(subagentReadName, arguments: {'id': 'sub-1'}),
+            invocation(agentReadName, arguments: {'id': 'sub-1'}),
           ),
           contains(entry.value),
         );
@@ -1336,10 +1478,13 @@ void main() {
 
     // ── subagents ───────────────────────────────────────────
 
-    test('stopSubagent forwards to the repo', () {
-      when(() => agents.stopSubagent(any())).thenReturn(null);
-      useCase.stopSubagent('subagent:0');
-      verify(() => agents.stopSubagent('subagent:0')).called(1);
+    test('endSubagent answers with what the repo did', () {
+      when(
+        () => agents.endSubagent(any()),
+      ).thenReturn(const AgentStopping());
+
+      expect(useCase.endSubagent('subagent:0'), isA<AgentStopping>());
+      verify(() => agents.endSubagent('subagent:0')).called(1);
     });
 
     test('clearSettledSubagents forwards to the repo', () {
