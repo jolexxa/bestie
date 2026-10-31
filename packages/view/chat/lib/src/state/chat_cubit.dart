@@ -67,15 +67,21 @@ class ChatCubit extends LogicBloc<ChatState> {
   /// Points the inspector at the turn in flight.
   void inspectorGoLive() => input(const FollowLiveTurn());
 
-  void enterSubagentZone() => input(const EnterSubagentZone());
+  void enterAgentsZone() => input(const EnterAgentsZone());
 
-  void moveSubagentUp() => input(const MoveSubagentUp());
+  void zoneUp() => input(const ZoneUp());
 
-  void moveSubagentDown() => input(const MoveSubagentDown());
+  void zoneDown() => input(const ZoneDown());
 
-  void stopHighlightedSubagent() => input(const StopHighlightedSubagent());
+  void zoneIntoJobs() => input(const ZoneIntoJobs());
 
-  void selectSubagentRow(int index) => input(SelectSubagentRow(index));
+  void zoneBackToAgents() => input(const ZoneBackToAgents());
+
+  void zoneStop() => input(const ZoneStop());
+
+  void selectZoneAgent(int index) => input(SelectZoneAgent(index));
+
+  void selectZoneJob(int index) => input(SelectZoneJob(index));
 
   void initializeSandbox() => input(const InitializeSandbox());
 

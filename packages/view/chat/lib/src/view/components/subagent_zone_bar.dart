@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:bestie_chat_view/src/state/agents_zone/agents_zone.dart';
 import 'package:bestie_chat_view/src/state/chat_cubit.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_ui/bestie_ui.dart';
@@ -8,9 +9,10 @@ import 'package:blocterm/blocterm.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
+import 'package:tool_protocol/tool_protocol.dart';
 
-/// The subagent zone: a Primary row for the main conversation, then one row
-/// per subagent.
+/// The agents zone: a Primary row for the main conversation, then one row
+/// per subagent; with the jobs in focus, the highlighted agent's jobs.
 @view
 class SubagentZoneBar extends StatefulComponent {
   const SubagentZoneBar({required this.state, required this.rows, super.key});
@@ -33,31 +35,27 @@ class _SubagentZoneBarState extends State<SubagentZoneBar> {
     super.dispose();
   }
 
-  ChatState get state => component.state;
+  AgentsZoneState get zone => component.state.zone;
 
   @override
   Component build(BuildContext context) {
-    if (state.subagents.isEmpty) return const SizedBox();
+    if (!zone.shown) return const SizedBox();
 
     final cubit = BlocProvider.of<ChatCubit>(context, listen: false);
     final theme = AppTheme.of(context);
 
-    final totalRows = state.subagents.length + 1;
-    final visibleRows = math.min(totalRows, component.rows);
-    final overflowing = totalRows > visibleRows;
-
-    final rows = <Component>[
-      _row(
-        cubit,
-        theme,
-        index: 0,
-        leading: Text(' ◆ ', style: TextStyle(color: theme.primary)),
-        label: 'Primary',
-        jobs: state.backgroundJobsOf(primaryAgentSessionId).length,
-      ),
-      for (var i = 0; i < state.subagents.length; i++)
-        _subagentRow(cubit, theme, i),
-    ];
+    final rows = switch (zone) {
+      BrowsingJobs(:final highlightedJobs) => [
+        for (var i = 0; i < highlightedJobs.length; i++)
+          _jobRow(cubit, theme, i, highlightedJobs[i]),
+      ],
+      _ => [
+        for (var i = 0; i < zone.agents.length; i++)
+          _agentRow(cubit, theme, i, zone.agents[i]),
+      ],
+    };
+    final visibleRows = math.min(rows.length, component.rows);
+    final overflowing = rows.length > visibleRows;
 
     final Component body;
     if (overflowing) {
@@ -84,7 +82,7 @@ class _SubagentZoneBarState extends State<SubagentZoneBar> {
     }
 
     return SelectableHandler(
-      selected: state.zoneActive,
+      selected: zone is ZoneFocused,
       onKey: (event) => _handleKey(event, cubit),
       child: Container(
         height: visibleRows.toDouble(),
@@ -95,8 +93,10 @@ class _SubagentZoneBarState extends State<SubagentZoneBar> {
   }
 
   void _keepHighlightVisible() {
-    if (!state.zoneActive) return;
-    final row = state.highlightedSubagentIndex.toDouble();
+    final row = switch (zone) {
+      BrowsingJobs(:final data) => data.jobIndex,
+      _ => zone.agentIndex,
+    }.toDouble();
     SchedulerBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _scrollController.ensureVisible(itemOffset: row, itemExtent: 1);
@@ -104,65 +104,98 @@ class _SubagentZoneBarState extends State<SubagentZoneBar> {
   }
 
   bool _handleKey(KeyboardEvent event, ChatCubit cubit) {
-    if (!state.zoneActive) return false;
     // Plain arrows browse the zone; Shift+arrows belong to chat-row selection.
     if (event.matches(LogicalKey.arrowUp, shift: false)) {
-      cubit.moveSubagentUp();
+      cubit.zoneUp();
       return true;
     }
     if (event.matches(LogicalKey.arrowDown, shift: false)) {
-      cubit.moveSubagentDown();
+      cubit.zoneDown();
       return true;
     }
-    if (event.matches(LogicalKey.escape) && state.zoneHighlightsSubagent) {
-      cubit.stopHighlightedSubagent();
+    if (event.matches(LogicalKey.arrowRight, shift: false)) {
+      cubit.zoneIntoJobs();
+      return true;
+    }
+    if (event.matches(LogicalKey.arrowLeft, shift: false)) {
+      cubit.zoneBackToAgents();
+      return true;
+    }
+    if (event.matches(LogicalKey.escape) && zone.escape is! NothingToStop) {
+      cubit.zoneStop();
       return true;
     }
     return false;
   }
 
-  Component _subagentRow(ChatCubit cubit, AppThemeData theme, int index) {
-    final subagent = state.subagents[index];
-    final leading = switch (subagent.status) {
-      // A live subagent uses the same inline spinner as the rest of the app.
-      SubagentStatus.running => Row(
-        children: [
-          const Text(' '),
-          InlineSpinner(color: theme.primary),
-          const Text(' '),
-        ],
-      ),
-      SubagentStatus.completed => Text(
-        ' ✓ ',
-        style: TextStyle(color: theme.success.text),
-      ),
-      SubagentStatus.failed => Text(
-        ' ✗ ',
-        style: TextStyle(color: theme.error),
-      ),
-    };
+  Component _agentRow(
+    ChatCubit cubit,
+    AppThemeData theme,
+    int index,
+    ZoneAgent agent,
+  ) {
     return _row(
-      cubit,
       theme,
-      index: index + 1,
-      leading: leading,
-      label: subagent.name,
-      jobs: state.backgroundJobsOf(subagent.id).length,
+      look: zone.agentLook(index),
+      onTap: () => cubit.selectZoneAgent(index),
+      leading: switch (agent) {
+        PrimaryAgent() => Text(' ◆ ', style: TextStyle(color: theme.primary)),
+        SubagentAgent(:final summary) => _statusGlyph(theme, summary.status),
+      },
+      label: switch (agent) {
+        PrimaryAgent() => 'Primary',
+        SubagentAgent(:final summary) => summary.name,
+      },
+      jobs: zone.jobsOf(agent.id).length,
     );
   }
 
-  Component _row(
+  Component _jobRow(
     ChatCubit cubit,
+    AppThemeData theme,
+    int index,
+    JobRunningInBackground job,
+  ) => _row(
+    theme,
+    look: zone.jobLook(index),
+    onTap: () => cubit.selectZoneJob(index),
+    leading: const Text('   '),
+    label: job.labelText,
+    jobs: 0,
+  );
+
+  Component _statusGlyph(AppThemeData theme, SubagentStatus status) =>
+      switch (status) {
+        // A live subagent uses the same inline spinner as the rest of the
+        // app.
+        SubagentStatus.running => Row(
+          children: [
+            const Text(' '),
+            InlineSpinner(color: theme.primary),
+            const Text(' '),
+          ],
+        ),
+        SubagentStatus.completed => Text(
+          ' ✓ ',
+          style: TextStyle(color: theme.success.text),
+        ),
+        SubagentStatus.failed => Text(
+          ' ✗ ',
+          style: TextStyle(color: theme.error),
+        ),
+      };
+
+  Component _row(
     AppThemeData theme, {
-    required int index,
+    required ZoneRowLook look,
+    required VoidCallback onTap,
     required Component leading,
     required String label,
     required int jobs,
   }) {
-    final highlighted =
-        state.zoneActive && state.highlightedSubagentIndex == index;
+    final highlighted = look != ZoneRowLook.rest;
     return Hoverable(
-      onTap: () => cubit.selectSubagentRow(index),
+      onTap: onTap,
       builder: (context, {required hovered}) {
         final background = highlighted
             ? theme.surfaceSelected

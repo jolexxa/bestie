@@ -9,6 +9,7 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
         InterruptionAccepted,
         InterruptionRejected;
 import 'package:agents_use_case/agents_use_case.dart';
+import 'package:bestie_chat_view/src/state/agents_zone/agents_zone.dart';
 import 'package:bestie_chat_view/src/state/chat_data.dart';
 import 'package:bestie_chat_view/src/state/chat_input.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
@@ -19,7 +20,6 @@ import 'package:bestie_chat_view/src/state/models/chat_phase.dart';
 import 'package:bestie_chat_view/src/state/models/escape_stop.dart';
 import 'package:bestie_chat_view/src/state/models/write_access_choice.dart';
 import 'package:bestie_chat_view/src/state/selection/selection.dart';
-import 'package:bestie_chat_view/src/state/subagent_zone/subagent_zone.dart';
 import 'package:clock/clock.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:logic_blocks/logic_blocks.dart';
@@ -255,19 +255,23 @@ void main() {
     test("Cancel stops the viewed agent's jobs instead of a turn", () {
       final tools = _MockToolsUseCase();
       when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
-      when(() => tools.backgroundJobs).thenAnswer(
-        (_) => _seeded({
-          primaryAgentSessionId: [_job('call-1')],
-        }),
-      );
       when(
         () => tools.stopJobsOf(primaryAgentSessionId),
       ).thenReturn(const JobsStopping());
+      final zoneLogic = AgentsZoneLogic()
+        ..start()
+        ..input(
+          ZoneJobsChanged({
+            primaryAgentSessionId: [_job('call-1')],
+          }),
+        );
+      addTearDown(zoneLogic.dispose);
       state.createFakeContext()
         ..set<ChatData>(ChatData())
         ..set<AgentsUseCase>(useCase)
         ..set<ProviderUseCase>(provider)
-        ..set<ToolsUseCase>(tools);
+        ..set<ToolsUseCase>(tools)
+        ..set<AgentsZoneLogic>(zoneLogic);
 
       final t = state.handleInput(const Cancel());
 
@@ -283,7 +287,7 @@ void main() {
     late _MockSandboxUseCase sandbox;
     late ChatData data;
     late SelectionLogic selectionLogic;
-    late SubagentZoneLogic zoneLogic;
+    late AgentsZoneLogic zoneLogic;
     late FakeContext ctx;
 
     FakeContext contextFor(ChatState state) => state.createFakeContext()
@@ -293,7 +297,7 @@ void main() {
       ..set<ToolsUseCase>(tools)
       ..set<SelectionLogic>(selectionLogic)
       ..set<InspectorLogic>(InspectorLogic()..start())
-      ..set<SubagentZoneLogic>(zoneLogic);
+      ..set<AgentsZoneLogic>(zoneLogic);
 
     setUp(() {
       useCase = _MockAgentsUseCase();
@@ -310,7 +314,7 @@ void main() {
       selectionLogic = SelectionLogic()
         ..start()
         ..input(const TimelineShapeChanged([0, 0, 0, 0]));
-      zoneLogic = SubagentZoneLogic()..start();
+      zoneLogic = AgentsZoneLogic()..start();
       when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
       when(
         () => useCase.conversationStateOf(any()),
@@ -321,9 +325,6 @@ void main() {
       when(
         () => useCase.endSubagentsOf(any()),
       ).thenReturn(const AgentStopping());
-      when(() => tools.backgroundJobs).thenAnswer(
-        (_) => _seeded(const <AgentSessionId, List<JobRunningInBackground>>{}),
-      );
       when(() => tools.stopJobsOf(any())).thenReturn(const JobsStopping());
     });
 
@@ -375,8 +376,8 @@ void main() {
       test("stops the viewed agent's jobs on the way, before its "
           'subagents', () {
         when(() => useCase.hasRunningSubagents(any())).thenReturn(true);
-        when(() => tools.backgroundJobs).thenAnswer(
-          (_) => _seeded({
+        zoneLogic.input(
+          ZoneJobsChanged({
             primaryAgentSessionId: [_job('call-1')],
           }),
         );
@@ -447,11 +448,11 @@ void main() {
             ]),
           )
           ..input(const EnterZone());
-        expect(zoneLogic.value.active, isTrue);
+        expect(zoneLogic.value, isA<ZoneFocused>());
 
         state.handleInput(const EnterRewind());
 
-        expect(zoneLogic.value.active, isFalse);
+        expect(zoneLogic.value, isA<ZoneIdle>());
       });
 
       test('is refused while a subagent is viewed', () {
@@ -1241,7 +1242,7 @@ void main() {
       ctx
         ..set<SelectionLogic>(SelectionLogic()..start())
         ..set<InspectorLogic>(inspectorLogic)
-        ..set<SubagentZoneLogic>(SubagentZoneLogic()..start());
+        ..set<AgentsZoneLogic>(AgentsZoneLogic()..start());
       when(() => useCase.viewSession(any())).thenReturn(null);
 
       final t = state.handleInput(const ConversationReplaced(StartedFresh()));
@@ -1549,131 +1550,6 @@ void main() {
     });
   });
 
-  group('Subagent zone inputs', () {
-    late ReadyState state;
-    late _MockAgentsUseCase useCase;
-    late SubagentZoneLogic zoneLogic;
-    late SelectionLogic selectionLogic;
-
-    const roster = [
-      SubagentSummary(
-        id: 'subagent:a',
-        name: AgentName('A'),
-        status: SubagentStatus.running,
-      ),
-    ];
-
-    setUp(() {
-      state = ReadyState();
-      useCase = _MockAgentsUseCase();
-      zoneLogic = SubagentZoneLogic()
-        ..start()
-        ..input(const ZoneRosterChanged(roster));
-      selectionLogic = SelectionLogic()..start();
-      state.createFakeContext()
-        ..set<ChatData>(ChatData())
-        ..set<AgentsUseCase>(useCase)
-        ..set<ProviderUseCase>(_MockProviderUseCase())
-        ..set<SelectionLogic>(selectionLogic)
-        ..set<InspectorLogic>(InspectorLogic()..start())
-        ..set<SubagentZoneLogic>(zoneLogic);
-      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
-      when(() => useCase.conversationStateOf(any())).thenReturn(_idleState());
-      when(() => useCase.viewSession(any())).thenReturn(null);
-      when(
-        () => useCase.endSubagent(any()),
-      ).thenReturn(const AgentStopping());
-    });
-
-    tearDown(() {
-      zoneLogic.dispose();
-      selectionLogic.dispose();
-    });
-
-    test('EnterSubagentZone lands on the Primary row', () {
-      state.handleInput(const EnterSubagentZone());
-
-      expect(state.zoneActive, isTrue);
-      expect(state.highlightedSubagentIndex, 0);
-      expect(state.zoneHighlightsSubagent, isFalse);
-      verify(() => useCase.viewSession(primaryAgentSessionId)).called(1);
-    });
-
-    test('ExitSubagentZone leaves the zone and returns to the primary', () {
-      state
-        ..handleInput(const EnterSubagentZone())
-        ..handleInput(const MoveSubagentDown())
-        ..handleInput(const ExitSubagentZone());
-
-      expect(state.zoneActive, isFalse);
-      verify(() => useCase.viewSession('subagent:a')).called(1);
-      verify(() => useCase.viewSession(primaryAgentSessionId)).called(2);
-    });
-
-    test('MoveSubagentDown previews the first subagent', () {
-      state
-        ..handleInput(const EnterSubagentZone())
-        ..handleInput(const MoveSubagentDown());
-
-      expect(state.highlightedSubagentIndex, 1);
-      expect(state.zoneHighlightsSubagent, isTrue);
-      verify(() => useCase.viewSession('subagent:a')).called(1);
-    });
-
-    test('a roster tick that keeps the agent shown repaints without '
-        'switching the view', () {
-      final context = state.createFakeContext()
-        ..set<ChatData>(ChatData())
-        ..set<AgentsUseCase>(useCase)
-        ..set<ProviderUseCase>(_MockProviderUseCase())
-        ..set<SelectionLogic>(selectionLogic)
-        ..set<InspectorLogic>(InspectorLogic()..start())
-        ..set<SubagentZoneLogic>(zoneLogic);
-
-      state.handleInput(
-        const SubagentsChanged([
-          SubagentSummary(
-            id: 'subagent:a',
-            name: AgentName('A'),
-            status: SubagentStatus.running,
-            headline: 'Looking around',
-          ),
-        ]),
-      );
-
-      verifyNever(() => useCase.viewSession(any()));
-      expect(context.outputs.whereType<StateUpdated>(), isNotEmpty);
-    });
-
-    test('a roster tick that drops the agent shown returns to the primary', () {
-      state
-        ..handleInput(const EnterSubagentZone())
-        ..handleInput(const MoveSubagentDown());
-      when(() => useCase.viewedSessionId).thenReturn('subagent:a');
-
-      state.handleInput(const SubagentsChanged([]));
-
-      verify(() => useCase.viewSession(primaryAgentSessionId)).called(2);
-    });
-
-    test('StopHighlightedSubagent on the Primary row stops nothing', () {
-      state
-        ..handleInput(const EnterSubagentZone())
-        ..handleInput(const StopHighlightedSubagent());
-
-      verifyNever(() => useCase.endSubagent(any()));
-    });
-
-    test('StopHighlightedSubagent stops the highlighted subagent', () {
-      state
-        ..handleInput(const EnterSubagentZone())
-        ..handleInput(const MoveSubagentDown())
-        ..handleInput(const StopHighlightedSubagent());
-
-      verify(() => useCase.endSubagent('subagent:a')).called(1);
-    });
-  });
-
   group('Selection inputs delegate to SelectionLogic', () {
     late ReadyState state;
     late _MockAgentsUseCase useCase;
@@ -1895,7 +1771,7 @@ void main() {
 
     test('ConversationReplaced resets the selection, returns the view to '
         'the primary and announces why', () {
-      final zoneLogic = SubagentZoneLogic()
+      final zoneLogic = AgentsZoneLogic()
         ..start()
         ..input(
           const ZoneRosterChanged([
@@ -1909,7 +1785,7 @@ void main() {
         ..input(const EnterZone())
         ..input(const ZoneMoveDown());
       addTearDown(zoneLogic.dispose);
-      ctx.set<SubagentZoneLogic>(zoneLogic);
+      ctx.set<AgentsZoneLogic>(zoneLogic);
       when(() => useCase.viewSession(any())).thenReturn(null);
       selectionLogic.input(const MoveUp());
 
@@ -1918,7 +1794,7 @@ void main() {
       );
 
       expect(t.stateType, ReadyState);
-      expect(zoneLogic.value.active, isFalse);
+      expect(zoneLogic.value, isA<ZoneIdle>());
       verify(() => useCase.viewSession(primaryAgentSessionId)).called(1);
       expect(selectionLogic.value, isA<Unobserved>());
       final switched = ctx.outputs.whereType<ConversationSwitched>().single;
@@ -2141,21 +2017,184 @@ void main() {
       final repaints = <ChatOutput>[];
       final binding = logic.bind()..onOutput<StateUpdated>(repaints.add);
       addTearDown(binding.dispose);
+      await pumpEventQueue();
 
       expect(
-        logic.value
-            .backgroundJobsOf(primaryAgentSessionId)
-            .map((job) => job.callId),
+        logic.value.zone.jobsOf(primaryAgentSessionId).map((job) => job.callId),
         ['c-1'],
       );
-      expect(logic.value.backgroundJobsOf('sub-1'), hasLength(1));
-      expect(logic.value.backgroundJobsOf('sub-2'), isEmpty);
+      expect(logic.value.zone.jobsOf('sub-1'), hasLength(1));
+      expect(logic.value.zone.jobsOf('sub-2'), isEmpty);
 
       jobs.add(const {});
       await pumpEventQueue();
 
-      expect(logic.value.backgroundJobsOf(primaryAgentSessionId), isEmpty);
+      expect(logic.value.zone.jobsOf(primaryAgentSessionId), isEmpty);
       expect(repaints, isNotEmpty);
+    });
+
+    group('the agents zone', () {
+      const scout = SubagentSummary(
+        id: 'scout',
+        name: AgentName('SCOUT'),
+        status: SubagentStatus.running,
+      );
+      const job = JobRunningInBackground(
+        conversationId: 'conversation',
+        agentId: 'scout',
+        callId: 'call-1',
+        toolName: 'bash',
+      );
+      final scoutTimeline = [
+        BackgroundJobTimelineItem(
+          id: 'job-row',
+          timestamp: DateTime.utc(2026),
+          job: job,
+        ),
+      ];
+      late BehaviorSubject<List<SubagentSummary>> roster;
+      late AgentSessionId viewed;
+      late ChatLogic logic;
+
+      setUp(() async {
+        viewed = primaryAgentSessionId;
+        roster = _seeded(<SubagentSummary>[scout]);
+        when(() => provider.status).thenReturn(_unconfigured);
+        when(() => useCase.subagentSummariesStream).thenAnswer((_) => roster);
+        when(() => tools.backgroundJobs).thenAnswer(
+          (_) => _seeded({
+            'scout': [job],
+          }),
+        );
+        when(() => useCase.viewedSessionId).thenAnswer((_) => viewed);
+        when(() => useCase.viewSession(any())).thenAnswer((invocation) {
+          viewed = invocation.positionalArguments.first as AgentSessionId;
+        });
+        when(() => useCase.conversationStateOf(any())).thenAnswer(
+          (_) => _idleState(
+            timelineItems: viewed == 'scout' ? scoutTimeline : const [],
+          ),
+        );
+        when(
+          () => useCase.endSubagent(any()),
+        ).thenReturn(const AgentStopping());
+        when(() => tools.stopJob(job)).thenReturn(const JobsStopping());
+        logic =
+            ChatLogic(
+                useCase: useCase,
+                providerUseCase: provider,
+                toolsUseCase: tools,
+                sandboxUseCase: sandbox,
+              )
+              ..start()
+              ..input(const Start());
+        addTearDown(
+          () => logic
+            ..stop()
+            ..dispose(),
+        );
+        await pumpEventQueue();
+      });
+
+      test('previews each agent as the highlight reaches it', () {
+        logic
+          ..input(const EnterAgentsZone())
+          ..input(const ZoneDown());
+
+        expect(logic.value.zone.highlightedAgent.id, 'scout');
+        verify(() => useCase.viewSession('scout')).called(1);
+
+        logic
+          ..input(const ZoneUp())
+          ..input(const ZoneUp());
+
+        expect(logic.value.zone, isA<ZoneIdle>());
+        verify(() => useCase.viewSession(primaryAgentSessionId)).called(1);
+      });
+
+      test('a roster tick that keeps the agent shown leaves the view '
+          'alone', () async {
+        logic
+          ..input(const EnterAgentsZone())
+          ..input(const ZoneDown());
+        clearInteractions(useCase);
+
+        roster.add(const [
+          SubagentSummary(
+            id: 'scout',
+            name: AgentName('SCOUT'),
+            status: SubagentStatus.running,
+            headline: 'Looking around',
+          ),
+        ]);
+        await pumpEventQueue();
+
+        verifyNever(() => useCase.viewSession(any()));
+      });
+
+      test('a roster tick that drops the agent shown returns to the '
+          'primary', () async {
+        logic
+          ..input(const EnterAgentsZone())
+          ..input(const ZoneDown());
+
+        roster.add(const []);
+        await pumpEventQueue();
+
+        verify(() => useCase.viewSession(primaryAgentSessionId)).called(1);
+      });
+
+      test('shows the highlighted job in the details, and hands them back '
+          'to the cursor on the way out', () {
+        logic
+          ..input(const EnterAgentsZone())
+          ..input(const ZoneDown())
+          ..input(const ZoneIntoJobs());
+
+        expect(logic.value.inspector.showsJob('call-1'), isTrue);
+
+        logic.input(const ZoneBackToAgents());
+
+        expect(logic.value.inspector, isNot(isA<JobSubjectState>()));
+        expect(logic.value.zone, isA<BrowsingAgents>());
+      });
+
+      test('a click on a job shows it', () {
+        logic
+          ..input(const SelectZoneAgent(1))
+          ..input(const SelectZoneJob(0));
+
+        expect(logic.value.inspector.showsJob('call-1'), isTrue);
+      });
+
+      test('stops the highlighted job', () {
+        logic
+          ..input(const EnterAgentsZone())
+          ..input(const ZoneDown())
+          ..input(const ZoneIntoJobs())
+          ..input(const ZoneStop());
+
+        verify(() => tools.stopJob(job)).called(1);
+        verifyNever(() => useCase.endSubagent(any()));
+      });
+
+      test('stops the highlighted subagent, and nothing on the primary', () {
+        logic
+          ..input(const EnterAgentsZone())
+          ..input(const ZoneStop());
+        verifyNever(() => useCase.endSubagent(any()));
+
+        logic
+          ..input(const ZoneDown())
+          ..input(const ZoneStop());
+        verify(() => useCase.endSubagent('scout')).called(1);
+      });
+
+      test("the zone's jobs decide what a bare Escape stops", () {
+        logic.input(const SelectZoneAgent(1));
+
+        expect(logic.value.escapeStop, isA<StopsJobs>());
+      });
     });
 
     test('reads the queue live and repaints as it changes', () async {

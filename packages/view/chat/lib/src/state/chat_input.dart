@@ -5,6 +5,7 @@ import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:provider_repository/provider_repository.dart'
     show ProviderStatus;
+import 'package:tool_protocol/tool_protocol.dart';
 
 /// Inputs to the chat state machine.
 @model
@@ -167,40 +168,54 @@ final class SelectionPositionChanged extends ChatInput {
   final SelectionPosition position;
 }
 
-/// Give pseudo-focus to the subagent zone (↓ off the end of the input).
+/// Give the agents zone focus (↓ off the end of the input).
 @model
-final class EnterSubagentZone extends ChatInput {
-  const EnterSubagentZone();
+final class EnterAgentsZone extends ChatInput {
+  const EnterAgentsZone();
 }
 
-/// Drop pseudo-focus back to the input field.
+/// Move the zone highlight up a row.
 @model
-final class ExitSubagentZone extends ChatInput {
-  const ExitSubagentZone();
+final class ZoneUp extends ChatInput {
+  const ZoneUp();
 }
 
-/// Move the zone highlight up one row (live-previews the viewed session).
+/// Move the zone highlight down a row.
 @model
-final class MoveSubagentUp extends ChatInput {
-  const MoveSubagentUp();
+final class ZoneDown extends ChatInput {
+  const ZoneDown();
 }
 
-/// Move the zone highlight down one row (live-previews the viewed session).
+/// Move zone focus into the highlighted agent's jobs.
 @model
-final class MoveSubagentDown extends ChatInput {
-  const MoveSubagentDown();
+final class ZoneIntoJobs extends ChatInput {
+  const ZoneIntoJobs();
 }
 
-/// Stop the highlighted subagent.
+/// Move zone focus back to the agents.
 @model
-final class StopHighlightedSubagent extends ChatInput {
-  const StopHighlightedSubagent();
+final class ZoneBackToAgents extends ChatInput {
+  const ZoneBackToAgents();
 }
 
-/// Select the subagent at [index] (mouse click).
+/// Stop what the zone highlights: a running subagent or a job.
 @model
-final class SelectSubagentRow extends ChatInput {
-  const SelectSubagentRow(this.index);
+final class ZoneStop extends ChatInput {
+  const ZoneStop();
+}
+
+/// Focus the zone's agent at [index] (a click).
+@model
+final class SelectZoneAgent extends ChatInput {
+  const SelectZoneAgent(this.index);
+
+  final int index;
+}
+
+/// Focus the zone's job at [index] (a click).
+@model
+final class SelectZoneJob extends ChatInput {
+  const SelectZoneJob(this.index);
 
   final int index;
 }
@@ -211,6 +226,39 @@ final class SubagentsChanged extends ChatInput {
   const SubagentsChanged(this.subagents);
 
   final List<SubagentSummary> subagents;
+}
+
+/// The background jobs changed — pushed in from the use case stream.
+@model
+final class ZoneJobsUpdated extends ChatInput {
+  const ZoneJobsUpdated(this.jobs);
+
+  final Map<AgentSessionId, List<JobRunningInBackground>> jobs;
+}
+
+/// The zone moved its highlight to agent [id]. Not intended for external
+/// dispatchers; the zone's binding is the only producer.
+@model
+final class ZoneAgentHighlighted extends ChatInput {
+  const ZoneAgentHighlighted(this.id);
+
+  final AgentSessionId id;
+}
+
+/// The zone moved its highlight to [job]. Not intended for external
+/// dispatchers; the zone's binding is the only producer.
+@model
+final class ZoneJobHighlighted extends ChatInput {
+  const ZoneJobHighlighted(this.job);
+
+  final JobRunningInBackground job;
+}
+
+/// Zone focus left the jobs. Not intended for external dispatchers; the
+/// zone's binding is the only producer.
+@model
+final class ZoneJobReleased extends ChatInput {
+  const ZoneJobReleased();
 }
 
 /// A value the state reads live from a use case changed; repaint.

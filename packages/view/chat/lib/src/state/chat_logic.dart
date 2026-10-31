@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:agent_repository/agent_repository.dart' show FollowUpQueueState;
 import 'package:agents_use_case/agents_use_case.dart';
+import 'package:bestie_chat_view/src/state/agents_zone/agents_zone.dart';
 import 'package:bestie_chat_view/src/state/chat_cubit.dart';
 import 'package:bestie_chat_view/src/state/chat_data.dart';
 import 'package:bestie_chat_view/src/state/chat_input.dart';
@@ -12,7 +13,6 @@ import 'package:bestie_chat_view/src/state/models/chat_phase.dart';
 import 'package:bestie_chat_view/src/state/models/escape_stop.dart';
 import 'package:bestie_chat_view/src/state/models/write_access_choice.dart';
 import 'package:bestie_chat_view/src/state/selection/selection.dart';
-import 'package:bestie_chat_view/src/state/subagent_zone/subagent_zone.dart';
 import 'package:clock/clock.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart' hide useCase;
@@ -45,13 +45,21 @@ sealed class ChatState extends StateLogic<ChatState> {
     on<ClimbInspector>((_) => _drive(const Back()));
     on<ResumeInspectorFollowing>((_) => _drive(const ResumeFollowing()));
     on<FollowLiveTurn>((_) => _drive(const GoLive()));
-    on<EnterSubagentZone>(_onEnterSubagentZone);
-    on<ExitSubagentZone>(_onExitSubagentZone);
-    on<MoveSubagentUp>(_onMoveSubagentUp);
-    on<MoveSubagentDown>(_onMoveSubagentDown);
-    on<StopHighlightedSubagent>(_onStopHighlightedSubagent);
-    on<SelectSubagentRow>(_onSelectSubagentRow);
-    on<SubagentsChanged>(_onSubagentsChanged);
+    on<EnterAgentsZone>((_) => _driveZone(const EnterZone()));
+    on<ZoneUp>((_) => _driveZone(const ZoneMoveUp()));
+    on<ZoneDown>((_) => _driveZone(const ZoneMoveDown()));
+    on<ZoneIntoJobs>((_) => _driveZone(const ZoneOpenJobs()));
+    on<ZoneBackToAgents>((_) => _driveZone(const ZoneCloseJobs()));
+    on<SelectZoneAgent>((input) => _driveZone(ZoneSelectAgent(input.index)));
+    on<SelectZoneJob>((input) => _driveZone(ZoneSelectJob(input.index)));
+    on<SubagentsChanged>(
+      (input) => _driveZone(ZoneRosterChanged(input.subagents)),
+    );
+    on<ZoneJobsUpdated>((input) => _driveZone(ZoneJobsChanged(input.jobs)));
+    on<ZoneStop>(_onZoneStop);
+    on<ZoneAgentHighlighted>((input) => _switchViewTo(input.id));
+    on<ZoneJobHighlighted>((input) => _drive(ShowJob(input.job.callId)));
+    on<ZoneJobReleased>(_onZoneJobReleased);
     on<SourceChanged>(_onSourceChanged);
     on<ToggleDebugView>(_onToggleDebugView);
     on<InitializeSandbox>(_onInitializeSandbox);
@@ -113,21 +121,12 @@ sealed class ChatState extends StateLogic<ChatState> {
   FollowUpQueueState get followUps =>
       useCase.followUpsStateOf(viewedSessionId) ?? FollowUpQueueState.empty;
 
-  // ── Subagent zone (pseudo-focus) ──────────────────────
+  // ── Agents zone ───────────────────────────────────
 
-  SubagentZoneLogic get _zone => get<SubagentZoneLogic>();
+  AgentsZoneLogic get _zone => get<AgentsZoneLogic>();
 
-  /// The subagent roster shown in the zone bar.
-  List<SubagentSummary> get subagents => _zone.value.subagents;
-
-  /// True while pseudo-focus is in the subagent zone.
-  bool get zoneActive => _zone.value.active;
-
-  /// Highlighted zone row: `0` is Primary, `1..N` address `subagents[i-1]`.
-  int get highlightedSubagentIndex => _zone.value.highlightedIndex;
-
-  /// True while the zone highlight sits on a subagent rather than Primary.
-  bool get zoneHighlightsSubagent => _zone.value.selectedSubagentId != null;
+  /// The agents and their jobs above the input, and where focus is in them.
+  AgentsZoneState get zone => _zone.value;
 
   /// True while the agent at hand is read-only — any agent but the primary.
   /// The input is hidden/disabled as a read-only cue.
@@ -176,13 +175,9 @@ sealed class ChatState extends StateLogic<ChatState> {
     _ => true,
   };
 
-  /// The background jobs the agent [id] is running.
-  List<JobRunningInBackground> backgroundJobsOf(AgentSessionId id) =>
-      tools.backgroundJobs.value[id] ?? const [];
-
   /// What a bare Escape stops for the viewed agent.
   EscapeStop get escapeStop {
-    if (backgroundJobsOf(viewedSessionId).isNotEmpty) return const StopsJobs();
+    if (zone.jobsOf(viewedSessionId).isNotEmpty) return const StopsJobs();
     if (useCase.hasRunningSubagents(viewedSessionId)) {
       return const StopsSubagents();
     }
@@ -336,59 +331,46 @@ sealed class ChatState extends StateLogic<ChatState> {
     return toSelf();
   }
 
-  // ── Subagent zone handlers ────────────────────────────
+  // ── Agents zone handlers ──────────────────────────
+
+  /// The zone takes [input]; the key is the input's own type, so the zone
+  /// sees a concrete input, never the sealed base.
+  Transition _driveZone<TInput extends AgentsZoneInput>(TInput input) {
+    _zone.input(input);
+    output(const StateUpdated());
+    return toSelf();
+  }
 
   /// Point the render surface at [id], re-clamp the timeline cursor to the new
-  /// shape, and repaint.
+  /// shape, and repaint. Already showing [id], it only repaints.
   Transition _switchViewTo(AgentSessionId id) {
-    useCase.viewSession(id);
-    _inspector.input(const ResetInspector());
-    _observeTimelineShape();
+    if (id != viewedSessionId) {
+      useCase.viewSession(id);
+      _inspector.input(const ResetInspector());
+      _observeTimelineShape();
+    }
     output(const StateUpdated());
     return toSelf();
   }
 
-  Transition _onEnterSubagentZone(EnterSubagentZone _) {
-    if (subagents.isEmpty) return toSelf();
-    _zone.input(const EnterZone());
-    return _switchViewTo(_zone.value.selectedSessionId);
-  }
-
-  Transition _onExitSubagentZone(ExitSubagentZone _) {
-    _zone.input(const ExitZone());
-    return _switchViewTo(primaryAgentSessionId);
-  }
-
-  Transition _onMoveSubagentUp(MoveSubagentUp _) {
-    if (!zoneActive) return toSelf();
-    _zone.input(const ZoneMoveUp());
-    return _switchViewTo(_zone.value.selectedSessionId);
-  }
-
-  Transition _onMoveSubagentDown(MoveSubagentDown _) {
-    if (!zoneActive) return toSelf();
-    _zone.input(const ZoneMoveDown());
-    return _switchViewTo(_zone.value.selectedSessionId);
-  }
-
-  Transition _onStopHighlightedSubagent(StopHighlightedSubagent _) {
-    final id = _zone.value.selectedSubagentId;
-    if (id != null) useCase.endSubagent(id);
+  Transition _onZoneStop(ZoneStop _) {
+    switch (zone.escape) {
+      case StopsSubagent(:final id):
+        useCase.endSubagent(id);
+      case StopsJob(:final job):
+        tools.stopJob(job);
+      case NothingToStop():
+        break;
+    }
     output(const StateUpdated());
     return toSelf();
   }
 
-  Transition _onSelectSubagentRow(SelectSubagentRow input) {
-    _zone.input(ZoneSelectRow(input.index));
-    return _switchViewTo(_zone.value.selectedSessionId);
-  }
-
-  /// Repaints for a roster tick, and switches the view only when the tick
-  /// moved the highlight off the agent shown.
-  Transition _onSubagentsChanged(SubagentsChanged input) {
-    _zone.input(ZoneRosterChanged(input.subagents));
-    final selected = _zone.value.selectedSessionId;
-    if (selected != viewedSessionId) return _switchViewTo(selected);
+  /// The job leaves the details pane to whatever the chat's cursor is on.
+  Transition _onZoneJobReleased(ZoneJobReleased _) {
+    if (inspector is JobSubjectState) {
+      _inspector.input(ShowSelection(selectionPosition.itemIndex));
+    }
     output(const StateUpdated());
     return toSelf();
   }
@@ -536,7 +518,7 @@ base mixin ConversationSwitching on ChatState {
     if (readonly || !useCase.canRewind) return toSelf();
     final targets = rewindTargetIndices;
     if (targets.isEmpty) return toSelf();
-    if (zoneActive) _zone.input(const ExitZone());
+    _zone.input(const ExitZone());
     data.cursorBeforeRewind = selectionPosition;
     _select(targets.last);
     output(CursorMoved(_selection.value.position));
@@ -858,7 +840,7 @@ final class ChatLogic extends LogicBlock<ChatState> {
     set(RewindingState());
     set(FailedState());
     set(SelectionLogic());
-    set(SubagentZoneLogic());
+    set(AgentsZoneLogic());
     set(InspectorLogic());
   }
 
@@ -868,7 +850,8 @@ final class ChatLogic extends LogicBlock<ChatState> {
   StreamSubscription<void>? _rewindRequestSub;
   StreamSubscription<String>? _reasoningModeSub;
   StreamSubscription<List<SubagentSummary>>? _subagentsSub;
-  StreamSubscription<void>? _backgroundJobsSub;
+  StreamSubscription<Map<AgentSessionId, List<JobRunningInBackground>>>?
+  _backgroundJobsSub;
   StreamSubscription<bool>? _debugViewSub;
   StreamSubscription<AgentSessionId>? _viewedSessionSub;
   StreamSubscription<ConversationState>? _viewedSub;
@@ -876,7 +859,7 @@ final class ChatLogic extends LogicBlock<ChatState> {
   StreamSubscription<SandboxReadiness>? _sandboxSub;
   StreamSubscription<WriteAccessRequest?>? _writeAccessSub;
   LogicBlockBinding<SelectionState>? _selectionBinding;
-  LogicBlockBinding<SubagentZoneState>? _zoneBinding;
+  LogicBlockBinding<AgentsZoneState>? _zoneBinding;
   LogicBlockBinding<InspectorState>? _inspectorBinding;
 
   @override
@@ -888,8 +871,15 @@ final class ChatLogic extends LogicBlock<ChatState> {
       );
     selectionLogic.start();
 
-    final zoneLogic = get<SubagentZoneLogic>();
-    _zoneBinding = zoneLogic.bind();
+    final zoneLogic = get<AgentsZoneLogic>();
+    _zoneBinding = zoneLogic.bind()
+      ..onOutput<AgentHighlighted>(
+        (output) => input(ZoneAgentHighlighted(output.id)),
+      )
+      ..onOutput<JobHighlighted>(
+        (output) => input(ZoneJobHighlighted(output.job)),
+      )
+      ..onOutput<JobReleased>((_) => input(const ZoneJobReleased()));
     zoneLogic.start();
 
     final inspectorLogic = get<InspectorLogic>();
@@ -925,7 +915,7 @@ final class ChatLogic extends LogicBlock<ChatState> {
     _viewedSessionSub = useCase.viewedSessionStream.listen(_watchViewed);
     final toolsUseCase = get<ToolsUseCase>();
     _backgroundJobsSub = toolsUseCase.backgroundJobs.listen(
-      (_) => input(const SourceChanged()),
+      (jobs) => input(ZoneJobsUpdated(jobs)),
     );
     final sandboxUseCase = get<SandboxUseCase>();
     _sandboxSub = sandboxUseCase.readiness.listen(
@@ -984,7 +974,7 @@ final class ChatLogic extends LogicBlock<ChatState> {
     _inspectorBinding?.dispose();
     _inspectorBinding = null;
     get<SelectionLogic>().stop();
-    get<SubagentZoneLogic>().stop();
+    get<AgentsZoneLogic>().stop();
     get<InspectorLogic>().stop();
   }
 

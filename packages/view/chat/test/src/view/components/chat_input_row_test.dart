@@ -160,6 +160,7 @@ void main() {
     ChatColumn column = _runIn,
     ChatInputFit? fit,
     int rows = 6,
+    SelectionKeyHandler? zoneKeys,
   }) => tester.pumpComponent(
     RepositoryProvider<OSPlatformRepository>.value(
       value: platform,
@@ -183,19 +184,25 @@ void main() {
             data: appThemeDefault,
             child: TuiTheme(
               data: appThemeDefault.tui,
-              child: ChatInputRow(
-                textController: textController,
-                state: logic.value,
-                column: column,
-                fit: fit ?? _fit(column, rows: rows),
-                scrollController: ScrollController(),
-                languages: _languages,
-                detector: _detector,
-                onSubmitted: () => submits++,
-                onEnterZone: () => zoneEntries++,
-                onRecallDraft: () => recalls++,
-                focused: true,
-                rows: rows,
+              child: SelectionInputHost(
+                child: SelectableHandler(
+                  selected: zoneKeys != null,
+                  onKey: zoneKeys ?? (_) => false,
+                  child: ChatInputRow(
+                    textController: textController,
+                    state: logic.value,
+                    column: column,
+                    fit: fit ?? _fit(column, rows: rows),
+                    scrollController: ScrollController(),
+                    languages: _languages,
+                    detector: _detector,
+                    onSubmitted: () => submits++,
+                    onEnterZone: () => zoneEntries++,
+                    onRecallDraft: () => recalls++,
+                    focused: true,
+                    rows: rows,
+                  ),
+                ),
               ),
             ),
           ),
@@ -370,6 +377,47 @@ void main() {
         await down(tester);
 
         expect(zoneEntries, 0);
+      });
+    });
+
+    test('↓ with the zone already focused leaves it be', () async {
+      logic
+        ..input(const SubagentsChanged(roster))
+        ..input(const EnterAgentsZone());
+      await testNocterm('enter zone focused', size: _size, (tester) async {
+        textController.selection = Selection.cursor(textController.text.length);
+        await pumpRow(tester);
+
+        await down(tester);
+
+        expect(zoneEntries, 0);
+      });
+    });
+
+    test('a focused zone takes ↑ before a queued draft can', () async {
+      logic
+        ..stop()
+        ..dispose();
+      logic = _logic(
+        followUps: const FollowUpQueueState(waiting: [], draft: 'later'),
+      )..start();
+      final zoneKeys = <KeyboardEvent>[];
+      await testNocterm('zone before recall', size: _size, (tester) async {
+        textController.text = '';
+        await pumpRow(
+          tester,
+          zoneKeys: (event) {
+            zoneKeys.add(event);
+            return true;
+          },
+        );
+
+        await tester.sendKeyEvent(
+          const KeyboardEvent(logicalKey: LogicalKey.arrowUp),
+        );
+
+        expect(zoneKeys, hasLength(1));
+        expect(recalls, 0);
       });
     });
 

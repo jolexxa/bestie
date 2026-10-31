@@ -1,5 +1,6 @@
 import 'package:agent_repository/agent_repository.dart';
 import 'package:agents_use_case/agents_use_case.dart';
+import 'package:bestie_chat_view/src/state/agents_zone/agents_zone.dart';
 import 'package:bestie_chat_view/src/state/chat_cubit.dart';
 import 'package:bestie_chat_view/src/state/chat_input.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
@@ -74,13 +75,14 @@ final _jobs = <AgentSessionId, List<JobRunningInBackground>>{
 
 void main() {
   late _MockAgentsUseCase useCase;
+  late _MockToolsUseCase tools;
   late ChatLogic logic;
   late ChatCubit cubit;
 
   setUp(() {
     useCase = _MockAgentsUseCase();
     final provider = _MockProviderUseCase();
-    final tools = _MockToolsUseCase();
+    tools = _MockToolsUseCase();
     final sandbox = _MockSandboxUseCase();
     when(
       () => sandbox.readiness,
@@ -215,7 +217,7 @@ void main() {
   test('with the zone active the arrows browse and Esc stops', () async {
     await testNocterm('zone keys', size: _size, (tester) async {
       await pumpBar(tester);
-      logic.input(const EnterSubagentZone());
+      logic.input(const EnterAgentsZone());
       await tester.pump();
       await tester.pump();
 
@@ -234,7 +236,63 @@ void main() {
       );
       await tester.pump();
 
-      expect(logic.value.highlightedSubagentIndex, 0);
+      expect(logic.value.zone.agentIndex, 0);
+    });
+  });
+
+  test("→ lists the highlighted agent's jobs, Esc stops one, and ← goes "
+      'back', () async {
+    when(
+      () => tools.stopJob(_jobs[primaryAgentSessionId]![1]),
+    ).thenReturn(const JobsStopping());
+    await testNocterm('zone jobs', size: _size, (tester) async {
+      await pumpBar(tester);
+      logic.input(const EnterAgentsZone());
+      await tester.pump();
+      await tester.pump();
+
+      await tester.sendKeyEvent(
+        const KeyboardEvent(logicalKey: LogicalKey.arrowRight),
+      );
+      await tester.pump();
+      var rows = screenText(tester).split('\n');
+      expect(rows[0], contains('bash'));
+      expect(rows[1], contains('fetch'));
+
+      await tester.sendKeyEvent(
+        const KeyboardEvent(logicalKey: LogicalKey.arrowDown),
+      );
+      await tester.sendKeyEvent(
+        const KeyboardEvent(logicalKey: LogicalKey.escape),
+      );
+      verify(() => tools.stopJob(_jobs[primaryAgentSessionId]![1])).called(1);
+
+      await tester.sendKeyEvent(
+        const KeyboardEvent(logicalKey: LogicalKey.arrowLeft),
+      );
+      await tester.pump();
+      rows = screenText(tester).split('\n');
+      expect(rows[0], contains('Primary'));
+    });
+  });
+
+  test('a click on a job focuses it', () async {
+    await testNocterm('zone job click', size: _size, (tester) async {
+      await pumpBar(tester);
+      logic
+        ..input(const EnterAgentsZone())
+        ..input(const ZoneIntoJobs());
+      await tester.pump();
+
+      await tester.sendMouseEvent(
+        const MouseEvent(button: MouseButton.left, x: 5, y: 1, pressed: true),
+      );
+      await tester.sendMouseEvent(
+        const MouseEvent(button: MouseButton.left, x: 5, y: 1, pressed: false),
+      );
+      await tester.pump();
+
+      expect(logic.value.zone.jobLook(1), ZoneRowLook.focused);
     });
   });
 
@@ -251,9 +309,9 @@ void main() {
         ]),
       );
       await pumpBar(tester);
-      logic.input(const EnterSubagentZone());
+      logic.input(const EnterAgentsZone());
       for (var index = 0; index < 6; index++) {
-        logic.input(const MoveSubagentDown());
+        logic.input(const ZoneDown());
       }
       await tester.pump();
       await tester.pump();

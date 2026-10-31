@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:best_text/best_text.dart';
+import 'package:bestie_chat_view/src/state/agents_zone/agents_zone_logic.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/view/components/timeline_roles.dart';
 import 'package:bestie_ui/bestie_ui.dart';
@@ -226,18 +227,19 @@ class ChatInputRow extends StatelessComponent {
           onCopy: (text) => _copy(platform, text),
           onSubmitted: (_) => onSubmitted(),
           onKeyEvent: (event) {
+            // A selected rich timeline item, or the focused zone, takes keys
+            // before the text does.
+            if (SelectionInputHost.of(context).tryHandle(event)) {
+              return true;
+            }
             if (_shouldRecallDraft(event)) {
               onRecallDraft();
               return true;
             }
-            // ↓ at the end of the text (with subagents present) hands
-            // pseudo-focus to the zone instead of moving the cursor.
+            // ↓ at the end of the text hands focus to the zone, while it
+            // shows, instead of moving the cursor.
             if (_shouldEnterZone(event)) {
               onEnterZone();
-              return true;
-            }
-            // A selected rich timeline item — or the active zone.
-            if (SelectionInputHost.of(context).tryHandle(event)) {
               return true;
             }
             if (InputActions.dispatch(context, event)) return true;
@@ -254,10 +256,11 @@ class ChatInputRow extends StatelessComponent {
       textController.text.isEmpty &&
       event.matches(LogicalKey.arrowUp);
 
-  /// True when an input should enter the subagent zone: subagents exist, the
-  /// zone isn't already active, and the cursor sits at the end of the text.
+  /// True when an input should enter the agents zone: it shows, doesn't
+  /// have focus yet, and the cursor sits at the end of the text.
   bool _shouldEnterZone(KeyboardEvent event) {
-    if (state.zoneActive || state.subagents.isEmpty) return false;
+    final zone = state.zone;
+    if (zone is! ZoneIdle || !zone.shown) return false;
     if (!event.matches(LogicalKey.arrowDown)) return false;
     final selection = textController.selection;
     return selection.isCollapsed &&

@@ -8,6 +8,7 @@ import 'package:agentic_terminal/agentic_terminal.dart'
     hide Color, MouseButton, MouseEvent;
 import 'package:agents_use_case/agents_use_case.dart';
 import 'package:app_use_case/app_use_case.dart';
+import 'package:bestie_chat_view/src/state/agents_zone/agents_zone.dart';
 import 'package:bestie_chat_view/src/state/chat_cubit.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/state/inspector/inspector_logic.dart';
@@ -2519,9 +2520,9 @@ void main() {
         await tester.pump();
 
         await _key(tester, LogicalKey.arrowDown);
-        expect(page.cubit.state.zoneActive, isTrue);
+        expect(page.cubit.state.zone, isA<ZoneFocused>());
         await _key(tester, LogicalKey.arrowDown);
-        expect(page.cubit.state.zoneHighlightsSubagent, isTrue);
+        expect(page.cubit.state.zone.highlightedAgent, isA<SubagentAgent>());
 
         await _key(tester, LogicalKey.escape);
         verify(() => page.chat.endSubagent(any())).called(1);

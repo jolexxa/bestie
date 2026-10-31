@@ -6,6 +6,7 @@ import 'package:agentic_terminal/agentic_terminal.dart'
 import 'package:agents_use_case/agents_use_case.dart';
 import 'package:app_use_case/app_use_case.dart';
 import 'package:best_text/best_text.dart';
+import 'package:bestie_chat_view/src/state/agents_zone/models/zone_escape.dart';
 import 'package:bestie_chat_view/src/state/chat_cubit.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/state/chat_output.dart'
@@ -596,19 +597,11 @@ class _ChatPageState extends State<ChatPage> {
           visible: false,
         ),
       ..._pageActions(state, label: 'Page', move: _page),
-      // Esc stops something when there is something to stop: the highlighted
-      // subagent while the zone sits on one, otherwise the primary turn. A
-      // bare Esc past that goes to the chat, where it stops the viewed
-      // agent's jobs, else the subagents it started, and, pressed twice,
-      // rewinds.
-      if (state.zoneHighlightsSubagent)
-        KeyAction(
-          label: 'Stop',
-          key: LogicalKey.escape,
-          index: 0,
-          onActivate: _chatCubit.stopHighlightedSubagent,
-        )
-      else if (_escStopsTurn(state, workspace))
+      // Esc stops something when there is something to stop: the primary
+      // turn, unless the zone holds something of its own to stop. A bare Esc
+      // past that goes to the chat, where it stops the viewed agent's jobs,
+      // else the subagents it started, and, pressed twice, rewinds.
+      if (_escStopsTurn(state, workspace))
         KeyAction(
           label: 'Stop',
           key: LogicalKey.escape,
@@ -646,16 +639,6 @@ class _ChatPageState extends State<ChatPage> {
         index: 2,
         onActivate: _chatCubit.clear,
       ),
-      // ── Subagent column (zone pseudo-focus) ───────
-      // Keys are consumed first by the zone's SelectableHandler; this entry
-      // is a footer hint (and a harmless fallback if the binding is absent).
-      if (state.zoneActive)
-        KeyAction(
-          label: 'Browse',
-          key: LogicalKey.arrowUp,
-          index: 0,
-          onActivate: _chatCubit.moveSubagentUp,
-        ),
     ];
   }
 
@@ -729,11 +712,11 @@ class _ChatPageState extends State<ChatPage> {
     ];
   }
 
-  /// Whether Esc stops the primary turn: the keys in the chat and no
-  /// subagent highlighted.
+  /// Whether Esc stops the primary turn: the keys in the chat and nothing
+  /// the zone would stop first.
   bool _escStopsTurn(ChatState state, ShellWorkspaceState workspace) =>
       state.isPrimaryTurnActive &&
-      !state.zoneHighlightsSubagent &&
+      state.zone.escape is NothingToStop &&
       workspace.keysInChat;
 
   Component _buildChatList(
@@ -1019,7 +1002,7 @@ class _ChatPageState extends State<ChatPage> {
     final rows = screenRowsOrder(
       sizeClass,
       topBar: topBar.rowsAt(width),
-      zoneRows: state.subagents.isEmpty ? 0 : state.subagents.length + 1,
+      zoneRows: state.zone.shown ? state.zone.rows : 0,
       queueRows: state.followUps.rowCount(sizeClass.height),
     ).fit(height);
     final focused = Provider.of<RouterContext>(context).focusFor(AppMode.chat);
@@ -1138,7 +1121,7 @@ class _ChatPageState extends State<ChatPage> {
           languages: _languages,
           detector: _detector,
           onSubmitted: _sendMessage,
-          onEnterZone: _chatCubit.enterSubagentZone,
+          onEnterZone: _chatCubit.enterAgentsZone,
           onRecallDraft: _chatCubit.recallDraft,
           focused: focused && workspace.keysInChat,
           rows: rows.extentOf(ScreenPart.input) ?? 0,
@@ -1147,7 +1130,7 @@ class _ChatPageState extends State<ChatPage> {
       mascot: workspace.split && sizeClass.height == HeightClass.regular
           ? MascotStatusIndicator(key: _mascotKey, state: state)
           : null,
-      zone: state.subagents.isEmpty
+      zone: !state.zone.shown
           ? null
           : SubagentZoneBar(
               state: state,
