@@ -31,6 +31,7 @@ export 'src/controls/loading/inline_spinner.dart';
 export 'src/effects/glitter_clock.dart';
 export 'src/effects/glitter_field.dart';
 export 'src/effects/matrix_overlay.dart';
+export 'src/effects/motion.dart';
 export 'src/effects/overlay_tick.dart';
 export 'src/effects/running_clock.dart';
 export 'src/effects/snow_overlay.dart';

@@ -1132,8 +1132,9 @@ class _ChatPageState extends State<ChatPage> {
           : null,
       zone: !state.zone.shown
           ? null
-          : (fit) => SubagentZoneBar(
+          : (fit) => AgentsZoneView(
               state: state,
+              fit: fit,
               rows:
                   (rows.extentOf(ScreenPart.zoneHeader) ?? 0) +
                   (rows.extentOf(ScreenPart.zone) ?? 0),

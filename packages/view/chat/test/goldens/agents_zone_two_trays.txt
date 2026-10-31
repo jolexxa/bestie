@@ -1,0 +1,5 @@
+  Agents                              ↓ Browse      Jobs BESTIE
+┃   ♥ BESTIE                            2 jobs          bash
+      SCOUT Audit palette_list_parts.d…  1 job          fetch
+    ✓ COUNT Find other fuzzyRank callers
+    ✗ LINT

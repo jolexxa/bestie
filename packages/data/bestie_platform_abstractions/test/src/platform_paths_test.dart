@@ -1,4 +1,5 @@
 import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
+import 'package:file/memory.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -29,6 +30,17 @@ void main() {
         () => resolveHomeDir(const {'USERPROFILE': ''}),
         throwsA(isA<StateError>()),
       );
+    });
+  });
+
+  group('resolving the working directory', () {
+    test('follows symlinks to where the process really is', () {
+      final fileSystem = MemoryFileSystem.test()
+        ..directory('/real/project').createSync(recursive: true)
+        ..link('/alias').createSync('/real')
+        ..currentDirectory = '/alias/project';
+
+      expect(resolveWorkingDirectory(fileSystem), '/real/project');
     });
   });
 

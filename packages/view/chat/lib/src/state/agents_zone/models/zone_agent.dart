@@ -7,6 +7,8 @@ sealed class ZoneAgent {
   const ZoneAgent();
 
   AgentSessionId get id;
+
+  AgentName get name;
 }
 
 /// The primary agent, always the first row.
@@ -16,6 +18,9 @@ final class PrimaryAgent extends ZoneAgent {
 
   @override
   AgentSessionId get id => primaryAgentSessionId;
+
+  @override
+  AgentName get name => primaryAgentName;
 }
 
 /// A subagent on the roster.
@@ -27,4 +32,7 @@ final class SubagentAgent extends ZoneAgent {
 
   @override
   AgentSessionId get id => summary.id;
+
+  @override
+  AgentName get name => summary.name;
 }

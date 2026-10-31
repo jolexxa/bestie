@@ -13,6 +13,7 @@ class Guttered extends SingleChildRenderObjectComponent {
     required this.glyph,
     required this.color,
     required Component super.child,
+    this.bold = false,
     super.key,
   });
 
@@ -24,9 +25,12 @@ class Guttered extends SingleChildRenderObjectComponent {
   /// Color of the gutter glyph.
   final Color color;
 
+  /// Whether the gutter glyph is bold.
+  final bool bold;
+
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderGuttered(glyph: glyph, color: color);
+      _RenderGuttered(glyph: glyph, color: color, bold: bold);
 
   @override
   // The render object is intentionally private; this method is part of the
@@ -35,15 +39,20 @@ class Guttered extends SingleChildRenderObjectComponent {
   void updateRenderObject(BuildContext context, _RenderGuttered renderObject) {
     renderObject
       ..glyph = glyph
-      ..color = color;
+      ..color = color
+      ..bold = bold;
   }
 }
 
 class _RenderGuttered extends RenderObject
     with RenderObjectWithChildMixin<RenderObject> {
-  _RenderGuttered({required String glyph, required Color color})
-    : _glyph = glyph,
-      _color = color;
+  _RenderGuttered({
+    required String glyph,
+    required Color color,
+    required bool bold,
+  }) : _glyph = glyph,
+       _color = color,
+       _bold = bold;
 
   String _glyph;
   String get glyph => _glyph;
@@ -59,6 +68,15 @@ class _RenderGuttered extends RenderObject
   set color(Color value) {
     if (_color != value) {
       _color = value;
+      markNeedsPaint();
+    }
+  }
+
+  bool _bold;
+  bool get bold => _bold;
+  set bold(bool value) {
+    if (_bold != value) {
+      _bold = value;
       markNeedsPaint();
     }
   }
@@ -93,7 +111,10 @@ class _RenderGuttered extends RenderObject
       canvas.drawText(
         Offset(offset.dx, offset.dy + y),
         glyph,
-        style: TextStyle(color: color),
+        style: TextStyle(
+          color: color,
+          fontWeight: bold ? FontWeight.bold : null,
+        ),
       );
     }
   }

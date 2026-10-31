@@ -22,9 +22,9 @@
                                                 | ____ | |      │
                                                 |_|  |_| *      │
                                                                 │
-     ◆ Primary                                                  │
-       RSRCH                                                    │
-     ✓ COUNT                                                    │
-                                                                │
+      Agents                                       ↓ Browse     │
+    ┃   ♥ BESTIE                                                │
+          RSRCH                                                 │
+        ✓ COUNT                                                 │
                                                                 │
 

@@ -528,31 +528,34 @@ class _Page {
       ),
       if (!ownCubit) BlocProvider<ChatCubit>.value(value: cubit),
     ],
-    child: AppTheme(
-      data: appThemeDefault,
-      child: TuiTheme(
-        data: appThemeDefault.tui,
-        child: MarkdownScope(
-          data: MarkdownStyles(
-            markdown: appThemeDefault.markdown,
-            highlight: appThemeDefault.syntax,
-            math: MathTheme.none,
-          ),
-          child: Align(
-            alignment: Alignment.topLeft,
-            child: SizedBox(
-              width: size?.width,
-              height: size?.height,
-              child: SizeClassProvider(
-                child: Column(
-                  children: [
-                    Expanded(
-                      child: ownCubit
-                          ? const ChatPageView()
-                          : ChatPage(split: split),
-                    ),
-                    SizedBox(height: statusRows.toDouble()),
-                  ],
+    child: Motion(
+      still: true,
+      child: AppTheme(
+        data: appThemeDefault,
+        child: TuiTheme(
+          data: appThemeDefault.tui,
+          child: MarkdownScope(
+            data: MarkdownStyles(
+              markdown: appThemeDefault.markdown,
+              highlight: appThemeDefault.syntax,
+              math: MathTheme.none,
+            ),
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: size?.width,
+                height: size?.height,
+                child: SizeClassProvider(
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: ownCubit
+                            ? const ChatPageView()
+                            : ChatPage(split: split),
+                      ),
+                      SizedBox(height: statusRows.toDouble()),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -2203,9 +2206,9 @@ void main() {
           await tester.pump();
           final rows = screenText(tester).split('\n');
           final last = referenceS.height.toInt() - 1;
-          expect(rows[last], contains('COUNT'));
-          expect(rows[last - 1], contains('RSRCH'));
-          expect(rows[last - 2], contains('Primary'));
+          expect(rows[last], contains('RSRCH'));
+          expect(rows[last - 1], contains('BESTIE'));
+          expect(rows[last - 2], contains('Agents'));
           expect(rows[last - 3], '');
           expect(_inputRow(tester), last - 6);
           await tester.pumpComponent(const SizedBox());
@@ -2249,7 +2252,8 @@ void main() {
           expect(rows[0], isNot(contains('bestie')));
           expect(screenText(tester), contains('Hello! How can I help?'));
           expect(_inputRow(tester), _tinyPage.height.toInt() - 2);
-          expect(rows.last, contains('Primary'));
+          expect(rows.last, contains('Agents'));
+          expect(rows.last, contains('1 running'));
           expect(screenText(tester), isNot(contains('RSRCH')));
           await tester.pumpComponent(const SizedBox());
         });

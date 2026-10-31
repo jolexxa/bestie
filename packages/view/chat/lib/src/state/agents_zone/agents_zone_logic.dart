@@ -40,6 +40,9 @@ sealed class AgentsZoneState extends StateLogic<AgentsZoneState> {
 
   ZoneAgent get highlightedAgent => agents[agentIndex];
 
+  /// Where the highlight sits in the Jobs tray.
+  int get jobIndex => data.jobIndex;
+
   List<JobRunningInBackground> jobsOf(AgentSessionId id) =>
       data.jobs[id] ?? const [];
 

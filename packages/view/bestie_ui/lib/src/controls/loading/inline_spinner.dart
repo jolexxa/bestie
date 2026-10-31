@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bestie_ui/src/effects/motion.dart';
 import 'package:bestie_ui/src/theme/app_theme.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
@@ -43,8 +44,16 @@ class _InlineSpinnerState extends State<InlineSpinner> {
   var _index = 0;
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncTimer(moving: !Motion.isStill(context));
+  }
+
+  void _syncTimer({required bool moving}) {
+    if (moving == (_timer != null)) return;
+    _timer?.cancel();
+    _timer = null;
+    if (!moving) return;
     _timer = Timer.periodic(_interval, (_) {
       if (!mounted) return;
       setState(() {

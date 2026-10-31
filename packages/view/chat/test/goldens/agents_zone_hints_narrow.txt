@@ -1,0 +1,5 @@
+  Agents          ↑↓ Preview
+    ♥ BESTIE          2 jobs
+┃     SCOUT Audit pa…  1 job
+    ✓ COUNT Find other fuzz…
+    ✗ LINT
