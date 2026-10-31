@@ -1,5 +1,5 @@
 import 'package:agent_repository/agent_repository.dart';
-import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
+import 'package:bestie_agents_use_case/bestie_agents_use_case.dart';
 import 'package:bestie_chat_view/src/state/chat_cubit.dart';
 import 'package:bestie_chat_view/src/state/chat_input.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
@@ -19,7 +19,7 @@ import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
-class _MockChatUseCase extends Mock implements ChatUseCase {}
+class _MockAgentsUseCase extends Mock implements AgentsUseCase {}
 
 class _MockProviderUseCase extends Mock implements ProviderUseCase {}
 
@@ -75,12 +75,12 @@ final _jobs = <AgentSessionId, List<JobRunningInBackground>>{
 };
 
 void main() {
-  late _MockChatUseCase useCase;
+  late _MockAgentsUseCase useCase;
   late ChatLogic logic;
   late ChatCubit cubit;
 
   setUp(() {
-    useCase = _MockChatUseCase();
+    useCase = _MockAgentsUseCase();
     final provider = _MockProviderUseCase();
     final tools = _MockToolsUseCase();
     final sandbox = _MockSandboxUseCase();

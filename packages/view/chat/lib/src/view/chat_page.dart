@@ -5,7 +5,7 @@ import 'package:agentic_terminal/agentic_terminal.dart'
     show MouseButton, parseHostInput;
 import 'package:app_use_case/app_use_case.dart';
 import 'package:best_text/best_text.dart';
-import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
+import 'package:bestie_agents_use_case/bestie_agents_use_case.dart';
 import 'package:bestie_chat_view/src/state/chat_cubit.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/state/chat_output.dart'
@@ -52,12 +52,12 @@ import 'package:val_highlight/val_highlight.dart';
 
 /// Wires a [ChatCubit] for the surrounding [BuildContext].
 ///
-/// Reads [ChatUseCase] and friends from the ambient `RepositoryProvider`s.
+/// Reads [AgentsUseCase] and friends from the ambient `RepositoryProvider`s.
 /// Schedules initialization via microtask so
 /// the cubit can be provided to the widget tree before the first
 /// input fires.
 ChatCubit _createChatCubit(BuildContext context) {
-  final useCase = RepositoryProvider.of<ChatUseCase>(context);
+  final useCase = RepositoryProvider.of<AgentsUseCase>(context);
   final providerUseCase = RepositoryProvider.of<ProviderUseCase>(context);
   final toolsUseCase = RepositoryProvider.of<ToolsUseCase>(context);
   final sandboxUseCase = RepositoryProvider.of<SandboxUseCase>(context);

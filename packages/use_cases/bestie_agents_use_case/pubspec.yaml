@@ -1,5 +1,5 @@
-name: bestie_chat_use_case
-description: Chat feature use case — orchestrates the provider and conversation repositories.
+name: bestie_agents_use_case
+description: Agents feature use case — orchestrates the provider and agent repositories.
 version: 0.0.0
 publish_to: none
 

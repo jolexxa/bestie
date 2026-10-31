@@ -3,12 +3,12 @@ import 'dart:async';
 import 'package:agent_repository/agent_repository.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
     show AgentRuntime, ContextPoolSnapshot, InterruptionResult, SamplingOptions;
-import 'package:bestie_chat_use_case/src/chat_config_keys.dart';
-import 'package:bestie_chat_use_case/src/chat_strings.dart';
-import 'package:bestie_chat_use_case/src/conversation_picker.dart';
-import 'package:bestie_chat_use_case/src/conversation_replacement.dart';
-import 'package:bestie_chat_use_case/src/reasoning_change.dart';
-import 'package:bestie_chat_use_case/src/subagent_tools.dart';
+import 'package:bestie_agents_use_case/src/chat_config_keys.dart';
+import 'package:bestie_agents_use_case/src/chat_strings.dart';
+import 'package:bestie_agents_use_case/src/conversation_picker.dart';
+import 'package:bestie_agents_use_case/src/conversation_replacement.dart';
+import 'package:bestie_agents_use_case/src/reasoning_change.dart';
+import 'package:bestie_agents_use_case/src/subagent_tools.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
@@ -23,8 +23,8 @@ import 'package:tool_protocol/tool_protocol.dart'
 
 /// Feature-aggregate use case for the chat surface.
 @useCase
-class ChatUseCase implements ToolResponder, CommandContribution {
-  ChatUseCase({
+class AgentsUseCase implements ToolResponder, CommandContribution {
+  AgentsUseCase({
     required ProviderRepository providerRepository,
     required AgentRepository agentRepository,
     required ConfigRepository config,

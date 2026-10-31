@@ -7,7 +7,7 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
 import 'package:agentic_terminal/agentic_terminal.dart'
     hide Color, MouseButton, MouseEvent;
 import 'package:app_use_case/app_use_case.dart';
-import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
+import 'package:bestie_agents_use_case/bestie_agents_use_case.dart';
 import 'package:bestie_chat_view/src/state/chat_cubit.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/state/inspector/inspector_logic.dart';
@@ -41,7 +41,7 @@ import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:vt_parser/vt_parser.dart';
 
-class _MockChatUseCase extends Mock implements ChatUseCase {}
+class _MockAgentsUseCase extends Mock implements AgentsUseCase {}
 
 class _MockProviderUseCase extends Mock implements ProviderUseCase {}
 
@@ -450,7 +450,7 @@ class _Page {
     )..initialize();
   }
 
-  final chat = _MockChatUseCase();
+  final chat = _MockAgentsUseCase();
   final provider = _MockProviderUseCase();
   final tools = _MockToolsUseCase();
   final sandbox = _MockSandboxUseCase();
@@ -500,7 +500,7 @@ class _Page {
     bool ownCubit = false,
   }) => MultiRepositoryProvider(
     providers: [
-      RepositoryProvider<ChatUseCase>.value(value: chat),
+      RepositoryProvider<AgentsUseCase>.value(value: chat),
       RepositoryProvider<ProviderUseCase>.value(value: provider),
       RepositoryProvider<SandboxUseCase>.value(value: sandbox),
       RepositoryProvider<ShellUseCase>.value(value: shell),

@@ -1,5 +1,5 @@
 import 'package:agent_repository/agent_repository.dart';
-import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
+import 'package:bestie_agents_use_case/bestie_agents_use_case.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/view/components/follow_up_queue_view.dart';
 import 'package:bestie_provider_use_case/bestie_provider_use_case.dart';
@@ -16,7 +16,7 @@ import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
-class _MockChatUseCase extends Mock implements ChatUseCase {}
+class _MockAgentsUseCase extends Mock implements AgentsUseCase {}
 
 class _MockProviderUseCase extends Mock implements ProviderUseCase {}
 
@@ -53,7 +53,7 @@ BehaviorSubject<T> _seeded<T>(T value) {
 }
 
 ChatLogic _logic(FollowUpQueueState followUps) {
-  final useCase = _MockChatUseCase();
+  final useCase = _MockAgentsUseCase();
   final provider = _MockProviderUseCase();
   final tools = _MockToolsUseCase();
   final sandbox = _MockSandboxUseCase();

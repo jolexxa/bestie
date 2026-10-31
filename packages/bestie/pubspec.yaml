@@ -21,10 +21,10 @@ dependencies:
     path: ../data/arxiv_client
   arxiv_tools:
     path: ../domain/arxiv_tools
+  bestie_agents_use_case:
+    path: ../use_cases/bestie_agents_use_case
   bestie_built_in_server_use_case:
     path: ../use_cases/bestie_built_in_server_use_case
-  bestie_chat_use_case:
-    path: ../use_cases/bestie_chat_use_case
   bestie_chat_view:
     path: ../view/chat
   bestie_commands_use_case:

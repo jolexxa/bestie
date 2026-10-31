@@ -1,4 +1,4 @@
-import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
+import 'package:bestie_agents_use_case/bestie_agents_use_case.dart';
 import 'package:config_protocol/config_protocol.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';

@@ -8,7 +8,7 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
         ContextPoolSnapshot,
         InterruptionAccepted,
         SamplingOptions;
-import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
+import 'package:bestie_agents_use_case/bestie_agents_use_case.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:config_repository/testing.dart';
@@ -70,14 +70,14 @@ void main() {
     });
   });
 
-  group('ChatUseCase', () {
+  group('AgentsUseCase', () {
     late _MockProviderRepository providers;
     late _MockAgentRepository agents;
     late _MockAgentSession session;
     late FollowUpQueue followUps;
     late FakeConfigRepository config;
     late ChatConfigKeys configKeys;
-    late ChatUseCase useCase;
+    late AgentsUseCase useCase;
     late StreamController<ConversationState> convController;
     late StreamController<void> reloadsStartingController;
     late StreamController<ContextPoolSnapshot> poolController;
@@ -150,7 +150,7 @@ void main() {
         () => providers.status,
       ).thenReturn(const ProviderStatusUnconfigured());
 
-      useCase = ChatUseCase(
+      useCase = AgentsUseCase(
         providerRepository: providers,
         agentRepository: agents,
         config: config,
@@ -1249,7 +1249,7 @@ void main() {
     test('attaches a provider that is already ready when built', () async {
       final ready = stubReadyPrimary();
 
-      final built = ChatUseCase(
+      final built = AgentsUseCase(
         providerRepository: providers,
         agentRepository: agents,
         config: config,

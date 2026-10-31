@@ -1,5 +1,5 @@
+import 'package:bestie_agents_use_case/bestie_agents_use_case.dart';
 import 'package:bestie_built_in_server_use_case/bestie_built_in_server_use_case.dart';
-import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
 import 'package:bestie_config_view/src/schema/bestie_config_keys.dart';
 import 'package:bestie_config_view/src/schema/config_layout.dart';
 import 'package:bestie_fireworks_use_case/bestie_fireworks_use_case.dart';

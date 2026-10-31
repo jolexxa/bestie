@@ -4,7 +4,7 @@ import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie/src/app/status_bar/state/status_bar_input.dart';
 import 'package:bestie/src/app/status_bar/state/status_bar_logic.dart';
 import 'package:bestie/src/app/status_bar/state/status_bar_output.dart';
-import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
+import 'package:bestie_agents_use_case/bestie_agents_use_case.dart';
 import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
 import 'package:bestie_config_use_case/bestie_config_use_case.dart';
 import 'package:bestie_provider_use_case/bestie_provider_use_case.dart';
@@ -17,7 +17,7 @@ import 'package:logic_bloc_adapter/logic_bloc_adapter.dart';
 class StatusBarCubit extends LogicBloc<StatusBarState> {
   StatusBarCubit({
     required ProviderUseCase providers,
-    required ChatUseCase chat,
+    required AgentsUseCase chat,
     required SandboxUseCase sandboxes,
     required AppUseCase app,
     required ConfigUseCase config,

@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
 import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie/src/app/status_bar/status_bar.dart';
-import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
+import 'package:bestie_agents_use_case/bestie_agents_use_case.dart';
 import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
 import 'package:bestie_config_use_case/bestie_config_use_case.dart';
 import 'package:bestie_provider_use_case/bestie_provider_use_case.dart';
@@ -23,7 +23,7 @@ import 'package:test/test.dart';
 
 class _MockProviderUseCase extends Mock implements ProviderUseCase {}
 
-class _MockChatUseCase extends Mock implements ChatUseCase {}
+class _MockAgentsUseCase extends Mock implements AgentsUseCase {}
 
 class _MockSandboxUseCase extends Mock implements SandboxUseCase {}
 
@@ -107,7 +107,7 @@ class _Bar {
   }
 
   final providers = _MockProviderUseCase();
-  final chat = _MockChatUseCase();
+  final chat = _MockAgentsUseCase();
   final sandboxes = _MockSandboxUseCase();
   final app = _MockAppUseCase();
   final config = _MockConfigUseCase();
@@ -150,7 +150,7 @@ class _Bar {
   Component mounted({int rows = 1}) =>
       RepositoryProvider<ProviderUseCase>.value(
         value: providers,
-        child: RepositoryProvider<ChatUseCase>.value(
+        child: RepositoryProvider<AgentsUseCase>.value(
           value: chat,
           child: RepositoryProvider<SandboxUseCase>.value(
             value: sandboxes,

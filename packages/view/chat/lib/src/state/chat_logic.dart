@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:agent_repository/agent_repository.dart' show FollowUpQueueState;
-import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
+import 'package:bestie_agents_use_case/bestie_agents_use_case.dart';
 import 'package:bestie_chat_view/src/state/chat_cubit.dart';
 import 'package:bestie_chat_view/src/state/chat_data.dart';
 import 'package:bestie_chat_view/src/state/chat_input.dart';
@@ -63,7 +63,7 @@ sealed class ChatState extends StateLogic<ChatState> {
   }
 
   ChatData get data => get<ChatData>();
-  ChatUseCase get useCase => get<ChatUseCase>();
+  AgentsUseCase get useCase => get<AgentsUseCase>();
   ProviderUseCase get provider => get<ProviderUseCase>();
   ToolsUseCase get tools => get<ToolsUseCase>();
   SandboxUseCase get sandboxUseCase => get<SandboxUseCase>();
@@ -821,7 +821,7 @@ final class ChatLogic extends LogicBlock<ChatState> {
   /// [chatData] is injectable for tests. Whichever instance is used, its
   /// reasoning mode is seeded here from the connected model's default.
   ChatLogic({
-    required ChatUseCase useCase,
+    required AgentsUseCase useCase,
     required ProviderUseCase providerUseCase,
     required ToolsUseCase toolsUseCase,
     required SandboxUseCase sandboxUseCase,
@@ -886,7 +886,7 @@ final class ChatLogic extends LogicBlock<ChatState> {
     _providerSub = providerUseCase.statusStream.listen(
       (status) => input(ProviderStatusChanged(status)),
     );
-    final useCase = get<ChatUseCase>();
+    final useCase = get<AgentsUseCase>();
     _conversationSub = useCase.conversationStream.listen(
       (state) => input(ConversationStateChanged(state)),
     );
@@ -924,7 +924,7 @@ final class ChatLogic extends LogicBlock<ChatState> {
 
   /// Follows session [id]'s conversation and queue.
   void _watchViewed(AgentSessionId id) {
-    final useCase = get<ChatUseCase>();
+    final useCase = get<AgentsUseCase>();
     unawaited(_viewedSub?.cancel());
     unawaited(_followUpsSub?.cancel());
     _viewedSub = useCase

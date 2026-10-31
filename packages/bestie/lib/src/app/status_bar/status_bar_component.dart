@@ -4,7 +4,7 @@ import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie/src/app/status_bar/state/status_bar_cubit.dart';
 import 'package:bestie/src/app/status_bar/state/status_bar_logic.dart';
 import 'package:bestie/src/app/status_bar/state/status_bar_output.dart';
-import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
+import 'package:bestie_agents_use_case/bestie_agents_use_case.dart';
 import 'package:bestie_chat_view/bestie_chat_view.dart' show KeyFocusHints;
 import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
 import 'package:bestie_config_use_case/bestie_config_use_case.dart';
@@ -31,7 +31,7 @@ class StatusBarComponent extends StatelessComponent {
   @override
   Component build(BuildContext context) {
     final providers = RepositoryProvider.of<ProviderUseCase>(context);
-    final chat = RepositoryProvider.of<ChatUseCase>(context);
+    final chat = RepositoryProvider.of<AgentsUseCase>(context);
     final sandboxes = RepositoryProvider.of<SandboxUseCase>(context);
     final app = RepositoryProvider.of<AppUseCase>(context);
     final config = RepositoryProvider.of<ConfigUseCase>(context);
@@ -118,7 +118,7 @@ class _StatusBarBandState extends State<_StatusBarBand> {
           AppOverlay.none => modelReading(
             state.status,
             effortLevel: state.effortLevel,
-            effortKey: ChatUseCase.reasoningEffortShortcut,
+            effortKey: AgentsUseCase.reasoningEffortShortcut,
           ),
           AppOverlay.config => HintReading(
             configHintsFor(editing: state.configEditing),

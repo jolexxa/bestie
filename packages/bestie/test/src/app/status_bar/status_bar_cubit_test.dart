@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
 import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie/src/app/status_bar/status_bar.dart';
-import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
+import 'package:bestie_agents_use_case/bestie_agents_use_case.dart';
 import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
 import 'package:bestie_config_use_case/bestie_config_use_case.dart';
 import 'package:bestie_provider_use_case/bestie_provider_use_case.dart';
@@ -20,7 +20,7 @@ import 'package:test/test.dart';
 
 class _MockProviderUseCase extends Mock implements ProviderUseCase {}
 
-class _MockChatUseCase extends Mock implements ChatUseCase {}
+class _MockAgentsUseCase extends Mock implements AgentsUseCase {}
 
 class _MockSandboxUseCase extends Mock implements SandboxUseCase {}
 
@@ -122,7 +122,7 @@ const _ask = WriteAccessRequest(
 void main() {
   group('StatusBarCubit', () {
     late _MockProviderUseCase providers;
-    late _MockChatUseCase chat;
+    late _MockAgentsUseCase chat;
     late _MockSandboxUseCase sandboxes;
     late _MockAppUseCase app;
     late _MockConfigUseCase config;
@@ -144,7 +144,7 @@ void main() {
 
     setUp(() {
       providers = _MockProviderUseCase();
-      chat = _MockChatUseCase();
+      chat = _MockAgentsUseCase();
       sandboxes = _MockSandboxUseCase();
       app = _MockAppUseCase();
       overlays = BehaviorSubject.seeded(AppOverlay.none);

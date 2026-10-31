@@ -1,4 +1,4 @@
-import 'package:bestie_chat_use_case/src/chat_use_case.dart';
+import 'package:bestie_agents_use_case/src/agents_use_case.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
@@ -7,7 +7,7 @@ import 'package:path_plus/path_plus.dart';
 /// Turns the saved conversations into palette options and answers the
 /// user's search over them. Built once per palette flow, so the listing is
 /// read from disk once and every keystroke filters in memory.
-@PartOf(ChatUseCase)
+@PartOf(AgentsUseCase)
 final class ConversationPicker {
   ConversationPicker({
     required Future<List<ConversationSummary>> summaries,

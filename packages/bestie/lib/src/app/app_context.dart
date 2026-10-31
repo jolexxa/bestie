@@ -16,8 +16,8 @@ import 'package:bestie/src/app/prompts/subagent_system_prompt_builder.dart';
 import 'package:bestie/src/app/providers.dart';
 import 'package:bestie/src/app/tools/process_host_builder.dart';
 import 'package:bestie/src/app/tools/toolbox_builder.dart';
+import 'package:bestie_agents_use_case/bestie_agents_use_case.dart';
 import 'package:bestie_built_in_server_use_case/bestie_built_in_server_use_case.dart';
-import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
 import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
 import 'package:bestie_config/bestie_config.dart';
 import 'package:bestie_config_view/bestie_config_view.dart';
@@ -100,7 +100,7 @@ class AppContext {
     required this.openRouterUseCase,
     required this.fireworksUseCase,
     required this.providerUseCase,
-    required this.chatUseCase,
+    required this.agentsUseCase,
     required this.sandboxUseCase,
     required this.shellUseCase,
     required this.toolsUseCase,
@@ -188,7 +188,7 @@ class AppContext {
   final ProviderUseCase providerUseCase;
 
   /// Drives conversations against the connected model.
-  final ChatUseCase chatUseCase;
+  final AgentsUseCase agentsUseCase;
 
   /// Plans the session's confinement and reports how far along it is.
   final SandboxUseCase sandboxUseCase;
@@ -257,7 +257,7 @@ class AppContext {
     await shellRepository.dispose();
     await toolsUseCase.dispose();
     await utilityToolsUseCase.dispose();
-    await chatUseCase.dispose();
+    await agentsUseCase.dispose();
     await builtInServerUseCase.dispose();
     await openAiEndpointUseCase.dispose();
     await openRouterUseCase.dispose();
@@ -589,7 +589,7 @@ class AppContext {
       repository: fireworksRepository,
     );
 
-    final chatUseCase = ChatUseCase(
+    final agentsUseCase = AgentsUseCase(
       providerRepository: providerRepository,
       agentRepository: agentRepository,
       config: configRepository,
@@ -630,7 +630,7 @@ class AppContext {
       layout: conversationLayout,
       responders: [
         utilityToolsUseCase,
-        chatUseCase,
+        agentsUseCase,
         shellUseCase,
         sandboxUseCase,
       ],
@@ -689,7 +689,7 @@ class AppContext {
         fireworksUseCase,
         localModelsUseCase,
         toolsUseCase,
-        chatUseCase,
+        agentsUseCase,
         shellUseCase,
         sandboxUseCase,
         appTerminalEnvironmentUseCase,
@@ -719,7 +719,7 @@ class AppContext {
       openRouterUseCase: openRouterUseCase,
       fireworksUseCase: fireworksUseCase,
       providerUseCase: providerUseCase,
-      chatUseCase: chatUseCase,
+      agentsUseCase: agentsUseCase,
       sandboxUseCase: sandboxUseCase,
       shellUseCase: shellUseCase,
       toolsUseCase: toolsUseCase,

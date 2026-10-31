@@ -30,7 +30,7 @@ Future<void> runBestieApp(AppContext deps) {
         RepositoryProvider.value(value: deps.toolDefinitions),
         RepositoryProvider.value(value: deps.providerUseCase),
         RepositoryProvider.value(value: deps.agentRepository),
-        RepositoryProvider.value(value: deps.chatUseCase),
+        RepositoryProvider.value(value: deps.agentsUseCase),
         RepositoryProvider.value(value: deps.sandboxUseCase),
         RepositoryProvider.value(value: deps.toolsUseCase),
         RepositoryProvider.value(value: deps.commandsUseCase),

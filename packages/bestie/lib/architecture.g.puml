@@ -6,6 +6,7 @@ package "bestie" {
     class AgentJournal << repository >>
     AgentRepository +-- AgentJournal
   }
+  class AgentsUseCase << useCase >>
   class AppTerminalEnvironmentUseCase << useCase >>
   class AppUseCase << useCase >>
   class ArxivSearchClient << dataSource >>
@@ -47,7 +48,6 @@ package "bestie" {
     class ChatLogic << viewModel >>
     ChatCubit +-- ChatLogic
   }
-  class ChatUseCase << useCase >>
   class ClipboardDataSource << dataSource >>
   package "CommandsUseCase" as _CommandsUseCase {
     class CommandsUseCase << useCase >>
@@ -234,6 +234,9 @@ package "bestie" {
 
   AgentJournal --> ConversationStore
   AgentRepository --> ConversationStore
+  AgentsUseCase --> AgentRepository
+  AgentsUseCase --> ConfigRepository
+  AgentsUseCase --> ProviderRepository
   AppTerminalEnvironmentUseCase --> OSPlatformRepository
   AppUseCase --> UiStateRepository
   ArxivTools --> ArxivSearchClient
@@ -253,13 +256,10 @@ package "bestie" {
   BuiltInServerUseCase --> ConfigRepository
   BuiltInServerUseCase --> ProviderRepository
   ChatCubit --> ChatLogic
-  ChatLogic --> ChatUseCase
+  ChatLogic --> AgentsUseCase
   ChatLogic --> ProviderUseCase
   ChatLogic --> SandboxUseCase
   ChatLogic --> ToolsUseCase
-  ChatUseCase --> AgentRepository
-  ChatUseCase --> ConfigRepository
-  ChatUseCase --> ProviderRepository
   ChunkedFileDownloader --> FileHasher
   CommandsUseCase --> CommandSessionLogic
   ConfigCubit --> ConfigUseCase
@@ -360,14 +360,14 @@ package "bestie" {
   ShellWorkspaceCubit --> ShellWorkspaceLogic
   ShellWorkspaceLogic --> AppUseCase
   ShellWorkspaceLogic --> ShellUseCase
+  StatusBarCubit --> AgentsUseCase
   StatusBarCubit --> AppUseCase
-  StatusBarCubit --> ChatUseCase
   StatusBarCubit --> CommandsUseCase
   StatusBarCubit --> ConfigUseCase
   StatusBarCubit --> ProviderUseCase
   StatusBarCubit --> SandboxUseCase
+  StatusBarLogic --> AgentsUseCase
   StatusBarLogic --> AppUseCase
-  StatusBarLogic --> ChatUseCase
   StatusBarLogic --> CommandsUseCase
   StatusBarLogic --> ConfigUseCase
   StatusBarLogic --> ProviderUseCase

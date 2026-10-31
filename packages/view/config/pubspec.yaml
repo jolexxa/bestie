@@ -13,10 +13,10 @@ dependencies:
     path: ../../use_cases/app_use_case
   best_text:
     path: ../../infra/best_text
+  bestie_agents_use_case:
+    path: ../../use_cases/bestie_agents_use_case
   bestie_built_in_server_use_case:
     path: ../../use_cases/bestie_built_in_server_use_case
-  bestie_chat_use_case:
-    path: ../../use_cases/bestie_chat_use_case
   bestie_config_use_case:
     path: ../../use_cases/bestie_config_use_case
   bestie_fireworks_use_case:

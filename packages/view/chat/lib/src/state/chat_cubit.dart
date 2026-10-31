@@ -1,4 +1,4 @@
-import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
+import 'package:bestie_agents_use_case/bestie_agents_use_case.dart';
 import 'package:bestie_chat_view/src/state/chat_input.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/state/chat_output.dart';
@@ -11,7 +11,7 @@ class ChatCubit extends LogicBloc<ChatState> {
     binding.onOutput<StateUpdated>((_) => emit(state));
   }
 
-  void cycleReasoning() => get<ChatUseCase>().cycleReasoning();
+  void cycleReasoning() => get<AgentsUseCase>().cycleReasoning();
 
   void toggleDebugView() => input(const ToggleDebugView());
 

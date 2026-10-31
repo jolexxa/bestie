@@ -8,7 +8,7 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
         AgentRuntimeRejectionReason,
         InterruptionAccepted,
         InterruptionRejected;
-import 'package:bestie_chat_use_case/bestie_chat_use_case.dart';
+import 'package:bestie_agents_use_case/bestie_agents_use_case.dart';
 import 'package:bestie_chat_view/src/state/chat_data.dart';
 import 'package:bestie_chat_view/src/state/chat_input.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
@@ -33,7 +33,7 @@ import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
-class _MockChatUseCase extends Mock implements ChatUseCase {}
+class _MockAgentsUseCase extends Mock implements AgentsUseCase {}
 
 class _MockProviderUseCase extends Mock implements ProviderUseCase {}
 
@@ -145,16 +145,16 @@ void main() {
 
   group('ReadyState.phase', () {
     late ReadyState state;
-    late _MockChatUseCase useCase;
+    late _MockAgentsUseCase useCase;
     late _MockProviderUseCase provider;
 
     setUp(() {
       state = ReadyState();
-      useCase = _MockChatUseCase();
+      useCase = _MockAgentsUseCase();
       provider = _MockProviderUseCase();
       state.createFakeContext()
         ..set<ChatData>(ChatData())
-        ..set<ChatUseCase>(useCase)
+        ..set<AgentsUseCase>(useCase)
         ..set<ProviderUseCase>(provider);
     });
 
@@ -184,20 +184,20 @@ void main() {
 
   group('ReadyState.ConversationStateChanged', () {
     late ReadyState state;
-    late _MockChatUseCase useCase;
+    late _MockAgentsUseCase useCase;
     late _MockProviderUseCase provider;
     late SelectionLogic selectionLogic;
 
     setUp(() {
       state = ReadyState();
-      useCase = _MockChatUseCase();
+      useCase = _MockAgentsUseCase();
       provider = _MockProviderUseCase();
       selectionLogic = SelectionLogic()
         ..start()
         ..input(const TimelineShapeChanged([0, 0]));
       state.createFakeContext()
         ..set<ChatData>(ChatData())
-        ..set<ChatUseCase>(useCase)
+        ..set<AgentsUseCase>(useCase)
         ..set<ProviderUseCase>(provider)
         ..set<SelectionLogic>(selectionLogic)
         ..set<InspectorLogic>(InspectorLogic()..start());
@@ -228,16 +228,16 @@ void main() {
 
   group('ReadyState.ProviderStatusChanged', () {
     late ReadyState state;
-    late _MockChatUseCase useCase;
+    late _MockAgentsUseCase useCase;
     late _MockProviderUseCase provider;
 
     setUp(() {
       state = ReadyState();
-      useCase = _MockChatUseCase();
+      useCase = _MockAgentsUseCase();
       provider = _MockProviderUseCase();
       state.createFakeContext()
         ..set<ChatData>(ChatData())
-        ..set<ChatUseCase>(useCase)
+        ..set<AgentsUseCase>(useCase)
         ..set<ProviderUseCase>(provider);
     });
 
@@ -256,7 +256,7 @@ void main() {
       when(tools.stopJobs).thenReturn(null);
       state.createFakeContext()
         ..set<ChatData>(ChatData())
-        ..set<ChatUseCase>(useCase)
+        ..set<AgentsUseCase>(useCase)
         ..set<ProviderUseCase>(provider)
         ..set<ToolsUseCase>(tools);
 
@@ -268,7 +268,7 @@ void main() {
   });
 
   group('rewind entry', () {
-    late _MockChatUseCase useCase;
+    late _MockAgentsUseCase useCase;
     late _MockProviderUseCase provider;
     late _MockToolsUseCase tools;
     late _MockSandboxUseCase sandbox;
@@ -279,7 +279,7 @@ void main() {
 
     FakeContext contextFor(ChatState state) => state.createFakeContext()
       ..set<ChatData>(data)
-      ..set<ChatUseCase>(useCase)
+      ..set<AgentsUseCase>(useCase)
       ..set<ProviderUseCase>(provider)
       ..set<ToolsUseCase>(tools)
       ..set<SelectionLogic>(selectionLogic)
@@ -287,7 +287,7 @@ void main() {
       ..set<SubagentZoneLogic>(zoneLogic);
 
     setUp(() {
-      useCase = _MockChatUseCase();
+      useCase = _MockAgentsUseCase();
       provider = _MockProviderUseCase();
       tools = _MockToolsUseCase();
       sandbox = _MockSandboxUseCase();
@@ -643,16 +643,16 @@ void main() {
 
   group('UninitializedState.Start', () {
     late UninitializedState state;
-    late _MockChatUseCase useCase;
+    late _MockAgentsUseCase useCase;
     late _MockProviderUseCase provider;
 
     setUp(() {
       state = UninitializedState();
-      useCase = _MockChatUseCase();
+      useCase = _MockAgentsUseCase();
       provider = _MockProviderUseCase();
       state.createFakeContext()
         ..set<ChatData>(ChatData())
-        ..set<ChatUseCase>(useCase)
+        ..set<AgentsUseCase>(useCase)
         ..set<ProviderUseCase>(provider);
       when(() => useCase.addSystemMessage(any())).thenReturn(null);
     });
@@ -687,19 +687,19 @@ void main() {
 
   group('InitializingState.ProviderStatusChanged', () {
     late InitializingState state;
-    late _MockChatUseCase useCase;
+    late _MockAgentsUseCase useCase;
     late _MockProviderUseCase provider;
     late ChatData data;
     late FakeContext ctx;
 
     setUp(() {
       state = InitializingState();
-      useCase = _MockChatUseCase();
+      useCase = _MockAgentsUseCase();
       provider = _MockProviderUseCase();
       data = ChatData();
       ctx = state.createFakeContext()
         ..set<ChatData>(data)
-        ..set<ChatUseCase>(useCase)
+        ..set<AgentsUseCase>(useCase)
         ..set<ProviderUseCase>(provider);
       when(() => useCase.addSystemMessage(any())).thenReturn(null);
     });
@@ -747,16 +747,16 @@ void main() {
 
   group('ConnectingState', () {
     late ConnectingState state;
-    late _MockChatUseCase useCase;
+    late _MockAgentsUseCase useCase;
     late _MockProviderUseCase provider;
 
     setUp(() {
       state = ConnectingState();
-      useCase = _MockChatUseCase();
+      useCase = _MockAgentsUseCase();
       provider = _MockProviderUseCase();
       state.createFakeContext()
         ..set<ChatData>(ChatData())
-        ..set<ChatUseCase>(useCase)
+        ..set<AgentsUseCase>(useCase)
         ..set<ProviderUseCase>(provider);
     });
 
@@ -778,16 +778,16 @@ void main() {
 
   group('TurnActiveState.phase', () {
     late TurnActiveState state;
-    late _MockChatUseCase useCase;
+    late _MockAgentsUseCase useCase;
     late _MockProviderUseCase provider;
 
     setUp(() {
       state = TurnActiveState();
-      useCase = _MockChatUseCase();
+      useCase = _MockAgentsUseCase();
       provider = _MockProviderUseCase();
       state.createFakeContext()
         ..set<ChatData>(ChatData())
-        ..set<ChatUseCase>(useCase)
+        ..set<AgentsUseCase>(useCase)
         ..set<ProviderUseCase>(provider);
     });
 
@@ -816,21 +816,21 @@ void main() {
 
   group('TurnActiveState.ConversationStateChanged', () {
     late TurnActiveState state;
-    late _MockChatUseCase useCase;
+    late _MockAgentsUseCase useCase;
     late _MockProviderUseCase provider;
     late SelectionLogic selectionLogic;
     late FakeContext ctx;
 
     setUp(() {
       state = TurnActiveState();
-      useCase = _MockChatUseCase();
+      useCase = _MockAgentsUseCase();
       provider = _MockProviderUseCase();
       selectionLogic = SelectionLogic()
         ..start()
         ..input(const TimelineShapeChanged([0, 0]));
       ctx = state.createFakeContext()
         ..set<ChatData>(ChatData())
-        ..set<ChatUseCase>(useCase)
+        ..set<AgentsUseCase>(useCase)
         ..set<ProviderUseCase>(provider)
         ..set<SelectionLogic>(selectionLogic)
         ..set<InspectorLogic>(InspectorLogic()..start());
@@ -932,16 +932,16 @@ void main() {
 
   group('TurnActiveState.Cancel', () {
     late TurnActiveState state;
-    late _MockChatUseCase useCase;
+    late _MockAgentsUseCase useCase;
     late ChatData data;
 
     setUp(() {
       state = TurnActiveState();
-      useCase = _MockChatUseCase();
+      useCase = _MockAgentsUseCase();
       data = ChatData();
       state.createFakeContext()
         ..set<ChatData>(data)
-        ..set<ChatUseCase>(useCase);
+        ..set<AgentsUseCase>(useCase);
       when(() => useCase.cancel()).thenReturn(null);
       when(
         () => useCase.interrupt(),
@@ -1023,15 +1023,15 @@ void main() {
 
   group('TurnActiveState.Submit', () {
     late TurnActiveState state;
-    late _MockChatUseCase useCase;
+    late _MockAgentsUseCase useCase;
     late FakeContext ctx;
 
     setUp(() {
       state = TurnActiveState();
-      useCase = _MockChatUseCase();
+      useCase = _MockAgentsUseCase();
       ctx = state.createFakeContext()
         ..set<ChatData>(ChatData())
-        ..set<ChatUseCase>(useCase)
+        ..set<AgentsUseCase>(useCase)
         ..set<SelectionLogic>(SelectionLogic()..start())
         ..set<InspectorLogic>(InspectorLogic()..start());
       when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
@@ -1084,15 +1084,15 @@ void main() {
 
   group('RecallDraft', () {
     late TurnActiveState state;
-    late _MockChatUseCase useCase;
+    late _MockAgentsUseCase useCase;
     late FakeContext ctx;
 
     setUp(() {
       state = TurnActiveState();
-      useCase = _MockChatUseCase();
+      useCase = _MockAgentsUseCase();
       ctx = state.createFakeContext()
         ..set<ChatData>(ChatData())
-        ..set<ChatUseCase>(useCase);
+        ..set<AgentsUseCase>(useCase);
       when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
     });
 
@@ -1116,17 +1116,17 @@ void main() {
 
   group('TurnActiveState.ProviderStatusChanged', () {
     late TurnActiveState state;
-    late _MockChatUseCase useCase;
+    late _MockAgentsUseCase useCase;
     late _MockProviderUseCase provider;
 
     setUp(() {
       state = TurnActiveState();
-      useCase = _MockChatUseCase();
+      useCase = _MockAgentsUseCase();
       provider = _MockProviderUseCase();
       when(() => useCase.cancel()).thenReturn(null);
       state.createFakeContext()
         ..set<ChatData>(ChatData())
-        ..set<ChatUseCase>(useCase)
+        ..set<AgentsUseCase>(useCase)
         ..set<ProviderUseCase>(provider);
     });
 
@@ -1156,17 +1156,17 @@ void main() {
 
   group('FailedState transitions', () {
     late FailedState state;
-    late _MockChatUseCase useCase;
+    late _MockAgentsUseCase useCase;
     late _MockProviderUseCase provider;
     late FakeContext ctx;
 
     setUp(() {
       state = FailedState();
-      useCase = _MockChatUseCase();
+      useCase = _MockAgentsUseCase();
       provider = _MockProviderUseCase();
       ctx = state.createFakeContext()
         ..set<ChatData>(ChatData())
-        ..set<ChatUseCase>(useCase)
+        ..set<AgentsUseCase>(useCase)
         ..set<ProviderUseCase>(provider);
     });
 
@@ -1254,19 +1254,19 @@ void main() {
 
   group('sandbox gate', () {
     late ReadyState state;
-    late _MockChatUseCase useCase;
+    late _MockAgentsUseCase useCase;
     late _MockSandboxUseCase sandbox;
     late ChatData data;
     late FakeContext ctx;
 
     setUp(() {
       state = ReadyState();
-      useCase = _MockChatUseCase();
+      useCase = _MockAgentsUseCase();
       sandbox = _MockSandboxUseCase();
       data = ChatData();
       ctx = state.createFakeContext()
         ..set<ChatData>(data)
-        ..set<ChatUseCase>(useCase)
+        ..set<AgentsUseCase>(useCase)
         ..set<SandboxUseCase>(sandbox);
       when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
       when(
@@ -1332,7 +1332,7 @@ void main() {
       final rewinding = RewindingState();
       rewinding.createFakeContext()
         ..set<ChatData>(data)
-        ..set<ChatUseCase>(useCase)
+        ..set<AgentsUseCase>(useCase)
         ..set<SandboxUseCase>(sandbox);
       when(
         () => sandbox.readiness,
@@ -1385,7 +1385,7 @@ void main() {
       final rewinding = RewindingState();
       rewinding.createFakeContext()
         ..set<ChatData>(data)
-        ..set<ChatUseCase>(useCase)
+        ..set<AgentsUseCase>(useCase)
         ..set<SandboxUseCase>(sandbox);
       when(
         () => sandbox.pendingWriteAccess,
@@ -1480,7 +1480,7 @@ void main() {
 
   group('Subagent zone inputs', () {
     late ReadyState state;
-    late _MockChatUseCase useCase;
+    late _MockAgentsUseCase useCase;
     late SubagentZoneLogic zoneLogic;
     late SelectionLogic selectionLogic;
 
@@ -1494,14 +1494,14 @@ void main() {
 
     setUp(() {
       state = ReadyState();
-      useCase = _MockChatUseCase();
+      useCase = _MockAgentsUseCase();
       zoneLogic = SubagentZoneLogic()
         ..start()
         ..input(const ZoneRosterChanged(roster));
       selectionLogic = SelectionLogic()..start();
       state.createFakeContext()
         ..set<ChatData>(ChatData())
-        ..set<ChatUseCase>(useCase)
+        ..set<AgentsUseCase>(useCase)
         ..set<ProviderUseCase>(_MockProviderUseCase())
         ..set<SelectionLogic>(selectionLogic)
         ..set<InspectorLogic>(InspectorLogic()..start())
@@ -1567,7 +1567,7 @@ void main() {
 
   group('Selection inputs delegate to SelectionLogic', () {
     late ReadyState state;
-    late _MockChatUseCase useCase;
+    late _MockAgentsUseCase useCase;
     late _MockProviderUseCase provider;
     late ChatData data;
     late SelectionLogic selectionLogic;
@@ -1576,7 +1576,7 @@ void main() {
 
     setUp(() {
       state = ReadyState();
-      useCase = _MockChatUseCase();
+      useCase = _MockAgentsUseCase();
       provider = _MockProviderUseCase();
       data = ChatData();
       selectionLogic = SelectionLogic()
@@ -1588,7 +1588,7 @@ void main() {
         ..input(TimelineReshaped(ConversationTimeline.of(_twoMessages())));
       ctx = state.createFakeContext()
         ..set<ChatData>(data)
-        ..set<ChatUseCase>(useCase)
+        ..set<AgentsUseCase>(useCase)
         ..set<ProviderUseCase>(provider)
         ..set<SelectionLogic>(selectionLogic)
         ..set<InspectorLogic>(inspectorLogic);
@@ -1942,13 +1942,13 @@ void main() {
   });
 
   group('ChatLogic', () {
-    late _MockChatUseCase useCase;
+    late _MockAgentsUseCase useCase;
     late _MockProviderUseCase provider;
     late _MockToolsUseCase tools;
     late _MockSandboxUseCase sandbox;
 
     setUp(() {
-      useCase = _MockChatUseCase();
+      useCase = _MockAgentsUseCase();
       provider = _MockProviderUseCase();
       tools = _MockToolsUseCase();
       sandbox = _MockSandboxUseCase();
