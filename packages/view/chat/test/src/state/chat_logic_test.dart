@@ -16,6 +16,7 @@ import 'package:bestie_chat_view/src/state/chat_output.dart';
 import 'package:bestie_chat_view/src/state/composer_mode.dart';
 import 'package:bestie_chat_view/src/state/inspector/inspector.dart';
 import 'package:bestie_chat_view/src/state/models/chat_phase.dart';
+import 'package:bestie_chat_view/src/state/models/escape_stop.dart';
 import 'package:bestie_chat_view/src/state/models/write_access_choice.dart';
 import 'package:bestie_chat_view/src/state/selection/selection.dart';
 import 'package:bestie_chat_view/src/state/subagent_zone/subagent_zone.dart';
@@ -251,9 +252,17 @@ void main() {
       expect(t.stateType, ConnectingState);
     });
 
-    test('Cancel stops background jobs instead of a turn', () {
+    test("Cancel stops the viewed agent's jobs instead of a turn", () {
       final tools = _MockToolsUseCase();
-      when(tools.stopJobs).thenReturn(null);
+      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
+      when(() => tools.backgroundJobs).thenAnswer(
+        (_) => _seeded({
+          primaryAgentSessionId: [_job('call-1')],
+        }),
+      );
+      when(
+        () => tools.stopJobsOf(primaryAgentSessionId),
+      ).thenReturn(const JobsStopping());
       state.createFakeContext()
         ..set<ChatData>(ChatData())
         ..set<AgentsUseCase>(useCase)
@@ -263,7 +272,7 @@ void main() {
       final t = state.handleInput(const Cancel());
 
       expect(t.stateType, ReadyState);
-      verify(tools.stopJobs).called(1);
+      verify(() => tools.stopJobsOf(primaryAgentSessionId)).called(1);
     });
   });
 
@@ -308,8 +317,14 @@ void main() {
       ).thenReturn(_idleState(timelineItems: _twoExchanges()));
       when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
       when(() => useCase.canRewind).thenReturn(true);
-      when(tools.stopJobs).thenReturn(null);
-      when(() => tools.activeJobs).thenAnswer((_) => _seeded(0));
+      when(() => useCase.hasRunningSubagents(any())).thenReturn(false);
+      when(
+        () => useCase.endSubagentsOf(any()),
+      ).thenReturn(const AgentStopping());
+      when(() => tools.backgroundJobs).thenAnswer(
+        (_) => _seeded(const <AgentSessionId, List<JobRunningInBackground>>{}),
+      );
+      when(() => tools.stopJobsOf(any())).thenReturn(const JobsStopping());
     });
 
     tearDown(() {
@@ -357,18 +372,41 @@ void main() {
         expect(data.escapeArmedAt, _epoch.add(late));
       });
 
-      test('stops background jobs on the way', () {
-        when(() => tools.activeJobs).thenAnswer((_) => _seeded(2));
+      test("stops the viewed agent's jobs on the way, before its "
+          'subagents', () {
+        when(() => useCase.hasRunningSubagents(any())).thenReturn(true);
+        when(() => tools.backgroundJobs).thenAnswer(
+          (_) => _seeded({
+            primaryAgentSessionId: [_job('call-1')],
+          }),
+        );
 
+        expect(state.escapeStop, isA<StopsJobs>());
         press(Duration.zero);
 
-        verify(tools.stopJobs).called(1);
+        verify(() => tools.stopJobsOf(primaryAgentSessionId)).called(1);
+        verifyNever(() => useCase.endSubagentsOf(any()));
       });
 
-      test('leaves the tools alone without jobs', () {
+      test('stops the subagents the viewed agent started once it has no '
+          'jobs', () {
+        when(
+          () => useCase.hasRunningSubagents(primaryAgentSessionId),
+        ).thenReturn(true);
+
+        expect(state.escapeStop, isA<StopsSubagents>());
         press(Duration.zero);
 
-        verifyNever(tools.stopJobs);
+        verify(() => useCase.endSubagentsOf(primaryAgentSessionId)).called(1);
+        verifyNever(() => tools.stopJobsOf(any()));
+      });
+
+      test('stops nothing with nothing of the viewed agent running', () {
+        expect(state.escapeStop, isA<PassesEscape>());
+        press(Duration.zero);
+
+        verifyNever(() => tools.stopJobsOf(any()));
+        verifyNever(() => useCase.endSubagentsOf(any()));
       });
     });
 
@@ -2058,7 +2096,6 @@ void main() {
       when(
         () => useCase.followUpsOf(any()),
       ).thenAnswer((_) => const Stream.empty());
-      when(() => tools.activeJobs).thenAnswer((_) => _seeded(0));
       when(
         () => tools.backgroundJobs,
       ).thenAnswer(
@@ -2759,6 +2796,13 @@ void main() {
     });
   });
 }
+
+JobRunningInBackground _job(String callId) => JobRunningInBackground(
+  conversationId: 'conversation',
+  agentId: primaryAgentSessionId,
+  callId: callId,
+  toolName: 'bash',
+);
 
 BehaviorSubject<T> _seeded<T>(T value) {
   final subject = BehaviorSubject<T>.seeded(value);

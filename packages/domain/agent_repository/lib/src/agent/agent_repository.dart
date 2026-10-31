@@ -504,6 +504,14 @@ class AgentRepository implements ToolRequester {
   /// which its parent hears by message.
   AgentStopResult endSubagent(AgentSessionId id) => _roster.stop(id);
 
+  /// Ends every subagent [parent] started that is still running.
+  AgentStopResult endSubagentsOf(AgentSessionId parent) =>
+      _roster.stopStartedBy(parent);
+
+  /// Whether [parent] has a subagent still at work.
+  bool hasRunningSubagents(AgentSessionId parent) =>
+      _roster.runningOf(parent).isNotEmpty;
+
   /// Drops every subagent from the roster once none are still running. A
   /// no-op while any subagent is in flight.
   Future<void> clearSettledSubagents() => _roster.clearSettled();

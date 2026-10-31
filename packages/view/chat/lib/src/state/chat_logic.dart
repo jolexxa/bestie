@@ -9,6 +9,7 @@ import 'package:bestie_chat_view/src/state/chat_output.dart';
 import 'package:bestie_chat_view/src/state/composer_mode.dart';
 import 'package:bestie_chat_view/src/state/inspector/inspector.dart';
 import 'package:bestie_chat_view/src/state/models/chat_phase.dart';
+import 'package:bestie_chat_view/src/state/models/escape_stop.dart';
 import 'package:bestie_chat_view/src/state/models/write_access_choice.dart';
 import 'package:bestie_chat_view/src/state/selection/selection.dart';
 import 'package:bestie_chat_view/src/state/subagent_zone/subagent_zone.dart';
@@ -175,12 +176,24 @@ sealed class ChatState extends StateLogic<ChatState> {
     _ => true,
   };
 
-  /// Unsettled tool jobs — drives the idle-state stop affordance.
-  int get activeJobs => tools.activeJobs.value;
-
   /// The background jobs the agent [id] is running.
   List<JobRunningInBackground> backgroundJobsOf(AgentSessionId id) =>
       tools.backgroundJobs.value[id] ?? const [];
+
+  /// What a bare Escape stops for the viewed agent.
+  EscapeStop get escapeStop {
+    if (backgroundJobsOf(viewedSessionId).isNotEmpty) return const StopsJobs();
+    if (useCase.hasRunningSubagents(viewedSessionId)) {
+      return const StopsSubagents();
+    }
+    return const PassesEscape();
+  }
+
+  void _stopForEscape() => switch (escapeStop) {
+    StopsJobs() => tools.stopJobsOf(viewedSessionId),
+    StopsSubagents() => useCase.endSubagentsOf(viewedSessionId),
+    PassesEscape() => null,
+  };
 
   /// True while the details pane shows the model's own input rather than the
   /// whole record.
@@ -508,10 +521,10 @@ base mixin ConversationSwitching on ChatState {
     return to<ReadyState>();
   }
 
-  /// A bare Escape stops background jobs, if any, and arms the rewind chord;
+  /// A bare Escape stops what [escapeStop] says, and arms the rewind chord;
   /// a second one inside [escapeChordWindow] completes it.
   Transition onEscapePressed(EscapePressed _) {
-    if (activeJobs > 0) tools.stopJobs();
+    _stopForEscape();
     if (!_escapeChordCompletes()) return toSelf();
     return onEnterRewind(const EnterRewind());
   }
@@ -555,10 +568,8 @@ final class ReadyState extends InitializedChatState with ConversationSwitching {
     on<EscapePressed>(onEscapePressed);
     on<EnterRewind>(onEnterRewind);
 
-    // No turn to cancel — a stop request here escalates to the tool
-    // system's jobs, wherever they run.
     on<Cancel>((_) {
-      tools.stopJobs();
+      _stopForEscape();
       return toSelf();
     });
 
@@ -857,7 +868,6 @@ final class ChatLogic extends LogicBlock<ChatState> {
   StreamSubscription<void>? _rewindRequestSub;
   StreamSubscription<String>? _reasoningModeSub;
   StreamSubscription<List<SubagentSummary>>? _subagentsSub;
-  StreamSubscription<int>? _activeJobsSub;
   StreamSubscription<void>? _backgroundJobsSub;
   StreamSubscription<bool>? _debugViewSub;
   StreamSubscription<AgentSessionId>? _viewedSessionSub;
@@ -914,9 +924,6 @@ final class ChatLogic extends LogicBlock<ChatState> {
     );
     _viewedSessionSub = useCase.viewedSessionStream.listen(_watchViewed);
     final toolsUseCase = get<ToolsUseCase>();
-    _activeJobsSub = toolsUseCase.activeJobs.listen(
-      (_) => input(const SourceChanged()),
-    );
     _backgroundJobsSub = toolsUseCase.backgroundJobs.listen(
       (_) => input(const SourceChanged()),
     );
@@ -954,8 +961,6 @@ final class ChatLogic extends LogicBlock<ChatState> {
     unawaited(_rewindRequestSub?.cancel());
     unawaited(_reasoningModeSub?.cancel());
     unawaited(_subagentsSub?.cancel());
-    unawaited(_activeJobsSub?.cancel());
-    _activeJobsSub = null;
     unawaited(_backgroundJobsSub?.cancel());
     _backgroundJobsSub = null;
     unawaited(_debugViewSub?.cancel());

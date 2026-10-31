@@ -547,6 +547,14 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   /// Stop a running subagent; its parent hears it stopped by message.
   AgentStopResult endSubagent(AgentSessionId id) => _agents.endSubagent(id);
 
+  /// Stop every subagent [parent] started that is still running.
+  AgentStopResult endSubagentsOf(AgentSessionId parent) =>
+      _agents.endSubagentsOf(parent);
+
+  /// Whether [parent] has a subagent still at work.
+  bool hasRunningSubagents(AgentSessionId parent) =>
+      _agents.hasRunningSubagents(parent);
+
   /// Drop settled subagents from the roster to reclaim zone-bar space, once
   /// none are still running.
   void clearSettledSubagents() => unawaited(_agents.clearSettledSubagents());

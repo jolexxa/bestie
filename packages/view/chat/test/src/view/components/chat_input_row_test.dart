@@ -86,7 +86,6 @@ ChatLogic _logic({FollowUpQueueState followUps = FollowUpQueueState.empty}) {
   when(() => useCase.rewindRequests).thenAnswer((_) => const Stream.empty());
   when(() => useCase.reasoningMode).thenAnswer((_) => _seeded('auto'));
   when(() => useCase.debugView).thenAnswer((_) => _seeded(false));
-  when(() => tools.activeJobs).thenAnswer((_) => _seeded(0));
   when(
     () => tools.backgroundJobs,
   ).thenAnswer(

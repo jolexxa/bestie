@@ -472,6 +472,23 @@ void main() {
       expect(repository.endSubagent('call'), isA<AgentNotRunning>());
     });
 
+    test('stops every running subagent a parent started, and only '
+        'theirs', () async {
+      expect(repository.hasRunningSubagents(primaryAgentSessionId), isTrue);
+      expect(repository.endSubagentsOf('call'), isA<AgentNotRunning>());
+
+      expect(
+        repository.endSubagentsOf(primaryAgentSessionId),
+        isA<AgentStopping>(),
+      );
+      expect(
+        repository.endSubagentsOf(primaryAgentSessionId),
+        isA<AgentNotRunning>(),
+      );
+      await _heard(repository);
+      expect(repository.hasRunningSubagents(primaryAgentSessionId), isFalse);
+    });
+
     test('happens to every subagent when the runtime goes', () async {
       await repository.bindRuntime(null);
 

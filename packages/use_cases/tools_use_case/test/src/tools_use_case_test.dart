@@ -200,6 +200,29 @@ void main() {
     expect(await next.response, isA<ToolCallSucceeded>());
   });
 
+  test("stopJobsOf stops one agent's background jobs and no one "
+      "else's", () async {
+    final mine = _BackgroundJob();
+    final theirs = _BackgroundJob();
+    final jobs = [mine, theirs];
+    final useCase = useCaseWith([
+      _Responder(_search, (_) async => jobs.removeAt(0)),
+    ]);
+    final first = _request(_search);
+    final second = _request(_search, id: 'call-2', agentId: 'agent-2');
+    requests
+      ..add(first)
+      ..add(second);
+    await first.response;
+    await second.response;
+    await _pump();
+
+    expect(useCase.stopJobsOf('agent-1'), isA<JobsStopping>());
+    expect(mine.stops, 1);
+    expect(theirs.stops, 0);
+    expect(useCase.stopJobsOf('agent-3'), isA<NoJobsRunning>());
+  });
+
   test('contributes a stop-jobs command gated on active jobs', () async {
     final job = _BackgroundJob();
     final useCase = useCaseWith([_Responder(_search, (_) async => job)]);
@@ -274,15 +297,18 @@ void main() {
 
 Future<void> _pump() => Future<void>.delayed(Duration.zero);
 
-ToolCallRequest _request(ToolDefinition definition, {String id = 'call-1'}) =>
-    ToolCallRequest(
-      ToolCallDefault(id: id, name: definition.name, arguments: const {}),
-      definition: definition,
-      conversationId: 'conversation-1',
-      agentId: 'agent-1',
-      outputPath: 'outputs/conversation-1/agent-1/tools/$id',
-      maxOutputChars: 4000,
-    );
+ToolCallRequest _request(
+  ToolDefinition definition, {
+  String id = 'call-1',
+  String agentId = 'agent-1',
+}) => ToolCallRequest(
+  ToolCallDefault(id: id, name: definition.name, arguments: const {}),
+  definition: definition,
+  conversationId: 'conversation-1',
+  agentId: agentId,
+  outputPath: 'outputs/conversation-1/$agentId/tools/$id',
+  maxOutputChars: 4000,
+);
 
 final class _Responder implements ToolResponder {
   _Responder(this._definition, this._respond);

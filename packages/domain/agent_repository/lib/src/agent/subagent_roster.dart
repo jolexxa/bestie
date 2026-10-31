@@ -127,6 +127,15 @@ class SubagentRoster {
   /// run settles as stopped.
   AgentStopResult stop(AgentSessionId id) => _stop(_subagents[id]);
 
+  /// Stops every subagent [parent] started that is still running.
+  AgentStopResult stopStartedBy(AgentSessionId parent) {
+    final stopping = [
+      for (final subagent in _subagents.values)
+        if (subagent.parent == parent) _stop(subagent),
+    ].whereType<AgentStopping>();
+    return stopping.isEmpty ? const AgentNotRunning() : const AgentStopping();
+  }
+
   AgentStopResult _stop(Subagent? subagent) {
     if (subagent == null || !subagent.isRunning || subagent.stopped) {
       return const AgentNotRunning();

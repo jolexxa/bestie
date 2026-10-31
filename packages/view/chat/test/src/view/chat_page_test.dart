@@ -11,6 +11,7 @@ import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie_chat_view/src/state/chat_cubit.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/state/inspector/inspector_logic.dart';
+import 'package:bestie_chat_view/src/state/models/escape_stop.dart';
 import 'package:bestie_chat_view/src/state/models/write_access_choice.dart';
 import 'package:bestie_chat_view/src/view/chat_page.dart';
 import 'package:bestie_chat_view/src/view/components/mascot_icon.dart';
@@ -327,7 +328,8 @@ class _Page {
     WriteAccessRequest? writeAccess,
     TurnActivity activity = TurnActivity.executingTools,
     SandboxReadiness readiness = const SandboxReady(),
-    int activeJobs = 0,
+    Map<AgentSessionId, List<JobRunningInBackground>> backgroundJobs = const {},
+    bool subagentsRunning = false,
     AgentSessionId viewed = primaryAgentSessionId,
     AgentName viewedName = primaryAgentName,
   }) {
@@ -385,6 +387,12 @@ class _Page {
     when(
       () => chat.endSubagent(any()),
     ).thenReturn(const AgentStopping());
+    when(
+      () => chat.endSubagentsOf(any()),
+    ).thenReturn(const AgentStopping());
+    when(
+      () => chat.hasRunningSubagents(any()),
+    ).thenReturn(subagentsRunning);
     when(() => chat.followUpsStateOf(any())).thenReturn(followUps);
     when(
       () => chat.followUpsOf(any()),
@@ -393,13 +401,8 @@ class _Page {
       turnActive ? _ready : const ProviderStatusUnconfigured(),
     );
     when(() => provider.statusStream).thenAnswer((_) => const Stream.empty());
-    when(() => tools.activeJobs).thenAnswer((_) => _seeded(activeJobs));
-    when(tools.stopJobs).thenReturn(null);
-    when(
-      () => tools.backgroundJobs,
-    ).thenAnswer(
-      (_) => _seeded(const <AgentSessionId, List<JobRunningInBackground>>{}),
-    );
+    when(() => tools.stopJobsOf(any())).thenReturn(const JobsStopping());
+    when(() => tools.backgroundJobs).thenAnswer((_) => _seeded(backgroundJobs));
     when(() => shell.userShells).thenAnswer((_) => _shellSummaries);
     when(() => shell.userShellsStream).thenAnswer((_) => roster.stream);
     when(() => shell.sessionFor(any())).thenAnswer((invocation) {
@@ -2423,16 +2426,53 @@ void main() {
       },
     );
 
-    test('Esc stops the background jobs while any run', () async {
+    test("Esc stops the viewed agent's background jobs while any "
+        'run', () async {
       await page.dispose();
-      page = _Page(activeJobs: 2);
+      page = _Page(
+        backgroundJobs: const {
+          primaryAgentSessionId: [
+            JobRunningInBackground(
+              conversationId: 'conversation',
+              agentId: primaryAgentSessionId,
+              callId: 'call-1',
+              toolName: 'bash',
+            ),
+          ],
+        },
+        subagentsRunning: true,
+      );
       await testNocterm('stop jobs', size: _single, (tester) async {
         await tester.pumpComponent(page.mounted(split: false));
         await _settle();
         await tester.pump();
 
         await _key(tester, LogicalKey.escape);
-        verify(page.tools.stopJobs).called(1);
+        verify(() => page.tools.stopJobsOf(primaryAgentSessionId)).called(1);
+        verifyNever(() => page.chat.endSubagentsOf(any()));
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('the Esc hint names what it stops', () {
+      expect(const StopsJobs().hint, 'Stop jobs');
+      expect(const StopsSubagents().hint, 'Stop agents');
+      expect(const PassesEscape().hint, isNull);
+    });
+
+    test('Esc stops the subagents the viewed agent started once it has no '
+        'jobs', () async {
+      await page.dispose();
+      page = _Page(subagentsRunning: true);
+      await testNocterm('stop agents', size: _single, (tester) async {
+        await tester.pumpComponent(page.mounted(split: false));
+        await _settle();
+        await tester.pump();
+
+        await _key(tester, LogicalKey.escape);
+        verify(
+          () => page.chat.endSubagentsOf(primaryAgentSessionId),
+        ).called(1);
         await tester.pumpComponent(const SizedBox());
       });
     });

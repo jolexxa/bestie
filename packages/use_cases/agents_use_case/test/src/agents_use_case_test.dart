@@ -1531,6 +1531,25 @@ void main() {
       verify(() => agents.endSubagent('subagent:0')).called(1);
     });
 
+    test('endSubagentsOf answers with what the repo did', () {
+      when(
+        () => agents.endSubagentsOf(primaryAgentSessionId),
+      ).thenReturn(const AgentNotRunning());
+
+      expect(
+        useCase.endSubagentsOf(primaryAgentSessionId),
+        isA<AgentNotRunning>(),
+      );
+    });
+
+    test('hasRunningSubagents reads the roster from the repo', () {
+      when(
+        () => agents.hasRunningSubagents(primaryAgentSessionId),
+      ).thenReturn(true);
+
+      expect(useCase.hasRunningSubagents(primaryAgentSessionId), isTrue);
+    });
+
     test('clearSettledSubagents forwards to the repo', () {
       when(() => agents.clearSettledSubagents()).thenAnswer((_) async {});
       useCase.clearSettledSubagents();

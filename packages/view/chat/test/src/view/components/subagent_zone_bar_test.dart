@@ -125,7 +125,6 @@ void main() {
     when(
       () => useCase.followUpsOf(any()),
     ).thenAnswer((_) => const Stream.empty());
-    when(() => tools.activeJobs).thenAnswer((_) => _seeded(0));
     when(() => tools.backgroundJobs).thenAnswer((_) => _seeded(_jobs));
     logic = ChatLogic(
       useCase: useCase,

@@ -6,6 +6,7 @@ import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tools_use_case/src/records/tool_record_index.dart';
 import 'package:tools_use_case/src/routing/job_manager.dart';
 import 'package:tools_use_case/src/routing/job_reporter.dart';
+import 'package:tools_use_case/src/routing/job_stop_result.dart';
 import 'package:tools_use_case/src/routing/settlement.dart';
 import 'package:tools_use_case/src/tools_use_case.dart';
 
@@ -112,6 +113,15 @@ final class ToolRouter {
 
   /// Stops every job the router holds — pending-call and in background alike.
   void stopAllJobs() => _jobs.stopAll();
+
+  /// Stops the background jobs of [agentId].
+  JobStopResult stopJobsOf(String agentId) {
+    final held = _reporter.held.value[agentId] ?? const [];
+    for (final entry in held) {
+      entry.job.stop();
+    }
+    return held.isEmpty ? const NoJobsRunning() : const JobsStopping();
+  }
 
   Future<void> dispose() async {
     await _requests.cancel();

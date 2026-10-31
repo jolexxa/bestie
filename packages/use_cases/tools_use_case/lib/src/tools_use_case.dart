@@ -11,6 +11,7 @@ import 'package:tool_record_repository/tool_record_repository.dart';
 import 'package:tools_use_case/src/records/tool_record_attachment.dart';
 import 'package:tools_use_case/src/records/tool_record_index.dart';
 import 'package:tools_use_case/src/routing/job_manager.dart';
+import 'package:tools_use_case/src/routing/job_stop_result.dart';
 import 'package:tools_use_case/src/routing/tool_router.dart';
 import 'package:tools_use_case/src/tools_config_keys.dart';
 
@@ -57,7 +58,6 @@ class ToolsUseCase implements CommandContribution {
         id: 'tools.stopJobs',
         title: 'Stop all jobs',
         glyph: '▣',
-        shortcut: 'Esc',
         description: 'Cancel every background tool job',
         group: 'Tools',
         availability: activeJobs.map(_gateOnJobs),
@@ -87,6 +87,9 @@ class ToolsUseCase implements CommandContribution {
 
   /// Stops every job, wherever it runs — pending-call and background alike.
   void stopJobs() => _router.stopAllJobs();
+
+  /// Stops the background jobs of [agent], leaving every other agent's.
+  JobStopResult stopJobsOf(AgentSessionId agent) => _router.stopJobsOf(agent);
 
   /// What the call [callId] of [agentId] has to show of the text it left on
   /// disk, as it is read back.

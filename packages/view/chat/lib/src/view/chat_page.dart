@@ -22,6 +22,7 @@ import 'package:bestie_chat_view/src/state/chat_output.dart'
         TurnErrorLog;
 import 'package:bestie_chat_view/src/state/composer_mode.dart';
 import 'package:bestie_chat_view/src/state/inspector/inspector_logic.dart';
+import 'package:bestie_chat_view/src/state/models/escape_stop.dart';
 import 'package:bestie_chat_view/src/state/selection/selection_position.dart';
 import 'package:bestie_chat_view/src/view/components/components.dart';
 import 'package:bestie_chat_view/src/view/components/floating_label.dart';
@@ -73,6 +74,15 @@ ChatCubit _createChatCubit(BuildContext context) {
   final chatCubit = ChatCubit(logic: logic);
   unawaited(Future.microtask(chatCubit.initialize));
   return chatCubit;
+}
+
+/// The word an Esc hint gives for what it stops.
+extension EscapeStopHint on EscapeStop {
+  String? get hint => switch (this) {
+    StopsJobs() => 'Stop jobs',
+    StopsSubagents() => 'Stop agents',
+    PassesEscape() => null,
+  };
 }
 
 /// Whether the workspace fits beside the chat at [width].
@@ -588,8 +598,9 @@ class _ChatPageState extends State<ChatPage> {
       ..._pageActions(state, label: 'Page', move: _page),
       // Esc stops something when there is something to stop: the highlighted
       // subagent while the zone sits on one, otherwise the primary turn. A
-      // bare Esc past that goes to the chat, where it stops background jobs
-      // and, pressed twice, rewinds.
+      // bare Esc past that goes to the chat, where it stops the viewed
+      // agent's jobs, else the subagents it started, and, pressed twice,
+      // rewinds.
       if (state.zoneHighlightsSubagent)
         KeyAction(
           label: 'Stop',
@@ -604,9 +615,9 @@ class _ChatPageState extends State<ChatPage> {
           index: 0,
           onActivate: _chatCubit.cancel,
         )
-      else if (state.activeJobs > 0)
+      else if (state.escapeStop.hint case final hint?)
         KeyAction(
-          label: 'Stop jobs',
+          label: hint,
           key: LogicalKey.escape,
           index: 0,
           onActivate: _chatCubit.escapePressed,
