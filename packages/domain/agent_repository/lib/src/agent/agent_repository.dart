@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:agent_repository/src/agent/agent_configuration.dart';
 import 'package:agent_repository/src/agent/agent_session.dart';
 import 'package:agent_repository/src/agent/subagent_read.dart';
+import 'package:agent_repository/src/agent/subagent_roster.dart';
 import 'package:agent_repository/src/conversation/agent_journal.dart';
 import 'package:agent_repository/src/conversation/conversation_store.dart';
 import 'package:agent_repository/src/conversation/load_conversation_result.dart';
@@ -99,11 +100,7 @@ class AgentRepository implements ToolRequester {
 
   late final AgentSession _primarySession;
 
-  /// The subagent roster, keyed by id. One entry owns everything about a
-  /// subagent: its session, title, live status, and whether it was stopped.
-  final Map<AgentSessionId, _Subagent> _subagents = {};
-  final _subagentsController =
-      StreamController<List<SubagentSummary>>.broadcast();
+  final _roster = SubagentRoster();
 
   AgentRuntime? _runtime;
   int? _runtimeContextSize;
@@ -134,7 +131,7 @@ class AgentRepository implements ToolRequester {
 
   /// The session registered under [id] — the primary or any subagent.
   AgentSession? sessionFor(AgentSessionId id) =>
-      id == primaryAgentSessionId ? _primarySession : _subagents[id]?.session;
+      id == primaryAgentSessionId ? _primarySession : _roster[id]?.session;
 
   /// Accepts word that a call's work carried on past its answer.
   @override
@@ -161,14 +158,10 @@ class AgentRepository implements ToolRequester {
   /// Emits the current subagent roster each time it changes. The zone bar
   /// binds to this; the full renderable session for a row is fetched via
   /// [sessionFor].
-  Stream<List<SubagentSummary>> get subagentsStream =>
-      _subagentsController.stream;
+  Stream<List<SubagentSummary>> get subagentsStream => _roster.stream;
 
   /// Current subagent roster snapshot.
-  List<SubagentSummary> get subagents => List.unmodifiable([
-    for (final sub in _subagents.values)
-      SubagentSummary(id: sub.id, title: sub.title, status: sub.status),
-  ]);
+  List<SubagentSummary> get subagents => _roster.summaries;
 
   /// Emits each time the shared-pool occupancy snapshot changes. Consumers
   /// re-read [statsFor] on a tick.
@@ -219,7 +212,7 @@ class AgentRepository implements ToolRequester {
     _systemPrompt = systemPrompt;
 
     await _parkPrimary();
-    await _drainSubagents();
+    await _roster.drain();
 
     _runtime = runtime;
     _bindPool(runtime);
@@ -286,16 +279,7 @@ class AgentRepository implements ToolRequester {
         callIds: callIds,
       ),
     );
-    for (final sub in callIds.map((id) => _subagents[id]).nonNulls) {
-      unawaited(sub.run.then((_) => _forget(sub)));
-    }
-  }
-
-  Future<void> _forget(_Subagent sub) async {
-    if (!identical(_subagents[sub.id], sub)) return;
-    _subagents.remove(sub.id);
-    await sub.session.dispose();
-    _emitSubagents();
+    _roster.forgetWhenSettled(callIds);
   }
 
   /// Drops [journal]'s conversation from disk once its own writes have
@@ -367,11 +351,10 @@ class AgentRepository implements ToolRequester {
           compactionPromptContentBuilder: _compactionPromptContentBuilder,
         );
 
-    final sub = _Subagent(id: id, session: session, title: label);
-    _subagents[id] = sub;
-    _emitSubagents();
+    final sub = Subagent(id: id, session: session, title: label);
+    _roster.add(sub);
 
-    final job = _SubagentJob(() => _stop(sub));
+    final job = _SubagentJob(() => _roster.stop(id));
     sub.run = _runDetached(
       sub: sub,
       agent: agent,
@@ -394,8 +377,8 @@ class AgentRepository implements ToolRequester {
     required int maxChars,
     String? after,
   }) async {
-    final subagent = _subagents[id];
-    if (subagent?.status == SubagentStatus.running) {
+    final subagent = _roster[id];
+    if (subagent?.isRunning ?? false) {
       return const SubagentReadBusy();
     }
 
@@ -417,7 +400,7 @@ class AgentRepository implements ToolRequester {
 
   /// Drives a dispatched subagent to settlement off the caller's turn.
   Future<void> _runDetached({
-    required _Subagent sub,
+    required Subagent sub,
     required Agent agent,
     required AgentRuntime runtime,
     required String prompt,
@@ -427,39 +410,22 @@ class AgentRepository implements ToolRequester {
     await runtime.disposeAgent(agent);
     final outcome = _subagentOutcome(sub);
     await sub.session.detach();
-    sub.status = outcome is JobSucceeded
-        ? SubagentStatus.completed
-        : SubagentStatus.failed;
-    _emitSubagents();
+    _roster.settle(
+      sub,
+      outcome is JobSucceeded
+          ? SubagentStatus.completed
+          : SubagentStatus.failed,
+    );
     job.complete(outcome);
   }
 
   /// Stops a running subagent: cancels its turn so [_runDetached]'s settle
   /// unblocks and resolves as a user-stopped failure the primary can act on.
-  void stopSubagent(AgentSessionId id) => _stop(_subagents[id]);
+  void stopSubagent(AgentSessionId id) => _roster.stop(id);
 
-  void _stop(_Subagent? sub) {
-    if (sub == null || sub.status != SubagentStatus.running) return;
-    sub.stopped = true;
-    sub.session.cancel();
-  }
-
-  /// Subagents still working.
-  int get _runningCount => _subagents.values
-      .where((sub) => sub.status == SubagentStatus.running)
-      .length;
-
-  /// Drops every subagent from the roster once none are still running,
-  /// reclaiming the zone bar's vertical space. A no-op while any subagent is
-  /// in flight, so a live roster is never yanked out from under the user.
-  Future<void> clearSettledSubagents() async {
-    if (_subagents.isEmpty || _runningCount > 0) return;
-    for (final sub in _subagents.values) {
-      await sub.session.dispose();
-    }
-    _subagents.clear();
-    _emitSubagents();
-  }
+  /// Drops every subagent from the roster once none are still running. A
+  /// no-op while any subagent is in flight.
+  Future<void> clearSettledSubagents() => _roster.clearSettled();
 
   /// Drives [session] through its single turn, under the options it was
   /// attached with, and completes when it settles back to idle.
@@ -482,7 +448,7 @@ class AgentRepository implements ToolRequester {
     await sub.cancel();
   }
 
-  JobOutcome _subagentOutcome(_Subagent sub) {
+  JobOutcome _subagentOutcome(Subagent sub) {
     final label = 'Subagent ${sub.id} "${sub.title}"';
     if (sub.stopped) {
       return JobCanceled('$label stopped.');
@@ -497,27 +463,6 @@ class AgentRepository implements ToolRequester {
     return JobSucceeded(
       '$label finished: ${tokens == 0 ? 'no output' : '$tokens tokens'}.',
     );
-  }
-
-  /// Settles and disposes every subagent session, clearing the roster.
-  Future<void> _drainSubagents() async {
-    if (_subagents.isEmpty) return;
-
-    _subagents.values.forEach(_stop);
-
-    // Each cancelled turn settles its detached run, which releases the claim
-    // and buffers a report; only then is it safe to drop the sessions.
-    await Future.wait([for (final sub in _subagents.values) sub.run]);
-
-    for (final sub in _subagents.values) {
-      await sub.session.dispose();
-    }
-    _subagents.clear();
-    _emitSubagents();
-  }
-
-  void _emitSubagents() {
-    if (!_disposed) _subagentsController.add(subagents);
   }
 
   /// Maps a rejection into a message the model can act on: transient for
@@ -544,11 +489,7 @@ class AgentRepository implements ToolRequester {
     await _poolSub?.cancel();
     await _spendSub?.cancel();
     await _primarySession.dispose();
-    for (final sub in _subagents.values) {
-      await sub.session.dispose();
-    }
-    _subagents.clear();
-    await _subagentsController.close();
+    await _roster.dispose();
     await _poolController.close();
     await _spendController.close();
 
@@ -584,7 +525,7 @@ class AgentRepository implements ToolRequester {
   /// does not describe keeps the room it last knew rather than being told it
   /// has none.
   void _pushConfiguration() {
-    for (final id in [primaryAgentSessionId, ..._subagents.keys]) {
+    for (final id in [primaryAgentSessionId, ..._roster.ids]) {
       final session = sessionFor(id);
       if (session == null) continue;
       session.compactionRatio = _configuration.compactionRatio;
@@ -655,20 +596,6 @@ class AgentRepository implements ToolRequester {
   /// What a subagent's turns run under: the generic worker prompt.
   TurnOptions _subagentOptions() =>
       TurnOptions.baseline(_subagentSystemPromptBuilder.build());
-}
-
-/// A single subagent's roster entry.
-class _Subagent {
-  _Subagent({required this.id, required this.session, required this.title});
-
-  final AgentSessionId id;
-  final AgentSession session;
-  final String title;
-  SubagentStatus status = SubagentStatus.running;
-  bool stopped = false;
-
-  /// The detached run driving this subagent to settlement.
-  late final Future<void> run;
 }
 
 final class _SubagentJob implements Job {
