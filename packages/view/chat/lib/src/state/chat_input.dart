@@ -1,4 +1,4 @@
-import 'package:bestie_agents_use_case/bestie_agents_use_case.dart'
+import 'package:agents_use_case/agents_use_case.dart'
     show ConversationReplacement;
 import 'package:bestie_chat_view/src/state/selection/selection_position.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';

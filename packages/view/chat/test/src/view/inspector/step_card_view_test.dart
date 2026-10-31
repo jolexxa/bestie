@@ -1,6 +1,4 @@
 import 'package:bestie_chat_view/src/view/inspector/step_card_view.dart';
-import 'package:bestie_shell_use_case/bestie_shell_use_case.dart';
-import 'package:bestie_tools_use_case/bestie_tools_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:bestie_ui/testing.dart';
 import 'package:blocterm/blocterm.dart';
@@ -8,8 +6,10 @@ import 'package:clock/clock.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:nocterm/nocterm.dart';
+import 'package:shell_use_case/shell_use_case.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
+import 'package:tools_use_case/tools_use_case.dart';
 
 class _MockShellUseCase extends Mock implements ShellUseCase {}
 

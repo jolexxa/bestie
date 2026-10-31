@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
 import 'package:bestie_palette_view/src/fuzzy.dart';
 import 'package:bestie_palette_view/src/models/indexed_option.dart';
 import 'package:bestie_palette_view/src/models/palette_row.dart';
@@ -10,6 +9,7 @@ import 'package:bestie_palette_view/src/state/palette_data.dart';
 import 'package:bestie_palette_view/src/state/palette_input.dart';
 import 'package:bestie_palette_view/src/state/palette_output.dart';
 import 'package:command_protocol/command_protocol.dart';
+import 'package:commands_use_case/commands_use_case.dart';
 import 'package:intentions/intentions.dart';
 import 'package:logic_blocks/logic_blocks.dart';
 

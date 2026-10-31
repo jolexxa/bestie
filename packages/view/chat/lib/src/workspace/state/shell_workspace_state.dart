@@ -4,10 +4,10 @@ import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_data.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_input.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_output.dart';
-import 'package:bestie_shell_use_case/bestie_shell_use_case.dart';
 import 'package:intentions/intentions.dart';
 import 'package:logic_blocks/logic_blocks.dart';
 import 'package:shell_repository/shell_repository.dart';
+import 'package:shell_use_case/shell_use_case.dart';
 
 /// Who has the keys: the chat, the workspace, or a shell's terminal over
 /// one of them. The shown tab is data; the state is the focus.

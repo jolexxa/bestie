@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:bestie_chat_view/src/view/details/state/tool_record_cubit.dart';
 import 'package:bestie_chat_view/src/view/details/state/tool_record_output.dart';
 import 'package:bestie_chat_view/src/view/details/state/tool_record_state.dart';
-import 'package:bestie_tools_use_case/bestie_tools_use_case.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
+import 'package:tools_use_case/tools_use_case.dart';
 
 class _MockToolsUseCase extends Mock implements ToolsUseCase {}
 

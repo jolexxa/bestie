@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/state/models/chat_phase.dart';
 import 'package:bestie_chat_view/src/view/components/mascot_icon.dart';
-import 'package:bestie_mascot_use_case/bestie_mascot_use_case.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:intentions/intentions.dart';
+import 'package:mascot_use_case/mascot_use_case.dart';
 import 'package:nocterm/nocterm.dart';
 
 /// The selected mascot plus its thinking/speaking bubbles.

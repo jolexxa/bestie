@@ -1,6 +1,6 @@
-import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
 import 'package:bestie_palette_view/bestie_palette_view.dart';
 import 'package:command_protocol/command_protocol.dart';
+import 'package:commands_use_case/commands_use_case.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 

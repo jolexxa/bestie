@@ -6,13 +6,13 @@ import 'package:agentic_terminal/agentic_terminal.dart'
 import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie_chat_view/src/workspace/shell_workspace.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_cubit.dart';
-import 'package:bestie_shell_use_case/bestie_shell_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:platform_repository/platform_repository.dart';
 import 'package:shell_repository/shell_repository.dart';
+import 'package:shell_use_case/shell_use_case.dart';
 import 'package:terminal_screen/terminal_screen.dart' as ts;
 import 'package:test/test.dart';
 import 'package:vt_parser/vt_parser.dart';

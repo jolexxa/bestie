@@ -1,9 +1,9 @@
 import 'dart:async';
 
 import 'package:app_use_case/app_use_case.dart';
-import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
 import 'package:bestie_palette_view/src/state/palette_cubit.dart';
 import 'package:blocterm/blocterm.dart';
+import 'package:commands_use_case/commands_use_case.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 

@@ -1,6 +1,6 @@
 import 'package:app_use_case/app_use_case.dart';
-import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
-import 'package:bestie_config_use_case/bestie_config_use_case.dart';
+import 'package:commands_use_case/commands_use_case.dart';
+import 'package:config_use_case/config_use_case.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:provider_protocol/provider_protocol.dart';

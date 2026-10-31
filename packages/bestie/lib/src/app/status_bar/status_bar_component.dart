@@ -1,24 +1,24 @@
 import 'dart:async';
 
+import 'package:agents_use_case/agents_use_case.dart';
 import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie/src/app/status_bar/state/status_bar_cubit.dart';
 import 'package:bestie/src/app/status_bar/state/status_bar_logic.dart';
 import 'package:bestie/src/app/status_bar/state/status_bar_output.dart';
-import 'package:bestie_agents_use_case/bestie_agents_use_case.dart';
 import 'package:bestie_chat_view/bestie_chat_view.dart' show KeyFocusHints;
-import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
-import 'package:bestie_config_use_case/bestie_config_use_case.dart';
 import 'package:bestie_config_view/bestie_config_view.dart' show configHintsFor;
 import 'package:bestie_palette_view/bestie_palette_view.dart'
     show paletteHintsFor;
-import 'package:bestie_provider_use_case/bestie_provider_use_case.dart';
-import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:blocterm/blocterm.dart';
+import 'package:commands_use_case/commands_use_case.dart';
+import 'package:config_use_case/config_use_case.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:provider_repository/provider_repository.dart';
+import 'package:provider_use_case/provider_use_case.dart';
+import 'package:sandbox_use_case/sandbox_use_case.dart';
 
 /// The status bar across the bottom of the app.
 @view

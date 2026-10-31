@@ -1,5 +1,5 @@
-import 'package:bestie_config_use_case/bestie_config_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:config_use_case/config_use_case.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 

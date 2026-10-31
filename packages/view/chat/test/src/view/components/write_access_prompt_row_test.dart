@@ -2,10 +2,10 @@ import 'dart:math';
 
 import 'package:bestie_chat_view/src/state/models/write_access_choice.dart';
 import 'package:bestie_chat_view/src/view/components/write_access_prompt_row.dart';
-import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:bestie_ui/testing.dart';
 import 'package:nocterm/nocterm.dart';
+import 'package:sandbox_use_case/sandbox_use_case.dart';
 import 'package:test/test.dart';
 
 const _size = Size(80, 8);

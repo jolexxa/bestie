@@ -2,9 +2,9 @@ import 'package:bestie_chat_view/src/view/components/tool_label.dart';
 import 'package:bestie_chat_view/src/view/details/activity_badge.dart';
 import 'package:bestie_chat_view/src/view/details/item_details.dart';
 import 'package:bestie_chat_view/src/view/details/row_fact.dart';
-import 'package:bestie_shell_use_case/bestie_shell_use_case.dart' show bashName;
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
+import 'package:shell_use_case/shell_use_case.dart' show bashName;
 import 'package:tool_protocol/tool_protocol.dart'
     show
         Contribution,

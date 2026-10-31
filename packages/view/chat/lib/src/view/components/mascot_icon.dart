@@ -3,9 +3,9 @@
 
 import 'dart:async';
 
-import 'package:bestie_mascot_use_case/bestie_mascot_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:intentions/intentions.dart';
+import 'package:mascot_use_case/mascot_use_case.dart';
 import 'package:nocterm/nocterm.dart';
 
 /// One mascot's complete set of mascot animation frames.

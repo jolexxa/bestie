@@ -13,8 +13,6 @@ dependencies:
     path: ../../use_cases/app_use_case
   best_text:
     path: ../../infra/best_text
-  bestie_commands_use_case:
-    path: ../../use_cases/bestie_commands_use_case
   bestie_ui:
     path: ../bestie_ui
   blocterm:
@@ -22,6 +20,8 @@ dependencies:
   characters: ^1.4.0
   command_protocol:
     path: ../../infra/command_protocol
+  commands_use_case:
+    path: ../../use_cases/commands_use_case
   fuzzy: ^0.5.1
   intentions: ^0.1.0
   logic_bloc_adapter:

@@ -1,0 +1,22 @@
+name: commands_use_case
+description: Commands feature use case — aggregates every feature's palette commands.
+version: 0.0.0
+publish_to: none
+
+resolution: workspace
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  command_protocol:
+    path: ../../infra/command_protocol
+  intentions: ^0.1.0
+  logic_blocks: ^1.0.0
+  meta: ^1.18.0
+  rxdart: ^0.28.0
+
+dev_dependencies:
+  mocktail: ^1.0.4
+  test: ^1.26.3
+  very_good_analysis: ^10.0.0

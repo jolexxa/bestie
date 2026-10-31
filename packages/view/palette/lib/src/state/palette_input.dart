@@ -1,4 +1,4 @@
-import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
+import 'package:commands_use_case/commands_use_case.dart';
 import 'package:intentions/intentions.dart';
 
 @model

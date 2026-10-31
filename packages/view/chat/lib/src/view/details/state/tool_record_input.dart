@@ -1,5 +1,5 @@
-import 'package:bestie_tools_use_case/bestie_tools_use_case.dart';
 import 'package:intentions/intentions.dart';
+import 'package:tools_use_case/tools_use_case.dart';
 
 /// Inputs to the tool record logic block.
 @model

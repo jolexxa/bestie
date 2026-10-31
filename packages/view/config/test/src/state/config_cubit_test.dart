@@ -1,13 +1,13 @@
 // Tests are clearer with explicit `repo.x; repo.y;` than cascades.
 // ignore_for_file: cascade_invocations
 
-import 'package:bestie_built_in_server_use_case/bestie_built_in_server_use_case.dart';
-import 'package:bestie_config_use_case/bestie_config_use_case.dart';
 import 'package:bestie_config_view/src/schema/bestie_config_keys.dart';
 import 'package:bestie_config_view/src/schema/config_schema.dart';
 import 'package:bestie_config_view/src/state/config_cubit.dart';
 import 'package:bestie_config_view/src/state/config_logic.dart';
 import 'package:bestie_config_view/src/state/info_layout.dart';
+import 'package:built_in_server_use_case/built_in_server_use_case.dart';
+import 'package:config_use_case/config_use_case.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 

@@ -2,11 +2,11 @@ import 'dart:async';
 
 import 'package:bestie_chat_view/src/view/details/state/tool_record_cubit.dart';
 import 'package:bestie_chat_view/src/view/details/state/tool_record_state.dart';
-import 'package:bestie_tools_use_case/bestie_tools_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
+import 'package:tools_use_case/tools_use_case.dart';
 
 /// The text record a tool call left on disk, drawn through [render] once it
 /// is read back, with a line saying so while it is on its way.

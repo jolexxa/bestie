@@ -1,8 +1,8 @@
-import 'package:bestie_config_use_case/bestie_config_use_case.dart';
 import 'package:bestie_config_view/src/state/config_input.dart';
 import 'package:bestie_config_view/src/state/config_logic.dart';
 import 'package:bestie_config_view/src/state/config_output.dart';
 import 'package:config_repository/config_repository.dart';
+import 'package:config_use_case/config_use_case.dart';
 import 'package:intentions/intentions.dart';
 import 'package:logic_bloc_adapter/logic_bloc_adapter.dart';
 

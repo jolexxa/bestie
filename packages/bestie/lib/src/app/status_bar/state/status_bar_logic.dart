@@ -1,21 +1,21 @@
 import 'dart:async';
 
+import 'package:agents_use_case/agents_use_case.dart';
 import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie/src/app/status_bar/state/status_bar_cubit.dart';
 import 'package:bestie/src/app/status_bar/state/status_bar_data.dart';
 import 'package:bestie/src/app/status_bar/state/status_bar_input.dart';
 import 'package:bestie/src/app/status_bar/state/status_bar_output.dart';
-import 'package:bestie_agents_use_case/bestie_agents_use_case.dart';
-import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
-import 'package:bestie_config_use_case/bestie_config_use_case.dart';
-import 'package:bestie_provider_use_case/bestie_provider_use_case.dart';
-import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
+import 'package:commands_use_case/commands_use_case.dart';
+import 'package:config_use_case/config_use_case.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:logic_blocks/logic_blocks.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
+import 'package:provider_use_case/provider_use_case.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
+import 'package:sandbox_use_case/sandbox_use_case.dart';
 
 @PartOf(StatusBarCubit)
 final class StatusBarLogic extends LogicBlock<StatusBarState> {

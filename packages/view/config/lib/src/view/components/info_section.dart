@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:bestie_config_view/bestie_config_view.dart';
 import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
-import 'package:bestie_provider_use_case/bestie_provider_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:bestie_ui/legacy.dart';
 import 'package:blocterm/blocterm.dart';
@@ -12,6 +11,7 @@ import 'package:nocterm/nocterm.dart';
 import 'package:platform_repository/platform_repository.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
+import 'package:provider_use_case/provider_use_case.dart';
 import 'package:tool_protocol/tool_protocol.dart'
     show ToolDefinition, ToolDefinitions;
 

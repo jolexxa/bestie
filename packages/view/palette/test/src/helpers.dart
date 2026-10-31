@@ -1,6 +1,6 @@
-import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:command_protocol/testing.dart';
+import 'package:commands_use_case/commands_use_case.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:rxdart/rxdart.dart';
 

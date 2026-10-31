@@ -13,6 +13,8 @@ dependencies:
     path: ../domain/agent_repository
   agentic_terminal:
     path: ../infra/agentic_terminal
+  agents_use_case:
+    path: ../use_cases/agents_use_case
   app_terminal_environment_use_case:
     path: ../use_cases/app_terminal_environment_use_case
   app_use_case:
@@ -21,32 +23,14 @@ dependencies:
     path: ../data/arxiv_client
   arxiv_tools:
     path: ../domain/arxiv_tools
-  bestie_agents_use_case:
-    path: ../use_cases/bestie_agents_use_case
-  bestie_built_in_server_use_case:
-    path: ../use_cases/bestie_built_in_server_use_case
   bestie_chat_view:
     path: ../view/chat
-  bestie_commands_use_case:
-    path: ../use_cases/bestie_commands_use_case
   bestie_config:
     path: ../data/bestie_config
-  bestie_config_use_case:
-    path: ../use_cases/bestie_config_use_case
   bestie_config_view:
     path: ../view/config
   bestie_edit:
     path: ../infra/bestie_edit
-  bestie_fireworks_use_case:
-    path: ../use_cases/bestie_fireworks_use_case
-  bestie_local_models_use_case:
-    path: ../use_cases/bestie_local_models_use_case
-  bestie_mascot_use_case:
-    path: ../use_cases/bestie_mascot_use_case
-  bestie_openai_endpoint_use_case:
-    path: ../use_cases/bestie_openai_endpoint_use_case
-  bestie_openrouter_use_case:
-    path: ../use_cases/bestie_openrouter_use_case
   bestie_palette_view:
     path: ../view/palette
   bestie_platform_abstractions:
@@ -59,14 +43,6 @@ dependencies:
     path: ../data/bestie_platform_windows
   bestie_posix:
     path: ../data/bestie_posix
-  bestie_provider_use_case:
-    path: ../use_cases/bestie_provider_use_case
-  bestie_sandbox_use_case:
-    path: ../use_cases/bestie_sandbox_use_case
-  bestie_shell_use_case:
-    path: ../use_cases/bestie_shell_use_case
-  bestie_tools_use_case:
-    path: ../use_cases/bestie_tools_use_case
   bestie_ui:
     path: ../view/bestie_ui
   bloc: ^8.1.4
@@ -76,15 +52,21 @@ dependencies:
     path: ../data/built_in_server_client
   built_in_server_repository:
     path: ../domain/built_in_server_repository
+  built_in_server_use_case:
+    path: ../use_cases/built_in_server_use_case
   calculator_tools:
     path: ../domain/calculator_tools
   clock: ^1.1.1
   command_protocol:
     path: ../infra/command_protocol
+  commands_use_case:
+    path: ../use_cases/commands_use_case
   config_protocol:
     path: ../infra/config_protocol
   config_repository:
     path: ../domain/config_repository
+  config_use_case:
+    path: ../use_cases/config_use_case
   conversation_protocol:
     path: ../infra/conversation_protocol
   curl_impersonate_dart:
@@ -102,6 +84,8 @@ dependencies:
     path: ../data/fireworks_client
   fireworks_repository:
     path: ../domain/fireworks_repository
+  fireworks_use_case:
+    path: ../use_cases/fireworks_use_case
   fs_tools:
     path: ../domain/fs_tools
   good_intentions: ^0.8.0
@@ -113,6 +97,8 @@ dependencies:
   io: ^1.0.4
   local_models_repository:
     path: ../domain/local_models_repository
+  local_models_use_case:
+    path: ../use_cases/local_models_use_case
   local_server_protocol:
     path: ../infra/local_server_protocol
   logger: ^2.4.0
@@ -121,6 +107,8 @@ dependencies:
   logic_blocks: ^1.0.0
   markdown_highlighted:
     path: ../infra/markdown_highlighted
+  mascot_use_case:
+    path: ../use_cases/mascot_use_case
   meta: ^1.18.0
   metasearch_client:
     path: ../data/metasearch_client
@@ -133,10 +121,14 @@ dependencies:
     path: ../data/openai_endpoint_client
   openai_endpoint_repository:
     path: ../domain/openai_endpoint_repository
+  openai_endpoint_use_case:
+    path: ../use_cases/openai_endpoint_use_case
   openrouter_client:
     path: ../data/openrouter_client
   openrouter_repository:
     path: ../domain/openrouter_repository
+  openrouter_use_case:
+    path: ../use_cases/openrouter_use_case
   path: ^1.9.1
   platform: ^3.1.5
   platform_repository:
@@ -155,6 +147,8 @@ dependencies:
     path: ../infra/provider_protocol
   provider_repository:
     path: ../domain/provider_repository
+  provider_use_case:
+    path: ../use_cases/provider_use_case
   quectocolors: ^1.1.0
   rxdart: ^0.28.0
   sandbox:
@@ -167,12 +161,16 @@ dependencies:
     path: ../infra/sandbox_macos
   sandbox_repository:
     path: ../domain/sandbox_repository
+  sandbox_use_case:
+    path: ../use_cases/sandbox_use_case
   sandbox_windows:
     path: ../infra/sandbox_windows
   shell_history_store:
     path: ../data/shell_history_store
   shell_repository:
     path: ../domain/shell_repository
+  shell_use_case:
+    path: ../use_cases/shell_use_case
   terminal_screen:
     path: ../infra/terminal_screen
   tool_output_store:
@@ -181,6 +179,8 @@ dependencies:
     path: ../infra/tool_protocol
   tool_record_repository:
     path: ../domain/tool_record_repository
+  tools_use_case:
+    path: ../use_cases/tools_use_case
   ui_state_repository:
     path: ../domain/ui_state_repository
   ui_state_store:

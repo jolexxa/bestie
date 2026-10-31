@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:agent_repository/agent_repository.dart' show FollowUpQueueState;
-import 'package:bestie_agents_use_case/bestie_agents_use_case.dart';
+import 'package:agents_use_case/agents_use_case.dart';
 import 'package:bestie_chat_view/src/state/chat_cubit.dart';
 import 'package:bestie_chat_view/src/state/chat_data.dart';
 import 'package:bestie_chat_view/src/state/chat_input.dart';
@@ -12,16 +12,16 @@ import 'package:bestie_chat_view/src/state/models/chat_phase.dart';
 import 'package:bestie_chat_view/src/state/models/write_access_choice.dart';
 import 'package:bestie_chat_view/src/state/selection/selection.dart';
 import 'package:bestie_chat_view/src/state/subagent_zone/subagent_zone.dart';
-import 'package:bestie_provider_use_case/bestie_provider_use_case.dart';
-import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
-import 'package:bestie_tools_use_case/bestie_tools_use_case.dart';
 import 'package:clock/clock.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart' hide useCase;
 import 'package:logic_blocks/logic_blocks.dart';
 import 'package:provider_repository/provider_repository.dart';
+import 'package:provider_use_case/provider_use_case.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
+import 'package:sandbox_use_case/sandbox_use_case.dart';
 import 'package:tool_protocol/tool_protocol.dart';
+import 'package:tools_use_case/tools_use_case.dart';
 
 /// How quickly a second Escape has to follow the first to complete a chord.
 const Duration escapeChordWindow = Duration(milliseconds: 500);

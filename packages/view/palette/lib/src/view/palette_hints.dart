@@ -1,5 +1,5 @@
-import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
+import 'package:commands_use_case/commands_use_case.dart';
 
 const paletteCloseHint = KeyHint('Esc', 'Close');
 const paletteBackHint = KeyHint('Esc', 'Back');

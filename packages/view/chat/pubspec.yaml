@@ -13,22 +13,12 @@ dependencies:
     path: ../../domain/agent_repository
   agentic_terminal:
     path: ../../infra/agentic_terminal
+  agents_use_case:
+    path: ../../use_cases/agents_use_case
   app_use_case:
     path: ../../use_cases/app_use_case
   best_text:
     path: ../../infra/best_text
-  bestie_agents_use_case:
-    path: ../../use_cases/bestie_agents_use_case
-  bestie_mascot_use_case:
-    path: ../../use_cases/bestie_mascot_use_case
-  bestie_provider_use_case:
-    path: ../../use_cases/bestie_provider_use_case
-  bestie_sandbox_use_case:
-    path: ../../use_cases/bestie_sandbox_use_case
-  bestie_shell_use_case:
-    path: ../../use_cases/bestie_shell_use_case
-  bestie_tools_use_case:
-    path: ../../use_cases/bestie_tools_use_case
   bestie_ui:
     path: ../bestie_ui
   bloc:
@@ -45,6 +35,8 @@ dependencies:
   logic_blocks:
   markdown_highlighted:
     path: ../../infra/markdown_highlighted
+  mascot_use_case:
+    path: ../../use_cases/mascot_use_case
   meta:
   nocterm:
   pl_detection:
@@ -53,15 +45,23 @@ dependencies:
     path: ../../domain/platform_repository
   provider_repository:
     path: ../../domain/provider_repository
+  provider_use_case:
+    path: ../../use_cases/provider_use_case
   rxdart:
   sandbox_repository:
     path: ../../domain/sandbox_repository
+  sandbox_use_case:
+    path: ../../use_cases/sandbox_use_case
   shell_repository:
     path: ../../domain/shell_repository
+  shell_use_case:
+    path: ../../use_cases/shell_use_case
   terminal_screen:
     path: ../../infra/terminal_screen
   tool_protocol:
     path: ../../infra/tool_protocol
+  tools_use_case:
+    path: ../../use_cases/tools_use_case
   val_highlight: ^0.1.1
 
 dev_dependencies:

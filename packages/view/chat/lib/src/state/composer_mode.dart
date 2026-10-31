@@ -1,6 +1,6 @@
-import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
 import 'package:intentions/intentions.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
+import 'package:sandbox_use_case/sandbox_use_case.dart';
 
 /// What the composer slot shows.
 @model

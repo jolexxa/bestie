@@ -1,12 +1,9 @@
 import 'package:agent_repository/agent_repository.dart';
-import 'package:bestie_agents_use_case/bestie_agents_use_case.dart';
+import 'package:agents_use_case/agents_use_case.dart';
 import 'package:bestie_chat_view/src/state/chat_cubit.dart';
 import 'package:bestie_chat_view/src/state/chat_input.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/view/components/subagent_zone_bar.dart';
-import 'package:bestie_provider_use_case/bestie_provider_use_case.dart';
-import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
-import 'package:bestie_tools_use_case/bestie_tools_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:bestie_ui/testing.dart';
 import 'package:blocterm/blocterm.dart';
@@ -14,10 +11,13 @@ import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:provider_repository/provider_repository.dart';
+import 'package:provider_use_case/provider_use_case.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
+import 'package:sandbox_use_case/sandbox_use_case.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
+import 'package:tools_use_case/tools_use_case.dart';
 
 class _MockAgentsUseCase extends Mock implements AgentsUseCase {}
 

@@ -4,10 +4,10 @@ import 'package:bestie_chat_view/src/view/details/state/tool_record_data.dart';
 import 'package:bestie_chat_view/src/view/details/state/tool_record_input.dart';
 import 'package:bestie_chat_view/src/view/details/state/tool_record_output.dart';
 import 'package:bestie_chat_view/src/view/details/state/tool_record_state.dart';
-import 'package:bestie_tools_use_case/bestie_tools_use_case.dart';
 import 'package:intentions/intentions.dart';
 import 'package:logic_bloc_adapter/logic_bloc_adapter.dart';
 import 'package:logic_blocks/logic_blocks.dart';
+import 'package:tools_use_case/tools_use_case.dart';
 
 // ── Logic block ───────────────────────────────────────
 

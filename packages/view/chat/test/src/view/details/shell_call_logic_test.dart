@@ -5,9 +5,9 @@ import 'dart:typed_data';
 import 'package:bestie_chat_view/src/view/details/state/shell_call_cubit.dart';
 import 'package:bestie_chat_view/src/view/details/state/shell_call_output.dart';
 import 'package:bestie_chat_view/src/view/details/state/shell_call_state.dart';
-import 'package:bestie_shell_use_case/bestie_shell_use_case.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shell_repository/shell_repository.dart';
+import 'package:shell_use_case/shell_use_case.dart';
 import 'package:terminal_screen/terminal_screen.dart';
 import 'package:test/test.dart';
 

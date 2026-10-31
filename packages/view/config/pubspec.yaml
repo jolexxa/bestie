@@ -9,60 +9,60 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
+  agents_use_case:
+    path: ../../use_cases/agents_use_case
   app_use_case:
     path: ../../use_cases/app_use_case
   best_text:
     path: ../../infra/best_text
-  bestie_agents_use_case:
-    path: ../../use_cases/bestie_agents_use_case
-  bestie_built_in_server_use_case:
-    path: ../../use_cases/bestie_built_in_server_use_case
-  bestie_config_use_case:
-    path: ../../use_cases/bestie_config_use_case
-  bestie_fireworks_use_case:
-    path: ../../use_cases/bestie_fireworks_use_case
-  bestie_local_models_use_case:
-    path: ../../use_cases/bestie_local_models_use_case
-  bestie_mascot_use_case:
-    path: ../../use_cases/bestie_mascot_use_case
-  bestie_openai_endpoint_use_case:
-    path: ../../use_cases/bestie_openai_endpoint_use_case
-  bestie_openrouter_use_case:
-    path: ../../use_cases/bestie_openrouter_use_case
   bestie_platform_abstractions:
     path: ../../data/bestie_platform_abstractions
-  bestie_provider_use_case:
-    path: ../../use_cases/bestie_provider_use_case
-  bestie_sandbox_use_case:
-    path: ../../use_cases/bestie_sandbox_use_case
-  bestie_shell_use_case:
-    path: ../../use_cases/bestie_shell_use_case
-  bestie_tools_use_case:
-    path: ../../use_cases/bestie_tools_use_case
   bestie_ui:
     path: ../bestie_ui
   blocterm:
     path: ../../infra/blocterm
+  built_in_server_use_case:
+    path: ../../use_cases/built_in_server_use_case
   config_protocol:
     path: ../../infra/config_protocol
   config_repository:
     path: ../../domain/config_repository
+  config_use_case:
+    path: ../../use_cases/config_use_case
+  fireworks_use_case:
+    path: ../../use_cases/fireworks_use_case
   intentions: ^0.1.0
+  local_models_use_case:
+    path: ../../use_cases/local_models_use_case
   logic_bloc_adapter:
     path: ../../infra/logic_bloc_adapter
   logic_blocks: ^1.0.0
   markdown_highlighted:
     path: ../../infra/markdown_highlighted
+  mascot_use_case:
+    path: ../../use_cases/mascot_use_case
   meta: ^1.18.0
   nocterm: ^0.6.0
+  openai_endpoint_use_case:
+    path: ../../use_cases/openai_endpoint_use_case
+  openrouter_use_case:
+    path: ../../use_cases/openrouter_use_case
   platform_repository:
     path: ../../domain/platform_repository
   provider_protocol:
     path: ../../infra/provider_protocol
   provider_repository:
     path: ../../domain/provider_repository
+  provider_use_case:
+    path: ../../use_cases/provider_use_case
+  sandbox_use_case:
+    path: ../../use_cases/sandbox_use_case
+  shell_use_case:
+    path: ../../use_cases/shell_use_case
   tool_protocol:
     path: ../../infra/tool_protocol
+  tools_use_case:
+    path: ../../use_cases/tools_use_case
 
 dev_dependencies:
   agent_runtime_protocol:

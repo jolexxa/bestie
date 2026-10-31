@@ -3,11 +3,11 @@ import 'dart:async';
 import 'package:bestie_chat_view/src/view/details/state/shell_call_cubit.dart';
 import 'package:bestie_chat_view/src/view/details/state/shell_call_state.dart';
 import 'package:bestie_chat_view/src/workspace/shell_pane.dart';
-import 'package:bestie_shell_use_case/bestie_shell_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
+import 'package:shell_use_case/shell_use_case.dart';
 
 /// The shell a tool call ran in, drawn on the same read-only terminal the user
 /// watches agent shells through and filling the space it is given.

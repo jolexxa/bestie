@@ -7,9 +7,9 @@ import 'package:bestie_chat_view/src/workspace/state/shell_workspace_data.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_input.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_output.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_state.dart';
-import 'package:bestie_shell_use_case/bestie_shell_use_case.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shell_repository/shell_repository.dart';
+import 'package:shell_use_case/shell_use_case.dart';
 import 'package:test/test.dart';
 
 class _MockShellUseCase extends Mock implements ShellUseCase {}

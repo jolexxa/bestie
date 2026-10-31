@@ -1,11 +1,11 @@
 import 'dart:math' as math;
 
 import 'package:bestie_chat_view/src/state/models/write_access_choice.dart';
-import 'package:bestie_sandbox_use_case/bestie_sandbox_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
+import 'package:sandbox_use_case/sandbox_use_case.dart';
 
 /// Stands in for the text field while an agent's ask for write access
 /// awaits the user.

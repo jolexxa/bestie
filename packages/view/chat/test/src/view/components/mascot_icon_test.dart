@@ -1,9 +1,9 @@
 import 'dart:math';
 
 import 'package:bestie_chat_view/src/view/components/mascot_icon.dart';
-import 'package:bestie_mascot_use_case/bestie_mascot_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:bestie_ui/testing.dart';
+import 'package:mascot_use_case/mascot_use_case.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:test/test.dart';
 

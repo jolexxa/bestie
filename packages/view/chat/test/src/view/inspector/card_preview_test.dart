@@ -3,16 +3,16 @@ import 'dart:convert';
 import 'package:bestie_chat_view/src/view/details/detail_accent_theme.dart';
 import 'package:bestie_chat_view/src/view/details/item_details.dart';
 import 'package:bestie_chat_view/src/view/inspector/card_preview.dart';
-import 'package:bestie_shell_use_case/bestie_shell_use_case.dart';
-import 'package:bestie_tools_use_case/bestie_tools_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:bestie_ui/testing.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:nocterm/nocterm.dart' hide isEmpty;
 import 'package:shell_repository/shell_repository.dart';
+import 'package:shell_use_case/shell_use_case.dart';
 import 'package:terminal_screen/terminal_screen.dart';
 import 'package:test/test.dart';
+import 'package:tools_use_case/tools_use_case.dart';
 import 'package:vt_parser/vt_parser.dart';
 
 class _MockShellUseCase extends Mock implements ShellUseCase {}

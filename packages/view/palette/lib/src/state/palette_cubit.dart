@@ -1,7 +1,7 @@
-import 'package:bestie_commands_use_case/bestie_commands_use_case.dart';
 import 'package:bestie_palette_view/src/state/palette_input.dart';
 import 'package:bestie_palette_view/src/state/palette_logic.dart';
 import 'package:bestie_palette_view/src/state/palette_output.dart';
+import 'package:commands_use_case/commands_use_case.dart';
 import 'package:intentions/intentions.dart';
 import 'package:logic_bloc_adapter/logic_bloc_adapter.dart';
 
