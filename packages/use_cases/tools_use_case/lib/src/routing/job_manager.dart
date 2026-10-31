@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:intentions/intentions.dart';
 import 'package:tool_protocol/tool_protocol.dart';
+import 'package:tools_use_case/src/routing/job_stop_result.dart';
 import 'package:tools_use_case/src/tools_use_case.dart';
 
 /// One unsettled job, the call that created it, and the tool it was made of.
@@ -68,9 +69,24 @@ final class JobManager {
   /// Stops the jobs of the abandoned calls still held.
   void stop(ToolCallsAbandoned abandoned) {
     for (final callId in abandoned.callIds) {
-      _entries[_keyOf(abandoned.conversationId, abandoned.agentId, callId)]?.job
-          .stop();
+      stopCall(
+        conversationId: abandoned.conversationId,
+        agentId: abandoned.agentId,
+        callId: callId,
+      );
     }
+  }
+
+  /// Stops the job of one call, if it is still held.
+  JobStopResult stopCall({
+    required String conversationId,
+    required String agentId,
+    required String callId,
+  }) {
+    final entry = _entries[_keyOf(conversationId, agentId, callId)];
+    if (entry == null) return const NoJobsRunning();
+    entry.job.stop();
+    return const JobsStopping();
   }
 
   Future<void> dispose() => _changes.close();

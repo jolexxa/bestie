@@ -223,6 +223,35 @@ void main() {
     expect(useCase.stopJobsOf('agent-3'), isA<NoJobsRunning>());
   });
 
+  test('stopJob stops that one job, matched by agent as well as call '
+      'id', () async {
+    final mine = _BackgroundJob();
+    final sameCallId = _BackgroundJob();
+    final jobs = [mine, sameCallId];
+    final useCase = useCaseWith([
+      _Responder(_search, (_) async => jobs.removeAt(0)),
+    ]);
+    final first = _request(_search);
+    final second = _request(_search, agentId: 'agent-2');
+    requests
+      ..add(first)
+      ..add(second);
+    await first.response;
+    await second.response;
+    await _pump();
+    final running = useCase.backgroundJobs.value['agent-1']!.single;
+
+    expect(useCase.stopJob(running), isA<JobsStopping>());
+    expect(mine.stops, 1);
+    expect(sameCallId.stops, 0);
+
+    mine.complete(const JobSucceeded('stopped'));
+    await _pump();
+    await _pump();
+
+    expect(useCase.stopJob(running), isA<NoJobsRunning>());
+  });
+
   test('contributes a stop-jobs command gated on active jobs', () async {
     final job = _BackgroundJob();
     final useCase = useCaseWith([_Responder(_search, (_) async => job)]);

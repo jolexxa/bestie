@@ -114,6 +114,13 @@ final class ToolRouter {
   /// Stops every job the router holds — pending-call and in background alike.
   void stopAllJobs() => _jobs.stopAll();
 
+  /// Stops the one background [job].
+  JobStopResult stopJob(JobRunningInBackground job) => _jobs.stopCall(
+    conversationId: job.conversationId,
+    agentId: job.agentId,
+    callId: job.callId,
+  );
+
   /// Stops the background jobs of [agentId].
   JobStopResult stopJobsOf(String agentId) {
     final held = _reporter.held.value[agentId] ?? const [];

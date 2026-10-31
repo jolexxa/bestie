@@ -88,6 +88,9 @@ class ToolsUseCase implements CommandContribution {
   /// Stops every job, wherever it runs — pending-call and background alike.
   void stopJobs() => _router.stopAllJobs();
 
+  /// Stops the one background [job], leaving the rest running.
+  JobStopResult stopJob(JobRunningInBackground job) => _router.stopJob(job);
+
   /// Stops the background jobs of [agent], leaving every other agent's.
   JobStopResult stopJobsOf(AgentSessionId agent) => _router.stopJobsOf(agent);
 
