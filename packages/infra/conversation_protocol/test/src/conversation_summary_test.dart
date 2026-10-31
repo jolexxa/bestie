@@ -73,38 +73,53 @@ void main() {
       );
     });
 
-    test('skips the rows that are only ever shown, jobs included', () {
-      final summary = ConversationSummary.fromSessionData(
-        AgentSessionData(
-          conversationId: 'c-1',
-          agentId: primaryAgentSessionId,
-          workingDirectory: '/work',
-          createdAt: DateTime.utc(2025),
-          updatedAt: DateTime.utc(2025),
-          entries: [
-            JobReportEntry(
-              id: 'r',
-              timestamp: DateTime.utc(2025),
-              responseId: 1,
-              reports: const [],
-            ),
-            JobRunningInBackgroundEntry(
-              id: 'b',
-              timestamp: DateTime.utc(2025),
-              job: const JobRunningInBackground(
-                conversationId: 'conversation',
-                agentId: 'agent',
-                callId: 'call',
-                toolName: 'shell',
+    test(
+      'skips the rows that are only ever shown, jobs and messages included',
+      () {
+        final summary = ConversationSummary.fromSessionData(
+          AgentSessionData(
+            conversationId: 'c-1',
+            agentId: primaryAgentSessionId,
+            workingDirectory: '/work',
+            createdAt: DateTime.utc(2025),
+            updatedAt: DateTime.utc(2025),
+            entries: [
+              JobReportEntry(
+                id: 'r',
+                timestamp: DateTime.utc(2025),
+                responseId: 1,
+                reports: const [],
               ),
-            ),
-            msgUser('Only this counts'),
-          ],
-        ),
-      );
+              AgentMessageEntry(
+                id: 'm',
+                timestamp: DateTime.utc(2025),
+                responseId: 1,
+                messages: const [
+                  AgentMessage(
+                    from: 'a',
+                    title: 'A',
+                    body: TextBody('ignored'),
+                  ),
+                ],
+              ),
+              JobRunningInBackgroundEntry(
+                id: 'b',
+                timestamp: DateTime.utc(2025),
+                job: const JobRunningInBackground(
+                  conversationId: 'conversation',
+                  agentId: 'agent',
+                  callId: 'call',
+                  toolName: 'shell',
+                ),
+              ),
+              msgUser('Only this counts'),
+            ],
+          ),
+        );
 
-      expect(summary.firstUserMessage, 'Only this counts');
-      expect(summary.searchText, 'only this counts');
-    });
+        expect(summary.firstUserMessage, 'Only this counts');
+        expect(summary.searchText, 'only this counts');
+      },
+    );
   });
 }

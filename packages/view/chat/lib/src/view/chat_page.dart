@@ -873,6 +873,7 @@ class _ChatPageState extends State<ChatPage> {
     ),
     BackgroundJobTimelineItem(:final id) ||
     JobReportTimelineItem(:final id) ||
+    AgentMessageTimelineItem(:final id) ||
     ToolActivityTimelineItem(:final id) => ActivityStubItemView(
       item,
       selected: selected,

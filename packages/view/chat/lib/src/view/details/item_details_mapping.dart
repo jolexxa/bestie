@@ -39,6 +39,9 @@ extension TimelineItemDetails on TimelineItem {
     JobReportTimelineItem(:final report) => [
       _verbatim(composeJobReportText([report])),
     ],
+    AgentMessageTimelineItem(:final message) => [
+      _verbatim(composeAgentMessageText([message])),
+    ],
     CompactionMarkerTimelineItem(:final modelText, :final running) => [
       _verbatim(modelText, streaming: running),
     ],
@@ -59,6 +62,7 @@ extension TimelineItemDetails on TimelineItem {
       final ToolActivityTimelineItem item => _tool(item, badge),
       final BackgroundJobTimelineItem item => _backgroundJob(item, badge),
       final JobReportTimelineItem item => _jobReport(item, badge),
+      final AgentMessageTimelineItem item => _agentMessage(item, badge),
       final CompactionMarkerTimelineItem item => _compaction(item),
       final ModelCardTimelineItem item => _modelCard(item),
       final NoticeTimelineItem item => _notice(item),
@@ -285,6 +289,22 @@ ItemDetails _jobReport(JobReportTimelineItem item, ActivityBadge? badge) {
     measurements: [?_exit(report.contribution), _at(item.timestamp)],
     content: [_report(report.body, succeeded: report.succeeded)],
     properties: [?_arguments(report.labelArguments)],
+  );
+}
+
+ItemDetails _agentMessage(
+  AgentMessageTimelineItem item,
+  ActivityBadge? badge,
+) {
+  final message = item.message;
+  return ItemDetails(
+    title: _title(message.labelSpans),
+    accent: badge?.accent ?? DetailAccent.normal,
+    measurements: [_at(item.timestamp)],
+    properties: [
+      FactsSection([DetailFact('from', message.from)]),
+    ],
+    content: [TextSection(message.body.text, label: 'Message')],
   );
 }
 

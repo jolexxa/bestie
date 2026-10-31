@@ -87,6 +87,15 @@ void main() {
           outstanding: 0,
         ),
       ),
+      'agent message': AgentMessageTimelineItem(
+        id: 'am1',
+        timestamp: _t0,
+        message: const AgentMessage(
+          from: 'call-1',
+          title: 'Research',
+          body: TextBody('hi'),
+        ),
+      ),
       'compaction': CompactionMarkerTimelineItem(
         id: 'c1',
         timestamp: _t0,
@@ -708,6 +717,31 @@ void main() {
       expect(texts.single.text, 'welcome');
     });
 
+    test('an agent message shows its words and who sent them', () {
+      const message = AgentMessage(
+        from: 'call-1',
+        title: 'Research',
+        body: TextBody('found it'),
+      );
+      final item = AgentMessageTimelineItem(
+        id: 'am1',
+        timestamp: _t0,
+        message: message,
+      );
+      final details = item.details;
+
+      expect(details.title, 'Message from Research');
+      expect(_sections<TextSection>(details).single.text, 'found it');
+      expect(
+        _sections<FactsSection>(details).single.facts.single.value,
+        'call-1',
+      );
+      expect(
+        _sections<TextSection>(details.seenIn(DetailsView.debug)).single.text,
+        composeAgentMessageText([message]),
+      );
+    });
+
     // It used to be one line of `displayName (modelId)`.
     test('a model card lays out as a facts table', () {
       final facts = _sections<FactsSection>(
@@ -949,6 +983,36 @@ void main() {
       final details = item.details;
       expect(details.pill, _toolPill(badge!.glyph, 'calculator'));
       expect(details.accent, badge.accent);
+    });
+
+    test('a settled agent wears how its run ended', () {
+      AgentMessageTimelineItem settled(RunOutcome outcome) =>
+          AgentMessageTimelineItem(
+            id: 'am1',
+            timestamp: _t0,
+            message: AgentMessage(
+              from: 'call-1',
+              title: 'Research',
+              body: SettledBody(outcome),
+            ),
+          );
+      ActivityBadge? badgeOf(RunOutcome outcome) =>
+          ActivityBadge.fromTimelineItem(settled(outcome));
+
+      expect(
+        badgeOf(const RunFinished(tokens: 1))?.accent,
+        DetailAccent.success,
+      );
+      expect(
+        badgeOf(const RunFailed(summary: 'x'))?.accent,
+        DetailAccent.error,
+      );
+      expect(badgeOf(const RunStopped())?.glyph, '⚠');
+      expect(badgeOf(const RunStopped())?.accent, DetailAccent.muted);
+      expect(
+        settled(const RunFailed(summary: 'x')).details.accent,
+        DetailAccent.error,
+      );
     });
 
     test('a plain message carries no status badge', () {

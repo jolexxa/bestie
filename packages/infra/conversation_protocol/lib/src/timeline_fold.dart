@@ -120,12 +120,24 @@ ConversationTimeline foldTimeline(
         }
       case JobReportEntry():
         flush();
-        for (final (i, report) in entry.reports.indexed) {
+        for (var index = 0; index < entry.reports.length; index++) {
           items.add(
             JobReportTimelineItem(
-              id: '${entry.id}#report-$i',
+              id: '${entry.id}#report-$index',
               timestamp: entry.timestamp,
-              report: report,
+              report: entry.reports[index],
+              responseId: entry.responseId,
+            ),
+          );
+        }
+      case AgentMessageEntry():
+        flush();
+        for (var index = 0; index < entry.messages.length; index++) {
+          items.add(
+            AgentMessageTimelineItem(
+              id: '${entry.id}#message-$index',
+              timestamp: entry.timestamp,
+              message: entry.messages[index],
               responseId: entry.responseId,
             ),
           );

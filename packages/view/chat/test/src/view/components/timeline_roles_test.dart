@@ -53,6 +53,12 @@ final _notice = NoticeTimelineItem(id: 'n', timestamp: _when, text: 'hi');
 
 final _draft = ToolCallDraftTimelineItem(id: 'd', timestamp: _when);
 
+final _agentMessage = AgentMessageTimelineItem(
+  id: 'am',
+  timestamp: _when,
+  message: const AgentMessage(from: 'a', title: 'A', body: TextBody('hi')),
+);
+
 ConversationTimeline _timeline(List<TimelineItem> items) =>
     ConversationTimeline.of(items);
 
@@ -127,6 +133,7 @@ void main() {
       expect(_tool().oneLine, isTrue);
       expect(_draft.oneLine, isTrue);
       expect(_compaction.oneLine, isTrue);
+      expect(_agentMessage.oneLine, isTrue);
       expect(bestie.oneLine, isFalse);
       expect(_thoughtful().oneLine, isFalse);
       expect(_notice.oneLine, isFalse);

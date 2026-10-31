@@ -1,4 +1,5 @@
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
+import 'package:conversation_protocol/src/agent_message.dart';
 import 'package:conversation_protocol/src/job_report.dart';
 import 'package:dart_mappable/dart_mappable.dart';
 import 'package:intentions/intentions.dart';
@@ -120,6 +121,37 @@ final class JobReportEntry extends ConversationEntry
         TranscriptParagraphBlock(
           id: TranscriptBlockId(uuid),
           text: composeJobReportText(reports),
+        ),
+      ],
+    );
+  }
+}
+
+/// A coalesced batch of messages from other agents delivered to one agent.
+@model
+@MappableClass(discriminatorValue: 'agent_message')
+final class AgentMessageEntry extends ConversationEntry
+    with AgentMessageEntryMappable {
+  const AgentMessageEntry({
+    required super.id,
+    required super.timestamp,
+    required this.responseId,
+    required this.messages,
+  });
+
+  final int responseId;
+  final List<AgentMessage> messages;
+
+  /// Transcript entry for this agent message entry.
+  TranscriptEntry get transcriptEntry {
+    final uuid = UuidValue.fromString(id);
+    return TranscriptEntry(
+      id: TranscriptEntryId(uuid),
+      role: Role.user,
+      blocks: [
+        TranscriptParagraphBlock(
+          id: TranscriptBlockId(uuid),
+          text: composeAgentMessageText(messages),
         ),
       ],
     );

@@ -88,6 +88,12 @@ final _reportRow = JobReportTimelineItem(
   report: _report,
 );
 
+final _messageRow = AgentMessageTimelineItem(
+  id: 'am',
+  timestamp: _when,
+  message: const AgentMessage(from: 'a', title: 'A', body: TextBody('hi')),
+);
+
 void main() {
   group('timelineRole', () {
     test('reads messages by role and the rest by kind', () {
@@ -100,6 +106,7 @@ void main() {
       expect(_job().timelineRole, TimelineRole.agent);
       expect(_draft.timelineRole, TimelineRole.agent);
       expect(_reportRow.timelineRole, TimelineRole.agent);
+      expect(_messageRow.timelineRole, TimelineRole.agent);
       expect(_notice.timelineRole, TimelineRole.system);
     });
 
@@ -129,10 +136,11 @@ void main() {
       expect(_draft.live, isTrue);
     });
 
-    test('cards, notices and reports never span', () {
+    test('cards, notices, reports and messages never span', () {
       expect(_card.live, isFalse);
       expect(_notice.live, isFalse);
       expect(_reportRow.live, isFalse);
+      expect(_messageRow.live, isFalse);
     });
   });
 }

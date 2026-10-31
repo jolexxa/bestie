@@ -25,6 +25,7 @@ extension TimelineItemShape on TimelineItem {
     ActivityStubTimelineItem() ||
     ToolCallDraftTimelineItem() ||
     JobReportTimelineItem() ||
+    AgentMessageTimelineItem() ||
     ModelCardTimelineItem() ||
     CompactionMarkerTimelineItem() => true,
   };

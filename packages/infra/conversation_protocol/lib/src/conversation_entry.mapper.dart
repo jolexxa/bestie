@@ -20,6 +20,7 @@ class ConversationEntryMapper extends ClassMapperBase<ConversationEntry> {
       ModelChangeEntryMapper.ensureInitialized();
       CompactionEntryMapper.ensureInitialized();
       JobReportEntryMapper.ensureInitialized();
+      AgentMessageEntryMapper.ensureInitialized();
       JobRunningInBackgroundEntryMapper.ensureInitialized();
     }
     return _instance!;
@@ -940,6 +941,201 @@ class _JobReportEntryCopyWithImpl<$R, $Out>
   JobReportEntryCopyWith<$R2, JobReportEntry, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
   ) => _JobReportEntryCopyWithImpl<$R2, $Out2>($value, $cast, t);
+}
+
+class AgentMessageEntryMapper extends SubClassMapperBase<AgentMessageEntry> {
+  AgentMessageEntryMapper._();
+
+  static AgentMessageEntryMapper? _instance;
+  static AgentMessageEntryMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = AgentMessageEntryMapper._());
+      ConversationEntryMapper.ensureInitialized().addSubMapper(_instance!);
+      AgentMessageMapper.ensureInitialized();
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'AgentMessageEntry';
+
+  static String _$id(AgentMessageEntry v) => v.id;
+  static const Field<AgentMessageEntry, String> _f$id = Field('id', _$id);
+  static DateTime _$timestamp(AgentMessageEntry v) => v.timestamp;
+  static const Field<AgentMessageEntry, DateTime> _f$timestamp = Field(
+    'timestamp',
+    _$timestamp,
+  );
+  static int _$responseId(AgentMessageEntry v) => v.responseId;
+  static const Field<AgentMessageEntry, int> _f$responseId = Field(
+    'responseId',
+    _$responseId,
+  );
+  static List<AgentMessage> _$messages(AgentMessageEntry v) => v.messages;
+  static const Field<AgentMessageEntry, List<AgentMessage>> _f$messages = Field(
+    'messages',
+    _$messages,
+  );
+
+  @override
+  final MappableFields<AgentMessageEntry> fields = const {
+    #id: _f$id,
+    #timestamp: _f$timestamp,
+    #responseId: _f$responseId,
+    #messages: _f$messages,
+  };
+
+  @override
+  final String discriminatorKey = 'kind';
+  @override
+  final dynamic discriminatorValue = 'agent_message';
+  @override
+  late final ClassMapperBase superMapper =
+      ConversationEntryMapper.ensureInitialized();
+
+  static AgentMessageEntry _instantiate(DecodingData data) {
+    return AgentMessageEntry(
+      id: data.dec(_f$id),
+      timestamp: data.dec(_f$timestamp),
+      responseId: data.dec(_f$responseId),
+      messages: data.dec(_f$messages),
+    );
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+
+  static AgentMessageEntry fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<AgentMessageEntry>(map);
+  }
+
+  static AgentMessageEntry fromJson(String json) {
+    return ensureInitialized().decodeJson<AgentMessageEntry>(json);
+  }
+}
+
+mixin AgentMessageEntryMappable {
+  String toJson() {
+    return AgentMessageEntryMapper.ensureInitialized()
+        .encodeJson<AgentMessageEntry>(this as AgentMessageEntry);
+  }
+
+  Map<String, dynamic> toMap() {
+    return AgentMessageEntryMapper.ensureInitialized()
+        .encodeMap<AgentMessageEntry>(this as AgentMessageEntry);
+  }
+
+  AgentMessageEntryCopyWith<
+    AgentMessageEntry,
+    AgentMessageEntry,
+    AgentMessageEntry
+  >
+  get copyWith =>
+      _AgentMessageEntryCopyWithImpl<AgentMessageEntry, AgentMessageEntry>(
+        this as AgentMessageEntry,
+        $identity,
+        $identity,
+      );
+  @override
+  String toString() {
+    return AgentMessageEntryMapper.ensureInitialized().stringifyValue(
+      this as AgentMessageEntry,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return AgentMessageEntryMapper.ensureInitialized().equalsValue(
+      this as AgentMessageEntry,
+      other,
+    );
+  }
+
+  @override
+  int get hashCode {
+    return AgentMessageEntryMapper.ensureInitialized().hashValue(
+      this as AgentMessageEntry,
+    );
+  }
+}
+
+extension AgentMessageEntryValueCopy<$R, $Out>
+    on ObjectCopyWith<$R, AgentMessageEntry, $Out> {
+  AgentMessageEntryCopyWith<$R, AgentMessageEntry, $Out>
+  get $asAgentMessageEntry => $base.as(
+    (v, t, t2) => _AgentMessageEntryCopyWithImpl<$R, $Out>(v, t, t2),
+  );
+}
+
+abstract class AgentMessageEntryCopyWith<
+  $R,
+  $In extends AgentMessageEntry,
+  $Out
+>
+    implements ConversationEntryCopyWith<$R, $In, $Out> {
+  ListCopyWith<
+    $R,
+    AgentMessage,
+    AgentMessageCopyWith<$R, AgentMessage, AgentMessage>
+  >
+  get messages;
+  @override
+  $R call({
+    String? id,
+    DateTime? timestamp,
+    int? responseId,
+    List<AgentMessage>? messages,
+  });
+  AgentMessageEntryCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  );
+}
+
+class _AgentMessageEntryCopyWithImpl<$R, $Out>
+    extends ClassCopyWithBase<$R, AgentMessageEntry, $Out>
+    implements AgentMessageEntryCopyWith<$R, AgentMessageEntry, $Out> {
+  _AgentMessageEntryCopyWithImpl(super.value, super.then, super.then2);
+
+  @override
+  late final ClassMapperBase<AgentMessageEntry> $mapper =
+      AgentMessageEntryMapper.ensureInitialized();
+  @override
+  ListCopyWith<
+    $R,
+    AgentMessage,
+    AgentMessageCopyWith<$R, AgentMessage, AgentMessage>
+  >
+  get messages => ListCopyWith(
+    $value.messages,
+    (v, t) => v.copyWith.$chain(t),
+    (v) => call(messages: v),
+  );
+  @override
+  $R call({
+    String? id,
+    DateTime? timestamp,
+    int? responseId,
+    List<AgentMessage>? messages,
+  }) => $apply(
+    FieldCopyWithData({
+      if (id != null) #id: id,
+      if (timestamp != null) #timestamp: timestamp,
+      if (responseId != null) #responseId: responseId,
+      if (messages != null) #messages: messages,
+    }),
+  );
+  @override
+  AgentMessageEntry $make(CopyWithData data) => AgentMessageEntry(
+    id: data.get(#id, or: $value.id),
+    timestamp: data.get(#timestamp, or: $value.timestamp),
+    responseId: data.get(#responseId, or: $value.responseId),
+    messages: data.get(#messages, or: $value.messages),
+  );
+
+  @override
+  AgentMessageEntryCopyWith<$R2, AgentMessageEntry, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  ) => _AgentMessageEntryCopyWithImpl<$R2, $Out2>($value, $cast, t);
 }
 
 class JobRunningInBackgroundEntryMapper

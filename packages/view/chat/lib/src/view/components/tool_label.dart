@@ -94,8 +94,21 @@ extension StubLabel on TimelineItem {
     final ToolActivityTimelineItem item => item.labelSpans,
     final BackgroundJobTimelineItem item => item.job.labelSpans,
     final JobReportTimelineItem item => item.report.labelSpans,
+    final AgentMessageTimelineItem item => item.message.labelSpans,
     _ => null,
   };
+}
+
+extension AgentMessageLabel on AgentMessage {
+  List<LabelSpan> get labelSpans => [
+    LabelSpan(switch (body) {
+      TextBody() => 'Message from ',
+      SettledBody(outcome: RunFinished()) => 'Agent finished: ',
+      SettledBody(outcome: RunFailed()) => 'Agent failed: ',
+      SettledBody(outcome: RunStopped()) => 'Agent stopped: ',
+    }, SpanRole.literal),
+    LabelSpan(title, SpanRole.value),
+  ];
 }
 
 extension ToolActivityLabel on ToolActivityTimelineItem {

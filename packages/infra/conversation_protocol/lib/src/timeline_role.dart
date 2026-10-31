@@ -17,7 +17,8 @@ extension TimelineItemRole on TimelineItem {
     },
     ActivityStubTimelineItem() ||
     ToolCallDraftTimelineItem() ||
-    JobReportTimelineItem() => TimelineRole.agent,
+    JobReportTimelineItem() ||
+    AgentMessageTimelineItem() => TimelineRole.agent,
     NoticeTimelineItem() => TimelineRole.system,
     ModelCardTimelineItem() || CompactionMarkerTimelineItem() => null,
   };
@@ -30,6 +31,6 @@ extension TimelineItemRole on TimelineItem {
     CompactionMarkerTimelineItem(:final running) => running,
     ToolCallDraftTimelineItem() => true,
     NoticeTimelineItem() || ModelCardTimelineItem() => false,
-    JobReportTimelineItem() => false,
+    JobReportTimelineItem() || AgentMessageTimelineItem() => false,
   };
 }

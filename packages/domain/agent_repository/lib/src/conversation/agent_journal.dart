@@ -101,7 +101,8 @@ final class AgentJournal implements AgentTranscript {
           MessageEntry(:final entry) => entry,
           CompactionEntry(:final id, :final summary) =>
             _checkpoints.putIfAbsent(id, () => _summaryCheckpoint(summary)),
-          JobReportEntry(:final transcriptEntry) => transcriptEntry,
+          JobReportEntry(:final transcriptEntry) ||
+          AgentMessageEntry(:final transcriptEntry) => transcriptEntry,
           ModelChangeEntry() ||
           NoticeEntry() ||
           JobRunningInBackgroundEntry() => null, // UI-only.

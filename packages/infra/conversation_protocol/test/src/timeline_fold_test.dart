@@ -222,6 +222,35 @@ void main() {
     expect(items.single, isA<JobReportTimelineItem>());
   });
 
+  test('renders each delivered agent message as its own timeline item', () {
+    const first = AgentMessage(from: 'a', title: 'A', body: TextBody('one'));
+    const second = AgentMessage(
+      from: 'b',
+      title: 'B',
+      body: SettledBody(RunStopped()),
+    );
+    final items = _fold([
+      _entry('answer', [
+        TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: 'hi'),
+      ]),
+      AgentMessageEntry(
+        id: 'messages',
+        timestamp: _time,
+        responseId: 2,
+        messages: const [first, second],
+      ),
+    ]);
+
+    final messages = items.whereType<AgentMessageTimelineItem>().toList();
+    expect(items.length, 3);
+    expect(messages.map((item) => item.message), [first, second]);
+    expect(messages.map((item) => item.id), [
+      'messages#message-0',
+      'messages#message-1',
+    ]);
+    expect(messages.map((item) => item.responseId), [2, 2]);
+  });
+
   group('backgrounded jobs', () {
     JobRunningInBackgroundEntry backgrounded(String callId) =>
         JobRunningInBackgroundEntry(

@@ -157,6 +157,21 @@ void main() {
       expect(settled.stubLabel, report.labelSpans);
     });
 
+    test('reads an agent message', () {
+      const message = AgentMessage(
+        from: 'call-1',
+        title: 'Research',
+        body: TextBody('hi'),
+      );
+      final row = AgentMessageTimelineItem(
+        id: 'am1',
+        timestamp: when,
+        message: message,
+      );
+
+      expect(row.stubLabel, message.labelSpans);
+    });
+
     test('is null for a row without one', () {
       final message = MessageTimelineItem(
         id: 'm1',
@@ -196,6 +211,33 @@ void main() {
       );
 
       expect(report.labelSpans, const [LabelSpan('shell', SpanRole.literal)]);
+    });
+  });
+
+  group('AgentMessageLabel', () {
+    List<LabelSpan> labelOf(MessageBody body) =>
+        AgentMessage(from: 'call-1', title: 'Research', body: body).labelSpans;
+
+    test('leads with what the message is, then who sent it', () {
+      expect(labelOf(const TextBody('hi')), const [
+        LabelSpan('Message from ', SpanRole.literal),
+        LabelSpan('Research', SpanRole.value),
+      ]);
+    });
+
+    test("says how the sender's run ended", () {
+      expect(
+        labelOf(const SettledBody(RunFinished(tokens: 1))).first.text,
+        'Agent finished: ',
+      );
+      expect(
+        labelOf(const SettledBody(RunFailed(summary: 'boom'))).first.text,
+        'Agent failed: ',
+      );
+      expect(
+        labelOf(const SettledBody(RunStopped())).first.text,
+        'Agent stopped: ',
+      );
     });
   });
 }

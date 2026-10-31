@@ -28,6 +28,17 @@ final class ActivityBadge {
     JobReportTimelineItem(:final report) => _outcome(
       succeeded: report.succeeded,
     ),
+    AgentMessageTimelineItem(
+      message: AgentMessage(body: SettledBody(:final outcome)),
+    ) =>
+      switch (outcome) {
+        RunFinished() => _outcome(succeeded: true),
+        RunFailed() => _outcome(succeeded: false),
+        RunStopped() => const ActivityBadge(
+          glyph: '⚠',
+          accent: DetailAccent.muted,
+        ),
+      },
     ToolActivityTimelineItem(:final result) => switch (result) {
       ToolCallCanceled() || null => const ActivityBadge(
         glyph: '⚠',

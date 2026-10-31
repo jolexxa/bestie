@@ -7,6 +7,7 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
         TranscriptParagraphBlock,
         TranscriptReasoningBlock,
         composeCompactionMemoryText;
+import 'package:conversation_protocol/src/agent_message.dart';
 import 'package:conversation_protocol/src/job_report.dart';
 import 'package:conversation_protocol/src/model_snapshot.dart';
 import 'package:intentions/intentions.dart';
@@ -295,6 +296,25 @@ final class JobReportTimelineItem extends TimelineItem {
   final String id;
   final DateTime timestamp;
   final DeliveredJobReport report;
+
+  @override
+  final int? responseId;
+}
+
+/// One message from another agent, shown as a one-line stub in the chat list.
+@model
+final class AgentMessageTimelineItem extends TimelineItem {
+  const AgentMessageTimelineItem({
+    required this.id,
+    required this.timestamp,
+    required this.message,
+    this.responseId,
+  });
+
+  @override
+  final String id;
+  final DateTime timestamp;
+  final AgentMessage message;
 
   @override
   final int? responseId;

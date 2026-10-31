@@ -327,6 +327,30 @@ void main() {
     expect(text, contains('<pending>1 job still pending'));
   });
 
+  test('folds delivered agent messages into automated user context', () {
+    final transcript = _journal()
+      ..append(
+        AgentMessageEntry(
+          id: '0199a0f0-0000-7000-8000-000000000001',
+          timestamp: _time,
+          responseId: 2,
+          messages: const [
+            AgentMessage(
+              from: 'call',
+              title: 'Research',
+              body: SettledBody(RunStopped()),
+            ),
+          ],
+        ),
+      );
+
+    final entry = transcript.transcript.entries.single;
+    expect(entry.role, Role.user);
+    final text = (entry.blocks.single as TranscriptParagraphBlock).text;
+    expect(text, contains('<agent_message from="call"'));
+    expect(text, contains('status="stopped"'));
+  });
+
   test('memoizes a system summary checkpoint in the prompt transcript', () {
     final transcript = _journal()
       ..append(

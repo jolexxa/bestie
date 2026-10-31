@@ -151,7 +151,8 @@ final class _TimelineBuilder {
 
   void _foldTurns() {
     _OpenTurn? open;
-    for (final (index, item) in items.indexed) {
+    for (var index = 0; index < items.length; index++) {
+      final item = items[index];
       final responseId = item.responseId;
       if (responseId == null) {
         open?.trailing.add(index);
