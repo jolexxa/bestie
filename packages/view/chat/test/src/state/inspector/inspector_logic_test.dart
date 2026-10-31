@@ -47,6 +47,26 @@ JobReportTimelineItem _report(String id, {required int turn}) =>
       ),
     );
 
+BackgroundJobTimelineItem _backgroundJob(String id, {required String callId}) =>
+    BackgroundJobTimelineItem(
+      id: id,
+      timestamp: _when,
+      responseId: 2,
+      job: JobRunningInBackground(
+        conversationId: 'conversation',
+        agentId: 'agent',
+        callId: callId,
+        toolName: 'bash',
+      ),
+    );
+
+/// A settled exchange with two jobs still running behind it.
+ConversationTimeline _withJobs() => _timeline([
+  ..._settled().items,
+  _backgroundJob('j1', callId: 'call-1'),
+  _backgroundJob('j2', callId: 'call-2'),
+]);
+
 ModelCardTimelineItem _card(String id) => ModelCardTimelineItem(
   id: id,
   timestamp: _when,
@@ -767,6 +787,72 @@ void main() {
     });
   });
 
+  group('ShowJob', () {
+    test("shows the job's row, which a click on that row opens", () {
+      logic
+        ..input(TimelineReshaped(_withJobs()))
+        ..input(const ShowJob('call-2'));
+
+      final state = logic.value as JobSubjectState;
+      expect(state.item.id, 'j2');
+      expect(state.propertiesSource.id, 'j2');
+      expect(state.showsJob('call-2'), isTrue);
+      expect(state.showsJob('call-1'), isFalse);
+      expect(state.isOpenedBy(5), isTrue);
+      expect(state.canClimb, isFalse);
+    });
+
+    test('moves between jobs', () {
+      logic
+        ..input(TimelineReshaped(_withJobs()))
+        ..input(const ShowJob('call-2'))
+        ..input(const ShowJob('call-1'));
+
+      expect((logic.value as JobSubjectState).item.id, 'j1');
+    });
+
+    test('stays put for a job the timeline has no row of', () {
+      logic
+        ..input(TimelineReshaped(_withJobs()))
+        ..input(const ShowSelection(1))
+        ..input(const ShowJob('elsewhere'));
+
+      expect(logic.value, isA<ItemFromTimelineState>());
+      expect(logic.value.showsJob('elsewhere'), isFalse);
+    });
+
+    test('keeps its job as the rows move', () {
+      logic
+        ..input(TimelineReshaped(_withJobs()))
+        ..input(const ShowJob('call-1'))
+        ..input(
+          TimelineReshaped(_timeline([_card('seed'), ..._withJobs().items])),
+        );
+
+      final state = logic.value as JobSubjectState;
+      expect(state.itemIndex, 5);
+      expect(state.item.id, 'j1');
+    });
+
+    test('leaves for the tail when its row is gone', () {
+      logic
+        ..input(TimelineReshaped(_withJobs()))
+        ..input(const ShowJob('call-1'))
+        ..input(TimelineReshaped(_settled()));
+
+      expect(logic.value, isA<TurnViewState>());
+    });
+
+    test('gives way to a selection', () {
+      logic
+        ..input(TimelineReshaped(_withJobs()))
+        ..input(const ShowJob('call-1'))
+        ..input(const ShowSelection(1));
+
+      expect(logic.value, isA<ItemFromTimelineState>());
+    });
+  });
+
   group('ResetInspector', () {
     test('forgets everything', () {
       logic
@@ -776,6 +862,16 @@ void main() {
 
       expect(logic.value, isA<EmptyState>());
       expect(logic.value.timeline.isEmpty, isTrue);
+    });
+
+    test('forgets the job it showed', () {
+      logic
+        ..input(TimelineReshaped(_withJobs()))
+        ..input(const ShowJob('call-1'))
+        ..input(const ResetInspector());
+
+      expect(logic.value, isA<EmptyState>());
+      expect(logic.get<InspectorData>().jobCallId, isNull);
     });
   });
 }

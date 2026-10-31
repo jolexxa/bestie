@@ -23,6 +23,15 @@ final class ShowSelection extends InspectorInput {
   final int itemIndex;
 }
 
+/// The agents zone highlighted the background job of call [callId]: the
+/// inspector shows its row.
+@model
+final class ShowJob extends InspectorInput {
+  const ShowJob(this.callId);
+
+  final String callId;
+}
+
 /// The user sent a message: the inspector follows the turn it opened.
 @model
 final class ShowSubmittedTurn extends InspectorInput {

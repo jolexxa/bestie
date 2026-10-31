@@ -19,11 +19,15 @@ final class InspectorData {
   /// The row an item view shows.
   int itemIndex = 0;
 
+  /// The call whose background job a job view shows.
+  String? jobCallId;
+
   void reset() {
     timeline = ConversationTimeline.empty;
     turnIndex = 0;
     face = TurnFace.prompt;
     cursor = 0;
     itemIndex = 0;
+    jobCallId = null;
   }
 }

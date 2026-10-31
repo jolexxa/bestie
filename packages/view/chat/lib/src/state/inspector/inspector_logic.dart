@@ -41,6 +41,7 @@ sealed class InspectorState extends StateLogic<InspectorState> {
   InspectorState() {
     on<TimelineReshaped>(_onReshaped);
     on<ShowSelection>((input) => _show(input.itemIndex));
+    on<ShowJob>((input) => _showJob(input.callId));
     on<ShowSubmittedTurn>((_) => _showLastTurn());
     on<GoLive>(_onGoLive);
     on<ResetInspector>(_onReset);
@@ -70,6 +71,9 @@ sealed class InspectorState extends StateLogic<InspectorState> {
   }
 
   bool showsTurn(ConversationTurn turn) => false;
+
+  /// Whether this is the job view of call [callId].
+  bool showsJob(String callId) => false;
 
   Transition _onReshaped(TimelineReshaped input) {
     data.timeline = input.timeline;
@@ -129,6 +133,17 @@ sealed class InspectorState extends StateLogic<InspectorState> {
     return _enter<TurnViewState>();
   }
 
+  /// The row of call [callId]'s background job, staying put while the
+  /// timeline has none.
+  Transition _showJob(String callId) {
+    final index = _jobIndexOf(callId);
+    if (index == null) return toSelf();
+    data
+      ..itemIndex = index
+      ..jobCallId = callId;
+    return _enter<JobSubjectState>();
+  }
+
   Transition _showLastTurn() {
     if (timeline.turns.isEmpty) return toSelf();
     return _showTurn(timeline.turns.length - 1, TurnFace.prompt);
@@ -153,6 +168,14 @@ sealed class InspectorState extends StateLogic<InspectorState> {
   int? _turnIndexOf(int responseId) {
     final index = timeline.turns.indexWhere(
       (turn) => turn.responseId == responseId,
+    );
+    return index < 0 ? null : index;
+  }
+
+  /// Where the row of call [callId]'s background job sits, if anywhere.
+  int? _jobIndexOf(String callId) {
+    final index = timeline.items.indexWhere(
+      (item) => item is BackgroundJobTimelineItem && item.job.callId == callId,
     );
     return index < 0 ? null : index;
   }
@@ -279,6 +302,24 @@ final class ItemFromTimelineState extends ItemViewState {
   }
 }
 
+/// A background job highlighted in the agents zone, read by its row.
+@model
+final class JobSubjectState extends ItemViewState {
+  String get callId => data.jobCallId!;
+
+  @override
+  bool showsJob(String callId) => callId == this.callId;
+
+  @override
+  Transition _onReshaped(TimelineReshaped input) {
+    data.timeline = input.timeline;
+    final index = _jobIndexOf(callId);
+    if (index == null) return _showTail();
+    data.itemIndex = index;
+    return toSelf();
+  }
+}
+
 /// A step opened from a thread, which stays mounted beneath it as the way
 /// back.
 @model
@@ -329,6 +370,7 @@ final class InspectorLogic extends LogicBlock<InspectorState> {
     set(TurnViewState());
     set(ItemFromTimelineState());
     set(DrilledItemState());
+    set(JobSubjectState());
   }
 
   @override
