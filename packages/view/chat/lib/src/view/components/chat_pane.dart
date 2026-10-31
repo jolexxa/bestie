@@ -1,3 +1,4 @@
+import 'package:bestie_chat_view/src/view/components/agents_zone/zone_fit.dart';
 import 'package:bestie_chat_view/src/view/components/chat_input_row.dart';
 import 'package:bestie_chat_view/src/view/components/mascot_status_indicator.dart';
 import 'package:bestie_chat_view/src/view/components/timeline_roles.dart';
@@ -35,7 +36,8 @@ class ChatPane extends StatelessComponent {
   /// it fits.
   final Component? mascot;
 
-  final Component? zone;
+  /// The agents & jobs zone, fitted by [ZoneFit] under the chat column.
+  final Component Function(ZoneFit fit)? zone;
 
   @override
   Component build(BuildContext context) {
@@ -57,6 +59,11 @@ class ChatPane extends StatelessComponent {
           mascotWidth: mascot == null ? null : MascotStatusIndicator.width,
         );
         final zone = this.zone;
+        final zoneFit = ZoneFit.of(
+          column: column,
+          paneWidth: width,
+          sidePadding: sidePadding,
+        );
         final queue = this.queue;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -92,11 +99,16 @@ class ChatPane extends StatelessComponent {
                     ((rows.extentOf(ScreenPart.zoneHeader) ?? 0) +
                             (rows.extentOf(ScreenPart.zone) ?? 0))
                         .toDouble(),
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: sidePadding.toDouble(),
-                  ),
-                  child: zone,
+                child: Stack(
+                  children: [
+                    Positioned(
+                      top: 0,
+                      bottom: 0,
+                      left: zoneFit.left.toDouble(),
+                      width: zoneFit.width.toDouble(),
+                      child: zone(zoneFit),
+                    ),
+                  ],
                 ),
               ),
             ],

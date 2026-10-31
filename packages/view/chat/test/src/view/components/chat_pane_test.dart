@@ -1,3 +1,4 @@
+import 'package:bestie_chat_view/src/view/components/agents_zone/zone_fit.dart';
 import 'package:bestie_chat_view/src/view/components/chat_pane.dart';
 import 'package:bestie_chat_view/src/view/components/mascot_status_indicator.dart';
 import 'package:bestie_ui/bestie_ui.dart';
@@ -30,6 +31,7 @@ Component _chatPane({
   void Function(ChatColumn column)? onTimeline,
   void Function(ChatColumn column)? onComposer,
   void Function(ChatColumn column, int height)? onQueue,
+  void Function(ZoneFit fit)? onZone,
 }) => SizeClassProvider(
   child: Align(
     alignment: Alignment.topLeft,
@@ -63,7 +65,12 @@ Component _chatPane({
                 child: Text('m' * MascotStatusIndicator.width),
               )
             : null,
-        zone: zone ? const Text('zone') : null,
+        zone: zone
+            ? (fit) {
+                onZone?.call(fit);
+                return const Text('zone');
+              }
+            : null,
       ),
     ),
   ),
@@ -95,6 +102,30 @@ void main() {
               rows.extentOf(ScreenPart.input)!,
         );
         expect(zone, greaterThan(composer));
+      });
+    });
+
+    test('fits the zone under the chat column', () async {
+      await testNocterm('pane zone', size: _screen, (tester) async {
+        ChatColumn? column;
+        ZoneFit? fit;
+        await tester.pumpComponent(
+          _chatPane(
+            zone: true,
+            onTimeline: (timelineColumn) => column = timelineColumn,
+            onZone: (zoneFit) => fit = zoneFit,
+          ),
+        );
+
+        final expected = ZoneFit.of(
+          column: column!,
+          paneWidth: _pane.width.toInt(),
+          sidePadding: SizeClass.at(_screen).width.sidePadding,
+        );
+        expect(fit!.left, expected.left);
+        expect(fit!.width, expected.width);
+        final row = _drawn(tester)[_rowOf(tester, 'zone')];
+        expect(row.indexOf('zone'), expected.left);
       });
     });
 
