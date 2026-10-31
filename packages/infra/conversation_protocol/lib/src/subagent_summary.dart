@@ -19,9 +19,14 @@ final class SubagentSummary {
     required this.id,
     required this.name,
     required this.status,
+    this.headline,
   });
 
   final AgentSessionId id;
   final AgentName name;
   final SubagentStatus status;
+
+  /// One line on what the subagent is up to, or null before it has anything
+  /// to say.
+  final String? headline;
 }

@@ -94,6 +94,9 @@ final class AgentJournal implements AgentTranscript {
   @override
   List<ConversationEntry> get entries => List.unmodifiable(_entries);
 
+  /// The entries, newest first, without copying them.
+  Iterable<ConversationEntry> get newestFirst => _entries.reversed;
+
   @override
   Transcript get transcript {
     final entries = [

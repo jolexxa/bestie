@@ -370,9 +370,14 @@ sealed class ChatState extends StateLogic<ChatState> {
     return _switchViewTo(_zone.value.selectedSessionId);
   }
 
+  /// Repaints for a roster tick, and switches the view only when the tick
+  /// moved the highlight off the agent shown.
   Transition _onSubagentsChanged(SubagentsChanged input) {
     _zone.input(ZoneRosterChanged(input.subagents));
-    return _switchViewTo(_zone.value.selectedSessionId);
+    final selected = _zone.value.selectedSessionId;
+    if (selected != viewedSessionId) return _switchViewTo(selected);
+    output(const StateUpdated());
+    return toSelf();
   }
 
   Transition _onToggleDebugView(ToggleDebugView _) {
@@ -778,6 +783,8 @@ ChatPhase _phaseOf(ConversationState state) => switch (state) {
 @model
 final class FailedState extends ChatState with ConversationSwitching {
   FailedState() {
+    onEnter(_observeTimelineShape);
+
     on<Clear>(onClear);
     on<ConversationReplaced>(onConversationReplaced);
     on<EscapePressed>(onEscapePressed);

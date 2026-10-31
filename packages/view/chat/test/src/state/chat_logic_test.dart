@@ -1170,6 +1170,27 @@ void main() {
         ..set<ProviderUseCase>(provider);
     });
 
+    test('shows the history on entering, with no provider to run turns', () {
+      final selectionLogic = SelectionLogic()..start();
+      final inspectorLogic = InspectorLogic()..start();
+      addTearDown(selectionLogic.dispose);
+      addTearDown(inspectorLogic.dispose);
+      ctx
+        ..set<SelectionLogic>(selectionLogic)
+        ..set<InspectorLogic>(inspectorLogic);
+      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
+      when(() => useCase.conversationStateOf(any())).thenReturn(
+        ConversationIdle(
+          timeline: ConversationTimeline.of(_twoMessages()),
+          conversationPhase: ConversationPhase.idle,
+        ),
+      );
+
+      state.enter();
+
+      expect(inspectorLogic.value, isA<TurnViewState>());
+    });
+
     test('ProviderStatusChanged(ready) routes to InitializingState', () {
       final t = state.handleInput(ProviderStatusChanged(_ready()));
       expect(t.stateType, InitializingState);
@@ -1559,6 +1580,42 @@ void main() {
       expect(state.highlightedSubagentIndex, 1);
       expect(state.zoneHighlightsSubagent, isTrue);
       verify(() => useCase.viewSession('subagent:a')).called(1);
+    });
+
+    test('a roster tick that keeps the agent shown repaints without '
+        'switching the view', () {
+      final context = state.createFakeContext()
+        ..set<ChatData>(ChatData())
+        ..set<AgentsUseCase>(useCase)
+        ..set<ProviderUseCase>(_MockProviderUseCase())
+        ..set<SelectionLogic>(selectionLogic)
+        ..set<InspectorLogic>(InspectorLogic()..start())
+        ..set<SubagentZoneLogic>(zoneLogic);
+
+      state.handleInput(
+        const SubagentsChanged([
+          SubagentSummary(
+            id: 'subagent:a',
+            name: AgentName('A'),
+            status: SubagentStatus.running,
+            headline: 'Looking around',
+          ),
+        ]),
+      );
+
+      verifyNever(() => useCase.viewSession(any()));
+      expect(context.outputs.whereType<StateUpdated>(), isNotEmpty);
+    });
+
+    test('a roster tick that drops the agent shown returns to the primary', () {
+      state
+        ..handleInput(const EnterSubagentZone())
+        ..handleInput(const MoveSubagentDown());
+      when(() => useCase.viewedSessionId).thenReturn('subagent:a');
+
+      state.handleInput(const SubagentsChanged([]));
+
+      verify(() => useCase.viewSession(primaryAgentSessionId)).called(2);
     });
 
     test('StopHighlightedSubagent on the Primary row stops nothing', () {

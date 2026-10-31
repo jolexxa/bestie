@@ -39,13 +39,40 @@ class Subagent {
   /// right away.
   bool leaving = false;
 
+  /// What [summary] says it is up to.
+  String? headline;
+
+  StreamSubscription<void>? _watching;
+
+  /// Keeps [headline] in step with the session, calling [onMoved] each time
+  /// it changes.
+  void followHeadline(void Function() onMoved) {
+    headline = session.headline;
+    _watching = session.stream.listen((_) {
+      final latest = session.headline;
+      if (latest == headline) return;
+      headline = latest;
+      onMoved();
+    });
+  }
+
+  /// Stops following the session, then disposes it.
+  Future<void> dispose() async {
+    await _watching?.cancel();
+    await session.dispose();
+  }
+
   /// The detached run driving this subagent to settlement.
   late final Future<void> run;
 
   bool get isRunning => status == SubagentStatus.running;
 
-  SubagentSummary get summary =>
-      SubagentSummary(id: id, name: name, status: status);
+  SubagentSummary get summary => SubagentSummary(
+    id: id,
+    name: name,
+    status: status,
+    headline: headline,
+  );
 }
 
 /// The subagents alive in this app, keyed by id, and their lifecycle from
@@ -78,6 +105,7 @@ class SubagentRoster {
 
   void add(Subagent subagent) {
     _subagents[subagent.id] = subagent;
+    subagent.followHeadline(_emit);
     _emit();
   }
 
@@ -113,7 +141,7 @@ class SubagentRoster {
   Future<void> _forget(Subagent subagent) async {
     if (!identical(_subagents[subagent.id], subagent)) return;
     _subagents.remove(subagent.id);
-    await subagent.session.dispose();
+    await subagent.dispose();
     _emit();
   }
 
@@ -158,7 +186,7 @@ class SubagentRoster {
 
   Future<void> _disposeSessions(List<Subagent> leaving) async {
     for (final subagent in leaving) {
-      await subagent.session.dispose();
+      await subagent.dispose();
     }
   }
 

@@ -1892,6 +1892,86 @@ void main() {
     });
   });
 
+  group('headline', () {
+    AgentMessageFollowUp told(MessageBody body) => AgentMessageFollowUp(
+      AgentMessage(from: 'primary', name: primaryAgentName, body: body),
+    );
+
+    test('is null before anything is said', () {
+      final session = live();
+      addTearDown(session.dispose);
+
+      expect(session.headline, isNull);
+    });
+
+    test('reads what the agent was told until it says anything', () async {
+      final session = live();
+      addTearDown(session.dispose);
+
+      session.deliver(told(const TextBody('  Find the\nflaky test.  ')));
+      await pump();
+
+      expect(session.headline, 'Find the flaky test.');
+    });
+
+    test('skips a message with no words in it', () async {
+      final session = live();
+      addTearDown(session.dispose);
+
+      session.deliver(told(const SettledBody(RunStopped())));
+      await pump();
+
+      expect(session.headline, isNull);
+    });
+
+    test("never reads the user's own words", () async {
+      final session = live();
+      addTearDown(session.dispose);
+      await begin(session, message: 'do the thing');
+
+      expect(session.headline, isNull);
+    });
+
+    test('follows the live turn, its latest thought then its words', () async {
+      final session = live();
+      addTearDown(session.dispose);
+      session.deliver(told(const TextBody('Find the flaky test.')));
+      await pump();
+      events.add(started(transcript: handedToRun));
+      await pump();
+      expect(session.headline, 'Find the flaky test.');
+
+      events.add(reasoning('checking the clock'));
+      await pump();
+      expect(session.headline, 'checking the clock');
+
+      events.add(text('It is the clock test.'));
+      await pump();
+      expect(session.headline, 'It is the clock test.');
+    });
+
+    test("keeps the final answer's opening once the turn is over", () async {
+      final session = live();
+      addTearDown(session.dispose);
+      await begin(session);
+      events.add(
+        AgentCompleted(
+          timestamp: DateTime.utc(2025),
+          agent: agentHandle,
+          transcript: ts([
+            ...handedToRun!.entries,
+            toolCallTE('tc1'),
+            toolResultTE('tc1'),
+            asstTE('All green now.'),
+          ]),
+        ),
+      );
+      await pump();
+
+      expect(session.headline, 'All green now.');
+    });
+  });
+
   group('live reasoning snippet + prefill', () {
     late AgentSession session;
 

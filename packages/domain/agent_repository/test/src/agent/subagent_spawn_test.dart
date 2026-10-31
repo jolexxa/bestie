@@ -727,6 +727,46 @@ void main() {
     });
   });
 
+  group('a headline', () {
+    test('follows what the subagent is up to, and the roster moves only when '
+        'it does', () async {
+      final subagentEvents = StreamController<AgentRuntimeEvent>.broadcast();
+      addTearDown(subagentEvents.close);
+      final subagent = _subagentMock(runtime, subagentEvents);
+      Transcript? handed;
+      when(
+        () => subagent.run(
+          any(),
+          config: any(named: 'config'),
+          goal: any(named: 'goal'),
+        ),
+      ).thenAnswer((invocation) async {
+        handed = invocation.positionalArguments.first as Transcript;
+        return const RunAccepted();
+      });
+      await repository.bindRuntime(runtime, contextSize: 1024);
+      final rosters = <List<SubagentSummary>>[];
+      final roster = repository.subagentsStream.listen(rosters.add);
+      addTearDown(roster.cancel);
+
+      await _spawn(repository);
+      await pump();
+      subagentEvents
+        ..add(started(agent: subagentHandle, transcript: handed))
+        ..add(text('Looking', agent: subagentHandle))
+        ..add(text(' ', agent: subagentHandle))
+        ..add(text(' around', agent: subagentHandle));
+      await pump();
+
+      expect(rosters.map((summaries) => summaries.single.headline), [
+        null,
+        'Investigate',
+        'Looking',
+        'Looking around',
+      ]);
+    });
+  });
+
   group('a rewind that cuts the spawning call', () {
     late StreamController<AgentRuntimeEvent> subagentEvents;
     late List<List<SubagentSummary>> rosters;

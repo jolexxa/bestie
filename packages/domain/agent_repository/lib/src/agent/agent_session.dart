@@ -122,6 +122,50 @@ class AgentSession {
     _ => const [],
   };
 
+  /// One line on what the agent is up to: its latest thought or words, or
+  /// failing those, the latest it was told.
+  String? get headline {
+    for (final text in _latestTexts) {
+      if (_snippetOf(text) case final snippet?) return snippet;
+    }
+    return null;
+  }
+
+  /// The texts [headline] reads, newest first, the live turn before the
+  /// journal so a streaming turn never walks the history.
+  Iterable<String> get _latestTexts sync* {
+    if (_phase case _InTurn(:final turn)) {
+      for (final entry in turn.projector.turnEntries.reversed) {
+        yield* _spokenBy(entry);
+      }
+    }
+    for (final entry in _journal.newestFirst) {
+      switch (entry) {
+        case MessageEntry(:final entry):
+          yield* _spokenBy(entry);
+        case AgentMessageEntry(:final messages):
+          for (final message in messages.reversed) {
+            if (message.body case TextBody(:final text)) yield text;
+          }
+        case _:
+          break;
+      }
+    }
+  }
+
+  static Iterable<String> _spokenBy(TranscriptEntry entry) sync* {
+    if (entry.role != Role.assistant) return;
+    for (final block in entry.blocks.reversed) {
+      switch (block) {
+        case TranscriptReasoningBlock(:final text) ||
+            TranscriptParagraphBlock(:final text):
+          yield text;
+        case _:
+          break;
+      }
+    }
+  }
+
   /// Puts [agent] in the driver's seat, starting out under [options].
   void attach(
     Agent agent, {
