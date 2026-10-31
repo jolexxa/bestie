@@ -341,7 +341,7 @@ void main() {
     const roster = [
       SubagentSummary(
         id: 'sub-1',
-        title: 'Research',
+        name: AgentName('RSRCH'),
         status: SubagentStatus.running,
       ),
     ];

@@ -104,7 +104,7 @@ void main() {
   test('keeps subagent and turn failure summaries explicit', () {
     const subagent = SubagentSummary(
       id: 'agent',
-      title: 'research',
+      name: AgentName('RSRCH'),
       status: SubagentStatus.completed,
     );
     const failure = TurnFailure(

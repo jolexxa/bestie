@@ -223,10 +223,14 @@ void main() {
   });
 
   test('renders each delivered agent message as its own timeline item', () {
-    const first = AgentMessage(from: 'a', title: 'A', body: TextBody('one'));
+    const first = AgentMessage(
+      from: 'a',
+      name: AgentName('A'),
+      body: TextBody('one'),
+    );
     const second = AgentMessage(
       from: 'b',
-      title: 'B',
+      name: AgentName('B'),
       body: SettledBody(RunStopped()),
     );
     final items = _fold([

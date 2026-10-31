@@ -1,3 +1,4 @@
+import 'package:conversation_protocol/src/agent_name.dart';
 import 'package:conversation_protocol/src/agent_session_id.dart';
 import 'package:dart_mappable/dart_mappable.dart';
 import 'package:intentions/intentions.dart';
@@ -10,14 +11,15 @@ part 'agent_message.mapper.dart';
 final class AgentMessage with AgentMessageMappable {
   const AgentMessage({
     required this.from,
-    required this.title,
+    required this.name,
     required this.body,
   });
 
+  /// The sender's session.
   final AgentSessionId from;
 
-  /// What the sender is called.
-  final String title;
+  /// What the sender is called, which is all the recipient sees of it.
+  final AgentName name;
 
   final MessageBody body;
 }
@@ -123,8 +125,7 @@ String composeAgentMessageText(List<AgentMessage> messages) {
   final buffer = StringBuffer(agentMessagePreamble);
   for (final message in messages) {
     buffer
-      ..write('\n\n<agent_message from="${message.from}" ')
-      ..write('title="${message.title.replaceAll('"', '&quot;')}"')
+      ..write('\n\n<agent_message from="${message.name}"')
       ..write('${message.body.attributes}>\n')
       ..write(message.body.text)
       ..write('\n</agent_message>');

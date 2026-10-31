@@ -1,5 +1,5 @@
           ▴ ◌ ✓ job 1 finished
-          ╎ ◌ ✓ Agent finished: Research
+          ╎ ◌ ✓ Agent finished: RSRCH
           ╎ ◌ ✗ job 2 failed
      YOU  ╎ and then
           ╎ check the tests                       ↑ Edit

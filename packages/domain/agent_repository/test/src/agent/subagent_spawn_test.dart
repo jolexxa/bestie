@@ -82,8 +82,8 @@ void main() {
         await repository.startSubagent(
           parent: 'call',
           id: 'nested',
+          name: const AgentName('NESTED'),
           prompt: 'Investigate',
-          title: 'Nested',
         ),
         isA<SubagentRejected>(),
       );
@@ -124,23 +124,60 @@ void main() {
       expect(repository.subagents, isEmpty);
     });
 
-    test('puts it on the roster, running on its prompt', () async {
+    test('is refused a name another agent goes by', () async {
+      final subagentEvents = StreamController<AgentRuntimeEvent>.broadcast();
+      addTearDown(subagentEvents.close);
+      _subagentMock(runtime, subagentEvents);
+      await repository.bindRuntime(runtime, contextSize: 1024);
+      await _spawn(repository, name: const AgentName('SCOUT'));
+
+      expect(
+        await repository.startSubagent(
+          parent: primaryAgentSessionId,
+          id: 'other',
+          name: const AgentName('SCOUT'),
+          prompt: 'Investigate',
+        ),
+        isA<SubagentRejected>().having(
+          (rejected) => rejected.reason,
+          'reason',
+          'SCOUT is taken; pick another name.',
+        ),
+      );
+    });
+
+    test('is refused a name the chat already speaks as', () async {
+      await repository.bindRuntime(runtime, contextSize: 1024);
+
+      for (final name in reservedAgentNames) {
+        expect(
+          await _spawn(repository, name: name),
+          isA<SubagentRejected>().having(
+            (rejected) => rejected.reason,
+            'reason',
+            '$name is reserved; pick another name.',
+          ),
+        );
+      }
+    });
+
+    test('puts it on the roster, opening with its prompt as a message from '
+        'its parent', () async {
       final subagentEvents = StreamController<AgentRuntimeEvent>.broadcast();
       addTearDown(subagentEvents.close);
       final subagent = _subagentMock(runtime, subagentEvents);
       await repository.bindRuntime(runtime, contextSize: 1024);
 
       expect(
-        await _spawn(repository, title: 'Investigation'),
+        await _spawn(repository, name: const AgentName('SCOUT')),
         isA<SubagentStarted>().having((started) => started.id, 'id', 'call'),
       );
       await pump();
 
       final summary = repository.subagents.single;
       expect(summary.id, 'call');
-      expect(summary.title, 'Investigation');
+      expect(summary.name, 'SCOUT');
       expect(summary.status, SubagentStatus.running);
-      expect(repository.titleOf('call'), 'Investigation');
       final handed =
           verify(
                 () => subagent.run(
@@ -155,7 +192,17 @@ void main() {
             .whereType<TranscriptParagraphBlock>()
             .single
             .text,
-        'Investigate',
+        composeAgentMessageText([
+          const AgentMessage(
+            from: primaryAgentSessionId,
+            name: primaryAgentName,
+            body: TextBody('Investigate'),
+          ),
+        ]),
+      );
+      expect(
+        repository.sessionFor('call')!.transcript.entries.single,
+        isA<AgentMessageEntry>(),
       );
     });
   });
@@ -184,7 +231,7 @@ void main() {
         handedToSubagent = invocation.positionalArguments.first as Transcript;
         return const RunAccepted();
       });
-      await _spawn(repository, title: 'Investigation');
+      await _spawn(repository, name: const AgentName('SCOUT'));
       await pump();
       final heard = _heard(repository);
       subagentEvents
@@ -202,7 +249,7 @@ void main() {
 
       final message = await heard;
       expect(message.from, 'call');
-      expect(message.title, 'Investigation');
+      expect(message.name, 'SCOUT');
       expect(
         message.body,
         isA<SettledBody>().having(
@@ -496,10 +543,11 @@ void main() {
   });
 
   group('a message', () {
+    const body = TextBody('also check the tests');
     const message = AgentMessage(
       from: primaryAgentSessionId,
-      title: 'Primary',
-      body: TextBody('also check the tests'),
+      name: primaryAgentName,
+      body: body,
     );
     late StreamController<AgentRuntimeEvent> subagentEvents;
     late MockAgent subagent;
@@ -522,13 +570,26 @@ void main() {
       await pump();
     }
 
-    test('to the primary at rest starts its turn', () async {
-      expect(repository.send(message, to: primaryAgentSessionId), isA<Sent>());
+    SendResult send({AgentSessionId to = 'call'}) =>
+        repository.send(from: primaryAgentSessionId, to: to, body: body);
+
+    test('to the primary at rest starts its turn, signed by its '
+        'sender', () async {
+      await spawnRunning();
+
+      expect(
+        repository.send(from: 'call', to: primaryAgentSessionId, body: body),
+        isA<Sent>(),
+      );
       await pump();
 
       expect(
         repository.primary.transcript.entries.single,
-        isA<AgentMessageEntry>(),
+        isA<AgentMessageEntry>().having(
+          (entry) => entry.messages.single.name,
+          'name',
+          'SUB',
+        ),
       );
       verify(
         () => primary.run(
@@ -540,13 +601,20 @@ void main() {
     });
 
     test('to an id no agent goes by is refused', () {
-      expect(repository.send(message, to: 'nobody'), isA<NoSuchAgent>());
+      expect(send(to: 'nobody'), isA<NoSuchAgent>());
+    });
+
+    test('from an id no agent goes by is refused', () {
+      expect(
+        repository.send(from: 'nobody', to: primaryAgentSessionId, body: body),
+        isA<NoSuchAgent>(),
+      );
     });
 
     test('lands at the next breakpoint of a running subagent', () async {
       await spawnRunning();
 
-      expect(repository.send(message, to: 'call'), isA<Sent>());
+      expect(send(), isA<Sent>());
       subagentEvents.add(
         AgentAtBreakpoint(
           timestamp: DateTime.utc(2025),
@@ -576,18 +644,17 @@ void main() {
       subagentEvents.add(_completed());
       await pump();
 
-      expect(repository.send(message, to: 'call'), isA<AgentSettled>());
+      expect(send(), isA<AgentSettled>());
     });
 
     test('to a stopped subagent is refused, and stopping drops what it had '
         'waiting', () async {
       await spawnRunning();
-      repository
-        ..send(message, to: 'call')
-        ..endSubagent('call');
+      send();
+      repository.endSubagent('call');
 
       expect(repository.sessionFor('call')!.followUps.isEmpty, isTrue);
-      expect(repository.send(message, to: 'call'), isA<AgentSettled>());
+      expect(send(), isA<AgentSettled>());
     });
 
     test('arriving as its turn ends keeps the subagent running to answer '
@@ -595,7 +662,7 @@ void main() {
       await spawnRunning();
 
       subagentEvents.add(_completed());
-      repository.send(message, to: 'call');
+      send();
       await pump();
 
       expect(repository.subagents.single.status, SubagentStatus.running);
@@ -613,6 +680,50 @@ void main() {
       await pump();
 
       expect(repository.subagents.single.status, SubagentStatus.completed);
+    });
+  });
+
+  group('names', () {
+    late StreamController<AgentRuntimeEvent> subagentEvents;
+
+    setUp(() async {
+      subagentEvents = StreamController<AgentRuntimeEvent>.broadcast();
+      _subagentMock(runtime, subagentEvents);
+      await repository.bindRuntime(runtime, contextSize: 1024);
+    });
+
+    tearDown(() => subagentEvents.close());
+
+    test('the primary goes by BESTIE', () {
+      expect(repository.nameOf(primaryAgentSessionId), primaryAgentName);
+      expect(repository.agentNamed(primaryAgentName), primaryAgentSessionId);
+    });
+
+    test('a subagent goes by the name it started with', () async {
+      await _spawn(repository, name: const AgentName('SCOUT'));
+
+      expect(repository.nameOf('call'), 'SCOUT');
+      expect(repository.agentNamed(const AgentName('SCOUT')), 'call');
+    });
+
+    test('a subagent from an earlier run is found by the message it sent the '
+        'primary', () async {
+      await _spawn(repository, name: const AgentName('SCOUT'));
+      await pump();
+      subagentEvents
+        ..add(started(agent: subagentHandle))
+        ..add(_completed());
+      await pump();
+      await repository.clearSettledSubagents();
+
+      expect(repository.subagents, isEmpty);
+      expect(repository.nameOf('call'), isNull);
+      expect(repository.agentNamed(const AgentName('SCOUT')), 'call');
+    });
+
+    test('no agent goes by a name nobody took', () {
+      expect(repository.nameOf('nobody'), isNull);
+      expect(repository.agentNamed(const AgentName('GHOST')), isNull);
     });
   });
 
@@ -735,12 +846,12 @@ String _recordSpawn(AgentRepository repository) {
 
 Future<SubagentStartResult> _spawn(
   AgentRepository repository, {
-  String title = 'Subagent',
+  AgentName name = const AgentName('SUB'),
 }) => repository.startSubagent(
   parent: primaryAgentSessionId,
   id: 'call',
+  name: name,
   prompt: 'Investigate',
-  title: title,
 );
 
 AgentCompleted _completed() => AgentCompleted(

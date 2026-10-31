@@ -633,7 +633,11 @@ void main() {
     test('follow-ups go in as one entry per run of a kind, in the order '
         'they came', () async {
       AgentMessageFollowUp message(String text) => AgentMessageFollowUp(
-        AgentMessage(from: 'sub', title: 'Sub', body: TextBody(text)),
+        AgentMessage(
+          from: 'sub',
+          name: const AgentName('SUB'),
+          body: TextBody(text),
+        ),
       );
       final session = live();
       addTearDown(session.dispose);
@@ -666,7 +670,7 @@ void main() {
         const AgentMessageFollowUp(
           AgentMessage(
             from: 'sub',
-            title: 'Sub',
+            name: AgentName('SUB'),
             body: SettledBody(RunStopped()),
           ),
         ),

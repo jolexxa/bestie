@@ -161,9 +161,21 @@ class AgentRepository implements ToolRequester {
     );
   }
 
-  /// Hands [message] to the agent [to], which reads it at its next breakpoint
-  /// or, at rest, starts a turn to answer it.
-  SendResult send(AgentMessage message, {required AgentSessionId to}) {
+  /// Hands [body] from the agent [from] to the agent [to], which reads it at
+  /// its next breakpoint or, at rest, starts a turn to answer it.
+  SendResult send({
+    required AgentSessionId from,
+    required AgentSessionId to,
+    required MessageBody body,
+  }) => switch (nameOf(from)) {
+    null => const NoSuchAgent(),
+    final name => _send(
+      AgentMessage(from: from, name: name, body: body),
+      to: to,
+    ),
+  };
+
+  SendResult _send(AgentMessage message, {required AgentSessionId to}) {
     if (to == primaryAgentSessionId) return _deliver(message, to: primary);
     return switch (_roster[to]) {
       null => const NoSuchAgent(),
@@ -173,11 +185,15 @@ class AgentRepository implements ToolRequester {
     };
   }
 
-  /// What the agent [id] is called: its title, or its id when no agent here
-  /// goes by it.
-  String titleOf(AgentSessionId id) => id == primaryAgentSessionId
-      ? primaryAgentTitle
-      : _roster[id]?.title ?? id;
+  /// What the agent [id] is called, or null when no agent here has that id.
+  AgentName? nameOf(AgentSessionId id) =>
+      id == primaryAgentSessionId ? primaryAgentName : _roster[id]?.name;
+
+  /// The agent called [name]: the primary, one on the roster, or one from an
+  /// earlier run that told the primary how it ended.
+  AgentSessionId? agentNamed(AgentName name) => name == primaryAgentName
+      ? primaryAgentSessionId
+      : _roster.named(name)?.id ?? primary.transcript.entries.senderNamed(name);
 
   SendResult _deliver(AgentMessage message, {required AgentSession to}) {
     to.deliver(AgentMessageFollowUp(message));
@@ -343,16 +359,22 @@ class AgentRepository implements ToolRequester {
 
   // ── Subagents ─────────────────────────────────────────
 
-  /// Starts a subagent of [parent] on [prompt] under [id], leaving it running.
-  /// [parent] hears how its run ended by message.
+  /// Starts a subagent of [parent] called [name] on [prompt] under [id],
+  /// leaving it running. [parent] hears how its run ended by message.
   Future<SubagentStartResult> startSubagent({
     required AgentSessionId parent,
     required AgentSessionId id,
+    required AgentName name,
     required String prompt,
-    required String title,
   }) async {
     if (parent != primaryAgentSessionId) {
       return const SubagentRejected('Subagents cannot start agents.');
+    }
+    if (reservedAgentNames.contains(name)) {
+      return SubagentRejected('$name is reserved; pick another name.');
+    }
+    if (agentNamed(name) != null) {
+      return SubagentRejected('$name is taken; pick another name.');
     }
     final runtime = _runtime;
     if (runtime == null) {
@@ -362,7 +384,7 @@ class AgentRepository implements ToolRequester {
     }
     return switch (await runtime.startSubagent(
       config: _subagentConfig(),
-      label: title,
+      label: name,
     )) {
       StartSubagentRejected(:final reason) => SubagentRejected(
         _rejectionMessage(reason),
@@ -372,7 +394,7 @@ class AgentRepository implements ToolRequester {
           id: id,
           parent: parent,
           session: _subagentSession(id, agent),
-          title: title,
+          name: name,
         ),
         agent: agent,
         runtime: runtime,
@@ -458,14 +480,21 @@ class AgentRepository implements ToolRequester {
     required AgentRuntime runtime,
     required String prompt,
   }) async {
-    await _driveToSettle(sub.session, prompt);
+    await _driveToSettle(
+      sub.session,
+      AgentMessage(
+        from: sub.parent,
+        name: primaryAgentName,
+        body: TextBody(prompt),
+      ),
+    );
     final outcome = _outcomeOf(sub);
     _roster.settle(sub, outcome.subagentStatus);
     await runtime.disposeAgent(agent);
     await sub.session.detach();
     if (_disposed) return;
-    send(
-      AgentMessage(from: sub.id, title: sub.title, body: SettledBody(outcome)),
+    _send(
+      AgentMessage(from: sub.id, name: sub.name, body: SettledBody(outcome)),
       to: sub.parent,
     );
   }
@@ -478,9 +507,12 @@ class AgentRepository implements ToolRequester {
   /// no-op while any subagent is in flight.
   Future<void> clearSettledSubagents() => _roster.clearSettled();
 
-  /// Drives [session] through its single turn, under the options it was
-  /// attached with, and completes when it settles back to idle.
-  Future<void> _driveToSettle(AgentSession session, String prompt) async {
+  /// Drives [session] from its [opening] message, under the options it was
+  /// attached with, and completes when it settles back to rest.
+  Future<void> _driveToSettle(
+    AgentSession session,
+    AgentMessage opening,
+  ) async {
     final settled = Completer<void>();
     var sawActive = false;
     final sub = session.stream.listen(
@@ -496,7 +528,7 @@ class AgentRepository implements ToolRequester {
       },
     );
 
-    session.submit(prompt);
+    session.deliver(AgentMessageFollowUp(opening));
     await settled.future;
     await sub.cancel();
   }
@@ -643,4 +675,16 @@ class AgentRepository implements ToolRequester {
   /// What a subagent's turns run under: the generic worker prompt.
   TurnOptions _subagentOptions() =>
       TurnOptions.baseline(_subagentSystemPromptBuilder.build());
+}
+
+extension on List<ConversationEntry> {
+  /// The agent that sent the primary a message as [name], if any did.
+  AgentSessionId? senderNamed(AgentName name) {
+    for (final entry in whereType<AgentMessageEntry>()) {
+      for (final message in entry.messages) {
+        if (message.name == name) return message.from;
+      }
+    }
+    return null;
+  }
 }

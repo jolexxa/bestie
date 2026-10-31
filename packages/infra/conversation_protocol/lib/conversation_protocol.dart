@@ -24,6 +24,7 @@ export 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
         TranscriptToolCallResponseBlock;
 
 export 'src/agent_message.dart';
+export 'src/agent_name.dart';
 export 'src/agent_session_data.dart';
 export 'src/agent_session_id.dart';
 export 'src/agent_transcript.dart';

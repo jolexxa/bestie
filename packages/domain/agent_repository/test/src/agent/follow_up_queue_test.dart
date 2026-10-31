@@ -14,7 +14,11 @@ void main() {
   );
 
   AgentMessageFollowUp message(String from) => AgentMessageFollowUp(
-    AgentMessage(from: from, title: from, body: const TextBody('hi')),
+    AgentMessage(
+      from: from,
+      name: const AgentName('SUB'),
+      body: const TextBody('hi'),
+    ),
   );
 
   late FollowUpQueue queue;

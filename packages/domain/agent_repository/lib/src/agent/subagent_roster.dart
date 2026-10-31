@@ -14,7 +14,7 @@ extension RunOutcomeStatus on RunOutcome {
   };
 }
 
-/// One subagent on the roster: its session, title, live status, and whether
+/// One subagent on the roster: its session, name, live status, and whether
 /// it was stopped.
 @model
 @PartOf(AgentRepository)
@@ -23,7 +23,7 @@ class Subagent {
     required this.id,
     required this.parent,
     required this.session,
-    required this.title,
+    required this.name,
   });
 
   final AgentSessionId id;
@@ -31,9 +31,13 @@ class Subagent {
   /// The agent that started this one, which hears how its run ended.
   final AgentSessionId parent;
   final AgentSession session;
-  final String title;
+  final AgentName name;
   SubagentStatus status = SubagentStatus.running;
   bool stopped = false;
+
+  /// Whether it leaves the roster once its run is over, giving up its name
+  /// right away.
+  bool leaving = false;
 
   /// The detached run driving this subagent to settlement.
   late final Future<void> run;
@@ -41,7 +45,7 @@ class Subagent {
   bool get isRunning => status == SubagentStatus.running;
 
   SubagentSummary get summary =>
-      SubagentSummary(id: id, title: title, status: status);
+      SubagentSummary(id: id, name: name, status: status);
 }
 
 /// The subagents alive in this app, keyed by id, and their lifecycle from
@@ -63,6 +67,14 @@ class SubagentRoster {
   Iterable<AgentSessionId> get ids => _subagents.keys;
 
   Subagent? operator [](AgentSessionId id) => _subagents[id];
+
+  /// The subagent called [name], if one is on the roster.
+  Subagent? named(AgentName name) {
+    for (final subagent in _subagents.values) {
+      if (subagent.name == name && !subagent.leaving) return subagent;
+    }
+    return null;
+  }
 
   void add(Subagent subagent) {
     _subagents[subagent.id] = subagent;
@@ -93,6 +105,7 @@ class SubagentRoster {
   /// Each of [ids] on the roster leaves it once its run is over.
   void forgetWhenSettled(Iterable<AgentSessionId> ids) {
     for (final subagent in ids.map((id) => _subagents[id]).nonNulls) {
+      subagent.leaving = true;
       unawaited(subagent.run.then((_) => _forget(subagent)));
     }
   }

@@ -146,7 +146,7 @@ class _SubagentZoneBarState extends State<SubagentZoneBar> {
       theme,
       index: index + 1,
       leading: leading,
-      label: subagent.title,
+      label: subagent.name,
       jobs: state.backgroundJobsOf(subagent.id).length,
     );
   }

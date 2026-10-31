@@ -403,7 +403,7 @@ void main() {
             const ZoneRosterChanged([
               SubagentSummary(
                 id: 'sub',
-                title: 'Sub',
+                name: AgentName('SUB'),
                 status: SubagentStatus.running,
               ),
             ]),
@@ -1487,7 +1487,7 @@ void main() {
     const roster = [
       SubagentSummary(
         id: 'subagent:a',
-        title: 'a',
+        name: AgentName('A'),
         status: SubagentStatus.running,
       ),
     ];
@@ -1794,7 +1794,7 @@ void main() {
           const ZoneRosterChanged([
             SubagentSummary(
               id: 'subagent:a',
-              title: 'A',
+              name: AgentName('A'),
               status: SubagentStatus.running,
             ),
           ]),

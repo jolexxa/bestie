@@ -4,7 +4,7 @@ import 'package:test/test.dart';
 
 SubagentSummary _s(String id) => SubagentSummary(
   id: 'subagent:$id',
-  title: id,
+  name: AgentName(id.toUpperCase()),
   status: SubagentStatus.running,
 );
 

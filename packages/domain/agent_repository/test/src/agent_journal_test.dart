@@ -337,7 +337,7 @@ void main() {
           messages: const [
             AgentMessage(
               from: 'call',
-              title: 'Research',
+              name: AgentName('RSRCH'),
               body: SettledBody(RunStopped()),
             ),
           ],
@@ -347,7 +347,7 @@ void main() {
     final entry = transcript.transcript.entries.single;
     expect(entry.role, Role.user);
     final text = (entry.blocks.single as TranscriptParagraphBlock).text;
-    expect(text, contains('<agent_message from="call"'));
+    expect(text, contains('<agent_message from="RSRCH"'));
     expect(text, contains('status="stopped"'));
   });
 

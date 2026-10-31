@@ -92,7 +92,7 @@ void main() {
         timestamp: _t0,
         message: const AgentMessage(
           from: 'call-1',
-          title: 'Research',
+          name: AgentName('RSRCH'),
           body: TextBody('hi'),
         ),
       ),
@@ -720,7 +720,7 @@ void main() {
     test('an agent message shows its words and who sent them', () {
       const message = AgentMessage(
         from: 'call-1',
-        title: 'Research',
+        name: AgentName('RSRCH'),
         body: TextBody('found it'),
       );
       final item = AgentMessageTimelineItem(
@@ -730,7 +730,7 @@ void main() {
       );
       final details = item.details;
 
-      expect(details.title, 'Message from Research');
+      expect(details.title, 'Message from RSRCH');
       expect(_sections<TextSection>(details).single.text, 'found it');
       expect(
         _sections<FactsSection>(details).single.facts.single.value,
@@ -992,7 +992,7 @@ void main() {
             timestamp: _t0,
             message: AgentMessage(
               from: 'call-1',
-              title: 'Research',
+              name: const AgentName('RSRCH'),
               body: SettledBody(outcome),
             ),
           );

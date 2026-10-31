@@ -71,12 +71,12 @@ const _single = Size(100, 30);
 const _subagents = [
   SubagentSummary(
     id: 'sub-1',
-    title: 'Research',
+    name: AgentName('RSRCH'),
     status: SubagentStatus.running,
   ),
   SubagentSummary(
     id: 'sub-2',
-    title: 'Count',
+    name: AgentName('COUNT'),
     status: SubagentStatus.completed,
   ),
 ];
@@ -2155,8 +2155,8 @@ void main() {
           await tester.pump();
           final rows = screenText(tester).split('\n');
           final last = referenceS.height.toInt() - 1;
-          expect(rows[last], contains('Count'));
-          expect(rows[last - 1], contains('Research'));
+          expect(rows[last], contains('COUNT'));
+          expect(rows[last - 1], contains('RSRCH'));
           expect(rows[last - 2], contains('Primary'));
           expect(rows[last - 3], '');
           expect(_inputRow(tester), last - 6);
@@ -2202,7 +2202,7 @@ void main() {
           expect(screenText(tester), contains('Hello! How can I help?'));
           expect(_inputRow(tester), _tinyPage.height.toInt() - 2);
           expect(rows.last, contains('Primary'));
-          expect(screenText(tester), isNot(contains('Research')));
+          expect(screenText(tester), isNot(contains('RSRCH')));
           await tester.pumpComponent(const SizedBox());
         });
       },

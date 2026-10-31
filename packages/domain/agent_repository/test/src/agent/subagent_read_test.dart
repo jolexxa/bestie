@@ -147,8 +147,8 @@ void main() {
     await repository.startSubagent(
       parent: primaryAgentSessionId,
       id: 'call',
+      name: const AgentName('SUB'),
       prompt: 'Investigate',
-      title: 'Subagent',
     );
     await pump();
 

@@ -25,22 +25,22 @@ class AgentMessageMapper extends ClassMapperBase<AgentMessage> {
 
   static String _$from(AgentMessage v) => v.from;
   static const Field<AgentMessage, String> _f$from = Field('from', _$from);
-  static String _$title(AgentMessage v) => v.title;
-  static const Field<AgentMessage, String> _f$title = Field('title', _$title);
+  static AgentName _$name(AgentMessage v) => v.name;
+  static const Field<AgentMessage, AgentName> _f$name = Field('name', _$name);
   static MessageBody _$body(AgentMessage v) => v.body;
   static const Field<AgentMessage, MessageBody> _f$body = Field('body', _$body);
 
   @override
   final MappableFields<AgentMessage> fields = const {
     #from: _f$from,
-    #title: _f$title,
+    #name: _f$name,
     #body: _f$body,
   };
 
   static AgentMessage _instantiate(DecodingData data) {
     return AgentMessage(
       from: data.dec(_f$from),
-      title: data.dec(_f$title),
+      name: data.dec(_f$name),
       body: data.dec(_f$body),
     );
   }
@@ -108,7 +108,7 @@ extension AgentMessageValueCopy<$R, $Out>
 abstract class AgentMessageCopyWith<$R, $In extends AgentMessage, $Out>
     implements ClassCopyWith<$R, $In, $Out> {
   MessageBodyCopyWith<$R, MessageBody, MessageBody> get body;
-  $R call({String? from, String? title, MessageBody? body});
+  $R call({String? from, AgentName? name, MessageBody? body});
   AgentMessageCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
 
@@ -124,17 +124,17 @@ class _AgentMessageCopyWithImpl<$R, $Out>
   MessageBodyCopyWith<$R, MessageBody, MessageBody> get body =>
       $value.body.copyWith.$chain((v) => call(body: v));
   @override
-  $R call({String? from, String? title, MessageBody? body}) => $apply(
+  $R call({String? from, AgentName? name, MessageBody? body}) => $apply(
     FieldCopyWithData({
       if (from != null) #from: from,
-      if (title != null) #title: title,
+      if (name != null) #name: name,
       if (body != null) #body: body,
     }),
   );
   @override
   AgentMessage $make(CopyWithData data) => AgentMessage(
     from: data.get(#from, or: $value.from),
-    title: data.get(#title, or: $value.title),
+    name: data.get(#name, or: $value.name),
     body: data.get(#body, or: $value.body),
   );
 

@@ -32,15 +32,19 @@ const _size = Size(40, 6);
 const _roster = [
   SubagentSummary(
     id: 'sub-1',
-    title: 'Research',
+    name: AgentName('RSRCH'),
     status: SubagentStatus.running,
   ),
   SubagentSummary(
     id: 'sub-2',
-    title: 'Count',
+    name: AgentName('COUNT'),
     status: SubagentStatus.completed,
   ),
-  SubagentSummary(id: 'sub-3', title: 'Lint', status: SubagentStatus.failed),
+  SubagentSummary(
+    id: 'sub-3',
+    name: AgentName('LINT'),
+    status: SubagentStatus.failed,
+  ),
 ];
 
 final _jobs = <AgentSessionId, List<JobRunningInBackground>>{
@@ -168,11 +172,11 @@ void main() {
       final rows = screenText(tester).split('\n');
       expect(rows[0], contains('Primary'));
       expect(rows[0], endsWith('2 jobs'));
-      expect(rows[1], contains('Research'));
+      expect(rows[1], contains('RSRCH'));
       expect(rows[1], endsWith('1 job'));
-      expect(rows[2], contains('✓ Count'));
-      expect(rows[2].trim(), endsWith('Count'));
-      expect(rows[3], contains('✗ Lint'));
+      expect(rows[2], contains('✓ COUNT'));
+      expect(rows[2].trim(), endsWith('COUNT'));
+      expect(rows[3], contains('✗ LINT'));
 
       await tester.pumpComponent(const SizedBox());
     });
@@ -242,7 +246,7 @@ void main() {
           for (var index = 0; index < 6; index++)
             SubagentSummary(
               id: 'sub-$index',
-              title: 'Agent $index',
+              name: AgentName('AGENT$index'),
               status: SubagentStatus.completed,
             ),
         ]),
@@ -256,7 +260,7 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(tester.terminalState, containsText('Agent 5'));
+      expect(tester.terminalState, containsText('AGENT5'));
       expect(tester.terminalState, isNot(containsText('Primary')));
     });
   });

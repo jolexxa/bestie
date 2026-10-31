@@ -433,96 +433,109 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     if (prompt.isEmpty) {
       return Job.failed('$agentStartName requires a non-empty "prompt".');
     }
-    final title = invocation.text('title');
-    if (title.isEmpty) {
-      return Job.failed('$agentStartName requires a non-empty "title".');
-    }
-    return switch (await _agents.startSubagent(
-      parent: invocation.agentId,
-      id: invocation.callId,
-      prompt: prompt,
-      title: title,
-    )) {
-      SubagentStarted(:final id) => Job.done(
-        'Started agent "$id". A message arrives when it finishes; read what '
-        'it wrote with $agentReadName.',
-      ),
-      SubagentRejected(:final reason) => Job.failed(reason),
+    return switch (AgentName.parse(invocation.text('name'))) {
+      AgentNameRejected(:final reason) => Job.failed(reason),
+      AgentNameAccepted(:final name) => switch (await _agents.startSubagent(
+        parent: invocation.agentId,
+        id: invocation.callId,
+        name: name,
+        prompt: prompt,
+      )) {
+        SubagentStarted() => Job.done(
+          'Started agent $name. A message arrives when it finishes; read what '
+          'it wrote with $agentReadName.',
+        ),
+        SubagentRejected(:final reason) => Job.failed(reason),
+      },
     };
   }
 
-  Future<Job> _endAgent(ToolCallInvocation invocation) async {
-    final id = invocation.text('id');
-    if (id.isEmpty) {
-      return Job.failed('$agentEndName requires a non-empty "id".');
-    }
-    return switch (_agents.endSubagent(id)) {
+  Future<Job> _endAgent(ToolCallInvocation invocation) => _reaching(
+    invocation,
+    'name',
+    (name, id) => switch (_agents.endSubagent(id)) {
       AgentStopping() => Job.done(
-        'Ending agent "$id"; a message follows once it has stopped.',
+        'Ending agent $name; a message follows once it has stopped.',
       ),
-      AgentNotRunning() => Job.failed('No running agent "$id".'),
-    };
-  }
+      AgentNotRunning() => Job.failed('Agent $name is not running.'),
+    },
+  );
 
-  Future<Job> _messageAgent(ToolCallInvocation invocation) async {
-    final to = invocation.text('to');
-    if (to.isEmpty) {
-      return Job.failed('$agentMessageName requires a non-empty "to".');
-    }
-    final text = invocation.text('text');
-    if (text.isEmpty) {
-      return Job.failed('$agentMessageName requires a non-empty "text".');
-    }
-    if (to == invocation.agentId) {
-      return Job.failed('An agent cannot message itself.');
-    }
-    final message = AgentMessage(
-      from: invocation.agentId,
-      title: _agents.titleOf(invocation.agentId),
-      body: TextBody(text),
-    );
-    return switch (_agents.send(message, to: to)) {
-      Sent() => Job.done('Sent to "$to".'),
-      NoSuchAgent() => Job.failed('No agent "$to" here.'),
-      AgentSettled() => Job.failed('Agent "$to" is no longer running.'),
-    };
-  }
+  Future<Job> _messageAgent(ToolCallInvocation invocation) => _reaching(
+    invocation,
+    'to',
+    (name, id) {
+      final text = invocation.text('text');
+      if (text.isEmpty) {
+        return Job.failed('$agentMessageName requires a non-empty "text".');
+      }
+      if (id == invocation.agentId) {
+        return Job.failed('An agent cannot message itself.');
+      }
+      return switch (_agents.send(
+        from: invocation.agentId,
+        to: id,
+        body: TextBody(text),
+      )) {
+        Sent() => Job.done('Sent to $name.'),
+        NoSuchAgent() => Job.failed('No agent named $name.'),
+        AgentSettled() => Job.failed('Agent $name is no longer running.'),
+      };
+    },
+  );
 
-  Future<Job> _readAgent(ToolCallInvocation invocation) async {
-    final id = invocation.text('id');
-    if (id.isEmpty) {
-      return Job.failed('$agentReadName requires a non-empty "id".');
-    }
-    final after = invocation.arguments['after'] as String?;
-    final read = await _agents.readSubagent(
-      id: id,
-      wholeTranscript: invocation.arguments['include'] == agentTranscriptView,
-      maxChars: invocation.maxOutputChars - _readTrailerChars,
-      after: after,
-    );
+  Future<Job> _readAgent(ToolCallInvocation invocation) => _reaching(
+    invocation,
+    'name',
+    (name, id) async {
+      final after = invocation.arguments['after'] as String?;
+      final read = await _agents.readSubagent(
+        id: id,
+        wholeTranscript: invocation.arguments['include'] == agentTranscriptView,
+        maxChars: invocation.maxOutputChars - _readTrailerChars,
+        after: after,
+      );
 
-    return switch (read) {
-      SubagentReadBusy() => Job.done(
-        'Agent "$id" is still running; wait for its message.',
-      ),
-      SubagentReadUnknown() => Job.failed('No agent "$id" here.'),
-      SubagentReadPage(:final text, :final next, :final remaining) => Job.done(
-        next == null
-            ? text
-            : '$text\n\n[$remaining more — '
-                  '$agentReadName(id: "$id", after: "$next")]',
-      ),
-      SubagentReadEnd() when after != null => Job.done('Fully read.'),
-      SubagentReadEnd() => Job.done('Agent "$id" produced nothing.'),
-      SubagentReadCursorLost() => Job.failed(
-        'Unknown cursor. Read again without "after" to start over.',
-      ),
-      SubagentReadBlockTooWide(:final chars) => Job.failed(
-        'The next block is $chars characters, over the '
-        '${invocation.maxOutputChars} this call may return.',
-      ),
-    };
-  }
+      return switch (read) {
+        SubagentReadBusy() => Job.done(
+          'Agent $name is still running; wait for its message.',
+        ),
+        SubagentReadUnknown() => Job.failed(
+          'Agent $name left nothing to read.',
+        ),
+        SubagentReadPage(:final text, :final next, :final remaining) =>
+          Job.done(
+            next == null
+                ? text
+                : '$text\n\n[$remaining more — '
+                      '$agentReadName(name: "$name", after: "$next")]',
+          ),
+        SubagentReadEnd() when after != null => Job.done('Fully read.'),
+        SubagentReadEnd() => Job.done('Agent $name produced nothing.'),
+        SubagentReadCursorLost() => Job.failed(
+          'Unknown cursor. Read again without "after" to start over.',
+        ),
+        SubagentReadBlockTooWide(:final chars) => Job.failed(
+          'The next block is $chars characters, over the '
+          '${invocation.maxOutputChars} this call may return.',
+        ),
+      };
+    },
+  );
+
+  /// Runs [reach] on the agent named by [invocation]'s [argument], or fails
+  /// when no agent goes by it.
+  Future<Job> _reaching(
+    ToolCallInvocation invocation,
+    String argument,
+    FutureOr<Job> Function(AgentName name, AgentSessionId id) reach,
+  ) async => switch (AgentName.parse(invocation.text(argument))) {
+    AgentNameRejected(:final reason) => Job.failed(reason),
+    AgentNameAccepted(:final name) => switch (_agents.agentNamed(name)) {
+      null => Job.failed('No agent named $name.'),
+      final id => await reach(name, id),
+    },
+  };
 
   // ── Commands: conversation mutations ─────────────────────
 

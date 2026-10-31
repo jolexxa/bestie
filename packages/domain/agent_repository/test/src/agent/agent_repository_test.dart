@@ -510,7 +510,11 @@ void main() {
             timestamp: DateTime.utc(2025),
             responseId: responseId,
             messages: [
-              AgentMessage(from: from, title: from, body: const TextBody('hi')),
+              AgentMessage(
+                from: from,
+                name: const AgentName('SUB'),
+                body: const TextBody('hi'),
+              ),
             ],
           );
 
@@ -561,9 +565,14 @@ void main() {
         repo
           ..rewindTo(second.id)
           ..deliverReport(jobReport('cut'))
-          ..send(
-            const AgentMessage(from: 'cut', title: 'cut', body: TextBody('x')),
-            to: primaryAgentSessionId,
+          ..primary.deliver(
+            const AgentMessageFollowUp(
+              AgentMessage(
+                from: 'cut',
+                name: AgentName('CUT'),
+                body: TextBody('x'),
+              ),
+            ),
           );
 
         expect(
@@ -821,8 +830,8 @@ void main() {
     await repo.startSubagent(
       parent: primaryAgentSessionId,
       id: 'call',
+      name: const AgentName('SUB'),
       prompt: 'Investigate',
-      title: 'Subagent',
     );
     pool.add(
       const ContextPoolSnapshot(

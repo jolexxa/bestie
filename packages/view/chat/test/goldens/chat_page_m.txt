@@ -23,8 +23,8 @@
                                                 |_|  |_| *      │
                                                                 │
      ◆ Primary                                                  │
-       Research                                                 │
-     ✓ Count                                                    │
+       RSRCH                                                    │
+     ✓ COUNT                                                    │
                                                                 │
                                                                 │
 

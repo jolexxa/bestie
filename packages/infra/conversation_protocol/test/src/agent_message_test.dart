@@ -4,7 +4,7 @@ import 'package:test/test.dart';
 void main() {
   const finished = AgentMessage(
     from: 'call-1',
-    title: 'Web Search',
+    name: AgentName('SEARCH'),
     body: SettledBody(RunFinished(tokens: 42)),
   );
 
@@ -17,10 +17,14 @@ void main() {
       expect(
         composeAgentMessageText([finished]),
         '$agentMessagePreamble\n\n'
-        '<agent_message from="call-1" title="Web Search" status="finished">\n'
+        '<agent_message from="SEARCH" status="finished">\n'
         'Finished: 42 tokens.\n'
         '</agent_message>',
       );
+    });
+
+    test('names the sender, never its session id', () {
+      expect(composeAgentMessageText([finished]), isNot(contains('call-1')));
     });
 
     test('tags text with its sender and no status', () {
@@ -28,34 +32,25 @@ void main() {
         composeAgentMessageText([
           const AgentMessage(
             from: primaryAgentSessionId,
-            title: 'Primary',
+            name: primaryAgentName,
             body: TextBody('check the tests too'),
           ),
         ]),
         '$agentMessagePreamble\n\n'
-        '<agent_message from="primary" title="Primary">\n'
+        '<agent_message from="BESTIE">\n'
         'check the tests too\n'
         '</agent_message>',
-      );
-    });
-
-    test('keeps a quote in the title from closing the attribute', () {
-      expect(
-        composeAgentMessageText([
-          const AgentMessage(
-            from: 'a',
-            title: 'Say "hi"',
-            body: TextBody('hi'),
-          ),
-        ]),
-        contains('title="Say &quot;hi&quot;"'),
       );
     });
 
     test('renders each message of a batch in order', () {
       final text = composeAgentMessageText([
         finished,
-        const AgentMessage(from: 'b', title: 'B', body: TextBody('second')),
+        const AgentMessage(
+          from: 'b',
+          name: AgentName('B'),
+          body: TextBody('second'),
+        ),
       ]);
 
       expect(
@@ -86,15 +81,19 @@ void main() {
         finished,
         AgentMessage(
           from: 'call-2',
-          title: 'Lint',
+          name: AgentName('LINT'),
           body: SettledBody(RunFailed(summary: 'timed out')),
         ),
         AgentMessage(
           from: 'call-3',
-          title: 'Docs',
+          name: AgentName('DOCS'),
           body: SettledBody(RunStopped()),
         ),
-        AgentMessage(from: 'call-4', title: 'Tests', body: TextBody('done?')),
+        AgentMessage(
+          from: 'call-4',
+          name: AgentName('TESTS'),
+          body: TextBody('done?'),
+        ),
       ],
     );
 

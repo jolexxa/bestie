@@ -97,7 +97,7 @@ void main() {
                 messages: const [
                   AgentMessage(
                     from: 'a',
-                    title: 'A',
+                    name: AgentName('A'),
                     body: TextBody('ignored'),
                   ),
                 ],

@@ -91,7 +91,11 @@ final _reportRow = JobReportTimelineItem(
 final _messageRow = AgentMessageTimelineItem(
   id: 'am',
   timestamp: _when,
-  message: const AgentMessage(from: 'a', title: 'A', body: TextBody('hi')),
+  message: const AgentMessage(
+    from: 'a',
+    name: AgentName('A'),
+    body: TextBody('hi'),
+  ),
 );
 
 void main() {

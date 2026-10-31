@@ -1,3 +1,4 @@
+import 'package:conversation_protocol/src/agent_name.dart';
 import 'package:conversation_protocol/src/agent_session_id.dart';
 import 'package:intentions/intentions.dart';
 
@@ -16,11 +17,11 @@ enum SubagentStatus { running, completed, failed }
 final class SubagentSummary {
   const SubagentSummary({
     required this.id,
-    required this.title,
+    required this.name,
     required this.status,
   });
 
   final AgentSessionId id;
-  final String title;
+  final AgentName name;
   final SubagentStatus status;
 }

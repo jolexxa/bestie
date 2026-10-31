@@ -51,7 +51,7 @@ JobReportFollowUp _report(int number, {bool succeeded = true}) =>
     );
 
 AgentMessageFollowUp _message(MessageBody body) => AgentMessageFollowUp(
-  AgentMessage(from: 'call-1', title: 'Research', body: body),
+  AgentMessage(from: 'call-1', name: const AgentName('RSRCH'), body: body),
 );
 
 BehaviorSubject<T> _seeded<T>(T value) {

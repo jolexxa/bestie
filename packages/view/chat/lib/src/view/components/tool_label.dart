@@ -107,7 +107,7 @@ extension AgentMessageLabel on AgentMessage {
       SettledBody(outcome: RunFailed()) => 'Agent failed: ',
       SettledBody(outcome: RunStopped()) => 'Agent stopped: ',
     }, SpanRole.literal),
-    LabelSpan(title, SpanRole.value),
+    LabelSpan(name, SpanRole.value),
   ];
 }
 

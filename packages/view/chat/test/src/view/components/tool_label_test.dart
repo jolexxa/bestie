@@ -160,7 +160,7 @@ void main() {
     test('reads an agent message', () {
       const message = AgentMessage(
         from: 'call-1',
-        title: 'Research',
+        name: AgentName('RSRCH'),
         body: TextBody('hi'),
       );
       final row = AgentMessageTimelineItem(
@@ -215,13 +215,16 @@ void main() {
   });
 
   group('AgentMessageLabel', () {
-    List<LabelSpan> labelOf(MessageBody body) =>
-        AgentMessage(from: 'call-1', title: 'Research', body: body).labelSpans;
+    List<LabelSpan> labelOf(MessageBody body) => AgentMessage(
+      from: 'call-1',
+      name: const AgentName('RSRCH'),
+      body: body,
+    ).labelSpans;
 
     test('leads with what the message is, then who sent it', () {
       expect(labelOf(const TextBody('hi')), const [
         LabelSpan('Message from ', SpanRole.literal),
-        LabelSpan('Research', SpanRole.value),
+        LabelSpan('RSRCH', SpanRole.value),
       ]);
     });
 
