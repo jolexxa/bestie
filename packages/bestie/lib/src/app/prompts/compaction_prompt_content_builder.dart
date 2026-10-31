@@ -23,6 +23,12 @@ const _runningJobsIntro =
     'id and note the reason it was started so that the next assistant can '
     'recognize the result when it lands.\n';
 
+const _runningSubagentsIntro =
+    '## Subagents\n'
+    'These are still running. Carry each one into Critical Context by name '
+    'and task so that the next assistant can recognize its message when it '
+    'lands.\n';
+
 const _formatSpec =
     'Use this format:\n'
     '## Goal\n'
@@ -49,10 +55,13 @@ final class BestieCompactionPromptContentBuilder
   @override
   CompactionPromptContent build({
     required List<JobRunningInBackground> runningJobs,
+    required List<RunningSubagent> runningSubagents,
   }) => CompactionPromptContent(
     instruction: _instruction,
     prefill: _prefill,
-    format: '$_formatIntro${_runningJobsSection(runningJobs)}$_formatSpec',
+    format:
+        '$_formatIntro${_runningJobsSection(runningJobs)}'
+        '${_runningSubagentsSection(runningSubagents)}$_formatSpec',
   );
 
   String _runningJobsSection(List<JobRunningInBackground> jobs) {
@@ -62,5 +71,14 @@ final class BestieCompactionPromptContentBuilder
         '- ${job.callId} — ${job.toolName}: ${job.labelText}\n',
     ];
     return '$_runningJobsIntro${lines.join()}\n';
+  }
+
+  String _runningSubagentsSection(List<RunningSubagent> subagents) {
+    if (subagents.isEmpty) return '';
+    final lines = [
+      for (final RunningSubagent(:name, :headline) in subagents)
+        if (headline == null) '- $name\n' else '- $name: $headline\n',
+    ];
+    return '$_runningSubagentsIntro${lines.join()}\n';
   }
 }

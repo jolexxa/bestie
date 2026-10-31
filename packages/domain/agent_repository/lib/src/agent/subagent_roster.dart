@@ -5,6 +5,7 @@ import 'package:agent_repository/src/agent/agent_session.dart';
 import 'package:agent_repository/src/agent/agent_stop_result.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
+import 'package:prompt_builder/prompt_builder.dart';
 
 /// How a run that ended this way leaves its subagent.
 extension RunOutcomeStatus on RunOutcome {
@@ -102,6 +103,13 @@ class SubagentRoster {
     }
     return null;
   }
+
+  /// The subagents [parent] started that are still at work, staying behind.
+  List<RunningSubagent> runningOf(AgentSessionId parent) => [
+    for (final subagent in _subagents.values)
+      if (subagent.parent == parent && subagent.isRunning && !subagent.leaving)
+        RunningSubagent(name: subagent.name, headline: subagent.headline),
+  ];
 
   void add(Subagent subagent) {
     _subagents[subagent.id] = subagent;

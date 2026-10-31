@@ -4,6 +4,7 @@ import 'package:agent_repository/agent_repository.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:prompt_builder/prompt_builder.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
@@ -17,8 +18,16 @@ void main() {
   late MockAgent primary;
   late StreamController<AgentRuntimeEvent> events;
   late AgentRepository repository;
+  late MockCompactionPromptContentBuilder compactionPromptContentBuilder;
 
   setUp(() {
+    compactionPromptContentBuilder = MockCompactionPromptContentBuilder();
+    when(
+      () => compactionPromptContentBuilder.build(
+        runningJobs: any(named: 'runningJobs'),
+        runningSubagents: any(named: 'runningSubagents'),
+      ),
+    ).thenReturn(testCompactionPromptContent);
     store = MockConversationStore();
     when(() => store.save(any())).thenAnswer((_) async {});
     events = StreamController<AgentRuntimeEvent>.broadcast();
@@ -52,9 +61,7 @@ void main() {
       subagentSystemPromptBuilder: const FixedSubagentSystemPromptBuilder(
         'subagent prompt',
       ),
-      compactionPromptContentBuilder: const FixedCompactionPromptContentBuilder(
-        testCompactionPromptContent,
-      ),
+      compactionPromptContentBuilder: compactionPromptContentBuilder,
     );
   });
 
@@ -764,6 +771,82 @@ void main() {
         'Looking',
         'Looking around',
       ]);
+    });
+  });
+
+  group('compacting', () {
+    List<RunningSubagent> runningAsked() =>
+        verify(
+              () => compactionPromptContentBuilder.build(
+                runningJobs: any(named: 'runningJobs'),
+                runningSubagents: captureAny(named: 'runningSubagents'),
+              ),
+            ).captured.single
+            as List<RunningSubagent>;
+
+    test('the primary carries the subagents it started that are still '
+        'running', () async {
+      when(
+        () => primary.submitCompactionPrompt(any()),
+      ).thenAnswer((_) async => const SubmitCompactionPromptAccepted());
+      final scoutEvents = StreamController<AgentRuntimeEvent>.broadcast();
+      addTearDown(scoutEvents.close);
+      _subagentMock(runtime, scoutEvents);
+      await repository.bindRuntime(runtime, contextSize: 1024);
+      await _spawn(repository, name: const AgentName('SCOUT'));
+      await pump();
+      scoutEvents.add(started(agent: subagentHandle));
+      final doneEvents = StreamController<AgentRuntimeEvent>.broadcast();
+      addTearDown(doneEvents.close);
+      _subagentMock(runtime, doneEvents);
+      await repository.startSubagent(
+        parent: primaryAgentSessionId,
+        id: 'done',
+        name: const AgentName('DONE'),
+        prompt: 'Finish',
+      );
+      await pump();
+      doneEvents
+        ..add(started(agent: subagentHandle))
+        ..add(_completed());
+      await pump();
+
+      events
+        ..add(started())
+        ..add(
+          AgentNeedsCompactionPrompt(
+            timestamp: DateTime.utc(2025),
+            agent: agentHandle,
+          ),
+        );
+      await pump();
+
+      final running = runningAsked();
+      expect(running.map((subagent) => subagent.name), ['SCOUT']);
+      expect(running.single.headline, 'Investigate');
+    });
+
+    test('a subagent has none of its own to carry', () async {
+      final subagentEvents = StreamController<AgentRuntimeEvent>.broadcast();
+      addTearDown(subagentEvents.close);
+      final subagent = _subagentMock(runtime, subagentEvents);
+      when(
+        () => subagent.submitCompactionPrompt(any()),
+      ).thenAnswer((_) async => const SubmitCompactionPromptAccepted());
+      await repository.bindRuntime(runtime, contextSize: 1024);
+      await _spawn(repository);
+      await pump();
+      subagentEvents
+        ..add(started(agent: subagentHandle))
+        ..add(
+          AgentNeedsCompactionPrompt(
+            timestamp: DateTime.utc(2025),
+            agent: subagentHandle,
+          ),
+        );
+      await pump();
+
+      expect(runningAsked(), isEmpty);
     });
   });
 

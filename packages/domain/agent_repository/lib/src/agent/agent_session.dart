@@ -13,7 +13,7 @@ import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:meta/meta.dart';
 import 'package:prompt_builder/prompt_builder.dart'
-    show CompactionPromptContentBuilder;
+    show CompactionPromptContentBuilder, RunningSubagent;
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:uuid/uuid.dart';
 
@@ -172,6 +172,7 @@ class AgentSession {
     required TurnOptions options,
     required ToolDefinitions toolDefinitions,
     required CompactionPromptContentBuilder compactionPromptContentBuilder,
+    required List<RunningSubagent> Function() runningSubagents,
   }) {
     assert(_phase is _Detached, 'detach the current agent first');
     _phase = _Idle(
@@ -180,6 +181,7 @@ class AgentSession {
         options: options,
         toolDefinitions: toolDefinitions,
         compactionPromptContentBuilder: compactionPromptContentBuilder,
+        runningSubagents: runningSubagents,
         events: agent.events.listen(_onEvent),
       ),
     );
@@ -583,6 +585,7 @@ class AgentSession {
                   ..._journal.entries.runningJobs,
                   ...phase.turn.jobs,
                 ],
+                runningSubagents: phase.driver.runningSubagents(),
               ),
             ),
           );
@@ -1051,6 +1054,7 @@ final class _AttachedAgent {
     required this.options,
     required this.toolDefinitions,
     required this.compactionPromptContentBuilder,
+    required this.runningSubagents,
     required this.events,
   });
 
@@ -1060,6 +1064,10 @@ final class _AttachedAgent {
   /// Resolves the compaction summarizer's prompt content fresh each time the
   /// agent pauses for it.
   final CompactionPromptContentBuilder compactionPromptContentBuilder;
+
+  /// The subagents this agent started that are still at work, read when a
+  /// compaction needs them.
+  final List<RunningSubagent> Function() runningSubagents;
 
   /// What turns run under, remembered from the last submission so a turn
   /// started by a report alone runs the same way.

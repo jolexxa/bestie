@@ -33,6 +33,7 @@ final class FixedCompactionPromptContentBuilder
   @override
   CompactionPromptContent build({
     required List<JobRunningInBackground> runningJobs,
+    required List<RunningSubagent> runningSubagents,
   }) => content;
 }
 

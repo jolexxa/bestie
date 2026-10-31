@@ -423,6 +423,7 @@ class AgentRepository implements ToolRequester {
       options: _subagentOptions(),
       toolDefinitions: _subagentToolDefinitions,
       compactionPromptContentBuilder: _compactionPromptContentBuilder,
+      runningSubagents: () => _roster.runningOf(id),
     );
   }
 
@@ -647,6 +648,7 @@ class AgentRepository implements ToolRequester {
           options: _primaryOptions(),
           toolDefinitions: _toolDefinitions,
           compactionPromptContentBuilder: _compactionPromptContentBuilder,
+          runningSubagents: () => _roster.runningOf(primaryAgentSessionId),
         );
       case StartPrimaryRejected(:final reason):
         Diagnostics.log('agent', 'primary agent rejected: ${reason.name}');

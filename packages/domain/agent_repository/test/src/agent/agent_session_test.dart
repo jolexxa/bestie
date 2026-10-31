@@ -6,6 +6,7 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:file/memory.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:prompt_builder/prompt_builder.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
@@ -94,6 +95,7 @@ void main() {
     compactionPromptContentBuilder: const FixedCompactionPromptContentBuilder(
       testCompactionPromptContent,
     ),
+    runningSubagents: () => const [],
   );
 
   AgentSession live({AgentJournal? history}) {
@@ -352,6 +354,7 @@ void main() {
             const FixedCompactionPromptContentBuilder(
               testCompactionPromptContent,
             ),
+        runningSubagents: () => const [],
       );
 
       expect(session.agentHandle, subagentHandle);
@@ -1288,14 +1291,19 @@ void main() {
         );
       final promptBuilder = MockCompactionPromptContentBuilder();
       when(
-        () => promptBuilder.build(runningJobs: any(named: 'runningJobs')),
+        () => promptBuilder.build(
+          runningJobs: any(named: 'runningJobs'),
+          runningSubagents: any(named: 'runningSubagents'),
+        ),
       ).thenReturn(testCompactionPromptContent);
+      const scout = RunningSubagent(name: 'SCOUT', headline: 'Reading docs');
       final session = detached(history: history)
         ..attach(
           agent,
           options: const TurnOptions.baseline('baseline prompt'),
           toolDefinitions: toolDefinitions,
           compactionPromptContentBuilder: promptBuilder,
+          runningSubagents: () => const [scout],
         );
       addTearDown(session.dispose);
       await begin(session);
@@ -1310,14 +1318,16 @@ void main() {
       );
       await pump();
 
-      final asked =
-          verify(
-                () => promptBuilder.build(
-                  runningJobs: captureAny(named: 'runningJobs'),
-                ),
-              ).captured.single
-              as List<JobRunningInBackground>;
-      expect(asked, [filed, fresh]);
+      final asked = verify(
+        () => promptBuilder.build(
+          runningJobs: captureAny(named: 'runningJobs'),
+          runningSubagents: captureAny(named: 'runningSubagents'),
+        ),
+      ).captured;
+      expect(asked, [
+        [filed, fresh],
+        [scout],
+      ]);
       verify(
         () => agent.submitCompactionPrompt(testCompactionPromptContent),
       ).called(1);
