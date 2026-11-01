@@ -9,19 +9,18 @@ import 'package:posix_dart/posix_dart.dart';
 /// macOS and Linux.
 @dataSource
 class BestiePosixDataSource implements TerminalEnvironmentDataSource {
-  /// Every dependency defaults to the host — libc for [fdApi] and
-  /// [termios], the process's own streams for [stdoutSink] and
-  /// [stdinStream]. Pass them to substitute doubles.
+  /// Works through [fdApi] and [termios] on the host's file descriptors and
+  /// terminal, writing escapes to [stdoutSink] and reading [stdinStream].
   BestiePosixDataSource({
     required this.platform,
-    PosixFd? fdApi,
-    TermiosControl? termios,
-    Stdout? stdoutSink,
-    Stdin? stdinStream,
-  }) : _fd = fdApi ?? posixFd,
-       _termios = termios ?? platformTermiosControl,
-       _stdout = stdoutSink ?? stdout,
-       _stdin = stdinStream ?? stdin;
+    required PosixFd fdApi,
+    required TermiosControl termios,
+    required Stdout stdoutSink,
+    required Stdin stdinStream,
+  }) : _fd = fdApi,
+       _termios = termios,
+       _stdout = stdoutSink,
+       _stdin = stdinStream;
 
   /// Resolved platform configuration for the running host.
   final OSPlatform platform;

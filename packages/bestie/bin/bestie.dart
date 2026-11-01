@@ -151,6 +151,10 @@ OSPlatformRepository composePlatformRepository({
       ),
       terminalEnvironmentDataSource: BestiePosixDataSource(
         platform: osPlatform,
+        fdApi: posixFd,
+        termios: platformTermiosControl,
+        stdoutSink: stdout,
+        stdinStream: stdin,
       ),
     );
   } else if (platform.isLinux) {
@@ -180,6 +184,10 @@ OSPlatformRepository composePlatformRepository({
       ),
       terminalEnvironmentDataSource: BestiePosixDataSource(
         platform: osPlatform,
+        fdApi: posixFd,
+        termios: platformTermiosControl,
+        stdoutSink: stdout,
+        stdinStream: stdin,
       ),
     );
   } else if (platform.isWindows) {
