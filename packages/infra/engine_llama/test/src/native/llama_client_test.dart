@@ -174,6 +174,92 @@ void main() {
       expect(bindings.contextParams.n_ubatch, 2);
     });
 
+    test('createContext leaves embeddings off and pooling to the model', () {
+      bindings.contextParams = calloc<llama_context_params>().ref
+        ..embeddings = true
+        ..pooling_typeAsInt =
+            llama_pooling_type.LLAMA_POOLING_TYPE_UNSPECIFIED.value;
+
+      final client = _client(bindings);
+      client.createContext(
+        _model(client),
+        const LlamaContextOptions(
+          contextSize: 8,
+          nBatch: 1,
+          nThreads: 1,
+          nThreadsBatch: 1,
+        ),
+      );
+
+      expect(bindings.contextParams.embeddings, isFalse);
+      expect(
+        bindings.contextParams.pooling_type,
+        llama_pooling_type.LLAMA_POOLING_TYPE_UNSPECIFIED,
+      );
+    });
+
+    test('createContext applies embeddings and an explicit pooling type', () {
+      bindings.contextParams = calloc<llama_context_params>().ref;
+
+      final client = _client(bindings);
+      client.createContext(
+        _model(client),
+        const LlamaContextOptions(
+          contextSize: 8,
+          nBatch: 1,
+          nThreads: 1,
+          nThreadsBatch: 1,
+          embeddings: true,
+          poolingType: LlamaPoolingType.last,
+        ),
+      );
+
+      expect(bindings.contextParams.embeddings, isTrue);
+      expect(
+        bindings.contextParams.pooling_type,
+        llama_pooling_type.LLAMA_POOLING_TYPE_LAST,
+      );
+    });
+
+    test('readSequenceEmbedding copies the pooled vector of a sequence', () {
+      final native = calloc<Float>(3);
+      addTearDown(() => calloc.free(native));
+      native.asTypedList(3).setAll(0, [0.25, -0.5, 1]);
+      bindings
+        ..sequenceEmbedding = native
+        ..embeddingDimensions = 3;
+
+      final result = _client(
+        bindings,
+      ).readSequenceEmbedding(Pointer<llama_context>.fromAddress(1), 2);
+      native.asTypedList(3)[0] = 9;
+
+      expect(bindings.embeddingReads, [2]);
+      expect(
+        result,
+        isA<LlamaClientReadEmbeddingSucceeded>().having(
+          (it) => it.embedding,
+          'embedding',
+          orderedEquals([0.25, -0.5, 1]),
+        ),
+      );
+    });
+
+    test('readSequenceEmbedding fails when the sequence has no vector', () {
+      final result = _client(
+        bindings,
+      ).readSequenceEmbedding(Pointer<llama_context>.fromAddress(1), 0);
+
+      expect(
+        result,
+        isA<LlamaClientReadEmbeddingFailed>().having(
+          (it) => it.message,
+          'message',
+          contains('no pooled embedding'),
+        ),
+      );
+    });
+
     test('readEnvelope reads the real limits from the context', () {
       bindings.contextParams = calloc<llama_context_params>().ref
         ..n_ctx = 4096

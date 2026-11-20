@@ -27,6 +27,21 @@ void main() {
     });
   });
 
+  group('LlamaPoolingType', () {
+    test('maps each pooling type to its native type', () {
+      expect(
+        LlamaPoolingType.values.map((type) => type.native),
+        orderedEquals([
+          llama_pooling_type.LLAMA_POOLING_TYPE_NONE,
+          llama_pooling_type.LLAMA_POOLING_TYPE_MEAN,
+          llama_pooling_type.LLAMA_POOLING_TYPE_CLS,
+          llama_pooling_type.LLAMA_POOLING_TYPE_LAST,
+          llama_pooling_type.LLAMA_POOLING_TYPE_RANK,
+        ]),
+      );
+    });
+  });
+
   group('LlamaContextOptions', () {
     LlamaContextOptions options({
       LlamaKvCacheType kvCacheType = LlamaKvCacheType.q8_0,
@@ -37,6 +52,24 @@ void main() {
       nThreadsBatch: 4,
       kvCacheType: kvCacheType,
     );
+
+    test('equality includes the embedding mode', () {
+      const embedding = LlamaContextOptions(
+        contextSize: 1024,
+        nBatch: 512,
+        nThreads: 4,
+        nThreadsBatch: 4,
+        embeddings: true,
+        poolingType: LlamaPoolingType.mean,
+      );
+
+      expect(embedding, isNot(options()));
+      expect(embedding, embedding.copyWith());
+      expect(
+        embedding.copyWith(poolingType: LlamaPoolingType.last),
+        isNot(embedding),
+      );
+    });
 
     test('equality includes kvCacheType', () {
       expect(options(), options());

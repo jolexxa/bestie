@@ -32,7 +32,10 @@ extension LlamaNativeParams on LlamaCppBindings {
         options.useFlashAttn,
         fallback: params.flash_attn_typeAsInt,
       )
-      ..kv_unified = options.useUnifiedKvCache ?? params.kv_unified;
+      ..kv_unified = options.useUnifiedKvCache ?? params.kv_unified
+      ..embeddings = options.embeddings
+      ..pooling_typeAsInt =
+          options.poolingType?.native.value ?? params.pooling_typeAsInt;
   }
 }
 

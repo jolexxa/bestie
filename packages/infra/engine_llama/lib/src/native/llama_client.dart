@@ -115,6 +115,13 @@ abstract interface class LlamaClientApi {
     bool full = false,
   });
 
+  /// The pooled embedding of [sequenceId] after the last decode on an
+  /// embedding [context].
+  LlamaClientReadEmbeddingResult readSequenceEmbedding(
+    LlamaContextHandle context,
+    int sequenceId,
+  );
+
   bool isEndOfGeneration(LlamaModelHandle model, int token);
 
   void acceptToken(LlamaSamplerChain sampler, int token);
@@ -555,6 +562,28 @@ final class LlamaClient implements LlamaClientApi {
   }
 
   @override
+  LlamaClientReadEmbeddingResult readSequenceEmbedding(
+    LlamaContextHandle context,
+    int sequenceId,
+  ) {
+    final embedding = _bindings.llama_get_embeddings_seq(context, sequenceId);
+    if (embedding == nullptr) {
+      return LlamaClientReadEmbeddingFailed(
+        message:
+            'Sequence $sequenceId has no pooled embedding; the context '
+            'must be an embedding context with a pooling type.',
+        stackTrace: '',
+      );
+    }
+    final dimensions = _bindings.llama_model_n_embd(
+      _bindings.llama_get_model(context),
+    );
+    return LlamaClientReadEmbeddingSucceeded(
+      Float32List.fromList(embedding.asTypedList(dimensions)),
+    );
+  }
+
+  @override
   void acceptToken(LlamaSamplerChain sampler, int token) {
     sampler.accept(token);
   }
@@ -616,6 +645,29 @@ final class LlamaClientTokenizeSucceeded extends LlamaClientTokenizeResult {
 
 final class LlamaClientTokenizeFailed extends LlamaClientTokenizeResult {
   const LlamaClientTokenizeFailed({
+    required this.message,
+    required this.stackTrace,
+  });
+
+  final String message;
+
+  final String stackTrace;
+}
+
+sealed class LlamaClientReadEmbeddingResult {
+  const LlamaClientReadEmbeddingResult();
+}
+
+final class LlamaClientReadEmbeddingSucceeded
+    extends LlamaClientReadEmbeddingResult {
+  const LlamaClientReadEmbeddingSucceeded(this.embedding);
+
+  final Float32List embedding;
+}
+
+final class LlamaClientReadEmbeddingFailed
+    extends LlamaClientReadEmbeddingResult {
+  const LlamaClientReadEmbeddingFailed({
     required this.message,
     required this.stackTrace,
   });

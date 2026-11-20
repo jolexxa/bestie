@@ -16,6 +16,7 @@ class LlamaContextOptionsMapper extends ClassMapperBase<LlamaContextOptions> {
     if (_instance == null) {
       MapperContainer.globals.use(_instance = LlamaContextOptionsMapper._());
       LlamaKvCacheTypeMapper.ensureInitialized();
+      LlamaPoolingTypeMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -86,6 +87,17 @@ class LlamaContextOptionsMapper extends ClassMapperBase<LlamaContextOptions> {
         opt: true,
         def: 0,
       );
+  static bool _$embeddings(LlamaContextOptions v) => v.embeddings;
+  static const Field<LlamaContextOptions, bool> _f$embeddings = Field(
+    'embeddings',
+    _$embeddings,
+    opt: true,
+    def: false,
+  );
+  static LlamaPoolingType? _$poolingType(LlamaContextOptions v) =>
+      v.poolingType;
+  static const Field<LlamaContextOptions, LlamaPoolingType> _f$poolingType =
+      Field('poolingType', _$poolingType, opt: true);
 
   @override
   final MappableFields<LlamaContextOptions> fields = const {
@@ -99,6 +111,8 @@ class LlamaContextOptionsMapper extends ClassMapperBase<LlamaContextOptions> {
     #useUnifiedKvCache: _f$useUnifiedKvCache,
     #kvCacheType: _f$kvCacheType,
     #contextCheckpointCount: _f$contextCheckpointCount,
+    #embeddings: _f$embeddings,
+    #poolingType: _f$poolingType,
   };
 
   static LlamaContextOptions _instantiate(DecodingData data) {
@@ -113,6 +127,8 @@ class LlamaContextOptionsMapper extends ClassMapperBase<LlamaContextOptions> {
       useUnifiedKvCache: data.dec(_f$useUnifiedKvCache),
       kvCacheType: data.dec(_f$kvCacheType),
       contextCheckpointCount: data.dec(_f$contextCheckpointCount),
+      embeddings: data.dec(_f$embeddings),
+      poolingType: data.dec(_f$poolingType),
     );
   }
 
@@ -197,6 +213,8 @@ abstract class LlamaContextOptionsCopyWith<
     bool? useUnifiedKvCache,
     LlamaKvCacheType? kvCacheType,
     int? contextCheckpointCount,
+    bool? embeddings,
+    LlamaPoolingType? poolingType,
   });
   LlamaContextOptionsCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
@@ -223,6 +241,8 @@ class _LlamaContextOptionsCopyWithImpl<$R, $Out>
     Object? useUnifiedKvCache = $none,
     LlamaKvCacheType? kvCacheType,
     int? contextCheckpointCount,
+    bool? embeddings,
+    Object? poolingType = $none,
   }) => $apply(
     FieldCopyWithData({
       if (contextSize != null) #contextSize: contextSize,
@@ -236,6 +256,8 @@ class _LlamaContextOptionsCopyWithImpl<$R, $Out>
       if (kvCacheType != null) #kvCacheType: kvCacheType,
       if (contextCheckpointCount != null)
         #contextCheckpointCount: contextCheckpointCount,
+      if (embeddings != null) #embeddings: embeddings,
+      if (poolingType != $none) #poolingType: poolingType,
     }),
   );
   @override
@@ -256,6 +278,8 @@ class _LlamaContextOptionsCopyWithImpl<$R, $Out>
       #contextCheckpointCount,
       or: $value.contextCheckpointCount,
     ),
+    embeddings: data.get(#embeddings, or: $value.embeddings),
+    poolingType: data.get(#poolingType, or: $value.poolingType),
   );
 
   @override

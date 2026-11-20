@@ -150,6 +150,9 @@ final class FakeLlamaCppBindings extends FakeLlamaCppBindingsStubs {
   int posMin = 0;
   int posMax = 0;
   int nSwa = 0;
+  int embeddingDimensions = 0;
+  Pointer<Float> sequenceEmbedding = nullptr;
+  final List<int> embeddingReads = [];
   bool isRecurrent = false;
   bool isHybrid = false;
 
@@ -463,6 +466,18 @@ final class FakeLlamaCppBindings extends FakeLlamaCppBindingsStubs {
   Pointer<llama_model> llama_get_model(Pointer<llama_context> ctx) {
     return Pointer.fromAddress(1);
   }
+
+  @override
+  Pointer<Float> llama_get_embeddings_seq(
+    Pointer<llama_context> ctx,
+    int seq_id,
+  ) {
+    embeddingReads.add(seq_id);
+    return sequenceEmbedding;
+  }
+
+  @override
+  int llama_model_n_embd(Pointer<llama_model> model) => embeddingDimensions;
 
   @override
   int llama_model_n_swa(Pointer<llama_model> model) {
