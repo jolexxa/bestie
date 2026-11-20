@@ -4,6 +4,8 @@ library;
 
 export 'package:local_server_protocol/local_server_protocol.dart'
     show KvCacheType;
+export 'package:server_lifecycle/server_lifecycle.dart'
+    show ServerSpawner, SupervisedServerSpawner;
 
 export 'src/built_in_server_client.dart' show BuiltInServerClient;
 export 'src/models/built_in_server_connection.dart'
@@ -26,4 +28,3 @@ export 'src/models/disconnect_cause.dart'
         ServerStopping,
         SessionReleased;
 export 'src/models/model_load_options.dart' show ModelLoadOptions;
-export 'src/server_spawner.dart' show ServerSpawner, SupervisedServerSpawner;

@@ -9,6 +9,7 @@ import 'package:engine_llama/engine_llama.dart';
 import 'package:file/local.dart';
 import 'package:local_server/local_server.dart';
 import 'package:path/path.dart' as p;
+import 'package:server_lifecycle/server_lifecycle.dart';
 
 const _serverVersion = '0.0.0';
 const _bundled = bool.fromEnvironment('dart.vm.product');
@@ -51,7 +52,7 @@ Future<int> _run(ServerArguments arguments) async {
         : (line) => logFile.writeStringSync('$line\n'),
   );
 
-  final stopped = await ServerLaunch(
+  final stopped = await localServerLaunch(
     bestieDir: arguments.bestieDir,
     engineStarter: IsolatedEngineStarter(
       LlamaEngineStarter(

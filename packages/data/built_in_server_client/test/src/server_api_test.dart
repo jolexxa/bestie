@@ -30,14 +30,12 @@ void main() {
   final requests = <http.Request>[];
 
   ServerApi apiAnswering(
-    FutureOr<http.Response> Function(http.Request request) answer, {
-    Duration healthTimeout = const Duration(seconds: 5),
-  }) => ServerApi(
+    FutureOr<http.Response> Function(http.Request request) answer,
+  ) => ServerApi(
     client: MockClient((request) async {
       requests.add(request);
       return answer(request);
     }),
-    healthTimeout: healthTimeout,
   );
 
   http.Response error(int status, String message) => http.Response(
@@ -48,56 +46,6 @@ void main() {
   );
 
   setUp(requests.clear);
-
-  test('addresses the server on loopback', () {
-    expect(
-      ServerApi.urlFor(4100, '/v1'),
-      Uri.parse('http://127.0.0.1:4100/v1'),
-    );
-  });
-
-  group('health', () {
-    test('reads the handshake', () async {
-      final api = apiAnswering(
-        (_) => http.Response(
-          const HealthResponse(
-            protocolVersion: 1,
-            serverVersion: '0.1.0',
-            pid: 7,
-          ).toJson(),
-          200,
-        ),
-      );
-
-      final health = await api.health(4100);
-
-      expect(health?.pid, 7);
-      expect(requests.single.url.path, bestieHealthPath);
-    });
-
-    test('is null when the server answers with an error', () async {
-      final api = apiAnswering((_) => http.Response('', 500));
-
-      expect(await api.health(4100), isNull);
-    });
-
-    test('is null when nothing answers', () async {
-      final api = apiAnswering(
-        (_) => throw http.ClientException('refused'),
-      );
-
-      expect(await api.health(4100), isNull);
-    });
-
-    test('is null when the server stalls past the timeout', () async {
-      final api = apiAnswering(
-        (_) => Completer<http.Response>().future,
-        healthTimeout: const Duration(milliseconds: 10),
-      );
-
-      expect(await api.health(4100), isNull);
-    });
-  });
 
   group('load', () {
     test('loads as the owner and returns the ready model', () async {

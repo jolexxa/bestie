@@ -6,12 +6,12 @@ import 'package:built_in_server_client/src/built_in_server_client.dart';
 import 'package:built_in_server_client/src/built_in_server_link.dart';
 import 'package:built_in_server_client/src/disconnect_wording.dart';
 import 'package:built_in_server_client/src/models/built_in_server_connection.dart';
-import 'package:built_in_server_client/src/server_api.dart';
 import 'package:completion_openai/completion_openai.dart';
 import 'package:http/http.dart' as http;
 import 'package:intentions/intentions.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:provider_protocol/provider_protocol.dart';
+import 'package:server_lifecycle/server_lifecycle.dart';
 
 /// A model the local server loaded for this bestie, served over the owner
 /// session it was loaded on.
@@ -31,7 +31,7 @@ final class BuiltInServerModel implements ProviderModel {
        deviceBytes = ready.deviceBytes,
        runtime = CompletionAgentRuntime(
          client: OpenAiCompletionClient(
-           baseUrl: ServerApi.urlFor(attached.port, '/v1'),
+           baseUrl: loopbackUri(attached.port, '/v1'),
            headers: {bestieOwnerHeader: attached.ownerToken},
            dialect: const BestieServerDialect(),
            clientFactory: http.Client.new,

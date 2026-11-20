@@ -457,11 +457,11 @@ void main() {
     test('announces the server closing to the owner', () async {
       final session = await openSession();
 
-      server.announceClosing(ServerStopReason.engineLost);
+      server.announceClosing(ServerStopReason.dependencyLost);
 
       expect(
         SessionEventMapper.fromJson(jsonEncode(await session.nextJson())),
-        const SessionClosing(reason: ServerStopReason.engineLost),
+        const SessionClosing(reason: ServerStopReason.dependencyLost),
       );
       await session.hangUp();
     });

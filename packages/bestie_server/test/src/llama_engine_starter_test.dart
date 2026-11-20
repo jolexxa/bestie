@@ -5,6 +5,7 @@ import 'package:engine_llama/engine_llama.dart';
 import 'package:llama_cpp_dart/llama_cpp_dart.dart';
 import 'package:local_server/local_server.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:server_lifecycle/server_lifecycle.dart';
 import 'package:test/test.dart';
 
 final class _MockLibraries extends Mock implements LlamaNativeLibraries {}

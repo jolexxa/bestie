@@ -5,7 +5,7 @@ import 'package:local_server/src/engine/engine_dispatcher.dart';
 import 'package:local_server/src/engine/engine_messages.dart';
 import 'package:local_server/src/engine/isolated_model_engine.dart';
 import 'package:local_server/src/model_engine.dart';
-import 'package:local_server/src/server_log.dart';
+import 'package:server_lifecycle/server_lifecycle.dart';
 
 /// Starts the engine [inner] builds in an isolate of its own, so models load
 /// and completions step without ever blocking the isolate that serves HTTP.

@@ -25,6 +25,8 @@ dependencies:
   logic_blocks: ^1.0.0
   path: ^1.9.1
   rxdart: ^0.28.0
+  server_lifecycle:
+    path: ../server_lifecycle
   tool_protocol:
     path: ../tool_protocol
 

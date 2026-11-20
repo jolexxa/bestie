@@ -41,17 +41,4 @@ void main() {
       isA<ServerArgumentsInvalid>(),
     );
   });
-
-  test('logs timestamped lines', () {
-    final lines = <String>[];
-
-    LineServerLog(lines.add, now: () => DateTime.utc(2026, 10, 4))
-      ..info('started')
-      ..error('broke');
-
-    expect(lines, [
-      '2026-10-04T00:00:00.000Z INFO started',
-      '2026-10-04T00:00:00.000Z ERROR broke',
-    ]);
-  });
 }

@@ -9,6 +9,7 @@ import 'package:engine_templates/engine_templates.dart';
 import 'package:intentions/intentions.dart';
 import 'package:local_server/local_server.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
+import 'package:server_lifecycle/server_lifecycle.dart';
 
 /// The context settings every model loads with: flash attention, a KV cache
 /// shared by every sequence in the type the request asks for, and a ring of

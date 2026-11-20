@@ -9,33 +9,15 @@ import 'package:dart_mappable/dart_mappable.dart';
 import 'package:http/http.dart' as http;
 import 'package:intentions/intentions.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
+import 'package:server_lifecycle/server_lifecycle.dart';
 
 /// The server's request-and-answer routes, each answered with a sealed
 /// result instead of an exception.
 @PartOf(BuiltInServerClient)
 final class ServerApi {
-  ServerApi({required http.Client client, required Duration healthTimeout})
-    : _client = client,
-      _healthTimeout = healthTimeout;
+  ServerApi({required http.Client client}) : _client = client;
 
   final http.Client _client;
-  final Duration _healthTimeout;
-
-  static Uri urlFor(int port, String path) =>
-      Uri(scheme: 'http', host: '127.0.0.1', port: port, path: path);
-
-  /// The handshake, or null when nothing answers on [port] in time.
-  Future<HealthResponse?> health(int port) async {
-    try {
-      final response = await _client
-          .get(urlFor(port, bestieHealthPath))
-          .timeout(_healthTimeout);
-      if (response.statusCode != 200) return null;
-      return HealthResponseMapper.fromJson(response.body);
-    } on Object {
-      return null;
-    }
-  }
 
   Future<ModelLoadResult> load(
     BuiltInServerAttached owner,
@@ -43,7 +25,7 @@ final class ServerApi {
   ) async {
     try {
       final response = await _client.post(
-        urlFor(owner.port, bestieModelPath),
+        loopbackUri(owner.port, bestieModelPath),
         headers: _ownedJson(owner),
         body: request.toJson(),
       );
@@ -64,7 +46,7 @@ final class ServerApi {
   Future<ModelUnloadResult> unload(BuiltInServerAttached owner) async {
     try {
       final response = await _client.delete(
-        urlFor(owner.port, bestieModelPath),
+        loopbackUri(owner.port, bestieModelPath),
         headers: _owned(owner),
       );
       return response.statusCode == 200
@@ -81,7 +63,7 @@ final class ServerApi {
   ) async {
     try {
       final response = await _client.post(
-        urlFor(owner.port, bestieAgentPath(agent.id)),
+        loopbackUri(owner.port, bestieAgentPath(agent.id)),
         headers: _ownedJson(owner),
         body: AgentOpenRequest(kind: _leaseKindOf(agent.kind)).toJson(),
       );
@@ -105,7 +87,7 @@ final class ServerApi {
   Future<void> closeLease(BuiltInServerAttached owner, String agentId) async {
     try {
       await _client.delete(
-        urlFor(owner.port, bestieAgentPath(agentId)),
+        loopbackUri(owner.port, bestieAgentPath(agentId)),
         headers: _owned(owner),
       );
     } on Object {

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:engine_completions/engine_completions.dart';
 import 'package:local_server/local_server.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:server_lifecycle/server_lifecycle.dart';
 
 final class MockModelEngine extends Mock implements ModelEngine {}
 

@@ -25,9 +25,10 @@ final class DisconnectWording {
       const ProviderServerFailed(
         'Built-in server was asked to stop. $_reconnect',
       ),
-    ServerStopping(reason: ServerStopReason.engineLost) => ProviderServerFailed(
-      'Built-in server lost its engine; see $logFile. $_reconnect',
-    ),
+    ServerStopping(reason: ServerStopReason.dependencyLost) =>
+      ProviderServerFailed(
+        'Built-in server lost its engine; see $logFile. $_reconnect',
+      ),
     ServerStopping(:final reason) => ProviderServerFailed(
       'Built-in server stopped (${reason.name}). $_reconnect',
     ),

@@ -7,7 +7,6 @@ import 'package:built_in_server_client/src/built_in_server_client.dart';
 import 'package:built_in_server_client/src/models/built_in_server_connection.dart';
 import 'package:built_in_server_client/src/models/disconnect_cause.dart';
 import 'package:built_in_server_client/src/models/model_load_options.dart';
-import 'package:built_in_server_client/src/server_api.dart';
 import 'package:completion_openai/completion_openai.dart';
 import 'package:completion_protocol/completion_protocol.dart';
 import 'package:http/http.dart' as http;
@@ -15,6 +14,7 @@ import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:process_host/process_host.dart';
 import 'package:provider_protocol/provider_protocol.dart';
+import 'package:server_lifecycle/server_lifecycle.dart';
 import 'package:test/test.dart';
 
 import 'fake_server.dart';
@@ -497,7 +497,7 @@ void main() {
       expect(runtime.options.contextWindow, 16384);
       expect(runtime.options.maxAgents, 3);
       final client = clientOf(model);
-      expect(client.baseUrl, ServerApi.urlFor(4100, '/v1'));
+      expect(client.baseUrl, loopbackUri(4100, '/v1'));
       expect(client.headers, {bestieOwnerHeader: 'token-1'});
       expect(client.dialect, isA<BestieServerDialect>());
       expect(
@@ -663,7 +663,7 @@ void main() {
 
       final second = await loaded();
       final client = clientOf(second);
-      expect(client.baseUrl, ServerApi.urlFor(4200, '/v1'));
+      expect(client.baseUrl, loopbackUri(4200, '/v1'));
       expect(ownerTokenOf(second), 'token-2');
     });
 
@@ -1059,7 +1059,7 @@ void main() {
       'Built-in server was asked to stop. Reconnect to start it again.',
     );
     expect(
-      messageFor(const ServerStopping(ServerStopReason.engineLost)),
+      messageFor(const ServerStopping(ServerStopReason.dependencyLost)),
       'Built-in server lost its engine; see $log. Reconnect to start it '
       'again.',
     );

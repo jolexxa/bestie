@@ -117,7 +117,7 @@ String? _lost(
   NotYetAttached() || SessionReleased() => null,
   ServerStopping(reason: ServerStopReason.requested) =>
     'Built-in server was asked to stop',
-  ServerStopping(reason: ServerStopReason.engineLost) =>
+  ServerStopping(reason: ServerStopReason.dependencyLost) =>
     'Built-in server lost its engine · see $logFile',
   ServerStopping(:final reason) => 'Built-in server stopped (${reason.name})',
   ServerExited(:final exit, :final pid) =>

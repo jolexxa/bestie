@@ -1,5 +1,5 @@
 import 'package:engine_completions/engine_completions.dart';
-import 'package:local_server/src/http/json_reply.dart';
+import 'package:server_lifecycle/server_lifecycle.dart';
 
 /// Writes one completion's events as OpenAI chat-completion JSON, either as
 /// stream chunks or as one whole response.

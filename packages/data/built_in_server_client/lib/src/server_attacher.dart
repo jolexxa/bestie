@@ -2,10 +2,10 @@ import 'package:built_in_server_client/src/built_in_server_client.dart';
 import 'package:built_in_server_client/src/models/built_in_server_connection.dart';
 import 'package:built_in_server_client/src/models/disconnect_cause.dart';
 import 'package:built_in_server_client/src/owner_session.dart';
-import 'package:built_in_server_client/src/server_discovery.dart';
 import 'package:http/http.dart' as http;
 import 'package:intentions/intentions.dart';
 import 'package:process_host/process_host.dart';
+import 'package:server_lifecycle/server_lifecycle.dart';
 
 /// Finds or starts the server, then asks it for the owner session.
 @PartOf(BuiltInServerClient)

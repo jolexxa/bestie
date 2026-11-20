@@ -16,8 +16,6 @@ import 'package:built_in_server_client/src/models/server_results.dart';
 import 'package:built_in_server_client/src/owner_session.dart';
 import 'package:built_in_server_client/src/server_api.dart';
 import 'package:built_in_server_client/src/server_attacher.dart';
-import 'package:built_in_server_client/src/server_discovery.dart';
-import 'package:built_in_server_client/src/server_spawner.dart';
 import 'package:clock/clock.dart';
 import 'package:completion_protocol/completion_protocol.dart';
 import 'package:file/file.dart';
@@ -27,6 +25,7 @@ import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:logic_blocks/logic_blocks.dart';
 import 'package:meta/meta.dart';
 import 'package:provider_protocol/provider_protocol.dart';
+import 'package:server_lifecycle/server_lifecycle.dart';
 
 /// This bestie's link to the built-in inference server: it lists the models
 /// in bestie's index, finds or starts the server, and holds the owner
@@ -48,17 +47,23 @@ class BuiltInServerClient implements ProviderClient, BuiltInServerLink {
     Duration lossGrace = const Duration(seconds: 1),
   }) : _index = ModelIndexFile(fileSystem: fileSystem, path: indexFile),
        _wording = DisconnectWording(logFile: launch.logFile) {
-    final api = ServerApi(client: client, healthTimeout: healthTimeout);
+    final api = ServerApi(client: client);
     _logic = ServerConnectionLogic(
       attacher: ServerAttacher(
         discovery: ServerDiscovery(
-          api: api,
+          probe: ServerHealthProbe(
+            client: client,
+            healthPath: bestieHealthPath,
+            timeout: healthTimeout,
+          ),
           fileSystem: fileSystem,
           lockFile: lockFile,
-          launch: launch,
+          launch: launch.spawnCommand,
           spawner: spawner,
           clock: clock,
           startTimeout: startTimeout,
+          protocolVersion: bestieProtocolVersion,
+          serverName: 'The local model server',
         ),
         sessionClientFactory: sessionClientFactory,
         pid: pid,

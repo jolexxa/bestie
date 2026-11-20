@@ -44,7 +44,7 @@ void main() {
     final wordings = {
       const ServerStopping(ServerStopReason.requested):
           'Built-in server was asked to stop',
-      const ServerStopping(ServerStopReason.engineLost):
+      const ServerStopping(ServerStopReason.dependencyLost):
           'Built-in server lost its engine · see ~/.bestie/logs/server.log',
       const ServerStopping(ServerStopReason.drained):
           'Built-in server stopped (drained)',

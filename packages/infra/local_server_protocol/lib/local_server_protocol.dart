@@ -2,6 +2,16 @@
 library;
 
 export 'package:model_profiles/model_profiles.dart' show ModelProfileId;
+export 'package:server_lifecycle/server_lifecycle.dart'
+    show
+        HealthResponse,
+        HealthResponseMapper,
+        ServerExitCode,
+        ServerLockFile,
+        ServerLockFileMapper,
+        ServerStopReason,
+        ServerStopReasonMapper,
+        ServerStopReasonMapperExtension;
 
 export 'src/bestie_routes.dart'
     show
@@ -31,8 +41,7 @@ export 'src/models/agent_lease.dart'
         AgentOpened;
 export 'src/models/bestie_model_list.dart'
     show BestieModel, BestieModelFacts, BestieModelList, BestieModelListMapper;
-export 'src/models/health_response.dart'
-    show HealthResponse, HealthResponseMapper;
+export 'src/models/bestie_server_exit_code.dart' show BestieServerExitCode;
 export 'src/models/kv_cache_type.dart' show KvCacheType, KvCacheTypeMapper;
 export 'src/models/model_index.dart'
     show
@@ -67,14 +76,6 @@ export 'src/models/model_status.dart'
         ModelUnloaded;
 export 'src/models/server_error.dart'
     show ServerBusy, ServerError, ServerErrorMapper;
-export 'src/models/server_exit_code.dart' show ServerExitCode;
-export 'src/models/server_lock_file.dart'
-    show ServerLockFile, ServerLockFileMapper;
-export 'src/models/server_stop_reason.dart'
-    show
-        ServerStopReason,
-        ServerStopReasonMapper,
-        ServerStopReasonMapperExtension;
 export 'src/models/session_event.dart'
     show
         ModelStatusEvent,

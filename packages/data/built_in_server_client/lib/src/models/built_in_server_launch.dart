@@ -1,6 +1,7 @@
 import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart'
     show ProgramCommand;
 import 'package:intentions/intentions.dart';
+import 'package:server_lifecycle/server_lifecycle.dart';
 
 /// How to start a server for one bestie directory.
 @model
@@ -27,4 +28,11 @@ final class BuiltInServerLaunch {
     '--log',
     logFile,
   ];
+
+  /// How the server process is started.
+  ServerSpawnCommand get spawnCommand => ServerSpawnCommand(
+    executable: command.executable,
+    arguments: arguments,
+    logFile: logFile,
+  );
 }

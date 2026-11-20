@@ -1,6 +1,5 @@
 import 'package:intentions/intentions.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
-import 'package:process_host/process_host.dart';
 
 /// How asking the server to load a model went.
 @model
@@ -37,29 +36,6 @@ final class ModelUnloadSucceeded extends ModelUnloadResult {
 @model
 final class ModelUnloadFailed extends ModelUnloadResult {
   const ModelUnloadFailed(this.reason);
-
-  final String reason;
-}
-
-/// How starting a server process went.
-@model
-sealed class ServerSpawnResult {
-  const ServerSpawnResult();
-}
-
-/// The server process runs; [exit] tells how it ends.
-@model
-final class ServerSpawned extends ServerSpawnResult {
-  const ServerSpawned({required this.pid, required this.exit});
-
-  final int pid;
-
-  final Future<ProcessExit> exit;
-}
-
-@model
-final class ServerSpawnRefused extends ServerSpawnResult {
-  const ServerSpawnRefused(this.reason);
 
   final String reason;
 }

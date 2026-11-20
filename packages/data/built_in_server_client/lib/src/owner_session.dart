@@ -3,10 +3,10 @@ import 'dart:convert';
 import 'dart:io' show HttpStatus;
 
 import 'package:built_in_server_client/src/built_in_server_client.dart';
-import 'package:built_in_server_client/src/server_api.dart';
 import 'package:http/http.dart' as http;
 import 'package:intentions/intentions.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
+import 'package:server_lifecycle/server_lifecycle.dart';
 
 /// The owner session's event stream, held open on a client of its own so
 /// closing it hangs up at once and the server frees every lease.
@@ -28,7 +28,7 @@ final class OwnerSession {
   }) async {
     final request = http.Request(
       'GET',
-      ServerApi.urlFor(port, bestieSessionPath),
+      loopbackUri(port, bestieSessionPath),
     )..headers[bestieOwnerPidHeader] = '$pid';
     final http.StreamedResponse response;
     try {

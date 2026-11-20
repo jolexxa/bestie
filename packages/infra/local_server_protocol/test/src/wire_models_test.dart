@@ -49,23 +49,6 @@ void main() {
     });
   });
 
-  group('HealthResponse', () {
-    test('round-trips in snake case', () {
-      const health = HealthResponse(
-        protocolVersion: 1,
-        serverVersion: '0.1.0',
-        pid: 42,
-      );
-
-      expect(_wire(health.toJson()), {
-        'protocol_version': 1,
-        'server_version': '0.1.0',
-        'pid': 42,
-      });
-      expect(HealthResponseMapper.fromJson(health.toJson()), health);
-    });
-  });
-
   group('SessionEvent', () {
     const events = <SessionEvent>[
       SessionOpened(ownerToken: 'token'),
@@ -107,7 +90,7 @@ void main() {
           reason: 'out of memory',
         ),
       ),
-      SessionClosing(reason: ServerStopReason.engineLost),
+      SessionClosing(reason: ServerStopReason.dependencyLost),
     ];
 
     test('round-trips every event through its base type', () {
@@ -177,34 +160,30 @@ void main() {
     });
   });
 
-  group('ServerStopReason', () {
-    test('is spelled in snake case on the wire', () {
-      expect(ServerStopReason.engineLost.toValue(), 'engine_lost');
+  group('BestieServerExitCode', () {
+    test('names the codes the engine ends the server with', () {
       expect(
-        ServerStopReasonMapper.fromValue('engine_lost'),
-        ServerStopReason.engineLost,
-      );
-    });
-  });
-
-  group('ServerExitCode', () {
-    test('names every code the server ends with', () {
-      expect(
-        {for (final exit in ServerExitCode.values) exit.code: exit},
+        {for (final exit in BestieServerExitCode.values) exit.code: exit},
         {
-          0: ServerExitCode.stopped,
-          69: ServerExitCode.bindFailed,
-          70: ServerExitCode.engineFailed,
-          72: ServerExitCode.librariesMissing,
-          73: ServerExitCode.lockFailed,
-          75: ServerExitCode.alreadyRunning,
+          70: BestieServerExitCode.engineFailed,
+          72: BestieServerExitCode.librariesMissing,
         },
       );
     });
 
     test('finds an exit by its code', () {
-      expect(ServerExitCode.of(72), ServerExitCode.librariesMissing);
-      expect(ServerExitCode.of(1), isNull);
+      expect(
+        BestieServerExitCode.of(72),
+        BestieServerExitCode.librariesMissing,
+      );
+      expect(BestieServerExitCode.of(0), isNull);
+    });
+
+    test('shares no code with the codes every server ends with', () {
+      expect(
+        BestieServerExitCode.values.map((exit) => ServerExitCode.of(exit.code)),
+        everyElement(isNull),
+      );
     });
   });
 
@@ -282,20 +261,6 @@ void main() {
         'max_agents': 1,
       });
       expect(request.kvCacheType, KvCacheType.q8_0);
-    });
-  });
-
-  group('ServerLockFile', () {
-    test('round-trips under its default file name', () {
-      const lock = ServerLockFile(pid: 42, port: 52100, protocolVersion: 1);
-
-      expect(ServerLockFile.fileName, 'server.lock');
-      expect(_wire(lock.toJson()), {
-        'pid': 42,
-        'port': 52100,
-        'protocol_version': 1,
-      });
-      expect(ServerLockFileMapper.fromJson(lock.toJson()), lock);
     });
   });
 

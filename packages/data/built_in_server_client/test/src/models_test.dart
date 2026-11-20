@@ -3,6 +3,7 @@ import 'package:built_in_server_client/built_in_server_client.dart';
 import 'package:built_in_server_client/src/models/server_results.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:process_host/process_host.dart';
+import 'package:server_lifecycle/server_lifecycle.dart';
 import 'package:test/test.dart';
 
 void main() {

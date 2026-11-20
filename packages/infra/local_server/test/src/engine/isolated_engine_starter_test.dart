@@ -4,6 +4,7 @@ import 'dart:isolate';
 import 'package:local_server/local_server.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:server_lifecycle/server_lifecycle.dart';
 import 'package:test/test.dart';
 
 import '../../helpers/index.dart';

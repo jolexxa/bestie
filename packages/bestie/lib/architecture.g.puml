@@ -33,10 +33,6 @@ package "bestie" {
     BuiltInServerClient +-- ServerConnectionLogic
     class ServerConnectionState << dataSource >>
     BuiltInServerClient +-- ServerConnectionState
-    class ServerDiscovery << dataSource >>
-    BuiltInServerClient +-- ServerDiscovery
-    class ServerSpawner << dataSource >>
-    BuiltInServerClient +-- ServerSpawner
     class SessionLeases << dataSource >>
     BuiltInServerClient +-- SessionLeases
   }
@@ -247,7 +243,6 @@ package "bestie" {
   BuiltInServerClient --> ServerConnectionData
   BuiltInServerClient --> ServerConnectionLogic
   BuiltInServerClient --> ServerConnectionState
-  BuiltInServerClient --> ServerSpawner
   BuiltInServerModel --> BuiltInServerLink
   BuiltInServerModel --> DisconnectWording
   BuiltInServerRepository --> BuiltInServerClient
@@ -336,15 +331,12 @@ package "bestie" {
   SandboxUseCase --> WriteAccessQueue
   ScanLogic --> ModelScanner
   ScanState --> ModelScanner
-  ServerAttacher --> ServerDiscovery
   ServerConnectionData --> SessionLeases
   ServerConnectionLogic --> ServerApi
   ServerConnectionLogic --> ServerAttacher
   ServerConnectionState --> ServerApi
   ServerConnectionState --> ServerAttacher
   ServerConnectionState --> ServerConnectionData
-  ServerDiscovery --> ServerApi
-  ServerDiscovery --> ServerSpawner
   SessionLeases --> ServerApi
   ShellCallCubit --> ShellCallLogic
   ShellCallIndex --> ShellRepository

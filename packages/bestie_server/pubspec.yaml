@@ -35,6 +35,8 @@ dependencies:
   local_server_protocol:
     path: ../infra/local_server_protocol
   path: ^1.9.1
+  server_lifecycle:
+    path: ../infra/server_lifecycle
 
 dev_dependencies:
   coverage: ^1.15.0

@@ -35,6 +35,8 @@ dependencies:
     path: ../../infra/process_host
   provider_protocol:
     path: ../../infra/provider_protocol
+  server_lifecycle:
+    path: ../../infra/server_lifecycle
 
 dev_dependencies:
   build_runner: ^2.4.12

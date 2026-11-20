@@ -1,6 +1,6 @@
 import 'package:engine_completions/engine_completions.dart';
-import 'package:local_server/src/server_log.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
+import 'package:server_lifecycle/server_lifecycle.dart';
 
 /// Builds the engine that loads models, wherever it runs.
 // ignore: one_member_abstracts

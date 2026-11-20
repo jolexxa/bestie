@@ -3,13 +3,13 @@ import 'dart:convert';
 
 import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
 import 'package:built_in_server_client/built_in_server_client.dart';
-import 'package:built_in_server_client/src/models/server_results.dart';
 import 'package:file/memory.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:process_host/process_host.dart';
+import 'package:server_lifecycle/server_lifecycle.dart';
 
 class MockServerSpawner extends Mock implements ServerSpawner {}
 

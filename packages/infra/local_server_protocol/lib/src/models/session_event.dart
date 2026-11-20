@@ -1,7 +1,7 @@
 import 'package:dart_mappable/dart_mappable.dart';
 import 'package:local_server_protocol/src/models/agent_lease.dart';
 import 'package:local_server_protocol/src/models/model_status.dart';
-import 'package:local_server_protocol/src/models/server_stop_reason.dart';
+import 'package:server_lifecycle/server_lifecycle.dart';
 
 part 'session_event.mapper.dart';
 

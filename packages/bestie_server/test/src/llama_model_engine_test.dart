@@ -8,6 +8,7 @@ import 'package:engine_protocol/engine_protocol.dart';
 import 'package:local_server/local_server.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:server_lifecycle/server_lifecycle.dart';
 import 'package:test/test.dart';
 
 final class _MockLoader extends Mock implements LlamaModelLoader {}
