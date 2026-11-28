@@ -1,0 +1,28 @@
+name: provider_models_store
+description: >-
+  Reads and atomically writes one cached model list per provider, with the
+  time the list was fetched, under ~/.bestie/provider.
+version: 0.0.0
+publish_to: none
+
+resolution: workspace
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  dart_mappable: ^4.3.0
+  file: ^7.0.1
+  intentions: ^0.1.0
+  json_file:
+    path: ../../infra/json_file
+  provider_protocol:
+    path: ../../infra/provider_protocol
+
+dev_dependencies:
+  build_runner: ^2.4.12
+  coverage: ^1.15.0
+  dart_mappable_builder: ^4.3.0
+  mocktail: ^1.0.4
+  test: ^1.26.3
+  very_good_analysis: ^10.0.0

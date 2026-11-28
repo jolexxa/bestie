@@ -1,8 +1,8 @@
 import 'package:file/file.dart';
 import 'package:file/local.dart';
 import 'package:intentions/intentions.dart';
+import 'package:json_file/json_file.dart';
 import 'package:model_index_store/src/download_ledger.dart';
-import 'package:model_index_store/src/json_file.dart';
 import 'package:model_index_store/src/store_result.dart';
 
 /// The download ledger at [path], which lets downloads outlive the app and

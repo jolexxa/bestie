@@ -116,6 +116,10 @@ class ProviderUseCase implements CommandContribution {
   /// Every model across every provider, whether or not it can be used yet.
   Future<ModelList> models() => _providers.models();
 
+  /// The models listing as it opens from the caches and follows the fresh
+  /// answers replacing them.
+  Stream<ModelList> modelsStream() => _providers.modelsStream();
+
   void reconnect() => _providers.reconnect();
 
   /// Persist [modelId] as the model to run; the session follows the change.
@@ -180,20 +184,17 @@ class ProviderUseCase implements CommandContribution {
         )
       : null;
 
-  Stream<List<Option<String>>> _modelOptions() =>
-      Stream<List<Option<String>>>.multi((controller) async {
-        final list = await models();
-        controller.add([
-          for (final listed in list.models)
-            Option(
-              value: listed.ref.qualified,
-              label: listed.model.name,
-              detail: _modelDetail(listed),
-              keywords: _modelKeywords(listed),
-            ),
-        ]);
-        await controller.close();
-      });
+  Stream<List<Option<String>>> _modelOptions() => modelsStream().map(
+    (list) => [
+      for (final listed in list.models)
+        Option(
+          value: listed.ref.qualified,
+          label: listed.model.name,
+          detail: _modelDetail(listed),
+          keywords: _modelKeywords(listed),
+        ),
+    ],
+  );
 
   static String _modelKeywords(ListedModel listed) =>
       '${listed.providerName} ${listed.model.name} ${listed.model.id}';

@@ -98,6 +98,7 @@ void main() {
     expect(platform.creditsPath, '/opt/CREDITS.md');
     expect(platform.serverExecutable, _server);
     expect(platform.modelsDir, '/home/cow/.bestie/models');
+    expect(platform.providerDir, '/home/cow/.bestie/provider');
     expect(platform.runDir, '/home/cow/.bestie/run');
     expect(platform.serverLockFile, '/home/cow/.bestie/run/server.lock');
     expect(platform.serverLogFile, '/home/cow/.bestie/logs/server.log');

@@ -2,7 +2,10 @@ import 'dart:async';
 
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
     show AgentRuntime, DisposeRuntimeSucceeded;
+import 'package:clock/clock.dart';
+import 'package:file/memory.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:provider_models_store/provider_models_store.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
 import 'package:test/test.dart';
@@ -93,18 +96,32 @@ final class _Harness {
       'openrouter': ProviderReady(),
       'fireworks': ProviderNotSetUp(_noKey),
     },
-  }) {
+    Clock? clock,
+    Duration modelsCacheTtl = const Duration(days: 1),
+  }) : clock = clock ?? Clock.fixed(_start) {
+    modelsStore = ProviderModelsStore(
+      dir: '/.bestie/provider',
+      fileSystem: MemoryFileSystem.test(),
+    );
     repository = ProviderRepository(
       clients: [
         for (final MapEntry(key: id, value: name) in _names.entries)
           _client(id, name, availability[id]!),
       ],
+      modelsStore: modelsStore,
+      clock: this.clock,
+      modelsCacheTtl: modelsCacheTtl,
     );
     repository.statusStream.listen(statuses.add);
     repository.reloadsStarting.listen((_) => reloads++);
   }
 
+  static final _start = DateTime.utc(2026, 11, 28);
+
   late final ProviderRepository repository;
+  late final ProviderModelsStore modelsStore;
+  final Clock clock;
+  final List<String> modelAsks = [];
   final Map<String, _MockClient> clients = {};
   final Map<String, StreamController<ProviderAvailability>> reconfigurations =
       {};
@@ -166,7 +183,10 @@ final class _Harness {
     when(() => client.availability).thenReturn(availability);
     when(() => client.reconfigured).thenAnswer((_) => reconfigured.stream);
     when(client.models).thenAnswer(
-      (_) async => listings[id] ?? const ProviderModelsListed([]),
+      (_) async {
+        modelAsks.add(id);
+        return listings[id] ?? const ProviderModelsListed([]);
+      },
     );
     when(client.credits).thenAnswer((_) async => const CreditsUnsupported());
     when(() => client.load(any())).thenAnswer((invocation) {
@@ -581,6 +601,175 @@ void main() {
 
         expect(listed.models, hasLength(2));
         expect(listed.failures, [_failure]);
+      });
+
+      group('are read through the cache', () {
+        test('asking once, then replaying the cache', () async {
+          final harness = _Harness();
+          final before = harness.clock.now();
+
+          final first = await harness.repository.models();
+          await pumpEventQueue();
+          final second = await harness.repository.models();
+
+          expect(
+            harness.modelAsks,
+            ['local', 'custom', 'openrouter', 'fireworks'],
+            reason: 'the second listing replays the cache',
+          );
+          expect(
+            second.models.map((model) => model.ref.qualified),
+            first.models.map((model) => model.ref.qualified),
+          );
+
+          final cached = await harness.modelsStore.read('openrouter');
+          final entry =
+              (cached as StoreLoaded<ProviderModelsEntry>).value.fetchedAt;
+          expect(entry, before);
+        });
+
+        test('sharing one ask while another is in flight', () async {
+          final harness = _Harness();
+
+          final pair = await Future.wait([
+            harness.repository.models(),
+            harness.repository.models(),
+          ]);
+
+          expect(
+            harness.modelAsks,
+            ['local', 'custom', 'openrouter', 'fireworks'],
+            reason: 'the concurrent listing shares the one ask',
+          );
+          expect(pair.first.models, pair.last.models);
+        });
+
+        test('refetching once the cache goes stale', () async {
+          final clock = _MutableClock(DateTime.utc(2026, 11, 28));
+          final harness = _Harness(clock: clock);
+
+          await harness.repository.models();
+          clock.elapse(const Duration(days: 2));
+          await pumpEventQueue();
+
+          harness.modelAsks.clear();
+          await harness.repository.models();
+
+          expect(
+            harness.modelAsks,
+            ['local', 'custom', 'openrouter', 'fireworks'],
+          );
+        });
+
+        test('refetching a provider configured anew', () async {
+          final harness = _Harness();
+
+          await harness.repository.models();
+          await pumpEventQueue();
+
+          harness.reconfigure('openrouter', const ProviderReady());
+          await pumpEventQueue();
+
+          harness.modelAsks.clear();
+          await harness.repository.models();
+
+          expect(
+            harness.modelAsks,
+            ['openrouter'],
+            reason: 'only the reconfigured provider is asked over its cache',
+          );
+        });
+      });
+
+      group('follow along as a stream', () {
+        Future<List<ModelList>> settled(_Harness harness) async {
+          final listings = <ModelList>[];
+          final subscription = harness.repository.modelsStream().listen(
+            listings.add,
+          );
+          await pumpEventQueue();
+          await subscription.cancel();
+          return listings;
+        }
+
+        test('opening with what the caches hold', () async {
+          final harness = _Harness();
+          await harness.modelsStore.write(
+            'openrouter',
+            ProviderModelsEntry(
+              // Stale by two days, so a fresh ask replaces it.
+              fetchedAt: DateTime.utc(2026, 11, 26),
+              models: const [_plainModel],
+            ),
+          );
+
+          final arrived = await settled(harness);
+
+          expect(
+            arrived.first.models.map((model) => model.ref.modelId),
+            ['org/plain'],
+            reason: 'the stale cached list opens the stream',
+          );
+          expect(
+            arrived.first.models.single.hasAccess,
+            true,
+            reason: 'access follows the settings, not the fetch',
+          );
+        });
+
+        test('pushing the fresh answer once it lands', () async {
+          final harness = _Harness();
+          await harness.modelsStore.write(
+            'openrouter',
+            ProviderModelsEntry(
+              fetchedAt: DateTime.utc(2026, 11, 26),
+              models: const [_plainModel],
+            ),
+          );
+
+          final arrived = await settled(harness);
+
+          expect(
+            arrived.last.models.map((model) => model.ref.modelId),
+            containsAll(['org/model', 'org/plain', _fireworksRef.modelId]),
+            reason: 'the fresh answers replaced the stale list',
+          );
+          expect(harness.modelAsks, contains('openrouter'));
+        });
+
+        test('a fresh cache needs no ask at all', () async {
+          final harness = _Harness();
+          await harness.repository.models();
+          await pumpEventQueue();
+          harness.modelAsks.clear();
+
+          final arrived = await settled(harness);
+
+          expect(arrived.single.models, isNotEmpty);
+          expect(harness.modelAsks, isEmpty);
+        });
+
+        test('a failed ask keeps the list already showing', () async {
+          final harness = _Harness();
+          await harness.modelsStore.write(
+            'openrouter',
+            ProviderModelsEntry(
+              fetchedAt: DateTime.utc(2026, 11, 26),
+              models: const [_plainModel],
+            ),
+          );
+          harness.listings['openrouter'] = const ProviderModelsFailed(_failure);
+
+          final arrived = await settled(harness);
+
+          expect(
+            arrived.last.models
+                .where((model) => model.ref.providerId == 'openrouter')
+                .map((model) => model.ref.modelId),
+            ['org/plain'],
+            reason: 'the failed ask left the cached list showing',
+          );
+        });
       });
     });
 
@@ -1083,4 +1272,17 @@ void main() {
       await progress.close();
     });
   });
+}
+
+/// A clock tests step by hand, so cache staleness is checked against
+/// chosen moments.
+final class _MutableClock extends Clock {
+  _MutableClock(DateTime start) : _now = start;
+
+  DateTime _now;
+
+  void elapse(Duration duration) => _now = _now.add(duration);
+
+  @override
+  DateTime now() => _now;
 }

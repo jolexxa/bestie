@@ -47,6 +47,10 @@ String configFileFor(String bestieDir, p.Context context) =>
 String conversationsDirFor(String bestieDir, p.Context context) =>
     context.join(bestieDir, 'conversations');
 
+/// Directory holding one cached model list per provider.
+String providerDirFor(String bestieDir, p.Context context) =>
+    context.join(bestieDir, 'provider');
+
 /// The Windows sandbox grants document.
 String sandboxesFileFor(String bestieDir, p.Context context) =>
     context.join(bestieDir, 'sandboxes.json');

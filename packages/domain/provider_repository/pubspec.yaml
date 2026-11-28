@@ -11,10 +11,13 @@ environment:
 dependencies:
   agent_runtime_protocol:
     path: ../../infra/agent_runtime_protocol
+  clock: ^1.1.1
   dart_mappable:
   intentions:
   logic_blocks:
   meta:
+  provider_models_store:
+    path: ../../data/provider_models_store
   provider_protocol:
     path: ../../infra/provider_protocol
   rxdart:
@@ -23,6 +26,7 @@ dev_dependencies:
   build_runner:
   coverage:
   dart_mappable_builder:
+  file: ^7.0.1
   mocktail:
   test:
   very_good_analysis:

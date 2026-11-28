@@ -121,6 +121,10 @@ void main() {
       );
     });
 
+    test('keeps cached provider model lists in provider', () {
+      expect(providerDirFor(bestieDir, p.posix), '$bestieDir/provider');
+    });
+
     test('keeps the remembered layout beside the config', () {
       expect(uiStateFileFor(bestieDir, p.posix), '$bestieDir/ui-state.json');
     });

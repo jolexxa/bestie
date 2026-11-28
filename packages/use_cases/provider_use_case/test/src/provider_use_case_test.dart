@@ -426,23 +426,25 @@ void main() {
 
       test("offers every provider's models then commits the choice", () async {
         final harness = _Harness();
-        when(harness.repository.models).thenAnswer(
-          (_) async => const ModelList(
-            models: [
-              ListedModel(
-                ref: _modelRef,
-                model: _model,
-                providerName: 'OpenRouter',
-                hasAccess: true,
-              ),
-              ListedModel(
-                ref: _fireworksRef,
-                model: _fireworksModel,
-                providerName: 'Fireworks AI',
-                hasAccess: false,
-              ),
-            ],
-            failures: [],
+        when(harness.repository.modelsStream).thenAnswer(
+          (_) => Stream.value(
+            const ModelList(
+              models: [
+                ListedModel(
+                  ref: _modelRef,
+                  model: _model,
+                  providerName: 'OpenRouter',
+                  hasAccess: true,
+                ),
+                ListedModel(
+                  ref: _fireworksRef,
+                  model: _fireworksModel,
+                  providerName: 'Fireworks AI',
+                  hasAccess: false,
+                ),
+              ],
+              failures: [],
+            ),
           ),
         );
         harness.becomeFailed();
@@ -479,8 +481,10 @@ void main() {
 
       test('offers nothing when no provider can be listed', () async {
         final harness = _Harness();
-        when(harness.repository.models).thenAnswer(
-          (_) async => const ModelList(models: [], failures: [_failure]),
+        when(harness.repository.modelsStream).thenAnswer(
+          (_) => Stream.value(
+            const ModelList(models: [], failures: [_failure]),
+          ),
         );
         final command = harness.command('provider.select_model');
 

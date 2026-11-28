@@ -143,6 +143,8 @@ dependencies:
     path: ../infra/process_host_windows
   prompt_builder:
     path: ../infra/prompt_builder
+  provider_models_store:
+    path: ../data/provider_models_store
   provider_protocol:
     path: ../infra/provider_protocol
   provider_repository:

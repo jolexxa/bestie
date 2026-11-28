@@ -132,6 +132,7 @@ package "bestie" {
     class PaletteLogic << viewModel >>
     PaletteCubit +-- PaletteLogic
   }
+  class ProviderModelsStore << dataSource >>
   class ProviderRepository << repository >>
   class ProviderUseCase << useCase >>
   package "RouterCubit" as _RouterCubit {
@@ -316,6 +317,7 @@ package "bestie" {
   OpenRouterUseCase --> OpenRouterRepository
   PaletteCubit --> CommandsUseCase
   PaletteLogic --> CommandsUseCase
+  ProviderRepository --> ProviderModelsStore
   ProviderUseCase --> AgentRepository
   ProviderUseCase --> ConfigRepository
   ProviderUseCase --> ProviderRepository

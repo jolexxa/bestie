@@ -1,0 +1,21 @@
+name: json_file
+description: >-
+  Reads and atomically writes JSON documents: one shared notion of what
+  reading a file found, and a write that never leaves half a file behind.
+version: 0.0.0
+publish_to: none
+
+resolution: workspace
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  dart_mappable: ^4.3.0
+  file: ^7.0.1
+  intentions: ^0.1.0
+
+dev_dependencies:
+  coverage: ^1.15.0
+  test: ^1.26.3
+  very_good_analysis: ^10.0.0

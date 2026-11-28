@@ -55,6 +55,7 @@ import 'package:path/path.dart' as p;
 import 'package:platform/platform.dart';
 import 'package:platform_repository/platform_repository.dart';
 import 'package:process_host/process_host.dart';
+import 'package:provider_models_store/provider_models_store.dart';
 import 'package:provider_repository/provider_repository.dart';
 import 'package:provider_use_case/provider_use_case.dart';
 import 'package:sandbox_grant_store/sandbox_grant_store.dart';
@@ -560,7 +561,11 @@ class AppContext {
     final fireworksRepository = FireworksRepository(
       client: clients.fireworks,
     );
-    final providerRepository = ProviderRepository(clients: clients.all);
+    final providerRepository = ProviderRepository(
+      clients: clients.all,
+      modelsStore: ProviderModelsStore(dir: platform.providerDir),
+      clock: clock,
+    );
 
     final providerUseCase = ProviderUseCase(
       config: configRepository,

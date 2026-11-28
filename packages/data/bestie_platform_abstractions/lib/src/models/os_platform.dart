@@ -89,6 +89,9 @@ abstract class OSPlatform {
   /// Downloaded models and the model index.
   String get modelsDir => modelsDirFor(bestieDir, _context);
 
+  /// Cached model lists, one per provider.
+  String get providerDir => providerDirFor(bestieDir, _context);
+
   /// Files running helper processes leave for bestie.
   String get runDir => runDirFor(bestieDir, _context);
 
