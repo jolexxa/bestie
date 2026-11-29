@@ -35,6 +35,17 @@ final _searchParam = ChoiceParam<String>.searchable(
   search: (_) => const Stream.empty(),
 );
 
+final _scopedParam = ChoiceParam<String>.scoped(
+  key: _pick,
+  label: 'Pick',
+  chips: const [
+    OptionChip(label: 'All'),
+    OptionChip(label: 'Fireworks', value: 'fireworks'),
+  ],
+  listing: (_) => const Stream.empty(),
+  initialScope: 'fireworks',
+);
+
 final _filesParam = MultiChoiceParam<String>.fixed(
   key: _files,
   label: 'Files',
@@ -287,6 +298,40 @@ void main() {
         ..input(const OptionQueryChanged('wh'));
       verify(() => palette.commands.searchOptions('wh')).called(1);
       expect((palette.state as CollectingState).visibleOptions, hasLength(3));
+      await palette.dispose();
+    });
+
+    test('cycling chips wraps and asks the session for the scope', () async {
+      final palette = await collectingOn(_scopedParam, options: _pickOptions);
+      final state = palette.state as CollectingState;
+      expect(state.chipIndex, 1); // hydrated from the param's scope.
+
+      palette.logic
+        ..input(const ChipCycled(1))
+        ..input(const ChipCycled(1))
+        ..input(const ChipCycled(1));
+      expect((palette.state as CollectingState).chipIndex, 0);
+      verify(() => palette.commands.selectOptionScope(null)).called(2);
+      verify(() => palette.commands.selectOptionScope('fireworks')).called(1);
+      await palette.dispose();
+    });
+
+    test('cycling chips lands the selection back at the top', () async {
+      final palette = await collectingOn(_scopedParam, options: _pickOptions);
+      palette.logic
+        ..input(const MoveSelection(1))
+        ..input(const ChipCycled(-1));
+      final state = palette.state as CollectingState;
+      expect(state.selectedIndex, 0);
+      verify(() => palette.commands.selectOptionScope(null)).called(1);
+      await palette.dispose();
+    });
+
+    test('cycling a chipless param does nothing', () async {
+      final palette = await collectingOn(_pickParam, options: _pickOptions);
+      palette.logic.input(const ChipCycled(1));
+      expect((palette.state as CollectingState).chipIndex, 0);
+      verifyNever(() => palette.commands.selectOptionScope(any()));
       await palette.dispose();
     });
 

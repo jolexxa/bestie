@@ -129,6 +129,91 @@ void main() {
       await useCase.dispose();
     });
 
+    test('a scoped param re-lists per scope and drops stale scopes', () async {
+      const pick = ParamKey<String>('pick');
+      final scopes = <Object?>[];
+      final listings = <Object?, StreamController<List<Option<String>>>>{};
+      Stream<List<Option<String>>> listing(Object? scope) {
+        scopes.add(scope);
+        return (listings[scope] ??= StreamController()).stream;
+      }
+
+      final command = simpleCommand(
+        'c.scoped',
+        next: (soFar) => soFar.maybe(pick) == null
+            ? ChoiceParam<String>.scoped(
+                key: pick,
+                label: 'Pick',
+                chips: const [
+                  OptionChip(label: 'All'),
+                  OptionChip(label: 'Fireworks', value: 'fireworks'),
+                ],
+                listing: listing,
+                initialScope: 'fireworks',
+              )
+            : null,
+      );
+      final useCase = sessionOf([command])..activate(command);
+      await settle();
+      expect(scopes, ['fireworks']);
+
+      addTearDown(listings['fireworks']!.close);
+      listings['fireworks']!.add(const [
+        Option(value: 'f1', label: 'Fireworks One'),
+      ]);
+      await settle();
+      expect(
+        collectingOf(useCase).options.map((option) => option.label),
+        ['Fireworks One'],
+      );
+
+      useCase.selectOptionScope(null);
+      expect(scopes, ['fireworks', null]);
+
+      addTearDown(listings[null]!.close);
+      listings['fireworks']!.add(const [
+        Option(value: 'stale', label: 'Stale'),
+      ]);
+      listings[null]!.add(const [Option(value: 'all', label: 'All Mine')]);
+      await settle();
+      final options = collectingOf(useCase).options;
+      expect(options.single.label, 'All Mine');
+
+      useCase.submitChoice(options.single);
+      await settle();
+      expect(useCase.session, isA<CommandSessionClosed>());
+
+      await useCase.dispose();
+    });
+
+    test('a scope the param does not offer re-lists nothing', () async {
+      const pick = ParamKey<String>('pick');
+      final scopes = <Object?>[];
+      final command = simpleCommand(
+        'c.scoped',
+        next: (soFar) => soFar.maybe(pick) == null
+            ? ChoiceParam<String>.scoped(
+                key: pick,
+                label: 'Pick',
+                chips: const [OptionChip(label: 'All')],
+                listing: (scope) {
+                  scopes.add(scope);
+                  return Stream.value(const [Option(value: 'x', label: 'X')]);
+                },
+              )
+            : null,
+      );
+      final useCase = sessionOf([command])..activate(command);
+      await settle();
+      expect(scopes, [null]);
+
+      useCase.selectOptionScope('nowhere');
+      await settle();
+      expect(scopes, [null]);
+
+      await useCase.dispose();
+    });
+
     test('availability streams gate entries live', () async {
       final gate = StreamController<Availability>.broadcast();
       addTearDown(gate.close);

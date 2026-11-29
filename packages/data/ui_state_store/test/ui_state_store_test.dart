@@ -56,6 +56,20 @@ void main() {
     expect(loaded.workspaceFraction, isNull);
   });
 
+  test('the picker filter round-trips alongside the rest', () {
+    store.save(const UiState(modelPickerFilter: 'openrouter'));
+    final loaded = store.load();
+    expect(loaded.modelPickerFilter, 'openrouter');
+    expect(loaded.workspaceFraction, isNull);
+  });
+
+  test('a null picker filter round-trips as unset', () {
+    store
+      ..save(const UiState(modelPickerFilter: 'openrouter'))
+      ..save(const UiState());
+    expect(store.load(), const UiState());
+  });
+
   test('save creates the parent directory', () {
     expect(fs.directory('/home/.bestie').existsSync(), isFalse);
     store.save(remembered);

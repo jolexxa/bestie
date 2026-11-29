@@ -20,6 +20,11 @@ class UiStateRepository {
   void rememberWorkspaceOpen({required bool open}) =>
       _remember((state) => state.copyWith(workspaceOpen: open));
 
+  /// Keeps the provider id the model picker is scoped to; null for all of
+  /// them.
+  void rememberModelPickerFilter(String? providerId) =>
+      _remember((state) => state.copyWith(modelPickerFilter: providerId));
+
   void _remember(UiState Function(UiState state) change) {
     _current = change(_store.load());
     _store.save(_current);

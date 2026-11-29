@@ -10,6 +10,8 @@ export 'src/state/palette_data.dart';
 export 'src/state/palette_input.dart';
 export 'src/state/palette_logic.dart';
 export 'src/state/palette_output.dart';
+export 'src/view/chip_window.dart';
+export 'src/view/option_chip_bar.dart';
 export 'src/view/palette_component.dart';
 export 'src/view/palette_hints.dart';
 export 'src/view/palette_page_view.dart';

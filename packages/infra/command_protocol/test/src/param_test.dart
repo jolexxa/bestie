@@ -126,6 +126,63 @@ void main() {
     });
   });
 
+  group('ChoiceParam.scoped', () {
+    test('lists the opening scope first and answers later scopes', () async {
+      final scopes = <Object?>[];
+      final param = ChoiceParam<int>.scoped(
+        key: const ParamKey('port'),
+        label: 'Port',
+        chips: const [
+          OptionChip(label: 'All'),
+          OptionChip(label: 'Open', value: 443),
+        ],
+        listing: (scope) {
+          scopes.add(scope);
+          return Stream.value([Option(value: scope.hashCode, label: '$scope')]);
+        },
+        initialScope: 443,
+      );
+
+      expect(scopes, [443]);
+      expect(param.chips.map((chip) => chip.label), ['All', 'Open']);
+      expect((await param.options.first).single.value, 443.hashCode);
+
+      expect((await param.listing!(null).first).single.label, 'null');
+      expect(scopes, [443, null]);
+    });
+
+    test('an unset opening scope lists every option', () async {
+      final param = ChoiceParam<int>.scoped(
+        key: const ParamKey('port'),
+        label: 'Port',
+        chips: const [OptionChip(label: 'All')],
+        listing: (scope) =>
+            Stream.value([Option(value: scope.hashCode, label: '$scope')]),
+      );
+
+      expect(param.scope, isNull);
+      expect((await param.options.first).single.value, null.hashCode);
+    });
+
+    test('the opening scope rides on the param for hydration', () {
+      const chips = <OptionChip<int>>[
+        OptionChip(label: 'All'),
+        OptionChip(label: '443', value: 443),
+      ];
+      final param = ChoiceParam<int>.scoped(
+        key: const ParamKey('port'),
+        label: 'Port',
+        chips: chips,
+        listing: (scope) =>
+            Stream.value([Option(value: scope.hashCode, label: '$scope')]),
+        initialScope: 443,
+      );
+
+      expect(param.scope, 443);
+      expect(param.chips, same(chips));
+    });
+  });
+
   group('MultiChoiceParam', () {
     test('fixed options are re-listenable and bounded', () async {
       final param = MultiChoiceParam<String>.fixed(

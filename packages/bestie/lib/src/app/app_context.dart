@@ -567,11 +567,16 @@ class AppContext {
       clock: clock,
     );
 
+    final uiStateRepository = UiStateRepository(
+      store: UiStateStore(file: platform.uiStateFile, fileSystem: fileSystem),
+    );
+
     final providerUseCase = ProviderUseCase(
       config: configRepository,
       configKeys: parameters.provider,
       providerRepository: providerRepository,
       agentRepository: agentRepository,
+      uiState: uiStateRepository,
     );
     final builtInServerUseCase = BuiltInServerUseCase(
       config: configRepository,
@@ -646,11 +651,7 @@ class AppContext {
       configKeys: parameters.tools,
     );
 
-    final appUseCase = AppUseCase(
-      uiState: UiStateRepository(
-        store: UiStateStore(file: platform.uiStateFile, fileSystem: fileSystem),
-      ),
-    );
+    final appUseCase = AppUseCase(uiState: uiStateRepository);
 
     final localModelsRepository = LocalModelsRepository(
       modelsDir: platform.modelsDir,

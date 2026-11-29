@@ -25,6 +25,8 @@ dependencies:
     path: ../../infra/provider_protocol
   provider_repository:
     path: ../../domain/provider_repository
+  ui_state_repository:
+    path: ../../domain/ui_state_repository
 
 dev_dependencies:
   agent_runtime_protocol:

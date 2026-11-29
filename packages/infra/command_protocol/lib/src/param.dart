@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:command_protocol/src/option_chip.dart';
 import 'package:command_protocol/src/option_filter.dart';
 import 'package:command_protocol/src/param_key.dart';
 import 'package:meta/meta.dart';
@@ -90,6 +91,9 @@ final class ChoiceParam<T> extends Param {
     required super.label,
     required this.options,
     this.filter = const FuzzyFilter(),
+    this.chips = const [],
+    this.scope,
+    this.listing,
   });
 
   /// Convenience for a fixed option list; re-listenable.
@@ -101,7 +105,10 @@ final class ChoiceParam<T> extends Param {
   }) : options = Stream<List<Option<T>>>.multi((controller) {
          controller.add(options);
          unawaited(controller.close());
-       });
+       }),
+       chips = const [],
+       scope = null,
+       listing = null;
 
   /// Options the feature narrows itself: [search] answers every query the
   /// user types, starting with the empty one for the initial listing.
@@ -110,7 +117,22 @@ final class ChoiceParam<T> extends Param {
     required super.label,
     required Stream<List<Option<T>>> Function(String query) search,
   }) : filter = SearchFilter<T>(search),
-       options = search('');
+       options = search(''),
+       chips = const [],
+       scope = null,
+       listing = null;
+
+  /// Options the feature scopes itself: [listing] answers every scope the
+  /// user picks, starting with [initialScope] for the opening listing.
+  ChoiceParam.scoped({
+    required this.key,
+    required super.label,
+    required this.chips,
+    required this.listing,
+    this.filter = const FuzzyFilter(),
+    T? initialScope,
+  }) : scope = initialScope,
+       options = listing!(initialScope);
 
   @override
   final ParamKey<T> key;
@@ -119,6 +141,16 @@ final class ChoiceParam<T> extends Param {
   final Stream<List<Option<T>>> options;
 
   final OptionFilter filter;
+
+  /// The scopes offered above the options; empty when there are none.
+  final List<OptionChip<T>> chips;
+
+  /// The scope the opening listing is under; null when every scope is
+  /// listed at once.
+  final T? scope;
+
+  /// The feature's listing under a scope; null when it offers no chips.
+  final Stream<List<Option<T>>> Function(Object? scope)? listing;
 }
 
 /// Multiple selection from a list of options.

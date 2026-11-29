@@ -8,6 +8,7 @@ import 'package:intentions/intentions.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
 import 'package:provider_use_case/src/provider_config_keys.dart';
+import 'package:ui_state_repository/ui_state_repository.dart';
 
 /// Keeps the provider session in step with configuration and exposes the
 /// chosen provider's status and credits to the UI and the palette.
@@ -18,10 +19,12 @@ class ProviderUseCase implements CommandContribution {
     required ProviderConfigKeys configKeys,
     required ProviderRepository providerRepository,
     required AgentRepository agentRepository,
+    required UiStateRepository uiState,
   }) : _config = config,
        _configKeys = configKeys,
        _providers = providerRepository,
-       _agents = agentRepository {
+       _agents = agentRepository,
+       _uiState = uiState {
     commands = List.unmodifiable([
       Command(
         id: 'provider.refresh_credits',
@@ -71,6 +74,7 @@ class ProviderUseCase implements CommandContribution {
   final ProviderConfigKeys _configKeys;
   final ProviderRepository _providers;
   final AgentRepository _agents;
+  final UiStateRepository _uiState;
   late final StreamSubscription<ConfigChange> _configSub;
   late final StreamSubscription<double> _spendSub;
   final _creditsController = StreamController<CreditsResult>.broadcast();
@@ -177,24 +181,53 @@ class ProviderUseCase implements CommandContribution {
   }
 
   Param? _selectModelFlow(Answers soFar) => soFar.maybe(_modelKey) == null
-      ? ChoiceParam<String>(
+      ? ChoiceParam<String>.scoped(
           key: _modelKey,
           label: 'Model',
-          options: _modelOptions(),
+          chips: _modelChips(),
+          listing: _modelsUnder,
+          initialScope: _uiState.current.modelPickerFilter,
         )
       : null;
 
-  Stream<List<Option<String>>> _modelOptions() => modelsStream().map(
-    (list) => [
+  List<OptionChip<String>> _modelChips() => [
+    const OptionChip(label: 'All'),
+    for (final entry in _providers.roster)
+      OptionChip(value: entry.id, label: entry.displayName),
+  ];
+
+  Stream<List<Option<String>>> _modelsUnder(Object? scope) {
+    _rememberScope(scope as String?);
+    return _modelOptions(modelsStream().map((list) => _scoped(list, scope)));
+  }
+
+  /// [list] narrowed to the models [scope] names; every model when null.
+  static ModelList _scoped(ModelList list, Object? scope) => ModelList(
+    models: [
       for (final listed in list.models)
-        Option(
-          value: listed.ref.qualified,
-          label: listed.model.name,
-          detail: _modelDetail(listed),
-          keywords: _modelKeywords(listed),
-        ),
+        if (scope == null || listed.ref.providerId == scope) listed,
     ],
+    failures: list.failures,
   );
+
+  void _rememberScope(String? scope) {
+    if (_uiState.current.modelPickerFilter != scope) {
+      _uiState.rememberModelPickerFilter(scope);
+    }
+  }
+
+  Stream<List<Option<String>>> _modelOptions(Stream<ModelList> listings) =>
+      listings.map(
+        (list) => [
+          for (final listed in list.models)
+            Option(
+              value: listed.ref.qualified,
+              label: listed.model.name,
+              detail: _modelDetail(listed),
+              keywords: _modelKeywords(listed),
+            ),
+        ],
+      );
 
   static String _modelKeywords(ListedModel listed) =>
       '${listed.providerName} ${listed.model.name} ${listed.model.id}';

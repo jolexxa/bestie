@@ -6,6 +6,7 @@ import 'package:bestie_palette_view/src/models/palette_row.dart';
 import 'package:bestie_palette_view/src/models/pane_cursor.dart';
 import 'package:bestie_palette_view/src/state/palette_cubit.dart';
 import 'package:bestie_palette_view/src/state/palette_logic.dart';
+import 'package:bestie_palette_view/src/view/option_chip_bar.dart';
 import 'package:bestie_palette_view/src/view/palette_hints.dart';
 import 'package:bestie_palette_view/src/view/palette_list_parts.dart';
 import 'package:bestie_palette_view/src/view/pane_parts.dart';
@@ -40,6 +41,10 @@ class _PalettePageViewState extends State<PalettePageView> {
   /// The card's width for the command list, and for panes on narrow
   /// terminals.
   static const int commandWidth = 64;
+
+  /// The cells the chip bar fits within: the card's inner width, past its
+  /// padding.
+  static const int _chipBarWidth = commandWidth - 2;
 
   static const int cardHeight = 29;
 
@@ -266,6 +271,20 @@ class _PalettePageViewState extends State<PalettePageView> {
             ),
           ],
           ChoiceParam() || MultiChoiceParam() => [
+            if (param is ChoiceParam && param.chips.isNotEmpty) ...[
+              KeyAction(
+                label: 'Scope',
+                key: LogicalKey.tab,
+                onActivate: () => _cubit.cycleChips(1),
+              ),
+              KeyAction(
+                label: 'Scope',
+                key: LogicalKey.tab,
+                shift: true,
+                visible: false,
+                onActivate: () => _cubit.cycleChips(-1),
+              ),
+            ],
             KeyAction(
               label: 'Nav',
               key: LogicalKey.arrowUp,
@@ -302,6 +321,16 @@ class _PalettePageViewState extends State<PalettePageView> {
                 theme,
                 children: [
                   PaletteBreadcrumb([...state.paneTrail, title, param.label]),
+                  if (param case ChoiceParam(
+                    :final chips,
+                  ) when chips.isNotEmpty)
+                    OptionChipBar(
+                      chips: chips,
+                      selected: state.chipIndex,
+                      width: _chipBarWidth,
+                      onSelect: (index) =>
+                          _cubit.cycleChips(index - state.chipIndex),
+                    ),
                   ...switch (param) {
                     TextParam(:final hint) => [
                       Editor(

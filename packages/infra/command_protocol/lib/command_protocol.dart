@@ -9,6 +9,7 @@ export 'src/command_contribution.dart';
 export 'src/command_result.dart';
 export 'src/command_status.dart';
 export 'src/command_tier.dart';
+export 'src/option_chip.dart';
 export 'src/option_filter.dart';
 export 'src/pane.dart';
 export 'src/pane_action.dart';

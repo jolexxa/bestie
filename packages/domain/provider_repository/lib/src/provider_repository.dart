@@ -6,6 +6,7 @@ import 'package:logic_blocks/logic_blocks.dart';
 import 'package:provider_models_store/provider_models_store.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/src/models/model_list.dart';
+import 'package:provider_repository/src/models/provider_roster_entry.dart';
 import 'package:provider_repository/src/models/provider_settings.dart';
 import 'package:provider_repository/src/models/provider_status.dart';
 import 'package:provider_repository/src/state/provider_session/provider_session_data.dart';
@@ -89,6 +90,12 @@ class ProviderRepository {
 
   /// Current [ProviderStatus] snapshot.
   ProviderStatus get status => _statusController.value;
+
+  /// Every provider bestie ships, in listing order.
+  List<ProviderRosterEntry> get roster => List.unmodifiable([
+    for (final client in _clients)
+      ProviderRosterEntry(id: client.id, displayName: client.displayName),
+  ]);
 
   /// The settings the session is running under, if any were given.
   ProviderSettings? get settings => _data.settings;

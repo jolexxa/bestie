@@ -28,6 +28,7 @@ class PaletteCubit extends LogicBloc<PaletteState> {
   void moveSelection(int delta) => input(MoveSelection(delta));
   void activate() => input(const Activate());
   void optionQueryChanged(String query) => input(OptionQueryChanged(query));
+  void cycleChips(int delta) => input(ChipCycled(delta));
   void toggleOption() => input(const ToggleOption());
   void submitText(String text) => input(SubmitText(text));
   void submitChoice() => input(const SubmitChoice());

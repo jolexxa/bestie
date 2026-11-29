@@ -73,6 +73,10 @@ class CommandsUseCase {
   /// Re-lists a searchable choice param for [query].
   void searchOptions(String query) => _logic.input(SearchOptions(query));
 
+  /// Re-lists a scoped choice param under [scope].
+  void selectOptionScope(Object? scope) =>
+      _logic.input(SelectOptionScope(scope));
+
   /// Steps back one answer, out of the flow, or off the visible pane.
   void back() => _logic.input(const GoBack());
 

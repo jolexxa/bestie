@@ -801,6 +801,54 @@ void main() {
     });
   });
 
+  test('scope chips render, cycle on Tab, and re-list per scope', () async {
+    final palette = PaletteHarness();
+    const pick = ParamKey<String>('pick');
+    final scoped = simpleCommand('c.scoped');
+    const all = Option(value: 'a', label: 'All Mine');
+    final scopedParam = ChoiceParam<String>.scoped(
+      key: pick,
+      label: 'Pick',
+      chips: const [
+        OptionChip(label: 'All'),
+        OptionChip(label: 'Fireworks', value: 'fireworks'),
+      ],
+      listing: (_) => Stream.value(const [all]),
+      initialScope: 'fireworks',
+    );
+
+    await testNocterm('palette scope chips', (tester) async {
+      await palette.show(tester, browsing([scoped]));
+      await tester.sendEnter();
+      await tester.settle();
+      palette.session.publish(
+        collecting(command: scoped, param: scopedParam, options: const [all]),
+      );
+      await tester.settle();
+
+      // Both chips show with the hydrated one lit; the listing is there.
+      expect(tester.terminalState.getText(), contains('All'));
+      expect(tester.terminalState.getText(), contains('Fireworks'));
+
+      // Tab cycles forward, Shift+Tab back; each asks the session to
+      // re-list under the scope it landed on.
+      await tester.sendKeyEvent(
+        const KeyboardEvent(logicalKey: LogicalKey.tab),
+      );
+      await tester.settle();
+      verify(() => palette.commands.selectOptionScope(null)).called(1);
+
+      await tester.sendKeyEvent(
+        const KeyboardEvent(
+          logicalKey: LogicalKey.tab,
+          modifiers: ModifierKeys(shift: true),
+        ),
+      );
+      await tester.settle();
+      verify(() => palette.commands.selectOptionScope('fireworks')).called(1);
+    });
+  });
+
   test("shows a command's own words while it runs, when it has them", () async {
     final palette = PaletteHarness();
     final slow = simpleCommand('a.slow');

@@ -64,6 +64,14 @@ final class SearchOptions extends CommandSessionInput {
   final String query;
 }
 
+/// Re-list a scoped choice param under [scope].
+@model
+final class SelectOptionScope extends CommandSessionInput {
+  const SelectOptionScope(this.scope);
+
+  final Object? scope;
+}
+
 /// Step back one collected answer, or out of the flow, or off the visible
 /// pane.
 @model

@@ -71,4 +71,27 @@ void main() {
     expect(repository.current, merged);
     verify(() => store.save(merged)).called(1);
   });
+
+  test('remembering the picker filter keeps the rest and writes through', () {
+    repository.rememberModelPickerFilter('fireworks');
+
+    expect(
+      repository.current,
+      const UiState(modelPickerFilter: 'fireworks', workspaceOpen: false),
+    );
+    verify(
+      () => store.save(
+        const UiState(modelPickerFilter: 'fireworks', workspaceOpen: false),
+      ),
+    ).called(1);
+  });
+
+  test('remembering every provider clears the filter and writes through', () {
+    document = const UiState(modelPickerFilter: 'openrouter');
+
+    repository.rememberModelPickerFilter(null);
+
+    expect(repository.current, const UiState());
+    verify(() => store.save(const UiState())).called(1);
+  });
 }

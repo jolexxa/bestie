@@ -11,9 +11,12 @@ import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
 import 'package:provider_use_case/provider_use_case.dart';
 import 'package:test/test.dart';
+import 'package:ui_state_repository/ui_state_repository.dart';
 
 final class _MockProviderRepository extends Mock
     implements ProviderRepository {}
+
+final class _MockUiStateRepository extends Mock implements UiStateRepository {}
 
 final class _MockAgentRuntime extends Mock implements AgentRuntime {}
 
@@ -49,6 +52,31 @@ const _emptyList = ModelList(models: [], failures: []);
 
 const _failure = ProviderUnreachable('offline');
 
+const _roster = [
+  ProviderRosterEntry(id: 'local', displayName: 'Built-in server'),
+  ProviderRosterEntry(id: 'custom', displayName: 'Custom endpoint'),
+  ProviderRosterEntry(id: 'openrouter', displayName: 'OpenRouter'),
+  ProviderRosterEntry(id: 'fireworks', displayName: 'Fireworks AI'),
+];
+
+const _combinedList = ModelList(
+  models: [
+    ListedModel(
+      ref: _modelRef,
+      model: _model,
+      providerName: 'OpenRouter',
+      hasAccess: true,
+    ),
+    ListedModel(
+      ref: _fireworksRef,
+      model: _fireworksModel,
+      providerName: 'Fireworks AI',
+      hasAccess: false,
+    ),
+  ],
+  failures: [],
+);
+
 final class _Harness {
   _Harness({Map<String, Object?> values = const {}}) {
     config = FakeConfigRepository(values);
@@ -59,22 +87,30 @@ final class _Harness {
     ).thenAnswer((_) => statusController.stream);
     when(() => repository.configure(any())).thenReturn(null);
     when(repository.reconnect).thenReturn(null);
+    when(() => repository.roster).thenReturn(_roster);
+    when(repository.modelsStream).thenAnswer((_) => Stream.value(_emptyList));
     when(() => agents.primary).thenReturn(primarySession);
     when(
       () => agents.primaryConversationStream,
     ).thenAnswer((_) => conversationController.stream);
     when(() => agents.spendStream).thenAnswer((_) => spendController.stream);
     when(() => primarySession.conversationPhase).thenAnswer((_) => phase);
+    when(() => uiState.current).thenReturn(const UiState());
+    when(
+      () => uiState.rememberModelPickerFilter(any()),
+    ).thenReturn(null);
     useCase = ProviderUseCase(
       config: config,
       configKeys: configKeys,
       providerRepository: repository,
       agentRepository: agents,
+      uiState: uiState,
     );
   }
 
   final repository = _MockProviderRepository();
   final agents = _MockAgentRepository();
+  final uiState = _MockUiStateRepository();
   final primarySession = _MockAgentSession();
   final configKeys = ProviderConfigKeys.defaults();
   final statusController = StreamController<ProviderStatus>.broadcast();
@@ -220,6 +256,104 @@ void main() {
       final harness = _Harness()..useCase.selectModel('org/picked');
 
       expect(harness.config['provider.model'], 'org/picked');
+    });
+
+    group('select model command', () {
+      ChoiceParam<String> flowParam(_Harness harness) {
+        final command = harness.command('provider.select_model');
+        return command.flow.next(const Answers.empty())! as ChoiceParam<String>;
+      }
+
+      test('offers a chip per provider, roster order, All first', () {
+        final harness = _Harness();
+        final param = flowParam(harness);
+
+        expect(param.chips.map((chip) => chip.label), [
+          'All',
+          'Built-in server',
+          'Custom endpoint',
+          'OpenRouter',
+          'Fireworks AI',
+        ]);
+        expect(param.chips.map((chip) => chip.value), [
+          null,
+          'local',
+          'custom',
+          'openrouter',
+          'fireworks',
+        ]);
+      });
+
+      test('hydrates the remembered scope', () {
+        final harness = _Harness();
+        when(() => harness.uiState.current).thenReturn(
+          const UiState(modelPickerFilter: 'fireworks'),
+        );
+
+        expect(flowParam(harness).scope, 'fireworks');
+      });
+
+      test('lists only the scoped provider, and remembers the pick', () async {
+        final harness = _Harness();
+        when(harness.repository.modelsStream).thenAnswer(
+          (_) => Stream.value(_combinedList),
+        );
+        final listing = flowParam(harness).listing!('fireworks');
+
+        // The pick is remembered the moment the scope is taken.
+        verify(
+          () => harness.uiState.rememberModelPickerFilter('fireworks'),
+        ).called(1);
+        await expectLater(
+          listing,
+          emits(
+            predicate<List<Option<String>>>(
+              (options) =>
+                  options.length == 1 &&
+                  options.single.value == _fireworksRef.qualified,
+            ),
+          ),
+        );
+      });
+
+      test('every provider is listed under a null scope', () async {
+        final harness = _Harness();
+        when(() => harness.uiState.current).thenReturn(
+          const UiState(modelPickerFilter: 'openrouter'),
+        );
+        when(harness.repository.modelsStream).thenAnswer(
+          (_) => Stream.value(_combinedList),
+        );
+        final listing = flowParam(harness).listing!(null);
+
+        // Taking "All" over a remembered scope is a change worth keeping.
+        verify(
+          () => harness.uiState.rememberModelPickerFilter(null),
+        ).called(1);
+        await expectLater(
+          listing,
+          emits(
+            predicate<List<Option<String>>>(
+              (options) =>
+                  options.length == 2 &&
+                  options
+                      .map((option) => option.value)
+                      .contains(_fireworksRef.qualified),
+            ),
+          ),
+        );
+      });
+
+      test('the hydrated opening scope is not written back', () {
+        final harness = _Harness();
+        when(() => harness.uiState.current).thenReturn(
+          const UiState(modelPickerFilter: 'openrouter'),
+        );
+
+        flowParam(harness);
+
+        verifyNever(() => harness.uiState.rememberModelPickerFilter(any()));
+      });
     });
 
     group('refresh credits command', () {

@@ -219,6 +219,10 @@ final class CollectingState extends OpenState {
       get<OptionsWatcher>().query(input.query);
       return toSelf();
     });
+    on<SelectOptionScope>((input) {
+      get<OptionsWatcher>().select(input.scope);
+      return toSelf();
+    });
     on<SubmitText>(_onSubmitText);
     on<SubmitChoice>(_onSubmitChoice);
     on<SubmitChoices>(_onSubmitChoices);

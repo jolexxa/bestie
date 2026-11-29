@@ -34,17 +34,25 @@ class UiStateMapper extends ClassMapperBase<UiState> {
     _$workspaceOpen,
     opt: true,
   );
+  static String? _$modelPickerFilter(UiState v) => v.modelPickerFilter;
+  static const Field<UiState, String> _f$modelPickerFilter = Field(
+    'modelPickerFilter',
+    _$modelPickerFilter,
+    opt: true,
+  );
 
   @override
   final MappableFields<UiState> fields = const {
     #workspaceFraction: _f$workspaceFraction,
     #workspaceOpen: _f$workspaceOpen,
+    #modelPickerFilter: _f$modelPickerFilter,
   };
 
   static UiState _instantiate(DecodingData data) {
     return UiState(
       workspaceFraction: data.dec(_f$workspaceFraction),
       workspaceOpen: data.dec(_f$workspaceOpen),
+      modelPickerFilter: data.dec(_f$modelPickerFilter),
     );
   }
 
@@ -105,7 +113,11 @@ extension UiStateValueCopy<$R, $Out> on ObjectCopyWith<$R, UiState, $Out> {
 
 abstract class UiStateCopyWith<$R, $In extends UiState, $Out>
     implements ClassCopyWith<$R, $In, $Out> {
-  $R call({double? workspaceFraction, bool? workspaceOpen});
+  $R call({
+    double? workspaceFraction,
+    bool? workspaceOpen,
+    String? modelPickerFilter,
+  });
   UiStateCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
 
@@ -118,13 +130,17 @@ class _UiStateCopyWithImpl<$R, $Out>
   late final ClassMapperBase<UiState> $mapper =
       UiStateMapper.ensureInitialized();
   @override
-  $R call({Object? workspaceFraction = $none, Object? workspaceOpen = $none}) =>
-      $apply(
-        FieldCopyWithData({
-          if (workspaceFraction != $none) #workspaceFraction: workspaceFraction,
-          if (workspaceOpen != $none) #workspaceOpen: workspaceOpen,
-        }),
-      );
+  $R call({
+    Object? workspaceFraction = $none,
+    Object? workspaceOpen = $none,
+    Object? modelPickerFilter = $none,
+  }) => $apply(
+    FieldCopyWithData({
+      if (workspaceFraction != $none) #workspaceFraction: workspaceFraction,
+      if (workspaceOpen != $none) #workspaceOpen: workspaceOpen,
+      if (modelPickerFilter != $none) #modelPickerFilter: modelPickerFilter,
+    }),
+  );
   @override
   UiState $make(CopyWithData data) => UiState(
     workspaceFraction: data.get(
@@ -132,6 +148,10 @@ class _UiStateCopyWithImpl<$R, $Out>
       or: $value.workspaceFraction,
     ),
     workspaceOpen: data.get(#workspaceOpen, or: $value.workspaceOpen),
+    modelPickerFilter: data.get(
+      #modelPickerFilter,
+      or: $value.modelPickerFilter,
+    ),
   );
 
   @override

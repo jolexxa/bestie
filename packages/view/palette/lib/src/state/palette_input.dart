@@ -59,6 +59,14 @@ final class OptionQueryChanged extends PaletteInput {
   final String query;
 }
 
+/// The user cycled the choice param's scope chips by [delta] steps.
+@model
+final class ChipCycled extends PaletteInput {
+  const ChipCycled(this.delta);
+
+  final int delta;
+}
+
 /// Toggle the selected option in a multi-choice picker.
 @model
 final class ToggleOption extends PaletteInput {

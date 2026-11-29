@@ -31,6 +31,14 @@ final class OptionsWatcher {
     }
   }
 
+  /// Re-lists for [scope] when the current param offers it as a chip.
+  void select(Object? scope) {
+    if (_param case ChoiceParam(:final chips, :final listing)) {
+      final offered = chips.any((chip) => chip.value == scope);
+      if (offered && listing != null) _listen(listing(scope));
+    }
+  }
+
   void _listen(Stream<List<Option<Object?>>>? stream) {
     unawaited(_sub?.cancel());
     _sub = stream?.listen(onOptions);

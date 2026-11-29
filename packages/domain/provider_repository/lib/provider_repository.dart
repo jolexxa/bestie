@@ -3,6 +3,7 @@
 library;
 
 export 'src/models/model_list.dart' show ListedModel, ModelList;
+export 'src/models/provider_roster_entry.dart' show ProviderRosterEntry;
 export 'src/models/provider_settings.dart' show ProviderSettings;
 export 'src/models/provider_status.dart'
     show

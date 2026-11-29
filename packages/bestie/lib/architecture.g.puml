@@ -321,6 +321,7 @@ package "bestie" {
   ProviderUseCase --> AgentRepository
   ProviderUseCase --> ConfigRepository
   ProviderUseCase --> ProviderRepository
+  ProviderUseCase --> UiStateRepository
   QuantPane --> LocalModelsOperations
   RepoResolver --> HubClient
   RepoSearcher --> HubClient

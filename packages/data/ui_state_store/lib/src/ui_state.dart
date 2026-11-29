@@ -8,7 +8,11 @@ part 'ui_state.mapper.dart';
 @model
 @MappableClass()
 final class UiState with UiStateMappable {
-  const UiState({this.workspaceFraction, this.workspaceOpen});
+  const UiState({
+    this.workspaceFraction,
+    this.workspaceOpen,
+    this.modelPickerFilter,
+  });
 
   /// The chat's share of a split screen once the handle has been dragged.
   final double? workspaceFraction;
@@ -16,4 +20,7 @@ final class UiState with UiStateMappable {
   /// Whether the workspace was beside the chat the last time the screen was
   /// wide enough for it.
   final bool? workspaceOpen;
+
+  /// The provider id the model picker is scoped to; null for every provider.
+  final String? modelPickerFilter;
 }

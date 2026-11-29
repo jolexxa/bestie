@@ -100,7 +100,9 @@ sealed class PaletteState extends StateLogic<PaletteState> {
       case CommandSessionCollecting(:final param, :final options):
         if (previous is! CommandSessionCollecting ||
             !identical(previous.param, param)) {
-          data.resetOptions();
+          data
+            ..resetOptions()
+            ..chipIndex = data.chipIndexFor(param);
         } else if (!identical(previous.options, options)) {
           data.toggled.removeWhere((index) => index >= options.length);
           final count = options.narrowed(param, data.optionQuery).length;
@@ -223,6 +225,15 @@ final class CollectingState extends OpenState {
       output(CursorMoved(data.selectedIndex));
       return _updated();
     });
+    on<ChipCycled>((input) {
+      if (currentParam case ChoiceParam(:final chips) when chips.isNotEmpty) {
+        final count = chips.length;
+        data.chipIndex = (data.chipIndex + input.delta) % count;
+        data.selectedIndex = 0;
+        commands.selectOptionScope(chips[data.chipIndex].value);
+      }
+      return _updated();
+    });
     on<ToggleOption>((_) {
       if (currentParam is! MultiChoiceParam) return toSelf();
       final visible = visibleOptions;
@@ -270,6 +281,9 @@ final class CollectingState extends OpenState {
   String? get editError => _collecting.problem;
 
   Set<int> get toggled => data.toggled;
+
+  /// The chip the current listing is under, when the param offers any.
+  int get chipIndex => data.chipIndex;
 
   /// The current choice param's options matching the option query, best
   /// match first, each carrying its original index.
