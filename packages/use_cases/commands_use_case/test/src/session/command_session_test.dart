@@ -169,6 +169,11 @@ void main() {
 
       useCase.selectOptionScope(null);
       expect(scopes, ['fireworks', null]);
+      expect(
+        collectingOf(useCase).options,
+        isEmpty,
+        reason: 'the previous scope must not stay selectable while loading',
+      );
 
       addTearDown(listings[null]!.close);
       listings['fireworks']!.add(const [

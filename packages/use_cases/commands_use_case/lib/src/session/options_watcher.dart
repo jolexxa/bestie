@@ -35,12 +35,19 @@ final class OptionsWatcher {
   void select(Object? scope) {
     if (_param case ChoiceParam(:final chips, :final listing)) {
       final offered = chips.any((chip) => chip.value == scope);
-      if (offered && listing != null) _listen(listing(scope));
+      if (offered && listing != null) {
+        _listen(listing(scope), clearOptions: true);
+      }
     }
   }
 
-  void _listen(Stream<List<Option<Object?>>>? stream) {
+  void _listen(
+    Stream<List<Option<Object?>>>? stream, {
+    bool clearOptions = false,
+  }) {
     unawaited(_sub?.cancel());
+    _sub = null;
+    if (clearOptions) onOptions(const []);
     _sub = stream?.listen(onOptions);
   }
 }

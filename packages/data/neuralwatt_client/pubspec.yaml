@@ -1,0 +1,28 @@
+name: neuralwatt_client
+description: Neuralwatt hosted OpenAI-compatible inference for bestie.
+version: 0.0.0
+publish_to: none
+
+resolution: workspace
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  agent_runtime:
+    path: ../../infra/agent_runtime
+  completion_openai:
+    path: ../../infra/completion_openai
+  dart_mappable: ^4.3.0
+  http:
+  intentions:
+  provider_protocol:
+    path: ../../infra/provider_protocol
+
+dev_dependencies:
+  build_runner: ^2.4.12
+  coverage:
+  dart_mappable_builder: ^4.3.0
+  mocktail:
+  test:
+  very_good_analysis:

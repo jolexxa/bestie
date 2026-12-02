@@ -28,6 +28,7 @@ void main() {
       'custom',
       'openrouter',
       'fireworks',
+      'neuralwatt',
     ]);
     expect(clients.all.first, same(builtInServer));
   });

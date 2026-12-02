@@ -7,6 +7,7 @@ import 'package:fireworks_use_case/fireworks_use_case.dart';
 import 'package:intentions/intentions.dart';
 import 'package:local_models_use_case/local_models_use_case.dart';
 import 'package:mascot_use_case/mascot_use_case.dart';
+import 'package:neuralwatt_use_case/neuralwatt_use_case.dart';
 import 'package:openai_endpoint_use_case/openai_endpoint_use_case.dart';
 import 'package:openrouter_use_case/openrouter_use_case.dart';
 import 'package:provider_use_case/provider_use_case.dart';
@@ -43,6 +44,7 @@ ConfigSchema buildConfigSchema({
     openAiEndpoint: OpenAiEndpointConfigKeys.defaults(),
     openRouter: OpenRouterConfigKeys.defaults(),
     fireworks: FireworksConfigKeys.defaults(),
+    neuralwatt: NeuralwattConfigKeys.defaults(),
     localModels: LocalModelsConfigKeys.defaults(),
     shell: ShellConfigKeys.defaults(inspectorHistory: tools.inspectorHistory),
     sandbox: SandboxConfigKeys.defaults(),

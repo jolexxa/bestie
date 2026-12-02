@@ -42,6 +42,8 @@ dependencies:
   mascot_use_case:
     path: ../../use_cases/mascot_use_case
   meta: ^1.18.0
+  neuralwatt_use_case:
+    path: ../../use_cases/neuralwatt_use_case
   nocterm: ^0.6.0
   openai_endpoint_use_case:
     path: ../../use_cases/openai_endpoint_use_case

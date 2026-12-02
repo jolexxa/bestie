@@ -151,12 +151,13 @@ final class ProviderStatusReady extends ProviderStatus {
     _ => null,
   };
 
-  /// The cheapest legal thinking mode for compaction: the lowest effort the
-  /// model accepts, else `off` when it may stop thinking, else `auto`.
+  /// The cheapest legal thinking mode for compaction: `off` when the model
+  /// may stop thinking, else its lowest effort, else `auto`.
   String get compactionReasoningMode => switch (model.reasoning) {
     null || ProviderReasoningFixed() => reasoningAuto,
     ProviderReasoningToggle() => reasoningOff,
-    ProviderReasoningEfforts(:final efforts) => efforts.first,
+    ProviderReasoningEfforts(:final efforts, :final canDisable) =>
+      canDisable ? reasoningOff : efforts.first,
   };
 }
 

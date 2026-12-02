@@ -120,6 +120,9 @@ package "bestie" {
     ModelDownloader +-- FileHasher
   }
   class ModelIndexStore << dataSource >>
+  class NeuralwattClient << dataSource >>
+  class NeuralwattRepository << repository >>
+  class NeuralwattUseCase << useCase >>
   class OSPlatformRepository << repository >>
   class OpenAiEndpointClient << dataSource >>
   class OpenAiEndpointRepository << repository >>
@@ -305,6 +308,9 @@ package "bestie" {
   MascotUseCase --> ConfigRepository
   ModelDetailsPane --> LocalModelsOperations
   ModelScanner --> GgufReader
+  NeuralwattRepository --> NeuralwattClient
+  NeuralwattUseCase --> ConfigRepository
+  NeuralwattUseCase --> NeuralwattRepository
   OSPlatformRepository --> ClipboardDataSource
   OSPlatformRepository --> DiskSpaceDataSource
   OSPlatformRepository --> SystemInfoDataSource

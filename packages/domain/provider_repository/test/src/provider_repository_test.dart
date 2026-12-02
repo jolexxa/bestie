@@ -301,7 +301,18 @@ void main() {
 
       expect(status.reasoningModes, ['auto', 'off', 'low', 'high']);
       expect(status.defaultEffortLabel, isNull);
-      expect(status.compactionReasoningMode, 'low');
+      expect(status.compactionReasoningMode, 'off');
+    });
+
+    test('compacts without thinking when only one effort is offered', () {
+      final status = ready(
+        const ProviderReasoningEfforts(
+          efforts: ['high'],
+          canDisable: true,
+        ),
+      );
+
+      expect(status.compactionReasoningMode, 'off');
     });
 
     test('offers a toggle when the provider names no efforts', () {

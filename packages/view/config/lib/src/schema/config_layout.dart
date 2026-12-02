@@ -86,6 +86,10 @@ ConfigLayout buildConfigLayout(BestieConfigKeys keys) {
             addresses: [keys.fireworks.apiKey.global],
           ),
           ConfigSection(
+            heading: 'Neuralwatt',
+            addresses: [keys.neuralwatt.apiKey.global],
+          ),
+          ConfigSection(
             heading: 'Agents',
             addresses: [keys.provider.maxAgents.global],
           ),

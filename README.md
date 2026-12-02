@@ -33,6 +33,7 @@ You can help! Try it out, file some issues, write some code, or send me an angry
   - [x] 🔌 providers:
     - [x] 🎆 fireworks.ai
     - [x] 🛣️ openrouter.ai
+    - [x] ⚡ neuralwatt.com
     - [x] 🏠 OpenAI-compatible servers
     - [x] 🦙 local GGUF models
   - [x] 🖥️ terminal emulator / multiplexer (for your convenience)
@@ -112,7 +113,20 @@ Every field is optional. The [schema](./bestie.schema.json) lists every field wi
 }
 ```
 
-Models are named `provider:model`. The providers are `openrouter`, `fireworks`, `custom`, and `local`.
+Models are named `provider:model`. The providers are `openrouter`, `fireworks`, `neuralwatt`, `custom`, and `local`.
+
+To use Neuralwatt, add your key and select a model such as `neuralwatt:nw-flash`:
+
+```json
+{
+  "provider": {
+    "model": "neuralwatt:nw-flash",
+    "neuralwatt": { "apiKey": "your-neuralwatt-api-key" }
+  }
+}
+```
+
+You can also enter the key under **Provider → Neuralwatt** in the options menu, then choose a model with **Select model**.
 
 ## 😭 On Creating Coding Agents
 

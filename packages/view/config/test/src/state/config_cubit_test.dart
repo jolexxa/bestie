@@ -157,7 +157,7 @@ void main() {
     // folders, the provider rows and max agents.
     cubit.changePage(1);
     cubit.changePage(1);
-    cubit.moveSelection(9);
+    cubit.moveSelection(10);
     cubit.adjustValue(1);
     cubit.adjustValue(1);
     await Future<void>.delayed(Duration.zero);
@@ -183,7 +183,7 @@ void main() {
     // the provider rows.
     cubit.changePage(1);
     cubit.changePage(1);
-    cubit.moveSelection(8);
+    cubit.moveSelection(9);
     cubit.adjustValue(1);
     await Future<void>.delayed(Duration.zero);
     cubit.closeSession();
@@ -270,6 +270,7 @@ void main() {
       'Custom endpoint',
       'OpenRouter',
       'Fireworks AI',
+      'Neuralwatt',
       'Agents',
       'Sampling',
     ]);
