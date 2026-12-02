@@ -45,6 +45,10 @@ final class ConfigSession implements ConfigView {
   T resolve<T>(ConfigAddress<T> address) => _view.resolve(address);
 
   @override
+  ConfigMap readMap(ConfigMapCollection collection) =>
+      _view.readMap(collection);
+
+  @override
   bool isExplicitBase(ConfigAddressBase address) =>
       _view.isExplicitBase(address);
 

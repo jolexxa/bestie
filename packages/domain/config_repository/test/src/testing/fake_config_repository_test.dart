@@ -214,6 +214,29 @@ void main() {
       await sub.cancel();
     });
 
+    test('composes scoped map entries and watches their changes', () async {
+      final collection = ConfigMapCollection(
+        id: 'provider.endpoints',
+        path: const ['endpoints'],
+        scope: ConfigScope.path(const ['provider']),
+      );
+      final watched = <ConfigMap>[];
+      final sub = config.watchMap(collection).listen(watched.add);
+      addTearDown(sub.cancel);
+
+      config.set(collection.entry('alpha'), {'apiKey': 'secret'});
+      await pumpEventQueue();
+      config.set(collection.entry('beta'), {'apiKey': 'local'});
+      await pumpEventQueue();
+
+      expect(config.readMap(collection), {
+        'alpha': {'apiKey': 'secret'},
+        'beta': {'apiKey': 'local'},
+      });
+      expect(watched, hasLength(3));
+      expect(watched.last, config.readMap(collection));
+    });
+
     test('reads through its own view', () {
       config.set(_chars.at(_qwen), 900);
 

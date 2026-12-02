@@ -68,6 +68,27 @@ class ConfigUseCase implements ConfigView {
   T resolve<T>(ConfigAddress<T> address) => _activeView.resolve(address);
 
   @override
+  ConfigMap readMap(ConfigMapCollection collection) =>
+      _activeView.readMap(collection);
+
+  /// Adds or replaces one collection entry using the normal edit pipeline.
+  void setMapEntry(
+    ConfigMapCollection collection,
+    String id,
+    ConfigMap value,
+  ) => update(collection.entry(id), ConfigEdit.set(copyConfigMap(value)));
+
+  /// Removes one collection entry using the normal edit pipeline.
+  void removeMapEntry(ConfigMapCollection collection, String id) {
+    if (!readMap(collection).containsKey(id)) return;
+    update(collection.entry(id), const ConfigEdit<ConfigMap>.clear());
+  }
+
+  /// The collection now and after every distinct entry change.
+  Stream<ConfigMap> watchMap(ConfigMapCollection collection) =>
+      _repo.watchMap(collection);
+
+  @override
   Resolved<Object?> inspectBase(ConfigAddressBase address) =>
       _activeView.inspectBase(address);
 

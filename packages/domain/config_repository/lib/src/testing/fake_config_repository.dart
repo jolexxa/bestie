@@ -122,6 +122,36 @@ final class FakeConfigRepository implements ConfigRepository {
   ConfigView view({ConfigEdits edits = const {}}) => this;
 
   @override
+  ConfigMap readMap(ConfigMapCollection collection) {
+    final result = <String, Object?>{};
+    for (final entry in _values.entries) {
+      final slot = entry.key;
+      if (slot.keyId != collection.entryKey.id) continue;
+      final relative = collection.relativePathOf(slot.scope.path);
+      if (relative == null || relative.length != 1) continue;
+      final id = relative.single;
+      if (entry.value case final ConfigMap value) {
+        result[id] = copyConfigMap(value);
+      }
+    }
+    return result;
+  }
+
+  @override
+  Stream<ConfigMap> watchMap(ConfigMapCollection collection) =>
+      Stream<ConfigMap>.multi((listener) {
+        var last = readMap(collection);
+        listener.add(last);
+        final sub = changes.listen((_) {
+          final next = readMap(collection);
+          if (configMapsEqual(last, next)) return;
+          last = next;
+          listener.add(next);
+        }, onDone: listener.close);
+        listener.onCancel = sub.cancel;
+      });
+
+  @override
   void applyLive(ConfigEdits edits) => _applyEdits(edits);
 
   @override

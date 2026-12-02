@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:config_protocol/src/config_map.dart';
 import 'package:config_protocol/src/validation.dart';
 
 abstract interface class ConfigFieldBase {
@@ -221,6 +222,26 @@ final class OpaqueField<T> extends ConfigField<T> {
 
   @override
   Validation validate(T value) => const Valid();
+}
+
+/// Presentation metadata for a keyed map collection.
+final class MapField extends ConfigField<ConfigMap> {
+  const MapField({required super.label, required super.description});
+
+  @override
+  bool get customEditable => false;
+
+  @override
+  ConfigMap adjust(ConfigMap current, int delta) => current;
+
+  @override
+  String format(ConfigMap value) => '${value.length} entries';
+
+  @override
+  ConfigMap? parse(String text) => null;
+
+  @override
+  Validation validate(ConfigMap value) => const Valid();
 }
 
 /// A list of text values, edited one per line.

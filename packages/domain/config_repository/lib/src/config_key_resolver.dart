@@ -10,6 +10,9 @@ abstract interface class ConfigKeyResolver {
   Object? resolveBase(ConfigAddressBase address);
 
   T resolve<T>(ConfigAddress<T> address);
+
+  /// Reads a collection with every current entry edit applied.
+  ConfigMap readMap(ConfigMapCollection collection);
 }
 
 @model

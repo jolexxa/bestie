@@ -7,6 +7,8 @@ export 'src/config_effect.dart';
 export 'src/config_field.dart';
 export 'src/config_key.dart';
 export 'src/config_layout.dart';
+export 'src/config_map.dart';
+export 'src/config_map_collection.dart';
 export 'src/config_path.dart';
 export 'src/config_resolved.dart';
 export 'src/validation.dart';

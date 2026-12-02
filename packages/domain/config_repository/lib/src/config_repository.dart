@@ -35,6 +35,47 @@ class ConfigRepository implements ConfigView {
       edits.isEmpty ? this : _ConfigRepositoryReadView(this, edits);
 
   @override
+  ConfigMap readMap(ConfigMapCollection collection) =>
+      _readMap(collection, _liveEdits);
+
+  ConfigMap _readMap(ConfigMapCollection collection, ConfigEdits edits) {
+    final persisted = switch (_dataSource.user.read(collection.address.path)) {
+      final ConfigMap value => copyConfigMap(value),
+      final Map<Object?, Object?> value => copyConfigMap(
+        value.cast<String, Object?>(),
+      ),
+      _ => <String, Object?>{},
+    };
+    final overlay = ConfigLayer(persisted);
+    for (final entry in edits.entries) {
+      final path = collection.relativePathOf(entry.key.path);
+      if (path == null) continue;
+      overlay.write(
+        path,
+        switch (entry.value) {
+          SetConfigValue(:final value) => entry.key.key.encode(value),
+          ClearConfigValue() => null,
+        },
+      );
+    }
+    return copyConfigMap(overlay.toMap());
+  }
+
+  /// The collection now and after every distinct entry change.
+  Stream<ConfigMap> watchMap(ConfigMapCollection collection) =>
+      Stream<ConfigMap>.multi((listener) {
+        var last = readMap(collection);
+        listener.add(last);
+        final sub = changes.listen((_) {
+          final next = readMap(collection);
+          if (configMapsEqual(last, next)) return;
+          last = next;
+          listener.add(next);
+        }, onDone: listener.close);
+        listener.onCancel = sub.cancel;
+      });
+
+  @override
   bool isExplicitBase(ConfigAddressBase address) =>
       _readExplicitBase(address) != null;
 
@@ -218,6 +259,10 @@ final class _ConfigRepositoryReadView implements ConfigView {
 
   final ConfigRepository _repo;
   final ConfigEdits _edits;
+
+  @override
+  ConfigMap readMap(ConfigMapCollection collection) =>
+      _repo._readMap(collection, _edits);
 
   @override
   Object? resolveBase(ConfigAddressBase address) => inspectBase(address).value;
