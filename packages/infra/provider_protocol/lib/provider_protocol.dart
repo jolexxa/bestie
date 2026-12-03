@@ -4,6 +4,8 @@ library;
 
 export 'src/models/credits_result.dart'
     show CreditsFailed, CreditsFetched, CreditsResult, CreditsUnsupported;
+export 'src/models/open_ai_endpoint_definition.dart'
+    show OpenAiEndpointDefinition;
 export 'src/models/provider_availability.dart'
     show ProviderAvailability, ProviderNotSetUp, ProviderReady;
 export 'src/models/provider_credits.dart' show ProviderCredits, SpendWindow;

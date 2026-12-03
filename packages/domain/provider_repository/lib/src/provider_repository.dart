@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:clock/clock.dart';
+import 'package:http/http.dart' as http;
 import 'package:intentions/intentions.dart';
 import 'package:logic_blocks/logic_blocks.dart';
 import 'package:provider_models_store/provider_models_store.dart';
@@ -9,6 +10,8 @@ import 'package:provider_repository/src/models/model_list.dart';
 import 'package:provider_repository/src/models/provider_roster_entry.dart';
 import 'package:provider_repository/src/models/provider_settings.dart';
 import 'package:provider_repository/src/models/provider_status.dart';
+import 'package:provider_repository/src/open_ai_endpoint_client_factory.dart';
+import 'package:provider_repository/src/open_ai_endpoint_registry.dart';
 import 'package:provider_repository/src/state/provider_session/provider_session_data.dart';
 import 'package:provider_repository/src/state/provider_session/provider_session_input.dart';
 import 'package:provider_repository/src/state/provider_session/provider_session_logic.dart';
@@ -24,10 +27,15 @@ class ProviderRepository {
     required ProviderModelsStore modelsStore,
     Clock clock = const Clock(),
     Duration modelsCacheTtl = const Duration(days: 1),
-  }) : _clients = clients,
+    http.Client? httpClient,
+    OpenAiEndpointClientFactory? openAiEndpointFactory,
+  }) : _fixedClients = clients,
        _modelsStore = modelsStore,
        _clock = clock,
-       _modelsCacheTtl = modelsCacheTtl {
+       _modelsCacheTtl = modelsCacheTtl,
+       _openAiEndpointFactory =
+           openAiEndpointFactory ??
+           OpenAiEndpointClientFactory(client: httpClient) {
     _logic = ProviderSessionLogic(clients: clients)..start();
     _statusController = BehaviorSubject<ProviderStatus>.seeded(_project());
     _binding = _logic.bind()
@@ -41,20 +49,12 @@ class ProviderRepository {
         (released) => unawaited(released.model.release()),
       )
       ..onOutput<LoadStarted>(_followLoad);
-    _reconfigurations = [
-      for (final client in clients)
-        client.reconfigured.listen((availability) {
-          unawaited(_forgetModelsOf(client.id));
-          _modelsConfigChanges[client.id] =
-              (_modelsConfigChanges[client.id] ?? 0) + 1;
-          _logic.input(
-            ClientReconfigured(
-              providerId: client.id,
-              availability: availability,
-            ),
-          );
-        }),
-    ];
+    clients.forEach(_subscribeToClient);
+    _endpointRegistry = OpenAiEndpointRegistry(
+      factory: _openAiEndpointFactory,
+      onAdded: _adoptClient,
+      onRemoved: _removeClient,
+    );
   }
 
   static const _unconfigured = ProviderRejected('No model is chosen.');
@@ -62,14 +62,21 @@ class ProviderRepository {
   /// The longest a cached model list stands in for a fresh ask.
   static const defaultModelsCacheTtl = Duration(days: 1);
 
-  final List<ProviderClient> _clients;
+  final List<ProviderClient> _fixedClients;
+  final OpenAiEndpointClientFactory _openAiEndpointFactory;
+  late final OpenAiEndpointRegistry _endpointRegistry;
+  final List<ProviderClient> _dynamicClients = [];
   final ProviderModelsStore _modelsStore;
   final Clock _clock;
   final Duration _modelsCacheTtl;
   late final ProviderSessionLogic _logic;
   late final LogicBlockBinding<ProviderSessionState> _binding;
   late final BehaviorSubject<ProviderStatus> _statusController;
-  late final List<StreamSubscription<ProviderAvailability>> _reconfigurations;
+  final Map<String, StreamSubscription<ProviderAvailability>>
+  _reconfigurations = {};
+  final _rosterController = BehaviorSubject<List<ProviderRosterEntry>>.seeded(
+    const [],
+  );
   final _reloadsStartingController = StreamController<void>.broadcast(
     sync: true,
   );
@@ -91,11 +98,33 @@ class ProviderRepository {
   /// Current [ProviderStatus] snapshot.
   ProviderStatus get status => _statusController.value;
 
-  /// Every provider bestie ships, in listing order.
-  List<ProviderRosterEntry> get roster => List.unmodifiable([
-    for (final client in _clients)
-      ProviderRosterEntry(id: client.id, displayName: client.displayName),
-  ]);
+  List<ProviderClient> get _clients => [
+    ..._fixedClients,
+    ..._dynamicClients,
+  ];
+
+  /// Every provider currently registered, in listing order.
+  List<ProviderRosterEntry> get roster => _rosterController.value;
+
+  /// The roster now and after dynamic endpoints are added or removed.
+  Stream<List<ProviderRosterEntry>> get rosterStream =>
+      _rosterController.stream;
+
+  /// Reconciles dynamic OpenAI-compatible endpoint instances.
+  void configureOpenAiEndpoints(
+    Iterable<OpenAiEndpointDefinition> definitions,
+  ) {
+    final fixedIds = _fixedClients.map((client) => client.id).toSet();
+    final seen = <String>{};
+    _endpointRegistry.configure(
+      definitions.where(
+        (definition) =>
+            definition.hasValidId &&
+            !fixedIds.contains(definition.id) &&
+            seen.add(definition.id),
+      ),
+    );
+  }
 
   /// The settings the session is running under, if any were given.
   ProviderSettings? get settings => _data.settings;
@@ -136,12 +165,15 @@ class ProviderRepository {
     );
   }
 
-  /// Every model every provider lists.
-  Stream<ModelList> modelsStream() => Rx.combineLatest(
-    [for (final client in _clients) _listingsOf(client)],
-    (listings) => ModelList(
-      models: [for (final listing in listings) ...listing.models],
-      failures: [for (final listing in listings) ...listing.failures],
+  /// Every model every provider lists. The set of listings follows the
+  /// current roster.
+  Stream<ModelList> modelsStream() => rosterStream.switchMap(
+    (_) => Rx.combineLatest(
+      [for (final client in _clients) _listingsOf(client)],
+      (listings) => ModelList(
+        models: [for (final listing in listings) ...listing.models],
+        failures: [for (final listing in listings) ...listing.failures],
+      ),
     ),
   );
 
@@ -171,9 +203,11 @@ class ProviderRepository {
   Future<void> dispose() async {
     final runtime = _data.runtime;
     final loaded = _data.loaded;
-    for (final reconfiguration in _reconfigurations) {
+    for (final reconfiguration in _reconfigurations.values) {
       await reconfiguration.cancel();
     }
+    await _endpointRegistry.dispose();
+    _openAiEndpointFactory.close();
     await _loadProgress?.cancel();
     _binding.dispose();
     _logic
@@ -182,7 +216,62 @@ class ProviderRepository {
     await runtime?.dispose();
     await loaded?.release();
     await _statusController.close();
+    await _rosterController.close();
     await _reloadsStartingController.close();
+  }
+
+  void _adoptClient(ProviderClient client) {
+    if (_dynamicClients.any((current) => current.id == client.id) ||
+        _fixedClients.any((current) => current.id == client.id)) {
+      return;
+    }
+    if (!_fixedClients.contains(client)) _dynamicClients.add(client);
+    _data.clients[client.id] = client;
+    _data.availability[client.id] = client.availability;
+    _subscribeToClient(client);
+    _publishRoster();
+  }
+
+  void _subscribeToClient(ProviderClient client) {
+    _reconfigurations[client.id] = client.reconfigured.listen((availability) {
+      unawaited(_forgetModelsOf(client.id));
+      _modelsConfigChanges[client.id] =
+          (_modelsConfigChanges[client.id] ?? 0) + 1;
+      _logic.input(
+        ClientReconfigured(
+          providerId: client.id,
+          availability: availability,
+        ),
+      );
+      _publishRoster();
+    });
+    _publishRoster();
+  }
+
+  void _removeClient(String providerId) {
+    unawaited(_reconfigurations.remove(providerId)?.cancel());
+    _dynamicClients.removeWhere((client) => client.id == providerId);
+    _data.clients.remove(providerId);
+    _data.availability.remove(providerId);
+    _modelsConfigChanges[providerId] =
+        (_modelsConfigChanges[providerId] ?? 0) + 1;
+    unawaited(_forgetModelsOf(providerId));
+    _logic.input(
+      ClientReconfigured(
+        providerId: providerId,
+        availability: ProviderNotSetUp(
+          ProviderRejected('No provider is called "$providerId".'),
+        ),
+      ),
+    );
+    _publishRoster();
+  }
+
+  void _publishRoster() {
+    _rosterController.add([
+      for (final client in _clients)
+        ProviderRosterEntry(id: client.id, displayName: client.displayName),
+    ]);
   }
 
   /// One provider's list.

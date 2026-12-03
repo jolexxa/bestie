@@ -13,9 +13,12 @@ dependencies:
     path: ../../infra/agent_runtime_protocol
   clock: ^1.1.1
   dart_mappable:
+  http:
   intentions:
   logic_blocks:
   meta:
+  openai_endpoint_client:
+    path: ../../data/openai_endpoint_client
   provider_models_store:
     path: ../../data/provider_models_store
   provider_protocol:

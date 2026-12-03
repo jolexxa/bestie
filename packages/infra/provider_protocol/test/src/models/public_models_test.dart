@@ -332,6 +332,45 @@ void main() {
     });
   });
 
+  group('OpenAiEndpointDefinition', () {
+    test('compares by value and never prints its API key', () {
+      const definition = OpenAiEndpointDefinition(
+        id: 'alpha',
+        displayName: 'Alpha',
+        apiKey: 'secret',
+      );
+      const same = OpenAiEndpointDefinition(
+        id: 'alpha',
+        displayName: 'Alpha',
+        apiKey: 'secret',
+      );
+
+      expect(definition, same);
+      expect(definition.hashCode, same.hashCode);
+      expect(definition.toString(), contains('apiKey: set'));
+      expect(definition.toString(), isNot(contains('secret')));
+      expect(definition.isSet, isFalse);
+      expect(definition.contextWindow, 32768);
+    });
+
+    test('accepts only IDs safe for model references and cache files', () {
+      for (final id in ['alpha', 'alpha-two', 'alpha_two', 'a1']) {
+        expect(
+          OpenAiEndpointDefinition(id: id, displayName: id).hasValidId,
+          isTrue,
+          reason: id,
+        );
+      }
+      for (final id in ['', 'Alpha', '../escape', 'a/b', 'a:b', '-alpha']) {
+        expect(
+          OpenAiEndpointDefinition(id: id, displayName: id).hasValidId,
+          isFalse,
+          reason: id,
+        );
+      }
+    });
+  });
+
   group('ProviderModelRef', () {
     test('round-trips through the qualified form', () {
       const ref = ProviderModelRef(

@@ -579,6 +579,7 @@ class AppContext {
       clients: clients.all,
       modelsStore: ProviderModelsStore(dir: platform.providerDir),
       clock: clock,
+      httpClient: httpClient,
     );
 
     final uiStateRepository = UiStateRepository(

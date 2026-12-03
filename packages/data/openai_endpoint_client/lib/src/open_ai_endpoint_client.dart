@@ -13,19 +13,32 @@ import 'package:provider_protocol/provider_protocol.dart';
 /// lists nothing until it has an address.
 @dataSource
 class OpenAiEndpointClient implements ProviderClient {
-  OpenAiEndpointClient({required http.Client client}) : _client = client;
+  OpenAiEndpointClient({
+    required http.Client client,
+    this.id = 'custom',
+    String displayName = 'Custom endpoint',
+  }) : _client = client,
+       _displayName = displayName;
 
   static const _noUrl = ProviderRejected('Custom endpoint URL is not set.');
 
   final http.Client _client;
+  String _displayName;
   final _reconfigured = StreamController<ProviderAvailability>.broadcast();
   OpenAiEndpointSettings _settings = OpenAiEndpointSettings.unset;
 
   @override
-  String get id => 'custom';
+  final String id;
 
   @override
-  String get displayName => 'Custom endpoint';
+  String get displayName => _displayName;
+
+  /// Changes the palette label without replacing the connection.
+  set displayName(String value) {
+    if (_reconfigured.isClosed || _displayName == value) return;
+    _displayName = value;
+    _reconfigured.add(availability);
+  }
 
   @override
   ProviderAvailability get availability =>
@@ -36,10 +49,13 @@ class OpenAiEndpointClient implements ProviderClient {
 
   /// Reaches the server at [settings] from now on.
   void configure(OpenAiEndpointSettings settings) {
-    if (settings == _settings) return;
+    if (_reconfigured.isClosed || settings == _settings) return;
     _settings = settings;
     _reconfigured.add(availability);
   }
+
+  /// Stops reporting configuration changes.
+  Future<void> dispose() => _reconfigured.close();
 
   @override
   Future<CreditsResult> credits() async => const CreditsUnsupported();

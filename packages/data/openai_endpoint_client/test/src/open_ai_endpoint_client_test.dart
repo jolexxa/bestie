@@ -51,6 +51,22 @@ void main() {
     expect(client.displayName, 'Custom endpoint');
   });
 
+  test('supports independent provider instance identities', () {
+    final first = OpenAiEndpointClient(
+      client: MockClient((_) => throw StateError('no calls')),
+      id: 'alpha',
+      displayName: 'Alpha',
+    );
+    final second = OpenAiEndpointClient(
+      client: MockClient((_) => throw StateError('no calls')),
+      id: 'beta',
+      displayName: 'Beta',
+    );
+
+    expect((first.id, first.displayName), ('alpha', 'Alpha'));
+    expect((second.id, second.displayName), ('beta', 'Beta'));
+  });
+
   group('without an address', () {
     const noUrl = ProviderRejected('Custom endpoint URL is not set.');
 
@@ -75,6 +91,15 @@ void main() {
       expect((await load.result as ProviderModelLoadFailed).failure, noUrl);
       expect(requests, isEmpty);
     });
+  });
+
+  test('stops reporting configuration after disposal', () async {
+    final client = clientFor((_) => throw StateError('no calls'));
+    await client.dispose();
+
+    client.configure(OpenAiEndpointSettings(baseUrl: _url));
+
+    expect(client.reconfigured, emitsDone);
   });
 
   group('configure', () {

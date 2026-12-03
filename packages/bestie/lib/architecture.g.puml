@@ -136,7 +136,13 @@ package "bestie" {
     PaletteCubit +-- PaletteLogic
   }
   class ProviderModelsStore << dataSource >>
-  class ProviderRepository << repository >>
+  package "ProviderRepository" as _ProviderRepository {
+    class ProviderRepository << repository >>
+    class OpenAiEndpointClientFactory << repository >>
+    ProviderRepository +-- OpenAiEndpointClientFactory
+    class OpenAiEndpointRegistry << repository >>
+    ProviderRepository +-- OpenAiEndpointRegistry
+  }
   class ProviderUseCase << useCase >>
   package "RouterCubit" as _RouterCubit {
     class RouterCubit << viewModel >>
@@ -315,6 +321,7 @@ package "bestie" {
   OSPlatformRepository --> DiskSpaceDataSource
   OSPlatformRepository --> SystemInfoDataSource
   OSPlatformRepository --> TerminalEnvironmentDataSource
+  OpenAiEndpointRegistry --> OpenAiEndpointClientFactory
   OpenAiEndpointRepository --> OpenAiEndpointClient
   OpenAiEndpointUseCase --> ConfigRepository
   OpenAiEndpointUseCase --> OpenAiEndpointRepository
@@ -323,6 +330,8 @@ package "bestie" {
   OpenRouterUseCase --> OpenRouterRepository
   PaletteCubit --> CommandsUseCase
   PaletteLogic --> CommandsUseCase
+  ProviderRepository --> OpenAiEndpointClientFactory
+  ProviderRepository --> OpenAiEndpointRegistry
   ProviderRepository --> ProviderModelsStore
   ProviderUseCase --> AgentRepository
   ProviderUseCase --> ConfigRepository
