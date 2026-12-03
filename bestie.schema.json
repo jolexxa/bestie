@@ -61,6 +61,7 @@
         },
         "neuralwatt": {
           "type": "object",
+          "description": "Legacy NeuralWatt settings. Bestie imports these into provider.endpoints on startup.",
           "additionalProperties": false,
           "properties": {
             "apiKey": {
@@ -90,7 +91,7 @@
         },
         "custom": {
           "type": "object",
-          "description": "Any OpenAI-compatible server, such as a local llama.cpp server.",
+          "description": "Legacy custom endpoint settings. Bestie imports these into provider.endpoints on startup.",
           "additionalProperties": false,
           "properties": {
             "baseUrl": {
@@ -107,6 +108,16 @@
               "default": 32768,
               "description": "Tokens to assume the endpoint can attend to when it does not report a context window."
             }
+          }
+        },
+        "endpoints": {
+          "type": "object",
+          "description": "Any number of independently configured OpenAI-compatible provider instances. Each object key is the stable provider id used in provider:model.",
+          "propertyNames": {
+            "pattern": "^[a-z0-9][a-z0-9_-]*$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/OpenAiEndpointConfig"
           }
         },
         "model": {
@@ -148,6 +159,33 @@
               "description": "0 leaves sampling unseeded."
             }
           }
+        }
+      }
+    },
+    "OpenAiEndpointConfig": {
+      "type": "object",
+      "description": "One OpenAI-compatible provider instance.",
+      "additionalProperties": false,
+      "properties": {
+        "displayName": {
+          "type": "string",
+          "default": "Custom endpoint",
+          "description": "Name shown for this provider in the model picker."
+        },
+        "baseUrl": {
+          "type": "string",
+          "description": "Absolute OpenAI-compatible base URL including the version segment, e.g. \"http://localhost:8080/v1\"."
+        },
+        "apiKey": {
+          "type": "string",
+          "description": "Bearer token for the endpoint, if it wants one."
+        },
+        "contextWindow": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 2097152,
+          "default": 32768,
+          "description": "Tokens to assume the endpoint can attend to when it does not report a context window."
         }
       }
     },

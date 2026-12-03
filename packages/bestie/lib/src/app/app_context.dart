@@ -507,6 +507,12 @@ class AppContext {
       markdown: readCredits(fileSystem, platform),
     );
     final configRepository = ConfigRepository(dataSource: configDataSource);
+    configRepository.commit(
+      openAiEndpointMigration(
+        config: configRepository,
+        endpoints: parameters.provider.endpoints,
+      ),
+    );
     final configUseCase = ConfigUseCase(configRepository);
 
     final sandboxUseCase = SandboxUseCase(

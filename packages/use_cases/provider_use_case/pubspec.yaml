@@ -31,6 +31,8 @@ dependencies:
 dev_dependencies:
   agent_runtime_protocol:
     path: ../../infra/agent_runtime_protocol
+  bestie_config:
+    path: ../../data/bestie_config
   coverage: ^1.9.0
   mocktail: ^1.0.4
   test: ^1.26.3

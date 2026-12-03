@@ -12,9 +12,8 @@ const String openRouterAppTitle = 'Bestie';
 const String openRouterAppSite = 'https://hobbyfarm.ai';
 const List<String> openRouterAppCategories = ['cli-agent'];
 
-/// Every provider bestie ships, as the clients each one's feature
-/// configures, in the order their models are listed: the user's own models
-/// first.
+/// The fixed providers bestie ships, in the order their models are listed:
+/// the user's own models first. Generic endpoints join through configuration.
 @model
 final class BestieProviderClients {
   BestieProviderClients({
@@ -36,11 +35,5 @@ final class BestieProviderClients {
   final FireworksClient fireworks;
   final NeuralwattClient neuralwatt;
 
-  List<ProviderClient> get all => [
-    builtInServer,
-    openAiEndpoint,
-    openRouter,
-    fireworks,
-    neuralwatt,
-  ];
+  List<ProviderClient> get all => [builtInServer, openRouter, fireworks];
 }

@@ -7,6 +7,7 @@ import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
+import 'package:provider_use_case/src/open_ai_endpoint_migration.dart';
 import 'package:provider_use_case/src/provider_config_keys.dart';
 import 'package:ui_state_repository/ui_state_repository.dart';
 
@@ -55,6 +56,7 @@ class ProviderUseCase implements CommandContribution {
         body: CommandFlow(invoke: _reconnectInvoke),
       ),
     ]);
+    _configureEndpoints();
     _providers.configure(settings);
     _configSub = _config.changes.listen(_onConfigChange);
     _spendSub = _agents.spendStream.listen(_charge);
@@ -79,10 +81,22 @@ class ProviderUseCase implements CommandContribution {
   late final StreamSubscription<double> _spendSub;
   final _creditsController = StreamController<CreditsResult>.broadcast();
   CreditsResult? _lastCredits;
+  Future<void> _configChangesHandled = Future.value();
 
   late final Set<String> _settingsKeyIds = {
     for (final key in _configKeys.settingsKeys) key.id,
   };
+
+  late final Set<String> _endpointKeyIds = {
+    _configKeys.endpoints.collection.entryKey.id,
+    for (final key in _configKeys.endpoints.fields) key.id,
+  };
+
+  /// Every configured OpenAI-compatible provider instance.
+  List<OpenAiEndpointDefinition> get endpointDefinitions => _configKeys
+      .endpoints
+      .decode(_config.readMap(_configKeys.endpoints.collection))
+      .toList(growable: false);
 
   /// The session settings as configured right now.
   ProviderSettings get settings => ProviderSettings(
@@ -133,6 +147,7 @@ class ProviderUseCase implements CommandContribution {
 
   Future<void> dispose() async {
     await _configSub.cancel();
+    await _configChangesHandled;
     await _spendSub.cancel();
     await _creditsController.close();
   }
@@ -140,8 +155,35 @@ class ProviderUseCase implements CommandContribution {
   T _resolve<T>(ConfigKey<T> key) => _config.resolve(key.global);
 
   void _onConfigChange(ConfigChange change) {
-    if (!change.keyIds.any(_settingsKeyIds.contains)) return;
-    _providers.configure(settings);
+    _configChangesHandled = _configChangesHandled.then(
+      (_) => _handleConfigChange(change),
+    );
+  }
+
+  void _handleConfigChange(ConfigChange change) {
+    if (change.keyIds.any(_settingsKeyIds.contains)) {
+      _providers.configure(settings);
+    }
+    if (change.keyIds.any(legacyOpenAiEndpointKeyIds.contains)) {
+      final edits = openAiEndpointLegacyEdits(
+        change: change,
+        config: _config,
+        endpoints: _configKeys.endpoints,
+      );
+      if (edits.isNotEmpty) _config.commit(edits);
+      _providers.configureOpenAiEndpoints(endpointDefinitions);
+    } else if (change.keyIds.any(_endpointKeyIds.contains)) {
+      _configureEndpoints();
+    }
+  }
+
+  void _configureEndpoints() {
+    final migration = openAiEndpointMigration(
+      config: _config,
+      endpoints: _configKeys.endpoints,
+    );
+    if (migration.isNotEmpty) _config.commit(migration);
+    _providers.configureOpenAiEndpoints(endpointDefinitions);
   }
 
   // ── Palette commands ─────────────────────────────────────

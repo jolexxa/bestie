@@ -211,6 +211,89 @@ void main() {
     );
 
     test(
+      'decodes extended catalog metadata when an endpoint provides it',
+      () async {
+        final connection = connectionFor(
+          json({
+            'data': [
+              {
+                'id': 'catalog-model',
+                'name': 'Catalog Model',
+                'max_model_len': 65536,
+                'metadata': {
+                  'display_name': 'Ignored when name exists',
+                  'capabilities': {'tools': false, 'reasoning': true},
+                  'reasoning': {
+                    'mandatory': false,
+                    'supported_efforts': ['high', 'low', 'none'],
+                    'default_effort': 'high',
+                  },
+                  'pricing': {
+                    'input_per_million': 0.15,
+                    'output_per_million': 0.6,
+                  },
+                  'limits': {'max_context_length': 1048560},
+                },
+              },
+            ],
+          }),
+        );
+
+        final models =
+            (await connection.models() as ProviderModelsListed).models;
+
+        expect(models, const [
+          ProviderModelInfo(
+            id: 'catalog-model',
+            name: 'Catalog Model',
+            contextLength: 1048560,
+            supportsTools: false,
+            reasoning: ProviderReasoningEfforts(
+              efforts: ['low', 'high'],
+              canDisable: true,
+              defaultEffort: 'high',
+            ),
+            promptPricePerToken: 0.00000015,
+            completionPricePerToken: 0.0000006,
+          ),
+        ]);
+      },
+    );
+
+    test('uses catalog display names and simpler reasoning variants', () async {
+      final connection = connectionFor(
+        json({
+          'data': [
+            {
+              'id': 'toggle',
+              'metadata': {
+                'display_name': 'Toggle',
+                'capabilities': {'reasoning': true},
+              },
+            },
+            {
+              'id': 'always',
+              'metadata': {
+                'capabilities': {'reasoning': true},
+                'reasoning': {
+                  'mandatory': true,
+                  'supported_efforts': <Object?>[],
+                },
+              },
+            },
+          ],
+        }),
+      );
+
+      final models = (await connection.models() as ProviderModelsListed).models;
+
+      expect(models[0].name, 'Toggle');
+      expect(models[0].reasoning, const ProviderReasoningToggle());
+      expect(models[1].reasoning, const ProviderReasoningFixed());
+      expect(models.every((model) => model.supportsTools), isTrue);
+    });
+
+    test(
       'joins the models path and sends no key when it has none',
       () async {
         final connection = connectionFor(

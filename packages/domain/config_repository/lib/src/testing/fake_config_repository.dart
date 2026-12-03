@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bestie_config/bestie_config.dart';
 import 'package:config_protocol/config_protocol.dart';
 import 'package:config_repository/src/config_key_resolver.dart';
 import 'package:config_repository/src/config_repository.dart';
@@ -17,6 +18,7 @@ final class FakeConfigRepository implements ConfigRepository {
       };
 
   final Map<_Slot, Object?> _values;
+  final Map<_Slot, ConfigAddressBase> _addresses = {};
   final Map<_Slot, Object?> _scopeDefaults = {};
   final _changes = StreamController<ConfigChange>.broadcast();
 
@@ -27,17 +29,34 @@ final class FakeConfigRepository implements ConfigRepository {
   /// through to the key's own default.
   Object? operator [](String keyId) => _values[_Slot.global(keyId)];
 
+  void _setGlobal(String keyId, Object? value) {
+    final slot = _Slot.global(keyId);
+    _values[slot] = value;
+    _addresses.putIfAbsent(
+      slot,
+      () => ConfigKey<Object?>(
+        id: keyId,
+        path: keyId.split('.'),
+        codec: const ConfigCodec(decode: _identity, encode: _identity),
+        defaultValue: () => null,
+        field: MapField(label: keyId, description: keyId),
+      ).global,
+    );
+  }
+
+  static Object? _identity(Object? value) => value;
+
   /// Sets [keyId] to [value] at the global scope and announces it, the way a
   /// commit would, so a subscriber re-resolves.
   void operator []=(String keyId, Object? value) {
-    _values[_Slot.global(keyId)] = value;
+    _setGlobal(keyId, value);
     announce({keyId});
   }
 
   /// Sets several global values and announces them as one change.
   void setAll(Map<String, Object?> values) {
     for (final entry in values.entries) {
-      _values[_Slot.global(entry.key)] = entry.value;
+      _setGlobal(entry.key, entry.value);
     }
     announce(values.keys.toSet());
   }
@@ -52,6 +71,7 @@ final class FakeConfigRepository implements ConfigRepository {
   /// Sets several values at their addresses and announces them as one change.
   void seed(Map<ConfigAddressBase, Object?> values) {
     for (final entry in values.entries) {
+      _addresses[_Slot.of(entry.key)] = entry.key;
       _values[_Slot.of(entry.key)] = entry.value;
     }
     _announce(ConfigChange(values.keys));
@@ -123,18 +143,15 @@ final class FakeConfigRepository implements ConfigRepository {
 
   @override
   ConfigMap readMap(ConfigMapCollection collection) {
-    final result = <String, Object?>{};
-    for (final entry in _values.entries) {
-      final slot = entry.key;
-      if (slot.keyId != collection.entryKey.id) continue;
-      final relative = collection.relativePathOf(slot.scope.path);
-      if (relative == null || relative.length != 1) continue;
-      final id = relative.single;
-      if (entry.value case final ConfigMap value) {
-        result[id] = copyConfigMap(value);
-      }
+    final overlay = ConfigLayer();
+    for (final MapEntry(key: slot, :value) in _values.entries) {
+      final address = _addresses[slot];
+      if (address == null) continue;
+      final path = collection.relativePathOf(address.path);
+      if (path == null) continue;
+      overlay.write(path, address.key.encode(value));
     }
-    return result;
+    return copyConfigMap(overlay.toMap());
   }
 
   @override
@@ -181,12 +198,35 @@ final class FakeConfigRepository implements ConfigRepository {
     for (final entry in edits.entries) {
       final slot = _Slot.of(entry.key);
       if (entry.value case SetConfigValue(:final value)) {
+        _addresses[slot] = entry.key;
         _values[slot] = value;
       } else {
+        final removed = _addresses.entries
+            .where(
+              (candidate) =>
+                  candidate.key == slot ||
+                  entry.key.key.field is MapField &&
+                      _isWithin(candidate.value.path, entry.key.path),
+            )
+            .map((candidate) => candidate.key)
+            .toList();
+        for (final removedSlot in removed) {
+          _addresses.remove(removedSlot);
+          _values.remove(removedSlot);
+        }
+        _addresses.remove(slot);
         _values.remove(slot);
       }
     }
     _announce(ConfigChange(edits.keys));
+  }
+
+  static bool _isWithin(ConfigPath path, ConfigPath parent) {
+    if (path.length <= parent.length) return false;
+    for (var index = 0; index < parent.length; index++) {
+      if (path[index] != parent[index]) return false;
+    }
+    return true;
   }
 
   void _announce(ConfigChange change) {

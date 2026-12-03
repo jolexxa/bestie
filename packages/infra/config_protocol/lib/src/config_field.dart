@@ -224,6 +224,29 @@ final class OpaqueField<T> extends ConfigField<T> {
   Validation validate(T value) => const Valid();
 }
 
+/// An absolute URL, or an empty value when the endpoint is not configured.
+final class UrlField extends ConfigField<String> {
+  const UrlField({required super.label, required super.description});
+
+  @override
+  String adjust(String current, int delta) => current;
+
+  @override
+  String format(String value) => value;
+
+  @override
+  String? parse(String text) => text;
+
+  @override
+  Validation validate(String value) {
+    if (value.trim().isEmpty) return const Valid();
+    final url = Uri.tryParse(value.trim());
+    return url != null && url.hasScheme && url.host.isNotEmpty
+        ? const Valid()
+        : const Invalid('Must be an absolute URL with a host');
+  }
+}
+
 /// Presentation metadata for a keyed map collection.
 final class MapField extends ConfigField<ConfigMap> {
   const MapField({required super.label, required super.description});

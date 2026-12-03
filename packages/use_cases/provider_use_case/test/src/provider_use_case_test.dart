@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:agent_repository/agent_repository.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
     show AgentRuntime;
+import 'package:bestie_config/bestie_config.dart';
 import 'package:command_protocol/command_protocol.dart';
+import 'package:config_repository/config_repository.dart';
 import 'package:config_repository/testing.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
@@ -78,14 +80,21 @@ const _combinedList = ModelList(
 );
 
 final class _Harness {
-  _Harness({Map<String, Object?> values = const {}}) {
-    config = FakeConfigRepository(values);
+  _Harness({
+    Map<String, Object?> values = const {},
+    ConfigRepository? config,
+  }) {
+    this.config = config ?? FakeConfigRepository(values);
+    fake = this.config is FakeConfigRepository
+        ? this.config as FakeConfigRepository
+        : null;
     registerFallbackValue(const ProviderSettings(model: null, maxAgents: 1));
     when(() => repository.status).thenAnswer((_) => status);
     when(
       () => repository.statusStream,
     ).thenAnswer((_) => statusController.stream);
     when(() => repository.configure(any())).thenReturn(null);
+    when(() => repository.configureOpenAiEndpoints(any())).thenReturn(null);
     when(repository.reconnect).thenReturn(null);
     when(() => repository.roster).thenReturn(_roster);
     when(repository.modelsStream).thenAnswer((_) => Stream.value(_emptyList));
@@ -100,7 +109,7 @@ final class _Harness {
       () => uiState.rememberModelPickerFilter(any()),
     ).thenReturn(null);
     useCase = ProviderUseCase(
-      config: config,
+      config: this.config,
       configKeys: configKeys,
       providerRepository: repository,
       agentRepository: agents,
@@ -117,7 +126,8 @@ final class _Harness {
   final conversationController =
       StreamController<ConversationState>.broadcast();
   final spendController = StreamController<double>.broadcast();
-  late final FakeConfigRepository config;
+  late final ConfigRepository config;
+  late final FakeConfigRepository? fake;
   late final ProviderUseCase useCase;
   ProviderStatus status = const ProviderStatusUnconfigured();
   ConversationPhase phase = ConversationPhase.idle;
@@ -225,7 +235,7 @@ void main() {
 
     test('reconfigures when a settings key changes', () async {
       final harness = _Harness();
-      harness.config['provider.model'] = 'openrouter:org/other';
+      harness.fake!['provider.model'] = 'openrouter:org/other';
       await pumpEventQueue();
 
       final configured = harness.configured;
@@ -235,10 +245,145 @@ void main() {
 
     test('ignores changes to keys the settings are not built from', () async {
       final harness = _Harness();
-      harness.config['app.theme'] = 'dark';
+      harness.fake!['app.theme'] = 'dark';
       await pumpEventQueue();
 
       expect(harness.configured, hasLength(1));
+    });
+
+    group('dynamic endpoints', () {
+      test('configures independent endpoint instances at construction', () {
+        final endpoints = ProviderConfigKeys.defaults().endpoints;
+        final config = FakeConfigRepository()
+          ..seed({
+            endpoints.collection.entry('alpha'): {
+              'displayName': 'Alpha',
+              'baseUrl': 'http://alpha.test/v1',
+              'apiKey': 'first',
+              'contextWindow': 8192,
+            },
+            endpoints.collection.entry('beta'): {
+              'displayName': 'Beta',
+              'baseUrl': 'http://beta.test/v1',
+              'contextWindow': 131072,
+            },
+          });
+        final harness = _Harness(config: config);
+
+        expect(harness.useCase.endpointDefinitions, [
+          OpenAiEndpointDefinition(
+            id: 'alpha',
+            displayName: 'Alpha',
+            baseUrl: Uri.parse('http://alpha.test/v1'),
+            apiKey: 'first',
+            contextWindow: 8192,
+          ),
+          OpenAiEndpointDefinition(
+            id: 'beta',
+            displayName: 'Beta',
+            baseUrl: Uri.parse('http://beta.test/v1'),
+            contextWindow: 131072,
+          ),
+        ]);
+        verify(
+          () => harness.repository.configureOpenAiEndpoints(any()),
+        ).called(1);
+      });
+
+      test('reconciles changed and removed entries', () async {
+        final endpoints = ProviderConfigKeys.defaults().endpoints;
+        final harness = _Harness();
+        clearInteractions(harness.repository);
+
+        harness.fake!.seed({
+          endpoints.collection.entry('alpha'): {
+            'displayName': 'Alpha',
+            'baseUrl': 'http://alpha.test/v1',
+          },
+        });
+        await pumpEventQueue();
+
+        final captured = verify(
+          () => harness.repository.configureOpenAiEndpoints(captureAny()),
+        ).captured;
+        final added = (captured.single as Iterable<OpenAiEndpointDefinition>)
+            .toList();
+        expect(added.single.id, 'alpha');
+
+        harness.fake!.seed({
+          endpoints.baseUrl.at(endpoints.collection.scopeOf('alpha')):
+              'http://changed.test/v1',
+        });
+        await pumpEventQueue();
+
+        expect(
+          harness.useCase.endpointDefinitions.single.baseUrl,
+          Uri.parse('http://changed.test/v1'),
+        );
+
+        harness.config.commit({
+          endpoints.collection.entry('alpha'):
+              const ConfigEdit<ConfigMap>.clear(),
+        });
+        await pumpEventQueue();
+
+        expect(harness.useCase.endpointDefinitions, isEmpty);
+        verify(
+          () => harness.repository.configureOpenAiEndpoints(any()),
+        ).called(2);
+      });
+
+      test('imports legacy edits into the migrated endpoint', () async {
+        final store = ConfigDataSource(configFile: '')..load();
+        store.user
+          ..write(['provider', 'custom', 'baseUrl'], 'http://old.test/v1')
+          ..write(['provider', 'custom', 'apiKey'], 'old-key');
+        final config = ConfigRepository(dataSource: store);
+        final harness = _Harness(config: config);
+        addTearDown(harness.useCase.dispose);
+
+        expect(harness.useCase.endpointDefinitions.single.id, 'custom');
+        expect(
+          harness.useCase.endpointDefinitions.single.baseUrl,
+          Uri.parse('http://old.test/v1'),
+        );
+        expect(store.user.read(['provider', 'custom']), isNull);
+
+        config.commit({
+          ConfigKey<String>(
+            id: 'provider.custom.base_url',
+            path: const ['provider', 'custom', 'baseUrl'],
+            codec: ConfigCodecs.strings,
+            defaultValue: () => '',
+            field: const OpaqueField(
+              label: 'Legacy URL',
+              description: 'Legacy URL.',
+            ),
+          ).global: const ConfigEdit.set(
+            'http://new.test/v1',
+          ),
+        });
+        await pumpEventQueue();
+
+        expect(
+          harness.useCase.endpointDefinitions.single.baseUrl,
+          Uri.parse('http://new.test/v1'),
+        );
+        expect(harness.useCase.endpointDefinitions.single.apiKey, 'old-key');
+        expect(store.user.read(['provider', 'custom']), isNull);
+      });
+
+      test('ignores unrelated changes', () async {
+        final harness = _Harness();
+        clearInteractions(harness.repository);
+
+        harness.fake!['app.theme'] = 'dark';
+        await pumpEventQueue();
+
+        verifyNever(
+          () => harness.repository.configureOpenAiEndpoints(any()),
+        );
+      });
     });
 
     test('forwards status, models, and reconnects', () async {
@@ -255,7 +400,7 @@ void main() {
     test('selectModel commits the model key', () {
       final harness = _Harness()..useCase.selectModel('org/picked');
 
-      expect(harness.config['provider.model'], 'org/picked');
+      expect(harness.fake!['provider.model'], 'org/picked');
     });
 
     group('select model command', () {
@@ -525,7 +670,7 @@ void main() {
           ),
         );
         expect(
-          harness.config['provider.model'],
+          harness.fake!['provider.model'],
           isNot('openrouter:other/model'),
         );
 
@@ -608,7 +753,7 @@ void main() {
         expect(command.flow.next(answers), isNull);
         expect(await command.flow.invoke(answers), isA<CommandRan>());
         expect(
-          harness.config['provider.model'],
+          harness.fake!['provider.model'],
           'fireworks:accounts/fireworks/models/kimi',
         );
       });
@@ -669,7 +814,7 @@ void main() {
       final harness = _Harness();
 
       await harness.useCase.dispose();
-      harness.config['provider.model'] = 'openrouter:org/other';
+      harness.fake!['provider.model'] = 'openrouter:org/other';
       await pumpEventQueue();
 
       expect(harness.configured, hasLength(1));

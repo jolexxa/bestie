@@ -1,5 +1,6 @@
 import 'package:config_protocol/config_protocol.dart';
 import 'package:intentions/intentions.dart';
+import 'package:provider_use_case/src/open_ai_endpoint_config.dart';
 
 /// The model a fresh install talks to until the user picks another.
 const String defaultProviderModel = 'openrouter:openai/gpt-4o-mini';
@@ -9,7 +10,11 @@ const int defaultProviderMaxAgents = 3;
 /// The settings the session runs under whichever provider is chosen.
 @model
 final class ProviderConfigKeys {
-  const ProviderConfigKeys({required this.model, required this.maxAgents});
+  ProviderConfigKeys({
+    required this.model,
+    required this.maxAgents,
+    OpenAiEndpointConfig? endpoints,
+  }) : endpoints = endpoints ?? OpenAiEndpointConfig();
 
   factory ProviderConfigKeys.defaults() => ProviderConfigKeys(
     model: ConfigKey<String>(
@@ -44,6 +49,7 @@ final class ProviderConfigKeys {
 
   final ConfigKey<String> model;
   final ConfigKey<int> maxAgents;
+  final OpenAiEndpointConfig endpoints;
 
   /// Keys the provider settings are built from.
   Iterable<ConfigKeyBase> get settingsKeys => [model, maxAgents];

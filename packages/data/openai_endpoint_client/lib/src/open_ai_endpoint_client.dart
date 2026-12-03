@@ -138,26 +138,94 @@ class OpenAiEndpointClient implements ProviderClient {
       if (entry is! Map<String, Object?>) return null;
       final id = entry['id'];
       if (id is! String) return null;
+      final metadata = _object(entry['metadata']);
       models.add(
         ProviderModelInfo(
           id: id,
-          name: id,
-          contextLength: _contextLength(entry) ?? fallbackContextWindow,
-          supportsTools: true,
+          name: _catalogName(entry, metadata) ?? id,
+          contextLength:
+              _contextLength(entry, metadata) ?? fallbackContextWindow,
+          supportsTools: _capability(metadata, 'tools') ?? true,
+          reasoning: _reasoning(metadata),
+          promptPricePerToken: _price(metadata, 'input_per_million'),
+          completionPricePerToken: _price(metadata, 'output_per_million'),
         ),
       );
     }
     return models;
   }
 
-  /// llama.cpp reports the training context under `meta.n_ctx_train`; a
-  /// few gateways use a top-level `context_length`; anything else gets the
-  /// window the user said to assume.
-  static int? _contextLength(Map<String, Object?> entry) {
-    final meta = entry['meta'];
-    final trained = meta is Map<String, Object?> ? meta['n_ctx_train'] : null;
-    final declared = trained ?? entry['context_length'];
+  /// llama.cpp reports training context; gateways use their own catalog
+  /// fields. Anything absent gets the window the user said to assume.
+  static int? _contextLength(
+    Map<String, Object?> entry,
+    Map<String, Object?>? metadata,
+  ) {
+    final declared =
+        _object(metadata?['limits'])?['max_context_length'] ??
+        _object(entry['meta'])?['n_ctx_train'] ??
+        entry['max_model_len'] ??
+        entry['context_length'];
     return declared is num ? declared.toInt() : null;
+  }
+
+  static Map<String, Object?>? _object(Object? value) =>
+      value is Map<String, Object?> ? value : null;
+
+  static String? _catalogName(
+    Map<String, Object?> entry,
+    Map<String, Object?>? metadata,
+  ) => switch (entry['name'] ?? metadata?['display_name']) {
+    final String name when name.trim().isNotEmpty => name.trim(),
+    _ => null,
+  };
+
+  static bool? _capability(Map<String, Object?>? metadata, String name) {
+    final capabilities = _object(metadata?['capabilities']);
+    if (capabilities == null || !capabilities.containsKey(name)) return null;
+    return capabilities[name] == true;
+  }
+
+  static double? _price(Map<String, Object?>? metadata, String name) =>
+      switch (_object(metadata?['pricing'])?[name]) {
+        final num price => price / 1000000,
+        _ => null,
+      };
+
+  static ProviderReasoning? _reasoning(Map<String, Object?>? metadata) {
+    if (_capability(metadata, 'reasoning') != true) return null;
+    final reasoning = _object(metadata?['reasoning']);
+    if (reasoning == null) return const ProviderReasoningToggle();
+    final mandatory = reasoning['mandatory'] == true;
+    final efforts = switch (reasoning['supported_efforts']) {
+      final List<Object?> values => [
+        for (final value in values.reversed)
+          if (value is String && value != 'none') value,
+      ],
+      _ => const <String>[],
+    };
+    final canDisable =
+        !mandatory ||
+        switch (reasoning['supported_efforts']) {
+          final List<Object?> values => values.contains('none'),
+          _ => false,
+        };
+    if (efforts.isNotEmpty) {
+      return ProviderReasoningEfforts(
+        efforts: efforts,
+        canDisable: canDisable,
+        defaultEffort: switch (reasoning['default_effort']) {
+          'none' => null,
+          final String effort => effort,
+          _ => null,
+        },
+      );
+    }
+    return canDisable
+        ? ProviderReasoningToggle(
+            enabledByDefault: reasoning['default_enabled'] == true,
+          )
+        : const ProviderReasoningFixed();
   }
 
   static ProviderFailure _failureForStatus(http.Response response) =>

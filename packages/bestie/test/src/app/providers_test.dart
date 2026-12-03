@@ -25,10 +25,8 @@ void main() {
   test("lists the user's own models before the hosted ones", () {
     expect(clients.all.map((client) => client.id), [
       'local',
-      'custom',
       'openrouter',
       'fireworks',
-      'neuralwatt',
     ]);
     expect(clients.all.first, same(builtInServer));
   });
