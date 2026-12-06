@@ -142,8 +142,7 @@ class _TurnViewState extends State<TurnView> with RunningClock {
     );
   }
 
-  Component _card(ThreadState state, int index) {
-    final card = state.cards[index];
+  Component _card(ThreadState state, ThreadCard card, int index) {
     final item = state.timeline.items[card.itemIndex];
     final cursored = state.cursor == index;
     void open() {
@@ -172,6 +171,7 @@ class _TurnViewState extends State<TurnView> with RunningClock {
   Component build(BuildContext context) {
     final theme = AppTheme.of(context);
     final state = component.state;
+    final cards = state.cards;
     final role = switch (state.face) {
       TurnFace.prompt => theme.info,
       TurnFace.response => theme.accent,
@@ -190,11 +190,12 @@ class _TurnViewState extends State<TurnView> with RunningClock {
         Expanded(
           child: ScrollableListShell(
             controller: component.controller,
+            lazy: true,
             background: theme.surfaceInspectorWell,
-            itemCount: state.cards.length,
+            itemCount: cards.length,
             cacheExtent: 20,
             showRailWhenEmpty: false,
-            itemBuilder: (context, index) => _card(state, index),
+            itemBuilder: (context, index) => _card(state, cards[index], index),
           ),
         ),
       ],

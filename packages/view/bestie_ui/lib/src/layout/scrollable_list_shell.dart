@@ -2,13 +2,14 @@ import 'package:bestie_ui/src/layout/scrollable_shell.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
-/// A lazily built list wearing the standard scrolling-pane chrome.
+/// A scrolling list wearing the standard scrolling-pane chrome.
 @view
 class ScrollableListShell extends StatelessComponent {
   const ScrollableListShell({
     required this.controller,
     required this.itemCount,
     required this.itemBuilder,
+    this.lazy = false,
     this.cacheExtent = 0,
     this.background,
     this.trackColor,
@@ -22,6 +23,10 @@ class ScrollableListShell extends StatelessComponent {
   final ScrollController controller;
   final int itemCount;
   final Component Function(BuildContext, int) itemBuilder;
+
+  /// Builds only rows near the viewport when true.
+  final bool lazy;
+
   final int cacheExtent;
 
   /// The ground the list scrolls on; the app background when null.
@@ -43,6 +48,7 @@ class ScrollableListShell extends StatelessComponent {
     onSelectionCompleted: onSelectionCompleted,
     showRailWhenEmpty: showRailWhenEmpty,
     child: ListView.builder(
+      lazy: lazy,
       cacheExtent: cacheExtent.toDouble(),
       controller: controller,
       itemCount: itemCount,

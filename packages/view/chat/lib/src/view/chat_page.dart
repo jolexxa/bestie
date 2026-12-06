@@ -732,6 +732,7 @@ class _ChatPageState extends State<ChatPage> {
 
     final list = ScrollableListShell(
       controller: _scrollController,
+      lazy: true,
       itemCount: itemCount,
       cacheExtent: 20,
       enableSelection: true,

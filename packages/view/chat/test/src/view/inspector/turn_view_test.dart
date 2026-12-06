@@ -293,6 +293,24 @@ void main() {
       });
     });
 
+    test('refreshes the cards when a followed turn grows', () async {
+      harness = _Harness(_live(steps: 100));
+      await testNocterm('growing turn', size: _size, (tester) async {
+        await tester.pumpComponent(harness.view);
+        await tester.pump();
+
+        harness.logic.input(
+          TimelineReshaped(ConversationTimeline.of(_live(steps: 101))),
+        );
+        await harness.refresh(tester);
+
+        expect(screenText(tester), contains('Searched s100'));
+        await tester.tap(10, _rowOf(tester, 'Searched s100'));
+        expect(harness.cursors, [101]);
+        expect(harness.activations, 1);
+      });
+    });
+
     test('follows a running thread until the mouse leaves its end, and '
         'again once the cursor is put back', () async {
       harness = _Harness(_live(steps: 40));
