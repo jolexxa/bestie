@@ -5,8 +5,10 @@ import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:bestie_ui/testing.dart';
 import 'package:blocterm/blocterm.dart';
+import 'package:fireworks_use_case/fireworks_use_case.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:nocterm/nocterm.dart';
+import 'package:openrouter_use_case/openrouter_use_case.dart';
 import 'package:platform_repository/platform_repository.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
@@ -20,8 +22,6 @@ import 'view_harness.dart';
 class _MockOSPlatform extends Mock implements OSPlatform {}
 
 class _MockOSPlatformRepository extends Mock implements OSPlatformRepository {}
-
-class _MockProviderUseCase extends Mock implements ProviderUseCase {}
 
 ConfigKey<double> _numeric(String id, String label) => ConfigKey<double>(
   id: id,
@@ -115,11 +115,15 @@ void main() {
   late MockConfigUseCase useCase;
   late _MockOSPlatform platform;
   late _MockOSPlatformRepository platformRepository;
-  late _MockProviderUseCase provider;
+  late MockProviderUseCase provider;
   late StreamController<CreditsResult> credits;
   late int closes;
 
-  setUpAll(registerConfigFallbacks);
+  setUpAll(() {
+    registerConfigFallbacks();
+    registerFallbackValue(OpenAiEndpointPreset.custom);
+    registerFallbackValue(const OpenAiEndpointDraft());
+  });
 
   setUp(() {
     config = StubbedConfig();
@@ -132,7 +136,7 @@ void main() {
     when(
       () => platformRepository.copyToClipboard(any()),
     ).thenAnswer((_) async {});
-    provider = _MockProviderUseCase();
+    provider = mockProviders();
     credits = StreamController<CreditsResult>.broadcast();
     when(() => provider.status).thenReturn(const ProviderStatusUnconfigured());
     when(() => provider.lastCredits).thenReturn(null);
@@ -145,17 +149,24 @@ void main() {
     await config.dispose();
   });
 
-  ConfigCubit cubitFor(ConfigLayout layout) {
+  ConfigCubit cubitFor(ConfigLayout layout, {ProviderUseCase? providers}) {
+    when(() => useCase.readMap(any())).thenReturn(const {});
     final cubit = ConfigCubit(
       configUseCase: useCase,
       layout: layout,
+      providers: providers ?? provider,
+      openRouter: OpenRouterConfigKeys.defaults(),
+      fireworks: FireworksConfigKeys.defaults(),
       toolCount: 0,
     )..onCloseRequested = () => closes++;
     addTearDown(cubit.close);
     return cubit;
   }
 
-  Component page(ConfigCubit cubit) => MultiRepositoryProvider(
+  Component page(
+    ConfigCubit cubit, {
+    ProviderUseCase? providers,
+  }) => MultiRepositoryProvider(
     providers: [
       RepositoryProvider<OSPlatform>.value(value: platform),
       RepositoryProvider<OSPlatformRepository>.value(value: platformRepository),
@@ -163,7 +174,7 @@ void main() {
       const RepositoryProvider<AppInfo>.value(
         value: AppInfo(version: '1.2.3', description: 'A terminal bestie.'),
       ),
-      RepositoryProvider<ProviderUseCase>.value(value: provider),
+      RepositoryProvider<ProviderUseCase>.value(value: providers ?? provider),
       const RepositoryProvider<CreditsDocument>.value(
         value: CreditsDocument(markdown: '# Credits\n\nThanks, everyone.'),
       ),
@@ -492,6 +503,194 @@ void main() {
       });
     },
   );
+
+  group('providers', () {
+    final roster = ProviderConfigSnapshot([
+      const ProviderConfigEntry(
+        id: 'local',
+        displayName: 'Local',
+        kind: ProviderEditorKind.local,
+        availability: ProviderReady(),
+      ),
+      const ProviderConfigEntry(
+        id: 'openrouter',
+        displayName: 'OpenRouter',
+        kind: ProviderEditorKind.openRouter,
+        availability: ProviderNotSetUp(
+          ProviderAuthFailed('missing key'),
+        ),
+      ),
+      ProviderConfigEntry(
+        id: 'alpha',
+        displayName: 'Alpha',
+        kind: ProviderEditorKind.genericEndpoint,
+        availability: const ProviderReady(),
+        baseUrl: Uri.parse('https://alpha.test/v1'),
+        hasApiKey: true,
+      ),
+    ]);
+
+    ConfigLayout providersLayout() => ConfigLayout(
+      initialPageId: 'providers',
+      pages: [
+        const ConfigProvidersPage(id: 'providers', label: 'Providers'),
+        ConfigParamPage(
+          id: 'model',
+          label: 'Model',
+          sections: [
+            ConfigSection(
+              heading: 'Model',
+              addresses: [_temperature.global],
+            ),
+          ],
+        ),
+      ],
+    );
+
+    test('renders roster, generic fields, and fixed API-key details', () async {
+      final providers = mockProviders(roster);
+      when(() => providers.endpointDraft('alpha')).thenReturn(
+        const OpenAiEndpointDraft(
+          baseUrl: 'https://alpha.test/v1',
+          apiKey: 'do-not-render',
+        ),
+      );
+      final cubit = cubitFor(providersLayout(), providers: providers);
+      await testNocterm('provider roster', size: size, (tester) async {
+        await tester.pumpComponent(page(cubit, providers: providers));
+        expect(screenText(tester), contains('Local models'));
+        expect(screenText(tester), contains('API key needed'));
+        expect(screenText(tester), contains('Add OpenAI-compatible endpoint'));
+
+        cubit
+          ..moveSelection(2)
+          ..activateProvider();
+        await settle(tester);
+        expect(screenText(tester), contains('Endpoint URL'));
+        expect(screenText(tester), contains('https://alpha.test/v1'));
+        expect(screenText(tester), contains('API key (optional)'));
+        expect(screenText(tester), contains('••••••••'));
+        expect(screenText(tester), isNot(contains('do-not-render')));
+        expect(screenText(tester), isNot(contains('Save endpoint')));
+
+        cubit.requestClose();
+        cubit
+          ..moveSelection(1 - cubit.providerState.data.selectedIndex)
+          ..activateProvider();
+        await settle(tester);
+        expect(screenText(tester), contains('OpenRouter API key'));
+        expect(screenText(tester), contains('Choose model'));
+      });
+    });
+
+    test('keyboard creates a draft and edits its URL without saving', () async {
+      final providers = mockProviders(roster);
+      final cubit = cubitFor(providersLayout(), providers: providers);
+      await testNocterm('provider keyboard draft', size: size, (tester) async {
+        await tester.pumpComponent(page(cubit, providers: providers));
+        cubit.moveSelection(3);
+        await key(tester, LogicalKey.enter);
+        expect(cubit.providerState, isA<EndpointPresetState>());
+        await key(tester, LogicalKey.enter);
+        expect(cubit.providerState, isA<ProviderDetailsState>());
+
+        await key(tester, LogicalKey.enter);
+        expect(cubit.providerState, isA<EndpointTextEditingState>());
+        await tester.enterText('https://new.test/v1');
+        await key(tester, LogicalKey.enter);
+        expect(cubit.providerState, isA<ProviderDetailsState>());
+        expect(cubit.providerState.data.draft?.baseUrl, 'https://new.test/v1');
+        expect(screenText(tester), contains('Save endpoint'));
+        verifyNever(
+          () => providers.saveEndpoint(
+            preset: any(named: 'preset'),
+            draft: any(named: 'draft'),
+          ),
+        );
+
+        await key(tester, LogicalKey.escape);
+        expect(cubit.providerState, isA<DiscardChangesState>());
+      });
+    });
+
+    test('mouse save invokes the displayed endpoint action', () async {
+      final providers = mockProviders(roster);
+      when(
+        () => providers.saveEndpoint(
+          preset: OpenAiEndpointPreset.custom,
+          draft: const OpenAiEndpointDraft(baseUrl: 'https://new.test/v1'),
+        ),
+      ).thenReturn(const EndpointSaved('new'));
+      final cubit = cubitFor(providersLayout(), providers: providers);
+      await testNocterm('provider mouse save', size: size, (tester) async {
+        await tester.pumpComponent(page(cubit, providers: providers));
+        cubit
+          ..moveSelection(3)
+          ..activateProvider()
+          ..activateProvider()
+          ..activateProvider()
+          ..confirmEdit('https://new.test/v1');
+        await settle(tester);
+        final rows = screenText(tester).split('\n');
+        final saveRow = rows.indexWhere((row) => row.contains('Save endpoint'));
+        expect(saveRow, greaterThanOrEqualTo(0));
+        final column = rows[saveRow].indexOf('Save endpoint');
+
+        await tester.tap(column, saveRow);
+        await tester.tap(column, saveRow);
+        await settle(tester);
+
+        expect(cubit.providerState, isA<ProviderRosterState>());
+        verify(
+          () => providers.saveEndpoint(
+            preset: OpenAiEndpointPreset.custom,
+            draft: const OpenAiEndpointDraft(baseUrl: 'https://new.test/v1'),
+          ),
+        ).called(1);
+      });
+    });
+
+    test('rejected URL stays in the editor for correction', () async {
+      final providers = mockProviders(roster);
+      final cubit = cubitFor(providersLayout(), providers: providers);
+      await testNocterm('provider invalid URL', size: size, (tester) async {
+        await tester.pumpComponent(page(cubit, providers: providers));
+        cubit
+          ..moveSelection(3)
+          ..activateProvider()
+          ..activateProvider();
+        await key(tester, LogicalKey.enter);
+        await tester.enterText('/relative');
+        await key(tester, LogicalKey.enter);
+
+        expect(cubit.providerState.editing, isTrue);
+        expect(screenText(tester), contains('/relative'));
+        expect(screenText(tester), contains('absolute URL'));
+      });
+    });
+
+    test('mouse page changes use dirty confirmation too', () async {
+      final providers = mockProviders(roster);
+      final cubit = cubitFor(providersLayout(), providers: providers);
+      await testNocterm('provider mouse page exit', size: size, (tester) async {
+        await tester.pumpComponent(page(cubit, providers: providers));
+        cubit
+          ..moveSelection(3)
+          ..activateProvider()
+          ..activateProvider()
+          ..activateProvider()
+          ..confirmEdit('https://new.test/v1');
+        await settle(tester);
+        final rows = screenText(tester).split('\n');
+        final modelRow = rows.indexWhere((row) => row.contains('Model'));
+
+        await tester.tap(rows[modelRow].indexOf('Model'), modelRow);
+        await settle(tester);
+        expect(cubit.providerState, isA<DiscardChangesState>());
+        expect(cubit.state.data.selectedPageId, 'providers');
+      });
+    });
+  });
 
   test('lets go of the cubit when it leaves the screen', () async {
     await testNocterm('config page dispose', size: size, (tester) async {

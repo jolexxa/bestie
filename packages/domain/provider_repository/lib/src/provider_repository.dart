@@ -237,13 +237,13 @@ class ProviderRepository {
       unawaited(_forgetModelsOf(client.id));
       _modelsConfigChanges[client.id] =
           (_modelsConfigChanges[client.id] ?? 0) + 1;
+      _publishRoster();
       _logic.input(
         ClientReconfigured(
           providerId: client.id,
           availability: availability,
         ),
       );
-      _publishRoster();
     });
     _publishRoster();
   }
@@ -270,7 +270,11 @@ class ProviderRepository {
   void _publishRoster() {
     _rosterController.add([
       for (final client in _clients)
-        ProviderRosterEntry(id: client.id, displayName: client.displayName),
+        ProviderRosterEntry(
+          id: client.id,
+          displayName: client.displayName,
+          availability: client.availability,
+        ),
     ]);
   }
 

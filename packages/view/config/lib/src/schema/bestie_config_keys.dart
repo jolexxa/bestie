@@ -5,7 +5,6 @@ import 'package:fireworks_use_case/fireworks_use_case.dart';
 import 'package:intentions/intentions.dart';
 import 'package:local_models_use_case/local_models_use_case.dart';
 import 'package:mascot_use_case/mascot_use_case.dart';
-import 'package:neuralwatt_use_case/neuralwatt_use_case.dart';
 import 'package:openai_endpoint_use_case/openai_endpoint_use_case.dart';
 import 'package:openrouter_use_case/openrouter_use_case.dart';
 import 'package:provider_use_case/provider_use_case.dart';
@@ -24,7 +23,6 @@ final class BestieConfigKeys {
     required this.openAiEndpoint,
     required this.openRouter,
     required this.fireworks,
-    required this.neuralwatt,
     required this.localModels,
     required this.shell,
     required this.sandbox,
@@ -39,7 +37,6 @@ final class BestieConfigKeys {
   final OpenAiEndpointConfigKeys openAiEndpoint;
   final OpenRouterConfigKeys openRouter;
   final FireworksConfigKeys fireworks;
-  final NeuralwattConfigKeys neuralwatt;
   final LocalModelsConfigKeys localModels;
   final ShellConfigKeys shell;
   final SandboxConfigKeys sandbox;

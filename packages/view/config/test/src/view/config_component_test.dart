@@ -3,8 +3,12 @@ import 'dart:async';
 import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie_config_view/bestie_config_view.dart';
 import 'package:blocterm/blocterm.dart';
+import 'package:command_protocol/command_protocol.dart';
+import 'package:fireworks_use_case/fireworks_use_case.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:nocterm/nocterm.dart';
+import 'package:openrouter_use_case/openrouter_use_case.dart';
+import 'package:provider_use_case/provider_use_case.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
@@ -25,7 +29,7 @@ final ConfigKey<double> _temperature = ConfigKey<double>(
 );
 
 void main() {
-  setUpAll(() => registerFallbackValue(_temperature.global));
+  setUpAll(registerConfigFallbacks);
 
   late MockConfigUseCase useCase;
   late StreamController<ConfigChange> changes;
@@ -38,6 +42,7 @@ void main() {
     changes = StreamController<ConfigChange>.broadcast();
     overlays = StreamController<AppOverlay>.broadcast();
     when(() => useCase.changes).thenAnswer((_) => changes.stream);
+    when(() => useCase.readMap(any())).thenReturn(const {});
     when(() => useCase.resolveBase(any())).thenReturn(0.7);
     closes = 0;
   });
@@ -67,11 +72,19 @@ void main() {
           ],
         ),
       ),
+      RepositoryProvider<ProviderUseCase>.value(value: mockProviders()),
+      RepositoryProvider<OpenRouterConfigKeys>.value(
+        value: OpenRouterConfigKeys.defaults(),
+      ),
+      RepositoryProvider<FireworksConfigKeys>.value(
+        value: FireworksConfigKeys.defaults(),
+      ),
       RepositoryProvider<ToolDefinitions>.value(value: ToolDefinitions()),
     ],
     child: ConfigComponent(
       overlayChanges: overlays.stream,
       onCloseRequested: () => closes++,
+      onCommandRequested: (_) => const CommandOpened(),
       child: Builder(
         builder: (context) {
           cubit = BlocProvider.of<ConfigCubit>(context);

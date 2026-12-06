@@ -6,20 +6,51 @@ import 'package:bestie_config_view/src/schema/config_schema.dart';
 import 'package:bestie_config_view/src/state/config_cubit.dart';
 import 'package:bestie_config_view/src/state/config_logic.dart';
 import 'package:bestie_config_view/src/state/info_layout.dart';
+import 'package:bestie_config_view/src/state/provider_config_logic.dart';
 import 'package:built_in_server_use_case/built_in_server_use_case.dart';
+import 'package:command_protocol/command_protocol.dart';
 import 'package:config_use_case/config_use_case.dart';
+import 'package:fireworks_use_case/fireworks_use_case.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:openrouter_use_case/openrouter_use_case.dart';
+import 'package:provider_protocol/provider_protocol.dart';
+import 'package:provider_use_case/provider_use_case.dart';
 import 'package:test/test.dart';
 
 import '../config_stub.dart';
 
 const _defaultPrompt = 'test prompt';
 
+const _providersLayout = ConfigLayout(
+  initialPageId: 'providers',
+  pages: [ConfigProvidersPage(id: 'providers', label: 'Providers')],
+);
+
+const _openRouterEntry = ProviderConfigEntry(
+  id: 'openrouter',
+  displayName: 'OpenRouter',
+  kind: ProviderEditorKind.openRouter,
+  availability: ProviderReady(),
+);
+
 ConfigCubit _buildCubit({
   required ConfigUseCase useCase,
   required ConfigLayout layout,
   int toolCount = 0,
-}) => ConfigCubit(configUseCase: useCase, layout: layout, toolCount: toolCount);
+  ProviderUseCase? providers,
+  CommandOpenResult Function(CommandOpenRequest request)? onCommandRequested,
+}) {
+  when(() => useCase.readMap(any())).thenReturn(const {});
+  return ConfigCubit(
+    configUseCase: useCase,
+    layout: layout,
+    providers: providers ?? mockProviders(),
+    openRouter: OpenRouterConfigKeys.defaults(),
+    fireworks: FireworksConfigKeys.defaults(),
+    toolCount: toolCount,
+    onCommandRequested: onCommandRequested,
+  );
+}
 
 void main() {
   late StubbedConfig config;
@@ -153,11 +184,10 @@ void main() {
     cubit.openSession(toolCount: 0);
     await Future<void>.delayed(Duration.zero);
 
-    // App -> Agent -> Provider. Sampling temperature sits below the model
-    // folders, the provider rows and max agents.
+    // App -> Agent -> Provider. Sampling follows the fixed provider settings.
     cubit.changePage(1);
     cubit.changePage(1);
-    cubit.moveSelection(10);
+    cubit.moveSelection(4);
     cubit.adjustValue(1);
     cubit.adjustValue(1);
     await Future<void>.delayed(Duration.zero);
@@ -179,11 +209,10 @@ void main() {
     cubit.openSession(toolCount: 0);
     await Future<void>.delayed(Duration.zero);
 
-    // App -> Agent -> Provider. Max agents follows the model folders and
-    // the provider rows.
+    // App -> Agent -> Provider. Max agents follows the fixed provider keys.
     cubit.changePage(1);
     cubit.changePage(1);
-    cubit.moveSelection(9);
+    cubit.moveSelection(3);
     cubit.adjustValue(1);
     await Future<void>.delayed(Duration.zero);
     cubit.closeSession();
@@ -267,10 +296,6 @@ void main() {
     expect(page.sections.map((section) => section.heading), [
       'Local models',
       'Built-in server',
-      'Custom endpoint',
-      'OpenRouter',
-      'Fireworks AI',
-      'Neuralwatt',
       'Agents',
       'Sampling',
     ]);
@@ -428,6 +453,134 @@ void main() {
   });
 
   test(
+    'provider handoff emits its typed request and displays rejection',
+    () async {
+      final providers = mockProviders(
+        const ProviderConfigSnapshot(<ProviderConfigEntry>[_openRouterEntry]),
+      );
+      final requests = <CommandOpenRequest>[];
+      final cubit = _buildCubit(
+        useCase: useCase,
+        layout: _providersLayout,
+        providers: providers,
+        onCommandRequested: (request) {
+          requests.add(request);
+          return const CommandOpenRejected(
+            CommandOpenFailure.unavailable,
+            reason: 'turn in progress',
+          );
+        },
+      );
+      addTearDown(cubit.close);
+      await Future<void>.delayed(Duration.zero);
+
+      cubit
+        ..activateProvider()
+        ..moveSelection(1)
+        ..activateProvider();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(requests.single.commandId, 'provider.select_model');
+      expect(
+        (requests.single.launchContext as ModelPickerLaunchContext?)
+            ?.providerId,
+        'openrouter',
+      );
+      expect(cubit.providerState.data.actionError, 'turn in progress');
+      expect(cubit.providerState, isA<ProviderDetailsState>());
+    },
+  );
+
+  test('dirty page change asks before leaving and discard advances', () {
+    final cubit = _buildCubit(
+      useCase: useCase,
+      layout: ConfigLayout(
+        initialPageId: 'providers',
+        pages: [
+          const ConfigProvidersPage(id: 'providers', label: 'Providers'),
+          ConfigParamPage(
+            id: 'model',
+            label: 'Model',
+            sections: [
+              ConfigSection(
+                heading: 'Model',
+                addresses: [keys.provider.maxAgents.global],
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+    addTearDown(cubit.close);
+    cubit
+      ..activateProvider()
+      ..activateProvider()
+      ..activateProvider()
+      ..confirmEdit('https://draft.test/v1')
+      ..changePage(1);
+
+    expect(cubit.providerState, isA<DiscardChangesState>());
+    expect(cubit.state.data.selectedPageId, 'providers');
+
+    cubit
+      ..moveSelection(1)
+      ..activateProvider();
+    expect(cubit.state.data.selectedPageId, 'model');
+    expect(cubit.providerState.data.dirty, isFalse);
+    expect(
+      cubit.providerState.data.draft,
+      OpenAiEndpointPreset.custom.draft,
+    );
+  });
+
+  test('handoff close commits ordinary config without saving a draft', () {
+    final cubit = _buildCubit(
+      useCase: useCase,
+      layout: _providersLayout,
+    );
+    addTearDown(cubit.close);
+
+    cubit
+      ..activateProvider()
+      ..activateProvider()
+      ..activateProvider()
+      ..confirmEdit('https://draft.test/v1')
+      ..closeSession();
+
+    expect(cubit.providerState.data.draft, isNotNull);
+    verify(useCase.endSession).called(1);
+    verifyNever(useCase.cancelSession);
+  });
+
+  test('draft discard returns to roster without ending config', () {
+    final cubit = _buildCubit(
+      useCase: useCase,
+      layout: _providersLayout,
+    );
+    addTearDown(cubit.close);
+
+    var closes = 0;
+    cubit.onCloseRequested = () => closes++;
+    cubit
+      ..activateProvider()
+      ..activateProvider()
+      ..activateProvider()
+      ..confirmEdit('https://draft.test/v1')
+      ..requestClose();
+
+    expect(cubit.providerState, isA<DiscardChangesState>());
+    cubit
+      ..moveSelection(1)
+      ..activateProvider();
+    expect(closes, 0);
+    expect(cubit.providerState, isA<ProviderRosterState>());
+    cubit.closeSession();
+
+    verify(useCase.endSession).called(1);
+    verifyNever(useCase.cancelSession);
+  });
+
+  test(
     'changing page while editing returns to browsing on the new page',
     () async {
       final cubit = _buildCubit(
@@ -458,4 +611,84 @@ void main() {
       cubit.closeSession();
     },
   );
+
+  ConfigLayout navigationLayout() => const ConfigLayout(
+    initialPageId: 'providers',
+    pages: [
+      ConfigDocumentPage(id: 'before', label: 'Before'),
+      ConfigProvidersPage(id: 'providers', label: 'Providers'),
+      ConfigDocumentPage(id: 'after', label: 'After'),
+      ConfigDocumentPage(id: 'last', label: 'Last'),
+    ],
+  );
+
+  test('provider navigation preserves backward and multi-page requests', () {
+    for (final delta in [-1, 2]) {
+      final cubit = _buildCubit(useCase: useCase, layout: navigationLayout());
+      addTearDown(cubit.close);
+
+      cubit.changePage(delta);
+
+      expect(cubit.state.data.selectedPageId, delta == -1 ? 'before' : 'last');
+    }
+  });
+
+  test('discard resumes the original backward page request', () {
+    final cubit = _buildCubit(useCase: useCase, layout: navigationLayout());
+    addTearDown(cubit.close);
+    cubit
+      ..openSession(toolCount: 0)
+      ..activateProvider()
+      ..activateProvider()
+      ..activateProvider()
+      ..confirmEdit('https://draft.test/v1')
+      ..changePage(-1);
+
+    expect(cubit.providerState, isA<DiscardChangesState>());
+    expect(cubit.state.data.selectedPageId, 'providers');
+    cubit
+      ..moveSelection(1)
+      ..activateProvider()
+      ..closeSession();
+
+    expect(cubit.state.data.selectedPageId, 'before');
+    verify(useCase.endSession).called(1);
+    verifyNever(useCase.cancelSession);
+  });
+
+  test('saving resumes the original multi-page request', () {
+    final providers = mockProviders();
+    when(
+      () => providers.saveEndpoint(
+        preset: OpenAiEndpointPreset.custom,
+        draft: const OpenAiEndpointDraft(baseUrl: 'https://draft.test/v1'),
+      ),
+    ).thenReturn(const EndpointSaved('draft'));
+    final cubit = _buildCubit(
+      useCase: useCase,
+      layout: navigationLayout(),
+      providers: providers,
+    );
+    addTearDown(cubit.close);
+    cubit
+      ..activateProvider()
+      ..activateProvider()
+      ..activateProvider()
+      ..confirmEdit('https://draft.test/v1')
+      ..changePage(2)
+      ..activateProvider();
+
+    expect(cubit.state.data.selectedPageId, 'last');
+    expect(cubit.providerState.dirty, isFalse);
+  });
+
+  test('provider actions on ordinary config pages leave its editor alone', () {
+    final cubit = _buildCubit(useCase: useCase, layout: layout);
+    addTearDown(cubit.close);
+
+    cubit.activateProvider();
+
+    expect(cubit.providerState, isA<ProviderRosterState>());
+    expect(cubit.providerState.data.draft, isNull);
+  });
 }

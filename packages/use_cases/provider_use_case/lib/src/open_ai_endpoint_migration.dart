@@ -2,7 +2,7 @@ import 'package:config_repository/config_repository.dart';
 import 'package:provider_use_case/src/open_ai_endpoint_config.dart';
 import 'package:provider_use_case/src/open_ai_endpoint_preset.dart';
 
-/// Moves the two original generic-provider settings into endpoint instances.
+/// Moves the original generic-provider settings into an endpoint instance.
 ConfigEdits openAiEndpointMigration({
   required ConfigView config,
   required OpenAiEndpointConfig endpoints,
@@ -37,11 +37,6 @@ ConfigEdits openAiEndpointMigration({
     preset: OpenAiEndpointPreset.custom,
     fields: [endpoints.baseUrl, endpoints.apiKey, endpoints.contextWindow],
   );
-  migrate(
-    legacy: _neuralWatt,
-    preset: OpenAiEndpointPreset.neuralWatt,
-    fields: [endpoints.apiKey],
-  );
   return edits;
 }
 
@@ -49,7 +44,6 @@ const legacyOpenAiEndpointKeyIds = {
   'provider.custom.base_url',
   'provider.custom.api_key',
   'provider.custom.context_window',
-  'provider.neuralwatt.api_key',
 };
 
 /// Applies only legacy fields that changed, leaving other endpoint fields
@@ -98,11 +92,6 @@ _legacyFields(OpenAiEndpointConfig endpoints) => [
     legacy: _customContextWindow,
     target: endpoints.contextWindow,
   ),
-  (
-    providerId: 'neuralwatt',
-    legacy: _neuralWattApiKey,
-    target: endpoints.apiKey,
-  ),
 ];
 
 final ConfigKey<String> _customBaseUrl = _legacyScalar<String>(
@@ -123,13 +112,6 @@ final ConfigKey<int> _customContextWindow = _legacyScalar<int>(
   ConfigCodecs.integers,
   32768,
 );
-final ConfigKey<String> _neuralWattApiKey = _legacyScalar<String>(
-  'provider.neuralwatt.api_key',
-  const ['provider', 'neuralwatt', 'apiKey'],
-  ConfigCodecs.strings,
-  '',
-);
-
 ConfigKey<T> _legacyScalar<T>(
   String id,
   ConfigPath path,
@@ -149,15 +131,4 @@ final _custom = ConfigKey<ConfigMap>(
   codec: ConfigCodecs.maps,
   defaultValue: () => <String, Object?>{},
   field: const MapField(label: 'Legacy custom', description: 'Legacy custom.'),
-);
-
-final _neuralWatt = ConfigKey<ConfigMap>(
-  id: 'provider.neuralwatt',
-  path: const ['provider', 'neuralwatt'],
-  codec: ConfigCodecs.maps,
-  defaultValue: () => <String, Object?>{},
-  field: const MapField(
-    label: 'Legacy NeuralWatt',
-    description: 'Legacy NeuralWatt.',
-  ),
 );

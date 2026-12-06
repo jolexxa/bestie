@@ -1,3 +1,4 @@
+import 'package:bestie_config_view/src/state/provider_config_output.dart';
 import 'package:intentions/intentions.dart';
 
 @model
@@ -58,4 +59,27 @@ final class RequestClose extends ConfigInput {
 @model
 final class ConfigChanged extends ConfigInput {
   const ConfigChanged();
+}
+
+@model
+final class OpenSession extends ConfigInput {
+  const OpenSession({required this.toolCount});
+  final int toolCount;
+}
+
+@model
+final class CloseSession extends ConfigInput {
+  const CloseSession();
+}
+
+@model
+final class SelectRow extends ConfigInput {
+  const SelectRow(this.index);
+  final int index;
+}
+
+@model
+final class ProviderEventOccurred extends ConfigInput {
+  const ProviderEventOccurred(this.event);
+  final ProviderConfigOutput event;
 }

@@ -1,0 +1,309 @@
+import 'dart:async';
+
+import 'package:agent_repository/agent_repository.dart';
+import 'package:config_repository/config_repository.dart';
+import 'package:config_repository/testing.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:provider_protocol/provider_protocol.dart';
+import 'package:provider_repository/provider_repository.dart';
+import 'package:provider_use_case/provider_use_case.dart';
+import 'package:test/test.dart';
+import 'package:ui_state_repository/ui_state_repository.dart';
+
+final class _MockProviders extends Mock implements ProviderRepository {}
+
+final class _MockAgents extends Mock implements AgentRepository {}
+
+final class _MockSession extends Mock implements AgentSession {}
+
+final class _MockUiState extends Mock implements UiStateRepository {}
+
+final class _Harness {
+  _Harness({List<ProviderRosterEntry>? roster}) : roster = roster ?? const [] {
+    when(() => providers.roster).thenReturn(this.roster);
+    when(
+      () => providers.rosterStream,
+    ).thenAnswer((_) => rosterChanges.stream);
+    when(() => providers.status).thenReturn(
+      const ProviderStatusUnconfigured(),
+    );
+    when(
+      () => providers.statusStream,
+    ).thenAnswer((_) => const Stream<ProviderStatus>.empty());
+    when(() => agents.primary).thenReturn(session);
+    when(() => session.conversationPhase).thenReturn(ConversationPhase.idle);
+    when(
+      () => agents.primaryConversationStream,
+    ).thenAnswer((_) => const Stream<ConversationState>.empty());
+    when(
+      () => agents.spendStream,
+    ).thenAnswer((_) => const Stream<double>.empty());
+    when(() => uiState.current).thenReturn(const UiState());
+    useCase = ProviderUseCase(
+      config: config,
+      configKeys: keys,
+      providerRepository: providers,
+      agentRepository: agents,
+      uiState: uiState,
+    );
+    addTearDown(useCase.dispose);
+    addTearDown(rosterChanges.close);
+  }
+
+  final config = FakeConfigRepository();
+  final keys = ProviderConfigKeys.defaults();
+  final providers = _MockProviders();
+  final agents = _MockAgents();
+  final session = _MockSession();
+  final uiState = _MockUiState();
+  final rosterChanges = StreamController<List<ProviderRosterEntry>>.broadcast();
+  final List<ProviderRosterEntry> roster;
+  late final ProviderUseCase useCase;
+
+  ConfigMap get entries => config.readMap(keys.endpoints.collection);
+
+  void seed(String id, ConfigMap value) => config.seed({
+    keys.endpoints.collection.entry(id): value,
+  });
+}
+
+ProviderRosterEntry _provider(
+  String id, {
+  String? name,
+  ProviderAvailability availability = const ProviderReady(),
+}) => ProviderRosterEntry(
+  id: id,
+  displayName: name ?? id,
+  availability: availability,
+);
+
+void main() {
+  test('presets offer two-field drafts and never write by themselves', () {
+    final harness = _Harness();
+
+    expect(OpenAiEndpointPreset.neuralWatt.draft.baseUrl, contains('/v1'));
+    expect(OpenAiEndpointPreset.custom.draft, const OpenAiEndpointDraft());
+    expect(harness.entries, isEmpty);
+  });
+
+  test('drafts redact keys and compare their actual values', () {
+    const draft = OpenAiEndpointDraft(baseUrl: 'https://a.test', apiKey: 'x');
+
+    expect(draft.toString(), isNot(contains('apiKey: x')));
+    expect(draft.toString(), contains('apiKey: set'));
+    expect(draft.copyWith(apiKey: ''), isNot(draft));
+    expect(draft.copyWith(), draft);
+    expect(draft.hashCode, draft.copyWith().hashCode);
+  });
+
+  test('saving requires a nonempty absolute URL with a host', () {
+    final harness = _Harness();
+
+    for (final url in ['', '   ', '/relative', 'https:///missing']) {
+      final result = harness.useCase.saveEndpoint(
+        preset: OpenAiEndpointPreset.custom,
+        draft: OpenAiEndpointDraft(baseUrl: url),
+      );
+      expect(result, isA<EndpointSaveRejected>(), reason: url);
+    }
+    expect(harness.entries, isEmpty);
+  });
+
+  test('saving a no-key custom endpoint trims and derives host identity', () {
+    final harness = _Harness();
+
+    final result = harness.useCase.saveEndpoint(
+      preset: OpenAiEndpointPreset.custom,
+      draft: const OpenAiEndpointDraft(
+        baseUrl: '  http://localhost:8080/v1  ',
+        apiKey: '   ',
+      ),
+    );
+
+    expect(result, const EndpointSaved('localhost'));
+    expect(harness.entries['localhost'], {
+      'displayName': 'localhost',
+      'contextWindow': 32768,
+      'baseUrl': 'http://localhost:8080/v1',
+    });
+  });
+
+  test('new IDs avoid saved and live provider IDs and names get suffixes', () {
+    final harness =
+        _Harness(
+          roster: [
+            _provider('neuralwatt'),
+            _provider('neuralwatt-2'),
+          ],
+        )..seed('neuralwatt', {
+          'displayName': 'NeuralWatt',
+          'baseUrl': 'https://api.neuralwatt.com/v1',
+        });
+
+    final result = harness.useCase.saveEndpoint(
+      preset: OpenAiEndpointPreset.neuralWatt,
+      draft: const OpenAiEndpointDraft(
+        baseUrl: 'https://api.neuralwatt.com/v1',
+        apiKey: ' secret ',
+      ),
+    );
+
+    expect(result, const EndpointSaved('neuralwatt-3'));
+    expect(harness.entries['neuralwatt-3'], {
+      'displayName': 'NeuralWatt 2',
+      'contextWindow': 32768,
+      'baseUrl': 'https://api.neuralwatt.com/v1',
+      'apiKey': 'secret',
+    });
+  });
+
+  test('editing preserves metadata and removes a cleared API key', () {
+    final harness = _Harness()
+      ..seed('alpha', {
+        'displayName': 'Existing name',
+        'baseUrl': 'https://old.test/v1',
+        'apiKey': 'old',
+        'contextWindow': 131072,
+        'futureMetadata': true,
+      });
+
+    expect(
+      harness.useCase.endpointDraft('alpha'),
+      const OpenAiEndpointDraft(
+        baseUrl: 'https://old.test/v1',
+        apiKey: 'old',
+      ),
+    );
+    final result = harness.useCase.saveEndpoint(
+      id: 'alpha',
+      preset: OpenAiEndpointPreset.custom,
+      draft: const OpenAiEndpointDraft(baseUrl: 'https://new.test/v1'),
+    );
+
+    expect(result, const EndpointSaved('alpha'));
+    expect(harness.entries['alpha'], {
+      'displayName': 'Existing name',
+      'contextWindow': 131072,
+      'futureMetadata': true,
+      'baseUrl': 'https://new.test/v1',
+    });
+  });
+
+  test('missing endpoint reads, saves and deletes are inert typed results', () {
+    final harness = _Harness();
+
+    expect(harness.useCase.endpointDraft('missing'), isNull);
+    expect(
+      harness.useCase.saveEndpoint(
+        id: 'missing',
+        preset: OpenAiEndpointPreset.custom,
+        draft: const OpenAiEndpointDraft(baseUrl: 'https://a.test/v1'),
+      ),
+      const EndpointSaveMissing(),
+    );
+    expect(
+      harness.useCase.deleteEndpoint('missing'),
+      const EndpointDeleteMissing(),
+    );
+    expect(harness.entries, isEmpty);
+  });
+
+  test('delete reports whether the selected model provider was removed', () {
+    final harness = _Harness()
+      ..seed('alpha', {'baseUrl': 'https://a.test/v1'})
+      ..seed('beta', {'baseUrl': 'https://b.test/v1'});
+    harness.config[harness.keys.model.id] = 'alpha:model';
+
+    expect(
+      harness.useCase.deleteEndpoint('alpha'),
+      const EndpointDeleted(selectedModelWasRemoved: true),
+    );
+    expect(
+      harness.useCase.deleteEndpoint('beta'),
+      const EndpointDeleted(selectedModelWasRemoved: false),
+    );
+    expect(harness.entries, isEmpty);
+  });
+
+  test(
+    'snapshot combines live availability and safe generic metadata',
+    () async {
+      final harness =
+          _Harness(
+            roster: [
+              _provider('local', name: 'Built-in server'),
+              _provider('openrouter', name: 'OpenRouter'),
+              _provider(
+                'fireworks',
+                name: 'Fireworks AI',
+                availability: const ProviderNotSetUp(ProviderAuthFailed('key')),
+              ),
+              _provider('alpha', name: 'Alpha'),
+            ],
+          )..seed('alpha', {
+            'displayName': 'Alpha',
+            'baseUrl': 'https://a.test/v1',
+            'apiKey': 'do-not-publish',
+          });
+      final snapshots = <ProviderConfigSnapshot>[];
+      final subscription = harness.useCase.providerConfigStream.listen(
+        snapshots.add,
+      );
+      addTearDown(subscription.cancel);
+      await pumpEventQueue();
+
+      expect(
+        harness.useCase.providerConfig.entries.map((entry) => entry.kind),
+        [
+          ProviderEditorKind.local,
+          ProviderEditorKind.openRouter,
+          ProviderEditorKind.fireworks,
+          ProviderEditorKind.genericEndpoint,
+        ],
+      );
+      expect(
+        harness.useCase.providerConfig.entries.map(
+          (entry) => entry.statusLabel,
+        ),
+        [
+          'Local models',
+          'Configured',
+          'API key needed',
+          'Configured',
+        ],
+      );
+      final alpha = harness.useCase.providerConfig.entry('alpha')!;
+      expect(alpha.baseUrl, Uri.parse('https://a.test/v1'));
+      expect(alpha.hasApiKey, isTrue);
+      expect(alpha.toString(), isNot(contains('do-not-publish')));
+      expect(snapshots, isNotEmpty);
+      expect(snapshots.last, harness.useCase.providerConfig);
+      expect(
+        snapshots.last.hashCode,
+        harness.useCase.providerConfig.hashCode,
+      );
+      expect(harness.useCase.providerConfig.entry('missing'), isNull);
+    },
+  );
+
+  test('snapshot changes when the selected model changes providers', () async {
+    final harness = _Harness(roster: [_provider('alpha'), _provider('beta')]);
+    final snapshots = <ProviderConfigSnapshot>[];
+    final subscription = harness.useCase.providerConfigStream.listen(
+      snapshots.add,
+    );
+    addTearDown(subscription.cancel);
+    await pumpEventQueue();
+
+    harness.useCase.selectModel('alpha:model-a');
+    await pumpEventQueue();
+    expect(snapshots.last.selectedProviderId, 'alpha');
+    final alpha = snapshots.last;
+
+    harness.useCase.selectModel('beta:model-b');
+    await pumpEventQueue();
+    expect(snapshots.last.selectedProviderId, 'beta');
+    expect(snapshots.last, isNot(alpha));
+  });
+}

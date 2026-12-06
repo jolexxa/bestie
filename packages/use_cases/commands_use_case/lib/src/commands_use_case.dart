@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:command_protocol/command_protocol.dart';
+import 'package:commands_use_case/src/session/command_open_request_result.dart';
 import 'package:commands_use_case/src/session/command_session.dart';
 import 'package:commands_use_case/src/session/command_session_input.dart';
 import 'package:commands_use_case/src/session/command_session_logic.dart';
@@ -49,6 +50,13 @@ class CommandsUseCase {
 
   /// Brings the command list up.
   void open() => _logic.input(const OpenSession());
+
+  /// Opens the requested command without visiting the command browser.
+  CommandOpenResult openRequest(CommandOpenRequest request) {
+    final result = CommandOpenRequestResult();
+    _logic.input(OpenRequested(request, result));
+    return result.value;
+  }
 
   /// Takes the command list down, whatever it was doing.
   void end() => _logic.input(const EndSession());

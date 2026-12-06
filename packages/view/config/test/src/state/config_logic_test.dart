@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:bestie_config_view/bestie_config_view.dart';
+import 'package:fireworks_use_case/fireworks_use_case.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:openrouter_use_case/openrouter_use_case.dart';
 import 'package:test/test.dart';
 
 import '../config_stub.dart';
@@ -42,22 +44,28 @@ ConfigLayout _layout({String initialPageId = 'model'}) => ConfigLayout(
 );
 
 void main() {
-  setUpAll(() {
-    registerFallbackValue(_temperature.global);
-    registerFallbackValue(const ConfigEditBase.clear());
-  });
+  setUpAll(registerConfigFallbacks);
 
   late MockConfigUseCase useCase;
   late StreamController<ConfigChange> changes;
   late List<ConfigOutput> outputs;
 
+  ProviderConfigLogic providerLogic() => ProviderConfigLogic(
+    providers: mockProviders(),
+    config: useCase,
+    openRouter: OpenRouterConfigKeys.defaults(),
+    fireworks: FireworksConfigKeys.defaults(),
+  );
+
   ConfigLogic start({String initialPageId = 'model'}) {
     final logic = ConfigLogic(
       configUseCase: useCase,
       layout: _layout(initialPageId: initialPageId),
+      providers: providerLogic(),
     );
     final binding = logic.bind()
       ..onOutput<ConfigStateUpdated>(outputs.add)
+      ..onOutput<ConfigEditStarted>(outputs.add)
       ..onOutput<PageChanged>(outputs.add);
     addTearDown(() {
       binding.dispose();
@@ -71,6 +79,7 @@ void main() {
     useCase = MockConfigUseCase();
     changes = StreamController<ConfigChange>.broadcast();
     when(() => useCase.changes).thenAnswer((_) => changes.stream);
+    when(() => useCase.readMap(any())).thenReturn(const {});
     when(() => useCase.resolveBase(any())).thenReturn(0.3);
     outputs = [];
   });
@@ -82,7 +91,7 @@ void main() {
     final state = logic.input(const BeginEdit());
 
     expect(state, isA<EditingState>());
-    expect(state.editStartValueFor(_temperature.global), 0.3);
+    expect(outputs.whereType<ConfigEditStarted>().single.text, '0.3');
     verify(() => useCase.beginEditing(_temperature.global)).called(1);
   });
 
@@ -126,6 +135,7 @@ void main() {
       final logic = ConfigLogic(
         configUseCase: useCase,
         layout: _layout(initialPageId: 'info'),
+        providers: providerLogic(),
       );
       logic.restoreState(logic.get<EditingState>());
       addTearDown(logic.stop);

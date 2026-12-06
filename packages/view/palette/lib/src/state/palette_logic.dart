@@ -147,7 +147,12 @@ sealed class PaletteState extends StateLogic<PaletteState> {
 final class ClosedState extends PaletteState {
   ClosedState() {
     on<OpenPalette>((_) {
-      commands.open();
+      final session = commands.session;
+      if (session is CommandSessionClosed) {
+        commands.open();
+      } else {
+        input(SessionChanged(session));
+      }
       return toSelf();
     });
   }

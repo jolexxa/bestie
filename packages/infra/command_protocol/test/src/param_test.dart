@@ -164,6 +164,28 @@ void main() {
       expect((await param.options.first).single.value, null.hashCode);
     });
 
+    test('can supply a distinct opening listing', () async {
+      var listings = 0;
+      final param = ChoiceParam<int>.scoped(
+        key: const ParamKey('port'),
+        label: 'Port',
+        chips: const [OptionChip(label: '443', value: 443)],
+        listing: (scope) {
+          listings++;
+          return Stream.value([Option(value: scope.hashCode, label: '$scope')]);
+        },
+        initialOptions: Stream.value(const [
+          Option(value: 443, label: 'Initial'),
+        ]),
+        initialScope: 443,
+      );
+
+      expect(listings, 0);
+      expect((await param.options.first).single.label, 'Initial');
+      expect((await param.listing!(443).first).single.label, '443');
+      expect(listings, 1);
+    });
+
     test('the opening scope rides on the param for hydration', () {
       const chips = <OptionChip<int>>[
         OptionChip(label: 'All'),

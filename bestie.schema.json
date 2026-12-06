@@ -59,17 +59,6 @@
             }
           }
         },
-        "neuralwatt": {
-          "type": "object",
-          "description": "Legacy NeuralWatt settings. Bestie imports these into provider.endpoints on startup.",
-          "additionalProperties": false,
-          "properties": {
-            "apiKey": {
-              "type": "string",
-              "description": "Your Neuralwatt API key."
-            }
-          }
-        },
         "local": {
           "type": "object",
           "description": "Models from bestie's own index, run by the built-in server.",

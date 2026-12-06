@@ -112,6 +112,33 @@ void main() {
       },
     );
 
+    test(
+      'opening adopts a direct session without resetting to browsing',
+      () async {
+        final harness = SessionHarness();
+        final collectingSession = collecting(
+          command: _one,
+          param: _scopedParam,
+        );
+        harness.publish(collectingSession);
+        final palette = Palette(harness);
+
+        palette.logic.input(const OpenPalette());
+        await settle();
+
+        verifyNever(harness.commands.open);
+        expect(palette.state, isA<CollectingState>());
+        expect(palette.state.session, same(collectingSession));
+        expect(
+          ((palette.state.session as CommandSessionCollecting).param
+                  as ChoiceParam<String>)
+              .scope,
+          'fireworks',
+        );
+        await palette.dispose();
+      },
+    );
+
     test('opening lands the selection on the first available row', () async {
       final palette = Palette(SessionHarness());
       await palette.publish(

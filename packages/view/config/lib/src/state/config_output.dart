@@ -1,8 +1,15 @@
+import 'package:command_protocol/command_protocol.dart';
 import 'package:intentions/intentions.dart';
 
 @model
 sealed class ConfigOutput {
   const ConfigOutput();
+}
+
+@model
+final class ConfigEditStarted extends ConfigOutput {
+  const ConfigEditStarted(this.text);
+  final String text;
 }
 
 @model
@@ -28,4 +35,10 @@ final class CursorMoved extends ConfigOutput {
 @model
 final class PageChanged extends ConfigOutput {
   const PageChanged();
+}
+
+@model
+final class ConfigCommandRequested extends ConfigOutput {
+  const ConfigCommandRequested(this.request);
+  final CommandOpenRequest request;
 }

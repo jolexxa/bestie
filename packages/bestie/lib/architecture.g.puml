@@ -54,6 +54,8 @@ package "bestie" {
     class ConfigCubit << viewModel >>
     class ConfigLogic << viewModel >>
     ConfigCubit +-- ConfigLogic
+    class ProviderConfigLogic << viewModel >>
+    ConfigCubit +-- ProviderConfigLogic
   }
   class ConfigDataSource << dataSource >>
   class ConfigRepository << repository >>
@@ -120,9 +122,6 @@ package "bestie" {
     ModelDownloader +-- FileHasher
   }
   class ModelIndexStore << dataSource >>
-  class NeuralwattClient << dataSource >>
-  class NeuralwattRepository << repository >>
-  class NeuralwattUseCase << useCase >>
   class OSPlatformRepository << repository >>
   class OpenAiEndpointClient << dataSource >>
   class OpenAiEndpointRepository << repository >>
@@ -268,7 +267,9 @@ package "bestie" {
   ChunkedFileDownloader --> FileHasher
   CommandsUseCase --> CommandSessionLogic
   ConfigCubit --> ConfigUseCase
+  ConfigCubit --> ProviderUseCase
   ConfigLogic --> ConfigUseCase
+  ConfigLogic --> ProviderConfigLogic
   ConfigRepository --> ConfigDataSource
   ConfigSession --> ConfigRepository
   ConfigUseCase --> ConfigRepository
@@ -314,9 +315,6 @@ package "bestie" {
   MascotUseCase --> ConfigRepository
   ModelDetailsPane --> LocalModelsOperations
   ModelScanner --> GgufReader
-  NeuralwattRepository --> NeuralwattClient
-  NeuralwattUseCase --> ConfigRepository
-  NeuralwattUseCase --> NeuralwattRepository
   OSPlatformRepository --> ClipboardDataSource
   OSPlatformRepository --> DiskSpaceDataSource
   OSPlatformRepository --> SystemInfoDataSource
@@ -330,6 +328,8 @@ package "bestie" {
   OpenRouterUseCase --> OpenRouterRepository
   PaletteCubit --> CommandsUseCase
   PaletteLogic --> CommandsUseCase
+  ProviderConfigLogic --> ConfigUseCase
+  ProviderConfigLogic --> ProviderUseCase
   ProviderRepository --> OpenAiEndpointClientFactory
   ProviderRepository --> OpenAiEndpointRegistry
   ProviderRepository --> ProviderModelsStore

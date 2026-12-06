@@ -5,7 +5,6 @@ import 'package:config_protocol/config_protocol.dart';
 /// Arranges each feature's settings into the config overlay's cross-feature
 /// page layout.
 ConfigLayout buildConfigLayout(BestieConfigKeys keys) {
-  final endpoint = keys.openAiEndpoint;
   final sampling = keys.chat.sampling;
 
   return ConfigLayout(
@@ -70,26 +69,6 @@ ConfigLayout buildConfigLayout(BestieConfigKeys keys) {
             ],
           ),
           ConfigSection(
-            heading: 'Custom endpoint',
-            addresses: [
-              endpoint.baseUrl.global,
-              endpoint.apiKey.global,
-              endpoint.contextWindow.global,
-            ],
-          ),
-          ConfigSection(
-            heading: 'OpenRouter',
-            addresses: [keys.openRouter.apiKey.global],
-          ),
-          ConfigSection(
-            heading: 'Fireworks AI',
-            addresses: [keys.fireworks.apiKey.global],
-          ),
-          ConfigSection(
-            heading: 'Neuralwatt',
-            addresses: [keys.neuralwatt.apiKey.global],
-          ),
-          ConfigSection(
             heading: 'Agents',
             addresses: [keys.provider.maxAgents.global],
           ),
@@ -105,6 +84,7 @@ ConfigLayout buildConfigLayout(BestieConfigKeys keys) {
           ),
         ],
       ),
+      const ConfigProvidersPage(id: 'providers', label: 'Providers'),
       ConfigParamPage(
         id: 'sandbox',
         label: 'Sandbox',

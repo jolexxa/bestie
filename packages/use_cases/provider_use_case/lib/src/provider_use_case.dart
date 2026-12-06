@@ -7,8 +7,17 @@ import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
+import 'package:provider_use_case/src/models/endpoint_edit_result.dart';
+import 'package:provider_use_case/src/models/model_picker_launch_context.dart';
+import 'package:provider_use_case/src/models/open_ai_endpoint_draft.dart';
+import 'package:provider_use_case/src/models/provider_config_entry.dart';
+import 'package:provider_use_case/src/open_ai_endpoint_config.dart';
+import 'package:provider_use_case/src/open_ai_endpoint_identity.dart';
 import 'package:provider_use_case/src/open_ai_endpoint_migration.dart';
+import 'package:provider_use_case/src/open_ai_endpoint_preset.dart';
 import 'package:provider_use_case/src/provider_config_keys.dart';
+import 'package:provider_use_case/src/provider_config_projection.dart';
+import 'package:rxdart/rxdart.dart';
 import 'package:ui_state_repository/ui_state_repository.dart';
 
 /// Keeps the provider session in step with configuration and exposes the
@@ -44,7 +53,11 @@ class ProviderUseCase implements CommandContribution {
         tier: CommandTier.primary,
         group: 'Provider',
         availability: _idleAvailability(),
-        body: CommandFlow(next: _selectModelFlow, invoke: _selectModelInvoke),
+        body: CommandFlow(
+          nextWithContext: _selectModelFlow,
+          acceptsLaunchContext: _acceptsModelLaunch,
+          invoke: _selectModelInvoke,
+        ),
       ),
       Command(
         id: 'provider.reconnect',
@@ -57,6 +70,10 @@ class ProviderUseCase implements CommandContribution {
       ),
     ]);
     _configureEndpoints();
+    _providerConfig = BehaviorSubject.seeded(providerConfig);
+    _rosterSub = _providers.rosterStream.listen(
+      (_) => _providerConfig.add(providerConfig),
+    );
     _providers.configure(settings);
     _configSub = _config.changes.listen(_onConfigChange);
     _spendSub = _agents.spendStream.listen(_charge);
@@ -80,6 +97,8 @@ class ProviderUseCase implements CommandContribution {
   late final StreamSubscription<ConfigChange> _configSub;
   late final StreamSubscription<double> _spendSub;
   final _creditsController = StreamController<CreditsResult>.broadcast();
+  late final BehaviorSubject<ProviderConfigSnapshot> _providerConfig;
+  late final StreamSubscription<List<ProviderRosterEntry>> _rosterSub;
   CreditsResult? _lastCredits;
   Future<void> _configChangesHandled = Future.value();
 
@@ -97,6 +116,100 @@ class ProviderUseCase implements CommandContribution {
       .endpoints
       .decode(_config.readMap(_configKeys.endpoints.collection))
       .toList(growable: false);
+
+  /// The provider configuration roster, with no API keys in its snapshots.
+  ProviderConfigSnapshot get providerConfig =>
+      ProviderConfigProjection(
+        endpoints: _configKeys.endpoints,
+      )(
+        _providers.roster,
+        _config.readMap(_configKeys.endpoints.collection),
+        selectedProviderId: settings.model?.providerId,
+      );
+
+  Stream<ProviderConfigSnapshot> get providerConfigStream =>
+      _providerConfig.stream.distinct();
+
+  /// The two editable values for an existing generic endpoint.
+  OpenAiEndpointDraft? endpointDraft(String id) {
+    final raw = _config.readMap(_configKeys.endpoints.collection)[id];
+    if (raw is! Map) return null;
+    return OpenAiEndpointDraft(
+      baseUrl: switch (raw['baseUrl']) {
+        final String value => value,
+        _ => '',
+      },
+      apiKey: switch (raw['apiKey']) {
+        final String value => value,
+        _ => '',
+      },
+    );
+  }
+
+  /// Validates and saves a generic endpoint as one configuration operation.
+  EndpointSaveResult saveEndpoint({
+    required OpenAiEndpointPreset preset,
+    required OpenAiEndpointDraft draft,
+    String? id,
+  }) {
+    final baseUrl = draft.baseUrl.trim();
+    if (baseUrl.isEmpty) {
+      return const EndpointSaveRejected('Endpoint URL is required.');
+    }
+    if (absoluteEndpointUrl(baseUrl) == null) {
+      return const EndpointSaveRejected(
+        'Must be an absolute URL with a host',
+      );
+    }
+    final collection = _configKeys.endpoints.collection;
+    final entries = _config.readMap(collection);
+    if (id != null && entries[id] is! Map) {
+      return const EndpointSaveMissing();
+    }
+    final savedId =
+        id ??
+        openAiEndpointId(preset, baseUrl, {
+          ...entries.keys,
+          ..._providers.roster.map((entry) => entry.id),
+        });
+    final existing = switch (id == null ? null : entries[id]) {
+      final Map<Object?, Object?> value => copyConfigMap(
+        value.cast<String, Object?>(),
+      ),
+      _ => <String, Object?>{},
+    };
+    final apiKey = draft.apiKey.trim();
+    final entry = <String, Object?>{
+      ...existing,
+      if (id == null)
+        'displayName': openAiEndpointDisplayName(
+          preset,
+          baseUrl,
+          entries,
+        ),
+      if (id == null) 'contextWindow': preset.contextWindow,
+      'baseUrl': baseUrl,
+      if (apiKey.isEmpty) 'apiKey': null else 'apiKey': apiKey,
+    }..removeWhere((_, value) => value == null);
+    _config.commit({
+      collection.entry(savedId): ConfigEdit<ConfigMap>.set(entry),
+    });
+    return EndpointSaved(savedId);
+  }
+
+  /// Deletes a generic endpoint and reports its effect on the chosen model.
+  EndpointDeleteResult deleteEndpoint(String id) {
+    final collection = _configKeys.endpoints.collection;
+    if (_config.readMap(collection)[id] is! Map) {
+      return const EndpointDeleteMissing();
+    }
+    _config.commit({
+      collection.entry(id): const ConfigEdit<ConfigMap>.clear(),
+    });
+    return EndpointDeleted(
+      selectedModelWasRemoved: settings.model?.providerId == id,
+    );
+  }
 
   /// The session settings as configured right now.
   ProviderSettings get settings => ProviderSettings(
@@ -148,16 +261,19 @@ class ProviderUseCase implements CommandContribution {
   Future<void> dispose() async {
     await _configSub.cancel();
     await _configChangesHandled;
+    await _rosterSub.cancel();
     await _spendSub.cancel();
+    await _providerConfig.close();
     await _creditsController.close();
   }
 
   T _resolve<T>(ConfigKey<T> key) => _config.resolve(key.global);
 
   void _onConfigChange(ConfigChange change) {
-    _configChangesHandled = _configChangesHandled.then(
-      (_) => _handleConfigChange(change),
-    );
+    _configChangesHandled = _configChangesHandled.then((_) {
+      _handleConfigChange(change);
+      _providerConfig.add(providerConfig);
+    });
   }
 
   void _handleConfigChange(ConfigChange change) {
@@ -222,15 +338,23 @@ class ProviderUseCase implements CommandContribution {
     };
   }
 
-  Param? _selectModelFlow(Answers soFar) => soFar.maybe(_modelKey) == null
-      ? ChoiceParam<String>.scoped(
-          key: _modelKey,
-          label: 'Model',
-          chips: _modelChips(),
-          listing: _modelsUnder,
-          initialScope: _uiState.current.modelPickerFilter,
-        )
-      : null;
+  bool _acceptsModelLaunch(CommandLaunchContext context) =>
+      context is ModelPickerLaunchContext &&
+      _providers.roster.any((entry) => entry.id == context.providerId);
+
+  Param? _selectModelFlow(Answers soFar, CommandLaunchContext? context) {
+    if (soFar.maybe(_modelKey) != null) return null;
+    final launch = context as ModelPickerLaunchContext?;
+    final scope = launch?.providerId ?? _uiState.current.modelPickerFilter;
+    return ChoiceParam<String>.scoped(
+      key: _modelKey,
+      label: 'Model',
+      chips: _modelChips(),
+      listing: _modelsUnder,
+      initialOptions: _modelsUnderScope(scope, remember: false),
+      initialScope: scope,
+    );
+  }
 
   List<OptionChip<String>> _modelChips() => [
     const OptionChip(label: 'All'),
@@ -238,8 +362,14 @@ class ProviderUseCase implements CommandContribution {
       OptionChip(value: entry.id, label: entry.displayName),
   ];
 
-  Stream<List<Option<String>>> _modelsUnder(Object? scope) {
-    _rememberScope(scope as String?);
+  Stream<List<Option<String>>> _modelsUnder(Object? scope) =>
+      _modelsUnderScope(scope, remember: true);
+
+  Stream<List<Option<String>>> _modelsUnderScope(
+    Object? scope, {
+    required bool remember,
+  }) {
+    if (remember) _rememberScope(scope as String?);
     return _modelOptions(modelsStream().map((list) => _scoped(list, scope)));
   }
 

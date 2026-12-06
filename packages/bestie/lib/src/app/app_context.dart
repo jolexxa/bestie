@@ -47,8 +47,6 @@ import 'package:local_server_protocol/local_server_protocol.dart'
 import 'package:mascot_use_case/mascot_use_case.dart';
 import 'package:model_downloader/model_downloader.dart';
 import 'package:model_index_store/model_index_store.dart';
-import 'package:neuralwatt_repository/neuralwatt_repository.dart';
-import 'package:neuralwatt_use_case/neuralwatt_use_case.dart';
 import 'package:openai_endpoint_repository/openai_endpoint_repository.dart';
 import 'package:openai_endpoint_use_case/openai_endpoint_use_case.dart';
 import 'package:openrouter_repository/openrouter_repository.dart';
@@ -92,7 +90,6 @@ class AppContext {
     required this.openAiEndpointRepository,
     required this.openRouterRepository,
     required this.fireworksRepository,
-    required this.neuralwattRepository,
     required this.providerRepository,
     required this.agentRepository,
     required this.shellRepository,
@@ -103,7 +100,6 @@ class AppContext {
     required this.openAiEndpointUseCase,
     required this.openRouterUseCase,
     required this.fireworksUseCase,
-    required this.neuralwattUseCase,
     required this.providerUseCase,
     required this.agentsUseCase,
     required this.sandboxUseCase,
@@ -157,9 +153,6 @@ class AppContext {
   /// Fireworks AI as configured.
   final FireworksRepository fireworksRepository;
 
-  /// Neuralwatt as configured.
-  final NeuralwattRepository neuralwattRepository;
-
   /// The model the app runs, on whichever provider it is chosen from.
   final ProviderRepository providerRepository;
 
@@ -191,9 +184,6 @@ class AppContext {
 
   /// Configures Fireworks AI from config.
   final FireworksUseCase fireworksUseCase;
-
-  /// Configures Neuralwatt from config.
-  final NeuralwattUseCase neuralwattUseCase;
 
   /// Keeps the provider session in step with config and exposes its status.
   final ProviderUseCase providerUseCase;
@@ -273,7 +263,6 @@ class AppContext {
     await openAiEndpointUseCase.dispose();
     await openRouterUseCase.dispose();
     await fireworksUseCase.dispose();
-    await neuralwattUseCase.dispose();
     await providerUseCase.dispose();
     await localModelsUseCase.dispose();
     // save session
@@ -578,9 +567,6 @@ class AppContext {
     final fireworksRepository = FireworksRepository(
       client: clients.fireworks,
     );
-    final neuralwattRepository = NeuralwattRepository(
-      client: clients.neuralwatt,
-    );
     final providerRepository = ProviderRepository(
       clients: clients.all,
       modelsStore: ProviderModelsStore(dir: platform.providerDir),
@@ -621,11 +607,6 @@ class AppContext {
       config: configRepository,
       configKeys: parameters.fireworks,
       repository: fireworksRepository,
-    );
-    final neuralwattUseCase = NeuralwattUseCase(
-      config: configRepository,
-      configKeys: parameters.neuralwatt,
-      repository: neuralwattRepository,
     );
 
     final agentsUseCase = AgentsUseCase(
@@ -722,7 +703,6 @@ class AppContext {
         openAiEndpointUseCase,
         openRouterUseCase,
         fireworksUseCase,
-        neuralwattUseCase,
         localModelsUseCase,
         toolsUseCase,
         agentsUseCase,
@@ -744,7 +724,6 @@ class AppContext {
       openAiEndpointRepository: openAiEndpointRepository,
       openRouterRepository: openRouterRepository,
       fireworksRepository: fireworksRepository,
-      neuralwattRepository: neuralwattRepository,
       providerRepository: providerRepository,
       agentRepository: agentRepository,
       shellRepository: shellRepository,
@@ -755,7 +734,6 @@ class AppContext {
       openAiEndpointUseCase: openAiEndpointUseCase,
       openRouterUseCase: openRouterUseCase,
       fireworksUseCase: fireworksUseCase,
-      neuralwattUseCase: neuralwattUseCase,
       providerUseCase: providerUseCase,
       agentsUseCase: agentsUseCase,
       sandboxUseCase: sandboxUseCase,

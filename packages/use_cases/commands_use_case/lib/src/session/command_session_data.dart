@@ -29,6 +29,7 @@ final class CommandSessionData {
 
   Command? active;
   CommandFlow? flow;
+  CommandLaunchContext? launchContext;
   Param? currentParam;
   Answers answers = const Answers.empty();
   List<Option<Object?>> options = const [];
@@ -41,9 +42,14 @@ final class CommandSessionData {
   Availability availabilityOf(Command command) =>
       availability[command.id] ?? const Available();
 
-  void beginFlow(Command command, CommandFlow commandFlow) {
+  void beginFlow(
+    Command command,
+    CommandFlow commandFlow, {
+    CommandLaunchContext? launchContext,
+  }) {
     active = command;
     flow = commandFlow;
+    this.launchContext = launchContext;
     answers = const Answers.empty();
     error = null;
   }
@@ -87,6 +93,7 @@ final class CommandSessionData {
   void endFlow() {
     active = null;
     flow = null;
+    launchContext = null;
     currentParam = null;
     answers = const Answers.empty();
     options = const [];

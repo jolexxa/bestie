@@ -10,6 +10,8 @@ import 'package:bestie_config_view/bestie_config_view.dart';
 import 'package:bestie_palette_view/bestie_palette_view.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:blocterm/blocterm.dart';
+import 'package:command_protocol/command_protocol.dart';
+import 'package:commands_use_case/commands_use_case.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
@@ -55,6 +57,7 @@ class _RouterState extends State<Router> {
   @override
   Component build(BuildContext context) {
     final app = RepositoryProvider.of<AppUseCase>(context);
+    final commands = RepositoryProvider.of<CommandsUseCase>(context);
     final environment = RepositoryProvider.of<AppTerminalEnvironmentUseCase>(
       context,
     );
@@ -71,6 +74,11 @@ class _RouterState extends State<Router> {
             return ConfigComponent(
               overlayChanges: app.overlayStream,
               onCloseRequested: app.closeConfig,
+              onCommandRequested: (request) {
+                final result = commands.openRequest(request);
+                if (result is CommandOpened) app.openPalette();
+                return result;
+              },
               child: PaletteComponent(
                 overlayChanges: app.overlayStream,
                 onCloseRequested: app.closePalette,

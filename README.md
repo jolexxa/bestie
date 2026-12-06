@@ -33,8 +33,7 @@ You can help! Try it out, file some issues, write some code, or send me an angry
   - [x] 🔌 providers:
     - [x] 🎆 fireworks.ai
     - [x] 🛣️ openrouter.ai
-    - [x] ⚡ neuralwatt.com
-    - [x] 🏠 OpenAI-compatible servers
+    - [x] 🏠 OpenAI-compatible servers and hosted presets
     - [x] 🦙 local GGUF models
   - [x] 🖥️ terminal emulator / multiplexer (for your convenience)
   - [x] ⏪ rewind conversation
@@ -113,20 +112,32 @@ Every field is optional. The [schema](./bestie.schema.json) lists every field wi
 }
 ```
 
-Models are named `provider:model`. The providers are `openrouter`, `fireworks`, `neuralwatt`, `custom`, and `local`.
+Models are named `provider:model`. Open **Providers** in the options menu to configure OpenRouter or Fireworks, add an OpenAI-compatible endpoint, or open Local model management. **Choose model** opens the existing model picker with that provider selected; it does not change your usual model-picker filter.
 
-To use Neuralwatt, add your key and select a model such as `neuralwatt:nw-flash`:
+Generic endpoints have only two editable fields: the absolute base URL and an optional API key. Choose **Custom endpoint**, **NeuralWatt**, **Charm Hyper**, **Synthetic**, or **OpenCode**, edit the fields, and explicitly **Save**. Hosted presets supply the OpenAI-compatible base URL; you only need to paste an API key. Multiple endpoints can coexist. For example:
 
 ```json
 {
   "provider": {
-    "model": "neuralwatt:nw-flash",
-    "neuralwatt": { "apiKey": "your-neuralwatt-api-key" }
+    "model": "synthetic:syn:large:text",
+    "endpoints": {
+      "synthetic": {
+        "displayName": "Synthetic",
+        "baseUrl": "https://api.synthetic.new/v1",
+        "apiKey": "your-synthetic-api-key",
+        "contextWindow": 32768
+      },
+      "local-server": {
+        "displayName": "Local server",
+        "baseUrl": "http://localhost:8080/v1",
+        "contextWindow": 32768
+      }
+    }
   }
 }
 ```
 
-You can also enter the key under **Provider → Neuralwatt** in the options menu, then choose a model with **Select model**.
+The object key in `provider.endpoints` is the stable provider ID used in `provider:model`. Endpoint names and context windows remain in the JSON for compatibility but are not editable in the Providers screen. Legacy `provider.custom` settings are imported into this map on startup.
 
 ## 😭 On Creating Coding Agents
 

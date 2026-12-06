@@ -55,10 +55,26 @@ const _emptyList = ModelList(models: [], failures: []);
 const _failure = ProviderUnreachable('offline');
 
 const _roster = [
-  ProviderRosterEntry(id: 'local', displayName: 'Built-in server'),
-  ProviderRosterEntry(id: 'custom', displayName: 'Custom endpoint'),
-  ProviderRosterEntry(id: 'openrouter', displayName: 'OpenRouter'),
-  ProviderRosterEntry(id: 'fireworks', displayName: 'Fireworks AI'),
+  ProviderRosterEntry(
+    id: 'local',
+    displayName: 'Built-in server',
+    availability: ProviderReady(),
+  ),
+  ProviderRosterEntry(
+    id: 'custom',
+    displayName: 'Custom endpoint',
+    availability: ProviderNotSetUp(_failure),
+  ),
+  ProviderRosterEntry(
+    id: 'openrouter',
+    displayName: 'OpenRouter',
+    availability: ProviderReady(),
+  ),
+  ProviderRosterEntry(
+    id: 'fireworks',
+    displayName: 'Fireworks AI',
+    availability: ProviderNotSetUp(_failure),
+  ),
 ];
 
 const _combinedList = ModelList(
@@ -96,7 +112,10 @@ final class _Harness {
     when(() => repository.configure(any())).thenReturn(null);
     when(() => repository.configureOpenAiEndpoints(any())).thenReturn(null);
     when(repository.reconnect).thenReturn(null);
-    when(() => repository.roster).thenReturn(_roster);
+    when(() => repository.roster).thenAnswer((_) => roster);
+    when(
+      () => repository.rosterStream,
+    ).thenAnswer((_) => rosterController.stream);
     when(repository.modelsStream).thenAnswer((_) => Stream.value(_emptyList));
     when(() => agents.primary).thenReturn(primarySession);
     when(
@@ -123,6 +142,9 @@ final class _Harness {
   final primarySession = _MockAgentSession();
   final configKeys = ProviderConfigKeys.defaults();
   final statusController = StreamController<ProviderStatus>.broadcast();
+  final rosterController =
+      StreamController<List<ProviderRosterEntry>>.broadcast();
+  List<ProviderRosterEntry> roster = _roster;
   final conversationController =
       StreamController<ConversationState>.broadcast();
   final spendController = StreamController<double>.broadcast();
@@ -406,7 +428,8 @@ void main() {
     group('select model command', () {
       ChoiceParam<String> flowParam(_Harness harness) {
         final command = harness.command('provider.select_model');
-        return command.flow.next(const Answers.empty())! as ChoiceParam<String>;
+        return command.flow.nextParam(const Answers.empty())!
+            as ChoiceParam<String>;
       }
 
       test('offers a chip per provider, roster order, All first', () {
@@ -498,6 +521,56 @@ void main() {
         flowParam(harness);
 
         verifyNever(() => harness.uiState.rememberModelPickerFilter(any()));
+      });
+
+      test(
+        'a provider launch overrides scope once without saving it',
+        () async {
+          final harness = _Harness();
+          when(() => harness.uiState.current).thenReturn(
+            const UiState(modelPickerFilter: 'fireworks'),
+          );
+          when(harness.repository.modelsStream).thenAnswer(
+            (_) => Stream.value(_combinedList),
+          );
+          final command = harness.command('provider.select_model');
+          final param =
+              command.flow.nextParam(
+                    const Answers.empty(),
+                    const ModelPickerLaunchContext('openrouter'),
+                  )!
+                  as ChoiceParam<String>;
+
+          expect(param.scope, 'openrouter');
+          final initial = await param.options.first;
+          expect(initial.map((option) => option.value), [
+            _modelRef.qualified,
+          ]);
+          verifyNever(() => harness.uiState.rememberModelPickerFilter(any()));
+
+          await param.listing!(null).first;
+          verify(
+            () => harness.uiState.rememberModelPickerFilter(null),
+          ).called(1);
+        },
+      );
+
+      test('the flow accepts only known provider launch contexts', () {
+        final harness = _Harness();
+        final flow = harness.command('provider.select_model').flow;
+
+        expect(
+          flow.acceptsLaunchContext!(
+            const ModelPickerLaunchContext('openrouter'),
+          ),
+          isTrue,
+        );
+        expect(
+          flow.acceptsLaunchContext!(
+            const ModelPickerLaunchContext('missing'),
+          ),
+          isFalse,
+        );
       });
     });
 
@@ -730,7 +803,8 @@ void main() {
         final command = harness.command('provider.select_model');
 
         final param =
-            command.flow.next(const Answers.empty())! as ChoiceParam<String>;
+            command.flow.nextParam(const Answers.empty())!
+                as ChoiceParam<String>;
         final options = (await param.options.toList()).single;
         expect(options.map((option) => option.value), [
           'openrouter:org/model',
@@ -750,7 +824,7 @@ void main() {
           param.key,
           'fireworks:accounts/fireworks/models/kimi',
         );
-        expect(command.flow.next(answers), isNull);
+        expect(command.flow.nextParam(answers), isNull);
         expect(await command.flow.invoke(answers), isA<CommandRan>());
         expect(
           harness.fake!['provider.model'],
@@ -768,7 +842,8 @@ void main() {
         final command = harness.command('provider.select_model');
 
         final param =
-            command.flow.next(const Answers.empty())! as ChoiceParam<String>;
+            command.flow.nextParam(const Answers.empty())!
+                as ChoiceParam<String>;
         final options = await param.options.toList();
 
         expect(options.single, isEmpty);

@@ -19,12 +19,14 @@ dependencies:
     path: ../../domain/config_repository
   conversation_protocol:
     path: ../../infra/conversation_protocol
+  dart_mappable: ^4.3.0
   intentions: ^0.1.0
   meta: ^1.18.0
   provider_protocol:
     path: ../../infra/provider_protocol
   provider_repository:
     path: ../../domain/provider_repository
+  rxdart: ^0.28.0
   ui_state_repository:
     path: ../../domain/ui_state_repository
 
@@ -33,7 +35,9 @@ dev_dependencies:
     path: ../../infra/agent_runtime_protocol
   bestie_config:
     path: ../../data/bestie_config
+  build_runner: ^2.4.12
   coverage: ^1.9.0
+  dart_mappable_builder: ^4.3.0
   mocktail: ^1.0.4
   test: ^1.26.3
   very_good_analysis: ^10.0.0

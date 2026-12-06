@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:command_protocol/command_protocol.dart';
 import 'package:commands_use_case/src/commands_use_case.dart';
+import 'package:commands_use_case/src/session/command_open_request_result.dart';
 import 'package:commands_use_case/src/session/command_session.dart';
 import 'package:commands_use_case/src/session/command_session_data.dart';
 import 'package:commands_use_case/src/session/command_session_input.dart';
@@ -107,6 +108,82 @@ final class ClosedState extends CommandSessionState {
       data.error = null;
       return to<BrowsingState>();
     });
+    on<OpenRequested>(_openRequested);
+  }
+
+  Transition _openRequested(OpenRequested input) {
+    final request = input.request;
+    final result = input.result;
+    final command = data.catalog
+        .where((candidate) => candidate.id == request.commandId)
+        .firstOrNull;
+    if (command == null) {
+      return _reject(
+        result,
+        CommandOpenFailure.unknownCommand,
+        'Unknown command: ${request.commandId}',
+      );
+    }
+    if (data.availabilityOf(command) case Unavailable(:final reason)) {
+      return _reject(result, CommandOpenFailure.unavailable, reason);
+    }
+    return switch (command.body) {
+      final CommandFlow flow => _openFlow(
+        command,
+        flow,
+        request.launchContext,
+        result,
+      ),
+      CommandPane(:final pane) => _openDirectPane(command, pane, result),
+    };
+  }
+
+  Transition _openFlow(
+    Command command,
+    CommandFlow flow,
+    CommandLaunchContext? context,
+    CommandOpenRequestResult result,
+  ) {
+    if (context != null &&
+        (flow.nextWithContext == null ||
+            flow.acceptsLaunchContext?.call(context) == false)) {
+      return _reject(
+        result,
+        CommandOpenFailure.unsupportedLaunchContext,
+        'Command does not accept launch context: ${command.id}',
+      );
+    }
+    data.beginFlow(command, flow, launchContext: context);
+    final param = flow.nextParam(data.answers, context);
+    if (param == null) {
+      result.value = const CommandOpened();
+      return to<InvokingState>();
+    }
+    data.prepareParam(param);
+    get<OptionsWatcher>().watch(param);
+    result.value = const CommandOpened();
+    return to<CollectingState>();
+  }
+
+  Transition _openDirectPane(
+    Command command,
+    Pane pane,
+    CommandOpenRequestResult result,
+  ) {
+    data.openPane(command, pane);
+    get<PaneWatcher>().watch(data.pane);
+    result.value = const CommandOpened();
+    return to<ViewingPaneState>();
+  }
+
+  Transition _reject(
+    CommandOpenRequestResult result,
+    CommandOpenFailure failure,
+    String? reason,
+  ) {
+    result.value = CommandOpenRejected(failure, reason: reason);
+    data.endFlow();
+    return toSelf();
   }
 
   @override
@@ -118,6 +195,13 @@ final class ClosedState extends CommandSessionState {
 @model
 sealed class OpenState extends CommandSessionState {
   OpenState() {
+    on<OpenRequested>((input) {
+      input.result.value = const CommandOpenRejected(
+        CommandOpenFailure.sessionAlreadyOpen,
+        reason: 'A command session is already open',
+      );
+      return toSelf();
+    });
     on<EndSession>((_) => _end());
   }
 
@@ -133,7 +217,7 @@ sealed class OpenState extends CommandSessionState {
   /// Starts collecting [command]'s parameters, or runs it when it has none.
   Transition beginCommand(Command command, CommandFlow flow) {
     data.beginFlow(command, flow);
-    final param = flow.next(data.answers);
+    final param = flow.nextParam(data.answers, data.launchContext);
     if (param == null) return to<InvokingState>();
     data.prepareParam(param);
     get<OptionsWatcher>().watch(param);
@@ -311,7 +395,7 @@ final class CollectingState extends OpenState {
       return leaveFlow();
     }
     data.answers = data.answers.pop();
-    final param = data.flow!.next(data.answers);
+    final param = data.flow!.nextParam(data.answers, data.launchContext);
     if (param == null) {
       watcher.watch(null);
       return to<InvokingState>();
@@ -328,7 +412,7 @@ final class CollectingState extends OpenState {
 
   Transition _advance() {
     data.problem = null;
-    final param = data.flow!.next(data.answers);
+    final param = data.flow!.nextParam(data.answers, data.launchContext);
     final watcher = get<OptionsWatcher>();
     if (param == null) {
       watcher.watch(null);

@@ -23,6 +23,8 @@ dependencies:
     path: ../../infra/blocterm
   built_in_server_use_case:
     path: ../../use_cases/built_in_server_use_case
+  command_protocol:
+    path: ../../infra/command_protocol
   config_protocol:
     path: ../../infra/config_protocol
   config_repository:
@@ -42,8 +44,6 @@ dependencies:
   mascot_use_case:
     path: ../../use_cases/mascot_use_case
   meta: ^1.18.0
-  neuralwatt_use_case:
-    path: ../../use_cases/neuralwatt_use_case
   nocterm: ^0.6.0
   openai_endpoint_use_case:
     path: ../../use_cases/openai_endpoint_use_case
@@ -69,6 +69,8 @@ dependencies:
 dev_dependencies:
   agent_runtime_protocol:
     path: ../../infra/agent_runtime_protocol
+  bestie_config:
+    path: ../../data/bestie_config
   mocktail: ^1.0.4
   test: ^1.26.3
   very_good_analysis: ^10.0.0

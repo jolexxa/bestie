@@ -3,7 +3,6 @@ import 'package:clock/clock.dart';
 import 'package:fireworks_client/fireworks_client.dart';
 import 'package:http/http.dart' as http;
 import 'package:intentions/intentions.dart';
-import 'package:neuralwatt_client/neuralwatt_client.dart';
 import 'package:openai_endpoint_client/openai_endpoint_client.dart';
 import 'package:openrouter_client/openrouter_client.dart';
 import 'package:provider_protocol/provider_protocol.dart';
@@ -26,14 +25,12 @@ final class BestieProviderClients {
          httpReferer: openRouterAppSite,
          appCategories: openRouterAppCategories,
        ),
-       fireworks = FireworksClient(client: httpClient, clock: clock),
-       neuralwatt = NeuralwattClient(client: httpClient);
+       fireworks = FireworksClient(client: httpClient, clock: clock);
 
   final BuiltInServerClient builtInServer;
   final OpenAiEndpointClient openAiEndpoint;
   final OpenRouterClient openRouter;
   final FireworksClient fireworks;
-  final NeuralwattClient neuralwatt;
 
   List<ProviderClient> get all => [builtInServer, openRouter, fireworks];
 }

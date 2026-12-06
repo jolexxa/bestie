@@ -139,6 +139,9 @@ class _StubConfig implements ConfigKeyResolver {
 
   @override
   T resolve<T>(ConfigAddress<T> address) => inspect(address).value;
+
+  @override
+  ConfigMap readMap(ConfigMapCollection collection) => const {};
 }
 
 extension on Command {

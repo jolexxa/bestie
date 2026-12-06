@@ -5,7 +5,6 @@ import 'package:server_lifecycle/src/client/server_spawn_result.dart';
 
 /// Starts server processes.
 // Tests replace the spawner, so it stays an interface.
-// ignore: one_member_abstracts
 abstract interface class ServerSpawner {
   /// Starts [executable] with [arguments] and watches how it ends.
   Future<ServerSpawnResult> spawn(String executable, List<String> arguments);

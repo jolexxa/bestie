@@ -24,6 +24,8 @@ Future<void> runBestieApp(AppContext deps) {
         RepositoryProvider.value(value: deps.shellUseCase),
         RepositoryProvider.value(value: deps.configUseCase),
         RepositoryProvider.value(value: deps.configKeys.app),
+        RepositoryProvider.value(value: deps.configKeys.openRouter),
+        RepositoryProvider.value(value: deps.configKeys.fireworks),
         RepositoryProvider.value(value: deps.configLayout),
         RepositoryProvider.value(value: deps.appInfo),
         RepositoryProvider.value(value: deps.credits),

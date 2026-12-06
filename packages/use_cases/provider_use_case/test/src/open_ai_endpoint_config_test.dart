@@ -31,6 +31,12 @@ void main() {
       expect(keys.apiKey.at(alpha).key.id, keys.apiKey.at(beta).key.id);
       expect(keys.apiKey.at(alpha), isNot(keys.apiKey.at(beta)));
       expect(keys.apiKey.field.secret, isTrue);
+      expect(keys.fields, [
+        keys.displayName,
+        keys.baseUrl,
+        keys.apiKey,
+        keys.contextWindow,
+      ]);
     });
 
     test('decodes arbitrary instances without sharing their values', () {
@@ -94,25 +100,37 @@ void main() {
   });
 
   group('OpenAiEndpointPreset', () {
-    test('offers a generic template and NeuralWatt without a credential', () {
-      expect(openAiEndpointPresets, [
-        OpenAiEndpointPreset.custom,
-        OpenAiEndpointPreset.neuralWatt,
-      ]);
-      expect(OpenAiEndpointPreset.custom.entry(), {
-        'displayName': 'Custom endpoint',
-        'contextWindow': 32768,
-      });
-      expect(OpenAiEndpointPreset.neuralWatt.entry(), {
-        'displayName': 'NeuralWatt',
-        'baseUrl': 'https://api.neuralwatt.com/v1',
-        'contextWindow': 32768,
-      });
-      expect(
-        OpenAiEndpointPreset.neuralWatt.entry(),
-        isNot(contains('apiKey')),
-      );
-    });
+    test(
+      'offers hosted presets and a generic template without credentials',
+      () {
+        expect(openAiEndpointPresets, [
+          OpenAiEndpointPreset.custom,
+          OpenAiEndpointPreset.neuralWatt,
+          OpenAiEndpointPreset.charmHyper,
+          OpenAiEndpointPreset.synthetic,
+          OpenAiEndpointPreset.openCode,
+        ]);
+        expect(OpenAiEndpointPreset.custom.entry(), {
+          'displayName': 'Custom endpoint',
+          'contextWindow': 32768,
+        });
+        final expectedUrls = {
+          OpenAiEndpointPreset.neuralWatt: 'https://api.neuralwatt.com/v1',
+          OpenAiEndpointPreset.charmHyper: 'https://hyper.charm.land/v1',
+          OpenAiEndpointPreset.synthetic: 'https://api.synthetic.new/v1',
+          OpenAiEndpointPreset.openCode:
+              'https://opencode.ai/inference/openai/v1',
+        };
+        for (final MapEntry(key: preset, value: url) in expectedUrls.entries) {
+          expect(preset.entry(), {
+            'displayName': preset.displayName,
+            'baseUrl': url,
+            'contextWindow': 32768,
+          });
+          expect(preset.entry(), isNot(contains('apiKey')));
+        }
+      },
+    );
 
     test('finds the first free preset id without changing existing ids', () {
       const preset = OpenAiEndpointPreset.neuralWatt;
@@ -142,7 +160,7 @@ void main() {
       tmp.deleteSync(recursive: true);
     });
 
-    test('imports both old providers in one edit set', () {
+    test('imports the old generic provider in one edit set', () {
       store.user
         ..write(
           ['provider', 'custom'],
@@ -152,8 +170,7 @@ void main() {
             'contextWindow': 8192,
           },
         )
-        ..write(['provider', 'neuralwatt'], {'apiKey': 'nw'})
-        ..write(['provider', 'model'], 'neuralwatt:model');
+        ..write(['provider', 'model'], 'custom:model');
 
       final edits = openAiEndpointMigration(
         config: config,
@@ -168,16 +185,9 @@ void main() {
           'baseUrl': 'http://localhost:8080/v1',
           'apiKey': 'local',
         },
-        'neuralwatt': {
-          'displayName': 'NeuralWatt',
-          'baseUrl': 'https://api.neuralwatt.com/v1',
-          'contextWindow': 32768,
-          'apiKey': 'nw',
-        },
       });
       expect(store.user.read(['provider', 'custom']), isNull);
-      expect(store.user.read(['provider', 'neuralwatt']), isNull);
-      expect(store.user.read(['provider', 'model']), 'neuralwatt:model');
+      expect(store.user.read(['provider', 'model']), 'custom:model');
       expect(
         openAiEndpointMigration(config: config, endpoints: endpoints),
         isEmpty,

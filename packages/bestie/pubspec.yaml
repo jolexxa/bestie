@@ -116,12 +116,6 @@ dependencies:
     path: ../data/model_downloader
   model_index_store:
     path: ../data/model_index_store
-  neuralwatt_client:
-    path: ../data/neuralwatt_client
-  neuralwatt_repository:
-    path: ../domain/neuralwatt_repository
-  neuralwatt_use_case:
-    path: ../use_cases/neuralwatt_use_case
   nocterm: ^0.6.0
   openai_endpoint_client:
     path: ../data/openai_endpoint_client

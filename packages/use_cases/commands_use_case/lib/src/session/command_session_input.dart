@@ -1,4 +1,5 @@
 import 'package:command_protocol/command_protocol.dart';
+import 'package:commands_use_case/src/session/command_open_request_result.dart';
 import 'package:intentions/intentions.dart';
 
 @model
@@ -10,6 +11,15 @@ sealed class CommandSessionInput {
 @model
 final class OpenSession extends CommandSessionInput {
   const OpenSession();
+}
+
+/// Open one command directly and synchronously report the outcome.
+@model
+final class OpenRequested extends CommandSessionInput {
+  const OpenRequested(this.request, this.result);
+
+  final CommandOpenRequest request;
+  final CommandOpenRequestResult result;
 }
 
 /// The command list went away, whatever it was doing.

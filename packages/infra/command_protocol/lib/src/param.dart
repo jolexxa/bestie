@@ -130,9 +130,10 @@ final class ChoiceParam<T> extends Param {
     required this.chips,
     required this.listing,
     this.filter = const FuzzyFilter(),
+    Stream<List<Option<T>>>? initialOptions,
     T? initialScope,
   }) : scope = initialScope,
-       options = listing!(initialScope);
+       options = initialOptions ?? listing!(initialScope);
 
   @override
   final ParamKey<T> key;

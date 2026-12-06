@@ -1230,13 +1230,16 @@ void main() {
       );
     });
 
-    test('submit runs compaction at the cheapest thinking mode', () async {
-      stubReadyPrimary(supportsReasoning: true);
+    test(
+      'submit lets compaction disable thinking when the model allows',
+      () async {
+        stubReadyPrimary(supportsReasoning: true);
 
-      await useCase.submit(message: 'hi', to: primaryAgentSessionId);
+        await useCase.submit(message: 'hi', to: primaryAgentSessionId);
 
-      expect(_capturedOptions(session).compactionReasoningMode, 'low');
-    });
+        expect(_capturedOptions(session).compactionReasoningMode, 'off');
+      },
+    );
 
     // ── compact ─────────────────────────────────────────────
 
@@ -1302,7 +1305,7 @@ void main() {
         expect(options.systemPrompt, 'prompt [dyn]');
         expect(options.sampling.seed, 5);
         expect(options.reasoningMode, 'auto');
-        expect(options.compactionReasoningMode, 'low');
+        expect(options.compactionReasoningMode, 'off');
       });
     });
 
