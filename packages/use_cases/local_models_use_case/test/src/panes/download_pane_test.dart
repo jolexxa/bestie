@@ -337,12 +337,12 @@ void main() {
       });
     });
 
-    test('offers to explain why on Enter for a repo bestie cannot run', () {
+    test('offers quants of a repo bestie cannot run on Enter', () {
       fakeAsync((async) {
         final row = contentFor(async, [vision]).rows.single;
         final action = actionOf(row, const PrimaryKey());
         expect(row.glyph, '⊘');
-        expect(action.label, 'Why');
+        expect(action.label, 'Choose quant');
         PaneActionResult? result;
         unawaited(action.invoke().then((value) => result = value));
         async.flushMicrotasks();

@@ -177,52 +177,69 @@ void main() {
     }
   });
 
-  group('says why a repo cannot run', () {
-    Future<UnrunnableReason> reasonFor(HfModel model) async {
+  group('offers incompatible models for download', () {
+    Future<RepoResolved> resolvedFor(HfModel model) async {
       hubAnswers(HfRepoResolved(model));
-      return (await resolve() as RepoUnrunnable).reason;
+      return await resolve() as RepoResolved;
     }
 
-    test('no GGUF files', () async {
-      final reason = await reasonFor(
-        const HfModel(id: 'org/Model-GGUF'),
-      );
-
-      expect(reason, isA<NoGgufFiles>());
-    });
-
-    test('a task other than chat, whatever the architecture', () async {
-      final reason = await reasonFor(
+    test('reports a non-chat task without withholding its quants', () async {
+      final resolved = await resolvedFor(
         _model(
           [_lfs('Model-Q4_K_M.gguf', 400)],
           pipelineTag: 'sentence-similarity',
         ),
       );
 
-      expect((reason as NotAChatModel).task, 'sentence-similarity');
+      expect(
+        resolved.unrunnable,
+        isA<NotAChatModel>().having(
+          (reason) => reason.task,
+          'task',
+          'sentence-similarity',
+        ),
+      );
+      expect(resolved.quants.single.label, 'Q4_K_M');
     });
 
-    test('an untagged repo named for embeddings', () async {
-      final reason = await reasonFor(
+    test('reports an untagged repo named for embeddings', () async {
+      final resolved = await resolvedFor(
         _model(
           [_lfs('Qwen3-Embedding-0.6B-Q8_0.gguf', 400)],
           id: 'Qwen/Qwen3-Embedding-0.6B-GGUF',
         ),
       );
 
-      expect((reason as NotAChatModel).task, 'feature-extraction');
+      expect(
+        resolved.unrunnable,
+        isA<NotAChatModel>().having(
+          (reason) => reason.task,
+          'task',
+          'feature-extraction',
+        ),
+      );
+      expect(resolved.quants.single.label, 'Q8_0');
     });
 
-    test('an architecture no profile runs', () async {
-      final reason = await reasonFor(
+    test('reports an architecture no profile runs', () async {
+      final resolved = await resolvedFor(
         _model([_lfs('Model-Q4_K_M.gguf', 400)], architecture: 'llama'),
       );
 
-      expect((reason as ArchitectureUnsupported).architecture, 'llama');
+      expect(
+        resolved.unrunnable,
+        isA<ArchitectureUnsupported>().having(
+          (reason) => reason.architecture,
+          'architecture',
+          'llama',
+        ),
+      );
+      expect(resolved.profile, isNull);
+      expect(resolved.quants.single.files, hasLength(1));
     });
 
-    test('a template from another family', () async {
-      final reason = await reasonFor(
+    test('reports a template from another family', () async {
+      final resolved = await resolvedFor(
         _model(
           [_lfs('Model-Q4_K_M.gguf', 400)],
           architecture: 'qwen2',
@@ -230,11 +247,19 @@ void main() {
         ),
       );
 
-      expect((reason as TemplateUnrecognized).architecture, 'qwen2');
+      expect(
+        resolved.unrunnable,
+        isA<TemplateUnrecognized>().having(
+          (reason) => reason.architecture,
+          'architecture',
+          'qwen2',
+        ),
+      );
+      expect(resolved.quants.single.label, 'Q4_K_M');
     });
 
-    test('no quant it knows', () async {
-      final reason = await reasonFor(
+    test('keeps quants it does not know', () async {
+      final resolved = await resolvedFor(
         _model([
           _lfs('Model-NVFP4.gguf', 400),
           _lfs('Model-NVFP4-copy.gguf', 400),
@@ -242,7 +267,38 @@ void main() {
         ]),
       );
 
-      expect((reason as NoSupportedQuants).labels, ['NVFP4']);
+      expect(resolved.quants.map((quant) => quant.label), [
+        'NVFP4',
+        'NVFP4',
+        '',
+      ]);
+      expect(resolved.quants.map((quant) => quant.type), [null, null, null]);
+      expect(resolved.quants.map((quant) => quant.sizeBytes), [400, 400, 400]);
+    });
+  });
+
+  group('reports nothing to download', () {
+    Future<UnrunnableReason> reasonFor(HfModel model) async {
+      hubAnswers(HfRepoResolved(model));
+      return (await resolve() as RepoNoQuants).reason;
+    }
+
+    test('when there are no GGUF files', () async {
+      final reason = await reasonFor(
+        const HfModel(id: 'org/Model-GGUF'),
+      );
+
+      expect(reason, isA<NoGgufFiles>());
+    });
+
+    test('when no quant is complete and sized', () async {
+      final reason = await reasonFor(
+        _model([
+          const SiblingInfo(relativeFilename: 'Model-Q4_K_M.gguf'),
+        ]),
+      );
+
+      expect((reason as NoSupportedQuants).labels, ['Q4_K_M']);
     });
   });
 

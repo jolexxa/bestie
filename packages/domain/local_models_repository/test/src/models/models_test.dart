@@ -300,7 +300,7 @@ void main() {
         'offline',
       );
       expect(
-        const RepoUnrunnable(repo: 'a/b', reason: NoGgufFiles()).reason,
+        const RepoNoQuants(repo: 'a/b', reason: NoGgufFiles()).reason,
         isA<NoGgufFiles>(),
       );
       expect(const LedgerRestored().dropped, isEmpty);

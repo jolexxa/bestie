@@ -189,6 +189,59 @@ void main() {
       verify(() => operations.download(q4)).called(1);
     });
 
+    test('downloads a model bestie cannot run and explains why', () async {
+      final incompatible = RepoResolved(
+        repo: gemmaRepo.repo,
+        architecture: 'llama',
+        unrunnable: const ArchitectureUnsupported('llama'),
+        quants: [q4],
+      );
+      when(
+        () => operations.download(q4),
+      ).thenAnswer((_) async => DownloadAccepted(q4.downloadId));
+      final content = await contentOnce(
+        paneResolving(incompatible),
+        readyLibrary,
+      );
+
+      expect(content.sections.single.notes.map(noteText), [
+        '',
+        "  Architecture llama isn't supported. Bestie runs",
+        '  qwen2/3/3.5, gpt-oss, gemma4 and glm4 models today.',
+        '  You can still download it, but not select it in Installed models.',
+        '',
+      ]);
+      final action = actionOf(
+        rowById(content, q4.downloadId),
+        const PrimaryKey(),
+      );
+      expect(action.label, 'Download');
+      expect(await action.invoke(), isA<PaneStay>());
+      verify(() => operations.download(q4)).called(1);
+    });
+
+    test('downloads an unknown quant with unknown quality', () async {
+      final unknown = repoQuant(label: 'NVFP4', type: null);
+      when(
+        () => operations.download(unknown),
+      ).thenAnswer((_) async => DownloadAccepted(unknown.downloadId));
+      final content = await contentOnce(
+        paneResolving(
+          RepoResolved(repo: gemmaRepo.repo, quants: [unknown]),
+        ),
+        readyLibrary,
+      );
+      final row = rowById(content, unknown.downloadId);
+
+      expect(spansText(row.cells[1]), 'unknown');
+      expect(row.cells[1].single.tone, PaneTone.muted);
+      expect(
+        await actionOf(row, const PrimaryKey()).invoke(),
+        isA<PaneStay>(),
+      );
+      verify(() => operations.download(unknown)).called(1);
+    });
+
     test('mutes a quant the library has, with no download', () async {
       final content = await contentOnce(
         paneResolving(resolved),
@@ -303,20 +356,16 @@ void main() {
       );
     });
 
-    test('says there is nothing bestie can run and why', () async {
+    test('says when a repo has nothing to download', () async {
       expect(
         await notesFor(
-          const RepoUnrunnable(
-            repo: 'a/b',
-            reason: ArchitectureUnsupported('gemma4v'),
-          ),
+          const RepoNoQuants(repo: 'a/b', reason: NoGgufFiles()),
         ),
         [
           '',
-          "✕ There's nothing in this repo bestie can run yet.",
+          "✕ There's nothing in this repo to download.",
           '',
-          "  Architecture gemma4v isn't supported. Bestie runs",
-          '  qwen2/3/3.5, gpt-oss, gemma4 and glm4 models today.',
+          '  The repo has no GGUF files.',
         ],
       );
     });

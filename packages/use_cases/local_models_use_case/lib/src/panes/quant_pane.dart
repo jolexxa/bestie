@@ -8,8 +8,9 @@ import 'package:local_models_use_case/src/local_models_use_case.dart';
 import 'package:local_models_use_case/src/wording/library_wording.dart';
 import 'package:local_models_use_case/src/wording/units.dart';
 
-/// One repo's quants that bestie can run, each with its size, quality and
-/// how well it fits this machine. Enter queues a download and stays.
+/// One repo's complete quants, each with its size, quality and how well it
+/// fits this machine. Compatibility is explained without blocking downloads.
+/// Enter queues a download and stays.
 @PartOf(LocalModelsUseCase)
 class QuantPane extends Pane {
   QuantPane({required LocalModelsOperations operations, required this.repo})
@@ -112,9 +113,23 @@ class QuantPane extends Pane {
 
   PaneContent _contentOf(RepoResolution resolution, ModelLibrary library) =>
       switch (resolution) {
-        RepoResolved(:final quants) => PaneContent([
+        RepoResolved(:final quants, :final unrunnable) => PaneContent([
           PaneSection(
             columns: _columns,
+            notes: [
+              if (unrunnable != null) ...[
+                const PaneNote.blank(),
+                ...unrunnableNotes(unrunnable),
+                const PaneNote([
+                  PaneSpan(
+                    '  You can still download it, but not select it in '
+                    'Installed models.',
+                    PaneTone.muted,
+                  ),
+                ]),
+                const PaneNote.blank(),
+              ],
+            ],
             rows: [for (final quant in quants) _rowOf(quant, library)],
           ),
         ]),
@@ -128,8 +143,8 @@ class QuantPane extends Pane {
             PaneNote([PaneSpan('  $message', PaneTone.muted)]),
           ],
         ),
-        RepoUnrunnable(:final reason) => _failed(
-          "There's nothing in this repo bestie can run yet.",
+        RepoNoQuants(:final reason) => _failed(
+          "There's nothing in this repo to download.",
           unrunnableNotes(reason),
         ),
       };
@@ -155,7 +170,10 @@ class QuantPane extends Pane {
     final standing = _standingOf(quant, library);
     final share = quant.sizeBytes / (memory * ModelFit.tightShare);
     final filled = (barWidth * share).round().clamp(1, barWidth);
-    final tier = tierSpan(quant.tier);
+    final tier = switch (quant.tier) {
+      final tier? => tierSpan(tier),
+      null => const PaneSpan('unknown', PaneTone.muted),
+    };
     return PaneRow(
       id: quant.downloadId,
       label: quant.label,

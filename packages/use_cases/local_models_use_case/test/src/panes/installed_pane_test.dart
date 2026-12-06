@@ -511,5 +511,25 @@ void main() {
       );
       expect(actionLabels(row), ['Details']);
     });
+
+    test('a downloaded unsupported model cannot be selected', () async {
+      final model = unsupportedModel(
+        source: const DownloadedSource(
+          downloadId: 'org/model-GGUF:model.gguf',
+          repo: 'org/model-GGUF',
+          file: 'model.gguf',
+        ),
+      );
+      final row = (await contentOf(
+        ModelLibrary(status: const LibraryReady(), downloaded: [model]),
+      )).rows.single;
+
+      expect(actionLabels(row), ['Details', 'Delete']);
+      expect(
+        row.actions.any((action) => action.key == const PrimaryKey()),
+        isFalse,
+      );
+      verifyNever(() => operations.use(any()));
+    });
   });
 }

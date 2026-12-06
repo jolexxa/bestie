@@ -13,7 +13,8 @@ sealed class RepoResolution {
   final String repo;
 }
 
-/// The repo has quants bestie can run.
+/// The repo has complete GGUF quants to download, whether bestie can run
+/// them or not.
 @model
 final class RepoResolved extends RepoResolution {
   const RepoResolved({
@@ -22,6 +23,7 @@ final class RepoResolved extends RepoResolution {
     this.revision,
     this.architecture,
     this.profile,
+    this.unrunnable,
     this.contextLength,
     this.parameterCount,
   });
@@ -33,6 +35,10 @@ final class RepoResolved extends RepoResolution {
   final String? architecture;
 
   final ModelProfileId? profile;
+
+  /// Why bestie cannot run this repo, when the Hub already makes that clear.
+  /// Its quants remain available to download.
+  final UnrunnableReason? unrunnable;
 
   final int? contextLength;
 
@@ -47,10 +53,10 @@ final class RepoNotFound extends RepoResolution {
   const RepoNotFound({required super.repo});
 }
 
-/// The repo exists, but nothing in it can run.
+/// The repo has no complete, sized GGUF quants to download.
 @model
-final class RepoUnrunnable extends RepoResolution {
-  const RepoUnrunnable({required super.repo, required this.reason});
+final class RepoNoQuants extends RepoResolution {
+  const RepoNoQuants({required super.repo, required this.reason});
 
   final UnrunnableReason reason;
 }
@@ -69,9 +75,9 @@ final class RepoQuant {
   const RepoQuant({
     required this.repo,
     required this.label,
-    required this.type,
     required this.files,
     required this.inLibrary,
+    this.type,
     this.revision,
   });
 
@@ -82,8 +88,8 @@ final class RepoQuant {
   /// As the file names spell it, e.g. `Q4_K_XL`.
   final String label;
 
-  /// The quantization behind [label].
-  final QuantType type;
+  /// The recognized quantization behind [label], when bestie can run it.
+  final QuantType? type;
 
   /// In download order; a split model's first file comes first.
   final List<RepoFile> files;
@@ -106,7 +112,7 @@ final class RepoQuant {
 
   int get sizeBytes => files.fold(0, (sum, file) => sum + file.sizeBytes);
 
-  QualityTier get tier => type.tier;
+  QualityTier? get tier => type?.tier;
 }
 
 /// One file of a quant.

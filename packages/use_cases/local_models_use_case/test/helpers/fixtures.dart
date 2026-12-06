@@ -92,7 +92,7 @@ ModelDownload modelDownload({
 
 RepoQuant repoQuant({
   String label = 'Q4_K_M',
-  QuantType type = QuantType.q4KMedium,
+  QuantType? type = QuantType.q4KMedium,
   int sizeBytes = 4970000000,
   String repo = 'lmstudio-community/gemma-4-E4B-it-GGUF',
 }) => RepoQuant(

@@ -9,15 +9,8 @@ import 'package:local_models_repository/src/support/model_family.dart';
 import 'package:local_models_repository/src/support/model_task.dart';
 import 'package:path/path.dart' as p;
 
-/// Reads a Hugging Face repo and lists the quants bestie could download and
-/// run, unless the Hub's task or the repo's name show it is no chat
-/// model. Split files
-/// are grouped into one quant, vision projectors are left out, and quants
-/// with an unknown quantization or a missing file are dropped. The
-/// architecture and chat template are checked when the Hub has
-/// read them from the repo's GGUFs; otherwise the header decides once the
-/// file is on disk. The repo is named as the Hub spells it, so one repo
-/// never lands in two folders that differ only in case.
+/// Reads a Hugging Face repo and lists every complete quant it offers for
+/// download.
 @PartOf(LocalModelsRepository)
 class RepoResolver {
   const RepoResolver(this._hub);
@@ -59,16 +52,11 @@ class RepoResolver {
         ?_quantOf(id, model.sha, files)?.within(inLibrary),
     ]..sort((first, second) => first.sizeBytes.compareTo(second.sizeBytes));
     return switch (match) {
-      _ when groups.isEmpty => RepoUnrunnable(
+      _ when groups.isEmpty => RepoNoQuants(
         repo: repo,
         reason: const NoGgufFiles(),
       ),
-      _ when notChat != null => RepoUnrunnable(repo: repo, reason: notChat),
-      ProfileUnmatched(:final reason) => RepoUnrunnable(
-        repo: repo,
-        reason: reason,
-      ),
-      _ when quants.isEmpty => RepoUnrunnable(
+      _ when quants.isEmpty => RepoNoQuants(
         repo: repo,
         reason: NoSupportedQuants([
           ...{
@@ -88,6 +76,12 @@ class RepoResolver {
           ProfileMatched(:final profile) => profile,
           _ => null,
         },
+        unrunnable:
+            notChat ??
+            switch (match) {
+              ProfileUnmatched(:final reason) => reason,
+              _ => null,
+            },
         contextLength: model.gguf?.contextLength,
         parameterCount: model.gguf?.total,
         quants: quants,
@@ -136,7 +130,7 @@ class RepoResolver {
             sha256: file.lfs?.sha256,
           ),
     ];
-    if (type == null || sized.length != name.shardCount) return null;
+    if (sized.length != name.shardCount) return null;
     return RepoQuant(
       repo: id.fullName,
       revision: revision,

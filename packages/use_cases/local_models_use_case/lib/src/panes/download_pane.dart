@@ -192,7 +192,7 @@ class DownloadPane extends Pane {
       ],
       actions: [
         PaneAction.primary(
-          label: unrunnable == null ? 'Choose quant' : 'Why',
+          label: 'Choose quant',
           invoke: () async => PanePush(
             QuantPane(operations: _operations, repo: repo),
           ),
