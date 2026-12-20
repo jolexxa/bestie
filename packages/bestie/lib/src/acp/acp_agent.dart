@@ -12,8 +12,9 @@ import 'package:sandbox_use_case/sandbox_use_case.dart';
 abstract interface class AcpSessions {
   Future<AcpConversation> open(
     String directory,
-    List<acp.StdioMcpServer> servers,
-  );
+    List<acp.StdioMcpServer> servers, {
+    String? sessionId,
+  });
   Future<void> close();
 }
 
@@ -124,6 +125,32 @@ class AcpConversation {
     }
   }
 
+  Future<void> replay(acp.AppContext client) async {
+    for (final entry in agents.history) {
+      for (final block in entry.blocks) {
+        switch (block) {
+          case TranscriptParagraphBlock(:final text)
+              when entry.role == Role.user:
+            await _notify(
+              client,
+              acp.UserMessageChunkSessionUpdate(
+                content: acp.TextContentBlock(text: text),
+              ),
+            );
+          case TranscriptParagraphBlock(:final text)
+              when entry.role == Role.assistant:
+            await publish(client, TurnText(text));
+          case TranscriptToolCallBlock(:final toolCall):
+            await publish(client, TurnCall(toolCall));
+          case TranscriptToolCallResponseBlock(:final response):
+            await publish(client, TurnReply(response));
+          default:
+            continue;
+        }
+      }
+    }
+  }
+
   Future<void> publish(acp.AppContext client, TurnEvent event) {
     final update = switch (event) {
       TurnText(:final text) => acp.AgentMessageChunkSessionUpdate(
@@ -149,6 +176,10 @@ class AcpConversation {
       ),
       TurnEnded() => throw StateError('Terminal events finish the prompt.'),
     };
+    return _notify(client, update);
+  }
+
+  Future<void> _notify(acp.AppContext client, acp.SessionUpdate update) {
     return client.notify(
       'session/update',
       acp.SessionNotification(
@@ -184,21 +215,36 @@ class AcpAgent {
                   name: 'bestie',
                   version: AppMetadata.version,
                 ),
-                agentCapabilities: acp.AgentCapabilities(),
+                agentCapabilities: acp.AgentCapabilities(loadSession: true),
               ),
             )
             ..onRequestParsed(
               method: 'session/new',
               parse: _parse(acp.NewSessionRequest.fromJson),
-              handler: (request, _) async {
-                if (request.systemPrompt != null ||
-                    (request.additionalDirectories?.isNotEmpty ?? false)) {
-                  throw acp.RequestError.invalidParams(
-                    'Unsupported session options.',
-                  );
-                }
-                await _replace(request.cwd, request.mcpServers);
+              handler: (request, client) async {
+                await _replace(
+                  client,
+                  request.cwd,
+                  request.mcpServers,
+                  systemPrompt: request.systemPrompt,
+                  directories: request.additionalDirectories,
+                );
                 return acp.NewSessionResponse(sessionId: _active!.id);
+              },
+            )
+            ..onRequestParsed(
+              method: 'session/load',
+              parse: _parse(acp.LoadSessionRequest.fromJson),
+              handler: (request, client) async {
+                await _replace(
+                  client,
+                  request.cwd,
+                  request.mcpServers,
+                  sessionId: request.sessionId,
+                  systemPrompt: request.systemPrompt,
+                  directories: request.additionalDirectories,
+                );
+                return acp.LoadSessionResponse();
               },
             )
             ..onRequestParsed(
@@ -217,8 +263,21 @@ class AcpAgent {
             ))
           .connect(transport);
 
-  Future<void> _replace(String cwd, List<acp.McpServerBase> servers) async {
+  Future<void> _replace(
+    acp.AppContext client,
+    String cwd,
+    List<acp.McpServerBase> servers, {
+    required acp.SystemPrompt? systemPrompt,
+    required List<String>? directories,
+    String? sessionId,
+  }) async {
     _checkIdle();
+    if (systemPrompt != null || (directories?.isNotEmpty ?? false)) {
+      throw acp.RequestError.invalidParams('Unsupported session options.');
+    }
+    if (sessionId != null && !RegExp(r'^[0-9]{1,20}$').hasMatch(sessionId)) {
+      throw acp.RequestError.invalidParams('Invalid conversation ID.');
+    }
     if (!p.isAbsolute(cwd)) {
       throw acp.RequestError.invalidParams('Expected an absolute cwd.');
     }
@@ -237,16 +296,30 @@ class AcpAgent {
       await (_opening = _open(
         p.normalize(cwd),
         servers.cast<acp.StdioMcpServer>(),
+        client,
+        sessionId,
       ));
     } finally {
       _opening = null;
     }
   }
 
-  Future<void> _open(String cwd, List<acp.StdioMcpServer> servers) async {
+  Future<void> _open(
+    String cwd,
+    List<acp.StdioMcpServer> servers,
+    acp.AppContext client,
+    String? sessionId,
+  ) async {
     _active = null;
     await sessions.close();
-    _active = await sessions.open(cwd, servers);
+    final session = await sessions.open(cwd, servers, sessionId: sessionId);
+    try {
+      if (sessionId != null) await session.replay(client);
+      _active = session;
+    } on Object {
+      await sessions.close();
+      rethrow;
+    }
   }
 
   Future<acp.PromptResponse> _prompt(

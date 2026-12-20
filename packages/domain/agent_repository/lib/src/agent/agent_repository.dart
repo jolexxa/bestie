@@ -34,6 +34,7 @@ class AgentRepository implements ToolRequester {
     required CompactionPromptContentBuilder compactionPromptContentBuilder,
     required AgentConfiguration configuration,
     required this.workingDirectory,
+    AgentSessionData? history,
   }) : _configuration = configuration,
        _toolDefinitions = toolDefinitions,
        _subagentToolDefinitions = subagentToolDefinitions,
@@ -41,7 +42,9 @@ class AgentRepository implements ToolRequester {
        _layout = layout,
        _subagentSystemPromptBuilder = subagentSystemPromptBuilder,
        _compactionPromptContentBuilder = compactionPromptContentBuilder {
-    final journal = _freshPrimaryJournal();
+    final journal = history == null
+        ? _freshPrimaryJournal()
+        : AgentJournal.fromSessionData(history, store: conversationStore);
     _primarySession = AgentSession(
       id: primaryAgentSessionId,
       compactionRatio: _configuration.compactionRatio,

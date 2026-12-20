@@ -5,6 +5,7 @@ import 'package:acp_dart/acp_dart.dart' as acp;
 import 'package:agent_repository/agent_repository.dart';
 import 'package:bestie/src/acp/acp_agent.dart';
 import 'package:bestie/src/app/app_context.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:mcp_client/mcp_client.dart';
 import 'package:provider_repository/provider_repository.dart';
@@ -21,10 +22,23 @@ final class AcpHost implements AcpSessions {
   @override
   Future<AcpConversation> open(
     String directory,
-    List<acp.StdioMcpServer> servers,
-  ) async {
+    List<acp.StdioMcpServer> servers, {
+    String? sessionId,
+  }) async {
     if (!app.fileSystem.directory(directory).existsSync()) {
       throw acp.RequestError.invalidParams('Working directory does not exist.');
+    }
+    AgentSessionData? history;
+    if (sessionId != null) {
+      history = await app.conversationStore.load(
+        sessionId,
+        agentId: primaryAgentSessionId,
+      );
+      if (history == null ||
+          history.conversationId != sessionId ||
+          history.agentId != primaryAgentSessionId) {
+        throw acp.RequestError.sessionNotFound(sessionId);
+      }
     }
     final status = await app.selectModel(model);
     switch (status) {
@@ -39,6 +53,7 @@ final class AcpHost implements AcpSessions {
       final session = _session = await AppSession.open(
         app,
         workingDirectory: directory,
+        history: history,
         grantScope: WriteGrantScope.session,
         servers: [
           for (final spec in servers)

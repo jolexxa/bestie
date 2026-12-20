@@ -593,6 +593,10 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
 
   String get conversationId => _primary.transcript.conversationId;
 
+  Iterable<TranscriptEntry> get history => _primary.transcript.entries
+      .whereType<MessageEntry>()
+      .map((message) => message.entry);
+
   /// Declines an overlapping prompt instead of queueing a follow-up.
   Future<bool> prompt(String message) => _primary.isAtRest
       ? submit(message: message, to: primaryAgentSessionId)

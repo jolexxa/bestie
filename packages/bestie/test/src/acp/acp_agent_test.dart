@@ -54,6 +54,10 @@ void main() {
     });
     final init = await read();
     expect(init['result'], containsPair('protocolVersion', 1));
+    expect(
+      init['result'],
+      containsPair('agentCapabilities', containsPair('loadSession', true)),
+    );
     send(2, 'session/new', {'cwd': cwd, 'mcpServers': <Object>[]});
     expect((await read())['result'], containsPair('sessionId', 'chat'));
   }
@@ -86,7 +90,7 @@ void main() {
     when(agents.cancel).thenAnswer((_) => events.add(const TurnStopped()));
     when(sessions.close).thenAnswer((_) async {});
     when(
-      () => sessions.open(any(), any()),
+      () => sessions.open(any(), any(), sessionId: any(named: 'sessionId')),
     ).thenAnswer((_) async => AcpConversation(agents, sandbox));
     agent = AcpAgent(sessions);
     connection = agent.connect(acp.ndJsonStream(input.stream, bytes.sink));
@@ -129,6 +133,99 @@ void main() {
     await pumpEventQueue();
     events.add(const TurnFinished());
     expect((await read())['id'], 5);
+  });
+
+  test(
+    'load replays only public history in order without a new turn',
+    () async {
+      await start();
+      when(() => agents.conversationId).thenReturn('123');
+      TranscriptEntry entry(Role role, List<TranscriptBlock> blocks) =>
+          TranscriptEntry(
+            id: TranscriptEntryId.v7(),
+            role: role,
+            blocks: blocks,
+          );
+      TranscriptParagraphBlock paragraph(String text) =>
+          TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: text);
+      when(() => agents.history).thenReturn([
+        entry(Role.system, [paragraph('hidden')]),
+        entry(Role.user, [paragraph('Rename Draft')]),
+        entry(Role.assistant, [
+          TranscriptReasoningBlock(id: TranscriptBlockId.v7(), text: 'hidden'),
+          TranscriptToolCallBlock(
+            id: TranscriptBlockId.v7(),
+            stat: BlockStat(startedAt: DateTime(2026), endedAt: DateTime(2026)),
+            toolCall: const ToolCallDefault(
+              id: 'rename',
+              name: 'rename_note',
+              arguments: {'note': 'Draft'},
+            ),
+          ),
+        ]),
+        entry(Role.tool, [
+          TranscriptToolCallResponseBlock(
+            id: TranscriptBlockId.v7(),
+            response: const ToolCallSucceeded(
+              callId: 'rename',
+              toolName: 'rename_note',
+              content: 'Review',
+            ),
+          ),
+        ]),
+        entry(Role.assistant, [paragraph('Done')]),
+      ]);
+      send(3, 'session/load', {
+        'sessionId': '123',
+        'cwd': cwd,
+        'mcpServers': [
+          {
+            'name': 'fresh',
+            'command': 'notes',
+            'args': <String>[],
+            'env': <Object>[],
+          },
+        ],
+      });
+      for (final kind in [
+        'user_message_chunk',
+        'tool_call',
+        'tool_call_update',
+        'agent_message_chunk',
+      ]) {
+        final message = await read();
+        expect(message['method'], 'session/update');
+        expect(message['params'], containsPair('sessionId', '123'));
+        expect(
+          message['params'],
+          containsPair('update', containsPair('sessionUpdate', kind)),
+        );
+        expect(jsonEncode(message), isNot(contains('hidden')));
+      }
+      expect((await read())['id'], 3);
+      final specs =
+          verify(
+                () => sessions.open(any(), captureAny(), sessionId: '123'),
+              ).captured.single
+              as List<acp.StdioMcpServer>;
+      expect(specs.single.name, 'fresh');
+      verifyNever(() => agents.prompt(any()));
+    },
+  );
+
+  test('invalid IDs cannot replace an active session', () async {
+    await start();
+    send(3, 'session/load', {
+      'sessionId': '../123',
+      'cwd': cwd,
+      'mcpServers': <Object>[],
+    });
+    expect(await read(), contains('error'));
+    verify(sessions.close).called(1);
+    prompt(4);
+    await pumpEventQueue();
+    events.add(const TurnFinished());
+    expect((await read())['id'], 4);
   });
 
   const ask = WriteAccessRequest(

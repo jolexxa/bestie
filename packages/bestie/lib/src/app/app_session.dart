@@ -43,6 +43,7 @@ final class AppSession {
   static Future<AppSession> open(
     AppContext app, {
     required String workingDirectory,
+    AgentSessionData? history,
     List<McpServer> servers = const [],
     WriteGrantScope grantScope = WriteGrantScope.persistent,
   }) async {
@@ -123,14 +124,7 @@ final class AppSession {
         }
       }
 
-      final conversationLayout = ConversationLayout(
-        conversationsDir: platform.conversationsDir,
-        path: fileSystem.path,
-      );
-      final conversationStore = ConversationStore(
-        layout: conversationLayout,
-        fileSystem: fileSystem,
-      );
+      final conversationLayout = app.conversationLayout;
       final toolRecordRepository = ToolRecordRepository(
         outputs: ToolOutputStore(
           fileSystem: fileSystem,
@@ -185,7 +179,8 @@ final class AppSession {
         ),
         toolDefinitions: toolDefinitions,
         subagentToolDefinitions: subagentToolDefinitions,
-        conversationStore: conversationStore,
+        conversationStore: app.conversationStore,
+        history: history,
         layout: conversationLayout,
         workingDirectory: workingDirectory,
         subagentSystemPromptBuilder: FixedSubagentSystemPromptBuilder(

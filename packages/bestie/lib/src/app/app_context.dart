@@ -111,6 +111,16 @@ final class AppContext {
   });
 
   final OSPlatform platform;
+
+  late final conversationLayout = ConversationLayout(
+    conversationsDir: platform.conversationsDir,
+    path: fileSystem.path,
+  );
+  late final conversationStore = ConversationStore(
+    layout: conversationLayout,
+    fileSystem: fileSystem,
+  );
+
   final OSPlatformRepository platformRepository;
   final TerminalHost terminalHost;
   final ShellUserland shellUserland;
