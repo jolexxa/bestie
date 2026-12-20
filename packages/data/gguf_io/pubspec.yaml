@@ -1,7 +1,6 @@
-name: gguf_reader
+name: gguf_io
 description: >-
-  Reads the header of a GGUF model file — metadata, tensor infos and split
-  info — without touching tensor data.
+  GGUF model headers, tensor metadata and shard writing.
 version: 0.0.0
 publish_to: none
 

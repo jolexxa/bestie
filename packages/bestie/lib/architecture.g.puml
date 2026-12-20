@@ -76,6 +76,7 @@ package "bestie" {
   class FireworksUseCase << useCase >>
   class FsTools << repository >>
   class GgufReader << dataSource >>
+  class GgufWriter << dataSource >>
   class HubClient << dataSource >>
   class InteractiveTerminalView << view >>
   package "LocalModelsRepository" as _LocalModelsRepository {
@@ -84,8 +85,12 @@ package "bestie" {
     LocalModelsRepository +-- DownloadLogic
     class DownloadQueue << repository >>
     LocalModelsRepository +-- DownloadQueue
+    class DownloadState << repository >>
+    LocalModelsRepository +-- DownloadState
     class LedgerWriter << repository >>
     LocalModelsRepository +-- LedgerWriter
+    class ModelInstaller << repository >>
+    LocalModelsRepository +-- ModelInstaller
     class ModelScanner << repository >>
     LocalModelsRepository +-- ModelScanner
     class RepoResolver << repository >>
@@ -276,11 +281,15 @@ package "bestie" {
   ConfigUseCase --> ConfigSession
   DeleteModelPane --> LocalModelsOperations
   DownloadLogic --> ModelDownloader
+  DownloadLogic --> ModelInstaller
   DownloadPane --> LocalModelsOperations
   DownloadQueue --> DownloadLedgerStore
   DownloadQueue --> DownloadLogic
+  DownloadQueue --> DownloadState
   DownloadQueue --> LedgerWriter
   DownloadQueue --> ModelDownloader
+  DownloadQueue --> ModelInstaller
+  DownloadState --> ModelDownloader
   FireworksRepository --> FireworksClient
   FireworksUseCase --> ConfigRepository
   FireworksUseCase --> FireworksRepository
@@ -314,6 +323,8 @@ package "bestie" {
   LocalModelsUseCase --> ProviderRepository
   MascotUseCase --> ConfigRepository
   ModelDetailsPane --> LocalModelsOperations
+  ModelInstaller --> GgufReader
+  ModelInstaller --> GgufWriter
   ModelScanner --> GgufReader
   OSPlatformRepository --> ClipboardDataSource
   OSPlatformRepository --> DiskSpaceDataSource

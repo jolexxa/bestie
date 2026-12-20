@@ -18,6 +18,10 @@ const _qwen35Template =
     '$_chatMl{%- if enable_thinking %}<|vision_start|><function=example> '
     '{% endif %}';
 const _coderTemplate = '$_chatMl<tool_call>\n<function=name>\n<parameter=x>';
+const _qwen4ExpTemplate = '''
+<|im_start|>system
+{{ reasoning_effort }}{{ preserve_thinking }}<|im_start|>tool
+''';
 const _gptOssTemplate =
     '<|start|>system<|message|>Reasoning: {{ reasoning_effort }}<|end|> '
     '<|channel|>';
@@ -143,6 +147,10 @@ void main() {
       expect(profileOf('qwen2', _chatMl), ModelProfileId.qwen25);
       expect(profileOf('qwen35', _chatMl), ModelProfileId.qwen35);
       expect(profileOf('qwen35moe', _chatMl), ModelProfileId.qwen35);
+      expect(
+        profileOf('qwen4exp', _qwen4ExpTemplate),
+        ModelProfileId.qwen4exp,
+      );
       expect(profileOf('gpt-oss', _gptOssTemplate), ModelProfileId.gptOss);
       expect(profileOf('gpt_oss', _gptOssTemplate), ModelProfileId.gptOss);
       expect(profileOf('gemma4', _gemma4Template), ModelProfileId.gemma4);
@@ -230,6 +238,17 @@ void main() {
       expect(
         detectReasoning(ModelProfileId.gptOss, _gptOssTemplate),
         const ModelReasoningEfforts(efforts: ['low', 'medium', 'high']),
+      );
+    });
+
+    test('reads Qwen4 experimental efforts, default and disable support', () {
+      expect(
+        detectReasoning(ModelProfileId.qwen4exp, _qwen4ExpTemplate),
+        const ModelReasoningEfforts(
+          efforts: ['low', 'high', 'xhigh'],
+          canDisable: true,
+          defaultEffort: 'high',
+        ),
       );
     });
 

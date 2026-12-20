@@ -12,6 +12,7 @@ const _profileByArchitecture = <String, ModelProfileId>{
   'qwen2': ModelProfileId.qwen25,
   'qwen35': ModelProfileId.qwen35,
   'qwen35moe': ModelProfileId.qwen35,
+  'qwen4exp': ModelProfileId.qwen4exp,
   'gptoss': ModelProfileId.gptOss,
   'gemma4': ModelProfileId.gemma4,
   'glm4': ModelProfileId.glm4,
@@ -86,7 +87,8 @@ bool _speaks(ModelProfileId profile, String template) => switch (profile) {
   ModelProfileId.qwen25 ||
   ModelProfileId.qwen3 ||
   ModelProfileId.qwen3Coder ||
-  ModelProfileId.qwen35 =>
+  ModelProfileId.qwen35 ||
+  ModelProfileId.qwen4exp =>
     template.contains('<|im_start|>') && !template.contains('<|im_sep|>'),
   ModelProfileId.gptOss =>
     template.contains('<|start|>') && template.contains('<|channel|>'),

@@ -8,6 +8,7 @@ import 'package:local_models_repository/local_models_repository.dart';
 import 'package:local_models_repository/src/downloads/download_queue.dart';
 import 'package:local_models_repository/src/downloads/download_queue_change.dart';
 import 'package:local_models_repository/src/downloads/ledger_writer.dart';
+import 'package:local_models_repository/src/downloads/model_installer.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:model_downloader/model_downloader.dart';
 import 'package:model_index_store/model_index_store.dart';
@@ -43,6 +44,7 @@ DownloadRecord _record(
 
 void main() {
   late _MockDownloader downloader;
+  late MockInstaller installer;
   late _MockLedgerStore ledger;
   late MemoryFileSystem fileSystem;
   late Map<String, ScriptedRun> runs;
@@ -51,6 +53,7 @@ void main() {
   late DownloadQueue queue;
 
   setUpAll(() {
+    registerAssembly();
     registerFallbackValue(const DownloadJob(directory: '', files: []));
     registerFallbackValue(DownloadLedger.empty);
     registerFallbackValue(DateTime(2026));
@@ -60,6 +63,7 @@ void main() {
     final queue = DownloadQueue(
       modelsDir: '/models',
       downloader: downloader,
+      installer: installer,
       ledger: ledger,
       fileSystem: system,
       clock: Clock.fixed(DateTime.utc(2026, 10, 4)),
@@ -70,6 +74,7 @@ void main() {
 
   setUp(() {
     downloader = _MockDownloader();
+    installer = MockInstaller();
     ledger = _MockLedgerStore();
     fileSystem = MemoryFileSystem.test();
     runs = {};
@@ -77,7 +82,7 @@ void main() {
     when(() => downloader.start(any())).thenAnswer((invocation) {
       final job = invocation.positionalArguments.single as DownloadJob;
       final transfer = ScriptedRun();
-      runs[job.files.single.relativePath] = transfer;
+      runs[job.files.first.relativePath] = transfer;
       return transfer.run;
     });
     when(() => ledger.lock()).thenAnswer(
@@ -349,6 +354,54 @@ void main() {
       expect(queue.status, isA<DownloadsStarting>());
       expect(queue.status.writable, isFalse);
     });
+
+    test(
+      'adopts a previous table download only with the same digest',
+      () async {
+        const table = DownloadRecordFile(
+          path: 'Qwen4-engram-IQ4_NL.gguf',
+          url: 'https://hf.test/table',
+          sha256: 'verified',
+          bytes: 20,
+        );
+        const main = DownloadRecordFile(
+          path: 'Qwen4-UD-IQ2_XXS-00001-of-00002.gguf',
+          url: 'https://hf.test/main',
+          sha256: 'model',
+          bytes: 25,
+        );
+        final standalone = downloadRecord(
+          id: 'org/model-GGUF:${table.path}',
+          status: DownloadRecordStatus.completed,
+          files: const [table],
+        );
+        ledgerHolds([standalone]);
+        await queue.restore();
+        writeFile('/models/org/model-GGUF/${table.path}', 20);
+        final wrong = downloadRecord(
+          files: [
+            main,
+            table.copyWith(sha256: 'different'),
+          ],
+        );
+        expect(queue.enqueue(wrong), isA<DownloadTargetOccupied>());
+        expect(queue.knownIds, {standalone.id});
+        final pair = downloadRecord(
+          id: 'org/model-GGUF:${main.path}',
+          files: const [main, table],
+        );
+        expect(queue.enqueue(pair), isA<DownloadAccepted>());
+        expect(await recorded(), {pair.id: DownloadRecordStatus.pending});
+        expect(
+          queue.queuedPaths,
+          contains(
+            '/models/org/model-GGUF/Qwen4-UD-IQ2_XXS-00002-of-00002.gguf',
+          ),
+        );
+        await runs[main.path]!.settle(const DownloadCancelled());
+        await pumpEventQueue();
+      },
+    );
 
     group('once restored', () {
       setUp(() => queue.restore());
@@ -738,6 +791,7 @@ void main() {
         final retrying = DownloadQueue(
           modelsDir: '/models',
           downloader: downloader,
+          installer: installer,
           ledger: ledger,
           fileSystem: fileSystem,
           clock: const Clock(),
@@ -784,6 +838,37 @@ void main() {
 
       expect(queue.status, isA<DownloadsLedgerSetAside>());
     });
+  });
+
+  test('holds the ledger lock until publication settles', () async {
+    final done = Completer<InstallationResult>();
+    when(() => installer.install(any())).thenAnswer((_) => done.future);
+    await queue.restore();
+    queue.enqueue(pairedRecord);
+    await runs[backbone]!.settle(const DownloadCompleted());
+    await pumpEventQueue();
+    final closing = queue.dispose();
+    await pumpEventQueue();
+    verifyNever(() => ledger.unlock());
+    done.complete(const InstallationComplete());
+    await closing;
+    verify(() => ledger.unlock()).called(1);
+  });
+
+  test('reserves generated shards before they exist on disk', () async {
+    await queue.restore();
+    queue.enqueue(pairedRecord);
+    final other = downloadRecord(
+      files: const [
+        DownloadRecordFile(
+          path: 'Qwen4-UD-IQ2_XXS-00002-of-00002.gguf',
+          url: 'https://hf.test/other',
+          bytes: 100,
+        ),
+      ],
+    );
+    expect(queue.enqueue(other), isA<DownloadTargetOccupied>());
+    await runs[backbone]!.settle(const DownloadCancelled());
   });
 
   test('stops every transfer on dispose without recording it', () async {

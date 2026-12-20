@@ -1,8 +1,12 @@
 import 'dart:async';
 
+import 'package:local_models_repository/src/downloads/model_installer.dart';
+import 'package:local_models_repository/src/models/gguf_assembly.dart';
+import 'package:local_models_repository/src/support/gguf_file_name.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:model_downloader/model_downloader.dart';
 import 'package:model_index_store/model_index_store.dart';
+import 'package:path/path.dart' as p;
 
 const downloadId = 'org/model-GGUF:model-Q4_K_M.gguf';
 
@@ -79,3 +83,24 @@ class ScriptedRun {
     await progress.close();
   }
 }
+
+class MockInstaller extends Mock implements ModelInstaller {}
+
+const backbone = 'Qwen4-UD-IQ2_XXS-00001-of-00002.gguf';
+const embedding = 'Qwen4-engram-IQ4_NL.gguf';
+final DownloadRecord pairedRecord = downloadRecord(
+  id: 'org/model-GGUF:$backbone',
+  files: [
+    for (final path in [backbone, embedding])
+      DownloadRecordFile(
+        path: path,
+        url: 'https://hf.test/$path',
+        bytes: 50,
+        sha256: 'hash',
+      ),
+  ],
+);
+
+void registerAssembly() => registerFallbackValue(
+  GgufAssembly.fromSources([GgufFileName('model.gguf', paths: p.posix)]),
+);

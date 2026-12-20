@@ -3,7 +3,7 @@ library;
 
 import 'dart:io';
 
-import 'package:gguf_reader/gguf_reader.dart';
+import 'package:gguf_io/gguf_io.dart';
 import 'package:test/test.dart';
 
 /// Reads every GGUF in `$BESTIE_GGUF_DIR` (default `~/Dropbox/AI/models`).
@@ -31,8 +31,10 @@ void main() {
         final result = reader.read(model.path);
         expect(result, isA<GgufRead>(), reason: model.path);
         final header = (result as GgufRead).header;
-        expect(header.architecture, isNotNull, reason: model.path);
-        expect(header.contextLength, isNotNull, reason: model.path);
+        if ((header.splitIndex ?? 0) == 0) {
+          expect(header.architecture, isNotNull, reason: model.path);
+          expect(header.contextLength, isNotNull, reason: model.path);
+        }
         expect(header.parameterCount, greaterThan(0), reason: model.path);
         expect(
           header.tensorDataOffset,

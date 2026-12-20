@@ -1,9 +1,11 @@
 import 'package:hugging_face_client/hugging_face_client.dart';
 import 'package:intentions/intentions.dart';
 import 'package:local_models_repository/src/local_models_repository.dart';
+import 'package:local_models_repository/src/models/gguf_assembly.dart';
 import 'package:local_models_repository/src/models/quant_type.dart';
 import 'package:local_models_repository/src/models/repo_resolution.dart';
 import 'package:local_models_repository/src/models/unsupported_reason.dart';
+import 'package:local_models_repository/src/support/gguf_assembler.dart';
 import 'package:local_models_repository/src/support/gguf_file_name.dart';
 import 'package:local_models_repository/src/support/model_family.dart';
 import 'package:local_models_repository/src/support/model_task.dart';
@@ -40,7 +42,13 @@ class RepoResolver {
 
   RepoResolution _offer(RepoId id, HfModel model, Set<String> inLibrary) {
     final repo = id.fullName;
-    final groups = _groupByModel(model.siblings ?? const []);
+    final files = {
+      for (final file in model.siblings ?? const <SiblingInfo>[])
+        file.relativeFilename: file,
+    };
+    final assembler = GgufAssembler(
+      files.keys.map((path) => GgufFileName(path, paths: p.url)),
+    );
     final notChat = notAChatModel(model.pipelineTag, repo: repo);
     final architecture = model.gguf?.architecture;
     final match = switch (architecture) {
@@ -48,25 +56,17 @@ class RepoResolver {
       final architecture => profileFor(architecture, model.gguf?.chatTemplate),
     };
     final quants = [
-      for (final files in groups)
-        ?_quantOf(id, model.sha, files)?.within(inLibrary),
+      for (final assembly in assembler.assemblies)
+        ?_quantOf(id, model.sha, assembly, files)?.within(inLibrary),
     ]..sort((first, second) => first.sizeBytes.compareTo(second.sizeBytes));
     return switch (match) {
-      _ when groups.isEmpty => RepoNoQuants(
+      _ when assembler.isEmpty => RepoNoQuants(
         repo: repo,
         reason: const NoGgufFiles(),
       ),
       _ when quants.isEmpty => RepoNoQuants(
         repo: repo,
-        reason: NoSupportedQuants([
-          ...{
-            for (final files in groups)
-              ?GgufFileName(
-                files.first.relativeFilename,
-                paths: p.url,
-              ).quantLabel,
-          },
-        ]),
+        reason: NoSupportedQuants(assembler.labels),
       ),
       _ => RepoResolved(
         repo: repo,
@@ -89,32 +89,17 @@ class RepoResolver {
     };
   }
 
-  /// Model files grouped by the model they belong to, each group in file
-  /// order.
-  static List<List<SiblingInfo>> _groupByModel(List<SiblingInfo> siblings) {
-    final groups = <String, List<SiblingInfo>>{};
-    for (final sibling in siblings) {
-      final name = GgufFileName(sibling.relativeFilename, paths: p.url);
-      if (!name.isModel) continue;
-      groups
-          .putIfAbsent(
-            p.url.join(p.url.dirname(sibling.relativeFilename), name.stem),
-            () => [],
-          )
-          .add(sibling);
+  RepoQuant? _quantOf(
+    RepoId id,
+    String? revision,
+    GgufAssembly assembly,
+    Map<String, SiblingInfo> listing,
+  ) {
+    final files = assembly.sources.map((path) => listing[path]!);
+    if (assembly.requiresChecksums && files.any((f) => f.lfs == null)) {
+      return null;
     }
-    return [
-      for (final files in groups.values)
-        files..sort(
-          (first, second) =>
-              first.relativeFilename.compareTo(second.relativeFilename),
-        ),
-    ];
-  }
-
-  RepoQuant? _quantOf(RepoId id, String? revision, List<SiblingInfo> files) {
-    final name = GgufFileName(files.first.relativeFilename, paths: p.url);
-    final label = name.quantLabel ?? '';
+    final label = assembly.first.quantLabel ?? '';
     final type = QuantType.fromLabel(label);
     final sized = [
       for (final file in files)
@@ -130,7 +115,7 @@ class RepoResolver {
             sha256: file.lfs?.sha256,
           ),
     ];
-    if (sized.length != name.shardCount) return null;
+    if (sized.length != assembly.sources.length) return null;
     return RepoQuant(
       repo: id.fullName,
       revision: revision,

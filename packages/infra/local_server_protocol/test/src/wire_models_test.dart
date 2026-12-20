@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:local_server_protocol/local_server_protocol.dart';
+import 'package:local_server_protocol/src/models/model_reasoning.dart';
 import 'package:test/test.dart';
 
 Map<String, Object?> _wire(String json) =>
@@ -282,6 +283,13 @@ void main() {
           _entry.copyWith(reasoning: const ModelReasoningNone()),
           _entry.copyWith(reasoning: const ModelReasoningAlways()),
           _entry.copyWith(
+            reasoning: const ModelReasoningEfforts(
+              efforts: ['low', 'high', 'xhigh'],
+              canDisable: true,
+              defaultEffort: 'high',
+            ),
+          ),
+          _entry.copyWith(
             provenance: const ModelDownloaded(repo: 'a/b', file: 'c.gguf'),
           ),
         ],
@@ -289,6 +297,27 @@ void main() {
 
       expect(ModelIndex.fileName, 'index.json');
       expect(ModelIndexMapper.fromJson(index.toJson()), index);
+    });
+
+    test('writes optional effort capabilities only when they differ', () {
+      const legacy = ModelReasoningEfforts(efforts: ['low', 'medium', 'high']);
+      const qwen = ModelReasoningEfforts(
+        efforts: ['low', 'high', 'xhigh'],
+        canDisable: true,
+        defaultEffort: 'high',
+      );
+
+      expect(_wire(legacy.toJson()), {
+        'kind': 'efforts',
+        'efforts': ['low', 'medium', 'high'],
+      });
+      expect(_wire(qwen.toJson()), {
+        'kind': 'efforts',
+        'efforts': ['low', 'high', 'xhigh'],
+        'can_disable': true,
+        'default_effort': 'high',
+      });
+      expect(ModelReasoningMapper.fromJson(qwen.toJson()), qwen);
     });
 
     test('writes entries in snake case with tagged unions', () {

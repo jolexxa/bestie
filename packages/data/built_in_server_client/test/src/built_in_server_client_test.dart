@@ -362,6 +362,14 @@ void main() {
           'cheap',
           const ModelReasoningEfforts(efforts: ['low', 'high']),
         ),
+        modelReasoning(
+          'qwen4',
+          const ModelReasoningEfforts(
+            efforts: ['low', 'high', 'xhigh'],
+            canDisable: true,
+            defaultEffort: 'high',
+          ),
+        ),
       ]);
 
       final listed = await connection.models() as ProviderModelsListed;
@@ -373,6 +381,7 @@ void main() {
         'toggle',
         'medium',
         'cheap',
+        'qwen4',
       ]);
       expect(models.first.name, 'Model none');
       expect(models.first.contextLength, 40960);
@@ -391,6 +400,10 @@ void main() {
         (models[4].reasoning! as ProviderReasoningEfforts).defaultEffort,
         'low',
       );
+      final qwen4 = models[5].reasoning! as ProviderReasoningEfforts;
+      expect(qwen4.efforts, ['low', 'high', 'xhigh']);
+      expect(qwen4.canDisable, isTrue);
+      expect(qwen4.defaultEffort, 'high');
     });
 
     test('are listed without finding or starting the server', () async {

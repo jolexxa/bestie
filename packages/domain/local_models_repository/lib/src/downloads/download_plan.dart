@@ -1,7 +1,9 @@
 import 'package:hugging_face_client/hugging_face_client.dart';
 import 'package:intentions/intentions.dart';
+import 'package:local_models_repository/src/models/gguf_assembly.dart';
 import 'package:local_models_repository/src/models/library_results.dart';
 import 'package:local_models_repository/src/models/model_source.dart';
+import 'package:local_models_repository/src/support/gguf_file_name.dart';
 import 'package:model_downloader/model_downloader.dart';
 import 'package:model_index_store/model_index_store.dart';
 import 'package:path/path.dart' as p;
@@ -14,7 +16,7 @@ final class DownloadPlan {
   const DownloadPlan._({
     required this.record,
     required this.directory,
-    required this.paths,
+    required this.assembly,
   });
 
   /// [record] as a plan under [modelsDir], or why it cannot be one. [paths]
@@ -42,10 +44,13 @@ final class DownloadPlan {
         DownloadPlan._(
           record: record,
           directory: directory,
-          paths: [
+          assembly: GgufAssembly.fromSources([
             for (final file in record.files)
-              paths.normalize(paths.join(directory, file.path)),
-          ],
+              GgufFileName(
+                paths.normalize(paths.join(directory, file.path)),
+                paths: paths,
+              ),
+          ]),
         ),
       ),
     };
@@ -57,12 +62,20 @@ final class DownloadPlan {
   /// The repo's folder under the models folder.
   final String directory;
 
-  /// Every file's absolute path, the first file first.
-  final List<String> paths;
+  final GgufAssembly assembly;
+
+  List<String> get paths => [...assembly.sources, ...assembly.outputs];
+
+  /// Existing one-file downloads eligible for adoption after a digest match.
+  Iterable<DownloadRecordFile> get companions sync* {
+    for (final path in assembly.companions) {
+      yield record.files[assembly.sources.indexOf(path)];
+    }
+  }
 
   String get id => record.id;
 
-  String get firstPath => paths.first;
+  String get firstPath => assembly.first.path;
 
   int get totalBytes => record.files.fold(0, (sum, file) => sum + file.bytes);
 
@@ -86,8 +99,11 @@ final class DownloadPlan {
     ],
   );
 
-  DownloadPlan withRecord(DownloadRecord record) =>
-      DownloadPlan._(record: record, directory: directory, paths: paths);
+  DownloadPlan withRecord(DownloadRecord record) => DownloadPlan._(
+    record: record,
+    directory: directory,
+    assembly: assembly,
+  );
 }
 
 @model

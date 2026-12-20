@@ -6,7 +6,7 @@ import 'package:local_models_repository/local_models_repository.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
 
 /// The prompt formats bestie runs, for explaining what it can't.
-const runnableFamilies = 'qwen2/3/3.5, gpt-oss, gemma4 and glm4';
+const runnableFamilies = 'qwen2/3/3.5/4exp, gpt-oss, gemma4 and glm4';
 
 /// Why a GGUF on disk can't run, in one line.
 String unsupportedLabel(UnsupportedReason reason) => switch (reason) {

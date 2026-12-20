@@ -3,11 +3,11 @@ import 'dart:typed_data';
 
 import 'package:file/file.dart';
 import 'package:file/local.dart';
-import 'package:gguf_reader/src/gguf_byte_source.dart';
-import 'package:gguf_reader/src/gguf_header.dart';
-import 'package:gguf_reader/src/gguf_read_result.dart';
-import 'package:gguf_reader/src/gguf_tensor_info.dart';
-import 'package:gguf_reader/src/gguf_value.dart';
+import 'package:gguf_io/src/gguf_byte_source.dart';
+import 'package:gguf_io/src/gguf_header.dart';
+import 'package:gguf_io/src/gguf_read_result.dart';
+import 'package:gguf_io/src/gguf_tensor_info.dart';
+import 'package:gguf_io/src/gguf_value.dart';
 import 'package:intentions/intentions.dart';
 
 /// Reads the header of a GGUF file: magic, version, metadata and tensor
@@ -60,10 +60,14 @@ class GgufReader {
     final version = _version(source);
     final tensorCount = _count(source);
     final metadataCount = _count(source);
-    final metadata = <String, GgufValue>{
-      for (var index = 0; index < metadataCount; index++)
-        _string(source): _value(source, _type(source)),
-    };
+    final metadata = <String, GgufValue>{};
+    final splitOffsets = <String, int>{};
+    for (var index = 0; index < metadataCount; index++) {
+      final key = _string(source);
+      final type = _type(source);
+      if (key.startsWith('split.')) splitOffsets[key] = source.position;
+      metadata[key] = _value(source, type);
+    }
     final tensors = [
       for (var index = 0; index < tensorCount; index++) _tensor(source),
     ];
@@ -71,6 +75,7 @@ class GgufReader {
       version: version,
       isBigEndian: source.endian == Endian.big,
       metadata: metadata,
+      splitOffsets: splitOffsets,
       tensors: tensors,
       headerByteLength: source.position,
       alignment: _alignment(metadata),

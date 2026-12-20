@@ -10,6 +10,7 @@ import 'package:engine_templates/src/formatters/qwen25_prompt_formatter.dart';
 import 'package:engine_templates/src/formatters/qwen35_prompt_formatter.dart';
 import 'package:engine_templates/src/formatters/qwen3_coder_prompt_formatter.dart';
 import 'package:engine_templates/src/formatters/qwen3_prompt_formatter.dart';
+import 'package:engine_templates/src/formatters/qwen4_exp_prompt_formatter.dart';
 import 'package:engine_templates/src/stream/harmony_stream_parser.dart';
 import 'package:engine_templates/src/stream/stream_parser.dart';
 import 'package:engine_templates/src/stream/stream_tokenizer.dart';
@@ -85,6 +86,12 @@ final class ModelProfiles {
 
   static final ModelProfile qwen35 = ModelProfile(
     formatter: const Qwen35PromptFormatter(),
+    streamParser: qwen35StreamParser,
+    tags: _qwen35TagStrings,
+  );
+
+  static final ModelProfile qwen4exp = ModelProfile(
+    formatter: const Qwen4ExpPromptFormatter(),
     streamParser: qwen35StreamParser,
     tags: _qwen35TagStrings,
   );
@@ -206,6 +213,7 @@ final class ModelProfiles {
     return switch (id) {
       ModelProfileId.qwen3 => qwen3,
       ModelProfileId.qwen35 => qwen35,
+      ModelProfileId.qwen4exp => qwen4exp,
       ModelProfileId.qwen25 => qwen25,
       ModelProfileId.gptOss => gptOss,
       ModelProfileId.qwen3Coder => qwen3Coder,

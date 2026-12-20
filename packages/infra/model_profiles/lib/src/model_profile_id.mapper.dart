@@ -31,6 +31,8 @@ class ModelProfileIdMapper extends EnumMapper<ModelProfileId> {
         return ModelProfileId.qwen3;
       case 'qwen35':
         return ModelProfileId.qwen35;
+      case 'qwen4exp':
+        return ModelProfileId.qwen4exp;
       case 'qwen25':
         return ModelProfileId.qwen25;
       case 'gpt_oss':
@@ -53,6 +55,8 @@ class ModelProfileIdMapper extends EnumMapper<ModelProfileId> {
         return 'qwen3';
       case ModelProfileId.qwen35:
         return 'qwen35';
+      case ModelProfileId.qwen4exp:
+        return 'qwen4exp';
       case ModelProfileId.qwen25:
         return 'qwen25';
       case ModelProfileId.gptOss:

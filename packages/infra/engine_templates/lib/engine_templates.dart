@@ -17,6 +17,7 @@ export 'src/formatters/qwen25_prompt_formatter.dart';
 export 'src/formatters/qwen35_prompt_formatter.dart';
 export 'src/formatters/qwen3_coder_prompt_formatter.dart';
 export 'src/formatters/qwen3_prompt_formatter.dart';
+export 'src/formatters/qwen4_exp_prompt_formatter.dart';
 export 'src/stream/harmony_stream_parser.dart';
 export 'src/stream/model_output.dart';
 export 'src/stream/model_profiles.dart';

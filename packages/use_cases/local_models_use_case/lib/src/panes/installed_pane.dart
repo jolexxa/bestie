@@ -235,6 +235,13 @@ class InstalledPane extends Pane {
       ],
       actions: [_cancel(download)],
     ),
+    DownloadInstallingStatus() => _rowFor(
+      download,
+      glyph: '◉',
+      tone: PaneTone.info,
+      detail: const [PaneSpan('Installing model…', PaneTone.info)],
+      actions: const [],
+    ),
     DownloadInstalledStatus() => _rowFor(
       download,
       glyph: '✓',

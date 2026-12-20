@@ -45,10 +45,41 @@ final class GgufFileName {
 
   int get shardCount => int.parse(_shard?.group(4) ?? '1');
 
-  /// A model's weights, rather than a vision projector or another file.
+  static final _auxiliaryWeights = RegExp(
+    'mmproj|^(?:dflash|mtp)[-_.]',
+    caseSensitive: false,
+  );
+
+  static final _engram = RegExp(
+    r'^(.+)-engram-[a-z0-9_]+\.gguf$',
+    caseSensitive: false,
+  );
+
+  /// Only a named companion of a two-part backbone can fill a missing slot.
+  String? get engramFamily {
+    if (!isFirstShard || shardCount != 2 || quantLabel == null) return null;
+    final suffix = RegExp(
+      '-(?:UD-)?${quantLabel!}'
+      r'$',
+      caseSensitive: false,
+    );
+    final match = suffix.firstMatch(stem);
+    return match == null ? null : _family(stem.substring(0, match.start));
+  }
+
+  String? get tableFamily {
+    final match = _engram.firstMatch(baseName);
+    return match == null ? null : _family(match.group(1)!);
+  }
+
+  String _family(String prefix) =>
+      _paths.join(_paths.dirname(path), prefix.toLowerCase());
+
+  /// Excludes vision projectors, embedding tables and draft weights.
   bool get isModel =>
       _extension.hasMatch(baseName) &&
-      !baseName.toLowerCase().contains('mmproj');
+      tableFamily == null &&
+      !_auxiliaryWeights.hasMatch(baseName);
 
   bool get isFirstShard => shardIndex == 1;
 

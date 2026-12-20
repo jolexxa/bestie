@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:local_models_repository/local_models_repository.dart';
 import 'package:local_models_repository/src/downloads/download_data.dart';
 import 'package:local_models_repository/src/downloads/download_input.dart';
 import 'package:local_models_repository/src/downloads/download_logic.dart';
 import 'package:local_models_repository/src/downloads/download_output.dart';
 import 'package:local_models_repository/src/downloads/download_plan.dart';
+import 'package:local_models_repository/src/downloads/model_installer.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:model_downloader/model_downloader.dart';
 import 'package:model_index_store/model_index_store.dart';
@@ -16,15 +19,18 @@ class _MockDownloader extends Mock implements ModelDownloader {}
 
 void main() {
   late _MockDownloader downloader;
+  late MockInstaller installer;
   late ScriptedRun transfer;
   late List<DownloadJob> jobs;
 
   setUpAll(() {
+    registerAssembly();
     registerFallbackValue(const DownloadJob(directory: '', files: []));
   });
 
   setUp(() {
     downloader = _MockDownloader();
+    installer = MockInstaller();
     transfer = ScriptedRun();
     jobs = [];
     when(() => downloader.start(any())).thenAnswer((invocation) {
@@ -41,6 +47,7 @@ void main() {
     final logic = DownloadLogic(
       data: DownloadData(plan),
       downloader: downloader,
+      installer: installer,
     )..start();
     addTearDown(logic.dispose);
     return logic;
@@ -185,6 +192,51 @@ void main() {
       70,
     );
     verify(() => downloader.start(any())).called(1);
+  });
+
+  test('installs verified components before announcing completion', () async {
+    final done = Completer<InstallationResult>();
+    when(() => installer.install(any())).thenAnswer((_) => done.future);
+    final logic = logicFor(pairedRecord)..input(const StartDownload());
+    await transfer.settle(const DownloadCompleted());
+    await pumpEventQueue();
+    expect(statusOf(logic), isA<DownloadInstallingStatus>());
+    expect(logic.value.active, isTrue);
+    expect(logic.value.cancellable, isFalse);
+    expect(logic.value.record.status, DownloadRecordStatus.pending);
+    done.complete(const InstallationComplete());
+    await logic.task;
+    expect(statusOf(logic), isA<DownloadInstalledStatus>());
+  });
+
+  test(
+    'keeps verified bytes and a distinct installation error on failure',
+    () async {
+      when(
+        () => installer.install(any()),
+      ).thenAnswer((_) async => const InstallationFailed('incompatible'));
+      final logic = logicFor(pairedRecord)..input(const StartDownload());
+      await transfer.settle(const DownloadCompleted());
+      await pumpEventQueue();
+      final status = statusOf(logic) as DownloadFailedStatus;
+      expect(status.reason, isA<DownloadInstallationFailed>());
+      expect(status.reason.detail, 'incompatible');
+      expect(status.receivedBytes, 100);
+    },
+  );
+
+  test('never installs unverified sources', () async {
+    final logic = logicFor(pairedRecord)..input(const StartDownload());
+    await transfer.settle(
+      DownloadChecksumMismatch(
+        file: jobs.single.files.last,
+        expected: 'a',
+        actual: 'b',
+      ),
+    );
+    await logic.task;
+    verifyNever(() => installer.install(any()));
+    expect(logic.value.failure, isA<DownloadChecksumFailed>());
   });
 
   test('installs once every file is verified', () async {

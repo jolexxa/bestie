@@ -1,4 +1,5 @@
 import 'package:intentions/intentions.dart';
+import 'package:local_models_repository/src/downloads/model_installer.dart';
 import 'package:local_models_repository/src/models/model_download.dart';
 import 'package:model_downloader/model_downloader.dart';
 
@@ -46,4 +47,10 @@ final class ListingFailed extends DownloadInput {
   const ListingFailed(this.reason);
 
   final UnlistedReason reason;
+}
+
+@model
+final class InstallationSettled extends DownloadInput {
+  const InstallationSettled(this.result);
+  final InstallationResult result;
 }

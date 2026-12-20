@@ -367,6 +367,21 @@ void main() {
         expect(modeFor(efforts, effort: 'none'), 'low');
         expect(modeFor(efforts, enableThinking: false), 'low');
       });
+
+      test('honors an explicit default and disable support', () {
+        const qwen = ModelReasoningEfforts(
+          efforts: ['low', 'high', 'xhigh'],
+          canDisable: true,
+          defaultEffort: 'high',
+        );
+
+        expect(modeFor(qwen), 'high');
+        expect(modeFor(qwen, effort: 'unknown'), 'high');
+        expect(modeFor(qwen, effort: 'none'), 'off');
+        expect(modeFor(qwen, effort: 'off'), 'off');
+        expect(modeFor(qwen, enableThinking: false), 'off');
+        expect(modeFor(qwen, effort: 'xhigh'), 'xhigh');
+      });
     });
   });
 }

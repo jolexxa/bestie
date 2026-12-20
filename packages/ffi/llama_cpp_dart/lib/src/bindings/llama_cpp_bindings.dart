@@ -528,21 +528,6 @@ class LlamaCppBindings {
   late final _ggml_row_size = _ggml_row_sizePtr
       .asFunction<int Function(int, int)>();
 
-  double ggml_type_sizef(
-    ggml_type type,
-  ) {
-    return _ggml_type_sizef(
-      type.value,
-    );
-  }
-
-  late final _ggml_type_sizefPtr =
-      _lookup<ffi.NativeFunction<ffi.Double Function(ffi.UnsignedInt)>>(
-        'ggml_type_sizef',
-      );
-  late final _ggml_type_sizef = _ggml_type_sizefPtr
-      .asFunction<double Function(int)>();
-
   ffi.Pointer<ffi.Char> ggml_type_name(
     ggml_type type,
   ) {
@@ -663,6 +648,21 @@ class LlamaCppBindings {
         'ggml_is_quantized',
       );
   late final _ggml_is_quantized = _ggml_is_quantizedPtr
+      .asFunction<bool Function(int)>();
+
+  bool ggml_needs_scale(
+    ggml_type type,
+  ) {
+    return _ggml_needs_scale(
+      type.value,
+    );
+  }
+
+  late final _ggml_needs_scalePtr =
+      _lookup<ffi.NativeFunction<ffi.Bool Function(ffi.UnsignedInt)>>(
+        'ggml_needs_scale',
+      );
+  late final _ggml_needs_scale = _ggml_needs_scalePtr
       .asFunction<bool Function(int)>();
 
   ggml_type ggml_ftype_to_ggml_type(
@@ -1952,68 +1952,6 @@ class LlamaCppBindings {
         ffi.Pointer<ggml_tensor> Function(
           ffi.Pointer<ggml_context>,
           ffi.Pointer<ggml_tensor>,
-          ffi.Pointer<ggml_tensor>,
-          ffi.Pointer<ggml_tensor>,
-        )
-      >();
-
-  ffi.Pointer<ggml_tensor> ggml_add1(
-    ffi.Pointer<ggml_context> ctx,
-    ffi.Pointer<ggml_tensor> a,
-    ffi.Pointer<ggml_tensor> b,
-  ) {
-    return _ggml_add1(
-      ctx,
-      a,
-      b,
-    );
-  }
-
-  late final _ggml_add1Ptr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Pointer<ggml_tensor> Function(
-            ffi.Pointer<ggml_context>,
-            ffi.Pointer<ggml_tensor>,
-            ffi.Pointer<ggml_tensor>,
-          )
-        >
-      >('ggml_add1');
-  late final _ggml_add1 = _ggml_add1Ptr
-      .asFunction<
-        ffi.Pointer<ggml_tensor> Function(
-          ffi.Pointer<ggml_context>,
-          ffi.Pointer<ggml_tensor>,
-          ffi.Pointer<ggml_tensor>,
-        )
-      >();
-
-  ffi.Pointer<ggml_tensor> ggml_add1_inplace(
-    ffi.Pointer<ggml_context> ctx,
-    ffi.Pointer<ggml_tensor> a,
-    ffi.Pointer<ggml_tensor> b,
-  ) {
-    return _ggml_add1_inplace(
-      ctx,
-      a,
-      b,
-    );
-  }
-
-  late final _ggml_add1_inplacePtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Pointer<ggml_tensor> Function(
-            ffi.Pointer<ggml_context>,
-            ffi.Pointer<ggml_tensor>,
-            ffi.Pointer<ggml_tensor>,
-          )
-        >
-      >('ggml_add1_inplace');
-  late final _ggml_add1_inplace = _ggml_add1_inplacePtr
-      .asFunction<
-        ffi.Pointer<ggml_tensor> Function(
-          ffi.Pointer<ggml_context>,
           ffi.Pointer<ggml_tensor>,
           ffi.Pointer<ggml_tensor>,
         )
@@ -3697,6 +3635,37 @@ class LlamaCppBindings {
         )
       >();
 
+  ffi.Pointer<ggml_tensor> ggml_sigmoid_back(
+    ffi.Pointer<ggml_context> ctx,
+    ffi.Pointer<ggml_tensor> a,
+    ffi.Pointer<ggml_tensor> b,
+  ) {
+    return _ggml_sigmoid_back(
+      ctx,
+      a,
+      b,
+    );
+  }
+
+  late final _ggml_sigmoid_backPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ggml_tensor> Function(
+            ffi.Pointer<ggml_context>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+          )
+        >
+      >('ggml_sigmoid_back');
+  late final _ggml_sigmoid_back = _ggml_sigmoid_backPtr
+      .asFunction<
+        ffi.Pointer<ggml_tensor> Function(
+          ffi.Pointer<ggml_context>,
+          ffi.Pointer<ggml_tensor>,
+          ffi.Pointer<ggml_tensor>,
+        )
+      >();
+
   ffi.Pointer<ggml_tensor> ggml_hardswish(
     ffi.Pointer<ggml_context> ctx,
     ffi.Pointer<ggml_tensor> a,
@@ -4967,6 +4936,44 @@ class LlamaCppBindings {
   late final _ggml_prec_set_src = _ggml_prec_set_srcPtr
       .asFunction<bool Function(ffi.Pointer<ggml_tensor>, int, int)>();
 
+  ggml_prec ggml_prec_get_acc(
+    ffi.Pointer<ggml_tensor> a,
+  ) {
+    return ggml_prec.fromValue(
+      _ggml_prec_get_acc(
+        a,
+      ),
+    );
+  }
+
+  late final _ggml_prec_get_accPtr =
+      _lookup<
+        ffi.NativeFunction<ffi.UnsignedInt Function(ffi.Pointer<ggml_tensor>)>
+      >('ggml_prec_get_acc');
+  late final _ggml_prec_get_acc = _ggml_prec_get_accPtr
+      .asFunction<int Function(ffi.Pointer<ggml_tensor>)>();
+
+  ggml_prec ggml_prec_get_src(
+    ffi.Pointer<ggml_tensor> a,
+    int idx,
+  ) {
+    return ggml_prec.fromValue(
+      _ggml_prec_get_src(
+        a,
+        idx,
+      ),
+    );
+  }
+
+  late final _ggml_prec_get_srcPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.UnsignedInt Function(ffi.Pointer<ggml_tensor>, ffi.Int)
+        >
+      >('ggml_prec_get_src');
+  late final _ggml_prec_get_src = _ggml_prec_get_srcPtr
+      .asFunction<int Function(ffi.Pointer<ggml_tensor>, int)>();
+
   ffi.Pointer<ggml_tensor> ggml_mul_mat(
     ffi.Pointer<ggml_context> ctx,
     ffi.Pointer<ggml_tensor> a,
@@ -4998,24 +5005,44 @@ class LlamaCppBindings {
         )
       >();
 
-  void ggml_mul_mat_set_prec(
+  ffi.Pointer<ggml_tensor> ggml_mul_mat_ext(
+    ffi.Pointer<ggml_context> ctx,
     ffi.Pointer<ggml_tensor> a,
-    ggml_prec prec,
+    ffi.Pointer<ggml_tensor> b,
+    ffi.Pointer<ggml_tensor> scale_a,
+    ffi.Pointer<ggml_tensor> scale_b,
   ) {
-    return _ggml_mul_mat_set_prec(
+    return _ggml_mul_mat_ext(
+      ctx,
       a,
-      prec.value,
+      b,
+      scale_a,
+      scale_b,
     );
   }
 
-  late final _ggml_mul_mat_set_precPtr =
+  late final _ggml_mul_mat_extPtr =
       _lookup<
         ffi.NativeFunction<
-          ffi.Void Function(ffi.Pointer<ggml_tensor>, ffi.UnsignedInt)
+          ffi.Pointer<ggml_tensor> Function(
+            ffi.Pointer<ggml_context>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+          )
         >
-      >('ggml_mul_mat_set_prec');
-  late final _ggml_mul_mat_set_prec = _ggml_mul_mat_set_precPtr
-      .asFunction<void Function(ffi.Pointer<ggml_tensor>, int)>();
+      >('ggml_mul_mat_ext');
+  late final _ggml_mul_mat_ext = _ggml_mul_mat_extPtr
+      .asFunction<
+        ffi.Pointer<ggml_tensor> Function(
+          ffi.Pointer<ggml_context>,
+          ffi.Pointer<ggml_tensor>,
+          ffi.Pointer<ggml_tensor>,
+          ffi.Pointer<ggml_tensor>,
+          ffi.Pointer<ggml_tensor>,
+        )
+      >();
 
   void ggml_mul_mat_set_hint(
     ffi.Pointer<ggml_tensor> a,
@@ -5065,6 +5092,49 @@ class LlamaCppBindings {
       .asFunction<
         ffi.Pointer<ggml_tensor> Function(
           ffi.Pointer<ggml_context>,
+          ffi.Pointer<ggml_tensor>,
+          ffi.Pointer<ggml_tensor>,
+          ffi.Pointer<ggml_tensor>,
+        )
+      >();
+
+  ffi.Pointer<ggml_tensor> ggml_mul_mat_id_ext(
+    ffi.Pointer<ggml_context> ctx,
+    ffi.Pointer<ggml_tensor> as$,
+    ffi.Pointer<ggml_tensor> b,
+    ffi.Pointer<ggml_tensor> ids,
+    ffi.Pointer<ggml_tensor> scale_as,
+    ffi.Pointer<ggml_tensor> scale_b,
+  ) {
+    return _ggml_mul_mat_id_ext(
+      ctx,
+      as$,
+      b,
+      ids,
+      scale_as,
+      scale_b,
+    );
+  }
+
+  late final _ggml_mul_mat_id_extPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ggml_tensor> Function(
+            ffi.Pointer<ggml_context>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+          )
+        >
+      >('ggml_mul_mat_id_ext');
+  late final _ggml_mul_mat_id_ext = _ggml_mul_mat_id_extPtr
+      .asFunction<
+        ffi.Pointer<ggml_tensor> Function(
+          ffi.Pointer<ggml_context>,
+          ffi.Pointer<ggml_tensor>,
+          ffi.Pointer<ggml_tensor>,
           ffi.Pointer<ggml_tensor>,
           ffi.Pointer<ggml_tensor>,
           ffi.Pointer<ggml_tensor>,
@@ -6278,130 +6348,6 @@ class LlamaCppBindings {
         )
       >();
 
-  ffi.Pointer<ggml_tensor> ggml_diag_mask_inf(
-    ffi.Pointer<ggml_context> ctx,
-    ffi.Pointer<ggml_tensor> a,
-    int n_past,
-  ) {
-    return _ggml_diag_mask_inf(
-      ctx,
-      a,
-      n_past,
-    );
-  }
-
-  late final _ggml_diag_mask_infPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Pointer<ggml_tensor> Function(
-            ffi.Pointer<ggml_context>,
-            ffi.Pointer<ggml_tensor>,
-            ffi.Int,
-          )
-        >
-      >('ggml_diag_mask_inf');
-  late final _ggml_diag_mask_inf = _ggml_diag_mask_infPtr
-      .asFunction<
-        ffi.Pointer<ggml_tensor> Function(
-          ffi.Pointer<ggml_context>,
-          ffi.Pointer<ggml_tensor>,
-          int,
-        )
-      >();
-
-  ffi.Pointer<ggml_tensor> ggml_diag_mask_inf_inplace(
-    ffi.Pointer<ggml_context> ctx,
-    ffi.Pointer<ggml_tensor> a,
-    int n_past,
-  ) {
-    return _ggml_diag_mask_inf_inplace(
-      ctx,
-      a,
-      n_past,
-    );
-  }
-
-  late final _ggml_diag_mask_inf_inplacePtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Pointer<ggml_tensor> Function(
-            ffi.Pointer<ggml_context>,
-            ffi.Pointer<ggml_tensor>,
-            ffi.Int,
-          )
-        >
-      >('ggml_diag_mask_inf_inplace');
-  late final _ggml_diag_mask_inf_inplace = _ggml_diag_mask_inf_inplacePtr
-      .asFunction<
-        ffi.Pointer<ggml_tensor> Function(
-          ffi.Pointer<ggml_context>,
-          ffi.Pointer<ggml_tensor>,
-          int,
-        )
-      >();
-
-  ffi.Pointer<ggml_tensor> ggml_diag_mask_zero(
-    ffi.Pointer<ggml_context> ctx,
-    ffi.Pointer<ggml_tensor> a,
-    int n_past,
-  ) {
-    return _ggml_diag_mask_zero(
-      ctx,
-      a,
-      n_past,
-    );
-  }
-
-  late final _ggml_diag_mask_zeroPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Pointer<ggml_tensor> Function(
-            ffi.Pointer<ggml_context>,
-            ffi.Pointer<ggml_tensor>,
-            ffi.Int,
-          )
-        >
-      >('ggml_diag_mask_zero');
-  late final _ggml_diag_mask_zero = _ggml_diag_mask_zeroPtr
-      .asFunction<
-        ffi.Pointer<ggml_tensor> Function(
-          ffi.Pointer<ggml_context>,
-          ffi.Pointer<ggml_tensor>,
-          int,
-        )
-      >();
-
-  ffi.Pointer<ggml_tensor> ggml_diag_mask_zero_inplace(
-    ffi.Pointer<ggml_context> ctx,
-    ffi.Pointer<ggml_tensor> a,
-    int n_past,
-  ) {
-    return _ggml_diag_mask_zero_inplace(
-      ctx,
-      a,
-      n_past,
-    );
-  }
-
-  late final _ggml_diag_mask_zero_inplacePtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Pointer<ggml_tensor> Function(
-            ffi.Pointer<ggml_context>,
-            ffi.Pointer<ggml_tensor>,
-            ffi.Int,
-          )
-        >
-      >('ggml_diag_mask_zero_inplace');
-  late final _ggml_diag_mask_zero_inplace = _ggml_diag_mask_zero_inplacePtr
-      .asFunction<
-        ffi.Pointer<ggml_tensor> Function(
-          ffi.Pointer<ggml_context>,
-          ffi.Pointer<ggml_tensor>,
-          int,
-        )
-      >();
-
   ffi.Pointer<ggml_tensor> ggml_clamp(
     ffi.Pointer<ggml_context> ctx,
     ffi.Pointer<ggml_tensor> a,
@@ -7074,176 +7020,6 @@ class LlamaCppBindings {
         )
       >();
 
-  ffi.Pointer<ggml_tensor> ggml_rope_custom(
-    ffi.Pointer<ggml_context> ctx,
-    ffi.Pointer<ggml_tensor> a,
-    ffi.Pointer<ggml_tensor> b,
-    int n_dims,
-    int mode,
-    int n_ctx_orig,
-    double freq_base,
-    double freq_scale,
-    double ext_factor,
-    double attn_factor,
-    double beta_fast,
-    double beta_slow,
-  ) {
-    return _ggml_rope_custom(
-      ctx,
-      a,
-      b,
-      n_dims,
-      mode,
-      n_ctx_orig,
-      freq_base,
-      freq_scale,
-      ext_factor,
-      attn_factor,
-      beta_fast,
-      beta_slow,
-    );
-  }
-
-  late final _ggml_rope_customPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Pointer<ggml_tensor> Function(
-            ffi.Pointer<ggml_context>,
-            ffi.Pointer<ggml_tensor>,
-            ffi.Pointer<ggml_tensor>,
-            ffi.Int,
-            ffi.Int,
-            ffi.Int,
-            ffi.Float,
-            ffi.Float,
-            ffi.Float,
-            ffi.Float,
-            ffi.Float,
-            ffi.Float,
-          )
-        >
-      >('ggml_rope_custom');
-  late final _ggml_rope_custom = _ggml_rope_customPtr
-      .asFunction<
-        ffi.Pointer<ggml_tensor> Function(
-          ffi.Pointer<ggml_context>,
-          ffi.Pointer<ggml_tensor>,
-          ffi.Pointer<ggml_tensor>,
-          int,
-          int,
-          int,
-          double,
-          double,
-          double,
-          double,
-          double,
-          double,
-        )
-      >();
-
-  ffi.Pointer<ggml_tensor> ggml_rope_custom_inplace(
-    ffi.Pointer<ggml_context> ctx,
-    ffi.Pointer<ggml_tensor> a,
-    ffi.Pointer<ggml_tensor> b,
-    int n_dims,
-    int mode,
-    int n_ctx_orig,
-    double freq_base,
-    double freq_scale,
-    double ext_factor,
-    double attn_factor,
-    double beta_fast,
-    double beta_slow,
-  ) {
-    return _ggml_rope_custom_inplace(
-      ctx,
-      a,
-      b,
-      n_dims,
-      mode,
-      n_ctx_orig,
-      freq_base,
-      freq_scale,
-      ext_factor,
-      attn_factor,
-      beta_fast,
-      beta_slow,
-    );
-  }
-
-  late final _ggml_rope_custom_inplacePtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Pointer<ggml_tensor> Function(
-            ffi.Pointer<ggml_context>,
-            ffi.Pointer<ggml_tensor>,
-            ffi.Pointer<ggml_tensor>,
-            ffi.Int,
-            ffi.Int,
-            ffi.Int,
-            ffi.Float,
-            ffi.Float,
-            ffi.Float,
-            ffi.Float,
-            ffi.Float,
-            ffi.Float,
-          )
-        >
-      >('ggml_rope_custom_inplace');
-  late final _ggml_rope_custom_inplace = _ggml_rope_custom_inplacePtr
-      .asFunction<
-        ffi.Pointer<ggml_tensor> Function(
-          ffi.Pointer<ggml_context>,
-          ffi.Pointer<ggml_tensor>,
-          ffi.Pointer<ggml_tensor>,
-          int,
-          int,
-          int,
-          double,
-          double,
-          double,
-          double,
-          double,
-          double,
-        )
-      >();
-
-  void ggml_rope_yarn_corr_dims(
-    int n_dims,
-    int n_ctx_orig,
-    double freq_base,
-    double beta_fast,
-    double beta_slow,
-    ffi.Pointer<ffi.Float> dims,
-  ) {
-    return _ggml_rope_yarn_corr_dims(
-      n_dims,
-      n_ctx_orig,
-      freq_base,
-      beta_fast,
-      beta_slow,
-      dims,
-    );
-  }
-
-  late final _ggml_rope_yarn_corr_dimsPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Void Function(
-            ffi.Int,
-            ffi.Int,
-            ffi.Float,
-            ffi.Float,
-            ffi.Float,
-            ffi.Pointer<ffi.Float>,
-          )
-        >
-      >('ggml_rope_yarn_corr_dims');
-  late final _ggml_rope_yarn_corr_dims = _ggml_rope_yarn_corr_dimsPtr
-      .asFunction<
-        void Function(int, int, double, double, double, ffi.Pointer<ffi.Float>)
-      >();
-
   ffi.Pointer<ggml_tensor> ggml_rope_ext_back(
     ffi.Pointer<ggml_context> ctx,
     ffi.Pointer<ggml_tensor> a,
@@ -7409,6 +7185,27 @@ class LlamaCppBindings {
   late final _ggml_rope_set_offset = _ggml_rope_set_offsetPtr
       .asFunction<
         ffi.Pointer<ggml_tensor> Function(ffi.Pointer<ggml_tensor>, int)
+      >();
+
+  ffi.Pointer<ggml_tensor> ggml_rope_set_truncate(
+    ffi.Pointer<ggml_tensor> a,
+    bool truncate,
+  ) {
+    return _ggml_rope_set_truncate(
+      a,
+      truncate,
+    );
+  }
+
+  late final _ggml_rope_set_truncatePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ggml_tensor> Function(ffi.Pointer<ggml_tensor>, ffi.Bool)
+        >
+      >('ggml_rope_set_truncate');
+  late final _ggml_rope_set_truncate = _ggml_rope_set_truncatePtr
+      .asFunction<
+        ffi.Pointer<ggml_tensor> Function(ffi.Pointer<ggml_tensor>, bool)
       >();
 
   ffi.Pointer<ggml_tensor> ggml_im2col(
@@ -8517,53 +8314,6 @@ class LlamaCppBindings {
         )
       >();
 
-  ffi.Pointer<ggml_tensor> ggml_upscale_ext(
-    ffi.Pointer<ggml_context> ctx,
-    ffi.Pointer<ggml_tensor> a,
-    int ne0,
-    int ne1,
-    int ne2,
-    int ne3,
-    ggml_scale_mode mode,
-  ) {
-    return _ggml_upscale_ext(
-      ctx,
-      a,
-      ne0,
-      ne1,
-      ne2,
-      ne3,
-      mode.value,
-    );
-  }
-
-  late final _ggml_upscale_extPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Pointer<ggml_tensor> Function(
-            ffi.Pointer<ggml_context>,
-            ffi.Pointer<ggml_tensor>,
-            ffi.Int,
-            ffi.Int,
-            ffi.Int,
-            ffi.Int,
-            ffi.UnsignedInt,
-          )
-        >
-      >('ggml_upscale_ext');
-  late final _ggml_upscale_ext = _ggml_upscale_extPtr
-      .asFunction<
-        ffi.Pointer<ggml_tensor> Function(
-          ffi.Pointer<ggml_context>,
-          ffi.Pointer<ggml_tensor>,
-          int,
-          int,
-          int,
-          int,
-          int,
-        )
-      >();
-
   ffi.Pointer<ggml_tensor> ggml_interpolate(
     ffi.Pointer<ggml_context> ctx,
     ffi.Pointer<ggml_tensor> a,
@@ -9200,24 +8950,60 @@ class LlamaCppBindings {
         )
       >();
 
-  void ggml_flash_attn_ext_set_prec(
-    ffi.Pointer<ggml_tensor> a,
-    ggml_prec prec,
+  ffi.Pointer<ggml_tensor> ggml_flash_attn_ext_rows(
+    ffi.Pointer<ggml_context> ctx,
+    ffi.Pointer<ggml_tensor> q,
+    ffi.Pointer<ggml_tensor> k,
+    ffi.Pointer<ggml_tensor> v,
+    ffi.Pointer<ggml_tensor> mask,
+    ffi.Pointer<ggml_tensor> kv_rows,
+    double scale,
+    double max_bias,
+    double logit_softcap,
   ) {
-    return _ggml_flash_attn_ext_set_prec(
-      a,
-      prec.value,
+    return _ggml_flash_attn_ext_rows(
+      ctx,
+      q,
+      k,
+      v,
+      mask,
+      kv_rows,
+      scale,
+      max_bias,
+      logit_softcap,
     );
   }
 
-  late final _ggml_flash_attn_ext_set_precPtr =
+  late final _ggml_flash_attn_ext_rowsPtr =
       _lookup<
         ffi.NativeFunction<
-          ffi.Void Function(ffi.Pointer<ggml_tensor>, ffi.UnsignedInt)
+          ffi.Pointer<ggml_tensor> Function(
+            ffi.Pointer<ggml_context>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Float,
+            ffi.Float,
+            ffi.Float,
+          )
         >
-      >('ggml_flash_attn_ext_set_prec');
-  late final _ggml_flash_attn_ext_set_prec = _ggml_flash_attn_ext_set_precPtr
-      .asFunction<void Function(ffi.Pointer<ggml_tensor>, int)>();
+      >('ggml_flash_attn_ext_rows');
+  late final _ggml_flash_attn_ext_rows = _ggml_flash_attn_ext_rowsPtr
+      .asFunction<
+        ffi.Pointer<ggml_tensor> Function(
+          ffi.Pointer<ggml_context>,
+          ffi.Pointer<ggml_tensor>,
+          ffi.Pointer<ggml_tensor>,
+          ffi.Pointer<ggml_tensor>,
+          ffi.Pointer<ggml_tensor>,
+          ffi.Pointer<ggml_tensor>,
+          double,
+          double,
+          double,
+        )
+      >();
 
   ggml_prec ggml_flash_attn_ext_get_prec(
     ffi.Pointer<ggml_tensor> a,
@@ -9256,6 +9042,27 @@ class LlamaCppBindings {
       _ggml_flash_attn_ext_set_n_kv_maxPtr
           .asFunction<void Function(ffi.Pointer<ggml_tensor>, int)>();
 
+  void ggml_flash_attn_ext_set_sinks(
+    ffi.Pointer<ggml_tensor> a,
+    ffi.Pointer<ggml_tensor> sinks,
+  ) {
+    return _ggml_flash_attn_ext_set_sinks(
+      a,
+      sinks,
+    );
+  }
+
+  late final _ggml_flash_attn_ext_set_sinksPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(ffi.Pointer<ggml_tensor>, ffi.Pointer<ggml_tensor>)
+        >
+      >('ggml_flash_attn_ext_set_sinks');
+  late final _ggml_flash_attn_ext_set_sinks = _ggml_flash_attn_ext_set_sinksPtr
+      .asFunction<
+        void Function(ffi.Pointer<ggml_tensor>, ffi.Pointer<ggml_tensor>)
+      >();
+
   void ggml_flash_attn_ext_add_sinks(
     ffi.Pointer<ggml_tensor> a,
     ffi.Pointer<ggml_tensor> sinks,
@@ -9276,6 +9083,85 @@ class LlamaCppBindings {
       .asFunction<
         void Function(ffi.Pointer<ggml_tensor>, ffi.Pointer<ggml_tensor>)
       >();
+
+  void ggml_flash_attn_ext_set_bias(
+    ffi.Pointer<ggml_tensor> a,
+    ffi.Pointer<ggml_tensor> bias,
+    ffi.Pointer<ggml_tensor> bias_idxs,
+  ) {
+    return _ggml_flash_attn_ext_set_bias(
+      a,
+      bias,
+      bias_idxs,
+    );
+  }
+
+  late final _ggml_flash_attn_ext_set_biasPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+          )
+        >
+      >('ggml_flash_attn_ext_set_bias');
+  late final _ggml_flash_attn_ext_set_bias = _ggml_flash_attn_ext_set_biasPtr
+      .asFunction<
+        void Function(
+          ffi.Pointer<ggml_tensor>,
+          ffi.Pointer<ggml_tensor>,
+          ffi.Pointer<ggml_tensor>,
+        )
+      >();
+
+  bool ggml_flash_attn_ext_has_indexed_bias(
+    ffi.Pointer<ggml_tensor> a,
+  ) {
+    return _ggml_flash_attn_ext_has_indexed_bias(
+      a,
+    );
+  }
+
+  late final _ggml_flash_attn_ext_has_indexed_biasPtr =
+      _lookup<ffi.NativeFunction<ffi.Bool Function(ffi.Pointer<ggml_tensor>)>>(
+        'ggml_flash_attn_ext_has_indexed_bias',
+      );
+  late final _ggml_flash_attn_ext_has_indexed_bias =
+      _ggml_flash_attn_ext_has_indexed_biasPtr
+          .asFunction<bool Function(ffi.Pointer<ggml_tensor>)>();
+
+  void ggml_flash_attn_ext_add_indexed_bias(
+    ffi.Pointer<ggml_tensor> a,
+    ffi.Pointer<ggml_tensor> bias,
+    ffi.Pointer<ggml_tensor> bias_idxs,
+  ) {
+    return _ggml_flash_attn_ext_add_indexed_bias(
+      a,
+      bias,
+      bias_idxs,
+    );
+  }
+
+  late final _ggml_flash_attn_ext_add_indexed_biasPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+          )
+        >
+      >('ggml_flash_attn_ext_add_indexed_bias');
+  late final _ggml_flash_attn_ext_add_indexed_bias =
+      _ggml_flash_attn_ext_add_indexed_biasPtr
+          .asFunction<
+            void Function(
+              ffi.Pointer<ggml_tensor>,
+              ffi.Pointer<ggml_tensor>,
+              ffi.Pointer<ggml_tensor>,
+            )
+          >();
 
   ffi.Pointer<ggml_tensor> ggml_flash_attn_back(
     ffi.Pointer<ggml_context> ctx,
@@ -9827,6 +9713,73 @@ class LlamaCppBindings {
           ffi.Pointer<ggml_tensor>,
           bool,
           bool,
+          bool,
+        )
+      >();
+
+  ffi.Pointer<ggml_tensor> ggml_gated_delta_net_ext(
+    ffi.Pointer<ggml_context> ctx,
+    ffi.Pointer<ggml_tensor> q,
+    ffi.Pointer<ggml_tensor> k,
+    ffi.Pointer<ggml_tensor> v,
+    ffi.Pointer<ggml_tensor> g,
+    ffi.Pointer<ggml_tensor> beta,
+    ffi.Pointer<ggml_tensor> state,
+    ffi.Pointer<ggml_tensor> pend_k,
+    ffi.Pointer<ggml_tensor> pend_v,
+    ffi.Pointer<ggml_tensor> pend_gb,
+    ffi.Pointer<ggml_tensor> n_rep,
+    bool keep,
+  ) {
+    return _ggml_gated_delta_net_ext(
+      ctx,
+      q,
+      k,
+      v,
+      g,
+      beta,
+      state,
+      pend_k,
+      pend_v,
+      pend_gb,
+      n_rep,
+      keep,
+    );
+  }
+
+  late final _ggml_gated_delta_net_extPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ggml_tensor> Function(
+            ffi.Pointer<ggml_context>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Bool,
+          )
+        >
+      >('ggml_gated_delta_net_ext');
+  late final _ggml_gated_delta_net_ext = _ggml_gated_delta_net_extPtr
+      .asFunction<
+        ffi.Pointer<ggml_tensor> Function(
+          ffi.Pointer<ggml_context>,
+          ffi.Pointer<ggml_tensor>,
+          ffi.Pointer<ggml_tensor>,
+          ffi.Pointer<ggml_tensor>,
+          ffi.Pointer<ggml_tensor>,
+          ffi.Pointer<ggml_tensor>,
+          ffi.Pointer<ggml_tensor>,
+          ffi.Pointer<ggml_tensor>,
+          ffi.Pointer<ggml_tensor>,
+          ffi.Pointer<ggml_tensor>,
+          ffi.Pointer<ggml_tensor>,
           bool,
         )
       >();
@@ -10477,6 +10430,37 @@ class LlamaCppBindings {
           ggml_custom_op_t,
           int,
           ffi.Pointer<ffi.Void>,
+        )
+      >();
+
+  ffi.Pointer<ggml_tensor> ggml_sleep(
+    ffi.Pointer<ggml_context> ctx,
+    ffi.Pointer<ggml_tensor> a,
+    int us,
+  ) {
+    return _ggml_sleep(
+      ctx,
+      a,
+      us,
+    );
+  }
+
+  late final _ggml_sleepPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ggml_tensor> Function(
+            ffi.Pointer<ggml_context>,
+            ffi.Pointer<ggml_tensor>,
+            ffi.Int32,
+          )
+        >
+      >('ggml_sleep');
+  late final _ggml_sleep = _ggml_sleepPtr
+      .asFunction<
+        ffi.Pointer<ggml_tensor> Function(
+          ffi.Pointer<ggml_context>,
+          ffi.Pointer<ggml_tensor>,
+          int,
         )
       >();
 
@@ -12113,6 +12097,37 @@ class LlamaCppBindings {
         void Function(ffi.Pointer<ggml_tensor>, ffi.Pointer<ggml_tensor>)
       >();
 
+  void ggml_backend_tensor_copy_n(
+    ffi.Pointer<ffi.Pointer<ggml_tensor>> srcs,
+    ffi.Pointer<ffi.Pointer<ggml_tensor>> dsts,
+    int n_tensors,
+  ) {
+    return _ggml_backend_tensor_copy_n(
+      srcs,
+      dsts,
+      n_tensors,
+    );
+  }
+
+  late final _ggml_backend_tensor_copy_nPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Pointer<ffi.Pointer<ggml_tensor>>,
+            ffi.Pointer<ffi.Pointer<ggml_tensor>>,
+            ffi.Size,
+          )
+        >
+      >('ggml_backend_tensor_copy_n');
+  late final _ggml_backend_tensor_copy_n = _ggml_backend_tensor_copy_nPtr
+      .asFunction<
+        void Function(
+          ffi.Pointer<ffi.Pointer<ggml_tensor>>,
+          ffi.Pointer<ffi.Pointer<ggml_tensor>>,
+          int,
+        )
+      >();
+
   ggml_guid_t ggml_backend_guid(
     ggml_backend_t backend,
   ) {
@@ -12555,6 +12570,92 @@ class LlamaCppBindings {
           int,
           int,
           int,
+          int,
+        )
+      >();
+
+  void ggml_backend_tensor_set_n(
+    ffi.Pointer<ffi.Pointer<ggml_tensor>> tensors,
+    ffi.Pointer<ffi.Void> data,
+    ffi.Pointer<ffi.Size> offsets,
+    ffi.Pointer<ffi.Size> sizes,
+    ffi.Pointer<ffi.Size> data_offsets,
+    int n_tensors,
+  ) {
+    return _ggml_backend_tensor_set_n(
+      tensors,
+      data,
+      offsets,
+      sizes,
+      data_offsets,
+      n_tensors,
+    );
+  }
+
+  late final _ggml_backend_tensor_set_nPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Pointer<ffi.Pointer<ggml_tensor>>,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Size>,
+            ffi.Pointer<ffi.Size>,
+            ffi.Pointer<ffi.Size>,
+            ffi.Size,
+          )
+        >
+      >('ggml_backend_tensor_set_n');
+  late final _ggml_backend_tensor_set_n = _ggml_backend_tensor_set_nPtr
+      .asFunction<
+        void Function(
+          ffi.Pointer<ffi.Pointer<ggml_tensor>>,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Size>,
+          ffi.Pointer<ffi.Size>,
+          ffi.Pointer<ffi.Size>,
+          int,
+        )
+      >();
+
+  void ggml_backend_tensor_get_n(
+    ffi.Pointer<ffi.Pointer<ggml_tensor>> tensors,
+    ffi.Pointer<ffi.Void> data,
+    ffi.Pointer<ffi.Size> offsets,
+    ffi.Pointer<ffi.Size> sizes,
+    ffi.Pointer<ffi.Size> data_offsets,
+    int n_tensors,
+  ) {
+    return _ggml_backend_tensor_get_n(
+      tensors,
+      data,
+      offsets,
+      sizes,
+      data_offsets,
+      n_tensors,
+    );
+  }
+
+  late final _ggml_backend_tensor_get_nPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Pointer<ffi.Pointer<ggml_tensor>>,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Size>,
+            ffi.Pointer<ffi.Size>,
+            ffi.Pointer<ffi.Size>,
+            ffi.Size,
+          )
+        >
+      >('ggml_backend_tensor_get_n');
+  late final _ggml_backend_tensor_get_n = _ggml_backend_tensor_get_nPtr
+      .asFunction<
+        void Function(
+          ffi.Pointer<ffi.Pointer<ggml_tensor>>,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Size>,
+          ffi.Pointer<ffi.Size>,
+          ffi.Pointer<ffi.Size>,
           int,
         )
       >();
@@ -17752,33 +17853,6 @@ class LlamaCppBindings {
         )
       >();
 
-  ffi.Pointer<llama_model> llama_load_model_from_file(
-    ffi.Pointer<ffi.Char> path_model,
-    llama_model_params params,
-  ) {
-    return _llama_load_model_from_file(
-      path_model,
-      params,
-    );
-  }
-
-  late final _llama_load_model_from_filePtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Pointer<llama_model> Function(
-            ffi.Pointer<ffi.Char>,
-            llama_model_params,
-          )
-        >
-      >('llama_load_model_from_file');
-  late final _llama_load_model_from_file = _llama_load_model_from_filePtr
-      .asFunction<
-        ffi.Pointer<llama_model> Function(
-          ffi.Pointer<ffi.Char>,
-          llama_model_params,
-        )
-      >();
-
   ffi.Pointer<llama_model> llama_model_load_from_file(
     ffi.Pointer<ffi.Char> path_model,
     llama_model_params params,
@@ -17886,21 +17960,6 @@ class LlamaCppBindings {
         void Function(ffi.Pointer<llama_model>, ffi.Pointer<ffi.Char>)
       >();
 
-  void llama_free_model(
-    ffi.Pointer<llama_model> model,
-  ) {
-    return _llama_free_model(
-      model,
-    );
-  }
-
-  late final _llama_free_modelPtr =
-      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<llama_model>)>>(
-        'llama_free_model',
-      );
-  late final _llama_free_model = _llama_free_modelPtr
-      .asFunction<void Function(ffi.Pointer<llama_model>)>();
-
   void llama_model_free(
     ffi.Pointer<llama_model> model,
   ) {
@@ -17936,33 +17995,6 @@ class LlamaCppBindings {
         >
       >('llama_init_from_model');
   late final _llama_init_from_model = _llama_init_from_modelPtr
-      .asFunction<
-        ffi.Pointer<llama_context> Function(
-          ffi.Pointer<llama_model>,
-          llama_context_params,
-        )
-      >();
-
-  ffi.Pointer<llama_context> llama_new_context_with_model(
-    ffi.Pointer<llama_model> model,
-    llama_context_params params,
-  ) {
-    return _llama_new_context_with_model(
-      model,
-      params,
-    );
-  }
-
-  late final _llama_new_context_with_modelPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Pointer<llama_context> Function(
-            ffi.Pointer<llama_model>,
-            llama_context_params,
-          )
-        >
-      >('llama_new_context_with_model');
-  late final _llama_new_context_with_model = _llama_new_context_with_modelPtr
       .asFunction<
         ffi.Pointer<llama_context> Function(
           ffi.Pointer<llama_model>,
@@ -18151,81 +18183,6 @@ class LlamaCppBindings {
       >('llama_n_rs_seq');
   late final _llama_n_rs_seq = _llama_n_rs_seqPtr
       .asFunction<int Function(ffi.Pointer<llama_context>)>();
-
-  int llama_n_ctx_train(
-    ffi.Pointer<llama_model> model,
-  ) {
-    return _llama_n_ctx_train(
-      model,
-    );
-  }
-
-  late final _llama_n_ctx_trainPtr =
-      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<llama_model>)>>(
-        'llama_n_ctx_train',
-      );
-  late final _llama_n_ctx_train = _llama_n_ctx_trainPtr
-      .asFunction<int Function(ffi.Pointer<llama_model>)>();
-
-  int llama_n_embd(
-    ffi.Pointer<llama_model> model,
-  ) {
-    return _llama_n_embd(
-      model,
-    );
-  }
-
-  late final _llama_n_embdPtr =
-      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<llama_model>)>>(
-        'llama_n_embd',
-      );
-  late final _llama_n_embd = _llama_n_embdPtr
-      .asFunction<int Function(ffi.Pointer<llama_model>)>();
-
-  int llama_n_layer(
-    ffi.Pointer<llama_model> model,
-  ) {
-    return _llama_n_layer(
-      model,
-    );
-  }
-
-  late final _llama_n_layerPtr =
-      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<llama_model>)>>(
-        'llama_n_layer',
-      );
-  late final _llama_n_layer = _llama_n_layerPtr
-      .asFunction<int Function(ffi.Pointer<llama_model>)>();
-
-  int llama_n_head(
-    ffi.Pointer<llama_model> model,
-  ) {
-    return _llama_n_head(
-      model,
-    );
-  }
-
-  late final _llama_n_headPtr =
-      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<llama_model>)>>(
-        'llama_n_head',
-      );
-  late final _llama_n_head = _llama_n_headPtr
-      .asFunction<int Function(ffi.Pointer<llama_model>)>();
-
-  int llama_n_vocab(
-    ffi.Pointer<llama_vocab> vocab,
-  ) {
-    return _llama_n_vocab(
-      vocab,
-    );
-  }
-
-  late final _llama_n_vocabPtr =
-      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<llama_vocab>)>>(
-        'llama_n_vocab',
-      );
-  late final _llama_n_vocab = _llama_n_vocabPtr
-      .asFunction<int Function(ffi.Pointer<llama_vocab>)>();
 
   ffi.Pointer<llama_model> llama_get_model(
     ffi.Pointer<llama_context> ctx,
@@ -18664,6 +18621,58 @@ class LlamaCppBindings {
             )
           >();
 
+  int llama_model_meta_arr_n(
+    ffi.Pointer<llama_model> model,
+    ffi.Pointer<ffi.Char> key,
+  ) {
+    return _llama_model_meta_arr_n(
+      model,
+      key,
+    );
+  }
+
+  late final _llama_model_meta_arr_nPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<llama_model>, ffi.Pointer<ffi.Char>)
+        >
+      >('llama_model_meta_arr_n');
+  late final _llama_model_meta_arr_n = _llama_model_meta_arr_nPtr
+      .asFunction<
+        int Function(ffi.Pointer<llama_model>, ffi.Pointer<ffi.Char>)
+      >();
+
+  ffi.Pointer<ffi.Char> llama_model_meta_arr_str(
+    ffi.Pointer<llama_model> model,
+    ffi.Pointer<ffi.Char> key,
+    int i,
+  ) {
+    return _llama_model_meta_arr_str(
+      model,
+      key,
+      i,
+    );
+  }
+
+  late final _llama_model_meta_arr_strPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(
+            ffi.Pointer<llama_model>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Int32,
+          )
+        >
+      >('llama_model_meta_arr_str');
+  late final _llama_model_meta_arr_str = _llama_model_meta_arr_strPtr
+      .asFunction<
+        ffi.Pointer<ffi.Char> Function(
+          ffi.Pointer<llama_model>,
+          ffi.Pointer<ffi.Char>,
+          int,
+        )
+      >();
+
   int llama_model_desc(
     ffi.Pointer<llama_model> model,
     ffi.Pointer<ffi.Char> buf,
@@ -18886,6 +18895,72 @@ class LlamaCppBindings {
           ffi.Pointer<llama_model_quantize_params>,
         )
       >();
+
+  llama_dflash_variant llama_model_dflash_variant(
+    ffi.Pointer<llama_model> model,
+  ) {
+    return llama_dflash_variant.fromValue(
+      _llama_model_dflash_variant(
+        model,
+      ),
+    );
+  }
+
+  late final _llama_model_dflash_variantPtr =
+      _lookup<ffi.NativeFunction<ffi.Int Function(ffi.Pointer<llama_model>)>>(
+        'llama_model_dflash_variant',
+      );
+  late final _llama_model_dflash_variant = _llama_model_dflash_variantPtr
+      .asFunction<int Function(ffi.Pointer<llama_model>)>();
+
+  int llama_model_dflash_selector_top_k(
+    ffi.Pointer<llama_model> model,
+  ) {
+    return _llama_model_dflash_selector_top_k(
+      model,
+    );
+  }
+
+  late final _llama_model_dflash_selector_top_kPtr =
+      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<llama_model>)>>(
+        'llama_model_dflash_selector_top_k',
+      );
+  late final _llama_model_dflash_selector_top_k =
+      _llama_model_dflash_selector_top_kPtr
+          .asFunction<int Function(ffi.Pointer<llama_model>)>();
+
+  ffi.Pointer<ffi.Int32> llama_model_target_layer_ids(
+    ffi.Pointer<llama_model> model,
+  ) {
+    return _llama_model_target_layer_ids(
+      model,
+    );
+  }
+
+  late final _llama_model_target_layer_idsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Int32> Function(ffi.Pointer<llama_model>)
+        >
+      >('llama_model_target_layer_ids');
+  late final _llama_model_target_layer_ids = _llama_model_target_layer_idsPtr
+      .asFunction<ffi.Pointer<ffi.Int32> Function(ffi.Pointer<llama_model>)>();
+
+  int llama_model_target_layer_ids_n(
+    ffi.Pointer<llama_model> model,
+  ) {
+    return _llama_model_target_layer_ids_n(
+      model,
+    );
+  }
+
+  late final _llama_model_target_layer_ids_nPtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Uint32 Function(ffi.Pointer<llama_model>)>
+      >('llama_model_target_layer_ids_n');
+  late final _llama_model_target_layer_ids_n =
+      _llama_model_target_layer_ids_nPtr
+          .asFunction<int Function(ffi.Pointer<llama_model>)>();
 
   ffi.Pointer<llama_adapter_lora> llama_adapter_lora_init(
     ffi.Pointer<llama_model> model,
@@ -19407,21 +19482,6 @@ class LlamaCppBindings {
   late final _llama_state_get_size = _llama_state_get_sizePtr
       .asFunction<int Function(ffi.Pointer<llama_context>)>();
 
-  int llama_get_state_size(
-    ffi.Pointer<llama_context> ctx,
-  ) {
-    return _llama_get_state_size(
-      ctx,
-    );
-  }
-
-  late final _llama_get_state_sizePtr =
-      _lookup<
-        ffi.NativeFunction<ffi.Size Function(ffi.Pointer<llama_context>)>
-      >('llama_get_state_size');
-  late final _llama_get_state_size = _llama_get_state_sizePtr
-      .asFunction<int Function(ffi.Pointer<llama_context>)>();
-
   int llama_state_get_data(
     ffi.Pointer<llama_context> ctx,
     ffi.Pointer<ffi.Uint8> dst,
@@ -19449,27 +19509,6 @@ class LlamaCppBindings {
         int Function(ffi.Pointer<llama_context>, ffi.Pointer<ffi.Uint8>, int)
       >();
 
-  int llama_copy_state_data(
-    ffi.Pointer<llama_context> ctx,
-    ffi.Pointer<ffi.Uint8> dst,
-  ) {
-    return _llama_copy_state_data(
-      ctx,
-      dst,
-    );
-  }
-
-  late final _llama_copy_state_dataPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Size Function(ffi.Pointer<llama_context>, ffi.Pointer<ffi.Uint8>)
-        >
-      >('llama_copy_state_data');
-  late final _llama_copy_state_data = _llama_copy_state_dataPtr
-      .asFunction<
-        int Function(ffi.Pointer<llama_context>, ffi.Pointer<ffi.Uint8>)
-      >();
-
   int llama_state_set_data(
     ffi.Pointer<llama_context> ctx,
     ffi.Pointer<ffi.Uint8> src,
@@ -19495,27 +19534,6 @@ class LlamaCppBindings {
   late final _llama_state_set_data = _llama_state_set_dataPtr
       .asFunction<
         int Function(ffi.Pointer<llama_context>, ffi.Pointer<ffi.Uint8>, int)
-      >();
-
-  int llama_set_state_data(
-    ffi.Pointer<llama_context> ctx,
-    ffi.Pointer<ffi.Uint8> src,
-  ) {
-    return _llama_set_state_data(
-      ctx,
-      src,
-    );
-  }
-
-  late final _llama_set_state_dataPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Size Function(ffi.Pointer<llama_context>, ffi.Pointer<ffi.Uint8>)
-        >
-      >('llama_set_state_data');
-  late final _llama_set_state_data = _llama_set_state_dataPtr
-      .asFunction<
-        int Function(ffi.Pointer<llama_context>, ffi.Pointer<ffi.Uint8>)
       >();
 
   bool llama_state_load_file(
@@ -19557,45 +19575,6 @@ class LlamaCppBindings {
         )
       >();
 
-  bool llama_load_session_file(
-    ffi.Pointer<llama_context> ctx,
-    ffi.Pointer<ffi.Char> path_session,
-    ffi.Pointer<llama_token> tokens_out,
-    int n_token_capacity,
-    ffi.Pointer<ffi.Size> n_token_count_out,
-  ) {
-    return _llama_load_session_file(
-      ctx,
-      path_session,
-      tokens_out,
-      n_token_capacity,
-      n_token_count_out,
-    );
-  }
-
-  late final _llama_load_session_filePtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Bool Function(
-            ffi.Pointer<llama_context>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<llama_token>,
-            ffi.Size,
-            ffi.Pointer<ffi.Size>,
-          )
-        >
-      >('llama_load_session_file');
-  late final _llama_load_session_file = _llama_load_session_filePtr
-      .asFunction<
-        bool Function(
-          ffi.Pointer<llama_context>,
-          ffi.Pointer<ffi.Char>,
-          ffi.Pointer<llama_token>,
-          int,
-          ffi.Pointer<ffi.Size>,
-        )
-      >();
-
   bool llama_state_save_file(
     ffi.Pointer<llama_context> ctx,
     ffi.Pointer<ffi.Char> path_session,
@@ -19622,41 +19601,6 @@ class LlamaCppBindings {
         >
       >('llama_state_save_file');
   late final _llama_state_save_file = _llama_state_save_filePtr
-      .asFunction<
-        bool Function(
-          ffi.Pointer<llama_context>,
-          ffi.Pointer<ffi.Char>,
-          ffi.Pointer<llama_token>,
-          int,
-        )
-      >();
-
-  bool llama_save_session_file(
-    ffi.Pointer<llama_context> ctx,
-    ffi.Pointer<ffi.Char> path_session,
-    ffi.Pointer<llama_token> tokens,
-    int n_token_count,
-  ) {
-    return _llama_save_session_file(
-      ctx,
-      path_session,
-      tokens,
-      n_token_count,
-    );
-  }
-
-  late final _llama_save_session_filePtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Bool Function(
-            ffi.Pointer<llama_context>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<llama_token>,
-            ffi.Size,
-          )
-        >
-      >('llama_save_session_file');
-  late final _llama_save_session_file = _llama_save_session_filePtr
       .asFunction<
         bool Function(
           ffi.Pointer<llama_context>,
@@ -20226,6 +20170,53 @@ class LlamaCppBindings {
             bool Function(ffi.Pointer<llama_batch_ext>, int, llama_embd)
           >();
 
+  int llama_batch_ext_add_embd_row(
+    ffi.Pointer<llama_batch_ext> batch,
+    int seq_id,
+    int row,
+  ) {
+    return _llama_batch_ext_add_embd_row(
+      batch,
+      seq_id,
+      row,
+    );
+  }
+
+  late final _llama_batch_ext_add_embd_rowPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<llama_batch_ext>,
+            llama_seq_id,
+            ffi.Int32,
+          )
+        >
+      >('llama_batch_ext_add_embd_row');
+  late final _llama_batch_ext_add_embd_row = _llama_batch_ext_add_embd_rowPtr
+      .asFunction<int Function(ffi.Pointer<llama_batch_ext>, int, int)>();
+
+  bool llama_batch_ext_set_embd_state_row(
+    ffi.Pointer<llama_batch_ext> batch,
+    int idx,
+    int row,
+  ) {
+    return _llama_batch_ext_set_embd_state_row(
+      batch,
+      idx,
+      row,
+    );
+  }
+
+  late final _llama_batch_ext_set_embd_state_rowPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Bool Function(ffi.Pointer<llama_batch_ext>, ffi.Int32, ffi.Int32)
+        >
+      >('llama_batch_ext_set_embd_state_row');
+  late final _llama_batch_ext_set_embd_state_row =
+      _llama_batch_ext_set_embd_state_rowPtr
+          .asFunction<bool Function(ffi.Pointer<llama_batch_ext>, int, int)>();
+
   bool llama_batch_ext_set_output_embd(
     ffi.Pointer<llama_batch_ext> batch,
     int idx,
@@ -20432,25 +20423,6 @@ class LlamaCppBindings {
   late final _llama_get_causal_attn = _llama_get_causal_attnPtr
       .asFunction<bool Function(ffi.Pointer<llama_context>)>();
 
-  void llama_set_warmup(
-    ffi.Pointer<llama_context> ctx,
-    bool warmup,
-  ) {
-    return _llama_set_warmup(
-      ctx,
-      warmup,
-    );
-  }
-
-  late final _llama_set_warmupPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Void Function(ffi.Pointer<llama_context>, ffi.Bool)
-        >
-      >('llama_set_warmup');
-  late final _llama_set_warmup = _llama_set_warmupPtr
-      .asFunction<void Function(ffi.Pointer<llama_context>, bool)>();
-
   void llama_set_abort_callback(
     ffi.Pointer<llama_context> ctx,
     ggml_abort_callback abort_callback,
@@ -20599,6 +20571,304 @@ class LlamaCppBindings {
   late final _llama_get_embeddings_seq = _llama_get_embeddings_seqPtr
       .asFunction<
         ffi.Pointer<ffi.Float> Function(ffi.Pointer<llama_context>, int)
+      >();
+
+  void llama_set_embeddings_nextn(
+    ffi.Pointer<llama_context> ctx,
+    bool value,
+    bool masked,
+  ) {
+    return _llama_set_embeddings_nextn(
+      ctx,
+      value,
+      masked,
+    );
+  }
+
+  late final _llama_set_embeddings_nextnPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(ffi.Pointer<llama_context>, ffi.Bool, ffi.Bool)
+        >
+      >('llama_set_embeddings_nextn');
+  late final _llama_set_embeddings_nextn = _llama_set_embeddings_nextnPtr
+      .asFunction<void Function(ffi.Pointer<llama_context>, bool, bool)>();
+
+  void llama_set_nextn_layer_offset(
+    ffi.Pointer<llama_context> ctx,
+    int offset,
+  ) {
+    return _llama_set_nextn_layer_offset(
+      ctx,
+      offset,
+    );
+  }
+
+  late final _llama_set_nextn_layer_offsetPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(ffi.Pointer<llama_context>, ffi.Int32)
+        >
+      >('llama_set_nextn_layer_offset');
+  late final _llama_set_nextn_layer_offset = _llama_set_nextn_layer_offsetPtr
+      .asFunction<void Function(ffi.Pointer<llama_context>, int)>();
+
+  ffi.Pointer<ffi.Float> llama_get_embeddings_nextn(
+    ffi.Pointer<llama_context> ctx,
+  ) {
+    return _llama_get_embeddings_nextn(
+      ctx,
+    );
+  }
+
+  late final _llama_get_embeddings_nextnPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Float> Function(ffi.Pointer<llama_context>)
+        >
+      >('llama_get_embeddings_nextn');
+  late final _llama_get_embeddings_nextn = _llama_get_embeddings_nextnPtr
+      .asFunction<
+        ffi.Pointer<ffi.Float> Function(ffi.Pointer<llama_context>)
+      >();
+
+  ffi.Pointer<ffi.Float> llama_get_embeddings_nextn_ith(
+    ffi.Pointer<llama_context> ctx,
+    int i,
+  ) {
+    return _llama_get_embeddings_nextn_ith(
+      ctx,
+      i,
+    );
+  }
+
+  late final _llama_get_embeddings_nextn_ithPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Float> Function(ffi.Pointer<llama_context>, ffi.Int32)
+        >
+      >('llama_get_embeddings_nextn_ith');
+  late final _llama_get_embeddings_nextn_ith =
+      _llama_get_embeddings_nextn_ithPtr
+          .asFunction<
+            ffi.Pointer<ffi.Float> Function(ffi.Pointer<llama_context>, int)
+          >();
+
+  void llama_set_embeddings_layer_inp(
+    ffi.Pointer<llama_context> ctx,
+    int lid,
+    bool value,
+  ) {
+    return _llama_set_embeddings_layer_inp(
+      ctx,
+      lid,
+      value,
+    );
+  }
+
+  late final _llama_set_embeddings_layer_inpPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(ffi.Pointer<llama_context>, ffi.Uint32, ffi.Bool)
+        >
+      >('llama_set_embeddings_layer_inp');
+  late final _llama_set_embeddings_layer_inp =
+      _llama_set_embeddings_layer_inpPtr
+          .asFunction<void Function(ffi.Pointer<llama_context>, int, bool)>();
+
+  ffi.Pointer<ffi.Float> llama_get_embeddings_layer_inp(
+    ffi.Pointer<llama_context> ctx,
+    int lid,
+  ) {
+    return _llama_get_embeddings_layer_inp(
+      ctx,
+      lid,
+    );
+  }
+
+  late final _llama_get_embeddings_layer_inpPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Float> Function(
+            ffi.Pointer<llama_context>,
+            ffi.Uint32,
+          )
+        >
+      >('llama_get_embeddings_layer_inp');
+  late final _llama_get_embeddings_layer_inp =
+      _llama_get_embeddings_layer_inpPtr
+          .asFunction<
+            ffi.Pointer<ffi.Float> Function(ffi.Pointer<llama_context>, int)
+          >();
+
+  void llama_set_embeddings_layer_inp_dev(
+    ffi.Pointer<llama_context> ctx,
+    bool value,
+  ) {
+    return _llama_set_embeddings_layer_inp_dev(
+      ctx,
+      value,
+    );
+  }
+
+  late final _llama_set_embeddings_layer_inp_devPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(ffi.Pointer<llama_context>, ffi.Bool)
+        >
+      >('llama_set_embeddings_layer_inp_dev');
+  late final _llama_set_embeddings_layer_inp_dev =
+      _llama_set_embeddings_layer_inp_devPtr
+          .asFunction<void Function(ffi.Pointer<llama_context>, bool)>();
+
+  bool llama_supports_embd_row(
+    ffi.Pointer<llama_context> ctx,
+  ) {
+    return _llama_supports_embd_row(
+      ctx,
+    );
+  }
+
+  late final _llama_supports_embd_rowPtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Bool Function(ffi.Pointer<llama_context>)>
+      >('llama_supports_embd_row');
+  late final _llama_supports_embd_row = _llama_supports_embd_rowPtr
+      .asFunction<bool Function(ffi.Pointer<llama_context>)>();
+
+  bool llama_set_embeddings_nextn_dev(
+    ffi.Pointer<llama_context> ctx,
+    bool value,
+  ) {
+    return _llama_set_embeddings_nextn_dev(
+      ctx,
+      value,
+    );
+  }
+
+  late final _llama_set_embeddings_nextn_devPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Bool Function(ffi.Pointer<llama_context>, ffi.Bool)
+        >
+      >('llama_set_embeddings_nextn_dev');
+  late final _llama_set_embeddings_nextn_dev =
+      _llama_set_embeddings_nextn_devPtr
+          .asFunction<bool Function(ffi.Pointer<llama_context>, bool)>();
+
+  bool llama_get_embeddings_nextn_rows(
+    ffi.Pointer<llama_context> ctx,
+    int row0,
+    int n_rows,
+    ffi.Pointer<ffi.Float> out,
+  ) {
+    return _llama_get_embeddings_nextn_rows(
+      ctx,
+      row0,
+      n_rows,
+      out,
+    );
+  }
+
+  late final _llama_get_embeddings_nextn_rowsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Bool Function(
+            ffi.Pointer<llama_context>,
+            ffi.Int64,
+            ffi.Int64,
+            ffi.Pointer<ffi.Float>,
+          )
+        >
+      >('llama_get_embeddings_nextn_rows');
+  late final _llama_get_embeddings_nextn_rows =
+      _llama_get_embeddings_nextn_rowsPtr
+          .asFunction<
+            bool Function(
+              ffi.Pointer<llama_context>,
+              int,
+              int,
+              ffi.Pointer<ffi.Float>,
+            )
+          >();
+
+  bool llama_set_embeddings_nextn_rows(
+    ffi.Pointer<llama_context> ctx,
+    int row0,
+    int n_rows,
+    ffi.Pointer<ffi.Float> data,
+  ) {
+    return _llama_set_embeddings_nextn_rows(
+      ctx,
+      row0,
+      n_rows,
+      data,
+    );
+  }
+
+  late final _llama_set_embeddings_nextn_rowsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Bool Function(
+            ffi.Pointer<llama_context>,
+            ffi.Int64,
+            ffi.Int64,
+            ffi.Pointer<ffi.Float>,
+          )
+        >
+      >('llama_set_embeddings_nextn_rows');
+  late final _llama_set_embeddings_nextn_rows =
+      _llama_set_embeddings_nextn_rowsPtr
+          .asFunction<
+            bool Function(
+              ffi.Pointer<llama_context>,
+              int,
+              int,
+              ffi.Pointer<ffi.Float>,
+            )
+          >();
+
+  bool llama_set_ctx_state_src(
+    ffi.Pointer<llama_context> ctx,
+    ffi.Pointer<llama_context> ctx_src,
+  ) {
+    return _llama_set_ctx_state_src(
+      ctx,
+      ctx_src,
+    );
+  }
+
+  late final _llama_set_ctx_state_srcPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Bool Function(
+            ffi.Pointer<llama_context>,
+            ffi.Pointer<llama_context>,
+          )
+        >
+      >('llama_set_ctx_state_src');
+  late final _llama_set_ctx_state_src = _llama_set_ctx_state_srcPtr
+      .asFunction<
+        bool Function(ffi.Pointer<llama_context>, ffi.Pointer<llama_context>)
+      >();
+
+  ffi.Pointer<llama_context> llama_get_ctx_other(
+    ffi.Pointer<llama_context> ctx,
+  ) {
+    return _llama_get_ctx_other(
+      ctx,
+    );
+  }
+
+  late final _llama_get_ctx_otherPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<llama_context> Function(ffi.Pointer<llama_context>)
+        >
+      >('llama_get_ctx_other');
+  late final _llama_get_ctx_other = _llama_get_ctx_otherPtr
+      .asFunction<
+        ffi.Pointer<llama_context> Function(ffi.Pointer<llama_context>)
       >();
 
   int llama_get_sampled_token_ith(
@@ -21112,345 +21382,6 @@ class LlamaCppBindings {
         ffi.NativeFunction<llama_token Function(ffi.Pointer<llama_vocab>)>
       >('llama_vocab_fim_sep');
   late final _llama_vocab_fim_sep = _llama_vocab_fim_sepPtr
-      .asFunction<int Function(ffi.Pointer<llama_vocab>)>();
-
-  ffi.Pointer<ffi.Char> llama_token_get_text(
-    ffi.Pointer<llama_vocab> vocab,
-    int token,
-  ) {
-    return _llama_token_get_text(
-      vocab,
-      token,
-    );
-  }
-
-  late final _llama_token_get_textPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Pointer<ffi.Char> Function(ffi.Pointer<llama_vocab>, llama_token)
-        >
-      >('llama_token_get_text');
-  late final _llama_token_get_text = _llama_token_get_textPtr
-      .asFunction<
-        ffi.Pointer<ffi.Char> Function(ffi.Pointer<llama_vocab>, int)
-      >();
-
-  double llama_token_get_score(
-    ffi.Pointer<llama_vocab> vocab,
-    int token,
-  ) {
-    return _llama_token_get_score(
-      vocab,
-      token,
-    );
-  }
-
-  late final _llama_token_get_scorePtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Float Function(ffi.Pointer<llama_vocab>, llama_token)
-        >
-      >('llama_token_get_score');
-  late final _llama_token_get_score = _llama_token_get_scorePtr
-      .asFunction<double Function(ffi.Pointer<llama_vocab>, int)>();
-
-  llama_token_attr llama_token_get_attr(
-    ffi.Pointer<llama_vocab> vocab,
-    Dartllama_token token,
-  ) {
-    return llama_token_attr.fromValue(
-      _llama_token_get_attr(
-        vocab,
-        token,
-      ),
-    );
-  }
-
-  late final _llama_token_get_attrPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.UnsignedInt Function(ffi.Pointer<llama_vocab>, llama_token)
-        >
-      >('llama_token_get_attr');
-  late final _llama_token_get_attr = _llama_token_get_attrPtr
-      .asFunction<int Function(ffi.Pointer<llama_vocab>, int)>();
-
-  bool llama_token_is_eog(
-    ffi.Pointer<llama_vocab> vocab,
-    int token,
-  ) {
-    return _llama_token_is_eog(
-      vocab,
-      token,
-    );
-  }
-
-  late final _llama_token_is_eogPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Bool Function(ffi.Pointer<llama_vocab>, llama_token)
-        >
-      >('llama_token_is_eog');
-  late final _llama_token_is_eog = _llama_token_is_eogPtr
-      .asFunction<bool Function(ffi.Pointer<llama_vocab>, int)>();
-
-  bool llama_token_is_control(
-    ffi.Pointer<llama_vocab> vocab,
-    int token,
-  ) {
-    return _llama_token_is_control(
-      vocab,
-      token,
-    );
-  }
-
-  late final _llama_token_is_controlPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Bool Function(ffi.Pointer<llama_vocab>, llama_token)
-        >
-      >('llama_token_is_control');
-  late final _llama_token_is_control = _llama_token_is_controlPtr
-      .asFunction<bool Function(ffi.Pointer<llama_vocab>, int)>();
-
-  int llama_token_bos(
-    ffi.Pointer<llama_vocab> vocab,
-  ) {
-    return _llama_token_bos(
-      vocab,
-    );
-  }
-
-  late final _llama_token_bosPtr =
-      _lookup<
-        ffi.NativeFunction<llama_token Function(ffi.Pointer<llama_vocab>)>
-      >('llama_token_bos');
-  late final _llama_token_bos = _llama_token_bosPtr
-      .asFunction<int Function(ffi.Pointer<llama_vocab>)>();
-
-  int llama_token_eos(
-    ffi.Pointer<llama_vocab> vocab,
-  ) {
-    return _llama_token_eos(
-      vocab,
-    );
-  }
-
-  late final _llama_token_eosPtr =
-      _lookup<
-        ffi.NativeFunction<llama_token Function(ffi.Pointer<llama_vocab>)>
-      >('llama_token_eos');
-  late final _llama_token_eos = _llama_token_eosPtr
-      .asFunction<int Function(ffi.Pointer<llama_vocab>)>();
-
-  int llama_token_eot(
-    ffi.Pointer<llama_vocab> vocab,
-  ) {
-    return _llama_token_eot(
-      vocab,
-    );
-  }
-
-  late final _llama_token_eotPtr =
-      _lookup<
-        ffi.NativeFunction<llama_token Function(ffi.Pointer<llama_vocab>)>
-      >('llama_token_eot');
-  late final _llama_token_eot = _llama_token_eotPtr
-      .asFunction<int Function(ffi.Pointer<llama_vocab>)>();
-
-  int llama_token_cls(
-    ffi.Pointer<llama_vocab> vocab,
-  ) {
-    return _llama_token_cls(
-      vocab,
-    );
-  }
-
-  late final _llama_token_clsPtr =
-      _lookup<
-        ffi.NativeFunction<llama_token Function(ffi.Pointer<llama_vocab>)>
-      >('llama_token_cls');
-  late final _llama_token_cls = _llama_token_clsPtr
-      .asFunction<int Function(ffi.Pointer<llama_vocab>)>();
-
-  int llama_token_sep(
-    ffi.Pointer<llama_vocab> vocab,
-  ) {
-    return _llama_token_sep(
-      vocab,
-    );
-  }
-
-  late final _llama_token_sepPtr =
-      _lookup<
-        ffi.NativeFunction<llama_token Function(ffi.Pointer<llama_vocab>)>
-      >('llama_token_sep');
-  late final _llama_token_sep = _llama_token_sepPtr
-      .asFunction<int Function(ffi.Pointer<llama_vocab>)>();
-
-  int llama_token_nl(
-    ffi.Pointer<llama_vocab> vocab,
-  ) {
-    return _llama_token_nl(
-      vocab,
-    );
-  }
-
-  late final _llama_token_nlPtr =
-      _lookup<
-        ffi.NativeFunction<llama_token Function(ffi.Pointer<llama_vocab>)>
-      >('llama_token_nl');
-  late final _llama_token_nl = _llama_token_nlPtr
-      .asFunction<int Function(ffi.Pointer<llama_vocab>)>();
-
-  int llama_token_pad(
-    ffi.Pointer<llama_vocab> vocab,
-  ) {
-    return _llama_token_pad(
-      vocab,
-    );
-  }
-
-  late final _llama_token_padPtr =
-      _lookup<
-        ffi.NativeFunction<llama_token Function(ffi.Pointer<llama_vocab>)>
-      >('llama_token_pad');
-  late final _llama_token_pad = _llama_token_padPtr
-      .asFunction<int Function(ffi.Pointer<llama_vocab>)>();
-
-  bool llama_add_bos_token(
-    ffi.Pointer<llama_vocab> vocab,
-  ) {
-    return _llama_add_bos_token(
-      vocab,
-    );
-  }
-
-  late final _llama_add_bos_tokenPtr =
-      _lookup<ffi.NativeFunction<ffi.Bool Function(ffi.Pointer<llama_vocab>)>>(
-        'llama_add_bos_token',
-      );
-  late final _llama_add_bos_token = _llama_add_bos_tokenPtr
-      .asFunction<bool Function(ffi.Pointer<llama_vocab>)>();
-
-  bool llama_add_eos_token(
-    ffi.Pointer<llama_vocab> vocab,
-  ) {
-    return _llama_add_eos_token(
-      vocab,
-    );
-  }
-
-  late final _llama_add_eos_tokenPtr =
-      _lookup<ffi.NativeFunction<ffi.Bool Function(ffi.Pointer<llama_vocab>)>>(
-        'llama_add_eos_token',
-      );
-  late final _llama_add_eos_token = _llama_add_eos_tokenPtr
-      .asFunction<bool Function(ffi.Pointer<llama_vocab>)>();
-
-  int llama_token_fim_pre(
-    ffi.Pointer<llama_vocab> vocab,
-  ) {
-    return _llama_token_fim_pre(
-      vocab,
-    );
-  }
-
-  late final _llama_token_fim_prePtr =
-      _lookup<
-        ffi.NativeFunction<llama_token Function(ffi.Pointer<llama_vocab>)>
-      >('llama_token_fim_pre');
-  late final _llama_token_fim_pre = _llama_token_fim_prePtr
-      .asFunction<int Function(ffi.Pointer<llama_vocab>)>();
-
-  int llama_token_fim_suf(
-    ffi.Pointer<llama_vocab> vocab,
-  ) {
-    return _llama_token_fim_suf(
-      vocab,
-    );
-  }
-
-  late final _llama_token_fim_sufPtr =
-      _lookup<
-        ffi.NativeFunction<llama_token Function(ffi.Pointer<llama_vocab>)>
-      >('llama_token_fim_suf');
-  late final _llama_token_fim_suf = _llama_token_fim_sufPtr
-      .asFunction<int Function(ffi.Pointer<llama_vocab>)>();
-
-  int llama_token_fim_mid(
-    ffi.Pointer<llama_vocab> vocab,
-  ) {
-    return _llama_token_fim_mid(
-      vocab,
-    );
-  }
-
-  late final _llama_token_fim_midPtr =
-      _lookup<
-        ffi.NativeFunction<llama_token Function(ffi.Pointer<llama_vocab>)>
-      >('llama_token_fim_mid');
-  late final _llama_token_fim_mid = _llama_token_fim_midPtr
-      .asFunction<int Function(ffi.Pointer<llama_vocab>)>();
-
-  int llama_token_fim_pad(
-    ffi.Pointer<llama_vocab> vocab,
-  ) {
-    return _llama_token_fim_pad(
-      vocab,
-    );
-  }
-
-  late final _llama_token_fim_padPtr =
-      _lookup<
-        ffi.NativeFunction<llama_token Function(ffi.Pointer<llama_vocab>)>
-      >('llama_token_fim_pad');
-  late final _llama_token_fim_pad = _llama_token_fim_padPtr
-      .asFunction<int Function(ffi.Pointer<llama_vocab>)>();
-
-  int llama_token_fim_rep(
-    ffi.Pointer<llama_vocab> vocab,
-  ) {
-    return _llama_token_fim_rep(
-      vocab,
-    );
-  }
-
-  late final _llama_token_fim_repPtr =
-      _lookup<
-        ffi.NativeFunction<llama_token Function(ffi.Pointer<llama_vocab>)>
-      >('llama_token_fim_rep');
-  late final _llama_token_fim_rep = _llama_token_fim_repPtr
-      .asFunction<int Function(ffi.Pointer<llama_vocab>)>();
-
-  int llama_token_fim_sep(
-    ffi.Pointer<llama_vocab> vocab,
-  ) {
-    return _llama_token_fim_sep(
-      vocab,
-    );
-  }
-
-  late final _llama_token_fim_sepPtr =
-      _lookup<
-        ffi.NativeFunction<llama_token Function(ffi.Pointer<llama_vocab>)>
-      >('llama_token_fim_sep');
-  late final _llama_token_fim_sep = _llama_token_fim_sepPtr
-      .asFunction<int Function(ffi.Pointer<llama_vocab>)>();
-
-  int llama_vocab_cls(
-    ffi.Pointer<llama_vocab> vocab,
-  ) {
-    return _llama_vocab_cls(
-      vocab,
-    );
-  }
-
-  late final _llama_vocab_clsPtr =
-      _lookup<
-        ffi.NativeFunction<llama_token Function(ffi.Pointer<llama_vocab>)>
-      >('llama_vocab_cls');
-  late final _llama_vocab_cls = _llama_vocab_clsPtr
       .asFunction<int Function(ffi.Pointer<llama_vocab>)>();
 
   /// @details Convert the provided text into tokens.
@@ -22271,54 +22202,6 @@ class LlamaCppBindings {
         )
       >();
 
-  ffi.Pointer<llama_sampler> llama_sampler_init_grammar_lazy(
-    ffi.Pointer<llama_vocab> vocab,
-    ffi.Pointer<ffi.Char> grammar_str,
-    ffi.Pointer<ffi.Char> grammar_root,
-    ffi.Pointer<ffi.Pointer<ffi.Char>> trigger_words,
-    int num_trigger_words,
-    ffi.Pointer<llama_token> trigger_tokens,
-    int num_trigger_tokens,
-  ) {
-    return _llama_sampler_init_grammar_lazy(
-      vocab,
-      grammar_str,
-      grammar_root,
-      trigger_words,
-      num_trigger_words,
-      trigger_tokens,
-      num_trigger_tokens,
-    );
-  }
-
-  late final _llama_sampler_init_grammar_lazyPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Pointer<llama_sampler> Function(
-            ffi.Pointer<llama_vocab>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-            ffi.Size,
-            ffi.Pointer<llama_token>,
-            ffi.Size,
-          )
-        >
-      >('llama_sampler_init_grammar_lazy');
-  late final _llama_sampler_init_grammar_lazy =
-      _llama_sampler_init_grammar_lazyPtr
-          .asFunction<
-            ffi.Pointer<llama_sampler> Function(
-              ffi.Pointer<llama_vocab>,
-              ffi.Pointer<ffi.Char>,
-              ffi.Pointer<ffi.Char>,
-              ffi.Pointer<ffi.Pointer<ffi.Char>>,
-              int,
-              ffi.Pointer<llama_token>,
-              int,
-            )
-          >();
-
   /// @details Lazy grammar sampler, introduced in https://github.com/ggml-org/llama.cpp/pull/9639
   /// @param trigger_patterns A list of patterns that will trigger the grammar sampler. Pattern will be matched from the start of the generation output, and grammar sampler will be fed content starting from its first match group.
   /// @param trigger_tokens A list of tokens that will trigger the grammar sampler. Grammar sampler will be fed content starting from the trigger token included.
@@ -23034,6 +22917,11 @@ final class ggml_bf16_t extends ffi.Struct {
   external int bits;
 }
 
+final class ggml_fp8_e4m3_t extends ffi.Struct {
+  @ffi.Uint8()
+  external int bits;
+}
+
 final class ggml_object extends ffi.Opaque {}
 
 final class ggml_context extends ffi.Opaque {}
@@ -23076,7 +22964,8 @@ enum ggml_type {
   GGML_TYPE_NVFP4(40),
   GGML_TYPE_Q1_0(41),
   GGML_TYPE_Q2_0(42),
-  GGML_TYPE_COUNT(43);
+  GGML_TYPE_F8_E4M3(43),
+  GGML_TYPE_COUNT(44);
 
   final int value;
   const ggml_type(this.value);
@@ -23117,7 +23006,8 @@ enum ggml_type {
     40 => GGML_TYPE_NVFP4,
     41 => GGML_TYPE_Q1_0,
     42 => GGML_TYPE_Q2_0,
-    43 => GGML_TYPE_COUNT,
+    43 => GGML_TYPE_F8_E4M3,
+    44 => GGML_TYPE_COUNT,
     _ => throw ArgumentError('Unknown value for ggml_type: $value'),
   };
 }
@@ -23129,8 +23019,6 @@ enum ggml_prec {
   GGML_PREC_F16(20),
   GGML_PREC_Q8(30),
   GGML_PREC_Q4(40);
-
-  static const GGML_PREC_DEFAULT = GGML_PREC_UNDEFINED;
 
   final int value;
   const ggml_prec(this.value);
@@ -23144,13 +23032,6 @@ enum ggml_prec {
     40 => GGML_PREC_Q4,
     _ => throw ArgumentError('Unknown value for ggml_prec: $value'),
   };
-
-  @override
-  String toString() {
-    if (this == GGML_PREC_UNDEFINED)
-      return "ggml_prec.GGML_PREC_UNDEFINED, ggml_prec.GGML_PREC_DEFAULT";
-    return super.toString();
-  }
 }
 
 enum ggml_op_hint {
@@ -23195,7 +23076,8 @@ enum ggml_ftype {
   GGML_FTYPE_MOSTLY_MXFP4(25),
   GGML_FTYPE_MOSTLY_NVFP4(26),
   GGML_FTYPE_MOSTLY_Q1_0(27),
-  GGML_FTYPE_MOSTLY_Q2_0(28);
+  GGML_FTYPE_MOSTLY_Q2_0(28),
+  GGML_FTYPE_MOSTLY_F8_E4M3(29);
 
   final int value;
   const ggml_ftype(this.value);
@@ -23229,6 +23111,7 @@ enum ggml_ftype {
     26 => GGML_FTYPE_MOSTLY_NVFP4,
     27 => GGML_FTYPE_MOSTLY_Q1_0,
     28 => GGML_FTYPE_MOSTLY_Q2_0,
+    29 => GGML_FTYPE_MOSTLY_F8_E4M3,
     _ => throw ArgumentError('Unknown value for ggml_ftype: $value'),
   };
 }
@@ -23238,105 +23121,104 @@ enum ggml_op {
   GGML_OP_DUP(1),
   GGML_OP_ADD(2),
   GGML_OP_ADD_ID(3),
-  GGML_OP_ADD1(4),
-  GGML_OP_ACC(5),
-  GGML_OP_SUB(6),
-  GGML_OP_MUL(7),
-  GGML_OP_DIV(8),
-  GGML_OP_SQR(9),
-  GGML_OP_SQRT(10),
-  GGML_OP_LOG(11),
-  GGML_OP_SIN(12),
-  GGML_OP_COS(13),
-  GGML_OP_SUM(14),
-  GGML_OP_SUM_ROWS(15),
-  GGML_OP_CUMSUM(16),
-  GGML_OP_MEAN(17),
-  GGML_OP_ARGMAX(18),
-  GGML_OP_COUNT_EQUAL(19),
-  GGML_OP_REPEAT(20),
-  GGML_OP_REPEAT_BACK(21),
-  GGML_OP_CONCAT(22),
-  GGML_OP_SILU_BACK(23),
-  GGML_OP_NORM(24),
-  GGML_OP_RMS_NORM(25),
-  GGML_OP_RMS_NORM_BACK(26),
-  GGML_OP_GROUP_NORM(27),
-  GGML_OP_L2_NORM(28),
-  GGML_OP_MUL_MAT(29),
-  GGML_OP_MUL_MAT_ID(30),
-  GGML_OP_OUT_PROD(31),
-  GGML_OP_SCALE(32),
-  GGML_OP_SET(33),
-  GGML_OP_CPY(34),
-  GGML_OP_CONT(35),
-  GGML_OP_RESHAPE(36),
-  GGML_OP_VIEW(37),
-  GGML_OP_PERMUTE(38),
-  GGML_OP_TRANSPOSE(39),
-  GGML_OP_GET_ROWS(40),
-  GGML_OP_GET_ROWS_BACK(41),
-  GGML_OP_SET_ROWS(42),
-  GGML_OP_DIAG(43),
-  GGML_OP_DIAG_MASK_INF(44),
-  GGML_OP_DIAG_MASK_ZERO(45),
-  GGML_OP_SOFT_MAX(46),
-  GGML_OP_SOFT_MAX_BACK(47),
-  GGML_OP_ROPE(48),
-  GGML_OP_ROPE_BACK(49),
-  GGML_OP_CLAMP(50),
-  GGML_OP_CONV_TRANSPOSE_1D(51),
-  GGML_OP_IM2COL(52),
-  GGML_OP_IM2COL_BACK(53),
-  GGML_OP_IM2COL_3D(54),
-  GGML_OP_COL2IM_1D(55),
-  GGML_OP_CONV_2D(56),
-  GGML_OP_CONV_3D(57),
-  GGML_OP_CONV_2D_DW(58),
-  GGML_OP_CONV_TRANSPOSE_2D(59),
-  GGML_OP_POOL_1D(60),
-  GGML_OP_POOL_2D(61),
-  GGML_OP_POOL_2D_BACK(62),
-  GGML_OP_UPSCALE(63),
-  GGML_OP_PAD(64),
-  GGML_OP_PAD_REFLECT_1D(65),
-  GGML_OP_ROLL(66),
-  GGML_OP_ARANGE(67),
-  GGML_OP_TIMESTEP_EMBEDDING(68),
-  GGML_OP_ARGSORT(69),
-  GGML_OP_TOP_K(70),
-  GGML_OP_LEAKY_RELU(71),
-  GGML_OP_TRI(72),
-  GGML_OP_FILL(73),
-  GGML_OP_FLASH_ATTN_EXT(74),
-  GGML_OP_FLASH_ATTN_BACK(75),
-  GGML_OP_SSM_CONV(76),
-  GGML_OP_SSM_SCAN(77),
-  GGML_OP_WIN_PART(78),
-  GGML_OP_WIN_UNPART(79),
-  GGML_OP_GET_REL_POS(80),
-  GGML_OP_ADD_REL_POS(81),
-  GGML_OP_RWKV_WKV6(82),
-  GGML_OP_GATED_LINEAR_ATTN(83),
-  GGML_OP_RWKV_WKV7(84),
-  GGML_OP_SOLVE_TRI(85),
-  GGML_OP_GATED_DELTA_NET(86),
-  GGML_OP_LIGHTNING_INDEXER(87),
-  GGML_OP_DSV4_HC_COMB(88),
-  GGML_OP_DSV4_HC_PRE(89),
-  GGML_OP_DSV4_HC_POST(90),
-  GGML_OP_TOP_K_MASK(91),
-  GGML_OP_UNARY(92),
-  GGML_OP_MAP_CUSTOM1(93),
-  GGML_OP_MAP_CUSTOM2(94),
-  GGML_OP_MAP_CUSTOM3(95),
-  GGML_OP_CUSTOM(96),
-  GGML_OP_CROSS_ENTROPY_LOSS(97),
-  GGML_OP_CROSS_ENTROPY_LOSS_BACK(98),
-  GGML_OP_OPT_STEP_ADAMW(99),
-  GGML_OP_OPT_STEP_SGD(100),
-  GGML_OP_GLU(101),
-  GGML_OP_COUNT(102);
+  GGML_OP_ACC(4),
+  GGML_OP_SUB(5),
+  GGML_OP_MUL(6),
+  GGML_OP_DIV(7),
+  GGML_OP_SQR(8),
+  GGML_OP_SQRT(9),
+  GGML_OP_LOG(10),
+  GGML_OP_SIN(11),
+  GGML_OP_COS(12),
+  GGML_OP_SUM(13),
+  GGML_OP_SUM_ROWS(14),
+  GGML_OP_CUMSUM(15),
+  GGML_OP_MEAN(16),
+  GGML_OP_ARGMAX(17),
+  GGML_OP_COUNT_EQUAL(18),
+  GGML_OP_REPEAT(19),
+  GGML_OP_REPEAT_BACK(20),
+  GGML_OP_CONCAT(21),
+  GGML_OP_SILU_BACK(22),
+  GGML_OP_NORM(23),
+  GGML_OP_RMS_NORM(24),
+  GGML_OP_RMS_NORM_BACK(25),
+  GGML_OP_GROUP_NORM(26),
+  GGML_OP_L2_NORM(27),
+  GGML_OP_MUL_MAT(28),
+  GGML_OP_MUL_MAT_ID(29),
+  GGML_OP_OUT_PROD(30),
+  GGML_OP_SCALE(31),
+  GGML_OP_SET(32),
+  GGML_OP_CPY(33),
+  GGML_OP_CONT(34),
+  GGML_OP_RESHAPE(35),
+  GGML_OP_VIEW(36),
+  GGML_OP_PERMUTE(37),
+  GGML_OP_TRANSPOSE(38),
+  GGML_OP_GET_ROWS(39),
+  GGML_OP_GET_ROWS_BACK(40),
+  GGML_OP_SET_ROWS(41),
+  GGML_OP_DIAG(42),
+  GGML_OP_SOFT_MAX(43),
+  GGML_OP_SOFT_MAX_BACK(44),
+  GGML_OP_ROPE(45),
+  GGML_OP_ROPE_BACK(46),
+  GGML_OP_CLAMP(47),
+  GGML_OP_CONV_TRANSPOSE_1D(48),
+  GGML_OP_IM2COL(49),
+  GGML_OP_IM2COL_BACK(50),
+  GGML_OP_IM2COL_3D(51),
+  GGML_OP_COL2IM_1D(52),
+  GGML_OP_CONV_2D(53),
+  GGML_OP_CONV_3D(54),
+  GGML_OP_CONV_2D_DW(55),
+  GGML_OP_CONV_TRANSPOSE_2D(56),
+  GGML_OP_POOL_1D(57),
+  GGML_OP_POOL_2D(58),
+  GGML_OP_POOL_2D_BACK(59),
+  GGML_OP_UPSCALE(60),
+  GGML_OP_PAD(61),
+  GGML_OP_PAD_REFLECT_1D(62),
+  GGML_OP_ROLL(63),
+  GGML_OP_ARANGE(64),
+  GGML_OP_TIMESTEP_EMBEDDING(65),
+  GGML_OP_ARGSORT(66),
+  GGML_OP_TOP_K(67),
+  GGML_OP_LEAKY_RELU(68),
+  GGML_OP_TRI(69),
+  GGML_OP_FILL(70),
+  GGML_OP_FLASH_ATTN_EXT(71),
+  GGML_OP_FLASH_ATTN_BACK(72),
+  GGML_OP_SSM_CONV(73),
+  GGML_OP_SSM_SCAN(74),
+  GGML_OP_WIN_PART(75),
+  GGML_OP_WIN_UNPART(76),
+  GGML_OP_GET_REL_POS(77),
+  GGML_OP_ADD_REL_POS(78),
+  GGML_OP_RWKV_WKV6(79),
+  GGML_OP_GATED_LINEAR_ATTN(80),
+  GGML_OP_RWKV_WKV7(81),
+  GGML_OP_SOLVE_TRI(82),
+  GGML_OP_GATED_DELTA_NET(83),
+  GGML_OP_LIGHTNING_INDEXER(84),
+  GGML_OP_DSV4_HC_COMB(85),
+  GGML_OP_DSV4_HC_PRE(86),
+  GGML_OP_DSV4_HC_POST(87),
+  GGML_OP_TOP_K_MASK(88),
+  GGML_OP_UNARY(89),
+  GGML_OP_MAP_CUSTOM1(90),
+  GGML_OP_MAP_CUSTOM2(91),
+  GGML_OP_MAP_CUSTOM3(92),
+  GGML_OP_CUSTOM(93),
+  GGML_OP_CROSS_ENTROPY_LOSS(94),
+  GGML_OP_CROSS_ENTROPY_LOSS_BACK(95),
+  GGML_OP_OPT_STEP_ADAMW(96),
+  GGML_OP_OPT_STEP_SGD(97),
+  GGML_OP_GLU(98),
+  GGML_OP_SLEEP(99),
+  GGML_OP_SIGMOID_BACK(100),
+  GGML_OP_COUNT(101);
 
   final int value;
   const ggml_op(this.value);
@@ -23346,105 +23228,104 @@ enum ggml_op {
     1 => GGML_OP_DUP,
     2 => GGML_OP_ADD,
     3 => GGML_OP_ADD_ID,
-    4 => GGML_OP_ADD1,
-    5 => GGML_OP_ACC,
-    6 => GGML_OP_SUB,
-    7 => GGML_OP_MUL,
-    8 => GGML_OP_DIV,
-    9 => GGML_OP_SQR,
-    10 => GGML_OP_SQRT,
-    11 => GGML_OP_LOG,
-    12 => GGML_OP_SIN,
-    13 => GGML_OP_COS,
-    14 => GGML_OP_SUM,
-    15 => GGML_OP_SUM_ROWS,
-    16 => GGML_OP_CUMSUM,
-    17 => GGML_OP_MEAN,
-    18 => GGML_OP_ARGMAX,
-    19 => GGML_OP_COUNT_EQUAL,
-    20 => GGML_OP_REPEAT,
-    21 => GGML_OP_REPEAT_BACK,
-    22 => GGML_OP_CONCAT,
-    23 => GGML_OP_SILU_BACK,
-    24 => GGML_OP_NORM,
-    25 => GGML_OP_RMS_NORM,
-    26 => GGML_OP_RMS_NORM_BACK,
-    27 => GGML_OP_GROUP_NORM,
-    28 => GGML_OP_L2_NORM,
-    29 => GGML_OP_MUL_MAT,
-    30 => GGML_OP_MUL_MAT_ID,
-    31 => GGML_OP_OUT_PROD,
-    32 => GGML_OP_SCALE,
-    33 => GGML_OP_SET,
-    34 => GGML_OP_CPY,
-    35 => GGML_OP_CONT,
-    36 => GGML_OP_RESHAPE,
-    37 => GGML_OP_VIEW,
-    38 => GGML_OP_PERMUTE,
-    39 => GGML_OP_TRANSPOSE,
-    40 => GGML_OP_GET_ROWS,
-    41 => GGML_OP_GET_ROWS_BACK,
-    42 => GGML_OP_SET_ROWS,
-    43 => GGML_OP_DIAG,
-    44 => GGML_OP_DIAG_MASK_INF,
-    45 => GGML_OP_DIAG_MASK_ZERO,
-    46 => GGML_OP_SOFT_MAX,
-    47 => GGML_OP_SOFT_MAX_BACK,
-    48 => GGML_OP_ROPE,
-    49 => GGML_OP_ROPE_BACK,
-    50 => GGML_OP_CLAMP,
-    51 => GGML_OP_CONV_TRANSPOSE_1D,
-    52 => GGML_OP_IM2COL,
-    53 => GGML_OP_IM2COL_BACK,
-    54 => GGML_OP_IM2COL_3D,
-    55 => GGML_OP_COL2IM_1D,
-    56 => GGML_OP_CONV_2D,
-    57 => GGML_OP_CONV_3D,
-    58 => GGML_OP_CONV_2D_DW,
-    59 => GGML_OP_CONV_TRANSPOSE_2D,
-    60 => GGML_OP_POOL_1D,
-    61 => GGML_OP_POOL_2D,
-    62 => GGML_OP_POOL_2D_BACK,
-    63 => GGML_OP_UPSCALE,
-    64 => GGML_OP_PAD,
-    65 => GGML_OP_PAD_REFLECT_1D,
-    66 => GGML_OP_ROLL,
-    67 => GGML_OP_ARANGE,
-    68 => GGML_OP_TIMESTEP_EMBEDDING,
-    69 => GGML_OP_ARGSORT,
-    70 => GGML_OP_TOP_K,
-    71 => GGML_OP_LEAKY_RELU,
-    72 => GGML_OP_TRI,
-    73 => GGML_OP_FILL,
-    74 => GGML_OP_FLASH_ATTN_EXT,
-    75 => GGML_OP_FLASH_ATTN_BACK,
-    76 => GGML_OP_SSM_CONV,
-    77 => GGML_OP_SSM_SCAN,
-    78 => GGML_OP_WIN_PART,
-    79 => GGML_OP_WIN_UNPART,
-    80 => GGML_OP_GET_REL_POS,
-    81 => GGML_OP_ADD_REL_POS,
-    82 => GGML_OP_RWKV_WKV6,
-    83 => GGML_OP_GATED_LINEAR_ATTN,
-    84 => GGML_OP_RWKV_WKV7,
-    85 => GGML_OP_SOLVE_TRI,
-    86 => GGML_OP_GATED_DELTA_NET,
-    87 => GGML_OP_LIGHTNING_INDEXER,
-    88 => GGML_OP_DSV4_HC_COMB,
-    89 => GGML_OP_DSV4_HC_PRE,
-    90 => GGML_OP_DSV4_HC_POST,
-    91 => GGML_OP_TOP_K_MASK,
-    92 => GGML_OP_UNARY,
-    93 => GGML_OP_MAP_CUSTOM1,
-    94 => GGML_OP_MAP_CUSTOM2,
-    95 => GGML_OP_MAP_CUSTOM3,
-    96 => GGML_OP_CUSTOM,
-    97 => GGML_OP_CROSS_ENTROPY_LOSS,
-    98 => GGML_OP_CROSS_ENTROPY_LOSS_BACK,
-    99 => GGML_OP_OPT_STEP_ADAMW,
-    100 => GGML_OP_OPT_STEP_SGD,
-    101 => GGML_OP_GLU,
-    102 => GGML_OP_COUNT,
+    4 => GGML_OP_ACC,
+    5 => GGML_OP_SUB,
+    6 => GGML_OP_MUL,
+    7 => GGML_OP_DIV,
+    8 => GGML_OP_SQR,
+    9 => GGML_OP_SQRT,
+    10 => GGML_OP_LOG,
+    11 => GGML_OP_SIN,
+    12 => GGML_OP_COS,
+    13 => GGML_OP_SUM,
+    14 => GGML_OP_SUM_ROWS,
+    15 => GGML_OP_CUMSUM,
+    16 => GGML_OP_MEAN,
+    17 => GGML_OP_ARGMAX,
+    18 => GGML_OP_COUNT_EQUAL,
+    19 => GGML_OP_REPEAT,
+    20 => GGML_OP_REPEAT_BACK,
+    21 => GGML_OP_CONCAT,
+    22 => GGML_OP_SILU_BACK,
+    23 => GGML_OP_NORM,
+    24 => GGML_OP_RMS_NORM,
+    25 => GGML_OP_RMS_NORM_BACK,
+    26 => GGML_OP_GROUP_NORM,
+    27 => GGML_OP_L2_NORM,
+    28 => GGML_OP_MUL_MAT,
+    29 => GGML_OP_MUL_MAT_ID,
+    30 => GGML_OP_OUT_PROD,
+    31 => GGML_OP_SCALE,
+    32 => GGML_OP_SET,
+    33 => GGML_OP_CPY,
+    34 => GGML_OP_CONT,
+    35 => GGML_OP_RESHAPE,
+    36 => GGML_OP_VIEW,
+    37 => GGML_OP_PERMUTE,
+    38 => GGML_OP_TRANSPOSE,
+    39 => GGML_OP_GET_ROWS,
+    40 => GGML_OP_GET_ROWS_BACK,
+    41 => GGML_OP_SET_ROWS,
+    42 => GGML_OP_DIAG,
+    43 => GGML_OP_SOFT_MAX,
+    44 => GGML_OP_SOFT_MAX_BACK,
+    45 => GGML_OP_ROPE,
+    46 => GGML_OP_ROPE_BACK,
+    47 => GGML_OP_CLAMP,
+    48 => GGML_OP_CONV_TRANSPOSE_1D,
+    49 => GGML_OP_IM2COL,
+    50 => GGML_OP_IM2COL_BACK,
+    51 => GGML_OP_IM2COL_3D,
+    52 => GGML_OP_COL2IM_1D,
+    53 => GGML_OP_CONV_2D,
+    54 => GGML_OP_CONV_3D,
+    55 => GGML_OP_CONV_2D_DW,
+    56 => GGML_OP_CONV_TRANSPOSE_2D,
+    57 => GGML_OP_POOL_1D,
+    58 => GGML_OP_POOL_2D,
+    59 => GGML_OP_POOL_2D_BACK,
+    60 => GGML_OP_UPSCALE,
+    61 => GGML_OP_PAD,
+    62 => GGML_OP_PAD_REFLECT_1D,
+    63 => GGML_OP_ROLL,
+    64 => GGML_OP_ARANGE,
+    65 => GGML_OP_TIMESTEP_EMBEDDING,
+    66 => GGML_OP_ARGSORT,
+    67 => GGML_OP_TOP_K,
+    68 => GGML_OP_LEAKY_RELU,
+    69 => GGML_OP_TRI,
+    70 => GGML_OP_FILL,
+    71 => GGML_OP_FLASH_ATTN_EXT,
+    72 => GGML_OP_FLASH_ATTN_BACK,
+    73 => GGML_OP_SSM_CONV,
+    74 => GGML_OP_SSM_SCAN,
+    75 => GGML_OP_WIN_PART,
+    76 => GGML_OP_WIN_UNPART,
+    77 => GGML_OP_GET_REL_POS,
+    78 => GGML_OP_ADD_REL_POS,
+    79 => GGML_OP_RWKV_WKV6,
+    80 => GGML_OP_GATED_LINEAR_ATTN,
+    81 => GGML_OP_RWKV_WKV7,
+    82 => GGML_OP_SOLVE_TRI,
+    83 => GGML_OP_GATED_DELTA_NET,
+    84 => GGML_OP_LIGHTNING_INDEXER,
+    85 => GGML_OP_DSV4_HC_COMB,
+    86 => GGML_OP_DSV4_HC_PRE,
+    87 => GGML_OP_DSV4_HC_POST,
+    88 => GGML_OP_TOP_K_MASK,
+    89 => GGML_OP_UNARY,
+    90 => GGML_OP_MAP_CUSTOM1,
+    91 => GGML_OP_MAP_CUSTOM2,
+    92 => GGML_OP_MAP_CUSTOM3,
+    93 => GGML_OP_CUSTOM,
+    94 => GGML_OP_CROSS_ENTROPY_LOSS,
+    95 => GGML_OP_CROSS_ENTROPY_LOSS_BACK,
+    96 => GGML_OP_OPT_STEP_ADAMW,
+    97 => GGML_OP_OPT_STEP_SGD,
+    98 => GGML_OP_GLU,
+    99 => GGML_OP_SLEEP,
+    100 => GGML_OP_SIGMOID_BACK,
+    101 => GGML_OP_COUNT,
     _ => throw ArgumentError('Unknown value for ggml_op: $value'),
   };
 }
@@ -23663,6 +23544,7 @@ final class ggml_tensor extends ffi.Struct {
   external ffi.Array<ffi.Char> padding;
 }
 
+typedef ggml_tensor_t = ffi.Pointer<ggml_tensor>;
 typedef ggml_abort_callbackFunction =
     ffi.Bool Function(ffi.Pointer<ffi.Void> data);
 typedef Dartggml_abort_callbackFunction =
@@ -23671,89 +23553,9 @@ typedef ggml_abort_callback =
     ffi.Pointer<ffi.NativeFunction<ggml_abort_callbackFunction>>;
 typedef ggml_guid_t = ffi.Pointer<ffi.Pointer<ffi.Uint8>>;
 
-final class __sbuf extends ffi.Struct {
-  external ffi.Pointer<ffi.UnsignedChar> _base;
+final class _IO_FILE extends ffi.Opaque {}
 
-  @ffi.Int()
-  external int _size;
-}
-
-typedef __int64_t = ffi.LongLong;
-typedef Dart__int64_t = int;
-typedef __darwin_off_t = __int64_t;
-typedef fpos_t = __darwin_off_t;
-
-final class __sFILEX extends ffi.Opaque {}
-
-final class __sFILE extends ffi.Struct {
-  external ffi.Pointer<ffi.UnsignedChar> _p;
-
-  @ffi.Int()
-  external int _r;
-
-  @ffi.Int()
-  external int _w;
-
-  @ffi.Short()
-  external int _flags;
-
-  @ffi.Short()
-  external int _file;
-
-  external __sbuf _bf;
-
-  @ffi.Int()
-  external int _lbfsize;
-
-  external ffi.Pointer<ffi.Void> _cookie;
-
-  external ffi.Pointer<
-    ffi.NativeFunction<ffi.Int Function(ffi.Pointer<ffi.Void>)>
-  >
-  _close;
-
-  external ffi.Pointer<
-    ffi.NativeFunction<
-      ffi.Int Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Char>, ffi.Int)
-    >
-  >
-  _read;
-
-  external ffi.Pointer<
-    ffi.NativeFunction<fpos_t Function(ffi.Pointer<ffi.Void>, fpos_t, ffi.Int)>
-  >
-  _seek;
-
-  external ffi.Pointer<
-    ffi.NativeFunction<
-      ffi.Int Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Char>, ffi.Int)
-    >
-  >
-  _write;
-
-  external __sbuf _ub;
-
-  external ffi.Pointer<__sFILEX> _extra;
-
-  @ffi.Int()
-  external int _ur;
-
-  @ffi.Array.multi([3])
-  external ffi.Array<ffi.UnsignedChar> _ubuf;
-
-  @ffi.Array.multi([1])
-  external ffi.Array<ffi.UnsignedChar> _nbuf;
-
-  external __sbuf _lb;
-
-  @ffi.Int()
-  external int _blksize;
-
-  @fpos_t()
-  external int _offset;
-}
-
-typedef FILE = __sFILE;
+typedef FILE = _IO_FILE;
 
 enum ggml_op_pool {
   GGML_OP_POOL_MAX(0),
@@ -24085,6 +23887,9 @@ final class ggml_backend_dev_caps extends ffi.Struct {
 
   @ffi.Bool()
   external bool mmap_support;
+
+  @ffi.Bool()
+  external bool fast_async_host_input;
 }
 
 final class ggml_backend_dev_props extends ffi.Struct {
@@ -24120,6 +23925,42 @@ typedef Dartggml_backend_comm_init_tFunction =
     );
 typedef ggml_backend_comm_init_t =
     ffi.Pointer<ffi.NativeFunction<ggml_backend_comm_init_tFunction>>;
+typedef ggml_backend_comm_bootstrap_callbackFunction =
+    ffi.Bool Function(
+      ffi.Pointer<ffi.Void> user_data,
+      ffi.Pointer<ffi.Void> send_buf,
+      ffi.Pointer<ffi.Void> recv_buf,
+      ffi.Size size,
+    );
+typedef Dartggml_backend_comm_bootstrap_callbackFunction =
+    bool Function(
+      ffi.Pointer<ffi.Void> user_data,
+      ffi.Pointer<ffi.Void> send_buf,
+      ffi.Pointer<ffi.Void> recv_buf,
+      int size,
+    );
+typedef ggml_backend_comm_bootstrap_callback =
+    ffi.Pointer<
+      ffi.NativeFunction<ggml_backend_comm_bootstrap_callbackFunction>
+    >;
+typedef ggml_backend_comm_init_rank_tFunction =
+    ffi.Pointer<ffi.Void> Function(
+      ggml_backend_t backend,
+      ffi.Int rank,
+      ffi.Int world_size,
+      ggml_backend_comm_bootstrap_callback bootstrap_callback,
+      ffi.Pointer<ffi.Void> bootstrap_callback_data,
+    );
+typedef Dartggml_backend_comm_init_rank_tFunction =
+    ffi.Pointer<ffi.Void> Function(
+      ggml_backend_t backend,
+      int rank,
+      int world_size,
+      ggml_backend_comm_bootstrap_callback bootstrap_callback,
+      ffi.Pointer<ffi.Void> bootstrap_callback_data,
+    );
+typedef ggml_backend_comm_init_rank_t =
+    ffi.Pointer<ffi.NativeFunction<ggml_backend_comm_init_rank_tFunction>>;
 typedef ggml_backend_comm_free_tFunction =
     ffi.Void Function(ffi.Pointer<ffi.Void> comm_ctx);
 typedef Dartggml_backend_comm_free_tFunction =
@@ -24162,6 +24003,17 @@ typedef ggml_backend_dev_get_extra_bufts_tFunction =
     ffi.Pointer<ggml_backend_buffer_type_t> Function(ggml_backend_dev_t device);
 typedef ggml_backend_dev_get_extra_bufts_t =
     ffi.Pointer<ffi.NativeFunction<ggml_backend_dev_get_extra_bufts_tFunction>>;
+typedef ggml_backend_dev_graph_preprocess_tFunction =
+    ffi.Void Function(
+      ggml_backend_dev_t device,
+      ffi.Pointer<ggml_cgraph> graph,
+    );
+typedef Dartggml_backend_dev_graph_preprocess_tFunction =
+    void Function(ggml_backend_dev_t device, ffi.Pointer<ggml_cgraph> graph);
+typedef ggml_backend_dev_graph_preprocess_t =
+    ffi.Pointer<
+      ffi.NativeFunction<ggml_backend_dev_graph_preprocess_tFunction>
+    >;
 typedef ggml_backend_set_abort_callback_tFunction =
     ffi.Void Function(
       ggml_backend_t backend,
@@ -24926,6 +24778,7 @@ enum llama_ftype {
   LLAMA_FTYPE_MOSTLY_NVFP4(39),
   LLAMA_FTYPE_MOSTLY_Q1_0(40),
   LLAMA_FTYPE_MOSTLY_Q2_0(41),
+  LLAMA_FTYPE_MOSTLY_F8_E4M3(42),
   LLAMA_FTYPE_GUESSED(1024);
 
   final int value;
@@ -24968,6 +24821,7 @@ enum llama_ftype {
     39 => LLAMA_FTYPE_MOSTLY_NVFP4,
     40 => LLAMA_FTYPE_MOSTLY_Q1_0,
     41 => LLAMA_FTYPE_MOSTLY_Q2_0,
+    42 => LLAMA_FTYPE_MOSTLY_F8_E4M3,
     1024 => LLAMA_FTYPE_GUESSED,
     _ => throw ArgumentError('Unknown value for llama_ftype: $value'),
   };
@@ -25144,6 +24998,26 @@ enum llama_context_type {
     0 => LLAMA_CONTEXT_TYPE_DEFAULT,
     1 => LLAMA_CONTEXT_TYPE_MTP,
     _ => throw ArgumentError('Unknown value for llama_context_type: $value'),
+  };
+}
+
+enum llama_dflash_variant {
+  LLAMA_DFLASH_VARIANT_NONE(-1),
+  LLAMA_DFLASH_VARIANT_DFLASH(0),
+  LLAMA_DFLASH_VARIANT_DFLASH2(1),
+  LLAMA_DFLASH_VARIANT_DSPARK(2),
+  LLAMA_DFLASH_VARIANT_LILICORR(3);
+
+  final int value;
+  const llama_dflash_variant(this.value);
+
+  static llama_dflash_variant fromValue(int value) => switch (value) {
+    -1 => LLAMA_DFLASH_VARIANT_NONE,
+    0 => LLAMA_DFLASH_VARIANT_DFLASH,
+    1 => LLAMA_DFLASH_VARIANT_DFLASH2,
+    2 => LLAMA_DFLASH_VARIANT_DSPARK,
+    3 => LLAMA_DFLASH_VARIANT_LILICORR,
+    _ => throw ArgumentError('Unknown value for llama_dflash_variant: $value'),
   };
 }
 
@@ -25418,9 +25292,6 @@ final class llama_context_params extends ffi.Struct {
   @ffi.Uint32()
   external int yarn_orig_ctx;
 
-  @ffi.Float()
-  external double defrag_thold;
-
   external ggml_backend_sched_eval_callback cb_eval;
 
   external ffi.Pointer<ffi.Void> cb_eval_user_data;
@@ -25437,6 +25308,9 @@ final class llama_context_params extends ffi.Struct {
 
   @ffi.Size()
   external int moe_cache_size;
+
+  @ffi.Float()
+  external double moe_cache_cpu_share;
 
   external ggml_abort_callback abort_callback;
 
@@ -25535,6 +25409,26 @@ final class llama_model_quantize_params extends ffi.Struct {
 
   @ffi.Size()
   external int max_buf_size;
+
+  external ffi.Pointer<llama_model_imatrix_data> activations;
+
+  external ffi.Pointer<llama_model_imatrix_data> statistics;
+
+  external ffi.Pointer<ffi.Pointer<ffi.Char>> stats_schema;
+
+  @ffi.Float()
+  external double target_bpw;
+
+  @ffi.Int64()
+  external int target_size;
+
+  external ffi.Pointer<ffi.Char> state_file;
+
+  external ffi.Pointer<ffi.UnsignedInt> target_exclude;
+
+  external ggml_abort_callback abort_callback;
+
+  external ffi.Pointer<ffi.Void> abort_callback_data;
 }
 
 final class llama_logit_bias extends ffi.Struct {
@@ -25774,6 +25668,8 @@ const int GGML_MROPE_SECTIONS = 4;
 
 const int GGML_N_TASKS_MAX = -1;
 
+const int GGML_INTERNAL_OP_PARAMS = 8;
+
 const int GGML_BACKEND_META_MAX_DEVICES = 16;
 
 const String GGUF_MAGIC = 'GGUF';
@@ -25809,5 +25705,7 @@ const int LLAMA_STATE_SEQ_FLAGS_SWA_ONLY = 1;
 const int LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY = 1;
 
 const int LLAMA_STATE_SEQ_FLAGS_ON_DEVICE = 2;
+
+const int LLAMA_DRY_MAX_SEQ_BREAKERS = 64;
 
 const int BEST_FIT_MAX_DEVICES = 16;

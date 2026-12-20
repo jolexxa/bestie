@@ -67,6 +67,78 @@ void main() {
   Future<RepoResolution> resolve({Set<String> inLibrary = const {}}) =>
       resolver.resolve('org/Model-GGUF', inLibrary: inLibrary);
 
+  const first = 'Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf';
+  const table = 'Qwen4-35B-A3B-engram-IQ4_NL.gguf';
+
+  test(
+    'pairs a standalone engram with the matching incomplete model',
+    () async {
+      hubAnswers(
+        HfRepoResolved(
+          _model([_lfs(table, 120), _lfs(first, 130)], architecture: null),
+        ),
+      );
+      final resolved = await resolve() as RepoResolved;
+      final quant = resolved.quants.single;
+      expect(quant.label, 'IQ2_XXS');
+      expect(quant.sizeBytes, 250);
+      expect(quant.files.map((f) => f.path), [first, table]);
+      expect(quant.files.last.sha256, 'sha-$table');
+    },
+  );
+
+  test('does not guess among tables, folders or incomplete models', () async {
+    for (final siblings in [
+      [table],
+      [first, 'other/$table'],
+      [first, 'Different-engram-IQ4_NL.gguf'],
+      [first, table, 'Qwen4-35B-A3B-engram-BF16.gguf'],
+      [first, table, 'Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf'],
+    ]) {
+      hubAnswers(
+        HfRepoResolved(_model([for (final f in siblings) _lfs(f, 100)])),
+      );
+      expect(await resolve(), isA<RepoNoQuants>(), reason: siblings.toString());
+    }
+  });
+
+  test('prefers numbered shards when an optional table is present', () async {
+    const second = 'Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf';
+    hubAnswers(
+      HfRepoResolved(
+        _model([_lfs(table, 120), _lfs(second, 100), _lfs(first, 130)]),
+      ),
+    );
+    final resolved = await resolve() as RepoResolved;
+    expect(resolved.quants.single.files.map((f) => f.path), [first, second]);
+  });
+
+  test('offers the complete Qwen4 model without draft weights', () async {
+    hubAnswers(
+      HfRepoResolved(
+        _model(
+          [
+            _lfs('MTP/dflash-Qwen4-Q4_K_M.gguf', 20),
+            _lfs('MTP/mtp-Qwen4-Q8_0.gguf', 50),
+            _lfs('UD-Q4_K_M/Qwen4-UD-Q4_K_M-00002-of-00002.gguf', 100),
+            _lfs('UD-Q4_K_M/Qwen4-UD-Q4_K_M-00001-of-00002.gguf', 200),
+          ],
+          architecture: 'qwen4exp',
+          pipelineTag: 'image-text-to-text',
+          chatTemplate: '<|im_start|>system {{ reasoning_effort }}<|im_end|>',
+        ),
+      ),
+    );
+
+    final resolved = await resolve() as RepoResolved;
+    expect(resolved.profile, ModelProfileId.qwen4exp);
+    expect(resolved.unrunnable, isNull);
+    final quant = resolved.quants.single;
+    expect(quant.type, QuantType.q4KMedium);
+    expect(quant.sizeBytes, 300);
+    expect(quant.files.first.path, endsWith('00001-of-00002.gguf'));
+  });
+
   test('lists the quants it can run, smallest first', () async {
     hubAnswers(
       HfRepoResolved(

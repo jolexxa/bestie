@@ -12,6 +12,7 @@ import 'package:local_models_repository/src/downloads/download_plan.dart';
 import 'package:local_models_repository/src/downloads/download_queue_change.dart';
 import 'package:local_models_repository/src/downloads/file_removal.dart';
 import 'package:local_models_repository/src/downloads/ledger_writer.dart';
+import 'package:local_models_repository/src/downloads/model_installer.dart';
 import 'package:local_models_repository/src/local_models_repository.dart';
 import 'package:local_models_repository/src/models/library_results.dart';
 import 'package:local_models_repository/src/models/model_download.dart';
@@ -35,12 +36,14 @@ class DownloadQueue {
   DownloadQueue({
     required String modelsDir,
     required ModelDownloader downloader,
+    required ModelInstaller installer,
     required DownloadLedgerStore ledger,
     required FileSystem fileSystem,
     required Clock clock,
     LedgerWriter? writer,
   }) : _modelsDir = modelsDir,
        _downloader = downloader,
+       _installer = installer,
        _ledger = ledger,
        _fileSystem = fileSystem,
        _clock = clock,
@@ -57,6 +60,7 @@ class DownloadQueue {
 
   final String _modelsDir;
   final ModelDownloader _downloader;
+  final ModelInstaller _installer;
   final DownloadLedgerStore _ledger;
   final FileSystem _fileSystem;
   final Clock _clock;
@@ -208,11 +212,7 @@ class DownloadQueue {
     for (final binding in _bindings.values) {
       binding.dispose();
     }
-    for (final logic in _logics.values) {
-      logic
-        ..input(const CancelDownload())
-        ..dispose();
-    }
+    await Future.wait(_logics.values.map((logic) => logic.shutdown()));
     _bindings.clear();
     _logics.clear();
     await _writes.cancel();
@@ -299,26 +299,53 @@ class DownloadQueue {
   /// Files the ledger owns are the download's own to replace; anything
   /// else at a target path belongs to the user.
   DownloadRequestResult _accept(DownloadPlan plan) {
-    final owned = _completed[plan.id]?.paths ?? const [];
+    final adopted = _reusableDownloads(plan).toList();
+    final owned = {
+      ...?_completed[plan.id]?.paths,
+      for (final previous in adopted) ...previous.paths,
+    };
+    final reserved = queuedPaths;
     final occupied = plan.paths.where(
       (path) =>
-          !owned.contains(path) &&
-          _fileSystem.typeSync(path, followLinks: false) !=
-              FileSystemEntityType.notFound,
+          reserved.contains(path) ||
+          (!owned.contains(path) &&
+              _fileSystem.typeSync(path, followLinks: false) !=
+                  FileSystemEntityType.notFound),
     );
     if (occupied.isNotEmpty) {
       return DownloadTargetOccupied(plan.id, path: occupied.first);
     }
     _completed.remove(plan.id);
+    for (final previous in adopted) {
+      _completed.remove(previous.id);
+    }
     _track(plan);
     _settle();
     return DownloadAccepted(plan.id);
+  }
+
+  /// A companion may already belong to a verified one-file download.
+  Iterable<DownloadPlan> _reusableDownloads(DownloadPlan plan) sync* {
+    for (final file in plan.companions) {
+      final previous = _completed['${plan.record.repo}:${file.path}'];
+      if (previous == null || previous.record.repo != plan.record.repo) {
+        continue;
+      }
+      final source = previous.record.files.singleOrNull;
+      if (source != null &&
+          source.path == file.path &&
+          file.sha256 != null &&
+          source.sha256 == file.sha256) {
+        yield previous;
+      }
+    }
   }
 
   void _track(DownloadPlan plan) {
     final logic = DownloadLogic(
       data: DownloadData(plan),
       downloader: _downloader,
+      installer: _installer,
     )..start();
     _logics[plan.id] = logic;
     _bindings[plan.id] = logic.bind()

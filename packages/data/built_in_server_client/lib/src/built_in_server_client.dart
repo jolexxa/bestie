@@ -335,10 +335,10 @@ class BuiltInServerClient implements ProviderClient, BuiltInServerLink {
         ModelReasoningToggle() => const ProviderReasoningToggle(
           enabledByDefault: true,
         ),
-        ModelReasoningEfforts(:final efforts) => ProviderReasoningEfforts(
-          efforts: efforts,
-          canDisable: false,
-          defaultEffort: efforts.contains('medium') ? 'medium' : efforts.first,
+        ModelReasoningEfforts() => ProviderReasoningEfforts(
+          efforts: reasoning.efforts,
+          canDisable: reasoning.canDisable,
+          defaultEffort: reasoning.effectiveDefault,
         ),
       };
 }

@@ -3,7 +3,7 @@ import 'dart:isolate';
 
 import 'package:file/file.dart';
 import 'package:file/local.dart';
-import 'package:gguf_reader/gguf_reader.dart';
+import 'package:gguf_io/gguf_io.dart';
 import 'package:intentions/intentions.dart';
 import 'package:local_models_repository/src/local_models_repository.dart';
 import 'package:local_models_repository/src/models/local_model.dart';

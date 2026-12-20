@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:file/file.dart';
-import 'package:gguf_reader/src/gguf_reader.dart';
+import 'package:gguf_io/src/gguf_reader.dart';
 import 'package:intentions/intentions.dart';
 
 /// Sequential reads over a file through a fixed-size window, so a header

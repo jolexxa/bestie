@@ -1,10 +1,9 @@
 import 'dart:typed_data';
 
 import 'package:file/memory.dart';
-import 'package:gguf_reader/gguf_reader.dart';
+import 'package:gguf_io/gguf_io.dart';
+import 'package:gguf_io/testing.dart';
 import 'package:test/test.dart';
-
-import 'support/gguf_writer.dart';
 
 void main() {
   late MemoryFileSystem fileSystem;
@@ -38,8 +37,8 @@ void main() {
     _ => throw StateError('Expected malformed, got $result'),
   };
 
-  GgufWriter llamaWriter({int version = 3, Endian endian = Endian.little}) =>
-      GgufWriter(version: version, endian: endian)
+  GgufFixture llamaWriter({int version = 3, Endian endian = Endian.little}) =>
+      GgufFixture(version: version, endian: endian)
         ..put('general.architecture', TestValue.string('llama'))
         ..put('general.name', TestValue.string('Llama 3.2 1B Instruct'))
         ..put('llama.context_length', TestValue.uint32(131072))
@@ -48,7 +47,7 @@ void main() {
 
   group('GgufReader', () {
     test('reads every scalar value type', () {
-      final writer = GgufWriter()
+      final writer = GgufFixture()
         ..put('u8', TestValue.uint8(250))
         ..put('i8', TestValue.int8(-5))
         ..put('u16', TestValue.uint16(65000))
@@ -108,7 +107,7 @@ void main() {
     });
 
     test('keeps short arrays, including nested ones', () {
-      final writer = GgufWriter()
+      final writer = GgufFixture()
         ..put(
           'numbers',
           TestValue.array(5, [TestValue.int32(1), TestValue.int32(-2)]),
@@ -146,7 +145,7 @@ void main() {
     });
 
     test('steps over long arrays and keeps reading after them', () {
-      final writer = GgufWriter()
+      final writer = GgufFixture()
         ..put(
           'tokenizer.ggml.tokens',
           TestValue.strings([
@@ -253,7 +252,7 @@ void main() {
 
     test('reads strings larger than its read window', () {
       final template = 'x' * 500;
-      final writer = GgufWriter()
+      final writer = GgufFixture()
         ..put('tokenizer.chat_template', TestValue.string(template))
         ..put('after', TestValue.uint8(1));
 
@@ -265,7 +264,7 @@ void main() {
 
     test('reads each file of a split model on its own', () {
       for (var index = 0; index < 2; index++) {
-        final writer = GgufWriter()
+        final writer = GgufFixture()
           ..put('split.no', TestValue.uint16(index))
           ..put('split.count', TestValue.uint16(2))
           ..put('split.tensors.count', TestValue.int32(3))
@@ -300,7 +299,7 @@ void main() {
     /// An array holding one array holding one array, [depth] levels deep,
     /// written without recursion so any depth can be built.
     List<int> nestedArrays(int depth) =>
-        (GgufWriter()..put(
+        (GgufFixture()..put(
               'deep',
               TestValue(9, (bytes) {
                 for (var level = 1; level < depth; level++) {
@@ -388,7 +387,7 @@ void main() {
     });
 
     test('reports a truncated skipped array', () {
-      final writer = GgufWriter()
+      final writer = GgufFixture()
         ..put(
           'big',
           TestValue.array(10, [
@@ -407,7 +406,7 @@ void main() {
     });
 
     test('rejects unknown value types', () {
-      final writer = GgufWriter()..put('mystery', TestValue(13, (_) {}));
+      final writer = GgufFixture()..put('mystery', TestValue(13, (_) {}));
 
       expect(
         malformedReason(readBytes(writer.build())),
@@ -416,7 +415,7 @@ void main() {
     });
 
     test('rejects strings over the size limit', () {
-      final writer = GgufWriter()..put('long', TestValue.string('x' * 100));
+      final writer = GgufFixture()..put('long', TestValue.string('x' * 100));
 
       expect(
         malformedReason(readBytes(writer.build(), maxStringBytes: 99)),
@@ -425,7 +424,7 @@ void main() {
     });
 
     test('rejects counts that overflow a signed 64-bit int', () {
-      final writer = GgufWriter()
+      final writer = GgufFixture()
         ..put(
           'huge',
           TestValue(9, (bytes) {
@@ -442,7 +441,7 @@ void main() {
     });
 
     test('rejects tensors with more than four dimensions', () {
-      final writer = GgufWriter()..tensor('cube', [1, 2, 3, 4, 5]);
+      final writer = GgufFixture()..tensor('cube', [1, 2, 3, 4, 5]);
 
       expect(
         malformedReason(readBytes(writer.build())),

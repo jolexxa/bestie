@@ -1,8 +1,7 @@
 import 'package:file/file.dart';
+import 'package:gguf_io/testing.dart';
 import 'package:local_models_repository/local_models_repository.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
-
-import 'gguf_writer.dart';
 
 const qwen3Template =
     r"{{- '<|im_start|>assistant\n' }} "
@@ -25,7 +24,7 @@ void writeGguf(
   Map<String, TestValue> extra = const {},
   int padding = 0,
 }) {
-  final writer = GgufWriter();
+  final writer = GgufFixture();
   if (architecture != null) {
     writer.put('general.architecture', TestValue.string(architecture));
   }

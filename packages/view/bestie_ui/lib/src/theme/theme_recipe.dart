@@ -34,6 +34,7 @@ sealed class SurfaceOffset {
 }
 
 /// [points] from the chat ground, after any lift.
+@model
 final class FromGround extends SurfaceOffset {
   const FromGround(this.points);
 
@@ -42,6 +43,7 @@ final class FromGround extends SurfaceOffset {
 
 /// [points] from the seed's ground before it lifted, and at least
 /// [atLeast] (when given) below the lifted ground.
+@model
 final class FromSeedGround extends SurfaceOffset {
   const FromSeedGround(this.points, {this.atLeast});
 
@@ -51,6 +53,7 @@ final class FromSeedGround extends SurfaceOffset {
 
 /// [points] from another surface, nudged further until the two colors
 /// actually differ by that much once rounded to 8 bits.
+@model
 final class FromStep extends SurfaceOffset {
   const FromStep(this.step, this.points);
 
@@ -59,6 +62,7 @@ final class FromStep extends SurfaceOffset {
 }
 
 /// The very color of another surface.
+@model
 final class SameAs extends SurfaceOffset {
   const SameAs(this.step);
 

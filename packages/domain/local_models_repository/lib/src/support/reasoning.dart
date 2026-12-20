@@ -5,6 +5,7 @@ library;
 import 'package:local_server_protocol/local_server_protocol.dart';
 
 const _gptOssEfforts = ['low', 'medium', 'high'];
+const _qwen4ExpEfforts = ['low', 'high', 'xhigh'];
 
 /// The generation prompt opens a `<think>` block on its own, so the model
 /// thinks on every turn whatever the request says.
@@ -23,6 +24,11 @@ ModelReasoning detectReasoning(ModelProfileId profile, String? chatTemplate) {
   return switch (profile) {
     ModelProfileId.qwen25 ||
     ModelProfileId.qwen3Coder => const ModelReasoningNone(),
+    ModelProfileId.qwen4exp => const ModelReasoningEfforts(
+      efforts: _qwen4ExpEfforts,
+      canDisable: true,
+      defaultEffort: 'high',
+    ),
     _ when template.contains('reasoning_effort') => const ModelReasoningEfforts(
       efforts: _gptOssEfforts,
     ),

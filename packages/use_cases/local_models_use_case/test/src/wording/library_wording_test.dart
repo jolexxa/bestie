@@ -79,7 +79,7 @@ void main() {
       final notes = unrunnableNotes(const ArchitectureUnsupported('gemma4v'));
       expect(notes.map(noteText), [
         "  Architecture gemma4v isn't supported. Bestie runs",
-        '  qwen2/3/3.5, gpt-oss, gemma4 and glm4 models today.',
+        '  qwen2/3/3.5/4exp, gpt-oss, gemma4 and glm4 models today.',
       ]);
     });
 

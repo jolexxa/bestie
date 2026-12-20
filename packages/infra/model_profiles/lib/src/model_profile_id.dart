@@ -14,6 +14,10 @@ enum ModelProfileId {
   @MappableValue('qwen35')
   qwen35,
 
+  /// Qwen4 experimental family — named reasoning efforts and XML tool calls.
+  @MappableValue('qwen4exp')
+  qwen4exp,
+
   /// Qwen 2.5 family — no reasoning support.
   @MappableValue('qwen25')
   qwen25,
@@ -41,6 +45,7 @@ enum ModelProfileId {
   String get displayName => switch (this) {
     ModelProfileId.qwen3 => 'Qwen 3',
     ModelProfileId.qwen35 => 'Qwen 3.5',
+    ModelProfileId.qwen4exp => 'Qwen4 Experimental',
     ModelProfileId.qwen25 => 'Qwen 2.5',
     ModelProfileId.gptOss => 'GPT-OSS',
     ModelProfileId.qwen3Coder => 'Qwen 3 Coder',

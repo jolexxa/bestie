@@ -1,4 +1,4 @@
-import 'package:gguf_reader/src/gguf_header.dart';
+import 'package:gguf_io/src/gguf_header.dart';
 import 'package:intentions/intentions.dart';
 
 @model

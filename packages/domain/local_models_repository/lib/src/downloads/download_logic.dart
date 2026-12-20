@@ -2,7 +2,8 @@ import 'package:intentions/intentions.dart';
 import 'package:local_models_repository/src/downloads/download_data.dart';
 import 'package:local_models_repository/src/downloads/download_input.dart';
 import 'package:local_models_repository/src/downloads/download_output.dart';
-import 'package:local_models_repository/src/downloads/download_queue.dart';
+import 'package:local_models_repository/src/downloads/model_installer.dart';
+import 'package:local_models_repository/src/local_models_repository.dart';
 import 'package:local_models_repository/src/models/model_download.dart';
 import 'package:logic_blocks/logic_blocks.dart';
 import 'package:model_downloader/model_downloader.dart';
@@ -10,14 +11,18 @@ import 'package:model_index_store/model_index_store.dart';
 
 // ── Base state ──────────────────────────────────────────────
 
-/// Where one download stands: queued → transferring ⇄ verifying →
-/// installed, then unlisted if the library does not find its model, or
-/// stopped as paused or failed until it is resumed.
-@model
+/// Tracks a download through transfer, verification, optional assembly
+/// and publication in the library.
+@PartOf(LocalModelsRepository)
 sealed class DownloadState extends StateLogic<DownloadState> {
   DownloadData get data => get<DownloadData>();
 
   ModelDownloader get downloader => get<ModelDownloader>();
+
+  Transition fail(DownloadFailureReason reason) {
+    data.failure = reason;
+    return to<DownloadFailedState>();
+  }
 
   /// How the ledger records this state.
   DownloadRecordStatus get recordStatus;
@@ -60,7 +65,7 @@ sealed class DownloadState extends StateLogic<DownloadState> {
 /// A transfer is running and holds a download slot until it settles. It
 /// owns the run and its progress for as long as it lasts, across every hop
 /// between transferring and verifying.
-@model
+@PartOf(LocalModelsRepository)
 sealed class DownloadActiveState extends DownloadState {
   DownloadActiveState() {
     onEnter(() {
@@ -119,17 +124,14 @@ sealed class DownloadActiveState extends DownloadState {
 
   Transition install() {
     data.receivedBytes = data.plan.totalBytes;
-    return to<DownloadInstalledState>();
-  }
-
-  Transition fail(DownloadFailureReason reason) {
-    data.failure = reason;
-    return to<DownloadFailedState>();
+    return data.plan.assembly.outputs.isEmpty
+        ? to<DownloadInstalledState>()
+        : to<DownloadInstallingState>();
   }
 }
 
 /// Stopped short of installing; waits for the user to resume it.
-@model
+@PartOf(LocalModelsRepository)
 sealed class DownloadStoppedState extends DownloadState {
   DownloadStoppedState() {
     on<ResumeDownload>((_) => to<DownloadQueuedState>());
@@ -141,7 +143,7 @@ sealed class DownloadStoppedState extends DownloadState {
 
 /// Every file is on disk and verified; the download stays until the
 /// library lists its model.
-@model
+@PartOf(LocalModelsRepository)
 sealed class DownloadFinishedState extends DownloadState {
   @override
   DownloadRecordStatus get recordStatus => DownloadRecordStatus.completed;
@@ -154,7 +156,7 @@ sealed class DownloadFinishedState extends DownloadState {
 
 // ── Concrete states ─────────────────────────────────────────
 
-@model
+@PartOf(LocalModelsRepository)
 final class DownloadQueuedState extends DownloadState {
   DownloadQueuedState() {
     on<StartDownload>((_) => to<DownloadTransferringState>());
@@ -175,7 +177,7 @@ final class DownloadQueuedState extends DownloadState {
   bool get cancellable => true;
 }
 
-@model
+@PartOf(LocalModelsRepository)
 final class DownloadTransferringState extends DownloadActiveState {
   DownloadTransferringState() {
     onEnter(receiveProgress);
@@ -197,7 +199,7 @@ final class DownloadTransferringState extends DownloadActiveState {
 
 /// A file is on disk and its checksum is being checked; a split model goes
 /// back to transferring for its next file.
-@model
+@PartOf(LocalModelsRepository)
 final class DownloadVerifyingState extends DownloadActiveState {
   DownloadVerifyingState() {
     onEnter(receiveProgress);
@@ -215,7 +217,39 @@ final class DownloadVerifyingState extends DownloadActiveState {
       DownloadVerifyingStatus(receivedBytes: data.receivedBytes);
 }
 
-@model
+/// Verified sources are being assembled. Publication holds its slot and
+/// cannot be interrupted halfway through writing a shard.
+@PartOf(LocalModelsRepository)
+final class DownloadInstallingState extends DownloadState {
+  DownloadInstallingState() {
+    onEnter(() {
+      async(get<ModelInstaller>().install(data.plan.assembly))
+          .input(InstallationSettled.new)
+          .errorInput(
+            (error) => InstallationSettled(InstallationFailed('$error')),
+          );
+    });
+    on<InstallationSettled>(
+      (input) => switch (input.result) {
+        InstallationComplete() => to<DownloadInstalledState>(),
+        InstallationFailed(:final message) => fail(
+          DownloadInstallationFailed(message),
+        ),
+      },
+    );
+  }
+
+  @override
+  bool get active => true;
+
+  @override
+  DownloadRecordStatus get recordStatus => DownloadRecordStatus.pending;
+
+  @override
+  ModelDownloadStatus get status => const DownloadInstallingStatus();
+}
+
+@PartOf(LocalModelsRepository)
 final class DownloadInstalledState extends DownloadFinishedState {
   DownloadInstalledState() {
     on<ListingFailed>((input) {
@@ -228,7 +262,7 @@ final class DownloadInstalledState extends DownloadFinishedState {
   ModelDownloadStatus get status => const DownloadInstalledStatus();
 }
 
-@model
+@PartOf(LocalModelsRepository)
 final class DownloadUnlistedState extends DownloadFinishedState {
   DownloadUnlistedState() {
     on<ListingFailed>((input) {
@@ -242,7 +276,7 @@ final class DownloadUnlistedState extends DownloadFinishedState {
   ModelDownloadStatus get status => DownloadUnlistedStatus(data.unlisted);
 }
 
-@model
+@PartOf(LocalModelsRepository)
 final class DownloadPausedState extends DownloadStoppedState {
   @override
   DownloadRecordStatus get recordStatus => DownloadRecordStatus.paused;
@@ -252,7 +286,7 @@ final class DownloadPausedState extends DownloadStoppedState {
       DownloadPausedStatus(receivedBytes: data.receivedBytes);
 }
 
-@model
+@PartOf(LocalModelsRepository)
 final class DownloadFailedState extends DownloadStoppedState {
   @override
   DownloadRecordStatus get recordStatus => DownloadRecordStatus.failed;
@@ -271,22 +305,36 @@ final class DownloadFailedState extends DownloadStoppedState {
 // ── Logic block ─────────────────────────────────────────────
 
 /// One download's lifecycle, picking up where the ledger left it.
-@PartOf(DownloadQueue)
+@PartOf(LocalModelsRepository)
 final class DownloadLogic extends LogicBlock<DownloadState> {
   DownloadLogic({
     required DownloadData data,
     required ModelDownloader downloader,
+    required ModelInstaller installer,
   }) {
     set(data);
     set(downloader);
+    set(installer);
 
     set(DownloadQueuedState());
     set(DownloadTransferringState());
     set(DownloadVerifyingState());
+    set(DownloadInstallingState());
     set(DownloadInstalledState());
     set(DownloadUnlistedState());
     set(DownloadPausedState());
     set(DownloadFailedState());
+  }
+
+  /// Transfers can resume from disk. An installation must finish before
+  /// another process can take over its output paths.
+  Future<void> shutdown() async {
+    if (value is DownloadInstallingState) {
+      await task;
+    } else {
+      input(const CancelDownload());
+    }
+    dispose();
   }
 
   @override

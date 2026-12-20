@@ -34,5 +34,7 @@ int _received(ModelDownload download) => switch (download.status) {
   DownloadVerifyingStatus(:final receivedBytes) ||
   DownloadPausedStatus(:final receivedBytes) ||
   DownloadFailedStatus(:final receivedBytes) => receivedBytes,
-  DownloadInstalledStatus() || DownloadUnlistedStatus() => download.totalBytes,
+  DownloadInstallingStatus() ||
+  DownloadInstalledStatus() ||
+  DownloadUnlistedStatus() => download.totalBytes,
 };

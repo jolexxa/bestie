@@ -1,8 +1,8 @@
-import 'package:gguf_reader/src/gguf_base_model.dart';
-import 'package:gguf_reader/src/gguf_sampling.dart';
-import 'package:gguf_reader/src/gguf_split.dart';
-import 'package:gguf_reader/src/gguf_tensor_info.dart';
-import 'package:gguf_reader/src/gguf_value.dart';
+import 'package:gguf_io/src/gguf_base_model.dart';
+import 'package:gguf_io/src/gguf_sampling.dart';
+import 'package:gguf_io/src/gguf_split.dart';
+import 'package:gguf_io/src/gguf_tensor_info.dart';
+import 'package:gguf_io/src/gguf_value.dart';
 import 'package:intentions/intentions.dart';
 
 /// Everything a GGUF file says about itself before its tensor data.
@@ -15,6 +15,7 @@ final class GgufHeader {
     required this.tensors,
     required this.headerByteLength,
     required this.alignment,
+    this.splitOffsets = const {},
   });
 
   final int version;
@@ -23,6 +24,9 @@ final class GgufHeader {
 
   /// Every key-value pair in file order.
   final Map<String, GgufValue> metadata;
+
+  /// Byte positions of split metadata values, excluding the type tags.
+  final Map<String, int> splitOffsets;
 
   final List<GgufTensorInfo> tensors;
 

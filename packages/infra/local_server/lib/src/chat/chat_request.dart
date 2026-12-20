@@ -68,17 +68,18 @@ final class ChatRequest {
   String reasoningModeFor(ModelReasoning reasoning) {
     final declined =
         reasoningEffort == 'none' ||
+        reasoningEffort == 'off' ||
         (reasoningEffort == null && enableThinking == false);
     return switch (reasoning) {
       ModelReasoningNone() => 'off',
       ModelReasoningAlways() => 'on',
       ModelReasoningToggle() => declined ? 'off' : 'on',
-      ModelReasoningEfforts(:final efforts) when declined => efforts.first,
-      ModelReasoningEfforts(:final efforts)
-          when efforts.contains(reasoningEffort) =>
-        reasoningEffort!,
-      ModelReasoningEfforts(:final efforts) =>
-        efforts.contains('medium') ? 'medium' : efforts.first,
+      ModelReasoningEfforts() when declined =>
+        reasoning.canDisable ? 'off' : reasoning.efforts.first,
+      ModelReasoningEfforts() =>
+        reasoning.efforts.contains(reasoningEffort)
+            ? reasoningEffort!
+            : reasoning.effectiveDefault,
     };
   }
 }

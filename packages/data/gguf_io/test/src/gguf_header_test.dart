@@ -1,4 +1,4 @@
-import 'package:gguf_reader/gguf_reader.dart';
+import 'package:gguf_io/gguf_io.dart';
 import 'package:test/test.dart';
 
 GgufHeader _header(Map<String, GgufValue> metadata) => GgufHeader(

@@ -8,6 +8,7 @@ void main() {
       const families = {
         ModelProfileId.qwen3: 'qwen3',
         ModelProfileId.qwen35: 'qwen35',
+        ModelProfileId.qwen4exp: 'qwen4exp',
         ModelProfileId.qwen25: 'qwen25',
         ModelProfileId.gptOss: 'gpt_oss',
         ModelProfileId.qwen3Coder: 'qwen3_coder',
@@ -26,6 +27,7 @@ void main() {
         [
           'Qwen 3',
           'Qwen 3.5',
+          'Qwen4 Experimental',
           'Qwen 2.5',
           'GPT-OSS',
           'Qwen 3 Coder',

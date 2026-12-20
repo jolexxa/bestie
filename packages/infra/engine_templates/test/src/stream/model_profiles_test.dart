@@ -30,6 +30,47 @@ void main() {
       expect(profile.tags, contains('</function>'));
     });
 
+    test('profileFor returns qwen4exp profile with XML tools and thinking', () {
+      final profile = ModelProfiles.profileFor(ModelProfileId.qwen4exp);
+
+      expect(profile, same(ModelProfiles.qwen4exp));
+      expect(profile.formatter, isA<Qwen4ExpPromptFormatter>());
+      expect(profile.streamParser, same(ModelProfiles.qwen35StreamParser));
+      expect(profile.tags, containsAll(['<think>', '<function=']));
+    });
+
+    test('qwen4exp parses a prefilled thought and streamed XML tool call', () {
+      final session = ModelProfiles.qwen4exp.streamParser.start(
+        knownToolNames: {'search'},
+        reasoningPrefilled: true,
+      );
+      final outputs = <ModelOutput>[
+        for (final chunk in const [
+          StreamChunk(text: 'Plan.</think>Searching.', tokenCountDelta: 0),
+          StreamChunk(
+            text:
+                '<tool_call>\n<function=search>\n<parameter=query>\n'
+                'cows\n</parameter>\n</function>\n</tool_call>',
+            tokenCountDelta: 0,
+          ),
+        ])
+          ...session.add(chunk),
+        ...session.finish(),
+      ];
+
+      expect(
+        outputs.whereType<ModelReasoningDelta>().map((delta) => delta.text),
+        ['Plan.'],
+      );
+      expect(
+        outputs.whereType<ModelTextDelta>().map((delta) => delta.text),
+        ['Searching.'],
+      );
+      final call = outputs.whereType<ModelToolCallOutput>().single.call;
+      expect(call.name, 'search');
+      expect(call.arguments, {'query': 'cows'});
+    });
+
     test('profileFor returns qwen25 profile', () {
       final profile = ModelProfiles.profileFor(ModelProfileId.qwen25);
 

@@ -306,6 +306,12 @@ void main() {
       expect((row.progress! as PaneFraction).value, 0);
     });
 
+    test('shows installation without a cancel action', () async {
+      final row = await downloadRow(const DownloadInstallingStatus());
+      expect(spansText(row.detail), 'Installing model…');
+      expect(actionLabels(row), isEmpty);
+    });
+
     test('shows verifying', () async {
       final row = await downloadRow(
         const DownloadVerifyingStatus(receivedBytes: 1),

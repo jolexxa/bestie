@@ -1,8 +1,11 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:intentions/intentions.dart';
+
 /// Builds GGUF bytes field by field.
-class GgufBytes {
+@model
+final class GgufBytes {
   GgufBytes(this.endian);
 
   final Endian endian;
@@ -44,7 +47,8 @@ class GgufBytes {
 }
 
 /// A typed metadata value to write.
-class TestValue {
+@model
+final class TestValue {
   const TestValue(this.typeId, this.write);
 
   factory TestValue.uint8(int value) =>
@@ -92,8 +96,9 @@ class TestValue {
 
 /// Writes a whole GGUF file: header, metadata, tensor infos, padding and
 /// placeholder tensor data.
-class GgufWriter {
-  GgufWriter({this.version = 3, this.endian = Endian.little});
+@model
+final class GgufFixture {
+  GgufFixture({this.version = 3, this.endian = Endian.little});
 
   final int version;
   final Endian endian;

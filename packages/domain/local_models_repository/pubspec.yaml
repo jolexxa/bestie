@@ -15,8 +15,8 @@ dependencies:
   clock: ^1.1.1
   crypto: ^3.0.6
   file: ^7.0.1
-  gguf_reader:
-    path: ../../data/gguf_reader
+  gguf_io:
+    path: ../../data/gguf_io
   hugging_face_client:
     path: ../../data/hugging_face_client
   intentions: ^0.1.0

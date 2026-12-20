@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:file/file.dart';
 import 'package:file/local.dart';
+import 'package:gguf_io/gguf_io.dart';
 import 'package:hugging_face_client/hugging_face_client.dart';
 import 'package:intentions/intentions.dart';
 import 'package:local_models_repository/src/downloads/download_queue.dart';
 import 'package:local_models_repository/src/downloads/download_queue_change.dart';
+import 'package:local_models_repository/src/downloads/model_installer.dart';
 import 'package:local_models_repository/src/models/library_results.dart';
 import 'package:local_models_repository/src/models/local_model.dart';
 import 'package:local_models_repository/src/models/model_library.dart';
@@ -51,6 +53,10 @@ class LocalModelsRepository {
        _downloads = DownloadQueue(
          modelsDir: fileSystem.path.normalize(modelsDir),
          downloader: downloader,
+         installer: ModelInstaller(
+           GgufReader(fileSystem: fileSystem),
+           GgufWriter(fileSystem: fileSystem),
+         ),
          ledger: ledgerStore,
          fileSystem: fileSystem,
          clock: clock,

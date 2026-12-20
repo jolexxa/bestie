@@ -207,7 +207,7 @@ void main() {
       expect(content.sections.single.notes.map(noteText), [
         '',
         "  Architecture llama isn't supported. Bestie runs",
-        '  qwen2/3/3.5, gpt-oss, gemma4 and glm4 models today.',
+        '  qwen2/3/3.5/4exp, gpt-oss, gemma4 and glm4 models today.',
         '  You can still download it, but not select it in Installed models.',
         '',
       ]);

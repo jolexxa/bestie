@@ -65,6 +65,11 @@ final class DownloadVerifyingStatus extends ModelDownloadStatus {
   final int receivedBytes;
 }
 
+@model
+final class DownloadInstallingStatus extends ModelDownloadStatus {
+  const DownloadInstallingStatus();
+}
+
 /// Verified and about to show up as a downloaded model.
 @model
 final class DownloadInstalledStatus extends ModelDownloadStatus {
@@ -168,4 +173,12 @@ final class UnlistedScanFailed extends UnlistedReason {
 @model
 final class UnlistedFileMissing extends UnlistedReason {
   const UnlistedFileMissing();
+}
+
+@model
+final class DownloadInstallationFailed extends DownloadFailureReason {
+  const DownloadInstallationFailed(this.detail);
+
+  @override
+  final String detail;
 }

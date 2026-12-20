@@ -339,10 +339,27 @@ class ModelReasoningEffortsMapper
     'efforts',
     _$efforts,
   );
+  static bool _$canDisable(ModelReasoningEfforts v) => v.canDisable;
+  static const Field<ModelReasoningEfforts, bool> _f$canDisable = Field(
+    'canDisable',
+    _$canDisable,
+    key: r'can_disable',
+    opt: true,
+    def: false,
+  );
+  static String? _$defaultEffort(ModelReasoningEfforts v) => v.defaultEffort;
+  static const Field<ModelReasoningEfforts, String> _f$defaultEffort = Field(
+    'defaultEffort',
+    _$defaultEffort,
+    key: r'default_effort',
+    opt: true,
+  );
 
   @override
   final MappableFields<ModelReasoningEfforts> fields = const {
     #efforts: _f$efforts,
+    #canDisable: _f$canDisable,
+    #defaultEffort: _f$defaultEffort,
   };
 
   @override
@@ -353,8 +370,14 @@ class ModelReasoningEffortsMapper
   late final ClassMapperBase superMapper =
       ModelReasoningMapper.ensureInitialized();
 
+  @override
+  final MappingHook hook = const _ModelReasoningEffortsHook();
   static ModelReasoningEfforts _instantiate(DecodingData data) {
-    return ModelReasoningEfforts(efforts: data.dec(_f$efforts));
+    return ModelReasoningEfforts(
+      efforts: data.dec(_f$efforts),
+      canDisable: data.dec(_f$canDisable),
+      defaultEffort: data.dec(_f$defaultEffort),
+    );
   }
 
   @override
@@ -429,7 +452,7 @@ abstract class ModelReasoningEffortsCopyWith<
     implements ModelReasoningCopyWith<$R, $In, $Out> {
   ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>> get efforts;
   @override
-  $R call({List<String>? efforts});
+  $R call({List<String>? efforts, bool? canDisable, String? defaultEffort});
   ModelReasoningEffortsCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
   );
@@ -451,11 +474,23 @@ class _ModelReasoningEffortsCopyWithImpl<$R, $Out>
         (v) => call(efforts: v),
       );
   @override
-  $R call({List<String>? efforts}) =>
-      $apply(FieldCopyWithData({if (efforts != null) #efforts: efforts}));
+  $R call({
+    List<String>? efforts,
+    bool? canDisable,
+    Object? defaultEffort = $none,
+  }) => $apply(
+    FieldCopyWithData({
+      if (efforts != null) #efforts: efforts,
+      if (canDisable != null) #canDisable: canDisable,
+      if (defaultEffort != $none) #defaultEffort: defaultEffort,
+    }),
+  );
   @override
-  ModelReasoningEfforts $make(CopyWithData data) =>
-      ModelReasoningEfforts(efforts: data.get(#efforts, or: $value.efforts));
+  ModelReasoningEfforts $make(CopyWithData data) => ModelReasoningEfforts(
+    efforts: data.get(#efforts, or: $value.efforts),
+    canDisable: data.get(#canDisable, or: $value.canDisable),
+    defaultEffort: data.get(#defaultEffort, or: $value.defaultEffort),
+  );
 
   @override
   ModelReasoningEffortsCopyWith<$R2, ModelReasoningEfforts, $Out2>
