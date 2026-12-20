@@ -141,6 +141,28 @@ final class AppContext {
     }
   }
 
+  /// Select once before opening sessions.
+  Future<ProviderStatus> selectModel(String? override) {
+    final keys = configKeys.provider;
+    final settings = keys.readSettings(
+      configRepository,
+      modelOverride: override,
+    );
+    if (!settings.isComplete) {
+      return Future.value(const ProviderStatusUnconfigured());
+    }
+    builtInServerRepository.configure(
+      configKeys.builtInServer.readOptions(configRepository),
+    );
+    providerRepository
+      ..configureOpenAiEndpoints(keys.readEndpoints(configRepository))
+      ..configure(settings);
+    return providerRepository.statusStream.firstWhere(
+      (status) =>
+          status is ProviderStatusReady || status is ProviderStatusFailed,
+    );
+  }
+
   Future<SandboxRepository> createSandbox() async {
     if (hostPlatform.isLinux) {
       return SandboxRepository(SandboxLinux(fileSystem: fileSystem));
@@ -210,6 +232,7 @@ final class AppContext {
     required Abi abi,
     required bool bundled,
     required OSPlatformRepository platformRepository,
+    bool readOnly = false,
     Clock clock = const Clock(),
   }) async {
     final platform = platformRepository.platform;
@@ -286,7 +309,10 @@ final class AppContext {
       ),
     );
 
-    final configDataSource = ConfigDataSource(configFile: platform.configFile);
+    final configDataSource = ConfigDataSource(
+      configFile: platform.configFile,
+      readOnly: readOnly,
+    );
     final loaded = configDataSource.load();
     if (loaded is ConfigRecovered) {
       Diagnostics.log(

@@ -20,6 +20,25 @@ void main() {
       if (tmp.existsSync()) tmp.deleteSync(recursive: true);
     });
 
+    test(
+      'read-only startup preserves valid and malformed files',
+      () {
+        const original = '{"legacy": true}';
+        configFile.writeAsStringSync(original);
+        final store = ConfigDataSource(
+          configFile: configFile.path,
+          readOnly: true,
+        );
+        expect(store.load(), isA<ConfigLoaded>());
+        store.user.write(['legacy'], null);
+        store.persist();
+        expect(configFile.readAsStringSync(), original);
+        configFile.writeAsStringSync('{');
+        expect(store.load, throwsFormatException);
+        expect(configFile.readAsStringSync(), '{');
+      },
+    );
+
     test('starts fresh when the file is missing', () {
       final store = ConfigDataSource(configFile: configFile.path);
 

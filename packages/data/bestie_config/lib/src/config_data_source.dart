@@ -7,9 +7,11 @@ import 'package:intentions/intentions.dart';
 
 @dataSource
 class ConfigDataSource {
-  ConfigDataSource({required String configFile}) : _configFile = configFile;
+  ConfigDataSource({required String configFile, this.readOnly = false})
+    : _configFile = configFile;
 
   final String _configFile;
+  final bool readOnly;
   ConfigLayer _user = ConfigLayer();
 
   ConfigLayer get user => _user;
@@ -40,6 +42,7 @@ class ConfigDataSource {
       _user = ConfigLayer(decoded);
       return const ConfigLoaded();
     } on FormatException {
+      if (readOnly) rethrow;
       final backupPath = _backupCorruptFile(file);
       _user = ConfigLayer();
       return ConfigRecovered(backupPath: backupPath);
@@ -47,7 +50,7 @@ class ConfigDataSource {
   }
 
   void persist() {
-    if (_configFile.isEmpty) return;
+    if (readOnly || _configFile.isEmpty) return;
 
     final file = File(_configFile);
     final parent = file.parent;
