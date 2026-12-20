@@ -390,14 +390,17 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     return result;
   }
 
+  Future<RuntimeBinding> _binding = Future.value(const RuntimeDetached());
+  Future<RuntimeBinding> get binding => _binding;
+
   void _attachIfReady(ProviderStatus status) {
-    if (status case final ProviderStatusReady ready) unawaited(_attach(ready));
+    if (status case final ProviderStatusReady ready) _binding = _attach(ready);
   }
 
   /// Hands the ready runtime to the repository, which spawns the primary and
   /// swaps in a live session. A runtime seen for the first time also stamps
   /// its model card into the conversation and resets the reasoning mode.
-  Future<void> _attach(ProviderStatusReady ready) async {
+  Future<RuntimeBinding> _attach(ProviderStatusReady ready) async {
     final runtime = ready.runtime;
     final result = await _agents.bindRuntime(
       runtime,
@@ -407,12 +410,13 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     if (result is! RuntimeBound ||
         _reasoningMode.isClosed ||
         identical(_attachedRuntime, runtime)) {
-      return;
+      return result;
     }
     _attachedRuntime = runtime;
     final card = _readyModelCard();
     if (card != null) _primary.recordModelChange(card);
     _reasoningMode.add(ready.defaultReasoningMode);
+    return result;
   }
 
   /// The current chat system prompt: the resolved global override plus the
@@ -584,6 +588,15 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   }
 
   // ── Commands: turn execution ─────────────────────────────
+
+  Stream<TurnEvent> get turnEvents => _primary.turnEvents;
+
+  String get conversationId => _primary.transcript.conversationId;
+
+  /// Declines an overlapping prompt instead of queueing a follow-up.
+  Future<bool> prompt(String message) => _primary.isAtRest
+      ? submit(message: message, to: primaryAgentSessionId)
+      : Future.value(false);
 
   /// Queue a user message for session [to], under the options as configured
   /// right now; false for a session that is not here or cannot run.

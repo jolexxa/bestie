@@ -53,6 +53,9 @@ class AgentSession {
   ModelCardTimelineItem? _liveModelStatus;
   bool _disposed = false;
 
+  final _turnEvents = StreamController<TurnEvent>.broadcast();
+  Stream<TurnEvent> get turnEvents => _turnEvents.stream;
+
   final _stateController = StreamController<ConversationState>.broadcast();
   late ConversationState _lastState;
 
@@ -203,7 +206,7 @@ class AgentSession {
       stopping = driver.agent.cancel();
       _tools.abortTurn();
       _commit(phase, cancelled: true);
-      _closeTurn(phase.turn);
+      _closeTurn(phase.turn, const TurnStopped());
     }
     _phase = const _Detached();
     await driver.events.cancel();
@@ -443,7 +446,7 @@ class AgentSession {
       final cancelling = phase.driver.agent.cancel();
       _tools.abortTurn();
       _commit(phase, cancelled: true);
-      _closeTurn(phase.turn);
+      _closeTurn(phase.turn, const TurnStopped());
       _phase = _Settling(phase.driver, cancelling);
       _refreshCommitted();
       emitState();
@@ -515,6 +518,7 @@ class AgentSession {
     await detach();
     _tools.dispose();
     await followUps.dispose();
+    await _turnEvents.close();
     await _stateController.close();
     await _journal.flush();
   }
@@ -560,7 +564,7 @@ class AgentSession {
       reason: AgentRunFailureReason.loopFailed,
       message: 'submission rejected: $reasonName',
     );
-    _closeTurn(phase.turn);
+    _closeTurn(phase.turn, TurnErrored(_failure!));
     _phase = _Idle(phase.driver);
     _refreshCommitted();
     emitState();
@@ -570,7 +574,16 @@ class AgentSession {
   void _onEvent(AgentRuntimeEvent event) {
     if (_disposed) return;
     if (_phase case final _InTurn phase) {
-      switch (phase.turn.projector.apply(event)) {
+      final projection = phase.turn.projector.apply(event);
+      switch (event) {
+        case AgentTextDelta(:final text) when text.isNotEmpty:
+          _turnEvents.add(TurnText(text));
+        case AgentToolCallEmitted(:final toolCall):
+          _turnEvents.add(TurnCall(toolCall));
+        case AgentToolResponseApplied(:final response):
+          _turnEvents.add(TurnReply(response));
+      }
+      switch (projection) {
         case TurnProgressed():
           emitState();
         case TurnToolCallEmitted(:final toolCall):
@@ -639,7 +652,10 @@ class AgentSession {
   void _finishTurn(_InTurn phase, {bool cancelled = false}) {
     if (cancelled) _tools.abortTurn();
     _commit(phase, cancelled: cancelled);
-    _closeTurn(phase.turn);
+    _closeTurn(phase.turn, switch (_failure) {
+      final failure? => TurnErrored(failure),
+      null => cancelled ? const TurnStopped() : const TurnFinished(),
+    });
     _phase = _Idle(phase.driver);
     _refreshCommitted();
     emitState();
@@ -655,7 +671,8 @@ class AgentSession {
 
   /// Frees whoever waits on [turn]'s cancellation and files the jobs its
   /// commit did not get to, so the turn can be let go of.
-  void _closeTurn(_OpenTurn turn) {
+  void _closeTurn(_OpenTurn turn, TurnEnded result) {
+    _turnEvents.add(result);
     if (!turn.cancelled.isCompleted) turn.cancelled.complete();
     for (final job in turn.jobs) {
       _journal.append(

@@ -120,6 +120,30 @@ void main() {
     return accepted;
   }
 
+  test(
+    'public events preserve text order and omit private reasoning',
+    () async {
+      final session = live();
+      addTearDown(session.dispose);
+      final output = <TurnEvent>[];
+      final subscription = session.turnEvents.listen(output.add);
+      addTearDown(subscription.cancel);
+      await begin(session);
+      events
+        ..add(started(transcript: handedToRun))
+        ..add(reasoning('hidden'))
+        ..add(text('a'))
+        ..add(text('b'));
+      await pump();
+      session
+        ..cancel()
+        ..cancel();
+      await pump();
+      expect(output.whereType<TurnText>().map((e) => e.text), ['a', 'b']);
+      expect(output, [isA<TurnText>(), isA<TurnText>(), isA<TurnStopped>()]);
+    },
+  );
+
   AgentAtBreakpoint breakpoint({List<ToolCall> toolCalls = const []}) =>
       AgentAtBreakpoint(
         timestamp: DateTime.utc(2025),

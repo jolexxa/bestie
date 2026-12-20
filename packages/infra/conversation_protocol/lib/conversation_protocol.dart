@@ -42,4 +42,5 @@ export 'src/timeline_fold.dart';
 export 'src/timeline_item.dart';
 export 'src/timeline_role.dart';
 export 'src/turn_activity.dart';
+export 'src/turn_event.dart';
 export 'src/turn_failure.dart';
