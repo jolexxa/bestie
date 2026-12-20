@@ -26,6 +26,9 @@ void main() {
     events = StreamController<AgentRuntimeEvent>.broadcast();
     runtime = MockAgentRuntime();
     primary = MockAgent();
+    when(
+      () => runtime.disposeAgent(primary),
+    ).thenAnswer((_) async => const DisposeAgentDisposed());
     when(() => runtime.pool).thenAnswer((_) => const Stream.empty());
     when(() => runtime.spend).thenAnswer((_) => const Stream.empty());
     when(() => primary.handle).thenReturn(agentHandle);

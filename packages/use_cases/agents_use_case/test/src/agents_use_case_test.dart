@@ -127,7 +127,7 @@ void main() {
           contextSize: any(named: 'contextSize'),
           systemPrompt: any(named: 'systemPrompt'),
         ),
-      ).thenAnswer((_) async {});
+      ).thenAnswer((_) async => const RuntimeBound());
 
       when(() => session.stream).thenAnswer((_) => convController.stream);
       when(() => session.state).thenReturn(_idle);

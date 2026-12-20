@@ -4,6 +4,7 @@ import 'package:agent_repository/src/agent/agent_configuration.dart';
 import 'package:agent_repository/src/agent/agent_session.dart';
 import 'package:agent_repository/src/agent/agent_stop_result.dart';
 import 'package:agent_repository/src/agent/follow_up_queue.dart';
+import 'package:agent_repository/src/agent/runtime_binding.dart';
 import 'package:agent_repository/src/agent/send_result.dart';
 import 'package:agent_repository/src/agent/subagent_read.dart';
 import 'package:agent_repository/src/agent/subagent_roster.dart';
@@ -241,31 +242,56 @@ class AgentRepository implements ToolRequester {
 
   // ── Lifecycle ─────────────────────────────────────────
 
-  /// Bind (or clear) the shared [AgentRuntime]. Binding a runtime spawns the
-  /// primary agent and swaps in a live session; clearing it (`null`, on a
-  /// primary-model reload) swaps back to a placeholder.
-  Future<void> bindRuntime(
+  Agent? _primaryLease;
+  Future<RuntimeBinding> _binding = Future.value(const RuntimeDetached());
+
+  /// Serializes replacement so a new agent cannot race the previous lease.
+  Future<RuntimeBinding> bindRuntime(
     AgentRuntime? runtime, {
     int? contextSize,
     String systemPrompt = '',
-  }) async {
-    if (identical(runtime, _runtime)) {
+  }) => _binding = _binding.then((_) async {
+    if (_disposed) return const RuntimeDetached();
+    if (runtime != null &&
+        identical(runtime, _runtime) &&
+        primary.canRunTurns) {
       _runtimeContextSize = contextSize ?? _runtimeContextSize;
-      return;
+      return const RuntimeBound();
     }
-    _runtimeContextSize = runtime == null ? null : contextSize;
+    final released = await _release();
+    if (runtime == null || _disposed || released is RuntimeBindingFailed) {
+      return released;
+    }
+    _runtimeContextSize = contextSize;
     _systemPrompt = systemPrompt;
-
-    await _parkPrimary();
-    await _roster.drain();
-
     _runtime = runtime;
     _bindPool(runtime);
     _bindSpend(runtime);
-    if (runtime != null) await _spawn(runtime);
-  }
+    return _spawn(runtime);
+  });
 
-  Future<void> _parkPrimary() => primary.detach();
+  Future<RuntimeBinding> _release() async {
+    final runtime = _runtime;
+    if (runtime == null) return const RuntimeDetached();
+    _runtime = null;
+    _runtimeContextSize = null;
+    _bindPool(null);
+    _bindSpend(null);
+    await primary.detach(awaitCancellation: true);
+    await _roster.drain();
+    final agent = _primaryLease;
+    if (agent != null) {
+      final result = await runtime.disposeAgent(agent);
+      if (result case DisposeAgentRejected(
+        reason: AgentRuntimeRejectionReason.busy,
+      )) {
+        _runtime = runtime;
+        return const RuntimeBindingFailed(AgentRuntimeRejectionReason.busy);
+      }
+      _primaryLease = null;
+    }
+    return const RuntimeDetached();
+  }
 
   /// Every saved conversation, in no particular order.
   Future<List<ConversationSummary>> conversations() =>
@@ -389,6 +415,8 @@ class AgentRepository implements ToolRequester {
       StartSubagentRejected(:final reason) => SubagentRejected(
         _rejectionMessage(reason),
       ),
+      StartSubagentStarted(:final agent) when _isStale(runtime) =>
+        await _discardLateStart(runtime, agent),
       StartSubagentStarted(:final agent) => _enrol(
         Subagent(
           id: id,
@@ -401,6 +429,14 @@ class AgentRepository implements ToolRequester {
         prompt: prompt,
       ),
     };
+  }
+
+  Future<SubagentRejected> _discardLateStart(
+    AgentRuntime runtime,
+    Agent agent,
+  ) async {
+    await runtime.disposeAgent(agent);
+    return const SubagentRejected('The session ended.');
   }
 
   /// A session for the subagent [id], filed beside the primary's conversation
@@ -570,12 +606,13 @@ class AgentRepository implements ToolRequester {
       };
 
   /// Releases resources. Idempotent.
-  Future<void> dispose() async {
-    if (_disposed) return;
+  Future<void>? _closing;
+  Future<void> dispose() => _closing ??= _dispose();
+
+  Future<void> _dispose() async {
     _disposed = true;
-    await _poolSub?.cancel();
-    await _spendSub?.cancel();
-    await _roster.drain();
+    await _binding;
+    await _release();
     await _primarySession.dispose();
     await _roster.dispose();
     await _poolController.close();
@@ -646,11 +683,12 @@ class AgentRepository implements ToolRequester {
 
   // ── Attaching ─────────────────────────────────────────
 
-  Future<void> _spawn(AgentRuntime runtime) async {
+  Future<RuntimeBinding> _spawn(AgentRuntime runtime) async {
     final result = await runtime.startPrimary(config: _spawnConfig());
-    if (_isStale(runtime)) return;
     switch (result) {
       case StartPrimaryStarted(:final agent):
+        _primaryLease = agent;
+        if (_isStale(runtime)) return _release();
         primary.attach(
           agent,
           options: _primaryOptions(),
@@ -658,8 +696,10 @@ class AgentRepository implements ToolRequester {
           compactionPromptContentBuilder: _compactionPromptContentBuilder,
           runningSubagents: () => _roster.runningOf(primaryAgentSessionId),
         );
+        return const RuntimeBound();
       case StartPrimaryRejected(:final reason):
         Diagnostics.log('agent', 'primary agent rejected: ${reason.name}');
+        return RuntimeBindingFailed(reason);
     }
   }
 

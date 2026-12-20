@@ -192,21 +192,22 @@ class AgentSession {
   /// Lets the attached agent go, committing whatever turn it had in flight as
   /// cancelled. The conversation stays; turns are refused until the next
   /// [attach]. No-op without an agent.
-  Future<void> detach() async {
+  Future<void> detach({bool awaitCancellation = false}) async {
+    Future<void>? stopping;
+    if (_phase case _Settling(:final cancelling)) stopping = cancelling;
     final driver = _phase.driver;
     if (driver == null) return;
     if (_phase case final _InTurn phase) {
       // The result is of no use to an agent that is going away, but the
       // runtime still has to hear that its stream should stop.
-      unawaited(driver.agent.cancel());
+      stopping = driver.agent.cancel();
       _tools.abortTurn();
       _commit(phase, cancelled: true);
       _closeTurn(phase.turn);
     }
-    // A cancellation still settling is dropped without awaiting: the
-    // transport may be torn down.
     _phase = const _Detached();
     await driver.events.cancel();
+    if (awaitCancellation) await stopping;
     _failure = null;
     _refreshCommitted();
     emitState();

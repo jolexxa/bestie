@@ -21,6 +21,21 @@ void main() {
   late MockConversationStore store;
   late AgentRepository repo;
 
+  AgentRepository buildRepository() => AgentRepository(
+    workingDirectory: '/work',
+    configuration: testAgentConfiguration,
+    toolDefinitions: toolDefinitions,
+    subagentToolDefinitions: toolDefinitions,
+    conversationStore: store,
+    layout: testLayout,
+    subagentSystemPromptBuilder: const FixedSubagentSystemPromptBuilder(
+      'subagent prompt',
+    ),
+    compactionPromptContentBuilder: const FixedCompactionPromptContentBuilder(
+      testCompactionPromptContent,
+    ),
+  );
+
   setUp(() {
     events = StreamController<AgentRuntimeEvent>.broadcast();
     pool = StreamController<ContextPoolSnapshot>.broadcast();
@@ -29,6 +44,9 @@ void main() {
     when(() => runtime.pool).thenAnswer((_) => pool.stream);
     when(() => runtime.spend).thenAnswer((_) => spend.stream);
     agent = MockAgent();
+    when(
+      () => runtime.disposeAgent(agent),
+    ).thenAnswer((_) async => const DisposeAgentDisposed());
     when(() => agent.handle).thenReturn(agentHandle);
     when(() => agent.kind).thenReturn(AgentKind.primary);
     when(() => agent.events).thenAnswer((_) => events.stream);
@@ -53,20 +71,7 @@ void main() {
       () => store.load(any(), agentId: any(named: 'agentId')),
     ).thenAnswer((_) async => null);
 
-    repo = AgentRepository(
-      workingDirectory: '/work',
-      configuration: testAgentConfiguration,
-      toolDefinitions: toolDefinitions,
-      subagentToolDefinitions: toolDefinitions,
-      conversationStore: store,
-      layout: testLayout,
-      subagentSystemPromptBuilder: const FixedSubagentSystemPromptBuilder(
-        'subagent prompt',
-      ),
-      compactionPromptContentBuilder: const FixedCompactionPromptContentBuilder(
-        testCompactionPromptContent,
-      ),
-    );
+    repo = buildRepository();
   });
 
   tearDown(() async {
@@ -166,9 +171,15 @@ void main() {
         ),
       );
 
-      await repo.bindRuntime(runtime, contextSize: 2048);
-
+      expect(
+        await repo.bindRuntime(runtime, contextSize: 2048),
+        isA<RuntimeBindingFailed>(),
+      );
       expect(repo.primary.canRunTurns, isFalse);
+      when(
+        () => runtime.startPrimary(config: any(named: 'config')),
+      ).thenAnswer((_) async => StartPrimaryStarted(agent));
+      expect(await repo.bindRuntime(runtime), isA<RuntimeBound>());
     });
 
     test('rebinding the same runtime does not re-spawn the agent', () async {
@@ -1046,6 +1057,67 @@ void main() {
   });
 
   group('dispose', () {
+    test(
+      'successive repositories share one runtime but release their own leases',
+      () async {
+        expect(await repo.bindRuntime(runtime), isA<RuntimeBound>());
+        await repo.dispose();
+        final next = buildRepository();
+        expect(await next.bindRuntime(runtime), isA<RuntimeBound>());
+        await next.dispose();
+        verifyInOrder([
+          () => runtime.startPrimary(config: any(named: 'config')),
+          () => runtime.disposeAgent(agent),
+          () => runtime.startPrimary(config: any(named: 'config')),
+          () => runtime.disposeAgent(agent),
+        ]);
+        verifyNever(() => runtime.dispose());
+      },
+    );
+
+    test('a late primary is released without attachment', () async {
+      final pending = Completer<StartPrimaryResult>();
+      when(
+        () => runtime.startPrimary(config: any(named: 'config')),
+      ).thenAnswer((_) => pending.future);
+      final binding = repo.bindRuntime(runtime);
+      await pump();
+      final closing = repo.dispose();
+      pending.complete(StartPrimaryStarted(agent));
+      await closing;
+      expect(await binding, isA<RuntimeDetached>());
+      verifyNever(() => agent.events);
+      verify(() => runtime.disposeAgent(agent)).called(1);
+    });
+
+    test('release waits for cancellation to settle', () async {
+      final cancelled = Completer<CancelResult>();
+      when(() => agent.cancel()).thenAnswer((_) => cancelled.future);
+      await repo.bindRuntime(runtime);
+      repo.primary.submit('hello');
+      await pump();
+      final closing = repo.dispose();
+      await pump();
+      verifyNever(() => runtime.disposeAgent(agent));
+      cancelled.complete(const CancelAccepted());
+      await closing;
+      verify(() => runtime.disposeAgent(agent)).called(1);
+    });
+
+    test('a busy lease blocks replacement until release succeeds', () async {
+      await repo.bindRuntime(runtime);
+      when(() => runtime.disposeAgent(agent)).thenAnswer(
+        (_) async => const DisposeAgentRejected(
+          reason: AgentRuntimeRejectionReason.busy,
+        ),
+      );
+      expect(await repo.bindRuntime(null), isA<RuntimeBindingFailed>());
+      when(
+        () => runtime.disposeAgent(agent),
+      ).thenAnswer((_) async => const DisposeAgentDisposed());
+      expect(await repo.bindRuntime(runtime), isA<RuntimeBound>());
+    });
+
     test('is idempotent', () async {
       await repo.bindRuntime(runtime, contextSize: 2048);
       await repo.dispose();

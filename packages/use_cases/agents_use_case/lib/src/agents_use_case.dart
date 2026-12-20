@@ -399,12 +399,16 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   /// its model card into the conversation and resets the reasoning mode.
   Future<void> _attach(ProviderStatusReady ready) async {
     final runtime = ready.runtime;
-    await _agents.bindRuntime(
+    final result = await _agents.bindRuntime(
       runtime,
       contextSize: ready.contextWindow,
       systemPrompt: _resolveSystemPrompt(),
     );
-    if (identical(_attachedRuntime, runtime)) return;
+    if (result is! RuntimeBound ||
+        _reasoningMode.isClosed ||
+        identical(_attachedRuntime, runtime)) {
+      return;
+    }
     _attachedRuntime = runtime;
     final card = _readyModelCard();
     if (card != null) _primary.recordModelChange(card);
