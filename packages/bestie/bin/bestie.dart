@@ -3,9 +3,11 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:app_terminal_environment_use_case/app_terminal_environment_use_case.dart';
+import 'package:bestie/src/app/acp_host.dart';
 import 'package:bestie/src/app/app.dart';
 import 'package:bestie/src/app/app_context.dart';
 import 'package:bestie/src/app/assets/app_assets.dart';
+import 'package:bestie/src/app/headless_launch.dart';
 import 'package:bestie/src/app/models/app_metadata.dart';
 import 'package:bestie_platform_linux/bestie_platform_linux.dart';
 import 'package:bestie_platform_macos/bestie_platform_macos.dart';
@@ -50,6 +52,42 @@ Future<void> main(List<String> args) async {
     abi: abi,
     bundled: kReleaseMode,
   );
+  if (args.firstOrNull == 'acp') {
+    final launch = HeadlessLaunch.parse(args.skip(1).toList());
+    if (launch is InvalidLaunch) {
+      stderr.writeln(launch.message);
+      exitCode = ExitCode.usage.code;
+      return;
+    }
+    try {
+      await runZoned(
+        () async {
+          final app = await AppContext.initialize(
+            hostPlatform: hostPlatform,
+            fileSystem: fileSystem,
+            abi: abi,
+            bundled: kReleaseMode,
+            platformRepository: platformRepository,
+            readOnly: true,
+          );
+          try {
+            await app.start();
+            await serveAcp(app, (launch as LaunchAgent).model);
+          } finally {
+            await app.dispose();
+          }
+        },
+        zoneSpecification: ZoneSpecification(
+          print: (_, _, _, line) => stderr.writeln(line),
+        ),
+      );
+    } on Object catch (error) {
+      stderr.writeln('ACP failed: $error');
+      exitCode = ExitCode.software.code;
+    }
+    return;
+  }
+
   final platform = platformRepository.platform;
 
   // Foundational logging. Creating the logs dir also creates `~/.bestie`. Both

@@ -1,6 +1,8 @@
 @startuml
 
 package "bestie" {
+  class AcpAgent << view >>
+  class AcpConversation << viewModel >>
   package "AgentRepository" as _AgentRepository {
     class AgentRepository << repository >>
     class AgentJournal << repository >>
@@ -242,6 +244,9 @@ package "bestie" {
   class WikipediaTools << repository >>
   class WorkspacePaths << repository >>
 
+  AcpAgent --> AcpConversation
+  AcpConversation --> AgentsUseCase
+  AcpConversation --> SandboxUseCase
   AgentJournal --> ConversationStore
   AgentRepository --> ConversationStore
   AgentsUseCase --> AgentRepository

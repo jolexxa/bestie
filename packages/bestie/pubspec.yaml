@@ -9,6 +9,7 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
+  acp_dart: ^0.6.1
   agent_repository:
     path: ../domain/agent_repository
   agentic_terminal:

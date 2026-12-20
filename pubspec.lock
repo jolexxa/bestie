@@ -9,6 +9,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "96.0.0"
+  acp_dart:
+    dependency: transitive
+    description:
+      name: acp_dart
+      sha256: fdec1178a43d98ade5bcab05dc98838465bea992000b06f9ea91f6ae6f02186c
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.6.1"
   analyzer:
     dependency: transitive
     description:
