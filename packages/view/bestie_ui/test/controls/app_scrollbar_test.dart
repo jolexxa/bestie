@@ -180,6 +180,101 @@ int _gripHeight(NoctermTester tester) {
 
 void main() {
   group('AppScrollbar', () {
+    test('keeps the measured range when tall messages leave the cache', () {
+      return testNocterm('lazy grip', size: const Size(20, 8), (tester) async {
+        final controller = ViewportListScrollController();
+        addTearDown(controller.dispose);
+        await tester.pumpComponent(
+          _themed(
+            ScrollableListShell(
+              controller: controller,
+              lazy: true,
+              cacheExtent: 2,
+              itemCount: 24,
+              itemBuilder: (_, index) => SizedBox(
+                height: index == 12 ? 41 : 1,
+                child: Text('item $index'),
+              ),
+            ),
+          ),
+        );
+
+        expect(controller.offset, 56);
+        for (final row in [48, 24, 0, 24, 48, 56]) {
+          controller.jumpTo(row.toDouble());
+          await tester.pump();
+          expect(controller.maxScrollExtent, 56);
+          expect(controller.offset, row);
+          expect(_gripHeight(tester), 1);
+          expect(
+            tester.terminalState.getCellAt(_railColumn, row ~/ 8)?.char,
+            gripGlyph,
+          );
+        }
+      });
+    });
+
+    test('opens at the tail after a long run of short messages', () {
+      return testNocterm('lazy tail', size: const Size(20, 8), (tester) async {
+        final controller = ViewportListScrollController();
+        addTearDown(controller.dispose);
+        await tester.pumpComponent(
+          _themed(
+            ScrollableListShell(
+              controller: controller,
+              lazy: true,
+              itemCount: 100,
+              itemBuilder: (_, index) => SizedBox(
+                height: index < 50 ? 1 : 100,
+                child: Text('item $index'),
+              ),
+            ),
+          ),
+        );
+        expect(controller.offset, 5042);
+      });
+    });
+
+    test('refreshes lazy measurements after resize and truncation', () {
+      return testNocterm('lazy resize', size: const Size(20, 8), (
+        tester,
+      ) async {
+        final controller = ViewportListScrollController();
+        addTearDown(controller.dispose);
+
+        Future<void> show(double width, int count) => tester.pumpComponent(
+          _themed(
+            Row(
+              children: [
+                SizedBox(
+                  width: width,
+                  child: ScrollableListShell(
+                    controller: controller,
+                    lazy: true,
+                    itemCount: count,
+                    itemBuilder: (_, index) => const Text('abcdefghij'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+
+        await show(20, 40);
+        expect(controller.offset, 32);
+        controller.scrollToStart();
+        await tester.pump();
+        await show(7, 40);
+        expect(controller.maxScrollExtent, 72);
+        await show(7, 10);
+        expect(controller.maxScrollExtent, 12);
+        controller.scrollToBottom();
+        await tester.pump();
+        await show(7, 11);
+        expect(controller.offset, 14);
+      });
+    });
+
     test('draws the rail as a divider even when content fits', () async {
       await testNocterm('rail when empty', (tester) async {
         final controller = ScrollController();

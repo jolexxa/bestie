@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
@@ -9,6 +11,71 @@ class ViewportListScrollController extends AutoScrollController {
   ViewportListScrollController({super.autoScrollThreshold});
 
   RenderListViewport? _viewport;
+  int? _lazyItemCount;
+  double? _width;
+  int _measuredCount = 0;
+  double _measuredHeight = 0;
+
+  /// Pass null when the list supplies exact scroll metrics.
+  void updateLazyItemCount(int? count) {
+    if (count == null || count < _measuredCount) _measuredCount = 0;
+    _lazyItemCount = count;
+  }
+
+  @override
+  bool updateMetrics({
+    required double minScrollExtent,
+    required double maxScrollExtent,
+    required double viewportDimension,
+    AxisDirection? axisDirection,
+    double? crossAxisExtent,
+  }) {
+    if (_width != crossAxisExtent) {
+      _width = crossAxisExtent;
+      _measuredCount = 0;
+    }
+
+    var maximum = maxScrollExtent;
+    final count = _lazyItemCount;
+    if (count != null && count > 0) {
+      _measurePrefix();
+      // Let auto-scroll seek the tail using the current window until it
+      // reaches it. A short prefix can severely underestimate tall replies.
+      if (_measuredCount > 0 &&
+          (_measuredCount == count || !isAutoScrollEnabled)) {
+        final height = (_measuredHeight * count / _measuredCount)
+            .ceilToDouble();
+        maximum = math.max(0, height - viewportDimension);
+      }
+    }
+
+    return super.updateMetrics(
+      minScrollExtent: minScrollExtent,
+      maxScrollExtent: maximum,
+      viewportDimension: viewportDimension,
+      axisDirection: axisDirection,
+      crossAxisExtent: crossAxisExtent,
+    );
+  }
+
+  // The furthest item's bottom includes every preceding row. Keep that
+  // measurement as earlier messages scroll through the cache. Once the
+  // tail is measured, no part of the height needs extrapolation.
+  void _measurePrefix() {
+    _viewport?.visitChildren((child) {
+      if (child.parentData
+          case ListViewParentData(
+            :final index?,
+            :final layoutOffset?,
+            :final extent?,
+          )
+          when index + 1 >= _measuredCount ||
+              layoutOffset + extent > _measuredHeight) {
+        _measuredCount = index + 1;
+        _measuredHeight = layoutOffset + extent;
+      }
+    });
+  }
 
   @override
   void attach(Object renderObject) {
@@ -19,7 +86,10 @@ class ViewportListScrollController extends AutoScrollController {
   @override
   void detach(Object renderObject) {
     super.detach(renderObject);
-    if (identical(_viewport, renderObject)) _viewport = null;
+    if (identical(_viewport, renderObject)) {
+      _viewport = null;
+      _measuredCount = 0;
+    }
   }
 
   /// Lands on a whole row, since a terminal cannot draw between two.

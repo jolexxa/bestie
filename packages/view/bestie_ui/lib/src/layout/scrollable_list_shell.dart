@@ -1,4 +1,5 @@
 import 'package:bestie_ui/src/layout/scrollable_shell.dart';
+import 'package:bestie_ui/src/layout/viewport_list_scroll_controller.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
@@ -39,20 +40,25 @@ class ScrollableListShell extends StatelessComponent {
   final bool showRailWhenEmpty;
 
   @override
-  Component build(BuildContext context) => ScrollableShell(
-    controller: controller,
-    background: background,
-    trackColor: trackColor,
-    thumbColor: thumbColor,
-    enableSelection: enableSelection,
-    onSelectionCompleted: onSelectionCompleted,
-    showRailWhenEmpty: showRailWhenEmpty,
-    child: ListView.builder(
-      lazy: lazy,
-      cacheExtent: cacheExtent.toDouble(),
+  Component build(BuildContext context) {
+    if (controller case final ViewportListScrollController viewport) {
+      viewport.updateLazyItemCount(lazy ? itemCount : null);
+    }
+    return ScrollableShell(
       controller: controller,
-      itemCount: itemCount,
-      itemBuilder: itemBuilder,
-    ),
-  );
+      background: background,
+      trackColor: trackColor,
+      thumbColor: thumbColor,
+      enableSelection: enableSelection,
+      onSelectionCompleted: onSelectionCompleted,
+      showRailWhenEmpty: showRailWhenEmpty,
+      child: ListView.builder(
+        lazy: lazy,
+        cacheExtent: cacheExtent.toDouble(),
+        controller: controller,
+        itemCount: itemCount,
+        itemBuilder: itemBuilder,
+      ),
+    );
+  }
 }
