@@ -22,12 +22,77 @@ class AcpConversation {
   final SandboxUseCase sandbox;
 
   String get id => agents.conversationId;
+  Completer<void>? _permission;
+
+  void _withdraw() {
+    if (_permission case final pending? when !pending.isCompleted) {
+      pending.complete();
+    }
+    _permission = null;
+  }
+
+  Future<void> _ask(acp.AppContext client, WriteAccessRequest ask) async {
+    final cancelled = _permission = Completer<void>();
+    final timer = Timer(const Duration(minutes: 2), () {
+      if (!cancelled.isCompleted) cancelled.complete();
+    });
+    var allow = false;
+    try {
+      final params = acp.RequestPermissionRequest(
+        sessionId: id,
+        toolCall: acp.ToolCallUpdate(
+          toolCallId: ask.callId ?? ask.id,
+          title: 'Write under ${ask.path}: ${ask.reason}',
+          status: acp.ToolCallStatus.pending,
+        ),
+        options: [
+          acp.PermissionOption(
+            optionId: 'session',
+            name: 'Allow writes under ${ask.path} for this session',
+            kind: acp.PermissionOptionKind.allowAlways,
+          ),
+          acp.PermissionOption(
+            optionId: 'deny',
+            name: 'Deny writes under ${ask.path} for this session',
+            kind: acp.PermissionOptionKind.rejectAlways,
+          ),
+        ],
+      );
+      final response = await client.request<Map<String, dynamic>>(
+        'session/request_permission',
+        params: params.toJson(),
+        cancellation: cancelled.future,
+        stopWaitingOnCancel: true,
+      );
+      allow = switch (acp.RequestPermissionResponse.fromJson(
+        response,
+      ).outcome) {
+        acp.SelectedOutcome(optionId: 'session') => true,
+        _ => false,
+      };
+    } on Object {
+      allow = false;
+    } finally {
+      timer.cancel();
+      if (identical(_permission, cancelled)) {
+        _permission = null;
+        sandbox.answerWriteAccess(
+          ask.id,
+          allow: allow && !cancelled.isCompleted,
+        );
+      }
+    }
+  }
 
   Future<acp.PromptResponse> run(
     String message,
     acp.AppContext client,
   ) async {
     final events = StreamIterator(agents.turnEvents);
+    final permissions = sandbox.pendingWriteAccess.listen((ask) {
+      _withdraw();
+      if (ask != null) unawaited(_ask(client, ask));
+    });
     try {
       final next = events.moveNext();
       if (!await agents.prompt(message)) {
@@ -43,28 +108,57 @@ class AcpConversation {
             return acp.PromptResponse(stopReason: acp.StopReason.cancelled);
           case TurnErrored(:final failure):
             throw acp.RequestError(-32000, failure.summary);
-          case TurnText(:final text):
-            await client.notify(
-              'session/update',
-              acp.SessionNotification(
-                sessionId: id,
-                update: acp.AgentMessageChunkSessionUpdate(
-                  content: acp.TextContentBlock(text: text),
-                ),
-              ).toJson(),
-            );
-          case TurnCall() || TurnReply():
-            break;
+          case TurnText() || TurnCall() || TurnReply():
+            await publish(client, event);
         }
         available = await events.moveNext();
       }
       throw acp.RequestError(-32000, 'Conversation closed during prompt.');
     } finally {
+      _withdraw();
+      await permissions.cancel();
       await events.cancel();
     }
   }
 
-  void cancel() => agents.cancel();
+  Future<void> publish(acp.AppContext client, TurnEvent event) {
+    final update = switch (event) {
+      TurnText(:final text) => acp.AgentMessageChunkSessionUpdate(
+        content: acp.TextContentBlock(text: text),
+      ),
+      TurnCall(:final call) => acp.ToolCallSessionUpdate(
+        toolCallId: call.id,
+        title: call.name,
+        status: acp.ToolCallStatus.inProgress,
+        rawInput: call.arguments,
+      ),
+      TurnReply(:final response) => acp.ToolCallUpdateSessionUpdate(
+        toolCallId: response.callId,
+        status: response is ToolCallSucceeded
+            ? acp.ToolCallStatus.completed
+            : acp.ToolCallStatus.failed,
+        rawOutput: response.modelText,
+        content: [
+          acp.ContentToolCallContent(
+            content: acp.TextContentBlock(text: response.modelText),
+          ),
+        ],
+      ),
+      TurnEnded() => throw StateError('Terminal events finish the prompt.'),
+    };
+    return client.notify(
+      'session/update',
+      acp.SessionNotification(
+        sessionId: id,
+        update: update,
+      ).toJson(),
+    );
+  }
+
+  void cancel() {
+    _withdraw();
+    agents.cancel();
+  }
 }
 
 @view
