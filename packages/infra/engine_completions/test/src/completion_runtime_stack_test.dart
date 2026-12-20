@@ -566,6 +566,28 @@ void main() {
       expect(_text(await running), 'first');
     });
 
+    test('a cancelled stream frees the agent before the next pump', () async {
+      final stack = _Stack(
+        replies: {
+          1: ['first', 'second'],
+        },
+      );
+      await stack.runtime.openPrimary('primary:1');
+      const request = EngineCompletionRequest(
+        agentId: 'primary:1',
+        messages: [PromptUserMessage('hi')],
+        reasoningMode: 'off',
+        sampling: _sampling,
+      );
+      final first =
+          await stack.runtime.complete(request) as EngineCompletionStarted;
+      await first.events.listen(null).cancel();
+      final second = await stack.runtime.complete(request);
+      expect(second, isA<EngineCompletionStarted>());
+      await (second as EngineCompletionStarted).events.drain<void>();
+      await stack.runtime.dispose();
+    });
+
     test(
       'a request naming no agent is refused when no sequence is free',
       () async {

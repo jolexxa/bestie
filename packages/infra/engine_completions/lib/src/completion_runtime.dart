@@ -195,6 +195,10 @@ final class ScheduledEngineCompletionRuntime
         message: 'No lease is open for agent $agentId.',
       );
     }
+    // A client can cancel and resubmit between scheduler steps.
+    if (session?.turn?.phase == EngineCompletionTurnPhase.settled) {
+      _sweepSettled();
+    }
     if (session?.turn != null) {
       return EngineCompletionRejected(
         reason: EngineCompletionRejection.agentBusy,
