@@ -68,8 +68,9 @@ void main() {
     );
   }
 
-  SandboxPlan setup(SandboxUseCase useCase) {
+  SandboxPlan setup(SandboxUseCase useCase, {String? cwd}) {
     final plan = useCase.setupSandbox(
+      workingDirectory: cwd,
       platform: LinuxPlatform(
         architecture: OSArchitecture.linuxX64,
         homeDir: '/home/cow',
@@ -105,6 +106,13 @@ void main() {
       (setup(useCaseWith(failClosed: false)) as SandboxPlanned).failClosed,
       isFalse,
     );
+  });
+
+  test('a host-supplied workspace replaces the process directory', () {
+    final plan = setup(useCaseWith(), cwd: '/project') as SandboxPlanned;
+    expect(plan.spec.workspaceRoot, '/project');
+    expect(plan.spec.writableRoots, contains('/project'));
+    expect(plan.spec.writableRoots, isNot(contains('/work')));
   });
 
   test('adopts the planned spec at once', () {

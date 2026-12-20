@@ -76,11 +76,12 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   SandboxPlan setupSandbox({
     required OSPlatform platform,
     required List<String> programRoots,
+    String? workingDirectory,
   }) {
     if (!config.resolve(configKeys.sandboxAgentShell.global)) {
       return const SandboxOff();
     }
-    final workspaceRoot = platform.workingDirectory;
+    final workspaceRoot = workingDirectory ?? platform.workingDirectory;
     final base = SandboxSpec(
       workspaceRoot: workspaceRoot,
       writableRoots: [
@@ -320,8 +321,7 @@ final class _Session {
 
   /// [raw] as an absolute, normalized directory: `~` is the home directory
   /// and a relative path is taken from the workspace.
-  String normalize(String raw) =>
-      paths.resolve(raw, from: platform.workingDirectory);
+  String normalize(String raw) => paths.resolve(raw, from: base.workspaceRoot);
 
   /// [directory] as the user knows it: their home shortened to `~`.
   String shorten(String directory) => paths.shortenHome(directory);

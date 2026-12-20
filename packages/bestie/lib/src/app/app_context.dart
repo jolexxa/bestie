@@ -76,167 +76,60 @@ import 'package:ui_state_store/ui_state_store.dart';
 import 'package:win32_dart/win32_dart.dart'
     show Capabilities, SidSucceeded, bestieReadCapabilityName, win32;
 
-/// The constructed dependency graph for a running bestie process.
+part 'app_session.dart';
+part 'tui_context.dart';
+
 @model
-class AppContext {
-  const AppContext({
+final class AppContext {
+  AppContext({
     required this.platform,
     required this.platformRepository,
     required this.terminalHost,
     required this.shellUserland,
     required this.httpClient,
-    required this.localModelsRepository,
     required this.builtInServerRepository,
-    required this.openAiEndpointRepository,
-    required this.openRouterRepository,
-    required this.fireworksRepository,
     required this.providerRepository,
-    required this.agentRepository,
-    required this.shellRepository,
-    required this.sandboxRepository,
     required this.userlandRepository,
     required this.configUseCase,
-    required this.builtInServerUseCase,
     required this.openAiEndpointUseCase,
     required this.openRouterUseCase,
     required this.fireworksUseCase,
-    required this.providerUseCase,
-    required this.agentsUseCase,
-    required this.sandboxUseCase,
-    required this.shellUseCase,
-    required this.toolsUseCase,
-    required this.commandsUseCase,
-    required this.utilityToolsUseCase,
-    required this.appTerminalEnvironmentUseCase,
-    required this.appUseCase,
-    required this.mascotUseCase,
-    required this.localModelsUseCase,
     required this.configKeys,
     required this.configLayout,
-    required this.appInfo,
-    required this.credits,
-    required this.toolDefinitions,
+    required this.configRepository,
+    required this.hostPlatform,
+    required this.fileSystem,
+    required this.processHostLocation,
+    required this.editorPath,
+    required this.sandboxModel,
+    required this.bundled,
+    required this.clock,
+    required this.clients,
   });
 
-  // Platform & host
-
-  /// Pure platform configuration and resolved paths.
   final OSPlatform platform;
-
-  /// Domain facade over platform-specific external systems.
   final OSPlatformRepository platformRepository;
-
-  /// Spawns the embedded shell's terminal.
   final TerminalHost terminalHost;
-
-  /// The resolved confined-shell userland (held for [start]'s provisioning).
   final ShellUserland shellUserland;
-
-  // Repositories
-
-  /// The HTTP client every provider and the model hub share; closed on
-  /// [dispose].
   final http.Client httpClient;
-
-  /// The models bestie downloaded and the ones in the user's folders.
-  final LocalModelsRepository localModelsRepository;
-
-  /// This bestie's hold on the built-in inference server.
   final BuiltInServerRepository builtInServerRepository;
-
-  /// The custom OpenAI-compatible endpoint as configured.
-  final OpenAiEndpointRepository openAiEndpointRepository;
-
-  /// OpenRouter as configured.
-  final OpenRouterRepository openRouterRepository;
-
-  /// Fireworks AI as configured.
-  final FireworksRepository fireworksRepository;
-
-  /// The model the app runs, on whichever provider it is chosen from.
   final ProviderRepository providerRepository;
-
-  /// Conversations and the agents that run them.
-  final AgentRepository agentRepository;
-
-  /// Live shell sessions.
-  final ShellRepository shellRepository;
-
-  /// Confinement of the agent shell's session.
-  final SandboxRepository sandboxRepository;
-
-  /// The confined shell's installed userland (coreutils links).
   final ShellUserlandRepository userlandRepository;
-
-  // Use cases
-
-  /// Reads and writes user configuration.
   final ConfigUseCase configUseCase;
-
-  /// Runs the built-in server alongside bestie and configures its loads.
-  final BuiltInServerUseCase builtInServerUseCase;
-
-  /// Configures the custom endpoint from config.
   final OpenAiEndpointUseCase openAiEndpointUseCase;
-
-  /// Configures OpenRouter from config.
   final OpenRouterUseCase openRouterUseCase;
-
-  /// Configures Fireworks AI from config.
   final FireworksUseCase fireworksUseCase;
-
-  /// Keeps the provider session in step with config and exposes its status.
-  final ProviderUseCase providerUseCase;
-
-  /// Drives conversations against the connected model.
-  final AgentsUseCase agentsUseCase;
-
-  /// Plans the session's confinement and reports how far along it is.
-  final SandboxUseCase sandboxUseCase;
-
-  /// Opens and closes shell sessions.
-  final ShellUseCase shellUseCase;
-
-  /// Routes every tool call to the feature that owns it, and owns the jobs
-  /// those calls become.
-  final ToolsUseCase toolsUseCase;
-
-  /// The palette's catalog of every feature's contributed commands.
-  final CommandsUseCase commandsUseCase;
-
-  /// Owns the utility tools and the pool of workers that run them.
-  final UtilityToolsUseCase utilityToolsUseCase;
-
-  /// Owns bestie's process-level terminal overrides; reverted on [dispose].
-  final AppTerminalEnvironmentUseCase appTerminalEnvironmentUseCase;
-
-  /// Owns modal overlay visibility (config, palette); the view subscribes.
-  final AppUseCase appUseCase;
-
-  /// The mascot in the corner of the app.
-  final MascotUseCase mascotUseCase;
-
-  /// The model library and downloads in the palette.
-  final LocalModelsUseCase localModelsUseCase;
-
-  // Config schema
-
-  /// The typed configuration key tree.
   final BestieConfigKeys configKeys;
-
-  /// The configuration overlay's page/section layout.
   final ConfigLayout configLayout;
-
-  // Static / view data
-
-  /// Name, version, and description shown in the UI.
-  final AppInfo appInfo;
-
-  /// The bundled attribution document.
-  final CreditsDocument credits;
-
-  /// Every tool definition exposed to the primary agent.
-  final ToolDefinitions toolDefinitions;
+  final ConfigRepository configRepository;
+  final Platform hostPlatform;
+  final FileSystem fileSystem;
+  final ProcessHostLocation processHostLocation;
+  final String editorPath;
+  final SandboxPlatformModel sandboxModel;
+  final bool bundled;
+  final Clock clock;
+  final BestieProviderClients clients;
 
   /// Perform the app's initialization steps.
   Future<void> start() async {
@@ -246,45 +139,77 @@ class AppContext {
     if (provisioned is ProvisionFailed) {
       Diagnostics.log('shell-userland', provisioned.reason);
     }
-    unawaited(localModelsUseCase.start());
   }
 
-  /// Tears down every owned service in dependency order.
+  Future<SandboxRepository> createSandbox() async {
+    if (hostPlatform.isLinux) {
+      return SandboxRepository(SandboxLinux(fileSystem: fileSystem));
+    }
+    if (hostPlatform.isMacOS) {
+      return SandboxRepository(SandboxMacos(fileSystem: fileSystem));
+    }
+    // The confined shell reads through a broad-access capability SID; without
+    // it the sandbox could confine but never grant reads, so fail fast rather
+    // than spin up a worker for a sandbox that cannot do its job.
+    final capabilitySid = _capabilitySidOf(bestieReadCapabilityName);
+    if (capabilitySid == null) {
+      throw StateError(
+        'could not derive the bestie read-capability SID; the Windows '
+        'sandbox cannot grant broad read access without it',
+      );
+    }
+
+    final readPolicy = SandboxReadPolicy(
+      readRoots: [
+        ...sandboxModel.systemReadRoots,
+        ...sandboxModel.homeReadRoots(platform.paths),
+        shellUserland.binDir,
+        p.dirname(editorPath),
+      ],
+      holes: sandboxModel.deniedReadsFor(platform.paths),
+      policyVersion: 1,
+    );
+    final worker = switch (await Win32SandboxWorker.spawn()) {
+      SandboxWorkerCreateSucceeded(:final worker) => worker,
+      SandboxWorkerCreateFailed(:final message) => throw StateError(
+        'sandbox worker isolate failed to spawn: $message',
+      ),
+    };
+    return SandboxRepositoryForWindows(
+      sandboxBackend: SandboxWindows(
+        worker,
+        bestieReadCapabilitySid: capabilitySid,
+        // From source, the helper is the Dart VM re-running this script.
+        helperExecutable: hostPlatform.resolvedExecutable,
+        helperArguments: bundled
+            ? const []
+            : ['run', hostPlatform.script.toFilePath()],
+      ),
+      store: SandboxGrantStore(
+        file: platform.sandboxesFile,
+        fileSystem: fileSystem,
+      ),
+      bestieReadCapabilitySid: capabilitySid,
+      readPolicy: readPolicy,
+    );
+  }
+
   Future<void> dispose() async {
-    await commandsUseCase.dispose();
-    await shellUseCase.dispose();
-    await sandboxUseCase.dispose();
-    await sandboxRepository.dispose();
-    await shellRepository.dispose();
-    await toolsUseCase.dispose();
-    await utilityToolsUseCase.dispose();
-    await agentsUseCase.dispose();
-    await builtInServerUseCase.dispose();
     await openAiEndpointUseCase.dispose();
     await openRouterUseCase.dispose();
     await fireworksUseCase.dispose();
-    await providerUseCase.dispose();
-    await localModelsUseCase.dispose();
-    // save session
-    await agentRepository.dispose();
     await providerRepository.dispose();
     await builtInServerRepository.dispose();
-    await localModelsRepository.dispose();
     httpClient.close();
     await configUseCase.dispose();
-    await appUseCase.dispose();
-    await appTerminalEnvironmentUseCase.dispose();
-    await appTerminalEnvironmentUseCase.restore();
   }
 
-  /// Builds every long-lived service the app needs.
   static Future<AppContext> initialize({
     required Platform hostPlatform,
     required FileSystem fileSystem,
     required Abi abi,
     required bool bundled,
     required OSPlatformRepository platformRepository,
-    required AppTerminalEnvironmentUseCase appTerminalEnvironmentUseCase,
     Clock clock = const Clock(),
   }) async {
     final platform = platformRepository.platform;
@@ -296,7 +221,6 @@ class AppContext {
     final ProcessHostLocation processHostLocation;
     final ShellUserland shellUserland;
     final String editorPath;
-    final SandboxRepository sandboxRepository;
     final SandboxPlatformModel sandboxModel;
     final ExecutableLinkDataSource linkDataSource;
     if (hostPlatform.isMacOS) {
@@ -312,9 +236,6 @@ class AppContext {
       );
       shellUserland = dataSource.resolveShellUserland();
       editorPath = dataSource.resolveEditorPath();
-      sandboxRepository = SandboxRepository(
-        SandboxMacos(fileSystem: fileSystem),
-      );
       sandboxModel = SandboxPlatformModel.posix;
       linkDataSource = PosixExecutableLinkDataSource(fileSystem: fileSystem);
     } else if (hostPlatform.isLinux) {
@@ -330,9 +251,6 @@ class AppContext {
       );
       shellUserland = dataSource.resolveShellUserland();
       editorPath = dataSource.resolveEditorPath();
-      sandboxRepository = SandboxRepository(
-        SandboxLinux(fileSystem: fileSystem),
-      );
       sandboxModel = SandboxPlatformModel.posix;
       linkDataSource = PosixExecutableLinkDataSource(fileSystem: fileSystem);
     } else if (hostPlatform.isWindows) {
@@ -349,51 +267,7 @@ class AppContext {
       shellUserland = dataSource.resolveShellUserland();
       editorPath = dataSource.resolveEditorPath();
 
-      // The confined shell reads through a broad-access capability SID; without
-      // it the sandbox could confine but never grant reads, so fail fast rather
-      // than spin up a worker for a sandbox that cannot do its job.
-      final capabilitySid = _capabilitySidOf(bestieReadCapabilityName);
-      if (capabilitySid == null) {
-        throw StateError(
-          'could not derive the bestie read-capability SID; the Windows '
-          'sandbox cannot grant broad read access without it',
-        );
-      }
-
       sandboxModel = SandboxPlatformModel.windows;
-      final readPolicy = SandboxReadPolicy(
-        readRoots: [
-          ...sandboxModel.systemReadRoots,
-          ...sandboxModel.homeReadRoots(platform.paths),
-          shellUserland.binDir,
-          p.dirname(editorPath),
-        ],
-        holes: sandboxModel.deniedReadsFor(platform.paths),
-        policyVersion: 1,
-      );
-      final worker = switch (await Win32SandboxWorker.spawn()) {
-        SandboxWorkerCreateSucceeded(:final worker) => worker,
-        SandboxWorkerCreateFailed(:final message) => throw StateError(
-          'sandbox worker isolate failed to spawn: $message',
-        ),
-      };
-      sandboxRepository = SandboxRepositoryForWindows(
-        sandboxBackend: SandboxWindows(
-          worker,
-          bestieReadCapabilitySid: capabilitySid,
-          // From source, the helper is the Dart VM re-running this script.
-          helperExecutable: hostPlatform.resolvedExecutable,
-          helperArguments: bundled
-              ? const []
-              : ['run', hostPlatform.script.toFilePath()],
-        ),
-        store: SandboxGrantStore(
-          file: platform.sandboxesFile,
-          fileSystem: fileSystem,
-        ),
-        bestieReadCapabilitySid: capabilitySid,
-        readPolicy: readPolicy,
-      );
       linkDataSource = WindowsExecutableLinkDataSource();
     } else {
       throw UnsupportedError(
@@ -420,43 +294,6 @@ class AppContext {
         'recovered from a corrupt config; backup at ${loaded.backupPath}',
       );
     }
-    final workingDirectory = platform.workingDirectory;
-    final files = FilesDataSource(
-      fileSystem: fileSystem,
-      workingDirectory: workingDirectory,
-    );
-
-    final tools = [
-      ...utilityToolDefinitions,
-      ...shellToolDefinitions.definitions,
-      ...sandboxToolDefinitions.definitions,
-    ];
-
-    // Subagents can message other agents but cannot start their own.
-    final subagentToolDefinitions = ToolDefinitions([
-      ...tools,
-      ...subagentAgentToolDefinitions.definitions,
-    ]);
-    final toolDefinitions = ToolDefinitions([
-      ...tools,
-      ...primaryAgentToolDefinitions.definitions,
-    ]);
-
-    final conversationLayout = ConversationLayout(
-      conversationsDir: platform.conversationsDir,
-      path: fileSystem.path,
-    );
-    final conversationStore = ConversationStore(
-      layout: conversationLayout,
-      fileSystem: fileSystem,
-    );
-    final toolRecordRepository = ToolRecordRepository(
-      outputs: ToolOutputStore(
-        fileSystem: fileSystem,
-        layout: conversationLayout,
-      ),
-    );
-
     final httpClient = http.Client();
     final clients = BestieProviderClients(
       builtInServer: BuiltInServerClient(
@@ -488,13 +325,6 @@ class AppContext {
     );
     final parameters = configSchema.keys;
     final configLayout = configSchema.layout;
-    const appInfo = AppInfo(
-      version: AppMetadata.version,
-      description: AppMetadata.description,
-    );
-    final credits = CreditsDocument(
-      markdown: readCredits(fileSystem, platform),
-    );
     final configRepository = ConfigRepository(dataSource: configDataSource);
     configRepository.commit(
       openAiEndpointMigration(
@@ -503,57 +333,6 @@ class AppContext {
       ),
     );
     final configUseCase = ConfigUseCase(configRepository);
-
-    final sandboxUseCase = SandboxUseCase(
-      sandboxes: sandboxRepository,
-      config: configRepository,
-      configKeys: parameters.sandbox,
-      sandboxModel: sandboxModel,
-    );
-    final sandboxPlan = sandboxUseCase.setupSandbox(
-      platform: platform,
-      programRoots: [shellUserland.binDir, p.dirname(editorPath)],
-    );
-
-    final dynamicSystemPrompt = buildDynamicSystemPrompt(
-      now: clock.now(),
-      cwd: workingDirectory,
-      platformNote: hostPlatform.isWindows && sandboxPlan is SandboxPlanned
-          ? windowsSandboxNote
-          : null,
-    );
-
-    final utilityToolsUseCase = buildUtilityTools(
-      platform: platform,
-      workingDirectory: workingDirectory,
-      config: configRepository,
-      configKeys: parameters.tools,
-      editorPath: editorPath,
-      processHost: processHostLocation,
-      sandboxes: sandboxRepository,
-      files: files,
-    );
-
-    final agentRepository = AgentRepository(
-      configuration: AgentConfiguration(
-        compactionRatio: configRepository.resolve(
-          parameters.chat.memoryCompactionRatio.global,
-        ),
-        maxToolCallCharacters: configRepository.resolve(
-          parameters.chat.maxToolCallCharacters.global,
-        ),
-      ),
-      toolDefinitions: toolDefinitions,
-      subagentToolDefinitions: subagentToolDefinitions,
-      conversationStore: conversationStore,
-      layout: conversationLayout,
-      workingDirectory: workingDirectory,
-      subagentSystemPromptBuilder: FixedSubagentSystemPromptBuilder(
-        dynamicPortion: dynamicSystemPrompt,
-      ),
-      compactionPromptContentBuilder:
-          const BestieCompactionPromptContentBuilder(),
-    );
 
     final builtInServerRepository = BuiltInServerRepository(
       client: clients.builtInServer,
@@ -574,25 +353,6 @@ class AppContext {
       httpClient: httpClient,
     );
 
-    final uiStateRepository = UiStateRepository(
-      store: UiStateStore(file: platform.uiStateFile, fileSystem: fileSystem),
-    );
-
-    final providerUseCase = ProviderUseCase(
-      config: configRepository,
-      configKeys: parameters.provider,
-      providerRepository: providerRepository,
-      agentRepository: agentRepository,
-      uiState: uiStateRepository,
-    );
-    final builtInServerUseCase = BuiltInServerUseCase(
-      config: configRepository,
-      configKeys: parameters.builtInServer,
-      server: builtInServerRepository,
-      providers: providerRepository,
-      agents: agentRepository,
-      providerId: clients.builtInServer.id,
-    );
     final openAiEndpointUseCase = OpenAiEndpointUseCase(
       config: configRepository,
       configKeys: parameters.openAiEndpoint,
@@ -609,147 +369,30 @@ class AppContext {
       repository: fireworksRepository,
     );
 
-    final agentsUseCase = AgentsUseCase(
-      providerRepository: providerRepository,
-      agentRepository: agentRepository,
-      config: configRepository,
-      configKeys: parameters.chat,
-      dynamicSystemPrompt: dynamicSystemPrompt,
-      paths: platform.paths,
-    );
-
-    final shellRepository = ShellRepository(
-      host: terminalHost,
-      history: ShellHistoryStore(
-        fileSystem: fileSystem,
-        workingDirectory: workingDirectory,
-      ),
-    );
-
-    final shellEnvironment = ShellEnvironment(
-      userland: shellUserland,
-      hostEnvironment: hostEnvironment,
-      homeDir: platform.homeDir,
-      workingDirectory: workingDirectory,
-    );
-
-    final shellUseCase = ShellUseCase(
-      repository: shellRepository,
-      environment: shellEnvironment,
-      config: configUseCase,
-      configKeys: parameters.shell,
-      sandboxes: sandboxRepository,
-      primary: agentRepository.primary,
-      layout: conversationLayout,
-    );
-
-    final toolsUseCase = ToolsUseCase(
-      agents: agentRepository,
-      primary: agentRepository.primary,
-      records: toolRecordRepository,
-      layout: conversationLayout,
-      responders: [
-        utilityToolsUseCase,
-        agentsUseCase,
-        shellUseCase,
-        sandboxUseCase,
-      ],
-      config: configUseCase,
-      configKeys: parameters.tools,
-    );
-
-    final appUseCase = AppUseCase(uiState: uiStateRepository);
-
-    final localModelsRepository = LocalModelsRepository(
-      modelsDir: platform.modelsDir,
-      hub: HubClient(client: httpClient),
-      downloader: ModelDownloader(clock: clock),
-      indexStore: ModelIndexStore(
-        path: p.join(platform.modelsDir, ModelIndex.fileName),
-        fileSystem: fileSystem,
-      ),
-      ledgerStore: DownloadLedgerStore(
-        path: p.join(platform.modelsDir, DownloadLedger.fileName),
-        fileSystem: fileSystem,
-      ),
-      folders: configRepository.resolve(
-        parameters.localModels.paths.global,
-      ),
-      fileSystem: fileSystem,
-      clock: clock,
-    );
-    final localModelsUseCase = LocalModelsUseCase(
-      library: localModelsRepository,
-      server: builtInServerRepository,
-      providers: providerRepository,
-      config: configRepository,
-      configKeys: parameters.localModels,
-      modelKey: parameters.provider.model,
-      providerId: clients.builtInServer.id,
-      agents: agentRepository,
-      platform: platformRepository,
-      clock: clock,
-    );
-
-    final mascotUseCase = MascotUseCase(
-      config: configRepository,
-      configKeys: parameters.mascot,
-    );
-
-    final commandsUseCase = CommandsUseCase(
-      contributions: [
-        providerUseCase,
-        builtInServerUseCase,
-        openAiEndpointUseCase,
-        openRouterUseCase,
-        fireworksUseCase,
-        localModelsUseCase,
-        toolsUseCase,
-        agentsUseCase,
-        shellUseCase,
-        sandboxUseCase,
-        appTerminalEnvironmentUseCase,
-        appUseCase,
-      ],
-    );
-
     return AppContext(
       platform: platform,
       platformRepository: platformRepository,
       terminalHost: terminalHost,
       shellUserland: shellUserland,
       httpClient: httpClient,
-      localModelsRepository: localModelsRepository,
       builtInServerRepository: builtInServerRepository,
-      openAiEndpointRepository: openAiEndpointRepository,
-      openRouterRepository: openRouterRepository,
-      fireworksRepository: fireworksRepository,
       providerRepository: providerRepository,
-      agentRepository: agentRepository,
-      shellRepository: shellRepository,
-      sandboxRepository: sandboxRepository,
       userlandRepository: userlandRepository,
       configUseCase: configUseCase,
-      builtInServerUseCase: builtInServerUseCase,
       openAiEndpointUseCase: openAiEndpointUseCase,
       openRouterUseCase: openRouterUseCase,
       fireworksUseCase: fireworksUseCase,
-      providerUseCase: providerUseCase,
-      agentsUseCase: agentsUseCase,
-      sandboxUseCase: sandboxUseCase,
-      shellUseCase: shellUseCase,
-      toolsUseCase: toolsUseCase,
-      commandsUseCase: commandsUseCase,
-      utilityToolsUseCase: utilityToolsUseCase,
-      appTerminalEnvironmentUseCase: appTerminalEnvironmentUseCase,
-      appUseCase: appUseCase,
-      mascotUseCase: mascotUseCase,
-      localModelsUseCase: localModelsUseCase,
       configKeys: parameters,
       configLayout: configLayout,
-      appInfo: appInfo,
-      credits: credits,
-      toolDefinitions: toolDefinitions,
+      configRepository: configRepository,
+      hostPlatform: hostPlatform,
+      fileSystem: fileSystem,
+      processHostLocation: processHostLocation,
+      editorPath: editorPath,
+      sandboxModel: sandboxModel,
+      bundled: bundled,
+      clock: clock,
+      clients: clients,
     );
   }
 }

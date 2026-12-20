@@ -76,16 +76,14 @@ Future<void> main(List<String> args) async {
           title: AppMetadata.title,
         );
 
-  final context = await AppContext.initialize(
+  final app = await AppContext.initialize(
     hostPlatform: hostPlatform,
     fileSystem: fileSystem,
     abi: abi,
     bundled: kReleaseMode,
     platformRepository: platformRepository,
-    appTerminalEnvironmentUseCase: terminalEnvironmentUseCase,
   );
-
-  await context.start();
+  final context = await TuiContext.open(app, terminalEnvironmentUseCase);
 
   final crashLog = File(platform.crashLogFile);
   Object? fatalError;

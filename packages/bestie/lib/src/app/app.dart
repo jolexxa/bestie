@@ -11,30 +11,30 @@ import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
 /// Builds the provider tree and runs the TUI.
-Future<void> runBestieApp(AppContext deps) {
+Future<void> runBestieApp(TuiContext deps) {
   return runApp(
     MultiRepositoryProvider(
       providers: [
-        RepositoryProvider.value(value: deps.platform),
-        RepositoryProvider.value(value: deps.platformRepository),
+        RepositoryProvider.value(value: deps.app.platform),
+        RepositoryProvider.value(value: deps.app.platformRepository),
         RepositoryProvider.value(value: deps.appTerminalEnvironmentUseCase),
         RepositoryProvider.value(value: deps.appUseCase),
         RepositoryProvider.value(value: deps.mascotUseCase),
-        RepositoryProvider.value(value: deps.terminalHost),
-        RepositoryProvider.value(value: deps.shellUseCase),
-        RepositoryProvider.value(value: deps.configUseCase),
-        RepositoryProvider.value(value: deps.configKeys.app),
-        RepositoryProvider.value(value: deps.configKeys.openRouter),
-        RepositoryProvider.value(value: deps.configKeys.fireworks),
-        RepositoryProvider.value(value: deps.configLayout),
+        RepositoryProvider.value(value: deps.app.terminalHost),
+        RepositoryProvider.value(value: deps.session.shellUseCase),
+        RepositoryProvider.value(value: deps.app.configUseCase),
+        RepositoryProvider.value(value: deps.app.configKeys.app),
+        RepositoryProvider.value(value: deps.app.configKeys.openRouter),
+        RepositoryProvider.value(value: deps.app.configKeys.fireworks),
+        RepositoryProvider.value(value: deps.app.configLayout),
         RepositoryProvider.value(value: deps.appInfo),
         RepositoryProvider.value(value: deps.credits),
-        RepositoryProvider.value(value: deps.toolDefinitions),
+        RepositoryProvider.value(value: deps.session.toolDefinitions),
         RepositoryProvider.value(value: deps.providerUseCase),
-        RepositoryProvider.value(value: deps.agentRepository),
-        RepositoryProvider.value(value: deps.agentsUseCase),
-        RepositoryProvider.value(value: deps.sandboxUseCase),
-        RepositoryProvider.value(value: deps.toolsUseCase),
+        RepositoryProvider.value(value: deps.session.agentRepository),
+        RepositoryProvider.value(value: deps.session.agentsUseCase),
+        RepositoryProvider.value(value: deps.session.sandboxUseCase),
+        RepositoryProvider.value(value: deps.session.toolsUseCase),
         RepositoryProvider.value(value: deps.commandsUseCase),
       ],
       child: const BestieApp(),
