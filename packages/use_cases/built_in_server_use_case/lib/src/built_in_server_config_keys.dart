@@ -1,5 +1,5 @@
 import 'package:built_in_server_client/built_in_server_client.dart';
-import 'package:config_protocol/config_protocol.dart';
+import 'package:config_repository/config_repository.dart';
 import 'package:intentions/intentions.dart';
 
 /// How the built-in server loads models, kept under `provider.local`.
@@ -53,4 +53,12 @@ final class BuiltInServerConfigKeys {
 
   /// Keys the load options are built from.
   Iterable<ConfigKeyBase> get optionsKeys => [contextCap, kvCacheType];
+
+  ModelLoadOptions readOptions(ConfigView config) {
+    final cap = config.resolve(contextCap.global);
+    return ModelLoadOptions(
+      contextCap: cap > 0 ? cap : null,
+      kvCacheType: config.resolve(kvCacheType.global),
+    );
+  }
 }

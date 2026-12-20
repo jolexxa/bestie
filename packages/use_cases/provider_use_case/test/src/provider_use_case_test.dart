@@ -209,6 +209,17 @@ extension on Command {
 }
 
 void main() {
+  test('launch selections bypass saved settings without changing them', () {
+    final keys = ProviderConfigKeys.defaults();
+    final config = FakeConfigRepository();
+    final saved = keys.readSettings(config);
+    expect(
+      keys.readSettings(config, modelOverride: 'local:qwen').model?.qualified,
+      'local:qwen',
+    );
+    expect(keys.readSettings(config, modelOverride: 'invalid').model, isNull);
+    expect(keys.readSettings(config), saved);
+  });
   group('ProviderConfigKeys', () {
     final keys = ProviderConfigKeys.defaults();
 

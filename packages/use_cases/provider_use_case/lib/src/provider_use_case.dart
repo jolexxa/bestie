@@ -112,10 +112,8 @@ class ProviderUseCase implements CommandContribution {
   };
 
   /// Every configured OpenAI-compatible provider instance.
-  List<OpenAiEndpointDefinition> get endpointDefinitions => _configKeys
-      .endpoints
-      .decode(_config.readMap(_configKeys.endpoints.collection))
-      .toList(growable: false);
+  List<OpenAiEndpointDefinition> get endpointDefinitions =>
+      _configKeys.readEndpoints(_config);
 
   /// The provider configuration roster, with no API keys in its snapshots.
   ProviderConfigSnapshot get providerConfig =>
@@ -212,10 +210,7 @@ class ProviderUseCase implements CommandContribution {
   }
 
   /// The session settings as configured right now.
-  ProviderSettings get settings => ProviderSettings(
-    model: ProviderModelRef.parse(_resolve(_configKeys.model)),
-    maxAgents: _resolve(_configKeys.maxAgents),
-  );
+  ProviderSettings get settings => _configKeys.readSettings(_config);
 
   ProviderStatus get status => _providers.status;
 
@@ -266,8 +261,6 @@ class ProviderUseCase implements CommandContribution {
     await _providerConfig.close();
     await _creditsController.close();
   }
-
-  T _resolve<T>(ConfigKey<T> key) => _config.resolve(key.global);
 
   void _onConfigChange(ConfigChange change) {
     _configChangesHandled = _configChangesHandled.then((_) {

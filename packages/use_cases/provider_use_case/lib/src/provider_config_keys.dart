@@ -1,5 +1,7 @@
-import 'package:config_protocol/config_protocol.dart';
+import 'package:config_repository/config_repository.dart';
 import 'package:intentions/intentions.dart';
+import 'package:provider_protocol/provider_protocol.dart';
+import 'package:provider_repository/provider_repository.dart';
 import 'package:provider_use_case/src/open_ai_endpoint_config.dart';
 
 /// The model a fresh install talks to until the user picks another.
@@ -53,4 +55,16 @@ final class ProviderConfigKeys {
 
   /// Keys the provider settings are built from.
   Iterable<ConfigKeyBase> get settingsKeys => [model, maxAgents];
+
+  ProviderSettings readSettings(ConfigView config, {String? modelOverride}) =>
+      ProviderSettings(
+        model: ProviderModelRef.parse(
+          modelOverride ?? config.resolve(model.global),
+        ),
+        maxAgents: config.resolve(maxAgents.global),
+      );
+
+  List<OpenAiEndpointDefinition> readEndpoints(ConfigView config) => endpoints
+      .decode(config.readMap(endpoints.collection))
+      .toList(growable: false);
 }
