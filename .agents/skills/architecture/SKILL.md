@@ -87,6 +87,12 @@ class ThingState { ... }
 
 `@model` takes precedence for validation (any layer can depend on it), but the `@PartOf` relationship still appears in the architecture diagram. This is the standard pattern for state machine states that views need to read, and for an owner's stateful, reactive parts that higher layers subscribe to directly. A model may hold state and lifecycle; what it may not do is depend on anything layered.
 
+## Dependency Lifetimes
+
+Check lifetimes alongside layer direction. A borrowed dependency must stay valid for as long as its consumer uses it. A longer-lived object may retain a shorter-lived one only if it explicitly manages its creation, replacement and disposal.
+
+Release what you acquire. A session releases its agents while the application keeps the shared runtime alive. Test two successive sessions against one runtime, including cancellation and startup that finishes after disposal.
+
 ## How to Think About New Code
 
 ### "Where does this class go?"
