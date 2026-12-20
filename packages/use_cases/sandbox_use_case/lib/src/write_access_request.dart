@@ -13,10 +13,14 @@ final class WriteAccessRequest with WriteAccessRequestMappable {
     required this.shownPath,
     required this.reason,
     required this.agentId,
+    this.callId,
   });
 
   /// Names this ask for the answer to find it.
   final String id;
+
+  /// The originating tool call when available.
+  final String? callId;
 
   /// The directory asked for, normalized and absolute.
   final String path;

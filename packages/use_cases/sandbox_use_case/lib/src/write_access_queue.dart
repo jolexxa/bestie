@@ -31,6 +31,7 @@ final class WriteAccessQueue {
 
   /// Puts [request] in line and answers with how it left.
   Future<WriteAccessAnswer> enqueue(WriteAccessRequest request) {
+    if (_head.isClosed) return Future.value(WriteAccessAnswer.withdrawn);
     final pending = _Pending(request);
     _pending.add(pending);
     _publish();
@@ -46,7 +47,14 @@ final class WriteAccessQueue {
   /// Takes the ask [id] back before the user answers.
   void withdraw(String id) => _settle(id, WriteAccessAnswer.withdrawn);
 
-  Future<void> dispose() => _head.close();
+  Future<void> dispose() {
+    for (final pending in _pending) {
+      pending.answer.complete(WriteAccessAnswer.withdrawn);
+    }
+    _pending.clear();
+    _publish();
+    return _head.close();
+  }
 
   void _settle(String id, WriteAccessAnswer answer) {
     final index = _pending.indexWhere((pending) => pending.request.id == id);

@@ -44,6 +44,12 @@ class WriteAccessRequestMapper extends ClassMapperBase<WriteAccessRequest> {
     'agentId',
     _$agentId,
   );
+  static String? _$callId(WriteAccessRequest v) => v.callId;
+  static const Field<WriteAccessRequest, String> _f$callId = Field(
+    'callId',
+    _$callId,
+    opt: true,
+  );
 
   @override
   final MappableFields<WriteAccessRequest> fields = const {
@@ -52,6 +58,7 @@ class WriteAccessRequestMapper extends ClassMapperBase<WriteAccessRequest> {
     #shownPath: _f$shownPath,
     #reason: _f$reason,
     #agentId: _f$agentId,
+    #callId: _f$callId,
   };
 
   static WriteAccessRequest _instantiate(DecodingData data) {
@@ -61,6 +68,7 @@ class WriteAccessRequestMapper extends ClassMapperBase<WriteAccessRequest> {
       shownPath: data.dec(_f$shownPath),
       reason: data.dec(_f$reason),
       agentId: data.dec(_f$agentId),
+      callId: data.dec(_f$callId),
     );
   }
 
@@ -141,6 +149,7 @@ abstract class WriteAccessRequestCopyWith<
     String? shownPath,
     String? reason,
     String? agentId,
+    String? callId,
   });
   WriteAccessRequestCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
@@ -162,6 +171,7 @@ class _WriteAccessRequestCopyWithImpl<$R, $Out>
     String? shownPath,
     String? reason,
     String? agentId,
+    Object? callId = $none,
   }) => $apply(
     FieldCopyWithData({
       if (id != null) #id: id,
@@ -169,6 +179,7 @@ class _WriteAccessRequestCopyWithImpl<$R, $Out>
       if (shownPath != null) #shownPath: shownPath,
       if (reason != null) #reason: reason,
       if (agentId != null) #agentId: agentId,
+      if (callId != $none) #callId: callId,
     }),
   );
   @override
@@ -178,6 +189,7 @@ class _WriteAccessRequestCopyWithImpl<$R, $Out>
     shownPath: data.get(#shownPath, or: $value.shownPath),
     reason: data.get(#reason, or: $value.reason),
     agentId: data.get(#agentId, or: $value.agentId),
+    callId: data.get(#callId, or: $value.callId),
   );
 
   @override

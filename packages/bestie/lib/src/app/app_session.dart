@@ -43,6 +43,7 @@ final class AppSession {
   static Future<AppSession> open(
     AppContext app, {
     required String workingDirectory,
+    WriteGrantScope grantScope = WriteGrantScope.persistent,
   }) async {
     final platform = app.platform;
     final fileSystem = app.fileSystem;
@@ -104,6 +105,7 @@ final class AppSession {
         config: configRepository,
         configKeys: parameters.sandbox,
         sandboxModel: sandboxModel,
+        grantScope: grantScope,
       );
       release.add(sandboxUseCase.dispose);
       final sandboxPlan = sandboxUseCase.setupSandbox(

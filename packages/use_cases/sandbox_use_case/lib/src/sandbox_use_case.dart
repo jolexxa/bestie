@@ -18,6 +18,8 @@ import 'package:sandbox_use_case/src/write_access_request.dart';
 import 'package:sandbox_use_case/src/write_grants_forgotten.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
+enum WriteGrantScope { session, persistent }
+
 /// Plans the session's confinement: the one [SandboxPlan] every feature that
 /// runs the agent's programs composes over, widened as the user allows the
 /// agent's programs to write beyond the workspace.
@@ -28,6 +30,7 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
     required this.config,
     required this.configKeys,
     required this.sandboxModel,
+    this.grantScope = WriteGrantScope.persistent,
   }) : commands = [];
 
   /// Provisions and reuses this session's confinement.
@@ -43,6 +46,7 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   /// program may read, and which temp trees it may write. Selected by OS at
   /// the composition root.
   final SandboxPlatformModel sandboxModel;
+  final WriteGrantScope grantScope;
 
   /// The palette commands, filled in once a sandbox is planned.
   @override
@@ -135,6 +139,7 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
       shownPath: path,
       reason: reason,
       agentId: invocation.agentId,
+      callId: invocation.callId,
     );
     unawaited(
       _requestWriteAccess(
@@ -181,9 +186,10 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
       shownPath: session.shorten(directory),
       reason: asked.reason,
       agentId: asked.agentId,
+      callId: asked.callId,
     );
     return switch (await _queue.enqueue(request)) {
-      WriteAccessAnswer.allowed => _grant(plan, directory),
+      WriteAccessAnswer.allowed => _grant(directory),
       WriteAccessAnswer.declined => _decline(directory),
       WriteAccessAnswer.withdrawn => Future.value(
         WriteAccessDeclined(directory),
@@ -197,15 +203,20 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   }
 
   Future<WriteAccessOutcome> _grant(
-    SandboxPlanned plan,
     String directory,
   ) async {
-    config.commit({
-      configKeys.sandboxWriteGrants.global: ConfigEdit.set(
-        {..._grants, directory}.toList(),
-      ),
-    });
-    return switch (await sandboxes.replan(_widened(plan.spec, [directory]))) {
+    if (grantScope == WriteGrantScope.persistent) {
+      config.commit({
+        configKeys.sandboxWriteGrants.global: ConfigEdit.set(
+          {..._grants, directory}.toList(),
+        ),
+      });
+    }
+    final current = sandboxes.plan;
+    if (current is! SandboxPlanned) return WriteAccessDeclined(directory);
+    return switch (await sandboxes.replan(
+      _widened(current.spec, [directory]),
+    )) {
       SandboxAcquired() => WriteAccessGranted(directory),
       SandboxInitializing() => WriteAccessFailed(
         directory,
@@ -237,8 +248,10 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
       'Write access to $path cannot be requested: $reason.',
     ),
     WriteAccessFailed(:final path, :final reason) => JobFailed(
-      'The user allowed writes under $path and it is saved for the next '
-      'launch, but the sandbox could not be rebuilt now: $reason.',
+      grantScope == WriteGrantScope.session
+          ? 'Unable to grant writes under $path for this session: $reason.'
+          : 'The user allowed writes under $path and it is saved for the next '
+                'launch, but the sandbox could not be rebuilt now: $reason.',
     ),
   };
 

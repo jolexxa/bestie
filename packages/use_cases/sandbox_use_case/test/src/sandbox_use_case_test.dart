@@ -48,6 +48,7 @@ void main() {
   });
 
   SandboxUseCase useCaseWith({
+    WriteGrantScope scope = WriteGrantScope.persistent,
     bool enabled = true,
     bool failClosed = true,
     NetworkTier networkTier = NetworkTier.all,
@@ -65,6 +66,7 @@ void main() {
       config: config,
       configKeys: SandboxConfigKeys.defaults(),
       sandboxModel: sandboxModel,
+      grantScope: scope,
     );
   }
 
@@ -182,6 +184,35 @@ void main() {
     void whenReplan(SandboxAcquisition acquisition) => when(
       () => sandboxes.replan(any()),
     ).thenAnswer((_) async => acquisition);
+
+    test(
+      'a session grant carries the tool ID and leaves settings alone',
+      () async {
+        final useCase = useCaseWith(scope: WriteGrantScope.session);
+        setup(useCase);
+        whenReplan(SandboxAcquired(_FakeSandbox(), _enforcement));
+        final job = await useCase.respond(invocation('/shared'));
+        final request = useCase.pendingWriteAccess.value!;
+        expect(request.callId, 'call-1');
+        useCase.answerWriteAccess(request.id, allow: true);
+        expect(await job.settled, isA<JobSucceeded>());
+        expect(config[_grantsKey], isEmpty);
+        await useCase.dispose();
+      },
+    );
+
+    test('disposal withdraws every unanswered job', () async {
+      final useCase = useCaseWith(scope: WriteGrantScope.session);
+      setup(useCase);
+      final first = await useCase.respond(invocation('/shared'));
+      final second = await useCase.respond(invocation('/other'));
+      final id = useCase.pendingWriteAccess.value!.id;
+      await useCase.dispose();
+      useCase.answerWriteAccess(id, allow: true);
+      expect(await first.settled, isA<JobFailed>());
+      expect(await second.settled, isA<JobFailed>());
+      verifyNever(() => sandboxes.replan(any()));
+    });
 
     test('fails a call with no path', () async {
       final useCase = useCaseWith();
