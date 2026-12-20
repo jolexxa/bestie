@@ -6,6 +6,7 @@ import 'package:agent_repository/agent_repository.dart';
 import 'package:bestie/src/acp/acp_agent.dart';
 import 'package:bestie/src/app/app_context.dart';
 import 'package:intentions/intentions.dart';
+import 'package:mcp_client/mcp_client.dart';
 import 'package:provider_repository/provider_repository.dart';
 import 'package:sandbox_use_case/sandbox_use_case.dart';
 
@@ -18,7 +19,10 @@ final class AcpHost implements AcpSessions {
   AppSession? _session;
 
   @override
-  Future<AcpConversation> open(String directory) async {
+  Future<AcpConversation> open(
+    String directory,
+    List<acp.StdioMcpServer> servers,
+  ) async {
     if (!app.fileSystem.directory(directory).existsSync()) {
       throw acp.RequestError.invalidParams('Working directory does not exist.');
     }
@@ -31,12 +35,21 @@ final class AcpHost implements AcpSessions {
       default:
         throw acp.RequestError(-32000, 'No valid provider:model selected.');
     }
-    final session = _session = await AppSession.open(
-      app,
-      workingDirectory: directory,
-      grantScope: WriteGrantScope.session,
-    );
     try {
+      final session = _session = await AppSession.open(
+        app,
+        workingDirectory: directory,
+        grantScope: WriteGrantScope.session,
+        servers: [
+          for (final spec in servers)
+            McpServer(
+              name: spec.name,
+              command: spec.command,
+              args: spec.args,
+              environment: {for (final pair in spec.env) pair.name: pair.value},
+            ),
+        ],
+      );
       if (await session.agentsUseCase.binding is! RuntimeBound) {
         throw acp.RequestError(-32000, 'Could not start the primary agent.');
       }

@@ -43,6 +43,7 @@ final class AppSession {
   static Future<AppSession> open(
     AppContext app, {
     required String workingDirectory,
+    List<McpServer> servers = const [],
     WriteGrantScope grantScope = WriteGrantScope.persistent,
   }) async {
     final platform = app.platform;
@@ -65,39 +66,78 @@ final class AppSession {
       workingDirectory: workingDirectory,
     );
 
-    final tools = [
-      ...utilityToolDefinitions,
-      ...shellToolDefinitions.definitions,
-      ...sandboxToolDefinitions.definitions,
-    ];
-
-    // Subagents can message other agents but cannot start their own.
-    final subagentToolDefinitions = ToolDefinitions([
-      ...tools,
-      ...subagentAgentToolDefinitions.definitions,
-    ]);
-    final toolDefinitions = ToolDefinitions([
-      ...tools,
-      ...primaryAgentToolDefinitions.definitions,
-    ]);
-
-    final conversationLayout = ConversationLayout(
-      conversationsDir: platform.conversationsDir,
-      path: fileSystem.path,
-    );
-    final conversationStore = ConversationStore(
-      layout: conversationLayout,
-      fileSystem: fileSystem,
-    );
-    final toolRecordRepository = ToolRecordRepository(
-      outputs: ToolOutputStore(
-        fileSystem: fileSystem,
-        layout: conversationLayout,
-      ),
-    );
-
     final release = <Future<void> Function()>[];
     try {
+      final responders = <McpUseCase>[];
+      for (final spec in servers) {
+        final client = McpStdioClient.stdio(
+          spec,
+          cwd: workingDirectory,
+          version: AppMetadata.version,
+          environment: {
+            for (final key in const [
+              'PATH',
+              'HOME',
+              'USER',
+              'LANG',
+              'TMPDIR',
+              'TEMP',
+              'TMP',
+              'SystemRoot',
+              'USERPROFILE',
+            ])
+              key: ?hostEnvironment[key],
+          },
+        );
+        final repository = McpRepository(spec.name, client);
+        release.add(repository.dispose);
+        switch (await repository.connect()) {
+          case McpConnectionFailed(:final reason):
+            throw FormatException('${spec.name}: $reason');
+          case final McpConnected discovery:
+            responders.add(McpUseCase(repository, discovery));
+        }
+      }
+      final tools = [
+        ...utilityToolDefinitions,
+        ...shellToolDefinitions.definitions,
+        ...sandboxToolDefinitions.definitions,
+        for (final responder in responders)
+          ...responder.definitions.definitions,
+      ];
+
+      // Subagents can message other agents but cannot start their own.
+      final subagentToolDefinitions = ToolDefinitions([
+        ...tools,
+        ...subagentAgentToolDefinitions.definitions,
+      ]);
+      final toolDefinitions = ToolDefinitions([
+        ...tools,
+        ...primaryAgentToolDefinitions.definitions,
+      ]);
+
+      final names = <String>{};
+      for (final tool in toolDefinitions.definitions) {
+        if (!names.add(tool.name)) {
+          throw FormatException('Duplicate tool name: ${tool.name}');
+        }
+      }
+
+      final conversationLayout = ConversationLayout(
+        conversationsDir: platform.conversationsDir,
+        path: fileSystem.path,
+      );
+      final conversationStore = ConversationStore(
+        layout: conversationLayout,
+        fileSystem: fileSystem,
+      );
+      final toolRecordRepository = ToolRecordRepository(
+        outputs: ToolOutputStore(
+          fileSystem: fileSystem,
+          layout: conversationLayout,
+        ),
+      );
+
       final sandboxRepository = await app.createSandbox();
       release.add(sandboxRepository.dispose);
       final sandboxUseCase = SandboxUseCase(
@@ -203,6 +243,7 @@ final class AppSession {
           agentsUseCase,
           shellUseCase,
           sandboxUseCase,
+          ...responders,
         ],
         config: configUseCase,
         configKeys: parameters.tools,

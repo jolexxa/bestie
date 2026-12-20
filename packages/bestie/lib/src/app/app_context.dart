@@ -45,6 +45,9 @@ import 'package:local_models_use_case/local_models_use_case.dart';
 import 'package:local_server_protocol/local_server_protocol.dart'
     show ModelIndex;
 import 'package:mascot_use_case/mascot_use_case.dart';
+import 'package:mcp_client/mcp_client.dart';
+import 'package:mcp_repository/mcp_repository.dart';
+import 'package:mcp_use_case/mcp_use_case.dart';
 import 'package:model_downloader/model_downloader.dart';
 import 'package:model_index_store/model_index_store.dart';
 import 'package:openai_endpoint_repository/openai_endpoint_repository.dart';

@@ -10,7 +10,10 @@ import 'package:sandbox_use_case/sandbox_use_case.dart';
 
 /// The application owns the session graph and its lifetime.
 abstract interface class AcpSessions {
-  Future<AcpConversation> open(String directory);
+  Future<AcpConversation> open(
+    String directory,
+    List<acp.StdioMcpServer> servers,
+  );
   Future<void> close();
 }
 
@@ -188,14 +191,13 @@ class AcpAgent {
               method: 'session/new',
               parse: _parse(acp.NewSessionRequest.fromJson),
               handler: (request, _) async {
-                if (request.mcpServers.isNotEmpty ||
-                    request.systemPrompt != null ||
+                if (request.systemPrompt != null ||
                     (request.additionalDirectories?.isNotEmpty ?? false)) {
                   throw acp.RequestError.invalidParams(
                     'Unsupported session options.',
                   );
                 }
-                await _replace(request.cwd);
+                await _replace(request.cwd, request.mcpServers);
                 return acp.NewSessionResponse(sessionId: _active!.id);
               },
             )
@@ -215,22 +217,36 @@ class AcpAgent {
             ))
           .connect(transport);
 
-  Future<void> _replace(String cwd) async {
+  Future<void> _replace(String cwd, List<acp.McpServerBase> servers) async {
     _checkIdle();
     if (!p.isAbsolute(cwd)) {
       throw acp.RequestError.invalidParams('Expected an absolute cwd.');
     }
+    final names = <String>{};
+    for (final server in servers) {
+      if (server is! acp.StdioMcpServer ||
+          server.command.trim().isEmpty ||
+          server.name.trim().isEmpty ||
+          !names.add(server.name)) {
+        throw acp.RequestError.invalidParams(
+          'Expected uniquely named stdio servers.',
+        );
+      }
+    }
     try {
-      await (_opening = _open(p.normalize(cwd)));
+      await (_opening = _open(
+        p.normalize(cwd),
+        servers.cast<acp.StdioMcpServer>(),
+      ));
     } finally {
       _opening = null;
     }
   }
 
-  Future<void> _open(String cwd) async {
+  Future<void> _open(String cwd, List<acp.StdioMcpServer> servers) async {
     _active = null;
     await sessions.close();
-    _active = await sessions.open(cwd);
+    _active = await sessions.open(cwd, servers);
   }
 
   Future<acp.PromptResponse> _prompt(

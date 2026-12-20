@@ -86,7 +86,7 @@ void main() {
     when(agents.cancel).thenAnswer((_) => events.add(const TurnStopped()));
     when(sessions.close).thenAnswer((_) async {});
     when(
-      () => sessions.open(any()),
+      () => sessions.open(any(), any()),
     ).thenAnswer((_) async => AcpConversation(agents, sandbox));
     agent = AcpAgent(sessions);
     connection = agent.connect(acp.ndJsonStream(input.stream, bytes.sink));
@@ -219,6 +219,6 @@ void main() {
     await read();
     send(2, 'session/new', {'cwd': 'relative', 'mcpServers': <Object>[]});
     expect(await read(), contains('error'));
-    verifyNever(() => sessions.open(any()));
+    verifyNever(() => sessions.open(any(), any()));
   });
 }

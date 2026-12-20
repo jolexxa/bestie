@@ -120,6 +120,9 @@ package "bestie" {
     LocalModelsUseCase +-- QuantPane
   }
   class MascotUseCase << useCase >>
+  class McpRepository << repository >>
+  class McpStdioClient << dataSource >>
+  class McpUseCase << useCase >>
   class MetasearchClient << dataSource >>
   package "ModelDownloader" as _ModelDownloader {
     class ModelDownloader << dataSource >>
@@ -327,6 +330,8 @@ package "bestie" {
   LocalModelsUseCase --> OSPlatformRepository
   LocalModelsUseCase --> ProviderRepository
   MascotUseCase --> ConfigRepository
+  McpRepository --> McpStdioClient
+  McpUseCase --> McpRepository
   ModelDetailsPane --> LocalModelsOperations
   ModelInstaller --> GgufReader
   ModelInstaller --> GgufWriter

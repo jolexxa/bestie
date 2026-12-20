@@ -111,6 +111,12 @@ dependencies:
   mascot_use_case:
     path: ../use_cases/mascot_use_case
   meta: ^1.18.0
+  mcp_client:
+    path: ../data/mcp_client
+  mcp_repository:
+    path: ../domain/mcp_repository
+  mcp_use_case:
+    path: ../use_cases/mcp_use_case
   metasearch_client:
     path: ../data/metasearch_client
   model_downloader:

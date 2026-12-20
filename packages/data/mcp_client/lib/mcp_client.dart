@@ -69,15 +69,15 @@ final class McpCancellation {
 
 /// One negotiated stdio connection, including its child process.
 @dataSource
-class McpClient {
-  McpClient(this._client, this._transport);
+class McpStdioClient {
+  McpStdioClient(this._client, this._transport);
 
-  factory McpClient.stdio(
+  factory McpStdioClient.stdio(
     McpServer server, {
     required String cwd,
     required String version,
     required Map<String, String> environment,
-  }) => McpClient(
+  }) => McpStdioClient(
     sdk.McpClient(sdk.Implementation(name: 'bestie', version: version)),
     sdk.StdioClientTransport(
       sdk.StdioServerParameters(
