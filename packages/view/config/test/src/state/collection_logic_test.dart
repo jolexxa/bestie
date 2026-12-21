@@ -73,6 +73,57 @@ void main() {
     });
   });
 
+  test('roster refresh keeps Add selected and clamps a removed selection', () {
+    logic.input(down);
+    updates.add(_roster(['Draft', 'New']));
+    expect(logic.value.selected.action, CollectionAction.create);
+    logic.input(const MoveSelection(-1));
+    updates.add(_roster([]));
+    expect(logic.value.selected.action, CollectionAction.create);
+  });
+
+  test('an entry removed just before opening stays on the roster', () {
+    when(() => editor.loadDraft('Draft')).thenReturn(null);
+    logic.input(enter);
+    expect(logic.value, isA<CollectionRosterState>());
+    expect(logic.value.data.actionError, contains('no longer available'));
+  });
+
+  test('saving an entry removed elsewhere returns to the roster', () {
+    when(() => editor.saveDraft(any())).thenReturn(const ConfigEntryMissing());
+    logic
+      ..input(enter)
+      ..input(enter)
+      ..input(const ConfirmEdit('Review'))
+      ..input(down)
+      ..input(enter);
+    expect(logic.value, isA<CollectionRosterState>());
+    verify(() => editor.saveDraft(any())).called(1);
+  });
+
+  test('backing out of a page change keeps the unsaved value', () {
+    logic
+      ..input(enter)
+      ..input(enter)
+      ..input(const ConfirmEdit('Review'))
+      ..input(const ChangePage(1));
+    expect(logic.value, isA<CollectionDiscardState>());
+    logic
+      ..input(const ChangePage(1))
+      ..input(back);
+    expect(logic.value, isA<CollectionDetailsState>());
+    expect(logic.value.data.draft!.read(title), 'Review');
+    expect(logic.value.data.pendingPage, isNull);
+    logic
+      ..input(const ChangePage(1))
+      ..input(const MoveSelection(2))
+      ..input(enter);
+    expect(logic.value, isA<CollectionDetailsState>());
+    expect(logic.value.data.draft!.read(title), 'Review');
+    expect(logic.value.data.pendingPage, isNull);
+    verifyNever(() => editor.saveDraft(any()));
+  });
+
   test('review requires confirmation before saving and can be cancelled', () {
     final form = CollectionLogic(
       section: ConfigCollectionSection(
@@ -99,6 +150,9 @@ void main() {
       ..input(down)
       ..input(enter);
     expect(form.value, isA<CollectionReviewState>());
+    expect(form.value.heading, contains('Review'));
+    form.input(enter);
+    expect(form.value.data.selectedIndex, 1);
     expect(form.value.rows.take(3).map((item) => item.label).join(), text);
     form
       ..input(back)
@@ -225,6 +279,20 @@ void main() {
       expect(form.value.data.draft!.read(arguments), [' a ', '', ' a ']);
       form
         ..input(enter)
+        ..input(enter);
+      expect(form.value.heading, contains('Arguments'));
+      expect(form.value.rows.single.label, 'Value');
+      form.input(const ConfirmEdit('replacement'));
+      expect(form.value.data.draft!.read(arguments), [
+        ' a ',
+        '',
+        'replacement',
+      ]);
+      form
+        ..input(enter)
+        ..input(enter)
+        ..input(const ConfirmEdit(' a '))
+        ..input(enter)
         ..input(down)
         ..input(enter);
       expect(form.value.data.draft!.read(arguments), [' a ', ' a ', '']);
@@ -242,7 +310,12 @@ void main() {
         ..input(enter)
         ..input(const ConfirmEdit('Key=value=x'));
       expect(form.value.selected.label, isNot(contains('value=x')));
+      form.input(const ChangePage(1));
+      expect(form.value, isA<CollectionDiscardState>());
+      form.input(back);
+      expect(form.value.selected.label, 'Headers');
       form
+        ..input(enter)
         ..input(down)
         ..input(enter)
         ..input(const ConfirmEdit('KEY=duplicate'));
@@ -327,9 +400,9 @@ void main() {
     when(
       () => editor.deleteEntry('Draft'),
     ).thenReturn(const ConfigEntryDeleted());
-    logic
-      ..input(enter)
-      ..input(enter);
+    logic.input(enter);
+    expect(logic.value.heading, contains('Confirm deletion'));
+    logic.input(enter);
     expect(logic.value, isA<CollectionRosterState>());
     verify(() => editor.deleteEntry('Draft')).called(2);
   });

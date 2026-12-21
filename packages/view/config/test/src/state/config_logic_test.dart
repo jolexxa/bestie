@@ -122,7 +122,7 @@ void main() {
       expect(outputs, isEmpty);
     });
 
-    test('a confirm with nothing selected keeps editing', () {
+    test('a refresh ends editing when the selection has disappeared', () async {
       final logic = ConfigLogic(
         configUseCase: useCase,
         layout: _layout(initialPageId: 'info'),
@@ -136,6 +136,12 @@ void main() {
 
       expect(state, isA<EditingState>());
       verifyNever(() => useCase.applyText(any(), any()));
+
+      changes.add(ConfigChange([_temperature.global]));
+      await Future<void>.delayed(Duration.zero);
+      expect(logic.value, isA<BrowsingState>());
+      expect(logic.value.selectedIndex, 0);
+      verify(useCase.endEditing).called(1);
     });
   });
 

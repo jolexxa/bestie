@@ -502,6 +502,78 @@ void main() {
     },
   );
 
+  test(
+    'opens a collection beside settings and edits a masked header',
+    () async {
+      final headers = ConfigKey<ConfigMap>(
+        id: 'headers',
+        path: const ['headers'],
+        codec: ConfigCodecs.maps,
+        defaultValue: () => {},
+        field: const KeyValueField(
+          label: 'Headers',
+          description: '',
+        ),
+      );
+      final section = ConfigCollectionSection(
+        heading: 'Connections',
+        collection: accounts.collection,
+        entryLabel: 'connection',
+        addLabel: 'Add connection',
+        addDescription: '',
+        fields: [_effects, headers],
+      );
+      when(() => provider.createDraft()).thenAnswer((_) => ConfigEntryDraft());
+      final cubit = cubitFor(
+        ConfigLayout(
+          initialPageId: 'settings',
+          pages: [
+            ConfigParamPage(
+              id: 'settings',
+              label: 'Settings',
+              sections: [
+                ConfigSection(
+                  heading: 'Defaults',
+                  addresses: [_temperature.global],
+                ),
+                section,
+              ],
+            ),
+          ],
+        ),
+      );
+      await testNocterm('mixed settings', size: size, (tester) async {
+        await tester.pumpComponent(page(cubit));
+        final row = screenText(tester)
+            .split('\n')
+            .lastIndexWhere(
+              (line) => line.contains('Connections'),
+            );
+        expect(row, greaterThanOrEqualTo(0));
+        await tester.tap(30, row);
+        await tester.tap(30, row);
+        await settle(tester);
+        expect(screenText(tester), contains('Add connection'));
+        await key(tester, LogicalKey.enter);
+        await key(tester, LogicalKey.arrowLeft);
+        expect(cubit.collectionState!.data.draft!.read(_effects), isFalse);
+        await key(tester, LogicalKey.arrowRight);
+        expect(cubit.collectionState!.data.draft!.read(_effects), isTrue);
+        await key(tester, LogicalKey.arrowDown);
+        await key(tester, LogicalKey.enter);
+        await key(tester, LogicalKey.enter);
+        await tester.enterText('Token=private');
+        await settle(tester);
+        expect(screenText(tester), isNot(contains('private')));
+        await key(tester, LogicalKey.enter);
+        expect(cubit.collectionState!.data.draft!.read(headers), {
+          'Token': 'private',
+        });
+        expect(screenText(tester), isNot(contains('private')));
+      });
+    },
+  );
+
   group('providers', () {
     final roster = ProviderConfigSnapshot([
       const ProviderConfigEntry(
@@ -545,6 +617,20 @@ void main() {
       ],
     );
 
+    test('shows an error if a provider disappeared before opening', () async {
+      final providers = mockProviders(roster);
+      when(() => providers.loadDraft('alpha')).thenReturn(null);
+      final cubit = cubitFor(providersLayout(), providers: providers);
+      await testNocterm('missing provider', size: size, (tester) async {
+        await tester.pumpComponent(page(cubit, providers: providers));
+        cubit
+          ..moveSelection(2)
+          ..activateCollection();
+        await settle(tester);
+        expect(screenText(tester), contains('no longer available'));
+      });
+    });
+
     test('renders roster, generic fields, and fixed API-key details', () async {
       final providers = mockProviders(roster);
       when(() => providers.loadDraft('alpha')).thenReturn(
@@ -583,6 +669,13 @@ void main() {
         await settle(tester);
         expect(screenText(tester), contains('OpenRouter API key'));
         expect(screenText(tester), contains('Choose model'));
+        await key(tester, LogicalKey.enter);
+        expect(cubit.collectionState!.editing, isTrue);
+        when(useCase.endSession).thenReturn(ConfigCommitFailed.readOnly);
+        cubit.closeSession();
+        await settle(tester);
+        expect(cubit.collectionState!.editing, isFalse);
+        expect(screenText(tester), contains('Settings are read-only.'));
       });
     });
 

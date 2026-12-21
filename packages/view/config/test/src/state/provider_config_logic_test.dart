@@ -422,6 +422,12 @@ void main() {
       'old-key',
     );
     verify(() => harness.config.beginEditing(address)).called(1);
+    when(() => harness.config.applyText(address, 'bad')).thenReturn(
+      const ConfigTextRejected('Invalid key'),
+    );
+    harness.logic.input(const ConfirmEdit('bad'));
+    expect(harness.logic.value, isA<CollectionEditingState>());
+    expect(harness.data.editError, 'Invalid key');
     harness.logic.input(const ConfirmEdit('new-key'));
 
     expect(harness.logic.value, isA<CollectionDetailsState>());
