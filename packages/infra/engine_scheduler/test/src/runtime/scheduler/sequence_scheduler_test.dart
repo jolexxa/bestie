@@ -10,6 +10,8 @@ final class _MockStopwatch extends Mock implements Stopwatch {}
 
 const _fullStep = StepBatchShape(sampleRows: 0, prefillRows: 512);
 
+class _Images extends Mock implements BackgroundEmbeddings {}
+
 void main() {
   group('interleaved embedding rows', () {
     final primary = _primaryLease(fullLimit: 64);
@@ -18,8 +20,10 @@ void main() {
       String encoder = 'v1',
       int last = 2,
       int start = 1,
+      PreparedEmbeddings? resources,
     }) => SequenceMaterializeRequest(
       lease: primary,
+      resources: resources,
       tokens: _context([1, last]),
       embeddings: [
         EmbeddingSpan(
@@ -47,6 +51,21 @@ void main() {
     SequenceMaterializeResult advance(SequenceMaterializeRequest request) =>
         scheduler.stepBatch(materializes: [request]).materializes[primary]!;
 
+    test('pauses before a missing embedding with no KV writes', () {
+      final input = _Images();
+      final request = mixed(resources: input);
+      final span = request.embeddings.single;
+      when(() => input.needsEncoding(span)).thenReturn(true);
+      advance(request);
+      advance(request);
+      final waiting = advance(request) as SequenceEncodingRequired;
+      expect(waiting.input, same(input));
+      expect(waiting.span, same(span));
+      expect(scheduler.cachedTokenCountFor(primary), 1);
+      when(() => input.needsEncoding(span)).thenReturn(false);
+      expect(advance(request), isA<SequenceMaterializeAdvanced>());
+      expect(scheduler.cachedTokenCountFor(primary), 17);
+    });
     test(
       'charges rows and replays only vocabulary tokens',
       () {

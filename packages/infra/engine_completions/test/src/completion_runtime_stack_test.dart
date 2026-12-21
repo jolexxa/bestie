@@ -96,7 +96,7 @@ int _commonPrefix(String first, String second) {
 
 class _Preparer extends Mock implements PromptPreparer {}
 
-class _Inputs extends Mock implements PreparedEmbeddings {}
+class _Inputs extends Mock implements BackgroundEmbeddings {}
 
 void main() {
   group('image turns', () {
@@ -172,24 +172,110 @@ void main() {
       );
       expect(rejected.promptTokens, isNull);
     });
-    void prepare(int rows) {
+    void prepare(int rows, {Future<EncodingResult> Function()? encode}) {
+      final span = EmbeddingSpan(
+        start: 1,
+        extent: PromptExtent(tokenCount: rows, positionCount: 3),
+        fingerprint: 'red',
+        encoderId: 'encoder',
+      );
+      var ready = encode == null;
+      when(() => inputs.needsEncoding(span)).thenAnswer((_) => !ready);
+      if (encode != null) {
+        when(() => inputs.encode(span)).thenAnswer((_) async {
+          final result = await encode();
+          ready = true;
+          return result;
+        });
+      }
       when(
         () => preparer.prepare(any(), addBos: any(named: 'addBos')),
       ).thenReturn(
         PromptPrepared(
           PreparedPrompt(Int64List.fromList([1, 2]), [
-            EmbeddingSpan(
-              start: 1,
-              extent: PromptExtent(tokenCount: rows, positionCount: 3),
-              fingerprint: 'red',
-              encoderId: 'encoder',
-            ),
+            span,
           ]),
           resources: inputs,
         ),
       );
     }
 
+    test('a text peer completes while the admitted image waits', () async {
+      final peerStack = _Stack(
+        replies: {
+          1: ['image'],
+          2: ['text'],
+        },
+        preparer: preparer,
+        profile: ModelProfiles.qwen4exp,
+      );
+      addTearDown(peerStack.runtime.dispose);
+      await peerStack.runtime.openPrimary('a');
+      await peerStack.runtime.openSubagent('peer');
+      final started = Completer<void>();
+      final ready = Completer<EncodingResult>();
+      prepare(
+        100,
+        encode: () {
+          started.complete();
+          return ready.future;
+        },
+      );
+      final response = peerStack.start(messages, agentId: 'a').toList();
+      await started.future;
+      final peer = await peerStack.start([
+        const PromptUserMessage('hi'),
+      ], agentId: 'peer').toList();
+      expect(_text(peer), 'text');
+      expect(peerStack.backend.inputs, isNot(contains(inputs)));
+      ready.complete(const EncodingSucceeded());
+      expect(_finished(await response).usage.promptTokens, 102);
+      verify(inputs.dispose).called(1);
+    });
+    test(
+      'reserves all rows while parked and drains a cancelled encode',
+      () async {
+        final started = Completer<void>();
+        final ready = Completer<EncodingResult>();
+        prepare(
+          100,
+          encode: () {
+            started.complete();
+            return ready.future;
+          },
+        );
+        final result =
+            await stack.runtime.complete(request) as EngineCompletionStarted;
+        final sub = result.events.listen((_) {});
+        await started.future;
+        final lease = stack.runtime.pool.agents.single;
+        expect(lease.usedTokens + lease.pendingTokens, 103);
+        expect(
+          await stack.runtime.openSubagent('b'),
+          isA<AgentLeaseInsufficientClaim>(),
+        );
+        await sub.cancel();
+        await pumpEventQueue();
+        expect(stack.runtime.pool.agents.single.pendingTokens, 0);
+        expect(await stack.runtime.openSubagent('b'), isA<AgentLeaseOpened>());
+        final closing = stack.runtime.dispose();
+        await pumpEventQueue();
+        verifyNever(inputs.dispose);
+        ready.complete(const EncodingSucceeded());
+        await closing;
+        verify(inputs.dispose).called(1);
+        expect(stack.backend.inputs, isNot(contains(inputs)));
+      },
+    );
+    test(
+      'an encoder exception terminates one request and frees its inputs',
+      () async {
+        prepare(50, encode: () => throw StateError('encoder offline'));
+        final result = await stack.start(messages, agentId: 'a').toList();
+        expect(result.last, isA<EngineCompletionFailed>());
+        verify(inputs.dispose).called(1);
+      },
+    );
     test(
       'one preparation supplies admission, prefill and reported usage',
       () async {

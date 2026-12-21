@@ -1,5 +1,26 @@
 part of 'llama_projector.dart';
 
+/// The worker borrows a single batch. Only a library path and a native
+/// address cross the isolate boundary.
+final class CpuBatchEncoder {
+  const CpuBatchEncoder(this.path);
+  final String path;
+  Future<int> call(int address) => _encode(path, address);
+
+  // coverage:ignore-start
+  static Future<int> _encode(String path, int address) => Isolate.run(() {
+    final library = DynamicLibrary.open(path);
+    try {
+      return LlamaCppBindings(
+        library,
+      ).mtmd_batch_encode(Pointer.fromAddress(address));
+    } finally {
+      library.close();
+    }
+  }, debugName: 'bestie-image-encoder');
+  // coverage:ignore-end
+}
+
 sealed class ImageDecodeResult {
   const ImageDecodeResult();
 }
@@ -38,50 +59,58 @@ extension ImageDecoder on LlamaProjector {
         'Non-causal image exceeds a single micro-batch.',
       );
     }
-    if (_bindings.mtmd_encode_chunk(_handle, chunk) != 0) {
-      return const ImageDecodeFailed('Image encoding failed.');
-    }
-    if (cancelled()) {
-      return const ImageDecodeFailed('Cancelled after encoding.');
-    }
-    final output = _bindings.mtmd_get_output_embd(_handle);
-    if (output == nullptr) {
-      return const ImageDecodeFailed('Missing image embeddings.');
-    }
+    final batch = resources.batches.remove(span.start);
+    try {
+      if (batch == null && _bindings.mtmd_encode_chunk(_handle, chunk) != 0) {
+        return const ImageDecodeFailed('Image encoding failed.');
+      }
+      if (cancelled()) {
+        return const ImageDecodeFailed('Cancelled after encoding.');
+      }
+      final output = batch == null
+          ? _bindings.mtmd_get_output_embd(_handle)
+          : _bindings.mtmd_batch_get_output_embd(batch, chunk);
+      if (output == nullptr) {
+        return const ImageDecodeFailed('Missing image embeddings.');
+      }
 
-    // The output is borrowed until the next encode. The helper calls back
-    // synchronously on the decoding thread after each internal batch.
-    return using((arena) {
-      final cursor = arena<llama_pos>();
-      final callback =
-          NativeCallable<mtmd_helper_post_decode_callbackFunction>.isolateLocal(
-            (Pointer<mtmd_helper_embd_batch> batch, Pointer<Void> data) =>
-                cancelled() ? -1 : 0,
-            exceptionalReturn: -1,
-          );
-      arena.onReleaseAll(callback.close);
-      final start = request.startPosition!;
-      final code = _bindings.mtmd_helper_decode_image_chunk(
-        _handle,
-        context,
-        chunk,
-        output,
-        start,
-        request.sequenceId,
-        envelope.maxBatchTokens,
-        cursor,
-        callback.nativeFunction,
-        nullptr,
-      );
-      if (code != 0) {
-        return ImageDecodeFailed('Image decode stopped with code $code.');
-      }
-      if (cursor.value != start + span.extent.positionCount) {
-        return const ImageDecodeFailed(
-          'Image decode advanced to an unexpected position.',
+      // The helper calls back on the decoding thread after each internal batch.
+      return using((arena) {
+        final cursor = arena<llama_pos>();
+        final callback =
+            NativeCallable<
+              mtmd_helper_post_decode_callbackFunction
+            >.isolateLocal(
+              (Pointer<mtmd_helper_embd_batch> batch, Pointer<Void> data) =>
+                  cancelled() ? -1 : 0,
+              exceptionalReturn: -1,
+            );
+        arena.onReleaseAll(callback.close);
+        final start = request.startPosition!;
+        final code = _bindings.mtmd_helper_decode_image_chunk(
+          _handle,
+          context,
+          chunk,
+          output,
+          start,
+          request.sequenceId,
+          envelope.maxBatchTokens,
+          cursor,
+          callback.nativeFunction,
+          nullptr,
         );
-      }
-      return ImageDecoded(cursor.value);
-    });
+        if (code != 0) {
+          return ImageDecodeFailed('Image decode stopped with code $code.');
+        }
+        if (cursor.value != start + span.extent.positionCount) {
+          return const ImageDecodeFailed(
+            'Image decode advanced to an unexpected position.',
+          );
+        }
+        return ImageDecoded(cursor.value);
+      });
+    } finally {
+      if (batch != null) _bindings.mtmd_batch_free(batch);
+    }
   }
 }

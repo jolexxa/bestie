@@ -1,4 +1,5 @@
 import 'dart:ffi';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:engine_llama/src/native/models/models.dart';
@@ -102,7 +103,8 @@ final class ProjectorOpened extends OpenProjectorResult {
 
 /// One context's vision encoder. The backing language model must outlive it.
 final class LlamaProjector implements PromptPreparer {
-  LlamaProjector._(this._bindings, this._handle);
+  LlamaProjector._(this._bindings, this._handle, this._encodeBatch);
+  final Future<int> Function(int)? _encodeBatch;
 
   final LlamaCppBindings _bindings;
   final Pointer<mtmd_context> _handle;
@@ -121,8 +123,9 @@ final class LlamaProjector implements PromptPreparer {
   static OpenProjectorResult open(
     LlamaCppBindings bindings,
     LlamaModelHandle model,
-    ProjectorOptions options,
-  ) => using((arena) {
+    ProjectorOptions options, {
+    Future<int> Function(int)? encodeBatch,
+  }) => using((arena) {
     final params = bindings.projectorParams(options, arena);
     if (params == null) {
       return const ProjectorOpenFailed(
@@ -145,7 +148,13 @@ final class LlamaProjector implements PromptPreparer {
         'The selected projector does not support images.',
       );
     }
-    return ProjectorOpened(LlamaProjector._(bindings, handle));
+    return ProjectorOpened(
+      LlamaProjector._(
+        bindings,
+        handle,
+        options.gpuDevice == null ? encodeBatch : null,
+      ),
+    );
   });
 
   void dispose() {

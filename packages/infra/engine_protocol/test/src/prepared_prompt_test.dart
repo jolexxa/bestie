@@ -4,6 +4,11 @@ import 'package:engine_protocol/engine_protocol.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('encoding failures preserve their cause', () {
+    const failure = EncodingFailed('bad');
+    expect(failure.message, 'bad');
+    expect(const EncodingSucceeded(), isA<EncodingResult>());
+  });
   PreparedPrompt prompt({String digest = 'red', int last = 2, int start = 1}) =>
       PreparedPrompt(Int64List.fromList([1, last]), [
         EmbeddingSpan(

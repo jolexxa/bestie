@@ -328,6 +328,15 @@ final class _SequenceMaterializer {
     final resumed = <_MaterializePrefillPlan>[];
     for (final plan in plans) {
       if (plan.resumes) {
+        final span = plan.nextEmbedding;
+        final input = plan.resources;
+        if (span != null &&
+            span.start == plan.startOffset &&
+            input is BackgroundEmbeddings &&
+            input.needsEncoding(span)) {
+          results[plan.lease] = SequenceEncodingRequired(input, span);
+          continue;
+        }
         resumed.add(plan);
         continue;
       }

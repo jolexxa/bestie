@@ -11,7 +11,7 @@ import 'package:engine_scheduler/engine_scheduler.dart';
 import 'package:engine_templates/engine_templates.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
-enum EngineCompletionTurnPhase { materializing, decoding, settled }
+enum EngineCompletionTurnPhase { materializing, encoding, decoding, settled }
 
 /// One completion running on a session's sequence: first its prompt is
 /// materialized, then one token is sampled per scheduler step until the model
@@ -26,12 +26,17 @@ final class EngineCompletionTurn {
     required StopMatcher stops,
     required int? maxTokens,
     this.resources,
+    void Function()? wake,
   }) : _parser = parser,
        _detokenizer = detokenizer,
        _callIdMinter = callIdMinter,
        _stops = stops,
        _maxTokens = maxTokens {
-    _events.onCancel = () => phase = EngineCompletionTurnPhase.settled;
+    _events.onCancel = () {
+      final parked = phase == EngineCompletionTurnPhase.encoding;
+      phase = EngineCompletionTurnPhase.settled;
+      if (parked) wake?.call();
+    };
   }
 
   final AgentSequenceSession session;
@@ -72,6 +77,8 @@ final class EngineCompletionTurn {
 
   void acceptMaterialize(SequenceMaterializeResult result) {
     switch (result) {
+      case SequenceEncodingRequired():
+        phase = EngineCompletionTurnPhase.encoding;
       case SequenceMaterializeSucceeded(:final materialization):
         if (_generated.isEmpty) _prefilled(materialization);
         phase = EngineCompletionTurnPhase.decoding;
@@ -81,6 +88,16 @@ final class EngineCompletionTurn {
         _deferMaterialize(reason);
       case SequenceMaterializeFailed(:final reason):
         fail(EngineCompletionFailure.engineFailed, reason.name);
+    }
+  }
+
+  void acceptEncoding(EncodingResult result) {
+    if (phase != EngineCompletionTurnPhase.encoding) return;
+    switch (result) {
+      case EncodingSucceeded():
+        phase = EngineCompletionTurnPhase.materializing;
+      case EncodingFailed(:final message):
+        fail(EngineCompletionFailure.engineFailed, message);
     }
   }
 

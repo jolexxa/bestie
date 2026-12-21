@@ -108,10 +108,12 @@ final class LlamaBackend {
     final common = libraries.open(paths.commonLibraryPath);
     final opened = [...runtime, common];
     final lookup = _composeLookup(runtime);
+    final mtmdPath = p.join(
+      libraryDirectory,
+      LlamaCpp.defaultMtmdLibraryFileName(),
+    );
     DynamicLibrary openMtmd() {
-      final library = libraries.open(
-        p.join(libraryDirectory, LlamaCpp.defaultMtmdLibraryFileName()),
-      );
+      final library = libraries.open(mtmdPath);
       opened.add(library);
       return library;
     }
@@ -133,7 +135,7 @@ final class LlamaBackend {
     return LlamaBackend._(
       configuration: configuration,
       bindings: bindings,
-      client: LlamaClient(bindings: bindings),
+      client: LlamaClient(bindings: bindings, mtmdPath: mtmdPath),
       bestFit: BestFitClient(
         llamaBindings: bindings,
         commonBindings: libraries.bind(common.lookup),

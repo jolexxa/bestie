@@ -24,11 +24,31 @@ final class ImageBindings extends FakeMtmdBindings {
   bool externalFallback = false;
   bool? bos;
 
-  LlamaProjector open() =>
+  int batchesFreed = 0;
+  @override
+  Pointer<mtmd_batch> mtmd_batch_init(Pointer<mtmd_context> ctx) =>
+      fail == 'allocate' ? nullptr : Pointer.fromAddress(99);
+  @override
+  int mtmd_batch_add_chunk(
+    Pointer<mtmd_batch> batch,
+    Pointer<mtmd_input_chunk> chunk,
+  ) => fail == 'add' ? 1 : 0;
+  @override
+  Pointer<Float> mtmd_batch_get_output_embd(
+    Pointer<mtmd_batch> batch,
+    Pointer<mtmd_input_chunk> chunk,
+  ) => Pointer.fromAddress(1);
+  @override
+  void mtmd_batch_free(Pointer<mtmd_batch> batch) {
+    batchesFreed++;
+  }
+
+  LlamaProjector open({Future<int> Function(int)? encodeBatch}) =>
       (LlamaProjector.open(
                 this,
                 LlamaModelHandle(pointer: nullptr, vocab: nullptr),
                 const ProjectorOptions(path: 'proj', threads: 2),
+                encodeBatch: encodeBatch,
               )
               as ProjectorOpened)
           .projector;

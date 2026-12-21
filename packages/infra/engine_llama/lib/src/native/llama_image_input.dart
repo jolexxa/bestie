@@ -165,18 +165,39 @@ final class _ImageInput {
   }
 }
 
-final class _LlamaEmbeddings implements PreparedEmbeddings {
+final class _LlamaEmbeddings implements BackgroundEmbeddings {
   _LlamaEmbeddings(this.owner, this.chunks);
   final LlamaProjector owner;
   final Pointer<mtmd_input_chunks> chunks;
   final spans = <int, EmbeddingSpan>{};
   final images = <int, Pointer<mtmd_input_chunk>>{};
   bool disposed = false;
+  final batches = <int, Pointer<mtmd_batch>>{};
+
+  @override
+  bool needsEncoding(EmbeddingSpan span) =>
+      owner._encodeBatch != null && !batches.containsKey(span.start);
+
+  @override
+  Future<EncodingResult> encode(EmbeddingSpan span) async {
+    final api = owner._bindings;
+    final batch = api.mtmd_batch_init(owner._handle);
+    if (batch == nullptr) {
+      return const EncodingFailed('Could not allocate an image batch.');
+    }
+    batches[span.start] = batch;
+    if (api.mtmd_batch_add_chunk(batch, images[span.start]!) != 0 ||
+        await owner._encodeBatch!(batch.address) != 0) {
+      return const EncodingFailed('Image encoding failed.');
+    }
+    return const EncodingSucceeded();
+  }
 
   @override
   void dispose() {
     if (disposed) return;
     disposed = true;
+    batches.values.forEach(owner._bindings.mtmd_batch_free);
     owner._bindings.mtmd_input_chunks_free(chunks);
   }
 }

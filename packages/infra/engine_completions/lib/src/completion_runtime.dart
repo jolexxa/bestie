@@ -80,6 +80,8 @@ final class ScheduledEngineCompletionRuntime
   final _poolChanges = StreamController<PoolSnapshot>.broadcast();
   Map<String, PoolLease> _publishedUsage = const {};
   Future<void>? _driving;
+  Future<void> _encodes = Future.value();
+  EngineCompletionTurn? _encoding;
   var _disposed = false;
 
   @override
@@ -348,6 +350,7 @@ final class ScheduledEngineCompletionRuntime
     final turn = EngineCompletionTurn(
       session: runner,
       resources: input.resources,
+      wake: _wake,
       prompt: prompt,
       parser: _profile.streamParser.start(
         knownToolNames: {for (final tool in request.tools) tool.name},
@@ -398,11 +401,13 @@ final class ScheduledEngineCompletionRuntime
   }
 
   void _wake() {
-    _driving ??= _drive();
+    if (_turns.isNotEmpty) _driving ??= _drive();
   }
 
   Future<void> _drive() async {
-    while (_turns.isNotEmpty) {
+    while (_turns.any(
+      (turn) => turn.phase != EngineCompletionTurnPhase.encoding,
+    )) {
       _pump();
       // A timer, not a microtask, so request handlers and client disconnects
       // get the event loop between steps.
@@ -435,12 +440,39 @@ final class ScheduledEngineCompletionRuntime
       materializes: [for (final turn in materializing) turn.materializeRequest],
     );
     for (final turn in materializing) {
-      turn.acceptMaterialize(
-        results.materializes[turn.session.lease] ?? _missingMaterialize,
-      );
+      final result =
+          results.materializes[turn.session.lease] ?? _missingMaterialize;
+      turn.acceptMaterialize(result);
+      if (result is SequenceEncodingRequired) {
+        _encodes = _encodes.then((_) => _encode(turn, result));
+      }
     }
     for (final turn in decoding) {
       turn.acceptSample(results.samples[turn.session.lease] ?? _missingSample);
+    }
+  }
+
+  /// One projector owns the compute buffers. A cancelled lease can be
+  /// released immediately, but its borrowed input must survive the encode.
+  Future<void> _encode(
+    EngineCompletionTurn turn,
+    SequenceEncodingRequired request,
+  ) async {
+    if (turn.phase != EngineCompletionTurnPhase.encoding) return;
+    _encoding = turn;
+    try {
+      turn.acceptEncoding(await request.input.encode(request.span));
+    } on Object catch (error) {
+      turn.acceptEncoding(EncodingFailed('Image encoding failed: $error'));
+    } finally {
+      _encoding = null;
+      if (!identical(turn.session.turn, turn)) {
+        request.input.dispose();
+      } else if (turn.phase == EngineCompletionTurnPhase.settled) {
+        _sweepSettled();
+      } else {
+        _wake();
+      }
     }
   }
 
@@ -455,7 +487,7 @@ final class ScheduledEngineCompletionRuntime
   }
 
   void _settle(AgentSequenceSession session) {
-    session.turn?.resources?.dispose();
+    if (!identical(_encoding, session.turn)) session.turn?.resources?.dispose();
     session.turn = null;
     if (_allocator.owns(session.lease)) {
       _allocator.account(session.lease).settle();
@@ -496,7 +528,9 @@ final class ScheduledEngineCompletionRuntime
         'The runtime shut down.',
       );
     }
+    _wake();
     await _driving;
+    await _encodes;
     await _poolChanges.close();
   }
 }

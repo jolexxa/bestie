@@ -39,9 +39,31 @@ void main() {
       expect(api.chunksFreed, 2);
     },
   );
+  test('the CPU worker propagates library startup errors', () async {
+    const encoder = CpuBatchEncoder('/missing/mtmd');
+    await expectLater(encoder(0), throwsArgumentError);
+  });
+
+  for (final failure in ['allocate', 'add', 'encode']) {
+    test('releases a rejected CPU batch at $failure', () async {
+      final cpu = api.open(encodeBatch: (_) async => 1);
+      addTearDown(cpu.dispose);
+      final input = cpu.prepare([image], addBos: false) as PromptPrepared;
+      final resources = input.resources! as BackgroundEmbeddings;
+      api.fail = failure;
+      expect(
+        await resources.encode(input.prompt.embeddings.single),
+        isA<EncodingFailed>(),
+      );
+      resources.dispose();
+      expect(api.batchesFreed, failure == 'allocate' ? 0 : 1);
+    });
+  }
+
   test('rejects invalid budgets before decoding a single pixel', () {
     for (final parts in [
       [PromptImage(Uint8List(0))],
+      [PromptImage(Uint8List(4))],
       [PromptImage(Uint8List(16 * 1024 * 1024 + 1))],
       List.filled(9, image),
     ]) {

@@ -97,3 +97,22 @@ final class PromptPreparationFailed extends PreparePromptResult {
   final ImageRejection? image;
   final String message;
 }
+
+/// Preparing a span may run independently of the sequence and its KV cache.
+abstract interface class BackgroundEmbeddings implements PreparedEmbeddings {
+  bool needsEncoding(EmbeddingSpan span);
+  Future<EncodingResult> encode(EmbeddingSpan span);
+}
+
+sealed class EncodingResult {
+  const EncodingResult();
+}
+
+final class EncodingSucceeded extends EncodingResult {
+  const EncodingSucceeded();
+}
+
+final class EncodingFailed extends EncodingResult {
+  const EncodingFailed(this.message);
+  final String message;
+}

@@ -135,6 +135,12 @@ final class SequenceMaterializeAdvanced extends SequenceMaterializeProgress {
   bool get isAnnouncement => positionMax < positionMin;
 }
 
+final class SequenceEncodingRequired extends SequenceMaterializeResult {
+  const SequenceEncodingRequired(this.input, this.span);
+  final BackgroundEmbeddings input;
+  final EmbeddingSpan span;
+}
+
 final class SequenceMaterializeDeferred extends SequenceMaterializeResult {
   const SequenceMaterializeDeferred({required this.reason});
 

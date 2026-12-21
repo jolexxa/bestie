@@ -152,7 +152,10 @@ abstract interface class LlamaClientApi {
 }
 
 final class LlamaClient implements LlamaClientApi {
-  LlamaClient({required LlamaCppBindings bindings}) : _bindings = bindings;
+  LlamaClient({required LlamaCppBindings bindings, String? mtmdPath})
+    : _bindings = bindings,
+      _mtmdPath = mtmdPath;
+  final String? _mtmdPath;
 
   final LlamaCppBindings _bindings;
 
@@ -261,7 +264,12 @@ final class LlamaClient implements LlamaClientApi {
   OpenProjectorResult openProjector(
     LlamaModelHandle model,
     ProjectorOptions options,
-  ) => LlamaProjector.open(_bindings, model, options);
+  ) => LlamaProjector.open(
+    _bindings,
+    model,
+    options,
+    encodeBatch: _mtmdPath == null ? null : CpuBatchEncoder(_mtmdPath).call,
+  );
 
   @override
   void disposeContext(LlamaContextHandle context) {

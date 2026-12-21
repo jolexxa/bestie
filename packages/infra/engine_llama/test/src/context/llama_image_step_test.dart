@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:engine_llama/src/context/llama_context_engine.dart';
 import 'package:engine_llama/src/context/llama_context_results.dart';
+import 'package:engine_llama/src/native/llama_projector.dart';
 import 'package:engine_protocol/engine_protocol.dart';
 import 'package:isolate_worker/isolate_worker.dart';
 import 'package:test/test.dart';
@@ -46,6 +47,43 @@ void main() {
   StepLlamaBatchResponse run() => engine.stepBatch(
     StepRequest(prefills: [input]),
     cancellationToken: source.token,
+  );
+
+  test(
+    'consumes worker output exactly once before freeing the batch',
+    () async {
+      final projector = api.open(
+        encodeBatch: (address) async {
+          expect(address, 99);
+          return 0;
+        },
+      );
+      addTearDown(projector.dispose);
+      final prompt =
+          projector.prepare([image], addBos: false) as PromptPrepared;
+      final resources = prompt.resources! as BackgroundEmbeddings;
+      final span = prompt.prompt.embeddings.single;
+      expect(resources.needsEncoding(span), isTrue);
+      expect(await resources.encode(span), isA<EncodingSucceeded>());
+      expect(resources.needsEncoding(span), isFalse);
+      final result = projector.decodeImage(
+        context: fakeContextHandle,
+        envelope: fakeEnvelope(contextSize: 4096, maxBatchTokens: 512),
+        request: PrefillRequest(
+          sequenceId: input.sequenceId,
+          tokens: Int64List(0),
+          embedding: span,
+          startPosition: 1,
+          resources: resources,
+        ),
+        cancelled: () => false,
+      );
+      expect(result, isA<ImageDecoded>());
+      expect(api.encodes, 0);
+      expect(api.batchesFreed, 1);
+      resources.dispose();
+      expect(api.batchesFreed, 1);
+    },
   );
 
   test('one encode consumes four batches and advances by positions', () {
