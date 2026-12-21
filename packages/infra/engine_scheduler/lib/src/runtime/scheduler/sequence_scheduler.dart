@@ -161,7 +161,8 @@ final class BatchingSequenceScheduler implements SequenceScheduler {
       maxPrefillRows: stepBudget.maxPrefillRows,
     );
 
-    if (slicedPlans.firstOrNull?.embedding != null) {
+    final imageStep = slicedPlans.firstOrNull?.embedding != null;
+    if (imageStep) {
       for (final sample in admittedSamples) {
         sampleResults[sample.request.lease] = const SequenceSampleDeferred(
           reason: SequenceSchedulerDeferralReason.logitsUnavailable,
@@ -201,7 +202,7 @@ final class BatchingSequenceScheduler implements SequenceScheduler {
       sampleRows: admittedSamples.length,
       prefillRows: prefillRows,
     );
-    final stopwatch = _stepBudget.startStep();
+    final stopwatch = imageStep ? null : _stepBudget.startStep();
     StepBatchResult step;
     try {
       step = _sequences.stepBatch(
@@ -231,11 +232,14 @@ final class BatchingSequenceScheduler implements SequenceScheduler {
         succeeded = value;
     }
 
-    _stepBudget.observe(
-      shape: shape,
-      succeeded: true,
-      elapsed: stopwatch.elapsed,
-    );
+    // Encoder latency tells us nothing about text prefill throughput.
+    if (stopwatch != null) {
+      _stepBudget.observe(
+        shape: shape,
+        succeeded: true,
+        elapsed: stopwatch.elapsed,
+      );
+    }
     _ledger.invalidateLogitsExcept([
       for (final request in admittedSamples) request.request.lease,
       for (final plan in slicedPlans) plan.plan.lease,

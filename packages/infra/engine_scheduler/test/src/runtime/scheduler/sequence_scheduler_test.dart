@@ -81,6 +81,27 @@ void main() {
         expect(backend.lastPrefillRequests.single.startPosition, 5);
       },
     );
+    test('a slow encoder leaves the text prefill budget unchanged', () {
+      final stopwatch = _MockStopwatch();
+      when(() => stopwatch.elapsed).thenReturn(Duration.zero);
+      final budget = AdaptiveStepBudget(stopwatch: () => stopwatch);
+      scheduler = BatchingSequenceScheduler(
+        allocator: allocator,
+        sequences: backend,
+        stepBudget: budget,
+      );
+      final request = mixed();
+      advance(request);
+      advance(request);
+      int allowance() => budget
+          .forStep(readySampleRows: 1, maxBatchTokens: 512)
+          .maxPrefillRows;
+      final before = allowance();
+      when(() => stopwatch.elapsed).thenReturn(const Duration(seconds: 20));
+      advance(request);
+      expect(allowance(), before);
+    });
+
     test('changing image or encoder stops reuse at the start of the span', () {
       for (final request in [
         mixed(),
