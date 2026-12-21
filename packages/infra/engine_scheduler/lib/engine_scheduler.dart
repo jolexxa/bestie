@@ -9,8 +9,9 @@ library;
 
 import 'package:engine_protocol/engine_protocol.dart' show Context;
 
+export 'package:engine_protocol/engine_protocol.dart' show PreparedPrompt;
+
 export 'src/runtime/lease_allocator.dart';
 export 'src/runtime/models/lease_allocator_result.dart';
-export 'src/runtime/scheduler/models/prepared_prompt.dart';
 export 'src/runtime/scheduler/models/sequence_scheduler_result.dart';
 export 'src/runtime/scheduler/sequence_scheduler.dart';

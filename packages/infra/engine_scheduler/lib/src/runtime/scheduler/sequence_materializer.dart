@@ -307,6 +307,7 @@ final class _SequenceMaterializer {
     bool resumes = false,
   }) {
     return _MaterializePrefillPlan(
+      resources: request.resources,
       lease: request.lease,
       prompt: request.prompt,
       startOffset: startOffset,

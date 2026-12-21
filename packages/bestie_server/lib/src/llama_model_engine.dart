@@ -164,13 +164,18 @@ final class LlamaModelEngine implements ModelEngine {
     }
 
     final Context context;
+    final PromptPreparer? preparer;
     switch (await model.createContext(
       LlamaCreateContextRequest(
         options: options.copyWith(contextSize: fit.chosenContextSize),
         projector: fit.projector?.options,
       ),
     )) {
-      case LlamaCreateContextSucceeded(context: final created):
+      case LlamaCreateContextSucceeded(
+        context: final created,
+        preparer: final input,
+      ):
+        preparer = input;
         context = created;
       case LlamaCreateContextFailed(:final message):
         await model.dispose();
@@ -195,6 +200,7 @@ final class LlamaModelEngine implements ModelEngine {
     final defaults = entry.defaultSampling;
     final loaded = _LlamaLoadedModel(
       runtime: ScheduledEngineCompletionRuntime(
+        preparer: preparer,
         allocator: allocator,
         scheduler: BatchingSequenceScheduler(
           sequences: context.sequences,

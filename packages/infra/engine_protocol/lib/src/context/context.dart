@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:engine_protocol/src/models/engine_sampling.dart';
+import 'package:engine_protocol/src/models/prompt_part.dart';
 import 'package:engine_protocol/src/runtime/tokenized_string.dart';
 import 'package:isolate_worker/isolate_worker.dart';
 
@@ -160,6 +161,7 @@ final class PrefillRequest {
     required this.tokens,
     this.startPosition,
     this.embedding,
+    this.resources,
     this.retainLogits = false,
     this.samplerMode = PrefillSamplerMode.ignore,
   });
@@ -168,6 +170,7 @@ final class PrefillRequest {
   final TokenizedString tokens;
   final int? startPosition;
   final EmbeddingSpan? embedding;
+  final PreparedEmbeddings? resources;
   final bool retainLogits;
   final PrefillSamplerMode samplerMode;
 }

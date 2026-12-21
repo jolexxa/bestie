@@ -25,6 +25,7 @@ final class EngineCompletionTurn {
     required CallIdMinter callIdMinter,
     required StopMatcher stops,
     required int? maxTokens,
+    this.resources,
   }) : _parser = parser,
        _detokenizer = detokenizer,
        _callIdMinter = callIdMinter,
@@ -35,6 +36,7 @@ final class EngineCompletionTurn {
 
   final AgentSequenceSession session;
   final PreparedPrompt prompt;
+  final PreparedEmbeddings? resources;
   final StreamParserSession _parser;
   final Detokenizer _detokenizer;
   final CallIdMinter _callIdMinter;
@@ -62,6 +64,7 @@ final class EngineCompletionTurn {
             ? prompt.tokens
             : Int64List.fromList([...prompt.tokens, ..._generated]),
         embeddings: prompt.embeddings,
+        resources: resources,
       );
 
   SequenceSampleRequest get sampleRequest =>

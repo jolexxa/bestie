@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:engine_completions/engine_completions.dart';
 import 'package:engine_protocol/engine_protocol.dart';
 import 'package:engine_scheduler/engine_scheduler.dart';
 import 'package:engine_templates/engine_templates.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
@@ -21,6 +23,8 @@ final class _Stack {
   _Stack({
     required Map<SequenceId, List<String>> replies,
     int contextSize = 2048,
+    PromptPreparer? preparer,
+    ModelProfile? profile,
   }) : backend = ScriptedSequences(replies: replies) {
     final context = ScriptedContext(
       contextSize: contextSize,
@@ -34,7 +38,8 @@ final class _Stack {
         allocator: allocator,
       ),
       tokenizer: const ByteTokenizer(),
-      profile: ModelProfiles.qwen3,
+      preparer: preparer,
+      profile: profile ?? ModelProfiles.qwen3,
       defaultSampling: _sampling,
       callIdMinter: CallIdMinter(now: () => DateTime.utc(2026, 2)),
     );
@@ -89,7 +94,102 @@ int _commonPrefix(String first, String second) {
   return length;
 }
 
+class _Preparer extends Mock implements PromptPreparer {}
+
+class _Inputs extends Mock implements PreparedEmbeddings {}
+
 void main() {
+  group('image turns', () {
+    final messages = [
+      PromptUserMessage.parts([PromptImage(Uint8List(1))]),
+    ];
+    final request = EngineCompletionRequest(
+      agentId: 'a',
+      messages: messages,
+      reasoningMode: 'off',
+      sampling: _sampling,
+    );
+    late _Preparer preparer;
+    late _Inputs inputs;
+    late _Stack stack;
+    setUp(() async {
+      preparer = _Preparer();
+      inputs = _Inputs();
+      stack = _Stack(
+        replies: {
+          1: ['ok'],
+        },
+        contextSize: 128,
+        preparer: preparer,
+        profile: ModelProfiles.qwen4exp,
+      );
+      addTearDown(stack.runtime.dispose);
+      await stack.runtime.openPrimary('a');
+    });
+    void prepare(int rows) {
+      when(
+        () => preparer.prepare(any(), addBos: any(named: 'addBos')),
+      ).thenReturn(
+        PromptPrepared(
+          PreparedPrompt(Int64List.fromList([1, 2]), [
+            EmbeddingSpan(
+              start: 1,
+              extent: PromptExtent(tokenCount: rows, positionCount: 3),
+              fingerprint: 'red',
+              encoderId: 'encoder',
+            ),
+          ]),
+          resources: inputs,
+        ),
+      );
+    }
+
+    test(
+      'one preparation supplies admission, prefill and reported usage',
+      () async {
+        prepare(100);
+        final events = await stack.start(messages, agentId: 'a').toList();
+        expect(_finished(events).usage.promptTokens, 102);
+        expect(stack.backend.inputs, [null, inputs, null]);
+        verify(
+          () => preparer.prepare(any(), addBos: any(named: 'addBos')),
+        ).called(1);
+        verify(inputs.dispose).called(1);
+      },
+    );
+    test(
+      'one extra row rejects before prefill and releases the input',
+      () async {
+        prepare(126);
+        final result =
+            await stack.runtime.complete(request) as EngineCompletionRejected;
+        expect(result.promptTokens, 128);
+        expect(stack.backend.inputs, isEmpty);
+        verify(inputs.dispose).called(1);
+      },
+    );
+    test('closing the lease cancels an admitted input', () async {
+      prepare(100);
+      final turn =
+          await stack.runtime.complete(request) as EngineCompletionStarted;
+      await stack.runtime.close('a');
+      await turn.events.drain<void>();
+      verify(inputs.dispose).called(1);
+    });
+    test('requires both an image formatter and a projector', () async {
+      for (final other in [
+        _Stack(replies: {}, preparer: preparer),
+        _Stack(replies: {}, profile: ModelProfiles.qwen4exp),
+      ]) {
+        addTearDown(other.runtime.dispose);
+        await other.runtime.openPrimary('a');
+        final rejected =
+            await other.runtime.complete(request) as EngineCompletionRejected;
+        expect(rejected.reason, EngineCompletionRejection.promptUnreadable);
+      }
+    });
+  });
+
   group('ScheduledEngineCompletionRuntime over the batching scheduler', () {
     test(
       'exact soft threshold rejects before changing the existing cache',

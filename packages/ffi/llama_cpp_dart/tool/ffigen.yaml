@@ -8,6 +8,7 @@ headers:
     - ../third_party/include/ggml-backend.h
     - ../third_party/include/best_fit.h
     - ../third_party/include/mtmd.h
+    - ../third_party/include/mtmd-helper.h
   include-directives:
     - '**/third_party/include/**'
 compiler-opts:

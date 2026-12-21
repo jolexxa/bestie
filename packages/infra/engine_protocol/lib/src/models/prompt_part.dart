@@ -16,3 +16,8 @@ final class PromptImage extends PromptPart {
     : bytes = Uint8List.fromList(bytes).asUnmodifiableView();
   final Uint8List bytes;
 }
+
+/// Turn-owned inputs borrowed only while materializing an embedding.
+abstract interface class PreparedEmbeddings {
+  void dispose();
+}

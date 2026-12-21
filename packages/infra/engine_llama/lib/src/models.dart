@@ -68,7 +68,8 @@ sealed class LlamaCreateContextResult {
 }
 
 final class LlamaCreateContextSucceeded extends LlamaCreateContextResult {
-  const LlamaCreateContextSucceeded(this.context);
+  const LlamaCreateContextSucceeded(this.context, {this.preparer});
+  final PromptPreparer? preparer;
 
   final Context context;
 }

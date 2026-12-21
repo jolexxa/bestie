@@ -3,7 +3,6 @@ import 'dart:typed_data';
 import 'package:engine_protocol/engine_protocol.dart';
 import 'package:engine_scheduler/src/runtime/lease_allocator.dart';
 import 'package:engine_scheduler/src/runtime/models/lease_allocator_result.dart';
-import 'package:engine_scheduler/src/runtime/scheduler/models/prepared_prompt.dart';
 import 'package:engine_scheduler/src/runtime/scheduler/models/sequence_scheduler_result.dart';
 import 'package:isolate_worker/isolate_worker.dart';
 
@@ -188,6 +187,7 @@ final class BatchingSequenceScheduler implements SequenceScheduler {
             sequenceId: plan.plan.lease.sequence.id,
             tokens: plan.tokens,
             embedding: plan.embedding,
+            resources: plan.embedding == null ? null : plan.plan.resources,
             startPosition: plan.plan.prompt.positionAt(plan.startOffset),
             retainLogits: plan.isFinalSlice,
             samplerMode: plan.embedding == null
@@ -495,6 +495,7 @@ final class _MaterializePrefillPlan extends _MaterializePlan {
   const _MaterializePrefillPlan({
     required this.lease,
     required this.prompt,
+    required this.resources,
     required this.startOffset,
     required this.strategy,
     required this.reusedTokenCount,
@@ -503,6 +504,7 @@ final class _MaterializePrefillPlan extends _MaterializePlan {
 
   final Lease lease;
   final PreparedPrompt prompt;
+  final PreparedEmbeddings? resources;
   EmbeddingSpan? get nextEmbedding =>
       prompt.embeddings.where((span) => span.start >= startOffset).firstOrNull;
   final int startOffset;

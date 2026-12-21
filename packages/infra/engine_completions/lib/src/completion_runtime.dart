@@ -57,11 +57,13 @@ final class ScheduledEngineCompletionRuntime
     required Detokenizer tokenizer,
     required ModelProfile profile,
     required EngineSampling defaultSampling,
+    PromptPreparer? preparer,
     CallIdMinter? callIdMinter,
   }) : _allocator = allocator,
        _scheduler = scheduler,
        _tokenizer = tokenizer,
        _profile = profile,
+       _preparer = preparer,
        _defaultSampling = defaultSampling,
        _callIdMinter = callIdMinter ?? CallIdMinter();
 
@@ -69,6 +71,7 @@ final class ScheduledEngineCompletionRuntime
   final SequenceScheduler _scheduler;
   final Detokenizer _tokenizer;
   final ModelProfile _profile;
+  final PromptPreparer? _preparer;
   final EngineSampling _defaultSampling;
   final CallIdMinter _callIdMinter;
   final _sessions = <String, AgentSequenceSession>{};
@@ -219,7 +222,44 @@ final class ScheduledEngineCompletionRuntime
       );
     }
 
+    final prepared = _prepare(request);
+    if (prepared is PromptPreparationFailed) {
+      return EngineCompletionRejected(
+        reason: EngineCompletionRejection.promptUnreadable,
+        message: prepared.message,
+      );
+    }
+    final input = prepared as PromptPrepared;
+    var transferred = false;
+    try {
+      final result = _admitPrompt(request, session, input);
+      transferred = result is EngineCompletionStarted;
+      return result;
+    } finally {
+      if (!transferred) input.resources?.dispose();
+    }
+  }
+
+  PreparePromptResult _prepare(EngineCompletionRequest request) {
     final formatter = _profile.formatter;
+    if (request.messages.whereType<PromptContentMessage>().any(
+      (m) => m.hasImages,
+    )) {
+      final preparer = _preparer;
+      if (formatter is! ImagePromptFormatter || preparer == null) {
+        return const PromptPreparationFailed(
+          'Images require a compatible prompt profile and a loaded projector.',
+        );
+      }
+      return preparer.prepare(
+        formatter.formatParts(
+          messages: request.messages,
+          tools: request.tools,
+          reasoningMode: request.reasoningMode,
+        ),
+        addBos: formatter.addBos,
+      );
+    }
     final tokenized = _tokenizer.tokenize(
       TokenizeRequest(
         text: formatter.format(
@@ -230,17 +270,21 @@ final class ScheduledEngineCompletionRuntime
         addSpecial: formatter.addBos,
       ),
     );
-    final PreparedPrompt prompt;
-    switch (tokenized) {
-      case TokenizeSucceeded(:final tokens):
-        prompt = PreparedPrompt(tokens, const []);
-      case TokenizeFailed(:final message):
-        return EngineCompletionRejected(
-          reason: EngineCompletionRejection.promptUnreadable,
-          message: message,
-        );
-    }
+    return switch (tokenized) {
+      TokenizeSucceeded(:final tokens) => PromptPrepared(
+        PreparedPrompt(tokens, const []),
+      ),
+      TokenizeFailed(:final message) => PromptPreparationFailed(message),
+    };
+  }
 
+  EngineCompletionStart _admitPrompt(
+    EngineCompletionRequest request,
+    AgentSequenceSession? session,
+    PromptPrepared input,
+  ) {
+    final formatter = _profile.formatter;
+    final prompt = input.prompt;
     final limit = session == null
         ? _claimSize
         : _allocator.effectiveLimitFor(session.lease);
@@ -282,6 +326,7 @@ final class ScheduledEngineCompletionRuntime
 
     final turn = EngineCompletionTurn(
       session: runner,
+      resources: input.resources,
       prompt: prompt,
       parser: _profile.streamParser.start(
         knownToolNames: {for (final tool in request.tools) tool.name},
@@ -389,6 +434,7 @@ final class ScheduledEngineCompletionRuntime
   }
 
   void _settle(AgentSequenceSession session) {
+    session.turn?.resources?.dispose();
     session.turn = null;
     if (_allocator.owns(session.lease)) {
       _allocator.account(session.lease).settle();

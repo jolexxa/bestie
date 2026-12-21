@@ -1,8 +1,12 @@
 import 'dart:ffi';
+import 'dart:typed_data';
 
 import 'package:engine_llama/src/native/models/models.dart';
+import 'package:engine_protocol/engine_protocol.dart';
 import 'package:ffi/ffi.dart';
 import 'package:llama_cpp_dart/llama_cpp_dart.dart';
+
+part 'llama_image_input.dart';
 
 extension ProjectorNativeParams on LlamaCppBindings {
   mtmd_context_params? projectorParams(ProjectorOptions options, Arena arena) {
@@ -96,12 +100,22 @@ final class ProjectorOpened extends OpenProjectorResult {
 }
 
 /// One context's vision encoder. The backing language model must outlive it.
-final class LlamaProjector {
+final class LlamaProjector implements PromptPreparer {
   LlamaProjector._(this._bindings, this._handle);
 
   final LlamaCppBindings _bindings;
   final Pointer<mtmd_context> _handle;
   var _disposed = false;
+
+  static int _nextId = 0;
+  // Preprocessing parameters are fixed for the lifetime of this encoder.
+  final _encoderId = 'mtmd-${_nextId++}';
+
+  @override
+  PreparePromptResult prepare(List<PromptPart> parts, {required bool addBos}) {
+    if (_disposed) return const PromptPreparationFailed('Projector closed.');
+    return using((arena) => _ImageInput(this, arena).prepare(parts, addBos));
+  }
 
   static OpenProjectorResult open(
     LlamaCppBindings bindings,

@@ -25,6 +25,7 @@ const llamaHeaders = [
   'include/llama.h',
   'common/best_fit.h',
   'tools/mtmd/mtmd.h',
+  'tools/mtmd/mtmd-helper.h',
   'ggml/include/ggml.h',
   'ggml/include/ggml-cpu.h',
   'ggml/include/ggml-backend.h',

@@ -1,6 +1,5 @@
 import 'package:engine_protocol/engine_protocol.dart';
 import 'package:engine_scheduler/src/runtime/models/lease_allocator_result.dart';
-import 'package:engine_scheduler/src/runtime/scheduler/models/prepared_prompt.dart';
 
 enum MaterializationStrategy {
   fullPrefill,
@@ -18,6 +17,7 @@ final class SequenceMaterialization {
     required this.strategy,
     required this.reusedTokenCount,
     this.embeddings = const [],
+    this.resources,
   });
 
   final TokenizedString tokens;
@@ -30,6 +30,7 @@ final class SequenceMaterialization {
   final int reusedTokenCount;
 
   final List<EmbeddingSpan> embeddings;
+  final PreparedEmbeddings? resources;
   PreparedPrompt get prompt => PreparedPrompt(tokens, embeddings);
   bool get isComplete => materializedTokenCount == prompt.length;
 }
@@ -154,8 +155,10 @@ final class SequenceMaterializeRequest {
     required this.lease,
     required this.tokens,
     this.embeddings = const [],
+    this.resources,
   });
   final List<EmbeddingSpan> embeddings;
+  final PreparedEmbeddings? resources;
   PreparedPrompt get prompt => PreparedPrompt(tokens, embeddings);
 
   final Lease lease;

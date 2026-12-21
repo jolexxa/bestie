@@ -213,6 +213,7 @@ class LlamaModel implements Model {
           acquired = context;
           final envelope = _client.readEnvelope(context);
           return LlamaCreateContextSucceeded(
+            preparer: projector,
             LlamaContext(
               engine: LlamaContextEngine(
                 client: _client,

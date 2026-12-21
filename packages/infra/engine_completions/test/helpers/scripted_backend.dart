@@ -47,6 +47,7 @@ final class ScriptedSequences implements Sequences {
 
   @override
   final int maxBatchTokens;
+  final inputs = <PreparedEmbeddings?>[];
 
   final Map<SequenceId, List<String>> _replies;
   final _speaking = <SequenceId, List<int>>{};
@@ -155,7 +156,8 @@ final class ScriptedSequences implements Sequences {
           for (final prefill in request.prefills)
             PrefillOperation(
               sequenceId: prefill.sequenceId,
-              tokenCount: prefill.tokens.length,
+              tokenCount:
+                  prefill.embedding?.extent.tokenCount ?? prefill.tokens.length,
             ),
         ],
         sampledSequences: [
@@ -173,18 +175,21 @@ final class ScriptedSequences implements Sequences {
     final id = request.sequenceId;
     _speaking.remove(id);
     final positionMin = (_positionMaxBySequence[id] ?? -1) + 1;
-    final positionMax = positionMin + request.tokens.length - 1;
+    final extent =
+        request.embedding?.extent ?? PromptExtent.tokens(request.tokens.length);
+    inputs.add(request.resources);
+    final positionMax = positionMin + extent.positionCount - 1;
     _positionMaxBySequence[id] = positionMax;
     if (!request.retainLogits) {
       return PrefillSequenceSucceeded(
-        extent: PromptExtent.tokens(request.tokens.length),
+        extent: extent,
         sequenceId: id,
         positionMin: positionMin,
         positionMax: positionMax,
       );
     }
     return PrefillSequenceWithLogitsSucceeded(
-      extent: PromptExtent.tokens(request.tokens.length),
+      extent: extent,
       sequenceId: id,
       positionMin: positionMin,
       positionMax: positionMax,

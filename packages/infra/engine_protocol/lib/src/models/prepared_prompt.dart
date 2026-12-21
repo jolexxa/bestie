@@ -1,4 +1,6 @@
-import 'package:engine_protocol/engine_protocol.dart';
+import 'package:engine_protocol/src/context/context.dart';
+import 'package:engine_protocol/src/models/prompt_part.dart';
+import 'package:engine_protocol/src/runtime/tokenized_string.dart';
 
 /// Only vocabulary tokens enter the sampler. Row offsets also include
 /// the interleaved embeddings, which must end before the final text token.
@@ -74,4 +76,23 @@ final class PreparedPrompt {
     }
     return row;
   }
+}
+
+abstract interface class PromptPreparer {
+  PreparePromptResult prepare(List<PromptPart> parts, {required bool addBos});
+}
+
+sealed class PreparePromptResult {
+  const PreparePromptResult();
+}
+
+final class PromptPrepared extends PreparePromptResult {
+  const PromptPrepared(this.prompt, {this.resources});
+  final PreparedPrompt prompt;
+  final PreparedEmbeddings? resources;
+}
+
+final class PromptPreparationFailed extends PreparePromptResult {
+  const PromptPreparationFailed(this.message);
+  final String message;
 }
