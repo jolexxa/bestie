@@ -21,6 +21,7 @@ export 'src/bestie_routes.dart'
         bestieCompactionRatioField,
         bestieEffectiveLimitField,
         bestieEnableThinkingKey,
+        bestieGpuPath,
         bestieHealthPath,
         bestieImageIndexField,
         bestieImageIssueField,
@@ -48,6 +49,7 @@ export 'src/models/agent_lease.dart'
 export 'src/models/bestie_model_list.dart'
     show BestieModel, BestieModelFacts, BestieModelList, BestieModelListMapper;
 export 'src/models/bestie_server_exit_code.dart' show BestieServerExitCode;
+export 'src/models/gpu_reservation.dart';
 export 'src/models/index_publication.dart';
 export 'src/models/kv_cache_type.dart' show KvCacheType, KvCacheTypeMapper;
 export 'src/models/model_index.dart'

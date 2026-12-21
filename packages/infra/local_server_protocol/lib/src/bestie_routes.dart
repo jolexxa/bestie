@@ -1,5 +1,5 @@
 /// The protocol version both sides compare during the health handshake.
-const bestieProtocolVersion = 3;
+const bestieProtocolVersion = 4;
 
 /// Names the agent a chat completion belongs to, so the server reuses that
 /// agent's cached prefix.
@@ -48,3 +48,6 @@ String bestieAgentPath(String agentId) =>
 
 /// `POST` loads a model, `DELETE` unloads it, `GET` reports its status.
 const bestieModelPath = '/bestie/v1/model';
+
+/// Owner-only control of temporary GPU reservations.
+const bestieGpuPath = '/bestie/v1/gpu';

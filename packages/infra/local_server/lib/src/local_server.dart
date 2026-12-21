@@ -121,6 +121,7 @@ final class LocalServer {
       _modelsPath => _byMethod(method, get: _models),
       _chatPath => _byMethod(method, post: _chat),
       bestieSessionPath => _byMethod(method, get: _session),
+      bestieGpuPath => _byMethod(method, post: _owned(_control(_gpu))),
       bestieModelPath => _byMethod(
         method,
         get: _modelStatus,
@@ -277,6 +278,7 @@ final class LocalServer {
     } finally {
       await forwarding.cancel();
       _owners.release(owner);
+      await _host.ownerLeft();
       await _host.hosted?.model.runtime.closeAll();
       _log.info('Owner session closed; every lease was released.');
     }
@@ -339,6 +341,19 @@ final class LocalServer {
         (body) => _owned((r) => handler(r, body))(request),
       );
 
+  Future<void> _gpu(HttpRequest request, String body) async {
+    final GpuCommand command;
+    try {
+      command = GpuCommandMapper.fromJson(body);
+    } on MapperException catch (error) {
+      return _invalidBody(request, error.message);
+    } on FormatException catch (error) {
+      return _invalidBody(request, error.message);
+    }
+    final reply = await _host.control(command);
+    await replyEncoded(request, reply.toJson());
+  }
+
   Future<void> _loadModel(HttpRequest request, String body) async {
     final ModelLoadRequest load;
     try {
@@ -387,11 +402,22 @@ final class LocalServer {
   }
 
   Future<void> _unloadModel(HttpRequest request) async {
-    await _host.unload();
+    if (!await _host.unload()) {
+      return replyError(
+        request,
+        status: HttpStatus.conflict,
+        code: 'gpu_reserved',
+        message: 'The GPU is reserved.',
+      );
+    }
     await replyEncoded(request, _host.status.toJson());
   }
 
   Future<void> _openAgent(HttpRequest request, String body) async {
+    if (_host.admission case final ready?) {
+      if (!await ready) return _modelNotLoaded(request);
+      return _owned((r) => _openAgent(r, body))(request);
+    }
     final runtime = _host.hosted?.model.runtime;
     if (runtime == null) return _modelNotLoaded(request);
     final AgentOpenRequest open;
@@ -512,6 +538,23 @@ final class LocalServer {
       );
     }
     await _holding(request, (connection) async {
+      while (_host.admission != null) {
+        final ready = _host.admission!;
+        final admitted = await Future.any([
+          ready,
+          connection.closed.then<bool?>((_) => null),
+        ]);
+        if (admitted == null) return;
+        if (!admitted) {
+          return _rejectCompletion(
+            connection,
+            const EngineCompletionRejected(
+              reason: EngineCompletionRejection.suspended,
+              message: 'Local inference could not resume.',
+            ),
+          );
+        }
+      }
       if (!identical(hosted, _host.hosted) ||
           agentId != null && !identical(owner, _owners.owner)) {
         return connection.reply(

@@ -45,6 +45,102 @@ void main() {
     ).thenAnswer((_) => Stream.fromIterable(events));
   }
 
+  group('GPU reservations', () {
+    const reserve = ReserveGpu(id: 1, maxSnapshotBytes: 1024);
+    const release = ReturnGpu(id: 1);
+    late MockLoadedModel model;
+    Future<void> serve() async {
+      model = MockLoadedModel.serving(contextSize: 8192, maxAgents: 3);
+      engineLoads([ModelEngineLoaded(model: model)]);
+      when(
+        () => model.suspend(maxBytes: 1024),
+      ).thenAnswer((_) async => const ModelEvicted(42));
+      when(model.restore).thenAnswer((_) async => const ModelRestored());
+      await host.load(
+        ModelLoadRequest(identity: qwenEntry.identity, maxAgents: 3),
+      );
+    }
+
+    test(
+      'blocks competing operations without losing the hosted model',
+      () async {
+        await serve();
+        final before = host.hosted;
+        statuses.clear();
+        expect(
+          await host.control(reserve),
+          const GpuReserved(id: 1, snapshotBytes: 42),
+        );
+        final ready = host.admission!;
+        expect(await host.control(reserve), isA<GpuRefused>());
+        expect(await host.control(const ReturnGpu(id: 2)), isA<GpuRefused>());
+        expect(
+          await host.load(
+            ModelLoadRequest(identity: gemmaEntry.identity, maxAgents: 1),
+          ),
+          isA<ModelLoadRejected>(),
+        );
+        expect(await host.unload(), isFalse);
+        expect(await host.control(release), const GpuReturned(id: 1));
+        expect(await ready, isTrue);
+        expect(host.hosted, same(before));
+        expect(statuses, isEmpty);
+        verifyNever(model.unload);
+        verify(model.restore).called(1);
+      },
+    );
+
+    test('reserves an empty server without starting a model', () async {
+      expect(
+        await host.control(reserve),
+        const GpuReserved(id: 1, snapshotBytes: 0),
+      );
+      expect(await host.control(release), isA<GpuReturned>());
+      await host.dispose();
+      expect(await host.control(reserve), isA<GpuRefused>());
+    });
+
+    test(
+      'refusal opens admission and a release failure requires recovery',
+      () async {
+        await serve();
+        when(
+          () => model.suspend(maxBytes: 1024),
+        ).thenAnswer((_) async => const EvictionRefused('budget'));
+        expect(await host.control(reserve), isA<GpuRefused>());
+        expect(host.admission, isNull);
+        when(
+          () => model.suspend(maxBytes: 1024),
+        ).thenAnswer((_) async => const EvictionFailed('release'));
+        expect(await host.control(reserve), isA<GpuRecoveryRequired>());
+        expect(await host.admission, isFalse);
+        expect(await host.unload(), isTrue);
+        verify(model.unload).called(1);
+      },
+    );
+
+    test('keeps a failed restoration available for explicit retry', () async {
+      await serve();
+      await host.control(reserve);
+      when(model.restore).thenAnswer((_) async => const RestoreFailed('oom'));
+      expect(await host.control(release), isA<GpuRecoveryRequired>());
+      expect(await host.admission, isFalse);
+      when(model.restore).thenAnswer((_) async => const ModelRestored());
+      expect(await host.control(release), isA<GpuReturned>());
+      expect(host.admission, isNull);
+    });
+
+    test('never restores a snapshot into replaced weights', () async {
+      await serve();
+      await host.control(reserve);
+      fileSystem.file(qwenEntry.path).deleteSync();
+      expect(await host.control(release), isA<GpuRecoveryRequired>());
+      verifyNever(model.restore);
+      await host.ownerLeft();
+      verify(model.unload).called(1);
+    });
+  });
+
   test('rejects a stale profile before loading', () async {
     final result = await host.load(
       ModelLoadRequest(

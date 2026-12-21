@@ -41,6 +41,23 @@ const _entry = ModelIndexEntry(
 );
 
 void main() {
+  test('GPU commands and acknowledgements round trip with operation IDs', () {
+    for (final command in <GpuCommand>[
+      const ReserveGpu(id: 42, maxSnapshotBytes: 1024),
+      const ReturnGpu(id: 42),
+    ]) {
+      expect(GpuCommandMapper.fromJson(command.toJson()), command);
+    }
+    for (final reply in <GpuReply>[
+      const GpuReserved(id: 42, snapshotBytes: 123),
+      const GpuReturned(id: 42),
+      const GpuRefused(id: 42, message: 'busy'),
+      const GpuRecoveryRequired(id: 42, message: 'reload failed'),
+    ]) {
+      expect(GpuReplyMapper.fromJson(reply.toJson()), reply);
+    }
+  });
+
   test('reasoning efforts honor explicit defaults and fall back to medium', () {
     const chosen = ModelReasoningEfforts(
       efforts: ['low', 'high'],
@@ -84,7 +101,7 @@ void main() {
 
   group('routes', () {
     test('name the bestie extensions', () {
-      expect(bestieProtocolVersion, 3);
+      expect(bestieProtocolVersion, 4);
       expect(bestieAgentHeader, 'X-Bestie-Agent');
       expect(bestieOwnerHeader, 'X-Bestie-Owner');
       expect(bestieOwnerPidHeader, 'X-Bestie-Pid');

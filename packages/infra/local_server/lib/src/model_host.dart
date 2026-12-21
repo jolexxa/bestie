@@ -43,7 +43,79 @@ final class ModelHost {
   Future<ModelLoadOutcome> load(ModelLoadRequest request) =>
       _serially(() => _load(request));
 
-  Future<void> unload() => _serially(_unload);
+  _Reservation? _reservation;
+
+  /// The same model and leases remain assigned while admission is closed.
+  Future<bool>? get admission => _reservation?.ready.future;
+
+  Future<bool> unload() => _serially(() async {
+    if (_reservation case final held? when !held.ready.isCompleted) {
+      return false;
+    }
+    await _unload();
+    return true;
+  });
+
+  /// Never implicitly reload a model when its owner disappears.
+  Future<void> ownerLeft() => _serially(() async {
+    if (_reservation != null) await _unload();
+  });
+
+  Future<GpuReply> control(GpuCommand command) => _serially(() async {
+    if (_disposed) {
+      return GpuRefused(id: command.id, message: 'The server is closing.');
+    }
+    return switch (command) {
+      ReserveGpu() => _reserve(command),
+      ReturnGpu() => _return(command),
+    };
+  });
+
+  Future<GpuReply> _reserve(ReserveGpu command) async {
+    final id = command.id;
+    if (_reservation != null || command.maxSnapshotBytes < 1) {
+      return GpuRefused(
+        id: id,
+        message: 'GPU busy or no snapshot memory available.',
+      );
+    }
+    final model = hosted?.model;
+    final held = _reservation = _Reservation(id);
+    if (model == null) return GpuReserved(id: id, snapshotBytes: 0);
+    switch (await model.suspend(maxBytes: command.maxSnapshotBytes)) {
+      case ModelEvicted(:final bytes):
+        return GpuReserved(id: id, snapshotBytes: bytes);
+      case EvictionRefused(:final message):
+        _finishReservation(ready: true);
+        return GpuRefused(id: id, message: message);
+      case EvictionFailed(:final message):
+        return held.failed(message);
+    }
+  }
+
+  Future<GpuReply> _return(ReturnGpu command) async {
+    final id = command.id;
+    final held = _reservation;
+    if (held == null || held.id != id) {
+      return GpuRefused(id: id, message: 'No matching GPU reservation.');
+    }
+    if (hosted case final current?) {
+      if (!_index.unchanged(current.entry)) {
+        return held.failed('The model or projector changed while suspended.');
+      }
+      if (await current.model.restore() case RestoreFailed(:final message)) {
+        return held.failed(message);
+      }
+    }
+    _finishReservation(ready: true);
+    return GpuReturned(id: id);
+  }
+
+  void _finishReservation({required bool ready}) {
+    final held = _reservation;
+    _reservation = null;
+    if (held != null && !held.ready.isCompleted) held.ready.complete(ready);
+  }
 
   /// Abandons a load in flight, unloads the model, and stops reporting
   /// status. The load in flight and the loads still waiting their turn are
@@ -51,7 +123,7 @@ final class ModelHost {
   Future<void> dispose() async {
     _disposed = true;
     _abandonLoad?.call();
-    await unload();
+    await _serially(_unload);
     await _statusChanges.close();
   }
 
@@ -62,6 +134,9 @@ final class ModelHost {
   }
 
   Future<ModelLoadOutcome> _load(ModelLoadRequest request) async {
+    if (_reservation != null) {
+      return _invalid('The GPU is reserved.');
+    }
     if (request.maxAgents < 1) {
       return _invalid('max_agents must be at least 1.');
     }
@@ -213,6 +288,7 @@ final class ModelHost {
   }
 
   Future<void> _unload() async {
+    _finishReservation(ready: false);
     final hosted = this.hosted;
     if (hosted == null) return;
     _publish(const _Idle(ModelUnloaded()));
@@ -231,6 +307,17 @@ final class ModelHost {
   void _publish(_HostState state) {
     _state = state;
     if (!_statusChanges.isClosed) _statusChanges.add(state.status);
+  }
+}
+
+final class _Reservation {
+  _Reservation(this.id);
+  final int id;
+  final ready = Completer<bool>();
+
+  GpuRecoveryRequired failed(String message) {
+    if (!ready.isCompleted) ready.complete(false);
+    return GpuRecoveryRequired(id: id, message: message);
   }
 }
 

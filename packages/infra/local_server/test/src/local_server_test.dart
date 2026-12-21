@@ -142,6 +142,89 @@ void main() {
       verify(() => runtime.complete(captureAny())).captured.single
           as EngineCompletionRequest;
 
+  group('GPU reservations', () {
+    const reserve = ReserveGpu(id: 1, maxSnapshotBytes: 128);
+    const release = ReturnGpu(id: 1);
+    Future<Reply> send(Object body) =>
+        client.send('POST', bestieGpuPath, headers: _owner, body: body);
+
+    test('checks ownership and validates commands', () async {
+      expect((await send(reserve.toMap())).status, HttpStatus.forbidden);
+      final session = await openSession();
+      expect((await send('{')).status, HttpStatus.badRequest);
+      expect((await send({})).status, HttpStatus.badRequest);
+      await session.hangUp();
+    });
+
+    test('holds borrowed inference until the model is back', () async {
+      final session = await openSession();
+      await loadModel();
+      when(
+        () => model.suspend(maxBytes: 128),
+      ).thenAnswer((_) async => const ModelEvicted(16));
+      when(model.restore).thenAnswer((_) async => const ModelRestored());
+      completes(const [
+        EngineCompletionFinished(
+          reason: EngineCompletionStopReason.stop,
+          usage: _usage,
+        ),
+      ]);
+      expect(
+        GpuReplyMapper.fromJson((await send(reserve.toMap())).body),
+        const GpuReserved(id: 1, snapshotBytes: 16),
+      );
+      when(
+        () => runtime.openSubagent('two'),
+      ).thenAnswer((_) async => const AgentLeaseOpened(claimedTokens: 1024));
+      final lease = client.send(
+        'POST',
+        bestieAgentPath('two'),
+        headers: _owner,
+        body: const AgentOpenRequest(kind: AgentLeaseKind.subagent).toMap(),
+      );
+      final chat = client.send('POST', _chatPath, body: _hello);
+      await pumpEventQueue();
+      expect(
+        (await client.send('DELETE', bestieModelPath, headers: _owner)).status,
+        HttpStatus.conflict,
+      );
+      verifyNever(() => runtime.complete(any()));
+      expect(
+        GpuReplyMapper.fromJson((await send(release.toMap())).body),
+        const GpuReturned(id: 1),
+      );
+      expect((await chat).status, HttpStatus.ok);
+      expect((await lease).status, HttpStatus.ok);
+      await session.hangUp();
+    });
+
+    test('fails pending inference and lease opens if restore fails', () async {
+      final session = await openSession();
+      await loadModel();
+      when(
+        () => model.suspend(maxBytes: 128),
+      ).thenAnswer((_) async => const ModelEvicted(16));
+      when(
+        model.restore,
+      ).thenAnswer((_) async => const RestoreFailed('memory'));
+      await send(reserve.toMap());
+      await send(release.toMap());
+      expect(
+        (await client.send('POST', _chatPath, body: _hello)).status,
+        HttpStatus.serviceUnavailable,
+      );
+      final lease = await client.send(
+        'POST',
+        bestieAgentPath('two'),
+        headers: _owner,
+        body: const AgentOpenRequest(kind: AgentLeaseKind.subagent).toMap(),
+      );
+      expect(lease.status, isNot(HttpStatus.ok));
+      verifyNever(() => runtime.complete(any()));
+      await session.hangUp();
+    });
+  });
+
   group('handshake', () {
     test('reports the protocol, version, and pid', () async {
       final reply = await client.send('GET', bestieHealthPath);
