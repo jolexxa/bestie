@@ -583,7 +583,11 @@ class AgentSession {
           emitState();
         case TurnToolCallEmitted(:final toolCall):
           _turnEvents.add(TurnCall(toolCall));
-          _tools.start(toolCall, maxOutputChars: maxOutputChars);
+          _tools.start(
+            toolCall,
+            definitions: phase.driver.toolDefinitions,
+            maxOutputChars: maxOutputChars,
+          );
           emitState();
         case TurnAtBreakpoint(:final toolCalls):
           unawaited(_submitTools(phase, toolCalls));

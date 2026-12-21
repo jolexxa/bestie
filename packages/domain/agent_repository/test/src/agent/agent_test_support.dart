@@ -10,7 +10,11 @@ import 'package:tool_protocol/tool_protocol.dart';
 
 // ── Mocks ─────────────────────────────────────────────────
 
-class MockAgentRuntime extends Mock implements AgentRuntime {}
+class MockAgentRuntime extends Mock implements AgentRuntime {
+  MockAgentRuntime() {
+    when(() => supportsImages).thenReturn(false);
+  }
+}
 
 /// A [SubagentSystemPromptBuilder] that always returns [prompt].
 final class FixedSubagentSystemPromptBuilder

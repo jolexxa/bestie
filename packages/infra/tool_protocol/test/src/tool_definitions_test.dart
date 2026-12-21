@@ -20,6 +20,17 @@ const _spawn = ToolDefinition(
 );
 
 void main() {
+  test('filters the advertised list and lookup together', () {
+    final image = _search.copyWith(requirements: {ToolRequirement.imageInput});
+    final catalog = ToolDefinitions([image, _spawn]);
+    final text = catalog.availableTo(supportsImages: false);
+    expect(text.definitions, [_spawn]);
+    expect(text.definitionFor(image.name), isNull);
+    expect(catalog.availableTo(supportsImages: true).definitions, [
+      image,
+      _spawn,
+    ]);
+  });
   group('ToolDefinitions', () {
     test('offers every definition it was given, in order', () {
       final offered = ToolDefinitions([_search, _spawn]);

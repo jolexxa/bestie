@@ -37,7 +37,9 @@ class InfoSection extends StatelessComponent {
   Component build(BuildContext context) {
     final appTheme = AppTheme.of(context);
     final platform = RepositoryProvider.of<OSPlatform>(context);
-    final tools = RepositoryProvider.of<ToolDefinitions>(context).definitions;
+    final tools = RepositoryProvider.of<ToolDefinitions Function()>(
+      context,
+    )().definitions;
     final app = RepositoryProvider.of<AppInfo>(context);
     final provider = RepositoryProvider.of<ProviderUseCase>(context);
     final layout = infoLayout(toolCount: tools.length);

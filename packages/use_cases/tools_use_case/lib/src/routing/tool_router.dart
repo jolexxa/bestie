@@ -44,6 +44,7 @@ final class ToolRouter {
   ValueStream<Map<String, List<JobEntry>>> get held => _reporter.held;
 
   Future<void> _fulfil(ToolCallRequest request) async {
+    if (request.isSettled) return;
     final responder = _responders[request.call.name];
     if (responder == null) {
       request.settle(

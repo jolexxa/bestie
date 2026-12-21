@@ -73,7 +73,7 @@ class _ConfigComponentState extends State<ConfigComponent> {
       if (_cubit.state.data.saveError != null) component.onSaveFailed();
       return;
     }
-    final tools = RepositoryProvider.of<ToolDefinitions>(context);
+    final tools = RepositoryProvider.of<ToolDefinitions Function()>(context)();
     _cubit.openSession(toolCount: tools.definitions.length);
   }
 
@@ -86,9 +86,9 @@ class _ConfigComponentState extends State<ConfigComponent> {
         editors: RepositoryProvider.of<Map<String, ConfigCollectionEditor>>(
           innerContext,
         ),
-        toolCount: RepositoryProvider.of<ToolDefinitions>(
+        toolCount: RepositoryProvider.of<ToolDefinitions Function()>(
           innerContext,
-        ).definitions.length,
+        )().definitions.length,
         onCommandRequested: component.onCommandRequested,
       )..onCloseRequested = component.onCloseRequested,
       child: component.child,

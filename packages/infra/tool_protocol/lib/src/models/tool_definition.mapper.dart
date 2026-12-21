@@ -8,6 +8,48 @@
 
 part of 'tool_definition.dart';
 
+class ToolRequirementMapper extends EnumMapper<ToolRequirement> {
+  ToolRequirementMapper._();
+
+  static ToolRequirementMapper? _instance;
+  static ToolRequirementMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = ToolRequirementMapper._());
+    }
+    return _instance!;
+  }
+
+  static ToolRequirement fromValue(dynamic value) {
+    ensureInitialized();
+    return MapperContainer.globals.fromValue(value);
+  }
+
+  @override
+  ToolRequirement decode(dynamic value) {
+    switch (value) {
+      case r'imageInput':
+        return ToolRequirement.imageInput;
+      default:
+        throw MapperException.unknownEnumValue(value);
+    }
+  }
+
+  @override
+  dynamic encode(ToolRequirement self) {
+    switch (self) {
+      case ToolRequirement.imageInput:
+        return r'imageInput';
+    }
+  }
+}
+
+extension ToolRequirementMapperExtension on ToolRequirement {
+  String toValue() {
+    ToolRequirementMapper.ensureInitialized();
+    return MapperContainer.globals.toValue<ToolRequirement>(this) as String;
+  }
+}
+
 class ToolDefinitionMapper extends ClassMapperBase<ToolDefinition> {
   ToolDefinitionMapper._();
 
@@ -15,6 +57,7 @@ class ToolDefinitionMapper extends ClassMapperBase<ToolDefinition> {
   static ToolDefinitionMapper ensureInitialized() {
     if (_instance == null) {
       MapperContainer.globals.use(_instance = ToolDefinitionMapper._());
+      ToolRequirementMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -47,6 +90,10 @@ class ToolDefinitionMapper extends ClassMapperBase<ToolDefinition> {
     'onError',
     _$onError,
   );
+  static Set<ToolRequirement> _$requirements(ToolDefinition v) =>
+      v.requirements;
+  static const Field<ToolDefinition, Set<ToolRequirement>> _f$requirements =
+      Field('requirements', _$requirements, opt: true, def: const {});
   static String _$onRunningInBackground(ToolDefinition v) =>
       v.onRunningInBackground;
   static const Field<ToolDefinition, String> _f$onRunningInBackground = Field(
@@ -78,6 +125,7 @@ class ToolDefinitionMapper extends ClassMapperBase<ToolDefinition> {
     #onProgress: _f$onProgress,
     #onSuccess: _f$onSuccess,
     #onError: _f$onError,
+    #requirements: _f$requirements,
     #onRunningInBackground: _f$onRunningInBackground,
     #onJobSuccess: _f$onJobSuccess,
     #onJobError: _f$onJobError,
@@ -91,6 +139,7 @@ class ToolDefinitionMapper extends ClassMapperBase<ToolDefinition> {
       onProgress: data.dec(_f$onProgress),
       onSuccess: data.dec(_f$onSuccess),
       onError: data.dec(_f$onError),
+      requirements: data.dec(_f$requirements),
       onRunningInBackground: data.dec(_f$onRunningInBackground),
       onJobSuccess: data.dec(_f$onJobSuccess),
       onJobError: data.dec(_f$onJobError),
@@ -168,6 +217,7 @@ abstract class ToolDefinitionCopyWith<$R, $In extends ToolDefinition, $Out>
     String? onProgress,
     String? onSuccess,
     String? onError,
+    Set<ToolRequirement>? requirements,
     String? onRunningInBackground,
     String? onJobSuccess,
     String? onJobError,
@@ -200,6 +250,7 @@ class _ToolDefinitionCopyWithImpl<$R, $Out>
     String? onProgress,
     String? onSuccess,
     String? onError,
+    Set<ToolRequirement>? requirements,
     String? onRunningInBackground,
     String? onJobSuccess,
     String? onJobError,
@@ -211,6 +262,7 @@ class _ToolDefinitionCopyWithImpl<$R, $Out>
       if (onProgress != null) #onProgress: onProgress,
       if (onSuccess != null) #onSuccess: onSuccess,
       if (onError != null) #onError: onError,
+      if (requirements != null) #requirements: requirements,
       if (onRunningInBackground != null)
         #onRunningInBackground: onRunningInBackground,
       if (onJobSuccess != null) #onJobSuccess: onJobSuccess,
@@ -225,6 +277,7 @@ class _ToolDefinitionCopyWithImpl<$R, $Out>
     onProgress: data.get(#onProgress, or: $value.onProgress),
     onSuccess: data.get(#onSuccess, or: $value.onSuccess),
     onError: data.get(#onError, or: $value.onError),
+    requirements: data.get(#requirements, or: $value.requirements),
     onRunningInBackground: data.get(
       #onRunningInBackground,
       or: $value.onRunningInBackground,

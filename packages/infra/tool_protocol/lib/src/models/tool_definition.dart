@@ -2,6 +2,9 @@ import 'package:dart_mappable/dart_mappable.dart';
 
 part 'tool_definition.mapper.dart';
 
+@MappableEnum()
+enum ToolRequirement { imageInput }
+
 /// A tool an ai model can call.
 @MappableClass()
 final class ToolDefinition with ToolDefinitionMappable {
@@ -12,6 +15,7 @@ final class ToolDefinition with ToolDefinitionMappable {
     required this.onProgress,
     required this.onSuccess,
     required this.onError,
+    this.requirements = const {},
     this.onRunningInBackground = '',
     this.onJobSuccess = '',
     this.onJobError = '',
@@ -20,6 +24,7 @@ final class ToolDefinition with ToolDefinitionMappable {
   /// The tool's unique identifier. This is the name the model emits to invoke
   /// the tool and the key the registry dispatches on.
   final String name;
+  final Set<ToolRequirement> requirements;
 
   /// Natural-language explanation of what the tool does, shown to the model so
   /// it can decide whether and how to call the tool.

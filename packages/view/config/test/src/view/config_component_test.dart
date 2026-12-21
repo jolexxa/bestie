@@ -72,7 +72,9 @@ void main() {
       const RepositoryProvider<Map<String, ConfigCollectionEditor>>.value(
         value: {},
       ),
-      RepositoryProvider<ToolDefinitions>.value(value: ToolDefinitions()),
+      const RepositoryProvider<ToolDefinitions Function()>.value(
+        value: ToolDefinitions.new,
+      ),
     ],
     child: ConfigComponent(
       overlayChanges: overlays.stream,

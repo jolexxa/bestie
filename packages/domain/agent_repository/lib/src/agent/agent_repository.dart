@@ -38,8 +38,8 @@ class AgentRepository implements ToolRequester {
     required this.workingDirectory,
     AgentSessionData? history,
   }) : _configuration = configuration,
-       _toolDefinitions = toolDefinitions,
-       _subagentToolDefinitions = subagentToolDefinitions,
+       _primaryCatalog = toolDefinitions,
+       _helperCatalog = subagentToolDefinitions,
        _conversationStore = conversationStore,
        _layout = layout,
        _subagentSystemPromptBuilder = subagentSystemPromptBuilder,
@@ -52,30 +52,36 @@ class AgentRepository implements ToolRequester {
       compactionRatio: _configuration.compactionRatio,
       maxOutputChars: _configuration.maxToolCallCharacters,
       journal: journal,
-      tools: _pendingToolCallsFor(journal, _toolDefinitions),
+      tools: _pendingToolCallsFor(journal),
     );
   }
 
-  final ToolDefinitions _toolDefinitions;
+  final ToolDefinitions _primaryCatalog;
+  late ToolDefinitions _toolDefinitions = _primaryCatalog.availableTo(
+    supportsImages: false,
+  );
 
   /// Where the app is running; stamped onto every conversation started here.
   final String workingDirectory;
 
   /// What a subagent is told it may call.
-  final ToolDefinitions _subagentToolDefinitions;
+  final ToolDefinitions _helperCatalog;
+  late ToolDefinitions _subagentToolDefinitions = _helperCatalog.availableTo(
+    supportsImages: false,
+  );
 
   final ConversationStore _conversationStore;
 
   /// Where every session's files land.
   final ConversationLayout _layout;
 
-  /// Mints the pending-call holder for a session offered [definitions], filing
+  ToolDefinitions get availableTools => _toolDefinitions;
+
+  /// Mints the pending-call holder for a session, filing
   /// its output where [journal] lives.
   PendingToolCalls _pendingToolCallsFor(
     AgentJournal journal,
-    ToolDefinitions definitions,
   ) => PendingToolCalls(
-    definitions: definitions,
     requests: _requests.sink,
     layout: _layout,
     conversationId: journal.conversationId,
@@ -277,15 +283,26 @@ class AgentRepository implements ToolRequester {
     _runtimeContextSize = contextSize;
     _systemPrompt = systemPrompt;
     _runtime = runtime;
+    _setCapabilities(runtime.supportsImages);
     _bindPool(runtime);
     _bindSpend(runtime);
     return _spawn(runtime);
   });
 
+  void _setCapabilities(bool supportsImages) {
+    _toolDefinitions = _primaryCatalog.availableTo(
+      supportsImages: supportsImages,
+    );
+    _subagentToolDefinitions = _helperCatalog.availableTo(
+      supportsImages: supportsImages,
+    );
+  }
+
   Future<RuntimeBinding> _release() async {
     final runtime = _runtime;
     if (runtime == null) return const RuntimeDetached();
     _runtime = null;
+    _setCapabilities(false);
     _runtimeContextSize = null;
     _bindPool(null);
     _bindSpend(null);
@@ -456,7 +473,7 @@ class AgentRepository implements ToolRequester {
     final pending = primary.journal.flush();
     primary.loadJournal(
       journal,
-      _pendingToolCallsFor(journal, _toolDefinitions),
+      _pendingToolCallsFor(journal),
     );
     final settled = _roster.clearSettled();
     _history = Future.wait([_history, pending, settled]).then((_) {});
@@ -537,7 +554,7 @@ class AgentRepository implements ToolRequester {
       compactionRatio: _configuration.compactionRatio,
       maxOutputChars: _configuration.maxToolCallCharacters,
       journal: journal,
-      tools: _pendingToolCallsFor(journal, _subagentToolDefinitions),
+      tools: _pendingToolCallsFor(journal),
     )..attach(
       agent,
       options: _subagentOptions(),

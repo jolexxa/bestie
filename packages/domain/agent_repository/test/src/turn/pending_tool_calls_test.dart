@@ -22,7 +22,6 @@ void main() {
   setUp(() {
     requests = StreamController<ToolCallRequest>.broadcast();
     pending = PendingToolCalls(
-      definitions: ToolDefinitions([_definition]),
       requests: requests.sink,
       layout: ConversationLayout(
         conversationsDir: '/conversations',
@@ -48,7 +47,11 @@ void main() {
       );
       final next = requests.stream.first;
 
-      pending.start(call, maxOutputChars: 4000);
+      pending.start(
+        call,
+        definitions: ToolDefinitions([_definition]),
+        maxOutputChars: 4000,
+      );
 
       final request = await next;
       expect(request.call, call);
@@ -74,13 +77,21 @@ void main() {
     () async {
       const call = ToolCallDefault(id: 'call', name: 'search', arguments: {});
       final next = requests.stream.first;
-      pending.start(call, maxOutputChars: 4000);
+      pending.start(
+        call,
+        definitions: ToolDefinitions([_definition]),
+        maxOutputChars: 4000,
+      );
       final old = await next;
       final replacement = requests.stream.first;
       pending
         ..abortTurn()
         ..reset()
-        ..start(call, maxOutputChars: 4000);
+        ..start(
+          call,
+          definitions: ToolDefinitions([_definition]),
+          maxOutputChars: 4000,
+        );
       final current = await replacement;
       expect(pending.owns(old), isFalse);
       expect(pending.owns(current), isTrue);
@@ -92,7 +103,11 @@ void main() {
   test('locally fails a call that was never offered', () async {
     const call = ToolCallDefault(id: 'call', name: 'unknown', arguments: {});
 
-    pending.start(call, maxOutputChars: 4000);
+    pending.start(
+      call,
+      definitions: ToolDefinitions([_definition]),
+      maxOutputChars: 4000,
+    );
 
     final response = (await pending.join([call])).single as ToolCallFailed;
     expect(response.message, contains('Unrecognized tool'));
@@ -101,7 +116,11 @@ void main() {
   test('cancels an unanswered request when the turn is abandoned', () async {
     const call = ToolCallDefault(id: 'call', name: 'search', arguments: {});
     final next = requests.stream.first;
-    pending.start(call, maxOutputChars: 4000);
+    pending.start(
+      call,
+      definitions: ToolDefinitions([_definition]),
+      maxOutputChars: 4000,
+    );
     final request = await next;
 
     pending.abortTurn();
@@ -112,7 +131,11 @@ void main() {
   test('leaves a call that already moved to the background alone', () async {
     const call = ToolCallDefault(id: 'call', name: 'search', arguments: {});
     final next = requests.stream.first;
-    pending.start(call, maxOutputChars: 4000);
+    pending.start(
+      call,
+      definitions: ToolDefinitions([_definition]),
+      maxOutputChars: 4000,
+    );
     final request = await next;
     request.settle(
       const ToolCallInBackground(
@@ -134,7 +157,11 @@ void main() {
       const call = ToolCallDefault(id: 'call', name: 'search', arguments: {});
       final next = requests.stream.first;
       final aborted = Completer<void>();
-      pending.start(call, maxOutputChars: 4000);
+      pending.start(
+        call,
+        definitions: ToolDefinitions([_definition]),
+        maxOutputChars: 4000,
+      );
       await next;
 
       final joined = pending.join([call], aborted: aborted.future);

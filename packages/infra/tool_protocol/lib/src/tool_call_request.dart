@@ -45,6 +45,8 @@ class ToolCallRequest {
 
   final Completer<ToolCallResponse> _completer = Completer<ToolCallResponse>();
 
+  bool get isSettled => _completer.isCompleted;
+
   /// Resolves once someone above answers.
   Future<ToolCallResponse> get response => _completer.future;
 

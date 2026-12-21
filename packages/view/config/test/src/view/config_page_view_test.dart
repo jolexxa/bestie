@@ -166,7 +166,9 @@ void main() {
     providers: [
       RepositoryProvider<OSPlatform>.value(value: platform),
       RepositoryProvider<OSPlatformRepository>.value(value: platformRepository),
-      RepositoryProvider<ToolDefinitions>.value(value: ToolDefinitions()),
+      const RepositoryProvider<ToolDefinitions Function()>.value(
+        value: ToolDefinitions.new,
+      ),
       const RepositoryProvider<AppInfo>.value(
         value: AppInfo(version: '1.2.3', description: 'A terminal bestie.'),
       ),

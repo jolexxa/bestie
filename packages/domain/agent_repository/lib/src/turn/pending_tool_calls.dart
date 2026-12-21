@@ -9,19 +9,14 @@ import 'package:tool_protocol/tool_protocol.dart';
 @PartOf(AgentRepository)
 class PendingToolCalls {
   PendingToolCalls({
-    required ToolDefinitions definitions,
     required Sink<ToolCallRequest> requests,
     required ConversationLayout layout,
     required String conversationId,
     required String agentId,
-  }) : _definitions = definitions,
-       _requests = requests,
+  }) : _requests = requests,
        _layout = layout,
        _conversationId = conversationId,
        _agentId = agentId;
-
-  /// What this conversation's agent is allowed to call.
-  final ToolDefinitions _definitions;
 
   final Sink<ToolCallRequest> _requests;
 
@@ -47,10 +42,14 @@ class PendingToolCalls {
   void reset() => _answers.clear();
 
   /// Asks for [call] to be answered in no more than [maxOutputChars].
-  void start(ToolCall call, {required int maxOutputChars}) {
+  void start(
+    ToolCall call, {
+    required ToolDefinitions definitions,
+    required int maxOutputChars,
+  }) {
     if (_answers.containsKey(call.id)) return;
 
-    final definition = _definitions.definitionFor(call.name);
+    final definition = definitions.definitionFor(call.name);
     if (definition == null) {
       _answers[call.id] = Future.value(
         ToolCallFailed(

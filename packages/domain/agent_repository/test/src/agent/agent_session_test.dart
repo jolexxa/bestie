@@ -1387,6 +1387,7 @@ void main() {
       verify(
         () => toolOrchestrator.start(
           call,
+          definitions: toolDefinitions,
           maxOutputChars: any(named: 'maxOutputChars'),
         ),
       ).called(1);

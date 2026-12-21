@@ -35,7 +35,7 @@ final class AppSession extends AppSessionResult {
   final SandboxUseCase sandboxUseCase;
   final ShellUseCase shellUseCase;
   final ToolsUseCase toolsUseCase;
-  final ToolDefinitions toolDefinitions;
+  final ToolDefinitions Function() toolDefinitions;
   final String workingDirectory;
   final Map<String, McpStatus> mcpStatus;
 
@@ -280,7 +280,7 @@ final class AppSession extends AppSessionResult {
         sandboxUseCase: sandboxUseCase,
         shellUseCase: shellUseCase,
         toolsUseCase: toolsUseCase,
-        toolDefinitions: tools.primary,
+        toolDefinitions: () => agentRepository.availableTools,
         workingDirectory: workingDirectory,
       );
     } finally {
