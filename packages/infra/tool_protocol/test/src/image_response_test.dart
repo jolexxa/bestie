@@ -5,6 +5,13 @@ import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
 void main() {
+  test('only accepted snapshots provide a durable reference', () {
+    const ref = ImageRef(digest: 'a', mediaType: 'image/jpeg', byteCount: 3);
+    expect(const ImageSaved(ref).reference, ref);
+    expect(const ImageSaveFailed('full').message, 'full');
+    expect(const ImageRequestExpired(), isNot(isA<SaveImageResult>()));
+  });
+
   test('legacy tool answers have no images', () {
     final response =
         ToolCallResponseMapper.fromMap({

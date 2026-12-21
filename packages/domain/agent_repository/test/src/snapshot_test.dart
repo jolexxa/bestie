@@ -123,6 +123,30 @@ void main() {
     },
   );
 
+  test('read and cleanup failures return typed outcomes', () async {
+    var restricted = false;
+    final locked = MemoryFileSystem.test(
+      opHandle: (path, op) {
+        if (restricted &&
+            [
+              FileSystemOp.open,
+              FileSystemOp.write,
+              FileSystemOp.delete,
+            ].contains(op)) {
+          throw const FileSystemException('blocked');
+        }
+      },
+    );
+    final history = ConversationStore(layout: layout, fileSystem: locked);
+    final saved = await history.saveImage('1', red) as ImageSaved;
+    restricted = true;
+    expect(
+      await history.readImage('1', saved.reference),
+      isA<ImageUnavailable>(),
+    );
+    expect(await history.saveImage('1', blue), isA<ImageSaveFailed>());
+  });
+
   test('failed publication cleans up its own temporary file', () async {
     final broken = MemoryFileSystem.test(
       opHandle: (path, op) {
