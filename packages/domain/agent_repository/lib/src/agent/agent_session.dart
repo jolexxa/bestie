@@ -972,6 +972,7 @@ class AgentSession {
         responseId: projector.responseId,
         running: true,
         prefillFraction: projector.prefillFraction,
+        imageStage: projector.imageStage,
       ),
     ],
     TurnActivity.thinking ||

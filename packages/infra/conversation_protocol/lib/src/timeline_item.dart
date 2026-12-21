@@ -1,6 +1,7 @@
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
     show
         BlockStat,
+        ImageStage,
         MergedBlockStats,
         Role,
         TranscriptBlock,
@@ -133,6 +134,7 @@ final class ReasoningStubTimelineItem extends ActivityStubTimelineItem
     super.responseId,
     super.running,
     this.prefillFraction,
+    this.imageStage,
   });
 
   /// The coalesced reasoning text.
@@ -143,6 +145,7 @@ final class ReasoningStubTimelineItem extends ActivityStubTimelineItem
 
   @override
   final double? prefillFraction;
+  final ImageStage? imageStage;
 }
 
 /// One tool call paired with its result.

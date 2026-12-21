@@ -100,13 +100,15 @@ void main() {
             ),
           );
         addTearDown(connection.close);
+        ProjectorPlacement? placement;
         final status = connection.modelStatusChanges
             .where((s) => s is ModelReady)
             .cast<ModelReady>()
             .listen(
-              (ready) => print(
-                '${ready.localId} projector on ${ready.placement?.name}',
-              ),
+              (ready) {
+                placement = ready.placement;
+                print('${ready.localId} projector on ${ready.placement?.name}');
+              },
             );
         addTearDown(status.cancel);
         for (final profile in [
@@ -128,7 +130,7 @@ void main() {
           if (load is ProviderModelLoadFailed) fail(load.failure.message);
           final model = (load as ProviderModelLoaded).model;
           try {
-            await _vision(model, entry, fixtures);
+            await _vision(model, entry, fixtures, placement);
           } finally {
             await model.release();
           }
@@ -375,6 +377,7 @@ Future<void> _vision(
   ProviderModel model,
   ModelIndexEntry entry,
   String fixtures,
+  ProjectorPlacement? placement,
 ) async {
   final agents = model.runtime as CompletionAgentRuntime;
   expect(agents.supportsImages, isTrue);
@@ -499,6 +502,44 @@ Future<void> _vision(
     answer(primary, red, 'red'),
     answer(helper, blue, 'blue'),
   ]);
+  if (placement == ProjectorPlacement.cpu) {
+    final time = Stopwatch()..start();
+    Duration? encoding;
+    Duration? resumed;
+    Duration? peerToken;
+    Future<void>? peer;
+    Future<void> text() async {
+      await for (final event in ask(helper, [
+        const cp.CompletionUserMessage('Reply with OK.'),
+      ])) {
+        if (event is cp.CompletionTextDelta ||
+            event is cp.CompletionReasoningDelta) {
+          peerToken ??= time.elapsed;
+        }
+        if (event is cp.CompletionFailed) fail(event.failure.message);
+      }
+    }
+
+    await for (final event in ask(primary, direct('hd.png'))) {
+      if (event is cp.CompletionFailed) fail(event.failure.message);
+      if (event is! cp.CompletionPrefillProgressed) continue;
+      if (event.imageStage == cp.ImageStage.encoding) {
+        encoding ??= time.elapsed;
+        peer ??= text();
+      } else if (encoding != null) {
+        resumed ??= time.elapsed;
+      }
+    }
+    await peer;
+    print(
+      'CPU encoding $encoding, first peer token $peerToken, '
+      'prefill resumed $resumed',
+    );
+    expect(encoding, isNotNull);
+    expect(peerToken, isNotNull);
+    expect(resumed, isNotNull);
+    expect(peerToken!, lessThan(resumed!));
+  }
   final cancel = Completer<void>();
   final interrupted = await ask(primary, direct('hd.png'), abort: cancel.future)
       .map((event) {

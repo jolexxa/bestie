@@ -26,6 +26,7 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
         AgentToolResponseApplied,
         AgentUpdated,
         BlockStat,
+        ImageStage,
         Role,
         ToolCall,
         ToolCallResponse,
@@ -129,6 +130,13 @@ final class TurnProjector {
   String? _liveSummary;
   String? _liveSummaryReasoning;
   double? _prefillFraction;
+  ImageStage? _imageStage;
+  ImageStage? get imageStage => _imageStage;
+  void _clearPrefill() {
+    _imageStage = null;
+    _prefillFraction = null;
+  }
+
   TurnActivity _activity = TurnActivity.thinking;
   int? _compactionTokensBefore;
 
@@ -174,7 +182,7 @@ final class TurnProjector {
             :final text,
           )
           when text.isNotEmpty:
-        _prefillFraction = null;
+        _clearPrefill();
         if (text.trim().isNotEmpty) _activity = TurnActivity.responding;
         _patchText(entryId, blockId, text, at: timestamp, reasoning: false);
         return TurnProgressed(TurnText(text));
@@ -185,7 +193,7 @@ final class TurnProjector {
             :final text,
           )
           when text.isNotEmpty:
-        _prefillFraction = null;
+        _clearPrefill();
         _activity = TurnActivity.thinking;
         _patchText(entryId, blockId, text, at: timestamp, reasoning: true);
         return const TurnProgressed();
@@ -194,7 +202,7 @@ final class TurnProjector {
         addAlert(message);
         return TurnProgressed(TurnText('[$message]\n'));
       case AgentToolCallStarted():
-        _prefillFraction = null;
+        _clearPrefill();
         _activity = TurnActivity.draftingToolCall;
         return const TurnProgressed();
       case AgentToolCallEmitted(
@@ -203,7 +211,7 @@ final class TurnProjector {
         :final blockId,
         :final toolCall,
       ):
-        _prefillFraction = null;
+        _clearPrefill();
         _activity = TurnActivity.executingTools;
         _putBlock(
           entryId,
@@ -215,18 +223,25 @@ final class TurnProjector {
         );
         return TurnToolCallEmitted(toolCall);
       case AgentSummaryDelta(:final text):
-        _prefillFraction = null;
+        _clearPrefill();
         _liveSummary = '${_liveSummary ?? ''}$text';
         return const TurnProgressed();
       case AgentSummaryReasoningDelta(:final text):
-        _prefillFraction = null;
+        _clearPrefill();
         _liveSummaryReasoning = '${_liveSummaryReasoning ?? ''}$text';
         return const TurnProgressed();
-      case AgentPrefillProgress(:final completed, :final total):
-        final fraction = total > 0 && completed < total
+      case AgentPrefillProgress(
+        :final completed,
+        :final total,
+        :final imageStage,
+      ):
+        final fraction = imageStage == null && total > 0 && completed < total
             ? completed / total
             : null;
-        if (_prefillFraction == fraction) return const TurnProjectionIgnored();
+        if (_prefillFraction == fraction && _imageStage == imageStage) {
+          return const TurnProjectionIgnored();
+        }
+        _imageStage = imageStage;
         _prefillFraction = fraction;
         return const TurnProgressed();
       case AgentCompactionStarted(:final tokensBefore):
@@ -371,7 +386,7 @@ final class TurnProjector {
     _liveSummaryReasoning = null;
     _activity = TurnActivity.thinking;
     _compactionTokensBefore = null;
-    _prefillFraction = null;
+    _clearPrefill();
     return switch (outcome) {
       AgentCompactionSucceeded(:final summary) => CompactionCommitted(
         summary,

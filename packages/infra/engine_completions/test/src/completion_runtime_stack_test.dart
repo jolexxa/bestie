@@ -229,7 +229,15 @@ void main() {
       expect(_text(peer), 'text');
       expect(peerStack.backend.inputs, isNot(contains(inputs)));
       ready.complete(const EncodingSucceeded());
-      expect(_finished(await response).usage.promptTokens, 102);
+      final events = await response;
+      expect(
+        events
+            .whereType<EngineCompletionPrefillProgressed>()
+            .map((e) => e.imageStage)
+            .nonNulls,
+        [ImageStage.queued, ImageStage.encoding],
+      );
+      expect(_finished(events).usage.promptTokens, 102);
       verify(inputs.dispose).called(1);
     });
     test(

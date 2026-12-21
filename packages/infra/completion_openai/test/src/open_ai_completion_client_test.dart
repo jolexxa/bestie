@@ -715,6 +715,7 @@ void main() {
                 'total': 100,
                 'cache': 20,
                 'processed': 60,
+                'image_stage': 'encoding',
                 'time_ms': 12,
               },
             ),
@@ -728,7 +729,11 @@ void main() {
       final events = await client.complete(request).toList();
 
       expect(events, const [
-        CompletionPrefillProgressed(total: 80, processed: 40),
+        CompletionPrefillProgressed(
+          total: 80,
+          processed: 40,
+          imageStage: ImageStage.encoding,
+        ),
         CompletionPrefillProgressed(total: 10, processed: 5),
         CompletionTextDelta('ok'),
         CompletionFinished(CompletionStopReason.stop),

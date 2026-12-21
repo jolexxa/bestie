@@ -460,6 +460,7 @@ final class ScheduledEngineCompletionRuntime
   ) async {
     if (turn.phase != EngineCompletionTurnPhase.encoding) return;
     _encoding = turn;
+    turn.reportImageStage(ImageStage.encoding);
     try {
       turn.acceptEncoding(await request.input.encode(request.span));
     } on Object catch (error) {

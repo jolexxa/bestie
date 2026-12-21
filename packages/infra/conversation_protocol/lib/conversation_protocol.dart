@@ -4,6 +4,7 @@ library;
 export 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
     show
         BlockStat,
+        ImageStage,
         MergedBlockStats,
         Role,
         ToolCall,

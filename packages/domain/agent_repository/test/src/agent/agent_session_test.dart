@@ -2151,6 +2151,27 @@ void main() {
       },
     );
 
+    test('shows the encoding phase even when row counts stay fixed', () async {
+      await begin(session);
+      for (final stage in ImageStage.values) {
+        events.add(
+          AgentPrefillProgress(
+            timestamp: DateTime.utc(2026),
+            agent: agentHandle,
+            completed: 2,
+            total: 80,
+            imageStage: stage,
+          ),
+        );
+        await pump();
+        final row = session.state.timelineItems
+            .whereType<ReasoningStubTimelineItem>()
+            .last;
+        expect(row.imageStage, stage);
+        expect(row.prefillFraction, isNull);
+      }
+    });
+
     test('clears the prefill fraction once the prompt is caught up', () async {
       await begin(session);
       events

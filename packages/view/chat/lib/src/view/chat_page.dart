@@ -854,7 +854,11 @@ class _ChatPageState extends State<ChatPage> {
       key: ValueKey(id),
       stat: item.stat,
       running: running,
-      snippet: running ? state.reasoningSnippet : null,
+      snippet: switch (item.imageStage) {
+        ImageStage.queued => 'Waiting for the image encoder…',
+        ImageStage.encoding => 'Encoding image…',
+        null => running ? state.reasoningSnippet : null,
+      },
       prefillFraction: item.prefillFraction,
       onStop: onStop,
     ),

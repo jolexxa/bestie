@@ -3,6 +3,8 @@ library;
 
 export 'package:prompt_builder/prompt_builder.dart'
     show CompactionPromptContent;
+export 'package:prompt_content_protocol/prompt_content_protocol.dart'
+    show ImageStage;
 export 'package:tool_protocol/tool_protocol.dart'
     show
         ImageRef,

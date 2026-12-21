@@ -2,6 +2,7 @@ import 'package:completion_protocol/src/models/completion_failure.dart';
 import 'package:completion_protocol/src/models/completion_stop_reason.dart';
 import 'package:completion_protocol/src/models/completion_tool_call.dart';
 import 'package:meta/meta.dart';
+import 'package:prompt_content_protocol/prompt_content_protocol.dart';
 
 /// One item of a streamed chat completion.
 @immutable
@@ -60,21 +61,24 @@ final class CompletionPrefillProgressed extends CompletionEvent {
   const CompletionPrefillProgressed({
     required this.total,
     required this.processed,
+    this.imageStage,
   });
 
   final int total;
 
   final int processed;
+  final ImageStage? imageStage;
 
   @override
   bool operator ==(Object other) =>
       other is CompletionPrefillProgressed &&
       other.total == total &&
-      other.processed == processed;
+      other.processed == processed &&
+      other.imageStage == imageStage;
 
   @override
   int get hashCode =>
-      Object.hash(CompletionPrefillProgressed, total, processed);
+      Object.hash(CompletionPrefillProgressed, total, processed, imageStage);
 
   @override
   String toString() => 'CompletionPrefillProgressed($processed/$total)';

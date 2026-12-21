@@ -103,7 +103,10 @@ final class EngineCompletionPrefillProgressed extends EngineCompletionEvent {
     required this.cached,
     required this.processed,
     required this.elapsed,
+    this.imageStage,
   });
+
+  final ImageStage? imageStage;
 
   /// Prompt tokens the sequence must hold before generating.
   final int total;

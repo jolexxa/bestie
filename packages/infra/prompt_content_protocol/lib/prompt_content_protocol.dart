@@ -67,6 +67,8 @@ final class PromptImageBudget {
   }
 }
 
+enum ImageStage { queued, encoding }
+
 enum ImageRejectionKind { invalid, budget }
 
 /// Zero-based occurrence in the submitted image order.

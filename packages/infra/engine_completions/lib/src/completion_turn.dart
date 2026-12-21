@@ -52,6 +52,7 @@ final class EngineCompletionTurn {
   final _generated = <TokenId>[];
   final Stopwatch _stopwatch = clock.stopwatch()..start();
   var _cachedTokens = 0;
+  SequenceMaterialization? _prefill;
   Duration _promptTime = Duration.zero;
   var _unreportedTokens = 0;
   var _calledTools = false;
@@ -79,6 +80,7 @@ final class EngineCompletionTurn {
     switch (result) {
       case SequenceEncodingRequired():
         phase = EngineCompletionTurnPhase.encoding;
+        reportImageStage(ImageStage.queued);
       case SequenceMaterializeSucceeded(:final materialization):
         if (_generated.isEmpty) _prefilled(materialization);
         phase = EngineCompletionTurnPhase.decoding;
@@ -107,14 +109,26 @@ final class EngineCompletionTurn {
     _reportPrefill(materialization);
   }
 
-  void _reportPrefill(SequenceMaterialization materialization) => _events.add(
-    EngineCompletionPrefillProgressed(
-      total: materialization.prompt.length,
-      cached: materialization.reusedTokenCount,
-      processed: materialization.materializedTokenCount,
-      elapsed: _stopwatch.elapsed,
-    ),
-  );
+  void reportImageStage(ImageStage stage) {
+    final last = _prefill;
+    if (last != null) _reportPrefill(last, stage);
+  }
+
+  void _reportPrefill(
+    SequenceMaterialization materialization, [
+    ImageStage? stage,
+  ]) {
+    _prefill = materialization;
+    _events.add(
+      EngineCompletionPrefillProgressed(
+        imageStage: stage,
+        total: materialization.prompt.length,
+        cached: materialization.reusedTokenCount,
+        processed: materialization.materializedTokenCount,
+        elapsed: _stopwatch.elapsed,
+      ),
+    );
+  }
 
   void _deferMaterialize(SequenceSchedulerDeferralReason reason) {
     switch (reason) {

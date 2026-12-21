@@ -201,7 +201,8 @@ final class _TurnRelay {
           tokens: last.tokens + tokens,
         ),
       EngineCompletionPrefillProgressed()
-          when last is EngineCompletionPrefillProgressed =>
+          when last is EngineCompletionPrefillProgressed &&
+              last.imageStage == event.imageStage =>
         event,
       _ => null,
     };

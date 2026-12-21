@@ -4,6 +4,7 @@ import 'package:agent_runtime_protocol/src/runtime/models/context_pool_snapshot.
 import 'package:agent_runtime_protocol/src/transcript/models/transcript.dart';
 import 'package:agent_runtime_protocol/src/transcript/models/transcript_entry.dart';
 import 'package:agent_runtime_protocol/src/transcript/models/transcript_id.dart';
+import 'package:prompt_content_protocol/prompt_content_protocol.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
 /// Anything the runtime emits on its flat event stream, stamped inside the
@@ -331,6 +332,7 @@ final class AgentPrefillProgress extends AgentRuntimeEvent {
     required this.agent,
     required this.completed,
     required this.total,
+    this.imageStage,
   });
 
   @override
@@ -338,6 +340,7 @@ final class AgentPrefillProgress extends AgentRuntimeEvent {
 
   /// The position this turn's prompt now reaches.
   final int completed;
+  final ImageStage? imageStage;
 
   /// Total prompt tokens to prefill for this turn.
   final int total;

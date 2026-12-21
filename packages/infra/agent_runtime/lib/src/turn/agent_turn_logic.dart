@@ -194,6 +194,7 @@ sealed class ReceivingState extends ActiveState {
         timestamp: stamp,
         agent: data.handle,
         completed: event.processed,
+        imageStage: event.imageStage,
         total: event.total,
       ),
     );

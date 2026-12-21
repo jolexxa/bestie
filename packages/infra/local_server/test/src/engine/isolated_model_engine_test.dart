@@ -40,13 +40,16 @@ const _pool = PoolSnapshot(
   borrowedTokens: 7,
 );
 
-EngineCompletionPrefillProgressed _prefill({required int processed}) =>
-    EngineCompletionPrefillProgressed(
-      total: 8,
-      cached: 0,
-      processed: processed,
-      elapsed: Duration.zero,
-    );
+EngineCompletionPrefillProgressed _prefill({
+  required int processed,
+  ImageStage? stage,
+}) => EngineCompletionPrefillProgressed(
+  imageStage: stage,
+  total: 8,
+  cached: 0,
+  processed: processed,
+  elapsed: Duration.zero,
+);
 
 Matcher _prefilled(int processed) => isA<EngineCompletionPrefillProgressed>()
     .having((progress) => progress.processed, 'processed', processed);
@@ -438,6 +441,8 @@ void main() {
         final events = await started();
         turn
           ..add(_prefill(processed: 0))
+          ..add(_prefill(processed: 2, stage: ImageStage.queued))
+          ..add(_prefill(processed: 2, stage: ImageStage.encoding))
           ..add(_prefill(processed: 2))
           ..add(_prefill(processed: 8))
           ..add(const EngineCompletionTextDelta('a', tokens: 1));
@@ -446,6 +451,8 @@ void main() {
 
         expect(await events.toList(), [
           _prefilled(0),
+          _prefilled(2),
+          _prefilled(2),
           _prefilled(8),
           isA<EngineCompletionTextDelta>(),
         ]);

@@ -296,6 +296,14 @@ final _everyLead = <TimelineItem>[
     text: '',
     running: true,
   ),
+  for (final stage in ImageStage.values)
+    ReasoningStubTimelineItem(
+      id: 'r-${stage.name}',
+      timestamp: _when,
+      text: '',
+      running: true,
+      imageStage: stage,
+    ),
   ToolCallDraftTimelineItem(id: 'd-1', timestamp: _when),
   NoticeTimelineItem(id: 'n-1', timestamp: _when, text: 'Heads up'),
   ModelCardTimelineItem(
@@ -1950,6 +1958,8 @@ void main() {
 
         final screen = screenText(tester);
         expect(screen, contains('Thinking…'));
+        expect(screen, contains('Encoding image…'));
+        expect(screen, contains('Waiting for the image encoder…'));
         expect(screen, contains('Heads up'));
         expect(screen, contains('Shiny Model'));
         await tester.pumpComponent(const SizedBox());

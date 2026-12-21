@@ -242,6 +242,7 @@ final class OpenAiCompletionClient implements CompletionClient {
       };
       yield CompletionPrefillProgressed(
         total: total - cached,
+        imageStage: ImageStage.values.asNameMap()[progress['image_stage']],
         processed: processed - cached,
       );
     }

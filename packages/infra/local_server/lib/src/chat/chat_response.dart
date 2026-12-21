@@ -55,6 +55,7 @@ final class ChatResponse {
                 'total': event.total,
                 'cache': event.cached,
                 'processed': event.processed,
+                'image_stage': ?event.imageStage?.name,
                 'time_ms': _milliseconds(event.elapsed),
               },
             },
