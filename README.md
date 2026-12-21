@@ -34,7 +34,7 @@ You can help! Try it out, file some issues, write some code, or send me an angry
     - [x] 🎆 fireworks.ai
     - [x] 🛣️ openrouter.ai
     - [x] 🏠 OpenAI-compatible servers and hosted presets
-    - [x] 🦙 local GGUF models
+    - [x] 🦙 local GGUF models with optional vision projectors
   - [x] 🖥️ terminal emulator / multiplexer (for your convenience)
   - [x] ⏪ rewind conversation
 - 🤖 For robots:
@@ -90,9 +90,23 @@ Bestie finds models in two places:
 
 Bestie recognizes prompt profiles for Qwen, gpt-oss, Gemma 4, GLM-4, and Muse Glimmer 1.5. If detection fails, choose a profile in **Installed models** to try the model. Loading, reasoning, and tool calls depend on compatibility.
 
-You can download a GGUF projector alongside a model or separately. In **Installed models**, press `i` on a model and open **Projector** to review automatic matches, select an installed file, or disable pairing. Switching models never downloads a projector. Projector settings are saved for future image support. Bestie currently accepts text input only.
+You can download a GGUF projector alongside a model or separately. In **Installed models**, press `i` on a model and open **Projector** to review automatic matches, select an installed file, or disable pairing. Switching models never downloads a projector.
 
 Models run using `bestie_server`, a small llama.cpp server that ships beside `bestie`. Only one Bestie process can own the local server at a time. Close the interactive app before starting a local ACP agent.
+
+### Show a local model an image
+
+Select a vision model with a compatible projector. Mention a file path in chat or in an ACP prompt, for example `Use view_image to inspect ./screenshots/settings.png. Which option is selected?` The agent reads the file through the workspace sandbox when enabled.
+
+Bestie keeps a snapshot with the conversation so the model can still see the image if the original changes. Hosted and text-only models see a text placeholder. Bestie keeps the pixels local. **Clear all conversations** in the command palette deletes other conversations and their snapshots while keeping the current conversation.
+
+### Give a tool the GPU
+
+For a short GPU-intensive task, ask the agent to run a foreground command with `bash` and `gpu` set to `"exclusive"`. An MCP server can request the same behavior by putting `"_meta": {"gpu": "exclusive"}` on the tool definition.
+
+Bestie waits for active inference to finish, saves the model state in RAM and unloads the local model and projector. Exclusive tools run one at a time. After the queue drains, Bestie restores the model and all local agents together. The timeline shows the reload.
+
+Keep GPU work in the foreground and release resources before returning a tool result. Bestie cannot control unrelated processes or detached children. If it loses confirmation that the tool finished, check the job before restarting the built-in server. Retrying a tool could repeat its effects.
 
 ## 🔌 Using Bestie from an ACP client
 
