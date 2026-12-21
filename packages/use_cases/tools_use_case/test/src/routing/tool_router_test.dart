@@ -62,6 +62,48 @@ void main() {
     });
   });
 
+  for (final handoff in [false, true]) {
+    test(
+      'cancellation wins over queued job effects (handoff $handoff)',
+      () async {
+        final requests = StreamController<ToolCallRequest>();
+        final records = _MockToolRecordIndex();
+        final job = _DeferredJob();
+        final router = ToolRouter(
+          requester: _requesterFor(requests),
+          records: records,
+          responders: {'search': _Responder((_) async => job)},
+        );
+        addTearDown(() async {
+          await requests.close();
+          await router.dispose();
+        });
+        final request = _request();
+        requests.add(request);
+        await _pump();
+        if (handoff) {
+          job.handoff('waiting');
+        } else {
+          job.complete(const JobSucceeded('done'));
+        }
+        expect(
+          request.settle(
+            const ToolCallCanceled(
+              callId: 'call-1',
+              toolName: 'search',
+              message: 'cancelled',
+            ),
+          ),
+          isTrue,
+        );
+        await _pump();
+        verifyZeroInteractions(records);
+        expect(router.held.value, isEmpty);
+        if (handoff) expect(job.stops, 1);
+      },
+    );
+  }
+
   test('tells the record index what each call settled as', () async {
     await withClock(_frozen, () async {
       final requests = StreamController<ToolCallRequest>();

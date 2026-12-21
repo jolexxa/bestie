@@ -43,21 +43,22 @@ final class ToolSettlements {
     switch (await _first(entry.job, until: request.response)) {
       case _Outcome(:final outcome):
         final response = _bounded(request, _terminal(request, outcome));
-        request.settle(response);
-        _records.settled(request, response);
+        if (request.settle(response)) _records.settled(request, response);
       case _Handoff(:final handoff):
-        request.settle(
-          _bounded(
-            request,
-            ToolCallInBackground(
-              callId: request.call.id,
-              toolName: request.call.name,
-              content: handoff,
-              elapsedMs: request.elapsedMs,
-            ),
+        final response = _bounded(
+          request,
+          ToolCallInBackground(
+            callId: request.call.id,
+            toolName: request.call.name,
+            content: handoff,
+            elapsedMs: request.elapsedMs,
           ),
         );
-        _reporter.watch(entry);
+        if (request.settle(response) && response is ToolCallInBackground) {
+          _reporter.watch(entry);
+        } else {
+          entry.job.stop();
+        }
       case _RequestLost():
         entry.job.stop();
     }

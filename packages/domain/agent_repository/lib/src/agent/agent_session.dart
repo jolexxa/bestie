@@ -656,6 +656,7 @@ class AgentSession {
   }
 
   void _failTurn(_InTurn phase, AgentRunFailureReason reason, String? message) {
+    _tools.abortTurn();
     final failure = TurnFailure(reason: reason, message: message);
     phase.turn.projector.addAlert('Turn failed: ${failure.summary}');
     _failure = failure;

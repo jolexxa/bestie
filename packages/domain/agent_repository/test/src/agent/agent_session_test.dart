@@ -1807,6 +1807,7 @@ void main() {
         ),
       );
       await pump();
+      verify(toolOrchestrator.abortTurn).called(1);
       expect((session.state as ConversationIdle).failure, isNotNull);
 
       session.loadJournal(

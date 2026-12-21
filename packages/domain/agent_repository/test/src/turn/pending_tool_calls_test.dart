@@ -69,6 +69,26 @@ void main() {
     },
   );
 
+  test(
+    'stale cleanup leaves a replacement with the same id cancellable',
+    () async {
+      const call = ToolCallDefault(id: 'call', name: 'search', arguments: {});
+      final next = requests.stream.first;
+      pending.start(call, maxOutputChars: 4000);
+      final old = await next;
+      final replacement = requests.stream.first;
+      pending
+        ..abortTurn()
+        ..reset()
+        ..start(call, maxOutputChars: 4000);
+      final current = await replacement;
+      expect(pending.owns(old), isFalse);
+      expect(pending.owns(current), isTrue);
+      pending.abortTurn();
+      expect(await current.response, isA<ToolCallCanceled>());
+    },
+  );
+
   test('locally fails a call that was never offered', () async {
     const call = ToolCallDefault(id: 'call', name: 'unknown', arguments: {});
 

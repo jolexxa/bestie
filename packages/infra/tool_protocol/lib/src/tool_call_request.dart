@@ -49,8 +49,9 @@ class ToolCallRequest {
   Future<ToolCallResponse> get response => _completer.future;
 
   /// Answers with [response]. The first answer wins; later ones are dropped.
-  void settle(ToolCallResponse response) {
-    if (_completer.isCompleted) return;
+  bool settle(ToolCallResponse response) {
+    if (_completer.isCompleted) return false;
     _completer.complete(response);
+    return true;
   }
 }

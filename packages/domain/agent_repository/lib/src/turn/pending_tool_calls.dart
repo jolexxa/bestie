@@ -39,6 +39,9 @@ class PendingToolCalls {
   /// Calls still awaiting their terminal response, by tool call id.
   final Map<String, ToolCallRequest> _live = {};
 
+  bool owns(ToolCallRequest request) =>
+      identical(_live[request.call.id], request);
+
   /// Clears turn-scoped state. Work that outlived its turn deliberately
   /// survives.
   void reset() => _answers.clear();
@@ -118,7 +121,7 @@ class PendingToolCalls {
   /// background handle is not over, so it stays stoppable.
   Future<ToolCallResponse> _answerFor(ToolCallRequest request) async {
     final response = await request.response;
-    _live.remove(request.call.id);
+    if (owns(request)) _live.remove(request.call.id);
     return response;
   }
 }
