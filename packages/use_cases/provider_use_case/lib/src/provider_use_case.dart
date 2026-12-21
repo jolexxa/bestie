@@ -189,9 +189,12 @@ class ProviderUseCase implements CommandContribution {
       'baseUrl': baseUrl,
       if (apiKey.isEmpty) 'apiKey': null else 'apiKey': apiKey,
     }..removeWhere((_, value) => value == null);
-    _config.commit({
+    final result = _config.commit({
       collection.entry(savedId): ConfigEdit<ConfigMap>.set(entry),
     });
+    if (result case ConfigCommitFailed(:final message)) {
+      return EndpointSaveFailed(message);
+    }
     return EndpointSaved(savedId);
   }
 
@@ -201,9 +204,12 @@ class ProviderUseCase implements CommandContribution {
     if (_config.readMap(collection)[id] is! Map) {
       return const EndpointDeleteMissing();
     }
-    _config.commit({
+    final result = _config.commit({
       collection.entry(id): const ConfigEdit<ConfigMap>.clear(),
     });
+    if (result case ConfigCommitFailed(:final message)) {
+      return EndpointDeleteFailed(message);
+    }
     return EndpointDeleted(
       selectedModelWasRemoved: settings.model?.providerId == id,
     );

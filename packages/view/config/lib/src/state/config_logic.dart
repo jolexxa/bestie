@@ -79,7 +79,11 @@ sealed class ConfigState extends StateLogic<ConfigState> {
     on<CloseSession>((_) {
       if (editing) _config.endEditing();
       if (providerState.editing) _providers.input(const ProviderCancelEdit());
-      _config.endSession();
+      data.saveError = switch (_config.endSession()) {
+        ConfigCommitFailed(:final message) => message,
+        ConfigCommitted() => null,
+      };
+      output(const ConfigStateUpdated());
       data.editError = null;
       return to<BrowsingState>();
     });

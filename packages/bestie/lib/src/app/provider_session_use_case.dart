@@ -33,7 +33,13 @@ class ProviderSessionUseCase {
       return Future.value(const ProviderStatusUnconfigured());
     }
     _server.configure(_serverKeys.readOptions(_config));
-    _providers.configureOpenAiEndpoints(_keys.readEndpoints(_config));
+    final endpoints = _config.view(
+      edits: openAiEndpointMigration(
+        config: _config,
+        endpoints: _keys.endpoints,
+      ),
+    );
+    _providers.configureOpenAiEndpoints(_keys.readEndpoints(endpoints));
     if (_providers.settings == settings &&
         _providers.status is ProviderStatusFailed) {
       _providers.reconnect();

@@ -22,10 +22,13 @@ class ConfigUseCase implements ConfigView {
 
   void beginSession() => _session ??= ConfigSession(_repo);
 
-  void endSession() {
-    _session?.commit();
-    _session = null;
-    _setEditing(null);
+  ConfigCommitResult endSession() {
+    final result = _session?.commit() ?? const ConfigCommitted();
+    if (result is ConfigCommitted) {
+      _session = null;
+      _setEditing(null);
+    }
+    return result;
   }
 
   void cancelSession() {

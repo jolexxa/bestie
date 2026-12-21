@@ -24,9 +24,10 @@ final class ConfigSession implements ConfigView {
     }
   }
 
-  void commit() {
-    _repo.commit(edits);
-    _edits.clear();
+  ConfigCommitResult commit() {
+    final result = _repo.commit(edits);
+    if (result is ConfigCommitted) _edits.clear();
+    return result;
   }
 
   void discardStaged() => _edits.clear();

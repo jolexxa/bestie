@@ -61,3 +61,15 @@ final class EndpointDeleteMissing extends EndpointDeleteResult
     with EndpointDeleteMissingMappable {
   const EndpointDeleteMissing();
 }
+
+@model
+final class EndpointSaveFailed extends EndpointSaveResult {
+  const EndpointSaveFailed(this.message);
+  final String message;
+}
+
+@model
+final class EndpointDeleteFailed extends EndpointDeleteResult {
+  const EndpointDeleteFailed(this.message);
+  final String message;
+}

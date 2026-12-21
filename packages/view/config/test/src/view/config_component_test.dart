@@ -84,6 +84,7 @@ void main() {
     child: ConfigComponent(
       overlayChanges: overlays.stream,
       onCloseRequested: () => closes++,
+      onSaveFailed: () => overlays.add(AppOverlay.config),
       onCommandRequested: (_) => const CommandOpened(),
       child: Builder(
         builder: (context) {
@@ -132,6 +133,20 @@ void main() {
       expect(cubit.state.editing, isFalse);
       verify(useCase.endEditing).called(1);
       verify(useCase.endSession).called(1);
+    });
+  });
+
+  test('a failed save reopens the settings session for retry', () async {
+    await testNocterm('config retry', (tester) async {
+      when(useCase.endSession).thenReturn(ConfigCommitFailed.write);
+      await tester.pumpComponent(host());
+      await show(tester, AppOverlay.config);
+      await show(tester, AppOverlay.none);
+      expect(cubit.state.data.saveError, ConfigCommitFailed.write.message);
+      verify(useCase.beginSession).called(2);
+      when(useCase.endSession).thenReturn(const ConfigCommitted());
+      await show(tester, AppOverlay.none);
+      expect(cubit.state.data.saveError, isNull);
     });
   });
 

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:bestie_config/src/config_layer.dart';
 import 'package:bestie_config/src/config_load_result.dart';
+import 'package:config_protocol/config_protocol.dart';
 import 'package:intentions/intentions.dart';
 
 @dataSource
@@ -49,21 +50,29 @@ class ConfigDataSource {
     }
   }
 
-  void persist() {
-    if (readOnly || _configFile.isEmpty) return;
-
-    final file = File(_configFile);
-    final parent = file.parent;
-    if (!parent.existsSync()) {
-      parent.createSync(recursive: true);
+  ConfigCommitResult persist(ConfigLayer candidate) {
+    if (readOnly) return ConfigCommitFailed.readOnly;
+    if (_configFile.isNotEmpty) {
+      final temporary = File('$_configFile.tmp');
+      try {
+        temporary.parent.createSync(recursive: true);
+        temporary
+          ..writeAsStringSync(
+            const JsonEncoder.withIndent('  ').convert(candidate.toMap()),
+            flush: true,
+          )
+          ..renameSync(_configFile);
+      } on FileSystemException {
+        try {
+          if (temporary.existsSync()) temporary.deleteSync();
+        } on FileSystemException {
+          // Cleanup is best effort when the directory isn't writable.
+        }
+        return ConfigCommitFailed.write;
+      }
     }
-
-    File('$_configFile.tmp')
-      ..writeAsStringSync(
-        const JsonEncoder.withIndent('  ').convert(_user.toMap()),
-        flush: true,
-      )
-      ..renameSync(_configFile);
+    _user = candidate;
+    return const ConfigCommitted();
   }
 
   String _backupCorruptFile(File file) {

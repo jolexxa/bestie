@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bestie_config/bestie_config.dart';
+import 'package:config_protocol/config_protocol.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -30,8 +31,8 @@ void main() {
           readOnly: true,
         );
         expect(store.load(), isA<ConfigLoaded>());
-        store.user.write(['legacy'], null);
-        store.persist();
+        expect(store.persist(ConfigLayer()), ConfigCommitFailed.readOnly);
+        expect(store.user.read(['legacy']), isTrue);
         expect(configFile.readAsStringSync(), original);
         configFile.writeAsStringSync('{');
         expect(store.load, throwsFormatException);
@@ -70,8 +71,7 @@ void main() {
       final nested = File('${tmp.path}/nested/bestie.json');
       ConfigDataSource(configFile: nested.path)
         ..load()
-        ..user.write(['app', 'themeEffects'], false)
-        ..persist();
+        ..persist(ConfigLayer()..write(['app', 'themeEffects'], false));
 
       expect(nested.existsSync(), isTrue);
       expect(File('${nested.path}.tmp').existsSync(), isFalse);
@@ -120,8 +120,7 @@ void main() {
     test('empty path is an in-memory seam', () {
       final store = ConfigDataSource(configFile: '')
         ..load()
-        ..user.write(['app', 'themeName'], 'cow')
-        ..persist();
+        ..persist(ConfigLayer()..write(['app', 'themeName'], 'cow'));
 
       expect(store.user.read(['app', 'themeName']), 'cow');
     });

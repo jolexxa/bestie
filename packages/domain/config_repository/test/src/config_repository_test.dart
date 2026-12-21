@@ -39,6 +39,25 @@ void main() {
       expect(store.user.read(['app', 'themeName']), 'matrix');
     });
 
+    test('read-only commits preserve the committed and live layers', () async {
+      final storage = ConfigDataSource(configFile: '', readOnly: true);
+      final config = ConfigRepository(dataSource: storage);
+      addTearDown(config.dispose);
+      final theme = keys.theme.global;
+      config.applyLive({theme: const ConfigEdit.set('preview')});
+      final changes = <ConfigChange>[];
+      final sub = config.changes.listen(changes.add);
+      addTearDown(sub.cancel);
+      expect(
+        config.commit({theme: const ConfigEdit.set('other')}),
+        ConfigCommitFailed.readOnly,
+      );
+      await pumpEventQueue();
+      expect(config.resolve(theme), 'preview');
+      expect(storage.user.isEmpty, isTrue);
+      expect(changes, isEmpty);
+    });
+
     test('pinning a default emits because source changed', () async {
       final theme = keys.theme.global;
       final changes = <ConfigChange>[];

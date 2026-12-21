@@ -27,14 +27,14 @@ bool configMapsEqual(ConfigMap? left, ConfigMap? right) {
   }
   for (final entry in left.entries) {
     if (!right.containsKey(entry.key) ||
-        !_configValuesEqual(entry.value, right[entry.key])) {
+        !configValuesEqual(entry.value, right[entry.key])) {
       return false;
     }
   }
   return true;
 }
 
-bool _configValuesEqual(Object? left, Object? right) {
+bool configValuesEqual(Object? left, Object? right) {
   if (left is Map && right is Map) {
     return configMapsEqual(
       left.cast<String, Object?>(),
@@ -44,7 +44,7 @@ bool _configValuesEqual(Object? left, Object? right) {
   if (left is List && right is List) {
     if (left.length != right.length) return false;
     for (var index = 0; index < left.length; index++) {
-      if (!_configValuesEqual(left[index], right[index])) return false;
+      if (!configValuesEqual(left[index], right[index])) return false;
     }
     return true;
   }

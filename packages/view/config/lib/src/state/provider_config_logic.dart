@@ -159,7 +159,8 @@ sealed class ProviderConfigState extends StateLogic<ProviderConfigState> {
         data.selectedId = id;
         data.endpoint!.markSaved();
         return _completeExit(destination);
-      case EndpointSaveRejected(:final message):
+      case EndpointSaveRejected(:final message) ||
+          EndpointSaveFailed(:final message):
         data.actionError = message;
         data.selectedIndex = data.endpointActions.indexOf(
           ProviderEndpointAction.save,
@@ -409,7 +410,16 @@ final class DeleteEndpointState extends ProviderConfigState {
         output(const ProviderConfigUpdated());
         return _formState();
       }
-      providers.deleteEndpoint(data.selectedId!);
+      if (providers.deleteEndpoint(data.selectedId!) case EndpointDeleteFailed(
+        :final message,
+      )) {
+        data.actionError = message;
+        data.selectedIndex = data.endpointActions.indexOf(
+          ProviderEndpointAction.delete,
+        );
+        output(const ProviderConfigUpdated());
+        return _formState();
+      }
       data.openRoster();
       output(const ProviderConfigUpdated());
       return to<ProviderRosterState>();

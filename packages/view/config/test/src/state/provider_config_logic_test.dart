@@ -300,6 +300,32 @@ void main() {
     verify(() => harness.providers.deleteEndpoint('alpha')).called(1);
   });
 
+  test('failed deletion keeps the selected draft and can be retried', () {
+    final harness = _Harness(
+      entries: [_entry('alpha', ProviderEditorKind.genericEndpoint)],
+    );
+    when(() => harness.providers.endpointDraft('alpha')).thenReturn(
+      const OpenAiEndpointDraft(baseUrl: 'https://alpha.test/v1'),
+    );
+    when(
+      () => harness.providers.deleteEndpoint('alpha'),
+    ).thenReturn(const EndpointDeleteFailed('Write failed'));
+    harness.logic
+      ..input(const ProviderActivate())
+      ..input(const ProviderMoveSelection(3))
+      ..input(const ProviderActivate())
+      ..input(const ProviderActivate());
+    expect(harness.data.actionError, 'Write failed');
+    expect(harness.data.selectedId, 'alpha');
+    when(
+      () => harness.providers.deleteEndpoint('alpha'),
+    ).thenReturn(const EndpointDeleted(selectedModelWasRemoved: false));
+    harness.logic
+      ..input(const ProviderActivate())
+      ..input(const ProviderActivate());
+    expect(harness.logic.value, isA<ProviderRosterState>());
+  });
+
   test('external deletion leaves text editing and returns to roster', () async {
     final harness = _Harness(
       entries: [_entry('alpha', ProviderEditorKind.genericEndpoint)],

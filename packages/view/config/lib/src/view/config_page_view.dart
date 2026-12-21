@@ -241,6 +241,8 @@ class _ConfigPageViewState extends State<ConfigPageView> {
                 content: const PageContent(ConfigPageView.title),
                 onConfig: _cubit.requestClose,
               ),
+              if (state.data.saveError case final message?)
+                Text(message, style: TextStyle(color: theme.error)),
               Expanded(
                 child: Padding(
                   padding: EdgeInsets.symmetric(

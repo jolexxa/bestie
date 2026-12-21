@@ -20,6 +20,7 @@ class ConfigComponent extends StatefulComponent {
   const ConfigComponent({
     required this.overlayChanges,
     required this.onCloseRequested,
+    required this.onSaveFailed,
     required this.onCommandRequested,
     required this.child,
     super.key,
@@ -30,6 +31,7 @@ class ConfigComponent extends StatefulComponent {
 
   /// Requests that the router close the config overlay.
   final VoidCallback onCloseRequested;
+  final VoidCallback onSaveFailed;
 
   /// Opens a provider-scoped palette flow or local-model pane.
   final CommandOpenResult Function(CommandOpenRequest request)
@@ -71,6 +73,7 @@ class _ConfigComponentState extends State<ConfigComponent> {
     _open = open;
     if (!open) {
       _cubit.closeSession();
+      if (_cubit.state.data.saveError != null) component.onSaveFailed();
       return;
     }
     final tools = RepositoryProvider.of<ToolDefinitions>(context);

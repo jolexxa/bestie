@@ -354,12 +354,14 @@ final class AppContext {
     final parameters = configSchema.keys;
     final configLayout = configSchema.layout;
     final configRepository = ConfigRepository(dataSource: configDataSource);
-    configRepository.commit(
-      openAiEndpointMigration(
-        config: configRepository,
-        endpoints: parameters.provider.endpoints,
-      ),
-    );
+    if (!readOnly) {
+      configRepository.commit(
+        openAiEndpointMigration(
+          config: configRepository,
+          endpoints: parameters.provider.endpoints,
+        ),
+      );
+    }
     final configUseCase = ConfigUseCase(configRepository);
 
     final builtInServerRepository = BuiltInServerRepository(

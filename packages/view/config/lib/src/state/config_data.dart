@@ -8,5 +8,6 @@ class ConfigData {
   String selectedPageId;
   int selectedIndex = 0;
   String? editError;
+  String? saveError;
   int toolCount = 0;
 }

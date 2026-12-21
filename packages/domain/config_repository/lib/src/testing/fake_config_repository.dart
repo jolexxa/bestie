@@ -139,7 +139,15 @@ final class FakeConfigRepository implements ConfigRepository {
   bool defines<T>(ConfigAddress<T> address) => definesBase(address);
 
   @override
-  ConfigView view({ConfigEdits edits = const {}}) => this;
+  ConfigView view({ConfigEdits edits = const {}}) {
+    if (edits.isEmpty) return this;
+    final preview = FakeConfigRepository();
+    preview._values.addAll(_values);
+    preview._addresses.addAll(_addresses);
+    preview._scopeDefaults.addAll(_scopeDefaults);
+    preview._applyEdits(edits);
+    return preview;
+  }
 
   @override
   ConfigMap readMap(ConfigMapCollection collection) {
@@ -172,7 +180,10 @@ final class FakeConfigRepository implements ConfigRepository {
   void applyLive(ConfigEdits edits) => _applyEdits(edits);
 
   @override
-  void commit(ConfigEdits edits) => _applyEdits(edits);
+  ConfigCommitResult commit(ConfigEdits edits) {
+    _applyEdits(edits);
+    return const ConfigCommitted();
+  }
 
   @override
   Stream<T> watch<T>(ConfigAddress<T> address) => Stream<T>.multi((listener) {

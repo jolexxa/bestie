@@ -7,7 +7,11 @@ import 'package:mocktail/mocktail.dart';
 import 'package:provider_use_case/provider_use_case.dart';
 import 'package:test/test.dart';
 
-class MockConfigUseCase extends Mock implements ConfigUseCase {}
+class MockConfigUseCase extends Mock implements ConfigUseCase {
+  MockConfigUseCase() {
+    when(endSession).thenReturn(const ConfigCommitted());
+  }
+}
 
 final class MockProviderUseCase extends Mock implements ProviderUseCase {}
 
@@ -143,6 +147,7 @@ final class SessionConfigStub {
     when(useCase.endSession).thenAnswer((_) {
       _session?.commit();
       _session = null;
+      return const ConfigCommitted();
     });
     when(() => useCase.setMapEntry(any(), any(), any())).thenAnswer((
       invocation,

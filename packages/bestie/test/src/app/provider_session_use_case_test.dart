@@ -46,7 +46,7 @@ void main() {
   });
 
   test(
-    'saved endpoints resolve for selection and retry without persisting the override',
+    'selection and retry resolve endpoints without saving the override',
     () async {
       config.seed({
         keys.model.global: 'local:qwen',
@@ -66,6 +66,27 @@ void main() {
       expect(endpoints.single.contextWindow, 65536);
       verify(() => providers.configureOpenAiEndpoints(endpoints)).called(2);
       expect(config[keys.model.id], 'local:qwen');
+    },
+  );
+
+  test(
+    'legacy endpoints resolve again on retry without migration writes',
+    () async {
+      config['provider.custom'] = {'baseUrl': 'https://old.test/v1'};
+      when(() => providers.settings).thenReturn(null);
+      await session.select('custom:model');
+      await session.select('custom:model');
+      final calls = verify(
+        () => providers.configureOpenAiEndpoints(captureAny()),
+      ).captured;
+      expect(calls, hasLength(2));
+      for (final endpoints
+          in calls.cast<Iterable<OpenAiEndpointDefinition>>()) {
+        expect(endpoints.single.id, 'custom');
+        expect(endpoints.single.baseUrl, Uri.parse('https://old.test/v1'));
+      }
+      expect(config['provider.custom'], {'baseUrl': 'https://old.test/v1'});
+      expect(keys.readEndpoints(config), isEmpty);
     },
   );
 

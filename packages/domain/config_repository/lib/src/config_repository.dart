@@ -104,15 +104,19 @@ class ConfigRepository implements ConfigView {
     _emitChanged(before);
   }
 
-  void commit(ConfigEdits edits) {
-    if (edits.isEmpty) return;
+  ConfigCommitResult commit(ConfigEdits edits) {
+    if (edits.isEmpty) return const ConfigCommitted();
     final before = _snapshots(edits.keys);
+    final candidate = ConfigLayer(_dataSource.user.toMap());
     for (final entry in edits.entries) {
-      _applyPersistedEdit(entry.key, entry.value);
-      _liveEdits.remove(entry.key);
+      _applyPersistedEdit(candidate, entry.key, entry.value);
     }
-    _dataSource.persist();
-    _emitChanged(before);
+    final result = _dataSource.persist(candidate);
+    if (result is ConfigCommitted) {
+      edits.keys.forEach(_liveEdits.remove);
+      _emitChanged(before);
+    }
+    return result;
   }
 
   /// The value at [address] now and after every change to it, told once per
@@ -211,7 +215,11 @@ class ConfigRepository implements ConfigView {
     return Resolved<Object?>(value: decoded, source: address);
   }
 
-  void _applyPersistedEdit(ConfigAddressBase address, ConfigEditBase edit) {
+  void _applyPersistedEdit(
+    ConfigLayer candidate,
+    ConfigAddressBase address,
+    ConfigEditBase edit,
+  ) {
     switch (edit) {
       case SetConfigValue(:final value):
         final encoded = address.key.encode(value);
@@ -222,30 +230,25 @@ class ConfigRepository implements ConfigView {
             'Encoded config values must be non-null. Use ConfigEdit.clear().',
           );
         }
-        _dataSource.user.write(address.path, encoded);
+        candidate.write(address.path, encoded);
       case ClearConfigValue():
-        _dataSource.user.write(address.path, null);
+        candidate.write(address.path, null);
     }
   }
 
-  Map<ConfigAddressBase, Object> _snapshots(
+  Map<ConfigAddressBase, Resolved<Object?>> _snapshots(
     Iterable<ConfigAddressBase> addresses,
   ) => {
-    for (final address in addresses) address: _snapshot(inspectBase(address)),
+    for (final address in addresses) address: inspectBase(address),
   };
 
-  Object _snapshot(Resolved<Object?> resolved) => (
-    value: resolved.value,
-    source: resolved.source == null
-        ? null
-        : (key: resolved.source!.key.id, scope: resolved.source!.scope.path),
-  );
-
-  void _emitChanged(Map<ConfigAddressBase, Object> before) {
+  void _emitChanged(Map<ConfigAddressBase, Resolved<Object?>> before) {
     final changed = <ConfigAddressBase>[];
-    for (final address in before.keys) {
-      if (before[address] != _snapshot(inspectBase(address))) {
-        changed.add(address);
+    for (final entry in before.entries) {
+      final current = inspectBase(entry.key);
+      if (entry.value.source != current.source ||
+          !configValuesEqual(entry.value.value, current.value)) {
+        changed.add(entry.key);
       }
     }
     if (changed.isNotEmpty) _changeController.add(ConfigChange(changed));

@@ -74,6 +74,7 @@ class _RouterState extends State<Router> {
             return ConfigComponent(
               overlayChanges: app.overlayStream,
               onCloseRequested: app.closeConfig,
+              onSaveFailed: app.openConfig,
               onCommandRequested: (request) {
                 final result = commands.openRequest(request);
                 if (result is CommandOpened) app.openPalette();
