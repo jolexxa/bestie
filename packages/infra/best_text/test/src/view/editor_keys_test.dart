@@ -208,6 +208,7 @@ void main() {
         await tester.pumpComponent(_Host(props));
         props.update(controller: second, scroll: scroll);
         await tester.pump();
+        expect(findRenderEditor().map.text, 'second');
         await tester.enterText('!');
         expect(second.text, 'second!');
         expect(first.text, 'first');
@@ -217,6 +218,7 @@ void main() {
         expect(tester.terminalState.getCellAt(7, 0)!.style.reverse, isFalse);
         props.update(controller: null, scroll: null);
         await tester.pump();
+        expect(findRenderEditor().map.text, '');
         await tester.enterText('?');
         expect(second.text, 'second!');
         expect(identical(findRenderEditor().scroll, scroll), isFalse);

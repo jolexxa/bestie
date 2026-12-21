@@ -218,7 +218,7 @@ class Editor extends StatefulComponent {
 class _EditorState extends State<Editor> {
   late EditorController _controller;
   late ScrollController _scroll;
-  var _renderedVersion = 0;
+  int? _renderedVersion;
   ClickState _clicks = ClickState.initial;
   SelectionRange? _dragAnchor;
   int? _targetColumn;
@@ -278,7 +278,6 @@ class _EditorState extends State<Editor> {
     _controller = component.controller ?? EditorController();
     _controller.addListener(_handleControllerChanged);
     _scroll = component.scrollController ?? ScrollController();
-    _renderedVersion = _controller.version;
     _regionVersion = _controller.version;
     _attachResolvers();
     _attachHighlighting();
@@ -348,7 +347,7 @@ class _EditorState extends State<Editor> {
       if (oldComponent.controller == null) _controller.dispose();
       _controller = component.controller ?? EditorController();
       _controller.addListener(_handleControllerChanged);
-      _renderedVersion = _controller.version;
+      _renderedVersion = null;
     }
     if (!identical(component.scrollController, oldComponent.scrollController)) {
       if (oldComponent.scrollController == null) _scroll.dispose();
@@ -667,7 +666,10 @@ class _EditorState extends State<Editor> {
   Component build(BuildContext context) {
     final theme = TuiTheme.of(context);
     final decoration = component.decoration ?? const EditorDecoration();
-    final changes = _controller.changesSince(_renderedVersion);
+    final changes = switch (_renderedVersion) {
+      null => null,
+      final version => _controller.changesSince(version),
+    };
     _renderedVersion = _controller.version;
     Component content = _EditorContent(
       snapshot: EditorSnapshot(
