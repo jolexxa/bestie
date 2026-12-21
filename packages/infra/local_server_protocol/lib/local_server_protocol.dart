@@ -32,6 +32,7 @@ export 'src/bestie_routes.dart'
         bestieTimingsPerTokenField;
 export 'src/bestie_server.dart'
     show bestieServerBusyMessage, bestieServerExitMessage, bestieServerName;
+export 'src/image_content.dart';
 export 'src/models/agent_lease.dart'
     show
         AgentInsufficientClaim,

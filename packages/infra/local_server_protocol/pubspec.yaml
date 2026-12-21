@@ -17,6 +17,8 @@ dependencies:
     path: ../model_profiles
   process_host:
     path: ../process_host
+  prompt_content_protocol:
+    path: ../prompt_content_protocol
   server_lifecycle:
     path: ../server_lifecycle
 

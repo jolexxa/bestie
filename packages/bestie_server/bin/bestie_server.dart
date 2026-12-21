@@ -56,6 +56,9 @@ Future<int> _run(ServerArguments arguments) async {
     bestieDir: arguments.bestieDir,
     engineStarter: IsolatedEngineStarter(
       LlamaEngineStarter(
+        dumpsEmbeddings: Platform.environment.containsKey(
+          'MTMD_DEBUG_EMBEDDINGS',
+        ),
         libraries: _llamaLibrariesIn(_libraryDir()),
         threads: math.max(1, Platform.numberOfProcessors ~/ 2),
       ),

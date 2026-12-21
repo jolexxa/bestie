@@ -386,7 +386,10 @@ final class AppContext {
         pid: pid,
         spawner: SupervisedServerSpawner(
           host: processHost,
-          environment: hostEnvironment,
+          environment: Map.of(hostEnvironment)
+            ..removeWhere(
+              (key, _) => key.toUpperCase() == 'MTMD_DEBUG_EMBEDDINGS',
+            ),
         ),
         clock: clock,
       ),

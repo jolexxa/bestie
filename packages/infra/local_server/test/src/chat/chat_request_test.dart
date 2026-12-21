@@ -23,6 +23,68 @@ const _hello = {
 
 void main() {
   group('ChatRequestParser', () {
+    const image = {
+      'type': 'bestie_image',
+      'media_type': 'image/jpeg',
+      'data': '/9j/',
+    };
+    String message(String role, Object parts) => jsonEncode({
+      'messages': [
+        {'role': role, 'content': parts},
+      ],
+    });
+    test('decodes large image requests off the server event loop', () async {
+      final result = await ChatRequestParser.read(
+        message('user', [
+          {'type': 'text', 'text': 'a' * 524288},
+          image,
+        ]),
+        images: true,
+      );
+      final user =
+          (result as ChatRequestParsed).request.messages.single
+              as PromptUserMessage;
+      expect((user.parts.last as PromptImage).bytes, [255, 216, 255]);
+    });
+    test('refuses unsupported or malformed parts without echoing input', () {
+      for (final part in [
+        {'type': 'image_url', 'image_url': 'sensitive'},
+        {'type': 'text', 'text': 'sensitive', 'image': image},
+        {...image, 'data': 'sensitive'},
+        {...image, 'data': 'a=bc'},
+        {...image, 'media_type': 'image/png'},
+        {...image, 'data': 'AAAA'},
+        {...image, 'path': 'sensitive'},
+        1,
+      ]) {
+        final result = ChatRequestParser.parse(
+          message('user', [part]),
+          images: true,
+        );
+        expect(
+          (result as ChatRequestInvalid).message,
+          isNot(contains('sensitive')),
+        );
+      }
+      for (final role in ['system', 'developer', 'assistant']) {
+        expect(
+          ChatRequestParser.parse(message(role, [image]), images: true),
+          isA<ChatRequestInvalid>(),
+        );
+      }
+      expect(
+        ChatRequestParser.parse(
+          message('user', List.filled(9, image)),
+          images: true,
+        ),
+        isA<ChatRequestInvalid>(),
+      );
+      expect(
+        ChatRequestParser.parse('[' * 129 + ']' * 129),
+        isA<ChatRequestInvalid>(),
+      );
+    });
+
     test('accepts only positive compaction ratios up to one', () {
       for (final ratio in [-1, 0, 1.1, 'bad']) {
         expect(
@@ -73,7 +135,6 @@ void main() {
             'role': 'user',
             'content': [
               {'type': 'text', 'text': 'look '},
-              {'type': 'image_url', 'image_url': 'x'},
               {'type': 'text', 'text': 'here'},
             ],
           },
@@ -256,7 +317,7 @@ void main() {
             {'role': 'narrator', 'content': 'x'},
           ],
         }),
-        'request.messages[0].role narrator is not supported.',
+        'request.messages[0].role is not supported.',
       );
     });
 

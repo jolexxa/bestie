@@ -9,6 +9,7 @@ import 'package:local_server/src/chat/chat_response.dart';
 import 'package:local_server/src/model_host.dart';
 import 'package:local_server/src/model_index_reader.dart';
 import 'package:local_server/src/owner_session.dart';
+import 'package:local_server/src/request_bodies.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:server_lifecycle/server_lifecycle.dart';
@@ -54,6 +55,11 @@ final class LocalServer {
   final String Function() _mintCompletionId;
   late final StreamSubscription<ModelStatus> _statusSubscription;
   StreamSubscription<PoolSnapshot>? _poolSubscription;
+  final _chats = RequestBodies(
+    limit: maxChatBodyBytes,
+    capacity: 2 * maxChatBodyBytes,
+  );
+  final _controls = RequestBodies(limit: 64 * 1024, capacity: 1024 * 1024);
   final _connections = <ClientConnection>{};
   final _answering = <Future<void>>{};
 
@@ -118,12 +124,12 @@ final class LocalServer {
       bestieModelPath => _byMethod(
         method,
         get: _modelStatus,
-        post: _owned(_loadModel),
+        post: _owned(_control(_loadModel)),
         delete: _owned(_unloadModel),
       ),
       _ when path.startsWith(_agentsPrefix) => _byMethod(
         method,
-        post: _owned(_openAgent),
+        post: _owned(_control(_openAgent)),
         delete: _owned(_closeAgent),
       ),
       _ => _notFound,
@@ -131,14 +137,15 @@ final class LocalServer {
     try {
       await handler(request);
     } on Object catch (error) {
-      _log.error('${request.method} $path failed: $error');
+      final reason = path == _chatPath ? 'Chat request failed.' : '$error';
+      _log.error('${request.method} $path failed: $reason');
       await Future.sync(
         () => replyError(
           request,
           status: HttpStatus.internalServerError,
           code: 'internal_error',
           type: 'server_error',
-          message: '$error',
+          message: reason,
         ),
       ).then((_) {}, onError: (Object _) {});
     }
@@ -326,10 +333,16 @@ final class LocalServer {
   Future<void> _modelStatus(HttpRequest request) =>
       replyEncoded(request, _host.status.toJson());
 
-  Future<void> _loadModel(HttpRequest request) async {
+  _Handler _control(Future<void> Function(HttpRequest, String) handler) =>
+      (request) => _controls.handle(
+        request,
+        (body) => _owned((r) => handler(r, body))(request),
+      );
+
+  Future<void> _loadModel(HttpRequest request, String body) async {
     final ModelLoadRequest load;
     try {
-      load = ModelLoadRequestMapper.fromJson(await _bodyOf(request));
+      load = ModelLoadRequestMapper.fromJson(body);
     } on MapperException catch (error) {
       return _invalidBody(request, error.message);
     } on FormatException catch (error) {
@@ -378,12 +391,12 @@ final class LocalServer {
     await replyEncoded(request, _host.status.toJson());
   }
 
-  Future<void> _openAgent(HttpRequest request) async {
+  Future<void> _openAgent(HttpRequest request, String body) async {
     final runtime = _host.hosted?.model.runtime;
     if (runtime == null) return _modelNotLoaded(request);
     final AgentOpenRequest open;
     try {
-      open = AgentOpenRequestMapper.fromJson(await _bodyOf(request));
+      open = AgentOpenRequestMapper.fromJson(body);
     } on MapperException catch (error) {
       return _invalidBody(request, error.message);
     } on FormatException catch (error) {
@@ -444,19 +457,53 @@ final class LocalServer {
 
   Future<void> _chat(HttpRequest request) async {
     final agentId = request.headers.value(bestieAgentHeader);
-    if (agentId != null &&
-        !_owners.authorizes(request.headers.value(bestieOwnerHeader))) {
+    final tag = request.headers.value(bestieImageHeader);
+    final token = request.headers.value(bestieOwnerHeader);
+    final owner = _owners.owner;
+    final hosted = _host.hosted;
+    if ((agentId != null && !_owners.authorizes(token)) ||
+        (tag != null && agentId == null)) {
       return _ownerRequired(request);
     }
-    final ChatRequest chat;
-    switch (ChatRequestParser.parse(await _bodyOf(request))) {
-      case ChatRequestParsed(:final request):
-        chat = request;
-      case ChatRequestInvalid(:final message):
-        return _invalidBody(request, message);
+    if (tag != null) {
+      final status = _host.status;
+      if (status is! ModelReady ||
+          !status.supportsImages ||
+          status.identity.imageLoadTag != tag) {
+        return _invalidBody(
+          request,
+          'The requested image model is not loaded.',
+        );
+      }
     }
-    final hosted = _host.hosted;
-    if (hosted == null) return _modelNotLoaded(request);
+    await _chats.handle(request, (body) async {
+      final parsed = await ChatRequestParser.read(body, images: tag != null);
+      if (parsed case ChatRequestInvalid(:final message)) {
+        return _invalidBody(request, message);
+      }
+      if (agentId != null && !identical(_owners.owner, owner)) {
+        return _ownerRequired(request);
+      }
+      if (hosted == null || !identical(hosted, _host.hosted)) {
+        return _modelNotLoaded(request);
+      }
+      await _completeChat(
+        request,
+        (parsed as ChatRequestParsed).request,
+        hosted,
+        agentId,
+        owner,
+      );
+    });
+  }
+
+  Future<void> _completeChat(
+    HttpRequest request,
+    ChatRequest chat,
+    HostedModel hosted,
+    String? agentId,
+    Owner? owner,
+  ) async {
     final entry = hosted.entry;
     final model = chat.model;
     if (model != null && model != entry.localId) {
@@ -464,10 +511,23 @@ final class LocalServer {
         request,
         status: HttpStatus.notFound,
         code: 'model_not_found',
-        message: 'Model $model is not loaded; ${entry.localId} is.',
+        message: 'The requested model is not loaded.',
       );
     }
     await _holding(request, (connection) async {
+      if (!identical(hosted, _host.hosted) ||
+          agentId != null && !identical(owner, _owners.owner)) {
+        return connection.reply(
+          jsonEncode(
+            openAiError(
+              code: 'session_changed',
+              type: 'invalid_request_error',
+              message: 'The model or owner changed during the request.',
+            ),
+          ),
+          status: HttpStatus.conflict,
+        );
+      }
       final started = await hosted.model.runtime.complete(
         EngineCompletionRequest(
           agentId: agentId,
@@ -642,7 +702,4 @@ final class LocalServer {
     code: 'invalid_request',
     message: message,
   );
-
-  static Future<String> _bodyOf(HttpRequest request) =>
-      utf8.decoder.bind(request).join();
 }

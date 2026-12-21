@@ -35,13 +35,16 @@ final class LlamaModelEngine implements ModelEngine {
     required int threads,
     required ServerLog log,
     required Future<void> Function() closeNative,
+    bool dumpsEmbeddings = false,
   }) : _loader = loader,
        _threads = threads,
+       _dumpsEmbeddings = dumpsEmbeddings,
        _log = log,
        _closeNative = closeNative;
 
   final LlamaModelLoader _loader;
   final int _threads;
+  final bool _dumpsEmbeddings;
   final ServerLog _log;
   final Future<void> Function() _closeNative;
   final _loads = <Future<void>>{};
@@ -94,6 +97,13 @@ final class LlamaModelEngine implements ModelEngine {
     required bool Function() wanted,
   }) async {
     final entry = request.entry;
+    if (request.projectorPath != null && _dumpsEmbeddings) {
+      return emit(
+        const ModelEngineFailed(
+          reason: 'Unset MTMD_DEBUG_EMBEDDINGS to use images privately.',
+        ),
+      );
+    }
     final profile = ModelProfiles.profileFor(entry.profileId);
 
     if (request.projectorPath != null &&

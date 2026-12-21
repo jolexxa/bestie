@@ -1,5 +1,5 @@
 /// The protocol version both sides compare during the health handshake.
-const bestieProtocolVersion = 2;
+const bestieProtocolVersion = 3;
 
 /// Names the agent a chat completion belongs to, so the server reuses that
 /// agent's cached prefix.

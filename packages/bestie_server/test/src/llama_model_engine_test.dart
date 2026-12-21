@@ -214,6 +214,25 @@ void main() {
     expect(actual.projector, same(projector.options));
   });
 
+  test('refuses to expose image embeddings through diagnostics', () async {
+    engine = LlamaModelEngine(
+      loader: loader,
+      threads: 6,
+      log: log,
+      closeNative: () async {},
+      dumpsEmbeddings: true,
+    );
+    final events = await load(
+      entry: _entry.copyWith(profileId: ModelProfileId.qwen4exp),
+      projectorPath: 'vision',
+    );
+    expect(
+      (events.single as ModelEngineFailed).reason,
+      contains('MTMD_DEBUG_EMBEDDINGS'),
+    );
+    verifyNever(() => loader.fitMaxContext(any()));
+  });
+
   test('refuses a projector for a text formatter before fitting', () async {
     final events = await load(projectorPath: 'vision');
     expect(events.single, isA<ModelEngineFailed>());

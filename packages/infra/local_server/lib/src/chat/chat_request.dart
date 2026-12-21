@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 
 import 'package:engine_protocol/engine_protocol.dart';
 import 'package:engine_templates/engine_templates.dart';
@@ -107,17 +108,58 @@ const maxStopSequences = 4;
 
 /// Reads chat-completion request bodies.
 abstract final class ChatRequestParser {
-  static ChatRequestParse parse(String body) {
+  static Future<ChatRequestParse> read(String body, {required bool images}) =>
+      body.length < 512 * 1024
+      ? Future.value(parse(body, images: images))
+      : Isolate.run(() => parse(body, images: images));
+
+  static ChatRequestParse parse(String body, {bool images = false}) {
+    if (!_bounded(body)) {
+      return const ChatRequestInvalid(
+        'Request has too many JSON elements or levels.',
+      );
+    }
     try {
-      return ChatRequestParsed(_request(_Fields(jsonDecode(body), 'request')));
-    } on FormatException catch (error) {
-      return ChatRequestInvalid('The body is not JSON: ${error.message}');
+      return ChatRequestParsed(
+        _request(
+          _Fields(jsonDecode(body), 'request'),
+          images ? ImageContentCodec() : null,
+        ),
+      );
+    } on FormatException {
+      return const ChatRequestInvalid('The body is not JSON.');
     } on _InvalidField catch (error) {
       return ChatRequestInvalid(error.message);
     }
   }
 
-  static ChatRequest _request(_Fields body) {
+  // Limit container expansion before materializing the JSON tree.
+  static bool _bounded(String body) {
+    var depth = 0;
+    var elements = 0;
+    var quoted = false;
+    for (var i = 0; i < body.length; i++) {
+      final c = body.codeUnitAt(i);
+      if (quoted && c == 92) {
+        i++;
+      } else if (c == 34) {
+        quoted = !quoted;
+      } else if (!quoted) {
+        if (c == 91 || c == 123) {
+          depth++;
+          elements++;
+        } else if (c == 93 || c == 125) {
+          depth--;
+        } else if (c == 44) {
+          elements++;
+        }
+        if (depth > 128 || elements > 250000) return false;
+      }
+    }
+    return true;
+  }
+
+  static ChatRequest _request(_Fields body, ImageContentCodec? images) {
     final messages = body.list('messages');
     if (messages.isEmpty) throw const _InvalidField('messages is empty.');
     final templateSwitches = body.optionalFields(bestieChatTemplateKwargsField);
@@ -131,7 +173,7 @@ abstract final class ChatRequestParser {
     return ChatRequest(
       compactionRatio: ratio,
       model: body.optional<String>('model'),
-      messages: _messages(messages),
+      messages: _messages(messages, images),
       tools: [
         for (final tool in body.optionalList('tools'))
           _tool(tool.fields('function')),
@@ -178,25 +220,29 @@ abstract final class ChatRequestParser {
     ),
   };
 
-  static List<PromptMessage> _messages(List<_Fields> messages) {
+  static List<PromptMessage> _messages(
+    List<_Fields> messages,
+    ImageContentCodec? images,
+  ) {
     final toolNames = <String, String>{};
     return [
-      for (final message in messages) _message(message, toolNames),
+      for (final message in messages) _message(message, toolNames, images),
     ];
   }
 
   static PromptMessage _message(
     _Fields message,
     Map<String, String> toolNames,
+    ImageContentCodec? images,
   ) {
     final role = message.required<String>('role');
     return switch (role) {
       'system' => PromptSystemMessage(_content(message)),
       'developer' => PromptDeveloperMessage(_content(message)),
-      'user' => PromptUserMessage(_content(message)),
+      'user' => PromptUserMessage.parts(_parts(message, images)),
       'assistant' => _assistant(message, toolNames),
-      'tool' => _toolResult(message, toolNames),
-      _ => throw _InvalidField('${message.path}.role $role is not supported.'),
+      'tool' => _toolResult(message, toolNames, images),
+      _ => throw _InvalidField('${message.path}.role is not supported.'),
     };
   }
 
@@ -241,28 +287,54 @@ abstract final class ChatRequestParser {
   static PromptToolMessage _toolResult(
     _Fields message,
     Map<String, String> toolNames,
+    ImageContentCodec? images,
   ) {
     final callId = message.required<String>('tool_call_id');
-    return PromptToolMessage(
+    if (callId.isEmpty) {
+      throw _InvalidField('${message.path}.tool_call_id is empty.');
+    }
+    return PromptToolMessage.parts(
       toolCallId: callId,
       name: message.optional<String>('name') ?? toolNames[callId] ?? '',
-      content: _content(message),
+      parts: _parts(message, images),
     );
   }
 
-  static String _content(_Fields message) {
+  static String _content(_Fields message) =>
+      _parts(message, null).cast<PromptText>().map((p) => p.text).join();
+
+  static Iterable<PromptPart> _parts(
+    _Fields message,
+    ImageContentCodec? images,
+  ) sync* {
     final content = message.raw('content');
-    return switch (content) {
-      null => '',
-      final String text => text,
-      final List<Object?> parts => [
-        for (final part in parts)
-          if (part case {'type': 'text', 'text': final String text}) text,
-      ].join(),
-      _ => throw _InvalidField(
+    if (content == null) return;
+    if (content is String) {
+      yield PromptText(content);
+      return;
+    }
+    if (content is! List<Object?>) {
+      throw _InvalidField(
         '${message.path}.content must be a string or a list of parts.',
-      ),
-    };
+      );
+    }
+    for (var i = 0; i < content.length; i++) {
+      final path = '${message.path}.content[$i]';
+      final part = _Fields(content[i], path).values;
+      switch (part) {
+        case {'type': 'text', 'text': final String text} when part.length == 2:
+          yield PromptText(text);
+        case {'type': ImageContentCodec.type} when images != null:
+          switch (images.decode(part)) {
+            case ImagePartAccepted(:final value):
+              yield value;
+            case ImagePartRejected(:final reason):
+              throw _InvalidField('$path: $reason');
+          }
+        default:
+          throw _InvalidField('$path is unsupported or malformed.');
+      }
+    }
   }
 
   static PromptTool _tool(_Fields function) => PromptTool(

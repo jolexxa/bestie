@@ -12,6 +12,7 @@ final class LlamaEngineStarter implements ModelEngineStarter {
   const LlamaEngineStarter({
     required this.libraries,
     required this.threads,
+    this.dumpsEmbeddings = false,
     this.openBackend = LlamaBackend.tryOpen,
     this.spawnLoader = LlamaModelLoader.spawn,
   });
@@ -20,6 +21,7 @@ final class LlamaEngineStarter implements ModelEngineStarter {
 
   /// Threads each model computes with.
   final int threads;
+  final bool dumpsEmbeddings;
 
   final LlamaBackendOpenResult Function(LlamaBackendConfiguration) openBackend;
 
@@ -40,6 +42,7 @@ final class LlamaEngineStarter implements ModelEngineStarter {
               LlamaModelEngine(
                 loader: loader,
                 threads: threads,
+                dumpsEmbeddings: dumpsEmbeddings,
                 log: log,
                 closeNative: () async => backend.dispose(),
               ),

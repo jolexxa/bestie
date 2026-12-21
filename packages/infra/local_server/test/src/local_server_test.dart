@@ -804,6 +804,112 @@ void main() {
   });
 
   group('chat completions', () {
+    test(
+      'requires an owned image load and forwards ordered tool content',
+      () async {
+        final entry = qwenEntry.copyWith(
+          profileId: ModelProfileId.qwen4exp,
+          projector: const IndexedProjector(
+            id: 'v',
+            file: IndexedFile(path: '/v', size: 1, modifiedMicros: 0),
+          ),
+        );
+        writeIndex(fileSystem, _indexPath, [entry]);
+        when(() => model.placement).thenReturn(ProjectorPlacement.gpu);
+        await host.load(
+          ModelLoadRequest(identity: entry.identity, maxAgents: 2),
+        );
+        final session = await openSession();
+        final headers = {
+          ..._owner,
+          bestieAgentHeader: 'a',
+          bestieImageHeader: entry.identity.imageLoadTag,
+        };
+        const body = {
+          'messages': [
+            {
+              'role': 'assistant',
+              'tool_calls': [
+                {
+                  'id': 'c',
+                  'function': {'name': 'view_image'},
+                },
+              ],
+            },
+            {
+              'role': 'tool',
+              'tool_call_id': 'c',
+              'content': [
+                {'type': 'text', 'text': 'before'},
+                {
+                  'type': 'bestie_image',
+                  'media_type': 'image/jpeg',
+                  'data': '/9j/',
+                },
+                {'type': 'text', 'text': 'after'},
+              ],
+            },
+          ],
+        };
+        Future<Reply> send(Map<String, String> h) =>
+            client.send('POST', _chatPath, headers: h, body: body);
+        expect((await send({})).status, HttpStatus.badRequest);
+        expect(
+          (await send({bestieImageHeader: 'x'})).status,
+          HttpStatus.forbidden,
+        );
+        expect(
+          (await send({...headers, bestieImageHeader: 'old'})).status,
+          HttpStatus.badRequest,
+        );
+        verifyNever(() => runtime.complete(any()));
+        completes(const [
+          EngineCompletionTextDelta('blue', tokens: 1),
+          EngineCompletionFinished(
+            reason: EngineCompletionStopReason.stop,
+            usage: _usage,
+          ),
+        ]);
+        expect((await send(headers)).status, HttpStatus.ok);
+        final tool = sentRequest().messages.last as PromptToolMessage;
+        expect(tool.name, 'view_image');
+        expect(tool.toolCallId, 'c');
+        expect((tool.parts.first as PromptText).text, 'before');
+        expect((tool.parts[1] as PromptImage).bytes, [255, 216, 255]);
+        expect((tool.parts.last as PromptText).text, 'after');
+        writeIndex(fileSystem, _indexPath, [qwenEntry]);
+        when(() => model.placement).thenReturn(null);
+        await loadModel();
+        expect((await send(headers)).status, HttpStatus.badRequest);
+        await session.hangUp();
+      },
+    );
+
+    test(
+      'bounds chunked control uploads and accepts the next request',
+      () async {
+        final session = await openSession();
+        final rejected = await client.send(
+          'POST',
+          bestieModelPath,
+          headers: _owner,
+          body: 'x' * 65537,
+        );
+        expect(rejected.status, 413);
+        expect(rejected.errorCode, 'body_too_large');
+        expect(
+          (await client.send(
+            'POST',
+            bestieModelPath,
+            headers: _owner,
+            body: '{}',
+          )).status,
+          400,
+        );
+        await session.hangUp();
+      },
+    );
+
     test('refuse a request that cannot be read', () async {
       final reply = await client.send('POST', _chatPath, body: '{}');
 
