@@ -28,8 +28,7 @@ class McpUseCase implements GpuToolResponder {
 
   @override
   bool requiresGpu(ToolCallInvocation invocation) =>
-      _repository.tools[invocation.toolName]?.meta?['bestie.dev/gpu'] ==
-      'exclusive';
+      _repository.tools[invocation.toolName]?.meta?['gpu'] == 'exclusive';
 
   @override
   Future<Job> respond(ToolCallInvocation invocation) async => _McpJob(

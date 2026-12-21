@@ -31,7 +31,7 @@ void main() {
           'notes',
           'List',
           {},
-          meta: {'bestie.dev/gpu': 'exclusive'},
+          meta: {'gpu': 'exclusive'},
         ),
       });
       final answer = Completer<McpResult>();
@@ -47,6 +47,21 @@ void main() {
       expect(await job.settled, isA<JobReleaseUnknown>());
     },
   );
+
+  test('only tool metadata can reserve the GPU', () {
+    final repository = _Repository();
+    when(() => repository.tools).thenReturn(tools);
+    const invocation = ToolCallInvocation(
+      conversationId: 'chat',
+      agentId: 'primary',
+      callId: '2',
+      toolName: 'notes',
+      outputPath: '/tmp/out',
+      maxOutputChars: 100,
+      arguments: {'gpu': 'exclusive'},
+    );
+    expect(McpUseCase(repository).requiresGpu(invocation), isFalse);
+  });
 
   test('returns a stoppable job while the server is still working', () async {
     final repository = _Repository();
