@@ -123,6 +123,107 @@ void main() {
     }
   });
 
+  test(
+    'transport edits preserve ordered values and save only the active group',
+    () {
+      final mode = ConfigKey<String>(
+        id: 'mode',
+        path: const ['mode'],
+        codec: ConfigCodecs.strings,
+        defaultValue: () => 'local',
+        field: EnumField(
+          label: 'Transport',
+          description: '',
+          options: () => ['local', 'remote'],
+          optionLabel: (s) => s,
+        ),
+      );
+      final arguments = ConfigKey<List<String>>(
+        id: 'args',
+        path: const ['args'],
+        codec: ConfigCodecs.stringLists,
+        defaultValue: () => [],
+        field: const OrderedTextField(label: 'Arguments', description: ''),
+      );
+      final headers = ConfigKey<ConfigMap>(
+        id: 'headers',
+        path: const ['headers'],
+        codec: ConfigCodecs.maps,
+        defaultValue: () => {},
+        field: const KeyValueField(
+          label: 'Headers',
+          description: '',
+          caseSensitive: false,
+        ),
+      );
+      final schema = ConfigCollectionSection(
+        heading: 'Servers',
+        collection: section.collection,
+        entryLabel: 'server',
+        addLabel: 'New',
+        addDescription: '',
+        fields: [mode],
+        variants: ConfigVariants(mode, {
+          'local': [arguments],
+          'remote': [headers],
+        }),
+      );
+      final form = CollectionLogic(
+        section: schema,
+        editor: editor,
+        config: MockConfigUseCase(),
+      )..start();
+      addTearDown(form.stop);
+      form
+        ..input(down)
+        ..input(enter)
+        ..input(down)
+        ..input(enter);
+      for (final value in [' a ', '', ' a ']) {
+        form
+          ..input(const MoveSelection(99))
+          ..input(enter)
+          ..input(ConfirmEdit(value));
+      }
+      expect(form.value.data.draft!.read(arguments), [' a ', '', ' a ']);
+      form
+        ..input(enter)
+        ..input(down)
+        ..input(enter);
+      expect(form.value.data.draft!.read(arguments), [' a ', ' a ', '']);
+      form
+        ..input(enter)
+        ..input(const MoveSelection(99))
+        ..input(enter)
+        ..input(back);
+      expect(form.value.data.draft!.read(arguments), [' a ', '']);
+      form
+        ..input(const MoveSelection(-1))
+        ..input(enter)
+        ..input(down)
+        ..input(enter)
+        ..input(enter)
+        ..input(const ConfirmEdit('Key=value=x'));
+      expect(form.value.selected.label, isNot(contains('value=x')));
+      form
+        ..input(down)
+        ..input(enter)
+        ..input(const ConfirmEdit('KEY=duplicate'));
+      expect(form.value.data.editError, contains('Duplicate'));
+      form
+        ..input(back)
+        ..input(back)
+        ..input(const MoveSelection(-1))
+        ..input(enter);
+      expect(form.value.data.draft!.read(arguments), [' a ', '']);
+      expect(schema.forSave(form.value.data.draft!).read(headers), isEmpty);
+      form.input(enter);
+      final active = schema.forSave(form.value.data.draft!);
+      expect(active.read(headers), {'Key': 'value=x'});
+      expect(active.read(arguments), isEmpty);
+    },
+  );
+
   test('creation without presets restores focus when cancelled', () {
     logic
       ..input(down)

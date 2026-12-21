@@ -66,6 +66,12 @@ final class ConfigEntryDraft {
         copyConfigMap({..._values, key.id: key.encode(value)}),
       );
 
+  ConfigEntryDraft only(Iterable<ConfigKeyBase> keys) =>
+      ConfigEntryDraft._(id, presetId, {
+        for (final key in keys)
+          if (_values.containsKey(key.id)) key.id: _values[key.id],
+      });
+
   bool hasSameValues(ConfigEntryDraft other) =>
       configMapsEqual(_values, other._values);
 }

@@ -268,6 +268,10 @@ final class BrowsingState extends ConfigState {
     });
 
     on<InlineAdjust>((input) {
+      if (_collection case final child?) {
+        child.input(input);
+        return toSelf();
+      }
       final address = selectedAddress;
       if (address == null) return toSelf();
       if (!_applyAdjust(address, input.delta)) return toSelf();

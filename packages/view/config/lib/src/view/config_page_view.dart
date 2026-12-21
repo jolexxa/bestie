@@ -143,6 +143,20 @@ class _ConfigPageViewState extends State<ConfigPageView> {
             : () => _cubit.moveSelection(1),
       ),
       if (editable && !state.editing) ...[
+        if (collection?.selected case CollectionField(
+          :final key,
+        ) when !key.field.customEditable) ...[
+          KeyAction(
+            label: 'Adjust',
+            key: LogicalKey.arrowLeft,
+            onActivate: () => _cubit.adjustValue(-1),
+          ),
+          KeyAction(
+            label: 'Adjust',
+            key: LogicalKey.arrowRight,
+            onActivate: () => _cubit.adjustValue(1),
+          ),
+        ],
         if (state.selectedAddress != null) ...[
           KeyAction(
             label: 'Adjust',
@@ -370,6 +384,20 @@ class _ConfigPageViewState extends State<ConfigPageView> {
                 onTap: () => select(index),
                 onActivate: () => select(index, activate: true),
                 builder: (context, {required hovered}) => switch (row) {
+                  _ when state is CollectionValueEditState =>
+                    CollectionFieldRow(
+                      label: row.label,
+                      description: '',
+                      value: '',
+                      selected: true,
+                      editing: true,
+                      secret:
+                          data.valueKey.field is KeyValueField &&
+                          (data.valueKey.field as KeyValueField).maskValues,
+                      controller: _editController,
+                      error: error,
+                      onConfirm: _cubit.confirmEdit,
+                    ),
                   CollectionField(address: final address?) => ConfigRow(
                     address: address,
                     resolver: resolver,

@@ -295,3 +295,49 @@ final class ListField extends ConfigField<List<String>> {
   @override
   Validation validate(List<String> value) => const Valid();
 }
+
+/// Ordered text that must survive editing byte-for-byte, including empty items.
+final class OrderedTextField extends ConfigField<List<String>> {
+  const OrderedTextField({required super.label, required super.description});
+
+  @override
+  List<String> adjust(List<String> current, int delta) => current;
+  @override
+  String format(List<String> value) => '${value.length} items';
+  @override
+  List<String>? parse(String text) => null;
+  @override
+  Validation validate(List<String> value) => const Valid();
+}
+
+final class KeyValueField extends ConfigField<ConfigMap> {
+  const KeyValueField({
+    required super.label,
+    required super.description,
+    this.caseSensitive = true,
+    this.maskValues = true,
+  });
+  final bool caseSensitive;
+  final bool maskValues;
+  @override
+  ConfigMap adjust(ConfigMap current, int delta) => current;
+  @override
+  String format(ConfigMap value) => '${value.length} entries';
+  @override
+  ConfigMap? parse(String text) => null;
+  @override
+  Validation validate(ConfigMap value) {
+    final names = <String>{};
+    for (final entry in value.entries) {
+      if (entry.key.trim().isEmpty ||
+          entry.key.contains('=') ||
+          entry.value is! String) {
+        return const Invalid('Use a nonempty key and a text value.');
+      }
+      if (!names.add(caseSensitive ? entry.key : entry.key.toLowerCase())) {
+        return const Invalid('Duplicate key.');
+      }
+    }
+    return const Valid();
+  }
+}

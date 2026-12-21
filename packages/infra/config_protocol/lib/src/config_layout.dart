@@ -1,3 +1,4 @@
+import 'package:config_protocol/src/config_collection_editor.dart';
 import 'package:config_protocol/src/config_key.dart';
 import 'package:config_protocol/src/config_map_collection.dart';
 
@@ -72,6 +73,7 @@ final class ConfigCollectionSection extends ConfigSection {
     required this.addLabel,
     required this.addDescription,
     required Iterable<ConfigKeyBase> fields,
+    this.variants,
     Iterable<ConfigCreationPreset> presets = const [],
     Map<String, List<ConfigAddressBase>> fixedFields = const {},
   }) : fields = List.unmodifiable(fields),
@@ -89,6 +91,15 @@ final class ConfigCollectionSection extends ConfigSection {
   final String addDescription;
   final List<ConfigKeyBase> fields;
   final List<ConfigCreationPreset> presets;
+  final ConfigVariants<Object?>? variants;
+
+  List<ConfigKeyBase> activeFields(ConfigEntryDraft draft) => [
+    ...fields,
+    if (variants case final group?) ...group.selected(draft),
+  ];
+
+  ConfigEntryDraft forSave(ConfigEntryDraft draft) =>
+      variants == null ? draft : draft.only(activeFields(draft));
 
   /// Ordinary settings for built-in rows that have no stored collection entry.
   final Map<String, List<ConfigAddressBase>> fixedFields;
@@ -127,4 +138,17 @@ final class ConfigLayout {
   /// Lookup by id; returns `null` if no such page.
   ConfigPage? pageById(String id) =>
       pages.where((page) => page.id == id).firstOrNull;
+}
+
+/// The selector is one of the shared fields, with separate keys per variant.
+final class ConfigVariants<T> {
+  ConfigVariants(this.selector, Map<T, List<ConfigKeyBase>> groups)
+    : groups = Map.unmodifiable({
+        for (final entry in groups.entries)
+          entry.key: List<ConfigKeyBase>.unmodifiable(entry.value),
+      });
+  final ConfigKey<T> selector;
+  final Map<T, List<ConfigKeyBase>> groups;
+  List<ConfigKeyBase> selected(ConfigEntryDraft draft) =>
+      groups[draft.read(selector)] ?? const [];
 }

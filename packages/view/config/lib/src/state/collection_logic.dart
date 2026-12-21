@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:bestie_config_view/src/state/config_cubit.dart';
 import 'package:bestie_config_view/src/state/config_input.dart';
@@ -21,6 +22,9 @@ final class CollectionLogic extends LogicBlock<CollectionState> {
     set(CollectionPresetState());
     set(CollectionDetailsState());
     set(CollectionEditingState());
+    set(CollectionValuesState());
+    set(CollectionValueActionsState());
+    set(CollectionValueEditState());
     set(CollectionDiscardState());
     set(CollectionDeleteState());
   }
@@ -78,6 +82,9 @@ enum CollectionAction {
   discard,
   keepEditing,
   confirmDelete,
+  remove,
+  moveUp,
+  moveDown,
 }
 
 @model
@@ -104,6 +111,15 @@ final class CollectionData {
   int selectedIndex = 0;
   int rosterIndex = 0;
   int detailIndex = 0;
+  int valueIndex = 0;
+  ConfigKeyBase get valueKey => (details[detailIndex] as CollectionField).key;
+  List<String> get values => switch (draft!.value(valueKey)) {
+    final ConfigMap map => [
+      for (final entry in map.entries) '${entry.key}=${entry.value}',
+    ],
+    final List<String> list => List.of(list),
+    _ => <String>[],
+  };
   String? selectedId;
   ConfigCreationPreset? preset;
   ConfigEntryDraft? original;
@@ -119,7 +135,7 @@ final class CollectionData {
 
   List<CollectionItem> get details => [
     if (draft != null) ...[
-      for (final key in section.fields) CollectionField(key),
+      for (final key in section.activeFields(draft!)) CollectionField(key),
       if (selectedId == null || dirty)
         CollectionItem(
           CollectionAction.save,
@@ -194,6 +210,9 @@ sealed class CollectionState extends StateLogic<CollectionState> {
         output(event);
         return toSelf();
       }
+      if (this is CollectionValuesBase) {
+        data.selectedIndex = data.detailIndex;
+      }
       return _leave(page: event);
     });
   }
@@ -202,7 +221,8 @@ sealed class CollectionState extends StateLogic<CollectionState> {
   ConfigCollectionEditor get editor => get<ConfigCollectionEditor>();
   ConfigUseCase get config => get<ConfigUseCase>();
   ConfigCollectionSection get section => data.section;
-  bool get editing => this is CollectionEditingState;
+  bool get editing =>
+      this is CollectionEditingState || this is CollectionValueEditState;
   List<CollectionItem> get rows;
   CollectionItem get selected => rows[data.selectedIndex];
   String get heading =>
@@ -265,7 +285,7 @@ sealed class CollectionState extends StateLogic<CollectionState> {
   }
 
   Transition _save() {
-    switch (editor.saveDraft(data.draft!)) {
+    switch (editor.saveDraft(section.forSave(data.draft!))) {
       case ConfigEntrySaved(:final id):
         final index = data.roster.entries.indexWhere((entry) => entry.id == id);
         data.original = data.draft;
@@ -357,11 +377,19 @@ final class CollectionPresetState extends CollectionState {
 @model
 final class CollectionDetailsState extends CollectionState {
   CollectionDetailsState() {
+    on<InlineAdjust>((event) => _adjust(event.delta));
     on<RequestClose>((_) => _leave());
     on<CollectionActivate>((_) {
       data.actionError = null;
       switch (selected.action) {
         case CollectionAction.edit:
+          final field = (selected as CollectionField).key.field;
+          if (field is OrderedTextField || field is KeyValueField) {
+            data.detailIndex = data.selectedIndex;
+            data.selectedIndex = 0;
+            return to<CollectionValuesState>();
+          }
+          if (!field.customEditable) return _adjust(1);
           return to<CollectionEditingState>();
         case CollectionAction.save:
           return _save();
@@ -375,6 +403,15 @@ final class CollectionDetailsState extends CollectionState {
           return toSelf();
       }
     });
+  }
+
+  Transition _adjust(int delta) {
+    if (selected case CollectionField(:final key, address: null)) {
+      final current = data.draft!.value(key);
+      final next = key.field.adjustValue(current, delta);
+      if (next != current) data.draft = data.draft!.withValue(key, next);
+    }
+    return _updated();
   }
 
   @override
@@ -512,6 +549,153 @@ final class CollectionDeleteState extends CollectionState {
       'Delete ${data.entry?.displayName}',
       data.roster.deletionWarning(data.selectedId!) ??
           'Enter confirms · Esc cancels',
+    ),
+  ];
+}
+
+@model
+sealed class CollectionValuesBase extends CollectionState {
+  @override
+  String get heading => '‹ ${data.valueKey.field.label}';
+
+  Transition _return() {
+    data.selectedIndex = data.valueIndex.clamp(0, data.values.length);
+    return to<CollectionValuesState>();
+  }
+
+  Transition _apply(List<String> values) {
+    Object result = values;
+    if (data.valueKey.field case final KeyValueField field) {
+      final map = <String, String>{};
+      for (final item in values) {
+        final split = item.indexOf('=');
+        if (split < 1) return _error('Enter KEY=VALUE.');
+        final key = item.substring(0, split);
+        if (map.containsKey(key)) return _error('Duplicate key.');
+        map[key] = item.substring(split + 1);
+      }
+      if (field.validate(map) case Invalid(:final message)) {
+        return _error(message);
+      }
+      result = map;
+    }
+    data.draft = data.draft!.withValue(data.valueKey, result);
+    return _return();
+  }
+
+  Transition _error(String message) {
+    data.editError = message;
+    return _updated();
+  }
+}
+
+@model
+final class CollectionValuesState extends CollectionValuesBase {
+  CollectionValuesState() {
+    on<RequestClose>((_) {
+      data.selectedIndex = data.detailIndex;
+      return to<CollectionDetailsState>();
+    });
+    on<CollectionActivate>((_) {
+      data.valueIndex = data.selectedIndex;
+      data.selectedIndex = 0;
+      return data.valueIndex == data.values.length
+          ? to<CollectionValueEditState>()
+          : to<CollectionValueActionsState>();
+    });
+  }
+  @override
+  List<CollectionItem> get rows {
+    final field = data.valueKey.field;
+    final values = data.values;
+    return [
+      for (var index = 0; index < values.length; index++)
+        CollectionItem(
+          CollectionAction.open,
+          field is KeyValueField && field.maskValues
+              ? '${values[index].split('=').first}=••••••••'
+              : jsonEncode(values[index]),
+          field is KeyValueField
+              ? 'Edit or remove'
+              : 'Item ${index + 1} · Edit, move or remove',
+        ),
+      CollectionItem(
+        CollectionAction.create,
+        field is KeyValueField ? '+ Add entry' : '+ Add item',
+        field.description,
+      ),
+    ];
+  }
+}
+
+@model
+final class CollectionValueActionsState extends CollectionValuesBase {
+  CollectionValueActionsState() {
+    on<RequestClose>((_) => _return());
+    on<CollectionActivate>((_) {
+      final action = selected.action;
+      if (action == CollectionAction.edit) {
+        return to<CollectionValueEditState>();
+      }
+      final values = data.values;
+      final removed = values.removeAt(data.valueIndex);
+      if (action != CollectionAction.remove) {
+        data.valueIndex += action == CollectionAction.moveUp ? -1 : 1;
+        values.insert(data.valueIndex, removed);
+      }
+      return _apply(values);
+    });
+  }
+
+  @override
+  List<CollectionItem> get rows => [
+    const CollectionItem(CollectionAction.edit, 'Edit', 'Change this item'),
+    if (data.valueKey.field is OrderedTextField) ...[
+      if (data.valueIndex > 0)
+        const CollectionItem(
+          CollectionAction.moveUp,
+          'Move up',
+          'Earlier in the list',
+        ),
+      if (data.valueIndex + 1 < data.values.length)
+        const CollectionItem(
+          CollectionAction.moveDown,
+          'Move down',
+          'Later in the list',
+        ),
+    ],
+    const CollectionItem(CollectionAction.remove, 'Remove', 'Remove this item'),
+  ];
+}
+
+@model
+final class CollectionValueEditState extends CollectionValuesBase {
+  CollectionValueEditState() {
+    onEnter(
+      () => output(
+        ConfigEditStarted(data.values.elementAtOrNull(data.valueIndex) ?? ''),
+      ),
+    );
+    onExit(() => data.editError = null);
+    on<CancelEdit>((_) => _return());
+    on<RequestClose>((_) => _return());
+    on<ConfirmEdit>((event) {
+      final values = data.values;
+      if (data.valueIndex == values.length) {
+        values.add(event.text);
+      } else {
+        values[data.valueIndex] = event.text;
+      }
+      return _apply(values);
+    });
+  }
+
+  @override
+  List<CollectionItem> get rows => [
+    CollectionItem(
+      CollectionAction.edit,
+      data.valueKey.field is KeyValueField ? 'KEY=VALUE' : 'Value',
+      '',
     ),
   ];
 }
