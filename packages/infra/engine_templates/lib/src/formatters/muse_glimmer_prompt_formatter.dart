@@ -1,13 +1,15 @@
 import 'dart:convert';
 
 import 'package:clock/clock.dart';
+import 'package:engine_protocol/engine_protocol.dart';
+import 'package:engine_templates/src/formatters/prompt_buffer.dart';
 import 'package:engine_templates/src/formatters/prompt_formatter.dart';
 import 'package:engine_templates/src/formatters/prompt_message_formatting.dart';
 import 'package:engine_templates/src/formatters/prompt_tool.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
 /// Meta Muse Glimmer 1.5 recipient-based chat format.
-final class MuseGlimmerPromptFormatter extends PromptFormatter {
+final class MuseGlimmerPromptFormatter extends ImagePromptFormatter {
   const MuseGlimmerPromptFormatter();
 
   @override
@@ -17,7 +19,7 @@ final class MuseGlimmerPromptFormatter extends PromptFormatter {
   List<String> get stopSequences => const ['<|eot|>'];
 
   @override
-  String format({
+  List<PromptPart> formatParts({
     required List<PromptMessage> messages,
     required List<PromptTool> tools,
     required String reasoningMode,
@@ -49,33 +51,42 @@ final class MuseGlimmerPromptFormatter extends PromptFormatter {
         'Reasoning strength: $strength.',
       _recipients(tools),
     ].join('\n\n');
-    final out = StringBuffer('<|start|>system<|message|>$system<|eot|>');
+    final out = PromptBuffer()
+      ..write('<|start|>system<|message|>$system<|eot|>');
     final names = <String, String>{};
     for (var i = hasInstructions ? 1 : 0; i < messages.length; i++) {
       final message = messages[i];
-      final body = _escape(message.content);
       switch (message) {
-        case PromptSystemMessage() ||
-            PromptDeveloperMessage() ||
-            PromptUserMessage():
+        case PromptSystemMessage() || PromptDeveloperMessage():
           final role = message is PromptDeveloperMessage
               ? 'developer'
               : message.chatMlRole;
-          out.write('<|start|>$role<|message|>$body<|eot|>');
+          out.write(
+            '<|start|>$role<|message|>${_escape(message.content)}<|eot|>',
+          );
+        case PromptUserMessage():
+          out
+            ..write('<|start|>user<|message|>')
+            ..writeParts(message.parts, escape: _escape)
+            ..write('<|eot|>');
         case PromptToolMessage(:final name, :final toolCallId):
           final tool = name.isNotEmpty ? name : names[toolCallId] ?? toolCallId;
           if (tool.isEmpty) {
             throw ArgumentError('Missing tool name and call ID');
           }
-          out.write(
-            '<|start|>tool ${_header(tool)}<|message|><tool_output name="${_attr(tool)}">\n$body\n</tool_output><|eot|>',
-          );
+          out
+            ..write(
+              '<|start|>tool ${_header(tool)}<|message|><tool_output name="${_attr(tool)}">\n',
+            )
+            ..writeParts(message.parts, escape: _escape)
+            ..write('\n</tool_output><|eot|>');
         case PromptAssistantMessage(:final reasoning, :final toolCalls):
           void send(String recipient, String text, {bool end = false}) {
             out.write(
               '<|start|>assistant to=${_header(recipient)}<|message|>$text${end ? '<|eot|>' : '<|eom|>'}',
             );
           }
+          final body = _escape(message.content);
           final thinking = reasoning != null && reasoning.isNotEmpty;
           if (thinking) send('self', _escape(reasoning));
           if (toolCalls.isEmpty) {
@@ -101,7 +112,7 @@ final class MuseGlimmerPromptFormatter extends PromptFormatter {
     if (assistantPrefill != null && assistantPrefill.isNotEmpty) {
       out.write(' to=user<|message|>${_escape(assistantPrefill)}');
     }
-    return out.toString();
+    return out.finish();
   }
 }
 

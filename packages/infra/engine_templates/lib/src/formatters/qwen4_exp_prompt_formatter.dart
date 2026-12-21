@@ -1,18 +1,20 @@
 import 'dart:convert';
 
+import 'package:engine_protocol/engine_protocol.dart';
+import 'package:engine_templates/src/formatters/prompt_buffer.dart';
 import 'package:engine_templates/src/formatters/prompt_formatter.dart';
 import 'package:engine_templates/src/formatters/prompt_message_formatting.dart';
 import 'package:engine_templates/src/formatters/prompt_tool.dart';
 
-/// Text-path implementation of the Qwen4 experimental chat template.
+/// The Qwen4 experimental chat template.
 ///
 /// The template always starts with an effort declaration, preserves assistant
 /// reasoning in history, uses native tool turns, and writes XML tool calls.
-final class Qwen4ExpPromptFormatter extends PromptFormatter {
+final class Qwen4ExpPromptFormatter extends ImagePromptFormatter {
   const Qwen4ExpPromptFormatter();
 
   @override
-  String format({
+  List<PromptPart> formatParts({
     required List<PromptMessage> messages,
     required List<PromptTool> tools,
     required String reasoningMode,
@@ -22,7 +24,7 @@ final class Qwen4ExpPromptFormatter extends PromptFormatter {
       'off' || 'low' || 'xhigh' => reasoningMode,
       _ => 'high',
     };
-    final buffer = StringBuffer()
+    final buffer = PromptBuffer()
       ..write('<|im_start|>system\nReasoning effort is set to $effort.');
     if (tools.isNotEmpty) {
       buffer.write(
@@ -54,13 +56,16 @@ final class Qwen4ExpPromptFormatter extends PromptFormatter {
         case PromptSystemMessage() || PromptDeveloperMessage():
           _writeTurn(buffer, 'system', message.content);
         case PromptUserMessage():
-          _writeTurn(buffer, 'user', message.content);
+          buffer
+            ..write('<|im_start|>user\n')
+            ..writeParts(message.parts)
+            ..write('<|im_end|>\n');
         case PromptAssistantMessage():
           _writeAssistant(buffer, message);
         case PromptToolMessage():
           buffer
             ..write('<|im_start|>tool\n')
-            ..write(message.content)
+            ..writeParts(message.parts)
             ..write('\n<|im_end|>\n');
       }
     }
@@ -68,7 +73,7 @@ final class Qwen4ExpPromptFormatter extends PromptFormatter {
     buffer.write('<|im_start|>assistant\n<think>');
     if (effort == 'off') buffer.write('</think>');
     buffer.write(assistantPrefill ?? '');
-    return buffer.toString();
+    return buffer.finish();
   }
 
   static Iterable<PromptMessage> _ordered(
@@ -106,7 +111,7 @@ final class Qwen4ExpPromptFormatter extends PromptFormatter {
     return byCall.values.expand((group) => group);
   }
 
-  static void _writeTurn(StringBuffer buffer, String role, String content) {
+  static void _writeTurn(PromptBuffer buffer, String role, String content) {
     buffer
       ..write('<|im_start|>$role\n')
       ..write(content)
@@ -114,7 +119,7 @@ final class Qwen4ExpPromptFormatter extends PromptFormatter {
   }
 
   static void _writeAssistant(
-    StringBuffer buffer,
+    PromptBuffer buffer,
     PromptAssistantMessage message,
   ) {
     buffer
