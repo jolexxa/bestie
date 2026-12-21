@@ -396,6 +396,7 @@ final class AppContext {
 
     final builtInServerRepository = BuiltInServerRepository(
       client: clients.builtInServer,
+      publications: localModelsRepository.publications,
     );
     final openAiEndpointRepository = OpenAiEndpointRepository(
       client: clients.openAiEndpoint,

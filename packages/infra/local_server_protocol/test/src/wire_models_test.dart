@@ -106,7 +106,11 @@ void main() {
       ),
       ModelStatusEvent(
         status: ModelFailed(
-          localId: 'qwen3-4b-1a2b3c4d',
+          identity: LocalLoadIdentity(
+            localId: 'qwen3-4b-1a2b3c4d',
+            profileId: ModelProfileId.qwen3,
+            revision: 'v1',
+          ),
           reason: 'out of memory',
         ),
       ),

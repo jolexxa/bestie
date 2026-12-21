@@ -10,8 +10,10 @@ import 'package:rxdart/rxdart.dart';
 /// stops it, says how it loads models, and reports what it is doing.
 @repository
 class BuiltInServerRepository {
-  BuiltInServerRepository({required BuiltInServerClient client})
-    : _client = client {
+  BuiltInServerRepository({
+    required BuiltInServerClient client,
+    required Stream<IndexPublicationResult> publications,
+  }) : _client = client {
     _statusController = BehaviorSubject.seeded(_project());
     _subscriptions = [
       client.connectionChanges.listen((connection) {
@@ -20,7 +22,12 @@ class BuiltInServerRepository {
       }),
       client.modelStatusChanges.listen((model) {
         _model = model;
+        _discardObsoleteFailure();
         _publish();
+      }),
+      publications.whereType<IndexPublished>().listen((publication) {
+        _index = publication.index;
+        if (_discardObsoleteFailure()) _publish();
       }),
       client.poolSnapshots.listen((pool) {
         _pool = pool;
@@ -35,6 +42,7 @@ class BuiltInServerRepository {
   BuiltInServerConnection _connection = const BuiltInServerDisconnected();
   ModelStatus _model = const ModelUnloaded();
   PoolSnapshotEvent? _pool;
+  ModelIndex? _index;
 
   /// What the server is doing, now and whenever it changes.
   Stream<BuiltInServerStatus> get statusStream => _statusController.stream;
@@ -65,6 +73,20 @@ class BuiltInServerRepository {
     }
     await _client.close();
     await _statusController.close();
+  }
+
+  bool _discardObsoleteFailure() {
+    final index = _index;
+    final failure = _model;
+    if (index == null || failure is! ModelFailed) return false;
+    for (final entry in index.models) {
+      if (entry.localId == failure.localId &&
+          entry.identity == failure.identity) {
+        return false;
+      }
+    }
+    _model = const ModelUnloaded();
+    return true;
   }
 
   BuiltInServerStatus _project() =>

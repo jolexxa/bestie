@@ -15,6 +15,30 @@ const _attached = BuiltInServerAttached(
   pid: 42,
 );
 
+const _entry = ModelIndexEntry(
+  localId: 'qwen3-8b',
+  files: [
+    IndexedFile(path: '/models/qwen.gguf', size: 1024, modifiedMicros: 0),
+  ],
+  displayName: 'Qwen 3',
+  profileId: ModelProfileId.qwen3,
+  architecture: 'qwen3',
+  fileType: 'Q4_K_M',
+  sizeBytes: 1024,
+  trainedContextLength: 32768,
+  reasoning: ModelReasoningToggle(),
+  defaultSampling: ModelSamplingDefaults(),
+  provenance: ModelScanned(root: '/models'),
+  fingerprint: 'abc',
+);
+
+const _installed = IndexPublished(
+  ModelIndex(version: ModelIndex.currentVersion, models: [_entry]),
+);
+const _removed = IndexPublished(
+  ModelIndex(version: ModelIndex.currentVersion, models: []),
+);
+
 const _ready = ModelReady(
   identity: LocalLoadIdentity(
     localId: 'qwen3-8b',
@@ -47,6 +71,7 @@ void main() {
   late StreamController<ModelStatus> models;
   late StreamController<PoolSnapshotEvent> pools;
   late BuiltInServerRepository repository;
+  late StreamController<IndexPublicationResult> publications;
 
   setUp(() {
     client = _MockBuiltInServerClient();
@@ -60,13 +85,18 @@ void main() {
     when(client.release).thenAnswer((_) async {});
     when(client.close).thenAnswer((_) async {});
     when(() => client.configure(any())).thenReturn(null);
-    repository = BuiltInServerRepository(client: client);
+    publications = StreamController<IndexPublicationResult>();
+    repository = BuiltInServerRepository(
+      client: client,
+      publications: publications.stream,
+    );
   });
 
   tearDown(() async {
     await connections.close();
     await models.close();
     await pools.close();
+    await publications.close();
   });
 
   group('status', () {
@@ -148,7 +178,7 @@ void main() {
       expect(serving.deviceBytes, 6100000000);
       expect(serving.leased, isNull);
 
-      models.add(const ModelFailed(localId: 'qwen3-8b', reason: 'oom'));
+      models.add(ModelFailed(identity: _entry.identity, reason: 'oom'));
       await pumpEventQueue();
       final failed = repository.status as ServerModelFailed;
       expect(failed.localId, 'qwen3-8b');
@@ -157,6 +187,84 @@ void main() {
       models.add(const ModelUnloaded());
       await pumpEventQueue();
       expect(repository.status, isA<ServerIdle>());
+    });
+
+    test(
+      'holds both files from fitting until a failed load releases them',
+      () async {
+        connections.add(_attached);
+        final identity = _ready.identity.copyWith(
+          projector: const ProjectorIdentity(id: 'vision', revision: 'r1'),
+          profileId: ModelProfileId.qwen4exp,
+        );
+        for (final status in [
+          ModelFitting(localId: identity.localId, projectorId: 'vision'),
+          ModelLoading(
+            localId: identity.localId,
+            projectorId: 'vision',
+            progress: 0.5,
+          ),
+          _ready.copyWith(
+            identity: identity,
+            placement: ProjectorPlacement.gpu,
+          ),
+        ]) {
+          models.add(status);
+          await pumpEventQueue();
+          expect(repository.status.holds(identity.localId), isTrue);
+          expect(repository.status.holds('vision'), isTrue);
+          expect(repository.status.holds('other'), isFalse);
+        }
+        models.add(ModelFailed(identity: identity, reason: 'oom'));
+        await pumpEventQueue();
+        expect(repository.status.holds(identity.localId), isFalse);
+        expect(repository.status.holds('vision'), isFalse);
+      },
+    );
+
+    test('forgets a load error only once removal is confirmed', () async {
+      connections.add(_attached);
+      models.add(ModelFailed(identity: _entry.identity, reason: 'oom'));
+      await pumpEventQueue();
+      publications
+        ..add(_installed)
+        ..add(const IndexPublicationFailed('scan failed'));
+      await pumpEventQueue();
+      expect(repository.status, isA<ServerModelFailed>());
+
+      publications.add(_removed);
+      await pumpEventQueue();
+      expect(repository.status, isA<ServerIdle>());
+      publications.add(_installed);
+      await pumpEventQueue();
+      expect(repository.status, isA<ServerIdle>());
+      verifyNever(client.release);
+    });
+
+    test(
+      'ignores a late failure for an older revision of the same ID',
+      () async {
+        connections.add(_attached);
+        publications.add(_installed);
+        await pumpEventQueue();
+        models.add(
+          ModelFailed(
+            identity: _entry.identity.copyWith(revision: 'old'),
+            reason: 'oom',
+          ),
+        );
+        await pumpEventQueue();
+        expect(repository.status, isA<ServerIdle>());
+      },
+    );
+
+    test('removing files never hides a running model', () async {
+      connections.add(_attached);
+      models.add(_ready);
+      await pumpEventQueue();
+      publications.add(_removed);
+      await pumpEventQueue();
+      expect(repository.status, isA<ServerServing>());
     });
 
     test('counts the agents leased on the served model', () async {
@@ -212,6 +320,7 @@ void main() {
     expect(connections.hasListener, isFalse);
     expect(models.hasListener, isFalse);
     expect(pools.hasListener, isFalse);
+    expect(publications.hasListener, isFalse);
     await expectLater(repository.statusStream, emitsThrough(emitsDone));
   });
 }

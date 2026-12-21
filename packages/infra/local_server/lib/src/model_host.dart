@@ -208,7 +208,7 @@ final class ModelHost {
   }
 
   ModelLoadOutcome _failed(ModelIndexEntry entry, String reason) {
-    _publish(_Idle(ModelFailed(localId: entry.localId, reason: reason)));
+    _publish(_Idle(ModelFailed(identity: entry.identity, reason: reason)));
     return ModelLoadFailed(reason: reason);
   }
 

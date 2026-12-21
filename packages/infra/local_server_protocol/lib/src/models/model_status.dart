@@ -78,9 +78,10 @@ final class ModelReady extends ModelStatus with ModelReadyMappable {
 /// The last load did not finish.
 @MappableClass(caseStyle: CaseStyle.snakeCase, discriminatorValue: 'failed')
 final class ModelFailed extends ModelStatus with ModelFailedMappable {
-  const ModelFailed({required this.localId, required this.reason});
+  const ModelFailed({required this.identity, required this.reason});
 
-  final String localId;
+  final LocalLoadIdentity identity;
+  String get localId => identity.localId;
 
   final String reason;
 }

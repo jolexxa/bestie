@@ -84,7 +84,7 @@ void main() {
     test('fails when the server answers with another status', () async {
       final api = apiAnswering(
         (_) => http.Response(
-          const ModelFailed(localId: 'qwen', reason: 'oom').toJson(),
+          ModelFailed(identity: request.identity, reason: 'oom').toJson(),
           200,
         ),
       );

@@ -719,6 +719,7 @@ class ModelFailedMapper extends SubClassMapperBase<ModelFailed> {
     if (_instance == null) {
       MapperContainer.globals.use(_instance = ModelFailedMapper._());
       ModelStatusMapper.ensureInitialized().addSubMapper(_instance!);
+      LocalLoadIdentityMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -726,18 +727,17 @@ class ModelFailedMapper extends SubClassMapperBase<ModelFailed> {
   @override
   final String id = 'ModelFailed';
 
-  static String _$localId(ModelFailed v) => v.localId;
-  static const Field<ModelFailed, String> _f$localId = Field(
-    'localId',
-    _$localId,
-    key: r'local_id',
+  static LocalLoadIdentity _$identity(ModelFailed v) => v.identity;
+  static const Field<ModelFailed, LocalLoadIdentity> _f$identity = Field(
+    'identity',
+    _$identity,
   );
   static String _$reason(ModelFailed v) => v.reason;
   static const Field<ModelFailed, String> _f$reason = Field('reason', _$reason);
 
   @override
   final MappableFields<ModelFailed> fields = const {
-    #localId: _f$localId,
+    #identity: _f$identity,
     #reason: _f$reason,
   };
 
@@ -751,7 +751,7 @@ class ModelFailedMapper extends SubClassMapperBase<ModelFailed> {
 
   static ModelFailed _instantiate(DecodingData data) {
     return ModelFailed(
-      localId: data.dec(_f$localId),
+      identity: data.dec(_f$identity),
       reason: data.dec(_f$reason),
     );
   }
@@ -816,8 +816,10 @@ extension ModelFailedValueCopy<$R, $Out>
 
 abstract class ModelFailedCopyWith<$R, $In extends ModelFailed, $Out>
     implements ModelStatusCopyWith<$R, $In, $Out> {
+  LocalLoadIdentityCopyWith<$R, LocalLoadIdentity, LocalLoadIdentity>
+  get identity;
   @override
-  $R call({String? localId, String? reason});
+  $R call({LocalLoadIdentity? identity, String? reason});
   ModelFailedCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
 
@@ -830,15 +832,18 @@ class _ModelFailedCopyWithImpl<$R, $Out>
   late final ClassMapperBase<ModelFailed> $mapper =
       ModelFailedMapper.ensureInitialized();
   @override
-  $R call({String? localId, String? reason}) => $apply(
+  LocalLoadIdentityCopyWith<$R, LocalLoadIdentity, LocalLoadIdentity>
+  get identity => $value.identity.copyWith.$chain((v) => call(identity: v));
+  @override
+  $R call({LocalLoadIdentity? identity, String? reason}) => $apply(
     FieldCopyWithData({
-      if (localId != null) #localId: localId,
+      if (identity != null) #identity: identity,
       if (reason != null) #reason: reason,
     }),
   );
   @override
   ModelFailed $make(CopyWithData data) => ModelFailed(
-    localId: data.get(#localId, or: $value.localId),
+    identity: data.get(#identity, or: $value.identity),
     reason: data.get(#reason, or: $value.reason),
   );
 

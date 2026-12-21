@@ -278,7 +278,7 @@ void main() {
     );
     expect(
       host.status,
-      const ModelFailed(localId: 'qwen3-1.7b', reason: 'out of memory'),
+      ModelFailed(identity: qwenEntry.identity, reason: 'out of memory'),
     );
     expect(host.hosted, isNull);
   });
