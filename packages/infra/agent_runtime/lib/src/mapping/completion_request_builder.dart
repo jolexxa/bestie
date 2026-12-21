@@ -18,8 +18,8 @@ final class CompletionRequestBuilder {
     messages: _messages.map(
       transcript: data.transcript,
       systemPrompt: data.config.systemPrompt,
-      from: data.transcript.lastCheckpoint,
     ),
+    compactionRatio: data.admissionRatio,
     tools: [for (final tool in data.config.tools) toCompletionTool(tool)],
     sampling: toCompletionSampling(
       data.config.sampling,
@@ -31,15 +31,14 @@ final class CompletionRequestBuilder {
 
   CompletionRequest summary(AgentTurnData data) {
     final content = data.compaction!.content!;
+    final window = data.transcript.activeWindow;
     return CompletionRequest(
       model: data.modelId,
       messages: [
         CompletionSystemMessage(content.instruction),
         CompletionUserMessage(
           _summaryPrompt.build(
-            entries: data.transcript.entries
-                .skip(data.transcript.lastCheckpoint)
-                .toList(),
+            entries: window.sublist(0, window.length - data.retainedEntries),
             content: content,
           ),
         ),

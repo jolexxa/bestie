@@ -316,6 +316,7 @@ final class LocalServer {
           },
           claimedTokens: agent.claimedTokens,
           usedTokens: agent.usedTokens,
+          pendingTokens: agent.pendingTokens,
         ),
     ],
   );
@@ -469,6 +470,7 @@ final class LocalServer {
         EngineCompletionRequest(
           agentId: agentId,
           messages: chat.messages,
+          compactionRatio: chat.compactionRatio,
           tools: chat.tools,
           reasoningMode: chat.reasoningModeFor(entry.reasoning),
           sampling: chat.samplingOver(entry.defaultSampling),
@@ -485,8 +487,8 @@ final class LocalServer {
         timingsPerToken: chat.timingsPerToken,
       );
       switch (started) {
-        case EngineCompletionRejected(:final reason, :final message):
-          await _rejectCompletion(connection, reason, message);
+        case EngineCompletionRejected():
+          await _rejectCompletion(connection, started);
         case EngineCompletionStarted(:final events) when chat.stream:
           await _streamCompletion(
             connection,
@@ -586,37 +588,43 @@ final class LocalServer {
 
   Future<void> _rejectCompletion(
     ClientConnection connection,
-    EngineCompletionRejection reason,
-    String message,
-  ) => connection.reply(
-    jsonEncode(
-      openAiError(
-        message: message,
-        type: switch (reason) {
-          EngineCompletionRejection.engineFailed => 'server_error',
-          _ => 'invalid_request_error',
-        },
-        code: switch (reason) {
-          EngineCompletionRejection.unknownAgent => 'agent_not_found',
-          EngineCompletionRejection.agentBusy => 'agent_busy',
-          EngineCompletionRejection.noCapacity => 'no_capacity',
-          EngineCompletionRejection.promptTooLarge => 'context_length_exceeded',
-          EngineCompletionRejection.promptUnreadable => 'prompt_unreadable',
-          EngineCompletionRejection.engineFailed => 'engine_failed',
-          EngineCompletionRejection.disposed => 'model_unloading',
-        },
-      ),
-    ),
-    status: switch (reason) {
-      EngineCompletionRejection.unknownAgent => HttpStatus.notFound,
-      EngineCompletionRejection.agentBusy => HttpStatus.conflict,
-      EngineCompletionRejection.promptTooLarge ||
-      EngineCompletionRejection.promptUnreadable => HttpStatus.badRequest,
-      EngineCompletionRejection.engineFailed => HttpStatus.internalServerError,
-      EngineCompletionRejection.noCapacity ||
-      EngineCompletionRejection.disposed => HttpStatus.serviceUnavailable,
-    },
-  );
+    EngineCompletionRejected rejection,
+  ) {
+    final reason = rejection.reason;
+    return connection.reply(
+      jsonEncode({
+        bestiePromptTokensField: ?rejection.promptTokens,
+        bestieEffectiveLimitField: ?rejection.effectiveLimit,
+        ...openAiError(
+          message: rejection.message,
+          type: switch (reason) {
+            EngineCompletionRejection.engineFailed => 'server_error',
+            _ => 'invalid_request_error',
+          },
+          code: switch (reason) {
+            EngineCompletionRejection.unknownAgent => 'agent_not_found',
+            EngineCompletionRejection.agentBusy => 'agent_busy',
+            EngineCompletionRejection.noCapacity => 'no_capacity',
+            EngineCompletionRejection.promptTooLarge =>
+              'context_length_exceeded',
+            EngineCompletionRejection.promptUnreadable => 'prompt_unreadable',
+            EngineCompletionRejection.engineFailed => 'engine_failed',
+            EngineCompletionRejection.disposed => 'model_unloading',
+          },
+        ),
+      }),
+      status: switch (reason) {
+        EngineCompletionRejection.unknownAgent => HttpStatus.notFound,
+        EngineCompletionRejection.agentBusy => HttpStatus.conflict,
+        EngineCompletionRejection.promptTooLarge ||
+        EngineCompletionRejection.promptUnreadable => HttpStatus.badRequest,
+        EngineCompletionRejection.engineFailed =>
+          HttpStatus.internalServerError,
+        EngineCompletionRejection.noCapacity ||
+        EngineCompletionRejection.disposed => HttpStatus.serviceUnavailable,
+      },
+    );
+  }
 
   Future<void> _modelNotLoaded(HttpRequest request) => replyError(
     request,

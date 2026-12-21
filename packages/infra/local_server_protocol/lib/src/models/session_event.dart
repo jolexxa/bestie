@@ -57,6 +57,7 @@ final class PoolAgent with PoolAgentMappable {
     required this.kind,
     required this.claimedTokens,
     required this.usedTokens,
+    this.pendingTokens = 0,
   });
 
   final String id;
@@ -68,6 +69,9 @@ final class PoolAgent with PoolAgentMappable {
 
   /// Tokens resident in this agent's sequence.
   final int usedTokens;
+
+  /// Additional capacity protected while a prompt or recovery is in flight.
+  final int pendingTokens;
 }
 
 /// The model's status changed.

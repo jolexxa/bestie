@@ -8,6 +8,12 @@ abstract interface class OpenAiDialect {
   OpenAiExtensions extensionsFor(CompletionRequest request);
 }
 
+/// Optional structured failure fields returned by a particular server.
+// ignore: one_member_abstracts
+abstract interface class OpenAiErrorDialect {
+  CompletionFailure? decodeError(Map<String, Object?> body, String message);
+}
+
 /// The headers and body fields one request adds to the base protocol.
 @immutable
 final class OpenAiExtensions {

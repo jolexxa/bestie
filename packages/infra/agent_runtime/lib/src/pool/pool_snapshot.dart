@@ -21,6 +21,7 @@ ContextPoolSnapshot poolSnapshotOf({
             handle: handle,
             residentTokens: entry.usedTokens ?? usage?.total ?? 0,
             claimTokens: entry.claimedTokens,
+            pendingTokens: entry.pendingTokens,
           ),
     ],
   );

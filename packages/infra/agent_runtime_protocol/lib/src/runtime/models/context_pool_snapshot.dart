@@ -9,6 +9,7 @@ final class PoolLeaseOccupancy with PoolLeaseOccupancyMappable {
   const PoolLeaseOccupancy({
     required this.handle,
     required this.residentTokens,
+    this.pendingTokens = 0,
     required this.claimTokens,
   });
 
@@ -18,6 +19,9 @@ final class PoolLeaseOccupancy with PoolLeaseOccupancyMappable {
 
   /// Tokens currently resident in this lease's sequence.
   final int residentTokens;
+
+  /// Additional capacity protected while a prompt or recovery is in flight.
+  final int pendingTokens;
 
   /// KV cells this lease claims from the pool. Zero for the primary (it draws
   /// from whatever the pool has left after subagent claims).

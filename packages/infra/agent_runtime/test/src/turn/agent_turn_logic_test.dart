@@ -22,6 +22,7 @@ final class _Harness {
     AgentConfig? agentConfig,
     AgentUsage? usage,
     int contextWindow = 100,
+    bool exactAdmission = false,
     TurnGoal goal = TurnGoal.respond,
   }) : data = AgentTurnData(
          handle: primaryHandle,
@@ -30,6 +31,7 @@ final class _Harness {
          transcript: transcriptOf(entries ?? [userEntry('hi')]),
          modelId: 'test/model',
          contextWindow: contextWindow,
+         exactAdmission: exactAdmission,
          summaryMaxOutputTokens: 256,
          usage: usage,
        ) {
@@ -76,6 +78,109 @@ final class _Harness {
 }
 
 void main() {
+  test('a lone oversized input fails without attempting a summary', () {
+    final harness = _Harness(exactAdmission: true)
+      ..logic.input(const StepRequested());
+    final first = harness.drain().whereType<CompletionRequested>().single;
+    expect(first.request.compactionRatio, isNull);
+    harness.event(
+      const CompletionFailed(
+        CompletionFailure(
+          kind: CompletionFailureKind.badRequest,
+          message: 'full',
+          promptTokens: 101,
+          effectiveLimit: 100,
+        ),
+      ),
+    );
+    expect(harness.logic.value, isA<FailedState>());
+    expect(harness.drain().whereType<AgentNeedsCompactionPrompt>(), isEmpty);
+  });
+
+  test(
+    'exact admission folds once and preserves the unfinished exchange',
+    () {
+      const pressure = CompletionFailed(
+        CompletionFailure(
+          kind: CompletionFailureKind.badRequest,
+          message: 'full',
+          promptTokens: 55,
+          effectiveLimit: 80,
+        ),
+      );
+      final current = userEntry('inspect');
+      final call = assistantEntry(
+        toolCalls: [
+          const ToolCallDefault(id: 'a', name: 'echo', arguments: {}),
+        ],
+      );
+      final result = toolEntry(
+        const ToolCallSucceeded(
+          callId: 'a',
+          toolName: 'echo',
+          content: 'new tool result',
+        ),
+      );
+      final follow = userEntry('also');
+      final harness = _Harness(
+        exactAdmission: true,
+        usage: const AgentUsage(promptTokens: 95, completionTokens: 1),
+        entries: [
+          userEntry('old'),
+          assistantEntry(text: 'done'),
+          current,
+          call,
+          result,
+          follow,
+        ],
+      )..logic.input(const StepRequested());
+      final first = harness.drain().whereType<CompletionRequested>().single;
+      expect(first.request.compactionRatio, 0.5);
+      harness.event(pressure);
+      final started = harness
+          .drain()
+          .whereType<AgentCompactionStarted>()
+          .single;
+      expect(started.tokensBefore, 55);
+      expect(started.compactAt, 40);
+      harness.logic.input(
+        const CompactionPromptSubmitted(content: compactionContent),
+      );
+      final summary = harness.drain().whereType<CompletionRequested>().single;
+      expect(summary.request.compactionRatio, isNull);
+      final material =
+          (summary.request.messages.last as CompletionUserMessage).text;
+      expect(material, contains('old'));
+      expect(material, isNot(contains('inspect')));
+      expect(material, isNot(contains('new tool result')));
+      harness
+        ..streamText('memory')
+        ..drain();
+      harness.logic.input(
+        const ToolResultsSubmitted(entries: [], followUpMessages: []),
+      );
+      final retry = harness
+          .drain()
+          .whereType<CompletionRequested>()
+          .single
+          .request;
+      expect(retry.compactionRatio, isNull);
+      expect(
+        retry.messages.whereType<CompletionToolResultMessage>().single.content,
+        'new tool result',
+      );
+      final replay = harness.data.transcript;
+      expect(replay.activeWindow.skip(1).map((e) => e.id), [
+        current.id,
+        call.id,
+        result.id,
+        follow.id,
+      ]);
+      harness.event(pressure);
+      expect(harness.logic.value, isA<FailedState>());
+    },
+  );
+
   group('AgentTurnLogic', () {
     test('reports what a step cost when the provider says', () {
       final harness = _Harness()

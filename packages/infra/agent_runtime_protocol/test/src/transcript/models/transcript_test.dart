@@ -32,6 +32,26 @@ void main() {
       expect(transcript.hasFoldableEntries, isFalse);
     });
 
+    test(
+      'the active window carries a retained exchange across checkpoints',
+      () {
+        final question = _userEntry('inspect');
+        final followUp = _userEntry('more');
+        final latest = _summaryEntry('Second.', retainedEntries: 2);
+        final next = _userEntry('next');
+        final transcript = _transcriptOf([
+          _userEntry('old'),
+          question,
+          _summaryEntry('First.', retainedEntries: 1),
+          followUp,
+          latest,
+          next,
+        ]);
+        expect(transcript.activeWindow, [latest, question, followUp, next]);
+        expect(transcript.lastCheckpoint, 4);
+      },
+    );
+
     test('entries after the latest checkpoint are foldable', () {
       final transcript = _transcriptOf([
         _userEntry('old'),
@@ -58,8 +78,15 @@ TranscriptEntry _userEntry(String text) => TranscriptEntry(
   blocks: [TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: text)],
 );
 
-TranscriptEntry _summaryEntry(String text) => TranscriptEntry(
-  id: TranscriptEntryId.v7(),
-  role: Role.system,
-  blocks: [TranscriptSummaryBlock(id: TranscriptBlockId.v7(), text: text)],
-);
+TranscriptEntry _summaryEntry(String text, {int retainedEntries = 0}) =>
+    TranscriptEntry(
+      id: TranscriptEntryId.v7(),
+      role: Role.system,
+      blocks: [
+        TranscriptSummaryBlock(
+          id: TranscriptBlockId.v7(),
+          text: text,
+          retainedEntries: retainedEntries,
+        ),
+      ],
+    );

@@ -10,6 +10,8 @@ import 'package:test/test.dart';
 
 class MockHttpClient extends Mock implements http.Client {}
 
+class _ErrorDialect extends Mock implements OpenAiDialect, OpenAiErrorDialect {}
+
 class MockOpenAiDialect extends Mock implements OpenAiDialect {}
 
 class _FakeBaseRequest extends Fake implements http.BaseRequest {}
@@ -735,6 +737,37 @@ void main() {
       expect(events, const [
         CompletionTextDelta('x'),
         CompletionFinished(CompletionStopReason.stop),
+      ]);
+    });
+
+    test('passes structured HTTP refusals to the server dialect', () async {
+      final dialect = _ErrorDialect();
+      when(
+        () => dialect.extensionsFor(request),
+      ).thenReturn(const OpenAiExtensions());
+      const measured = CompletionFailure(
+        kind: CompletionFailureKind.badRequest,
+        message: 'full',
+        promptTokens: 81,
+        effectiveLimit: 100,
+      );
+      when(() => dialect.decodeError(any(), 'full')).thenAnswer((call) {
+        final body = call.positionalArguments.first as Map<String, Object?>;
+        expect(body['count'], 81);
+        return measured;
+      });
+      final client = clientFor(
+        dialect: dialect,
+        respond: streamBody(
+          jsonEncode({
+            'error': {'message': 'full', 'code': 'context_length_exceeded'},
+            'count': 81,
+          }),
+          status: 400,
+        ),
+      );
+      expect(await client.complete(request).toList(), [
+        const CompletionFailed(measured),
       ]);
     });
 

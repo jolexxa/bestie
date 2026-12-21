@@ -103,8 +103,11 @@ final class AgentJournal implements AgentTranscript {
       for (final entry in _entries)
         switch (entry) {
           MessageEntry(:final entry) => entry,
-          CompactionEntry(:final id, :final summary) =>
-            _checkpoints.putIfAbsent(id, () => _summaryCheckpoint(summary)),
+          CompactionEntry(:final id, :final summary, :final retainedEntries) =>
+            _checkpoints.putIfAbsent(
+              id,
+              () => _summaryCheckpoint(summary, retainedEntries),
+            ),
           JobReportEntry(:final transcriptEntry) ||
           AgentMessageEntry(:final transcriptEntry) => transcriptEntry,
           ModelChangeEntry() ||
@@ -225,9 +228,18 @@ final class AgentJournal implements AgentTranscript {
     }
   }
 
-  static TranscriptEntry _summaryCheckpoint(String summary) => TranscriptEntry(
+  static TranscriptEntry _summaryCheckpoint(
+    String summary,
+    int retainedEntries,
+  ) => TranscriptEntry(
     id: TranscriptEntryId.v7(),
     role: Role.system,
-    blocks: [TranscriptSummaryBlock(id: TranscriptBlockId.v7(), text: summary)],
+    blocks: [
+      TranscriptSummaryBlock(
+        id: TranscriptBlockId.v7(),
+        text: summary,
+        retainedEntries: retainedEntries,
+      ),
+    ],
   );
 }

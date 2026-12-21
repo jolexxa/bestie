@@ -80,6 +80,14 @@ final class OpenAiCompletionClient implements CompletionClient {
         }
       }
     } on Object catch (error) {
+      if (dialect case final OpenAiErrorDialect decoder) {
+        if (error case openai.ApiException(body: final body?, :final message)) {
+          yield CompletionFailed(
+            decoder.decodeError(body, message) ?? _failureFor(error),
+          );
+          return;
+        }
+      }
       yield CompletionFailed(_failureFor(error));
       return;
     } finally {

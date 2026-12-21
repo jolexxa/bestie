@@ -367,6 +367,7 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
         transcript: transcript,
         modelId: options.modelId,
         contextWindow: options.contextWindow,
+        exactAdmission: options.exactAdmission,
         maxOutputTokens: options.maxOutputTokens,
         summaryMaxOutputTokens: options.summaryMaxOutputTokens,
         usage: record.usage,

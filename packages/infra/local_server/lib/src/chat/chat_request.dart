@@ -13,6 +13,7 @@ final class ChatRequest {
     required this.stream,
     required this.includeUsage,
     this.returnProgress = false,
+    this.compactionRatio,
     this.timingsPerToken = false,
     this.stopSequences = const [],
     this.model,
@@ -34,6 +35,7 @@ final class ChatRequest {
 
   /// Whether to stream how far the prompt has been read before generating.
   final bool returnProgress;
+  final double? compactionRatio;
 
   /// Whether every streamed chunk carries the completion's timings so far.
   final bool timingsPerToken;
@@ -120,7 +122,14 @@ abstract final class ChatRequestParser {
     if (messages.isEmpty) throw const _InvalidField('messages is empty.');
     final templateSwitches = body.optionalFields(bestieChatTemplateKwargsField);
     final streamOptions = body.optionalFields('stream_options');
+    final ratio = body.optional<num>(bestieCompactionRatioField)?.toDouble();
+    if (ratio != null && (ratio <= 0 || ratio > 1)) {
+      throw const _InvalidField(
+        '$bestieCompactionRatioField must be in (0, 1].',
+      );
+    }
     return ChatRequest(
+      compactionRatio: ratio,
       model: body.optional<String>('model'),
       messages: _messages(messages),
       tools: [

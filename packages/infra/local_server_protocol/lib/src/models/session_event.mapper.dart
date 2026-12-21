@@ -415,6 +415,14 @@ class PoolAgentMapper extends ClassMapperBase<PoolAgent> {
     _$usedTokens,
     key: r'used_tokens',
   );
+  static int _$pendingTokens(PoolAgent v) => v.pendingTokens;
+  static const Field<PoolAgent, int> _f$pendingTokens = Field(
+    'pendingTokens',
+    _$pendingTokens,
+    key: r'pending_tokens',
+    opt: true,
+    def: 0,
+  );
 
   @override
   final MappableFields<PoolAgent> fields = const {
@@ -422,6 +430,7 @@ class PoolAgentMapper extends ClassMapperBase<PoolAgent> {
     #kind: _f$kind,
     #claimedTokens: _f$claimedTokens,
     #usedTokens: _f$usedTokens,
+    #pendingTokens: _f$pendingTokens,
   };
 
   static PoolAgent _instantiate(DecodingData data) {
@@ -430,6 +439,7 @@ class PoolAgentMapper extends ClassMapperBase<PoolAgent> {
       kind: data.dec(_f$kind),
       claimedTokens: data.dec(_f$claimedTokens),
       usedTokens: data.dec(_f$usedTokens),
+      pendingTokens: data.dec(_f$pendingTokens),
     );
   }
 
@@ -497,6 +507,7 @@ abstract class PoolAgentCopyWith<$R, $In extends PoolAgent, $Out>
     AgentLeaseKind? kind,
     int? claimedTokens,
     int? usedTokens,
+    int? pendingTokens,
   });
   PoolAgentCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
@@ -515,12 +526,14 @@ class _PoolAgentCopyWithImpl<$R, $Out>
     AgentLeaseKind? kind,
     int? claimedTokens,
     int? usedTokens,
+    int? pendingTokens,
   }) => $apply(
     FieldCopyWithData({
       if (id != null) #id: id,
       if (kind != null) #kind: kind,
       if (claimedTokens != null) #claimedTokens: claimedTokens,
       if (usedTokens != null) #usedTokens: usedTokens,
+      if (pendingTokens != null) #pendingTokens: pendingTokens,
     }),
   );
   @override
@@ -529,6 +542,7 @@ class _PoolAgentCopyWithImpl<$R, $Out>
     kind: data.get(#kind, or: $value.kind),
     claimedTokens: data.get(#claimedTokens, or: $value.claimedTokens),
     usedTokens: data.get(#usedTokens, or: $value.usedTokens),
+    pendingTokens: data.get(#pendingTokens, or: $value.pendingTokens),
   );
 
   @override

@@ -141,12 +141,14 @@ void main() {
           'kind': 'primary',
           'claimed_tokens': 0,
           'used_tokens': 1200,
+          'pending_tokens': 0,
         },
         {
           'id': 'subagent:2',
           'kind': 'subagent',
           'claimed_tokens': 8192,
           'used_tokens': 300,
+          'pending_tokens': 0,
         },
       ]);
       expect(_wire(events[5].toJson())['status'], {

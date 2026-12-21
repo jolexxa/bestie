@@ -11,11 +11,9 @@ void main() {
   List<CompletionMessage> map(
     List<TranscriptEntry> entries, {
     String systemPrompt = 'Be brief.',
-    int from = 0,
   }) => mapper.map(
     transcript: transcriptOf(entries),
     systemPrompt: systemPrompt,
-    from: from,
   );
 
   test('folds system entries into the system prompt', () {
@@ -46,8 +44,8 @@ void main() {
 
   test('frames a summary checkpoint as a user message', () {
     final messages = map([
+      summaryEntry('old'),
       summaryEntry('We talked.'),
-      summaryEntry(''),
       userEntry('next'),
     ]);
 
@@ -140,12 +138,13 @@ void main() {
     );
   });
 
-  test('starts at the requested entry', () {
+  test('only the latest checkpoint and its successors are visible', () {
     final messages = map([
       userEntry('old'),
       assistantEntry(text: 'older'),
+      summaryEntry(''),
       userEntry('new'),
-    ], from: 2);
+    ]);
 
     expect(messages, hasLength(2));
     expect((messages[1] as CompletionUserMessage).text, 'new');

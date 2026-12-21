@@ -717,8 +717,8 @@ class AgentSession {
               responseId: responseId,
             ),
           );
-        case _CompactionSlot(:final index):
-          _appendCompaction(turn.compactions[index]);
+        case _CompactionSlot(:final index, :final retainedEntries):
+          _appendCompaction(turn.compactions[index], retainedEntries);
         case _JobSlot(:final job):
           _journal.append(
             JobRunningInBackgroundEntry(
@@ -748,12 +748,13 @@ class AgentSession {
     }
   }
 
-  void _appendCompaction(_CompactionRecord record) {
+  void _appendCompaction(_CompactionRecord record, int retainedEntries) {
     _journal.append(
       CompactionEntry(
         id: record.id,
         timestamp: DateTime.now(),
         summary: record.summary,
+        retainedEntries: retainedEntries,
         tokensBefore: record.tokensBefore,
       ),
     );
@@ -803,7 +804,15 @@ class AgentSession {
     for (final entry in labelled) {
       if (_isSummaryCheckpoint(entry)) {
         if (compaction < turn.compactions.length) {
-          slots.add(_CompactionSlot(compaction++));
+          slots.add(
+            _CompactionSlot(
+              compaction++,
+              entry.blocks
+                  .whereType<TranscriptSummaryBlock>()
+                  .first
+                  .retainedEntries,
+            ),
+          );
         }
         continue;
       }
@@ -875,10 +884,12 @@ class AgentSession {
             entry: entry,
             responseId: projector.responseId,
           ),
-          _CompactionSlot(:final index) => _liveCompactionEntry(
-            turn.compactions[index],
-            timestamp,
-          ),
+          _CompactionSlot(:final index, :final retainedEntries) =>
+            _liveCompactionEntry(
+              turn.compactions[index],
+              timestamp,
+              retainedEntries,
+            ),
           _JobSlot(:final job) => _liveJobEntry(job, timestamp),
           _FollowUpSlot(:final entry) => entry,
         },
@@ -906,10 +917,12 @@ class AgentSession {
   CompactionEntry _liveCompactionEntry(
     _CompactionRecord record,
     DateTime timestamp,
+    int retainedEntries,
   ) => CompactionEntry(
     id: record.id,
     timestamp: timestamp,
     summary: record.summary,
+    retainedEntries: retainedEntries,
     tokensBefore: record.tokensBefore,
   );
 
@@ -1113,7 +1126,8 @@ final class _MessageSlot extends _TurnSlot {
 
 /// The compaction record at [index], anchored to its summary checkpoint.
 final class _CompactionSlot extends _TurnSlot {
-  const _CompactionSlot(this.index);
+  const _CompactionSlot(this.index, [this.retainedEntries = 0]);
+  final int retainedEntries;
 
   final int index;
 }

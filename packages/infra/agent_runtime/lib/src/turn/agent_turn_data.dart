@@ -191,6 +191,7 @@ final class AgentTurnData {
     required this.contextWindow,
     required this.summaryMaxOutputTokens,
     this.maxOutputTokens,
+    this.exactAdmission = false,
     this.usage,
   }) {
     callIdMinter.seedAll(_existingCallIds());
@@ -201,7 +202,38 @@ final class AgentTurnData {
   final TurnGoal goal;
   final String modelId;
   final int contextWindow;
+  final bool exactAdmission;
   final int? maxOutputTokens;
+  CompletionFailure? admissionFailure;
+
+  /// Keep queued messages and the complete, unanswered tool batch together.
+  int get retainedEntries {
+    if (!exactAdmission || goal == TurnGoal.compact) return 0;
+    final window = transcript.activeWindow;
+    var start = window.length;
+    while (start > 0 && window[start - 1].role == Role.user) {
+      start--;
+    }
+    if (start > 0 && window[start - 1].role == Role.tool) {
+      while (start > 0 && window[start - 1].role == Role.tool) {
+        start--;
+      }
+      if (start > 0 && window[start - 1].role == Role.assistant) start--;
+      while (start > 0 && window[start - 1].role == Role.user) {
+        start--;
+      }
+    }
+    return window.length - start;
+  }
+
+  double? get admissionRatio {
+    if (!exactAdmission || admissionFailure != null) return null;
+    final window = transcript.activeWindow;
+    final first = transcript.priorSummary == null ? 0 : 1;
+    if (window.length - retainedEntries <= first) return null;
+    return config.compactionRatio;
+  }
+
   final int summaryMaxOutputTokens;
   late final CallIdMinter callIdMinter = CallIdMinter(now: () => clock.now());
 
@@ -221,7 +253,8 @@ final class AgentTurnData {
 
   bool get needsCompaction {
     final current = usage;
-    return current != null &&
+    return !exactAdmission &&
+        current != null &&
         current.total >= compactAt &&
         transcript.hasFoldableEntries;
   }

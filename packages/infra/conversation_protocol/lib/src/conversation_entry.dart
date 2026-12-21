@@ -86,7 +86,11 @@ final class CompactionEntry extends ConversationEntry
     required super.timestamp,
     required this.summary,
     required this.tokensBefore,
+    this.retainedEntries = 0,
   });
+
+  /// Trailing messages before the checkpoint that still need an answer.
+  final int retainedEntries;
 
   /// The rolling memory note shown to the model in place of the folded prefix.
   final String summary;

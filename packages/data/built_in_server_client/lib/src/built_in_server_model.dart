@@ -38,6 +38,7 @@ final class BuiltInServerModel implements ProviderModel {
          ),
          sessions: BuiltInAgentSessions(link: link),
          options: AgentRuntimeOptions(
+           exactAdmission: true,
            modelId: modelId,
            contextWindow: ready.contextSize,
            maxAgents: ready.maxAgents,

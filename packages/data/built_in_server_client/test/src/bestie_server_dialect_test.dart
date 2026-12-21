@@ -26,6 +26,27 @@ const Map<String, Object?> _streamed = {
 void main() {
   const dialect = BestieServerDialect();
 
+  test('a measured admission refusal carries demand and current limit', () {
+    final fields = dialect
+        .extensionsFor(
+          const CompletionRequest(
+            model: 'm',
+            messages: [],
+            compactionRatio: 0.8,
+          ),
+        )
+        .body;
+    expect(fields[bestieCompactionRatioField], 0.8);
+    expect(dialect.decodeError({}, 'other'), isNull);
+    final error = dialect.decodeError({
+      'error': {'code': 'context_length_exceeded'},
+      bestiePromptTokensField: 80,
+      bestieEffectiveLimitField: 100,
+    }, 'compact')!;
+    expect(error.promptTokens, 80);
+    expect(error.effectiveLimit, 100);
+  });
+
   test('asks for prefill progress and per-chunk timings every time', () {
     for (final reasoning in [
       const CompletionReasoningDefault(),

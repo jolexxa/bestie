@@ -9,7 +9,7 @@ import 'package:local_server_protocol/local_server_protocol.dart';
 /// template, effort through the base protocol, and prefill progress and
 /// per-chunk timings streamed back.
 @PartOf(BuiltInServerClient)
-final class BestieServerDialect implements OpenAiDialect {
+final class BestieServerDialect implements OpenAiDialect, OpenAiErrorDialect {
   const BestieServerDialect();
 
   static const _standard = StandardOpenAiDialect();
@@ -22,8 +22,29 @@ final class BestieServerDialect implements OpenAiDialect {
   @override
   OpenAiExtensions extensionsFor(CompletionRequest request) => OpenAiExtensions(
     headers: {bestieAgentHeader: ?request.agent?.id},
-    body: {..._streamed, ..._reasoning(request)},
+    body: {
+      bestieCompactionRatioField: ?request.compactionRatio,
+      ..._streamed,
+      ..._reasoning(request),
+    },
   );
+
+  @override
+  CompletionFailure? decodeError(Map<String, Object?> body, String message) =>
+      switch (body) {
+        {
+          'error': {'code': 'context_length_exceeded'},
+          bestiePromptTokensField: final int tokens,
+          bestieEffectiveLimitField: final int limit,
+        } =>
+          CompletionFailure(
+            kind: CompletionFailureKind.badRequest,
+            message: message,
+            promptTokens: tokens,
+            effectiveLimit: limit,
+          ),
+        _ => null,
+      };
 
   static Map<String, Object?> _reasoning(CompletionRequest request) =>
       switch (request.reasoning) {

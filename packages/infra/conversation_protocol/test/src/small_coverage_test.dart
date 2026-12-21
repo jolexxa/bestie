@@ -5,6 +5,28 @@ import 'package:test/test.dart';
 /// Coverage for small leaf files: pure getters and value classes that the
 /// wider repository suite doesn't exercise.
 void main() {
+  test('turns distinguish intermediate output from terminal outcomes', () {
+    const events = <TurnEvent>[
+      TurnText('checking'),
+      TurnCall(ToolCallDefault(id: 'one', name: 'read', arguments: {})),
+      TurnReply(
+        ToolCallSucceeded(callId: 'one', toolName: 'read', content: 'ok'),
+      ),
+      TurnFinished(),
+      TurnStopped(),
+      TurnErrored(TurnFailure(reason: AgentRunFailureReason.loopFailed)),
+    ];
+    expect(events.whereType<TurnEnded>(), events.skip(3));
+    expect(events.whereType<TurnText>().single.text, 'checking');
+    expect(
+      events.whereType<TurnReply>().single.response.callId,
+      events.whereType<TurnCall>().single.call.id,
+    );
+    expect(
+      events.whereType<TurnErrored>().single.failure.reason,
+      AgentRunFailureReason.loopFailed,
+    );
+  });
   group('TimelineItem', () {
     test('a tool call draft is a frontier row with only its moment', () {
       final draft = ToolCallDraftTimelineItem(

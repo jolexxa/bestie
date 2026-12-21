@@ -1122,6 +1122,34 @@ void main() {
       await cancelled.future;
     });
 
+    test('returns measured demand before starting the stream', () async {
+      await loadModel();
+      when(() => runtime.complete(any())).thenAnswer((call) async {
+        final request =
+            call.positionalArguments.single as EngineCompletionRequest;
+        expect(request.compactionRatio, 0.8);
+        return const EngineCompletionRejected(
+          reason: EngineCompletionRejection.promptTooLarge,
+          message: 'Time to compact',
+          promptTokens: 80,
+          effectiveLimit: 100,
+        );
+      });
+      final reply = await client.send(
+        'POST',
+        _chatPath,
+        body: {
+          ..._hello,
+          'stream': true,
+          bestieCompactionRatioField: 0.8,
+        },
+      );
+      expect(reply.status, HttpStatus.badRequest);
+      final body = jsonDecode(reply.body);
+      expect(body, containsPair(bestiePromptTokensField, 80));
+      expect(body, containsPair(bestieEffectiveLimitField, 100));
+    });
+
     test('map refused completions to their statuses', () async {
       await loadModel();
       final statuses = <int>[];

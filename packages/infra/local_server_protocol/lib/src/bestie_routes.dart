@@ -25,6 +25,10 @@ const bestieEnableThinkingKey = 'enable_thinking';
 /// as `prompt_progress` chunks, as llama.cpp's server names it.
 const bestieReturnProgressField = 'return_progress';
 
+const bestieCompactionRatioField = 'bestie_compaction_ratio';
+const bestiePromptTokensField = 'bestie_prompt_tokens';
+const bestieEffectiveLimitField = 'bestie_effective_limit';
+
 /// The chat-completion switch that puts a `timings` object on every streamed
 /// chunk, whose `predicted_n` counts the tokens generated so far, as
 /// llama.cpp's server names it.

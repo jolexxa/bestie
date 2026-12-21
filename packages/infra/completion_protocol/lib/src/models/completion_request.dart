@@ -16,6 +16,7 @@ final class CompletionRequest {
     this.reasoning = const CompletionReasoningDefault(),
     this.stopSequences = const [],
     this.agent,
+    this.compactionRatio,
   });
 
   final String model;
@@ -32,4 +33,5 @@ final class CompletionRequest {
 
   /// The agent asking, for endpoints that keep per-agent state.
   final AgentIdentity? agent;
+  final double? compactionRatio;
 }

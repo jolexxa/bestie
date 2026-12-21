@@ -3,4 +3,8 @@ library;
 
 export 'src/open_ai_completion_client.dart' show OpenAiCompletionClient;
 export 'src/open_ai_dialect.dart'
-    show OpenAiDialect, OpenAiExtensions, StandardOpenAiDialect;
+    show
+        OpenAiDialect,
+        OpenAiErrorDialect,
+        OpenAiExtensions,
+        StandardOpenAiDialect;

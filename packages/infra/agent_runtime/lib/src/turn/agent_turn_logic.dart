@@ -257,11 +257,23 @@ final class StreamingState extends ReceivingState {
     ),
     CompletionUsageReported() => _recordStepUsage(event),
     CompletionFinished(:final reason) => _recordStop(reason),
+    CompletionFailed(:final failure)
+        when failure.promptTokens != null &&
+            data.admissionRatio != null &&
+            !step.hasContent =>
+      _compactBeforePrefill(failure),
     CompletionFailed(:final failure) => fail(
       AgentRunFailureReason.loopFailed,
       '${failure.kind.name}: ${failure.message}',
     ),
   };
+
+  Transition _compactBeforePrefill(CompletionFailure failure) {
+    data
+      ..admissionFailure = failure
+      ..step = null;
+    return to<AwaitingCompactionPromptState>();
+  }
 
   Transition _startToolCall(String name) {
     output(
@@ -344,6 +356,7 @@ final class StreamingState extends ReceivingState {
     final entry = frame.toEntry();
     data
       ..append([entry])
+      ..admissionFailure = null
       ..step = null;
     if (frame.toolCalls.isNotEmpty) {
       return breakpoint(entry: entry, toolCalls: frame.toolCalls);
@@ -379,7 +392,9 @@ final class AtBreakpointState extends ActiveState {
 final class AwaitingCompactionPromptState extends ActiveState {
   AwaitingCompactionPromptState() {
     onEnter(() {
-      final tokensBefore = data.usage?.total ?? 0;
+      final tokensBefore =
+          data.admissionFailure?.promptTokens ?? data.usage?.total ?? 0;
+      final limit = data.admissionFailure?.effectiveLimit ?? data.contextWindow;
       data.compaction = CompactionFrame(
         tokensBefore: tokensBefore,
         priorSummary: data.transcript.priorSummary,
@@ -389,8 +404,8 @@ final class AwaitingCompactionPromptState extends ActiveState {
           timestamp: stamp,
           agent: data.handle,
           tokensBefore: tokensBefore,
-          compactAt: data.compactAt,
-          contextSize: data.contextWindow,
+          compactAt: (limit * data.config.compactionRatio).floor(),
+          contextSize: limit,
         ),
       );
       output(AgentNeedsCompactionPrompt(timestamp: stamp, agent: data.handle));
@@ -493,6 +508,7 @@ final class SummarizingState extends ReceivingState {
             TranscriptSummaryBlock(
               id: TranscriptBlockId.v7(),
               text: summary,
+              retainedEntries: data.retainedEntries,
               stat: BlockStat(startedAt: at, endedAt: at),
             ),
           ],

@@ -25,6 +25,24 @@ final class Transcript with TranscriptMappable {
     return 0;
   }
 
+  /// The latest summary, its preserved exchange, and any later messages.
+  /// A checkpoint stays at its original journal offset during replay.
+  List<TranscriptEntry> get activeWindow {
+    final index = lastCheckpoint;
+    if (index == 0) return entries;
+    final marker = entries[index];
+    final retained = marker.blocks
+        .whereType<TranscriptSummaryBlock>()
+        .first
+        .retainedEntries;
+    if (retained <= 0) return entries.sublist(index);
+    final exchange = <TranscriptEntry>[];
+    for (var i = index - 1; i >= 0 && exchange.length < retained; i--) {
+      if (_isNotCheckpoint(entries[i])) exchange.add(entries[i]);
+    }
+    return [marker, ...exchange.reversed, ...entries.skip(index + 1)];
+  }
+
   /// The text of the latest summary checkpoint, if there is one.
   String? get priorSummary {
     if (entries.isEmpty) return null;
@@ -33,8 +51,7 @@ final class Transcript with TranscriptMappable {
   }
 
   /// Whether anything after the latest checkpoint could be folded away.
-  bool get hasFoldableEntries =>
-      entries.skip(lastCheckpoint).any(_isNotCheckpoint);
+  bool get hasFoldableEntries => activeWindow.any(_isNotCheckpoint);
 
   static bool _isCheckpoint(TranscriptEntry entry) =>
       entry.blocks.any((block) => block is TranscriptSummaryBlock);

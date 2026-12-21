@@ -21,20 +21,23 @@ void main() {
   late MockConversationStore store;
   late AgentRepository repo;
 
-  AgentRepository buildRepository() => AgentRepository(
-    workingDirectory: '/work',
-    configuration: testAgentConfiguration,
-    toolDefinitions: toolDefinitions,
-    subagentToolDefinitions: toolDefinitions,
-    conversationStore: store,
-    layout: testLayout,
-    subagentSystemPromptBuilder: const FixedSubagentSystemPromptBuilder(
-      'subagent prompt',
-    ),
-    compactionPromptContentBuilder: const FixedCompactionPromptContentBuilder(
-      testCompactionPromptContent,
-    ),
-  );
+  AgentRepository buildRepository({AgentSessionData? history}) =>
+      AgentRepository(
+        history: history,
+        workingDirectory: '/work',
+        configuration: testAgentConfiguration,
+        toolDefinitions: toolDefinitions,
+        subagentToolDefinitions: toolDefinitions,
+        conversationStore: store,
+        layout: testLayout,
+        subagentSystemPromptBuilder: const FixedSubagentSystemPromptBuilder(
+          'subagent prompt',
+        ),
+        compactionPromptContentBuilder:
+            const FixedCompactionPromptContentBuilder(
+              testCompactionPromptContent,
+            ),
+      );
 
   setUp(() {
     events = StreamController<AgentRuntimeEvent>.broadcast();
@@ -305,6 +308,63 @@ void main() {
           ),
         ],
       ),
+    );
+
+    test(
+      'restoring a checkpoint preserves the unanswered tool exchange once',
+      () async {
+        final saved = data([
+          msgUser('old'),
+          msgAsst('done'),
+          msgUser('inspect'),
+          toolCall('call-1', name: 'web_fetch'),
+          toolResponse('call-1'),
+          CompactionEntry(
+            id: nextEid(),
+            timestamp: DateTime.utc(2025),
+            summary: 'memory',
+            tokensBefore: 60,
+            retainedEntries: 3,
+          ),
+          msgAsst('answer'),
+        ]);
+        final restored = buildRepository(
+          history: AgentSessionDataMapper.fromJson(saved.toJson()),
+        );
+        addTearDown(restored.dispose);
+        final window = restored.primary.journal.transcript.activeWindow;
+        expect(window.map((entry) => entry.role), [
+          Role.system,
+          Role.user,
+          Role.assistant,
+          Role.tool,
+          Role.assistant,
+        ]);
+        expect(
+          (window.first.blocks.single as TranscriptSummaryBlock).text,
+          'memory',
+        );
+        expect(window[2].toolCallBlocks.single.toolCall.id, 'call-1');
+        expect(window[3].toolResponseBlocks.single.response.callId, 'call-1');
+        expect(
+          (window.last.blocks.single as TranscriptParagraphBlock).text,
+          'answer',
+        );
+        restored.primary.addNotice('updated');
+        when(
+          () => store.load('101', agentId: primaryAgentSessionId),
+        ).thenAnswer((_) async => saved);
+        final result = await AgentRepository.restore(
+          store,
+          '101',
+          active: restored,
+        );
+        expect(result, isA<ConversationRestored>());
+        verifyInOrder([
+          () => store.save(any()),
+          () => store.load('101', agentId: primaryAgentSessionId),
+        ]);
+      },
     );
 
     const stored = StoredOutputContribution(
@@ -1094,6 +1154,32 @@ void main() {
         verifyNever(() => runtime.dispose());
       },
     );
+
+    test('a subagent admitted after detachment releases its claim', () async {
+      await repo.bindRuntime(runtime);
+      final pending = Completer<StartSubagentResult>();
+      final child = MockAgent();
+      when(
+        () => runtime.startSubagent(
+          config: any(named: 'config'),
+          label: any(named: 'label'),
+        ),
+      ).thenAnswer((_) => pending.future);
+      when(
+        () => runtime.disposeAgent(child),
+      ).thenAnswer((_) async => const DisposeAgentDisposed());
+      final starting = repo.startSubagent(
+        parent: primaryAgentSessionId,
+        id: 'call',
+        name: const AgentName('SUB'),
+        prompt: 'Investigate',
+      );
+      await repo.bindRuntime(null);
+      pending.complete(StartSubagentStarted(child));
+      expect(await starting, isA<SubagentRejected>());
+      expect(repo.subagents, isEmpty);
+      verify(() => runtime.disposeAgent(child)).called(1);
+    });
 
     test('a late primary is released without attachment', () async {
       final pending = Completer<StartPrimaryResult>();

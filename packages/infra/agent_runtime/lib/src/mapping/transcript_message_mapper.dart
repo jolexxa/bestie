@@ -11,9 +11,8 @@ final class TranscriptMessageMapper {
   List<CompletionMessage> map({
     required Transcript transcript,
     required String systemPrompt,
-    required int from,
   }) {
-    final window = transcript.entries.skip(from).toList();
+    final window = transcript.activeWindow;
     final systemText = _joinText(
       window
           .where((entry) => entry.role == Role.system)

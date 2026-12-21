@@ -1055,6 +1055,13 @@ class TranscriptSummaryBlockMapper
     'text',
     _$text,
   );
+  static int _$retainedEntries(TranscriptSummaryBlock v) => v.retainedEntries;
+  static const Field<TranscriptSummaryBlock, int> _f$retainedEntries = Field(
+    'retainedEntries',
+    _$retainedEntries,
+    opt: true,
+    def: 0,
+  );
   static BlockStat? _$stat(TranscriptSummaryBlock v) => v.stat;
   static const Field<TranscriptSummaryBlock, BlockStat> _f$stat = Field(
     'stat',
@@ -1066,6 +1073,7 @@ class TranscriptSummaryBlockMapper
   final MappableFields<TranscriptSummaryBlock> fields = const {
     #id: _f$id,
     #text: _f$text,
+    #retainedEntries: _f$retainedEntries,
     #stat: _f$stat,
   };
 
@@ -1081,6 +1089,7 @@ class TranscriptSummaryBlockMapper
     return TranscriptSummaryBlock(
       id: data.dec(_f$id),
       text: data.dec(_f$text),
+      retainedEntries: data.dec(_f$retainedEntries),
       stat: data.dec(_f$stat),
     );
   }
@@ -1160,7 +1169,12 @@ abstract class TranscriptSummaryBlockCopyWith<
   @override
   BlockStatCopyWith<$R, BlockStat, BlockStat>? get stat;
   @override
-  $R call({TranscriptBlockId? id, String? text, BlockStat? stat});
+  $R call({
+    TranscriptBlockId? id,
+    String? text,
+    int? retainedEntries,
+    BlockStat? stat,
+  });
   TranscriptSummaryBlockCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
   );
@@ -1182,18 +1196,24 @@ class _TranscriptSummaryBlockCopyWithImpl<$R, $Out>
   BlockStatCopyWith<$R, BlockStat, BlockStat>? get stat =>
       $value.stat?.copyWith.$chain((v) => call(stat: v));
   @override
-  $R call({TranscriptBlockId? id, String? text, Object? stat = $none}) =>
-      $apply(
-        FieldCopyWithData({
-          if (id != null) #id: id,
-          if (text != null) #text: text,
-          if (stat != $none) #stat: stat,
-        }),
-      );
+  $R call({
+    TranscriptBlockId? id,
+    String? text,
+    int? retainedEntries,
+    Object? stat = $none,
+  }) => $apply(
+    FieldCopyWithData({
+      if (id != null) #id: id,
+      if (text != null) #text: text,
+      if (retainedEntries != null) #retainedEntries: retainedEntries,
+      if (stat != $none) #stat: stat,
+    }),
+  );
   @override
   TranscriptSummaryBlock $make(CopyWithData data) => TranscriptSummaryBlock(
     id: data.get(#id, or: $value.id),
     text: data.get(#text, or: $value.text),
+    retainedEntries: data.get(#retainedEntries, or: $value.retainedEntries),
     stat: data.get(#stat, or: $value.stat),
   );
 

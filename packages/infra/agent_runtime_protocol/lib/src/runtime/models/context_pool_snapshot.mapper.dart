@@ -32,6 +32,13 @@ class PoolLeaseOccupancyMapper extends ClassMapperBase<PoolLeaseOccupancy> {
     'residentTokens',
     _$residentTokens,
   );
+  static int _$pendingTokens(PoolLeaseOccupancy v) => v.pendingTokens;
+  static const Field<PoolLeaseOccupancy, int> _f$pendingTokens = Field(
+    'pendingTokens',
+    _$pendingTokens,
+    opt: true,
+    def: 0,
+  );
   static int _$claimTokens(PoolLeaseOccupancy v) => v.claimTokens;
   static const Field<PoolLeaseOccupancy, int> _f$claimTokens = Field(
     'claimTokens',
@@ -42,6 +49,7 @@ class PoolLeaseOccupancyMapper extends ClassMapperBase<PoolLeaseOccupancy> {
   final MappableFields<PoolLeaseOccupancy> fields = const {
     #handle: _f$handle,
     #residentTokens: _f$residentTokens,
+    #pendingTokens: _f$pendingTokens,
     #claimTokens: _f$claimTokens,
   };
 
@@ -49,6 +57,7 @@ class PoolLeaseOccupancyMapper extends ClassMapperBase<PoolLeaseOccupancy> {
     return PoolLeaseOccupancy(
       handle: data.dec(_f$handle),
       residentTokens: data.dec(_f$residentTokens),
+      pendingTokens: data.dec(_f$pendingTokens),
       claimTokens: data.dec(_f$claimTokens),
     );
   }
@@ -124,7 +133,12 @@ abstract class PoolLeaseOccupancyCopyWith<
   $Out
 >
     implements ClassCopyWith<$R, $In, $Out> {
-  $R call({AgentHandle? handle, int? residentTokens, int? claimTokens});
+  $R call({
+    AgentHandle? handle,
+    int? residentTokens,
+    int? pendingTokens,
+    int? claimTokens,
+  });
   PoolLeaseOccupancyCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
   );
@@ -139,18 +153,24 @@ class _PoolLeaseOccupancyCopyWithImpl<$R, $Out>
   late final ClassMapperBase<PoolLeaseOccupancy> $mapper =
       PoolLeaseOccupancyMapper.ensureInitialized();
   @override
-  $R call({AgentHandle? handle, int? residentTokens, int? claimTokens}) =>
-      $apply(
-        FieldCopyWithData({
-          if (handle != null) #handle: handle,
-          if (residentTokens != null) #residentTokens: residentTokens,
-          if (claimTokens != null) #claimTokens: claimTokens,
-        }),
-      );
+  $R call({
+    AgentHandle? handle,
+    int? residentTokens,
+    int? pendingTokens,
+    int? claimTokens,
+  }) => $apply(
+    FieldCopyWithData({
+      if (handle != null) #handle: handle,
+      if (residentTokens != null) #residentTokens: residentTokens,
+      if (pendingTokens != null) #pendingTokens: pendingTokens,
+      if (claimTokens != null) #claimTokens: claimTokens,
+    }),
+  );
   @override
   PoolLeaseOccupancy $make(CopyWithData data) => PoolLeaseOccupancy(
     handle: data.get(#handle, or: $value.handle),
     residentTokens: data.get(#residentTokens, or: $value.residentTokens),
+    pendingTokens: data.get(#pendingTokens, or: $value.pendingTokens),
     claimTokens: data.get(#claimTokens, or: $value.claimTokens),
   );
 

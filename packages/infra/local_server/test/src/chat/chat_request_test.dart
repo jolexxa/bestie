@@ -23,6 +23,19 @@ const _hello = {
 
 void main() {
   group('ChatRequestParser', () {
+    test('accepts only positive compaction ratios up to one', () {
+      for (final ratio in [-1, 0, 1.1, 'bad']) {
+        expect(
+          _invalid({..._hello, bestieCompactionRatioField: ratio}),
+          contains(bestieCompactionRatioField),
+        );
+      }
+      expect(
+        _parsed({..._hello, bestieCompactionRatioField: 1}).compactionRatio,
+        1,
+      );
+    });
+
     test('reads every field the app sends', () {
       final request = _parsed({
         'model': 'qwen',

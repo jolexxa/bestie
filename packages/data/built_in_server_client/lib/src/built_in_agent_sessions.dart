@@ -60,6 +60,7 @@ final class BuiltInAgentSessions implements AgentSessions {
               ),
               claimedTokens: agent.claimedTokens,
               usedTokens: agent.usedTokens,
+              pendingTokens: agent.pendingTokens,
             ),
         ],
       );

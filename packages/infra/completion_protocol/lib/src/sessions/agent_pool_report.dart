@@ -8,6 +8,7 @@ final class AgentPoolEntry {
     required this.agent,
     required this.claimedTokens,
     this.usedTokens,
+    this.pendingTokens = 0,
   });
 
   final AgentIdentity agent;
@@ -26,15 +27,20 @@ final class AgentPoolEntry {
   /// endpoint cannot see what it holds, as with a hosted window.
   final int? usedTokens;
 
+  /// Additional capacity protected while a prompt or recovery is in flight.
+  final int pendingTokens;
+
   @override
   bool operator ==(Object other) =>
       other is AgentPoolEntry &&
       other.agent == agent &&
       other.claimedTokens == claimedTokens &&
+      other.pendingTokens == pendingTokens &&
       other.usedTokens == usedTokens;
 
   @override
-  int get hashCode => Object.hash(agent, claimedTokens, usedTokens);
+  int get hashCode =>
+      Object.hash(agent, claimedTokens, usedTokens, pendingTokens);
 
   @override
   String toString() =>

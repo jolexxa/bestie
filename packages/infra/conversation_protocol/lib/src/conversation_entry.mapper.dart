@@ -623,6 +623,13 @@ class CompactionEntryMapper extends SubClassMapperBase<CompactionEntry> {
     'tokensBefore',
     _$tokensBefore,
   );
+  static int _$retainedEntries(CompactionEntry v) => v.retainedEntries;
+  static const Field<CompactionEntry, int> _f$retainedEntries = Field(
+    'retainedEntries',
+    _$retainedEntries,
+    opt: true,
+    def: 0,
+  );
 
   @override
   final MappableFields<CompactionEntry> fields = const {
@@ -630,6 +637,7 @@ class CompactionEntryMapper extends SubClassMapperBase<CompactionEntry> {
     #timestamp: _f$timestamp,
     #summary: _f$summary,
     #tokensBefore: _f$tokensBefore,
+    #retainedEntries: _f$retainedEntries,
   };
 
   @override
@@ -646,6 +654,7 @@ class CompactionEntryMapper extends SubClassMapperBase<CompactionEntry> {
       timestamp: data.dec(_f$timestamp),
       summary: data.dec(_f$summary),
       tokensBefore: data.dec(_f$tokensBefore),
+      retainedEntries: data.dec(_f$retainedEntries),
     );
   }
 
@@ -717,6 +726,7 @@ abstract class CompactionEntryCopyWith<$R, $In extends CompactionEntry, $Out>
     DateTime? timestamp,
     String? summary,
     int? tokensBefore,
+    int? retainedEntries,
   });
   CompactionEntryCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
@@ -737,12 +747,14 @@ class _CompactionEntryCopyWithImpl<$R, $Out>
     DateTime? timestamp,
     String? summary,
     int? tokensBefore,
+    int? retainedEntries,
   }) => $apply(
     FieldCopyWithData({
       if (id != null) #id: id,
       if (timestamp != null) #timestamp: timestamp,
       if (summary != null) #summary: summary,
       if (tokensBefore != null) #tokensBefore: tokensBefore,
+      if (retainedEntries != null) #retainedEntries: retainedEntries,
     }),
   );
   @override
@@ -751,6 +763,7 @@ class _CompactionEntryCopyWithImpl<$R, $Out>
     timestamp: data.get(#timestamp, or: $value.timestamp),
     summary: data.get(#summary, or: $value.summary),
     tokensBefore: data.get(#tokensBefore, or: $value.tokensBefore),
+    retainedEntries: data.get(#retainedEntries, or: $value.retainedEntries),
   );
 
   @override
