@@ -51,14 +51,25 @@ class BuiltInServerRepository {
   BuiltInServerStatus get status => _statusController.value;
 
   int _nextReservation = 0;
+  final _reservation = BehaviorSubject<int?>.seeded(null);
+
+  /// Includes requests still awaiting a grant or a return acknowledgement.
+  bool get gpuBusy => _reservation.value != null;
+  Stream<bool> get gpuBusyChanges => _reservation.map((id) => id != null);
+
   final _resumes = StreamController<ModelResume>.broadcast(sync: true);
   Stream<ModelResume> get resumes => _resumes.stream;
 
   Future<GpuAccess> reserveGpu({required int maxSnapshotBytes}) async {
+    if (gpuBusy) return const GpuUnavailable('GPU reservation in progress.');
     final id = ++_nextReservation;
-    final reply = await _client.controlGpu(
-      ReserveGpu(id: id, maxSnapshotBytes: maxSnapshotBytes),
-    );
+    _reservation.add(id);
+    final reply = await _client
+        .controlGpu(
+          ReserveGpu(id: id, maxSnapshotBytes: maxSnapshotBytes),
+        )
+        .onError((error, _) => GpuRecoveryRequired(id: id, message: '$error'));
+    if (reply is! GpuReserved) _reservation.add(null);
     return switch (reply) {
       GpuReserved(:final snapshotBytes) => GpuAcquired(
         id,
@@ -78,9 +89,12 @@ class BuiltInServerRepository {
   }) async {
     final id = reservation.id;
     if (reservation.evicted && confirmed) _resumes.add(ModelResumeStarted(id));
-    final reply = await _client.controlGpu(
-      ReturnGpu(id: id, confirmed: confirmed),
-    );
+    final reply = await _client
+        .controlGpu(
+          ReturnGpu(id: id, confirmed: confirmed),
+        )
+        .onError((error, _) => GpuRecoveryRequired(id: id, message: '$error'));
+    if (id == _reservation.value) _reservation.add(null);
     final result = switch (reply) {
       GpuReturned() => const GpuReleased(),
       GpuRefused(:final message) ||
@@ -115,6 +129,7 @@ class BuiltInServerRepository {
     }
     await _client.close();
     await _resumes.close();
+    await _reservation.close();
     await _statusController.close();
   }
 

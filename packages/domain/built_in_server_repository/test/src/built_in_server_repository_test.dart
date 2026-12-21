@@ -100,6 +100,37 @@ void main() {
   });
 
   group('gpu', () {
+    test('protects the server until the return settles', () async {
+      final changes = <bool>[];
+      final sub = repository.gpuBusyChanges.listen(changes.add);
+      when(
+        () => client.controlGpu(const ReserveGpu(id: 1, maxSnapshotBytes: 1)),
+      ).thenAnswer((_) async => const GpuReserved(id: 1, snapshotBytes: 0));
+      when(
+        () => client.controlGpu(const ReturnGpu(id: 1)),
+      ).thenAnswer((_) async => throw StateError('lost'));
+      final pending = repository.reserveGpu(maxSnapshotBytes: 1);
+      expect(repository.gpuBusy, isTrue);
+      expect(
+        await repository.reserveGpu(maxSnapshotBytes: 1),
+        isA<GpuUnavailable>(),
+      );
+      final returning = repository.returnGpu(await pending as GpuAcquired);
+      expect(repository.gpuBusy, isTrue);
+      expect(await returning, isA<GpuReleaseFailed>());
+      expect(repository.gpuBusy, isFalse);
+      await pumpEventQueue();
+      expect(changes, [false, true, false]);
+      await sub.cancel();
+      when(
+        () => client.controlGpu(const ReserveGpu(id: 2, maxSnapshotBytes: 1)),
+      ).thenAnswer((_) async => throw StateError('lost'));
+      expect(
+        await repository.reserveGpu(maxSnapshotBytes: 1),
+        isA<GpuUnavailable>(),
+      );
+      expect(repository.gpuBusy, isFalse);
+    });
     test('only reports resume when a model actually returns', () async {
       final events = <ModelResume>[];
       final subscription = repository.resumes.listen(events.add);

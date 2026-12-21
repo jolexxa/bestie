@@ -37,6 +37,8 @@ const _hostedModel = ProviderSettings(
 final class _Harness {
   _Harness({Map<String, Object?> values = const {}}) {
     config = FakeConfigRepository(values);
+    when(() => server.gpuBusyChanges).thenAnswer((_) => gpuChanges.stream);
+    when(() => server.gpuBusy).thenAnswer((_) => gpuBusy);
     when(() => server.status).thenAnswer((_) => serverStatus);
     when(
       () => server.statusStream,
@@ -70,6 +72,8 @@ final class _Harness {
   final providers = _MockProviderRepository();
   final agents = _MockAgentRepository();
   final primary = _MockAgentSession();
+  final gpuChanges = StreamController<bool>.broadcast();
+  bool gpuBusy = false;
   final serverChanges = StreamController<BuiltInServerStatus>.broadcast();
   final conversationChanges = StreamController<ConversationState>.broadcast();
   late final FakeConfigRepository config;
@@ -314,6 +318,26 @@ void main() {
           expect(statuses, isNot(contains('◑ loading qwen3-8b 20%')));
         });
       });
+    });
+
+    test('idle agents cannot interrupt an exclusive tool', () async {
+      final harness = _Harness()..serverStatus = const ServerIdle();
+      for (final id in ['server.stop', 'server.restart']) {
+        final seen = <Availability>[];
+        final sub = harness.command(id).availability.listen(seen.add);
+        await pumpEventQueue();
+        expect(seen.last, isA<Available>());
+        harness.gpuChanges.add(harness.gpuBusy = true);
+        await pumpEventQueue();
+        expect(seen.last, isA<Unavailable>());
+        expect(await harness.invoke(id), isA<CommandRejected>());
+        harness.gpuChanges.add(harness.gpuBusy = false);
+        await pumpEventQueue();
+        expect(seen.last, isA<Available>());
+        await sub.cancel();
+      }
+      verifyNever(harness.server.restart);
+      verifyNever(harness.server.stop);
     });
 
     group('restart', () {

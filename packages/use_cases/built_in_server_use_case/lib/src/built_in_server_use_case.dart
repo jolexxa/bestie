@@ -38,6 +38,7 @@ class BuiltInServerUseCase implements CommandContribution {
         group: group,
         availability: gatedAvailabilityOn([
           _server.statusStream,
+          _server.gpuBusyChanges,
           _agents.primaryConversationStream,
           _agents.subagentsStream,
         ], _stopGate),
@@ -56,6 +57,7 @@ class BuiltInServerUseCase implements CommandContribution {
         description: 'Start the server afresh and load the model again',
         group: group,
         availability: gatedAvailabilityOn([
+          _server.gpuBusyChanges,
           _agents.primaryConversationStream,
           _agents.subagentsStream,
         ], _idleGate),
@@ -111,9 +113,12 @@ class BuiltInServerUseCase implements CommandContribution {
 
   /// Stopping or restarting the server tears the app's model down, so both
   /// wait for every active agent to finish.
-  Availability _idleGate() => _agents.canSwitchModels
-      ? const Available()
-      : const Unavailable(_turnRunning);
+  Availability _idleGate() {
+    if (_server.gpuBusy) return const Unavailable('GPU tool in progress');
+    return _agents.canSwitchModels
+        ? const Available()
+        : const Unavailable(_turnRunning);
+  }
 
   Availability _stopGate() => _server.status is ServerRunning
       ? _idleGate()
