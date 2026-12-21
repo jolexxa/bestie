@@ -129,6 +129,13 @@ class AgentRepository implements ToolRequester {
   /// while a runtime is bound and detaches when that runtime goes.
   AgentSession get primary => _primarySession;
 
+  int _startingSubagents = 0;
+
+  bool get canSwitchModels =>
+      primary.conversationPhase == ConversationPhase.idle &&
+      _startingSubagents == 0 &&
+      !_roster.hasRunning;
+
   /// The primary's conversation state, the current one first.
   Stream<ConversationState> get primaryConversationStream =>
       Stream<ConversationState>.multi((controller) {
@@ -435,27 +442,32 @@ class AgentRepository implements ToolRequester {
         'No model is loaded; cannot start an agent.',
       );
     }
-    return switch (await runtime.startSubagent(
-      config: _subagentConfig(),
-      label: name,
-    )) {
-      StartSubagentRejected(:final reason) => SubagentRejected(
-        _rejectionMessage(reason),
-      ),
-      StartSubagentStarted(:final agent) when _isStale(runtime) =>
-        await _discardLateStart(runtime, agent),
-      StartSubagentStarted(:final agent) => _enrol(
-        Subagent(
-          id: id,
-          parent: parent,
-          session: _subagentSession(id, agent),
-          name: name,
+    _startingSubagents++;
+    try {
+      return switch (await runtime.startSubagent(
+        config: _subagentConfig(),
+        label: name,
+      )) {
+        StartSubagentRejected(:final reason) => SubagentRejected(
+          _rejectionMessage(reason),
         ),
-        agent: agent,
-        runtime: runtime,
-        prompt: prompt,
-      ),
-    };
+        StartSubagentStarted(:final agent) when _isStale(runtime) =>
+          await _discardLateStart(runtime, agent),
+        StartSubagentStarted(:final agent) => _enrol(
+          Subagent(
+            id: id,
+            parent: parent,
+            session: _subagentSession(id, agent),
+            name: name,
+          ),
+          agent: agent,
+          runtime: runtime,
+          prompt: prompt,
+        ),
+      };
+    } finally {
+      _startingSubagents--;
+    }
   }
 
   Future<SubagentRejected> _discardLateStart(

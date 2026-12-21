@@ -99,8 +99,7 @@ void main() {
     ).invoke();
     expect(
       (result as PaneRejected).reason,
-      'Bestie is running Qwen 3 8B; switch to another model before deleting '
-      'it',
+      'Bestie is using Qwen 3 8B. Switch models before deleting it.',
     );
   });
 

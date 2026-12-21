@@ -96,6 +96,14 @@ final class LlamaModelEngine implements ModelEngine {
     final entry = request.entry;
     final profile = ModelProfiles.profileFor(entry.profileId);
 
+    if (request.projectorPath != null &&
+        profile.formatter is! ImagePromptFormatter) {
+      return emit(
+        const ModelEngineFailed(
+          reason: 'This prompt profile does not support images.',
+        ),
+      );
+    }
     final trained = entry.trainedContextLength;
     final cap = math.min(request.contextCap ?? trained, trained);
     final options = LlamaContextOptions(
@@ -182,6 +190,15 @@ final class LlamaModelEngine implements ModelEngine {
         return emit(ModelEngineFailed(reason: message));
     }
 
+    final projector = fit.projector?.options;
+    if (request.projectorPath != null &&
+        (preparer == null || projector == null)) {
+      await context.dispose();
+      await model.dispose();
+      return emit(
+        const ModelEngineFailed(reason: 'The vision encoder did not open.'),
+      );
+    }
     final envelope = context.envelope;
     if (envelope.perSequenceLimit < envelope.contextSize) {
       await context.dispose();
@@ -219,6 +236,11 @@ final class LlamaModelEngine implements ModelEngine {
         ),
       ),
       deviceBytes: fit.usedBytes,
+      placement: switch (projector) {
+        null => null,
+        ProjectorOptions(gpuDevice: null) => ProjectorPlacement.cpu,
+        _ => ProjectorPlacement.gpu,
+      },
       context: context,
       model: model,
     );
@@ -237,6 +259,7 @@ final class _LlamaLoadedModel implements LoadedModel {
   _LlamaLoadedModel({
     required this.runtime,
     required this.deviceBytes,
+    required this.placement,
     required Context context,
     required LlamaModel model,
   }) : _context = context,
@@ -247,6 +270,9 @@ final class _LlamaLoadedModel implements LoadedModel {
 
   @override
   final int deviceBytes;
+
+  @override
+  final ProjectorPlacement? placement;
 
   final Context _context;
   final LlamaModel _model;

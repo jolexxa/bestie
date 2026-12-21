@@ -90,7 +90,7 @@ class DeleteModelPane extends Pane {
   );
 
   Future<PaneActionResult> _delete() async {
-    if (_operations.inUseId == model.id) {
+    if (_operations.holds(model.id)) {
       return PaneRejected(inUseRefusal(model));
     }
     return switch (await _operations.delete(model.id)) {

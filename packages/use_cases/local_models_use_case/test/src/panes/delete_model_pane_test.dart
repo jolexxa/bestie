@@ -72,8 +72,8 @@ void main() {
 
     expect(
       (result as PaneRejected).reason,
-      'Bestie is running Gemma 4 26B-A4B Instruct; switch to another model '
-      'before deleting it',
+      'Bestie is using Gemma 4 26B-A4B Instruct. '
+      'Switch models before deleting it.',
     );
     verifyNever(() => operations.delete(any()));
   });

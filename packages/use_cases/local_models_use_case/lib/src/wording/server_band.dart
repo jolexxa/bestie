@@ -1,6 +1,7 @@
 import 'package:built_in_server_client/built_in_server_client.dart';
 import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:command_protocol/command_protocol.dart';
+import 'package:local_models_use_case/src/wording/library_wording.dart';
 import 'package:local_models_use_case/src/wording/units.dart';
 import 'package:local_server_protocol/local_server_protocol.dart'
     show
@@ -45,31 +46,37 @@ PaneStatus serverBand(
       ],
       trailing: free,
     ),
-    ServerFitting(:final localId) => PaneStatus(
+    ServerFitting(:final localId, :final projectorId) => PaneStatus(
       glyph: '∷',
       glyphTone: PaneTone.secondary,
       spans: [
         const PaneSpan('Measuring how much context fits for '),
         PaneSpan(nameOf(localId), PaneTone.emphasis),
+        if (projectorId != null)
+          PaneSpan(' + ${nameOf(projectorId)}', PaneTone.info),
         const PaneSpan('…'),
       ],
       trailing: free,
     ),
-    ServerLoading(:final localId, :final progress) => PaneStatus(
-      glyph: '◑',
-      glyphTone: PaneTone.loading,
-      spans: [
-        const PaneSpan('Loading '),
-        PaneSpan(nameOf(localId), PaneTone.emphasis),
-      ],
-      progress: PaneFraction(progress),
-      trailing: free,
-    ),
+    ServerLoading(:final localId, :final progress, :final projectorId) =>
+      PaneStatus(
+        glyph: '◑',
+        glyphTone: PaneTone.loading,
+        spans: [
+          const PaneSpan('Loading '),
+          PaneSpan(nameOf(localId), PaneTone.emphasis),
+          if (projectorId != null)
+            PaneSpan(' + ${nameOf(projectorId)}', PaneTone.info),
+        ],
+        progress: PaneFraction(progress),
+        trailing: free,
+      ),
     ServerServing(
       :final localId,
       :final contextSize,
       :final maxAgents,
       :final leased,
+      :final ready,
     ) =>
       PaneStatus(
         glyph: '●',
@@ -78,6 +85,11 @@ PaneStatus serverBand(
           PaneSpan(nameOf(localId), PaneTone.emphasis),
           const PaneSpan('  ready · ', PaneTone.muted),
           PaneSpan('ctx ${groupedLabel(contextSize)}', PaneTone.info),
+          if (ready.supportsImages)
+            PaneSpan(
+              ' · vision on ${ready.placement!.label}',
+              PaneTone.success,
+            ),
           if (leased != null) ...[
             const PaneSpan(' · ', PaneTone.muted),
             PaneSpan('$leased of $maxAgents agent slots in use'),

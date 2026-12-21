@@ -5,7 +5,9 @@ import 'package:local_models_use_case/src/local_models_operations.dart';
 import 'package:local_models_use_case/src/local_models_use_case.dart';
 import 'package:local_models_use_case/src/panes/download_pane.dart';
 import 'package:local_models_use_case/src/panes/model_actions.dart';
+import 'package:local_models_use_case/src/wording/library_wording.dart';
 import 'package:local_models_use_case/src/wording/units.dart';
+import 'package:local_server_protocol/local_server_protocol.dart';
 
 String assetSource(LocalModelsOperations operations, LocalGguf asset) =>
     switch (asset.source) {
@@ -48,7 +50,7 @@ PaneRow projectorRow(
   LocalModelsOperations operations,
   ModelLibrary library,
   LocalProjector projector, {
-  bool configured = false,
+  ProjectorPlacement? placement,
 }) {
   final count = library.usingProjector(projector.id).length;
   return PaneRow(
@@ -57,7 +59,8 @@ PaneRow projectorRow(
     keywords: '${projector.path} ${projector.quantization ?? ''}',
     trailing: [PaneSpan(_description(projector), PaneTone.muted)],
     detail: [
-      if (configured) const PaneSpan('Configured · ', PaneTone.info),
+      if (placement != null)
+        PaneSpan('Vision · ${placement.label} · ', PaneTone.info),
       PaneSpan('$count ${count == 1 ? "model" : "models"} · ', PaneTone.muted),
       PaneSpan(assetSource(operations, projector), PaneTone.muted),
     ],
@@ -147,12 +150,13 @@ class ProjectorPickerPane extends Pane {
       PaneSection(
         notes: [
           PaneNote([PaneSpan(projectorLabel(pairing), PaneTone.info)]),
-          const PaneNote([
-            PaneSpan(
-              'Configuration only. Image inference is unavailable.',
-              PaneTone.muted,
-            ),
-          ]),
+          if (model.profile?.supportsImagePrompts != true)
+            const PaneNote([
+              PaneSpan(
+                'This prompt profile is text-only. The selection stays saved.',
+                PaneTone.muted,
+              ),
+            ]),
         ],
         rows: [
           PaneRow(

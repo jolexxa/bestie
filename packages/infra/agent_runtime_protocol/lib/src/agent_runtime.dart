@@ -17,6 +17,9 @@ import 'package:agent_runtime_protocol/src/runtime/models/start_subagent_result.
 abstract interface class AgentRuntime {
   int get maxAgents;
 
+  /// The active model can process local image inputs.
+  bool get supportsImages;
+
   /// Whole-pool occupancy snapshots, emitted whenever the shared KV pool
   /// changes. Agent-independent — there is one pool across all agents.
   Stream<ContextPoolSnapshot> get pool;

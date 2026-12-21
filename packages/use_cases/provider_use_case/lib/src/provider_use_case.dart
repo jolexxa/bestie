@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:agent_repository/agent_repository.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
-import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
@@ -388,10 +387,10 @@ class ProviderUseCase implements CommandContribution, ConfigCollectionEditor {
   );
 
   /// Reconfiguring the provider tears down the live session, so the commands
-  /// that do it wait for the primary to finish its turn.
+  /// that do it wait for every active agent to finish.
   Availability _idleGate() {
     if (!_configured) return const Unavailable(_noProvider);
-    if (_agents.primary.conversationPhase != ConversationPhase.idle) {
+    if (!_agents.canSwitchModels) {
       return const Unavailable(_turnInProgress);
     }
     return const Available();
@@ -400,6 +399,7 @@ class ProviderUseCase implements CommandContribution, ConfigCollectionEditor {
   Stream<Availability> _idleAvailability() => gatedAvailabilityOn([
     statusStream,
     _agents.primaryConversationStream,
+    _agents.subagentsStream,
   ], _idleGate);
 
   Future<CommandResult> _refreshCreditsInvoke(Answers answers) async {

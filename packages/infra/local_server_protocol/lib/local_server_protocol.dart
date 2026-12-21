@@ -81,7 +81,8 @@ export 'src/models/model_status.dart'
         ModelReady,
         ModelStatus,
         ModelStatusMapper,
-        ModelUnloaded;
+        ModelUnloaded,
+        ProjectorPlacement;
 export 'src/models/server_error.dart'
     show ServerBusy, ServerError, ServerErrorMapper;
 export 'src/models/session_event.dart'

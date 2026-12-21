@@ -2,6 +2,7 @@ import 'package:built_in_server_client/built_in_server_client.dart';
 import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:built_in_server_use_case/src/wording/server_status.dart';
 import 'package:command_protocol/command_protocol.dart';
+import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -49,10 +50,16 @@ void main() {
 
   test('names the model it serves', () {
     const serving = ServerServing(
-      localId: 'qwen',
-      contextSize: 32768,
-      maxAgents: 4,
-      deviceBytes: 6100000000,
+      ready: ModelReady(
+        identity: LocalLoadIdentity(
+          localId: 'qwen',
+          profileId: ModelProfileId.qwen3,
+          revision: 'v',
+        ),
+        contextSize: 32768,
+        maxAgents: 4,
+        deviceBytes: 6100000000,
+      ),
     );
     expect(textOf(serving), '● qwen ready');
     expect(toneOf(serving), PaneTone.success);

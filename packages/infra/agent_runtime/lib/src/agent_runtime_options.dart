@@ -8,6 +8,7 @@ final class AgentRuntimeOptions {
     required this.contextWindow,
     this.maxAgents = 4,
     this.exactAdmission = false,
+    this.supportsImages = false,
     this.maxOutputTokens,
     this.summaryMaxOutputTokens = 2048,
   });
@@ -19,6 +20,7 @@ final class AgentRuntimeOptions {
 
   final int maxAgents;
   final bool exactAdmission;
+  final bool supportsImages;
 
   /// Cap on completion tokens per step, or null to let the server decide.
   final int? maxOutputTokens;

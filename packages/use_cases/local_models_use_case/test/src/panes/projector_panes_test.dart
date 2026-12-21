@@ -88,10 +88,15 @@ void main() {
   test(
     'shows provenance and affected models before deleting owned files',
     () async {
-      final row = projectorRow(ops, library, projector, configured: true);
+      final row = projectorRow(
+        ops,
+        library,
+        projector,
+        placement: ProjectorPlacement.gpu,
+      );
       expect(
         spansText(row.detail),
-        'Configured · 1 model · Downloaded from org/name',
+        'Vision · GPU · 1 model · Downloaded from org/name',
       );
       final info = await open(row);
       expect(info.title, projector.displayName);

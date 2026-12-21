@@ -74,7 +74,8 @@ final class ModelHost {
       case final ModelIndexRead read:
         final found = read.entryFor(request.localId);
         if (found == null) return _unknownModel(request.localId);
-        if (found.unavailableProjectorId != null) {
+        if (found.unavailableProjectorId != null ||
+            found.projector != null && !found.profileId.supportsImagePrompts) {
           return _invalid(
             'The selected projector is missing or incompatible. '
             'Choose another projector or disable it.',
@@ -98,7 +99,12 @@ final class ModelHost {
     }
 
     await _unload();
-    _publish(_Idle(ModelFitting(localId: entry.localId)));
+    if (_disposed) return const ModelLoadInterrupted();
+    _publish(
+      _Idle(
+        ModelFitting(localId: entry.localId, projectorId: entry.projector?.id),
+      ),
+    );
     return _follow(
       entry,
       ModelEngineRequest(
@@ -130,7 +136,13 @@ final class ModelHost {
         .listen(
           (event) => switch (event) {
             ModelEngineFitted() => _publish(
-              _Idle(ModelLoading(localId: entry.localId, progress: 0)),
+              _Idle(
+                ModelLoading(
+                  localId: entry.localId,
+                  projectorId: entry.projector?.id,
+                  progress: 0,
+                ),
+              ),
             ),
             ModelEngineProgressed(:final progress) => _progressed(
               entry,
@@ -157,7 +169,15 @@ final class ModelHost {
 
   void _progressed(ModelIndexEntry entry, double progress) {
     if (_percent(progress) <= _percent(_loadingProgress)) return;
-    _publish(_Idle(ModelLoading(localId: entry.localId, progress: progress)));
+    _publish(
+      _Idle(
+        ModelLoading(
+          localId: entry.localId,
+          projectorId: entry.projector?.id,
+          progress: progress,
+        ),
+      ),
+    );
   }
 
   static ModelLoadOutcome _invalid(String message) => ModelLoadRejected(
@@ -176,6 +196,7 @@ final class ModelHost {
       contextSize: model.runtime.contextSize,
       maxAgents: model.runtime.maxAgents,
       deviceBytes: model.deviceBytes,
+      placement: model.placement,
     );
     _publish(_Serving(ready, HostedModel(entry: entry, model: model)));
     return ModelLoadSucceeded(ready);

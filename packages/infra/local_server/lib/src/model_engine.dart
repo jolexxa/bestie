@@ -119,6 +119,8 @@ abstract interface class LoadedModel {
   /// Device memory the model and its context were predicted to use.
   int get deviceBytes;
 
+  ProjectorPlacement? get placement;
+
   /// Frees the context and the model. The runtime must already be disposed.
   Future<void> unload();
 }

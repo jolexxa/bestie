@@ -48,6 +48,9 @@ final class LocalProjector extends LocalGguf {
     this.checkpoint,
   });
   final IndexedFile file;
+
+  IndexedProjector get indexed => IndexedProjector(id: id, file: file);
+
   @override
   String get path => file.path;
   @override

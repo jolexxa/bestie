@@ -81,6 +81,7 @@ class ModelDetailsPane extends Pane {
           :final contextSize,
           :final maxAgents,
           :final deviceBytes,
+          :final ready,
         )
             when loaded == localId =>
           PaneStatus(
@@ -88,6 +89,11 @@ class ModelDetailsPane extends Pane {
             glyphTone: PaneTone.success,
             spans: [
               const PaneSpan('In use', PaneTone.success),
+              if (ready.supportsImages)
+                PaneSpan(
+                  ' · vision on ${ready.placement!.label}',
+                  PaneTone.info,
+                ),
               const PaneSpan(' · fitted to ', PaneTone.muted),
               PaneSpan('ctx ${groupedLabel(contextSize)}', PaneTone.info),
               PaneSpan(' with $maxAgents agents', PaneTone.muted),
@@ -97,10 +103,17 @@ class ModelDetailsPane extends Pane {
               ),
             ],
           ),
+        ServerLoading(localId: final loading, :final progress)
+            when loading == localId =>
+          PaneStatus(
+            glyph: '◑',
+            glyphTone: PaneTone.loading,
+            spans: const [PaneSpan('Loading')],
+            progress: PaneFraction(progress),
+          ),
         _ => const PaneStatus(
-          glyph: '●',
-          glyphTone: PaneTone.success,
-          spans: [PaneSpan('In use', PaneTone.success)],
+          glyph: '○',
+          spans: [PaneSpan('Selected', PaneTone.muted)],
         ),
       };
 

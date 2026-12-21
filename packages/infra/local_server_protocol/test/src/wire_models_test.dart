@@ -163,6 +163,7 @@ void main() {
       ]);
       expect(_wire(events[5].toJson())['status'], {
         'state': 'ready',
+        'placement': null,
         'identity': {
           'local_id': 'qwen3-4b-1a2b3c4d',
           'profile_id': 'qwen3',
@@ -175,11 +176,47 @@ void main() {
       });
     });
 
+    test('vision requires a projector, placement and image formatter', () {
+      const ready = ModelReady(
+        identity: LocalLoadIdentity(
+          localId: 'q',
+          profileId: ModelProfileId.qwen4exp,
+          revision: 'v',
+          projector: ProjectorIdentity(id: 'p', revision: 'p1'),
+        ),
+        placement: ProjectorPlacement.cpu,
+        contextSize: 4096,
+        maxAgents: 1,
+        deviceBytes: 1,
+      );
+      final received = ModelStatusMapper.fromJson(ready.toJson()) as ModelReady;
+      expect(received.placement, ProjectorPlacement.cpu);
+      expect(received.supportsImages, isTrue);
+      expect(ready.copyWith(placement: null).supportsImages, isFalse);
+      expect(
+        ready
+            .copyWith(
+              identity: ready.identity.copyWith(
+                profileId: ModelProfileId.gemma4,
+              ),
+            )
+            .supportsImages,
+        isFalse,
+      );
+      expect(
+        ready
+            .copyWith(identity: ready.identity.copyWith(projector: null))
+            .supportsImages,
+        isFalse,
+      );
+    });
+
     test('round-trips a model status on its own', () {
       const status = ModelLoading(localId: 'qwen3', progress: 0.25);
 
       expect(_wire(status.toJson()), {
         'state': 'loading',
+        'projector_id': null,
         'local_id': 'qwen3',
         'progress': 0.25,
       });

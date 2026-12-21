@@ -62,6 +62,10 @@ final class Repositories {
       () => providers.statusStream,
     ).thenAnswer((_) => providerChanges.stream.startWith(providerStatus));
     when(() => agents.primary).thenReturn(primary);
+    when(() => agents.subagentsStream).thenAnswer((_) => const Stream.empty());
+    when(
+      () => agents.canSwitchModels,
+    ).thenAnswer((_) => phase == ConversationPhase.idle);
     when(() => primary.conversationPhase).thenAnswer((_) => phase);
     when(() => platform.platform).thenReturn(linuxPlatform);
     when(platform.readSystemInfo).thenReturn(

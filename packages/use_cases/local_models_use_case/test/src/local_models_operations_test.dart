@@ -57,6 +57,97 @@ void main() {
     await ops.dispose();
   });
 
+  group('projector switching', () {
+    final model = supportedModel(
+      resolution: const DetectedProfile(
+        ModelProfileId.qwen4exp,
+        ModelReasoningNone(),
+      ),
+    );
+    final text = model.indexEntry!;
+    final paired = text.copyWith(
+      projector: const IndexedProjector(
+        id: 'vision',
+        file: IndexedFile(path: '/v.gguf', size: 10, modifiedMicros: 1),
+      ),
+    );
+    final published = IndexPublished(
+      ModelIndex(version: ModelIndex.currentVersion, models: [text]),
+    );
+
+    setUp(() {
+      repositories.select('local:${model.id}');
+      when(() => repositories.library.current).thenReturn(
+        ModelLibrary(
+          models: [model],
+          pairings: {
+            model.id: const ProjectorResolution(
+              selection: AutomaticProjector(),
+              matches: [],
+            ),
+          },
+        ),
+      );
+      repositories.reportServer(
+        serving(identity: paired.identity, placement: ProjectorPlacement.cpu),
+      );
+    });
+
+    test(
+      'protects the acknowledged and loading files, including at confirmation',
+      () async {
+        final ops = operationsWith();
+        addTearDown(ops.dispose);
+        expect(ops.holds('vision'), isTrue);
+        expect(ops.holds(model.id), isTrue);
+        expect(ops.holds('another'), isFalse);
+        repositories.reportServer(
+          ServerLoading(localId: model.id, projectorId: 'next', progress: 0.2),
+        );
+        expect(ops.holds('next'), isTrue);
+        expect(ops.holds('vision'), isFalse);
+        expect(
+          await ops.selectProjector(model.id, const DisabledProjector()),
+          isA<PreferenceRejected>(),
+        );
+        repositories.reportServer(
+          ServerFitting(localId: model.id, projectorId: 'next'),
+        );
+        expect(ops.holds('next'), isTrue);
+        expect(ops.use('another'), isA<ModelPickRefused>());
+        verifyNever(() => repositories.library.setPreferences(any()));
+      },
+    );
+
+    test(
+      'only reconnects after publication and while all agents are idle',
+      () async {
+        final ops = operationsWith();
+        addTearDown(ops.dispose);
+        final pending = Completer<IndexPublicationResult>();
+        when(
+          () => repositories.library.setPreferences(any()),
+        ).thenAnswer((_) => pending.future);
+        final selection = ops.selectProjector(
+          model.id,
+          const DisabledProjector(),
+        );
+        verifyNever(repositories.providers.reconnect);
+        repositories.phase = ConversationPhase.turnInFlight;
+        pending.complete(published);
+        await selection;
+        verifyNever(repositories.providers.reconnect);
+        expect(
+          await ops.selectProjector(model.id, const DisabledProjector()),
+          isA<PreferenceRejected>(),
+        );
+        repositories.phase = ConversationPhase.idle;
+        await ops.selectProjector(model.id, const DisabledProjector());
+        verify(repositories.providers.reconnect).called(1);
+      },
+    );
+  });
+
   test('rejects a profile change for a detected model', () async {
     final model = supportedModel();
     when(
@@ -103,13 +194,21 @@ void main() {
       when(
         () => library.setPreferences(any()),
       ).thenAnswer(
-        (_) async => const IndexPublished(
-          ModelIndex(version: ModelIndex.currentVersion, models: []),
+        (_) async => IndexPublished(
+          ModelIndex(
+            version: ModelIndex.currentVersion,
+            models: [model.selecting(ModelProfileId.qwen3).indexEntry!],
+          ),
         ),
       );
       expect(
         await ops.selectProfile(model.id, ModelProfileId.qwen3),
         isA<PreferenceChanged>(),
+      );
+      repositories.reportServer(
+        serving(
+          identity: model.selecting(ModelProfileId.qwen3).indexEntry!.identity,
+        ),
       );
       expect(
         await ops.selectProjector(model.id, const DisabledProjector()),
@@ -147,6 +246,11 @@ void main() {
         await ops.selectProjector(model.id, const SelectedProjector('ok')),
         isA<PreferenceChanged>(),
       );
+      expect(
+        await ops.selectProfile(model.id, null),
+        isA<PreferenceRejected>(),
+      );
+      repositories.reportServer(const ServerIdle());
       expect(await ops.selectProfile(model.id, null), isA<PreferenceChanged>());
       expect(
         repositories.config.resolve(key)[model.id]!.projector,

@@ -39,15 +39,14 @@ PaneAction deleteModelAction(
   key: const CharKey('d'),
   label: 'Delete',
   danger: true,
-  invoke: () async => operations.inUseId == model.id
+  invoke: () async => operations.holds(model.id)
       ? PaneRejected(inUseRefusal(model))
       : PanePush(DeleteModelPane(operations: operations, model: model)),
 );
 
 /// Why [model] can't be deleted while the app runs on it.
 String inUseRefusal(LocalGguf model) =>
-    'Bestie is running ${model.displayName}; switch to another model before '
-    'deleting it';
+    'Bestie is using ${model.displayName}. Switch models before deleting it.';
 
 /// The actions a listed model offers: using it when it can run and isn't
 /// already in use, its details, and deleting it when bestie downloaded it.

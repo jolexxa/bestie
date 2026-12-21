@@ -122,6 +122,10 @@ final class _Harness {
       () => agents.primaryConversationStream,
     ).thenAnswer((_) => conversationController.stream);
     when(() => agents.spendStream).thenAnswer((_) => spendController.stream);
+    when(() => agents.subagentsStream).thenAnswer((_) => const Stream.empty());
+    when(
+      () => agents.canSwitchModels,
+    ).thenAnswer((_) => phase == ConversationPhase.idle);
     when(() => primarySession.conversationPhase).thenAnswer((_) => phase);
     when(() => uiState.current).thenReturn(const UiState());
     when(

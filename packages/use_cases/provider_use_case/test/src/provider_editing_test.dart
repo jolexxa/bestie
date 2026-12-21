@@ -32,6 +32,8 @@ final class _Harness {
       () => providers.statusStream,
     ).thenAnswer((_) => const Stream<ProviderStatus>.empty());
     when(() => agents.primary).thenReturn(session);
+    when(() => agents.subagentsStream).thenAnswer((_) => const Stream.empty());
+    when(() => agents.canSwitchModels).thenAnswer((_) => true);
     when(() => session.conversationPhase).thenReturn(ConversationPhase.idle);
     when(
       () => agents.primaryConversationStream,

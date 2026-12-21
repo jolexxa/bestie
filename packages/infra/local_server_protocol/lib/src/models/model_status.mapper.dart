@@ -8,6 +8,52 @@
 
 part of 'model_status.dart';
 
+class ProjectorPlacementMapper extends EnumMapper<ProjectorPlacement> {
+  ProjectorPlacementMapper._();
+
+  static ProjectorPlacementMapper? _instance;
+  static ProjectorPlacementMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = ProjectorPlacementMapper._());
+    }
+    return _instance!;
+  }
+
+  static ProjectorPlacement fromValue(dynamic value) {
+    ensureInitialized();
+    return MapperContainer.globals.fromValue(value);
+  }
+
+  @override
+  ProjectorPlacement decode(dynamic value) {
+    switch (value) {
+      case r'cpu':
+        return ProjectorPlacement.cpu;
+      case r'gpu':
+        return ProjectorPlacement.gpu;
+      default:
+        throw MapperException.unknownEnumValue(value);
+    }
+  }
+
+  @override
+  dynamic encode(ProjectorPlacement self) {
+    switch (self) {
+      case ProjectorPlacement.cpu:
+        return r'cpu';
+      case ProjectorPlacement.gpu:
+        return r'gpu';
+    }
+  }
+}
+
+extension ProjectorPlacementMapperExtension on ProjectorPlacement {
+  String toValue() {
+    ProjectorPlacementMapper.ensureInitialized();
+    return MapperContainer.globals.toValue<ProjectorPlacement>(this) as String;
+  }
+}
+
 class ModelStatusMapper extends ClassMapperBase<ModelStatus> {
   ModelStatusMapper._();
 
@@ -199,9 +245,19 @@ class ModelFittingMapper extends SubClassMapperBase<ModelFitting> {
     _$localId,
     key: r'local_id',
   );
+  static String? _$projectorId(ModelFitting v) => v.projectorId;
+  static const Field<ModelFitting, String> _f$projectorId = Field(
+    'projectorId',
+    _$projectorId,
+    key: r'projector_id',
+    opt: true,
+  );
 
   @override
-  final MappableFields<ModelFitting> fields = const {#localId: _f$localId};
+  final MappableFields<ModelFitting> fields = const {
+    #localId: _f$localId,
+    #projectorId: _f$projectorId,
+  };
 
   @override
   final String discriminatorKey = 'state';
@@ -212,7 +268,10 @@ class ModelFittingMapper extends SubClassMapperBase<ModelFitting> {
       ModelStatusMapper.ensureInitialized();
 
   static ModelFitting _instantiate(DecodingData data) {
-    return ModelFitting(localId: data.dec(_f$localId));
+    return ModelFitting(
+      localId: data.dec(_f$localId),
+      projectorId: data.dec(_f$projectorId),
+    );
   }
 
   @override
@@ -278,7 +337,7 @@ extension ModelFittingValueCopy<$R, $Out>
 abstract class ModelFittingCopyWith<$R, $In extends ModelFitting, $Out>
     implements ModelStatusCopyWith<$R, $In, $Out> {
   @override
-  $R call({String? localId});
+  $R call({String? localId, String? projectorId});
   ModelFittingCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
 
@@ -291,11 +350,17 @@ class _ModelFittingCopyWithImpl<$R, $Out>
   late final ClassMapperBase<ModelFitting> $mapper =
       ModelFittingMapper.ensureInitialized();
   @override
-  $R call({String? localId}) =>
-      $apply(FieldCopyWithData({if (localId != null) #localId: localId}));
+  $R call({String? localId, Object? projectorId = $none}) => $apply(
+    FieldCopyWithData({
+      if (localId != null) #localId: localId,
+      if (projectorId != $none) #projectorId: projectorId,
+    }),
+  );
   @override
-  ModelFitting $make(CopyWithData data) =>
-      ModelFitting(localId: data.get(#localId, or: $value.localId));
+  ModelFitting $make(CopyWithData data) => ModelFitting(
+    localId: data.get(#localId, or: $value.localId),
+    projectorId: data.get(#projectorId, or: $value.projectorId),
+  );
 
   @override
   ModelFittingCopyWith<$R2, ModelFitting, $Out2> $chain<$R2, $Out2>(
@@ -329,11 +394,19 @@ class ModelLoadingMapper extends SubClassMapperBase<ModelLoading> {
     'progress',
     _$progress,
   );
+  static String? _$projectorId(ModelLoading v) => v.projectorId;
+  static const Field<ModelLoading, String> _f$projectorId = Field(
+    'projectorId',
+    _$projectorId,
+    key: r'projector_id',
+    opt: true,
+  );
 
   @override
   final MappableFields<ModelLoading> fields = const {
     #localId: _f$localId,
     #progress: _f$progress,
+    #projectorId: _f$projectorId,
   };
 
   @override
@@ -348,6 +421,7 @@ class ModelLoadingMapper extends SubClassMapperBase<ModelLoading> {
     return ModelLoading(
       localId: data.dec(_f$localId),
       progress: data.dec(_f$progress),
+      projectorId: data.dec(_f$projectorId),
     );
   }
 
@@ -414,7 +488,7 @@ extension ModelLoadingValueCopy<$R, $Out>
 abstract class ModelLoadingCopyWith<$R, $In extends ModelLoading, $Out>
     implements ModelStatusCopyWith<$R, $In, $Out> {
   @override
-  $R call({String? localId, double? progress});
+  $R call({String? localId, double? progress, String? projectorId});
   ModelLoadingCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
 
@@ -427,16 +501,19 @@ class _ModelLoadingCopyWithImpl<$R, $Out>
   late final ClassMapperBase<ModelLoading> $mapper =
       ModelLoadingMapper.ensureInitialized();
   @override
-  $R call({String? localId, double? progress}) => $apply(
-    FieldCopyWithData({
-      if (localId != null) #localId: localId,
-      if (progress != null) #progress: progress,
-    }),
-  );
+  $R call({String? localId, double? progress, Object? projectorId = $none}) =>
+      $apply(
+        FieldCopyWithData({
+          if (localId != null) #localId: localId,
+          if (progress != null) #progress: progress,
+          if (projectorId != $none) #projectorId: projectorId,
+        }),
+      );
   @override
   ModelLoading $make(CopyWithData data) => ModelLoading(
     localId: data.get(#localId, or: $value.localId),
     progress: data.get(#progress, or: $value.progress),
+    projectorId: data.get(#projectorId, or: $value.projectorId),
   );
 
   @override
@@ -454,6 +531,7 @@ class ModelReadyMapper extends SubClassMapperBase<ModelReady> {
       MapperContainer.globals.use(_instance = ModelReadyMapper._());
       ModelStatusMapper.ensureInitialized().addSubMapper(_instance!);
       LocalLoadIdentityMapper.ensureInitialized();
+      ProjectorPlacementMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -484,6 +562,12 @@ class ModelReadyMapper extends SubClassMapperBase<ModelReady> {
     _$deviceBytes,
     key: r'device_bytes',
   );
+  static ProjectorPlacement? _$placement(ModelReady v) => v.placement;
+  static const Field<ModelReady, ProjectorPlacement> _f$placement = Field(
+    'placement',
+    _$placement,
+    opt: true,
+  );
 
   @override
   final MappableFields<ModelReady> fields = const {
@@ -491,6 +575,7 @@ class ModelReadyMapper extends SubClassMapperBase<ModelReady> {
     #contextSize: _f$contextSize,
     #maxAgents: _f$maxAgents,
     #deviceBytes: _f$deviceBytes,
+    #placement: _f$placement,
   };
 
   @override
@@ -507,6 +592,7 @@ class ModelReadyMapper extends SubClassMapperBase<ModelReady> {
       contextSize: data.dec(_f$contextSize),
       maxAgents: data.dec(_f$maxAgents),
       deviceBytes: data.dec(_f$deviceBytes),
+      placement: data.dec(_f$placement),
     );
   }
 
@@ -578,6 +664,7 @@ abstract class ModelReadyCopyWith<$R, $In extends ModelReady, $Out>
     int? contextSize,
     int? maxAgents,
     int? deviceBytes,
+    ProjectorPlacement? placement,
   });
   ModelReadyCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
@@ -599,12 +686,14 @@ class _ModelReadyCopyWithImpl<$R, $Out>
     int? contextSize,
     int? maxAgents,
     int? deviceBytes,
+    Object? placement = $none,
   }) => $apply(
     FieldCopyWithData({
       if (identity != null) #identity: identity,
       if (contextSize != null) #contextSize: contextSize,
       if (maxAgents != null) #maxAgents: maxAgents,
       if (deviceBytes != null) #deviceBytes: deviceBytes,
+      if (placement != $none) #placement: placement,
     }),
   );
   @override
@@ -613,6 +702,7 @@ class _ModelReadyCopyWithImpl<$R, $Out>
     contextSize: data.get(#contextSize, or: $value.contextSize),
     maxAgents: data.get(#maxAgents, or: $value.maxAgents),
     deviceBytes: data.get(#deviceBytes, or: $value.deviceBytes),
+    placement: data.get(#placement, or: $value.placement),
   );
 
   @override

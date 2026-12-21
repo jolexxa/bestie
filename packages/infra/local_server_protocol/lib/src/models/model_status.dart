@@ -19,7 +19,8 @@ final class ModelUnloaded extends ModelStatus with ModelUnloadedMappable {
 /// The server is working out how much context fits on the device.
 @MappableClass(caseStyle: CaseStyle.snakeCase, discriminatorValue: 'fitting')
 final class ModelFitting extends ModelStatus with ModelFittingMappable {
-  const ModelFitting({required this.localId});
+  const ModelFitting({required this.localId, this.projectorId});
+  final String? projectorId;
 
   final String localId;
 }
@@ -27,13 +28,22 @@ final class ModelFitting extends ModelStatus with ModelFittingMappable {
 /// The weights are being loaded.
 @MappableClass(caseStyle: CaseStyle.snakeCase, discriminatorValue: 'loading')
 final class ModelLoading extends ModelStatus with ModelLoadingMappable {
-  const ModelLoading({required this.localId, required this.progress});
+  const ModelLoading({
+    required this.localId,
+    required this.progress,
+    this.projectorId,
+  });
+  final String? projectorId;
 
   final String localId;
 
   /// From 0 to 1.
   final double progress;
 }
+
+/// Where the loaded vision encoder runs.
+@MappableEnum()
+enum ProjectorPlacement { cpu, gpu }
 
 /// The model serves completions.
 @MappableClass(caseStyle: CaseStyle.snakeCase, discriminatorValue: 'ready')
@@ -43,7 +53,15 @@ final class ModelReady extends ModelStatus with ModelReadyMappable {
     required this.contextSize,
     required this.maxAgents,
     required this.deviceBytes,
+    this.placement,
   });
+
+  final ProjectorPlacement? placement;
+
+  bool get supportsImages =>
+      placement != null &&
+      identity.projector != null &&
+      identity.profileId.supportsImagePrompts;
 
   final LocalLoadIdentity identity;
   String get localId => identity.localId;

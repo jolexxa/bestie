@@ -150,22 +150,22 @@ void main() {
       );
     });
 
-    test('just says in use while the server serves another model', () async {
+    test('marks a selection while the server serves another model', () async {
       showing(
         ModelLibrary(models: [supportedModel()]),
         running: 'qwen3-8b',
         server: serving(localId: 'other'),
       );
-      expect(spansText((await pane().status.first)!.spans), 'In use');
+      expect(spansText((await pane().status.first)!.spans), 'Selected');
     });
 
-    test('just says in use until the server has it ready', () async {
+    test('reports loading until the model is ready', () async {
       showing(
         ModelLibrary(models: [supportedModel()]),
         running: 'qwen3-8b',
         server: const ServerLoading(localId: 'qwen3-8b', progress: 0.5),
       );
-      expect(spansText((await pane().status.first)!.spans), 'In use');
+      expect(spansText((await pane().status.first)!.spans), 'Loading');
     });
   });
 }

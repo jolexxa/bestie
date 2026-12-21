@@ -11,6 +11,8 @@ import 'package:mocktail/mocktail.dart';
 import 'package:server_lifecycle/server_lifecycle.dart';
 import 'package:test/test.dart';
 
+final class _MockPreparer extends Mock implements PromptPreparer {}
+
 final class _MockLoader extends Mock implements LlamaModelLoader {}
 
 final class _MockModel extends Mock implements LlamaModel {}
@@ -190,7 +192,18 @@ void main() {
     when(() => loader.fitMaxContext(any())).thenAnswer(
       (_) async => LlamaFitMaxContextSucceeded(_fit(projector: projector)),
     );
-    await load(projectorPath: 'vision');
+    when(() => model.createContext(any())).thenAnswer(
+      (_) async =>
+          LlamaCreateContextSucceeded(context, preparer: _MockPreparer()),
+    );
+    final events = await load(
+      entry: _entry.copyWith(profileId: ModelProfileId.museGlimmer),
+      projectorPath: 'vision',
+    );
+    expect(
+      (events.last as ModelEngineLoaded).model.placement,
+      ProjectorPlacement.cpu,
+    );
     final request =
         verify(() => loader.fitMaxContext(captureAny())).captured.single
             as LlamaFitMaxContextRequest;
@@ -199,6 +212,22 @@ void main() {
         verify(() => model.createContext(captureAny())).captured.single
             as LlamaCreateContextRequest;
     expect(actual.projector, same(projector.options));
+  });
+
+  test('refuses a projector for a text formatter before fitting', () async {
+    final events = await load(projectorPath: 'vision');
+    expect(events.single, isA<ModelEngineFailed>());
+    verifyNever(() => loader.fitMaxContext(any()));
+  });
+
+  test('cleans up when the requested encoder is absent', () async {
+    final events = await load(
+      entry: _entry.copyWith(profileId: ModelProfileId.qwen4exp),
+      projectorPath: 'vision',
+    );
+    expect(events.last, isA<ModelEngineFailed>());
+    verify(context.dispose).called(1);
+    verify(model.dispose).called(1);
   });
 
   test('fits and runs the KV cache in the type asked for', () async {

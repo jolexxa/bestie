@@ -3,7 +3,13 @@ import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:local_models_use_case/src/wording/server_band.dart';
 import 'package:local_server_protocol/local_server_protocol.dart'
-    show ServerStopReason, bestieProtocolVersion;
+    show
+        LocalLoadIdentity,
+        ModelProfileId,
+        ProjectorIdentity,
+        ProjectorPlacement,
+        ServerStopReason,
+        bestieProtocolVersion;
 import 'package:process_host/process_host.dart';
 import 'package:test/test.dart';
 
@@ -25,6 +31,31 @@ void main() {
   );
 
   String textOf(PaneStatus status) => spansText(status.spans);
+
+  test('reports a loading pair and the serving encoder placement', () {
+    const loading = ServerLoading(
+      localId: 'qwen',
+      projectorId: 'vision',
+      progress: 0.1,
+    );
+    expect(textOf(bandOf(loading)), contains('qwen + vision'));
+    expect(
+      textOf(
+        bandOf(const ServerFitting(localId: 'qwen', projectorId: 'vision')),
+      ),
+      contains('qwen + vision'),
+    );
+    final ready = serving(
+      identity: const LocalLoadIdentity(
+        localId: 'qwen',
+        profileId: ModelProfileId.qwen4exp,
+        revision: 'q',
+        projector: ProjectorIdentity(id: 'vision', revision: 'v'),
+      ),
+      placement: ProjectorPlacement.cpu,
+    );
+    expect(textOf(bandOf(ready)), contains('vision on CPU'));
+  });
 
   test('says the server is off and offers to start it', () {
     final band = bandOf(const ServerOffline());

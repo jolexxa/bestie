@@ -51,6 +51,10 @@ final class _Harness {
     when(
       () => agents.primaryConversationStream,
     ).thenAnswer((_) => conversationChanges.stream);
+    when(() => agents.subagentsStream).thenAnswer((_) => const Stream.empty());
+    when(
+      () => agents.canSwitchModels,
+    ).thenAnswer((_) => phase == ConversationPhase.idle);
     when(() => primary.conversationPhase).thenAnswer((_) => phase);
     useCase = BuiltInServerUseCase(
       config: config,

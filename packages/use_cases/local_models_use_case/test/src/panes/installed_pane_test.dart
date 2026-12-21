@@ -35,7 +35,23 @@ void main() {
   );
 
   Future<PaneContent> contentOf(ModelLibrary library, {String? running}) {
-    stubOperations(operations, currentLibrary: library, inUseId: running);
+    final model = running == null ? null : library.modelById(running);
+    final identity = model == null ? null : library.entryOf(model)?.identity;
+    stubOperations(
+      operations,
+      currentLibrary: library,
+      inUseId: running,
+      server: identity == null
+          ? null
+          : Stream.value(
+              serving(
+                identity: identity,
+                placement: identity.projector == null
+                    ? null
+                    : ProjectorPlacement.gpu,
+              ),
+            ),
+    );
     return pane().content('').first;
   }
 
@@ -50,8 +66,85 @@ void main() {
     return content.rows.single;
   }
 
-  test('lists configured projectors once and separates audio assets', () async {
-    final model = supportedModel();
+  group('automatic pairing', () {
+    final model = supportedModel(
+      resolution: const DetectedProfile(
+        ModelProfileId.museGlimmer,
+        ModelReasoningNone(),
+      ),
+    );
+    const vision = LocalProjector(
+      id: 'auto',
+      file: IndexedFile(path: '/v.gguf', size: 10, modifiedMicros: 1),
+      displayName: 'Vision',
+      fingerprint: 'v',
+      source: ScannedSource(root: '/'),
+      capabilities: ProjectorCapabilities(hasVisionEncoder: true),
+    );
+    final library = ModelLibrary(
+      status: const LibraryReady(),
+      models: [model],
+      projectors: const [vision],
+      pairings: {
+        model.id: const ProjectorResolution(
+          selection: AutomaticProjector(),
+          matches: [BundledProjector(vision)],
+          active: vision,
+        ),
+      },
+    );
+    test(
+      'an automatic match stays pending until the server loads it',
+      () async {
+        stubOperations(
+          operations,
+          currentLibrary: library,
+          inUseId: model.id,
+          server: Stream.value(serving(identity: model.indexEntry!.identity)),
+        );
+        final content = await pane().content('').first;
+        expect(content.sections.first.rows.single.id, model.id);
+        expect(content.sections.last.rows.single.id, vision.id);
+        expect(actionLabels(content.rows.first), contains('Reload'));
+        expect(
+          spansText(content.rows.first.detail),
+          contains('Reload to apply'),
+        );
+      },
+    );
+
+    test('a replacement with the same ID is not listed as loaded', () async {
+      final identity = library.entryOf(model)!.identity;
+      stubOperations(
+        operations,
+        currentLibrary: library,
+        inUseId: model.id,
+        server: Stream.value(
+          serving(
+            identity: identity.copyWith(
+              projector: ProjectorIdentity(id: vision.id, revision: 'previous'),
+            ),
+            placement: ProjectorPlacement.cpu,
+          ),
+        ),
+      );
+      final content = await pane().content('').first;
+      final running = content.sections.first.rows.last;
+      expect(running.label, vision.id);
+      expect(spansText(running.detail), contains('changed or missing'));
+      expect(running.actions, isEmpty);
+      expect(content.sections.last.rows.single.id, vision.id);
+      expect(actionLabels(content.rows.first), contains('Reload'));
+    });
+  });
+
+  test('lists the loaded projector once and separates audio assets', () async {
+    final model = supportedModel(
+      resolution: const DetectedProfile(
+        ModelProfileId.qwen4exp,
+        ModelReasoningNone(),
+      ),
+    );
     const vision = LocalProjector(
       id: 'v',
       file: IndexedFile(path: '/v.gguf', size: 123, modifiedMicros: 0),
@@ -84,6 +177,7 @@ void main() {
       running: model.id,
     );
     expect(content.sections.first.rows.map((r) => r.id), [model.id, 'v']);
+    expect(spansText(rowById(content, 'v').detail), contains('Vision · GPU'));
     expect(content.sections.last.title, 'Projectors');
     expect(content.sections.last.rows.single.id, 'a');
     expect(spansText(content.rows.last.trailing), contains('Audio'));

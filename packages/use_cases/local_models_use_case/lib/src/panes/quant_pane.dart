@@ -301,7 +301,7 @@ class DownloadChoicePane extends Pane {
           ]),
           const PaneNote([
             PaneSpan(
-              'Projectors are optional. Image inference is unavailable.',
+              'Projectors are optional and require a vision profile.',
               PaneTone.muted,
             ),
           ]),

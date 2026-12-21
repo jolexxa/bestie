@@ -114,6 +114,7 @@ void main() {
         ]),
       );
 
+      when(() => innerModel.placement).thenReturn(ProjectorPlacement.gpu);
       final events = await engine.load(_request).toList();
 
       expect(events, [
@@ -131,6 +132,7 @@ void main() {
       ]);
       final model = (events.last as ModelEngineLoaded).model;
       expect(model.deviceBytes, 1234);
+      expect(model.placement, ProjectorPlacement.gpu);
       expect(model.runtime.contextSize, 4096);
       expect(model.runtime.maxAgents, 2);
       expect(model.runtime.pool, same(_pool));

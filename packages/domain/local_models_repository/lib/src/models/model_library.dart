@@ -45,7 +45,7 @@ final class ModelLibrary {
     final pairing = projectorOf(model.id);
     return switch (pairing) {
       ProjectorResolution(active: final projector?) => entry.copyWith(
-        projector: IndexedProjector(id: projector.id, file: projector.file),
+        projector: projector.indexed,
       ),
       ProjectorResolution(selection: SelectedProjector(:final id)) =>
         entry.copyWith(unavailableProjectorId: id),

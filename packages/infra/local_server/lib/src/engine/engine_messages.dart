@@ -2,6 +2,8 @@ import 'dart:isolate';
 
 import 'package:engine_completions/engine_completions.dart';
 import 'package:local_server/src/model_engine.dart';
+import 'package:local_server_protocol/local_server_protocol.dart'
+    show ProjectorPlacement;
 
 /// What the server asks of an engine running in another isolate.
 sealed class EngineCommand {
@@ -182,6 +184,7 @@ final class ModelProduced extends EngineReply {
     required this.maxAgents,
     required this.deviceBytes,
     required this.pool,
+    this.placement,
   });
 
   /// The id of the load that produced the model.
@@ -192,6 +195,7 @@ final class ModelProduced extends EngineReply {
   final int maxAgents;
 
   final int deviceBytes;
+  final ProjectorPlacement? placement;
 
   final PoolSnapshot pool;
 }

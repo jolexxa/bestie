@@ -105,17 +105,18 @@ void main() {
         ),
       );
       writeIndex(fileSystem, _indexPath, [paired]);
-      engineLoads([
-        ModelEngineLoaded(
-          model: MockLoadedModel.serving(contextSize: 8192, maxAgents: 1),
-        ),
-      ]);
+      final model = MockLoadedModel.serving(contextSize: 8192, maxAgents: 1);
+      when(() => model.placement).thenReturn(ProjectorPlacement.gpu);
+      engineLoads([ModelEngineLoaded(model: model)]);
       final loaded =
           await host.load(
                 ModelLoadRequest(identity: paired.identity, maxAgents: 1),
               )
               as ModelLoadSucceeded;
       expect(loaded.ready.identity, paired.identity);
+      expect(loaded.ready.supportsImages, isTrue);
+      expect(loaded.ready.placement, ProjectorPlacement.gpu);
+      expect((statuses.first as ModelFitting).projectorId, 'vision');
       final request =
           verify(() => engine.load(captureAny())).captured.single
               as ModelEngineRequest;
@@ -399,6 +400,26 @@ void main() {
     await host.unload();
 
     expect(statuses, isEmpty);
+  });
+
+  test('dispose during unload prevents a replacement load', () async {
+    final model = MockLoadedModel.serving(contextSize: 8192, maxAgents: 1);
+    final unloading = Completer<void>();
+    when(model.unload).thenAnswer((_) => unloading.future);
+    engineLoads([ModelEngineLoaded(model: model)]);
+    await host.load(
+      ModelLoadRequest(identity: qwenEntry.identity, maxAgents: 1),
+    );
+    final replacement = host.load(
+      ModelLoadRequest(identity: gemmaEntry.identity, maxAgents: 1),
+    );
+    await untilCalled(model.unload);
+    final closing = host.dispose();
+    unloading.complete();
+    expect(await replacement, isA<ModelLoadInterrupted>());
+    await closing;
+    verify(() => engine.load(any())).called(1);
+    expect(host.hosted, isNull);
   });
 
   test('dispose abandons a load in flight', () async {

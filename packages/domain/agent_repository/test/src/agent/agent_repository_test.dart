@@ -939,6 +939,7 @@ void main() {
     );
     await pump();
     expect(repo.subagents.single.id, 'call');
+    expect(repo.canSwitchModels, isFalse);
     expect(repo.statsFor('call')?.cachedTokens, 12);
     expect(repo.sessionFor('call')?.maxOutputChars, 112);
   });
@@ -1174,6 +1175,7 @@ void main() {
         name: const AgentName('SUB'),
         prompt: 'Investigate',
       );
+      expect(repo.canSwitchModels, isFalse);
       await repo.bindRuntime(null);
       pending.complete(StartSubagentStarted(child));
       expect(await starting, isA<SubagentRejected>());

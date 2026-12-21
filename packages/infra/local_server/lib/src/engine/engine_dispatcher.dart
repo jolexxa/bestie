@@ -65,6 +65,7 @@ final class EngineDispatcher {
         contextSize: runtime.contextSize,
         maxAgents: runtime.maxAgents,
         deviceBytes: model.deviceBytes,
+        placement: model.placement,
         pool: runtime.pool,
       ),
     );

@@ -1,3 +1,4 @@
+import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:local_models_repository/local_models_repository.dart';
@@ -61,15 +62,24 @@ class InstalledPane extends Pane {
     _operations.library.where(
       (library) => library.status is! LibraryLoading,
     ),
-    _operations.inUseIds,
+    _operations.server,
     _contentOf,
   );
 
-  PaneContent _contentOf(ModelLibrary library, String? running) {
+  PaneContent _contentOf(ModelLibrary library, BuiltInServerStatus server) {
     if (library.isEmpty) return _empty(library.status);
-    final configured = running == null
+    final serving = server is ServerServing ? server.ready : null;
+    final running = serving?.localId;
+    final projector = serving?.identity.projector;
+    final loaded = projector == null
         ? null
-        : library.projectorOf(running)?.active;
+        : library.projectors
+              .where(
+                (asset) =>
+                    asset.id == projector.id &&
+                    asset.indexed.identity == projector,
+              )
+              .firstOrNull;
     final inUse = [
       for (final model in library.models)
         if (model.id == running) model,
@@ -87,9 +97,31 @@ class InstalledPane extends Pane {
         for (final download in library.needsAttention) _downloadRow(download),
       ]),
       ?_section('In use', [
-        for (final model in inUse) _modelRow(model, inUse: true),
-        if (configured != null)
-          projectorRow(_operations, library, configured, configured: true),
+        for (final model in inUse)
+          _modelRow(
+            model,
+            inUse: true,
+            pending: library.entryOf(model)?.identity != serving?.identity,
+          ),
+        if (serving != null && serving.supportsImages && projector != null)
+          if (loaded != null)
+            projectorRow(
+              _operations,
+              library,
+              loaded,
+              placement: serving.placement,
+            )
+          else
+            PaneRow(
+              id: 'loaded-projector',
+              label: projector.id,
+              detail: const [
+                PaneSpan(
+                  'Loaded projector changed or missing on disk',
+                  PaneTone.warning,
+                ),
+              ],
+            ),
       ]),
       ?_section('Models', [
         for (final model in resting(library.models))
@@ -97,7 +129,7 @@ class InstalledPane extends Pane {
       ]),
       ?_section('Projectors', [
         for (final projector in library.projectors)
-          if (projector.id != configured?.id)
+          if (projector != loaded || serving?.supportsImages != true)
             projectorRow(_operations, library, projector),
       ]),
     ]);
@@ -374,7 +406,11 @@ class InstalledPane extends Pane {
     },
   );
 
-  PaneRow _modelRow(LocalModel model, {required bool inUse}) {
+  PaneRow _modelRow(
+    LocalModel model, {
+    required bool inUse,
+    bool pending = false,
+  }) {
     final supported = model is ValidModel;
     return PaneRow(
       id: model.id,
@@ -397,6 +433,8 @@ class InstalledPane extends Pane {
         }, PaneTone.muted),
       ],
       detail: [
+        if (pending)
+          const PaneSpan('Reload to apply changes · ', PaneTone.warning),
         if (model case UnsupportedModel(:final reason))
           PaneSpan('${unsupportedLabel(reason)} · ', PaneTone.warning)
         else if (model case ValidModel(profile: null))
@@ -404,7 +442,9 @@ class InstalledPane extends Pane {
         PaneSpan(assetSource(_operations, model), PaneTone.muted),
       ],
       actions: [
-        if (inUse)
+        if (pending && model is ValidModel && model.profile != null)
+          useModelAction(_operations, model, label: 'Reload')
+        else if (inUse)
           PaneAction.primary(
             label: 'Using',
             invoke: () async => const PaneStay(),

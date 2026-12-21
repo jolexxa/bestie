@@ -92,6 +92,8 @@ class SubagentRoster {
     _subagents.values.map((subagent) => subagent.summary),
   );
 
+  bool get hasRunning => _subagents.values.any((agent) => agent.isRunning);
+
   Iterable<AgentSessionId> get ids => _subagents.keys;
 
   Subagent? operator [](AgentSessionId id) => _subagents[id];

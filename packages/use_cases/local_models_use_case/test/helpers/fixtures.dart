@@ -129,11 +129,22 @@ const readyLibrary = ModelLibrary(
 ServerServing serving({
   String localId = 'qwen3-8b',
   int? leased,
+  LocalLoadIdentity? identity,
+  ProjectorPlacement? placement,
 }) => ServerServing(
-  localId: localId,
-  contextSize: 32768,
-  maxAgents: 4,
-  deviceBytes: 6100000000,
+  ready: ModelReady(
+    identity:
+        identity ??
+        LocalLoadIdentity(
+          localId: localId,
+          profileId: ModelProfileId.qwen3,
+          revision: 'v1',
+        ),
+    placement: placement,
+    contextSize: 32768,
+    maxAgents: 4,
+    deviceBytes: 6100000000,
+  ),
   leased: leased,
 );
 
@@ -175,6 +186,9 @@ void stubOperations(
     (_) => inUseIds ?? Stream.value(inUseId),
   );
   when(() => operations.inUseId).thenReturn(inUseId);
+  when(
+    () => operations.holds(any()),
+  ).thenAnswer((call) => call.positionalArguments.single == inUseId);
   when(() => operations.shorten(any())).thenAnswer(
     (invocation) => linuxPlatform.paths.shortenHome(
       invocation.positionalArguments.single as String,

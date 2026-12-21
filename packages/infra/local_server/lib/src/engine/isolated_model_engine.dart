@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:engine_completions/engine_completions.dart';
 import 'package:local_server/src/engine/engine_messages.dart';
 import 'package:local_server/src/model_engine.dart';
+import 'package:local_server_protocol/local_server_protocol.dart'
+    show ProjectorPlacement;
 
 /// A [ModelEngine] running elsewhere, reached by sending it commands and
 /// reading its replies. Every model it loads, and every completion on one,
@@ -180,6 +182,9 @@ final class _IsolatedLoadedModel implements LoadedModel {
 
   @override
   int get deviceBytes => _produced.deviceBytes;
+
+  @override
+  ProjectorPlacement? get placement => _produced.placement;
 
   @override
   Future<void> unload() async {

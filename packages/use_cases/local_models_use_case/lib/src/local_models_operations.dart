@@ -5,7 +5,6 @@ import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:clock/clock.dart';
 import 'package:collection/collection.dart';
 import 'package:config_repository/config_repository.dart';
-import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:local_models_repository/local_models_repository.dart';
 import 'package:local_models_use_case/src/config/local_models_config_keys.dart';
@@ -101,7 +100,26 @@ class LocalModelsOperations {
       _providers.statusStream.map(_inUseOf).distinct();
 
   /// Whether no turn is running, so the model may change under the app.
-  bool get idle => _agents.primary.conversationPhase == ConversationPhase.idle;
+  bool get idle => _agents.canSwitchModels;
+
+  bool holds(String assetId) {
+    if (_server.status.holds(assetId)) return true;
+    final id = inUseId;
+    if (id == null) return false;
+    if (assetId == id) return true;
+    return _providers.status is ProviderStatusConnecting &&
+        _library.current.projectorOf(id)?.active?.id == assetId;
+  }
+
+  String? get _switchRefusal {
+    if (!idle) return 'turn in progress';
+    if (_server.status is ServerFitting ||
+        _server.status is ServerLoading ||
+        _providers.status is ProviderStatusConnecting) {
+      return 'Wait for the current model to finish loading.';
+    }
+    return null;
+  }
 
   /// The folders the user added, now and whenever they change.
   Stream<List<String>> get folderChanges => _config
@@ -132,37 +150,33 @@ class LocalModelsOperations {
     String id,
     ModelProfileId? profile,
   ) async {
-    if (!idle) return const PreferenceRejected('Turn in progress');
+    if (_switchRefusal case final reason?) return PreferenceRejected(reason);
     final model = _library.current.modelById(id);
     if (model is! ValidModel || model.resolution is DetectedProfile) {
       return const PreferenceRejected('This model cannot change profiles.');
     }
-    if (profile == null && inUseId == id) {
+    if (profile == null && holds(id)) {
       return const PreferenceRejected(
         'Switch models before clearing the active profile.',
       );
     }
     final current = _config.resolve(_configKeys.preferences.global)[id];
-    final result = await _save(
+    return _save(
       id,
       LocalModelPreferences(
         profile: profile,
         projector: current?.projector ?? const AutomaticProjector(),
       ),
     );
-    if (result is PreferenceChanged &&
-        profile != null &&
-        selectedId == id &&
-        idle) {
-      _providers.reconnect();
-    }
-    return result;
   }
 
   Future<PreferenceChangeResult> selectProjector(
     String id,
     ProjectorSelection selection,
   ) {
+    if (_switchRefusal case final reason?) {
+      return Future.value(PreferenceRejected(reason));
+    }
     final pairing = _library.current.projectorOf(id);
     if (pairing == null) {
       return Future.value(
@@ -200,12 +214,26 @@ class LocalModelsOperations {
     if (saved case ConfigCommitFailed(:final message)) {
       return PreferenceRejected(message);
     }
-    return switch (await _library.setPreferences(prefs)) {
-      IndexPublished() => const PreferenceChanged(),
-      IndexPublicationFailed(:final reason) => PreferenceRejected(
+    final publication = await _library.setPreferences(prefs);
+    if (publication case IndexPublicationFailed(:final reason)) {
+      return PreferenceRejected(
         'Saved, but the index update failed. Retry this choice. $reason',
-      ),
-    };
+      );
+    }
+    final entry = (publication as IndexPublished).index.models
+        .where((model) => model.localId == id)
+        .firstOrNull;
+    if (selectedId == id &&
+        entry != null &&
+        entry.unavailableProjectorId == null &&
+        _switchRefusal == null) {
+      final serving = _server.status;
+      if (serving is! ServerServing ||
+          serving.ready.identity != entry.identity) {
+        _providers.reconnect();
+      }
+    }
+    return const PreferenceChanged();
   }
 
   Future<RepoSearchResult> search(String query) => _library.searchRepos(query);
@@ -233,7 +261,14 @@ class LocalModelsOperations {
   /// Runs the app on the local model [localId], unless a turn is running;
   /// starts it again when the app is already set to it.
   ModelPickResult use(String localId) {
-    if (!idle) return const ModelPickRefused('turn in progress');
+    if (_switchRefusal case final reason?) return ModelPickRefused(reason);
+    final model = _library.current.modelById(localId);
+    if (model != null &&
+        _library.current.entryOf(model)?.unavailableProjectorId != null) {
+      return const ModelPickRefused(
+        'Choose another projector or disable it before loading.',
+      );
+    }
     if (selectedId == localId) {
       _providers.reconnect();
       return const ModelPicked();
@@ -266,7 +301,7 @@ class LocalModelsOperations {
   /// window ran them, since that window has likely gone.
   void retryServer() {
     unawaited(_server.start());
-    if (selectedId != null) _providers.reconnect();
+    if (selectedId != null && _switchRefusal == null) _providers.reconnect();
     if (_library.current.downloadsStatus is DownloadsManagedElsewhere) {
       unawaited(_library.rescan());
     }

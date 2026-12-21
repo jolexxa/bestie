@@ -110,6 +110,9 @@ final class _FakeAgentRuntime implements AgentRuntime {
   int get maxAgents => 1;
 
   @override
+  bool get supportsImages => false;
+
+  @override
   Stream<ContextPoolSnapshot> get pool => const Stream.empty();
 
   @override

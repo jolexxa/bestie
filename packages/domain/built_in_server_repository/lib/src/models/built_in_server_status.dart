@@ -7,6 +7,16 @@ import 'package:local_server_protocol/local_server_protocol.dart';
 sealed class BuiltInServerStatus {
   const BuiltInServerStatus();
 
+  bool holds(String assetId) => switch (this) {
+    ServerFitting(:final localId, :final projectorId) ||
+    ServerLoading(:final localId, :final projectorId) ||
+    ServerServing(
+      :final localId,
+      :final projectorId,
+    ) => assetId == localId || assetId == projectorId,
+    _ => false,
+  };
+
   /// What stands with this bestie at [connection] to the server, whose
   /// model stands at [model], with [pool] the last the server said of the
   /// agents leased on it.
@@ -29,24 +39,20 @@ sealed class BuiltInServerStatus {
     BuiltInServerSpawnFailed(:final reason) => ServerFailed(reason: reason),
     BuiltInServerAttached() => switch (model) {
       ModelUnloaded() => const ServerIdle(),
-      ModelFitting(:final localId) => ServerFitting(localId: localId),
-      ModelLoading(:final localId, :final progress) => ServerLoading(
+      ModelFitting(:final localId, :final projectorId) => ServerFitting(
         localId: localId,
-        progress: progress,
+        projectorId: projectorId,
       ),
-      ModelReady(
-        :final localId,
-        :final contextSize,
-        :final maxAgents,
-        :final deviceBytes,
-      ) =>
-        ServerServing(
+      ModelLoading(:final localId, :final progress, :final projectorId) =>
+        ServerLoading(
           localId: localId,
-          contextSize: contextSize,
-          maxAgents: maxAgents,
-          deviceBytes: deviceBytes,
-          leased: pool?.agents.length,
+          projectorId: projectorId,
+          progress: progress,
         ),
+      final ModelReady ready => ServerServing(
+        ready: ready,
+        leased: pool?.agents.length,
+      ),
       ModelFailed(:final localId, :final reason) => ServerModelFailed(
         localId: localId,
         reason: reason,
@@ -86,7 +92,8 @@ final class ServerIdle extends ServerRunning {
 /// Working out how much context fits for [localId].
 @model
 final class ServerFitting extends ServerRunning {
-  const ServerFitting({required this.localId});
+  const ServerFitting({required this.localId, this.projectorId});
+  final String? projectorId;
 
   final String localId;
 }
@@ -94,7 +101,12 @@ final class ServerFitting extends ServerRunning {
 /// Loading the weights of [localId], [progress] of the way from 0 to 1.
 @model
 final class ServerLoading extends ServerRunning {
-  const ServerLoading({required this.localId, required this.progress});
+  const ServerLoading({
+    required this.localId,
+    required this.progress,
+    this.projectorId,
+  });
+  final String? projectorId;
 
   final String localId;
 
@@ -105,21 +117,14 @@ final class ServerLoading extends ServerRunning {
 /// [maxAgents] agents, taking [deviceBytes] on the device.
 @model
 final class ServerServing extends ServerRunning {
-  const ServerServing({
-    required this.localId,
-    required this.contextSize,
-    required this.maxAgents,
-    required this.deviceBytes,
-    this.leased,
-  });
+  const ServerServing({required this.ready, this.leased});
 
-  final String localId;
-
-  final int contextSize;
-
-  final int maxAgents;
-
-  final int deviceBytes;
+  final ModelReady ready;
+  String get localId => ready.localId;
+  String? get projectorId => ready.identity.projector?.id;
+  int get contextSize => ready.contextSize;
+  int get maxAgents => ready.maxAgents;
+  int get deviceBytes => ready.deviceBytes;
 
   /// How many agents hold a lease on the model, once the server has said.
   final int? leased;

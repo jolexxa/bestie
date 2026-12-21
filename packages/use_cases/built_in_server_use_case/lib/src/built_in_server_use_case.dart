@@ -7,7 +7,6 @@ import 'package:built_in_server_use_case/src/built_in_server_config_keys.dart';
 import 'package:built_in_server_use_case/src/wording/server_status.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
-import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:provider_repository/provider_repository.dart';
 import 'package:rxdart/rxdart.dart';
@@ -40,6 +39,7 @@ class BuiltInServerUseCase implements CommandContribution {
         availability: gatedAvailabilityOn([
           _server.statusStream,
           _agents.primaryConversationStream,
+          _agents.subagentsStream,
         ], _stopGate),
         status: _server.statusStream
             .throttleTime(statusInterval, trailing: true)
@@ -57,6 +57,7 @@ class BuiltInServerUseCase implements CommandContribution {
         group: group,
         availability: gatedAvailabilityOn([
           _agents.primaryConversationStream,
+          _agents.subagentsStream,
         ], _idleGate),
         body: CommandFlow(
           invoke: _restartInvoke,
@@ -109,9 +110,8 @@ class BuiltInServerUseCase implements CommandContribution {
   bool get _runsHere => _providers.settings?.model?.providerId == _providerId;
 
   /// Stopping or restarting the server tears the app's model down, so both
-  /// wait for the primary to finish its turn.
-  Availability _idleGate() =>
-      _agents.primary.conversationPhase == ConversationPhase.idle
+  /// wait for every active agent to finish.
+  Availability _idleGate() => _agents.canSwitchModels
       ? const Available()
       : const Unavailable(_turnRunning);
 

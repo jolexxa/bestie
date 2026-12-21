@@ -57,6 +57,9 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
   int get maxAgents => options.maxAgents;
 
   @override
+  bool get supportsImages => options.supportsImages;
+
+  @override
   Stream<ContextPoolSnapshot> get pool => _pool.stream;
 
   @override
