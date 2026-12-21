@@ -23,6 +23,20 @@ void main() {
       expect(common.providesSymbol('best_fit_max_ctx'), isTrue);
     }, skip: skip);
 
+    test('expose projector memory estimates through mtmd', () {
+      final mtmd = LlamaCpp.open(
+        libraryPath: p.join(nativeDir, LlamaCpp.defaultMtmdLibraryFileName()),
+      );
+
+      expect(
+        mtmd.dylib.providesSymbol('mtmd_get_memory_usage_by_device'),
+        isTrue,
+      );
+      final params = mtmd.bindings.mtmd_context_params_default();
+      expect(params.warmup, isTrue);
+      expect(params.image_max_tokens, -1);
+    }, skip: skip);
+
     test('match the bound model parameter layout', () {
       final runtime = LlamaCpp.open(libraryPath: runtimePath);
 

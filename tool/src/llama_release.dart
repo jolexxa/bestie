@@ -24,6 +24,7 @@ const llamaHeaderDir = '$llamaPackageDir/third_party/include';
 const llamaHeaders = [
   'include/llama.h',
   'common/best_fit.h',
+  'tools/mtmd/mtmd.h',
   'ggml/include/ggml.h',
   'ggml/include/ggml-cpu.h',
   'ggml/include/ggml-backend.h',

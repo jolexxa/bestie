@@ -1202,6 +1202,61 @@ class LlamaCppBindings {
   late final _ggml_get_max_tensor_size = _ggml_get_max_tensor_sizePtr
       .asFunction<int Function(ffi.Pointer<ggml_context>)>();
 
+  void ggml_set_compute_type(
+    ffi.Pointer<ggml_context> ctx,
+    ggml_type type,
+  ) {
+    return _ggml_set_compute_type(
+      ctx,
+      type.value,
+    );
+  }
+
+  late final _ggml_set_compute_typePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(ffi.Pointer<ggml_context>, ffi.UnsignedInt)
+        >
+      >('ggml_set_compute_type');
+  late final _ggml_set_compute_type = _ggml_set_compute_typePtr
+      .asFunction<void Function(ffi.Pointer<ggml_context>, int)>();
+
+  ggml_type ggml_get_compute_type(
+    ffi.Pointer<ggml_context> ctx,
+  ) {
+    return ggml_type.fromValue(
+      _ggml_get_compute_type(
+        ctx,
+      ),
+    );
+  }
+
+  late final _ggml_get_compute_typePtr =
+      _lookup<
+        ffi.NativeFunction<ffi.UnsignedInt Function(ffi.Pointer<ggml_context>)>
+      >('ggml_get_compute_type');
+  late final _ggml_get_compute_type = _ggml_get_compute_typePtr
+      .asFunction<int Function(ffi.Pointer<ggml_context>)>();
+
+  void ggml_set_type(
+    ffi.Pointer<ggml_tensor> tensor,
+    ggml_type type,
+  ) {
+    return _ggml_set_type(
+      tensor,
+      type.value,
+    );
+  }
+
+  late final _ggml_set_typePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(ffi.Pointer<ggml_tensor>, ffi.UnsignedInt)
+        >
+      >('ggml_set_type');
+  late final _ggml_set_type = _ggml_set_typePtr
+      .asFunction<void Function(ffi.Pointer<ggml_tensor>, int)>();
+
   ffi.Pointer<ggml_tensor> ggml_new_tensor(
     ffi.Pointer<ggml_context> ctx,
     ggml_type type,
@@ -11541,6 +11596,36 @@ class LlamaCppBindings {
   late final _ggml_gallocr_get_buffer_size = _ggml_gallocr_get_buffer_sizePtr
       .asFunction<int Function(ggml_gallocr_t, int)>();
 
+  ggml_gallocr_t ggml_gallocr_new_child(
+    ggml_gallocr_t parent,
+  ) {
+    return _ggml_gallocr_new_child(
+      parent,
+    );
+  }
+
+  late final _ggml_gallocr_new_childPtr =
+      _lookup<ffi.NativeFunction<ggml_gallocr_t Function(ggml_gallocr_t)>>(
+        'ggml_gallocr_new_child',
+      );
+  late final _ggml_gallocr_new_child = _ggml_gallocr_new_childPtr
+      .asFunction<ggml_gallocr_t Function(ggml_gallocr_t)>();
+
+  bool ggml_gallocr_can_reuse(
+    ggml_gallocr_t galloc,
+  ) {
+    return _ggml_gallocr_can_reuse(
+      galloc,
+    );
+  }
+
+  late final _ggml_gallocr_can_reusePtr =
+      _lookup<ffi.NativeFunction<ffi.Bool Function(ggml_gallocr_t)>>(
+        'ggml_gallocr_can_reuse',
+      );
+  late final _ggml_gallocr_can_reuse = _ggml_gallocr_can_reusePtr
+      .asFunction<bool Function(ggml_gallocr_t)>();
+
   int ggml_backend_alloc_ctx_tensors_from_buft_size(
     ffi.Pointer<ggml_context> ctx,
     ggml_backend_buffer_type_t buft,
@@ -13704,6 +13789,68 @@ class LlamaCppBindings {
       .asFunction<
         bool Function(ggml_backend_sched_t, ffi.Pointer<ggml_cgraph>)
       >();
+
+  ggml_backend_sched_t ggml_backend_sched_new_child(
+    ggml_backend_sched_t parent,
+    ffi.Pointer<ggml_backend_t> backends,
+    ffi.Pointer<ggml_backend_buffer_type_t> bufts,
+    int n_backends,
+    int graph_size,
+    bool parallel,
+    bool op_offload,
+  ) {
+    return _ggml_backend_sched_new_child(
+      parent,
+      backends,
+      bufts,
+      n_backends,
+      graph_size,
+      parallel,
+      op_offload,
+    );
+  }
+
+  late final _ggml_backend_sched_new_childPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ggml_backend_sched_t Function(
+            ggml_backend_sched_t,
+            ffi.Pointer<ggml_backend_t>,
+            ffi.Pointer<ggml_backend_buffer_type_t>,
+            ffi.Int,
+            ffi.Size,
+            ffi.Bool,
+            ffi.Bool,
+          )
+        >
+      >('ggml_backend_sched_new_child');
+  late final _ggml_backend_sched_new_child = _ggml_backend_sched_new_childPtr
+      .asFunction<
+        ggml_backend_sched_t Function(
+          ggml_backend_sched_t,
+          ffi.Pointer<ggml_backend_t>,
+          ffi.Pointer<ggml_backend_buffer_type_t>,
+          int,
+          int,
+          bool,
+          bool,
+        )
+      >();
+
+  bool ggml_backend_sched_can_reuse(
+    ggml_backend_sched_t sched,
+  ) {
+    return _ggml_backend_sched_can_reuse(
+      sched,
+    );
+  }
+
+  late final _ggml_backend_sched_can_reusePtr =
+      _lookup<ffi.NativeFunction<ffi.Bool Function(ggml_backend_sched_t)>>(
+        'ggml_backend_sched_can_reuse',
+      );
+  late final _ggml_backend_sched_can_reuse = _ggml_backend_sched_can_reusePtr
+      .asFunction<bool Function(ggml_backend_sched_t)>();
 
   int ggml_backend_sched_get_n_backends(
     ggml_backend_sched_t sched,
@@ -18331,6 +18478,21 @@ class LlamaCppBindings {
   late final _llama_model_n_embd_out = _llama_model_n_embd_outPtr
       .asFunction<int Function(ffi.Pointer<llama_model>)>();
 
+  int llama_model_n_embd_nextn(
+    ffi.Pointer<llama_model> model,
+  ) {
+    return _llama_model_n_embd_nextn(
+      model,
+    );
+  }
+
+  late final _llama_model_n_embd_nextnPtr =
+      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<llama_model>)>>(
+        'llama_model_n_embd_nextn',
+      );
+  late final _llama_model_n_embd_nextn = _llama_model_n_embd_nextnPtr
+      .asFunction<int Function(ffi.Pointer<llama_model>)>();
+
   int llama_model_n_layer(
     ffi.Pointer<llama_model> model,
   ) {
@@ -18359,6 +18521,21 @@ class LlamaCppBindings {
         'llama_model_n_layer_nextn',
       );
   late final _llama_model_n_layer_nextn = _llama_model_n_layer_nextnPtr
+      .asFunction<int Function(ffi.Pointer<llama_model>)>();
+
+  int llama_model_n_layer_swa(
+    ffi.Pointer<llama_model> model,
+  ) {
+    return _llama_model_n_layer_swa(
+      model,
+    );
+  }
+
+  late final _llama_model_n_layer_swaPtr =
+      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<llama_model>)>>(
+        'llama_model_n_layer_swa',
+      );
+  late final _llama_model_n_layer_swa = _llama_model_n_layer_swaPtr
       .asFunction<int Function(ffi.Pointer<llama_model>)>();
 
   int llama_model_n_head(
@@ -21486,6 +21663,7 @@ class LlamaCppBindings {
   /// @param text The char pointer must be large enough to hold the resulting text.
   /// @return Returns the number of chars/bytes on success, no more than text_len_max.
   /// @return Returns a negative number on failure - the number of chars/bytes that would have been returned.
+  /// @return Returns INT32_MIN on overflow (e.g., detokenization result size exceeds int32_t limit)
   /// @param remove_special Allow to remove BOS and EOS tokens if model is configured to do so.
   /// @param unparse_special If true, special tokens are rendered in the output.
   int llama_detokenize(
@@ -22882,6 +23060,1820 @@ class LlamaCppBindings {
           int,
         )
       >();
+
+  ffi.Pointer<ffi.Char> mtmd_default_marker() {
+    return _mtmd_default_marker();
+  }
+
+  late final _mtmd_default_markerPtr =
+      _lookup<ffi.NativeFunction<ffi.Pointer<ffi.Char> Function()>>(
+        'mtmd_default_marker',
+      );
+  late final _mtmd_default_marker = _mtmd_default_markerPtr
+      .asFunction<ffi.Pointer<ffi.Char> Function()>();
+
+  mtmd_context_params mtmd_context_params_default() {
+    return _mtmd_context_params_default();
+  }
+
+  late final _mtmd_context_params_defaultPtr =
+      _lookup<ffi.NativeFunction<mtmd_context_params Function()>>(
+        'mtmd_context_params_default',
+      );
+  late final _mtmd_context_params_default = _mtmd_context_params_defaultPtr
+      .asFunction<mtmd_context_params Function()>();
+
+  ffi.Pointer<mtmd_context> mtmd_init_from_file(
+    ffi.Pointer<ffi.Char> mmproj_fname,
+    ffi.Pointer<llama_model> text_model,
+    mtmd_context_params ctx_params,
+  ) {
+    return _mtmd_init_from_file(
+      mmproj_fname,
+      text_model,
+      ctx_params,
+    );
+  }
+
+  late final _mtmd_init_from_filePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<mtmd_context> Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<llama_model>,
+            mtmd_context_params,
+          )
+        >
+      >('mtmd_init_from_file');
+  late final _mtmd_init_from_file = _mtmd_init_from_filePtr
+      .asFunction<
+        ffi.Pointer<mtmd_context> Function(
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<llama_model>,
+          mtmd_context_params,
+        )
+      >();
+
+  void mtmd_free(
+    ffi.Pointer<mtmd_context> ctx,
+  ) {
+    return _mtmd_free(
+      ctx,
+    );
+  }
+
+  late final _mtmd_freePtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<mtmd_context>)>>(
+        'mtmd_free',
+      );
+  late final _mtmd_free = _mtmd_freePtr
+      .asFunction<void Function(ffi.Pointer<mtmd_context>)>();
+
+  bool mtmd_decode_use_non_causal(
+    ffi.Pointer<mtmd_context> ctx,
+    ffi.Pointer<mtmd_input_chunk> chunk,
+  ) {
+    return _mtmd_decode_use_non_causal(
+      ctx,
+      chunk,
+    );
+  }
+
+  late final _mtmd_decode_use_non_causalPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Bool Function(
+            ffi.Pointer<mtmd_context>,
+            ffi.Pointer<mtmd_input_chunk>,
+          )
+        >
+      >('mtmd_decode_use_non_causal');
+  late final _mtmd_decode_use_non_causal = _mtmd_decode_use_non_causalPtr
+      .asFunction<
+        bool Function(ffi.Pointer<mtmd_context>, ffi.Pointer<mtmd_input_chunk>)
+      >();
+
+  bool mtmd_decode_use_mrope(
+    ffi.Pointer<mtmd_context> ctx,
+  ) {
+    return _mtmd_decode_use_mrope(
+      ctx,
+    );
+  }
+
+  late final _mtmd_decode_use_mropePtr =
+      _lookup<ffi.NativeFunction<ffi.Bool Function(ffi.Pointer<mtmd_context>)>>(
+        'mtmd_decode_use_mrope',
+      );
+  late final _mtmd_decode_use_mrope = _mtmd_decode_use_mropePtr
+      .asFunction<bool Function(ffi.Pointer<mtmd_context>)>();
+
+  bool mtmd_support_vision(
+    ffi.Pointer<mtmd_context> ctx,
+  ) {
+    return _mtmd_support_vision(
+      ctx,
+    );
+  }
+
+  late final _mtmd_support_visionPtr =
+      _lookup<ffi.NativeFunction<ffi.Bool Function(ffi.Pointer<mtmd_context>)>>(
+        'mtmd_support_vision',
+      );
+  late final _mtmd_support_vision = _mtmd_support_visionPtr
+      .asFunction<bool Function(ffi.Pointer<mtmd_context>)>();
+
+  bool mtmd_support_audio(
+    ffi.Pointer<mtmd_context> ctx,
+  ) {
+    return _mtmd_support_audio(
+      ctx,
+    );
+  }
+
+  late final _mtmd_support_audioPtr =
+      _lookup<ffi.NativeFunction<ffi.Bool Function(ffi.Pointer<mtmd_context>)>>(
+        'mtmd_support_audio',
+      );
+  late final _mtmd_support_audio = _mtmd_support_audioPtr
+      .asFunction<bool Function(ffi.Pointer<mtmd_context>)>();
+
+  int mtmd_get_audio_sample_rate(
+    ffi.Pointer<mtmd_context> ctx,
+  ) {
+    return _mtmd_get_audio_sample_rate(
+      ctx,
+    );
+  }
+
+  late final _mtmd_get_audio_sample_ratePtr =
+      _lookup<ffi.NativeFunction<ffi.Int Function(ffi.Pointer<mtmd_context>)>>(
+        'mtmd_get_audio_sample_rate',
+      );
+  late final _mtmd_get_audio_sample_rate = _mtmd_get_audio_sample_ratePtr
+      .asFunction<int Function(ffi.Pointer<mtmd_context>)>();
+
+  mtmd_video_config mtmd_get_video_config(
+    ffi.Pointer<mtmd_context> ctx,
+    int src_width,
+    int src_height,
+    int src_n_frames,
+    double src_fps,
+  ) {
+    return _mtmd_get_video_config(
+      ctx,
+      src_width,
+      src_height,
+      src_n_frames,
+      src_fps,
+    );
+  }
+
+  late final _mtmd_get_video_configPtr =
+      _lookup<
+        ffi.NativeFunction<
+          mtmd_video_config Function(
+            ffi.Pointer<mtmd_context>,
+            ffi.Int32,
+            ffi.Int32,
+            ffi.Int32,
+            ffi.Float,
+          )
+        >
+      >('mtmd_get_video_config');
+  late final _mtmd_get_video_config = _mtmd_get_video_configPtr
+      .asFunction<
+        mtmd_video_config Function(
+          ffi.Pointer<mtmd_context>,
+          int,
+          int,
+          int,
+          double,
+        )
+      >();
+
+  ffi.Pointer<ffi.Char> mtmd_get_marker(
+    ffi.Pointer<mtmd_context> ctx,
+  ) {
+    return _mtmd_get_marker(
+      ctx,
+    );
+  }
+
+  late final _mtmd_get_markerPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(ffi.Pointer<mtmd_context>)
+        >
+      >('mtmd_get_marker');
+  late final _mtmd_get_marker = _mtmd_get_markerPtr
+      .asFunction<ffi.Pointer<ffi.Char> Function(ffi.Pointer<mtmd_context>)>();
+
+  ffi.Pointer<mtmd_bitmap> mtmd_bitmap_init(
+    int nx,
+    int ny,
+    ffi.Pointer<ffi.UnsignedChar> data,
+  ) {
+    return _mtmd_bitmap_init(
+      nx,
+      ny,
+      data,
+    );
+  }
+
+  late final _mtmd_bitmap_initPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<mtmd_bitmap> Function(
+            ffi.Uint32,
+            ffi.Uint32,
+            ffi.Pointer<ffi.UnsignedChar>,
+          )
+        >
+      >('mtmd_bitmap_init');
+  late final _mtmd_bitmap_init = _mtmd_bitmap_initPtr
+      .asFunction<
+        ffi.Pointer<mtmd_bitmap> Function(
+          int,
+          int,
+          ffi.Pointer<ffi.UnsignedChar>,
+        )
+      >();
+
+  ffi.Pointer<mtmd_bitmap> mtmd_bitmap_init_from_audio(
+    int n_samples,
+    ffi.Pointer<ffi.Float> data,
+  ) {
+    return _mtmd_bitmap_init_from_audio(
+      n_samples,
+      data,
+    );
+  }
+
+  late final _mtmd_bitmap_init_from_audioPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<mtmd_bitmap> Function(ffi.Size, ffi.Pointer<ffi.Float>)
+        >
+      >('mtmd_bitmap_init_from_audio');
+  late final _mtmd_bitmap_init_from_audio = _mtmd_bitmap_init_from_audioPtr
+      .asFunction<
+        ffi.Pointer<mtmd_bitmap> Function(int, ffi.Pointer<ffi.Float>)
+      >();
+
+  int mtmd_bitmap_get_nx(
+    ffi.Pointer<mtmd_bitmap> bitmap,
+  ) {
+    return _mtmd_bitmap_get_nx(
+      bitmap,
+    );
+  }
+
+  late final _mtmd_bitmap_get_nxPtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Uint32 Function(ffi.Pointer<mtmd_bitmap>)>
+      >('mtmd_bitmap_get_nx');
+  late final _mtmd_bitmap_get_nx = _mtmd_bitmap_get_nxPtr
+      .asFunction<int Function(ffi.Pointer<mtmd_bitmap>)>();
+
+  int mtmd_bitmap_get_ny(
+    ffi.Pointer<mtmd_bitmap> bitmap,
+  ) {
+    return _mtmd_bitmap_get_ny(
+      bitmap,
+    );
+  }
+
+  late final _mtmd_bitmap_get_nyPtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Uint32 Function(ffi.Pointer<mtmd_bitmap>)>
+      >('mtmd_bitmap_get_ny');
+  late final _mtmd_bitmap_get_ny = _mtmd_bitmap_get_nyPtr
+      .asFunction<int Function(ffi.Pointer<mtmd_bitmap>)>();
+
+  ffi.Pointer<ffi.UnsignedChar> mtmd_bitmap_get_data(
+    ffi.Pointer<mtmd_bitmap> bitmap,
+  ) {
+    return _mtmd_bitmap_get_data(
+      bitmap,
+    );
+  }
+
+  late final _mtmd_bitmap_get_dataPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.UnsignedChar> Function(ffi.Pointer<mtmd_bitmap>)
+        >
+      >('mtmd_bitmap_get_data');
+  late final _mtmd_bitmap_get_data = _mtmd_bitmap_get_dataPtr
+      .asFunction<
+        ffi.Pointer<ffi.UnsignedChar> Function(ffi.Pointer<mtmd_bitmap>)
+      >();
+
+  int mtmd_bitmap_get_n_bytes(
+    ffi.Pointer<mtmd_bitmap> bitmap,
+  ) {
+    return _mtmd_bitmap_get_n_bytes(
+      bitmap,
+    );
+  }
+
+  late final _mtmd_bitmap_get_n_bytesPtr =
+      _lookup<ffi.NativeFunction<ffi.Size Function(ffi.Pointer<mtmd_bitmap>)>>(
+        'mtmd_bitmap_get_n_bytes',
+      );
+  late final _mtmd_bitmap_get_n_bytes = _mtmd_bitmap_get_n_bytesPtr
+      .asFunction<int Function(ffi.Pointer<mtmd_bitmap>)>();
+
+  bool mtmd_bitmap_is_audio(
+    ffi.Pointer<mtmd_bitmap> bitmap,
+  ) {
+    return _mtmd_bitmap_is_audio(
+      bitmap,
+    );
+  }
+
+  late final _mtmd_bitmap_is_audioPtr =
+      _lookup<ffi.NativeFunction<ffi.Bool Function(ffi.Pointer<mtmd_bitmap>)>>(
+        'mtmd_bitmap_is_audio',
+      );
+  late final _mtmd_bitmap_is_audio = _mtmd_bitmap_is_audioPtr
+      .asFunction<bool Function(ffi.Pointer<mtmd_bitmap>)>();
+
+  bool mtmd_bitmap_is_voice(
+    ffi.Pointer<mtmd_bitmap> bitmap,
+  ) {
+    return _mtmd_bitmap_is_voice(
+      bitmap,
+    );
+  }
+
+  late final _mtmd_bitmap_is_voicePtr =
+      _lookup<ffi.NativeFunction<ffi.Bool Function(ffi.Pointer<mtmd_bitmap>)>>(
+        'mtmd_bitmap_is_voice',
+      );
+  late final _mtmd_bitmap_is_voice = _mtmd_bitmap_is_voicePtr
+      .asFunction<bool Function(ffi.Pointer<mtmd_bitmap>)>();
+
+  void mtmd_bitmap_free(
+    ffi.Pointer<mtmd_bitmap> bitmap,
+  ) {
+    return _mtmd_bitmap_free(
+      bitmap,
+    );
+  }
+
+  late final _mtmd_bitmap_freePtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<mtmd_bitmap>)>>(
+        'mtmd_bitmap_free',
+      );
+  late final _mtmd_bitmap_free = _mtmd_bitmap_freePtr
+      .asFunction<void Function(ffi.Pointer<mtmd_bitmap>)>();
+
+  ffi.Pointer<ffi.Char> mtmd_bitmap_get_id(
+    ffi.Pointer<mtmd_bitmap> bitmap,
+  ) {
+    return _mtmd_bitmap_get_id(
+      bitmap,
+    );
+  }
+
+  late final _mtmd_bitmap_get_idPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(ffi.Pointer<mtmd_bitmap>)
+        >
+      >('mtmd_bitmap_get_id');
+  late final _mtmd_bitmap_get_id = _mtmd_bitmap_get_idPtr
+      .asFunction<ffi.Pointer<ffi.Char> Function(ffi.Pointer<mtmd_bitmap>)>();
+
+  void mtmd_bitmap_set_id(
+    ffi.Pointer<mtmd_bitmap> bitmap,
+    ffi.Pointer<ffi.Char> id,
+  ) {
+    return _mtmd_bitmap_set_id(
+      bitmap,
+      id,
+    );
+  }
+
+  late final _mtmd_bitmap_set_idPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(ffi.Pointer<mtmd_bitmap>, ffi.Pointer<ffi.Char>)
+        >
+      >('mtmd_bitmap_set_id');
+  late final _mtmd_bitmap_set_id = _mtmd_bitmap_set_idPtr
+      .asFunction<
+        void Function(ffi.Pointer<mtmd_bitmap>, ffi.Pointer<ffi.Char>)
+      >();
+
+  void mtmd_bitmap_set_mergeable(
+    ffi.Pointer<mtmd_bitmap> bitmap,
+    bool mergeable,
+  ) {
+    return _mtmd_bitmap_set_mergeable(
+      bitmap,
+      mergeable,
+    );
+  }
+
+  late final _mtmd_bitmap_set_mergeablePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(ffi.Pointer<mtmd_bitmap>, ffi.Bool)
+        >
+      >('mtmd_bitmap_set_mergeable');
+  late final _mtmd_bitmap_set_mergeable = _mtmd_bitmap_set_mergeablePtr
+      .asFunction<void Function(ffi.Pointer<mtmd_bitmap>, bool)>();
+
+  void mtmd_bitmap_set_is_video(
+    ffi.Pointer<mtmd_bitmap> bitmap,
+    bool is_video,
+  ) {
+    return _mtmd_bitmap_set_is_video(
+      bitmap,
+      is_video,
+    );
+  }
+
+  late final _mtmd_bitmap_set_is_videoPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(ffi.Pointer<mtmd_bitmap>, ffi.Bool)
+        >
+      >('mtmd_bitmap_set_is_video');
+  late final _mtmd_bitmap_set_is_video = _mtmd_bitmap_set_is_videoPtr
+      .asFunction<void Function(ffi.Pointer<mtmd_bitmap>, bool)>();
+
+  void mtmd_bitmap_set_transcript(
+    ffi.Pointer<mtmd_bitmap> bitmap,
+    ffi.Pointer<ffi.Char> transcript,
+  ) {
+    return _mtmd_bitmap_set_transcript(
+      bitmap,
+      transcript,
+    );
+  }
+
+  late final _mtmd_bitmap_set_transcriptPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(ffi.Pointer<mtmd_bitmap>, ffi.Pointer<ffi.Char>)
+        >
+      >('mtmd_bitmap_set_transcript');
+  late final _mtmd_bitmap_set_transcript = _mtmd_bitmap_set_transcriptPtr
+      .asFunction<
+        void Function(ffi.Pointer<mtmd_bitmap>, ffi.Pointer<ffi.Char>)
+      >();
+
+  ffi.Pointer<mtmd_bitmap> mtmd_bitmap_init_lazy(
+    ffi.Pointer<mtmd_context> ctx,
+    ffi.Pointer<ffi.Char> id,
+    ffi.Pointer<ffi.Void> user_data,
+    mtmd_bitmap_lazy_callback callback,
+  ) {
+    return _mtmd_bitmap_init_lazy(
+      ctx,
+      id,
+      user_data,
+      callback,
+    );
+  }
+
+  late final _mtmd_bitmap_init_lazyPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<mtmd_bitmap> Function(
+            ffi.Pointer<mtmd_context>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Void>,
+            mtmd_bitmap_lazy_callback,
+          )
+        >
+      >('mtmd_bitmap_init_lazy');
+  late final _mtmd_bitmap_init_lazy = _mtmd_bitmap_init_lazyPtr
+      .asFunction<
+        ffi.Pointer<mtmd_bitmap> Function(
+          ffi.Pointer<mtmd_context>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Void>,
+          mtmd_bitmap_lazy_callback,
+        )
+      >();
+
+  ffi.Pointer<mtmd_input_chunks> mtmd_input_chunks_init() {
+    return _mtmd_input_chunks_init();
+  }
+
+  late final _mtmd_input_chunks_initPtr =
+      _lookup<ffi.NativeFunction<ffi.Pointer<mtmd_input_chunks> Function()>>(
+        'mtmd_input_chunks_init',
+      );
+  late final _mtmd_input_chunks_init = _mtmd_input_chunks_initPtr
+      .asFunction<ffi.Pointer<mtmd_input_chunks> Function()>();
+
+  int mtmd_input_chunks_size(
+    ffi.Pointer<mtmd_input_chunks> chunks,
+  ) {
+    return _mtmd_input_chunks_size(
+      chunks,
+    );
+  }
+
+  late final _mtmd_input_chunks_sizePtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Size Function(ffi.Pointer<mtmd_input_chunks>)>
+      >('mtmd_input_chunks_size');
+  late final _mtmd_input_chunks_size = _mtmd_input_chunks_sizePtr
+      .asFunction<int Function(ffi.Pointer<mtmd_input_chunks>)>();
+
+  ffi.Pointer<mtmd_input_chunk> mtmd_input_chunks_get(
+    ffi.Pointer<mtmd_input_chunks> chunks,
+    int idx,
+  ) {
+    return _mtmd_input_chunks_get(
+      chunks,
+      idx,
+    );
+  }
+
+  late final _mtmd_input_chunks_getPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<mtmd_input_chunk> Function(
+            ffi.Pointer<mtmd_input_chunks>,
+            ffi.Size,
+          )
+        >
+      >('mtmd_input_chunks_get');
+  late final _mtmd_input_chunks_get = _mtmd_input_chunks_getPtr
+      .asFunction<
+        ffi.Pointer<mtmd_input_chunk> Function(
+          ffi.Pointer<mtmd_input_chunks>,
+          int,
+        )
+      >();
+
+  void mtmd_input_chunks_free(
+    ffi.Pointer<mtmd_input_chunks> chunks,
+  ) {
+    return _mtmd_input_chunks_free(
+      chunks,
+    );
+  }
+
+  late final _mtmd_input_chunks_freePtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Void Function(ffi.Pointer<mtmd_input_chunks>)>
+      >('mtmd_input_chunks_free');
+  late final _mtmd_input_chunks_free = _mtmd_input_chunks_freePtr
+      .asFunction<void Function(ffi.Pointer<mtmd_input_chunks>)>();
+
+  mtmd_input_chunk_type mtmd_input_chunk_get_type(
+    ffi.Pointer<mtmd_input_chunk> chunk,
+  ) {
+    return mtmd_input_chunk_type.fromValue(
+      _mtmd_input_chunk_get_type(
+        chunk,
+      ),
+    );
+  }
+
+  late final _mtmd_input_chunk_get_typePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.UnsignedInt Function(ffi.Pointer<mtmd_input_chunk>)
+        >
+      >('mtmd_input_chunk_get_type');
+  late final _mtmd_input_chunk_get_type = _mtmd_input_chunk_get_typePtr
+      .asFunction<int Function(ffi.Pointer<mtmd_input_chunk>)>();
+
+  ffi.Pointer<llama_token> mtmd_input_chunk_get_tokens_text(
+    ffi.Pointer<mtmd_input_chunk> chunk,
+    ffi.Pointer<ffi.Size> n_tokens_output,
+  ) {
+    return _mtmd_input_chunk_get_tokens_text(
+      chunk,
+      n_tokens_output,
+    );
+  }
+
+  late final _mtmd_input_chunk_get_tokens_textPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<llama_token> Function(
+            ffi.Pointer<mtmd_input_chunk>,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('mtmd_input_chunk_get_tokens_text');
+  late final _mtmd_input_chunk_get_tokens_text =
+      _mtmd_input_chunk_get_tokens_textPtr
+          .asFunction<
+            ffi.Pointer<llama_token> Function(
+              ffi.Pointer<mtmd_input_chunk>,
+              ffi.Pointer<ffi.Size>,
+            )
+          >();
+
+  ffi.Pointer<mtmd_image_tokens> mtmd_input_chunk_get_tokens_image(
+    ffi.Pointer<mtmd_input_chunk> chunk,
+  ) {
+    return _mtmd_input_chunk_get_tokens_image(
+      chunk,
+    );
+  }
+
+  late final _mtmd_input_chunk_get_tokens_imagePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<mtmd_image_tokens> Function(ffi.Pointer<mtmd_input_chunk>)
+        >
+      >('mtmd_input_chunk_get_tokens_image');
+  late final _mtmd_input_chunk_get_tokens_image =
+      _mtmd_input_chunk_get_tokens_imagePtr
+          .asFunction<
+            ffi.Pointer<mtmd_image_tokens> Function(
+              ffi.Pointer<mtmd_input_chunk>,
+            )
+          >();
+
+  int mtmd_input_chunk_get_n_tokens(
+    ffi.Pointer<mtmd_input_chunk> chunk,
+  ) {
+    return _mtmd_input_chunk_get_n_tokens(
+      chunk,
+    );
+  }
+
+  late final _mtmd_input_chunk_get_n_tokensPtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Size Function(ffi.Pointer<mtmd_input_chunk>)>
+      >('mtmd_input_chunk_get_n_tokens');
+  late final _mtmd_input_chunk_get_n_tokens = _mtmd_input_chunk_get_n_tokensPtr
+      .asFunction<int Function(ffi.Pointer<mtmd_input_chunk>)>();
+
+  ffi.Pointer<ffi.Char> mtmd_input_chunk_get_id(
+    ffi.Pointer<mtmd_input_chunk> chunk,
+  ) {
+    return _mtmd_input_chunk_get_id(
+      chunk,
+    );
+  }
+
+  late final _mtmd_input_chunk_get_idPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(ffi.Pointer<mtmd_input_chunk>)
+        >
+      >('mtmd_input_chunk_get_id');
+  late final _mtmd_input_chunk_get_id = _mtmd_input_chunk_get_idPtr
+      .asFunction<
+        ffi.Pointer<ffi.Char> Function(ffi.Pointer<mtmd_input_chunk>)
+      >();
+
+  int mtmd_input_chunk_get_n_pos(
+    ffi.Pointer<mtmd_input_chunk> chunk,
+  ) {
+    return _mtmd_input_chunk_get_n_pos(
+      chunk,
+    );
+  }
+
+  late final _mtmd_input_chunk_get_n_posPtr =
+      _lookup<
+        ffi.NativeFunction<llama_pos Function(ffi.Pointer<mtmd_input_chunk>)>
+      >('mtmd_input_chunk_get_n_pos');
+  late final _mtmd_input_chunk_get_n_pos = _mtmd_input_chunk_get_n_posPtr
+      .asFunction<int Function(ffi.Pointer<mtmd_input_chunk>)>();
+
+  ffi.Pointer<mtmd_input_chunk> mtmd_input_chunk_copy(
+    ffi.Pointer<mtmd_input_chunk> chunk,
+  ) {
+    return _mtmd_input_chunk_copy(
+      chunk,
+    );
+  }
+
+  late final _mtmd_input_chunk_copyPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<mtmd_input_chunk> Function(ffi.Pointer<mtmd_input_chunk>)
+        >
+      >('mtmd_input_chunk_copy');
+  late final _mtmd_input_chunk_copy = _mtmd_input_chunk_copyPtr
+      .asFunction<
+        ffi.Pointer<mtmd_input_chunk> Function(ffi.Pointer<mtmd_input_chunk>)
+      >();
+
+  void mtmd_input_chunk_free(
+    ffi.Pointer<mtmd_input_chunk> chunk,
+  ) {
+    return _mtmd_input_chunk_free(
+      chunk,
+    );
+  }
+
+  late final _mtmd_input_chunk_freePtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Void Function(ffi.Pointer<mtmd_input_chunk>)>
+      >('mtmd_input_chunk_free');
+  late final _mtmd_input_chunk_free = _mtmd_input_chunk_freePtr
+      .asFunction<void Function(ffi.Pointer<mtmd_input_chunk>)>();
+
+  ffi.Pointer<mtmd_input_chunk> mtmd_input_chunk_get_placeholder(
+    ffi.Pointer<mtmd_input_chunk> chunk,
+  ) {
+    return _mtmd_input_chunk_get_placeholder(
+      chunk,
+    );
+  }
+
+  late final _mtmd_input_chunk_get_placeholderPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<mtmd_input_chunk> Function(ffi.Pointer<mtmd_input_chunk>)
+        >
+      >('mtmd_input_chunk_get_placeholder');
+  late final _mtmd_input_chunk_get_placeholder =
+      _mtmd_input_chunk_get_placeholderPtr
+          .asFunction<
+            ffi.Pointer<mtmd_input_chunk> Function(
+              ffi.Pointer<mtmd_input_chunk>,
+            )
+          >();
+
+  int mtmd_input_chunk_save(
+    ffi.Pointer<mtmd_input_chunk> chunk,
+    ffi.Pointer<ffi.Char> out_buf,
+    int out_len,
+    ffi.Pointer<ffi.Size> expected_out_len,
+  ) {
+    return _mtmd_input_chunk_save(
+      chunk,
+      out_buf,
+      out_len,
+      expected_out_len,
+    );
+  }
+
+  late final _mtmd_input_chunk_savePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<mtmd_input_chunk>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('mtmd_input_chunk_save');
+  late final _mtmd_input_chunk_save = _mtmd_input_chunk_savePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<mtmd_input_chunk>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  ffi.Pointer<mtmd_input_chunk> mtmd_input_chunk_load(
+    ffi.Pointer<ffi.Char> buf,
+    int len,
+  ) {
+    return _mtmd_input_chunk_load(
+      buf,
+      len,
+    );
+  }
+
+  late final _mtmd_input_chunk_loadPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<mtmd_input_chunk> Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+          )
+        >
+      >('mtmd_input_chunk_load');
+  late final _mtmd_input_chunk_load = _mtmd_input_chunk_loadPtr
+      .asFunction<
+        ffi.Pointer<mtmd_input_chunk> Function(ffi.Pointer<ffi.Char>, int)
+      >();
+
+  int mtmd_image_tokens_get_n_tokens(
+    ffi.Pointer<mtmd_image_tokens> image_tokens,
+  ) {
+    return _mtmd_image_tokens_get_n_tokens(
+      image_tokens,
+    );
+  }
+
+  late final _mtmd_image_tokens_get_n_tokensPtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Size Function(ffi.Pointer<mtmd_image_tokens>)>
+      >('mtmd_image_tokens_get_n_tokens');
+  late final _mtmd_image_tokens_get_n_tokens =
+      _mtmd_image_tokens_get_n_tokensPtr
+          .asFunction<int Function(ffi.Pointer<mtmd_image_tokens>)>();
+
+  ffi.Pointer<ffi.Char> mtmd_image_tokens_get_id(
+    ffi.Pointer<mtmd_image_tokens> image_tokens,
+  ) {
+    return _mtmd_image_tokens_get_id(
+      image_tokens,
+    );
+  }
+
+  late final _mtmd_image_tokens_get_idPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(ffi.Pointer<mtmd_image_tokens>)
+        >
+      >('mtmd_image_tokens_get_id');
+  late final _mtmd_image_tokens_get_id = _mtmd_image_tokens_get_idPtr
+      .asFunction<
+        ffi.Pointer<ffi.Char> Function(ffi.Pointer<mtmd_image_tokens>)
+      >();
+
+  int mtmd_image_tokens_get_n_pos(
+    ffi.Pointer<mtmd_image_tokens> image_tokens,
+  ) {
+    return _mtmd_image_tokens_get_n_pos(
+      image_tokens,
+    );
+  }
+
+  late final _mtmd_image_tokens_get_n_posPtr =
+      _lookup<
+        ffi.NativeFunction<llama_pos Function(ffi.Pointer<mtmd_image_tokens>)>
+      >('mtmd_image_tokens_get_n_pos');
+  late final _mtmd_image_tokens_get_n_pos = _mtmd_image_tokens_get_n_posPtr
+      .asFunction<int Function(ffi.Pointer<mtmd_image_tokens>)>();
+
+  int mtmd_image_tokens_get_nx(
+    ffi.Pointer<mtmd_image_tokens> image_tokens,
+  ) {
+    return _mtmd_image_tokens_get_nx(
+      image_tokens,
+    );
+  }
+
+  late final _mtmd_image_tokens_get_nxPtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Size Function(ffi.Pointer<mtmd_image_tokens>)>
+      >('mtmd_image_tokens_get_nx');
+  late final _mtmd_image_tokens_get_nx = _mtmd_image_tokens_get_nxPtr
+      .asFunction<int Function(ffi.Pointer<mtmd_image_tokens>)>();
+
+  int mtmd_image_tokens_get_ny(
+    ffi.Pointer<mtmd_image_tokens> image_tokens,
+  ) {
+    return _mtmd_image_tokens_get_ny(
+      image_tokens,
+    );
+  }
+
+  late final _mtmd_image_tokens_get_nyPtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Size Function(ffi.Pointer<mtmd_image_tokens>)>
+      >('mtmd_image_tokens_get_ny');
+  late final _mtmd_image_tokens_get_ny = _mtmd_image_tokens_get_nyPtr
+      .asFunction<int Function(ffi.Pointer<mtmd_image_tokens>)>();
+
+  mtmd_decoder_pos mtmd_image_tokens_get_decoder_pos(
+    ffi.Pointer<mtmd_image_tokens> image_tokens,
+    int pos_0,
+    int i,
+  ) {
+    return _mtmd_image_tokens_get_decoder_pos(
+      image_tokens,
+      pos_0,
+      i,
+    );
+  }
+
+  late final _mtmd_image_tokens_get_decoder_posPtr =
+      _lookup<
+        ffi.NativeFunction<
+          mtmd_decoder_pos Function(
+            ffi.Pointer<mtmd_image_tokens>,
+            llama_pos,
+            ffi.Size,
+          )
+        >
+      >('mtmd_image_tokens_get_decoder_pos');
+  late final _mtmd_image_tokens_get_decoder_pos =
+      _mtmd_image_tokens_get_decoder_posPtr
+          .asFunction<
+            mtmd_decoder_pos Function(ffi.Pointer<mtmd_image_tokens>, int, int)
+          >();
+
+  int mtmd_tokenize(
+    ffi.Pointer<mtmd_context> ctx,
+    ffi.Pointer<mtmd_input_chunks> output,
+    ffi.Pointer<mtmd_input_text> text,
+    ffi.Pointer<ffi.Pointer<mtmd_bitmap>> bitmaps,
+    int n_bitmaps,
+  ) {
+    return _mtmd_tokenize(
+      ctx,
+      output,
+      text,
+      bitmaps,
+      n_bitmaps,
+    );
+  }
+
+  late final _mtmd_tokenizePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<mtmd_context>,
+            ffi.Pointer<mtmd_input_chunks>,
+            ffi.Pointer<mtmd_input_text>,
+            ffi.Pointer<ffi.Pointer<mtmd_bitmap>>,
+            ffi.Size,
+          )
+        >
+      >('mtmd_tokenize');
+  late final _mtmd_tokenize = _mtmd_tokenizePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<mtmd_context>,
+          ffi.Pointer<mtmd_input_chunks>,
+          ffi.Pointer<mtmd_input_text>,
+          ffi.Pointer<ffi.Pointer<mtmd_bitmap>>,
+          int,
+        )
+      >();
+
+  int mtmd_tokenize_from_parts(
+    ffi.Pointer<mtmd_context> ctx,
+    ffi.Pointer<mtmd_input_chunks> output,
+    ffi.Pointer<ffi.Pointer<mtmd_input_part>> parts,
+    int n_parts,
+    bool add_special,
+  ) {
+    return _mtmd_tokenize_from_parts(
+      ctx,
+      output,
+      parts,
+      n_parts,
+      add_special,
+    );
+  }
+
+  late final _mtmd_tokenize_from_partsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<mtmd_context>,
+            ffi.Pointer<mtmd_input_chunks>,
+            ffi.Pointer<ffi.Pointer<mtmd_input_part>>,
+            ffi.Size,
+            ffi.Bool,
+          )
+        >
+      >('mtmd_tokenize_from_parts');
+  late final _mtmd_tokenize_from_parts = _mtmd_tokenize_from_partsPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<mtmd_context>,
+          ffi.Pointer<mtmd_input_chunks>,
+          ffi.Pointer<ffi.Pointer<mtmd_input_part>>,
+          int,
+          bool,
+        )
+      >();
+
+  int mtmd_encode(
+    ffi.Pointer<mtmd_context> ctx,
+    ffi.Pointer<mtmd_image_tokens> image_tokens,
+  ) {
+    return _mtmd_encode(
+      ctx,
+      image_tokens,
+    );
+  }
+
+  late final _mtmd_encodePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<mtmd_context>,
+            ffi.Pointer<mtmd_image_tokens>,
+          )
+        >
+      >('mtmd_encode');
+  late final _mtmd_encode = _mtmd_encodePtr
+      .asFunction<
+        int Function(ffi.Pointer<mtmd_context>, ffi.Pointer<mtmd_image_tokens>)
+      >();
+
+  int mtmd_encode_chunk(
+    ffi.Pointer<mtmd_context> ctx,
+    ffi.Pointer<mtmd_input_chunk> chunk,
+  ) {
+    return _mtmd_encode_chunk(
+      ctx,
+      chunk,
+    );
+  }
+
+  late final _mtmd_encode_chunkPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<mtmd_context>,
+            ffi.Pointer<mtmd_input_chunk>,
+          )
+        >
+      >('mtmd_encode_chunk');
+  late final _mtmd_encode_chunk = _mtmd_encode_chunkPtr
+      .asFunction<
+        int Function(ffi.Pointer<mtmd_context>, ffi.Pointer<mtmd_input_chunk>)
+      >();
+
+  ffi.Pointer<ffi.Float> mtmd_get_output_embd(
+    ffi.Pointer<mtmd_context> ctx,
+  ) {
+    return _mtmd_get_output_embd(
+      ctx,
+    );
+  }
+
+  late final _mtmd_get_output_embdPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Float> Function(ffi.Pointer<mtmd_context>)
+        >
+      >('mtmd_get_output_embd');
+  late final _mtmd_get_output_embd = _mtmd_get_output_embdPtr
+      .asFunction<ffi.Pointer<ffi.Float> Function(ffi.Pointer<mtmd_context>)>();
+
+  ffi.Pointer<mtmd_batch> mtmd_batch_init(
+    ffi.Pointer<mtmd_context> ctx,
+  ) {
+    return _mtmd_batch_init(
+      ctx,
+    );
+  }
+
+  late final _mtmd_batch_initPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<mtmd_batch> Function(ffi.Pointer<mtmd_context>)
+        >
+      >('mtmd_batch_init');
+  late final _mtmd_batch_init = _mtmd_batch_initPtr
+      .asFunction<
+        ffi.Pointer<mtmd_batch> Function(ffi.Pointer<mtmd_context>)
+      >();
+
+  void mtmd_batch_free(
+    ffi.Pointer<mtmd_batch> batch,
+  ) {
+    return _mtmd_batch_free(
+      batch,
+    );
+  }
+
+  late final _mtmd_batch_freePtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<mtmd_batch>)>>(
+        'mtmd_batch_free',
+      );
+  late final _mtmd_batch_free = _mtmd_batch_freePtr
+      .asFunction<void Function(ffi.Pointer<mtmd_batch>)>();
+
+  void mtmd_batch_clear(
+    ffi.Pointer<mtmd_batch> batch,
+  ) {
+    return _mtmd_batch_clear(
+      batch,
+    );
+  }
+
+  late final _mtmd_batch_clearPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<mtmd_batch>)>>(
+        'mtmd_batch_clear',
+      );
+  late final _mtmd_batch_clear = _mtmd_batch_clearPtr
+      .asFunction<void Function(ffi.Pointer<mtmd_batch>)>();
+
+  int mtmd_batch_add_chunk(
+    ffi.Pointer<mtmd_batch> batch,
+    ffi.Pointer<mtmd_input_chunk> chunk,
+  ) {
+    return _mtmd_batch_add_chunk(
+      batch,
+      chunk,
+    );
+  }
+
+  late final _mtmd_batch_add_chunkPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<mtmd_batch>,
+            ffi.Pointer<mtmd_input_chunk>,
+          )
+        >
+      >('mtmd_batch_add_chunk');
+  late final _mtmd_batch_add_chunk = _mtmd_batch_add_chunkPtr
+      .asFunction<
+        int Function(ffi.Pointer<mtmd_batch>, ffi.Pointer<mtmd_input_chunk>)
+      >();
+
+  int mtmd_batch_encode(
+    ffi.Pointer<mtmd_batch> batch,
+  ) {
+    return _mtmd_batch_encode(
+      batch,
+    );
+  }
+
+  late final _mtmd_batch_encodePtr =
+      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<mtmd_batch>)>>(
+        'mtmd_batch_encode',
+      );
+  late final _mtmd_batch_encode = _mtmd_batch_encodePtr
+      .asFunction<int Function(ffi.Pointer<mtmd_batch>)>();
+
+  ffi.Pointer<ffi.Float> mtmd_batch_get_output_embd(
+    ffi.Pointer<mtmd_batch> batch,
+    ffi.Pointer<mtmd_input_chunk> chunk,
+  ) {
+    return _mtmd_batch_get_output_embd(
+      batch,
+      chunk,
+    );
+  }
+
+  late final _mtmd_batch_get_output_embdPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Float> Function(
+            ffi.Pointer<mtmd_batch>,
+            ffi.Pointer<mtmd_input_chunk>,
+          )
+        >
+      >('mtmd_batch_get_output_embd');
+  late final _mtmd_batch_get_output_embd = _mtmd_batch_get_output_embdPtr
+      .asFunction<
+        ffi.Pointer<ffi.Float> Function(
+          ffi.Pointer<mtmd_batch>,
+          ffi.Pointer<mtmd_input_chunk>,
+        )
+      >();
+
+  int mtmd_batch_transfer_output(
+    ffi.Pointer<mtmd_batch> batch,
+    ffi.Pointer<mtmd_input_chunk> chunk,
+    ffi.Pointer<llama_batch_ext> dst,
+    int seq_id,
+    int pos,
+    int offset,
+    int n_tokens,
+  ) {
+    return _mtmd_batch_transfer_output(
+      batch,
+      chunk,
+      dst,
+      seq_id,
+      pos,
+      offset,
+      n_tokens,
+    );
+  }
+
+  late final _mtmd_batch_transfer_outputPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<mtmd_batch>,
+            ffi.Pointer<mtmd_input_chunk>,
+            ffi.Pointer<llama_batch_ext>,
+            llama_seq_id,
+            llama_pos,
+            ffi.Int32,
+            ffi.Int32,
+          )
+        >
+      >('mtmd_batch_transfer_output');
+  late final _mtmd_batch_transfer_output = _mtmd_batch_transfer_outputPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<mtmd_batch>,
+          ffi.Pointer<mtmd_input_chunk>,
+          ffi.Pointer<llama_batch_ext>,
+          int,
+          int,
+          int,
+          int,
+        )
+      >();
+
+  void mtmd_log_set(
+    ggml_log_callback log_callback,
+    ffi.Pointer<ffi.Void> user_data,
+  ) {
+    return _mtmd_log_set(
+      log_callback,
+      user_data,
+    );
+  }
+
+  late final _mtmd_log_setPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(ggml_log_callback, ffi.Pointer<ffi.Void>)
+        >
+      >('mtmd_log_set');
+  late final _mtmd_log_set = _mtmd_log_setPtr
+      .asFunction<void Function(ggml_log_callback, ffi.Pointer<ffi.Void>)>();
+
+  mtmd_caps mtmd_get_cap_from_file(
+    ffi.Pointer<ffi.Char> mmproj_fname,
+  ) {
+    return _mtmd_get_cap_from_file(
+      mmproj_fname,
+    );
+  }
+
+  late final _mtmd_get_cap_from_filePtr =
+      _lookup<ffi.NativeFunction<mtmd_caps Function(ffi.Pointer<ffi.Char>)>>(
+        'mtmd_get_cap_from_file',
+      );
+  late final _mtmd_get_cap_from_file = _mtmd_get_cap_from_filePtr
+      .asFunction<mtmd_caps Function(ffi.Pointer<ffi.Char>)>();
+
+  /// //////////////////////////////////////
+  bool mtmd_support_audio_stream(
+    ffi.Pointer<mtmd_context> ctx,
+  ) {
+    return _mtmd_support_audio_stream(
+      ctx,
+    );
+  }
+
+  late final _mtmd_support_audio_streamPtr =
+      _lookup<ffi.NativeFunction<ffi.Bool Function(ffi.Pointer<mtmd_context>)>>(
+        'mtmd_support_audio_stream',
+      );
+  late final _mtmd_support_audio_stream = _mtmd_support_audio_streamPtr
+      .asFunction<bool Function(ffi.Pointer<mtmd_context>)>();
+
+  mtmd_audio_stream_params mtmd_audio_stream_params_default() {
+    return _mtmd_audio_stream_params_default();
+  }
+
+  late final _mtmd_audio_stream_params_defaultPtr =
+      _lookup<ffi.NativeFunction<mtmd_audio_stream_params Function()>>(
+        'mtmd_audio_stream_params_default',
+      );
+  late final _mtmd_audio_stream_params_default =
+      _mtmd_audio_stream_params_defaultPtr
+          .asFunction<mtmd_audio_stream_params Function()>();
+
+  ffi.Pointer<mtmd_audio_stream> mtmd_audio_stream_init(
+    ffi.Pointer<mtmd_context> ctx,
+    mtmd_audio_stream_params params,
+  ) {
+    return _mtmd_audio_stream_init(
+      ctx,
+      params,
+    );
+  }
+
+  late final _mtmd_audio_stream_initPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<mtmd_audio_stream> Function(
+            ffi.Pointer<mtmd_context>,
+            mtmd_audio_stream_params,
+          )
+        >
+      >('mtmd_audio_stream_init');
+  late final _mtmd_audio_stream_init = _mtmd_audio_stream_initPtr
+      .asFunction<
+        ffi.Pointer<mtmd_audio_stream> Function(
+          ffi.Pointer<mtmd_context>,
+          mtmd_audio_stream_params,
+        )
+      >();
+
+  void mtmd_audio_stream_free(
+    ffi.Pointer<mtmd_audio_stream> stream,
+  ) {
+    return _mtmd_audio_stream_free(
+      stream,
+    );
+  }
+
+  late final _mtmd_audio_stream_freePtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Void Function(ffi.Pointer<mtmd_audio_stream>)>
+      >('mtmd_audio_stream_free');
+  late final _mtmd_audio_stream_free = _mtmd_audio_stream_freePtr
+      .asFunction<void Function(ffi.Pointer<mtmd_audio_stream>)>();
+
+  int mtmd_audio_stream_push(
+    ffi.Pointer<mtmd_audio_stream> stream,
+    ffi.Pointer<ffi.Float> samples,
+    int n_samples,
+  ) {
+    return _mtmd_audio_stream_push(
+      stream,
+      samples,
+      n_samples,
+    );
+  }
+
+  late final _mtmd_audio_stream_pushPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<mtmd_audio_stream>,
+            ffi.Pointer<ffi.Float>,
+            ffi.Size,
+          )
+        >
+      >('mtmd_audio_stream_push');
+  late final _mtmd_audio_stream_push = _mtmd_audio_stream_pushPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<mtmd_audio_stream>,
+          ffi.Pointer<ffi.Float>,
+          int,
+        )
+      >();
+
+  int mtmd_audio_stream_flush(
+    ffi.Pointer<mtmd_audio_stream> stream,
+    bool end,
+  ) {
+    return _mtmd_audio_stream_flush(
+      stream,
+      end,
+    );
+  }
+
+  late final _mtmd_audio_stream_flushPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<mtmd_audio_stream>, ffi.Bool)
+        >
+      >('mtmd_audio_stream_flush');
+  late final _mtmd_audio_stream_flush = _mtmd_audio_stream_flushPtr
+      .asFunction<int Function(ffi.Pointer<mtmd_audio_stream>, bool)>();
+
+  int mtmd_audio_stream_step(
+    ffi.Pointer<mtmd_audio_stream> stream,
+    int last_token,
+  ) {
+    return _mtmd_audio_stream_step(
+      stream,
+      last_token,
+    );
+  }
+
+  late final _mtmd_audio_stream_stepPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<mtmd_audio_stream>, llama_token)
+        >
+      >('mtmd_audio_stream_step');
+  late final _mtmd_audio_stream_step = _mtmd_audio_stream_stepPtr
+      .asFunction<int Function(ffi.Pointer<mtmd_audio_stream>, int)>();
+
+  ffi.Pointer<ffi.Float> mtmd_audio_stream_get_output_embd(
+    ffi.Pointer<mtmd_audio_stream> stream,
+  ) {
+    return _mtmd_audio_stream_get_output_embd(
+      stream,
+    );
+  }
+
+  late final _mtmd_audio_stream_get_output_embdPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Float> Function(ffi.Pointer<mtmd_audio_stream>)
+        >
+      >('mtmd_audio_stream_get_output_embd');
+  late final _mtmd_audio_stream_get_output_embd =
+      _mtmd_audio_stream_get_output_embdPtr
+          .asFunction<
+            ffi.Pointer<ffi.Float> Function(ffi.Pointer<mtmd_audio_stream>)
+          >();
+
+  bool mtmd_audio_stream_is_seq_start(
+    ffi.Pointer<mtmd_audio_stream> stream,
+  ) {
+    return _mtmd_audio_stream_is_seq_start(
+      stream,
+    );
+  }
+
+  late final _mtmd_audio_stream_is_seq_startPtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Bool Function(ffi.Pointer<mtmd_audio_stream>)>
+      >('mtmd_audio_stream_is_seq_start');
+  late final _mtmd_audio_stream_is_seq_start =
+      _mtmd_audio_stream_is_seq_startPtr
+          .asFunction<bool Function(ffi.Pointer<mtmd_audio_stream>)>();
+
+  int mtmd_audio_stream_get_n_rows(
+    ffi.Pointer<mtmd_audio_stream> stream,
+  ) {
+    return _mtmd_audio_stream_get_n_rows(
+      stream,
+    );
+  }
+
+  late final _mtmd_audio_stream_get_n_rowsPtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Int64 Function(ffi.Pointer<mtmd_audio_stream>)>
+      >('mtmd_audio_stream_get_n_rows');
+  late final _mtmd_audio_stream_get_n_rows = _mtmd_audio_stream_get_n_rowsPtr
+      .asFunction<int Function(ffi.Pointer<mtmd_audio_stream>)>();
+
+  int mtmd_audio_stream_get_n_rows_flushed(
+    ffi.Pointer<mtmd_audio_stream> stream,
+  ) {
+    return _mtmd_audio_stream_get_n_rows_flushed(
+      stream,
+    );
+  }
+
+  late final _mtmd_audio_stream_get_n_rows_flushedPtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Int64 Function(ffi.Pointer<mtmd_audio_stream>)>
+      >('mtmd_audio_stream_get_n_rows_flushed');
+  late final _mtmd_audio_stream_get_n_rows_flushed =
+      _mtmd_audio_stream_get_n_rows_flushedPtr
+          .asFunction<int Function(ffi.Pointer<mtmd_audio_stream>)>();
+
+  mtmd_gen_audio_info mtmd_gen_audio_get_info(
+    ffi.Pointer<mtmd_context> ctx,
+  ) {
+    return _mtmd_gen_audio_get_info(
+      ctx,
+    );
+  }
+
+  late final _mtmd_gen_audio_get_infoPtr =
+      _lookup<
+        ffi.NativeFunction<
+          mtmd_gen_audio_info Function(ffi.Pointer<mtmd_context>)
+        >
+      >('mtmd_gen_audio_get_info');
+  late final _mtmd_gen_audio_get_info = _mtmd_gen_audio_get_infoPtr
+      .asFunction<mtmd_gen_audio_info Function(ffi.Pointer<mtmd_context>)>();
+
+  int mtmd_gen_audio_read_tensor(
+    ffi.Pointer<mtmd_context> ctx,
+    ffi.Pointer<ffi.Char> name,
+    ffi.Pointer<ffi.Float> out,
+    int n_max,
+  ) {
+    return _mtmd_gen_audio_read_tensor(
+      ctx,
+      name,
+      out,
+      n_max,
+    );
+  }
+
+  late final _mtmd_gen_audio_read_tensorPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Size Function(
+            ffi.Pointer<mtmd_context>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Float>,
+            ffi.Size,
+          )
+        >
+      >('mtmd_gen_audio_read_tensor');
+  late final _mtmd_gen_audio_read_tensor = _mtmd_gen_audio_read_tensorPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<mtmd_context>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Float>,
+          int,
+        )
+      >();
+
+  ffi.Pointer<ffi.Char> mtmd_gen_audio_voice_name(
+    ffi.Pointer<mtmd_context> ctx,
+    int idx,
+  ) {
+    return _mtmd_gen_audio_voice_name(
+      ctx,
+      idx,
+    );
+  }
+
+  late final _mtmd_gen_audio_voice_namePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(ffi.Pointer<mtmd_context>, ffi.Int32)
+        >
+      >('mtmd_gen_audio_voice_name');
+  late final _mtmd_gen_audio_voice_name = _mtmd_gen_audio_voice_namePtr
+      .asFunction<
+        ffi.Pointer<ffi.Char> Function(ffi.Pointer<mtmd_context>, int)
+      >();
+
+  int mtmd_gen_audio_g2p(
+    ffi.Pointer<mtmd_context> ctx,
+    ffi.Pointer<ffi.Char> word,
+    ffi.Pointer<ffi.Char> buf,
+    int buf_size,
+  ) {
+    return _mtmd_gen_audio_g2p(
+      ctx,
+      word,
+      buf,
+      buf_size,
+    );
+  }
+
+  late final _mtmd_gen_audio_g2pPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<mtmd_context>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+          )
+        >
+      >('mtmd_gen_audio_g2p');
+  late final _mtmd_gen_audio_g2p = _mtmd_gen_audio_g2pPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<mtmd_context>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          int,
+        )
+      >();
+
+  ffi.Pointer<mtmd_bitmap> mtmd_gen_audio_get_voice(
+    ffi.Pointer<mtmd_context> ctx,
+    ffi.Pointer<ffi.Char> name,
+  ) {
+    return _mtmd_gen_audio_get_voice(
+      ctx,
+      name,
+    );
+  }
+
+  late final _mtmd_gen_audio_get_voicePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<mtmd_bitmap> Function(
+            ffi.Pointer<mtmd_context>,
+            ffi.Pointer<ffi.Char>,
+          )
+        >
+      >('mtmd_gen_audio_get_voice');
+  late final _mtmd_gen_audio_get_voice = _mtmd_gen_audio_get_voicePtr
+      .asFunction<
+        ffi.Pointer<mtmd_bitmap> Function(
+          ffi.Pointer<mtmd_context>,
+          ffi.Pointer<ffi.Char>,
+        )
+      >();
+
+  mtmd_gen_state_params mtmd_gen_state_params_default() {
+    return _mtmd_gen_state_params_default();
+  }
+
+  late final _mtmd_gen_state_params_defaultPtr =
+      _lookup<ffi.NativeFunction<mtmd_gen_state_params Function()>>(
+        'mtmd_gen_state_params_default',
+      );
+  late final _mtmd_gen_state_params_default = _mtmd_gen_state_params_defaultPtr
+      .asFunction<mtmd_gen_state_params Function()>();
+
+  ffi.Pointer<mtmd_gen_state> mtmd_gen_state_init(
+    ffi.Pointer<mtmd_context> ctx,
+    mtmd_gen_state_params params,
+  ) {
+    return _mtmd_gen_state_init(
+      ctx,
+      params,
+    );
+  }
+
+  late final _mtmd_gen_state_initPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<mtmd_gen_state> Function(
+            ffi.Pointer<mtmd_context>,
+            mtmd_gen_state_params,
+          )
+        >
+      >('mtmd_gen_state_init');
+  late final _mtmd_gen_state_init = _mtmd_gen_state_initPtr
+      .asFunction<
+        ffi.Pointer<mtmd_gen_state> Function(
+          ffi.Pointer<mtmd_context>,
+          mtmd_gen_state_params,
+        )
+      >();
+
+  void mtmd_gen_state_free(
+    ffi.Pointer<mtmd_gen_state> state,
+  ) {
+    return _mtmd_gen_state_free(
+      state,
+    );
+  }
+
+  late final _mtmd_gen_state_freePtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Void Function(ffi.Pointer<mtmd_gen_state>)>
+      >('mtmd_gen_state_free');
+  late final _mtmd_gen_state_free = _mtmd_gen_state_freePtr
+      .asFunction<void Function(ffi.Pointer<mtmd_gen_state>)>();
+
+  void mtmd_gen_state_reset(
+    ffi.Pointer<mtmd_gen_state> state,
+  ) {
+    return _mtmd_gen_state_reset(
+      state,
+    );
+  }
+
+  late final _mtmd_gen_state_resetPtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Void Function(ffi.Pointer<mtmd_gen_state>)>
+      >('mtmd_gen_state_reset');
+  late final _mtmd_gen_state_reset = _mtmd_gen_state_resetPtr
+      .asFunction<void Function(ffi.Pointer<mtmd_gen_state>)>();
+
+  int mtmd_gen_state_set_ref(
+    ffi.Pointer<mtmd_context> ctx,
+    ffi.Pointer<mtmd_gen_state> state,
+  ) {
+    return _mtmd_gen_state_set_ref(
+      ctx,
+      state,
+    );
+  }
+
+  late final _mtmd_gen_state_set_refPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<mtmd_context>,
+            ffi.Pointer<mtmd_gen_state>,
+          )
+        >
+      >('mtmd_gen_state_set_ref');
+  late final _mtmd_gen_state_set_ref = _mtmd_gen_state_set_refPtr
+      .asFunction<
+        int Function(ffi.Pointer<mtmd_context>, ffi.Pointer<mtmd_gen_state>)
+      >();
+
+  ffi.Pointer<ffi.Int32> mtmd_gen_state_get_ref_codes(
+    ffi.Pointer<mtmd_gen_state> state,
+    ffi.Pointer<ffi.Size> n_codes,
+  ) {
+    return _mtmd_gen_state_get_ref_codes(
+      state,
+      n_codes,
+    );
+  }
+
+  late final _mtmd_gen_state_get_ref_codesPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Int32> Function(
+            ffi.Pointer<mtmd_gen_state>,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('mtmd_gen_state_get_ref_codes');
+  late final _mtmd_gen_state_get_ref_codes = _mtmd_gen_state_get_ref_codesPtr
+      .asFunction<
+        ffi.Pointer<ffi.Int32> Function(
+          ffi.Pointer<mtmd_gen_state>,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  mtmd_gen_inp mtmd_gen_inp_default(
+    ffi.Pointer<mtmd_context> ctx,
+  ) {
+    return _mtmd_gen_inp_default(
+      ctx,
+    );
+  }
+
+  late final _mtmd_gen_inp_defaultPtr =
+      _lookup<
+        ffi.NativeFunction<mtmd_gen_inp Function(ffi.Pointer<mtmd_context>)>
+      >('mtmd_gen_inp_default');
+  late final _mtmd_gen_inp_default = _mtmd_gen_inp_defaultPtr
+      .asFunction<mtmd_gen_inp Function(ffi.Pointer<mtmd_context>)>();
+
+  int mtmd_gen_audio_process(
+    ffi.Pointer<mtmd_context> ctx,
+    ffi.Pointer<mtmd_gen_state> state,
+    ffi.Pointer<mtmd_gen_inp> inp,
+    ffi.Pointer<mtmd_gen_out> out,
+  ) {
+    return _mtmd_gen_audio_process(
+      ctx,
+      state,
+      inp,
+      out,
+    );
+  }
+
+  late final _mtmd_gen_audio_processPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<mtmd_context>,
+            ffi.Pointer<mtmd_gen_state>,
+            ffi.Pointer<mtmd_gen_inp>,
+            ffi.Pointer<mtmd_gen_out>,
+          )
+        >
+      >('mtmd_gen_audio_process');
+  late final _mtmd_gen_audio_process = _mtmd_gen_audio_processPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<mtmd_context>,
+          ffi.Pointer<mtmd_gen_state>,
+          ffi.Pointer<mtmd_gen_inp>,
+          ffi.Pointer<mtmd_gen_out>,
+        )
+      >();
+
+  int mtmd_get_memory_usage_by_device(
+    ffi.Pointer<ffi.Char> mmproj_fname,
+    mtmd_context_params ctx_params,
+    ffi.Pointer<mtmd_device_memory> devices,
+    int capacity,
+    ffi.Pointer<ffi.Int> image_max_tokens,
+    ffi.Pointer<ffi.Bool> use_non_causal,
+  ) {
+    return _mtmd_get_memory_usage_by_device(
+      mmproj_fname,
+      ctx_params,
+      devices,
+      capacity,
+      image_max_tokens,
+      use_non_causal,
+    );
+  }
+
+  late final _mtmd_get_memory_usage_by_devicePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Size Function(
+            ffi.Pointer<ffi.Char>,
+            mtmd_context_params,
+            ffi.Pointer<mtmd_device_memory>,
+            ffi.Size,
+            ffi.Pointer<ffi.Int>,
+            ffi.Pointer<ffi.Bool>,
+          )
+        >
+      >('mtmd_get_memory_usage_by_device');
+  late final _mtmd_get_memory_usage_by_device =
+      _mtmd_get_memory_usage_by_devicePtr
+          .asFunction<
+            int Function(
+              ffi.Pointer<ffi.Char>,
+              mtmd_context_params,
+              ffi.Pointer<mtmd_device_memory>,
+              int,
+              ffi.Pointer<ffi.Int>,
+              ffi.Pointer<ffi.Bool>,
+            )
+          >();
+
+  ffi.Pointer<mtmd_input_chunks> mtmd_test_create_input_chunks() {
+    return _mtmd_test_create_input_chunks();
+  }
+
+  late final _mtmd_test_create_input_chunksPtr =
+      _lookup<ffi.NativeFunction<ffi.Pointer<mtmd_input_chunks> Function()>>(
+        'mtmd_test_create_input_chunks',
+      );
+  late final _mtmd_test_create_input_chunks = _mtmd_test_create_input_chunksPtr
+      .asFunction<ffi.Pointer<mtmd_input_chunks> Function()>();
 }
 
 typedef ggml_abort_callback_tFunction =
@@ -22965,7 +24957,8 @@ enum ggml_type {
   GGML_TYPE_Q1_0(41),
   GGML_TYPE_Q2_0(42),
   GGML_TYPE_F8_E4M3(43),
-  GGML_TYPE_COUNT(44);
+  GGML_TYPE_PTQ1_0(143),
+  GGML_TYPE_COUNT(144);
 
   final int value;
   const ggml_type(this.value);
@@ -23007,7 +25000,8 @@ enum ggml_type {
     41 => GGML_TYPE_Q1_0,
     42 => GGML_TYPE_Q2_0,
     43 => GGML_TYPE_F8_E4M3,
-    44 => GGML_TYPE_COUNT,
+    143 => GGML_TYPE_PTQ1_0,
+    144 => GGML_TYPE_COUNT,
     _ => throw ArgumentError('Unknown value for ggml_type: $value'),
   };
 }
@@ -23077,7 +25071,8 @@ enum ggml_ftype {
   GGML_FTYPE_MOSTLY_NVFP4(26),
   GGML_FTYPE_MOSTLY_Q1_0(27),
   GGML_FTYPE_MOSTLY_Q2_0(28),
-  GGML_FTYPE_MOSTLY_F8_E4M3(29);
+  GGML_FTYPE_MOSTLY_F8_E4M3(29),
+  GGML_FTYPE_MOSTLY_PTQ1_0(129);
 
   final int value;
   const ggml_ftype(this.value);
@@ -23112,6 +25107,7 @@ enum ggml_ftype {
     27 => GGML_FTYPE_MOSTLY_Q1_0,
     28 => GGML_FTYPE_MOSTLY_Q2_0,
     29 => GGML_FTYPE_MOSTLY_F8_E4M3,
+    129 => GGML_FTYPE_MOSTLY_PTQ1_0,
     _ => throw ArgumentError('Unknown value for ggml_ftype: $value'),
   };
 }
@@ -24779,6 +26775,7 @@ enum llama_ftype {
   LLAMA_FTYPE_MOSTLY_Q1_0(40),
   LLAMA_FTYPE_MOSTLY_Q2_0(41),
   LLAMA_FTYPE_MOSTLY_F8_E4M3(42),
+  LLAMA_FTYPE_MOSTLY_PTQ1_0(143),
   LLAMA_FTYPE_GUESSED(1024);
 
   final int value;
@@ -24822,6 +26819,7 @@ enum llama_ftype {
     40 => LLAMA_FTYPE_MOSTLY_Q1_0,
     41 => LLAMA_FTYPE_MOSTLY_Q2_0,
     42 => LLAMA_FTYPE_MOSTLY_F8_E4M3,
+    143 => LLAMA_FTYPE_MOSTLY_PTQ1_0,
     1024 => LLAMA_FTYPE_GUESSED,
     _ => throw ArgumentError('Unknown value for llama_ftype: $value'),
   };
@@ -25360,6 +27358,18 @@ final class llama_model_imatrix_data extends ffi.Struct {
   external int size;
 }
 
+final class llama_model_probe_data extends ffi.Struct {
+  external ffi.Pointer<ffi.Char> name;
+
+  @ffi.UnsignedInt()
+  external int typeAsInt;
+
+  ggml_type get type => ggml_type.fromValue(typeAsInt);
+
+  @ffi.Double()
+  external double dkl;
+}
+
 final class llama_model_quantize_params extends ffi.Struct {
   @ffi.Int32()
   external int nthread;
@@ -25429,6 +27439,8 @@ final class llama_model_quantize_params extends ffi.Struct {
   external ggml_abort_callback abort_callback;
 
   external ffi.Pointer<ffi.Void> abort_callback_data;
+
+  external ffi.Pointer<llama_model_probe_data> dkl_probes;
 }
 
 final class llama_logit_bias extends ffi.Struct {
@@ -25622,6 +27634,364 @@ final class best_fit_max_ctx_result extends ffi.Struct {
 
   @ffi.Array.multi([256])
   external ffi.Array<ffi.Char> error_msg;
+}
+
+enum mtmd_input_chunk_type {
+  MTMD_INPUT_CHUNK_TYPE_TEXT(0),
+  MTMD_INPUT_CHUNK_TYPE_IMAGE(1),
+  MTMD_INPUT_CHUNK_TYPE_AUDIO(2),
+  MTMD_INPUT_CHUNK_TYPE_COUNT(3);
+
+  final int value;
+  const mtmd_input_chunk_type(this.value);
+
+  static mtmd_input_chunk_type fromValue(int value) => switch (value) {
+    0 => MTMD_INPUT_CHUNK_TYPE_TEXT,
+    1 => MTMD_INPUT_CHUNK_TYPE_IMAGE,
+    2 => MTMD_INPUT_CHUNK_TYPE_AUDIO,
+    3 => MTMD_INPUT_CHUNK_TYPE_COUNT,
+    _ => throw ArgumentError('Unknown value for mtmd_input_chunk_type: $value'),
+  };
+}
+
+enum mtmd_video_template {
+  MTMD_VIDEO_TEMPLATE_DEFAULT(0),
+  MTMD_VIDEO_TEMPLATE_LFM3(1),
+  MTMD_VIDEO_TEMPLATE_LFM3_OMNI(2),
+  MTMD_VIDEO_TEMPLATE_QWEN3VL(3),
+  MTMD_VIDEO_TEMPLATE_MUSE_GLIMMER(4);
+
+  final int value;
+  const mtmd_video_template(this.value);
+
+  static mtmd_video_template fromValue(int value) => switch (value) {
+    0 => MTMD_VIDEO_TEMPLATE_DEFAULT,
+    1 => MTMD_VIDEO_TEMPLATE_LFM3,
+    2 => MTMD_VIDEO_TEMPLATE_LFM3_OMNI,
+    3 => MTMD_VIDEO_TEMPLATE_QWEN3VL,
+    4 => MTMD_VIDEO_TEMPLATE_MUSE_GLIMMER,
+    _ => throw ArgumentError('Unknown value for mtmd_video_template: $value'),
+  };
+}
+
+final class mtmd_context extends ffi.Opaque {}
+
+final class mtmd_bitmap extends ffi.Opaque {}
+
+final class mtmd_image_tokens extends ffi.Opaque {}
+
+final class mtmd_input_chunk extends ffi.Opaque {}
+
+final class mtmd_input_chunks extends ffi.Opaque {}
+
+final class mtmd_batch extends ffi.Opaque {}
+
+final class mtmd_gen_state extends ffi.Opaque {}
+
+final class mtmd_input_text extends ffi.Struct {
+  external ffi.Pointer<ffi.Char> text;
+
+  @ffi.Size()
+  external int text_len;
+
+  @ffi.Bool()
+  external bool add_special;
+
+  @ffi.Bool()
+  external bool parse_special;
+}
+
+final class mtmd_input_part extends ffi.Struct {
+  external ffi.Pointer<mtmd_input_text> text;
+
+  external ffi.Pointer<mtmd_bitmap> bitmap;
+}
+
+typedef mtmd_progress_callbackFunction =
+    ffi.Bool Function(ffi.Float progress, ffi.Pointer<ffi.Void> user_data);
+typedef Dartmtmd_progress_callbackFunction =
+    bool Function(double progress, ffi.Pointer<ffi.Void> user_data);
+typedef mtmd_progress_callback =
+    ffi.Pointer<ffi.NativeFunction<mtmd_progress_callbackFunction>>;
+
+final class mtmd_context_params extends ffi.Struct {
+  @ffi.Bool()
+  external bool use_gpu;
+
+  external ggml_backend_dev_t device;
+
+  @ffi.Bool()
+  external bool print_timings;
+
+  @ffi.Int()
+  external int n_threads;
+
+  external ffi.Pointer<ffi.Char> image_marker;
+
+  external ffi.Pointer<ffi.Char> media_marker;
+
+  @ffi.Int()
+  external int flash_attn_typeAsInt;
+
+  llama_flash_attn_type get flash_attn_type =>
+      llama_flash_attn_type.fromValue(flash_attn_typeAsInt);
+
+  @ffi.Bool()
+  external bool warmup;
+
+  @ffi.Int()
+  external int image_min_tokens;
+
+  @ffi.Int()
+  external int image_max_tokens;
+
+  external ggml_backend_sched_eval_callback cb_eval;
+
+  external ffi.Pointer<ffi.Void> cb_eval_user_data;
+
+  @ffi.Int32()
+  external int batch_max_tokens;
+
+  external mtmd_progress_callback progress_callback;
+
+  external ffi.Pointer<ffi.Void> progress_callback_user_data;
+}
+
+final class mtmd_video_config extends ffi.Struct {
+  @ffi.UnsignedInt()
+  external int tmplAsInt;
+
+  mtmd_video_template get tmpl => mtmd_video_template.fromValue(tmplAsInt);
+
+  @ffi.Float()
+  external double fps;
+
+  @ffi.Int32()
+  external int n_frames;
+
+  @ffi.Int32()
+  external int frame_width;
+
+  @ffi.Int32()
+  external int frame_height;
+}
+
+typedef mtmd_bitmap_lazy_callbackFunction =
+    ffi.Int Function(
+      ffi.Size chunk_idx,
+      ffi.Pointer<ffi.Void> user_data,
+      ffi.Pointer<ffi.Pointer<mtmd_bitmap>> out_bitmap,
+      ffi.Pointer<ffi.Pointer<ffi.Char>> out_text,
+    );
+typedef Dartmtmd_bitmap_lazy_callbackFunction =
+    int Function(
+      int chunk_idx,
+      ffi.Pointer<ffi.Void> user_data,
+      ffi.Pointer<ffi.Pointer<mtmd_bitmap>> out_bitmap,
+      ffi.Pointer<ffi.Pointer<ffi.Char>> out_text,
+    );
+typedef mtmd_bitmap_lazy_callback =
+    ffi.Pointer<ffi.NativeFunction<mtmd_bitmap_lazy_callbackFunction>>;
+
+final class mtmd_decoder_pos extends ffi.Struct {
+  @ffi.Uint32()
+  external int t;
+
+  @ffi.Uint32()
+  external int x;
+
+  @ffi.Uint32()
+  external int y;
+
+  @ffi.Uint32()
+  external int z;
+}
+
+final class mtmd_caps extends ffi.Struct {
+  @ffi.Bool()
+  external bool inp_vision;
+
+  @ffi.Bool()
+  external bool inp_audio;
+
+  @ffi.Bool()
+  external bool gen_audio;
+}
+
+final class mtmd_audio_stream extends ffi.Opaque {}
+
+final class mtmd_audio_stream_params extends ffi.Struct {
+  @ffi.Int32()
+  external int step_ms;
+
+  external ffi.Pointer<llama_token> prompt;
+
+  @ffi.Size()
+  external int n_prompt;
+}
+
+/// //////////////////////////////////////
+enum mtmd_gen_audio_type {
+  MTMD_GEN_AUDIO_TYPE_NONE(0),
+  MTMD_GEN_AUDIO_TYPE_QWEN3TTS(1),
+  MTMD_GEN_AUDIO_TYPE_POCKETTTS(2),
+  MTMD_GEN_AUDIO_TYPE_SOPRANO(3),
+  MTMD_GEN_AUDIO_TYPE_LFM3A(4),
+  MTMD_GEN_AUDIO_TYPE_CHATTERBOX(5),
+  MTMD_GEN_AUDIO_TYPE_DRAMA3(6),
+  MTMD_GEN_AUDIO_TYPE_ZONOS3(7),
+  MTMD_GEN_AUDIO_TYPE_YUE2(8),
+  MTMD_GEN_AUDIO_TYPE_MINIMAX_MUSIC3(9),
+  MTMD_GEN_AUDIO_TYPE_FISH_S2(10),
+  MTMD_GEN_AUDIO_TYPE_MOSHI(11),
+  MTMD_GEN_AUDIO_TYPE_KOKORO(12),
+  MTMD_GEN_AUDIO_TYPE_TINY_VOCA(13),
+  MTMD_GEN_AUDIO_TYPE_VOXCPM2(14),
+  MTMD_GEN_AUDIO_TYPE_REVERB(15);
+
+  final int value;
+  const mtmd_gen_audio_type(this.value);
+
+  static mtmd_gen_audio_type fromValue(int value) => switch (value) {
+    0 => MTMD_GEN_AUDIO_TYPE_NONE,
+    1 => MTMD_GEN_AUDIO_TYPE_QWEN3TTS,
+    2 => MTMD_GEN_AUDIO_TYPE_POCKETTTS,
+    3 => MTMD_GEN_AUDIO_TYPE_SOPRANO,
+    4 => MTMD_GEN_AUDIO_TYPE_LFM3A,
+    5 => MTMD_GEN_AUDIO_TYPE_CHATTERBOX,
+    6 => MTMD_GEN_AUDIO_TYPE_DRAMA3,
+    7 => MTMD_GEN_AUDIO_TYPE_ZONOS3,
+    8 => MTMD_GEN_AUDIO_TYPE_YUE2,
+    9 => MTMD_GEN_AUDIO_TYPE_MINIMAX_MUSIC3,
+    10 => MTMD_GEN_AUDIO_TYPE_FISH_S2,
+    11 => MTMD_GEN_AUDIO_TYPE_MOSHI,
+    12 => MTMD_GEN_AUDIO_TYPE_KOKORO,
+    13 => MTMD_GEN_AUDIO_TYPE_TINY_VOCA,
+    14 => MTMD_GEN_AUDIO_TYPE_VOXCPM2,
+    15 => MTMD_GEN_AUDIO_TYPE_REVERB,
+    _ => throw ArgumentError('Unknown value for mtmd_gen_audio_type: $value'),
+  };
+}
+
+final class mtmd_gen_audio_info extends ffi.Struct {
+  @ffi.UnsignedInt()
+  external int typeAsInt;
+
+  mtmd_gen_audio_type get type => mtmd_gen_audio_type.fromValue(typeAsInt);
+
+  @ffi.Int32()
+  external int sample_rate;
+
+  @ffi.Int32()
+  external int n_channels;
+
+  external ffi.Pointer<ffi.Char> model_variant;
+
+  @ffi.Int32()
+  external int n_voices;
+}
+
+enum mtmd_gen_process_type {
+  MTMD_GEN_PROCESS_TYPE_GEN_CODE(0),
+  MTMD_GEN_PROCESS_TYPE_GEN_WAV(1);
+
+  final int value;
+  const mtmd_gen_process_type(this.value);
+
+  static mtmd_gen_process_type fromValue(int value) => switch (value) {
+    0 => MTMD_GEN_PROCESS_TYPE_GEN_CODE,
+    1 => MTMD_GEN_PROCESS_TYPE_GEN_WAV,
+    _ => throw ArgumentError('Unknown value for mtmd_gen_process_type: $value'),
+  };
+}
+
+final class mtmd_gen_inp extends ffi.Struct {
+  @ffi.UnsignedInt()
+  external int typeAsInt;
+
+  mtmd_gen_process_type get type => mtmd_gen_process_type.fromValue(typeAsInt);
+
+  @ffi.Int32()
+  external int code0;
+
+  external ffi.Pointer<ffi.Float> embd;
+
+  @ffi.Int32()
+  external int top_k;
+
+  @ffi.Float()
+  external double top_p;
+
+  @ffi.Float()
+  external double temp;
+
+  @ffi.Float()
+  external double penalty_repeat;
+
+  @ffi.Int32()
+  external int penalty_last_n;
+
+  external ffi.Pointer<ffi.Int32> codes;
+
+  @ffi.Size()
+  external int n_codes;
+
+  external ffi.Pointer<ffi.Float> feats;
+
+  @ffi.Size()
+  external int n_feats;
+
+  @ffi.Float()
+  external double speed;
+
+  external ffi.Pointer<ffi.Uint8> backbone_state;
+
+  @ffi.Size()
+  external int backbone_state_size;
+
+  @ffi.Int32()
+  external int backbone_n_past;
+
+  @ffi.Int32()
+  external int n_steps;
+
+  @ffi.Float()
+  external double cfg_scale;
+}
+
+final class mtmd_gen_out extends ffi.Struct {
+  external ffi.Pointer<ffi.Int32> codes;
+
+  @ffi.Size()
+  external int n_codes;
+
+  external ffi.Pointer<ffi.Float> feats;
+
+  @ffi.Size()
+  external int n_feats;
+
+  external ffi.Pointer<ffi.Float> embd;
+
+  @ffi.Bool()
+  external bool is_eos;
+
+  external ffi.Pointer<ffi.Float> audio;
+
+  @ffi.Size()
+  external int n_samples;
+}
+
+final class mtmd_gen_state_params extends ffi.Struct {
+  @ffi.Uint32()
+  external int seed;
+}
+
+/// //////////////////////////////////////
+final class mtmd_device_memory extends ffi.Struct {
+  external ggml_backend_dev_t device;
+
+  @ffi.Size()
+  external int bytes;
 }
 
 const int GGML_FILE_MAGIC = 1734831468;

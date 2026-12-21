@@ -18,6 +18,7 @@ dart tool/update_llama.dart <tag>                           # bump the pin, head
 ```
 
 ```dart
-final runtime = LlamaCpp.open(libraryPath: '/path/to/libllama.0.dylib');
-final common = LlamaCpp.open(libraryPath: '/path/to/libllama-common.0.dylib');
+final runtime = LlamaCpp.open(libraryPath: '/path/to/libllama.dylib');
+final common = LlamaCpp.open(libraryPath: '/path/to/libllama-common.dylib');
+final mtmd = LlamaCpp.open(libraryPath: '/path/to/libmtmd.dylib');
 ```

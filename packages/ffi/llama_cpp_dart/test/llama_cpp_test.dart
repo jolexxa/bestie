@@ -6,7 +6,7 @@ void main() {
     test('name the runtime library per platform', () {
       expect(
         LlamaCpp.defaultLibraryFileName(operatingSystem: 'macos'),
-        'libllama.0.dylib',
+        'libllama.dylib',
       );
       expect(
         LlamaCpp.defaultLibraryFileName(operatingSystem: 'linux'),
@@ -21,7 +21,7 @@ void main() {
     test('name the common library per platform', () {
       expect(
         LlamaCpp.defaultCommonLibraryFileName(operatingSystem: 'macos'),
-        'libllama-common.0.dylib',
+        'libllama-common.dylib',
       );
       expect(
         LlamaCpp.defaultCommonLibraryFileName(operatingSystem: 'linux'),
@@ -30,6 +30,21 @@ void main() {
       expect(
         LlamaCpp.defaultCommonLibraryFileName(operatingSystem: 'windows'),
         'llama-common.dll',
+      );
+    });
+
+    test('name the multimodal library per platform', () {
+      expect(
+        LlamaCpp.defaultMtmdLibraryFileName(operatingSystem: 'macos'),
+        'libmtmd.dylib',
+      );
+      expect(
+        LlamaCpp.defaultMtmdLibraryFileName(operatingSystem: 'linux'),
+        'libmtmd.so',
+      );
+      expect(
+        LlamaCpp.defaultMtmdLibraryFileName(operatingSystem: 'windows'),
+        'mtmd.dll',
       );
     });
 
@@ -47,6 +62,7 @@ void main() {
     test('default to the host platform', () {
       expect(LlamaCpp.defaultLibraryFileName(), isNotEmpty);
       expect(LlamaCpp.defaultCommonLibraryFileName(), isNotEmpty);
+      expect(LlamaCpp.defaultMtmdLibraryFileName(), isNotEmpty);
     });
   });
 }

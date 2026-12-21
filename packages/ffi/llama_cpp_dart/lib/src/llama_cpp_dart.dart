@@ -5,8 +5,7 @@ import 'package:llama_cpp_dart/src/bindings/llama_cpp_bindings.dart';
 
 /// One llama.cpp dynamic library and the generated bindings over it.
 ///
-/// The runtime (`llama`) and `llama-common`, which exports the `best_fit`
-/// predictor, are opened separately.
+/// Open the runtime, common and multimodal libraries separately.
 class LlamaCpp {
   /// Opens the dynamic library at [libraryPath].
   factory LlamaCpp.open({required String libraryPath}) =>
@@ -20,23 +19,23 @@ class LlamaCpp {
   /// Generated FFI bindings.
   final LlamaCppBindings bindings;
 
-  /// The runtime library's file name on [operatingSystem], which defaults to
-  /// the host's.
+  /// The runtime library's file name, defaulting to the host platform.
   static String defaultLibraryFileName({String? operatingSystem}) =>
-      switch (operatingSystem ?? Platform.operatingSystem) {
-        'macos' => 'libllama.0.dylib',
-        'linux' => 'libllama.so',
-        'windows' => 'llama.dll',
-        final other => throw UnsupportedError('Unsupported platform: $other'),
-      };
+      _libraryFileName('llama', operatingSystem);
 
-  /// The llama-common library's file name on [operatingSystem], which
-  /// defaults to the host's.
+  /// The library that exports the model memory predictor.
   static String defaultCommonLibraryFileName({String? operatingSystem}) =>
+      _libraryFileName('llama-common', operatingSystem);
+
+  /// The library that exports the projector memory predictor.
+  static String defaultMtmdLibraryFileName({String? operatingSystem}) =>
+      _libraryFileName('mtmd', operatingSystem);
+
+  static String _libraryFileName(String name, String? operatingSystem) =>
       switch (operatingSystem ?? Platform.operatingSystem) {
-        'macos' => 'libllama-common.0.dylib',
-        'linux' => 'libllama-common.so',
-        'windows' => 'llama-common.dll',
+        'macos' => 'lib$name.dylib',
+        'linux' => 'lib$name.so',
+        'windows' => '$name.dll',
         final other => throw UnsupportedError('Unsupported platform: $other'),
       };
 }
