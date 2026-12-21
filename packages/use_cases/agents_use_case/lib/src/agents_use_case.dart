@@ -104,6 +104,20 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
         body: CommandFlow(next: _loadFlow, invoke: _loadInvoke),
       ),
       Command(
+        id: 'chat.clear_all',
+        title: 'Clear all conversations',
+        glyph: '⌫',
+        description: 'Delete all saved conversations except this one',
+        keywords: 'delete history images free space',
+        group: 'Chat',
+        availability: alwaysAvailable(),
+        body: CommandFlow(
+          next: _clearAllFlow,
+          invoke: _clearAllInvoke,
+          running: 'Clearing saved conversations…',
+        ),
+      ),
+      Command(
         id: 'chat.rewind',
         title: 'Rewind conversation',
         glyph: '⟲',
@@ -743,6 +757,30 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     if (!_turnInFlight) return const CommandRejected('no turn running');
     cancel();
     return const CommandRan();
+  }
+
+  ParamKey<bool> get _clearAllKey => ParamKey('clearAllExcept.$conversationId');
+
+  Param? _clearAllFlow(Answers soFar) => soFar.maybe(_clearAllKey) == null
+      ? ConfirmParam(
+          key: _clearAllKey,
+          label: 'Delete all other chats, images and tool output forever?',
+          danger: true,
+        )
+      : null;
+
+  Future<CommandResult> _clearAllInvoke(Answers answers) async {
+    if (answers.maybe(_clearAllKey) != true) {
+      return const CommandRejected(
+        'Confirm before deleting other conversations.',
+      );
+    }
+    return switch (await _agents.clearOtherConversations()) {
+      ConversationsCleared() => const CommandRan(),
+      ClearConversationsFailed(:final reason) => CommandRejected(
+        'Could not clear all other conversations: $reason',
+      ),
+    };
   }
 
   Param? _clearFlow(Answers soFar) => soFar.maybe(_clearConfirmKey) == null

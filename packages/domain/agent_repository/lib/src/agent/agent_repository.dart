@@ -10,6 +10,7 @@ import 'package:agent_repository/src/agent/subagent_read.dart';
 import 'package:agent_repository/src/agent/subagent_roster.dart';
 import 'package:agent_repository/src/agent/subagent_start_result.dart';
 import 'package:agent_repository/src/conversation/agent_journal.dart';
+import 'package:agent_repository/src/conversation/clear_conversations_result.dart';
 import 'package:agent_repository/src/conversation/conversation_store.dart';
 import 'package:agent_repository/src/conversation/load_conversation_result.dart';
 import 'package:agent_repository/src/conversation/rewind_result.dart';
@@ -331,8 +332,31 @@ class AgentRepository implements ToolRequester {
     }
   }
 
+  Future<void> _history = Future.value();
+
+  Future<T> _withHistory<T>(Future<T> Function() operation) {
+    final result = _history.then((_) => operation());
+    _history = result.then((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  Future<ClearConversationsResult> clearOtherConversations() {
+    final keep = primary.transcript.conversationId;
+    return _withHistory(() async {
+      if (primary.transcript.conversationId != keep) {
+        return const ClearConversationsFailed(
+          'The current conversation changed.',
+        );
+      }
+      return _conversationStore.deleteOthers(keep: keep);
+    });
+  }
+
   /// Swaps the saved conversation [id] into the primary session.
-  Future<LoadConversationResult> load(String id) async {
+  Future<LoadConversationResult> load(String id) =>
+      _withHistory(() => _load(id));
+
+  Future<LoadConversationResult> _load(String id) async {
     switch (await restore(_conversationStore, id, active: this)) {
       case final ConversationLoadFailure failure:
         return failure;
@@ -410,6 +434,8 @@ class AgentRepository implements ToolRequester {
   );
 
   void _loadIntoPrimary(AgentJournal journal) {
+    final pending = primary.journal.flush();
+    _history = _history.then((_) => pending);
     primary.loadJournal(
       journal,
       _pendingToolCallsFor(journal, _toolDefinitions),
@@ -650,6 +676,7 @@ class AgentRepository implements ToolRequester {
 
   Future<void> _dispose() async {
     _disposed = true;
+    await _history;
     await _binding;
     await _release();
     await _primarySession.dispose();

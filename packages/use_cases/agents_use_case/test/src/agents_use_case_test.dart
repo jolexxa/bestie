@@ -1795,6 +1795,35 @@ void main() {
         });
       });
 
+      test('requires confirmation for the same active conversation', () async {
+        when(() => session.transcript).thenReturn(_transcript(id: 'now'));
+        final command = commandById('chat.clear_all');
+        final flow = command.flow;
+        const empty = Answers.empty();
+        final param = flow.next(empty)! as ConfirmParam;
+        expect(param.danger, isTrue);
+        expect(await flow.invoke(empty), isA<CommandRejected>());
+        expect(
+          await flow.invoke(empty.put(param.key, false)),
+          isA<CommandRejected>(),
+        );
+        final confirmed = empty.put(param.key, true);
+        expect(flow.next(confirmed), isNull);
+        when(() => session.transcript).thenReturn(_transcript(id: 'changed'));
+        expect(await flow.invoke(confirmed), isA<CommandRejected>());
+        verifyNever(agents.clearOtherConversations);
+        when(() => session.transcript).thenReturn(_transcript(id: 'now'));
+        when(
+          agents.clearOtherConversations,
+        ).thenAnswer((_) async => const ConversationsCleared());
+        expect(await flow.invoke(confirmed), isA<CommandRan>());
+        when(
+          agents.clearOtherConversations,
+        ).thenAnswer((_) async => const ClearConversationsFailed('locked'));
+        expect(await flow.invoke(confirmed), isA<CommandRejected>());
+        verifyNever(agents.clear);
+      });
+
       group('load', () {
         const conversationKey = ParamKey<String>('conversation');
 

@@ -83,6 +83,23 @@ void main() {
     if (!pool.isClosed) await pool.close();
   });
 
+  test(
+    'clears history except the active primary and serializes a later load',
+    () async {
+      final id = repo.primary.transcript.conversationId;
+      final done = Completer<ClearConversationsResult>();
+      when(() => store.deleteOthers(keep: id)).thenAnswer((_) => done.future);
+      final clearing = repo.clearOtherConversations();
+      final loading = repo.load('123');
+      await pumpEventQueue();
+      verifyNever(() => store.load('123', agentId: primaryAgentSessionId));
+      done.complete(const ConversationsCleared());
+      expect(await clearing, isA<ConversationsCleared>());
+      expect(await loading, isA<ConversationNotFound>());
+      expect(repo.primary.transcript.conversationId, id);
+    },
+  );
+
   group('construction', () {
     test('starts with a primary that has no agent to run turns', () {
       expect(repo.primary.canRunTurns, isFalse);

@@ -44,6 +44,49 @@ void main() {
       store = ConversationStore(layout: layout, fileSystem: fs);
     });
 
+    test(
+      'clears other directories including images and unreadable history',
+      () async {
+        expect(
+          await store.deleteOthers(keep: '100'),
+          isA<ConversationsCleared>(),
+        );
+        for (final id in ['100', '200']) {
+          await store.save(_data(id));
+          await store.save(_data(id, agentId: 'helper'));
+          fs
+              .file('/conversations/$id/images/photo.png')
+              .createSync(recursive: true);
+        }
+        fs.file('/conversations/300/tools/output').createSync(recursive: true);
+        fs.file('/outside/safe').createSync(recursive: true);
+        fs.link('/conversations/400').createSync('/outside');
+        expect(
+          await store.deleteOthers(keep: '100'),
+          isA<ConversationsCleared>(),
+        );
+        expect(fs.directory('/conversations/200').existsSync(), isFalse);
+        expect(fs.directory('/conversations/300').existsSync(), isFalse);
+        expect(fs.file('/outside/safe').existsSync(), isTrue);
+        expect(
+          fs.file('/conversations/100/images/photo.png').existsSync(),
+          isTrue,
+        );
+        expect(await store.load('100', agentId: 'helper'), isNotNull);
+        expect((await store.summaries()).single.id, '100');
+      },
+    );
+
+    test('refuses a linked conversations root', () async {
+      fs.directory('/outside/123').createSync(recursive: true);
+      fs.link('/conversations').createSync('/outside');
+      expect(
+        await store.deleteOthers(keep: '100'),
+        isA<ClearConversationsFailed>(),
+      );
+      expect(fs.directory('/outside/123').existsSync(), isTrue);
+    });
+
     test('save and load round-trip', () async {
       final data = _data('1000', entries: [_userEntry('hi')]);
 

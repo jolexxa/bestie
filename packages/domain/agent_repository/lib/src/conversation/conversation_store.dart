@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:agent_repository/src/conversation/clear_conversations_result.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:file/file.dart';
 import 'package:intentions/intentions.dart';
@@ -60,6 +61,34 @@ class ConversationStore {
       return await load(conversationId, agentId: primaryAgentSessionId);
     } on Object catch (_) {
       return null;
+    }
+  }
+
+  /// Includes incomplete conversations and orphaned output, even when a
+  /// session cannot be read. Never follow links outside the store.
+  Future<ClearConversationsResult> deleteOthers({required String keep}) async {
+    final root = layout.conversationsDir;
+    try {
+      final type = await fileSystem.type(root, followLinks: false);
+      if (type == FileSystemEntityType.notFound) {
+        return const ConversationsCleared();
+      }
+      if (type != FileSystemEntityType.directory || keep.isEmpty) {
+        return const ClearConversationsFailed(
+          'Invalid conversations directory or current conversation.',
+        );
+      }
+      final entries = await fileSystem
+          .directory(root)
+          .list(followLinks: false)
+          .toList();
+      for (final entry in entries) {
+        if (entry is! Directory || entry.basename == keep) continue;
+        await entry.delete(recursive: true);
+      }
+      return const ConversationsCleared();
+    } on FileSystemException catch (error) {
+      return ClearConversationsFailed(error.message);
     }
   }
 

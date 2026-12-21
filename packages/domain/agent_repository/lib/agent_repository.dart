@@ -7,6 +7,7 @@ export 'src/agent/runtime_binding.dart';
 export 'src/agent/send_result.dart';
 export 'src/agent/subagent_read.dart';
 export 'src/agent/subagent_start_result.dart';
+export 'src/conversation/clear_conversations_result.dart';
 export 'src/conversation/conversation_store.dart';
 export 'src/conversation/load_conversation_result.dart';
 export 'src/conversation/rewind_result.dart';
