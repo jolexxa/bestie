@@ -75,6 +75,38 @@ void main() {
   });
 
   group('starting', () {
+    test(
+      'shares the active identity but keeps the worker prompt separate',
+      () async {
+        await repository.bindRuntime(
+          runtime,
+          contextSize: 1024,
+          systemPrompt: 'private',
+          modelIdentity: ' model',
+        );
+        when(
+          () => runtime.startSubagent(
+            config: any(named: 'config'),
+            label: any(named: 'label'),
+          ),
+        ).thenAnswer(
+          (_) async => const StartSubagentRejected(
+            reason: AgentRuntimeRejectionReason.agentCapacityReached,
+          ),
+        );
+        await _spawn(repository);
+        final config =
+            verify(
+                  () => runtime.startSubagent(
+                    config: captureAny(named: 'config'),
+                    label: any(named: 'label'),
+                  ),
+                ).captured.single
+                as AgentConfig;
+        expect(config.systemPrompt, 'subagent prompt model');
+      },
+    );
+
     test('is refused until a runtime is bound', () async {
       expect(
         await _spawn(repository),

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:agent_repository/agent_repository.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
@@ -458,7 +459,8 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     final result = await _agents.bindRuntime(
       runtime,
       contextSize: ready.contextWindow,
-      systemPrompt: _resolveSystemPrompt(),
+      systemPrompt: _resolveSystemPrompt(ready),
+      modelIdentity: _identity(ready),
     );
     if (result is! RuntimeBound ||
         _reasoningMode.isClosed ||
@@ -472,10 +474,13 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     return result;
   }
 
-  /// The current chat system prompt: the resolved global override plus the
-  /// dynamic portion.
-  String _resolveSystemPrompt() =>
-      _config.resolve(_configKeys.systemPrompt.global) + _dynamicSystemPrompt;
+  String _identity(ProviderStatusReady status) =>
+      '\n\nYour model is ${jsonEncode(status.model.ref.qualified)}.';
+
+  String _resolveSystemPrompt(ProviderStatusReady status) =>
+      _config.resolve(_configKeys.systemPrompt.global) +
+      _dynamicSystemPrompt +
+      _identity(status);
 
   @override
   ToolDefinitions get definitions => primaryAgentToolDefinitions;
@@ -720,7 +725,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     ProviderStatusReady status, {
     required String reasoningMode,
   }) => TurnOptions(
-    systemPrompt: _resolveSystemPrompt(),
+    systemPrompt: _resolveSystemPrompt(status),
     sampling: _sampling,
     reasoningMode: reasoningMode,
     compactionReasoningMode: status.compactionReasoningMode,

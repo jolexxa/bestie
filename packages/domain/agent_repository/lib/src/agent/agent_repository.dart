@@ -110,6 +110,7 @@ class AgentRepository implements ToolRequester {
   /// The create-only baseline system prompt for minting the primary agent,
   /// pushed in with each [bindRuntime].
   String _systemPrompt = '';
+  String _modelIdentity = '';
 
   late final AgentSession _primarySession;
 
@@ -265,6 +266,7 @@ class AgentRepository implements ToolRequester {
     AgentRuntime? runtime, {
     int? contextSize,
     String systemPrompt = '',
+    String modelIdentity = '',
   }) => _binding = _binding.then((_) async {
     if (_disposed) return const RuntimeDetached();
     if (runtime != null &&
@@ -279,6 +281,7 @@ class AgentRepository implements ToolRequester {
     }
     _runtimeContextSize = contextSize;
     _systemPrompt = systemPrompt;
+    _modelIdentity = modelIdentity;
     _runtime = runtime;
     _setCapabilities(runtime.supportsImages);
     _bindPool(runtime);
@@ -822,8 +825,9 @@ class AgentRepository implements ToolRequester {
   TurnOptions _primaryOptions() => TurnOptions.baseline(_systemPrompt);
 
   /// What a subagent's turns run under: the generic worker prompt.
-  TurnOptions _subagentOptions() =>
-      TurnOptions.baseline(_subagentSystemPromptBuilder.build());
+  TurnOptions _subagentOptions() => TurnOptions.baseline(
+    _subagentSystemPromptBuilder.build() + _modelIdentity,
+  );
 }
 
 extension on List<ConversationEntry> {

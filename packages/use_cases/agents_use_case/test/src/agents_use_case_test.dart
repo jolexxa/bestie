@@ -55,6 +55,9 @@ extension on Command {
   CommandFlow get flow => body as CommandFlow;
 }
 
+const _identity = '\n\nYour model is "openrouter:openai/gpt-4o-mini".';
+const _systemPrompt = 'prompt [dyn]$_identity';
+
 void main() {
   setUpAll(() {
     registerFallbackValue(_FakeAgentRuntime());
@@ -145,6 +148,7 @@ void main() {
           any(),
           contextSize: any(named: 'contextSize'),
           systemPrompt: any(named: 'systemPrompt'),
+          modelIdentity: any(named: 'modelIdentity'),
         ),
       ).thenAnswer((_) async => const RuntimeBound());
 
@@ -1298,7 +1302,7 @@ void main() {
       expect(result, isTrue);
       verify(() => subagent.submit('hi')).called(1);
       verifyNever(() => session.submit(any()));
-      expect(_capturedOptions(session).systemPrompt, 'prompt [dyn]');
+      expect(_capturedOptions(session).systemPrompt, _systemPrompt);
     });
 
     test('submit to a settled or unknown subagent is refused', () async {
@@ -1343,7 +1347,7 @@ void main() {
                 () => session.submit('hi'),
               ]).first.captured.single
               as TurnOptions;
-      expect(options.systemPrompt, 'prompt [dyn]');
+      expect(options.systemPrompt, _systemPrompt);
       expect(options.reasoningMode, 'auto');
       expect(options.compactionReasoningMode, 'auto');
     });
@@ -1459,7 +1463,7 @@ void main() {
                   () => session.beginCompactionTurn(captureAny()),
                 ).captured.single
                 as TurnOptions;
-        expect(options.systemPrompt, 'prompt [dyn]');
+        expect(options.systemPrompt, _systemPrompt);
         expect(options.sampling.seed, 5);
         expect(options.reasoningMode, 'auto');
         expect(options.compactionReasoningMode, 'off');
@@ -1488,7 +1492,8 @@ void main() {
           () => agents.bindRuntime(
             ready.runtime,
             contextSize: 1024,
-            systemPrompt: 'prompt [dyn]',
+            systemPrompt: _systemPrompt,
+            modelIdentity: _identity,
           ),
           () => session.recordModelChange(
             const ModelSnapshot.remote(
@@ -1581,6 +1586,7 @@ void main() {
           ready.runtime,
           contextSize: any(named: 'contextSize'),
           systemPrompt: any(named: 'systemPrompt'),
+          modelIdentity: any(named: 'modelIdentity'),
         ),
       ).called(2);
       verify(() => session.recordModelChange(any())).called(1);
@@ -1607,7 +1613,8 @@ void main() {
         () => agents.bindRuntime(
           ready.runtime,
           contextSize: 1024,
-          systemPrompt: 'prompt [dyn]',
+          systemPrompt: _systemPrompt,
+          modelIdentity: _identity,
         ),
       ).called(1);
     });
@@ -1627,6 +1634,7 @@ void main() {
           any(),
           contextSize: any(named: 'contextSize'),
           systemPrompt: any(named: 'systemPrompt'),
+          modelIdentity: any(named: 'modelIdentity'),
         ),
       );
       verifyNever(() => session.recordModelChange(any()));
