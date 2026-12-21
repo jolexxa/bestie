@@ -4,6 +4,13 @@ import 'package:test/test.dart';
 
 void main() {
   group('ModelProfileId', () {
+    test('only profiles with native image formatting accept images', () {
+      expect(
+        ModelProfileId.values.where((p) => p.supportsImagePrompts),
+        unorderedEquals([ModelProfileId.qwen4exp, ModelProfileId.museGlimmer]),
+      );
+    });
+
     test('serializes to its family string and back', () {
       const families = {
         ModelProfileId.qwen3: 'qwen3',

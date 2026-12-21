@@ -44,6 +44,21 @@ void main() {
   http.Response Function(http.Request) json(Object? body, {int status = 200}) =>
       (_) => http.Response(jsonEncode(body), status);
 
+  test('renaming a configured endpoint preserves availability', () async {
+    final connection = connectionFor(json({}));
+    final events = <ProviderAvailability>[];
+    final sub = connection.reconfigured.listen(events.add);
+    connection
+      ..displayName = 'Laptop'
+      ..displayName = 'Laptop';
+    await connection.dispose();
+    connection.displayName = 'Late';
+    expect(connection.displayName, 'Laptop');
+    expect(events.single, isA<ProviderReady>());
+    expect(requests, isEmpty);
+    await sub.cancel();
+  });
+
   test('is named for the palette', () {
     final client = clientFor((_) => throw StateError('no calls'));
 
@@ -272,6 +287,13 @@ void main() {
               },
             },
             {
+              'id': 'optional',
+              'metadata': {
+                'capabilities': {'reasoning': true},
+                'reasoning': {'default_enabled': true},
+              },
+            },
+            {
               'id': 'always',
               'metadata': {
                 'capabilities': {'reasoning': true},
@@ -289,7 +311,11 @@ void main() {
 
       expect(models[0].name, 'Toggle');
       expect(models[0].reasoning, const ProviderReasoningToggle());
-      expect(models[1].reasoning, const ProviderReasoningFixed());
+      expect(
+        models[1].reasoning,
+        const ProviderReasoningToggle(enabledByDefault: true),
+      );
+      expect(models[2].reasoning, const ProviderReasoningFixed());
       expect(models.every((model) => model.supportsTools), isTrue);
     });
 

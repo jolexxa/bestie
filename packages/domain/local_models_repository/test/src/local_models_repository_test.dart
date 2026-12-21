@@ -505,6 +505,7 @@ void main() {
       final first = entry().identity;
       expect(first.projector?.id, projector.id);
       expect(entry().projector?.file.path, path);
+      expect(projector.sizeBytes, fileSystem.file(path).lengthSync());
       expect(
         indexes.last.models
             .singleWhere((e) => e.displayName == 'Done')

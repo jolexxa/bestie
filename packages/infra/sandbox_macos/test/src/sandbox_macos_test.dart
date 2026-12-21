@@ -82,6 +82,10 @@ void main() {
     expect(acquired.enforcement.deniedReads, contains('/home/.aws'));
   });
 
+  test('backend disposal is safe before any command', () async {
+    await sandboxBackend.dispose();
+  });
+
   test('release is a no-op', () {
     expect(sandboxBackend.release(_MockSandbox()), completes);
   });

@@ -401,6 +401,23 @@ void main() {
       expect((second as HfSearchSucceeded).page.items, isEmpty);
     });
 
+    test('falls back to status for private or unrecognized errors', () async {
+      final private = _hub(
+        (_) async => http.Response('{"error":"private"}', 503),
+      )..configureAccess('private');
+      final unknown = _hub((_) async => http.Response('{}', 503));
+      for (final hub in [private, unknown]) {
+        expect(
+          await hub.searchModels(),
+          isA<HfRequestFailed>().having(
+            (r) => r.message,
+            'message',
+            'Hub returned HTTP 503.',
+          ),
+        );
+      }
+    });
+
     test('reports an error status with the Hub error message', () async {
       final hub = _hub(
         (_) async => http.Response('{"error": "Rate limited"}', 429),

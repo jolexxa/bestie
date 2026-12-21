@@ -34,6 +34,34 @@ void main() {
       ProviderModelsStore(dir: _dir, fileSystem: system ?? fileSystem);
 
   group('ProviderModelsStore', () {
+    test(
+      'removes only the requested cache and tolerates repeat removal',
+      () async {
+        final cache = store();
+        await fileSystem.directory(_dir).create(recursive: true);
+        await cache.write('openrouter', _entry);
+        await cache.write('fireworks', _entry);
+        expect(await cache.remove('openrouter'), isA<StoreRemoved>());
+        expect(await cache.remove('openrouter'), isA<StoreRemoved>());
+        expect(await cache.read('openrouter'), isA<StoreAbsent<Object?>>());
+        expect(await cache.read('fireworks'), isA<StoreLoaded<Object?>>());
+      },
+    );
+
+    test('reports which cache could not be removed', () async {
+      final blocked = MemoryFileSystem.test(
+        opHandle: (_, _) => throw const FileSystemException('denied'),
+      );
+      expect(
+        await store(blocked).remove('openrouter'),
+        isA<StoreRemoveFailed>().having(
+          (r) => r.reason,
+          'message',
+          contains(_path),
+        ),
+      );
+    });
+
     test('reads nothing before the first write', () async {
       expect(await store().read('openrouter'), isA<StoreAbsent<Object?>>());
     });

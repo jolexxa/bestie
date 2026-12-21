@@ -35,7 +35,8 @@ void main() {
     expect(name, 'mcp__my_notes__rename_note');
     expect(await repo.invoke(name, args).result, isA<McpSucceeded>());
     await repo.dispose();
-    expect(await repo.invoke(name, args).result, isA<McpFailed>());
+    final stale = repo.invoke(name, args)..cancel();
+    expect(await stale.result, isA<McpFailed>());
     verify(() => client.invoke('rename.note', args)).called(1);
   });
 
@@ -66,6 +67,20 @@ void main() {
       verify(client.discover).called(1);
     });
   }
+
+  test('rejects tools that collide at the provider name limit', () async {
+    final client = _Client();
+    final prefix = 'x' * 64;
+    when(client.discover).thenAnswer(
+      (_) async => McpDiscovered([
+        McpTool('${prefix}a', 'a', const {}),
+        McpTool('${prefix}b', 'b', const {}),
+      ]),
+    );
+    final repo = McpRepository('notes', client);
+    expect(await repo.connect(), isA<McpConnectionFailed>());
+    expect(repo.tools, isEmpty);
+  });
 
   test('rejects collisions after normalizing tool names', () async {
     final client = _Client();

@@ -150,6 +150,26 @@ void main() {
       );
     });
 
+    test('shows where the running vision projector is loaded', () async {
+      showing(
+        ModelLibrary(models: [supportedModel()]),
+        running: 'qwen3-8b',
+        server: serving(
+          identity: const LocalLoadIdentity(
+            localId: 'qwen3-8b',
+            profileId: ModelProfileId.qwen4exp,
+            revision: '1',
+            projector: ProjectorIdentity(id: 'vision', revision: '2'),
+          ),
+          placement: ProjectorPlacement.cpu,
+        ),
+      );
+      expect(
+        spansText((await pane().status.first)!.spans),
+        contains('vision on CPU'),
+      );
+    });
+
     test('marks a selection while the server serves another model', () async {
       showing(
         ModelLibrary(models: [supportedModel()]),

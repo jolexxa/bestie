@@ -434,6 +434,44 @@ void main() {
   });
 
   group('selected model', () {
+    test(
+      'protects both files before the server acknowledges loading',
+      () async {
+        final model = supportedModel();
+        const projector = LocalProjector(
+          id: 'vision',
+          file: IndexedFile(path: '/v.gguf', size: 10, modifiedMicros: 0),
+          displayName: 'test',
+          fingerprint: '123',
+          source: ScannedSource(root: '/'),
+          capabilities: ProjectorCapabilities(hasVisionEncoder: true),
+        );
+        when(() => repositories.library.current).thenReturn(
+          ModelLibrary(
+            models: [model],
+            projectors: const [projector],
+            pairings: {
+              model.id: const ProjectorResolution(
+                selection: SelectedProjector('vision'),
+                matches: [UnverifiedProjector(projector)],
+                active: projector,
+              ),
+            },
+          ),
+        );
+        final operations = operationsWith();
+        addTearDown(operations.dispose);
+        repositories.report(connectingTo(model.id));
+        expect(operations.holds(model.id), isTrue);
+        expect(operations.holds(projector.id), isTrue);
+        expect(operations.holds('unrelated'), isFalse);
+        repositories.report(
+          failedOn(model.id, const ProviderServerFailed('busy')),
+        );
+        expect(operations.holds(projector.id), isFalse);
+      },
+    );
+
     test('is the local model the app runs on', () async {
       repositories.select('local:qwen3-8b');
       final operations = operationsWith();

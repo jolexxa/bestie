@@ -396,6 +396,25 @@ void main() {
       );
     });
 
+    test('failed session grants never promise a saved permission', () async {
+      final useCase = useCaseWith(scope: WriteGrantScope.session);
+      setup(useCase);
+      whenReplan(
+        const SandboxProvisioningFailed(operation: 'acl', reason: 'denied'),
+      );
+      final outcome = await ask(useCase, '~/.pub-cache', allow: true);
+      expect(config[_grantsKey], isEmpty);
+      expect(
+        outcome,
+        isA<JobFailed>().having(
+          (r) => r.message,
+          'message',
+          contains('for this session: acl: denied'),
+        ),
+      );
+      await useCase.dispose();
+    });
+
     test('a yes the sandbox cannot be rebuilt around is still saved', () async {
       final useCase = useCaseWith();
       setup(useCase);

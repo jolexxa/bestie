@@ -8,7 +8,40 @@ final class _FakeContribution implements CommandContribution {
   final List<Command> commands;
 }
 
+final class _Launch extends CommandLaunchContext {
+  const _Launch();
+}
+
 void main() {
+  test('direct launch passes context and falls back to the usual step', () {
+    const request = CommandOpenRequest('clear', launchContext: _Launch());
+    const choice = ConfirmParam(
+      key: ParamKey<bool>('confirm'),
+      label: 'Clear?',
+    );
+    final flow = CommandFlow(
+      invoke: (_) async => const CommandRan(),
+      next: (_) => choice,
+      nextWithContext: (_, context) => context is _Launch
+          ? const ConfirmParam(
+              key: ParamKey<bool>('direct'),
+              label: 'Clear now?',
+            )
+          : null,
+    );
+    const answers = Answers.empty();
+    expect(flow.nextParam(answers, request.launchContext)?.label, 'Clear now?');
+    expect(flow.nextParam(answers), same(choice));
+    const CommandOpenResult opened = CommandOpened();
+    const rejected = CommandOpenRejected(
+      CommandOpenFailure.unavailable,
+      reason: 'busy',
+    );
+    expect(opened, isA<CommandOpened>());
+    expect(rejected.failure, CommandOpenFailure.unavailable);
+    expect(rejected.reason, 'busy');
+  });
+
   group('Availability', () {
     test('states carry their reasons', () {
       const gate = Unavailable('no active jobs');
