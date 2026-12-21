@@ -3,6 +3,7 @@ import 'package:intentions/intentions.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
 import 'package:provider_use_case/src/open_ai_endpoint_config.dart';
+import 'package:provider_use_case/src/open_ai_endpoint_preset.dart';
 
 /// The model a fresh install talks to until the user picks another.
 const String defaultProviderModel = 'openrouter:openai/gpt-4o-mini';
@@ -52,6 +53,33 @@ final class ProviderConfigKeys {
   final ConfigKey<String> model;
   final ConfigKey<int> maxAgents;
   final OpenAiEndpointConfig endpoints;
+
+  ConfigCollectionSection accounts({
+    required ConfigAddress<String> openRouter,
+    required ConfigAddress<String> fireworks,
+  }) => ConfigCollectionSection(
+    heading: 'Providers',
+    collection: endpoints.collection,
+    entryLabel: 'endpoint',
+    addLabel: 'Add OpenAI-compatible endpoint',
+    addDescription: 'URL and optional API key',
+    fields: [endpoints.baseUrl, endpoints.apiKey],
+    fixedFields: {
+      'openrouter': [openRouter],
+      'fireworks': [fireworks],
+    },
+    presets: [
+      for (final preset in openAiEndpointPresets)
+        ConfigCreationPreset(
+          id: preset.id,
+          label: preset.displayName,
+          description: preset.baseUrl ?? 'Custom OpenAI-compatible server',
+          initialField: preset.baseUrl == null
+              ? endpoints.baseUrl
+              : endpoints.apiKey,
+        ),
+    ],
+  );
 
   /// Keys the provider settings are built from.
   Iterable<ConfigKeyBase> get settingsKeys => [model, maxAgents];

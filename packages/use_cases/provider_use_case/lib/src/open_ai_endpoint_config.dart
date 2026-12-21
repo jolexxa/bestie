@@ -42,7 +42,7 @@ final class OpenAiEndpointConfig {
         codec: ConfigCodecs.strings,
         defaultValue: () => '',
         field: const OpaqueField(
-          label: 'Endpoint API key',
+          label: 'API key (optional)',
           description: 'Bearer token for the endpoint, if it wants one.',
           secret: true,
         ),

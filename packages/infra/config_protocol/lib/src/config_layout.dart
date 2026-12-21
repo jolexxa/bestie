@@ -1,4 +1,5 @@
 import 'package:config_protocol/src/config_key.dart';
+import 'package:config_protocol/src/config_map_collection.dart';
 
 /// Declarative description of one config-overlay page.
 sealed class ConfigPage {
@@ -65,6 +66,55 @@ final class ConfigSection {
 
   final String heading;
   final List<ConfigAddressBase> addresses;
+}
+
+/// An editable keyed collection alongside ordinary sections on the same page.
+final class ConfigCollectionSection extends ConfigSection {
+  ConfigCollectionSection({
+    required super.heading,
+    required this.collection,
+    required this.entryLabel,
+    required this.addLabel,
+    required this.addDescription,
+    required Iterable<ConfigKeyBase> fields,
+    Iterable<ConfigCreationPreset> presets = const [],
+    Map<String, List<ConfigAddressBase>> fixedFields = const {},
+  }) : fields = List.unmodifiable(fields),
+       presets = List.unmodifiable(presets),
+       fixedFields = Map.unmodifiable({
+         for (final entry in fixedFields.entries)
+           entry.key: List<ConfigAddressBase>.unmodifiable(entry.value),
+       }),
+       super(addresses: const []);
+
+  final ConfigMapCollection collection;
+  String get id => collection.key.id;
+  final String entryLabel;
+  final String addLabel;
+  final String addDescription;
+  final List<ConfigKeyBase> fields;
+  final List<ConfigCreationPreset> presets;
+
+  /// Ordinary settings for built-in rows that have no stored collection entry.
+  final Map<String, List<ConfigAddressBase>> fixedFields;
+
+  Iterable<ConfigAddressBase> fieldsAt(String id) =>
+      fields.map((key) => key.atScope(collection.scopeOf(id)));
+}
+
+/// Selecting a preset proposes a draft without allocating a stored entry.
+final class ConfigCreationPreset {
+  const ConfigCreationPreset({
+    required this.id,
+    required this.label,
+    required this.description,
+    this.initialField,
+  });
+
+  final String id;
+  final String label;
+  final String description;
+  final ConfigKeyBase? initialField;
 }
 
 /// The full data-driven description of the app's config overlay.
