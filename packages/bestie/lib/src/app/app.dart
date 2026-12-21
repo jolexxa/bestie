@@ -12,7 +12,7 @@ import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
 /// Builds the provider tree and runs the TUI.
-Future<void> runBestieApp(TuiContext deps) {
+Future<void> runBestieApp(TuiContext deps, {TerminalBackend? backend}) {
   return runApp(
     MultiRepositoryProvider(
       providers: [
@@ -44,6 +44,7 @@ Future<void> runBestieApp(TuiContext deps) {
       ],
       child: const BestieApp(),
     ),
+    backend: backend,
   );
 }
 

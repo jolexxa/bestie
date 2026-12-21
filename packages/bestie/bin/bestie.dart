@@ -30,6 +30,16 @@ import 'package:sandbox_windows/sandbox_windows.dart'
 /// source via `dart run`. Drives bundle-vs-source native-asset resolution.
 const kReleaseMode = bool.fromEnvironment('dart.vm.product');
 
+/// Return control to the application so it can close sessions before exit.
+final class _BestieTerminal extends StdioBackend {
+  int status = 0;
+
+  @override
+  void requestExit([int exitCode = 0]) {
+    status = exitCode;
+  }
+}
+
 Future<void> main(List<String> args) async {
   const fileSystem = LocalFileSystem();
   const hostPlatform = LocalPlatform();
@@ -155,15 +165,22 @@ Future<void> main(List<String> args) async {
   }
   if (context == null) return;
   final activeContext = context;
+  _BestieTerminal? terminal;
 
   final crashLog = File(platform.crashLogFile);
   Object? fatalError;
   int? code;
   try {
+    final shellHandle = fileSystem.file(getShellHandlePath());
+    final shellMode =
+        shellHandle.existsSync() &&
+        fileSystem.file(shellHandle.readAsStringSync().trim()).existsSync();
+    terminal = shellMode ? null : _BestieTerminal();
+
     code = await runZonedGuarded<Future<int>>(
       () async {
-        await runBestieApp(activeContext);
-        return ExitCode.success.code;
+        await runBestieApp(activeContext, backend: terminal);
+        return terminal?.status ?? ExitCode.success.code;
       },
       (error, stack) {
         fatalError = error;
@@ -172,8 +189,12 @@ Future<void> main(List<String> args) async {
       },
     );
   } finally {
-    // Disposal tears down the graph and restores the terminal overrides last.
-    await context.dispose();
+    try {
+      await terminal?.drainOutput();
+    } finally {
+      terminal?.dispose();
+      await context.dispose();
+    }
   }
 
   if (fatalError != null) {
