@@ -213,10 +213,10 @@ packages:
     dependency: transitive
     description:
       name: cli_launcher
-      sha256: "96883f87648524292e24e2cc6a369fbdf64883473fe3e3ddadd3d857bf16a484"
+      sha256: f220baca314b7f646ec6b030d5266992535ae11bd46c8d4b5b1f0442daad612a
       url: "https://pub.dev"
     source: hosted
-    version: "0.3.3+2"
+    version: "0.3.5"
   cli_util:
     dependency: transitive
     description:
