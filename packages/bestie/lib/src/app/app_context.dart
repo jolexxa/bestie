@@ -17,6 +17,7 @@ import 'package:bestie/src/app/prompts/subagent_system_prompt_builder.dart';
 import 'package:bestie/src/app/provider_session_use_case.dart';
 import 'package:bestie/src/app/providers.dart';
 import 'package:bestie/src/app/tools/process_host_builder.dart';
+import 'package:bestie/src/app/tools/session_tools.dart';
 import 'package:bestie/src/app/tools/toolbox_builder.dart';
 import 'package:bestie_config/bestie_config.dart';
 import 'package:bestie_config_view/bestie_config_view.dart';

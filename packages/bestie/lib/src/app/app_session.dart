@@ -82,7 +82,7 @@ final class AppSession extends AppSessionResult {
     final release = <Future<void> Function()>[];
     AppSession? opened;
     try {
-      final responders = <McpUseCase>[];
+      final external = <McpUseCase>[];
       for (final spec in servers) {
         final client = McpStdioClient.stdio(
           spec,
@@ -109,33 +109,10 @@ final class AppSession extends AppSessionResult {
           case McpConnectionFailed(:final reason):
             return AppSessionFailed('${spec.name}: $reason');
           case McpConnected():
-            responders.add(McpUseCase(repository));
+            external.add(McpUseCase(repository));
         }
       }
-      final tools = [
-        ...utilityToolDefinitions,
-        ...shellToolDefinitions.definitions,
-        ...sandboxToolDefinitions.definitions,
-        for (final responder in responders)
-          ...responder.definitions.definitions,
-      ];
-
-      // Subagents can message other agents but cannot start their own.
-      final subagentToolDefinitions = ToolDefinitions([
-        ...tools,
-        ...subagentAgentToolDefinitions.definitions,
-      ]);
-      final toolDefinitions = ToolDefinitions([
-        ...tools,
-        ...primaryAgentToolDefinitions.definitions,
-      ]);
-
-      final names = <String>{};
-      for (final tool in toolDefinitions.definitions) {
-        if (!names.add(tool.name)) {
-          return AppSessionFailed('Duplicate tool name: ${tool.name}');
-        }
-      }
+      final tools = SessionTools(external);
 
       final conversationLayout = app.conversationLayout;
       final toolRecordRepository = ToolRecordRepository(
@@ -190,8 +167,8 @@ final class AppSession extends AppSessionResult {
             parameters.chat.maxToolCallCharacters.global,
           ),
         ),
-        toolDefinitions: toolDefinitions,
-        subagentToolDefinitions: subagentToolDefinitions,
+        toolDefinitions: tools.primary,
+        subagentToolDefinitions: tools.subagent,
         conversationStore: app.conversationStore,
         history: history,
         layout: conversationLayout,
@@ -241,18 +218,24 @@ final class AppSession extends AppSessionResult {
       );
       release.add(shellUseCase.dispose);
 
+      final Map<String, ToolResponder> routes;
+      switch (tools.bind([
+        utilityToolsUseCase,
+        agentsUseCase,
+        shellUseCase,
+        sandboxUseCase,
+      ])) {
+        case ToolsBound(routes: final routesByName):
+          routes = routesByName;
+        case ToolBindingFailed(:final reason):
+          return AppSessionFailed(reason);
+      }
       final toolsUseCase = ToolsUseCase(
         agents: agentRepository,
         primary: agentRepository.primary,
         records: toolRecordRepository,
         layout: conversationLayout,
-        responders: [
-          utilityToolsUseCase,
-          agentsUseCase,
-          shellUseCase,
-          sandboxUseCase,
-          ...responders,
-        ],
+        responders: routes,
         config: configUseCase,
         configKeys: parameters.tools,
       );
@@ -265,7 +248,7 @@ final class AppSession extends AppSessionResult {
         sandboxUseCase: sandboxUseCase,
         shellUseCase: shellUseCase,
         toolsUseCase: toolsUseCase,
-        toolDefinitions: toolDefinitions,
+        toolDefinitions: tools.primary,
         workingDirectory: workingDirectory,
       );
     } finally {

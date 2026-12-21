@@ -15,13 +15,9 @@ import 'package:tools_use_case/src/tools_use_case.dart';
 final class ToolRouter {
   ToolRouter({
     required ToolRequester requester,
-    required List<ToolResponder> responders,
+    required Map<String, ToolResponder> responders,
     required ToolRecordIndex records,
-  }) : _responders = {
-         for (final responder in responders)
-           for (final definition in responder.definitions.definitions)
-             definition.name: responder,
-       },
+  }) : _responders = responders,
        _reporter = JobReporter(requester: requester),
        _records = records {
     _requests = requester.toolRequests.listen(_fulfil);

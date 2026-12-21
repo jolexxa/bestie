@@ -82,7 +82,10 @@ void main() {
       primary: primary,
       records: records,
       layout: ConversationLayout(conversationsDir: '/out', path: p.posix),
-      responders: responders,
+      responders: {
+        for (final responder in responders)
+          responder.definitions.definitions.single.name: responder,
+      },
       config: config,
       configKeys: configKeys,
     );
@@ -295,7 +298,7 @@ void main() {
       primary: primary,
       records: records,
       layout: ConversationLayout(conversationsDir: '/out', path: p.posix),
-      responders: [_Responder(_search, (_) async => job)],
+      responders: {_search.name: _Responder(_search, (_) async => job)},
       config: config,
       configKeys: configKeys,
     );

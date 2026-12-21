@@ -32,7 +32,7 @@ class ToolsUseCase implements CommandContribution {
     required AgentSession primary,
     required ToolRecordRepository records,
     required ConversationLayout layout,
-    required List<ToolResponder> responders,
+    required Map<String, ToolResponder> responders,
     required ConfigKeyResolver config,
     required ToolsConfigKeys configKeys,
   }) : _records = ToolRecordIndex(

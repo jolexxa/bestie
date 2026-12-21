@@ -40,7 +40,7 @@ void main() {
       final router = ToolRouter(
         requester: _requesterFor(requests),
         records: _MockToolRecordIndex(),
-        responders: [_Responder((_) async => Job.done('found'))],
+        responders: {'search': _Responder((_) async => Job.done('found'))},
       );
       addTearDown(() async {
         await requests.close();
@@ -69,7 +69,7 @@ void main() {
       final router = ToolRouter(
         requester: _requesterFor(requests),
         records: records,
-        responders: [_Responder((_) async => Job.done('found'))],
+        responders: {'search': _Responder((_) async => Job.done('found'))},
       );
       addTearDown(() async {
         await requests.close();
@@ -92,12 +92,12 @@ void main() {
       final router = ToolRouter(
         requester: _requesterFor(requests),
         records: _MockToolRecordIndex(),
-        responders: [
-          _Responder((invocation) async {
+        responders: {
+          'search': _Responder((invocation) async {
             seen = invocation;
             return Job.done('found');
           }),
-        ],
+        },
       );
       addTearDown(() async {
         await requests.close();
@@ -142,12 +142,12 @@ void main() {
     final router = ToolRouter(
       requester: _requesterFor(requests),
       records: _MockToolRecordIndex(),
-      responders: [
-        _Responder((invocation) async {
+      responders: {
+        'search': _Responder((invocation) async {
           seen = invocation;
           return Job.done('found');
         }),
-      ],
+      },
     );
     addTearDown(() async {
       await requests.close();
@@ -167,7 +167,7 @@ void main() {
       final router = ToolRouter(
         requester: _requesterFor(requests),
         records: _MockToolRecordIndex(),
-        responders: const [],
+        responders: const {},
       );
       addTearDown(() async {
         await requests.close();
@@ -194,7 +194,9 @@ void main() {
     final router = ToolRouter(
       requester: _requesterFor(requests),
       records: _MockToolRecordIndex(),
-      responders: [_Responder((_) => throw StateError('search broke'))],
+      responders: {
+        'search': _Responder((_) => throw StateError('search broke')),
+      },
     );
     addTearDown(() async {
       await requests.close();
@@ -218,7 +220,7 @@ void main() {
       final router = ToolRouter(
         requester: requester,
         records: _MockToolRecordIndex(),
-        responders: [_Responder((_) async => job)],
+        responders: {'search': _Responder((_) async => job)},
       );
       addTearDown(() async {
         await requests.close();
@@ -258,7 +260,7 @@ void main() {
     final router = ToolRouter(
       requester: _requesterFor(requests),
       records: _MockToolRecordIndex(),
-      responders: [_Responder((_) async => jobs[served++])],
+      responders: {'search': _Responder((_) async => jobs[served++])},
     );
     addTearDown(() async {
       await requests.close();
@@ -282,7 +284,7 @@ void main() {
     final router = ToolRouter(
       requester: _requesterFor(requests),
       records: _MockToolRecordIndex(),
-      responders: [_Responder((_) async => job)],
+      responders: {'search': _Responder((_) async => job)},
     );
     addTearDown(() async {
       await requests.close();
@@ -315,7 +317,7 @@ void main() {
     final router = ToolRouter(
       requester: _requesterFor(requests),
       records: _MockToolRecordIndex(),
-      responders: [_Responder((_) async => job)],
+      responders: {'search': _Responder((_) async => job)},
     );
     addTearDown(() async {
       await requests.close();
@@ -336,7 +338,7 @@ void main() {
     final router = ToolRouter(
       requester: _requesterFor(requests),
       records: _MockToolRecordIndex(),
-      responders: [_Responder((_) async => job)],
+      responders: {'search': _Responder((_) async => job)},
     );
     addTearDown(() async {
       await requests.close();
@@ -370,7 +372,7 @@ void main() {
     final router = ToolRouter(
       requester: _requesterFor(requests, abandoned: abandoned.stream),
       records: _MockToolRecordIndex(),
-      responders: [_Responder((_) async => jobs[served++])],
+      responders: {'search': _Responder((_) async => jobs[served++])},
     );
     addTearDown(() async {
       await requests.close();
@@ -405,9 +407,11 @@ void main() {
     final router = ToolRouter(
       requester: _requesterFor(requests),
       records: _MockToolRecordIndex(),
-      responders: [
-        _Responder((_) async => served++ == 0 ? background : Job.done('found')),
-      ],
+      responders: {
+        'search': _Responder(
+          (_) async => served++ == 0 ? background : Job.done('found'),
+        ),
+      },
     );
     addTearDown(() async {
       await requests.close();
@@ -438,9 +442,9 @@ void main() {
     final router = ToolRouter(
       requester: _requesterFor(requests),
       records: _MockToolRecordIndex(),
-      responders: [
-        _Responder((_) async => served++ == 0 ? background : pending),
-      ],
+      responders: {
+        'search': _Responder((_) async => served++ == 0 ? background : pending),
+      },
     );
     addTearDown(requests.close);
 
@@ -464,12 +468,12 @@ void main() {
       final router = ToolRouter(
         requester: _requesterFor(requests),
         records: _MockToolRecordIndex(),
-        responders: [
-          _Responder((invocation) async {
+        responders: {
+          'search': _Responder((invocation) async {
             seen = invocation;
             return Job.done('found');
           }),
-        ],
+        },
       );
       addTearDown(() async {
         await requests.close();
@@ -489,12 +493,12 @@ void main() {
       final router = ToolRouter(
         requester: _requesterFor(requests),
         records: _MockToolRecordIndex(),
-        responders: [
-          _Responder((_) async {
+        responders: {
+          'search': _Responder((_) async {
             ran = true;
             return Job.done('found');
           }),
-        ],
+        },
       );
       addTearDown(() async {
         await requests.close();
@@ -519,12 +523,12 @@ void main() {
       final router = ToolRouter(
         requester: _requesterFor(requests),
         records: _MockToolRecordIndex(),
-        responders: [
-          _Responder((_) async {
+        responders: {
+          'search': _Responder((_) async {
             ran = true;
             return Job.done('found');
           }),
-        ],
+        },
       );
       addTearDown(() async {
         await requests.close();
@@ -543,7 +547,7 @@ void main() {
       final router = ToolRouter(
         requester: _requesterFor(requests),
         records: _MockToolRecordIndex(),
-        responders: [_Responder((_) async => Job.done('x' * 41))],
+        responders: {'search': _Responder((_) async => Job.done('x' * 41))},
       );
       addTearDown(() async {
         await requests.close();
@@ -565,9 +569,11 @@ void main() {
       final router = ToolRouter(
         requester: _requesterFor(requests),
         records: _MockToolRecordIndex(),
-        responders: [
-          _Responder((_) async => Job.failed('nope', contribution: exit)),
-        ],
+        responders: {
+          'search': _Responder(
+            (_) async => Job.failed('nope', contribution: exit),
+          ),
+        },
       );
       addTearDown(() async {
         await requests.close();
@@ -590,9 +596,11 @@ void main() {
       final router = ToolRouter(
         requester: _requesterFor(requests),
         records: _MockToolRecordIndex(),
-        responders: [
-          _Responder((_) async => Job.done('x' * 41, contribution: exit)),
-        ],
+        responders: {
+          'search': _Responder(
+            (_) async => Job.done('x' * 41, contribution: exit),
+          ),
+        },
       );
       addTearDown(() async {
         await requests.close();
@@ -612,7 +620,7 @@ void main() {
       final router = ToolRouter(
         requester: _requesterFor(requests),
         records: _MockToolRecordIndex(),
-        responders: [_Responder((_) async => Job.done('x' * 40))],
+        responders: {'search': _Responder((_) async => Job.done('x' * 40))},
       );
       addTearDown(() async {
         await requests.close();
@@ -630,9 +638,11 @@ void main() {
       final router = ToolRouter(
         requester: _requesterFor(requests),
         records: _MockToolRecordIndex(),
-        responders: [
-          _Responder((_) async => Job.failed('nope', content: 'x' * 200)),
-        ],
+        responders: {
+          'search': _Responder(
+            (_) async => Job.failed('nope', content: 'x' * 200),
+          ),
+        },
       );
       addTearDown(() async {
         await requests.close();
@@ -653,7 +663,7 @@ void main() {
       final router = ToolRouter(
         requester: _requesterFor(requests),
         records: _MockToolRecordIndex(),
-        responders: [_Responder((_) async => job)],
+        responders: {'search': _Responder((_) async => job)},
       );
       addTearDown(() async {
         await requests.close();
