@@ -48,6 +48,7 @@ class LocalModelsRepository {
        _paths = fileSystem.path,
        _folders = _normalized(folders, fileSystem.path),
        _indexStore = indexStore,
+       _downloader = downloader,
        _hub = hub,
        _resolver = RepoResolver(hub),
        _searcher = RepoSearcher(hub),
@@ -75,9 +76,11 @@ class LocalModelsRepository {
   final p.Context _paths;
   List<String> _folders;
   final ModelIndexStore _indexStore;
+  final ModelDownloader _downloader;
   final HubClient _hub;
   void setHubToken(String? token) {
     _hub.configureAccess(token);
+    _downloader.configureAccess(origin: HubClient.origin, token: token);
   }
 
   final RepoResolver _resolver;

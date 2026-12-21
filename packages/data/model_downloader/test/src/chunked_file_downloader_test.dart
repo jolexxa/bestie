@@ -12,6 +12,7 @@ import 'package:isolate_worker/isolate_worker.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:model_downloader/src/chunked_file_downloader.dart';
 import 'package:model_downloader/src/download_failure.dart';
+import 'package:model_downloader/src/download_job.dart';
 import 'package:model_downloader/src/file_hasher.dart';
 import 'package:model_downloader/src/file_transfer.dart';
 import 'package:test/test.dart';
@@ -112,6 +113,118 @@ void main() {
       cancellation: cancellation,
     ),
   );
+
+  const access = DownloadAccess('https://hub.test', 'read-token');
+  Future<CollectedTransfer> secured(
+    http.Client client, {
+    String url = 'https://hub.test/model',
+  }) => collect(
+    downloader(client).download(
+      url: url,
+      access: access,
+      targetPath: target('secured'),
+      expectedBytes: 40,
+    ),
+  );
+
+  test('each range authenticates only at the initial origin', () async {
+    final requested = <String>[];
+    final redirected = <String>[];
+    final result = await secured(
+      MockClient.streaming((request, _) async {
+        final range = RequestedRange(request);
+        expect(request.followRedirects, isFalse);
+        if (request.url.host == 'hub.test') {
+          expect(request.headers['authorization'], 'Bearer read-token');
+          requested.add(range.header);
+          return http.StreamedResponse(
+            const Stream.empty(),
+            302,
+            headers: {'location': 'https://cdn.test/model?signed=private'},
+          );
+        }
+        expect(request.headers.containsKey('authorization'), isFalse);
+        redirected.add(range.header);
+        return partialResponse(_payload, range);
+      }),
+    );
+    expect(result.outcome, isA<FileDownloaded>());
+    expect(requested, hasLength(4));
+    expect(redirected, unorderedEquals(requested));
+  });
+
+  test('access denial keeps a clean manifest without retrying', () async {
+    var calls = 0;
+    final result = await secured(
+      MockClient.streaming((request, _) async {
+        calls++;
+        if (calls == 1) {
+          return http.StreamedResponse(
+            const Stream.empty(),
+            302,
+            headers: {'location': 'https://cdn.test/model?signed=private'},
+          );
+        }
+        return http.StreamedResponse(const Stream.empty(), 403);
+      }),
+    );
+    expect(result.outcome, isA<FileFailed>());
+    expect(calls, 2);
+    final manifest = file('${target('secured')}.part.meta').readAsStringSync();
+    expect(manifest, contains('https://hub.test/model'));
+    expect(manifest, isNot(contains('read-token')));
+    expect(manifest, isNot(contains('signed')));
+  });
+
+  test(
+    'resumes with fresh access after denial and accepts a full response',
+    () async {
+      final path = target('secured');
+      seedPart(path, [..._payload.take(4), ...List.filled(36, 0)]);
+      seedManifest(
+        path,
+        url: 'https://hub.test/model',
+        chunks: [
+          [0, 9, 4],
+          [10, 19, 0],
+          [20, 29, 0],
+          [30, 39, 0],
+        ],
+      );
+      final failed = await secured(
+        MockClient.streaming((request, _) async {
+          expect(request.headers['Authorization'], 'Bearer read-token');
+          return http.StreamedResponse(const Stream.empty(), 401);
+        }),
+      );
+      expect(failed.outcome, isA<FileFailed>());
+      expect(file('$path.part').readAsBytesSync().take(4), _payload.take(4));
+      final engine = downloader(
+        MockClient.streaming((request, _) async {
+          expect(request.headers['Authorization'], 'Bearer replacement');
+          expect(request.headers['Range'], 'bytes=4-9');
+          return http.StreamedResponse(Stream.value(_payload), 200);
+        }),
+      );
+      final resumed = await collect(
+        engine.download(
+          url: 'https://hub.test/model',
+          access: const DownloadAccess('https://hub.test', 'replacement'),
+          targetPath: path,
+          expectedBytes: 40,
+        ),
+      );
+      expect(resumed.outcome, isA<FileDownloaded>());
+      expect(file(path).readAsBytesSync(), _payload);
+    },
+  );
+
+  test('a foreign restored URL cannot receive credentials', () async {
+    final client = _MockHttpClient();
+    final result = await secured(client, url: 'https://other.test/model');
+    expect(result.outcome, isA<FileFailed>());
+    verifyZeroInteractions(client);
+  });
 
   void expectDownloaded(String name, [List<int>? bytes]) {
     expect(file(target(name)).readAsBytesSync(), bytes ?? _payload);

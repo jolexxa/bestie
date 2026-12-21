@@ -83,6 +83,7 @@ class DownloadCommandHandler {
   ) async {
     final transfer = engine.download(
       url: file.url,
+      access: job.access,
       targetPath: job.targetPathFor(file),
       expectedBytes: file.bytes,
       expectedSha256: file.sha256,

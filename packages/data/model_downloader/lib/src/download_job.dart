@@ -24,7 +24,13 @@ final class DownloadFile {
 /// A set of files downloaded together into [directory], one after another.
 @model
 final class DownloadJob {
-  const DownloadJob({required this.directory, required this.files});
+  const DownloadJob({
+    required this.directory,
+    required this.files,
+    this.access,
+  });
+
+  final DownloadAccess? access;
 
   final String directory;
 
@@ -38,4 +44,25 @@ final class DownloadJob {
   /// Whether [file] would land outside [directory], e.g. via `..`.
   bool escapes(DownloadFile file) =>
       !p.isWithin(directory, targetPathFor(file));
+}
+
+/// Transient request policy captured when a transfer starts.
+@model
+final class DownloadAccess {
+  const DownloadAccess(this.origin, this._token);
+
+  final String origin;
+  final String? _token;
+
+  bool accepts(Uri url) =>
+      url.scheme == 'https' &&
+      url.hasAuthority &&
+      url.userInfo.isEmpty &&
+      url.origin == origin;
+
+  void authorize(Uri url, Map<String, String> headers) {
+    if (accepts(url) && _token != null) {
+      headers['Authorization'] = 'Bearer $_token';
+    }
+  }
 }

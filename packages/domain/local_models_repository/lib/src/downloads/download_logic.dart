@@ -92,7 +92,9 @@ sealed class DownloadActiveState extends DownloadState {
         DownloadChecksumMismatch(:final file) => fail(
           DownloadChecksumFailed(file.relativePath),
         ),
-        DownloadFailed(:final reason) => fail(DownloadTransferFailed(reason)),
+        DownloadFailed(:final reason) => fail(
+          DownloadTransferFailed(reason, repo: data.plan.record.repo),
+        ),
       },
     );
   }

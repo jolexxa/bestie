@@ -32,12 +32,22 @@ class ModelDownloader {
   final Clock _clock;
   final IsolateCommandHandler<DownloadJob, DownloadResult> _commandHandler;
 
+  DownloadAccess? _access;
+  void configureAccess({required String origin, String? token}) {
+    _access = DownloadAccess(origin, token);
+  }
+
   DownloadRun start(DownloadJob job) {
+    final snapshot = DownloadJob(
+      directory: job.directory,
+      files: job.files,
+      access: _access ?? job.access,
+    );
     final progress = StreamController<DownloadProgress>();
     final cancelRequested = Completer<void>();
     return DownloadRun._(
       progress: progress.stream,
-      result: _run(job, progress, cancelRequested.future),
+      result: _run(snapshot, progress, cancelRequested.future),
       cancelRequested: cancelRequested,
     );
   }

@@ -1,4 +1,5 @@
 import 'package:intentions/intentions.dart';
+import 'package:local_models_repository/src/models/repo_resolution.dart';
 import 'package:model_downloader/model_downloader.dart';
 
 /// One quant of a Hugging Face repo on its way into the library.
@@ -126,12 +127,17 @@ sealed class DownloadFailureReason {
 
 @model
 final class DownloadTransferFailed extends DownloadFailureReason {
-  const DownloadTransferFailed(this.failure);
+  const DownloadTransferFailed(this.failure, {this.repo});
+  final String? repo;
 
   final DownloadFailure failure;
 
   @override
-  String get detail => failure.message;
+  String get detail => switch (failure) {
+    DownloadHttpStatus(:final statusCode) =>
+      HubAccessIssue.fromStatus(statusCode)?.guidance(repo) ?? failure.message,
+    _ => failure.message,
+  };
 }
 
 /// [file] did not hash to its expected sha256 and was deleted.

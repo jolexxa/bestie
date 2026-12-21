@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:intentions/intentions.dart';
 import 'package:isolate_worker/isolate_worker.dart';
 import 'package:model_downloader/src/download_failure.dart';
+import 'package:model_downloader/src/download_job.dart';
 import 'package:model_downloader/src/file_hasher.dart';
 import 'package:model_downloader/src/file_transfer.dart';
 import 'package:model_downloader/src/model_downloader.dart';
@@ -67,13 +68,28 @@ class ChunkedFileDownloader {
     required String url,
     required String targetPath,
     required int expectedBytes,
+    DownloadAccess? access,
     String? expectedSha256,
     int workers = 8,
     IsolateCancellationToken cancellation =
         const NeverCancelledIsolateCancellationToken(),
   }) {
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        (access != null &&
+            (!access.accepts(uri) || uri.hasQuery || uri.hasFragment))) {
+      return FileTransfer(
+        progress: const Stream.empty(),
+        outcome: Future.value(
+          const FileFailed(
+            DownloadNetworkError('Invalid download origin or URL.'),
+          ),
+        ),
+      );
+    }
     final session = _FileSession(
-      uri: Uri.parse(url),
+      access: access,
+      uri: uri,
       targetPath: targetPath,
       expectedBytes: expectedBytes,
       expectedSha256: expectedSha256,
@@ -96,7 +112,7 @@ class ChunkedFileDownloader {
       return switch (error) {
         _Cancelled() => const FileCancelled(),
         _ when session.isCancelled => const FileCancelled(),
-        _ => FileFailed(_failureFor(error)),
+        _ => FileFailed(_failureFor(error, session)),
       };
     } finally {
       session.stop();
@@ -104,14 +120,17 @@ class ChunkedFileDownloader {
     }
   }
 
-  DownloadFailure _failureFor(Exception error) => switch (error) {
-    _Failure(:final failure) => failure,
-    FileSystemException(:final osError?)
-        when _noSpaceErrorCodes.contains(osError.errorCode) =>
-      const DownloadDiskFull(),
-    FileSystemException() => DownloadIoError('$error'),
-    _ => DownloadNetworkError('$error'),
-  };
+  DownloadFailure _failureFor(Exception error, _FileSession session) =>
+      switch (error) {
+        _Failure(:final failure) => failure,
+        FileSystemException(:final osError?)
+            when _noSpaceErrorCodes.contains(osError.errorCode) =>
+          const DownloadDiskFull(),
+        FileSystemException() => DownloadIoError('$error'),
+        _ when session.redirected || session.access != null =>
+          const DownloadNetworkError('File transfer interrupted.'),
+        _ => DownloadNetworkError('$error'),
+      };
 
   Future<FileOutcome> _download(_FileSession session) async {
     if (await _isAlreadyDownloaded(session)) {
@@ -257,16 +276,36 @@ class ChunkedFileDownloader {
     _FileSession session,
     int start,
     int end,
-  ) {
-    final request = http.AbortableRequest(
-      'GET',
-      session.uri,
-      abortTrigger: session.stopped,
-    )..headers['Range'] = 'bytes=$start-$end';
-    return Future.any([
-      _client.send(request).timeout(_idleTimeout),
-      session.stopped.then((_) => throw const _Cancelled()),
-    ]);
+  ) async {
+    var target = session.uri;
+    var access = session.access;
+    for (var hop = 0; hop <= 8; hop++) {
+      session.throwIfCancelled();
+      final request =
+          http.AbortableRequest('GET', target, abortTrigger: session.stopped)
+            ..followRedirects = false
+            ..headers['Range'] = 'bytes=$start-$end';
+      access?.authorize(target, request.headers);
+      final response = await Future.any([
+        _client.send(request).timeout(_idleTimeout),
+        session.stopped.then((_) => throw const _Cancelled()),
+      ]);
+      final location = response.headers['location'];
+      if (location == null ||
+          !const {301, 302, 303, 307, 308}.contains(response.statusCode)) {
+        return response;
+      }
+      session.redirected = true;
+      await response.stream.listen(null).cancel();
+      target = target.resolve(location);
+      if (target.scheme != 'https' ||
+          target.userInfo.isNotEmpty ||
+          !target.hasAuthority) {
+        break;
+      }
+      if (access != null && !access.accepts(target)) access = null;
+    }
+    throw const _Failure(DownloadNetworkError('Invalid download redirect.'));
   }
 
   void _requirePartialContent(http.StreamedResponse response) {
@@ -527,6 +566,7 @@ class ChunkedFileDownloader {
 class _FileSession {
   _FileSession({
     required this.uri,
+    required this.access,
     required this.targetPath,
     required this.expectedBytes,
     required this.expectedSha256,
@@ -537,6 +577,8 @@ class _FileSession {
   }
 
   final Uri uri;
+  final DownloadAccess? access;
+  bool redirected = false;
   final String targetPath;
   final int expectedBytes;
   final String? expectedSha256;

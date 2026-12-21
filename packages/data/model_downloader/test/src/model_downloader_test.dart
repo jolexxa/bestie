@@ -90,6 +90,29 @@ void main() {
       '${update.phase.name} ${update.receivedBytes}/${update.totalBytes} '
       '${update.speedBytesPerSecond?.round()}';
 
+  test('runs snapshot credentials independently for every file', () async {
+    final seen = <String?>[];
+    final engine = downloader((job, context) async {
+      for (final file in job.files) {
+        final headers = <String, String>{};
+        job.access!.authorize(Uri.parse(file.url), headers);
+        seen.add(headers['Authorization']);
+      }
+      return const DownloadCompleted();
+    })..configureAccess(origin: 'https://example.com', token: 'first');
+    final first = engine.start(_job);
+    engine.configureAccess(origin: 'https://example.com', token: 'next');
+    await first.result;
+    await engine.start(_job).result;
+    expect(seen, [
+      'Bearer first',
+      'Bearer first',
+      'Bearer next',
+      'Bearer next',
+    ]);
+    expect(_job.access, isNull);
+  });
+
   test('reports job progress with speed, then the result', () async {
     final run = downloader((job, context) async {
       now = now.add(const Duration(seconds: 1));
