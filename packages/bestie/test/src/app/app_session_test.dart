@@ -362,18 +362,27 @@ void main() {
     );
   });
   test(
-    'ACP rejects invalid paths and disconnected launches',
+    'ACP rejects invalid paths, malformed models and disconnected launches',
     () async {
       final app = await boot();
       addTearDown(app.dispose);
-      final host = AcpHost(app, null);
+      final host = AcpHost(app, 'missing-provider');
       final error = throwsA(isA<acp.RequestError>());
       await expectLater(host.prepare('/missing', null), error);
       await expectLater(host.prepare('/work', '../bad'), error);
       await expectLater(host.prepare('/work', '1234'), error);
       final plan = await host.prepare('/work', null);
       expect(plan.directory, '/work');
-      await expectLater(host.open(plan, []), error);
+      await expectLater(
+        host.open(plan, []),
+        throwsA(
+          isA<acp.RequestError>().having(
+            (e) => e.message,
+            'invalid override',
+            contains('provider:model'),
+          ),
+        ),
+      );
       host
         ..disconnect()
         ..disconnect();
