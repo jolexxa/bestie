@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:bestie_edit/bestie_edit.dart';
@@ -67,6 +68,89 @@ void main() {
     ).thenAnswer((_) => Stream.value(utf8.encode(stderr)));
   }
 
+  group('binary reads', () {
+    late Completer<void> cancel;
+    Future<ImageReadResult> read() =>
+        program.readImage('/work/a', limit: 3, cancelled: cancel.future);
+    setUp(() {
+      cancel = Completer<void>();
+      whenSpawned(ProcessSpawnSucceeded(process));
+      when(() => process.kill(force: true)).thenAnswer((_) async => true);
+    });
+    test('preserves raw bytes and ignores stderr', () async {
+      when(() => process.stdout).thenAnswer(
+        (_) => Stream.fromIterable([
+          [255, 0],
+          [1],
+        ]),
+      );
+      when(() => process.stderr).thenAnswer((_) => Stream.value([255]));
+      expect((await read() as ImageBytes).bytes, [255, 0, 1]);
+      verify(
+        () => process.writeString('{"action":"readImage","path":"/work/a"}'),
+      ).called(1);
+      verify(process.close).called(1);
+      cancel.complete();
+      await pumpEventQueue();
+      verifyNever(() => process.kill(force: true));
+    });
+    for (final outcome in {
+      10: ImageReadFailure.missing,
+      11: ImageReadFailure.denied,
+      12: ImageReadFailure.nonRegular,
+      13: ImageReadFailure.tooLarge,
+      14: ImageReadFailure.io,
+    }.entries) {
+      test('maps status ${outcome.key}', () async {
+        when(
+          () => process.exit,
+        ).thenAnswer((_) async => ProcessExited(outcome.key));
+        expect((await read() as ImageReadFailed).reason, outcome.value);
+      });
+    }
+    test('refuses spawn failure', () async {
+      whenSpawned(const ProcessSpawnFailed(_failure));
+      expect(await read(), isA<ImageReadFailed>());
+    });
+    test('stops before appending oversized output', () async {
+      when(() => process.stdout).thenAnswer(
+        (_) => Stream.fromIterable([
+          [1, 2],
+          [3, 4],
+          [5],
+        ]),
+      );
+      expect(
+        (await read() as ImageReadFailed).reason,
+        ImageReadFailure.tooLarge,
+      );
+      verify(() => process.kill(force: true)).called(1);
+    });
+    test('kills and reaps on cancellation', () async {
+      final exit = Completer<ProcessExit>();
+      when(() => process.exit).thenAnswer((_) => exit.future);
+      final result = read();
+      cancel.complete();
+      await pumpEventQueue();
+      verifyNever(process.close);
+      exit.complete(const ProcessExited(1));
+      expect(
+        (await result as ImageReadFailed).reason,
+        ImageReadFailure.cancelled,
+      );
+      verify(() => process.kill(force: true)).called(1);
+      verify(process.close).called(1);
+    });
+    test('reaps after a broken pipe', () async {
+      when(process.closeStdin).thenThrow(StateError('broken'));
+      expect((await read() as ImageReadFailed).reason, ImageReadFailure.io);
+      verifyInOrder([
+        () => process.kill(force: true),
+        () => process.exit,
+        process.close,
+      ]);
+    });
+  });
   group('spawning', () {
     setUp(() => whenSpawned(ProcessSpawnSucceeded(process)));
 

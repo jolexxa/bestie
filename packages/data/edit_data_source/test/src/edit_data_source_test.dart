@@ -16,6 +16,27 @@ void main() {
     registerFallbackValue(_FakeSandbox());
   });
 
+  test('passes the read bound, cancellation and sandbox', () async {
+    final program = _MockEditProgram();
+    final sandbox = _FakeSandbox();
+    final cancelled = Future<void>.value();
+    const result = ImageReadFailed(ImageReadFailure.cancelled);
+    when(
+      () => program.readImage(
+        'a',
+        limit: 3,
+        cancelled: cancelled,
+        sandbox: sandbox,
+      ),
+    ).thenAnswer((_) async => result);
+    expect(
+      await EditDataSource(
+        program: program,
+      ).readImage('a', limit: 3, cancelled: cancelled, sandbox: sandbox),
+      same(result),
+    );
+  });
+
   test('runs the program with the request and sandbox it was given', () async {
     final program = _MockEditProgram();
     final sandbox = _FakeSandbox();

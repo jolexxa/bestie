@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase")]
 pub enum Request {
+    ReadImage {
+        path: String,
+    },
     /// One exact-string replacement in an existing file.
     #[serde(rename_all = "camelCase")]
     Edit {
@@ -17,7 +20,10 @@ pub enum Request {
         replace_all: bool,
     },
     /// A new file with the given contents.
-    Create { path: String, contents: String },
+    Create {
+        path: String,
+        contents: String,
+    },
 }
 
 /// What became of the request.

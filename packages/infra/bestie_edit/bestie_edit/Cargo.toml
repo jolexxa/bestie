@@ -25,3 +25,6 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+[target."cfg(unix)".dependencies]
+libc = "0.2.190"

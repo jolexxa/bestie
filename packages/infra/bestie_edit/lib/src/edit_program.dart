@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:bestie_edit/src/models/edit_reply.dart';
 import 'package:bestie_edit/src/models/edit_request.dart';
 import 'package:bestie_edit/src/models/edit_run.dart';
+import 'package:bestie_edit/src/models/image_read.dart';
 import 'package:process_host/process_host.dart';
 
 /// Runs the `bestie_edit` program at [path] through [host], one request per
@@ -36,6 +39,81 @@ class EditProgram {
           request,
         ),
       };
+
+  Future<ImageReadResult> readImage(
+    String source, {
+    required int limit,
+    required Future<void> cancelled,
+    Sandbox? sandbox,
+  }) async {
+    final spawn = host.piped(
+      executable: path,
+      environment: environment,
+      sandbox: sandbox,
+    );
+    if (spawn is! ProcessSpawnSucceeded) {
+      return const ImageReadFailed(ImageReadFailure.io);
+    }
+    final process = spawn.process;
+    var finished = false;
+    ImageReadFailure? failure;
+    Future<void> stop(ImageReadFailure reason) async {
+      if (finished || failure != null) return;
+      failure = reason;
+      await process.kill(force: true);
+    }
+
+    unawaited(cancelled.then((_) => stop(ImageReadFailure.cancelled)));
+    final bytes = BytesBuilder(copy: false);
+    Future<void> collect() async {
+      await for (final chunk in process.stdout) {
+        if (failure != null) continue;
+        if (chunk.length > limit - bytes.length) {
+          await stop(ImageReadFailure.tooLarge);
+        } else {
+          bytes.add(chunk);
+        }
+      }
+    }
+
+    Future<void> write() async {
+      process.writeString(jsonEncode({'action': 'readImage', 'path': source}));
+      await process.closeStdin();
+    }
+
+    try {
+      await Future.wait([
+        collect(),
+        process.stderr.drain<void>(),
+        write(),
+      ], eagerError: true);
+      final exit = await process.exit;
+      if (failure case final reason?) return ImageReadFailed(reason);
+      return switch (exit) {
+        ProcessExited(code: 0) => ImageBytes(bytes.takeBytes()),
+        ProcessExited(code: 10) => const ImageReadFailed(
+          ImageReadFailure.missing,
+        ),
+        ProcessExited(code: 11) => const ImageReadFailed(
+          ImageReadFailure.denied,
+        ),
+        ProcessExited(code: 12) => const ImageReadFailed(
+          ImageReadFailure.nonRegular,
+        ),
+        ProcessExited(code: 13) => const ImageReadFailed(
+          ImageReadFailure.tooLarge,
+        ),
+        _ => const ImageReadFailed(ImageReadFailure.io),
+      };
+    } on Object {
+      await stop(ImageReadFailure.io);
+      await process.exit;
+      return ImageReadFailed(failure!);
+    } finally {
+      finished = true;
+      await process.close();
+    }
+  }
 
   Future<EditRun> _converse(RunningProcess process, EditRequest request) async {
     final stdout = _collect(process.stdout);

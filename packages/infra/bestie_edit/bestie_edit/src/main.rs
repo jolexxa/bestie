@@ -1,14 +1,10 @@
-//! `bestie_edit`: the program behind Bestie's `edit` and `create` tools.
-//!
-//! Reads one JSON request from stdin, performs it, and writes one JSON reply
-//! to stdout. Exit status 0 means a reply was written, whatever it says; a
-//! nonzero status with a message on stderr means the program could not answer
-//! at all (unreadable request, relative path, unexpected I/O failure).
+//! One JSON request per process. Image reads return raw bytes, edits return JSON.
 
 mod create;
 mod diff;
 mod disk;
 mod edit;
+mod image;
 mod lock;
 #[cfg(test)]
 mod scratch;
@@ -29,11 +25,18 @@ fn main() {
         Ok(request) => request,
         Err(error) => fail(&format!("could not parse the request: {error}")),
     };
-    let (Request::Edit { path, .. } | Request::Create { path, .. }) = &request;
+    let (Request::ReadImage { path } | Request::Edit { path, .. } | Request::Create { path, .. }) =
+        &request;
     if !Path::new(path).is_absolute() {
         fail("`path` must be absolute");
     }
     let answered = match &request {
+        Request::ReadImage { path } => {
+            if let Err(status) = image::read(path, io::stdout().lock()) {
+                process::exit(status as i32);
+            }
+            return;
+        }
         Request::Edit {
             path,
             old,

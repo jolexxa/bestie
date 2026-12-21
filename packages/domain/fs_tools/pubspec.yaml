@@ -18,6 +18,8 @@ dependencies:
   intentions: ^0.1.0
   process_host:
     path: ../../infra/process_host
+  prompt_content_protocol:
+    path: ../../infra/prompt_content_protocol
   tool_protocol:
     path: ../../infra/tool_protocol
 

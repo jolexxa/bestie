@@ -255,6 +255,18 @@ void main() {
       );
     });
 
+    test('strict reads honor off but refuse an unavailable sandbox', () async {
+      final repository = unprepared();
+      expect(
+        await repository.confine(requirePlannedSandbox: true),
+        isA<Unconfined>(),
+      );
+      repository.adopt(SandboxPlanned(spec: _spec('/ws'), failClosed: false));
+      expect(
+        await repository.confine(requirePlannedSandbox: true),
+        isA<ConfinementRefused>(),
+      );
+    });
     test('refuses a program until the host is initialized', () async {
       final repository = unprepared()..adopt(_planned('/ws'));
       await pumpEventQueue();
@@ -445,6 +457,20 @@ void main() {
   });
 
   group('plan', () {
+    test(
+      'refuses failed provisioning even with shell fallback enabled',
+      () async {
+        when(
+          () => guard.acquire(any()),
+        ).thenAnswer((_) async => const SandboxUnavailable('no sandbox'));
+        repository.adopt(SandboxPlanned(spec: _spec('/ws'), failClosed: false));
+        expect(
+          await repository.confine(requirePlannedSandbox: true),
+          isA<ConfinementRefused>(),
+        );
+        expect(await repository.confine(), isA<Unconfined>());
+      },
+    );
     test('is off until one is adopted, and warms nothing up', () async {
       expect(repository.plan, isA<SandboxOff>());
 
@@ -467,6 +493,19 @@ void main() {
   });
 
   group('replan', () {
+    test(
+      'ends a temporary write grant on hosts without persistent ACLs',
+      () async {
+        whenAcquire([acquired(), acquired()]);
+        repository.adopt(_planned('/ws'), grantScope: WriteGrantScope.session);
+        await pumpEventQueue();
+        await repository.replan(
+          const SandboxSpec(workspaceRoot: '/ws', writableRoots: ['/tmp/work']),
+        );
+        await repository.dispose();
+        verify(() => guard.dispose()).called(1);
+      },
+    );
     test(
       'widens the plan, releases the old confinement, and provisions the '
       'new one before answering',

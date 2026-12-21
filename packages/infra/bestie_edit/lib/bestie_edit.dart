@@ -5,3 +5,4 @@ export 'src/edit_program.dart';
 export 'src/models/edit_reply.dart';
 export 'src/models/edit_request.dart';
 export 'src/models/edit_run.dart';
+export 'src/models/image_read.dart';

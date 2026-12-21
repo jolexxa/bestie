@@ -10,6 +10,18 @@ class EditDataSource {
 
   final EditProgram _program;
 
+  Future<ImageReadResult> readImage(
+    String path, {
+    required int limit,
+    required Future<void> cancelled,
+    Sandbox? sandbox,
+  }) => _program.readImage(
+    path,
+    limit: limit,
+    cancelled: cancelled,
+    sandbox: sandbox,
+  );
+
   /// Performs [request], confined by [sandbox] when one is given.
   Future<EditRun> edit(EditRequest request, {Sandbox? sandbox}) =>
       _program.run(request, sandbox: sandbox);

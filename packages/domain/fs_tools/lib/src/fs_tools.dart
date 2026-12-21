@@ -5,6 +5,8 @@ import 'package:fs_tools/src/create_file_outcome.dart';
 import 'package:fs_tools/src/edit_file_outcome.dart';
 import 'package:intentions/intentions.dart';
 import 'package:process_host/process_host.dart';
+import 'package:prompt_content_protocol/prompt_content_protocol.dart';
+import 'package:tool_protocol/tool_protocol.dart';
 
 /// The filesystem tools a model may call: making a file and editing one in
 /// place. Reading, listing and searching are shell commands. What each call
@@ -19,6 +21,38 @@ class FsTools {
 
   final EditDataSource _editor;
   final FilesDataSource _files;
+
+  Future<JobOutcome> readImage(
+    String path, {
+    required Future<void> cancelled,
+    Sandbox? sandbox,
+  }) async {
+    final result = await _editor.readImage(
+      path,
+      limit: PromptImageBudget.maxBytes,
+      cancelled: cancelled,
+      sandbox: sandbox,
+    );
+    return switch (result) {
+      ImageBytes(:final bytes) when PromptImageFormat.detect(bytes) != null =>
+        ImageJobSucceeded('Image from $path', PromptImage(bytes)),
+      ImageBytes() => const JobFailed('Expected a PNG or JPEG file.'),
+      ImageReadFailed(:final reason) => switch (reason) {
+        ImageReadFailure.missing => const JobFailed('Image file not found.'),
+        ImageReadFailure.denied => const JobFailed(
+          'Permission denied reading the image.',
+        ),
+        ImageReadFailure.nonRegular => const JobFailed(
+          'Expected a regular file.',
+        ),
+        ImageReadFailure.tooLarge => const JobFailed('Image exceeds 16 MiB.'),
+        ImageReadFailure.io => const JobFailed('Could not read the image.'),
+        ImageReadFailure.cancelled => const JobCanceled(
+          'Image read cancelled.',
+        ),
+      },
+    };
+  }
 
   /// Replaces [oldText] with [newText] in the file at [path]. [oldText] must
   /// occur exactly once unless [replaceAll]. The edit runs under [sandbox]

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:bestie_edit/bestie_edit.dart';
 import 'package:edit_data_source/edit_data_source.dart';
 import 'package:files_data_source/files_data_source.dart';
@@ -66,6 +68,30 @@ void main() {
     () => editor.edit(any(), sandbox: any(named: 'sandbox')),
   ).thenAnswer((_) async => run);
 
+  test('accepts only recognized images and propagates failures', () async {
+    final cancelled = Future<void>.value();
+    final sandbox = _FakeSandbox();
+    Future<JobOutcome> read(ImageReadResult result) {
+      when(
+        () => editor.readImage(
+          'a',
+          limit: 16 * 1024 * 1024,
+          cancelled: cancelled,
+          sandbox: sandbox,
+        ),
+      ).thenAnswer((_) async => result);
+      return tools.readImage('a', cancelled: cancelled, sandbox: sandbox);
+    }
+
+    expect(
+      await read(ImageBytes(Uint8List.fromList([255, 216, 255]))),
+      isA<ImageJobSucceeded>(),
+    );
+    expect(await read(ImageBytes(Uint8List(0))), isA<JobFailed>());
+    for (final reason in ImageReadFailure.values) {
+      expect(await read(ImageReadFailed(reason)), isA<JobFailed>());
+    }
+  });
   group('editFile', () {
     Future<EditFileOutcome> edit({bool replaceAll = false, Sandbox? sandbox}) =>
         tools.editFile(

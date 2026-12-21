@@ -119,13 +119,14 @@ class SandboxRepository {
 
   /// Decides how a program should run under [plan]: confined by the sandbox
   /// provisioned for it, unconfined when the plan allows, or refused.
-  Future<ConfinementDecision> confine() => switch (_plan) {
-    SandboxOff() => Future.value(const Unconfined()),
-    SandboxPlanned(:final spec, :final failClosed) => _confineWith(
-      spec,
-      failClosed: failClosed,
-    ),
-  };
+  Future<ConfinementDecision> confine({bool requirePlannedSandbox = false}) =>
+      switch (_plan) {
+        SandboxOff() => Future.value(const Unconfined()),
+        SandboxPlanned(:final spec, :final failClosed) => _confineWith(
+          spec,
+          failClosed: requirePlannedSandbox || failClosed,
+        ),
+      };
 
   Future<ConfinementDecision> _confineWith(
     SandboxSpec spec, {
