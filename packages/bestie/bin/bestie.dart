@@ -85,7 +85,10 @@ Future<void> main(List<String> args) async {
       stderr.writeln('ACP failed: $error');
       exitCode = ExitCode.software.code;
     }
-    return;
+    // A supervised local server can outlive its launcher while serving others.
+    await stdout.flush();
+    await stderr.flush();
+    exit(exitCode);
   }
 
   final platform = platformRepository.platform;

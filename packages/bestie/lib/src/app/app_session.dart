@@ -44,6 +44,7 @@ final class AppSession {
     AppContext app, {
     required String workingDirectory,
     AgentSessionData? history,
+    Future<void>? cancelled,
     List<McpServer> servers = const [],
     WriteGrantScope grantScope = WriteGrantScope.persistent,
   }) async {
@@ -92,7 +93,12 @@ final class AppSession {
         );
         final repository = McpRepository(spec.name, client);
         release.add(repository.dispose);
-        switch (await repository.connect()) {
+        final connection = await Future.any([
+          repository.connect(),
+          if (cancelled != null)
+            cancelled.then((_) => const McpConnectionFailed('Session closed.')),
+        ]);
+        switch (connection) {
           case McpConnectionFailed(:final reason):
             throw FormatException('${spec.name}: $reason');
           case final McpConnected discovery:

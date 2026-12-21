@@ -311,6 +311,72 @@ void main() {
     verifyNever(() => sandbox.answerWriteAccess('q', allow: true));
   });
 
+  test('denies a permission the client cannot answer', () async {
+    await start();
+    prompt(3);
+    await pumpEventQueue();
+    asks.add(ask);
+    final request = await read();
+    input.add(
+      utf8.encode(
+        '${jsonEncode({
+          'jsonrpc': '2.0',
+          'id': request['id'],
+          'error': {'code': -32601, 'message': 'Unsupported'},
+        })}\n',
+      ),
+    );
+    await pumpEventQueue();
+    verify(() => sandbox.answerWriteAccess('q', allow: false)).called(1);
+    events.add(const TurnFinished());
+    expect((await read())['id'], 3);
+  });
+
+  test('disconnect cancels the active turn and releases the session', () async {
+    await start();
+    prompt(3);
+    await pumpEventQueue();
+    clearInteractions(sessions);
+    await input.close();
+    await connection.closed;
+    await agent.dispose();
+    verifyInOrder([agents.cancel, sessions.close]);
+    await pumpEventQueue();
+    expect(events.hasListener, isFalse);
+    expect(asks.hasListener, isFalse);
+  });
+
+  test('rejects session replacement during a turn', () async {
+    await start();
+    prompt(3);
+    send(4, 'session/new', {'cwd': cwd, 'mcpServers': <Object>[]});
+    final rejected = await read();
+    expect(rejected['id'], 4);
+    expect(rejected, contains('error'));
+    verify(sessions.close).called(1);
+    events.add(const TurnFinished());
+    expect((await read())['id'], 3);
+  });
+
+  test('rejects duplicate MCP names before starting a process', () async {
+    send(1, 'initialize', {'protocolVersion': 1});
+    await read();
+    send(2, 'session/new', {
+      'cwd': cwd,
+      'mcpServers': [
+        for (final command in ['a', 'b'])
+          {
+            'name': 'notes',
+            'command': command,
+            'args': <String>[],
+            'env': <Object>[],
+          },
+      ],
+    });
+    expect(await read(), contains('error'));
+    verifyNever(() => sessions.open(any(), any()));
+  });
+
   test('rejects a relative workspace before opening anything', () async {
     send(1, 'initialize', {'protocolVersion': 1});
     await read();

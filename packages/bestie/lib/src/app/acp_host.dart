@@ -18,6 +18,20 @@ final class AcpHost implements AcpSessions {
   final AppContext app;
   final String? model;
   AppSession? _session;
+  Completer<void>? _startup;
+  bool _disconnected = false;
+
+  void disconnect() {
+    _disconnected = true;
+    _startup?.complete();
+    if (app.providerRepository.status is ProviderStatusConnecting) {
+      app.providerRepository.stop();
+    }
+  }
+
+  void _checkConnection() {
+    if (_disconnected) throw acp.RequestError(-32000, 'Client disconnected.');
+  }
 
   @override
   Future<AcpConversation> open(
@@ -40,7 +54,9 @@ final class AcpHost implements AcpSessions {
         throw acp.RequestError.sessionNotFound(sessionId);
       }
     }
+    _checkConnection();
     final status = await app.selectModel(model);
+    _checkConnection();
     switch (status) {
       case ProviderStatusReady():
         break;
@@ -49,9 +65,11 @@ final class AcpHost implements AcpSessions {
       default:
         throw acp.RequestError(-32000, 'No valid provider:model selected.');
     }
+    final startup = _startup = Completer<void>();
     try {
       final session = _session = await AppSession.open(
         app,
+        cancelled: startup.future,
         workingDirectory: directory,
         history: history,
         grantScope: WriteGrantScope.session,
@@ -65,6 +83,7 @@ final class AcpHost implements AcpSessions {
             ),
         ],
       );
+      _checkConnection();
       if (await session.agentsUseCase.binding is! RuntimeBound) {
         throw acp.RequestError(-32000, 'Could not start the primary agent.');
       }
@@ -72,6 +91,8 @@ final class AcpHost implements AcpSessions {
     } on Object {
       await close();
       rethrow;
+    } finally {
+      _startup = null;
     }
   }
 
@@ -84,7 +105,8 @@ final class AcpHost implements AcpSessions {
 }
 
 Future<void> serveAcp(AppContext app, String? model) async {
-  final agent = AcpAgent(AcpHost(app, model));
+  final host = AcpHost(app, model);
+  final agent = AcpAgent(host);
   final client = agent.connect(acp.ndJsonStream(stdin, stdout));
   final signals = [
     ProcessSignal.sigint,
@@ -93,9 +115,12 @@ Future<void> serveAcp(AppContext app, String? model) async {
   try {
     await client.closed;
   } finally {
+    host.disconnect();
     for (final signal in signals) {
       await signal.cancel();
     }
     await agent.dispose();
+    // Hang up the owner connection without unloading another client's model.
+    await app.clients.builtInServer.close();
   }
 }

@@ -729,6 +729,16 @@ void main() {
       ]);
     });
 
+    test('closing the owner leaves other server requests running', () async {
+      final model = await loaded();
+
+      await connection.close();
+      await model.release();
+
+      expect(server.sessions.single.hasListener, isFalse);
+      expect(server.callsTo(bestieModelPath), ['POST $bestieModelPath']);
+    });
+
     test('is unloaded without a request once the session ended', () async {
       final model = await loaded();
       await server.endSession();
