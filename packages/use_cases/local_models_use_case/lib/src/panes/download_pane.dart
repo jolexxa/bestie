@@ -179,12 +179,14 @@ class DownloadPane extends Pane {
       id: repo.repo,
       glyph: switch (unrunnable) {
         _ when have => '✓',
-        null => '·',
+        null || ProfileUnavailable() => '·',
         _ => '⊘',
       },
       glyphTone: have ? PaneTone.success : PaneTone.muted,
       label: repo.name,
-      labelTone: unrunnable == null ? PaneTone.plain : PaneTone.muted,
+      labelTone: unrunnable == null || unrunnable is ProfileUnavailable
+          ? PaneTone.plain
+          : PaneTone.muted,
       keywords: repo.repo,
       trailing: [PaneSpan(_statsOf(repo), PaneTone.muted)],
       detail: [
@@ -199,7 +201,7 @@ class DownloadPane extends Pane {
       ],
       actions: [
         PaneAction.primary(
-          label: 'Choose quant',
+          label: 'Browse files',
           invoke: () async => PanePush(
             QuantPane(operations: _operations, repo: repo),
           ),

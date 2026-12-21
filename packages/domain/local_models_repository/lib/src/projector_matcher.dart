@@ -26,7 +26,7 @@ class ProjectorMatcher {
             .where((m) => m is! IncompatibleProjector && m.projector.id == id)
             .firstOrNull
             ?.projector,
-      AutomaticProjector() => _automatic(matches),
+      AutomaticProjector() => _automatic(model, matches),
     };
     return ProjectorResolution(
       selection: selection,
@@ -35,13 +35,22 @@ class ProjectorMatcher {
     );
   }
 
-  LocalProjector? _automatic(List<ProjectorMatch> matches) {
+  LocalProjector? _automatic(ValidModel model, List<ProjectorMatch> matches) {
     final bundled = matches
         .whereType<BundledProjector>()
         .map((m) => m.projector)
         .toList();
     if (bundled.isEmpty) {
       return matches.whereType<MatchingCheckpoint>().singleOrNull?.projector;
+    }
+    if (model.source case DownloadedSource(companionId: final preferred?)) {
+      for (final projector in bundled) {
+        if (projector.source case DownloadedSource(
+          downloadId: final id,
+        ) when id == preferred) {
+          return projector;
+        }
+      }
     }
     int depth(LocalProjector item) =>
         (item.source as DownloadedSource).file.split('/').length;

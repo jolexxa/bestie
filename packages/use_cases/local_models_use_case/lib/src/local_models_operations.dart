@@ -214,8 +214,13 @@ class LocalModelsOperations {
 
   Future<RepoResolution> resolve(String repo) => _library.resolveRepo(repo);
 
-  Future<DownloadRequestResult> download(RepoQuant quant) =>
+  Future<DownloadRequestResult> download(RepoDownload quant) =>
       _library.download(quant);
+
+  Future<BundleDownloadResult> downloadBundle(
+    RepoQuant model,
+    RepoProjector projector,
+  ) => _library.downloadBundle(model, projector);
 
   CancelDownloadResult cancel(String downloadId) => _library.cancel(downloadId);
 

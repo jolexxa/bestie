@@ -113,26 +113,41 @@ class QuantPane extends Pane {
 
   PaneContent _contentOf(RepoResolution resolution, ModelLibrary library) =>
       switch (resolution) {
-        RepoResolved(:final quants, :final unrunnable) => PaneContent([
-          PaneSection(
-            columns: _columns,
-            notes: [
-              if (unrunnable != null) ...[
-                const PaneNote.blank(),
-                ...unrunnableNotes(unrunnable),
-                const PaneNote([
-                  PaneSpan(
-                    '  You can still download it, but not select it in '
-                    'Installed models.',
-                    PaneTone.muted,
-                  ),
-                ]),
-                const PaneNote.blank(),
-              ],
-            ],
-            rows: [for (final quant in quants) _rowOf(quant, library)],
-          ),
-        ]),
+        RepoResolved(:final quants, :final projectors, :final unrunnable) =>
+          PaneContent([
+            if (quants.isNotEmpty)
+              PaneSection(
+                title: projectors.isEmpty ? null : 'Models',
+                columns: _columns,
+                notes: [
+                  if (unrunnable != null) ...[
+                    const PaneNote.blank(),
+                    ...unrunnableNotes(unrunnable),
+                    if (unrunnable is! ProfileUnavailable)
+                      const PaneNote([
+                        PaneSpan(
+                          '  You can still download it, but not select it in '
+                          'Installed models.',
+                          PaneTone.muted,
+                        ),
+                      ]),
+                    const PaneNote.blank(),
+                  ],
+                ],
+                rows: [
+                  for (final quant in quants)
+                    _rowOf(quant, library, resolution),
+                ],
+              ),
+            if (projectors.isNotEmpty)
+              PaneSection(
+                title: 'Projectors',
+                rows: [
+                  for (final projector in projectors)
+                    _projectorRow(projector, library),
+                ],
+              ),
+          ]),
         RepoNotFound(:final repo) => _failed(
           "Hugging Face has no repo called $repo, or it's private.",
           const [],
@@ -170,7 +185,28 @@ class QuantPane extends Pane {
         ),
       ]);
 
-  PaneRow _rowOf(RepoQuant quant, ModelLibrary library) {
+  PaneRow _projectorRow(RepoProjector item, ModelLibrary library) {
+    final standing = _standingOf(item, library);
+    return PaneRow(
+      id: item.downloadId,
+      label: item.label,
+      detail: [PaneSpan(item.repo, PaneTone.muted)],
+      trailing: [
+        ?standing,
+        if (standing != null) const PaneSpan(' · '),
+        PaneSpan(bytesLabel(item.sizeBytes)),
+      ],
+      actions: [
+        if (standing == null)
+          PaneAction.primary(
+            label: 'Download projector',
+            invoke: () => _download(item),
+          ),
+      ],
+    );
+  }
+
+  PaneRow _rowOf(RepoQuant quant, ModelLibrary library, RepoResolved resolved) {
     final memory = _operations.memoryBytes;
     final standing = _standingOf(quant, library);
     final share = quant.sizeBytes / (memory * ModelFit.tightShare);
@@ -209,14 +245,17 @@ class QuantPane extends Pane {
         if (standing == null)
           PaneAction.primary(
             label: 'Download',
-            invoke: () => _download(quant),
+            invoke: () async {
+              if (resolved.companions(quant).isEmpty) return _download(quant);
+              return PanePush(DownloadChoicePane(_operations, resolved, quant));
+            },
           ),
       ],
     );
   }
 
   /// Where the library already has [quant], or null when it doesn't.
-  static PaneSpan? _standingOf(RepoQuant quant, ModelLibrary library) {
+  static PaneSpan? _standingOf(RepoDownload quant, ModelLibrary library) {
     return switch (library.standingOf(quant.downloadId)) {
       DownloadStanding.installed => const PaneSpan('installed', PaneTone.muted),
       DownloadStanding.queued => const PaneSpan('queued', PaneTone.loading),
@@ -224,23 +263,132 @@ class QuantPane extends Pane {
     };
   }
 
-  Future<PaneActionResult> _download(
-    RepoQuant quant,
-  ) async => switch (await _operations.download(quant)) {
-    DownloadAccepted() || DownloadAlreadyQueued() => const PaneStay(),
-    DownloadTargetOccupied(:final path) => PaneRejected(
-      "A file bestie didn't download is already at "
-      '${_operations.shorten(path)}',
-    ),
-    DownloadRejected(:final reason) => PaneRejected(switch (reason) {
-      InvalidRepoId(:final repo) => '$repo is not a repo bestie can fetch',
-      InvalidFilePath(:final path) => '$path would land outside the repo',
-      NoDownloadFiles() => 'This quant has no files to download',
-    }),
-    DownloadsUnavailable() => PaneRejected(
-      downloadsUnavailableReason(
-        _operations.currentLibrary.downloadsStatus,
-      ),
-    ),
-  };
+  Future<PaneActionResult> _download(RepoDownload item) async =>
+      _feedback(_operations, await _operations.download(item));
 }
+
+@PartOf(LocalModelsUseCase)
+class DownloadChoicePane extends Pane {
+  DownloadChoicePane(this._operations, this.repo, this.model);
+  final LocalModelsOperations _operations;
+  final RepoResolved repo;
+  final RepoQuant model;
+
+  @override
+  String get title => 'Download ${model.label}';
+  @override
+  PaneFilter get filter => PaneFilter.none;
+
+  @override
+  Stream<PaneContent> content(String query) => _operations.library.map((
+    library,
+  ) {
+    final recommended = repo.recommendation(model);
+    final options = repo.companions(model);
+    return PaneContent([
+      PaneSection(
+        notes: [
+          PaneNote([
+            PaneSpan(
+              '${model.repo} · ${model.label} · ${bytesLabel(model.sizeBytes)}',
+            ),
+          ]),
+          const PaneNote([
+            PaneSpan(
+              'New download size excludes installed and queued files.',
+              PaneTone.muted,
+            ),
+          ]),
+          const PaneNote([
+            PaneSpan(
+              'Projectors are optional. Image inference is unavailable.',
+              PaneTone.muted,
+            ),
+          ]),
+        ],
+        rows: [
+          if (recommended == null) _choice(library, null),
+          for (final item in options)
+            _choice(library, item, recommended: item == recommended),
+          if (recommended != null) _choice(library, null),
+        ],
+      ),
+    ]);
+  });
+
+  PaneRow _choice(
+    ModelLibrary library,
+    RepoProjector? projector, {
+    bool recommended = false,
+  }) {
+    final bytes = library.additionalBytes([model, ?projector]);
+    return PaneRow(
+      id: projector?.downloadId ?? model.downloadId,
+      label: projector == null ? 'Model only' : 'Model + ${projector.label}',
+      trailing: [PaneSpan(bytesLabel(bytes), PaneTone.info)],
+      detail: [
+        if (recommended) const PaneSpan('Recommended · ', PaneTone.success),
+        if (projector != null) ...[
+          PaneSpan(
+            'Projector ${bytesLabel(projector.sizeBytes)}',
+            PaneTone.muted,
+          ),
+          if (QuantPane._standingOf(projector, library)
+              case final standing?) ...[
+            const PaneSpan(' · '),
+            standing,
+          ],
+        ],
+      ],
+      actions: [
+        PaneAction.primary(
+          label: 'Download',
+          invoke: () => _confirm(projector),
+        ),
+      ],
+    );
+  }
+
+  Future<PaneActionResult> _confirm(RepoProjector? projector) async {
+    if (projector == null) {
+      return _feedback(
+        _operations,
+        await _operations.download(model),
+        pop: true,
+      );
+    }
+    final result = await _operations.downloadBundle(model, projector);
+    final feedback = _feedback(
+      _operations,
+      result.projector ?? result.model,
+      pop: true,
+    );
+    if (result.projector != null && feedback is PaneRejected) {
+      return PaneRejected('Model queued. Projector failed. ${feedback.reason}');
+    }
+    return feedback;
+  }
+}
+
+PaneActionResult _feedback(
+  LocalModelsOperations operations,
+  DownloadRequestResult result, {
+  bool pop = false,
+}) => switch (result) {
+  DownloadAccepted() ||
+  DownloadAlreadyQueued() => pop ? const PanePop() : const PaneStay(),
+  DownloadTargetOccupied(:final path) => PaneRejected(
+    "A file bestie didn't download is already at "
+    '${operations.shorten(path)}',
+  ),
+  DownloadRejected(:final reason) => PaneRejected(switch (reason) {
+    InvalidRepoId(:final repo) => '$repo is not a repo bestie can fetch',
+    InvalidFilePath(:final path) => '$path would land outside the repo',
+    NoDownloadFiles() => 'This download has no files to download',
+  }),
+  DownloadsUnavailable() => PaneRejected(
+    downloadsUnavailableReason(
+      operations.currentLibrary.downloadsStatus,
+    ),
+  ),
+};

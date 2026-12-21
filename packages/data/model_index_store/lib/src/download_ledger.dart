@@ -39,12 +39,14 @@ final class DownloadRecord with DownloadRecordMappable {
     required this.files,
     required this.status,
     this.kind = DownloadKind.model,
+    this.companionId,
     this.revision,
     this.receivedBytes = 0,
     this.failure,
   });
 
   final DownloadKind kind;
+  final String? companionId;
   final String id;
 
   /// `namespace/name`.

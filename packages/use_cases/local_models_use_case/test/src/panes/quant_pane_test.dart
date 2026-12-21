@@ -56,6 +56,77 @@ void main() {
     return contents.last;
   }
 
+  RepoProjector projection(String quant) => RepoProjector(
+    repo: q4.repo,
+    quantization: quant,
+    file: RepoFile(
+      path: 'mmproj-$quant.gguf',
+      sizeBytes: 500000000,
+      url: Uri.parse('https://hf.test/$quant'),
+    ),
+  );
+  final vision = projection('Q8_0');
+
+  test('downloads a projector alone from a projector-only repo', () async {
+    final pane = paneResolving(
+      RepoResolved(repo: q4.repo, quants: const [], projectors: [vision]),
+    );
+    final content = await contentOnce(pane, readyLibrary);
+    expect(content.sections.single.title, 'Projectors');
+    when(
+      () => operations.download(vision),
+    ).thenAnswer((_) async => DownloadAccepted(vision.downloadId));
+    expect(await content.rows.single.actions.single.invoke(), isA<PaneStay>());
+    verify(() => operations.download(vision)).called(1);
+  });
+
+  test(
+    'offers combined sizes and a model-only choice before queueing',
+    () async {
+      final f16 = projection('F16');
+      final pane = paneResolving(
+        RepoResolved(repo: q4.repo, quants: [q4], projectors: [f16, vision]),
+      );
+      final content = await contentOnce(pane, readyLibrary);
+      expect(content.sections.map((s) => s.title), ['Models', 'Projectors']);
+      final push = await content.rows.first.actions.single.invoke() as PanePush;
+      verifyNever(() => operations.download(q4));
+      verifyNever(() => operations.downloadBundle(q4, vision));
+      final choices = push.pane.content('').first;
+      library.add(readyLibrary);
+      final rows = (await choices).rows.toList();
+      expect(rows.first.id, vision.downloadId);
+      expect(spansText(rows.first.detail), contains('Recommended'));
+      expect(spansText(rows.first.trailing), '5.47 GB');
+      expect(rows.last.label, 'Model only');
+      expect(spansText(rows.last.trailing), '4.97 GB');
+      when(
+        () => operations.download(q4),
+      ).thenAnswer((_) async => DownloadAccepted(q4.downloadId));
+      expect(await rows.last.actions.single.invoke(), isA<PanePop>());
+      verify(() => operations.download(q4)).called(1);
+      when(() => operations.downloadBundle(q4, f16)).thenAnswer(
+        (_) async => BundleDownloadResult(
+          DownloadAccepted(q4.downloadId),
+          DownloadTargetOccupied(f16.downloadId, path: '/busy'),
+        ),
+      );
+      expect(
+        await rows[1].actions.single.invoke(),
+        isA<PaneRejected>().having(
+          (r) => r.reason,
+          'message',
+          contains('Projector failed'),
+        ),
+      );
+      final refreshed = push.pane.content('').first;
+      library.add(
+        ModelLibrary(downloading: [modelDownload(id: vision.downloadId)]),
+      );
+      expect(spansText((await refreshed).rows.first.trailing), '4.97 GB');
+    },
+  );
+
   test('is titled by the repo and has no filter', () {
     final pane = paneResolving(resolved);
     expect(pane.title, 'gemma-4-E4B-it-GGUF');
@@ -206,9 +277,8 @@ void main() {
 
       expect(content.sections.single.notes.map(noteText), [
         '',
-        "  Architecture llama isn't supported. Bestie runs",
-        '  qwen2/3/3.5/4exp, gpt-oss, gemma4 and glm4 models today.',
-        '  You can still download it, but not select it in Installed models.',
+        '  No prompt profile detected for llama.',
+        '  Choose one in Installed models to try it.',
         '',
       ]);
       final action = actionOf(
@@ -318,7 +388,7 @@ void main() {
       );
       expect(
         await reasonFor(const DownloadRejected('d', reason: NoDownloadFiles())),
-        'This quant has no files to download',
+        'This download has no files to download',
       );
       when(() => operations.currentLibrary).thenReturn(
         const ModelLibrary(downloadsStatus: DownloadsManagedElsewhere()),

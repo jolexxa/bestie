@@ -363,7 +363,7 @@ void main() {
       expect(resolved.quants.map((quant) => quant.label), [
         'NVFP4',
         'NVFP4',
-        '',
+        'model.gguf',
       ]);
       expect(resolved.quants.map((quant) => quant.type), [null, null, null]);
       expect(resolved.quants.map((quant) => quant.sizeBytes), [400, 400, 400]);

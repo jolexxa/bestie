@@ -3,6 +3,7 @@ import 'package:local_models_repository/src/models/local_model.dart';
 import 'package:local_models_repository/src/models/model_download.dart';
 import 'package:local_models_repository/src/models/model_source.dart';
 import 'package:local_models_repository/src/models/projector_match.dart';
+import 'package:local_models_repository/src/models/repo_resolution.dart';
 
 @model
 enum DownloadStanding { installed, queued, available }
@@ -55,6 +56,15 @@ final class ModelLibrary {
   final LibraryStatus status;
 
   final DownloadsStatus downloadsStatus;
+
+  int additionalBytes(Iterable<RepoDownload> downloads) => downloads.fold(
+    0,
+    (total, item) =>
+        total +
+        (standingOf(item.downloadId) == DownloadStanding.available
+            ? item.sizeBytes
+            : 0),
+  );
 
   DownloadStanding standingOf(String id) {
     if (assets.any(

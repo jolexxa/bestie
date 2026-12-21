@@ -5,9 +5,6 @@ import 'package:command_protocol/command_protocol.dart';
 import 'package:local_models_repository/local_models_repository.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
 
-/// The prompt formats bestie runs, for explaining what it can't.
-const runnableFamilies = 'qwen2/3/3.5/4exp, gpt-oss, gemma4 and glm4';
-
 /// Why a GGUF on disk can't run, in one line.
 String unsupportedLabel(UnsupportedReason reason) => switch (reason) {
   ArchitectureUnsupported(:final architecture) =>
@@ -25,9 +22,8 @@ String unsupportedLabel(UnsupportedReason reason) => switch (reason) {
 
 /// Why nothing in a repo can run, short enough for a search result.
 String unrunnableLabel(UnrunnableReason reason) => switch (reason) {
-  ArchitectureUnsupported(:final architecture) =>
-    "$architecture isn't supported yet",
-  TemplateUnrecognized() => 'unsupported model type',
+  ProfileUnavailable(:final architecture) =>
+    '$architecture · choose a prompt profile',
   NotAChatModel(:final task) => '${_taskKind(task)}, not a chat model',
   NoGgufFiles() => 'it has no GGUF files',
   NoSupportedQuants() => 'none of its quants are ones bestie runs',
@@ -43,18 +39,16 @@ String _taskKind(String task) => switch (task) {
 /// Why nothing in a repo can run, as the lines under the quant pane's
 /// heading.
 List<PaneNote> unrunnableNotes(UnrunnableReason reason) => switch (reason) {
-  ArchitectureUnsupported(:final architecture) => [
+  ProfileUnavailable(:final architecture) => [
     PaneNote([
-      const PaneSpan('  Architecture ', PaneTone.muted),
-      PaneSpan(architecture),
-      const PaneSpan(" isn't supported. Bestie runs", PaneTone.muted),
+      PaneSpan(
+        '  No prompt profile detected for $architecture.',
+        PaneTone.muted,
+      ),
     ]),
     const PaneNote([
-      PaneSpan('  $runnableFamilies models today.', PaneTone.muted),
+      PaneSpan('  Choose one in Installed models to try it.', PaneTone.muted),
     ]),
-  ],
-  TemplateUnrecognized() => const [
-    PaneNote([PaneSpan('  Unsupported model type.', PaneTone.muted)]),
   ],
   NotAChatModel(:final task) => [
     PaneNote([

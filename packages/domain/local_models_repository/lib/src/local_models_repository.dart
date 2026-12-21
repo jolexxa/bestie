@@ -163,6 +163,23 @@ class LocalModelsRepository {
     return _downloads.enqueue(_recordOf(quant));
   }
 
+  Future<BundleDownloadResult> downloadBundle(
+    RepoQuant model,
+    RepoProjector projector,
+  ) async {
+    if (!_downloads.status.writable) await _downloads.restore();
+    final result = _downloads.enqueue(
+      _recordOf(model, companionId: projector.downloadId),
+    );
+    if (result is! DownloadAccepted && result is! DownloadAlreadyQueued) {
+      return BundleDownloadResult(result);
+    }
+    return BundleDownloadResult(
+      result,
+      _downloads.enqueue(_recordOf(projector)),
+    );
+  }
+
   CancelDownloadResult cancel(String downloadId) =>
       _downloads.cancel(downloadId);
 
@@ -342,21 +359,25 @@ class LocalModelsRepository {
     for (final folder in folders) paths.normalize(folder),
   ];
 
-  static DownloadRecord _recordOf(RepoDownload quant) => DownloadRecord(
-    kind: quant is RepoProjector ? DownloadKind.projector : DownloadKind.model,
-    id: quant.downloadId,
-    repo: quant.repo,
-    revision: quant.revision,
-    quant: quant.label,
-    status: DownloadRecordStatus.pending,
-    files: [
-      for (final file in quant.files)
-        DownloadRecordFile(
-          path: file.path,
-          url: '${file.url}',
-          bytes: file.sizeBytes,
-          sha256: file.sha256,
-        ),
-    ],
-  );
+  static DownloadRecord _recordOf(RepoDownload quant, {String? companionId}) =>
+      DownloadRecord(
+        companionId: companionId,
+        kind: quant is RepoProjector
+            ? DownloadKind.projector
+            : DownloadKind.model,
+        id: quant.downloadId,
+        repo: quant.repo,
+        revision: quant.revision,
+        quant: quant.label,
+        status: DownloadRecordStatus.pending,
+        files: [
+          for (final file in quant.files)
+            DownloadRecordFile(
+              path: file.path,
+              url: '${file.url}',
+              bytes: file.sizeBytes,
+              sha256: file.sha256,
+            ),
+        ],
+      );
 }

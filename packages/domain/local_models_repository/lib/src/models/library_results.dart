@@ -1,6 +1,13 @@
 import 'package:intentions/intentions.dart';
 
 @model
+final class BundleDownloadResult {
+  const BundleDownloadResult(this.model, [this.projector]);
+  final DownloadRequestResult model;
+  final DownloadRequestResult? projector;
+}
+
+@model
 sealed class DownloadRequestResult {
   const DownloadRequestResult(this.downloadId);
 

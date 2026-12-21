@@ -300,6 +300,13 @@ class DownloadRecordMapper extends ClassMapperBase<DownloadRecord> {
     opt: true,
     def: DownloadKind.model,
   );
+  static String? _$companionId(DownloadRecord v) => v.companionId;
+  static const Field<DownloadRecord, String> _f$companionId = Field(
+    'companionId',
+    _$companionId,
+    key: r'companion_id',
+    opt: true,
+  );
   static String? _$revision(DownloadRecord v) => v.revision;
   static const Field<DownloadRecord, String> _f$revision = Field(
     'revision',
@@ -329,6 +336,7 @@ class DownloadRecordMapper extends ClassMapperBase<DownloadRecord> {
     #files: _f$files,
     #status: _f$status,
     #kind: _f$kind,
+    #companionId: _f$companionId,
     #revision: _f$revision,
     #receivedBytes: _f$receivedBytes,
     #failure: _f$failure,
@@ -342,6 +350,7 @@ class DownloadRecordMapper extends ClassMapperBase<DownloadRecord> {
       files: data.dec(_f$files),
       status: data.dec(_f$status),
       kind: data.dec(_f$kind),
+      companionId: data.dec(_f$companionId),
       revision: data.dec(_f$revision),
       receivedBytes: data.dec(_f$receivedBytes),
       failure: data.dec(_f$failure),
@@ -423,6 +432,7 @@ abstract class DownloadRecordCopyWith<$R, $In extends DownloadRecord, $Out>
     List<DownloadRecordFile>? files,
     DownloadRecordStatus? status,
     DownloadKind? kind,
+    String? companionId,
     String? revision,
     int? receivedBytes,
     String? failure,
@@ -459,6 +469,7 @@ class _DownloadRecordCopyWithImpl<$R, $Out>
     List<DownloadRecordFile>? files,
     DownloadRecordStatus? status,
     DownloadKind? kind,
+    Object? companionId = $none,
     Object? revision = $none,
     int? receivedBytes,
     Object? failure = $none,
@@ -470,6 +481,7 @@ class _DownloadRecordCopyWithImpl<$R, $Out>
       if (files != null) #files: files,
       if (status != null) #status: status,
       if (kind != null) #kind: kind,
+      if (companionId != $none) #companionId: companionId,
       if (revision != $none) #revision: revision,
       if (receivedBytes != null) #receivedBytes: receivedBytes,
       if (failure != $none) #failure: failure,
@@ -483,6 +495,7 @@ class _DownloadRecordCopyWithImpl<$R, $Out>
     files: data.get(#files, or: $value.files),
     status: data.get(#status, or: $value.status),
     kind: data.get(#kind, or: $value.kind),
+    companionId: data.get(#companionId, or: $value.companionId),
     revision: data.get(#revision, or: $value.revision),
     receivedBytes: data.get(#receivedBytes, or: $value.receivedBytes),
     failure: data.get(#failure, or: $value.failure),

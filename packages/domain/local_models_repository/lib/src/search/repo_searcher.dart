@@ -66,17 +66,19 @@ class RepoSearcher {
       architecture: architecture,
       parameterCount: model.gguf?.total,
       unrunnable:
-          notAChatModel(model.pipelineTag, repo: model.id) ??
-          switch (architecture) {
-            null => null,
-            final architecture => switch (profileFor(
-              architecture,
-              model.gguf?.chatTemplate,
-            )) {
-              ProfileMatched() => null,
-              ProfileUnmatched(:final reason) => reason,
-            },
-          },
+          architecture == 'clip' || model.id.toLowerCase().contains('mmproj')
+          ? null
+          : notAChatModel(model.pipelineTag, repo: model.id) ??
+                switch (architecture) {
+                  null => null,
+                  final architecture => switch (profileFor(
+                    architecture,
+                    model.gguf?.chatTemplate,
+                  )) {
+                    ProfileMatched() => null,
+                    ProfileUnmatched(:final reason) => reason,
+                  },
+                },
     );
   }
 }

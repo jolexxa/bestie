@@ -113,6 +113,8 @@ package "bestie" {
     class LocalModelsUseCase << useCase >>
     class DeleteModelPane << useCase >>
     LocalModelsUseCase +-- DeleteModelPane
+    class DownloadChoicePane << useCase >>
+    LocalModelsUseCase +-- DownloadChoicePane
     class DownloadPane << useCase >>
     LocalModelsUseCase +-- DownloadPane
     class InstalledPane << useCase >>
@@ -121,6 +123,12 @@ package "bestie" {
     LocalModelsUseCase +-- LocalModelsOperations
     class ModelDetailsPane << useCase >>
     LocalModelsUseCase +-- ModelDetailsPane
+    class ProfilePickerPane << useCase >>
+    LocalModelsUseCase +-- ProfilePickerPane
+    class ProjectorDetailsPane << useCase >>
+    LocalModelsUseCase +-- ProjectorDetailsPane
+    class ProjectorPickerPane << useCase >>
+    LocalModelsUseCase +-- ProjectorPickerPane
     class QuantPane << useCase >>
     LocalModelsUseCase +-- QuantPane
   }
@@ -294,6 +302,7 @@ package "bestie" {
   ConfigUseCase --> ConfigRepository
   ConfigUseCase --> ConfigSession
   DeleteModelPane --> LocalModelsOperations
+  DownloadChoicePane --> LocalModelsOperations
   DownloadLogic --> ModelDownloader
   DownloadLogic --> ModelInstaller
   DownloadPane --> LocalModelsOperations
@@ -356,6 +365,9 @@ package "bestie" {
   OpenRouterUseCase --> OpenRouterRepository
   PaletteCubit --> CommandsUseCase
   PaletteLogic --> CommandsUseCase
+  ProfilePickerPane --> LocalModelsOperations
+  ProjectorDetailsPane --> LocalModelsOperations
+  ProjectorPickerPane --> LocalModelsOperations
   ProviderRepository --> OpenAiEndpointClientFactory
   ProviderRepository --> OpenAiEndpointRegistry
   ProviderRepository --> ProviderModelsStore

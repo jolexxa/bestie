@@ -493,6 +493,41 @@ void main() {
 
   group('downloads', () {
     test(
+      'queues a pair as separate transfers and remembers the selection',
+      () async {
+        await repository.start();
+        final model = await newQuant();
+        final projector = RepoProjector(
+          repo: model.repo,
+          revision: model.revision,
+          file: RepoFile(
+            path: 'mmproj-F16.gguf',
+            url: Uri.parse('https://hf.test/mmproj-F16.gguf'),
+            sizeBytes: 400,
+          ),
+        );
+        final result = await repository.downloadBundle(model, projector);
+        expect(result.model, isA<DownloadAccepted>());
+        expect(result.projector, isA<DownloadAccepted>());
+        expect(repository.current.downloading.map((d) => d.id), [
+          model.downloadId,
+          projector.downloadId,
+        ]);
+        expect(repository.current.additionalBytes([model, projector]), 0);
+        expect(repository.cancel(projector.downloadId), isA<CancelRequested>());
+        writeGguf(fileSystem, _newPath, name: 'New');
+        await runs.first.settle(const DownloadCompleted());
+        await settle();
+        final source = modelNamed('New').source as DownloadedSource;
+        expect(source.companionId, projector.downloadId);
+        expect(
+          repository.current.standingOf(model.downloadId),
+          DownloadStanding.installed,
+        );
+      },
+    );
+
+    test(
       'installs and deletes a projector independently of the model',
       () async {
         await repository.start();

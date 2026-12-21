@@ -45,11 +45,11 @@ void main() {
   test('unrunnableLabel fits a search result', () {
     expect(
       unrunnableLabel(const ArchitectureUnsupported('gemma4v')),
-      "gemma4v isn't supported yet",
+      'gemma4v · choose a prompt profile',
     );
     expect(
       unrunnableLabel(const TemplateUnrecognized('qwen3')),
-      'unsupported model type',
+      'qwen3 · choose a prompt profile',
     );
     expect(
       unrunnableLabel(const NotAChatModel('feature-extraction')),
@@ -78,15 +78,18 @@ void main() {
     test('names the architecture and what bestie runs instead', () {
       final notes = unrunnableNotes(const ArchitectureUnsupported('gemma4v'));
       expect(notes.map(noteText), [
-        "  Architecture gemma4v isn't supported. Bestie runs",
-        '  qwen2/3/3.5/4exp, gpt-oss, gemma4 and glm4 models today.',
+        '  No prompt profile detected for gemma4v.',
+        '  Choose one in Installed models to try it.',
       ]);
     });
 
-    test('calls an unrecognized chat template an unsupported model type', () {
+    test('offers manual selection for an unfamiliar chat template', () {
       expect(
         unrunnableNotes(const TemplateUnrecognized('qwen3')).map(noteText),
-        ['  Unsupported model type.'],
+        [
+          '  No prompt profile detected for qwen3.',
+          '  Choose one in Installed models to try it.',
+        ],
       );
     });
 

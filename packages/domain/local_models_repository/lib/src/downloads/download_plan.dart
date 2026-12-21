@@ -81,6 +81,7 @@ final class DownloadPlan {
 
   DownloadedSource get source => DownloadedSource(
     downloadId: record.id,
+    companionId: record.companionId,
     repo: record.repo,
     revision: record.revision,
     file: record.files.first.path,

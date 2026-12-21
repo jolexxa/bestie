@@ -18,9 +18,13 @@ final class DownloadedSource extends ModelSource {
     required this.repo,
     required this.file,
     this.revision,
+    this.companionId,
   });
 
   final String downloadId;
+
+  /// The projector chosen alongside this model, if any.
+  final String? companionId;
 
   /// `namespace/name` on Hugging Face.
   final String repo;

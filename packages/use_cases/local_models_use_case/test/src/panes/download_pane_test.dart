@@ -280,14 +280,14 @@ void main() {
       });
     });
 
-    test('mutes a repo bestie cannot run and says why', () {
+    test('allows choosing a profile for an unfamiliar architecture', () {
       fakeAsync((async) {
         final row = contentFor(async, [vision]).rows.single;
-        expect(row.glyph, '⊘');
-        expect(row.labelTone, PaneTone.muted);
+        expect(row.glyph, '·');
+        expect(row.labelTone, PaneTone.plain);
         expect(
           spansText(row.detail),
-          "bartowski · gemma4v isn't supported yet",
+          'bartowski · gemma4v · choose a prompt profile',
         );
       });
     });
@@ -322,7 +322,7 @@ void main() {
       fakeAsync((async) {
         final row = contentFor(async, [gemmaRepo]).rows.single;
         final action = actionOf(row, const PrimaryKey());
-        expect(action.label, 'Choose quant');
+        expect(action.label, 'Browse files');
         PaneActionResult? result;
         unawaited(action.invoke().then((value) => result = value));
         async.flushMicrotasks();
@@ -341,8 +341,8 @@ void main() {
       fakeAsync((async) {
         final row = contentFor(async, [vision]).rows.single;
         final action = actionOf(row, const PrimaryKey());
-        expect(row.glyph, '⊘');
-        expect(action.label, 'Choose quant');
+        expect(row.glyph, '·');
+        expect(action.label, 'Browse files');
         PaneActionResult? result;
         unawaited(action.invoke().then((value) => result = value));
         async.flushMicrotasks();

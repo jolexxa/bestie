@@ -116,7 +116,7 @@ class RepoResolver {
     return RepoQuant(
       repo: id.fullName,
       revision: revision,
-      label: label,
+      label: label.isEmpty ? assembly.first.baseName : label,
       type: type,
       files: sized,
     );

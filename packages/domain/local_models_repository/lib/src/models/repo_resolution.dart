@@ -63,6 +63,16 @@ final class RepoResolved extends RepoResolution {
   final List<RepoQuant> quants;
   final List<RepoProjector> projectors;
 
+  RepoProjector? recommendation(RepoQuant model) {
+    final choices = companions(model);
+    if (choices.isEmpty) return null;
+    final rank = projectorRank(choices.first.quantization);
+    if (choices.length > 1 && rank == projectorRank(choices[1].quantization)) {
+      return null;
+    }
+    return choices.first;
+  }
+
   /// Prefer the closest directory before choosing a precision.
   List<RepoProjector> companions(RepoQuant model) {
     final path = model.files.first.path;
