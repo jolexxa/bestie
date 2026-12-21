@@ -3,7 +3,12 @@ import 'dart:io';
 
 import 'package:bestie_config/bestie_config.dart';
 import 'package:config_protocol/config_protocol.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
+
+class _File extends Mock implements File {}
+
+class _Directory extends Mock implements Directory {}
 
 void main() {
   group('ConfigDataSource', () {
@@ -78,6 +83,36 @@ void main() {
       expect(jsonDecode(nested.readAsStringSync()), {
         'app': {'themeEffects': false},
       });
+    });
+
+    test('failed publication leaves settings and user data unchanged', () {
+      final store = ConfigDataSource(configFile: configFile.path);
+      configFile.writeAsStringSync('{"theme":"old"}');
+      store.load();
+      final blocked = Directory('${configFile.path}.tmp')..createSync();
+      final candidate = ConfigLayer()..write(['theme'], 'new');
+      expect(store.persist(candidate), ConfigCommitFailed.write);
+      expect(store.user.read(['theme']), 'old');
+      expect(blocked.existsSync(), isTrue);
+      expect(configFile.readAsStringSync(), '{"theme":"old"}');
+    });
+
+    test('a cleanup failure preserves the original write rejection', () {
+      final temporary = _File();
+      when(() => temporary.parent).thenReturn(_Directory());
+      when(temporary.existsSync).thenReturn(true);
+      when(
+        () => temporary.renameSync('settings'),
+      ).thenThrow(const FileSystemException('write failed'));
+      when(temporary.deleteSync).thenThrow(const FileSystemException('busy'));
+      final store = ConfigDataSource(configFile: 'settings');
+      final result = IOOverrides.runZoned(
+        () => store.persist(ConfigLayer({'name': 'new'})),
+        createFile: (_) => temporary,
+      );
+      expect(result, ConfigCommitFailed.write);
+      expect(store.user.isEmpty, isTrue);
+      verify(temporary.deleteSync).called(1);
     });
 
     test('renames corrupt JSON aside and starts fresh', () {

@@ -128,7 +128,9 @@ void main() {
       final resolver = _mirror(fs, bundled: bundled);
       _createAssets(fs, resolver);
 
-      final platform = _dataSource(fs, bundled: bundled).loadPlatform();
+      final dataSource = _dataSource(fs, bundled: bundled);
+      expect(dataSource.resolveEditorPath(), resolver.pathFor(_assets.editor));
+      final platform = dataSource.loadPlatform();
 
       expect(
         platform.serverExecutable,
