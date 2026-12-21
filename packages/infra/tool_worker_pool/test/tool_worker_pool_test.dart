@@ -131,6 +131,37 @@ void main() {
   ToolWorkerPool poolOf(int size) =>
       ToolWorkerPool(spawnWorker: spawnWorker, size: size);
 
+  test('queued reads hold their lane until staging has room', () async {
+    final pool = poolOf(3);
+    addTearDown(pool.close);
+    final slots = ResultSlots(1);
+    final first = pool.run(_ready('first'), staging: slots) as StagedJob;
+    final stopped = pool.run(_ready('stopped'), staging: slots) as StagedJob;
+    final second =
+        pool.run(_ready('read'), lane: 'path', staging: slots) as StagedJob;
+    final write = pool.run(_ready('write'), lane: 'path');
+    stopped
+      ..stop()
+      ..release();
+    await settle();
+    final worker = spawned.single..answer(const JobSucceeded('bytes'));
+    await first.settled;
+    await settle();
+    expect(worker.ran.map((call) => call.callId), ['first']);
+    first
+      ..release()
+      ..release();
+    await settle();
+    expect(worker.ran.last.callId, 'read');
+    worker.answer(const JobSucceeded('second'));
+    await second.settled;
+    second.release();
+    await settle();
+    expect(worker.ran.last.callId, 'write');
+    worker.answer(const JobSucceeded('done'));
+    await write.settled;
+  });
+
   group('running a call', () {
     test('settles the job with what the worker answered', () async {
       final pool = poolOf(2);

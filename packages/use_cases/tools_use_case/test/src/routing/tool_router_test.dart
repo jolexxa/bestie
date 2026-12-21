@@ -21,7 +21,7 @@ const _definition = ToolDefinition(
 
 final _frozen = Clock.fixed(DateTime.utc(2026, 1, 2));
 
-class _Progress extends Mock implements ProgressJob {}
+class _Progress extends Mock implements ProgressJob, StagedJob {}
 
 void main() {
   test(
@@ -75,6 +75,7 @@ void main() {
       pending.complete(job);
       await pumpEventQueue();
       verify(job.stop).called(1);
+      verify(job.release).called(2);
     },
   );
   setUpAll(

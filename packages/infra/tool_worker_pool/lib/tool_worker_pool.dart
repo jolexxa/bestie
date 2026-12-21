@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:isolate_worker/isolate_worker.dart';
+import 'package:pool/pool.dart';
 import 'package:process_host/process_host.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:worker_pool/worker_pool.dart';
@@ -39,6 +40,13 @@ typedef ToolWorkerCreateResult = WorkerStart<ToolWorkRequest, JobOutcome>;
 typedef ToolWorkerCreated = WorkerReady<ToolWorkRequest, JobOutcome>;
 typedef ToolWorkerCreateFailed = WorkerUnavailable<ToolWorkRequest, JobOutcome>;
 
+/// Limits the number of results in flight, including publication after a
+/// worker has returned to the pool.
+final class ResultSlots {
+  ResultSlots(int capacity) : _slots = Pool(capacity);
+  final Pool _slots;
+}
+
 class ToolWorkerPool {
   ToolWorkerPool({
     required Future<ToolWorkerCreateResult> Function() spawnWorker,
@@ -54,28 +62,41 @@ class ToolWorkerPool {
 
   int get size => _pool.size;
   set size(int value) => _pool.size = value;
-  Job run(Future<ToolWorkStart> start, {String? lane}) {
+  Job run(Future<ToolWorkStart> start, {String? lane, ResultSlots? staging}) {
+    final slot = staging?._slots.request();
     final updates = StreamController<JobProgress>.broadcast();
     final prepared = start.then(
-      (result) => switch (result) {
-        ToolWorkReady(:final request) => ToolWorkReady(
-          _ObservedRequest(request, (progress) {
-            if (!updates.isClosed) updates.add(progress);
-          }),
-        ),
-        ToolWorkRefused() => result,
+      (result) async {
+        await slot;
+        return switch (result) {
+          ToolWorkReady(:final request) => ToolWorkReady(
+            _ObservedRequest(request, (progress) {
+              if (!updates.isClosed) updates.add(progress);
+            }),
+          ),
+          ToolWorkRefused() => result,
+        };
       },
     );
     final work = _pool.run(prepared, lane: lane);
     unawaited(work.settled.then((_) => updates.close()));
-    return _PooledJob(work, updates.stream);
+    return _PooledJob(work, updates.stream, slot);
   }
 
   Future<void> close() => _pool.close();
 }
 
-final class _PooledJob implements ProgressJob {
-  const _PooledJob(this._work, this.progress);
+final class _PooledJob implements ProgressJob, StagedJob {
+  _PooledJob(this._work, this.progress, this._slot);
+
+  Future<PoolResource>? _slot;
+
+  @override
+  void release() {
+    unawaited(_slot?.then((slot) => slot.release()));
+    _slot = null;
+  }
+
   @override
   final Stream<JobProgress> progress;
   final Work<JobOutcome> _work;

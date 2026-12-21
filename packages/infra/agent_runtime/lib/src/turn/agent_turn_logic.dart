@@ -329,7 +329,7 @@ final class StreamingState extends ReceivingState {
           data.submittedImages.length - 1,
           ImageRejectionKind.budget,
         ),
-        'Image does not fit in the remaining context. Try fewer or smaller images.',
+        'Image exceeds the remaining context. Try fewer or smaller images.',
       ),
     CompletionFailed(:final failure) => fail(
       AgentRunFailureReason.loopFailed,

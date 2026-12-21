@@ -172,6 +172,7 @@ Copyright 2025, Kyohei Ito.
 | [package_config](https://github.com/dart-lang/tools/tree/main/pkgs/package_config) | the Dart project authors |
 | [path](https://github.com/dart-lang/core/tree/main/pkgs/path) | the Dart project authors |
 | [platform](https://github.com/dart-lang/core/tree/main/pkgs/platform) | the Dart project authors |
+| [pool](https://github.com/dart-lang/tools/tree/main/pkgs/pool) | the Dart project authors |
 | [pub_semver](https://github.com/dart-lang/tools/tree/main/pkgs/pub_semver) | the Dart project authors |
 | [record_use](https://github.com/dart-lang/native/tree/main/pkgs/record_use) | the Dart project authors |
 | [source_span](https://github.com/dart-lang/tools/tree/main/pkgs/source_span) | the Dart project authors |

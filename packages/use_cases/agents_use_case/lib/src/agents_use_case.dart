@@ -461,6 +461,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
       };
 
   final ToolWorkerPool _workers;
+  final _imageSlots = ResultSlots(2);
   final WorkspacePaths _workspacePaths;
   final SandboxRepository _sandboxes;
 
@@ -473,6 +474,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     return _workers.run(
       _prepareRead(invocation.withPath(target)),
       lane: target,
+      staging: _imageSlots,
     );
   }
 

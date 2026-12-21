@@ -27,6 +27,11 @@ abstract interface class Job {
   Future<String> get inBackground;
 }
 
+/// Holds a bounded result slot until the caller finishes consuming the outcome.
+abstract interface class StagedJob implements Job {
+  void release();
+}
+
 /// A foreground job may publish measured progress until it answers.
 abstract interface class ProgressJob implements Job {
   Stream<JobProgress> get progress;

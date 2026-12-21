@@ -352,6 +352,7 @@ void main() {
         registerFallbackValue(
           Future<ToolWorkStart>.value(const ToolWorkRefused('test')),
         );
+        registerFallbackValue(ResultSlots(1));
         const target = '/work/source.png';
         when(() => paths.targetOf('file.png')).thenReturn(target);
         final box = _Sandbox();
@@ -365,14 +366,26 @@ void main() {
             () => sandboxes.confine(requirePlannedSandbox: true),
           ).thenAnswer((_) => pending.future);
           late Future<ToolWorkStart> start;
-          when(() => workers.run(any(), lane: target)).thenAnswer((call) {
+          when(
+            () => workers.run(
+              any(),
+              lane: target,
+              staging: any(named: 'staging'),
+            ),
+          ).thenAnswer((call) {
             start = call.positionalArguments.single as Future<ToolWorkStart>;
             return Job.done('done');
           });
           await useCase.respond(
             invocation(viewImageName, arguments: {'path': 'file.png'}),
           );
-          verify(() => workers.run(any(), lane: target)).called(1);
+          verify(
+            () => workers.run(
+              any(),
+              lane: target,
+              staging: any(named: 'staging'),
+            ),
+          ).called(1);
           pending.complete(decision);
           final result = await start;
           if (decision is ConfinementRefused) {

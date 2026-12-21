@@ -72,6 +72,7 @@ final class ToolRouter {
       );
       return;
     }
+    StagedJob? staged;
     try {
       final job = await responder.respond(
         ToolCallInvocation(
@@ -87,6 +88,7 @@ final class ToolRouter {
           ),
         ),
       );
+      if (job is StagedJob) staged = job;
       if (request.isSettled) {
         job.stop();
         return;
@@ -116,6 +118,8 @@ final class ToolRouter {
           elapsedMs: request.elapsedMs,
         ),
       );
+    } finally {
+      staged?.release();
     }
   }
 
