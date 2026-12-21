@@ -65,6 +65,92 @@ void main() {
     },
   );
 
+  for (final foreign in [true, false]) {
+    test(
+      'legacy SSE checks endpoint and closes the stream (foreign $foreign)',
+      () async {
+        final legacy = http.runWithClient(
+          () => BestieMcpClient.forServer(
+            McpServer('notes', McpSse(url, headers)),
+            cwd: '/',
+            version: '1',
+            environment: const {},
+          ),
+          () => httpClient,
+        );
+        addTearDown(legacy.close);
+        final events = StreamController<List<int>>();
+        final endpoint = foreign ? 'https://other/messages' : '/messages';
+        events.add(utf8.encode('event: endpoint\ndata: $endpoint\n\n'));
+        final methods = <String>[];
+        when(() => httpClient.send(any())).thenAnswer((call) async {
+          final request = call.positionalArguments.single as http.Request;
+          expect(request.headers['Authorization'], 'secret');
+          expect(request.followRedirects, isFalse);
+          if (request.method == 'GET') {
+            return http.StreamedResponse(
+              events.stream,
+              200,
+              headers: {'content-type': 'text/event-stream'},
+            );
+          }
+          expect(request.url.toString(), 'https://host/messages');
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          final method = body['method'] as String;
+          methods.add(method);
+          if (!body.containsKey('id') ||
+              request.body.contains('"name":"pause"')) {
+            return response(202);
+          }
+          final result = switch (method) {
+            'initialize' => {
+              'protocolVersion': '2025-11-25',
+              'capabilities': {'tools': <String, Object>{}},
+              'serverInfo': {'name': 'legacy', 'version': '1'},
+            },
+            'tools/list' => {
+              'tools': [
+                {
+                  'name': 'list',
+                  'inputSchema': {'type': 'object'},
+                },
+              ],
+            },
+            _ => {
+              'content': [
+                {'type': 'text', 'text': 'ok'},
+              ],
+            },
+          };
+          final data = jsonEncode({
+            'jsonrpc': '2.0',
+            'id': body['id'],
+            'result': result,
+          });
+          events.add(utf8.encode('event: message\ndata: $data\n\n'));
+          return response(202);
+        });
+        final result = await legacy.discover();
+        if (foreign) {
+          expect(result, isA<McpUnavailable>());
+          expect(methods, isEmpty);
+        } else {
+          expect(result, isA<McpDiscovered>());
+          final pause = legacy.invoke('pause', {});
+          await pumpEventQueue();
+          pause.cancel();
+          await pause.result;
+          expect(await legacy.invoke('list', {}).result, isA<McpSucceeded>());
+          expect(methods.where((m) => m == 'tools/call'), hasLength(2));
+        }
+        await legacy.close();
+        expect(events.hasListener, isFalse);
+        await events.close();
+        verify(httpClient.close).called(1);
+      },
+    );
+  }
+
   for (final status in [401, 403, 307]) {
     test('never follows or exposes HTTP $status', () async {
       when(() => httpClient.send(any())).thenAnswer((call) async {

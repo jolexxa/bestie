@@ -103,6 +103,11 @@ final class McpHttp extends McpRemote {
   McpHttp(super.url, super.headers);
 }
 
+@model
+final class McpSse extends McpRemote {
+  McpSse(super.url, super.headers);
+}
+
 @PartOf(BestieMcpClient)
 final class _DirectClient extends http.BaseClient {
   _DirectClient(this._inner);
@@ -193,6 +198,9 @@ class BestieMcpClient {
     sdk.silenceMcpLogs();
     final client = sdk.McpClient(
       sdk.Implementation(name: 'bestie', version: version),
+      options: server.transport is McpSse
+          ? const sdk.McpClientOptions(protocol: sdk.McpProtocol.legacy)
+          : null,
     );
     switch (server.transport) {
       case McpStdio(:final command, :final args, environment: final overrides):
@@ -214,6 +222,14 @@ class BestieMcpClient {
         final uri = Uri.parse(remote.url);
         final transport = http.runWithClient<sdk.Transport>(
           () => switch (remote) {
+            // ACP explicitly selects the legacy SSE transport.
+            // ignore: deprecated_member_use
+            McpSse(:final headers) => sdk.SseClientTransport(
+              uri,
+              // Supply the same static headers for the stream and each POST.
+              // ignore: deprecated_member_use
+              opts: sdk.SseClientTransportOptions(headers: headers),
+            ),
             McpHttp(:final headers) => sdk.StreamableHttpClientTransport(
               uri,
               opts: sdk.StreamableHttpClientTransportOptions(

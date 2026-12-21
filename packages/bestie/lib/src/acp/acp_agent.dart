@@ -244,7 +244,7 @@ class AcpAgent {
                 ),
                 agentCapabilities: acp.AgentCapabilities(
                   loadSession: true,
-                  mcpCapabilities: acp.McpCapabilities(http: true),
+                  mcpCapabilities: acp.McpCapabilities(http: true, sse: true),
                 ),
               ),
             )
@@ -302,10 +302,15 @@ class AcpAgent {
         McpStdio(command: wire.command, args: wire.args, environment: env),
       );
     }
-    if (wire is acp.HttpMcpServer) {
-      final headers = {for (final pair in wire.headers) pair.name: pair.value};
-      if (headers.length != wire.headers.length) return null;
-      return McpServer(wire.name, McpHttp(wire.url, headers));
+    if (wire
+        case acp.HttpMcpServer(:final name, :final url, :final headers) ||
+            acp.SseMcpServer(:final name, :final url, :final headers)) {
+      final values = {for (final pair in headers) pair.name: pair.value};
+      if (values.length != headers.length) return null;
+      return McpServer(
+        name,
+        wire is acp.HttpMcpServer ? McpHttp(url, values) : McpSse(url, values),
+      );
     }
     return null;
   }

@@ -63,7 +63,10 @@ void main() {
       init['result'],
       containsPair(
         'agentCapabilities',
-        containsPair('mcpCapabilities', containsPair('http', true)),
+        containsPair(
+          'mcpCapabilities',
+          allOf(containsPair('http', true), containsPair('sse', true)),
+        ),
       ),
     );
     send(2, 'session/new', {'cwd': cwd, 'mcpServers': <Object>[]});
@@ -437,13 +440,19 @@ void main() {
     verify(sessions.close).called(1);
     send(4, 'session/new', {
       'cwd': cwd,
-      'mcpServers': [server],
+      'mcpServers': [
+        server,
+        {...server, 'type': 'sse', 'name': 'old'},
+      ],
     });
     expect(await read(), contains('result'));
     final opened =
         verify(() => sessions.open(any(), captureAny())).captured.last
             as List<McpServer>;
-    expect((opened.single.transport as McpHttp).headers, {
+    expect((opened.last.transport as McpSse).headers, {
+      'Authorization': 'token',
+    });
+    expect((opened.first.transport as McpHttp).headers, {
       'Authorization': 'token',
     });
   });
