@@ -12,6 +12,8 @@ environment:
 
 dependencies:
   meta: ^1.15.0
+  prompt_content_protocol:
+    path: ../prompt_content_protocol
 
 dev_dependencies:
   coverage: ^1.9.0

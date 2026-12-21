@@ -1,6 +1,8 @@
 /// The provider-free chat completion contract for bestie.
 library;
 
+export 'package:prompt_content_protocol/prompt_content_protocol.dart';
+
 export 'src/completion_client.dart' show CompletionClient;
 export 'src/models/agent_identity.dart' show AgentIdentity, AgentIdentityKind;
 export 'src/models/completion_event.dart'
@@ -19,6 +21,7 @@ export 'src/models/completion_failure.dart'
 export 'src/models/completion_message.dart'
     show
         CompletionAssistantMessage,
+        CompletionContentMessage,
         CompletionMessage,
         CompletionSystemMessage,
         CompletionToolResultMessage,

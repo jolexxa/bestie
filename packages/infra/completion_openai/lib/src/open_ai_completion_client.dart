@@ -47,6 +47,17 @@ final class OpenAiCompletionClient implements CompletionClient {
     CompletionRequest request, {
     Future<void>? abortTrigger,
   }) async* {
+    if (request.messages.whereType<CompletionContentMessage>().any(
+      (message) => message.hasImages,
+    )) {
+      yield const CompletionFailed(
+        CompletionFailure(
+          kind: CompletionFailureKind.badRequest,
+          message: 'This endpoint does not accept image input.',
+        ),
+      );
+      return;
+    }
     final accumulator = openai.ChatStreamAccumulator();
     final ledger = _TokenLedger();
     var announcedToolCalls = 0;

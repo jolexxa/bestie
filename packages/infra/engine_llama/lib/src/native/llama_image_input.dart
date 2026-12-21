@@ -12,19 +12,15 @@ final class _ImageInput {
     ..video_params.decoder = arena<mtmd_helper_video_decoder>();
 
   PreparePromptResult prepare(List<PromptPart> parts, bool addBos) {
-    var bytesLeft = 16 * 1024 * 1024;
-    var pixelsLeft = 16 * 1024 * 1024;
+    final budget = PromptImageBudget();
     final buffers = <int, Pointer<UnsignedChar>>{};
     final meta = arena<mtmd_helper_media_meta>();
     for (var i = 0; i < parts.length; i++) {
       if (parts[i] case PromptImage(:final bytes)) {
-        bytesLeft -= bytes.length;
-        if (bytesLeft < 0 || buffers.length >= 8) {
-          return const PromptPreparationFailed(
-            'At most eight images and 16 MiB per prompt.',
-          );
+        if (!budget.reserveBytes(bytes.length)) {
+          return const PromptPreparationFailed(PromptImageBudget.exceeded);
         }
-        if (!_supported(bytes)) {
+        if (PromptImageFormat.detect(bytes) == null) {
           return const PromptPreparationFailed('Expected a PNG or JPEG.');
         }
         final buffer = arena<Uint8>(bytes.length);
@@ -43,12 +39,7 @@ final class _ImageInput {
         }
         final width = meta.ref.width;
         final height = meta.ref.height;
-        pixelsLeft -= width * height;
-        if (width < 1 ||
-            height < 1 ||
-            width > 8192 ||
-            height > 8192 ||
-            pixelsLeft < 0) {
+        if (!budget.reservePixels(width, height)) {
           return const PromptPreparationFailed(
             'Image dimensions exceed the prompt budget.',
           );
@@ -115,11 +106,6 @@ final class _ImageInput {
       if (!transferred) resources.dispose();
     }
   }
-
-  bool _supported(Uint8List bytes) => switch (bytes) {
-    [0xff, 0xd8, 0xff, ...] || [137, 80, 78, 71, 13, 10, 26, 10, ...] => true,
-    _ => false,
-  };
 
   PreparedPrompt? _read(_LlamaEmbeddings resources) {
     final tokens = <int>[];

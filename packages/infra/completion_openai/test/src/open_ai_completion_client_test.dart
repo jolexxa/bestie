@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:completion_openai/completion_openai.dart';
 import 'package:completion_protocol/completion_protocol.dart';
@@ -90,6 +91,34 @@ void main() {
   });
 
   final baseUrl = Uri.parse('https://example.test/v1');
+  test(
+    'rejects images before opening even a localhost custom endpoint',
+    () async {
+      final client = OpenAiCompletionClient(
+        baseUrl: Uri.parse('http://127.0.0.1:8000/v1'),
+        clientFactory: () => fail('opened a hosted client'),
+        dialect: MockOpenAiDialect(),
+      );
+      final image = PromptImage(Uint8List(3));
+      for (final message in [
+        CompletionUserMessage.parts([image]),
+        CompletionToolResultMessage.parts(
+          toolCallId: 'c',
+          name: 'view_image',
+          parts: [image],
+        ),
+      ]) {
+        final event = await client
+            .complete(CompletionRequest(model: 'm', messages: [message]))
+            .single;
+        expect(
+          (event as CompletionFailed).failure.kind,
+          CompletionFailureKind.badRequest,
+        );
+      }
+    },
+  );
+
   const request = CompletionRequest(
     model: 'test/model',
     messages: [CompletionUserMessage('hi')],

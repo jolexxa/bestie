@@ -1,5 +1,6 @@
 import 'package:completion_protocol/src/models/completion_tool_call.dart';
 import 'package:meta/meta.dart';
+import 'package:prompt_content_protocol/prompt_content_protocol.dart';
 
 /// One entry of the conversation sent to the model.
 @immutable
@@ -13,10 +14,40 @@ final class CompletionSystemMessage extends CompletionMessage {
   final String text;
 }
 
-final class CompletionUserMessage extends CompletionMessage {
-  const CompletionUserMessage(this.text);
+sealed class CompletionContentMessage extends CompletionMessage {
+  const CompletionContentMessage.text(String text)
+    : _text = text,
+      _parts = null;
 
-  final String text;
+  CompletionContentMessage.parts(Iterable<PromptPart> parts)
+    : _text = null,
+      _parts = List.unmodifiable(parts);
+
+  final String? _text;
+  final List<PromptPart>? _parts;
+
+  List<PromptPart> get parts => _parts ?? [PromptText(_text!)];
+  bool get hasImages => _parts?.any((p) => p is PromptImage) ?? false;
+
+  String get _plainText =>
+      _text ??
+      parts
+          .map(
+            (p) => switch (p) {
+              PromptText(:final text) => text,
+              PromptImage() => throw UnsupportedError(
+                'Image content requires ordered parts.',
+              ),
+            },
+          )
+          .join();
+}
+
+final class CompletionUserMessage extends CompletionContentMessage {
+  const CompletionUserMessage(super.text) : super.text();
+  CompletionUserMessage.parts(super.parts) : super.parts();
+
+  String get text => _plainText;
 }
 
 final class CompletionAssistantMessage extends CompletionMessage {
@@ -34,19 +65,26 @@ final class CompletionAssistantMessage extends CompletionMessage {
   final List<CompletionToolCall> toolCalls;
 }
 
-final class CompletionToolResultMessage extends CompletionMessage {
+final class CompletionToolResultMessage extends CompletionContentMessage {
   const CompletionToolResultMessage({
     required this.toolCallId,
     required this.name,
-    required this.content,
+    required String content,
     this.isError = false,
-  });
+  }) : super.text(content);
+
+  CompletionToolResultMessage.parts({
+    required this.toolCallId,
+    required this.name,
+    required Iterable<PromptPart> parts,
+    this.isError = false,
+  }) : super.parts(parts);
 
   final String toolCallId;
 
   final String name;
 
-  final String content;
+  String get content => _plainText;
 
   final bool isError;
 }

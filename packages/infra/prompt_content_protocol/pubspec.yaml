@@ -1,0 +1,14 @@
+name: prompt_content_protocol
+description: Ordered text and image inputs shared by completion clients and local inference.
+version: 0.0.0
+publish_to: none
+
+resolution: workspace
+
+environment:
+  sdk: ^3.11.0
+
+dev_dependencies:
+  coverage: ^1.9.0
+  test: ^1.25.0
+  very_good_analysis: ^10.0.0
