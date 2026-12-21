@@ -672,6 +672,33 @@ void main() {
           );
         });
 
+        test('keeps the last catalog if reconfigured during refresh', () async {
+          final harness = _Harness();
+          await harness.modelsStore.write(
+            'openrouter',
+            ProviderModelsEntry(
+              fetchedAt: DateTime.utc(2020),
+              models: const [_plainModel],
+            ),
+          );
+          final pending = Completer<ProviderModelsResult>();
+          when(
+            harness.clients['openrouter']!.models,
+          ).thenAnswer((_) => pending.future);
+          final listing = harness.repository.models();
+          await pumpEventQueue();
+          harness.reconfigure('openrouter', const ProviderReady());
+          await pumpEventQueue();
+          pending.complete(const ProviderModelsListed([_model]));
+          final result = await listing;
+          expect(
+            result.models
+                .where((m) => m.ref.providerId == 'openrouter')
+                .map((m) => m.ref.modelId),
+            ['org/plain'],
+          );
+        });
+
         test('refetching a provider configured anew', () async {
           final harness = _Harness();
 

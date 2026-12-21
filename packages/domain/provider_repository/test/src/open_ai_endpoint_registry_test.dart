@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
     show AgentRuntime, DisposeRuntimeSucceeded;
 import 'package:file/memory.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider_models_store/provider_models_store.dart';
 import 'package:provider_protocol/provider_protocol.dart';
@@ -112,6 +114,42 @@ final class _Harness {
 }
 
 void main() {
+  test(
+    'factory retargets an existing endpoint and closes its updates',
+    () async {
+      final requests = <http.Request>[];
+      final factory = OpenAiEndpointClientFactory(
+        client: MockClient((request) async {
+          requests.add(request);
+          return http.Response('{"data":[]}', 200);
+        }),
+      );
+      final client = factory.create(_definition('work'));
+      expect(client.id, 'work');
+      await client.models();
+      factory.configure(
+        client,
+        _definition(
+          'work',
+          name: 'Office',
+          url: Uri.parse('https://new.example/v1'),
+          key: 'new',
+        ),
+      );
+      expect(client.displayName, 'Office');
+      await client.models();
+      expect(requests.map((r) => r.url.host), [
+        'endpoint.example',
+        'new.example',
+      ]);
+      expect(requests.last.headers['Authorization'], 'Bearer new');
+      final done = client.reconfigured.drain<void>();
+      await factory.dispose(client);
+      await done;
+      factory.close();
+    },
+  );
+
   setUpAll(() {
     registerFallbackValue(
       const ProviderModelLoadRequest(

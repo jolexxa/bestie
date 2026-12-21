@@ -801,6 +801,26 @@ void main() {
     });
   });
 
+  test('narrow scope lists mark the hidden chips', () async {
+    await testNocterm('clipped scopes', (tester) async {
+      await tester.pumpComponent(
+        AppTheme(
+          data: appThemeDefault,
+          child: OptionChipBar(
+            chips: const [
+              OptionChip(label: 'All'),
+              OptionChip(label: 'Long provider name'),
+            ],
+            selected: 0,
+            width: 12,
+            onSelect: (_) {},
+          ),
+        ),
+      );
+      expect(tester.terminalState.getText(), contains('…'));
+    });
+  });
+
   test('scope chips render, cycle on Tab, and re-list per scope', () async {
     final palette = PaletteHarness();
     const pick = ParamKey<String>('pick');
@@ -821,9 +841,13 @@ void main() {
       await palette.show(tester, browsing([scoped]));
       await tester.sendEnter();
       await tester.settle();
-      palette.session.publish(
-        collecting(command: scoped, param: scopedParam, options: const [all]),
+      final picking = collecting(
+        command: scoped,
+        param: scopedParam,
+        options: const [all],
       );
+      expect(paletteHintsFor(picking).first.label, 'Scope');
+      palette.session.publish(picking);
       await tester.settle();
 
       // Both chips show with the hydrated one lit; the listing is there.
@@ -846,6 +870,12 @@ void main() {
       );
       await tester.settle();
       verify(() => palette.commands.selectOptionScope('fireworks')).called(1);
+
+      final lines = tester.terminalState.getText().split('\n');
+      final row = lines.indexWhere((line) => line.contains('Fireworks'));
+      await tester.tap(lines[row].indexOf('All') + 1, row);
+      await tester.settle();
+      verify(() => palette.commands.selectOptionScope(null)).called(1);
     });
   });
 
