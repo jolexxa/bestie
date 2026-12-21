@@ -301,7 +301,7 @@ void main() {
             status: const LibraryReady(),
             downloading: [modelDownload(repo: gptOss.repo)],
             needsAttention: [modelDownload(repo: vision.repo)],
-            downloaded: [
+            models: [
               supportedModel(
                 source: DownloadedSource(
                   downloadId: 'x',

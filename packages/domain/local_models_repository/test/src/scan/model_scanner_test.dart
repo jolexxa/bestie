@@ -13,7 +13,7 @@ void main() {
 
   setUp(() => fileSystem = MemoryFileSystem.test());
 
-  Future<List<LocalModel>> scan(
+  Future<List<LocalGguf>> scan(
     List<String> roots, {
     FileSystem? system,
   }) => ModelScanner(fileSystem: system ?? fileSystem).scan(roots);
@@ -300,6 +300,34 @@ void main() {
   });
 
   group('walks', () {
+    test('reads renamed mixed and audio-only projectors as assets', () async {
+      writeGguf(
+        fileSystem,
+        '/models/renamed.gguf',
+        architecture: 'clip',
+        extra: {
+          'general.type': TestValue.string('mmproj'),
+          'clip.vision.projector_type': TestValue.string('gemma4v'),
+          'clip.audio.projector_type': TestValue.string('gemma4a'),
+        },
+      );
+      writeGguf(
+        fileSystem,
+        '/models/audio-mmproj.gguf',
+        architecture: 'clip',
+        extra: {
+          'clip.has_audio_encoder': TestValue.boolean(value: true),
+          'clip.projector_type': TestValue.string('voxtral'),
+        },
+      );
+      final assets = await scan(['/models']);
+      final items = assets.cast<LocalProjector>();
+      expect(items.first.capabilities.audioArchitecture, 'voxtral');
+      expect(items.first.capabilities.visionArchitecture, isNull);
+      expect(items.last.capabilities.audioArchitecture, 'gemma4a');
+      expect(items.last.capabilities.visionArchitecture, 'gemma4v');
+    });
+
     test('every subfolder, skipping projectors and partial files', () async {
       writeGguf(fileSystem, '/models/org/repo/model-Q4_K_M.gguf');
       writeGguf(fileSystem, '/models/org/repo/mmproj-model-f16.gguf');

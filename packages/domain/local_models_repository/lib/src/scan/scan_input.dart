@@ -17,9 +17,9 @@ final class RescanRequested extends ScanInput {
 
 @model
 final class ScanFinished extends ScanInput {
-  const ScanFinished(this.models);
+  const ScanFinished(this.assets);
 
-  final List<LocalModel> models;
+  final List<LocalGguf> assets;
 }
 
 /// The scan threw rather than answering.

@@ -62,6 +62,18 @@ final class GgufHeader {
     _ => null,
   };
 
+  bool? boolValue(String key) => switch (metadata[key]) {
+    GgufBool(:final value) => value,
+    _ => null,
+  };
+
+  String? get generalType => stringValue('general.type');
+  bool? get hasVisionEncoder => boolValue('clip.has_vision_encoder');
+  bool? get hasAudioEncoder => boolValue('clip.has_audio_encoder');
+  String? get projectorType => stringValue('clip.projector_type');
+  String? get visionProjectorType => stringValue('clip.vision.projector_type');
+  String? get audioProjectorType => stringValue('clip.audio.projector_type');
+
   String? get architecture => stringValue('general.architecture');
   String? get name => stringValue('general.name');
   String? get basename => stringValue('general.basename');

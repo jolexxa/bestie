@@ -9,9 +9,9 @@ sealed class ScanOutput {
 /// What a scan found, current as of the latest roots asked for.
 @model
 final class ScanPublished extends ScanOutput {
-  const ScanPublished(this.models);
+  const ScanPublished(this.assets);
 
-  final List<LocalModel> models;
+  final List<LocalGguf> assets;
 }
 
 /// The scan of the latest roots failed; whatever was published before

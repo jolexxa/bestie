@@ -210,8 +210,8 @@ void main() {
       final download = _download('a', const DownloadQueuedStatus());
       expect(ModelLibrary(downloading: [download]).isEmpty, isFalse);
       expect(ModelLibrary(needsAttention: [download]).isEmpty, isFalse);
-      expect(ModelLibrary(downloaded: [supportedModel()]).isEmpty, isFalse);
-      expect(ModelLibrary(inFolders: [unsupportedModel()]).isEmpty, isFalse);
+      expect(ModelLibrary(models: [supportedModel()]).isEmpty, isFalse);
+      expect(ModelLibrary(models: [unsupportedModel()]).isEmpty, isFalse);
     });
 
     test('finds models by id and lists the runnable ones', () {
@@ -219,8 +219,7 @@ void main() {
       final folder = supportedModel(id: 'b');
       final unsupported = unsupportedModel(id: 'c');
       final library = ModelLibrary(
-        downloaded: [downloaded],
-        inFolders: [folder, unsupported],
+        models: [downloaded, folder, unsupported],
       );
 
       expect(library.models, [downloaded, folder, unsupported]);

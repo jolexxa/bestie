@@ -246,7 +246,7 @@ void main() {
       final content = await contentOnce(
         paneResolving(resolved),
         ModelLibrary(
-          downloaded: [
+          models: [
             supportedModel(
               source: DownloadedSource(
                 downloadId: iq4.downloadId,

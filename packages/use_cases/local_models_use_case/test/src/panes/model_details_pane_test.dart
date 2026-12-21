@@ -32,14 +32,14 @@ void main() {
   };
 
   test('is titled by the model, or its id once it is gone', () {
-    showing(ModelLibrary(downloaded: [supportedModel()]));
+    showing(ModelLibrary(models: [supportedModel()]));
     expect(pane().title, 'Qwen 3 8B');
     expect(pane('gone').title, 'gone');
     expect(pane().filter, PaneFilter.none);
   });
 
   test('lists everything bestie read from a runnable GGUF', () async {
-    showing(ModelLibrary(downloaded: [supportedModel()]));
+    showing(ModelLibrary(models: [supportedModel()]));
     final content = await pane().content('').first;
     expect(content.sections.single.columns.first.width, 16);
     expect(factsOf(content), {
@@ -59,7 +59,7 @@ void main() {
   test('leaves out what the GGUF does not say', () async {
     showing(
       ModelLibrary(
-        inFolders: [
+        models: [
           supportedModel(
             parameterCount: null,
             sampling: const ModelSamplingDefaults(),
@@ -77,7 +77,7 @@ void main() {
   test('says a hand-placed file was not downloaded by bestie', () async {
     showing(
       ModelLibrary(
-        inFolders: [
+        models: [
           supportedModel(
             source: const UntrackedSource(root: '$homeDir/.bestie/models'),
           ),
@@ -91,7 +91,7 @@ void main() {
   });
 
   test('says why an unsupported GGUF cannot run', () async {
-    showing(ModelLibrary(inFolders: [unsupportedModel()]));
+    showing(ModelLibrary(models: [unsupportedModel()]));
     final facts = factsOf(await pane('granite').content('').first);
     expect(facts, {
       'Name': 'granite-4.0-h-micro',
@@ -104,7 +104,7 @@ void main() {
   });
 
   test('every row offers using and deleting the model, not details', () async {
-    showing(ModelLibrary(downloaded: [supportedModel()]));
+    showing(ModelLibrary(models: [supportedModel()]));
     final content = await pane().content('').first;
     for (final row in content.rows) {
       expect(actionLabels(row), ['Use this model', 'Delete']);
@@ -112,7 +112,7 @@ void main() {
   });
 
   test('a model in use can only be deleted from its details', () async {
-    showing(ModelLibrary(downloaded: [supportedModel()]), running: 'qwen3-8b');
+    showing(ModelLibrary(models: [supportedModel()]), running: 'qwen3-8b');
     final content = await pane().content('').first;
     expect(content.rows.first.actions.map((action) => action.label), [
       'Delete',
@@ -131,13 +131,13 @@ void main() {
 
   group('band', () {
     test('is empty for a model not in use', () async {
-      showing(ModelLibrary(downloaded: [supportedModel()]), server: ready);
+      showing(ModelLibrary(models: [supportedModel()]), server: ready);
       expect(await pane().status.first, isNull);
     });
 
     test('says how the server fitted the model in use', () async {
       showing(
-        ModelLibrary(downloaded: [supportedModel()]),
+        ModelLibrary(models: [supportedModel()]),
         running: 'qwen3-8b',
         server: ready,
       );
@@ -151,7 +151,7 @@ void main() {
 
     test('just says in use while the server serves another model', () async {
       showing(
-        ModelLibrary(downloaded: [supportedModel()]),
+        ModelLibrary(models: [supportedModel()]),
         running: 'qwen3-8b',
         server: serving(localId: 'other'),
       );
@@ -160,7 +160,7 @@ void main() {
 
     test('just says in use until the server has it ready', () async {
       showing(
-        ModelLibrary(downloaded: [supportedModel()]),
+        ModelLibrary(models: [supportedModel()]),
         running: 'qwen3-8b',
         server: const ServerLoading(localId: 'qwen3-8b', progress: 0.5),
       );

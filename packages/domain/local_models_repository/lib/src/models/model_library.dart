@@ -14,8 +14,8 @@ final class ModelLibrary {
   const ModelLibrary({
     this.downloading = const [],
     this.needsAttention = const [],
-    this.downloaded = const [],
-    this.inFolders = const [],
+    this.models = const [],
+    this.projectors = const [],
     this.scanning = false,
     this.status = const LibraryLoading(),
     this.downloadsStatus = const DownloadsStarting(),
@@ -30,11 +30,18 @@ final class ModelLibrary {
   /// Paused, failed or unlisted, waiting on the user.
   final List<ModelDownload> needsAttention;
 
-  /// Downloaded by bestie into its models folder.
-  final List<LocalModel> downloaded;
+  final List<LocalModel> models;
+  final List<LocalProjector> projectors;
 
-  /// Found in the user's folders, or put in the models folder by hand.
-  final List<LocalModel> inFolders;
+  Iterable<LocalGguf> get assets => [...models, ...projectors];
+
+  LocalGguf? assetById(String id) =>
+      assets.where((a) => a.id == id).firstOrNull;
+
+  Iterable<LocalModel> get downloaded =>
+      models.where((m) => m.source is DownloadedSource);
+  Iterable<LocalModel> get inFolders =>
+      models.where((m) => m.source is! DownloadedSource);
 
   /// Whether a scan is under way, so the lists may be about to change.
   final bool scanning;
@@ -44,7 +51,7 @@ final class ModelLibrary {
   final DownloadsStatus downloadsStatus;
 
   DownloadStanding standingOf(String id) {
-    if (models.any(
+    if (assets.any(
       (model) => switch (model.source) {
         DownloadedSource(:final downloadId) => downloadId == id,
         _ => false,
@@ -61,10 +68,8 @@ final class ModelLibrary {
   bool get isEmpty =>
       downloading.isEmpty &&
       needsAttention.isEmpty &&
-      downloaded.isEmpty &&
-      inFolders.isEmpty;
-
-  Iterable<LocalModel> get models => [...downloaded, ...inFolders];
+      models.isEmpty &&
+      projectors.isEmpty;
 
   Iterable<ValidModel> get runnable =>
       models.whereType<ValidModel>().where((model) => model.profile != null);

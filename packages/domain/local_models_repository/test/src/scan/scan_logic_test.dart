@@ -15,21 +15,21 @@ class _MockScanner extends Mock implements ModelScanner {}
 void main() {
   late _MockScanner scanner;
   late ScanLogic logic;
-  late List<List<LocalModel>> published;
-  late List<Completer<List<LocalModel>>> scans;
+  late List<List<LocalGguf>> published;
+  late List<Completer<List<LocalGguf>>> scans;
 
   setUp(() {
     scanner = _MockScanner();
     scans = [];
     when(() => scanner.scan(any())).thenAnswer((_) {
-      final scan = Completer<List<LocalModel>>();
+      final scan = Completer<List<LocalGguf>>();
       scans.add(scan);
       return scan.future;
     });
     logic = ScanLogic(scanner)..start();
     published = [];
     logic.bind().onOutput<ScanPublished>(
-      (output) => published.add(output.models),
+      (output) => published.add(output.assets),
     );
   });
 

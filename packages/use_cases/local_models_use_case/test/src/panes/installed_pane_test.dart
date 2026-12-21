@@ -59,7 +59,7 @@ void main() {
       operations,
       currentLibrary: ModelLibrary(
         status: const LibraryReady(),
-        downloaded: [supportedModel()],
+        models: [supportedModel()],
       ),
       server: Stream.value(serving(leased: 2)),
     );
@@ -170,11 +170,9 @@ void main() {
             status: const DownloadPausedStatus(receivedBytes: 0),
           ),
         ],
-        downloaded: [
+        models: [
           supportedModel(),
           supportedModel(id: 'gemma', displayName: 'Gemma 4 26B-A4B Instruct'),
-        ],
-        inFolders: [
           supportedModel(
             id: 'llama',
             displayName: 'Llama 3.2 3B Instruct',
@@ -192,18 +190,17 @@ void main() {
         'Downloading 1',
         'Needs attention 1',
         'In use 1',
-        'Downloaded 1',
-        'In your folders 2',
+        'Models 3',
       ],
     );
-    expect(content.sections[3].rows.single.label, 'Gemma 4 26B-A4B Instruct');
+    expect(content.sections[3].rows.first.label, 'Gemma 4 26B-A4B Instruct');
   });
 
   test('a model from your folders in use moves to In use', () async {
     final content = await contentOf(
       ModelLibrary(
         status: const LibraryReady(),
-        inFolders: [
+        models: [
           supportedModel(
             id: 'llama',
             source: const ScannedSource(root: '$homeDir/models'),
@@ -220,7 +217,7 @@ void main() {
       final content = await contentOf(
         ModelLibrary(
           status: const LibraryReady(),
-          downloaded: [supportedModel()],
+          models: [supportedModel()],
           downloadsStatus: status,
         ),
       );
@@ -456,7 +453,7 @@ void main() {
       final content = await contentOf(
         ModelLibrary(
           status: const LibraryReady(),
-          downloaded: [supportedModel()],
+          models: [supportedModel()],
         ),
         running: 'qwen3-8b',
       );
@@ -477,7 +474,7 @@ void main() {
       final row = (await contentOf(
         ModelLibrary(
           status: const LibraryReady(),
-          downloaded: [supportedModel()],
+          models: [supportedModel()],
         ),
       )).rows.single;
       expect(row.glyph, '○');
@@ -489,7 +486,7 @@ void main() {
       final row = (await contentOf(
         ModelLibrary(
           status: const LibraryReady(),
-          inFolders: [
+          models: [
             supportedModel(
               source: const ScannedSource(root: '$homeDir/models'),
               path: '$homeDir/models/Llama-3.2-3B.gguf',
@@ -505,7 +502,7 @@ void main() {
       final row = (await contentOf(
         ModelLibrary(
           status: const LibraryReady(),
-          inFolders: [unsupportedModel()],
+          models: [unsupportedModel()],
         ),
       )).rows.single;
       expect(row.glyph, '⊘');
@@ -527,7 +524,7 @@ void main() {
         ),
       );
       final row = (await contentOf(
-        ModelLibrary(status: const LibraryReady(), downloaded: [model]),
+        ModelLibrary(status: const LibraryReady(), models: [model]),
       )).rows.single;
 
       expect(actionLabels(row), ['Details', 'Delete']);

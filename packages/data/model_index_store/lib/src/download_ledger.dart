@@ -24,7 +24,11 @@ final class DownloadLedger with DownloadLedgerMappable {
   final List<DownloadRecord> downloads;
 }
 
-/// One quant of one Hugging Face repo.
+@model
+@MappableEnum()
+enum DownloadKind { model, projector }
+
+/// One independent download from a Hugging Face repository.
 @model
 @MappableClass(caseStyle: CaseStyle.snakeCase)
 final class DownloadRecord with DownloadRecordMappable {
@@ -34,11 +38,13 @@ final class DownloadRecord with DownloadRecordMappable {
     required this.quant,
     required this.files,
     required this.status,
+    this.kind = DownloadKind.model,
     this.revision,
     this.receivedBytes = 0,
     this.failure,
   });
 
+  final DownloadKind kind;
   final String id;
 
   /// `namespace/name`.

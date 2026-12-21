@@ -85,13 +85,17 @@ class InstalledPane extends Pane {
       ?_section('In use', [
         for (final model in inUse) _modelRow(model, inUse: true),
       ]),
-      ?_section('Downloaded', [
-        for (final model in resting(library.downloaded))
+      ?_section('Models', [
+        for (final model in resting(library.models))
           _modelRow(model, inUse: false),
       ]),
-      ?_section('In your folders', [
-        for (final model in resting(library.inFolders))
-          _modelRow(model, inUse: false),
+      ?_section('Projectors', [
+        for (final projector in library.projectors)
+          PaneRow(
+            id: projector.id,
+            label: projector.displayName,
+            detail: [PaneSpan(_operations.shorten(projector.path))],
+          ),
       ]),
     ]);
   }

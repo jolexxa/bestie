@@ -94,7 +94,7 @@ class LocalModelsRepository {
 
   /// Null until the first scan lands, so an empty index is never written
   /// over a full one at startup.
-  List<LocalModel>? _scanned;
+  List<LocalGguf>? _scanned;
   LibraryStatus _status = const LibraryLoading();
   Map<String, ModelReasoning> _overrides = const {};
   Map<String, LocalModelPreferences> _preferences = const {};
@@ -157,7 +157,7 @@ class LocalModelsRepository {
 
   /// Queues [quant] unless it is already downloaded or on its way, first
   /// trying the ledger again if this window could not use it.
-  Future<DownloadRequestResult> download(RepoQuant quant) async {
+  Future<DownloadRequestResult> download(RepoDownload quant) async {
     if (!_downloads.status.writable) await _downloads.restore();
     return _downloads.enqueue(_recordOf(quant));
   }
@@ -176,13 +176,13 @@ class LocalModelsRepository {
   /// Deletes a model bestie downloaded. Models it did not download are
   /// refused.
   Future<DeleteModelResult> deleteModel(String localId) async =>
-      switch (current.modelById(localId)) {
-        LocalModel(source: ScannedSource(:final root)) => DeleteRefusedScanned(
+      switch (current.assetById(localId)) {
+        LocalGguf(source: ScannedSource(:final root)) => DeleteRefusedScanned(
           root: root,
         ),
-        LocalModel(:final path, source: UntrackedSource()) =>
+        LocalGguf(:final path, source: UntrackedSource()) =>
           DeleteRefusedUntracked(path: path),
-        LocalModel(source: DownloadedSource(:final downloadId)) => _deleted(
+        LocalGguf(source: DownloadedSource(:final downloadId)) => _deleted(
           localId,
           await _downloads.deleteCompleted(downloadId),
         ),
@@ -219,9 +219,9 @@ class LocalModelsRepository {
   }
 
   void _onScanPublished(ScanPublished output) {
-    _scanned = output.models;
+    _scanned = output.assets;
     _status = const LibraryReady();
-    _downloads.reconcile({for (final model in output.models) model.path});
+    _downloads.reconcile({for (final model in output.assets) model.path});
     _publish();
   }
 
@@ -246,15 +246,19 @@ class LocalModelsRepository {
     final downloads = _downloads.downloads;
     final queued = _downloads.queuedPaths;
     final downloaded = _downloads.downloadedSources;
-    final models = _distinct([
-      for (final model in _scanned ?? const <LocalModel>[])
-        if (!queued.contains(model.path))
-          _attributed(
-            model is ValidModel
-                ? model.selecting(_preferences[model.id]?.profile)
-                : model,
-            downloaded[model.path],
-          ).withReasoningOverride(_overrides[model.id]),
+    final assets = _distinct([
+      for (final asset in _scanned ?? const <LocalGguf>[])
+        if (!queued.contains(asset.path))
+          _attributed(asset, downloaded[asset.path]),
+    ]);
+    final models = _ordered([
+      for (final model in assets.whereType<LocalModel>())
+        if (model is ValidModel)
+          model
+              .selecting(_preferences[model.id]?.profile)
+              .withReasoningOverride(_overrides[model.id])
+        else
+          model,
     ]);
     return ModelLibrary(
       downloading: [
@@ -265,12 +269,8 @@ class LocalModelsRepository {
         for (final download in downloads)
           if (download.status.needsAttention) download,
       ],
-      downloaded: _ordered(
-        models.where((model) => model.source is DownloadedSource),
-      ),
-      inFolders: _ordered(
-        models.where((model) => model.source is! DownloadedSource),
-      ),
+      models: models,
+      projectors: assets.whereType<LocalProjector>().toList(),
       scanning: _scan.value.scanning,
       status: _status,
       downloadsStatus: _downloads.status,
@@ -279,7 +279,7 @@ class LocalModelsRepository {
 
   /// Where the model came from: a download bestie remembers, a file bestie
   /// did not download in its own folder, or a folder of the user's.
-  LocalModel _attributed(LocalModel model, DownloadedSource? downloaded) =>
+  LocalGguf _attributed(LocalGguf model, DownloadedSource? downloaded) =>
       switch (model.source) {
         _ when downloaded != null => model.withSource(downloaded),
         final ScannedSource source when source.root == _modelsDir =>
@@ -289,8 +289,8 @@ class LocalModelsRepository {
 
   /// One model per id: copies of a file share an id, and the one bestie
   /// downloaded wins, then the one found first.
-  static List<LocalModel> _distinct(List<LocalModel> models) {
-    final byId = <String, LocalModel>{};
+  static List<LocalGguf> _distinct(List<LocalGguf> models) {
+    final byId = <String, LocalGguf>{};
     for (final model in models) {
       byId.update(
         model.id,
@@ -332,7 +332,8 @@ class LocalModelsRepository {
     for (final folder in folders) paths.normalize(folder),
   ];
 
-  static DownloadRecord _recordOf(RepoQuant quant) => DownloadRecord(
+  static DownloadRecord _recordOf(RepoDownload quant) => DownloadRecord(
+    kind: quant is RepoProjector ? DownloadKind.projector : DownloadKind.model,
     id: quant.downloadId,
     repo: quant.repo,
     revision: quant.revision,

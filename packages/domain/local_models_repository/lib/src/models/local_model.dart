@@ -7,8 +7,8 @@ import 'package:local_server_protocol/local_server_protocol.dart';
 
 /// A GGUF on disk: a whole model, or the first file of a split one.
 @model
-sealed class LocalModel {
-  const LocalModel({
+sealed class LocalGguf {
+  const LocalGguf({
     required this.id,
     required this.path,
     required this.displayName,
@@ -34,6 +34,66 @@ sealed class LocalModel {
 
   final ModelSource source;
 
+  LocalGguf withSource(ModelSource source);
+}
+
+@model
+final class LocalProjector extends LocalGguf {
+  const LocalProjector({
+    required super.id,
+    required super.path,
+    required super.displayName,
+    required super.sizeBytes,
+    required super.fingerprint,
+    required super.source,
+    required this.capabilities,
+    this.quantization,
+    this.checkpoint,
+  });
+  final ProjectorCapabilities capabilities;
+  final String? quantization;
+  final String? checkpoint;
+
+  @override
+  LocalProjector withSource(ModelSource source) => LocalProjector(
+    id: id,
+    path: path,
+    displayName: displayName,
+    sizeBytes: sizeBytes,
+    fingerprint: fingerprint,
+    source: source,
+    capabilities: capabilities,
+    quantization: quantization,
+    checkpoint: checkpoint,
+  );
+}
+
+@model
+final class ProjectorCapabilities {
+  const ProjectorCapabilities({
+    this.visionArchitecture,
+    this.audioArchitecture,
+    this.hasVisionEncoder,
+    this.hasAudioEncoder,
+  });
+  final String? visionArchitecture;
+  final String? audioArchitecture;
+  final bool? hasVisionEncoder;
+  final bool? hasAudioEncoder;
+}
+
+@model
+sealed class LocalModel extends LocalGguf {
+  const LocalModel({
+    required super.id,
+    required super.path,
+    required super.displayName,
+    required super.sizeBytes,
+    required super.fingerprint,
+    required super.source,
+  });
+
+  @override
   LocalModel withSource(ModelSource source);
 
   /// This model with a user's reasoning choice applied, or the detected one
@@ -59,9 +119,9 @@ final class ValidModel extends LocalModel {
     required this.architecture,
     required this.quant,
     required this.contextLength,
-
     required this.sampling,
     this.parameterCount,
+    this.checkpoint,
     ModelReasoning? reasoning,
   }) : _override = reasoning;
 
@@ -81,6 +141,7 @@ final class ValidModel extends LocalModel {
   final int contextLength;
 
   final int? parameterCount;
+  final String? checkpoint;
 
   /// What the profile and chat template say the model can do.
   ModelReasoning get detectedReasoning => switch (resolution) {
@@ -120,10 +181,10 @@ final class ValidModel extends LocalModel {
     architecture: architecture,
     quant: quant,
     contextLength: contextLength,
-
     reasoning: reasoning ?? _override,
     sampling: sampling,
     parameterCount: parameterCount,
+    checkpoint: checkpoint,
   );
 
   @override

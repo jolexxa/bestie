@@ -8,6 +8,52 @@
 
 part of 'download_ledger.dart';
 
+class DownloadKindMapper extends EnumMapper<DownloadKind> {
+  DownloadKindMapper._();
+
+  static DownloadKindMapper? _instance;
+  static DownloadKindMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = DownloadKindMapper._());
+    }
+    return _instance!;
+  }
+
+  static DownloadKind fromValue(dynamic value) {
+    ensureInitialized();
+    return MapperContainer.globals.fromValue(value);
+  }
+
+  @override
+  DownloadKind decode(dynamic value) {
+    switch (value) {
+      case r'model':
+        return DownloadKind.model;
+      case r'projector':
+        return DownloadKind.projector;
+      default:
+        throw MapperException.unknownEnumValue(value);
+    }
+  }
+
+  @override
+  dynamic encode(DownloadKind self) {
+    switch (self) {
+      case DownloadKind.model:
+        return r'model';
+      case DownloadKind.projector:
+        return r'projector';
+    }
+  }
+}
+
+extension DownloadKindMapperExtension on DownloadKind {
+  String toValue() {
+    DownloadKindMapper.ensureInitialized();
+    return MapperContainer.globals.toValue<DownloadKind>(this) as String;
+  }
+}
+
 class DownloadRecordStatusMapper extends EnumMapper<DownloadRecordStatus> {
   DownloadRecordStatusMapper._();
 
@@ -223,6 +269,7 @@ class DownloadRecordMapper extends ClassMapperBase<DownloadRecord> {
       MapperContainer.globals.use(_instance = DownloadRecordMapper._());
       DownloadRecordFileMapper.ensureInitialized();
       DownloadRecordStatusMapper.ensureInitialized();
+      DownloadKindMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -245,6 +292,13 @@ class DownloadRecordMapper extends ClassMapperBase<DownloadRecord> {
   static const Field<DownloadRecord, DownloadRecordStatus> _f$status = Field(
     'status',
     _$status,
+  );
+  static DownloadKind _$kind(DownloadRecord v) => v.kind;
+  static const Field<DownloadRecord, DownloadKind> _f$kind = Field(
+    'kind',
+    _$kind,
+    opt: true,
+    def: DownloadKind.model,
   );
   static String? _$revision(DownloadRecord v) => v.revision;
   static const Field<DownloadRecord, String> _f$revision = Field(
@@ -274,6 +328,7 @@ class DownloadRecordMapper extends ClassMapperBase<DownloadRecord> {
     #quant: _f$quant,
     #files: _f$files,
     #status: _f$status,
+    #kind: _f$kind,
     #revision: _f$revision,
     #receivedBytes: _f$receivedBytes,
     #failure: _f$failure,
@@ -286,6 +341,7 @@ class DownloadRecordMapper extends ClassMapperBase<DownloadRecord> {
       quant: data.dec(_f$quant),
       files: data.dec(_f$files),
       status: data.dec(_f$status),
+      kind: data.dec(_f$kind),
       revision: data.dec(_f$revision),
       receivedBytes: data.dec(_f$receivedBytes),
       failure: data.dec(_f$failure),
@@ -366,6 +422,7 @@ abstract class DownloadRecordCopyWith<$R, $In extends DownloadRecord, $Out>
     String? quant,
     List<DownloadRecordFile>? files,
     DownloadRecordStatus? status,
+    DownloadKind? kind,
     String? revision,
     int? receivedBytes,
     String? failure,
@@ -401,6 +458,7 @@ class _DownloadRecordCopyWithImpl<$R, $Out>
     String? quant,
     List<DownloadRecordFile>? files,
     DownloadRecordStatus? status,
+    DownloadKind? kind,
     Object? revision = $none,
     int? receivedBytes,
     Object? failure = $none,
@@ -411,6 +469,7 @@ class _DownloadRecordCopyWithImpl<$R, $Out>
       if (quant != null) #quant: quant,
       if (files != null) #files: files,
       if (status != null) #status: status,
+      if (kind != null) #kind: kind,
       if (revision != $none) #revision: revision,
       if (receivedBytes != null) #receivedBytes: receivedBytes,
       if (failure != $none) #failure: failure,
@@ -423,6 +482,7 @@ class _DownloadRecordCopyWithImpl<$R, $Out>
     quant: data.get(#quant, or: $value.quant),
     files: data.get(#files, or: $value.files),
     status: data.get(#status, or: $value.status),
+    kind: data.get(#kind, or: $value.kind),
     revision: data.get(#revision, or: $value.revision),
     receivedBytes: data.get(#receivedBytes, or: $value.receivedBytes),
     failure: data.get(#failure, or: $value.failure),

@@ -22,7 +22,7 @@ import 'package:local_server_protocol/local_server_protocol.dart';
 /// on a background isolate so header reads never stall the UI.
 ///
 /// Each split model is listed once, by its first file, with every file's
-/// size counted. Vision projectors, adapters and LoRAs are skipped, as are
+/// size counted. Adapters and LoRAs are skipped, as are
 /// hidden entries and `node_modules`. A file that is found under two folders
 /// is listed under the first. A file whose size and modification time have
 /// not changed since the last scan is not read again.
@@ -38,7 +38,7 @@ class ModelScanner {
   final GgufReader _reader;
   Map<String, _Described> _described = const {};
 
-  Future<List<LocalModel>> scan(List<String> roots) async {
+  Future<List<LocalGguf>> scan(List<String> roots) async {
     final previous = _described;
     final scan = await Isolate.run(() => _scan(roots, previous));
     _described = scan.described;
@@ -86,7 +86,9 @@ class ModelScanner {
 
   bool _isFirstModelFile(String path) {
     final name = GgufFileName(path, paths: _fileSystem.path);
-    return name.isModel && name.isFirstShard && _fileSystem.isFileSync(path);
+    return (name.isModel && name.isFirstShard ||
+            name.isProjector && name.shardCount == 1) &&
+        _fileSystem.isFileSync(path);
   }
 
   /// What [name] is, from [previous] when the file is unchanged since.
@@ -125,6 +127,14 @@ class ModelScanner {
   /// open then.
   _Described _read(_Stamp stamp, _ScannedFile file) =>
       switch (_reader.read(file.name.path)) {
+        GgufRead(:final header)
+            when header.generalType == 'mmproj' ||
+                header.architecture == 'clip' &&
+                    (file.name.isProjector ||
+                        header.hasVisionEncoder == true ||
+                        header.hasAudioEncoder == true) =>
+          _Described(stamp, _projector(file, header)),
+        GgufRead() when file.name.isProjector => _Described(stamp, null),
         GgufRead(:final header) when _isModel(header) => _Described(
           stamp,
           _fromHeader(file, header),
@@ -139,9 +149,44 @@ class ModelScanner {
         ),
       };
 
+  LocalProjector _projector(_ScannedFile file, GgufHeader header) {
+    final fingerprint = fingerprintOf(
+      sizeBytes: file.sizeBytes,
+      identity: _headerBytes(file.name.path, header.headerByteLength),
+    );
+    final vision =
+        header.hasVisionEncoder ??
+        (header.visionProjectorType != null ? true : null);
+    final audio =
+        header.hasAudioEncoder ??
+        (header.audioProjectorType != null ? true : null);
+    return LocalProjector(
+      id: 'mmproj-$fingerprint',
+      path: file.name.path,
+      displayName: header.name ?? file.name.stem,
+      sizeBytes: file.sizeBytes,
+      source: file.source,
+      fingerprint: fingerprint,
+      checkpoint: header.name,
+      quantization:
+          file.name.quantLabel ??
+          QuantType.fromFileType(header.fileType)?.label,
+      capabilities: ProjectorCapabilities(
+        hasVisionEncoder: vision,
+        hasAudioEncoder: audio,
+        visionArchitecture:
+            header.visionProjectorType ??
+            (vision == true ? header.projectorType : null),
+        audioArchitecture:
+            header.audioProjectorType ??
+            (audio == true ? header.projectorType : null),
+      ),
+    );
+  }
+
   /// Adapters and LoRAs name another `general.type`.
   static bool _isModel(GgufHeader header) =>
-      (header.stringValue('general.type') ?? 'model') == 'model';
+      (header.generalType ?? 'model') == 'model';
 
   LocalModel _fromHeader(_ScannedFile file, GgufHeader header) {
     final quant = QuantType.fromFileType(header.fileType);
@@ -194,6 +239,7 @@ class ModelScanner {
       sizeBytes: file.sizeBytes,
       fingerprint: fingerprint,
       source: file.source,
+      checkpoint: header.name,
       resolution: profileFor(architecture, header.chatTemplate),
       architecture: ModelArchitecture.parse(architecture),
       quant: quant ?? UnknownQuantization(fileType),
@@ -244,7 +290,7 @@ final class _Scan {
 
   final Map<String, _Described> described;
 
-  List<LocalModel> get models => [
+  List<LocalGguf> get models => [
     for (final found in described.values) ?found.model,
   ];
 }
@@ -268,7 +314,7 @@ final class _Described {
   const _Described.unstamped(this.model) : stamp = null;
 
   final _Stamp? stamp;
-  final LocalModel? model;
+  final LocalGguf? model;
 
   _Described from(ScannedSource source) =>
       _Described(stamp, model?.withSource(source));

@@ -1,5 +1,6 @@
 import 'package:clock/clock.dart';
 import 'package:file/memory.dart';
+import 'package:gguf_io/testing.dart';
 import 'package:hugging_face_client/hugging_face_client.dart';
 import 'package:local_models_repository/local_models_repository.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
@@ -291,7 +292,7 @@ void main() {
       expect(index.version, ModelIndex.currentVersion);
       expect(
         index.models.map((entry) => entry.displayName),
-        ['Done', 'alpha', 'Beta', 'Loose'],
+        ['alpha', 'Beta', 'Done', 'Loose'],
       );
     });
 
@@ -491,6 +492,49 @@ void main() {
   });
 
   group('downloads', () {
+    test(
+      'installs and deletes a projector independently of the model',
+      () async {
+        await repository.start();
+        const filename = 'mmproj-F16.gguf';
+        const path = '/models/org/Done-GGUF/$filename';
+        final offer = RepoProjector(
+          repo: 'org/Done-GGUF',
+          revision: 'abc',
+          file: RepoFile(
+            path: filename,
+            url: Uri.parse('https://hf.test/$filename'),
+            sizeBytes: 300,
+          ),
+        );
+        expect(await repository.download(offer), isA<DownloadAccepted>());
+        writeGguf(
+          fileSystem,
+          path,
+          architecture: 'clip',
+          name: 'Done',
+          extra: {
+            'general.type': TestValue.string('mmproj'),
+            'clip.has_vision_encoder': TestValue.boolean(value: true),
+            'clip.projector_type': TestValue.string('future'),
+          },
+        );
+        await runs.single.settle(const DownloadCompleted());
+        await settle();
+        final projector = repository.current.projectors.single;
+        expect(projector.source, isA<DownloadedSource>());
+        expect(
+          repository.current.standingOf(offer.downloadId),
+          DownloadStanding.installed,
+        );
+        expect(projector.capabilities.visionArchitecture, 'future');
+        expect(indexes.last.models.any((e) => e.path == path), isFalse);
+        expect(await repository.deleteModel(projector.id), isA<ModelDeleted>());
+        expect(fileSystem.file(path).existsSync(), isFalse);
+        expect(fileSystem.file(_donePath).existsSync(), isTrue);
+      },
+    );
+
     test('resolves a repo, noting what is already in the library', () async {
       await repository.start();
 

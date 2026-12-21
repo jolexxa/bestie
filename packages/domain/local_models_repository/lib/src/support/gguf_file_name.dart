@@ -75,11 +75,11 @@ final class GgufFileName {
   String _family(String prefix) =>
       _paths.join(_paths.dirname(path), prefix.toLowerCase());
 
-  /// Excludes vision projectors, embedding tables and draft weights.
   bool get isProjector =>
       _extension.hasMatch(baseName) &&
       baseName.toLowerCase().contains('mmproj');
 
+  /// Excludes vision projectors, embedding tables and draft weights.
   bool get isModel =>
       !isProjector &&
       _extension.hasMatch(baseName) &&

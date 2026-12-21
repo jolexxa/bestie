@@ -57,7 +57,7 @@ void main() {
     final model = supportedModel();
     when(
       () => repositories.library.current,
-    ).thenReturn(ModelLibrary(downloaded: [model]));
+    ).thenReturn(ModelLibrary(models: [model]));
     final operations = operationsWith();
     addTearDown(operations.dispose);
     expect(

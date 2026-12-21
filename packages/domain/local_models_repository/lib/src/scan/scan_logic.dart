@@ -49,7 +49,7 @@ final class ScanRunningState extends ScanState {
 
     on<RescanRequested>((input) => aimAt(input, to<ScanStaleState>()));
     on<ScanFinished>((input) {
-      output(ScanPublished(input.models));
+      output(ScanPublished(input.assets));
       return to<ScanIdleState>();
     });
     on<ScanThrew>((input) {
