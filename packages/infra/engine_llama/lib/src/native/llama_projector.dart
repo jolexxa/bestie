@@ -7,6 +7,7 @@ import 'package:ffi/ffi.dart';
 import 'package:llama_cpp_dart/llama_cpp_dart.dart';
 
 part 'llama_image_input.dart';
+part 'llama_image_decode.dart';
 
 extension ProjectorNativeParams on LlamaCppBindings {
   mtmd_context_params? projectorParams(ProjectorOptions options, Arena arena) {

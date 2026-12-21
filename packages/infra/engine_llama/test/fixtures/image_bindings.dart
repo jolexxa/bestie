@@ -123,4 +123,56 @@ final class ImageBindings extends FakeMtmdBindings {
   int mtmd_input_chunk_get_n_tokens(Pointer<mtmd_input_chunk> chunk) => 2040;
   @override
   int mtmd_input_chunk_get_n_pos(Pointer<mtmd_input_chunk> chunk) => 60;
+
+  int encodes = 0;
+  int batches = 0;
+  int? batchLimit;
+  void Function()? afterEncode;
+  void Function()? afterBatch;
+
+  @override
+  bool mtmd_decode_use_non_causal(
+    Pointer<mtmd_context> ctx,
+    Pointer<mtmd_input_chunk> chunk,
+  ) => fail == 'noncausal';
+  @override
+  int mtmd_encode_chunk(
+    Pointer<mtmd_context> ctx,
+    Pointer<mtmd_input_chunk> chunk,
+  ) {
+    encodes++;
+    afterEncode?.call();
+    return fail == 'encode' ? -1 : 0;
+  }
+
+  @override
+  Pointer<Float> mtmd_get_output_embd(Pointer<mtmd_context> ctx) =>
+      fail == 'output' ? nullptr : Pointer.fromAddress(1);
+  @override
+  int mtmd_helper_decode_image_chunk(
+    Pointer<mtmd_context> ctx,
+    Pointer<llama_context> lctx,
+    Pointer<mtmd_input_chunk> chunk,
+    Pointer<Float> encoded,
+    int start,
+    int seq,
+    int limit,
+    Pointer<llama_pos> cursor,
+    mtmd_helper_post_decode_callback callback,
+    Pointer<Void> data,
+  ) {
+    batchLimit = limit;
+    for (var offset = 0; offset < 2040; offset += limit) {
+      batches++;
+      afterBatch?.call();
+      final code =
+          callback.asFunction<Dartmtmd_helper_post_decode_callbackFunction>()(
+            nullptr,
+            data,
+          );
+      if (code != 0) return code;
+    }
+    cursor.value = start + (fail == 'cursor' ? 2040 : 60);
+    return 0;
+  }
 }

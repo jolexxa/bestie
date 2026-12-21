@@ -259,7 +259,19 @@ final class LlamaContextEngine {
         );
       }
       if (prefill.embedding != null) {
-        return _stepFailedMessage('Embedding evaluation is unavailable.');
+        if (request.prefills.length != 1 ||
+            request.samples.isNotEmpty ||
+            prefill.tokens.isNotEmpty ||
+            prefill.retainLogits ||
+            prefill.samplerMode != PrefillSamplerMode.ignore ||
+            prefill.startPosition == null ||
+            prefill.startPosition! < 0 ||
+            projector == null) {
+          return _stepFailedMessage(
+            'Image prefill requires an isolated step, position and projector.',
+          );
+        }
+        return _decodeImage(prefill, cancellationToken);
       }
       if (prefill.tokens.isEmpty) {
         return _stepFailedMessage(
@@ -390,6 +402,35 @@ final class LlamaContextEngine {
       samples: sampleResults,
       prefills: prefillResults,
     );
+  }
+
+  StepLlamaBatchResponse _decodeImage(
+    PrefillRequest request,
+    IsolateCancellationToken token,
+  ) {
+    if (token.isCancellationRequested) return _stepCancelledBeforeMutation();
+    // Even a failed decode can have replaced logits after its first batch.
+    _logitsGeneration++;
+    final result = projector!.decodeImage(
+      context: _context,
+      envelope: envelope,
+      request: request,
+      cancelled: () => token.isCancellationRequested,
+    );
+    return switch (result) {
+      ImageDecodeFailed(:final message) => _stepFailedMessage(message),
+      ImageDecoded(:final nextPosition) => StepLlamaBatchSucceeded(
+        samples: const [],
+        prefills: [
+          PrefillSequenceSucceeded(
+            extent: request.embedding!.extent,
+            sequenceId: request.sequenceId,
+            positionMin: request.startPosition!,
+            positionMax: nextPosition - 1,
+          ),
+        ],
+      ),
+    };
   }
 
   void dispose() {
