@@ -29,10 +29,10 @@ final class FakeConfigRepository implements ConfigRepository {
   /// through to the key's own default.
   Object? operator [](String keyId) => _values[_Slot.global(keyId)];
 
-  void _setGlobal(String keyId, Object? value) {
+  ConfigAddressBase _setGlobal(String keyId, Object? value) {
     final slot = _Slot.global(keyId);
     _values[slot] = value;
-    _addresses.putIfAbsent(
+    return _addresses.putIfAbsent(
       slot,
       () => ConfigKey<Object?>(
         id: keyId,
@@ -49,16 +49,16 @@ final class FakeConfigRepository implements ConfigRepository {
   /// Sets [keyId] to [value] at the global scope and announces it, the way a
   /// commit would, so a subscriber re-resolves.
   void operator []=(String keyId, Object? value) {
-    _setGlobal(keyId, value);
-    announce({keyId});
+    _announce(ConfigChange([_setGlobal(keyId, value)]));
   }
 
   /// Sets several global values and announces them as one change.
   void setAll(Map<String, Object?> values) {
-    for (final entry in values.entries) {
-      _setGlobal(entry.key, entry.value);
-    }
-    announce(values.keys.toSet());
+    _announce(
+      ConfigChange([
+        for (final entry in values.entries) _setGlobal(entry.key, entry.value),
+      ]),
+    );
   }
 
   /// Announces [keyIds] as changed without altering any value.
@@ -179,8 +179,12 @@ final class FakeConfigRepository implements ConfigRepository {
   @override
   void applyLive(ConfigEdits edits) => _applyEdits(edits);
 
+  /// Simulate a rejected write without updating subscribers or saved values.
+  ConfigCommitFailed? commitFailure;
+
   @override
   ConfigCommitResult commit(ConfigEdits edits) {
+    if (commitFailure case final failure?) return failure;
     _applyEdits(edits);
     return const ConfigCommitted();
   }

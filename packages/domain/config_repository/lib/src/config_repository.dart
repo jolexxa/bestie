@@ -41,9 +41,6 @@ class ConfigRepository implements ConfigView {
   ConfigMap _readMap(ConfigMapCollection collection, ConfigEdits edits) {
     final persisted = switch (_dataSource.user.read(collection.address.path)) {
       final ConfigMap value => copyConfigMap(value),
-      final Map<Object?, Object?> value => copyConfigMap(
-        value.cast<String, Object?>(),
-      ),
       _ => <String, Object?>{},
     };
     final overlay = ConfigLayer(persisted);

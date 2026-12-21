@@ -20,7 +20,9 @@ final class _MockSession extends Mock implements AgentSession {}
 final class _MockUiState extends Mock implements UiStateRepository {}
 
 final class _Harness {
-  _Harness({List<ProviderRosterEntry>? roster}) : roster = roster ?? const [] {
+  _Harness({List<ProviderRosterEntry>? roster, FakeConfigRepository? store})
+    : config = store ?? FakeConfigRepository(),
+      roster = roster ?? const [] {
     when(() => providers.roster).thenReturn(this.roster);
     when(
       () => providers.rosterStream,
@@ -53,7 +55,7 @@ final class _Harness {
     addTearDown(rosterChanges.close);
   }
 
-  final config = FakeConfigRepository();
+  final FakeConfigRepository config;
   final keys = ProviderConfigKeys.defaults();
   final providers = _MockProviders();
   final agents = _MockAgents();
@@ -81,6 +83,41 @@ ProviderRosterEntry _provider(
 );
 
 void main() {
+  test('read-only changes preserve the saved endpoint', () {
+    final harness = _Harness(
+      store: FakeConfigRepository()
+        ..commitFailure = ConfigCommitFailed.readOnly,
+    )..seed('work', {'baseUrl': 'https://work.test/v1'});
+    final editor = harness.useCase;
+    final draft = editor.loadDraft('work')!;
+    expect(
+      editor.saveDraft(draft.withValue(harness.keys.endpoints.apiKey, 'new')),
+      isA<ConfigEntryWriteFailed>(),
+    );
+    expect(editor.deleteEntry('work'), isA<ConfigEntryWriteFailed>());
+    expect(editor.loadDraft('work')!.hasSameValues(draft), isTrue);
+  });
+
+  test('account presets start on the first field requiring input', () {
+    final keys = ProviderConfigKeys.defaults();
+    final section = keys.accounts(
+      openRouter: keys.endpoints.apiKey.at(
+        keys.endpoints.collection.scopeOf('openrouter'),
+      ),
+      fireworks: keys.endpoints.apiKey.at(
+        keys.endpoints.collection.scopeOf('fireworks'),
+      ),
+    );
+    expect(section.fixedFields.keys, containsAll(['openrouter', 'fireworks']));
+    for (final preset in openAiEndpointPresets) {
+      final row = section.presets.singleWhere((p) => p.id == preset.id);
+      expect(
+        row.initialField,
+        preset.baseUrl == null ? keys.endpoints.baseUrl : keys.endpoints.apiKey,
+      );
+    }
+  });
+
   test('presets offer two-field drafts and never write by themselves', () {
     final harness = _Harness();
 
@@ -148,7 +185,9 @@ void main() {
       expect((editor.saveDraft(changed) as ConfigEntrySaved).id, 'hyper');
       expect(editor.loadDraft('hyper')?.read(keys.apiKey), 'secret');
       expect(editor.saveDraft(editor.createDraft()), isA<ConfigEntryInvalid>());
+      final editing = editor.loadDraft('hyper')!;
       expect(editor.deleteEntry('hyper'), isA<ConfigEntryDeleted>());
+      expect(editor.saveDraft(editing), isA<ConfigEntryMissing>());
       expect(editor.deleteEntry('hyper'), isA<ConfigEntryMissing>());
       expect(editor.loadDraft('hyper'), isNull);
     },
@@ -223,6 +262,20 @@ void main() {
       'baseUrl': 'https://api.neuralwatt.com/v1',
       'apiKey': 'secret',
     });
+  });
+
+  test('a third copy of a provider gets a unique label', () {
+    final harness = _Harness();
+    for (var i = 0; i < 3; i++) {
+      harness.useCase.saveEndpoint(
+        preset: OpenAiEndpointPreset.neuralWatt,
+        draft: OpenAiEndpointPreset.neuralWatt.draft,
+      );
+    }
+    expect(
+      harness.entries['neuralwatt-3'],
+      containsPair('displayName', 'NeuralWatt 3'),
+    );
   });
 
   test('editing preserves metadata and removes a cleared API key', () {
@@ -341,6 +394,12 @@ void main() {
         ],
       );
       final alpha = harness.useCase.providerConfig.entry('alpha')!;
+      expect(alpha.subtitle, 'Configured · https://a.test/v1');
+      expect(
+        (alpha.command.request.launchContext! as ModelPickerLaunchContext)
+            .providerId,
+        'alpha',
+      );
       expect(alpha.baseUrl, Uri.parse('https://a.test/v1'));
       expect(alpha.hasApiKey, isTrue);
       expect(alpha.toString(), isNot(contains('do-not-publish')));
@@ -357,7 +416,7 @@ void main() {
   test('snapshot changes when the selected model changes providers', () async {
     final harness = _Harness(roster: [_provider('alpha'), _provider('beta')]);
     final snapshots = <ProviderConfigSnapshot>[];
-    final subscription = harness.useCase.providerConfigStream.listen(
+    final subscription = harness.useCase.rosterStream.listen(
       snapshots.add,
     );
     addTearDown(subscription.cancel);
@@ -367,6 +426,10 @@ void main() {
     await pumpEventQueue();
     expect(snapshots.last.selectedProviderId, 'alpha');
     final alpha = snapshots.last;
+    expect(alpha.deletionWarning('alpha'), contains('Chat will stop'));
+    expect(alpha.deletionWarning('beta'), isNull);
+    harness.rosterChanges.add(harness.roster);
+    await pumpEventQueue();
 
     harness.useCase.selectModel('beta:model-b');
     await pumpEventQueue();

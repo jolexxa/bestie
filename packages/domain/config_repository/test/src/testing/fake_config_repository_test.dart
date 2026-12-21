@@ -51,6 +51,41 @@ void main() {
   setUp(() => config = FakeConfigRepository());
   tearDown(() => config.dispose());
 
+  test(
+    'clearing a draft collection entry preserves siblings and saved data',
+    () {
+      final accounts = ConfigMapCollection(
+        id: 'accounts',
+        path: const ['accounts'],
+      );
+      config
+        ..['accounts.a.name'] = 'A'
+        ..['accounts.b.name'] = 'B'
+        ..['other'] = 'C';
+      final preview = config.view(
+        edits: {accounts.entry('a'): const ConfigEdit<ConfigMap>.clear()},
+      );
+      expect(preview.readMap(accounts), {
+        'b': {'name': 'B'},
+      });
+      expect(config.readMap(accounts).keys, containsAll(['a', 'b']));
+    },
+  );
+
+  test('failed writes retain the value at the announced global path', () async {
+    final next = config.changes.first;
+    config['accounts.home.name'] = 'before';
+    final address = (await next).addresses.single;
+    expect(address.path, ['accounts', 'home', 'name']);
+    expect(address.key.defaultObjectValue(), isNull);
+    config.commitFailure = ConfigCommitFailed.readOnly;
+    expect(
+      config.commit({address: const ConfigEdit.set('after')}),
+      ConfigCommitFailed.readOnly,
+    );
+    expect(config.resolveBase(address), 'before');
+  });
+
   test('falls through to a key default when nothing was set', () {
     expect(config.resolve(_ratio.global), 0.85);
     expect(config.resolve(_chars.global), 4000);
