@@ -178,10 +178,11 @@ final class AgentJournal implements AgentTranscript, SnapshotReader {
     _touch();
   }
 
-  /// Appends a model card, taking the place of one already at the tail so
-  /// a stretch of history never shows two cards in a row.
+  /// Coalesces consecutive model selections while preserving each resume.
   void recordModelChange(ModelChangeEntry entry) {
-    if (_entries.lastOrNull is ModelChangeEntry) _entries.removeLast();
+    if (_entries.lastOrNull case ModelChangeEntry(resumed: false)) {
+      _entries.removeLast();
+    }
     append(entry);
   }
 

@@ -443,6 +443,13 @@ class ModelChangeEntryMapper extends SubClassMapperBase<ModelChangeEntry> {
     opt: true,
     def: ModelChangeEntry.legacyModelProvider,
   );
+  static bool _$resumed(ModelChangeEntry v) => v.resumed;
+  static const Field<ModelChangeEntry, bool> _f$resumed = Field(
+    'resumed',
+    _$resumed,
+    opt: true,
+    def: false,
+  );
 
   @override
   final MappableFields<ModelChangeEntry> fields = const {
@@ -452,6 +459,7 @@ class ModelChangeEntryMapper extends SubClassMapperBase<ModelChangeEntry> {
     #displayName: _f$displayName,
     #contextSize: _f$contextSize,
     #provider: _f$provider,
+    #resumed: _f$resumed,
   };
 
   @override
@@ -470,6 +478,7 @@ class ModelChangeEntryMapper extends SubClassMapperBase<ModelChangeEntry> {
       displayName: data.dec(_f$displayName),
       contextSize: data.dec(_f$contextSize),
       provider: data.dec(_f$provider),
+      resumed: data.dec(_f$resumed),
     );
   }
 
@@ -543,6 +552,7 @@ abstract class ModelChangeEntryCopyWith<$R, $In extends ModelChangeEntry, $Out>
     String? displayName,
     int? contextSize,
     String? provider,
+    bool? resumed,
   });
   ModelChangeEntryCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
@@ -565,6 +575,7 @@ class _ModelChangeEntryCopyWithImpl<$R, $Out>
     String? displayName,
     int? contextSize,
     String? provider,
+    bool? resumed,
   }) => $apply(
     FieldCopyWithData({
       if (id != null) #id: id,
@@ -573,6 +584,7 @@ class _ModelChangeEntryCopyWithImpl<$R, $Out>
       if (displayName != null) #displayName: displayName,
       if (contextSize != null) #contextSize: contextSize,
       if (provider != null) #provider: provider,
+      if (resumed != null) #resumed: resumed,
     }),
   );
   @override
@@ -583,6 +595,7 @@ class _ModelChangeEntryCopyWithImpl<$R, $Out>
     displayName: data.get(#displayName, or: $value.displayName),
     contextSize: data.get(#contextSize, or: $value.contextSize),
     provider: data.get(#provider, or: $value.provider),
+    resumed: data.get(#resumed, or: $value.resumed),
   );
 
   @override

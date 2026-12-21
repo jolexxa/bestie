@@ -9,6 +9,7 @@ import 'package:agents_use_case/src/chat_strings.dart';
 import 'package:agents_use_case/src/conversation_picker.dart';
 import 'package:agents_use_case/src/conversation_replacement.dart';
 import 'package:agents_use_case/src/reasoning_change.dart';
+import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
@@ -37,6 +38,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     required ChatConfigKeys configKeys,
     required String dynamicSystemPrompt,
     required UserPaths paths,
+    Stream<ModelResume> resumes = const Stream.empty(),
   }) : _workers = workers,
        _workspacePaths = workspacePaths,
        _sandboxes = sandboxes,
@@ -46,6 +48,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
        _configKeys = configKeys,
        _dynamicSystemPrompt = dynamicSystemPrompt,
        _paths = paths {
+    _resumeSub = resumes.listen(_onResume);
     _reloadsStartingSub = _providers.reloadsStarting.listen(
       _prepareForReload,
     );
@@ -189,6 +192,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
 
   /// Shown as `~` when listing where conversations started.
   final UserPaths _paths;
+  late final StreamSubscription<ModelResume> _resumeSub;
   late final StreamSubscription<void> _reloadsStartingSub;
   late final StreamSubscription<ProviderStatus> _providerStatusSub;
   late final StreamSubscription<ContextPoolSnapshot> _poolSub;
@@ -229,6 +233,32 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
 
   /// The session driving turns and mutations — always the primary.
   AgentSession get _primary => _agents.primary;
+
+  void _onResume(ModelResume event) {
+    final status = _providers.status;
+    if (status is! ProviderStatusReady ||
+        status.model.ref.providerId != 'local') {
+      return;
+    }
+    switch (event) {
+      case ModelResumeStarted():
+        _primary.setLiveModelStatus(
+          ModelSnapshot(
+            modelId: status.model.id,
+            displayName: status.model.name,
+            contextSize: status.contextWindow,
+            provider: status.providerName,
+            phase: ModelCardPhase.loading,
+          ),
+        );
+      case ModelResumeFinished(result: GpuReleased()):
+        _primary.recordModelResume(_readyModelCard()!);
+      case ModelResumeFinished(result: GpuReleaseFailed(:final message)):
+        _primary
+          ..setLiveModelStatus(null)
+          ..addNotice('Could not resume local inference. $message');
+    }
+  }
 
   void _onProviderStatus(ProviderStatus status) {
     _showLoading(status);
@@ -949,6 +979,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   /// bootstrap layer and are NOT disposed here.
   Future<void> dispose() async {
     await _reloadsStartingSub.cancel();
+    await _resumeSub.cancel();
     await _providerStatusSub.cancel();
     await _poolSub.cancel();
     await _subagentsSub.cancel();

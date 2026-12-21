@@ -490,6 +490,28 @@ class AgentSession {
     emitState();
   }
 
+  /// File the reload after any pending tool results without adding content
+  /// to the model's prompt.
+  void recordModelResume(ModelSnapshot loaded) {
+    _liveModelStatus = null;
+    final entry = ModelChangeEntry(
+      id: _nextEntryId(),
+      timestamp: DateTime.now(),
+      modelId: loaded.modelId,
+      displayName: loaded.displayName,
+      contextSize: loaded.contextSize,
+      provider: loaded.provider,
+      resumed: true,
+    );
+    if (_phase case _InTurn(:final turn)) {
+      turn.resumes.add(_ResumeMarker(turn.projector.turnEntries.length, entry));
+    } else {
+      _journal.append(entry);
+      _refreshCommitted();
+    }
+    emitState();
+  }
+
   /// Sets (or clears) the transient live model-status overlay row.
   void setLiveModelStatus(ModelSnapshot? card) {
     _liveModelStatus = card == null
@@ -746,7 +768,7 @@ class AgentSession {
               job: job,
             ),
           );
-        case _FollowUpSlot(:final entry):
+        case _EntrySlot(:final entry):
           _journal.append(entry);
       }
     }
@@ -820,7 +842,24 @@ class AgentSession {
     // Each summary checkpoint anchors its completed compaction inline, so a
     // locked marker never floats past the messages that came after its fold.
     var compaction = 0;
+    final resumes = turn.resumes.iterator;
+    var hasResume = resumes.moveNext();
+    final awaiting = <String>{};
+    var index = 0;
     for (final entry in labelled) {
+      while (hasResume && resumes.current.offset <= index && awaiting.isEmpty) {
+        slots.add(_EntrySlot(resumes.current.entry));
+        hasResume = resumes.moveNext();
+      }
+      index++;
+      if (hasResume) {
+        for (final call in entry.toolCallBlocks) {
+          awaiting.add(call.toolCall.id);
+        }
+        for (final result in entry.toolResponseBlocks) {
+          awaiting.remove(result.response.callId);
+        }
+      }
       if (_isSummaryCheckpoint(entry)) {
         if (compaction < turn.compactions.length) {
           slots.add(
@@ -836,13 +875,17 @@ class AgentSession {
         continue;
       }
       if (undelivered.remove(entry.id.value.uuid) case final followUp?) {
-        slots.add(_FollowUpSlot(followUp));
+        slots.add(_EntrySlot(followUp));
         continue;
       }
       slots.add(_MessageSlot(entry));
       for (final job in _takeJobsAnsweredBy(entry, pending)) {
         slots.add(_JobSlot(job));
       }
+    }
+    while (hasResume) {
+      slots.add(_EntrySlot(resumes.current.entry));
+      hasResume = resumes.moveNext();
     }
     if (trailingCompactions) {
       for (; compaction < turn.compactions.length; compaction++) {
@@ -856,7 +899,7 @@ class AgentSession {
     }
 
     for (final followUp in undelivered.values) {
-      slots.add(_FollowUpSlot(followUp));
+      slots.add(_EntrySlot(followUp));
     }
     return slots;
   }
@@ -910,7 +953,7 @@ class AgentSession {
               retainedEntries,
             ),
           _JobSlot(:final job) => _liveJobEntry(job, timestamp),
-          _FollowUpSlot(:final entry) => entry,
+          _EntrySlot(:final entry) => entry,
         },
     ];
     final activity = projector.activity;
@@ -1069,6 +1112,7 @@ final class _OpenTurn {
 
   /// Jobs backgrounded while the turn is open, held until it ends.
   final jobs = <JobRunningInBackground>[];
+  final resumes = <_ResumeMarker>[];
 
   /// Follow-ups delivered at this turn's breakpoints, by transcript entry id.
   final followUps = <String, ConversationEntry>{};
@@ -1133,6 +1177,12 @@ const _reasoningSnippetMaxChars = 120;
 
 final _word = RegExp(r'\S+');
 
+final class _ResumeMarker {
+  const _ResumeMarker(this.offset, this.entry);
+  final int offset;
+  final ModelChangeEntry entry;
+}
+
 /// One row of a projected turn, in the order it belongs.
 sealed class _TurnSlot {
   const _TurnSlot();
@@ -1160,9 +1210,9 @@ final class _JobSlot extends _TurnSlot {
   final JobRunningInBackground job;
 }
 
-/// A follow-up delivered mid-turn.
-final class _FollowUpSlot extends _TurnSlot {
-  const _FollowUpSlot(this.entry);
+/// A display entry delivered mid-turn.
+final class _EntrySlot extends _TurnSlot {
+  const _EntrySlot(this.entry);
 
   final ConversationEntry entry;
 }

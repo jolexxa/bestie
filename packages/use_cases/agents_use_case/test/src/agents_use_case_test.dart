@@ -9,6 +9,7 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
         InterruptionAccepted,
         SamplingOptions;
 import 'package:agents_use_case/agents_use_case.dart';
+import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:config_repository/testing.dart';
@@ -100,6 +101,7 @@ void main() {
     late StreamController<void> reloadsStartingController;
     late StreamController<ContextPoolSnapshot> poolController;
     late StreamController<List<SubagentSummary>> subagentsController;
+    late StreamController<ModelResume> resumes;
     late StreamController<ProviderStatus> statusController;
 
     ProviderStatusReady stubReadyPrimary({
@@ -168,7 +170,9 @@ void main() {
         () => providers.status,
       ).thenReturn(const ProviderStatusUnconfigured());
 
+      resumes = StreamController<ModelResume>.broadcast(sync: true);
       useCase = AgentsUseCase(
+        resumes: resumes.stream,
         workers: workers,
         workspacePaths: paths,
         sandboxes: sandboxes,
@@ -189,6 +193,7 @@ void main() {
       await reloadsStartingController.close();
       await poolController.close();
       await subagentsController.close();
+      await resumes.close();
       await statusController.close();
       await config.dispose();
     });
@@ -202,6 +207,36 @@ void main() {
       setUp(
         () => when(() => session.setLiveModelStatus(any())).thenReturn(null),
       );
+
+      test('shows each local resume without reattaching the provider', () {
+        resumes.add(const ModelResumeStarted(1));
+        verifyNever(() => session.setLiveModelStatus(any()));
+        when(
+          () => providers.status,
+        ).thenReturn(_ready(supportsReasoning: false, providerId: 'local'));
+        resumes
+          ..add(const ModelResumeStarted(2))
+          ..add(const ModelResumeFinished(2, GpuReleased()));
+        verify(
+          () => session.setLiveModelStatus(
+            any(
+              that: isA<ModelSnapshot>().having(
+                (s) => s.phase,
+                'phase',
+                ModelCardPhase.loading,
+              ),
+            ),
+          ),
+        ).called(1);
+        verify(() => session.recordModelResume(any())).called(1);
+        resumes
+          ..add(const ModelResumeStarted(3))
+          ..add(const ModelResumeFinished(3, GpuReleaseFailed('memory')));
+        verify(() => session.setLiveModelStatus(null)).called(1);
+        verify(
+          () => session.addNotice(any(that: contains('memory'))),
+        ).called(1);
+      });
 
       test('shows the model loading while its provider loads it', () async {
         statusController.add(
@@ -2270,11 +2305,12 @@ AgentTranscript _foldableTranscript() => _Transcript(hasFoldableHistory: true);
 
 ProviderStatusReady _ready({
   required bool supportsReasoning,
+  String providerId = 'openrouter',
   String? defaultEffort,
 }) => ProviderStatusReady(
   model: ResolvedModel(
-    ref: const ProviderModelRef(
-      providerId: 'openrouter',
+    ref: ProviderModelRef(
+      providerId: providerId,
       modelId: 'openai/gpt-4o-mini',
     ),
     name: 'GPT-4o mini',

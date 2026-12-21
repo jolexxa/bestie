@@ -234,6 +234,8 @@ package "bestie" {
   class ToolRecordRepository << repository >>
   package "ToolsUseCase" as _ToolsUseCase {
     class ToolsUseCase << useCase >>
+    class GpuQueue << useCase >>
+    ToolsUseCase +-- GpuQueue
     class JobManager << useCase >>
     ToolsUseCase +-- JobManager
     class JobReporter << useCase >>
@@ -244,6 +246,8 @@ package "bestie" {
     ToolsUseCase +-- ToolRouter
     class ToolSettlements << useCase >>
     ToolsUseCase +-- ToolSettlements
+    class _GpuJob << useCase >>
+    ToolsUseCase +-- _GpuJob
   }
   class UiStateRepository << repository >>
   class UiStateStore << dataSource >>
@@ -320,6 +324,9 @@ package "bestie" {
   FireworksUseCase --> FireworksRepository
   FsTools --> EditDataSource
   FsTools --> FilesDataSource
+  GpuQueue --> BuiltInServerRepository
+  GpuQueue --> OSPlatformRepository
+  GpuQueue --> _GpuJob
   ImageCommandHandler --> FsTools
   IndexPublisher --> ModelIndexStore
   InstalledPane --> LocalModelsOperations
@@ -434,6 +441,7 @@ package "bestie" {
   ToolRecordIndex --> ToolRecordRepository
   ToolRecordLogic --> ToolsUseCase
   ToolRecordRepository --> ToolOutputStore
+  ToolRouter --> GpuQueue
   ToolRouter --> JobManager
   ToolRouter --> JobReporter
   ToolRouter --> ToolRecordIndex
@@ -447,6 +455,8 @@ package "bestie" {
   Toolbox --> WebFetchTools
   Toolbox --> WebSearchTools
   Toolbox --> WikipediaTools
+  ToolsUseCase --> BuiltInServerRepository
+  ToolsUseCase --> OSPlatformRepository
   ToolsUseCase --> ToolRecordIndex
   ToolsUseCase --> ToolRecordRepository
   ToolsUseCase --> ToolRouter

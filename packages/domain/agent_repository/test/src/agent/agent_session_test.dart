@@ -1511,6 +1511,58 @@ void main() {
         toolName: 'bash',
       );
 
+      test(
+        'persists a resume after the tool reply and before the next answer',
+        () async {
+          final session = live();
+          addTearDown(session.dispose);
+          await begin(session);
+          events
+            ..add(started(transcript: handedToRun))
+            ..add(
+              AgentToolCallEmitted(
+                timestamp: DateTime.utc(2025),
+                agent: agentHandle,
+                entryId: TranscriptEntryId.v7(),
+                blockId: TranscriptBlockId.v7(),
+                toolCall: const ToolCallDefault(
+                  id: 'tc1',
+                  name: 'search',
+                  arguments: {},
+                ),
+              ),
+            );
+          await pump();
+          session
+            ..setLiveModelStatus(modelSnapshot())
+            ..recordModelResume(modelSnapshot(phase: ModelCardPhase.ready));
+          expect(
+            session.timeline.items.whereType<ModelCardTimelineItem>(),
+            hasLength(1),
+          );
+          events.add(
+            AgentCompleted(
+              timestamp: DateTime.utc(2025),
+              agent: agentHandle,
+              transcript: ts([
+                userTE('q'),
+                toolCallTE('tc1'),
+                toolResultTE('tc1'),
+                asstTE('answer'),
+              ]),
+            ),
+          );
+          await pump();
+          expect(session.transcript.entries.map((e) => e.runtimeType), [
+            MessageEntry,
+            MessageEntry,
+            MessageEntry,
+            ModelChangeEntry,
+            MessageEntry,
+          ]);
+        },
+      );
+
       test('files one behind the answer, before the model replies', () async {
         // The row has to land between the tool result and whatever the model
         // says next, or it reads as though the work started afterwards.
@@ -2624,6 +2676,20 @@ void main() {
         verify(() => store.save(any())).called(1);
       },
     );
+
+    test('consecutive resumes survive the next model selection', () {
+      final card = modelSnapshot(phase: ModelCardPhase.ready);
+      session
+        ..recordModelResume(card)
+        ..recordModelResume(card)
+        ..recordModelChange(card);
+      expect(
+        session.transcript.entries.whereType<ModelChangeEntry>().map(
+          (e) => e.resumed,
+        ),
+        [true, true, false],
+      );
+    });
 
     test('recordModelChange replaces a card already at the tail', () async {
       session

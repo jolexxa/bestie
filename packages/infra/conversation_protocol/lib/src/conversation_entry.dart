@@ -62,6 +62,7 @@ final class ModelChangeEntry extends ConversationEntry
     required this.displayName,
     required this.contextSize,
     this.provider = legacyModelProvider,
+    this.resumed = false,
   });
 
   /// The provider recorded for entries persisted before models were served
@@ -71,6 +72,8 @@ final class ModelChangeEntry extends ConversationEntry
   final String modelId;
   final String displayName;
   final int contextSize;
+
+  final bool resumed;
 
   /// Who served the model (e.g. `"OpenRouter"`).
   final String provider;

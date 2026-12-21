@@ -213,6 +213,7 @@ final class AppSession extends AppSessionResult {
       release.add(agentRepository.dispose);
 
       final agentsUseCase = AgentsUseCase(
+        resumes: app.builtInServerRepository.resumes,
         workers: workers,
         workspacePaths: paths,
         sandboxes: sandboxRepository,

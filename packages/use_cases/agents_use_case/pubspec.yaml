@@ -15,6 +15,8 @@ dependencies:
     path: ../../infra/agent_runtime_protocol
   bestie_platform_abstractions:
     path: ../../data/bestie_platform_abstractions
+  built_in_server_repository:
+    path: ../../domain/built_in_server_repository
   command_protocol:
     path: ../../infra/command_protocol
   config_protocol:
