@@ -32,6 +32,7 @@ Future<void> runBestieApp(TuiContext deps) {
         RepositoryProvider.value(value: deps.providerUseCase),
         RepositoryProvider<Map<String, ConfigCollectionEditor>>.value(
           value: Map.unmodifiable({
+            deps.mcpConfigUseCase.collectionId: deps.mcpConfigUseCase,
             deps.providerUseCase.collectionId: deps.providerUseCase,
           }),
         ),

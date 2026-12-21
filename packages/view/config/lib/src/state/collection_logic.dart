@@ -27,6 +27,7 @@ final class CollectionLogic extends LogicBlock<CollectionState> {
     set(CollectionValueEditState());
     set(CollectionDiscardState());
     set(CollectionDeleteState());
+    set(CollectionReviewState());
   }
 
   StreamSubscription<ConfigCollectionRoster>? _subscription;
@@ -203,7 +204,9 @@ sealed class CollectionState extends StateLogic<CollectionState> {
     on<MoveSelection>((event) => _select(data.selectedIndex + event.delta));
     on<SelectRow>((event) => _select(event.index));
     on<ChangePage>((event) {
-      if (this is CollectionDeleteState || this is CollectionDiscardState) {
+      if (this is CollectionReviewState ||
+          this is CollectionDeleteState ||
+          this is CollectionDiscardState) {
         return toSelf();
       }
       if (this is CollectionRosterState) {
@@ -285,6 +288,15 @@ sealed class CollectionState extends StateLogic<CollectionState> {
   }
 
   Transition _save() {
+    if (section.review?.call(data.draft!) != null) {
+      if (this is CollectionDetailsState) data.detailIndex = data.selectedIndex;
+      data.selectedIndex = 0;
+      return to<CollectionReviewState>();
+    }
+    return _commit();
+  }
+
+  Transition _commit() {
     switch (editor.saveDraft(section.forSave(data.draft!))) {
       case ConfigEntrySaved(:final id):
         final index = data.roster.entries.indexWhere((entry) => entry.id == id);
@@ -515,6 +527,42 @@ final class CollectionDiscardState extends CollectionState {
       'Return to this draft',
     ),
   ];
+}
+
+@model
+final class CollectionReviewState extends CollectionState {
+  CollectionReviewState() {
+    on<RequestClose>((_) {
+      data.pendingPage = null;
+      data.pendingCommand = false;
+      data.selectedIndex = data.detailIndex;
+      return to<CollectionDetailsState>();
+    });
+    on<CollectionActivate>(
+      (_) => selected.action == CollectionAction.save
+          ? _commit()
+          : _select(data.selectedIndex + 1),
+    );
+  }
+  @override
+  String get heading => '‹ Review before saving';
+  @override
+  List<CollectionItem> get rows {
+    final review = section.review!(data.draft!)!;
+    return [
+      for (final chunk in RegExp('.{1,40}', unicode: true).allMatches(review))
+        CollectionItem(
+          CollectionAction.open,
+          chunk.group(0)!,
+          'Enter continues · Esc cancels',
+        ),
+      const CollectionItem(
+        CollectionAction.save,
+        'Confirm and save',
+        'Changes take effect on restart',
+      ),
+    ];
+  }
 }
 
 @model

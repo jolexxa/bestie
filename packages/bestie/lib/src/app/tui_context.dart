@@ -6,6 +6,7 @@ final class TuiContext {
     required this.localModelsRepository,
     required this.builtInServerUseCase,
     required this.providerUseCase,
+    required this.mcpConfigUseCase,
     required this.commandsUseCase,
     required this.appTerminalEnvironmentUseCase,
     required this.appUseCase,
@@ -17,44 +18,12 @@ final class TuiContext {
     required this.session,
   });
 
-  final LocalModelsRepository localModelsRepository;
-  final BuiltInServerUseCase builtInServerUseCase;
-  final ProviderUseCase providerUseCase;
-  final CommandsUseCase commandsUseCase;
-  final AppTerminalEnvironmentUseCase appTerminalEnvironmentUseCase;
-  final AppUseCase appUseCase;
-  final MascotUseCase mascotUseCase;
-  final LocalModelsUseCase localModelsUseCase;
-  final AppInfo appInfo;
-  final CreditsDocument credits;
-  final AppContext app;
-  final AppSession session;
-
-  Future<void> dispose() async {
-    await commandsUseCase.dispose();
-    await builtInServerUseCase.dispose();
-    await providerUseCase.dispose();
-    await localModelsUseCase.dispose();
-    await session.dispose();
-    await localModelsRepository.dispose();
-    await appUseCase.dispose();
-    await app.dispose();
-    await appTerminalEnvironmentUseCase.dispose();
-    await appTerminalEnvironmentUseCase.restore();
-  }
-
-  static Future<TuiContext> open(
+  factory TuiContext._compose(
     AppContext app,
     AppTerminalEnvironmentUseCase appTerminalEnvironmentUseCase,
-  ) async {
-    await app.start();
-    final session = switch (await AppSession.open(
-      app,
-      workingDirectory: app.platform.workingDirectory,
-    )) {
-      final AppSession session => session,
-      AppSessionFailed(:final reason) => throw StateError(reason),
-    };
+    AppSession session,
+    McpConfigUseCase mcp,
+  ) {
     final parameters = app.configKeys;
     final fileSystem = app.fileSystem;
     final platform = app.platform;
@@ -159,6 +128,7 @@ final class TuiContext {
     return TuiContext(
       localModelsRepository: localModelsRepository,
       builtInServerUseCase: builtInServerUseCase,
+      mcpConfigUseCase: mcp,
       providerUseCase: providerUseCase,
       commandsUseCase: commandsUseCase,
       appTerminalEnvironmentUseCase: appTerminalEnvironmentUseCase,
@@ -170,5 +140,61 @@ final class TuiContext {
       app: app,
       session: session,
     );
+  }
+
+  final LocalModelsRepository localModelsRepository;
+  final BuiltInServerUseCase builtInServerUseCase;
+  final ProviderUseCase providerUseCase;
+  final McpConfigUseCase mcpConfigUseCase;
+  final CommandsUseCase commandsUseCase;
+  final AppTerminalEnvironmentUseCase appTerminalEnvironmentUseCase;
+  final AppUseCase appUseCase;
+  final MascotUseCase mascotUseCase;
+  final LocalModelsUseCase localModelsUseCase;
+  final AppInfo appInfo;
+  final CreditsDocument credits;
+  final AppContext app;
+  final AppSession session;
+
+  Future<void> dispose() async {
+    await mcpConfigUseCase.dispose();
+    await commandsUseCase.dispose();
+    await builtInServerUseCase.dispose();
+    await providerUseCase.dispose();
+    await localModelsUseCase.dispose();
+    await session.dispose();
+    await localModelsRepository.dispose();
+    await appUseCase.dispose();
+    await app.dispose();
+    await appTerminalEnvironmentUseCase.dispose();
+    await appTerminalEnvironmentUseCase.restore();
+  }
+
+  static Future<TuiContext> open(
+    AppContext app,
+    AppTerminalEnvironmentUseCase appTerminalEnvironmentUseCase,
+  ) async {
+    await app.start();
+    final mcp = McpConfigUseCase(app.configRepository, app.configKeys.mcp);
+    AppSession? opened;
+    try {
+      final session = opened = switch (await AppSession.open(
+        app,
+        workingDirectory: app.platform.workingDirectory,
+      )) {
+        final AppSession session => session,
+        AppSessionFailed(:final reason) => throw StateError(reason),
+      };
+      return TuiContext._compose(
+        app,
+        appTerminalEnvironmentUseCase,
+        session,
+        mcp,
+      );
+    } on Object {
+      await mcp.dispose();
+      await opened?.dispose();
+      rethrow;
+    }
   }
 }

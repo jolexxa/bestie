@@ -97,6 +97,7 @@ ConfigLayout buildConfigLayout(BestieConfigKeys keys) {
           ),
         ],
       ),
+      ConfigParamPage(id: 'mcp', label: 'MCP', sections: [keys.mcp.section]),
       ConfigParamPage(
         id: 'sandbox',
         label: 'Sandbox',

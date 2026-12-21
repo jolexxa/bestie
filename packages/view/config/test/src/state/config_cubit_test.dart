@@ -17,6 +17,8 @@ import 'package:test/test.dart';
 
 import '../config_stub.dart';
 
+class _Editor extends Mock implements ConfigCollectionEditor {}
+
 const _defaultPrompt = 'test prompt';
 
 final _providersLayout = ConfigLayout(
@@ -39,10 +41,16 @@ ConfigCubit _buildCubit({
   CommandOpenResult Function(CommandOpenRequest request)? onCommandRequested,
 }) {
   when(() => useCase.readMap(any())).thenReturn(const {});
+  final mcp = _Editor();
+  when(() => mcp.roster).thenReturn(const ProviderConfigSnapshot([]));
+  when(() => mcp.rosterStream).thenAnswer((_) => const Stream.empty());
   return ConfigCubit(
     configUseCase: useCase,
     layout: layout,
-    editors: {accounts.id: providers ?? mockProviders()},
+    editors: {
+      'mcp.servers': mcp,
+      accounts.id: providers ?? mockProviders(),
+    },
     toolCount: toolCount,
     onCommandRequested: onCommandRequested,
   );

@@ -7,6 +7,7 @@ import 'package:fireworks_use_case/fireworks_use_case.dart';
 import 'package:intentions/intentions.dart';
 import 'package:local_models_use_case/local_models_use_case.dart';
 import 'package:mascot_use_case/mascot_use_case.dart';
+import 'package:mcp_use_case/mcp_use_case.dart';
 import 'package:openai_endpoint_use_case/openai_endpoint_use_case.dart';
 import 'package:openrouter_use_case/openrouter_use_case.dart';
 import 'package:provider_use_case/provider_use_case.dart';
@@ -50,6 +51,7 @@ ConfigSchema buildConfigSchema({
     shell: ShellConfigKeys.defaults(inspectorHistory: tools.inspectorHistory),
     sandbox: SandboxConfigKeys.defaults(),
     tools: tools,
+    mcp: McpConfigKeys(),
   );
 
   return ConfigSchema(keys: keys, layout: buildConfigLayout(keys));

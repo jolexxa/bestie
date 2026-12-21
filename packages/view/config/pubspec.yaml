@@ -43,6 +43,8 @@ dependencies:
     path: ../../infra/markdown_highlighted
   mascot_use_case:
     path: ../../use_cases/mascot_use_case
+  mcp_use_case:
+    path: ../../use_cases/mcp_use_case
   meta: ^1.18.0
   nocterm: ^0.6.0
   openai_endpoint_use_case:

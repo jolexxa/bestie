@@ -5,6 +5,7 @@ import 'package:fireworks_use_case/fireworks_use_case.dart';
 import 'package:intentions/intentions.dart';
 import 'package:local_models_use_case/local_models_use_case.dart';
 import 'package:mascot_use_case/mascot_use_case.dart';
+import 'package:mcp_use_case/mcp_use_case.dart';
 import 'package:openai_endpoint_use_case/openai_endpoint_use_case.dart';
 import 'package:openrouter_use_case/openrouter_use_case.dart';
 import 'package:provider_use_case/provider_use_case.dart';
@@ -27,6 +28,7 @@ final class BestieConfigKeys {
     required this.shell,
     required this.sandbox,
     required this.tools,
+    required this.mcp,
   });
 
   final AppConfigKeys app;
@@ -41,6 +43,7 @@ final class BestieConfigKeys {
   final ShellConfigKeys shell;
   final SandboxConfigKeys sandbox;
   final ToolsConfigKeys tools;
+  final McpConfigKeys mcp;
 }
 
 @model

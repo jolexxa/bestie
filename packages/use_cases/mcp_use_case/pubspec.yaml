@@ -7,6 +7,8 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
+  config_repository:
+    path: ../../domain/config_repository
   intentions: ^0.1.0
   mcp_repository:
     path: ../../domain/mcp_repository

@@ -74,6 +74,8 @@ final class ConfigCollectionSection extends ConfigSection {
     required this.addDescription,
     required Iterable<ConfigKeyBase> fields,
     this.variants,
+    this.review,
+    this.creationFields = const [],
     Iterable<ConfigCreationPreset> presets = const [],
     Map<String, List<ConfigAddressBase>> fixedFields = const {},
   }) : fields = List.unmodifiable(fields),
@@ -92,8 +94,11 @@ final class ConfigCollectionSection extends ConfigSection {
   final List<ConfigKeyBase> fields;
   final List<ConfigCreationPreset> presets;
   final ConfigVariants<Object?>? variants;
+  final List<ConfigKeyBase> creationFields;
+  final String? Function(ConfigEntryDraft draft)? review;
 
   List<ConfigKeyBase> activeFields(ConfigEntryDraft draft) => [
+    if (draft.id == null) ...creationFields,
     ...fields,
     if (variants case final group?) ...group.selected(draft),
   ];

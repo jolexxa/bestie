@@ -6,9 +6,14 @@ import 'package:mcp_client/mcp_client.dart';
 export 'package:mcp_client/mcp_client.dart'
     show
         McpFailed,
+        McpHttp,
         McpInvocation,
         McpOutcomeUnknown,
+        McpRemote,
         McpResult,
+        McpServer,
+        McpSse,
+        McpStdio,
         McpSucceeded,
         McpTool;
 

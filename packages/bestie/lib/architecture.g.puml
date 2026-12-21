@@ -125,6 +125,7 @@ package "bestie" {
     LocalModelsUseCase +-- QuantPane
   }
   class MascotUseCase << useCase >>
+  class McpConfigUseCase << useCase >>
   class McpRepository << repository >>
   class McpUseCase << useCase >>
   class MetasearchClient << dataSource >>
@@ -335,6 +336,7 @@ package "bestie" {
   LocalModelsUseCase --> OSPlatformRepository
   LocalModelsUseCase --> ProviderRepository
   MascotUseCase --> ConfigRepository
+  McpConfigUseCase --> ConfigRepository
   McpRepository --> BestieMcpClient
   McpUseCase --> McpRepository
   ModelDetailsPane --> LocalModelsOperations

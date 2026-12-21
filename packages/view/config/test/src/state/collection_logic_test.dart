@@ -73,6 +73,43 @@ void main() {
     });
   });
 
+  test('review requires confirmation before saving and can be cancelled', () {
+    final form = CollectionLogic(
+      section: ConfigCollectionSection(
+        heading: 'Notes',
+        collection: section.collection,
+        entryLabel: 'note',
+        addLabel: 'Add',
+        addDescription: '',
+        fields: [title],
+        review: (draft) => draft.read(title),
+      ),
+      editor: editor,
+      config: MockConfigUseCase(),
+    )..start();
+    addTearDown(form.stop);
+    when(
+      () => editor.saveDraft(any()),
+    ).thenReturn(const ConfigEntrySaved('Draft'));
+    final text = ' a  ' * 30;
+    form
+      ..input(enter)
+      ..input(enter)
+      ..input(ConfirmEdit(text))
+      ..input(down)
+      ..input(enter);
+    expect(form.value, isA<CollectionReviewState>());
+    expect(form.value.rows.take(3).map((item) => item.label).join(), text);
+    form
+      ..input(back)
+      ..input(enter);
+    verifyNever(() => editor.saveDraft(any()));
+    form
+      ..input(const MoveSelection(99))
+      ..input(enter);
+    verify(() => editor.saveDraft(any())).called(1);
+  });
+
   test('a second collection shares a page with ordinary settings', () async {
     final config = MockConfigUseCase();
     when(() => config.changes).thenAnswer((_) => const Stream.empty());

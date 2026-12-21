@@ -4,6 +4,9 @@ import 'package:intentions/intentions.dart';
 import 'package:mcp_repository/mcp_repository.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
+export 'src/mcp_config_keys.dart';
+export 'src/mcp_config_use_case.dart';
+
 @useCase
 class McpUseCase implements ToolResponder {
   McpUseCase(this._repository)
