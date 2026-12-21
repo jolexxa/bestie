@@ -21,6 +21,7 @@ void main() {
       final parts = [const PromptText('hi'), image];
       final result = projector.prepare(parts, addBos: true) as PromptPrepared;
       expect(api.bos, isTrue);
+      expect(api.externalFallback, isFalse);
       expect(api.bitmapsFreed, 1);
       expect(api.chunksFreed, 0);
       expect(result.prompt.tokens, [1, 3]);

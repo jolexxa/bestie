@@ -17,7 +17,6 @@ final class SequenceMaterialization {
     required this.strategy,
     required this.reusedTokenCount,
     this.embeddings = const [],
-    this.resources,
   });
 
   final TokenizedString tokens;
@@ -30,7 +29,6 @@ final class SequenceMaterialization {
   final int reusedTokenCount;
 
   final List<EmbeddingSpan> embeddings;
-  final PreparedEmbeddings? resources;
   PreparedPrompt get prompt => PreparedPrompt(tokens, embeddings);
   bool get isComplete => materializedTokenCount == prompt.length;
 }

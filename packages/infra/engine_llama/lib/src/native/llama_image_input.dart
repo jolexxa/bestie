@@ -7,7 +7,9 @@ final class _ImageInput {
   final LlamaProjector projector;
   final Arena arena;
   LlamaCppBindings get api => projector._bindings;
-  late final options = api.mtmd_helper_init_opt_default();
+  // A null decoder would let malformed images fall through to ffprobe.
+  late final options = api.mtmd_helper_init_opt_default()
+    ..video_params.decoder = arena<mtmd_helper_video_decoder>();
 
   PreparePromptResult prepare(List<PromptPart> parts, bool addBos) {
     var bytesLeft = 16 * 1024 * 1024;

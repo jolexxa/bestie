@@ -21,6 +21,7 @@ final class ImageBindings extends FakeMtmdBindings {
   int bitmapsFreed = 0;
   int chunksFreed = 0;
   int decoded = 0;
+  bool externalFallback = false;
   bool? bos;
 
   LlamaProjector open() =>
@@ -42,6 +43,7 @@ final class ImageBindings extends FakeMtmdBindings {
     mtmd_helper_init_opt opt,
     Pointer<mtmd_helper_media_meta> meta,
   ) {
+    externalFallback = opt.video_params.decoder == nullptr;
     meta.ref
       ..typeAsInt = mtmd_helper_media_type.MTMD_HELPER_MEDIA_TYPE_IMAGE.value
       ..width = width
@@ -58,6 +60,7 @@ final class ImageBindings extends FakeMtmdBindings {
     mtmd_helper_init_opt opt,
   ) {
     decoded++;
+    externalFallback |= opt.video_params.decoder == nullptr;
     return Struct.create<mtmd_helper_bitmap_wrapper>()
       ..bitmap = fail == 'bitmap' ? nullptr : Pointer.fromAddress(1);
   }
