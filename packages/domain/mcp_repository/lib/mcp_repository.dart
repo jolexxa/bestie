@@ -1,8 +1,10 @@
+import 'dart:async';
+
 import 'package:intentions/intentions.dart';
 import 'package:mcp_client/mcp_client.dart';
 
 export 'package:mcp_client/mcp_client.dart'
-    show McpCancellation, McpFailed, McpResult, McpSucceeded, McpTool;
+    show McpFailed, McpInvocation, McpResult, McpSucceeded, McpTool;
 
 @model
 sealed class McpConnection {
@@ -11,8 +13,7 @@ sealed class McpConnection {
 
 @model
 final class McpConnected extends McpConnection {
-  const McpConnected(this.tools);
-  final Map<String, McpTool> tools;
+  const McpConnected();
 }
 
 @model
@@ -27,12 +28,28 @@ class McpRepository {
   McpRepository(this.server, this._client);
   final String server;
   final McpStdioClient _client;
+  final _closed = Completer<void>();
+  Future<void>? _closing;
+  Future<McpConnection>? _opening;
+  Map<String, McpTool> get tools => _tools;
   Map<String, McpTool> _tools = const {};
 
   static final _unsafe = RegExp('[^a-zA-Z0-9_-]');
 
-  Future<McpConnection> connect() async {
-    final result = await _client.discover();
+  static const _disconnected = McpConnectionFailed('Session closed.');
+
+  Future<McpConnection> connect({Future<void>? cancelled}) {
+    if (_closed.isCompleted) return Future.value(_disconnected);
+    return _opening ??= _discover(cancelled);
+  }
+
+  Future<McpConnection> _discover(Future<void>? cancelled) async {
+    final result = await Future.any<McpDiscovery?>([
+      _client.discover(),
+      _closed.future.then((_) => null),
+      if (cancelled != null) cancelled.then((_) => null),
+    ]);
+    if (result == null || _closed.isCompleted) return _disconnected;
     if (result is McpUnavailable) return McpConnectionFailed(result.reason);
     final discovered = <String, McpTool>{};
     for (final tool in (result as McpDiscovered).tools) {
@@ -46,20 +63,24 @@ class McpRepository {
       discovered[name] = tool;
     }
     _tools = Map.unmodifiable(discovered);
-    return McpConnected(_tools);
+    return const McpConnected();
   }
 
-  Future<McpResult> invoke(
-    String name,
-    Map<String, Object?> arguments,
-    McpCancellation cancel,
-  ) {
+  McpInvocation invoke(String name, Map<String, Object?> arguments) {
     final tool = _tools[name];
-    if (tool == null) return Future.value(McpFailed('Unknown MCP tool: $name'));
-    return _client.invoke(tool.name, arguments, cancel);
+    if (tool == null) {
+      return McpInvocation(
+        Future.value(McpFailed('Unknown MCP tool: $name')),
+        () {},
+      );
+    }
+    return _client.invoke(tool.name, arguments);
   }
 
-  Future<void> dispose() {
+  Future<void> dispose() => _closing ??= _dispose();
+
+  Future<void> _dispose() {
+    _closed.complete();
     _tools = const {};
     return _client.close();
   }

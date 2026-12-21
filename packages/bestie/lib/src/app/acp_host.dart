@@ -77,7 +77,7 @@ final class AcpHost implements AcpSessions {
     }
     final startup = _startup = Completer<void>();
     try {
-      final session = _session = await AppSession.open(
+      final session = _session = switch (await AppSession.open(
         app,
         cancelled: startup.future,
         workingDirectory: plan.directory,
@@ -92,7 +92,13 @@ final class AcpHost implements AcpSessions {
               environment: {for (final pair in spec.env) pair.name: pair.value},
             ),
         ],
-      );
+      )) {
+        final AppSession session => session,
+        AppSessionFailed(:final reason) => throw acp.RequestError(
+          -32000,
+          reason,
+        ),
+      };
       _checkConnection();
       if (await session.agentsUseCase.binding is! RuntimeBound) {
         throw acp.RequestError(-32000, 'Could not start the primary agent.');

@@ -48,10 +48,13 @@ final class TuiContext {
     AppTerminalEnvironmentUseCase appTerminalEnvironmentUseCase,
   ) async {
     await app.start();
-    final session = await AppSession.open(
+    final session = switch (await AppSession.open(
       app,
       workingDirectory: app.platform.workingDirectory,
-    );
+    )) {
+      final AppSession session => session,
+      AppSessionFailed(:final reason) => throw StateError(reason),
+    };
     final parameters = app.configKeys;
     final fileSystem = app.fileSystem;
     final platform = app.platform;

@@ -1,7 +1,18 @@
 part of 'app_context.dart';
 
 @model
-final class AppSession {
+sealed class AppSessionResult {
+  const AppSessionResult();
+}
+
+@model
+final class AppSessionFailed extends AppSessionResult {
+  const AppSessionFailed(this.reason);
+  final String reason;
+}
+
+@model
+final class AppSession extends AppSessionResult {
   AppSession._(
     this._release, {
     required this.agentRepository,
@@ -40,7 +51,7 @@ final class AppSession {
     }
   }
 
-  static Future<AppSession> open(
+  static Future<AppSessionResult> open(
     AppContext app, {
     required String workingDirectory,
     AgentSessionData? history,
@@ -69,6 +80,7 @@ final class AppSession {
     );
 
     final release = <Future<void> Function()>[];
+    AppSession? opened;
     try {
       final responders = <McpUseCase>[];
       for (final spec in servers) {
@@ -93,16 +105,11 @@ final class AppSession {
         );
         final repository = McpRepository(spec.name, client);
         release.add(repository.dispose);
-        final connection = await Future.any([
-          repository.connect(),
-          if (cancelled != null)
-            cancelled.then((_) => const McpConnectionFailed('Session closed.')),
-        ]);
-        switch (connection) {
+        switch (await repository.connect(cancelled: cancelled)) {
           case McpConnectionFailed(:final reason):
-            throw FormatException('${spec.name}: $reason');
-          case final McpConnected discovery:
-            responders.add(McpUseCase(repository, discovery));
+            return AppSessionFailed('${spec.name}: $reason');
+          case McpConnected():
+            responders.add(McpUseCase(repository));
         }
       }
       final tools = [
@@ -126,7 +133,7 @@ final class AppSession {
       final names = <String>{};
       for (final tool in toolDefinitions.definitions) {
         if (!names.add(tool.name)) {
-          throw FormatException('Duplicate tool name: ${tool.name}');
+          return AppSessionFailed('Duplicate tool name: ${tool.name}');
         }
       }
 
@@ -251,7 +258,7 @@ final class AppSession {
       );
       release.add(toolsUseCase.dispose);
 
-      return AppSession._(
+      return opened = AppSession._(
         release,
         agentRepository: agentRepository,
         agentsUseCase: agentsUseCase,
@@ -261,9 +268,8 @@ final class AppSession {
         toolDefinitions: toolDefinitions,
         workingDirectory: workingDirectory,
       );
-    } on Object {
-      await _unwind(release);
-      rethrow;
+    } finally {
+      if (opened == null) await _unwind(release);
     }
   }
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:mcp_client/mcp_client.dart';
 import 'package:mcp_repository/mcp_repository.dart';
 import 'package:mocktail/mocktail.dart';
@@ -10,24 +12,54 @@ void main() {
     final client = _Client();
     final repo = McpRepository('my.notes', client);
     const args = {'to': 'Review'};
-    final cancel = McpCancellation();
+
     when(client.discover).thenAnswer(
       (_) async => const McpDiscovered([
         McpTool('rename.note', 'Rename', {'type': 'object'}),
       ]),
     );
     when(
-      () => client.invoke('rename.note', args, cancel),
-    ).thenAnswer((_) async => const McpSucceeded('ok'));
+      () => client.invoke('rename.note', args),
+    ).thenReturn(McpInvocation(Future.value(const McpSucceeded('ok')), () {}));
     when(client.close).thenAnswer((_) async {});
-    final connection = await repo.connect() as McpConnected;
-    final name = connection.tools.keys.single;
+    expect(await repo.connect(), isA<McpConnected>());
+    expect(await repo.connect(), isA<McpConnected>());
+    verify(client.discover).called(1);
+    final name = repo.tools.keys.single;
     expect(name, 'mcp__my_notes__rename_note');
-    expect(await repo.invoke(name, args, cancel), isA<McpSucceeded>());
+    expect(await repo.invoke(name, args).result, isA<McpSucceeded>());
     await repo.dispose();
-    expect(await repo.invoke(name, args, cancel), isA<McpFailed>());
-    verify(() => client.invoke('rename.note', args, cancel)).called(1);
+    expect(await repo.invoke(name, args).result, isA<McpFailed>());
+    verify(() => client.invoke('rename.note', args)).called(1);
   });
+
+  for (final disconnect in [true, false]) {
+    final action = disconnect ? 'disposal' : 'startup cancellation';
+    test('ignores discovery that finishes after $action', () async {
+      final client = _Client();
+      final repo = McpRepository('notes', client);
+      final discovery = Completer<McpDiscovery>();
+      final cancelled = Completer<void>();
+      when(client.discover).thenAnswer((_) => discovery.future);
+      when(client.close).thenAnswer((_) async {});
+      final connection = repo.connect(cancelled: cancelled.future);
+      if (disconnect) {
+        await repo.dispose();
+      } else {
+        cancelled.complete();
+      }
+      expect(await connection, isA<McpConnectionFailed>());
+      discovery.complete(
+        const McpDiscovered([McpTool('rename', 'Rename', {})]),
+      );
+      await discovery.future;
+      expect(await repo.connect(), isA<McpConnectionFailed>());
+      expect(repo.tools, isEmpty);
+      await repo.dispose();
+      verify(client.close).called(1);
+      verify(client.discover).called(1);
+    });
+  }
 
   test('rejects collisions after normalizing tool names', () async {
     final client = _Client();

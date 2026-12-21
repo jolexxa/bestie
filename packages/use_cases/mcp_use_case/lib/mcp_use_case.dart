@@ -6,9 +6,9 @@ import 'package:tool_protocol/tool_protocol.dart';
 
 @useCase
 class McpUseCase implements ToolResponder {
-  McpUseCase(this._repository, McpConnected discovery)
+  McpUseCase(this._repository)
     : definitions = ToolDefinitions([
-        for (final entry in discovery.tools.entries)
+        for (final entry in _repository.tools.entries)
           ToolDefinition(
             name: entry.key,
             description: entry.value.description,
@@ -24,24 +24,15 @@ class McpUseCase implements ToolResponder {
   final ToolDefinitions definitions;
 
   @override
-  Future<Job> respond(ToolCallInvocation invocation) async {
-    final cancel = McpCancellation();
-    return _McpJob(
-      cancel,
-      _repository.invoke(
-        invocation.toolName,
-        invocation.arguments,
-        cancel,
-      ),
-    );
-  }
+  Future<Job> respond(ToolCallInvocation invocation) async =>
+      _McpJob(_repository.invoke(invocation.toolName, invocation.arguments));
 }
 
 @PartOf(McpUseCase)
 final class _McpJob implements Job {
-  _McpJob(this._cancel, Future<McpResult> call) {
+  _McpJob(this._call) {
     unawaited(
-      call.then(
+      _call.result.then(
         (result) => _finish(switch (result) {
           McpSucceeded(:final text) => JobSucceeded(text),
           McpFailed(:final message) => JobFailed(message),
@@ -50,7 +41,7 @@ final class _McpJob implements Job {
     );
   }
 
-  final McpCancellation _cancel;
+  final McpInvocation _call;
   final _done = Completer<JobOutcome>();
 
   @override
@@ -64,7 +55,7 @@ final class _McpJob implements Job {
   void stop() {
     if (_done.isCompleted) return;
     _finish(const JobCanceled('MCP call cancelled.'));
-    _cancel.cancel();
+    _call.cancel();
   }
 
   void _finish(JobOutcome value) {

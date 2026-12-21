@@ -81,12 +81,10 @@ void main() {
           isError: true,
         );
       });
-      final abort = McpCancellation();
-      final result = await client.invoke('rename_note', {
-        'name': 'Review',
-      }, abort);
+      final call = client.invoke('rename_note', {'name': 'Review'});
+      final result = await call.result;
       expect((result as McpFailed).message, 'missing');
-      abort.cancel();
+      call.cancel();
       expect(signal.aborted, isTrue);
     },
   );

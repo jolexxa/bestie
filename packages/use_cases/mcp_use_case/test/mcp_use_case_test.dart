@@ -9,7 +9,6 @@ import 'package:tool_protocol/tool_protocol.dart';
 class _Repository extends Mock implements McpRepository {}
 
 void main() {
-  setUpAll(() => registerFallbackValue(McpCancellation()));
   const call = ToolCallInvocation(
     conversationId: 'chat',
     agentId: 'primary',
@@ -19,22 +18,27 @@ void main() {
     maxOutputChars: 100,
     arguments: {},
   );
-  const discovery = McpConnected({
+  const tools = {
     'notes': McpTool('notes', 'List', {'type': 'object'}),
-  });
+  };
 
   test('returns a stoppable job while the server is still working', () async {
     final repository = _Repository();
+    when(() => repository.tools).thenReturn(tools);
+    var cancellations = 0;
     final answer = Completer<McpResult>();
     when(
-      () => repository.invoke('notes', any(), any()),
-    ).thenAnswer((_) => answer.future);
-    final responder = McpUseCase(repository, discovery);
+      () => repository.invoke('notes', any()),
+    ).thenReturn(McpInvocation(answer.future, () => cancellations++));
+    final responder = McpUseCase(repository);
     expect(responder.definitions.definitionFor('notes')?.parameters, {
       'type': 'object',
     });
     final job = await responder.respond(call);
-    job.stop();
+    job
+      ..stop()
+      ..stop();
+    expect(cancellations, 1);
     answer.complete(const McpSucceeded('too late'));
     expect(await job.settled, isA<JobCanceled>());
     expect(job.outcome, isA<JobCanceled>());
@@ -42,10 +46,13 @@ void main() {
 
   test('returns server errors to the agent', () async {
     final repository = _Repository();
+    when(() => repository.tools).thenReturn(tools);
     when(
-      () => repository.invoke('notes', any(), any()),
-    ).thenAnswer((_) async => const McpFailed('missing'));
-    final job = await McpUseCase(repository, discovery).respond(call);
+      () => repository.invoke('notes', any()),
+    ).thenReturn(
+      McpInvocation(Future.value(const McpFailed('missing')), () {}),
+    );
+    final job = await McpUseCase(repository).respond(call);
     expect((await job.settled as JobFailed).message, 'missing');
   });
 }

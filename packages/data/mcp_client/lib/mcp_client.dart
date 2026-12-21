@@ -62,9 +62,11 @@ final class McpFailed extends McpResult {
 }
 
 @model
-final class McpCancellation {
-  final _controller = sdk.BasicAbortController();
-  void cancel() => _controller.abort();
+final class McpInvocation {
+  const McpInvocation(this.result, this.cancel);
+
+  final Future<McpResult> result;
+  final void Function() cancel;
 }
 
 /// One negotiated stdio connection, including its child process.
@@ -130,15 +132,23 @@ class McpStdioClient {
     }
   }
 
-  Future<McpResult> invoke(
+  McpInvocation invoke(String name, Map<String, Object?> arguments) {
+    final controller = sdk.BasicAbortController();
+    return McpInvocation(
+      _invoke(name, arguments, controller.signal),
+      controller.abort,
+    );
+  }
+
+  Future<McpResult> _invoke(
     String name,
     Map<String, Object?> arguments,
-    McpCancellation cancellation,
+    sdk.AbortSignal signal,
   ) async {
     try {
       final result = await _client.callTool(
         sdk.CallToolRequest(name: name, arguments: arguments),
-        options: sdk.RequestOptions(signal: cancellation._controller.signal),
+        options: sdk.RequestOptions(signal: signal),
       );
       final output = [
         for (final content in result.content)
