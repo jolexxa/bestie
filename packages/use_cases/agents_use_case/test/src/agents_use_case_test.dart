@@ -1104,6 +1104,22 @@ void main() {
 
     // ── submit ──────────────────────────────────────────────
 
+    test(
+      'headless prompts read the active conversation and refuse overlap',
+      () async {
+        when(() => session.turnEvents).thenAnswer((_) => const Stream.empty());
+        await useCase.binding;
+        expect(useCase.history, isEmpty);
+        expect(await useCase.turnEvents.isEmpty, isTrue);
+        when(() => session.isAtRest).thenReturn(false);
+        expect(await useCase.prompt('busy'), isFalse);
+        verifyNever(() => session.submit('busy'));
+        when(() => session.isAtRest).thenReturn(true);
+        expect(await useCase.prompt('ready'), isTrue);
+        verify(() => session.submit('ready')).called(1);
+      },
+    );
+
     test('submit queues onto a turn in flight', () async {
       when(
         () => session.conversationPhase,

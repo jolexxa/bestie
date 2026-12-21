@@ -87,6 +87,27 @@ void main() {
       expect(fs.directory('/outside/123').existsSync(), isTrue);
     });
 
+    test(
+      'reports deletion failures without touching the conversation in use',
+      () async {
+        var restricted = false;
+        final locked = MemoryFileSystem.test(
+          opHandle: (path, op) {
+            if (restricted && path.startsWith('/conversations/200')) {
+              throw const FileSystemException('in use');
+            }
+          },
+        );
+        final history = ConversationStore(layout: layout, fileSystem: locked);
+        await history.save(_data('100'));
+        await history.save(_data('200'));
+        restricted = true;
+        final result = await history.deleteOthers(keep: '100');
+        expect((result as ClearConversationsFailed).reason, 'in use');
+        expect(await history.load('100', agentId: 'primary'), isNotNull);
+      },
+    );
+
     test('save and load round-trip', () async {
       final data = _data('1000', entries: [_userEntry('hi')]);
 
