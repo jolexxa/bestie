@@ -84,7 +84,16 @@ ConfigLayout buildConfigLayout(BestieConfigKeys keys) {
           ),
         ],
       ),
-      const ConfigProvidersPage(id: 'providers', label: 'Providers'),
+      ConfigParamPage(
+        id: 'providers',
+        label: 'Providers',
+        sections: [
+          keys.provider.accounts(
+            openRouter: keys.openRouter.apiKey.global,
+            fireworks: keys.fireworks.apiKey.global,
+          ),
+        ],
+      ),
       ConfigParamPage(
         id: 'sandbox',
         label: 'Sandbox',

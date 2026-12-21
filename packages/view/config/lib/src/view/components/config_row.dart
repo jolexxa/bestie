@@ -152,7 +152,6 @@ class ConfigRow extends StatelessComponent {
 
   static const _mask = '••••••••';
 
-  /// Secrets stay masked while browsing; editing shows the real text.
   String _displayValue(_ConfigRowDisplay display) {
     final unsetLabel = field.unsetLabel;
     if (display.isDefault && unsetLabel != null) return unsetLabel;
@@ -192,6 +191,7 @@ class ConfigRow extends StatelessComponent {
     controller: editController,
     focused: true,
     maxLines: field.maxLines,
+    obscureText: field.secret,
     style: TextStyle(color: theme.info.text),
     onSubmitted: (text) => onConfirm?.call(text),
   );

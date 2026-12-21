@@ -54,10 +54,10 @@ package "bestie" {
   }
   package "ConfigCubit" as _ConfigCubit {
     class ConfigCubit << viewModel >>
+    class CollectionLogic << viewModel >>
+    ConfigCubit +-- CollectionLogic
     class ConfigLogic << viewModel >>
     ConfigCubit +-- ConfigLogic
-    class ProviderConfigLogic << viewModel >>
-    ConfigCubit +-- ProviderConfigLogic
   }
   class ConfigDataSource << dataSource >>
   class ConfigRepository << repository >>
@@ -279,11 +279,10 @@ package "bestie" {
   ChatLogic --> SandboxUseCase
   ChatLogic --> ToolsUseCase
   ChunkedFileDownloader --> FileHasher
+  CollectionLogic --> ConfigUseCase
   CommandsUseCase --> CommandSessionLogic
   ConfigCubit --> ConfigUseCase
-  ConfigCubit --> ProviderUseCase
   ConfigLogic --> ConfigUseCase
-  ConfigLogic --> ProviderConfigLogic
   ConfigRepository --> ConfigDataSource
   ConfigSession --> ConfigRepository
   ConfigUseCase --> ConfigRepository
@@ -350,8 +349,6 @@ package "bestie" {
   OpenRouterUseCase --> OpenRouterRepository
   PaletteCubit --> CommandsUseCase
   PaletteLogic --> CommandsUseCase
-  ProviderConfigLogic --> ConfigUseCase
-  ProviderConfigLogic --> ProviderUseCase
   ProviderRepository --> OpenAiEndpointClientFactory
   ProviderRepository --> OpenAiEndpointRegistry
   ProviderRepository --> ProviderModelsStore

@@ -4,11 +4,8 @@ import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie_config_view/bestie_config_view.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:command_protocol/command_protocol.dart';
-import 'package:fireworks_use_case/fireworks_use_case.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:nocterm/nocterm.dart';
-import 'package:openrouter_use_case/openrouter_use_case.dart';
-import 'package:provider_use_case/provider_use_case.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
@@ -72,12 +69,8 @@ void main() {
           ],
         ),
       ),
-      RepositoryProvider<ProviderUseCase>.value(value: mockProviders()),
-      RepositoryProvider<OpenRouterConfigKeys>.value(
-        value: OpenRouterConfigKeys.defaults(),
-      ),
-      RepositoryProvider<FireworksConfigKeys>.value(
-        value: FireworksConfigKeys.defaults(),
+      const RepositoryProvider<Map<String, ConfigCollectionEditor>>.value(
+        value: {},
       ),
       RepositoryProvider<ToolDefinitions>.value(value: ToolDefinitions()),
     ],

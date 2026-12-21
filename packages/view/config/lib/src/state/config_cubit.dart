@@ -1,16 +1,12 @@
+import 'package:bestie_config_view/src/state/collection_logic.dart';
 import 'package:bestie_config_view/src/state/config_input.dart';
 import 'package:bestie_config_view/src/state/config_logic.dart';
 import 'package:bestie_config_view/src/state/config_output.dart';
-import 'package:bestie_config_view/src/state/provider_config_input.dart';
-import 'package:bestie_config_view/src/state/provider_config_logic.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:config_use_case/config_use_case.dart';
-import 'package:fireworks_use_case/fireworks_use_case.dart';
 import 'package:intentions/intentions.dart';
 import 'package:logic_bloc_adapter/logic_bloc_adapter.dart';
-import 'package:openrouter_use_case/openrouter_use_case.dart';
-import 'package:provider_use_case/provider_use_case.dart';
 
 /// View-model for the config overlay.
 @viewModel
@@ -18,21 +14,14 @@ class ConfigCubit extends LogicBloc<ConfigState> {
   ConfigCubit({
     required this.configUseCase,
     required this.layout,
-    required ProviderUseCase providers,
-    required OpenRouterConfigKeys openRouter,
-    required FireworksConfigKeys fireworks,
+    required Map<String, ConfigCollectionEditor> editors,
     required int toolCount,
     this.onCommandRequested,
   }) : super(
          ConfigLogic(
            configUseCase: configUseCase,
            layout: layout,
-           providers: ProviderConfigLogic(
-             providers: providers,
-             config: configUseCase,
-             openRouter: openRouter,
-             fireworks: fireworks,
-           ),
+           editors: editors,
          ),
        ) {
     binding
@@ -57,7 +46,7 @@ class ConfigCubit extends LogicBloc<ConfigState> {
     final result = onCommandRequested?.call(output.request);
     if (result case CommandOpenRejected(:final reason)) {
       input(
-        ProviderCommandRejected(reason ?? 'The model picker could not open'),
+        CollectionCommandRejected(reason ?? 'The command could not open'),
       );
     }
   }
@@ -72,7 +61,7 @@ class ConfigCubit extends LogicBloc<ConfigState> {
 
   /// The resolver for reading/writing config values.
   ConfigView get resolver => configUseCase;
-  ProviderConfigState get providerState => state.providerState;
+  CollectionState? get collectionState => state.collectionState;
 
   // ── Input forwarders ────────────────────────────────────
 
@@ -83,8 +72,8 @@ class ConfigCubit extends LogicBloc<ConfigState> {
   void resetParam() => input(const ResetParam());
   void confirmEdit(String text) => input(ConfirmEdit(text));
   void cancelEdit() => input(const CancelEdit());
-  void activateProvider() => input(const ProviderActivate());
-  void selectProviderRow(int index) => input(SelectRow(index));
+  void activateCollection() => input(const CollectionActivate());
+  void selectCollectionRow(int index) => input(SelectRow(index));
   void requestClose() => input(const RequestClose());
 
   /// Called by the hosting view when the config sheet becomes visible.

@@ -1,9 +1,7 @@
 import 'dart:async';
 
 import 'package:bestie_config_view/bestie_config_view.dart';
-import 'package:fireworks_use_case/fireworks_use_case.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:openrouter_use_case/openrouter_use_case.dart';
 import 'package:test/test.dart';
 
 import '../config_stub.dart';
@@ -50,18 +48,11 @@ void main() {
   late StreamController<ConfigChange> changes;
   late List<ConfigOutput> outputs;
 
-  ProviderConfigLogic providerLogic() => ProviderConfigLogic(
-    providers: mockProviders(),
-    config: useCase,
-    openRouter: OpenRouterConfigKeys.defaults(),
-    fireworks: FireworksConfigKeys.defaults(),
-  );
-
   ConfigLogic start({String initialPageId = 'model'}) {
     final logic = ConfigLogic(
       configUseCase: useCase,
       layout: _layout(initialPageId: initialPageId),
-      providers: providerLogic(),
+      editors: const {},
     );
     final binding = logic.bind()
       ..onOutput<ConfigStateUpdated>(outputs.add)
@@ -135,7 +126,7 @@ void main() {
       final logic = ConfigLogic(
         configUseCase: useCase,
         layout: _layout(initialPageId: 'info'),
-        providers: providerLogic(),
+        editors: const {},
       );
       logic.restoreState(logic.get<EditingState>());
       addTearDown(logic.stop);

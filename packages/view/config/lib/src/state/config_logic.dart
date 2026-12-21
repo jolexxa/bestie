@@ -1,13 +1,10 @@
 import 'dart:async';
 
+import 'package:bestie_config_view/src/state/collection_logic.dart';
 import 'package:bestie_config_view/src/state/config_cubit.dart';
 import 'package:bestie_config_view/src/state/config_data.dart';
 import 'package:bestie_config_view/src/state/config_input.dart';
 import 'package:bestie_config_view/src/state/config_output.dart';
-import 'package:bestie_config_view/src/state/provider_config_data.dart';
-import 'package:bestie_config_view/src/state/provider_config_input.dart';
-import 'package:bestie_config_view/src/state/provider_config_logic.dart';
-import 'package:bestie_config_view/src/state/provider_config_output.dart';
 import 'package:config_use_case/config_use_case.dart';
 import 'package:intentions/intentions.dart';
 import 'package:logic_blocks/logic_blocks.dart';
@@ -17,33 +14,56 @@ final class ConfigLogic extends LogicBlock<ConfigState> {
   ConfigLogic({
     required ConfigUseCase configUseCase,
     required ConfigLayout layout,
-    required ProviderConfigLogic providers,
+    required Map<String, ConfigCollectionEditor> editors,
   }) {
     set(configUseCase);
     set(layout);
-    set(providers);
+    set(<String, CollectionLogic>{
+      for (final page in layout.pages.whereType<ConfigParamPage>())
+        for (final section
+            in page.sections.whereType<ConfigCollectionSection>())
+          section.id: CollectionLogic(
+            section: section,
+            editor: editors[section.id]!,
+            config: configUseCase,
+          ),
+    });
     set(ConfigData(selectedPageId: layout.initialPageId));
     set(BrowsingState());
     set(EditingState());
   }
 
   StreamSubscription<ConfigChange>? _configSub;
-  LogicBlockBinding<ProviderConfigState>? _providerBinding;
+  final _bindings = <LogicBlockBinding<CollectionState>>[];
 
   @override
   Transition getInitialState() => to<BrowsingState>();
 
   @override
   void onStart() {
-    final providers = get<ProviderConfigLogic>();
-    _providerBinding = providers.bind()
-      ..onState<ProviderConfigState>(
-        (_) => input(const ProviderEventOccurred(ProviderConfigUpdated())),
-      )
-      ..onOutput<ProviderConfigOutput>(
-        (event) => input(ProviderEventOccurred(event)),
-      );
-    providers.start();
+    for (final entry in get<Map<String, CollectionLogic>>().entries) {
+      final child = entry.value;
+      bool active() =>
+          get<ConfigData>().activeId(get<ConfigLayout>()) == entry.key;
+      final binding = child.bind()
+        ..onState<CollectionState>((state) {
+          if (active()) {
+            input(const CollectionEventOccurred(ConfigStateUpdated()));
+            input(
+              CollectionEventOccurred(CursorMoved(state.data.selectedIndex)),
+            );
+          }
+        })
+        ..onOutput<ConfigOutput>((event) {
+          if (active()) input(CollectionEventOccurred(event));
+        })
+        ..onOutput<ChangePage>(
+          (event) => input(CollectionPageRequested(event.delta)),
+        )
+        ..onOutput<CollectionBack>((_) => input(const CollectionBack()));
+      _bindings.add(binding);
+      child.start();
+    }
     _configSub = get<ConfigUseCase>().changes.listen(
       (_) => input(const ConfigChanged()),
     );
@@ -53,10 +73,32 @@ final class ConfigLogic extends LogicBlock<ConfigState> {
   void onStop() {
     unawaited(_configSub?.cancel());
     _configSub = null;
-    _providerBinding?.dispose();
-    _providerBinding = null;
-    get<ProviderConfigLogic>().stop();
+    for (final binding in _bindings) {
+      binding.dispose();
+    }
+    _bindings.clear();
+    for (final child in get<Map<String, CollectionLogic>>().values) {
+      child.stop();
+    }
   }
+}
+
+extension on ConfigData {
+  String? activeId(ConfigLayout layout) {
+    if (openedCollection != null) return openedCollection;
+    return switch (layout.pageById(selectedPageId)) {
+      ConfigParamPage(sections: [ConfigCollectionSection(:final id)]) => id,
+      _ => null,
+    };
+  }
+}
+
+@model
+final class ConfigMenuRow {
+  const ConfigMenuRow.field(this.address) : collection = null;
+  const ConfigMenuRow.collection(this.collection) : address = null;
+  final ConfigAddressBase? address;
+  final ConfigCollectionSection? collection;
 }
 
 // ── States ────────────────────────────────────────────────
@@ -78,7 +120,9 @@ sealed class ConfigState extends StateLogic<ConfigState> {
     });
     on<CloseSession>((_) {
       if (editing) _config.endEditing();
-      if (providerState.editing) _providers.input(const ProviderCancelEdit());
+      if (collectionState?.editing ?? false) {
+        _collection?.input(const CancelEdit());
+      }
       data.saveError = switch (_config.endSession()) {
         ConfigCommitFailed(:final message) => message,
         ConfigCommitted() => null,
@@ -87,46 +131,40 @@ sealed class ConfigState extends StateLogic<ConfigState> {
       data.editError = null;
       return to<BrowsingState>();
     });
-    on<ProviderActivate>((event) {
-      if (selectedPage is ConfigProvidersPage) _providers.input(event);
-      return toSelf();
-    });
-    on<ProviderCommandRejected>((event) {
-      if (selectedPage is ConfigProvidersPage) _providers.input(event);
-      return toSelf();
-    });
-    on<ProviderEventOccurred>((input) {
-      switch (input.event) {
-        case ProviderEditStarted(:final text):
-          output(ConfigEditStarted(text));
-        case ProviderConfigUpdated():
-          if (selectedPage is ConfigProvidersPage) {
-            output(const ConfigStateUpdated());
-          }
-        case ProviderCursorMoved(:final index):
-          if (selectedPage is ConfigProvidersPage) output(CursorMoved(index));
-        case ProviderCommandRequested(:final request):
-          output(ConfigCommandRequested(request));
-        case ProviderExitCompleted(:final destination):
-          switch (destination) {
-            case ProviderPageDestination(:final delta):
-              _changePage(delta);
-            case ProviderOverlayDestination():
-              output(const CloseRequested());
-            case ProviderRosterDestination() || ProviderCommandDestination():
-              break;
-          }
+    on<CollectionActivate>((event) {
+      if (_collection case final child?) {
+        child.input(event);
+      } else if (selectedCollection case final section?) {
+        data.openedCollection = section.id;
+        output(const ConfigStateUpdated());
+        output(const PageChanged());
       }
       return toSelf();
     });
-    on<SelectRow>((input) {
-      if (selectedPage is ConfigProvidersPage) {
-        _providers.input(
-          ProviderMoveSelection(input.index - providerState.data.selectedIndex),
-        );
+    on<CollectionBack>((_) {
+      if (data.openedCollection != null) {
+        data.openedCollection = null;
+        output(const ConfigStateUpdated());
+        output(CursorMoved(data.selectedIndex));
       } else {
-        this.input(MoveSelection(input.index - selectedIndex));
+        output(const CloseRequested());
       }
+      return toSelf();
+    });
+    on<CollectionCommandRejected>((event) {
+      _collection?.input(event);
+      return toSelf();
+    });
+    on<CollectionEventOccurred>((event) {
+      output(event.event);
+      return toSelf();
+    });
+    on<CollectionPageRequested>((event) {
+      _changePage(event.delta);
+      return toSelf();
+    });
+    on<SelectRow>((event) {
+      _collection?.input(event);
       return toSelf();
     });
   }
@@ -134,26 +172,28 @@ sealed class ConfigState extends StateLogic<ConfigState> {
   ConfigData get data => get<ConfigData>();
   ConfigUseCase get _config => get<ConfigUseCase>();
   ConfigLayout get layout => get<ConfigLayout>();
-  ProviderConfigLogic get _providers => get<ProviderConfigLogic>();
-  ProviderConfigState get providerState => _providers.value;
+  CollectionLogic? get _collection =>
+      get<Map<String, CollectionLogic>>()[data.activeId(layout)];
+  CollectionState? get collectionState => _collection?.value;
 
   ConfigPage? get selectedPage => layout.pageById(data.selectedPageId);
 
   int get selectedIndex => data.selectedIndex;
   String? get editError => data.editError;
 
-  /// Every address on the currently selected page, in order. Empty for
-  /// custom pages (Info) and for unknown ids.
-  List<ConfigAddressBase> get visibleAddresses => switch (selectedPage) {
-    ConfigParamPage(:final addresses) => addresses.toList(),
-    _ => const [],
-  };
+  List<ConfigMenuRow> get menuRows => [
+    if (selectedPage case ConfigParamPage(:final sections))
+      for (final section in sections)
+        if (section is ConfigCollectionSection)
+          ConfigMenuRow.collection(section)
+        else
+          for (final address in section.addresses) ConfigMenuRow.field(address),
+  ];
 
-  ConfigAddressBase? get selectedAddress {
-    final addresses = visibleAddresses;
-    if (addresses.isEmpty) return null;
-    return addresses[data.selectedIndex.clamp(0, addresses.length - 1)];
-  }
+  ConfigMenuRow? get _selectedRow =>
+      _collection == null ? menuRows.elementAtOrNull(data.selectedIndex) : null;
+  ConfigAddressBase? get selectedAddress => _selectedRow?.address;
+  ConfigCollectionSection? get selectedCollection => _selectedRow?.collection;
 
   bool _hasUserValue(ConfigAddressBase address) =>
       _config.isExplicitBase(address);
@@ -172,9 +212,8 @@ sealed class ConfigState extends StateLogic<ConfigState> {
   /// Max valid `selectedIndex` for the current page, or -1 when
   /// nothing on the page is selectable.
   int get selectionMax => switch (selectedPage) {
-    ConfigParamPage(:final addresses) => addresses.length - 1,
+    ConfigParamPage() => menuRows.length - 1,
     ConfigInfoPage(:final rowCount) => rowCount(data.toolCount) - 1,
-    ConfigProvidersPage() => -1,
     ConfigDocumentPage() => -1,
     null => -1,
   };
@@ -183,6 +222,7 @@ sealed class ConfigState extends StateLogic<ConfigState> {
     final ids = layout.pages.map((p) => p.id).toList();
     final index = ids.indexOf(data.selectedPageId);
     final base = index == -1 ? 0 : index;
+    data.openedCollection = null;
     data.selectedPageId = ids[(base + delta) % ids.length];
     data.selectedIndex = 0;
     output(const ConfigStateUpdated());
@@ -194,8 +234,8 @@ sealed class ConfigState extends StateLogic<ConfigState> {
 final class BrowsingState extends ConfigState {
   BrowsingState() {
     on<MoveSelection>((input) {
-      if (selectedPage is ConfigProvidersPage) {
-        _providers.input(ProviderMoveSelection(input.delta));
+      if (_collection case final child?) {
+        child.input(input);
         return toSelf();
       }
       final max = selectionMax;
@@ -209,25 +249,21 @@ final class BrowsingState extends ConfigState {
     });
 
     on<ChangePage>((input) {
-      if (selectedPage is ConfigProvidersPage) {
-        _providers.input(ProviderLeave(ProviderPageDestination(input.delta)));
+      if (_collection case final child?) {
+        child.input(input);
       } else {
         _changePage(input.delta);
       }
       return toSelf();
     });
 
-    on<ConfirmEdit>((input) {
-      if (selectedPage is ConfigProvidersPage) {
-        _providers.input(ProviderConfirmEdit(input.text));
-      }
+    on<ConfirmEdit>((event) {
+      _collection?.input(event);
       return toSelf();
     });
 
-    on<CancelEdit>((_) {
-      if (selectedPage is ConfigProvidersPage) {
-        _providers.input(const ProviderCancelEdit());
-      }
+    on<CancelEdit>((event) {
+      _collection?.input(event);
       return toSelf();
     });
 
@@ -256,8 +292,8 @@ final class BrowsingState extends ConfigState {
     });
 
     on<RequestClose>((_) {
-      if (selectedPage is ConfigProvidersPage) {
-        _providers.input(const ProviderBack());
+      if (_collection case final child?) {
+        child.input(const RequestClose());
         return toSelf();
       }
       output(const CloseRequested());

@@ -5,10 +5,10 @@ import 'package:bestie_ui/legacy.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
-/// One editable string in a provider draft, with secrets masked at rest.
+/// One editable string in a collection draft, with secrets masked at rest.
 @view
-class ProviderFieldRow extends StatelessComponent {
-  const ProviderFieldRow({
+class CollectionFieldRow extends StatelessComponent {
+  const CollectionFieldRow({
     required this.label,
     required this.description,
     required this.value,
@@ -51,21 +51,23 @@ class ProviderFieldRow extends StatelessComponent {
                   fontWeight: selected ? FontWeight.bold : FontWeight.normal,
                 ),
               ),
-              Expanded(child: const SizedBox()),
+              const SizedBox(width: 2),
               if (editing)
                 SizedBox(
                   width: 28,
                   child: Editor(
                     controller: controller,
                     focused: true,
+                    obscureText: secret,
                     style: TextStyle(color: theme.info.text),
                     onSubmitted: onConfirm,
                   ),
                 )
               else
-                Flexible(
+                Expanded(
                   child: Text(
                     secret && value.isNotEmpty ? '••••••••' : value,
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: theme.onSurface),
                   ),
@@ -78,6 +80,7 @@ class ProviderFieldRow extends StatelessComponent {
           height: 1,
           child: Text(
             editing ? '' : description,
+            maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(color: theme.muted),
           ),
@@ -88,6 +91,7 @@ class ProviderFieldRow extends StatelessComponent {
               ? const SizedBox()
               : Text(
                   '⚠ $error',
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(color: theme.error),
                 ),

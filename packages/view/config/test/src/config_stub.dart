@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:bestie_config/bestie_config.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:config_use_case/config_use_case.dart';
+import 'package:fireworks_use_case/fireworks_use_case.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:openrouter_use_case/openrouter_use_case.dart';
 import 'package:provider_use_case/provider_use_case.dart';
 import 'package:test/test.dart';
 
@@ -15,13 +17,43 @@ class MockConfigUseCase extends Mock implements ConfigUseCase {
 
 final class MockProviderUseCase extends Mock implements ProviderUseCase {}
 
+final providerKeys = ProviderConfigKeys.defaults();
+final ConfigCollectionSection accounts = providerKeys.accounts(
+  openRouter: OpenRouterConfigKeys.defaults().apiKey.global,
+  fireworks: FireworksConfigKeys.defaults().apiKey.global,
+);
+final providersPage = ConfigParamPage(
+  id: 'providers',
+  label: 'Providers',
+  sections: [accounts],
+);
+
+ConfigEntryDraft endpointDraft({
+  String? id,
+  String? presetId,
+  String baseUrl = '',
+  String apiKey = '',
+}) => ConfigEntryDraft(
+  id: id,
+  presetId: presetId,
+  values: {
+    providerKeys.endpoints.baseUrl: baseUrl,
+    providerKeys.endpoints.apiKey: apiKey,
+  },
+);
+
 MockProviderUseCase mockProviders([ProviderConfigSnapshot? snapshot]) {
   final providers = MockProviderUseCase();
   final current = snapshot ?? const ProviderConfigSnapshot([]);
-  when(() => providers.providerConfig).thenReturn(current);
+  when(() => providers.roster).thenReturn(current);
   when(
-    () => providers.providerConfigStream,
+    () => providers.rosterStream,
   ).thenAnswer((_) => Stream.value(current));
+  for (final preset in openAiEndpointPresets) {
+    when(() => providers.createDraft(presetId: preset.id)).thenAnswer(
+      (_) => endpointDraft(presetId: preset.id, baseUrl: preset.baseUrl ?? ''),
+    );
+  }
   return providers;
 }
 
@@ -36,6 +68,7 @@ final _fallbackKey = ConfigKey<int>(
 /// Lets `any()` stand in for an address or an edit.
 void registerConfigFallbacks() {
   registerFallbackValue(_fallbackKey.global);
+  registerFallbackValue(ConfigEntryDraft());
   registerFallbackValue(
     ConfigMapCollection(id: 'fallback.map', path: const ['fallback', 'map']),
   );

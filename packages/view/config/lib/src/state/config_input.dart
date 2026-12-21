@@ -1,4 +1,4 @@
-import 'package:bestie_config_view/src/state/provider_config_output.dart';
+import 'package:bestie_config_view/src/state/config_output.dart';
 import 'package:intentions/intentions.dart';
 
 @model
@@ -79,7 +79,13 @@ final class SelectRow extends ConfigInput {
 }
 
 @model
-final class ProviderEventOccurred extends ConfigInput {
-  const ProviderEventOccurred(this.event);
-  final ProviderConfigOutput event;
+final class CollectionEventOccurred extends ConfigInput {
+  const CollectionEventOccurred(this.event);
+  final ConfigOutput event;
+}
+
+@model
+final class CollectionPageRequested extends ConfigInput {
+  const CollectionPageRequested(this.delta);
+  final int delta;
 }

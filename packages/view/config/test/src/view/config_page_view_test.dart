@@ -5,10 +5,8 @@ import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:bestie_ui/testing.dart';
 import 'package:blocterm/blocterm.dart';
-import 'package:fireworks_use_case/fireworks_use_case.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:nocterm/nocterm.dart';
-import 'package:openrouter_use_case/openrouter_use_case.dart';
 import 'package:platform_repository/platform_repository.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
@@ -154,9 +152,7 @@ void main() {
     final cubit = ConfigCubit(
       configUseCase: useCase,
       layout: layout,
-      providers: providers ?? provider,
-      openRouter: OpenRouterConfigKeys.defaults(),
-      fireworks: FireworksConfigKeys.defaults(),
+      editors: {accounts.id: providers ?? provider},
       toolCount: 0,
     )..onCloseRequested = () => closes++;
     addTearDown(cubit.close);
@@ -533,7 +529,7 @@ void main() {
     ConfigLayout providersLayout() => ConfigLayout(
       initialPageId: 'providers',
       pages: [
-        const ConfigProvidersPage(id: 'providers', label: 'Providers'),
+        providersPage,
         ConfigParamPage(
           id: 'model',
           label: 'Model',
@@ -549,8 +545,9 @@ void main() {
 
     test('renders roster, generic fields, and fixed API-key details', () async {
       final providers = mockProviders(roster);
-      when(() => providers.endpointDraft('alpha')).thenReturn(
-        const OpenAiEndpointDraft(
+      when(() => providers.loadDraft('alpha')).thenReturn(
+        endpointDraft(
+          id: 'alpha',
           baseUrl: 'https://alpha.test/v1',
           apiKey: 'do-not-render',
         ),
@@ -564,7 +561,7 @@ void main() {
 
         cubit
           ..moveSelection(2)
-          ..activateProvider();
+          ..activateCollection();
         await settle(tester);
         expect(screenText(tester), contains('Endpoint URL'));
         expect(screenText(tester), contains('https://alpha.test/v1'));
@@ -572,11 +569,15 @@ void main() {
         expect(screenText(tester), contains('••••••••'));
         expect(screenText(tester), isNot(contains('do-not-render')));
         expect(screenText(tester), isNot(contains('Save endpoint')));
+        await key(tester, LogicalKey.arrowDown);
+        await key(tester, LogicalKey.enter);
+        expect(screenText(tester), isNot(contains('do-not-render')));
+        await key(tester, LogicalKey.escape);
 
         cubit.requestClose();
         cubit
-          ..moveSelection(1 - cubit.providerState.data.selectedIndex)
-          ..activateProvider();
+          ..moveSelection(1 - cubit.collectionState!.data.selectedIndex)
+          ..activateCollection();
         await settle(tester);
         expect(screenText(tester), contains('OpenRouter API key'));
         expect(screenText(tester), contains('Choose model'));
@@ -607,15 +608,31 @@ void main() {
               expect(screenText(tester), contains(url));
             }
             verifyNever(
-              () => providers.saveEndpoint(
-                preset: any(named: 'preset'),
-                draft: any(named: 'draft'),
-              ),
+              () => providers.saveDraft(any()),
             );
           });
         },
       );
     }
+
+    test('double click opens the displayed entry on its first field', () async {
+      final providers = mockProviders(roster);
+      when(() => providers.loadDraft('alpha')).thenReturn(
+        endpointDraft(id: 'alpha', baseUrl: 'https://alpha.test/v1'),
+      );
+      final cubit = cubitFor(providersLayout(), providers: providers);
+      await testNocterm('mouse entry', size: size, (tester) async {
+        await tester.pumpComponent(page(cubit, providers: providers));
+        final rows = screenText(tester).split('\n');
+        final row = rows.indexWhere((line) => line.contains('Alpha'));
+        final column = rows[row].indexOf('Alpha');
+        await tester.tap(column, row);
+        await tester.tap(column, row);
+        await settle(tester);
+        expect(cubit.collectionState?.selected.label, 'Endpoint URL');
+        expect(screenText(tester), contains('https://alpha.test/v1'));
+      });
+    });
 
     test('keyboard creates a draft and edits its URL without saving', () async {
       final providers = mockProviders(roster);
@@ -624,45 +641,44 @@ void main() {
         await tester.pumpComponent(page(cubit, providers: providers));
         cubit.moveSelection(3);
         await key(tester, LogicalKey.enter);
-        expect(cubit.providerState, isA<EndpointPresetState>());
+        expect(cubit.collectionState, isA<CollectionPresetState>());
         await key(tester, LogicalKey.enter);
-        expect(cubit.providerState, isA<ProviderDetailsState>());
+        expect(cubit.collectionState, isA<CollectionDetailsState>());
 
         await key(tester, LogicalKey.enter);
-        expect(cubit.providerState, isA<EndpointTextEditingState>());
+        expect(cubit.collectionState, isA<CollectionEditingState>());
         await tester.enterText('https://new.test/v1');
         await key(tester, LogicalKey.enter);
-        expect(cubit.providerState, isA<ProviderDetailsState>());
-        expect(cubit.providerState.data.draft?.baseUrl, 'https://new.test/v1');
+        expect(cubit.collectionState, isA<CollectionDetailsState>());
+        expect(
+          cubit.collectionState!.data.draft?.read(
+            providerKeys.endpoints.baseUrl,
+          ),
+          'https://new.test/v1',
+        );
         expect(screenText(tester), contains('Save endpoint'));
         verifyNever(
-          () => providers.saveEndpoint(
-            preset: any(named: 'preset'),
-            draft: any(named: 'draft'),
-          ),
+          () => providers.saveDraft(any()),
         );
 
         await key(tester, LogicalKey.escape);
-        expect(cubit.providerState, isA<DiscardChangesState>());
+        expect(cubit.collectionState, isA<CollectionDiscardState>());
       });
     });
 
     test('mouse save invokes the displayed endpoint action', () async {
       final providers = mockProviders(roster);
       when(
-        () => providers.saveEndpoint(
-          preset: OpenAiEndpointPreset.custom,
-          draft: const OpenAiEndpointDraft(baseUrl: 'https://new.test/v1'),
-        ),
-      ).thenReturn(const EndpointSaved('new'));
+        () => providers.saveDraft(any()),
+      ).thenReturn(const ConfigEntrySaved('new'));
       final cubit = cubitFor(providersLayout(), providers: providers);
       await testNocterm('provider mouse save', size: size, (tester) async {
         await tester.pumpComponent(page(cubit, providers: providers));
         cubit
           ..moveSelection(3)
-          ..activateProvider()
-          ..activateProvider()
-          ..activateProvider()
+          ..activateCollection()
+          ..activateCollection()
+          ..activateCollection()
           ..confirmEdit('https://new.test/v1');
         await settle(tester);
         final rows = screenText(tester).split('\n');
@@ -674,13 +690,15 @@ void main() {
         await tester.tap(column, saveRow);
         await settle(tester);
 
-        expect(cubit.providerState, isA<ProviderRosterState>());
-        verify(
-          () => providers.saveEndpoint(
-            preset: OpenAiEndpointPreset.custom,
-            draft: const OpenAiEndpointDraft(baseUrl: 'https://new.test/v1'),
-          ),
-        ).called(1);
+        expect(cubit.collectionState, isA<CollectionRosterState>());
+        final saved =
+            verify(() => providers.saveDraft(captureAny())).captured.single
+                as ConfigEntryDraft;
+        expect(
+          saved.read(providerKeys.endpoints.baseUrl),
+          'https://new.test/v1',
+        );
+        expect(saved.presetId, 'custom');
       });
     });
 
@@ -691,13 +709,13 @@ void main() {
         await tester.pumpComponent(page(cubit, providers: providers));
         cubit
           ..moveSelection(3)
-          ..activateProvider()
-          ..activateProvider();
+          ..activateCollection()
+          ..activateCollection();
         await key(tester, LogicalKey.enter);
         await tester.enterText('/relative');
         await key(tester, LogicalKey.enter);
 
-        expect(cubit.providerState.editing, isTrue);
+        expect(cubit.collectionState!.editing, isTrue);
         expect(screenText(tester), contains('/relative'));
         expect(screenText(tester), contains('absolute URL'));
       });
@@ -710,9 +728,9 @@ void main() {
         await tester.pumpComponent(page(cubit, providers: providers));
         cubit
           ..moveSelection(3)
-          ..activateProvider()
-          ..activateProvider()
-          ..activateProvider()
+          ..activateCollection()
+          ..activateCollection()
+          ..activateCollection()
           ..confirmEdit('https://new.test/v1');
         await settle(tester);
         final rows = screenText(tester).split('\n');
@@ -720,7 +738,7 @@ void main() {
 
         await tester.tap(rows[modelRow].indexOf('Model'), modelRow);
         await settle(tester);
-        expect(cubit.providerState, isA<DiscardChangesState>());
+        expect(cubit.collectionState, isA<CollectionDiscardState>());
         expect(cubit.state.data.selectedPageId, 'providers');
       });
     });

@@ -4,10 +4,10 @@ import 'package:bestie_ui/legacy.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
-/// One provider, creation preset, or provider action row.
+/// A collection entry, preset or action.
 @view
-class ProviderRow extends StatelessComponent {
-  const ProviderRow({
+class CollectionRow extends StatelessComponent {
+  const CollectionRow({
     required this.title,
     required this.subtitle,
     required this.isSelected,

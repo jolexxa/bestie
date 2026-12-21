@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:bestie_config_view/bestie_config_view.dart';
-import 'package:bestie_config_view/src/state/collection_logic.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -72,6 +71,56 @@ void main() {
       expect(updates.hasListener, isFalse);
       await updates.close();
     });
+  });
+
+  test('a second collection shares a page with ordinary settings', () async {
+    final config = MockConfigUseCase();
+    when(() => config.changes).thenAnswer((_) => const Stream.empty());
+    final cubit = ConfigCubit(
+      configUseCase: config,
+      layout: ConfigLayout(
+        initialPageId: 'mixed',
+        pages: [
+          ConfigParamPage(
+            id: 'mixed',
+            label: 'Mixed',
+            sections: [
+              ConfigSection(heading: 'General', addresses: [title.global]),
+              section,
+              accounts,
+            ],
+          ),
+        ],
+      ),
+      editors: {section.id: editor, accounts.id: mockProviders()},
+      toolCount: 0,
+    );
+    try {
+      expect(cubit.state.selectedAddress, title.global);
+      cubit
+        ..moveSelection(1)
+        ..activateCollection();
+      expect(cubit.collectionState?.heading, 'Notes');
+      cubit
+        ..activateCollection()
+        ..activateCollection()
+        ..confirmEdit('Changed');
+      expect(cubit.collectionState?.data.draft?.read(title), 'Changed');
+      cubit
+        ..requestClose()
+        ..moveSelection(1)
+        ..activateCollection()
+        ..requestClose();
+      expect(cubit.state.selectedCollection, section);
+      cubit
+        ..moveSelection(1)
+        ..activateCollection();
+      expect(cubit.collectionState?.heading, 'Providers');
+      expect(cubit.collectionState?.data.draft, isNull);
+      verifyNever(() => editor.saveDraft(any()));
+    } finally {
+      await cubit.close();
+    }
   });
 
   test('creation without presets restores focus when cancelled', () {

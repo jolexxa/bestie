@@ -32,11 +32,6 @@ sealed class ConfigCustomPage extends ConfigPage {
   const ConfigCustomPage({required super.id, required super.label});
 }
 
-/// Provider accounts and dynamically keyed OpenAI-compatible endpoints.
-final class ConfigProvidersPage extends ConfigCustomPage {
-  const ConfigProvidersPage({required super.id, required super.label});
-}
-
 /// A read-only, informative page: a list of feature-defined rows the user can
 /// arrow through.
 final class ConfigInfoPage extends ConfigCustomPage {

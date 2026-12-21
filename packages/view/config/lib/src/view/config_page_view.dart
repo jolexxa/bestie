@@ -9,7 +9,6 @@ import 'package:blocterm/blocterm.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
-import 'package:provider_use_case/provider_use_case.dart';
 
 /// Full-screen config overlay with two-pane layout.
 ///
@@ -76,7 +75,7 @@ class _ConfigPageViewState extends State<ConfigPageView> {
     if (page is ConfigInfoPage) {
       return page.visualIndex(paramIdx, state.data.toolCount);
     }
-    if (page is ConfigProvidersPage) return paramIdx + 1;
+    if (state.collectionState != null) return paramIdx;
     if (page is ConfigParamPage && page.sections.length > 1) {
       return _visualIndexFor(page, paramIdx);
     }
@@ -124,7 +123,7 @@ class _ConfigPageViewState extends State<ConfigPageView> {
   ) {
     final page = state.selectedPage;
     final editable = page is ConfigParamPage;
-    final providers = page is ConfigProvidersPage;
+    final collection = state.collectionState;
     final scrollOnly = page is ConfigDocumentPage;
 
     return [
@@ -143,7 +142,7 @@ class _ConfigPageViewState extends State<ConfigPageView> {
             ? () => _listController.scrollDown(3)
             : () => _cubit.moveSelection(1),
       ),
-      if ((editable || providers) && !state.editing) ...[
+      if (editable && !state.editing) ...[
         if (state.selectedAddress != null) ...[
           KeyAction(
             label: 'Adjust',
@@ -168,11 +167,11 @@ class _ConfigPageViewState extends State<ConfigPageView> {
             onActivate: _cubit.resetParam,
           ),
         ],
-        if (providers)
+        if (collection != null || state.selectedCollection != null)
           KeyAction(
-            label: 'Open',
+            label: collection?.selected is CollectionField ? 'Edit' : 'Open',
             key: LogicalKey.enter,
-            onActivate: _cubit.activateProvider,
+            onActivate: _cubit.activateCollection,
           ),
       ],
       KeyAction(
@@ -200,7 +199,9 @@ class _ConfigPageViewState extends State<ConfigPageView> {
   /// handled by the [Editor]'s own `onSubmitted`, not a [KeyAction].
   /// Returns `null` when not in edit mode.
   List<KeyAction>? _buildEditingActions(ConfigState state) {
-    if (!state.editing && !state.providerState.editing) return null;
+    if (!state.editing && !(state.collectionState?.editing ?? false)) {
+      return null;
+    }
     return [
       KeyAction(
         label: configNewlineHint.label,
@@ -297,25 +298,11 @@ class _ConfigPageViewState extends State<ConfigPageView> {
     ConfigView resolver,
   ) {
     final page = state.selectedPage;
+    if (state.collectionState case final collection?) {
+      return _buildCollection(collection, resolver);
+    }
     return switch (page) {
-      final ConfigParamPage p when p.sections.length > 1 => _buildSectionedPage(
-        state: state,
-        appTheme: appTheme,
-        resolver: resolver,
-        sections: p.sections,
-        header: PageHeader(title: p.label),
-      ),
-      final ConfigParamPage p => _buildParamListPage(
-        title: p.label,
-        state: state,
-        appTheme: appTheme,
-        resolver: resolver,
-      ),
-      ConfigProvidersPage(:final label) => _buildProvidersPage(
-        title: label,
-        state: state,
-        resolver: resolver,
-      ),
+      final ConfigParamPage p => _buildSettings(p, state, appTheme, resolver),
       ConfigInfoPage(:final label) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -344,259 +331,74 @@ class _ConfigPageViewState extends State<ConfigPageView> {
     };
   }
 
-  Component _buildProvidersPage({
-    required String title,
-    required ConfigState state,
-    required ConfigView resolver,
-  }) {
-    final provider = state.providerState;
-    final data = provider.data;
-    final rows = <Component>[];
-
-    void action(int index, String label, String subtitle) {
-      rows.add(
-        Hoverable(
-          onTap: () => _cubit.selectProviderRow(index),
-          onActivate: () => _cubit
-            ..selectProviderRow(index)
-            ..activateProvider(),
-          builder: (context, {required hovered}) => ProviderRow(
-            title: label,
-            subtitle: subtitle,
-            isSelected: index == data.selectedIndex,
-            hovered: hovered,
-          ),
-        ),
-      );
+  Component _buildCollection(CollectionState state, ConfigView resolver) {
+    final data = state.data;
+    final draft = data.draft;
+    final error = data.editError;
+    final roster = data.roster;
+    final rows = state.rows;
+    final editing = state.editing;
+    void select(int index, {bool activate = false}) {
+      if (!identical(_cubit.collectionState, state) ||
+          data.roster != roster ||
+          editing) {
+        return;
+      }
+      _cubit.selectCollectionRow(index);
+      if (activate) _cubit.activateCollection();
     }
 
-    void errorText() {
-      if (data.actionError == null) return;
-      rows.add(
-        Padding(
-          padding: const EdgeInsets.all(2),
-          child: Text(
-            '⚠ ${data.actionError}',
-            style: TextStyle(color: AppTheme.of(context).error),
-          ),
-        ),
-      );
-    }
-
-    switch (provider) {
-      case ProviderRosterState():
-        for (var index = 0; index < data.entries.length; index++) {
-          final entry = data.entries[index];
-          action(
-            index,
-            entry.displayName,
-            entry.kind == ProviderEditorKind.genericEndpoint
-                ? '${entry.statusLabel} · ${entry.baseUrl ?? 'No URL'}'
-                : entry.statusLabel,
-          );
-        }
-        action(
-          data.entries.length,
-          '+ Add OpenAI-compatible endpoint',
-          'URL and optional API key',
-        );
-      case EndpointPresetState():
-        for (var index = 0; index < openAiEndpointPresets.length; index++) {
-          final preset = openAiEndpointPresets[index];
-          action(
-            index,
-            preset.displayName,
-            preset.baseUrl ?? 'Custom OpenAI-compatible server',
-          );
-        }
-      case ProviderDetailsState():
-        if (data.endpoint != null) {
-          _addProviderDraftRows(
-            rows: rows,
-            provider: provider,
-          );
-        } else {
-          final address = provider.fixedAddress!;
-          rows.add(
-            Hoverable(
-              onTap: () => _cubit.selectProviderRow(0),
-              onActivate: () => _cubit
-                ..selectProviderRow(0)
-                ..activateProvider(),
-              builder: (context, {required hovered}) => ConfigRow(
-                address: address,
-                resolver: resolver,
-                isSelected: data.selectedIndex == 0,
-                isEditing: false,
-                hovered: hovered,
-              ),
-            ),
-          );
-          action(1, 'Choose model', 'Open this provider in Select model');
-        }
-      case ProviderApiKeyEditingState():
-        if (data.editingAddress case final address?) {
-          rows.add(
-            ConfigRow(
-              address: address,
-              resolver: resolver,
-              isSelected: true,
-              isEditing: true,
-              editController: _editController,
-              editError: data.editError,
-              onConfirm: _cubit.confirmEdit,
-            ),
-          );
-        }
-      case EndpointTextEditingState():
-        _addProviderDraftRows(
-          rows: rows,
-          provider: provider,
-        );
-      case DiscardChangesState():
-        action(0, 'Save and leave', 'Validate and save this endpoint');
-        action(1, 'Discard changes', 'Abandon this draft');
-        action(2, 'Keep editing', 'Return to this endpoint');
-      case DeleteEndpointState():
-        action(
-          0,
-          'Delete ${data.selectedEntry?.displayName ?? 'endpoint'}',
-          provider.deletesSelectedModel
-              ? 'Chat will stop until another model is selected'
-              : 'Enter confirms · Esc cancels',
-        );
-    }
-    errorText();
-
-    final detailName =
-        data.selectedEntry?.displayName ??
-        data.preset?.displayName ??
-        'Endpoint';
-    final heading = switch (provider) {
-      ProviderRosterState() => title,
-      EndpointPresetState() => '‹ Add OpenAI-compatible endpoint',
-      DiscardChangesState() => '‹ Unsaved endpoint changes',
-      DeleteEndpointState() => '‹ Confirm deletion',
-      _ => '‹ $detailName',
-    };
+    final cursor = data.selectedIndex;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        PageHeader(title: heading),
+        PageHeader(title: state.heading),
+        if (data.actionError case final message?)
+          Text(
+            '⚠ $message',
+            style: TextStyle(color: AppTheme.of(context).error),
+          ),
         Expanded(
           child: ScrollableListShell(
             controller: _listController,
             itemCount: rows.length,
-            itemBuilder: (_, index) => rows[index],
-          ),
-        ),
-      ],
-    );
-  }
-
-  void _addProviderDraftRows({
-    required List<Component> rows,
-    required ProviderConfigState provider,
-  }) {
-    final data = provider.data;
-    final draft = data.draft!;
-    final editing = provider is EndpointTextEditingState;
-    for (var index = 0; index < 2; index++) {
-      rows.add(
-        Hoverable(
-          onTap: () => _cubit.selectProviderRow(index),
-          onActivate: () => _cubit
-            ..selectProviderRow(index)
-            ..activateProvider(),
-          builder: (context, {required hovered}) => ProviderFieldRow(
-            label: data.endpointActions[index].label,
-            description: data.endpointActions[index].description,
-            value: index == 0 ? draft.baseUrl : draft.apiKey,
-            secret: index == 1,
-            selected: data.selectedIndex == index,
-            editing: editing && data.selectedIndex == index,
-            hovered: hovered,
-            controller: editing && data.selectedIndex == index
-                ? _editController
-                : null,
-            error: editing && data.selectedIndex == index
-                ? data.editError
-                : null,
-            onConfirm: _cubit.confirmEdit,
-          ),
-        ),
-      );
-    }
-    for (var index = 2; index < data.endpointActions.length; index++) {
-      final action = data.endpointActions[index];
-      rows.add(
-        Hoverable(
-          onTap: () => _cubit.selectProviderRow(index),
-          onActivate: () => _cubit
-            ..selectProviderRow(index)
-            ..activateProvider(),
-          builder: (context, {required hovered}) => ProviderRow(
-            title: action.label,
-            subtitle: action.description,
-            isSelected: data.selectedIndex == index,
-            hovered: hovered,
-          ),
-        ),
-      );
-    }
-  }
-
-  /// Single-section editable page: page title + flat scrollable row list.
-  Component _buildParamListPage({
-    required String title,
-    required ConfigState state,
-    required AppThemeData appTheme,
-    required ConfigView resolver,
-  }) {
-    final addresses = state.visibleAddresses;
-    final header = PageHeader(title: title);
-
-    if (addresses.isEmpty) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          header,
-          Expanded(
-            child: Center(
-              child: Text(
-                'No parameters.',
-                style: TextStyle(color: appTheme.muted),
-              ),
-            ),
-          ),
-        ],
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        header,
-        Expanded(
-          child: ScrollableListShell(
-            controller: _listController,
-            itemCount: addresses.length,
-            itemBuilder: (_, i) {
-              final isSelected = i == state.selectedIndex;
-              final isEditing = state.editing && isSelected;
+            itemBuilder: (_, index) {
+              final row = rows[index];
+              final selected = index == cursor;
+              final edit = selected && editing;
               return Hoverable(
-                onTap: () => _selectRow(i),
-                onActivate: () => _activateRow(i, addresses[i]),
-                builder: (context, {required hovered}) => ConfigRow(
-                  address: addresses[i],
-                  resolver: resolver,
-                  isSelected: isSelected,
-                  isEditing: isEditing,
-                  hovered: hovered,
-                  editController: isEditing ? _editController : null,
-                  editError: isEditing ? state.editError : null,
-                  onConfirm: isEditing ? _cubit.confirmEdit : null,
-                ),
+                onTap: () => select(index),
+                onActivate: () => select(index, activate: true),
+                builder: (context, {required hovered}) => switch (row) {
+                  CollectionField(address: final address?) => ConfigRow(
+                    address: address,
+                    resolver: resolver,
+                    isSelected: selected,
+                    isEditing: edit,
+                    hovered: hovered,
+                    editController: edit ? _editController : null,
+                    editError: edit ? error : null,
+                    onConfirm: _cubit.confirmEdit,
+                  ),
+                  CollectionField(:final key) => CollectionFieldRow(
+                    label: row.label,
+                    description: row.description,
+                    value: key.field.formatValue(draft!.value(key)),
+                    secret: key.field.secret,
+                    selected: selected,
+                    editing: edit,
+                    hovered: hovered,
+                    controller: edit ? _editController : null,
+                    error: edit ? error : null,
+                    onConfirm: _cubit.confirmEdit,
+                  ),
+                  _ => CollectionRow(
+                    title: row.label,
+                    subtitle: row.description,
+                    isSelected: selected,
+                    hovered: hovered,
+                  ),
+                },
               );
             },
           ),
@@ -605,80 +407,90 @@ class _ConfigPageViewState extends State<ConfigPageView> {
     );
   }
 
-  /// Multi-section editable page: page title + flat scrollable row list
-  /// with inline section headings.
-  Component _buildSectionedPage({
-    required ConfigState state,
-    required AppThemeData appTheme,
-    required ConfigView resolver,
-    required List<ConfigSection> sections,
-    required PageHeader header,
-  }) {
-    if (state.visibleAddresses.isEmpty) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          header,
-          Expanded(
-            child: Center(
-              child: Text(
-                'No parameters.',
-                style: TextStyle(color: appTheme.muted),
-              ),
-            ),
-          ),
-        ],
-      );
-    }
-
+  Component _buildSettings(
+    ConfigParamPage page,
+    ConfigState state,
+    AppThemeData appTheme,
+    ConfigView resolver,
+  ) {
+    final rows = state.menuRows;
     final visual = <Component>[];
-    var paramIdx = 0;
-    for (var s = 0; s < sections.length; s++) {
-      final section = sections[s];
-      visual.add(
-        SectionHeading(
-          label: section.heading,
-          suppressTopSpacer: s == 0,
-        ),
-      );
-      for (final address in section.addresses) {
-        final index = paramIdx;
-        final isSelected = index == state.selectedIndex;
-        final isEditing = state.editing && isSelected;
+    final sections = page.sections;
+    var index = 0;
+    for (final section in sections) {
+      if (sections.length > 1 && rows.isNotEmpty) {
         visual.add(
-          Hoverable(
-            onTap: () => _selectRow(index),
-            onActivate: () => _activateRow(index, address),
-            builder: (context, {required hovered}) => ConfigRow(
-              address: address,
-              resolver: resolver,
-              isSelected: isSelected,
-              isEditing: isEditing,
-              hovered: hovered,
-              editController: isEditing ? _editController : null,
-              editError: isEditing ? state.editError : null,
-              onConfirm: isEditing ? _cubit.confirmEdit : null,
-            ),
+          SectionHeading(
+            label: section.heading,
+            suppressTopSpacer: identical(section, sections.first),
           ),
         );
-        paramIdx++;
+      }
+      for (var i = 0; i < section.rowCount; i++) {
+        final position = index++;
+        final row = rows[position];
+        final selected = state.selectedIndex == position;
+        final editing = state.editing && selected;
+        visual.add(
+          Hoverable(
+            onTap: () => _selectRow(position),
+            onActivate: () {
+              if (row.address case final address?) {
+                _activateRow(position, address);
+              } else {
+                _selectRow(position);
+                _cubit.activateCollection();
+              }
+            },
+            builder: (context, {required hovered}) {
+              if (row.collection case final collection?) {
+                return CollectionRow(
+                  title: collection.heading,
+                  subtitle: collection.collection.key.field.description,
+                  isSelected: selected,
+                  hovered: hovered,
+                );
+              }
+              return ConfigRow(
+                address: row.address!,
+                resolver: resolver,
+                isSelected: selected,
+                isEditing: editing,
+                hovered: hovered,
+                editController: editing ? _editController : null,
+                editError: editing ? state.editError : null,
+                onConfirm: editing ? _cubit.confirmEdit : null,
+              );
+            },
+          ),
+        );
       }
     }
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        header,
+        PageHeader(title: page.label),
         Expanded(
-          child: ScrollableListShell(
-            controller: _listController,
-            itemCount: visual.length,
-            itemBuilder: (_, i) => visual[i],
-          ),
+          child: visual.isEmpty
+              ? Center(
+                  child: Text(
+                    'No parameters.',
+                    style: TextStyle(color: appTheme.muted),
+                  ),
+                )
+              : ScrollableListShell(
+                  controller: _listController,
+                  itemCount: visual.length,
+                  itemBuilder: (_, i) => visual[i],
+                ),
         ),
       ],
     );
   }
+}
+
+extension on ConfigSection {
+  int get rowCount => this is ConfigCollectionSection ? 1 : addresses.length;
 }
 
 /// [paramIdx] past the heading of its own section and of every section
@@ -688,8 +500,8 @@ int _visualIndexFor(ConfigParamPage page, int paramIdx) {
   var remaining = paramIdx;
   for (final section in page.sections) {
     headings++;
-    if (remaining < section.addresses.length) break;
-    remaining -= section.addresses.length;
+    if (remaining < section.rowCount) break;
+    remaining -= section.rowCount;
   }
   return paramIdx + headings;
 }

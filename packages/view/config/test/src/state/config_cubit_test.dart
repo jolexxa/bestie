@@ -3,16 +3,14 @@
 
 import 'package:bestie_config_view/src/schema/bestie_config_keys.dart';
 import 'package:bestie_config_view/src/schema/config_schema.dart';
+import 'package:bestie_config_view/src/state/collection_logic.dart';
 import 'package:bestie_config_view/src/state/config_cubit.dart';
 import 'package:bestie_config_view/src/state/config_logic.dart';
 import 'package:bestie_config_view/src/state/info_layout.dart';
-import 'package:bestie_config_view/src/state/provider_config_logic.dart';
 import 'package:built_in_server_use_case/built_in_server_use_case.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_use_case/config_use_case.dart';
-import 'package:fireworks_use_case/fireworks_use_case.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:openrouter_use_case/openrouter_use_case.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_use_case/provider_use_case.dart';
 import 'package:test/test.dart';
@@ -21,9 +19,9 @@ import '../config_stub.dart';
 
 const _defaultPrompt = 'test prompt';
 
-const _providersLayout = ConfigLayout(
+final _providersLayout = ConfigLayout(
   initialPageId: 'providers',
-  pages: [ConfigProvidersPage(id: 'providers', label: 'Providers')],
+  pages: [providersPage],
 );
 
 const _openRouterEntry = ProviderConfigEntry(
@@ -44,9 +42,7 @@ ConfigCubit _buildCubit({
   return ConfigCubit(
     configUseCase: useCase,
     layout: layout,
-    providers: providers ?? mockProviders(),
-    openRouter: OpenRouterConfigKeys.defaults(),
-    fireworks: FireworksConfigKeys.defaults(),
+    editors: {accounts.id: providers ?? mockProviders()},
     toolCount: toolCount,
     onCommandRequested: onCommandRequested,
   );
@@ -475,9 +471,9 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       cubit
-        ..activateProvider()
+        ..activateCollection()
         ..moveSelection(1)
-        ..activateProvider();
+        ..activateCollection();
       await Future<void>.delayed(Duration.zero);
 
       expect(requests.single.commandId, 'provider.select_model');
@@ -486,8 +482,8 @@ void main() {
             ?.providerId,
         'openrouter',
       );
-      expect(cubit.providerState.data.actionError, 'turn in progress');
-      expect(cubit.providerState, isA<ProviderDetailsState>());
+      expect(cubit.collectionState!.data.actionError, 'turn in progress');
+      expect(cubit.collectionState, isA<CollectionDetailsState>());
     },
   );
 
@@ -497,7 +493,7 @@ void main() {
       layout: ConfigLayout(
         initialPageId: 'providers',
         pages: [
-          const ConfigProvidersPage(id: 'providers', label: 'Providers'),
+          providersPage,
           ConfigParamPage(
             id: 'model',
             label: 'Model',
@@ -513,24 +509,22 @@ void main() {
     );
     addTearDown(cubit.close);
     cubit
-      ..activateProvider()
-      ..activateProvider()
-      ..activateProvider()
+      ..activateCollection()
+      ..activateCollection()
+      ..activateCollection()
       ..confirmEdit('https://draft.test/v1')
       ..changePage(1);
 
-    expect(cubit.providerState, isA<DiscardChangesState>());
+    expect(cubit.collectionState, isA<CollectionDiscardState>());
     expect(cubit.state.data.selectedPageId, 'providers');
 
     cubit
       ..moveSelection(1)
-      ..activateProvider();
+      ..activateCollection();
     expect(cubit.state.data.selectedPageId, 'model');
-    expect(cubit.providerState.data.dirty, isFalse);
-    expect(
-      cubit.providerState.data.draft,
-      OpenAiEndpointPreset.custom.draft,
-    );
+    expect(cubit.collectionState, isNull);
+    cubit.changePage(-1);
+    expect(cubit.collectionState!.data.draft, isNull);
   });
 
   test('handoff close commits ordinary config without saving a draft', () {
@@ -541,13 +535,13 @@ void main() {
     addTearDown(cubit.close);
 
     cubit
-      ..activateProvider()
-      ..activateProvider()
-      ..activateProvider()
+      ..activateCollection()
+      ..activateCollection()
+      ..activateCollection()
       ..confirmEdit('https://draft.test/v1')
       ..closeSession();
 
-    expect(cubit.providerState.data.draft, isNotNull);
+    expect(cubit.collectionState!.data.draft, isNotNull);
     verify(useCase.endSession).called(1);
     verifyNever(useCase.cancelSession);
   });
@@ -562,18 +556,18 @@ void main() {
     var closes = 0;
     cubit.onCloseRequested = () => closes++;
     cubit
-      ..activateProvider()
-      ..activateProvider()
-      ..activateProvider()
+      ..activateCollection()
+      ..activateCollection()
+      ..activateCollection()
       ..confirmEdit('https://draft.test/v1')
       ..requestClose();
 
-    expect(cubit.providerState, isA<DiscardChangesState>());
+    expect(cubit.collectionState, isA<CollectionDiscardState>());
     cubit
       ..moveSelection(1)
-      ..activateProvider();
+      ..activateCollection();
     expect(closes, 0);
-    expect(cubit.providerState, isA<ProviderRosterState>());
+    expect(cubit.collectionState, isA<CollectionRosterState>());
     cubit.closeSession();
 
     verify(useCase.endSession).called(1);
@@ -612,13 +606,13 @@ void main() {
     },
   );
 
-  ConfigLayout navigationLayout() => const ConfigLayout(
+  ConfigLayout navigationLayout() => ConfigLayout(
     initialPageId: 'providers',
     pages: [
-      ConfigDocumentPage(id: 'before', label: 'Before'),
-      ConfigProvidersPage(id: 'providers', label: 'Providers'),
-      ConfigDocumentPage(id: 'after', label: 'After'),
-      ConfigDocumentPage(id: 'last', label: 'Last'),
+      const ConfigDocumentPage(id: 'before', label: 'Before'),
+      providersPage,
+      const ConfigDocumentPage(id: 'after', label: 'After'),
+      const ConfigDocumentPage(id: 'last', label: 'Last'),
     ],
   );
 
@@ -638,17 +632,17 @@ void main() {
     addTearDown(cubit.close);
     cubit
       ..openSession(toolCount: 0)
-      ..activateProvider()
-      ..activateProvider()
-      ..activateProvider()
+      ..activateCollection()
+      ..activateCollection()
+      ..activateCollection()
       ..confirmEdit('https://draft.test/v1')
       ..changePage(-1);
 
-    expect(cubit.providerState, isA<DiscardChangesState>());
+    expect(cubit.collectionState, isA<CollectionDiscardState>());
     expect(cubit.state.data.selectedPageId, 'providers');
     cubit
       ..moveSelection(1)
-      ..activateProvider()
+      ..activateCollection()
       ..closeSession();
 
     expect(cubit.state.data.selectedPageId, 'before');
@@ -659,11 +653,8 @@ void main() {
   test('saving resumes the original multi-page request', () {
     final providers = mockProviders();
     when(
-      () => providers.saveEndpoint(
-        preset: OpenAiEndpointPreset.custom,
-        draft: const OpenAiEndpointDraft(baseUrl: 'https://draft.test/v1'),
-      ),
-    ).thenReturn(const EndpointSaved('draft'));
+      () => providers.saveDraft(any()),
+    ).thenReturn(const ConfigEntrySaved('draft'));
     final cubit = _buildCubit(
       useCase: useCase,
       layout: navigationLayout(),
@@ -671,24 +662,23 @@ void main() {
     );
     addTearDown(cubit.close);
     cubit
-      ..activateProvider()
-      ..activateProvider()
-      ..activateProvider()
+      ..activateCollection()
+      ..activateCollection()
+      ..activateCollection()
       ..confirmEdit('https://draft.test/v1')
       ..changePage(2)
-      ..activateProvider();
+      ..activateCollection();
 
     expect(cubit.state.data.selectedPageId, 'last');
-    expect(cubit.providerState.dirty, isFalse);
+    expect(cubit.collectionState, isNull);
   });
 
   test('provider actions on ordinary config pages leave its editor alone', () {
     final cubit = _buildCubit(useCase: useCase, layout: layout);
     addTearDown(cubit.close);
 
-    cubit.activateProvider();
+    cubit.activateCollection();
 
-    expect(cubit.providerState, isA<ProviderRosterState>());
-    expect(cubit.providerState.data.draft, isNull);
+    expect(cubit.collectionState, isNull);
   });
 }

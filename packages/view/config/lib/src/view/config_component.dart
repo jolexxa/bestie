@@ -5,11 +5,8 @@ import 'package:bestie_config_view/src/state/config_cubit.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_use_case/config_use_case.dart';
-import 'package:fireworks_use_case/fireworks_use_case.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
-import 'package:openrouter_use_case/openrouter_use_case.dart';
-import 'package:provider_use_case/provider_use_case.dart';
 import 'package:tool_protocol/tool_protocol.dart' show ToolDefinitions;
 
 /// Hosts the [ConfigCubit] for the lifetime of the app and opens or closes
@@ -33,7 +30,7 @@ class ConfigComponent extends StatefulComponent {
   final VoidCallback onCloseRequested;
   final VoidCallback onSaveFailed;
 
-  /// Opens a provider-scoped palette flow or local-model pane.
+  /// Opens a command requested by a collection entry.
   final CommandOpenResult Function(CommandOpenRequest request)
   onCommandRequested;
 
@@ -86,11 +83,7 @@ class _ConfigComponentState extends State<ConfigComponent> {
       create: (innerContext) => _cubit = ConfigCubit(
         configUseCase: RepositoryProvider.of<ConfigUseCase>(innerContext),
         layout: RepositoryProvider.of<ConfigLayout>(innerContext),
-        providers: RepositoryProvider.of<ProviderUseCase>(innerContext),
-        openRouter: RepositoryProvider.of<OpenRouterConfigKeys>(
-          innerContext,
-        ),
-        fireworks: RepositoryProvider.of<FireworksConfigKeys>(
+        editors: RepositoryProvider.of<Map<String, ConfigCollectionEditor>>(
           innerContext,
         ),
         toolCount: RepositoryProvider.of<ToolDefinitions>(

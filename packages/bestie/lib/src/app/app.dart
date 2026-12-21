@@ -25,8 +25,6 @@ Future<void> runBestieApp(TuiContext deps) {
         RepositoryProvider.value(value: deps.session.shellUseCase),
         RepositoryProvider.value(value: deps.app.configUseCase),
         RepositoryProvider.value(value: deps.app.configKeys.app),
-        RepositoryProvider.value(value: deps.app.configKeys.openRouter),
-        RepositoryProvider.value(value: deps.app.configKeys.fireworks),
         RepositoryProvider.value(value: deps.app.configLayout),
         RepositoryProvider.value(value: deps.appInfo),
         RepositoryProvider.value(value: deps.credits),
