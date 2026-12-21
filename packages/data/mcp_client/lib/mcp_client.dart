@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:http/http.dart' as http;
 import 'package:intentions/intentions.dart';
 import 'package:mcp_dart/mcp_dart.dart' as sdk;
 
@@ -47,6 +48,82 @@ final class McpStdio extends McpTransport {
 }
 
 @model
+sealed class McpRemote extends McpTransport {
+  McpRemote(this.url, Map<String, String> headers)
+    : headers = Map.unmodifiable(headers);
+
+  final String url;
+  final Map<String, String> headers;
+
+  static final _name = RegExp(r"^[A-Za-z0-9!#$%&'*+.^_|~\x60-]+$");
+  static const _reserved = {
+    'accept',
+    'host',
+    'connection',
+    'content-length',
+    'content-type',
+    'transfer-encoding',
+    'mcp-method',
+    'mcp-name',
+    'mcp-session-id',
+    'mcp-protocol-version',
+    'last-event-id',
+  };
+
+  @override
+  bool get valid {
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        !{'http', 'https'}.contains(uri.scheme) ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasFragment ||
+        uri.port < 1 ||
+        uri.port > 65535 ||
+        RegExp(r'[\s\\]').hasMatch(url)) {
+      return false;
+    }
+    if (headers.isNotEmpty &&
+        uri.scheme != 'https' &&
+        !{'localhost', '127.0.0.1', '::1'}.contains(uri.host)) {
+      return false;
+    }
+    final names = {..._reserved};
+    return headers.entries.every(
+      (pair) =>
+          _name.hasMatch(pair.key) &&
+          names.add(pair.key.toLowerCase()) &&
+          !RegExp(r'[^\x20-\x7e]').hasMatch(pair.value),
+    );
+  }
+}
+
+@model
+final class McpHttp extends McpRemote {
+  McpHttp(super.url, super.headers);
+}
+
+@PartOf(BestieMcpClient)
+final class _DirectClient extends http.BaseClient {
+  _DirectClient(this._inner);
+  final http.Client _inner;
+  int? denied;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    request.followRedirects = false;
+    final response = await _inner.send(request);
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      denied = response.statusCode;
+    }
+    return response;
+  }
+
+  @override
+  void close() => _inner.close();
+}
+
+@model
 final class McpTool {
   const McpTool(this.name, this.description, this.schema);
   final String name;
@@ -89,6 +166,11 @@ final class McpFailed extends McpResult {
 }
 
 @model
+final class McpOutcomeUnknown extends McpResult {
+  const McpOutcomeUnknown();
+}
+
+@model
 final class McpInvocation {
   const McpInvocation(this.result, this.cancel);
 
@@ -99,30 +181,53 @@ final class McpInvocation {
 /// One negotiated connection and its owned transport.
 @dataSource
 class BestieMcpClient {
-  BestieMcpClient(this._client, this._transport);
+  BestieMcpClient(this._client, this._transport) : _network = null;
+  BestieMcpClient._remote(this._client, this._transport, this._network);
 
   factory BestieMcpClient.forServer(
     McpServer server, {
     required String cwd,
     required String version,
     required Map<String, String> environment,
-  }) => BestieMcpClient(
-    sdk.McpClient(sdk.Implementation(name: 'bestie', version: version)),
+  }) {
+    sdk.silenceMcpLogs();
+    final client = sdk.McpClient(
+      sdk.Implementation(name: 'bestie', version: version),
+    );
     switch (server.transport) {
-      McpStdio(:final command, :final args, environment: final overrides) =>
-        sdk.StdioClientTransport(
-          sdk.StdioServerParameters(
-            command: command,
-            args: args,
-            workingDirectory: cwd,
-            restartOnUnexpectedExit: false,
-            includeParentEnvironment: false,
-            environment: {...environment, ...overrides},
+      case McpStdio(:final command, :final args, environment: final overrides):
+        return BestieMcpClient(
+          client,
+          sdk.StdioClientTransport(
+            sdk.StdioServerParameters(
+              command: command,
+              args: args,
+              workingDirectory: cwd,
+              restartOnUnexpectedExit: false,
+              includeParentEnvironment: false,
+              environment: {...environment, ...overrides},
+            ),
           ),
-        ),
-    },
-  );
+        );
+      case final McpRemote remote:
+        final network = _DirectClient(http.Client());
+        final uri = Uri.parse(remote.url);
+        final transport = http.runWithClient<sdk.Transport>(
+          () => switch (remote) {
+            McpHttp(:final headers) => sdk.StreamableHttpClientTransport(
+              uri,
+              opts: sdk.StreamableHttpClientTransportOptions(
+                requestInit: {'headers': headers},
+              ),
+            ),
+          },
+          () => network,
+        );
+        return BestieMcpClient._remote(client, transport, network);
+    }
+  }
 
+  final _DirectClient? _network;
   final sdk.McpClient _client;
   final sdk.Transport _transport;
   Future<void>? _closing;
@@ -158,6 +263,12 @@ class BestieMcpClient {
     } on TimeoutException {
       return const McpUnavailable('MCP server timed out.');
     } on Object catch (error) {
+      final denied = _network?.denied;
+      if (denied != null) {
+        return McpUnavailable(
+          'MCP access denied (HTTP $denied). Check credentials.',
+        );
+      }
       return McpUnavailable('Could not discover tools (${error.runtimeType}).');
     }
   }
@@ -191,7 +302,7 @@ class BestieMcpClient {
       ].join('\n');
       return result.isError ? McpFailed(output) : McpSucceeded(output);
     } on Object catch (error) {
-      if (error is sdk.McpError) return McpFailed(error.message);
+      if (_network != null) return const McpOutcomeUnknown();
       return McpFailed('MCP call failed (${error.runtimeType}).');
     }
   }
@@ -200,6 +311,15 @@ class BestieMcpClient {
 
   Future<void> _close() async {
     try {
+      if (_transport case final sdk.StreamableHttpClientTransport transport) {
+        try {
+          await transport.terminateSession().timeout(
+            const Duration(seconds: 2),
+          );
+        } on Object {
+          // A disconnected endpoint may no longer accept session deletion.
+        }
+      }
       await _client.close();
     } finally {
       await _transport.close();

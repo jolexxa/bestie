@@ -4,7 +4,13 @@ import 'package:intentions/intentions.dart';
 import 'package:mcp_client/mcp_client.dart';
 
 export 'package:mcp_client/mcp_client.dart'
-    show McpFailed, McpInvocation, McpResult, McpSucceeded, McpTool;
+    show
+        McpFailed,
+        McpInvocation,
+        McpOutcomeUnknown,
+        McpResult,
+        McpSucceeded,
+        McpTool;
 
 @model
 sealed class McpConnection {

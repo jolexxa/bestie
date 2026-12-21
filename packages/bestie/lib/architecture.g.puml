@@ -13,7 +13,11 @@ package "bestie" {
   class AppUseCase << useCase >>
   class ArxivSearchClient << dataSource >>
   class ArxivTools << repository >>
-  class BestieMcpClient << dataSource >>
+  package "BestieMcpClient" as _BestieMcpClient {
+    class BestieMcpClient << dataSource >>
+    class _DirectClient << dataSource >>
+    BestieMcpClient +-- _DirectClient
+  }
   package "BuiltInServerClient" as _BuiltInServerClient {
     class BuiltInServerClient << dataSource >>
     class BuiltInAgentSessions << dataSource >>
@@ -260,6 +264,7 @@ package "bestie" {
   AppUseCase --> UiStateRepository
   ArxivTools --> ArxivSearchClient
   ArxivTools --> FilesDataSource
+  BestieMcpClient --> _DirectClient
   BuiltInAgentSessions --> BuiltInServerLink
   BuiltInServerClient --> DisconnectWording
   BuiltInServerClient --> ModelIndexFile

@@ -242,7 +242,10 @@ class AcpAgent {
                   name: 'bestie',
                   version: AppMetadata.version,
                 ),
-                agentCapabilities: acp.AgentCapabilities(loadSession: true),
+                agentCapabilities: acp.AgentCapabilities(
+                  loadSession: true,
+                  mcpCapabilities: acp.McpCapabilities(http: true),
+                ),
               ),
             )
             ..onRequestParsed(
@@ -298,6 +301,11 @@ class AcpAgent {
         wire.name,
         McpStdio(command: wire.command, args: wire.args, environment: env),
       );
+    }
+    if (wire is acp.HttpMcpServer) {
+      final headers = {for (final pair in wire.headers) pair.name: pair.value};
+      if (headers.length != wire.headers.length) return null;
+      return McpServer(wire.name, McpHttp(wire.url, headers));
     }
     return null;
   }

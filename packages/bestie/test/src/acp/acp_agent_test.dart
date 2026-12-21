@@ -59,6 +59,13 @@ void main() {
       init['result'],
       containsPair('agentCapabilities', containsPair('loadSession', true)),
     );
+    expect(
+      init['result'],
+      containsPair(
+        'agentCapabilities',
+        containsPair('mcpCapabilities', containsPair('http', true)),
+      ),
+    );
     send(2, 'session/new', {'cwd': cwd, 'mcpServers': <Object>[]});
     expect((await read())['result'], containsPair('sessionId', 'chat'));
   }
@@ -400,6 +407,45 @@ void main() {
     verify(sessions.close).called(1);
     events.add(const TurnFinished());
     expect((await read())['id'], 3);
+  });
+
+  test('checks remote descriptions before replacing the session', () async {
+    await start();
+    final server = {
+      'type': 'http',
+      'name': 'notes',
+      'url': 'https://host/mcp',
+      'headers': [
+        {'name': 'Authorization', 'value': 'token'},
+      ],
+    };
+    for (final invalid in [
+      {...server, 'url': 'file:///tmp'},
+      {
+        ...server,
+        'headers': [
+          for (final key in ['X', 'x']) {'name': key, 'value': 'a'},
+        ],
+      },
+    ]) {
+      send(3, 'session/new', {
+        'cwd': cwd,
+        'mcpServers': [invalid],
+      });
+      expect(await read(), contains('error'));
+    }
+    verify(sessions.close).called(1);
+    send(4, 'session/new', {
+      'cwd': cwd,
+      'mcpServers': [server],
+    });
+    expect(await read(), contains('result'));
+    final opened =
+        verify(() => sessions.open(any(), captureAny())).captured.last
+            as List<McpServer>;
+    expect((opened.single.transport as McpHttp).headers, {
+      'Authorization': 'token',
+    });
   });
 
   test('rejects duplicate MCP names before starting a process', () async {

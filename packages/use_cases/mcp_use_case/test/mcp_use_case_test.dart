@@ -44,6 +44,19 @@ void main() {
     expect(job.outcome, isA<JobCanceled>());
   });
 
+  test('warns about an uncertain effect without repeating the call', () async {
+    final repository = _Repository();
+    when(() => repository.tools).thenReturn(tools);
+    when(
+      () => repository.invoke('notes', any()),
+    ).thenReturn(McpInvocation(Future.value(const McpOutcomeUnknown()), () {}));
+    final job = await McpUseCase(repository).respond(call);
+    expect(
+      (await job.settled as JobFailed).message,
+      contains('before retrying'),
+    );
+    verify(() => repository.invoke('notes', any())).called(1);
+  });
   test('returns server errors to the agent', () async {
     final repository = _Repository();
     when(() => repository.tools).thenReturn(tools);

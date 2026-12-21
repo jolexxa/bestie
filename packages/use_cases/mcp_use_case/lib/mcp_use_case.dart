@@ -36,6 +36,10 @@ final class _McpJob implements Job {
         (result) => _finish(switch (result) {
           McpSucceeded(:final text) => JobSucceeded(text),
           McpFailed(:final message) => JobFailed(message),
+          McpOutcomeUnknown() => const JobFailed(
+            'No confirmed MCP response. The action may have completed. '
+            'Verify its effect before retrying.',
+          ),
         }),
       ),
     );
