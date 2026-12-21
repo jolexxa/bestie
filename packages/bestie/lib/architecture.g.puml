@@ -152,6 +152,7 @@ package "bestie" {
     class OpenAiEndpointRegistry << repository >>
     ProviderRepository +-- OpenAiEndpointRegistry
   }
+  class ProviderSessionUseCase << useCase >>
   class ProviderUseCase << useCase >>
   package "RouterCubit" as _RouterCubit {
     class RouterCubit << viewModel >>
@@ -354,6 +355,9 @@ package "bestie" {
   ProviderRepository --> OpenAiEndpointClientFactory
   ProviderRepository --> OpenAiEndpointRegistry
   ProviderRepository --> ProviderModelsStore
+  ProviderSessionUseCase --> BuiltInServerRepository
+  ProviderSessionUseCase --> ConfigRepository
+  ProviderSessionUseCase --> ProviderRepository
   ProviderUseCase --> AgentRepository
   ProviderUseCase --> ConfigRepository
   ProviderUseCase --> ProviderRepository

@@ -14,6 +14,7 @@ import 'package:bestie/src/app/models/app_metadata.dart';
 import 'package:bestie/src/app/prompts/compaction_prompt_content_builder.dart';
 import 'package:bestie/src/app/prompts/dynamic_system_prompt.dart';
 import 'package:bestie/src/app/prompts/subagent_system_prompt_builder.dart';
+import 'package:bestie/src/app/provider_session_use_case.dart';
 import 'package:bestie/src/app/providers.dart';
 import 'package:bestie/src/app/tools/process_host_builder.dart';
 import 'package:bestie/src/app/tools/toolbox_builder.dart';
@@ -154,27 +155,13 @@ final class AppContext {
     }
   }
 
-  /// Select once before opening sessions.
-  Future<ProviderStatus> selectModel(String? override) {
-    final keys = configKeys.provider;
-    final settings = keys.readSettings(
-      configRepository,
-      modelOverride: override,
-    );
-    if (!settings.isComplete) {
-      return Future.value(const ProviderStatusUnconfigured());
-    }
-    builtInServerRepository.configure(
-      configKeys.builtInServer.readOptions(configRepository),
-    );
-    providerRepository
-      ..configureOpenAiEndpoints(keys.readEndpoints(configRepository))
-      ..configure(settings);
-    return providerRepository.statusStream.firstWhere(
-      (status) =>
-          status is ProviderStatusReady || status is ProviderStatusFailed,
-    );
-  }
+  late final providerSession = ProviderSessionUseCase(
+    config: configRepository,
+    keys: configKeys.provider,
+    serverKeys: configKeys.builtInServer,
+    providers: providerRepository,
+    server: builtInServerRepository,
+  );
 
   Future<SandboxRepository> createSandbox() async {
     if (hostPlatform.isLinux) {
@@ -229,12 +216,13 @@ final class AppContext {
     );
   }
 
-  Future<void> dispose() async {
+  Future<void> dispose({bool leaveSharedModelRunning = false}) async {
     await openAiEndpointUseCase.dispose();
     await openRouterUseCase.dispose();
     await fireworksUseCase.dispose();
-    await providerRepository.dispose();
-    await builtInServerRepository.dispose();
+    await providerSession.dispose(
+      leaveSharedModelRunning: leaveSharedModelRunning,
+    );
     httpClient.close();
     await configUseCase.dispose();
   }

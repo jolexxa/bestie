@@ -74,7 +74,7 @@ Future<void> main(List<String> args) async {
             await app.start();
             await serveAcp(app, (launch as LaunchAgent).model);
           } finally {
-            await app.dispose();
+            await app.dispose(leaveSharedModelRunning: true);
           }
         },
         zoneSpecification: ZoneSpecification(

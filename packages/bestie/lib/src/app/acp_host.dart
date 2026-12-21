@@ -23,9 +23,7 @@ final class AcpHost implements AcpSessions {
   void disconnect() {
     _disconnected = true;
     _startup?.complete();
-    if (app.providerRepository.status is ProviderStatusConnecting) {
-      app.providerRepository.stop();
-    }
+    app.providerSession.cancelStartup();
   }
 
   void _checkConnection() {
@@ -67,7 +65,7 @@ final class AcpHost implements AcpSessions {
     List<acp.StdioMcpServer> servers,
   ) async {
     _checkConnection();
-    final status = await app.selectModel(model);
+    final status = await app.providerSession.select(model);
     _checkConnection();
     switch (status) {
       case ProviderStatusReady():
@@ -132,7 +130,5 @@ Future<void> serveAcp(AppContext app, String? model) async {
       await signal.cancel();
     }
     await agent.dispose();
-    // Hang up the owner connection without unloading another client's model.
-    await app.clients.builtInServer.close();
   }
 }
