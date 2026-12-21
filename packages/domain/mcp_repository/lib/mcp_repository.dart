@@ -27,7 +27,7 @@ final class McpConnectionFailed extends McpConnection {
 class McpRepository {
   McpRepository(this.server, this._client);
   final String server;
-  final McpStdioClient _client;
+  final BestieMcpClient _client;
   final _closed = Completer<void>();
   Future<void>? _closing;
   Future<McpConnection>? _opening;

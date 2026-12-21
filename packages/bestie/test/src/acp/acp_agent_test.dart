@@ -5,6 +5,7 @@ import 'package:acp_dart/acp_dart.dart' as acp;
 import 'package:agents_use_case/agents_use_case.dart';
 import 'package:bestie/src/acp/acp_agent.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
+import 'package:mcp_client/mcp_client.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:sandbox_use_case/sandbox_use_case.dart';
@@ -214,7 +215,7 @@ void main() {
           verify(
                 () => sessions.open(any(), captureAny()),
               ).captured.single
-              as List<acp.StdioMcpServer>;
+              as List<McpServer>;
       expect(specs.single.name, 'fresh');
       verifyNever(() => agents.prompt(any()));
     },

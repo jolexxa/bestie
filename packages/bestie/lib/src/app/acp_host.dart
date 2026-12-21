@@ -81,7 +81,7 @@ final class AcpHost implements AcpSessions {
   @override
   Future<AcpConversation> open(
     AcpSessionPlan plan,
-    List<acp.StdioMcpServer> servers,
+    List<McpServer> servers,
   ) async {
     _checkConnection();
     final status = await app.providerSession.select(model);
@@ -102,15 +102,7 @@ final class AcpHost implements AcpSessions {
         workingDirectory: plan.directory,
         history: plan.history,
         grantScope: WriteGrantScope.session,
-        servers: [
-          for (final spec in servers)
-            McpServer(
-              name: spec.name,
-              command: spec.command,
-              args: spec.args,
-              environment: {for (final pair in spec.env) pair.name: pair.value},
-            ),
-        ],
+        servers: servers,
       )) {
         final AppSession session => session,
         AppSessionFailed(:final reason) => throw acp.RequestError(

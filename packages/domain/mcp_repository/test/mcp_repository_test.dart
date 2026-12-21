@@ -5,7 +5,7 @@ import 'package:mcp_repository/mcp_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
-class _Client extends Mock implements McpStdioClient {}
+class _Client extends Mock implements BestieMcpClient {}
 
 void main() {
   test('routes only the exposed names for this server and session', () async {

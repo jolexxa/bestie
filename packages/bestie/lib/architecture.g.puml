@@ -13,6 +13,7 @@ package "bestie" {
   class AppUseCase << useCase >>
   class ArxivSearchClient << dataSource >>
   class ArxivTools << repository >>
+  class BestieMcpClient << dataSource >>
   package "BuiltInServerClient" as _BuiltInServerClient {
     class BuiltInServerClient << dataSource >>
     class BuiltInAgentSessions << dataSource >>
@@ -121,7 +122,6 @@ package "bestie" {
   }
   class MascotUseCase << useCase >>
   class McpRepository << repository >>
-  class McpStdioClient << dataSource >>
   class McpUseCase << useCase >>
   class MetasearchClient << dataSource >>
   package "ModelDownloader" as _ModelDownloader {
@@ -330,7 +330,7 @@ package "bestie" {
   LocalModelsUseCase --> OSPlatformRepository
   LocalModelsUseCase --> ProviderRepository
   MascotUseCase --> ConfigRepository
-  McpRepository --> McpStdioClient
+  McpRepository --> BestieMcpClient
   McpUseCase --> McpRepository
   ModelDetailsPane --> LocalModelsOperations
   ModelInstaller --> GgufReader

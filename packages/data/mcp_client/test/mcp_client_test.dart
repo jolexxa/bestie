@@ -10,7 +10,7 @@ class _Transport extends Mock implements sdk.Transport {}
 void main() {
   late _Client wire;
   late _Transport transport;
-  late McpStdioClient client;
+  late BestieMcpClient client;
 
   setUpAll(() {
     registerFallbackValue(const sdk.CallToolRequest(name: 'tool'));
@@ -20,7 +20,7 @@ void main() {
   setUp(() {
     wire = _Client();
     transport = _Transport();
-    client = McpStdioClient(wire, transport);
+    client = BestieMcpClient(wire, transport);
     when(() => wire.connect(transport)).thenAnswer((_) async {});
     when(wire.getServerCapabilities).thenReturn(
       const sdk.ServerCapabilities(tools: sdk.ServerCapabilitiesTools()),

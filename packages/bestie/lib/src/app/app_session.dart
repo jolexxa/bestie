@@ -84,7 +84,7 @@ final class AppSession extends AppSessionResult {
     try {
       final external = <McpUseCase>[];
       for (final spec in servers) {
-        final client = McpStdioClient.stdio(
+        final client = BestieMcpClient.forServer(
           spec,
           cwd: workingDirectory,
           version: AppMetadata.version,

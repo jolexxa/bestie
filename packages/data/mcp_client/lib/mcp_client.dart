@@ -6,17 +6,44 @@ import 'package:mcp_dart/mcp_dart.dart' as sdk;
 
 @model
 final class McpServer {
-  const McpServer({
-    required this.name,
-    required this.command,
-    required this.args,
-    required this.environment,
-  });
-
+  const McpServer(this.name, this.transport);
   final String name;
+  final McpTransport transport;
+  bool get valid =>
+      name.trim().isNotEmpty &&
+      name == name.trim() &&
+      !RegExp(r'[\x00-\x1f]').hasMatch(name) &&
+      transport.valid;
+}
+
+@model
+sealed class McpTransport {
+  const McpTransport();
+  bool get valid;
+}
+
+@model
+final class McpStdio extends McpTransport {
+  McpStdio({
+    required this.command,
+    required List<String> args,
+    required Map<String, String> environment,
+  }) : args = List.unmodifiable(args),
+       environment = Map.unmodifiable(environment);
   final String command;
   final List<String> args;
   final Map<String, String> environment;
+  @override
+  bool get valid =>
+      command.trim().isNotEmpty &&
+      !command.contains('\x00') &&
+      !args.any((arg) => arg.contains('\x00')) &&
+      environment.entries.every(
+        (pair) =>
+            pair.key.isNotEmpty &&
+            !pair.key.contains(RegExp(r'[=\x00]')) &&
+            !pair.value.contains('\x00'),
+      );
 }
 
 @model
@@ -69,28 +96,31 @@ final class McpInvocation {
   final void Function() cancel;
 }
 
-/// One negotiated stdio connection, including its child process.
+/// One negotiated connection and its owned transport.
 @dataSource
-class McpStdioClient {
-  McpStdioClient(this._client, this._transport);
+class BestieMcpClient {
+  BestieMcpClient(this._client, this._transport);
 
-  factory McpStdioClient.stdio(
+  factory BestieMcpClient.forServer(
     McpServer server, {
     required String cwd,
     required String version,
     required Map<String, String> environment,
-  }) => McpStdioClient(
+  }) => BestieMcpClient(
     sdk.McpClient(sdk.Implementation(name: 'bestie', version: version)),
-    sdk.StdioClientTransport(
-      sdk.StdioServerParameters(
-        command: server.command,
-        args: server.args,
-        workingDirectory: cwd,
-        restartOnUnexpectedExit: false,
-        includeParentEnvironment: false,
-        environment: {...environment, ...server.environment},
-      ),
-    ),
+    switch (server.transport) {
+      McpStdio(:final command, :final args, environment: final overrides) =>
+        sdk.StdioClientTransport(
+          sdk.StdioServerParameters(
+            command: command,
+            args: args,
+            workingDirectory: cwd,
+            restartOnUnexpectedExit: false,
+            includeParentEnvironment: false,
+            environment: {...environment, ...overrides},
+          ),
+        ),
+    },
   );
 
   final sdk.McpClient _client;

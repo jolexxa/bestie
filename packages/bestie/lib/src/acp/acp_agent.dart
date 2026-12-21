@@ -5,6 +5,7 @@ import 'package:agents_use_case/agents_use_case.dart';
 import 'package:bestie/src/app/models/app_metadata.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
+import 'package:mcp_client/mcp_client.dart';
 import 'package:path/path.dart' as p;
 import 'package:rxdart/rxdart.dart';
 import 'package:sandbox_use_case/sandbox_use_case.dart';
@@ -21,7 +22,7 @@ abstract interface class AcpSessions {
   Future<AcpSessionPlan> prepare(String directory, String? sessionId);
   Future<AcpConversation> open(
     AcpSessionPlan plan,
-    List<acp.StdioMcpServer> servers,
+    List<McpServer> servers,
   );
   Future<void> close();
 }
@@ -289,6 +290,18 @@ class AcpAgent {
             ))
           .connect(transport);
 
+  McpServer? _server(acp.McpServerBase wire) {
+    if (wire is acp.StdioMcpServer) {
+      final env = {for (final pair in wire.env) pair.name: pair.value};
+      if (env.length != wire.env.length) return null;
+      return McpServer(
+        wire.name,
+        McpStdio(command: wire.command, args: wire.args, environment: env),
+      );
+    }
+    return null;
+  }
+
   Future<void> _replace(
     acp.AppContext client,
     String cwd,
@@ -305,20 +318,20 @@ class AcpAgent {
       throw acp.RequestError.invalidParams('Expected an absolute cwd.');
     }
     final names = <String>{};
+    final specs = <McpServer>[];
     for (final server in servers) {
-      if (server is! acp.StdioMcpServer ||
-          server.command.trim().isEmpty ||
-          server.name.trim().isEmpty ||
-          !names.add(server.name)) {
+      final spec = _server(server);
+      if (spec == null || !spec.valid || !names.add(spec.name)) {
         throw acp.RequestError.invalidParams(
-          'Expected uniquely named stdio servers.',
+          'Invalid or duplicate MCP server.',
         );
       }
+      specs.add(spec);
     }
     try {
       await (_opening = _open(
         p.normalize(cwd),
-        servers.cast<acp.StdioMcpServer>(),
+        List.unmodifiable(specs),
         client,
         sessionId,
       ));
@@ -329,7 +342,7 @@ class AcpAgent {
 
   Future<void> _open(
     String cwd,
-    List<acp.StdioMcpServer> servers,
+    List<McpServer> servers,
     acp.AppContext client,
     String? sessionId,
   ) async {
