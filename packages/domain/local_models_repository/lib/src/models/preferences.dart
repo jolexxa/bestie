@@ -31,19 +31,3 @@ final class LocalModelPreferences {
   final ModelProfileId? profile;
   final ProjectorSelection projector;
 }
-
-@model
-sealed class IndexPublicationResult {
-  const IndexPublicationResult();
-}
-
-@model
-final class IndexPublished extends IndexPublicationResult {
-  const IndexPublished();
-}
-
-@model
-final class IndexPublicationFailed extends IndexPublicationResult {
-  const IndexPublicationFailed(this.reason);
-  final String reason;
-}

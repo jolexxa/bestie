@@ -9,6 +9,7 @@ import 'package:intentions/intentions.dart';
 import 'package:local_models_repository/src/downloads/download_queue.dart';
 import 'package:local_models_repository/src/downloads/download_queue_change.dart';
 import 'package:local_models_repository/src/downloads/model_installer.dart';
+import 'package:local_models_repository/src/index_publisher.dart';
 import 'package:local_models_repository/src/models/library_results.dart';
 import 'package:local_models_repository/src/models/local_model.dart';
 import 'package:local_models_repository/src/models/model_library.dart';
@@ -44,12 +45,14 @@ class LocalModelsRepository {
     required ModelIndexStore indexStore,
     required DownloadLedgerStore ledgerStore,
     List<String> folders = const [],
+    Map<String, LocalModelPreferences> preferences = const {},
     FileSystem fileSystem = const LocalFileSystem(),
     Clock clock = const Clock(),
   }) : _modelsDir = fileSystem.path.normalize(modelsDir),
        _paths = fileSystem.path,
        _folders = _normalized(folders, fileSystem.path),
-       _indexStore = indexStore,
+       _preferences = Map.unmodifiable(preferences),
+       _publisher = IndexPublisher(indexStore),
        _downloader = downloader,
        _hub = hub,
        _resolver = RepoResolver(hub),
@@ -77,7 +80,7 @@ class LocalModelsRepository {
   final String _modelsDir;
   final p.Context _paths;
   List<String> _folders;
-  final ModelIndexStore _indexStore;
+  final IndexPublisher _publisher;
   final ModelDownloader _downloader;
   final HubClient _hub;
   void setHubToken(String? token) {
@@ -98,20 +101,31 @@ class LocalModelsRepository {
   List<LocalGguf>? _scanned;
   LibraryStatus _status = const LibraryLoading();
   Map<String, ModelReasoning> _overrides = const {};
-  Map<String, LocalModelPreferences> _preferences = const {};
-  ModelIndex? _writtenIndex;
-  IndexPublicationResult _publication = const IndexPublished();
+  Map<String, LocalModelPreferences> _preferences;
+
+  /// Replays the current revision once its write has settled.
+  Stream<IndexPublicationResult> get publications => _publisher.results;
 
   Future<IndexPublicationResult> setPreferences(
     Map<String, LocalModelPreferences> preferences,
-  ) async {
+  ) {
     _preferences = Map.unmodifiable(preferences);
     _publish();
-    await _indexWrites;
-    return _publication;
+    return _publisher.current;
   }
 
-  Future<void> _indexWrites = Future.value();
+  Future<IndexPublicationResult>? _preparing;
+  Future<LedgerRestoreResult>? _starting;
+
+  /// A headless launch only needs completed downloads and installed files.
+  Future<IndexPublicationResult> prepareIndex() =>
+      _preparing ??= _prepareIndex().whenComplete(() => _preparing = null);
+
+  Future<IndexPublicationResult> _prepareIndex() async {
+    await _downloads.readCompleted();
+    await _rescan();
+    return _publisher.current;
+  }
 
   /// The library as it changes, opening with [current].
   Stream<ModelLibrary> get library => _library.stream;
@@ -119,7 +133,10 @@ class LocalModelsRepository {
   ModelLibrary get current => _library.value;
 
   /// Picks the download ledger up and scans every folder.
-  Future<LedgerRestoreResult> start() async {
+  Future<LedgerRestoreResult> start() =>
+      _starting ??= _start().whenComplete(() => _starting = null);
+
+  Future<LedgerRestoreResult> _start() async {
     final restored = await _downloads.restore();
     await _rescan();
     return restored;
@@ -208,12 +225,14 @@ class LocalModelsRepository {
       };
 
   Future<void> dispose() async {
+    await _preparing;
+    await _starting;
     await _downloadChanges.cancel();
     await _downloads.dispose();
     await _scan.task;
     _scanBinding.dispose();
     _scan.dispose();
-    await _indexWrites;
+    await _publisher.dispose();
     await _library.close();
   }
 
@@ -222,7 +241,7 @@ class LocalModelsRepository {
   Future<void> _rescan() async {
     _scan.input(RescanRequested(_roots));
     await _scan.task;
-    await _indexWrites;
+    await _publisher.current;
   }
 
   /// A deleted model leaves the library at once, and any scan already under
@@ -256,8 +275,15 @@ class LocalModelsRepository {
 
   void _publish() {
     final library = _compose();
+    switch (library.status) {
+      case LibraryReady():
+        _publisher.publish(library);
+      case LibraryScanFailed(:final error):
+        _publisher.failed(error);
+      case LibraryLoading():
+        break;
+    }
     _library.add(library);
-    if (_scanned != null) _writeIndex(library);
   }
 
   ModelLibrary _compose() {
@@ -326,24 +352,6 @@ class LocalModelsRepository {
       );
     }
     return [...byId.values];
-  }
-
-  void _writeIndex(ModelLibrary library) {
-    final index = ModelIndex(
-      version: ModelIndex.currentVersion,
-      models: [...library.models.map((model) => model.indexEntry).nonNulls],
-    );
-    if (index == _writtenIndex) return;
-    _writtenIndex = index;
-    _indexWrites = _indexWrites.then((_) async {
-      final result = await _indexStore.write(index);
-      if (_writtenIndex != index) return;
-      _publication = switch (result) {
-        StoreWritten() => const IndexPublished(),
-        StoreWriteFailed(:final reason) => IndexPublicationFailed(reason),
-      };
-      if (result is StoreWriteFailed) _writtenIndex = null;
-    });
   }
 
   /// Runnable models first, then the rest, each by name.

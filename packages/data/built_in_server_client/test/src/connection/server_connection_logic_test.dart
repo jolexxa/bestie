@@ -38,7 +38,14 @@ void main() {
 
       final transition = state.handleInput(
         LoadRequested(
-          request: const ModelLoadRequest(localId: 'qwen', maxAgents: 1),
+          request: const ModelLoadRequest(
+            identity: LocalLoadIdentity(
+              localId: 'qwen',
+              profileId: ModelProfileId.qwen3,
+              revision: 'v1',
+            ),
+            maxAgents: 1,
+          ),
           reply: reply,
         ),
       );

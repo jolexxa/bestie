@@ -2,6 +2,8 @@ import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:built_in_server_use_case/built_in_server_use_case.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:intentions/intentions.dart';
+import 'package:local_models_repository/local_models_repository.dart';
+import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
 import 'package:provider_use_case/provider_use_case.dart';
 
@@ -14,10 +16,14 @@ class ProviderSessionUseCase {
     required BuiltInServerConfigKeys serverKeys,
     required BuiltInServerRepository server,
     required ProviderRepository providers,
+    required LocalModelsRepository library,
+    required String localProviderId,
   }) : _config = config,
        _keys = keys,
        _serverKeys = serverKeys,
        _server = server,
+       _library = library,
+       _localProviderId = localProviderId,
        _providers = providers;
 
   final ConfigRepository _config;
@@ -25,12 +31,31 @@ class ProviderSessionUseCase {
   final BuiltInServerConfigKeys _serverKeys;
   final BuiltInServerRepository _server;
   final ProviderRepository _providers;
+  final LocalModelsRepository _library;
+  final String _localProviderId;
+  int _generation = 0;
 
   /// A launch override never becomes a saved setting.
-  Future<ProviderStatus> select(String? override) {
+  Future<ProviderStatus> select(String? override) async {
+    final generation = ++_generation;
     final settings = _keys.readSettings(_config, modelOverride: override);
     if (!settings.isComplete) {
-      return Future.value(const ProviderStatusUnconfigured());
+      return const ProviderStatusUnconfigured();
+    }
+    final selected = settings.model!;
+    if (selected.providerId == _localProviderId) {
+      final publication = await _library.prepareIndex();
+      if (generation != _generation) {
+        return const ProviderStatusUnconfigured();
+      }
+      if (publication case IndexPublicationFailed(:final reason)) {
+        return ProviderStatusFailed(
+          failure: ProviderServerFailed(
+            'Could not publish the model index. $reason',
+          ),
+          model: selected,
+        );
+      }
     }
     _server.configure(_serverKeys.readOptions(_config));
     final endpoints = _config.view(
@@ -53,10 +78,12 @@ class ProviderSessionUseCase {
   }
 
   void cancelStartup() {
+    ++_generation;
     if (_providers.status is ProviderStatusConnecting) _providers.stop();
   }
 
   Future<void> dispose({required bool leaveSharedModelRunning}) async {
+    ++_generation;
     // Disconnect first so other clients can keep using the model.
     if (leaveSharedModelRunning) {
       await _server.dispose();

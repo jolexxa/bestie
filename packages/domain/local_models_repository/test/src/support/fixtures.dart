@@ -59,9 +59,8 @@ ValidModel supportedModel({
   ModelReasoning detectedReasoning = const ModelReasoningToggle(),
 }) => ValidModel(
   id: id,
-  path: path,
+  files: [IndexedFile(path: path, size: 1000, modifiedMicros: 0)],
   displayName: displayName,
-  sizeBytes: 1000,
   fingerprint: '1a2b3c4d',
   source: source,
   checkpoint: checkpoint,

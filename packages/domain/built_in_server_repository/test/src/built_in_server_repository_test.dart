@@ -16,7 +16,11 @@ const _attached = BuiltInServerAttached(
 );
 
 const _ready = ModelReady(
-  localId: 'qwen3-8b',
+  identity: LocalLoadIdentity(
+    localId: 'qwen3-8b',
+    profileId: ModelProfileId.qwen3,
+    revision: 'v1',
+  ),
   contextSize: 32768,
   maxAgents: 4,
   deviceBytes: 6100000000,

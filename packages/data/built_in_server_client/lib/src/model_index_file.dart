@@ -7,48 +7,49 @@ import 'package:local_server_protocol/local_server_protocol.dart';
 /// it needs no server, so listing models never starts one.
 @PartOf(BuiltInServerClient)
 final class ModelIndexFile {
-  ModelIndexFile({required FileSystem fileSystem, required String path})
-    : _fileSystem = fileSystem,
-      _path = path;
+  ModelIndexFile({
+    required FileSystem fileSystem,
+    required String path,
+    Stream<IndexPublicationResult>? publications,
+  }) : _fileSystem = fileSystem,
+       _path = path,
+       _publications = publications;
+
+  final Stream<IndexPublicationResult>? _publications;
 
   final FileSystem _fileSystem;
   final String _path;
 
   /// The entries this version can load; none before the index exists.
-  Future<ModelIndexRead> read() async {
+  Future<IndexPublicationResult> read() async {
+    if (_publications case final publications?) {
+      return switch (await publications.firstWhere(
+        (_) => true,
+        orElse: () => const IndexPublicationFailed('The model library closed.'),
+      )) {
+        final IndexPublished published => published,
+        IndexPublicationFailed(:final reason) => IndexPublicationFailed(
+          'Could not publish the model index. $reason',
+        ),
+      };
+    }
     final file = _fileSystem.file(_path);
-    if (!file.existsSync()) return const ModelIndexListed([]);
+    if (!file.existsSync()) {
+      return const IndexPublished(
+        ModelIndex(version: ModelIndex.currentVersion, models: []),
+      );
+    }
     try {
       return switch (ModelIndex.decode(await file.readAsString())) {
-        ModelIndexDecoded(:final index) => ModelIndexListed(index.models),
-        ModelIndexUndecodable(:final message) => ModelIndexUnreadable(
+        ModelIndexDecoded(:final index) => IndexPublished(index),
+        ModelIndexUndecodable(:final message) => IndexPublicationFailed(
           'The model index is damaged: $message',
         ),
       };
     } on FileSystemException catch (error) {
-      return ModelIndexUnreadable(
+      return IndexPublicationFailed(
         "The model index can't be read: ${error.message}",
       );
     }
   }
-}
-
-/// How reading the model index went.
-@model
-sealed class ModelIndexRead {
-  const ModelIndexRead();
-}
-
-@model
-final class ModelIndexListed extends ModelIndexRead {
-  const ModelIndexListed(this.entries);
-
-  final List<ModelIndexEntry> entries;
-}
-
-@model
-final class ModelIndexUnreadable extends ModelIndexRead {
-  const ModelIndexUnreadable(this.reason);
-
-  final String reason;
 }

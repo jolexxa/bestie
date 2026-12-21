@@ -10,6 +10,22 @@ final class ModelIndexReader {
 
   final String path;
 
+  bool unchanged(ModelIndexEntry entry) {
+    try {
+      for (final file in [...entry.files, ?entry.projector?.file]) {
+        final stat = _fileSystem.file(file.path).statSync();
+        if (stat.type != FileSystemEntityType.file ||
+            stat.size != file.size ||
+            stat.modified.microsecondsSinceEpoch != file.modifiedMicros) {
+          return false;
+        }
+      }
+      return true;
+    } on FileSystemException {
+      return false;
+    }
+  }
+
   Future<ModelIndexReadResult> read() async {
     final file = _fileSystem.file(path);
     if (!file.existsSync()) return const ModelIndexMissing();

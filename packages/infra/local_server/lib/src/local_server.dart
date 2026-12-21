@@ -212,7 +212,7 @@ final class LocalServer {
           message: message,
         );
     }
-    final loadedId = _host.hosted?.entry.localId;
+    final loaded = _host.hosted?.entry.identity;
     final created = _now().millisecondsSinceEpoch ~/ 1000;
     await replyEncoded(
       request,
@@ -224,7 +224,9 @@ final class LocalServer {
               created: created,
               contextLength: entry.trainedContextLength,
               bestie: BestieModelFacts(
-                loaded: entry.localId == loadedId,
+                loaded:
+                    entry.unavailableProjectorId == null &&
+                    entry.identity == loaded,
                 reasoning: entry.reasoning,
                 displayName: entry.displayName,
                 fileType: entry.fileType,

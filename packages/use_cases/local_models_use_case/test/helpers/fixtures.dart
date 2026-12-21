@@ -47,9 +47,8 @@ ValidModel supportedModel({
   ),
 }) => ValidModel(
   id: id,
-  path: path,
+  files: [IndexedFile(path: path, size: sizeBytes, modifiedMicros: 0)],
   displayName: displayName,
-  sizeBytes: sizeBytes,
   fingerprint: '3fa9c2d1',
   source: source,
   resolution:

@@ -44,6 +44,11 @@ enum ModelProfileId {
   @MappableValue('muse_glimmer')
   museGlimmer;
 
+  bool get supportsImagePrompts => switch (this) {
+    qwen4exp || museGlimmer => true,
+    _ => false,
+  };
+
   /// Human-readable label for this family, surfaced in UI listings of
   /// supported architectures.
   String get displayName => switch (this) {

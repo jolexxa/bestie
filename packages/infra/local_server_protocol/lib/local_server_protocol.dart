@@ -45,9 +45,13 @@ export 'src/models/agent_lease.dart'
 export 'src/models/bestie_model_list.dart'
     show BestieModel, BestieModelFacts, BestieModelList, BestieModelListMapper;
 export 'src/models/bestie_server_exit_code.dart' show BestieServerExitCode;
+export 'src/models/index_publication.dart';
 export 'src/models/kv_cache_type.dart' show KvCacheType, KvCacheTypeMapper;
 export 'src/models/model_index.dart'
     show
+        IndexedFile,
+        IndexedProjector,
+        LocalLoadIdentity,
         ModelDownloaded,
         ModelIndex,
         ModelIndexDecodeResult,
@@ -58,7 +62,8 @@ export 'src/models/model_index.dart'
         ModelIndexUndecodable,
         ModelProvenance,
         ModelSamplingDefaults,
-        ModelScanned;
+        ModelScanned,
+        ProjectorIdentity;
 export 'src/models/model_reasoning.dart'
     show
         ModelReasoning,

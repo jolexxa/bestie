@@ -74,9 +74,19 @@ final class ModelHost {
       case final ModelIndexRead read:
         final found = read.entryFor(request.localId);
         if (found == null) return _unknownModel(request.localId);
-        if (request.profileId != null && found.profileId != request.profileId) {
-          return _invalid('The prompt profile changed. Retry the load.');
+        if (found.unavailableProjectorId != null) {
+          return _invalid(
+            'The selected projector is missing or incompatible. '
+            'Choose another projector or disable it.',
+          );
         }
+        if (found.identity != request.identity || !_index.unchanged(found)) {
+          return _invalid(
+            'The model, profile or projector changed. '
+            'Rescan models and retry.',
+          );
+        }
+        if (_disposed) return const ModelLoadInterrupted();
         entry = found;
       case ModelIndexMissing():
         return _unknownModel(request.localId);
@@ -93,6 +103,7 @@ final class ModelHost {
       entry,
       ModelEngineRequest(
         entry: entry,
+        projectorPath: entry.projector?.file.path,
         maxAgents: request.maxAgents,
         contextCap: request.contextCap,
         kvCacheType: request.kvCacheType,
@@ -161,8 +172,7 @@ final class ModelHost {
 
   ModelLoadOutcome _ready(ModelIndexEntry entry, LoadedModel model) {
     final ready = ModelReady(
-      profileId: entry.profileId,
-      localId: entry.localId,
+      identity: entry.identity,
       contextSize: model.runtime.contextSize,
       maxAgents: model.runtime.maxAgents,
       deviceBytes: model.deviceBytes,

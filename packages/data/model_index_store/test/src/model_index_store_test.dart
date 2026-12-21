@@ -12,7 +12,13 @@ const _index = ModelIndex(
   models: [
     ModelIndexEntry(
       localId: 'qwen3-1.7b-q4_k_m-1a2b3c4d',
-      path: '/home/me/.bestie/models/Qwen/Qwen3-1.7B-GGUF/Qwen3-1.7B.gguf',
+      files: [
+        IndexedFile(
+          path: '/home/me/.bestie/models/Qwen/Qwen3-1.7B-GGUF/Qwen3-1.7B.gguf',
+          size: 1107409472,
+          modifiedMicros: 0,
+        ),
+      ],
       displayName: 'Qwen3 1.7B',
       profileId: ModelProfileId.qwen3,
       architecture: 'qwen3',

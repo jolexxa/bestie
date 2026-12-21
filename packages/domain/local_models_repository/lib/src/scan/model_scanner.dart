@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:isolate';
 
+import 'package:collection/collection.dart';
 import 'package:file/file.dart';
 import 'package:file/local.dart';
 import 'package:gguf_io/gguf_io.dart';
@@ -96,25 +97,31 @@ class ModelScanner {
       root: root,
       inferredRepo: inferRepo(root, name.path, _fileSystem.path),
     );
-    final shards = [
-      for (final shard in name.shardPaths)
-        if (_fileSystem.file(shard).existsSync()) _fileSystem.file(shard),
-    ];
-    final file = _ScannedFile(
-      name: name,
-      sizeBytes: shards.fold(0, (sum, file) => sum + file.lengthSync()),
-      shardsFound: shards.length,
-      source: source,
-    );
+    final shards = <IndexedFile>[];
+    final file = _ScannedFile(name: name, shards: shards, source: source);
     try {
-      final stamp = _Stamp(
-        sizeBytes: file.sizeBytes,
-        modified: [for (final shard in shards) shard.lastModifiedSync()],
-      );
+      for (final path in name.shardPaths) {
+        final stat = _fileSystem.file(path).statSync();
+        if (stat.type != FileSystemEntityType.file) continue;
+        shards.add(
+          IndexedFile(
+            path: path,
+            size: stat.size,
+            modifiedMicros: stat.modified.microsecondsSinceEpoch,
+          ),
+        );
+      }
+      if (shards.isEmpty || shards.first.path != name.path) {
+        return const _Described.unstamped(null);
+      }
+      final stamp = List<IndexedFile>.unmodifiable(shards);
       return switch (previous) {
-        final previous? when stamp.sameAs(previous.stamp) => previous.from(
-          source,
-        ),
+        final previous?
+            when const ListEquality<IndexedFile>().equals(
+              stamp,
+              previous.stamp,
+            ) =>
+          previous.from(source),
         _ => _read(stamp, file),
       };
     } on FileSystemException catch (error) {
@@ -124,7 +131,7 @@ class ModelScanner {
 
   /// A file that could not be opened is read again next time, since it may
   /// open then.
-  _Described _read(_Stamp stamp, _ScannedFile file) =>
+  _Described _read(List<IndexedFile> stamp, _ScannedFile file) =>
       switch (_reader.read(file.name.path)) {
         GgufRead(:final header)
             when header.generalType == 'mmproj' ||
@@ -138,7 +145,7 @@ class ModelScanner {
         GgufRead() when file.name.isProjector => _Described(stamp, null),
         GgufRead(:final header) when _isModel(header) => _Described(
           stamp,
-          _fromHeader(file, header),
+          _fromHeader(file, header, stamp),
         ),
         GgufRead() => _Described(stamp, null),
         GgufMalformed(:final reason) => _Described(
@@ -175,9 +182,8 @@ class ModelScanner {
         };
     return LocalProjector(
       id: 'mmproj-$fingerprint',
-      path: file.name.path,
+      file: file.shards.first,
       displayName: header.name ?? file.name.stem,
-      sizeBytes: file.sizeBytes,
       source: file.source,
       fingerprint: fingerprint,
       checkpoint: header.name,
@@ -206,7 +212,11 @@ class ModelScanner {
   static bool _isModel(GgufHeader header) =>
       (header.generalType ?? 'model') == 'model';
 
-  LocalModel _fromHeader(_ScannedFile file, GgufHeader header) {
+  LocalModel _fromHeader(
+    _ScannedFile file,
+    GgufHeader header,
+    List<IndexedFile> stamp,
+  ) {
     final quant = QuantType.fromFileType(header.fileType);
     final fingerprint = fingerprintOf(
       sizeBytes: file.sizeBytes,
@@ -256,9 +266,8 @@ class ModelScanner {
     final sampling = header.sampling;
     return ValidModel(
       id: id,
-      path: file.name.path,
+      files: stamp,
       displayName: displayName,
-      sizeBytes: file.sizeBytes,
       fingerprint: fingerprint,
       source: file.source,
       checkpoint: header.name,
@@ -318,26 +327,6 @@ final class _Scan {
   ];
 }
 
-/// Enough to tell whether a file changed since it was last read.
-final class _Stamp {
-  const _Stamp({required this.sizeBytes, required this.modified});
-
-  final int sizeBytes;
-  final List<DateTime> modified;
-
-  bool sameAs(_Stamp? other) {
-    if (other == null ||
-        sizeBytes != other.sizeBytes ||
-        modified.length != other.modified.length) {
-      return false;
-    }
-    for (var i = 0; i < modified.length; i++) {
-      if (modified[i] != other.modified[i]) return false;
-    }
-    return true;
-  }
-}
-
 /// What a file was found to be, or null for a file that is not a model.
 final class _Described {
   const _Described(this.stamp, this.model);
@@ -345,7 +334,7 @@ final class _Described {
   /// Read without a stamp, so the next scan reads it again.
   const _Described.unstamped(this.model) : stamp = null;
 
-  final _Stamp? stamp;
+  final List<IndexedFile>? stamp;
   final LocalGguf? model;
 
   _Described from(ScannedSource source) =>
@@ -356,14 +345,14 @@ final class _Described {
 final class _ScannedFile {
   const _ScannedFile({
     required this.name,
-    required this.sizeBytes,
-    required this.shardsFound,
+    required this.shards,
     required this.source,
   });
 
   final GgufFileName name;
-  final int sizeBytes;
-  final int shardsFound;
+  final List<IndexedFile> shards;
+  int get sizeBytes => shards.fold(0, (sum, file) => sum + file.size);
+  int get shardsFound => shards.length;
   final ScannedSource source;
 
   UnsupportedModel? unreadable(String reason) {

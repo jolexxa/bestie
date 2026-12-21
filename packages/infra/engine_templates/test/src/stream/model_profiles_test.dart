@@ -3,6 +3,16 @@ import 'package:test/test.dart';
 
 void main() {
   group('ModelProfiles', () {
+    test('only image formatters accept a projector', () {
+      for (final id in ModelProfileId.values) {
+        expect(
+          id.supportsImagePrompts,
+          ModelProfiles.profileFor(id).formatter is ImagePromptFormatter,
+          reason: id.name,
+        );
+      }
+    });
+
     test('profileFor returns qwen3 profile', () {
       final profile = ModelProfiles.profileFor(ModelProfileId.qwen3);
 

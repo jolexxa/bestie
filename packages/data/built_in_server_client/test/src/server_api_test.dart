@@ -13,12 +13,23 @@ import 'package:test/test.dart';
 void main() {
   const owner = BuiltInServerAttached(ownerToken: 'token', port: 4100, pid: 42);
   const ready = ModelReady(
-    localId: 'qwen',
+    identity: LocalLoadIdentity(
+      localId: 'qwen',
+      profileId: ModelProfileId.qwen3,
+      revision: 'v1',
+    ),
     contextSize: 8192,
     maxAgents: 3,
     deviceBytes: 1024,
   );
-  const request = ModelLoadRequest(localId: 'qwen', maxAgents: 3);
+  const request = ModelLoadRequest(
+    identity: LocalLoadIdentity(
+      localId: 'qwen',
+      profileId: ModelProfileId.qwen3,
+      revision: 'v1',
+    ),
+    maxAgents: 3,
+  );
   const primary = AgentIdentity(
     id: 'primary:1',
     kind: AgentIdentityKind.primary,
@@ -48,6 +59,14 @@ void main() {
   setUp(requests.clear);
 
   group('load', () {
+    test('rejects a ready response for another revision', () async {
+      final stale = ready.copyWith(
+        identity: ready.identity.copyWith(revision: 'old'),
+      );
+      final api = apiAnswering((_) => http.Response(stale.toJson(), 200));
+      expect(await api.load(owner, request), isA<ModelLoadFailed>());
+    });
+
     test('loads as the owner and returns the ready model', () async {
       final api = apiAnswering((_) => http.Response(ready.toJson(), 200));
 

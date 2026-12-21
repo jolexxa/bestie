@@ -54,18 +54,16 @@ void main() {
     final model = supportedModel();
     const vision = LocalProjector(
       id: 'v',
-      path: '/v.gguf',
+      file: IndexedFile(path: '/v.gguf', size: 123, modifiedMicros: 0),
       displayName: 'Vision',
-      sizeBytes: 123,
       fingerprint: 'abc',
       source: ScannedSource(root: '/'),
       capabilities: ProjectorCapabilities(hasVisionEncoder: true),
     );
     const audio = LocalProjector(
       id: 'a',
-      path: '/a.gguf',
+      file: IndexedFile(path: '/a.gguf', size: 234, modifiedMicros: 0),
       displayName: 'Audio',
-      sizeBytes: 234,
       fingerprint: 'def',
       source: ScannedSource(root: '/'),
       capabilities: ProjectorCapabilities(hasAudioEncoder: true),

@@ -112,7 +112,10 @@ class ProjectorMatcher {
           source.revision != null &&
           source.revision == candidate.revision &&
           isCompanionPath(source.file, candidate.file) &&
-          (same || checkpoint.isEmpty || other.isEmpty);
+          (source.companionId == candidate.downloadId ||
+              same ||
+              checkpoint.isEmpty ||
+              other.isEmpty);
       return bundled
           ? BundledProjector(projector)
           : UnverifiedProjector(projector);

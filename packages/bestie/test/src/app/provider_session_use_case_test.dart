@@ -1,12 +1,19 @@
+import 'dart:async';
+
 import 'package:bestie/src/app/provider_session_use_case.dart';
 import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:built_in_server_use_case/built_in_server_use_case.dart';
 import 'package:config_repository/testing.dart';
+import 'package:local_models_repository/local_models_repository.dart';
+import 'package:local_server_protocol/local_server_protocol.dart'
+    show ModelIndex;
 import 'package:mocktail/mocktail.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
 import 'package:provider_use_case/provider_use_case.dart';
 import 'package:test/test.dart';
+
+class _Library extends Mock implements LocalModelsRepository {}
 
 class _Providers extends Mock implements ProviderRepository {}
 
@@ -20,6 +27,10 @@ void main() {
   );
   late _Providers providers;
   late _Server server;
+  late _Library library;
+  const published = IndexPublished(
+    ModelIndex(version: ModelIndex.currentVersion, models: []),
+  );
   late ProviderSessionUseCase session;
   final keys = ProviderConfigKeys.defaults();
   late FakeConfigRepository config;
@@ -33,7 +44,11 @@ void main() {
     addTearDown(config.dispose);
     providers = _Providers();
     server = _Server();
+    library = _Library();
+    when(library.prepareIndex).thenAnswer((_) async => published);
     session = ProviderSessionUseCase(
+      library: library,
+      localProviderId: 'local',
       config: config,
       keys: keys,
       serverKeys: BuiltInServerConfigKeys.defaults(),
@@ -62,6 +77,7 @@ void main() {
       when(() => providers.status).thenReturn(failed);
       await session.select(override);
       await session.select(override);
+      verifyZeroInteractions(library);
       final endpoints = keys.readEndpoints(config);
       expect(endpoints.single.contextWindow, 65536);
       verify(() => providers.configureOpenAiEndpoints(endpoints)).called(2);
@@ -89,6 +105,29 @@ void main() {
       expect(keys.readEndpoints(config), isEmpty);
     },
   );
+
+  test('does not launch local inference after a failed publication', () async {
+    when(
+      library.prepareIndex,
+    ).thenAnswer((_) async => const IndexPublicationFailed('disk full'));
+    final status =
+        await session.select(model.qualified) as ProviderStatusFailed;
+    expect(status.failure.message, contains('disk full'));
+    verifyZeroInteractions(server);
+    verifyZeroInteractions(providers);
+  });
+
+  test('disconnect during publication prevents a late load', () async {
+    final pending = Completer<IndexPublicationResult>();
+    when(library.prepareIndex).thenAnswer((_) => pending.future);
+    when(() => providers.status).thenReturn(failed);
+    final selecting = session.select(model.qualified);
+    session.cancelStartup();
+    pending.complete(published);
+    expect(await selecting, isA<ProviderStatusUnconfigured>());
+    verifyNever(() => providers.configure(settings));
+    verifyZeroInteractions(server);
+  });
 
   test('invalid overrides leave both providers alone', () async {
     expect(await session.select('bad'), isA<ProviderStatusUnconfigured>());

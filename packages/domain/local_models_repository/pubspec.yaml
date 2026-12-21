@@ -13,6 +13,7 @@ environment:
 
 dependencies:
   clock: ^1.1.1
+  collection: ^1.19.0
   crypto: ^3.0.6
   file: ^7.0.1
   gguf_io:

@@ -41,11 +41,16 @@ class BuiltInServerClient implements ProviderClient, BuiltInServerLink {
     required BuiltInServerLaunch launch,
     required int pid,
     required ServerSpawner spawner,
+    Stream<IndexPublicationResult>? publications,
     Clock clock = const Clock(),
     Duration startTimeout = const Duration(seconds: 90),
     Duration healthTimeout = const Duration(seconds: 5),
     Duration lossGrace = const Duration(seconds: 1),
-  }) : _index = ModelIndexFile(fileSystem: fileSystem, path: indexFile),
+  }) : _index = ModelIndexFile(
+         fileSystem: fileSystem,
+         path: indexFile,
+         publications: publications,
+       ),
        _wording = DisconnectWording(logFile: launch.logFile) {
     final api = ServerApi(client: client);
     _logic = ServerConnectionLogic(
@@ -145,10 +150,10 @@ class BuiltInServerClient implements ProviderClient, BuiltInServerLink {
   /// The models in the index, read without starting the server.
   @override
   Future<ProviderModelsResult> models() async => switch (await _index.read()) {
-    ModelIndexListed(:final entries) => ProviderModelsListed([
-      for (final entry in entries) _toModelInfo(entry),
+    IndexPublished(:final index) => ProviderModelsListed([
+      for (final entry in index.models) _toModelInfo(entry),
     ]),
-    ModelIndexUnreadable(:final reason) => ProviderModelsFailed(
+    IndexPublicationFailed(:final reason) => ProviderModelsFailed(
       ProviderResponseMalformed(reason),
     ),
   };
@@ -210,15 +215,39 @@ class BuiltInServerClient implements ProviderClient, BuiltInServerLink {
       unawaited(progress.close());
       return ProviderModelLoadFailed(failureFor(attached));
     }
+    final detached = _data.detached;
     final index = await _index.read();
-    if (index case ModelIndexUnreadable(:final reason)) {
+    if (index case IndexPublicationFailed(:final reason)) {
       unawaited(progress.close());
       return ProviderModelLoadFailed(ProviderResponseMalformed(reason));
     }
-    final entries = (index as ModelIndexListed).entries;
+    final entries = (index as IndexPublished).index.models;
     final entry = entries
         .where((e) => e.localId == request.modelId)
         .firstOrNull;
+    if (entry?.unavailableProjectorId != null) {
+      unawaited(progress.close());
+      return const ProviderModelLoadFailed(
+        ProviderRejected(
+          'The selected projector is missing or incompatible. '
+          'Choose another projector or disable it.',
+        ),
+      );
+    }
+    if (entry == null) {
+      unawaited(progress.close());
+      return ProviderModelLoadFailed(
+        ProviderServerFailed(
+          'No installed model has the id ${request.modelId}. Rescan models.',
+        ),
+      );
+    }
+    if (detached.isCompleted || !identical(detached, _data.detached)) {
+      unawaited(progress.close());
+      return const ProviderModelLoadFailed(
+        ProviderCancelled('The server session ended during model selection.'),
+      );
+    }
     final reporting = _modelStatusChanges.stream.listen((status) {
       if (_progressOf(status, request.modelId) case final reported?) {
         progress.add(reported);
@@ -227,8 +256,7 @@ class BuiltInServerClient implements ProviderClient, BuiltInServerLink {
     final loaded = await _ask<ModelLoadResult, LoadRequested>(
       (reply) => LoadRequested(
         request: ModelLoadRequest(
-          localId: request.modelId,
-          profileId: entry?.profileId,
+          identity: entry.identity,
           maxAgents: request.maxAgents,
           contextCap: _options.contextCap,
           kvCacheType: _options.kvCacheType,

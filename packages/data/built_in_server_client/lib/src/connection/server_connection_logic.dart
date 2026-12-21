@@ -229,9 +229,7 @@ final class AttachedState extends ServerConnectionState {
   Transition onLoad(LoadRequested input) {
     final request = input.request;
     if (data.modelStatus case final ModelReady ready
-        when ready.localId == request.localId &&
-            ready.profileId == request.profileId &&
-            request == data.lastLoad) {
+        when ready.identity == request.identity && request == data.lastLoad) {
       input.reply.complete(ModelLoaded(ready));
       return toSelf();
     }

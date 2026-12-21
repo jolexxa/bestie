@@ -10,9 +10,7 @@ import 'package:local_server_protocol/local_server_protocol.dart';
 sealed class LocalGguf {
   const LocalGguf({
     required this.id,
-    required this.path,
     required this.displayName,
-    required this.sizeBytes,
     required this.fingerprint,
     required this.source,
   });
@@ -22,12 +20,12 @@ sealed class LocalGguf {
   final String id;
 
   /// Absolute path to the GGUF, or to a split model's first file.
-  final String path;
+  String get path;
 
   final String displayName;
 
   /// Every file of a split model together.
-  final int sizeBytes;
+  int get sizeBytes;
 
   /// Eight hex digits from the file size and header bytes.
   final String fingerprint;
@@ -40,26 +38,29 @@ sealed class LocalGguf {
 @model
 final class LocalProjector extends LocalGguf {
   const LocalProjector({
+    required this.file,
     required super.id,
-    required super.path,
     required super.displayName,
-    required super.sizeBytes,
     required super.fingerprint,
     required super.source,
     required this.capabilities,
     this.quantization,
     this.checkpoint,
   });
+  final IndexedFile file;
+  @override
+  String get path => file.path;
+  @override
+  int get sizeBytes => file.size;
   final ProjectorCapabilities capabilities;
   final String? quantization;
   final String? checkpoint;
 
   @override
   LocalProjector withSource(ModelSource source) => LocalProjector(
+    file: file,
     id: id,
-    path: path,
     displayName: displayName,
-    sizeBytes: sizeBytes,
     fingerprint: fingerprint,
     source: source,
     capabilities: capabilities,
@@ -88,9 +89,7 @@ final class ProjectorCapabilities {
 sealed class LocalModel extends LocalGguf {
   const LocalModel({
     required super.id,
-    required super.path,
     required super.displayName,
-    required super.sizeBytes,
     required super.fingerprint,
     required super.source,
   });
@@ -111,10 +110,9 @@ sealed class LocalModel extends LocalGguf {
 @model
 final class ValidModel extends LocalModel {
   const ValidModel({
+    required this.files,
     required super.id,
-    required super.path,
     required super.displayName,
-    required super.sizeBytes,
     required super.fingerprint,
     required super.source,
     required this.resolution,
@@ -130,6 +128,12 @@ final class ValidModel extends LocalModel {
 
   /// The prompt format the server uses for it.
   final ProfileMatch resolution;
+
+  final List<IndexedFile> files;
+  @override
+  String get path => files.first.path;
+  @override
+  int get sizeBytes => files.fold(0, (sum, file) => sum + file.size);
 
   ModelProfileId? get profile => switch (resolution) {
     ProfileMatched(:final profile) => profile,
@@ -175,10 +179,9 @@ final class ValidModel extends LocalModel {
     ModelReasoning? reasoning,
     ProfileMatch? resolution,
   }) => ValidModel(
+    files: files,
     id: id,
-    path: path,
     displayName: displayName,
-    sizeBytes: sizeBytes,
     fingerprint: fingerprint,
     source: source ?? this.source,
     resolution: resolution ?? this.resolution,
@@ -196,13 +199,13 @@ final class ValidModel extends LocalModel {
   ModelIndexEntry? get indexEntry => profile == null
       ? null
       : ModelIndexEntry(
+          files: files,
+          sizeBytes: sizeBytes,
           localId: id,
-          path: path,
           displayName: displayName,
           profileId: profile!,
           architecture: architecture.identifier,
           fileType: quant.label,
-          sizeBytes: sizeBytes,
           parameterCount: parameterCount,
           trainedContextLength: contextLength,
           reasoning: reasoning,
@@ -216,23 +219,27 @@ final class ValidModel extends LocalModel {
 @model
 final class UnsupportedModel extends LocalModel {
   const UnsupportedModel({
+    required this.path,
+    required this.sizeBytes,
     required super.id,
-    required super.path,
     required super.displayName,
-    required super.sizeBytes,
     required super.fingerprint,
     required super.source,
     required this.reason,
   });
 
+  @override
+  final String path;
+  @override
+  final int sizeBytes;
   final UnsupportedReason reason;
 
   @override
   UnsupportedModel withSource(ModelSource source) => UnsupportedModel(
-    id: id,
     path: path,
-    displayName: displayName,
     sizeBytes: sizeBytes,
+    id: id,
+    displayName: displayName,
     fingerprint: fingerprint,
     source: source,
     reason: reason,

@@ -1,5 +1,6 @@
 import 'package:local_models_repository/local_models_repository.dart';
 import 'package:local_models_repository/src/projector_matcher.dart';
+import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:test/test.dart';
 
 import 'support/fixtures.dart';
@@ -25,9 +26,8 @@ void main() {
     String? type,
   }) => LocalProjector(
     id: quant,
-    path: '/models/$quant',
+    file: IndexedFile(path: '/models/$quant', size: 123, modifiedMicros: 0),
     displayName: name,
-    sizeBytes: 123,
     fingerprint: 'abc',
     source: DownloadedSource(
       downloadId: '$repo:$quant',
@@ -67,6 +67,28 @@ void main() {
     );
     expect(library.usingProjector(f16.id), [chosen]);
     expect(library.usingProjector(q8.id), isEmpty);
+  });
+
+  test('an exact companion survives a renamed model in the same revision', () {
+    final renamed = supportedModel(
+      checkpoint: 'Src Bf16 Uncensored',
+      source: const DownloadedSource(
+        downloadId: 'org/Q:model',
+        repo: 'org/Q',
+        file: 'model.gguf',
+        revision: 'abc',
+        companionId: 'org/Q:F16',
+      ),
+    );
+    expect(matcher.resolve(renamed, automatic, [q8, f16]).active, f16);
+    for (final unrelated in [
+      q8,
+      projector('F16', revision: 'different'),
+      projector('F16', folder: 'elsewhere/'),
+      projector('F16', audioOnly: true),
+    ]) {
+      expect(matcher.resolve(renamed, automatic, [unrelated]).active, isNull);
+    }
   });
 
   test('rejects known width and vision architecture mismatches', () {

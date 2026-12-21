@@ -43,7 +43,7 @@ final class FakeServer {
 
   static const indexedModel = ModelIndexEntry(
     localId: 'qwen',
-    path: '/models/qwen.gguf',
+    files: [IndexedFile(path: '/models/qwen.gguf', size: 1, modifiedMicros: 0)],
     displayName: 'Qwen',
     profileId: ModelProfileId.qwen3,
     architecture: 'qwen3',
@@ -101,18 +101,20 @@ final class FakeServer {
 
   Future<void> endSession() => sessions.last.close();
 
-  BuiltInServerClient client() => BuiltInServerClient(
-    client: MockClient(_answer),
-    sessionClientFactory: _sessionClient,
-    fileSystem: fileSystem,
-    lockFile: lockFile,
-    indexFile: indexFile,
-    launch: _launch,
-    pid: 77,
-    spawner: spawner,
-    startTimeout: const Duration(seconds: 2),
-    lossGrace: lossGrace,
-  );
+  BuiltInServerClient client({Stream<IndexPublicationResult>? publications}) =>
+      BuiltInServerClient(
+        publications: publications,
+        client: MockClient(_answer),
+        sessionClientFactory: _sessionClient,
+        fileSystem: fileSystem,
+        lockFile: lockFile,
+        indexFile: indexFile,
+        launch: _launch,
+        pid: 77,
+        spawner: spawner,
+        startTimeout: const Duration(seconds: 2),
+        lossGrace: lossGrace,
+      );
 
   static const _launch = BuiltInServerLaunch(
     command: ProgramCommand(executable: 'bestie_server'),
@@ -176,8 +178,7 @@ final class FakeServer {
     final load = ModelLoadRequestMapper.fromJson(request.body);
     return http.Response(
       ModelReady(
-        localId: load.localId,
-        profileId: load.profileId,
+        identity: load.identity,
         contextSize: load.contextCap ?? 8192,
         maxAgents: load.maxAgents,
         deviceBytes: 1,

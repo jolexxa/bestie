@@ -25,7 +25,7 @@ final class _MockLog extends Mock implements ServerLog {}
 
 const _entry = ModelIndexEntry(
   localId: 'qwen',
-  path: '/models/qwen.gguf',
+  files: [IndexedFile(path: '/models/qwen.gguf', size: 1, modifiedMicros: 0)],
   displayName: 'Qwen',
   profileId: ModelProfileId.qwen3,
   architecture: 'qwen3',

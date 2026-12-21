@@ -9,7 +9,13 @@ Map<String, Object?> _wire(String json) =>
 
 const _entry = ModelIndexEntry(
   localId: 'qwen3-4b-1a2b3c4d',
-  path: '/models/Qwen3-4B-Q4_K_M.gguf',
+  files: [
+    IndexedFile(
+      path: '/models/Qwen3-4B-Q4_K_M.gguf',
+      size: 2500000000,
+      modifiedMicros: 0,
+    ),
+  ],
   displayName: 'Qwen3 4B',
   profileId: ModelProfileId.qwen3,
   architecture: 'qwen3',
@@ -46,7 +52,7 @@ void main() {
   });
   group('routes', () {
     test('name the bestie extensions', () {
-      expect(bestieProtocolVersion, 1);
+      expect(bestieProtocolVersion, 2);
       expect(bestieAgentHeader, 'X-Bestie-Agent');
       expect(bestieOwnerHeader, 'X-Bestie-Owner');
       expect(bestieOwnerPidHeader, 'X-Bestie-Pid');
@@ -88,7 +94,11 @@ void main() {
       ),
       ModelStatusEvent(
         status: ModelReady(
-          localId: 'qwen3-4b-1a2b3c4d',
+          identity: LocalLoadIdentity(
+            localId: 'qwen3-4b-1a2b3c4d',
+            profileId: ModelProfileId.qwen3,
+            revision: 'v1',
+          ),
           contextSize: 32768,
           maxAgents: 4,
           deviceBytes: 3000000000,
@@ -153,8 +163,12 @@ void main() {
       ]);
       expect(_wire(events[5].toJson())['status'], {
         'state': 'ready',
-        'profile_id': null,
-        'local_id': 'qwen3-4b-1a2b3c4d',
+        'identity': {
+          'local_id': 'qwen3-4b-1a2b3c4d',
+          'profile_id': 'qwen3',
+          'revision': 'v1',
+          'projector': null,
+        },
         'context_size': 32768,
         'max_agents': 4,
         'device_bytes': 3000000000,
@@ -248,20 +262,32 @@ void main() {
   group('ModelLoadRequest', () {
     test('round-trips with and without a context cap', () {
       const capped = ModelLoadRequest(
-        localId: 'qwen3-4b-1a2b3c4d',
+        identity: LocalLoadIdentity(
+          localId: 'qwen3-4b-1a2b3c4d',
+          profileId: ModelProfileId.qwen3,
+          revision: 'v1',
+        ),
         maxAgents: 4,
         contextCap: 16384,
         kvCacheType: KvCacheType.q4_0,
       );
       const uncapped = ModelLoadRequest(
-        localId: 'qwen3-4b-1a2b3c4d',
+        identity: LocalLoadIdentity(
+          localId: 'qwen3-4b-1a2b3c4d',
+          profileId: ModelProfileId.qwen3,
+          revision: 'v1',
+        ),
         maxAgents: 2,
       );
 
       expect(_wire(capped.toJson()), {
-        'local_id': 'qwen3-4b-1a2b3c4d',
+        'identity': {
+          'local_id': 'qwen3-4b-1a2b3c4d',
+          'profile_id': 'qwen3',
+          'revision': 'v1',
+          'projector': null,
+        },
         'max_agents': 4,
-        'profile_id': null,
         'context_cap': 16384,
         'kv_cache_type': 'q4_0',
       });
@@ -271,7 +297,12 @@ void main() {
 
     test('reads a request without a KV cache type as q8_0', () {
       final request = ModelLoadRequestMapper.fromMap({
-        'local_id': 'qwen3-4b-1a2b3c4d',
+        'identity': {
+          'local_id': 'qwen3-4b-1a2b3c4d',
+          'profile_id': 'qwen3',
+          'revision': 'v1',
+          'projector': null,
+        },
         'max_agents': 1,
       });
       expect(request.kvCacheType, KvCacheType.q8_0);
@@ -336,7 +367,15 @@ void main() {
     test('writes entries in snake case with tagged unions', () {
       expect(_wire(_entry.toJson()), {
         'local_id': 'qwen3-4b-1a2b3c4d',
-        'path': '/models/Qwen3-4B-Q4_K_M.gguf',
+        'files': [
+          {
+            'path': '/models/Qwen3-4B-Q4_K_M.gguf',
+            'size': 2500000000,
+            'modified_micros': 0,
+          },
+        ],
+        'projector': null,
+        'unavailable_projector_id': null,
         'display_name': 'Qwen3 4B',
         'profile_id': 'qwen3',
         'architecture': 'qwen3',
@@ -363,9 +402,53 @@ void main() {
       });
     });
 
+    test('binds every file and the projector without sending paths', () {
+      const other = IndexedFile(
+        path: '/two.gguf',
+        size: 30,
+        modifiedMicros: 20,
+      );
+      final split = _entry.copyWith(files: [..._entry.files, other]);
+      final changed = split.copyWith(
+        files: [..._entry.files, other.copyWith(modifiedMicros: 21)],
+      );
+      expect(split.identity, isNot(changed.identity));
+      final paired = _entry.copyWith(
+        projector: const IndexedProjector(id: 'vision', file: other),
+      );
+      final request = ModelLoadRequest(identity: paired.identity, maxAgents: 1);
+      expect(request.toJson(), isNot(contains('.gguf')));
+      expect(
+        ModelLoadRequestMapper.fromJson(request.toJson()).identity,
+        paired.identity,
+      );
+      expect(paired.identity, isNot(_entry.identity));
+      expect(
+        paired.identity,
+        isNot(
+          paired
+              .copyWith(
+                projector: paired.projector!.copyWith(
+                  file: other.copyWith(path: '/another.gguf'),
+                ),
+              )
+              .identity,
+        ),
+      );
+    });
+
     group('decode', () {
+      test('rejects an older index even if it has no entries', () {
+        expect(
+          ModelIndex.decode('{"version":1,"models":[]}'),
+          isA<ModelIndexUndecodable>(),
+        );
+      });
       test('reads every entry of a well-formed index', () {
-        const index = ModelIndex(version: 1, models: [_entry]);
+        const index = ModelIndex(
+          version: ModelIndex.currentVersion,
+          models: [_entry],
+        );
 
         expect(
           ModelIndex.decode(index.toJson()),
@@ -380,7 +463,7 @@ void main() {
           ..['local_id'] = 'llama2-7b'
           ..['profile_id'] = 'llama2';
         final json = jsonEncode({
-          'version': 1,
+          'version': ModelIndex.currentVersion,
           'models': [
             unknownProfile,
             _wire(_entry.toJson()),

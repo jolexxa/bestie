@@ -47,10 +47,9 @@ void main() {
 
   test('rejects a stale profile before loading', () async {
     final result = await host.load(
-      const ModelLoadRequest(
-        localId: 'qwen3-1.7b',
+      ModelLoadRequest(
+        identity: qwenEntry.identity.copyWith(profileId: ModelProfileId.gemma4),
         maxAgents: 1,
-        profileId: ModelProfileId.gemma4,
       ),
     );
     expect(
@@ -63,6 +62,66 @@ void main() {
     );
     verifyNever(() => engine.load(any()));
   });
+
+  test('rejects a changed pair without evicting the serving model', () async {
+    final model = MockLoadedModel.serving(contextSize: 8192, maxAgents: 3);
+    engineLoads([ModelEngineLoaded(model: model)]);
+    final original = ModelLoadRequest(
+      identity: qwenEntry.identity,
+      maxAgents: 3,
+    );
+    await host.load(original);
+    const file = IndexedFile(
+      path: '/models/mmproj.gguf',
+      size: 5,
+      modifiedMicros: 0,
+    );
+    final paired = qwenEntry.copyWith(
+      profileId: ModelProfileId.qwen4exp,
+      projector: const IndexedProjector(id: 'projector', file: file),
+    );
+    writeIndex(fileSystem, _indexPath, [paired]);
+    final request = original.copyWith(identity: paired.identity);
+    expect(await host.load(original), isA<ModelLoadRejected>());
+    fileSystem.file(file.path).setLastModifiedSync(DateTime(2027));
+    expect(await host.load(request), isA<ModelLoadRejected>());
+    writeIndex(fileSystem, _indexPath, [
+      qwenEntry.copyWith(unavailableProjectorId: 'missing'),
+    ]);
+    expect(await host.load(original), isA<ModelLoadRejected>());
+    expect(host.hosted?.model, same(model));
+    verifyNever(model.unload);
+    verify(() => engine.load(any())).called(1);
+  });
+
+  test(
+    'loads the projector from the verified index and acknowledges the pair',
+    () async {
+      final paired = qwenEntry.copyWith(
+        profileId: ModelProfileId.qwen4exp,
+        projector: const IndexedProjector(
+          id: 'vision',
+          file: IndexedFile(path: '/vision.gguf', size: 5, modifiedMicros: 0),
+        ),
+      );
+      writeIndex(fileSystem, _indexPath, [paired]);
+      engineLoads([
+        ModelEngineLoaded(
+          model: MockLoadedModel.serving(contextSize: 8192, maxAgents: 1),
+        ),
+      ]);
+      final loaded =
+          await host.load(
+                ModelLoadRequest(identity: paired.identity, maxAgents: 1),
+              )
+              as ModelLoadSucceeded;
+      expect(loaded.ready.identity, paired.identity);
+      final request =
+          verify(() => engine.load(captureAny())).captured.single
+              as ModelEngineRequest;
+      expect(request.projectorPath, '/vision.gguf');
+    },
+  );
 
   test('starts unloaded', () {
     expect(host.status, isA<ModelUnloaded>());
@@ -81,8 +140,8 @@ void main() {
     ]);
 
     final outcome = await host.load(
-      const ModelLoadRequest(
-        localId: 'qwen3-1.7b',
+      ModelLoadRequest(
+        identity: qwenEntry.identity,
         maxAgents: 3,
         contextCap: 9000,
         kvCacheType: KvCacheType.q4_0,
@@ -92,8 +151,7 @@ void main() {
     expect(
       (outcome as ModelLoadSucceeded).ready,
       ModelReady(
-        profileId: qwenEntry.profileId,
-        localId: 'qwen3-1.7b',
+        identity: qwenEntry.identity,
         contextSize: 8192,
         maxAgents: 3,
         deviceBytes: 1234,
@@ -121,7 +179,7 @@ void main() {
   test('refuses fewer than one agent', () async {
     expect(
       await host.load(
-        const ModelLoadRequest(localId: 'qwen3-1.7b', maxAgents: 0),
+        ModelLoadRequest(identity: qwenEntry.identity, maxAgents: 0),
       ),
       isA<ModelLoadRejected>().having(
         (rejected) => rejected.reason,
@@ -134,8 +192,8 @@ void main() {
   test('refuses a context cap below one', () async {
     expect(
       await host.load(
-        const ModelLoadRequest(
-          localId: 'qwen3-1.7b',
+        ModelLoadRequest(
+          identity: qwenEntry.identity,
           maxAgents: 1,
           contextCap: 0,
         ),
@@ -157,7 +215,12 @@ void main() {
 
   test('refuses a model the index does not list', () async {
     expect(
-      await host.load(const ModelLoadRequest(localId: 'nope', maxAgents: 1)),
+      await host.load(
+        ModelLoadRequest(
+          identity: qwenEntry.identity.copyWith(localId: 'nope'),
+          maxAgents: 1,
+        ),
+      ),
       isA<ModelLoadRejected>().having(
         (rejected) => rejected.reason,
         'reason',
@@ -171,7 +234,7 @@ void main() {
 
     expect(
       await host.load(
-        const ModelLoadRequest(localId: 'qwen3-1.7b', maxAgents: 1),
+        ModelLoadRequest(identity: qwenEntry.identity, maxAgents: 1),
       ),
       isA<ModelLoadRejected>().having(
         (rejected) => rejected.reason,
@@ -186,7 +249,7 @@ void main() {
 
     expect(
       await host.load(
-        const ModelLoadRequest(localId: 'qwen3-1.7b', maxAgents: 1),
+        ModelLoadRequest(identity: qwenEntry.identity, maxAgents: 1),
       ),
       isA<ModelLoadRejected>().having(
         (rejected) => rejected.reason,
@@ -201,7 +264,7 @@ void main() {
     engineLoads([const ModelEngineFailed(reason: 'out of memory')]);
 
     final outcome = await host.load(
-      const ModelLoadRequest(localId: 'qwen3-1.7b', maxAgents: 1),
+      ModelLoadRequest(identity: qwenEntry.identity, maxAgents: 1),
     );
 
     expect(
@@ -224,7 +287,7 @@ void main() {
 
     expect(
       await host.load(
-        const ModelLoadRequest(localId: 'qwen3-1.7b', maxAgents: 1),
+        ModelLoadRequest(identity: qwenEntry.identity, maxAgents: 1),
       ),
       isA<ModelLoadFailed>(),
     );
@@ -236,7 +299,7 @@ void main() {
     );
 
     final outcome = await host.load(
-      const ModelLoadRequest(localId: 'qwen3-1.7b', maxAgents: 1),
+      ModelLoadRequest(identity: qwenEntry.identity, maxAgents: 1),
     );
 
     expect(
@@ -255,7 +318,7 @@ void main() {
 
     expect(
       await host.load(
-        const ModelLoadRequest(localId: 'qwen3-1.7b', maxAgents: 1),
+        ModelLoadRequest(identity: qwenEntry.identity, maxAgents: 1),
       ),
       isA<ModelLoadFailed>().having(
         (failed) => failed.reason,
@@ -270,7 +333,7 @@ void main() {
     when(broken.unload).thenThrow(StateError('stuck'));
     engineLoads([ModelEngineLoaded(model: broken)]);
     await host.load(
-      const ModelLoadRequest(localId: 'qwen3-1.7b', maxAgents: 1),
+      ModelLoadRequest(identity: qwenEntry.identity, maxAgents: 1),
     );
 
     await expectLater(host.unload(), throwsStateError);
@@ -278,7 +341,9 @@ void main() {
     engineLoads([ModelEngineLoaded(model: next)]);
 
     expect(
-      await host.load(const ModelLoadRequest(localId: 'gemma', maxAgents: 1)),
+      await host.load(
+        ModelLoadRequest(identity: gemmaEntry.identity, maxAgents: 1),
+      ),
       isA<ModelLoadSucceeded>(),
     );
     expect(host.hosted?.model, same(next));
@@ -289,11 +354,13 @@ void main() {
     final second = MockLoadedModel.serving(contextSize: 2048, maxAgents: 1);
     engineLoads([ModelEngineLoaded(model: first)]);
     await host.load(
-      const ModelLoadRequest(localId: 'qwen3-1.7b', maxAgents: 1),
+      ModelLoadRequest(identity: qwenEntry.identity, maxAgents: 1),
     );
     engineLoads([ModelEngineLoaded(model: second)]);
 
-    await host.load(const ModelLoadRequest(localId: 'gemma', maxAgents: 1));
+    await host.load(
+      ModelLoadRequest(identity: gemmaEntry.identity, maxAgents: 1),
+    );
 
     verifyInOrder([
       () => first.runtime.dispose(),
@@ -313,7 +380,7 @@ void main() {
     when(() => engine.load(any())).thenAnswer((_) => loading.stream);
 
     final load = host.load(
-      const ModelLoadRequest(localId: 'qwen3-1.7b', maxAgents: 1),
+      ModelLoadRequest(identity: qwenEntry.identity, maxAgents: 1),
     );
     final unload = host.unload();
     await pumpEventQueue();
@@ -341,7 +408,7 @@ void main() {
     );
     when(() => engine.load(any())).thenAnswer((_) => loading.stream);
     final load = host.load(
-      const ModelLoadRequest(localId: 'qwen3-1.7b', maxAgents: 1),
+      ModelLoadRequest(identity: qwenEntry.identity, maxAgents: 1),
     );
     await pumpEventQueue();
     loading.add(const ModelEngineFitted(contextSize: 1024));
@@ -360,7 +427,7 @@ void main() {
     () async {
       final disposed = host.dispose();
       final load = host.load(
-        const ModelLoadRequest(localId: 'qwen3-1.7b', maxAgents: 1),
+        ModelLoadRequest(identity: qwenEntry.identity, maxAgents: 1),
       );
       await disposed;
 
@@ -373,7 +440,7 @@ void main() {
     final model = MockLoadedModel.serving(contextSize: 1024, maxAgents: 1);
     engineLoads([ModelEngineLoaded(model: model)]);
     await host.load(
-      const ModelLoadRequest(localId: 'qwen3-1.7b', maxAgents: 1),
+      ModelLoadRequest(identity: qwenEntry.identity, maxAgents: 1),
     );
     final done = host.statusChanges.toList();
 

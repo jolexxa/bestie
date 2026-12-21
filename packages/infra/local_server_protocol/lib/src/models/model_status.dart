@@ -1,7 +1,6 @@
 import 'package:dart_mappable/dart_mappable.dart';
 import 'package:local_server_protocol/src/models/kv_cache_type.dart';
-
-import 'package:model_profiles/model_profiles.dart';
+import 'package:local_server_protocol/src/models/model_index.dart';
 
 part 'model_status.mapper.dart';
 
@@ -40,20 +39,19 @@ final class ModelLoading extends ModelStatus with ModelLoadingMappable {
 @MappableClass(caseStyle: CaseStyle.snakeCase, discriminatorValue: 'ready')
 final class ModelReady extends ModelStatus with ModelReadyMappable {
   const ModelReady({
-    required this.localId,
+    required this.identity,
     required this.contextSize,
     required this.maxAgents,
     required this.deviceBytes,
-    this.profileId,
   });
 
-  final String localId;
+  final LocalLoadIdentity identity;
+  String get localId => identity.localId;
 
   /// The context the fit settled on, shared by every agent.
   final int contextSize;
 
   final int maxAgents;
-  final ModelProfileId? profileId;
 
   /// Device memory the loaded model occupies.
   final int deviceBytes;
@@ -73,18 +71,16 @@ final class ModelFailed extends ModelStatus with ModelFailedMappable {
 @MappableClass(caseStyle: CaseStyle.snakeCase)
 final class ModelLoadRequest with ModelLoadRequestMappable {
   const ModelLoadRequest({
-    required this.localId,
+    required this.identity,
     required this.maxAgents,
-    this.profileId,
     this.contextCap,
     this.kvCacheType = KvCacheType.q8_0,
   });
 
-  /// The model's id in the model index.
-  final String localId;
+  final LocalLoadIdentity identity;
+  String get localId => identity.localId;
 
   final int maxAgents;
-  final ModelProfileId? profileId;
 
   /// The most context to fit, or null to fit as much as the device allows.
   final int? contextCap;

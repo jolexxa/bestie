@@ -125,8 +125,6 @@ class LocalModelsOperations {
 
   /// Picks the library up and scans every folder.
   Future<void> start() async {
-    final prefs = _config.resolve(_configKeys.preferences.global);
-    if (prefs.isNotEmpty) await _library.setPreferences(prefs);
     await _library.start();
   }
 

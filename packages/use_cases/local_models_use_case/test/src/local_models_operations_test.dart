@@ -102,7 +102,11 @@ void main() {
       );
       when(
         () => library.setPreferences(any()),
-      ).thenAnswer((_) async => const IndexPublished());
+      ).thenAnswer(
+        (_) async => const IndexPublished(
+          ModelIndex(version: ModelIndex.currentVersion, models: []),
+        ),
+      );
       expect(
         await ops.selectProfile(model.id, ModelProfileId.qwen3),
         isA<PreferenceChanged>(),
@@ -114,9 +118,8 @@ void main() {
       verify(() => repositories.providers.reconnect()).called(1);
       const projector = LocalProjector(
         id: 'ok',
-        path: '/v.gguf',
+        file: IndexedFile(path: '/v.gguf', size: 10, modifiedMicros: 0),
         displayName: 'test',
-        sizeBytes: 10,
         fingerprint: '123',
         source: ScannedSource(root: '/'),
         capabilities: ProjectorCapabilities(hasVisionEncoder: true),

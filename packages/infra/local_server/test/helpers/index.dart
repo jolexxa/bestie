@@ -5,7 +5,9 @@ import 'package:local_server_protocol/local_server_protocol.dart';
 
 const qwenEntry = ModelIndexEntry(
   localId: 'qwen3-1.7b',
-  path: '/models/qwen3.gguf',
+  files: [
+    IndexedFile(path: '/models/qwen3.gguf', size: 1000, modifiedMicros: 0),
+  ],
   displayName: 'Qwen3 1.7B',
   profileId: ModelProfileId.qwen3,
   architecture: 'qwen3',
@@ -20,7 +22,9 @@ const qwenEntry = ModelIndexEntry(
 
 const gemmaEntry = ModelIndexEntry(
   localId: 'gemma',
-  path: '/models/gemma.gguf',
+  files: [
+    IndexedFile(path: '/models/gemma.gguf', size: 2000, modifiedMicros: 0),
+  ],
   displayName: 'Gemma',
   profileId: ModelProfileId.gemma4,
   architecture: 'gemma4',
@@ -38,6 +42,16 @@ void writeIndex(
   String path,
   List<ModelIndexEntry> entries,
 ) {
+  for (final entry in entries) {
+    for (final file in [...entry.files, ?entry.projector?.file]) {
+      fileSystem.file(file.path)
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(List.filled(file.size, 0))
+        ..setLastModifiedSync(
+          DateTime.fromMicrosecondsSinceEpoch(file.modifiedMicros),
+        );
+    }
+  }
   fileSystem.file(path)
     ..createSync(recursive: true)
     ..writeAsStringSync(

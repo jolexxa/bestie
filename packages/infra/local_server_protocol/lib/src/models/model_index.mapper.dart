@@ -159,10 +159,12 @@ class ModelIndexEntryMapper extends ClassMapperBase<ModelIndexEntry> {
   static ModelIndexEntryMapper ensureInitialized() {
     if (_instance == null) {
       MapperContainer.globals.use(_instance = ModelIndexEntryMapper._());
+      IndexedFileMapper.ensureInitialized();
       ModelProfileIdMapper.ensureInitialized();
       ModelReasoningMapper.ensureInitialized();
       ModelSamplingDefaultsMapper.ensureInitialized();
       ModelProvenanceMapper.ensureInitialized();
+      IndexedProjectorMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -176,8 +178,11 @@ class ModelIndexEntryMapper extends ClassMapperBase<ModelIndexEntry> {
     _$localId,
     key: r'local_id',
   );
-  static String _$path(ModelIndexEntry v) => v.path;
-  static const Field<ModelIndexEntry, String> _f$path = Field('path', _$path);
+  static List<IndexedFile> _$files(ModelIndexEntry v) => v.files;
+  static const Field<ModelIndexEntry, List<IndexedFile>> _f$files = Field(
+    'files',
+    _$files,
+  );
   static String _$displayName(ModelIndexEntry v) => v.displayName;
   static const Field<ModelIndexEntry, String> _f$displayName = Field(
     'displayName',
@@ -237,6 +242,20 @@ class ModelIndexEntryMapper extends ClassMapperBase<ModelIndexEntry> {
     'fingerprint',
     _$fingerprint,
   );
+  static IndexedProjector? _$projector(ModelIndexEntry v) => v.projector;
+  static const Field<ModelIndexEntry, IndexedProjector> _f$projector = Field(
+    'projector',
+    _$projector,
+    opt: true,
+  );
+  static String? _$unavailableProjectorId(ModelIndexEntry v) =>
+      v.unavailableProjectorId;
+  static const Field<ModelIndexEntry, String> _f$unavailableProjectorId = Field(
+    'unavailableProjectorId',
+    _$unavailableProjectorId,
+    key: r'unavailable_projector_id',
+    opt: true,
+  );
   static int? _$parameterCount(ModelIndexEntry v) => v.parameterCount;
   static const Field<ModelIndexEntry, int> _f$parameterCount = Field(
     'parameterCount',
@@ -248,7 +267,7 @@ class ModelIndexEntryMapper extends ClassMapperBase<ModelIndexEntry> {
   @override
   final MappableFields<ModelIndexEntry> fields = const {
     #localId: _f$localId,
-    #path: _f$path,
+    #files: _f$files,
     #displayName: _f$displayName,
     #profileId: _f$profileId,
     #architecture: _f$architecture,
@@ -259,13 +278,15 @@ class ModelIndexEntryMapper extends ClassMapperBase<ModelIndexEntry> {
     #defaultSampling: _f$defaultSampling,
     #provenance: _f$provenance,
     #fingerprint: _f$fingerprint,
+    #projector: _f$projector,
+    #unavailableProjectorId: _f$unavailableProjectorId,
     #parameterCount: _f$parameterCount,
   };
 
   static ModelIndexEntry _instantiate(DecodingData data) {
     return ModelIndexEntry(
       localId: data.dec(_f$localId),
-      path: data.dec(_f$path),
+      files: data.dec(_f$files),
       displayName: data.dec(_f$displayName),
       profileId: data.dec(_f$profileId),
       architecture: data.dec(_f$architecture),
@@ -276,6 +297,8 @@ class ModelIndexEntryMapper extends ClassMapperBase<ModelIndexEntry> {
       defaultSampling: data.dec(_f$defaultSampling),
       provenance: data.dec(_f$provenance),
       fingerprint: data.dec(_f$fingerprint),
+      projector: data.dec(_f$projector),
+      unavailableProjectorId: data.dec(_f$unavailableProjectorId),
       parameterCount: data.dec(_f$parameterCount),
     );
   }
@@ -342,6 +365,12 @@ extension ModelIndexEntryValueCopy<$R, $Out>
 
 abstract class ModelIndexEntryCopyWith<$R, $In extends ModelIndexEntry, $Out>
     implements ClassCopyWith<$R, $In, $Out> {
+  ListCopyWith<
+    $R,
+    IndexedFile,
+    IndexedFileCopyWith<$R, IndexedFile, IndexedFile>
+  >
+  get files;
   ModelReasoningCopyWith<$R, ModelReasoning, ModelReasoning> get reasoning;
   ModelSamplingDefaultsCopyWith<
     $R,
@@ -350,9 +379,11 @@ abstract class ModelIndexEntryCopyWith<$R, $In extends ModelIndexEntry, $Out>
   >
   get defaultSampling;
   ModelProvenanceCopyWith<$R, ModelProvenance, ModelProvenance> get provenance;
+  IndexedProjectorCopyWith<$R, IndexedProjector, IndexedProjector>?
+  get projector;
   $R call({
     String? localId,
-    String? path,
+    List<IndexedFile>? files,
     String? displayName,
     ModelProfileId? profileId,
     String? architecture,
@@ -363,6 +394,8 @@ abstract class ModelIndexEntryCopyWith<$R, $In extends ModelIndexEntry, $Out>
     ModelSamplingDefaults? defaultSampling,
     ModelProvenance? provenance,
     String? fingerprint,
+    IndexedProjector? projector,
+    String? unavailableProjectorId,
     int? parameterCount,
   });
   ModelIndexEntryCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
@@ -379,6 +412,17 @@ class _ModelIndexEntryCopyWithImpl<$R, $Out>
   late final ClassMapperBase<ModelIndexEntry> $mapper =
       ModelIndexEntryMapper.ensureInitialized();
   @override
+  ListCopyWith<
+    $R,
+    IndexedFile,
+    IndexedFileCopyWith<$R, IndexedFile, IndexedFile>
+  >
+  get files => ListCopyWith(
+    $value.files,
+    (v, t) => v.copyWith.$chain(t),
+    (v) => call(files: v),
+  );
+  @override
   ModelReasoningCopyWith<$R, ModelReasoning, ModelReasoning> get reasoning =>
       $value.reasoning.copyWith.$chain((v) => call(reasoning: v));
   @override
@@ -394,9 +438,12 @@ class _ModelIndexEntryCopyWithImpl<$R, $Out>
   get provenance =>
       $value.provenance.copyWith.$chain((v) => call(provenance: v));
   @override
+  IndexedProjectorCopyWith<$R, IndexedProjector, IndexedProjector>?
+  get projector => $value.projector?.copyWith.$chain((v) => call(projector: v));
+  @override
   $R call({
     String? localId,
-    String? path,
+    List<IndexedFile>? files,
     String? displayName,
     ModelProfileId? profileId,
     String? architecture,
@@ -407,11 +454,13 @@ class _ModelIndexEntryCopyWithImpl<$R, $Out>
     ModelSamplingDefaults? defaultSampling,
     ModelProvenance? provenance,
     String? fingerprint,
+    Object? projector = $none,
+    Object? unavailableProjectorId = $none,
     Object? parameterCount = $none,
   }) => $apply(
     FieldCopyWithData({
       if (localId != null) #localId: localId,
-      if (path != null) #path: path,
+      if (files != null) #files: files,
       if (displayName != null) #displayName: displayName,
       if (profileId != null) #profileId: profileId,
       if (architecture != null) #architecture: architecture,
@@ -423,13 +472,16 @@ class _ModelIndexEntryCopyWithImpl<$R, $Out>
       if (defaultSampling != null) #defaultSampling: defaultSampling,
       if (provenance != null) #provenance: provenance,
       if (fingerprint != null) #fingerprint: fingerprint,
+      if (projector != $none) #projector: projector,
+      if (unavailableProjectorId != $none)
+        #unavailableProjectorId: unavailableProjectorId,
       if (parameterCount != $none) #parameterCount: parameterCount,
     }),
   );
   @override
   ModelIndexEntry $make(CopyWithData data) => ModelIndexEntry(
     localId: data.get(#localId, or: $value.localId),
-    path: data.get(#path, or: $value.path),
+    files: data.get(#files, or: $value.files),
     displayName: data.get(#displayName, or: $value.displayName),
     profileId: data.get(#profileId, or: $value.profileId),
     architecture: data.get(#architecture, or: $value.architecture),
@@ -443,6 +495,11 @@ class _ModelIndexEntryCopyWithImpl<$R, $Out>
     defaultSampling: data.get(#defaultSampling, or: $value.defaultSampling),
     provenance: data.get(#provenance, or: $value.provenance),
     fingerprint: data.get(#fingerprint, or: $value.fingerprint),
+    projector: data.get(#projector, or: $value.projector),
+    unavailableProjectorId: data.get(
+      #unavailableProjectorId,
+      or: $value.unavailableProjectorId,
+    ),
     parameterCount: data.get(#parameterCount, or: $value.parameterCount),
   );
 
@@ -450,6 +507,139 @@ class _ModelIndexEntryCopyWithImpl<$R, $Out>
   ModelIndexEntryCopyWith<$R2, ModelIndexEntry, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
   ) => _ModelIndexEntryCopyWithImpl<$R2, $Out2>($value, $cast, t);
+}
+
+class IndexedFileMapper extends ClassMapperBase<IndexedFile> {
+  IndexedFileMapper._();
+
+  static IndexedFileMapper? _instance;
+  static IndexedFileMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = IndexedFileMapper._());
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'IndexedFile';
+
+  static String _$path(IndexedFile v) => v.path;
+  static const Field<IndexedFile, String> _f$path = Field('path', _$path);
+  static int _$size(IndexedFile v) => v.size;
+  static const Field<IndexedFile, int> _f$size = Field('size', _$size);
+  static int _$modifiedMicros(IndexedFile v) => v.modifiedMicros;
+  static const Field<IndexedFile, int> _f$modifiedMicros = Field(
+    'modifiedMicros',
+    _$modifiedMicros,
+    key: r'modified_micros',
+  );
+
+  @override
+  final MappableFields<IndexedFile> fields = const {
+    #path: _f$path,
+    #size: _f$size,
+    #modifiedMicros: _f$modifiedMicros,
+  };
+
+  static IndexedFile _instantiate(DecodingData data) {
+    return IndexedFile(
+      path: data.dec(_f$path),
+      size: data.dec(_f$size),
+      modifiedMicros: data.dec(_f$modifiedMicros),
+    );
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+
+  static IndexedFile fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<IndexedFile>(map);
+  }
+
+  static IndexedFile fromJson(String json) {
+    return ensureInitialized().decodeJson<IndexedFile>(json);
+  }
+}
+
+mixin IndexedFileMappable {
+  String toJson() {
+    return IndexedFileMapper.ensureInitialized().encodeJson<IndexedFile>(
+      this as IndexedFile,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return IndexedFileMapper.ensureInitialized().encodeMap<IndexedFile>(
+      this as IndexedFile,
+    );
+  }
+
+  IndexedFileCopyWith<IndexedFile, IndexedFile, IndexedFile> get copyWith =>
+      _IndexedFileCopyWithImpl<IndexedFile, IndexedFile>(
+        this as IndexedFile,
+        $identity,
+        $identity,
+      );
+  @override
+  String toString() {
+    return IndexedFileMapper.ensureInitialized().stringifyValue(
+      this as IndexedFile,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return IndexedFileMapper.ensureInitialized().equalsValue(
+      this as IndexedFile,
+      other,
+    );
+  }
+
+  @override
+  int get hashCode {
+    return IndexedFileMapper.ensureInitialized().hashValue(this as IndexedFile);
+  }
+}
+
+extension IndexedFileValueCopy<$R, $Out>
+    on ObjectCopyWith<$R, IndexedFile, $Out> {
+  IndexedFileCopyWith<$R, IndexedFile, $Out> get $asIndexedFile =>
+      $base.as((v, t, t2) => _IndexedFileCopyWithImpl<$R, $Out>(v, t, t2));
+}
+
+abstract class IndexedFileCopyWith<$R, $In extends IndexedFile, $Out>
+    implements ClassCopyWith<$R, $In, $Out> {
+  $R call({String? path, int? size, int? modifiedMicros});
+  IndexedFileCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
+}
+
+class _IndexedFileCopyWithImpl<$R, $Out>
+    extends ClassCopyWithBase<$R, IndexedFile, $Out>
+    implements IndexedFileCopyWith<$R, IndexedFile, $Out> {
+  _IndexedFileCopyWithImpl(super.value, super.then, super.then2);
+
+  @override
+  late final ClassMapperBase<IndexedFile> $mapper =
+      IndexedFileMapper.ensureInitialized();
+  @override
+  $R call({String? path, int? size, int? modifiedMicros}) => $apply(
+    FieldCopyWithData({
+      if (path != null) #path: path,
+      if (size != null) #size: size,
+      if (modifiedMicros != null) #modifiedMicros: modifiedMicros,
+    }),
+  );
+  @override
+  IndexedFile $make(CopyWithData data) => IndexedFile(
+    path: data.get(#path, or: $value.path),
+    size: data.get(#size, or: $value.size),
+    modifiedMicros: data.get(#modifiedMicros, or: $value.modifiedMicros),
+  );
+
+  @override
+  IndexedFileCopyWith<$R2, IndexedFile, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  ) => _IndexedFileCopyWithImpl<$R2, $Out2>($value, $cast, t);
 }
 
 class ModelSamplingDefaultsMapper
@@ -707,6 +897,135 @@ abstract class ModelProvenanceCopyWith<$R, $In extends ModelProvenance, $Out>
   ModelProvenanceCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
   );
+}
+
+class IndexedProjectorMapper extends ClassMapperBase<IndexedProjector> {
+  IndexedProjectorMapper._();
+
+  static IndexedProjectorMapper? _instance;
+  static IndexedProjectorMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = IndexedProjectorMapper._());
+      IndexedFileMapper.ensureInitialized();
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'IndexedProjector';
+
+  static String _$id(IndexedProjector v) => v.id;
+  static const Field<IndexedProjector, String> _f$id = Field('id', _$id);
+  static IndexedFile _$file(IndexedProjector v) => v.file;
+  static const Field<IndexedProjector, IndexedFile> _f$file = Field(
+    'file',
+    _$file,
+  );
+
+  @override
+  final MappableFields<IndexedProjector> fields = const {
+    #id: _f$id,
+    #file: _f$file,
+  };
+
+  static IndexedProjector _instantiate(DecodingData data) {
+    return IndexedProjector(id: data.dec(_f$id), file: data.dec(_f$file));
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+
+  static IndexedProjector fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<IndexedProjector>(map);
+  }
+
+  static IndexedProjector fromJson(String json) {
+    return ensureInitialized().decodeJson<IndexedProjector>(json);
+  }
+}
+
+mixin IndexedProjectorMappable {
+  String toJson() {
+    return IndexedProjectorMapper.ensureInitialized()
+        .encodeJson<IndexedProjector>(this as IndexedProjector);
+  }
+
+  Map<String, dynamic> toMap() {
+    return IndexedProjectorMapper.ensureInitialized()
+        .encodeMap<IndexedProjector>(this as IndexedProjector);
+  }
+
+  IndexedProjectorCopyWith<IndexedProjector, IndexedProjector, IndexedProjector>
+  get copyWith =>
+      _IndexedProjectorCopyWithImpl<IndexedProjector, IndexedProjector>(
+        this as IndexedProjector,
+        $identity,
+        $identity,
+      );
+  @override
+  String toString() {
+    return IndexedProjectorMapper.ensureInitialized().stringifyValue(
+      this as IndexedProjector,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return IndexedProjectorMapper.ensureInitialized().equalsValue(
+      this as IndexedProjector,
+      other,
+    );
+  }
+
+  @override
+  int get hashCode {
+    return IndexedProjectorMapper.ensureInitialized().hashValue(
+      this as IndexedProjector,
+    );
+  }
+}
+
+extension IndexedProjectorValueCopy<$R, $Out>
+    on ObjectCopyWith<$R, IndexedProjector, $Out> {
+  IndexedProjectorCopyWith<$R, IndexedProjector, $Out>
+  get $asIndexedProjector =>
+      $base.as((v, t, t2) => _IndexedProjectorCopyWithImpl<$R, $Out>(v, t, t2));
+}
+
+abstract class IndexedProjectorCopyWith<$R, $In extends IndexedProjector, $Out>
+    implements ClassCopyWith<$R, $In, $Out> {
+  IndexedFileCopyWith<$R, IndexedFile, IndexedFile> get file;
+  $R call({String? id, IndexedFile? file});
+  IndexedProjectorCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  );
+}
+
+class _IndexedProjectorCopyWithImpl<$R, $Out>
+    extends ClassCopyWithBase<$R, IndexedProjector, $Out>
+    implements IndexedProjectorCopyWith<$R, IndexedProjector, $Out> {
+  _IndexedProjectorCopyWithImpl(super.value, super.then, super.then2);
+
+  @override
+  late final ClassMapperBase<IndexedProjector> $mapper =
+      IndexedProjectorMapper.ensureInitialized();
+  @override
+  IndexedFileCopyWith<$R, IndexedFile, IndexedFile> get file =>
+      $value.file.copyWith.$chain((v) => call(file: v));
+  @override
+  $R call({String? id, IndexedFile? file}) => $apply(
+    FieldCopyWithData({if (id != null) #id: id, if (file != null) #file: file}),
+  );
+  @override
+  IndexedProjector $make(CopyWithData data) => IndexedProjector(
+    id: data.get(#id, or: $value.id),
+    file: data.get(#file, or: $value.file),
+  );
+
+  @override
+  IndexedProjectorCopyWith<$R2, IndexedProjector, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  ) => _IndexedProjectorCopyWithImpl<$R2, $Out2>($value, $cast, t);
 }
 
 class ModelDownloadedMapper extends SubClassMapperBase<ModelDownloaded> {
@@ -975,5 +1294,324 @@ class _ModelScannedCopyWithImpl<$R, $Out>
   ModelScannedCopyWith<$R2, ModelScanned, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
   ) => _ModelScannedCopyWithImpl<$R2, $Out2>($value, $cast, t);
+}
+
+class ProjectorIdentityMapper extends ClassMapperBase<ProjectorIdentity> {
+  ProjectorIdentityMapper._();
+
+  static ProjectorIdentityMapper? _instance;
+  static ProjectorIdentityMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = ProjectorIdentityMapper._());
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'ProjectorIdentity';
+
+  static String _$id(ProjectorIdentity v) => v.id;
+  static const Field<ProjectorIdentity, String> _f$id = Field('id', _$id);
+  static String _$revision(ProjectorIdentity v) => v.revision;
+  static const Field<ProjectorIdentity, String> _f$revision = Field(
+    'revision',
+    _$revision,
+  );
+
+  @override
+  final MappableFields<ProjectorIdentity> fields = const {
+    #id: _f$id,
+    #revision: _f$revision,
+  };
+
+  static ProjectorIdentity _instantiate(DecodingData data) {
+    return ProjectorIdentity(
+      id: data.dec(_f$id),
+      revision: data.dec(_f$revision),
+    );
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+
+  static ProjectorIdentity fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<ProjectorIdentity>(map);
+  }
+
+  static ProjectorIdentity fromJson(String json) {
+    return ensureInitialized().decodeJson<ProjectorIdentity>(json);
+  }
+}
+
+mixin ProjectorIdentityMappable {
+  String toJson() {
+    return ProjectorIdentityMapper.ensureInitialized()
+        .encodeJson<ProjectorIdentity>(this as ProjectorIdentity);
+  }
+
+  Map<String, dynamic> toMap() {
+    return ProjectorIdentityMapper.ensureInitialized()
+        .encodeMap<ProjectorIdentity>(this as ProjectorIdentity);
+  }
+
+  ProjectorIdentityCopyWith<
+    ProjectorIdentity,
+    ProjectorIdentity,
+    ProjectorIdentity
+  >
+  get copyWith =>
+      _ProjectorIdentityCopyWithImpl<ProjectorIdentity, ProjectorIdentity>(
+        this as ProjectorIdentity,
+        $identity,
+        $identity,
+      );
+  @override
+  String toString() {
+    return ProjectorIdentityMapper.ensureInitialized().stringifyValue(
+      this as ProjectorIdentity,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return ProjectorIdentityMapper.ensureInitialized().equalsValue(
+      this as ProjectorIdentity,
+      other,
+    );
+  }
+
+  @override
+  int get hashCode {
+    return ProjectorIdentityMapper.ensureInitialized().hashValue(
+      this as ProjectorIdentity,
+    );
+  }
+}
+
+extension ProjectorIdentityValueCopy<$R, $Out>
+    on ObjectCopyWith<$R, ProjectorIdentity, $Out> {
+  ProjectorIdentityCopyWith<$R, ProjectorIdentity, $Out>
+  get $asProjectorIdentity => $base.as(
+    (v, t, t2) => _ProjectorIdentityCopyWithImpl<$R, $Out>(v, t, t2),
+  );
+}
+
+abstract class ProjectorIdentityCopyWith<
+  $R,
+  $In extends ProjectorIdentity,
+  $Out
+>
+    implements ClassCopyWith<$R, $In, $Out> {
+  $R call({String? id, String? revision});
+  ProjectorIdentityCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  );
+}
+
+class _ProjectorIdentityCopyWithImpl<$R, $Out>
+    extends ClassCopyWithBase<$R, ProjectorIdentity, $Out>
+    implements ProjectorIdentityCopyWith<$R, ProjectorIdentity, $Out> {
+  _ProjectorIdentityCopyWithImpl(super.value, super.then, super.then2);
+
+  @override
+  late final ClassMapperBase<ProjectorIdentity> $mapper =
+      ProjectorIdentityMapper.ensureInitialized();
+  @override
+  $R call({String? id, String? revision}) => $apply(
+    FieldCopyWithData({
+      if (id != null) #id: id,
+      if (revision != null) #revision: revision,
+    }),
+  );
+  @override
+  ProjectorIdentity $make(CopyWithData data) => ProjectorIdentity(
+    id: data.get(#id, or: $value.id),
+    revision: data.get(#revision, or: $value.revision),
+  );
+
+  @override
+  ProjectorIdentityCopyWith<$R2, ProjectorIdentity, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  ) => _ProjectorIdentityCopyWithImpl<$R2, $Out2>($value, $cast, t);
+}
+
+class LocalLoadIdentityMapper extends ClassMapperBase<LocalLoadIdentity> {
+  LocalLoadIdentityMapper._();
+
+  static LocalLoadIdentityMapper? _instance;
+  static LocalLoadIdentityMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = LocalLoadIdentityMapper._());
+      ModelProfileIdMapper.ensureInitialized();
+      ProjectorIdentityMapper.ensureInitialized();
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'LocalLoadIdentity';
+
+  static String _$localId(LocalLoadIdentity v) => v.localId;
+  static const Field<LocalLoadIdentity, String> _f$localId = Field(
+    'localId',
+    _$localId,
+    key: r'local_id',
+  );
+  static ModelProfileId _$profileId(LocalLoadIdentity v) => v.profileId;
+  static const Field<LocalLoadIdentity, ModelProfileId> _f$profileId = Field(
+    'profileId',
+    _$profileId,
+    key: r'profile_id',
+  );
+  static String _$revision(LocalLoadIdentity v) => v.revision;
+  static const Field<LocalLoadIdentity, String> _f$revision = Field(
+    'revision',
+    _$revision,
+  );
+  static ProjectorIdentity? _$projector(LocalLoadIdentity v) => v.projector;
+  static const Field<LocalLoadIdentity, ProjectorIdentity> _f$projector = Field(
+    'projector',
+    _$projector,
+    opt: true,
+  );
+
+  @override
+  final MappableFields<LocalLoadIdentity> fields = const {
+    #localId: _f$localId,
+    #profileId: _f$profileId,
+    #revision: _f$revision,
+    #projector: _f$projector,
+  };
+
+  static LocalLoadIdentity _instantiate(DecodingData data) {
+    return LocalLoadIdentity(
+      localId: data.dec(_f$localId),
+      profileId: data.dec(_f$profileId),
+      revision: data.dec(_f$revision),
+      projector: data.dec(_f$projector),
+    );
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+
+  static LocalLoadIdentity fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<LocalLoadIdentity>(map);
+  }
+
+  static LocalLoadIdentity fromJson(String json) {
+    return ensureInitialized().decodeJson<LocalLoadIdentity>(json);
+  }
+}
+
+mixin LocalLoadIdentityMappable {
+  String toJson() {
+    return LocalLoadIdentityMapper.ensureInitialized()
+        .encodeJson<LocalLoadIdentity>(this as LocalLoadIdentity);
+  }
+
+  Map<String, dynamic> toMap() {
+    return LocalLoadIdentityMapper.ensureInitialized()
+        .encodeMap<LocalLoadIdentity>(this as LocalLoadIdentity);
+  }
+
+  LocalLoadIdentityCopyWith<
+    LocalLoadIdentity,
+    LocalLoadIdentity,
+    LocalLoadIdentity
+  >
+  get copyWith =>
+      _LocalLoadIdentityCopyWithImpl<LocalLoadIdentity, LocalLoadIdentity>(
+        this as LocalLoadIdentity,
+        $identity,
+        $identity,
+      );
+  @override
+  String toString() {
+    return LocalLoadIdentityMapper.ensureInitialized().stringifyValue(
+      this as LocalLoadIdentity,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return LocalLoadIdentityMapper.ensureInitialized().equalsValue(
+      this as LocalLoadIdentity,
+      other,
+    );
+  }
+
+  @override
+  int get hashCode {
+    return LocalLoadIdentityMapper.ensureInitialized().hashValue(
+      this as LocalLoadIdentity,
+    );
+  }
+}
+
+extension LocalLoadIdentityValueCopy<$R, $Out>
+    on ObjectCopyWith<$R, LocalLoadIdentity, $Out> {
+  LocalLoadIdentityCopyWith<$R, LocalLoadIdentity, $Out>
+  get $asLocalLoadIdentity => $base.as(
+    (v, t, t2) => _LocalLoadIdentityCopyWithImpl<$R, $Out>(v, t, t2),
+  );
+}
+
+abstract class LocalLoadIdentityCopyWith<
+  $R,
+  $In extends LocalLoadIdentity,
+  $Out
+>
+    implements ClassCopyWith<$R, $In, $Out> {
+  ProjectorIdentityCopyWith<$R, ProjectorIdentity, ProjectorIdentity>?
+  get projector;
+  $R call({
+    String? localId,
+    ModelProfileId? profileId,
+    String? revision,
+    ProjectorIdentity? projector,
+  });
+  LocalLoadIdentityCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  );
+}
+
+class _LocalLoadIdentityCopyWithImpl<$R, $Out>
+    extends ClassCopyWithBase<$R, LocalLoadIdentity, $Out>
+    implements LocalLoadIdentityCopyWith<$R, LocalLoadIdentity, $Out> {
+  _LocalLoadIdentityCopyWithImpl(super.value, super.then, super.then2);
+
+  @override
+  late final ClassMapperBase<LocalLoadIdentity> $mapper =
+      LocalLoadIdentityMapper.ensureInitialized();
+  @override
+  ProjectorIdentityCopyWith<$R, ProjectorIdentity, ProjectorIdentity>?
+  get projector => $value.projector?.copyWith.$chain((v) => call(projector: v));
+  @override
+  $R call({
+    String? localId,
+    ModelProfileId? profileId,
+    String? revision,
+    Object? projector = $none,
+  }) => $apply(
+    FieldCopyWithData({
+      if (localId != null) #localId: localId,
+      if (profileId != null) #profileId: profileId,
+      if (revision != null) #revision: revision,
+      if (projector != $none) #projector: projector,
+    }),
+  );
+  @override
+  LocalLoadIdentity $make(CopyWithData data) => LocalLoadIdentity(
+    localId: data.get(#localId, or: $value.localId),
+    profileId: data.get(#profileId, or: $value.profileId),
+    revision: data.get(#revision, or: $value.revision),
+    projector: data.get(#projector, or: $value.projector),
+  );
+
+  @override
+  LocalLoadIdentityCopyWith<$R2, LocalLoadIdentity, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  ) => _LocalLoadIdentityCopyWithImpl<$R2, $Out2>($value, $cast, t);
 }
 

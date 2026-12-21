@@ -94,6 +94,7 @@ final class AppContext {
     required this.shellUserland,
     required this.httpClient,
     required this.builtInServerRepository,
+    required this.localModelsRepository,
     required this.providerRepository,
     required this.userlandRepository,
     required this.configUseCase,
@@ -129,6 +130,7 @@ final class AppContext {
   final ShellUserland shellUserland;
   final http.Client httpClient;
   final BuiltInServerRepository builtInServerRepository;
+  final LocalModelsRepository localModelsRepository;
   final ProviderRepository providerRepository;
   final ShellUserlandRepository userlandRepository;
   final ConfigUseCase configUseCase;
@@ -160,6 +162,8 @@ final class AppContext {
   late final providerSession = ProviderSessionUseCase(
     config: configRepository,
     keys: configKeys.provider,
+    library: localModelsRepository,
+    localProviderId: clients.builtInServer.id,
     serverKeys: configKeys.builtInServer,
     providers: providerRepository,
     server: builtInServerRepository,
@@ -225,6 +229,7 @@ final class AppContext {
     await providerSession.dispose(
       leaveSharedModelRunning: leaveSharedModelRunning,
     );
+    await localModelsRepository.dispose();
     httpClient.close();
     await configUseCase.dispose();
   }
@@ -324,29 +329,6 @@ final class AppContext {
       );
     }
     final httpClient = http.Client();
-    final clients = BestieProviderClients(
-      builtInServer: BuiltInServerClient(
-        client: httpClient,
-        sessionClientFactory: http.Client.new,
-        fileSystem: fileSystem,
-        lockFile: platform.serverLockFile,
-        indexFile: p.join(platform.modelsDir, ModelIndex.fileName),
-        launch: BuiltInServerLaunch(
-          command: platform.serverExecutable,
-          bestieDir: platform.bestieDir,
-          logFile: platform.serverLogFile,
-        ),
-        pid: pid,
-        spawner: SupervisedServerSpawner(
-          host: processHost,
-          environment: hostEnvironment,
-        ),
-        clock: clock,
-      ),
-      httpClient: httpClient,
-      clock: clock,
-    );
-
     final configSchema = buildConfigSchema(
       hasEnvironmentToken:
           hostEnvironment['HF_TOKEN']?.trim().isNotEmpty ?? false,
@@ -366,6 +348,51 @@ final class AppContext {
       );
     }
     final configUseCase = ConfigUseCase(configRepository);
+
+    final localModelsRepository = LocalModelsRepository(
+      modelsDir: platform.modelsDir,
+      hub: HubClient(client: httpClient),
+      downloader: ModelDownloader(clock: clock),
+      indexStore: ModelIndexStore(
+        path: p.join(platform.modelsDir, ModelIndex.fileName),
+        fileSystem: fileSystem,
+      ),
+      ledgerStore: DownloadLedgerStore(
+        path: p.join(platform.modelsDir, DownloadLedger.fileName),
+        fileSystem: fileSystem,
+      ),
+      preferences: configRepository.resolve(
+        parameters.localModels.preferences.global,
+      ),
+      folders: configRepository.resolve(
+        parameters.localModels.paths.global,
+      ),
+      fileSystem: fileSystem,
+      clock: clock,
+    );
+    final clients = BestieProviderClients(
+      builtInServer: BuiltInServerClient(
+        client: httpClient,
+        sessionClientFactory: http.Client.new,
+        fileSystem: fileSystem,
+        lockFile: platform.serverLockFile,
+        publications: localModelsRepository.publications,
+        indexFile: p.join(platform.modelsDir, ModelIndex.fileName),
+        launch: BuiltInServerLaunch(
+          command: platform.serverExecutable,
+          bestieDir: platform.bestieDir,
+          logFile: platform.serverLogFile,
+        ),
+        pid: pid,
+        spawner: SupervisedServerSpawner(
+          host: processHost,
+          environment: hostEnvironment,
+        ),
+        clock: clock,
+      ),
+      httpClient: httpClient,
+      clock: clock,
+    );
 
     final builtInServerRepository = BuiltInServerRepository(
       client: clients.builtInServer,
@@ -409,6 +436,7 @@ final class AppContext {
       shellUserland: shellUserland,
       httpClient: httpClient,
       builtInServerRepository: builtInServerRepository,
+      localModelsRepository: localModelsRepository,
       providerRepository: providerRepository,
       userlandRepository: userlandRepository,
       configUseCase: configUseCase,

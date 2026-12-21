@@ -306,7 +306,13 @@ void _writeIndex(String bestieDir, File model, String localId) {
     models: [
       ModelIndexEntry(
         localId: localId,
-        path: model.path,
+        files: [
+          IndexedFile(
+            path: model.path,
+            size: model.lengthSync(),
+            modifiedMicros: model.lastModifiedSync().microsecondsSinceEpoch,
+          ),
+        ],
         displayName: 'Qwen3 1.7B',
         profileId: ModelProfileId.qwen3,
         architecture: 'qwen3',

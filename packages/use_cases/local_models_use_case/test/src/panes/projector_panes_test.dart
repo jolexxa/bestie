@@ -4,6 +4,7 @@ import 'package:local_models_use_case/src/local_models_operations.dart';
 import 'package:local_models_use_case/src/panes/download_pane.dart';
 import 'package:local_models_use_case/src/panes/model_details_pane.dart';
 import 'package:local_models_use_case/src/panes/projector_panes.dart';
+import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -13,9 +14,12 @@ void main() {
   final model = supportedModel();
   const projector = LocalProjector(
     id: 'vision',
-    path: '/models/mmproj.gguf',
+    file: IndexedFile(
+      path: '/models/mmproj.gguf',
+      size: 1234,
+      modifiedMicros: 0,
+    ),
     displayName: 'Vision',
-    sizeBytes: 1234,
     fingerprint: 'abc',
     source: DownloadedSource(
       downloadId: 'org/name:mmproj.gguf',

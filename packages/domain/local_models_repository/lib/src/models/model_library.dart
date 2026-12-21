@@ -2,8 +2,10 @@ import 'package:intentions/intentions.dart';
 import 'package:local_models_repository/src/models/local_model.dart';
 import 'package:local_models_repository/src/models/model_download.dart';
 import 'package:local_models_repository/src/models/model_source.dart';
+import 'package:local_models_repository/src/models/preferences.dart';
 import 'package:local_models_repository/src/models/projector_match.dart';
 import 'package:local_models_repository/src/models/repo_resolution.dart';
+import 'package:local_server_protocol/local_server_protocol.dart';
 
 @model
 enum DownloadStanding { installed, queued, available }
@@ -37,6 +39,20 @@ final class ModelLibrary {
   final List<LocalProjector> projectors;
   final Map<String, ProjectorResolution> pairings;
   ProjectorResolution? projectorOf(String id) => pairings[id];
+  ModelIndexEntry? entryOf(LocalModel model) {
+    final entry = model.indexEntry;
+    if (entry == null || !entry.profileId.supportsImagePrompts) return entry;
+    final pairing = projectorOf(model.id);
+    return switch (pairing) {
+      ProjectorResolution(active: final projector?) => entry.copyWith(
+        projector: IndexedProjector(id: projector.id, file: projector.file),
+      ),
+      ProjectorResolution(selection: SelectedProjector(:final id)) =>
+        entry.copyWith(unavailableProjectorId: id),
+      _ => entry,
+    };
+  }
+
   Iterable<LocalModel> usingProjector(String id) =>
       models.where((model) => projectorOf(model.id)?.active?.id == id);
 

@@ -2,6 +2,9 @@
 /// the user's folders, and the model index the inference server loads from.
 library;
 
+export 'package:local_server_protocol/local_server_protocol.dart'
+    show IndexPublicationFailed, IndexPublicationResult, IndexPublished;
+
 export 'src/local_models_repository.dart';
 export 'src/models/library_results.dart';
 export 'src/models/local_model.dart';

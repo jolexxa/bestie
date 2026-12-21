@@ -130,7 +130,7 @@ void main() {
   }
 
   Future<void> loadModel() =>
-      host.load(const ModelLoadRequest(localId: 'qwen3-1.7b', maxAgents: 2));
+      host.load(ModelLoadRequest(identity: qwenEntry.identity, maxAgents: 2));
 
   void completes(List<EngineCompletionEvent> events) {
     when(() => runtime.complete(any())).thenAnswer(
@@ -150,7 +150,7 @@ void main() {
       expect(
         HealthResponseMapper.fromJson(reply.body),
         const HealthResponse(
-          protocolVersion: 1,
+          protocolVersion: bestieProtocolVersion,
           serverVersion: '1.2.3',
           pid: 99,
         ),
@@ -506,8 +506,8 @@ void main() {
         'POST',
         bestieModelPath,
         headers: _owner,
-        body: const ModelLoadRequest(
-          localId: 'qwen3-1.7b',
+        body: ModelLoadRequest(
+          identity: qwenEntry.identity,
           maxAgents: 2,
         ).toMap(),
       );
@@ -515,9 +515,8 @@ void main() {
       expect(reply.status, HttpStatus.ok);
       expect(
         ModelStatusMapper.fromJson(reply.body),
-        const ModelReady(
-          profileId: ModelProfileId.qwen3,
-          localId: 'qwen3-1.7b',
+        ModelReady(
+          identity: qwenEntry.identity,
           contextSize: 4096,
           maxAgents: 2,
           deviceBytes: 1234,
@@ -560,7 +559,10 @@ void main() {
         'POST',
         bestieModelPath,
         headers: _owner,
-        body: ModelLoadRequest(localId: localId, maxAgents: maxAgents).toMap(),
+        body: ModelLoadRequest(
+          identity: qwenEntry.identity.copyWith(localId: localId),
+          maxAgents: maxAgents,
+        ).toMap(),
       );
       final invalid = await load('qwen3-1.7b', maxAgents: 0);
       final unknown = await load('nope');
@@ -592,8 +594,8 @@ void main() {
         'POST',
         bestieModelPath,
         headers: _owner,
-        body: const ModelLoadRequest(
-          localId: 'qwen3-1.7b',
+        body: ModelLoadRequest(
+          identity: qwenEntry.identity,
           maxAgents: 1,
         ).toMap(),
       );
@@ -611,8 +613,8 @@ void main() {
         'POST',
         bestieModelPath,
         headers: _owner,
-        body: const ModelLoadRequest(
-          localId: 'qwen3-1.7b',
+        body: ModelLoadRequest(
+          identity: qwenEntry.identity,
           maxAgents: 1,
         ).toMap(),
       );

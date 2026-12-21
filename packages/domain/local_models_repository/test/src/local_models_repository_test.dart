@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:clock/clock.dart';
 import 'package:file/memory.dart';
 import 'package:gguf_io/testing.dart';
@@ -33,7 +35,7 @@ MemoryFileSystem _failingScansWhileBoom() {
   late final MemoryFileSystem system;
   return system = MemoryFileSystem.test(
     opHandle: (path, operation) {
-      if (operation == FileSystemOp.exists &&
+      if (operation == FileSystemOp.open &&
           path.endsWith('Beta-Q4_K_M.gguf') &&
           system.file(_boom).existsSync()) {
         throw StateError('disk gone');
@@ -364,6 +366,9 @@ void main() {
 
     test('says why a scan failed, keeping what it had', () async {
       await repository.start();
+      fileSystem
+          .file('/mine/b/Beta-Q4_K_M.gguf')
+          .setLastModifiedSync(DateTime(2027));
       fileSystem.file(_boom).createSync();
 
       await repository.rescan();
@@ -400,6 +405,123 @@ void main() {
   });
 
   group('index', () {
+    test(
+      'headless scans skip an unfinished download with a valid header',
+      () async {
+        writeGguf(
+          fileSystem,
+          '/models/org/model-GGUF/model-Q4_K_M.gguf',
+          name: 'Partial',
+        );
+        when(ledgerStore.read).thenAnswer(
+          (_) async => StoreLoaded(
+            DownloadLedger(
+              version: DownloadLedger.currentVersion,
+              downloads: [downloadRecord()],
+            ),
+          ),
+        );
+        final result = await repository.prepareIndex() as IndexPublished;
+        expect(
+          result.index.models.map((entry) => entry.displayName),
+          isNot(contains('Partial')),
+        );
+        verifyNever(ledgerStore.lock);
+        verifyNever(() => downloader.start(any()));
+      },
+    );
+
+    test('cannot report publication before a scan', () async {
+      expect(
+        await repository.setPreferences({}),
+        isA<IndexPublicationFailed>(),
+      );
+      expect(indexes, isEmpty);
+    });
+
+    test(
+      'headless startup reads provenance without running downloads',
+      () async {
+        final publication = await repository.prepareIndex() as IndexPublished;
+        expect(publication.index, indexes.single);
+        expect(modelNamed('Done').source, isA<DownloadedSource>());
+        verifyNever(ledgerStore.lock);
+        verifyNever(() => ledgerStore.write(any()));
+        verifyNever(() => downloader.start(any()));
+      },
+    );
+
+    test('a superseded write never grants permission to load', () async {
+      await repository.start();
+      final id = modelNamed('Aardvark').id;
+      final pending = Completer<StoreWriteResult>();
+      when(() => indexStore.write(any())).thenAnswer((_) => pending.future);
+      final initial = repository.setPreferences({
+        id: const LocalModelPreferences(profile: ModelProfileId.qwen4exp),
+      });
+      await pumpEventQueue();
+      final read = repository.publications.first;
+      final next = repository.setPreferences({});
+      pending.complete(const StoreWritten());
+      expect(await initial, isA<IndexPublicationFailed>());
+      expect(await read, same(await next));
+      expect(
+        (await read as IndexPublished).index.models.any((e) => e.localId == id),
+        isFalse,
+      );
+    });
+
+    test('does not mistake a failed scan for a published revision', () async {
+      fileSystem.file(_boom).createSync();
+      final outcome = await repository.prepareIndex();
+      expect(outcome, isA<IndexPublicationFailed>());
+      expect(await repository.publications.first, same(outcome));
+      expect(indexes, isEmpty);
+    });
+
+    test('publishes the resolved projector only for image profiles', () async {
+      const path = '/models/mmproj-test.gguf';
+      writeGguf(
+        fileSystem,
+        path,
+        architecture: 'clip',
+        extra: {'general.type': TestValue.string('mmproj')},
+      );
+      await repository.start();
+      final id = modelNamed('Aardvark').id;
+      final projector = repository.current.projectors.single;
+      ModelIndexEntry entry() =>
+          indexes.last.models.singleWhere((e) => e.localId == id);
+      Future<IndexPublicationResult> choose(ProjectorSelection selection) =>
+          repository.setPreferences({
+            id: LocalModelPreferences(
+              profile: ModelProfileId.qwen4exp,
+              projector: selection,
+            ),
+            modelNamed('Done').id: LocalModelPreferences(projector: selection),
+          });
+
+      await choose(SelectedProjector(projector.id));
+      final first = entry().identity;
+      expect(first.projector?.id, projector.id);
+      expect(entry().projector?.file.path, path);
+      expect(
+        indexes.last.models
+            .singleWhere((e) => e.displayName == 'Done')
+            .projector,
+        isNull,
+      );
+
+      fileSystem.file(path).setLastModifiedSync(DateTime(2027));
+      await repository.rescan();
+      expect(entry().identity.projector?.id, projector.id);
+      expect(entry().identity, isNot(first));
+      await choose(const DisabledProjector());
+      expect(entry().projector, isNull);
+      expect(entry().unavailableProjectorId, isNull);
+      await choose(const SelectedProjector('gone'));
+      expect(entry().unavailableProjectorId, 'gone');
+    });
     test('is not written before the first scan lands', () async {
       repository.setReasoningOverrides(const {});
       await pumpEventQueue();

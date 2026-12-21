@@ -64,8 +64,7 @@ void main() {
     server.emit(
       ModelStatusEvent(
         status: ModelReady(
-          profileId: ModelProfileId.qwen3,
-          localId: 'qwen',
+          identity: FakeServer.indexedModel.identity,
           contextSize: model.contextWindow,
           maxAgents: model.maxAgents,
           deviceBytes: model.deviceBytes!,
@@ -484,8 +483,8 @@ void main() {
           );
         await pumpEventQueue();
         return http.Response(
-          const ModelReady(
-            localId: 'qwen',
+          ModelReady(
+            identity: FakeServer.indexedModel.identity,
             contextSize: 16384,
             maxAgents: 3,
             deviceBytes: 7,
@@ -520,9 +519,9 @@ void main() {
               .firstWhere((sent) => sent.url.path == bestieModelPath)
               .body,
         ),
-        const ModelLoadRequest(
-          localId: 'qwen',
-          profileId: ModelProfileId.qwen3,
+        ModelLoadRequest(
+          identity: FakeServer.indexedModel.identity,
+
           maxAgents: 3,
           contextCap: 16384,
           kvCacheType: KvCacheType.q4_0,
@@ -571,6 +570,70 @@ void main() {
       await serving(await loaded());
       server.writeIndex([
         FakeServer.indexedModel.copyWith(profileId: ModelProfileId.qwen35),
+      ]);
+      await loaded();
+      expect(server.callsTo(bestieModelPath), hasLength(2));
+    });
+
+    test('waits for this process to publish before loading', () async {
+      await connection.close();
+      final publication = Completer<IndexPublicationResult>();
+      connection = server.client(publications: publication.future.asStream());
+      final model = loaded();
+      await pumpEventQueue();
+      expect(server.callsTo(bestieModelPath), isEmpty);
+      final entry = FakeServer.indexedModel.copyWith(
+        profileId: ModelProfileId.museGlimmer,
+      );
+      publication.complete(
+        IndexPublished(
+          ModelIndex(version: ModelIndex.currentVersion, models: [entry]),
+        ),
+      );
+      await model;
+      final request = server.requests.singleWhere(
+        (r) => r.url.path == bestieModelPath,
+      );
+      expect(
+        ModelLoadRequestMapper.fromJson(request.body).identity,
+        entry.identity,
+      );
+    });
+
+    test('never loads an old file after a failed publication', () async {
+      await connection.close();
+      connection = server.client(
+        publications: Stream.value(const IndexPublicationFailed('disk full')),
+      );
+      expect((await failed()).message, contains('disk full'));
+      expect(server.callsTo(bestieModelPath), isEmpty);
+    });
+
+    test(
+      'does not reuse a text-only load for a missing explicit choice',
+      () async {
+        await serving(await loaded());
+        server.writeIndex([
+          FakeServer.indexedModel.copyWith(unavailableProjectorId: 'gone'),
+        ]);
+        expect((await failed()).message, contains('projector'));
+        expect(server.callsTo(bestieModelPath), hasLength(1));
+      },
+    );
+
+    test('refuses an unindexed load without requesting a model', () async {
+      server.writeIndex([]);
+      expect(await failed(), isA<ProviderServerFailed>());
+      expect(server.callsTo(bestieModelPath), isEmpty);
+    });
+
+    test('reloads for a new revision of the same model', () async {
+      await serving(await loaded());
+      const indexed = FakeServer.indexedModel;
+      server.writeIndex([
+        indexed.copyWith(
+          files: [indexed.files.single.copyWith(modifiedMicros: 20)],
+        ),
       ]);
       await loaded();
       expect(server.callsTo(bestieModelPath), hasLength(2));

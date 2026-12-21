@@ -33,7 +33,11 @@ final class ServerApi {
         return ModelLoadFailed(_reasonIn(response));
       }
       return switch (ModelStatusMapper.fromJson(response.body)) {
-        final ModelReady ready => ModelLoaded(ready),
+        final ModelReady ready when ready.identity == request.identity =>
+          ModelLoaded(ready),
+        ModelReady() => const ModelLoadFailed(
+          'The server loaded a different model or projector.',
+        ),
         final ModelStatus other => ModelLoadFailed(
           'The server answered the load with ${other.runtimeType}.',
         ),

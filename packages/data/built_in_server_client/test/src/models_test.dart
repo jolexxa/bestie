@@ -82,7 +82,11 @@ void main() {
 
   test('carries what each server request found', () {
     const ready = ModelReady(
-      localId: 'qwen',
+      identity: LocalLoadIdentity(
+        localId: 'qwen',
+        profileId: ModelProfileId.qwen3,
+        revision: 'v1',
+      ),
       contextSize: 8192,
       maxAgents: 3,
       deviceBytes: 1,

@@ -94,6 +94,8 @@ package "bestie" {
     LocalModelsRepository +-- DownloadQueue
     class DownloadState << repository >>
     LocalModelsRepository +-- DownloadState
+    class IndexPublisher << repository >>
+    LocalModelsRepository +-- IndexPublisher
     class LedgerWriter << repository >>
     LocalModelsRepository +-- LedgerWriter
     class ModelInstaller << repository >>
@@ -318,6 +320,7 @@ package "bestie" {
   FireworksUseCase --> FireworksRepository
   FsTools --> EditDataSource
   FsTools --> FilesDataSource
+  IndexPublisher --> ModelIndexStore
   InstalledPane --> LocalModelsOperations
   InteractiveTerminalView --> ShellPaneCubit
   LedgerWriter --> DownloadLedgerStore
@@ -330,6 +333,7 @@ package "bestie" {
   LocalModelsRepository --> DownloadLedgerStore
   LocalModelsRepository --> DownloadQueue
   LocalModelsRepository --> HubClient
+  LocalModelsRepository --> IndexPublisher
   LocalModelsRepository --> ModelDownloader
   LocalModelsRepository --> ModelIndexStore
   LocalModelsRepository --> RepoResolver
@@ -373,6 +377,7 @@ package "bestie" {
   ProviderRepository --> ProviderModelsStore
   ProviderSessionUseCase --> BuiltInServerRepository
   ProviderSessionUseCase --> ConfigRepository
+  ProviderSessionUseCase --> LocalModelsRepository
   ProviderSessionUseCase --> ProviderRepository
   ProviderUseCase --> AgentRepository
   ProviderUseCase --> ConfigRepository

@@ -70,6 +70,7 @@ class DownloadQueue {
   final _logics = <String, DownloadLogic>{};
   final _bindings = <String, LogicBlockBinding<DownloadState>>{};
   final _completed = <String, DownloadPlan>{};
+  final _managedElsewhere = <String>{};
   final _changes = StreamController<DownloadQueueChange>.broadcast(sync: true);
   DownloadsStatus _status = const DownloadsStarting();
 
@@ -89,6 +90,7 @@ class DownloadQueue {
 
   /// Every file of every download still in the queue.
   Set<String> get queuedPaths => {
+    ..._managedElsewhere,
     for (final logic in _logics.values) ...logic.value.data.plan.paths,
   };
 
@@ -105,7 +107,7 @@ class DownloadQueue {
   /// are read. Call again while [status] is not writable to try again.
   Future<LedgerRestoreResult> restore() async {
     final result = switch (await _ledger.lock()) {
-      LedgerLockHeld() => await _readCompleted(),
+      LedgerLockHeld() => await readCompleted(),
       LedgerLockAcquired() || LedgerLockFailed() => await _restore(),
     };
     _announce();
@@ -226,22 +228,26 @@ class DownloadQueue {
       if (logic.value.finished) logic,
   ];
 
-  Future<LedgerRestoreResult> _readCompleted() async {
+  /// Reads provenance without taking the download lock or starting transfers.
+  Future<LedgerRestoreResult> readCompleted() async {
     final records = switch (await _ledger.read()) {
       StoreLoaded(:final value) => value.downloads,
       _ => const <DownloadRecord>[],
     };
     _completed.clear();
+    _managedElsewhere.clear();
     for (final record in records) {
       if (DownloadPlan.of(
             record,
             modelsDir: _modelsDir,
             paths: _fileSystem.path,
           )
-          case DownloadPlanned(
-            :final plan,
-          ) when record.status == DownloadRecordStatus.completed) {
-        _completed[plan.id] = plan;
+          case DownloadPlanned(:final plan)) {
+        if (record.status == DownloadRecordStatus.completed) {
+          _completed[plan.id] = plan;
+        } else {
+          _managedElsewhere.addAll(plan.paths);
+        }
       }
     }
     _status = const DownloadsManagedElsewhere();
@@ -258,6 +264,7 @@ class DownloadQueue {
 
   LedgerRestoreResult _adopt(List<DownloadRecord> records) {
     _completed.clear();
+    _managedElsewhere.clear();
     final dropped = <DroppedDownload>[];
     for (final record in records) {
       switch (DownloadPlan.of(

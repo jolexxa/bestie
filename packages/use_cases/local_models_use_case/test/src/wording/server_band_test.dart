@@ -3,7 +3,7 @@ import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:local_models_use_case/src/wording/server_band.dart';
 import 'package:local_server_protocol/local_server_protocol.dart'
-    show ServerStopReason;
+    show ServerStopReason, bestieProtocolVersion;
 import 'package:process_host/process_host.dart';
 import 'package:test/test.dart';
 
@@ -162,7 +162,8 @@ void main() {
     expect(band.glyph, '⚠');
     expect(
       textOf(band),
-      'The running built-in server speaks protocol 7; this bestie speaks 1. '
+      'The running built-in server speaks protocol 7; this bestie speaks '
+      '$bestieProtocolVersion. '
       'It exits once its owner closes and it sits idle.',
     );
     expect(band.actions, [same(retry)]);

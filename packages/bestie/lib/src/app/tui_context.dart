@@ -3,7 +3,6 @@ part of 'app_context.dart';
 @model
 final class TuiContext {
   TuiContext({
-    required this.localModelsRepository,
     required this.builtInServerUseCase,
     required this.providerUseCase,
     required this.mcpConfigUseCase,
@@ -18,12 +17,12 @@ final class TuiContext {
     required this.session,
   });
 
-  factory TuiContext._compose(
+  static Future<TuiContext> _compose(
     AppContext app,
     AppTerminalEnvironmentUseCase appTerminalEnvironmentUseCase,
     AppSession session,
     McpConfigUseCase mcp,
-  ) {
+  ) async {
     final parameters = app.configKeys;
     final fileSystem = app.fileSystem;
     final platform = app.platform;
@@ -31,7 +30,6 @@ final class TuiContext {
     final providerRepository = app.providerRepository;
     final builtInServerRepository = app.builtInServerRepository;
     final clients = app.clients;
-    final httpClient = app.httpClient;
     final platformRepository = app.platformRepository;
     final clock = app.clock;
     final openAiEndpointUseCase = app.openAiEndpointUseCase;
@@ -53,13 +51,6 @@ final class TuiContext {
       store: UiStateStore(file: platform.uiStateFile, fileSystem: fileSystem),
     );
 
-    final providerUseCase = ProviderUseCase(
-      config: configRepository,
-      configKeys: parameters.provider,
-      providerRepository: providerRepository,
-      agentRepository: agentRepository,
-      uiState: uiStateRepository,
-    );
     final builtInServerUseCase = BuiltInServerUseCase(
       config: configRepository,
       configKeys: parameters.builtInServer,
@@ -70,26 +61,8 @@ final class TuiContext {
     );
     final appUseCase = AppUseCase(uiState: uiStateRepository);
 
-    final localModelsRepository = LocalModelsRepository(
-      modelsDir: platform.modelsDir,
-      hub: HubClient(client: httpClient),
-      downloader: ModelDownloader(clock: clock),
-      indexStore: ModelIndexStore(
-        path: p.join(platform.modelsDir, ModelIndex.fileName),
-        fileSystem: fileSystem,
-      ),
-      ledgerStore: DownloadLedgerStore(
-        path: p.join(platform.modelsDir, DownloadLedger.fileName),
-        fileSystem: fileSystem,
-      ),
-      folders: configRepository.resolve(
-        parameters.localModels.paths.global,
-      ),
-      fileSystem: fileSystem,
-      clock: clock,
-    );
     final localModelsUseCase = LocalModelsUseCase(
-      library: localModelsRepository,
+      library: app.localModelsRepository,
       server: builtInServerRepository,
       providers: providerRepository,
       config: configRepository,
@@ -102,6 +75,20 @@ final class TuiContext {
       clock: clock,
     );
 
+    final startup = localModelsUseCase.start();
+    final selected = parameters.provider.readSettings(configRepository).model;
+    if (selected?.providerId == clients.builtInServer.id) {
+      await startup;
+    } else {
+      unawaited(startup);
+    }
+    final providerUseCase = ProviderUseCase(
+      config: configRepository,
+      configKeys: parameters.provider,
+      providerRepository: providerRepository,
+      agentRepository: agentRepository,
+      uiState: uiStateRepository,
+    );
     final mascotUseCase = MascotUseCase(
       config: configRepository,
       configKeys: parameters.mascot,
@@ -124,9 +111,7 @@ final class TuiContext {
       ],
     );
 
-    unawaited(localModelsUseCase.start());
     return TuiContext(
-      localModelsRepository: localModelsRepository,
       builtInServerUseCase: builtInServerUseCase,
       mcpConfigUseCase: mcp,
       providerUseCase: providerUseCase,
@@ -142,7 +127,6 @@ final class TuiContext {
     );
   }
 
-  final LocalModelsRepository localModelsRepository;
   final BuiltInServerUseCase builtInServerUseCase;
   final ProviderUseCase providerUseCase;
   final McpConfigUseCase mcpConfigUseCase;
@@ -163,7 +147,6 @@ final class TuiContext {
     await providerUseCase.dispose();
     await localModelsUseCase.dispose();
     await session.dispose();
-    await localModelsRepository.dispose();
     await appUseCase.dispose();
     await app.dispose();
     await appTerminalEnvironmentUseCase.dispose();
@@ -195,7 +178,7 @@ final class TuiContext {
         return null;
       }
       mcp.recordStartup(session.mcpStatus);
-      return TuiContext._compose(
+      return await TuiContext._compose(
         app,
         appTerminalEnvironmentUseCase,
         session,

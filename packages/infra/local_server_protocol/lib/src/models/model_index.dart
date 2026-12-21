@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:dart_mappable/dart_mappable.dart';
 import 'package:local_server_protocol/src/models/model_reasoning.dart';
 import 'package:model_profiles/model_profiles.dart';
@@ -14,7 +15,7 @@ final class ModelIndex with ModelIndexMappable {
 
   static const fileName = 'index.json';
 
-  static const currentVersion = 1;
+  static const currentVersion = 2;
 
   final int version;
 
@@ -34,6 +35,11 @@ final class ModelIndex with ModelIndexMappable {
       'version': final int version,
       'models': final List<Object?> rawEntries,
     }) {
+      if (version != currentVersion) {
+        return ModelIndexUndecodable(
+          message: 'Unsupported model index version $version. Rescan models.',
+        );
+      }
       final entries = rawEntries.map(_entryOf).nonNulls.toList();
       return ModelIndexDecoded(
         index: ModelIndex(version: version, models: entries),
@@ -48,7 +54,8 @@ final class ModelIndex with ModelIndexMappable {
   static ModelIndexEntry? _entryOf(Object? rawEntry) {
     if (rawEntry is! Map<String, Object?>) return null;
     try {
-      return ModelIndexEntryMapper.fromMap(rawEntry);
+      final entry = ModelIndexEntryMapper.fromMap(rawEntry);
+      return entry.files.isEmpty ? null : entry;
     } on MapperException {
       return null;
     }
@@ -81,7 +88,7 @@ final class ModelIndexUndecodable extends ModelIndexDecodeResult {
 final class ModelIndexEntry with ModelIndexEntryMappable {
   const ModelIndexEntry({
     required this.localId,
-    required this.path,
+    required this.files,
     required this.displayName,
     required this.profileId,
     required this.architecture,
@@ -92,14 +99,28 @@ final class ModelIndexEntry with ModelIndexEntryMappable {
     required this.defaultSampling,
     required this.provenance,
     required this.fingerprint,
+    this.projector,
+    this.unavailableProjectorId,
     this.parameterCount,
   });
 
   /// Stable id: a slug of the model's name plus its fingerprint.
   final String localId;
 
-  /// Absolute path to the GGUF, or to its first split.
-  final String path;
+  final List<IndexedFile> files;
+  final IndexedProjector? projector;
+
+  /// An explicit choice that needs correction before the model can load.
+  final String? unavailableProjectorId;
+
+  String get path => files.first.path;
+
+  LocalLoadIdentity get identity => LocalLoadIdentity(
+    localId: localId,
+    profileId: profileId,
+    revision: _revision(files),
+    projector: projector?.identity,
+  );
 
   final String displayName;
 
@@ -186,4 +207,63 @@ final class ModelScanned extends ModelProvenance with ModelScannedMappable {
 
   /// The scanned folder the model was found under.
   final String root;
+}
+
+/// A cheap file revision for detecting replacements between scan and load.
+@MappableClass(caseStyle: CaseStyle.snakeCase)
+final class IndexedFile with IndexedFileMappable {
+  const IndexedFile({
+    required this.path,
+    required this.size,
+    required this.modifiedMicros,
+  });
+
+  final String path;
+  final int size;
+  final int modifiedMicros;
+}
+
+String _revision(List<IndexedFile> files) => sha256
+    .convert(
+      utf8.encode(
+        jsonEncode([
+          for (final file in files) [file.path, file.size, file.modifiedMicros],
+        ]),
+      ),
+    )
+    .toString();
+
+@MappableClass(caseStyle: CaseStyle.snakeCase)
+final class IndexedProjector with IndexedProjectorMappable {
+  const IndexedProjector({required this.id, required this.file});
+  final String id;
+  final IndexedFile file;
+
+  ProjectorIdentity get identity => ProjectorIdentity(
+    id: id,
+    revision: _revision([file]),
+  );
+}
+
+@MappableClass(caseStyle: CaseStyle.snakeCase)
+final class ProjectorIdentity with ProjectorIdentityMappable {
+  const ProjectorIdentity({required this.id, required this.revision});
+  final String id;
+  final String revision;
+}
+
+/// The exact selection expected by the caller, without any file paths.
+@MappableClass(caseStyle: CaseStyle.snakeCase)
+final class LocalLoadIdentity with LocalLoadIdentityMappable {
+  const LocalLoadIdentity({
+    required this.localId,
+    required this.profileId,
+    required this.revision,
+    this.projector,
+  });
+
+  final String localId;
+  final ModelProfileId profileId;
+  final String revision;
+  final ProjectorIdentity? projector;
 }

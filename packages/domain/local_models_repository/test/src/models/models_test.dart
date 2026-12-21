@@ -118,7 +118,13 @@ void main() {
         model.indexEntry,
         const ModelIndexEntry(
           localId: 'qwen3-1.7b-q4_k_m-1a2b3c4d',
-          path: '/models/Qwen3-1.7B-Q4_K_M.gguf',
+          files: [
+            IndexedFile(
+              path: '/models/Qwen3-1.7B-Q4_K_M.gguf',
+              size: 1000,
+              modifiedMicros: 0,
+            ),
+          ],
           displayName: 'Qwen3 1.7B',
           profileId: ModelProfileId.qwen3,
           architecture: 'qwen3',
