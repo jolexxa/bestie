@@ -38,6 +38,8 @@ You can help! Try it out, file some issues, write some code, or send me an angry
   - [x] 🖥️ terminal emulator / multiplexer (for your convenience)
   - [x] ⏪ rewind conversation
 - 🤖 For robots:
+  - [x] 🔌 ACP agent over stdio with local and hosted models
+  - [x] 🧰 MCP client for tools supplied by the ACP host
   - [x] ⏳ background jobs
   - [x] 🐚 agentic terminal shells
   - [x] 👥 subagents
@@ -56,8 +58,6 @@ You can help! Try it out, file some issues, write some code, or send me an angry
 
 ## 🛣️ Roadmap
 
-- [ ] agent client protocol (ACP)
-- [ ] model context protocol (MCP)
 - [ ] skills
 - [ ] agents.md
 - [ ] localization
@@ -90,7 +90,20 @@ Bestie finds models in two places:
 
 Bestie runs Qwen, gpt-oss, Gemma 4, and GLM-4 models. Anything else shows up with the reason it can't run. Only text input is supported.
 
-Models run using `bestie_server`, a small llama.cpp server that ships beside `bestie`. Bestie starts it when it launches, keeps the model you've selected loaded, and shuts it down when you quit. Only one instance of Bestie can use it at once.
+Models run using `bestie_server`, a small llama.cpp server that ships beside `bestie`. Only one Bestie process can own the local server at a time. Close the interactive app before starting a local ACP agent.
+
+## 🔌 Using Bestie from an ACP client
+
+Configure your editor or other ACP v1 client to launch one of these commands over stdio. Bestie uses the saved model by default. A `--model` override lasts for the process and leaves your settings unchanged.
+
+```sh
+bestie acp
+bestie acp --model 'local:<installed-model-id>'
+```
+
+The client sends an absolute `cwd` and a list of stdio MCP servers in `session/new` or `session/load`. Use an empty list for Bestie's usual tools alone. Bestie runs the supplied commands as your user, so only configure servers you trust. Their tools appear alongside the built-ins. Bestie sends sandbox write requests to the client, and new approvals expire with the session.
+
+Each process handles one session and one prompt at a time. To check recovery, ask Bestie to rename a test note, save the session ID, then close stdin. Restart with the same model and load that ID with the server list. The client should see the original tool call during replay, and the notes server should see just one rename. Bestie closes its MCP processes on exit. The local server stays up until its last active request or session ends.
 
 ## ⚙️ Configuration
 

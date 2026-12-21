@@ -80,6 +80,7 @@ Copyright Microsoft Corporation.
 
 | Package | Copyright |
 |---------|-----------|
+| [acp_dart](https://github.com/SkrOYC/acp-dart) | SkrOYC |
 | [ansi_escape_codes](https://github.com/vi-k/ansi_escape_codes) | Victor Dunaev (vi-k, nashol, yet_another_developer) |
 | [archive](https://github.com/brendan-duncan/archive) | Brendan Duncan |
 | [bloc](https://github.com/felangel/bloc/tree/master/packages/bloc) | Felix Angelov |
@@ -100,6 +101,7 @@ Copyright Microsoft Corporation.
 | [intentions_engine](https://github.com/jolexxa/good_intentions/tree/main/intentions_engine) | Joanna |
 | [katex_dart](https://github.com/orestesgaolin/katex/tree/main/packages/katex_dart) | Dominik |
 | [logger](https://github.com/SourceHorizon/logger) | Simon Leier |
+| [mcp_dart](https://github.com/leehack/mcp_dart) | Jhin Lee |
 | [nghttp2](https://github.com/nghttp2/nghttp2) | Tatsuhiro Tsujikawa and contributors |
 | [nghttp3](https://github.com/ngtcp2/nghttp3) | ngtcp2 contributors |
 | [ngtcp2](https://github.com/ngtcp2/ngtcp2) | ngtcp2 contributors |
@@ -161,6 +163,7 @@ Copyright 2025, Kyohei Ito.
 | [http_parser](https://github.com/dart-lang/http/tree/master/pkgs/http_parser) | the Dart project authors |
 | [intl](https://github.com/dart-lang/i18n/tree/main/pkgs/intl) | the Dart project authors |
 | [io](https://github.com/dart-lang/tools/tree/main/pkgs/io) | the Dart project authors |
+| [json_annotation](https://github.com/google/json_serializable.dart/tree/master/json_annotation) | the Dart project authors |
 | [logging](https://github.com/dart-lang/core/tree/main/pkgs/logging) | the Dart project authors |
 | [markdown](https://github.com/dart-lang/tools/tree/main/pkgs/markdown) | the Dart project authors |
 | [matcher](https://github.com/dart-lang/test/tree/master/pkgs/matcher) | the Dart project authors |
