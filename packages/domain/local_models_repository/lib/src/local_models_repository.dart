@@ -13,6 +13,7 @@ import 'package:local_models_repository/src/models/library_results.dart';
 import 'package:local_models_repository/src/models/local_model.dart';
 import 'package:local_models_repository/src/models/model_library.dart';
 import 'package:local_models_repository/src/models/model_source.dart';
+import 'package:local_models_repository/src/models/preferences.dart';
 import 'package:local_models_repository/src/models/repo_resolution.dart';
 import 'package:local_models_repository/src/models/repo_search.dart';
 import 'package:local_models_repository/src/repo_resolver.dart';
@@ -96,7 +97,19 @@ class LocalModelsRepository {
   List<LocalModel>? _scanned;
   LibraryStatus _status = const LibraryLoading();
   Map<String, ModelReasoning> _overrides = const {};
+  Map<String, LocalModelPreferences> _preferences = const {};
   ModelIndex? _writtenIndex;
+  IndexPublicationResult _publication = const IndexPublished();
+
+  Future<IndexPublicationResult> setPreferences(
+    Map<String, LocalModelPreferences> preferences,
+  ) async {
+    _preferences = Map.unmodifiable(preferences);
+    _publish();
+    await _indexWrites;
+    return _publication;
+  }
+
   Future<void> _indexWrites = Future.value();
 
   /// The library as it changes, opening with [current].
@@ -238,7 +251,9 @@ class LocalModelsRepository {
       for (final model in _scanned ?? const <LocalModel>[])
         if (!queued.contains(model.path))
           _attributed(
-            model,
+            model is ValidModel
+                ? model.selecting(_preferences[model.id]?.profile)
+                : model,
             downloaded[model.path],
           ).withReasoningOverride(_overrides[model.id]),
     ]);
@@ -295,9 +310,13 @@ class LocalModelsRepository {
     if (index == _writtenIndex) return;
     _writtenIndex = index;
     _indexWrites = _indexWrites.then((_) async {
-      if (await _indexStore.write(index) case StoreWriteFailed()) {
-        _writtenIndex = null;
-      }
+      final result = await _indexStore.write(index);
+      if (_writtenIndex != index) return;
+      _publication = switch (result) {
+        StoreWritten() => const IndexPublished(),
+        StoreWriteFailed(:final reason) => IndexPublicationFailed(reason),
+      };
+      if (result is StoreWriteFailed) _writtenIndex = null;
     });
   }
 
@@ -307,7 +326,8 @@ class LocalModelsRepository {
         ..sort((first, second) => _sortKey(first).compareTo(_sortKey(second)));
 
   static String _sortKey(LocalModel model) =>
-      '${model is ValidModel && model.profile != null ? 0 : 1}${model.displayName.toLowerCase()}';
+      '${model is ValidModel && model.profile != null ? 0 : 1}'
+      '${model.displayName.toLowerCase()}';
 
   static List<String> _normalized(List<String> folders, p.Context paths) => [
     for (final folder in folders) paths.normalize(folder),

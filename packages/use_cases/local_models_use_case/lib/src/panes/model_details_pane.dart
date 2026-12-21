@@ -139,7 +139,8 @@ class ModelDetailsPane extends Pane {
   static Map<String, PaneSpan> _supportedFacts(ValidModel model) => {
     'Architecture': PaneSpan(
       '${model.architecture.identifier} → '
-      '${model.profile?.displayName ?? 'Choose a'} prompt format',
+      '${model.profile?.displayName ?? 'Choose a'} prompt format'
+      '${model.resolution is SelectedProfile ? ' (manual)' : ''}',
     ),
     if (model.parameterCount case final count?)
       'Parameters': PaneSpan(parametersLabel(count), PaneTone.info),

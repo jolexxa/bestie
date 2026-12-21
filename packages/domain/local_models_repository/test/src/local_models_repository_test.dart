@@ -168,6 +168,46 @@ void main() {
     await repository.rescan();
   }
 
+  test('publishes manual profiles and restores detection on clear', () async {
+    await repository.start();
+    final id = modelNamed('Aardvark').id;
+    final known = modelNamed('Done').id;
+    await repository.setPreferences({
+      for (final key in [id, known])
+        key: const LocalModelPreferences(profile: ModelProfileId.qwen4exp),
+    });
+    expect(
+      indexes.last.models.singleWhere((e) => e.localId == id).profileId,
+      ModelProfileId.qwen4exp,
+    );
+    expect(
+      indexes.last.models.singleWhere((e) => e.localId == known).profileId,
+      ModelProfileId.qwen3,
+    );
+    await repository.setPreferences({});
+    expect(indexes.last.models.any((e) => e.localId == id), isFalse);
+  });
+
+  test('retries publishing the saved profile after an index failure', () async {
+    await repository.start();
+    final prefs = {
+      modelNamed('Aardvark').id: const LocalModelPreferences(
+        profile: ModelProfileId.qwen35,
+      ),
+    };
+    when(
+      () => indexStore.write(any()),
+    ).thenAnswer((_) async => const StoreWriteFailed('full'));
+    expect(
+      await repository.setPreferences(prefs),
+      isA<IndexPublicationFailed>(),
+    );
+    when(
+      () => indexStore.write(any()),
+    ).thenAnswer((_) async => const StoreWritten());
+    expect(await repository.setPreferences(prefs), isA<IndexPublished>());
+  });
+
   group('searchRepos', () {
     test('asks the Hub for GGUF repos, twenty at a time', () async {
       when(

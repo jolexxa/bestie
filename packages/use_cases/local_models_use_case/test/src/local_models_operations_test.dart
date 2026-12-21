@@ -6,6 +6,7 @@ import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:local_models_repository/local_models_repository.dart';
 import 'package:local_models_use_case/src/local_models_operations.dart';
+import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider_protocol/provider_protocol.dart'
     show ProviderServerFailed;
@@ -50,6 +51,20 @@ void main() {
     expect(key.field.secret, isTrue);
     expect(key.defaultValue(), isEmpty);
     await ops.dispose();
+  });
+
+  test('rejects a profile change for a detected model', () async {
+    final model = supportedModel();
+    when(
+      () => repositories.library.current,
+    ).thenReturn(ModelLibrary(downloaded: [model]));
+    final operations = operationsWith();
+    addTearDown(operations.dispose);
+    expect(
+      await operations.selectProfile(model.id, ModelProfileId.qwen35),
+      isA<PreferenceRejected>(),
+    );
+    verifyNever(() => repositories.library.setPreferences(any()));
   });
 
   group('library', () {

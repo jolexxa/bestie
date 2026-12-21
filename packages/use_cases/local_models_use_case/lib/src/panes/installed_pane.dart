@@ -372,6 +372,7 @@ class InstalledPane extends Pane {
     return PaneRow(
       id: model.id,
       glyph: switch (model) {
+        ValidModel(profile: null) => '◌',
         ValidModel() when inUse => '●',
         ValidModel() => '○',
         UnsupportedModel() => '⊘',
@@ -391,6 +392,9 @@ class InstalledPane extends Pane {
       detail: switch (model) {
         UnsupportedModel(:final reason) => [
           PaneSpan(unsupportedLabel(reason), PaneTone.warning),
+        ],
+        ValidModel(profile: null) => const [
+          PaneSpan('Choose a prompt profile', PaneTone.warning),
         ],
         ValidModel(source: DownloadedSource(:final repo)) => [
           PaneSpan('Downloaded from $repo', PaneTone.muted),

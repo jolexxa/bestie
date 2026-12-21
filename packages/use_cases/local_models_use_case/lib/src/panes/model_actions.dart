@@ -4,6 +4,8 @@ import 'package:local_models_use_case/src/local_models_operations.dart';
 import 'package:local_models_use_case/src/panes/delete_model_pane.dart';
 import 'package:local_models_use_case/src/panes/model_details_pane.dart';
 
+import 'package:local_models_use_case/src/panes/profile_picker_pane.dart';
+
 /// Enter on a model the app can run: run the app on it and close the
 /// palette.
 PaneAction useModelAction(
@@ -59,6 +61,12 @@ List<PaneAction> modelActions(
   if (model case final ValidModel supported
       when !inUse && supported.profile != null)
     useModelAction(operations, supported, label: useLabel),
+  if (model is ValidModel && model.resolution is! DetectedProfile)
+    PaneAction(
+      key: model.profile == null ? const PrimaryKey() : const CharKey('p'),
+      label: 'Choose profile',
+      invoke: () async => PanePush(ProfilePickerPane(operations, model.id)),
+    ),
   modelDetailsAction(operations, model),
   if (model.source is DownloadedSource) deleteModelAction(operations, model),
 ];

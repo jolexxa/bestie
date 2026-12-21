@@ -11,6 +11,7 @@ import 'package:local_models_repository/local_models_repository.dart';
 import 'package:local_models_use_case/src/config/local_models_config_keys.dart';
 import 'package:local_models_use_case/src/local_models_use_case.dart';
 import 'package:local_models_use_case/src/support/latest_throttle.dart';
+import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:platform_repository/platform_repository.dart';
 import 'package:provider_protocol/provider_protocol.dart' show ProviderModelRef;
 import 'package:provider_repository/provider_repository.dart';
@@ -123,7 +124,66 @@ class LocalModelsOperations {
   int get freeMemoryBytes => _platform.readSystemInfo().availableRamBytes;
 
   /// Picks the library up and scans every folder.
-  Future<void> start() => _library.start();
+  Future<void> start() async {
+    final prefs = _config.resolve(_configKeys.preferences.global);
+    if (prefs.isNotEmpty) await _library.setPreferences(prefs);
+    await _library.start();
+  }
+
+  Future<PreferenceChangeResult> selectProfile(
+    String id,
+    ModelProfileId? profile,
+  ) async {
+    if (!idle) return const PreferenceRejected('Turn in progress');
+    final model = _library.current.modelById(id);
+    if (model is! ValidModel || model.resolution is DetectedProfile) {
+      return const PreferenceRejected('This model cannot change profiles.');
+    }
+    if (profile == null && inUseId == id) {
+      return const PreferenceRejected(
+        'Switch models before clearing the active profile.',
+      );
+    }
+    final current = _config.resolve(_configKeys.preferences.global)[id];
+    final result = await _save(
+      id,
+      LocalModelPreferences(
+        profile: profile,
+        projector: current?.projector ?? const AutomaticProjector(),
+      ),
+    );
+    if (result is PreferenceChanged &&
+        profile != null &&
+        selectedId == id &&
+        idle) {
+      _providers.reconnect();
+    }
+    return result;
+  }
+
+  Future<PreferenceChangeResult> _save(
+    String id,
+    LocalModelPreferences preference,
+  ) async {
+    final key = _configKeys.preferences.global;
+    final prefs = {..._config.resolve(key), id: preference};
+    if (preference.profile == null &&
+        preference.projector is AutomaticProjector) {
+      prefs.remove(id);
+    }
+    final saved = _config.commit({
+      key: ConfigEdit<Map<String, LocalModelPreferences>>.set(prefs),
+    });
+    if (saved case ConfigCommitFailed(:final message)) {
+      return PreferenceRejected(message);
+    }
+    return switch (await _library.setPreferences(prefs)) {
+      IndexPublished() => const PreferenceChanged(),
+      IndexPublicationFailed(:final reason) => PreferenceRejected(
+        'Saved, but the index update failed. Retry this choice. $reason',
+      ),
+    };
+  }
 
   Future<RepoSearchResult> search(String query) => _library.searchRepos(query);
 
@@ -150,11 +210,14 @@ class LocalModelsOperations {
       _providers.reconnect();
       return const ModelPicked();
     }
-    _config.commit({
+    final result = _config.commit({
       _modelKey.global: ConfigEdit<String>.set(
         ProviderModelRef(providerId: _providerId, modelId: localId).qualified,
       ),
     });
+    if (result case ConfigCommitFailed(:final message)) {
+      return ModelPickRefused(message);
+    }
     return const ModelPicked();
   }
 
@@ -220,5 +283,21 @@ final class ModelPicked extends ModelPickResult {
 final class ModelPickRefused extends ModelPickResult {
   const ModelPickRefused(this.reason);
 
+  final String reason;
+}
+
+@model
+sealed class PreferenceChangeResult {
+  const PreferenceChangeResult();
+}
+
+@model
+final class PreferenceChanged extends PreferenceChangeResult {
+  const PreferenceChanged();
+}
+
+@model
+final class PreferenceRejected extends PreferenceChangeResult {
+  const PreferenceRejected(this.reason);
   final String reason;
 }
