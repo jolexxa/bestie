@@ -100,6 +100,12 @@ abstract interface class LlamaClientApi {
     int end,
   );
 
+  /// A whole-context snapshot, including every occupied sequence.
+  LlamaStateBuffer? saveState(
+    LlamaContextHandle context, {
+    required int maxBytes,
+  });
+
   /// Serializes a sequence's KV/recurrent state. [full] captures the entire
   /// state (attention KV + recurrent) for recurrent/hybrid models; otherwise
   /// only the partial (sliding-window / recurrent-only) state is captured.
@@ -520,6 +526,22 @@ final class LlamaClient implements LlamaClientApi {
   }
 
   @override
+  LlamaStateBuffer? saveState(
+    LlamaContextHandle context, {
+    required int maxBytes,
+  }) {
+    final size = _bindings.llama_state_get_size(context);
+    if (size <= 0 || size > maxBytes) return null;
+    final data = malloc<Uint8>(size);
+    final buffer = LlamaStateBuffer._(_bindings, data, size);
+    if (_bindings.llama_state_get_data(context, data, size) == size) {
+      return buffer;
+    }
+    buffer.dispose();
+    return null;
+  }
+
+  @override
   Uint8List readSequenceCheckpoint(
     LlamaContextHandle context,
     int sequenceId, {
@@ -717,4 +739,27 @@ final class LlamaDecodeFailed extends LlamaDecodeResult {
   final String stackTrace;
 
   final int backendCode;
+}
+
+/// Process-local native memory. Never copied into a message or persisted.
+final class LlamaStateBuffer implements Finalizable {
+  LlamaStateBuffer._(this._bindings, this._data, this.length) {
+    _finalizer.attach(this, _data.cast(), detach: this, externalSize: length);
+  }
+
+  static final _finalizer = NativeFinalizer(malloc.nativeFree);
+  final LlamaCppBindings _bindings;
+  Pointer<Uint8> _data;
+  final int length;
+
+  bool restore(LlamaContextHandle target) =>
+      _data != nullptr &&
+      _bindings.llama_state_set_data(target, _data, length) == length;
+
+  void dispose() {
+    if (_data == nullptr) return;
+    _finalizer.detach(this);
+    malloc.free(_data);
+    _data = nullptr;
+  }
 }

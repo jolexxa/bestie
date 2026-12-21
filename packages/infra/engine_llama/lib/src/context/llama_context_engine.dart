@@ -8,6 +8,8 @@ import 'package:engine_llama/src/native/models/models.dart';
 import 'package:engine_protocol/engine_protocol.dart';
 import 'package:isolate_worker/isolate_worker.dart';
 
+part 'llama_snapshot.dart';
+
 final class LlamaContextEngine {
   LlamaContextEngine({
     required LlamaClientApi client,
@@ -431,6 +433,41 @@ final class LlamaContextEngine {
         ],
       ),
     };
+  }
+
+  LlamaSnapshotResult save({required int maxBytes}) {
+    if (_disposed) return const LlamaSnapshotFailed('Context is closed.');
+    final copies = <SequenceId, _SavedSequence>{};
+    LlamaStateBuffer? buffer;
+    try {
+      buffer = _client.saveState(_context, maxBytes: maxBytes);
+      if (buffer == null) {
+        return const LlamaSnapshotFailed(
+          'Could not save inference state within the host memory budget.',
+        );
+      }
+      for (final entry in _sequences.entries) {
+        final id = entry.key;
+        copies[id] = _SavedSequence(
+          _client.sequencePositionMin(_context, id),
+          _client.sequencePositionMax(_context, id),
+          entry.value.sampler.clone(),
+        );
+      }
+      return LlamaSnapshot._(
+        _client,
+        envelope,
+        buffer,
+        copies,
+        _logitsGeneration,
+      );
+    } on Object catch (error) {
+      buffer?.dispose();
+      for (final copy in copies.values) {
+        copy.sampler.dispose();
+      }
+      return LlamaSnapshotFailed('Could not save inference state. $error');
+    }
   }
 
   void dispose() {

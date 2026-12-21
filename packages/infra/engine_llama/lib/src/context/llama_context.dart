@@ -23,6 +23,11 @@ final class LlamaContext implements Context {
   @override
   final LlamaSequences sequences;
 
+  LlamaSnapshotResult save({required int maxBytes}) =>
+      _engine.save(maxBytes: maxBytes);
+
+  bool restore(LlamaSnapshot snapshot) => snapshot.restoreInto(_engine);
+
   @override
   Future<DisposeContextResult> dispose() async {
     if (_disposed) {
