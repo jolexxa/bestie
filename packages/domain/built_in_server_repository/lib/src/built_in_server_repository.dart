@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:built_in_server_client/built_in_server_client.dart';
 import 'package:built_in_server_repository/src/models/built_in_server_status.dart';
+import 'package:built_in_server_repository/src/models/gpu_access.dart';
 import 'package:intentions/intentions.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:rxdart/rxdart.dart';
@@ -49,6 +50,42 @@ class BuiltInServerRepository {
 
   BuiltInServerStatus get status => _statusController.value;
 
+  int _nextReservation = 0;
+  final _resumes = StreamController<ModelResume>.broadcast(sync: true);
+  Stream<ModelResume> get resumes => _resumes.stream;
+
+  Future<GpuAccess> reserveGpu({required int maxSnapshotBytes}) async {
+    final id = ++_nextReservation;
+    final reply = await _client.controlGpu(
+      ReserveGpu(id: id, maxSnapshotBytes: maxSnapshotBytes),
+    );
+    return switch (reply) {
+      GpuReserved(:final snapshotBytes) => GpuAcquired(
+        id,
+        evicted: snapshotBytes > 0,
+      ),
+      GpuRefused(:final message) => GpuUnavailable(message),
+      GpuRecoveryRequired(:final message) => GpuUnavailable(
+        'GPU reservation unconfirmed. Reload the local server. $message',
+      ),
+      GpuReturned() => const GpuUnavailable('The GPU was not reserved.'),
+    };
+  }
+
+  Future<GpuRelease> returnGpu(GpuAcquired reservation) async {
+    final id = reservation.id;
+    if (reservation.evicted) _resumes.add(ModelResumeStarted(id));
+    final reply = await _client.controlGpu(ReturnGpu(id: id));
+    final result = switch (reply) {
+      GpuReturned() => const GpuReleased(),
+      GpuRefused(:final message) ||
+      GpuRecoveryRequired(:final message) => GpuReleaseFailed(message),
+      GpuReserved() => const GpuReleaseFailed('The GPU was not returned.'),
+    };
+    if (reservation.evicted) _resumes.add(ModelResumeFinished(id, result));
+    return result;
+  }
+
   /// Takes the server, finding or starting it first; the status says how
   /// that went.
   Future<void> start() => _client.attach();
@@ -72,6 +109,7 @@ class BuiltInServerRepository {
       await subscription.cancel();
     }
     await _client.close();
+    await _resumes.close();
     await _statusController.close();
   }
 

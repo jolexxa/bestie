@@ -17,3 +17,4 @@ export 'src/models/built_in_server_status.dart'
         ServerServing,
         ServerStarting,
         ServerTaken;
+export 'src/models/gpu_access.dart';

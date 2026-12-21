@@ -99,6 +99,58 @@ void main() {
     await publications.close();
   });
 
+  group('gpu', () {
+    test('only reports resume when a model actually returns', () async {
+      final events = <ModelResume>[];
+      final subscription = repository.resumes.listen(events.add);
+      for (final id in [1, 2]) {
+        when(
+          () => client.controlGpu(ReserveGpu(id: id, maxSnapshotBytes: 123)),
+        ).thenAnswer(
+          (_) async => GpuReserved(id: id, snapshotBytes: id == 1 ? 0 : 111),
+        );
+        when(
+          () => client.controlGpu(ReturnGpu(id: id)),
+        ).thenAnswer((_) async => GpuReturned(id: id));
+        final held =
+            await repository.reserveGpu(maxSnapshotBytes: 123) as GpuAcquired;
+        expect(await repository.returnGpu(held), isA<GpuReleased>());
+      }
+      expect(events, [isA<ModelResumeStarted>(), isA<ModelResumeFinished>()]);
+      expect(events.map((e) => e.id), [2, 2]);
+      await subscription.cancel();
+    });
+    test('refuses ambiguous grants and exposes release failures', () async {
+      for (final reply in <GpuReply>[
+        const GpuRefused(id: 1, message: 'busy'),
+        const GpuRecoveryRequired(id: 2, message: 'unknown'),
+        const GpuReturned(id: 3),
+      ]) {
+        when(
+          () =>
+              client.controlGpu(ReserveGpu(id: reply.id, maxSnapshotBytes: 1)),
+        ).thenAnswer((_) async => reply);
+        expect(
+          await repository.reserveGpu(maxSnapshotBytes: 1),
+          isA<GpuUnavailable>(),
+        );
+      }
+      for (final reply in <GpuReply>[
+        const GpuRefused(id: 1, message: 'busy'),
+        const GpuRecoveryRequired(id: 2, message: 'unknown'),
+        const GpuReserved(id: 3, snapshotBytes: 123),
+      ]) {
+        when(
+          () => client.controlGpu(ReturnGpu(id: reply.id)),
+        ).thenAnswer((_) async => reply);
+        expect(
+          await repository.returnGpu(GpuAcquired(reply.id, evicted: true)),
+          isA<GpuReleaseFailed>(),
+        );
+      }
+    });
+  });
+
   group('status', () {
     test('starts offline', () {
       expect((repository.status as ServerOffline).cause, isA<NotYetAttached>());
