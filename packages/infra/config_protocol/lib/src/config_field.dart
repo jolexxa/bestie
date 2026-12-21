@@ -199,6 +199,7 @@ final class OpaqueField<T> extends ConfigField<T> {
   const OpaqueField({
     required super.label,
     required super.description,
+    super.unsetLabel,
     int maxLines = 1,
     this.secret = false,
   }) : _maxLines = maxLines;

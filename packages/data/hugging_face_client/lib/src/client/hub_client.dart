@@ -10,14 +10,20 @@ import 'package:hugging_face_client/src/models/model.dart';
 import 'package:hugging_face_client/src/models/repo.dart';
 import 'package:intentions/intentions.dart';
 
-/// Read-only, unauthenticated access to the public Hugging Face Hub API.
+/// Read-only access to the Hugging Face Hub API.
 ///
 /// The injected [http.Client] stays owned by the caller, who closes it.
 @dataSource
 class HubClient {
   HubClient({required http.Client client, Uri? baseUrl})
     : _client = client,
-      _baseUrl = baseUrl ?? Uri.parse('https://huggingface.co');
+      _baseUrl = baseUrl ?? Uri.parse(origin);
+
+  static const origin = 'https://huggingface.co';
+  String? _token;
+  void configureAccess(String? token) {
+    _token = token?.trim();
+  }
 
   final http.Client _client;
   final Uri _baseUrl;
@@ -144,34 +150,70 @@ class HubClient {
     Value Function(Object? json) decode,
   ) async {
     try {
-      final response = await _client.get(url);
+      final token = _token;
+      final response = await _request(url, token);
+      if (response == null) {
+        return const _HubFailed(
+          HfRequestFailed(message: 'Invalid Hub destination.'),
+        );
+      }
       return switch (response.statusCode) {
         >= 200 && < 300 => _HubReceived(
           decode(jsonDecode(response.body)),
           response.headers,
         ),
-        401 || 404 => _HubMissing(_failure(response)),
-        _ => _HubFailed(_failure(response)),
+        404 => _HubMissing(_failure(response, token)),
+        _ => _HubFailed(_failure(response, token)),
       };
-    } on Exception catch (error) {
-      return _HubFailed(HfRequestFailed(message: '$error'));
+    } on Exception {
+      return const _HubFailed(
+        HfRequestFailed(message: 'Could not read the Hub response.'),
+      );
     }
   }
 
-  static HfRequestFailed _failure(http.Response response) => HfRequestFailed(
-    message: switch (_tryJson(response.body)) {
-      {'error': final String error} => error,
-      _ => response.body,
-    },
-    statusCode: response.statusCode,
-  );
-
-  static Object? _tryJson(String body) {
-    try {
-      return jsonDecode(body);
-    } on FormatException {
-      return null;
+  Future<http.Response?> _request(Uri uri, String? token) async {
+    var target = _baseUrl.resolveUri(uri);
+    for (var hop = 0; hop <= 5; hop++) {
+      if (!target.hasAuthority ||
+          target.userInfo.isNotEmpty ||
+          target.scheme != _baseUrl.scheme ||
+          target.origin != _baseUrl.origin) {
+        return null;
+      }
+      final request = http.Request('GET', target)..followRedirects = false;
+      if (token != null && target.origin == origin) {
+        request.headers['Authorization'] = 'Bearer $token';
+      }
+      final response = await _client.send(request);
+      if (!const {301, 302, 303, 307, 308}.contains(response.statusCode)) {
+        return http.Response.fromStream(response);
+      }
+      await response.stream.drain<void>();
+      final location = response.headers['location'];
+      if (location == null) return null;
+      target = target.resolve(location);
     }
+    return null;
+  }
+
+  HfRequestFailed _failure(http.Response response, String? token) {
+    final status = response.statusCode;
+    if (status == 401 || status == 403) return HfAccessDenied(status);
+    final fallback = 'Hub returned HTTP $status.';
+    if (token != null) {
+      return HfRequestFailed(message: fallback, statusCode: status);
+    }
+    final body = response.body;
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded case {'error': final String error}) {
+        return HfRequestFailed(message: error, statusCode: status);
+      }
+    } on FormatException {
+      return HfRequestFailed(message: body, statusCode: status);
+    }
+    return HfRequestFailed(message: fallback, statusCode: status);
   }
 }
 

@@ -32,6 +32,7 @@ class LocalModelsOperations {
     required AgentRepository agents,
     required OSPlatformRepository platform,
     required Clock clock,
+    String? environmentToken,
   }) : _library = library,
        _server = server,
        _providers = providers,
@@ -47,7 +48,12 @@ class LocalModelsOperations {
       emit: _throttledLibrary.add,
       clock: clock,
     );
+    void configure(String saved) =>
+        library.setHubToken(configKeys.token(saved, environmentToken));
+    final address = configKeys.huggingFaceToken.global;
+    configure(config.resolve(address));
     _subscriptions = [
+      config.watch(address).skip(1).listen(configure),
       library.library.listen(_throttle.add),
       config
           .watch(configKeys.paths.global)
@@ -177,9 +183,9 @@ class LocalModelsOperations {
 
   Future<void> dispose() async {
     _throttle.cancel();
-    for (final subscription in _subscriptions) {
-      await subscription.cancel();
-    }
+    await Future.wait(
+      _subscriptions.map((subscription) => subscription.cancel()),
+    );
     await _throttledLibrary.close();
   }
 

@@ -125,6 +125,7 @@ final class TuiContext {
       providers: providerRepository,
       config: configRepository,
       configKeys: parameters.localModels,
+      environmentToken: app.hostPlatform.environment['HF_TOKEN'],
       modelKey: parameters.provider.model,
       providerId: clients.builtInServer.id,
       agents: agentRepository,

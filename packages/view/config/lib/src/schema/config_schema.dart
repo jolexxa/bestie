@@ -29,6 +29,7 @@ ConfigSchema buildConfigSchema({
   required String defaultSystemPrompt,
   required String defaultTheme,
   required List<String> availableThemes,
+  bool hasEnvironmentToken = false,
 }) {
   final tools = ToolsConfigKeys.defaults();
   final keys = BestieConfigKeys(
@@ -43,7 +44,9 @@ ConfigSchema buildConfigSchema({
     openAiEndpoint: OpenAiEndpointConfigKeys.defaults(),
     openRouter: OpenRouterConfigKeys.defaults(),
     fireworks: FireworksConfigKeys.defaults(),
-    localModels: LocalModelsConfigKeys.defaults(),
+    localModels: LocalModelsConfigKeys.defaults(
+      hasEnvironmentToken: hasEnvironmentToken,
+    ),
     shell: ShellConfigKeys.defaults(inspectorHistory: tools.inspectorHistory),
     sandbox: SandboxConfigKeys.defaults(),
     tools: tools,

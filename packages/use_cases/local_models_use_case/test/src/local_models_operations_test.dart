@@ -17,21 +17,40 @@ import '../helpers/repositories.dart';
 void main() {
   late Repositories repositories;
 
-  LocalModelsOperations operationsWith({Clock clock = const Clock()}) =>
-      LocalModelsOperations(
-        library: repositories.library,
-        server: repositories.server,
-        providers: repositories.providers,
-        config: repositories.config,
-        configKeys: repositories.configKeys,
-        modelKey: modelKey,
-        providerId: localProviderId,
-        agents: repositories.agents,
-        platform: repositories.platform,
-        clock: clock,
-      );
+  LocalModelsOperations operationsWith({
+    String? environmentToken,
+    Clock clock = const Clock(),
+  }) => LocalModelsOperations(
+    environmentToken: environmentToken,
+    library: repositories.library,
+    server: repositories.server,
+    providers: repositories.providers,
+    config: repositories.config,
+    configKeys: repositories.configKeys,
+    modelKey: modelKey,
+    providerId: localProviderId,
+    agents: repositories.agents,
+    platform: repositories.platform,
+    clock: clock,
+  );
 
   setUp(() => repositories = Repositories());
+
+  test('saved token wins and clearing it restores the environment', () async {
+    final key = repositories.configKeys.huggingFaceToken;
+    repositories.config[key.id] = ' first ';
+    final ops = operationsWith(environmentToken: 'fallback');
+    verify(() => repositories.library.setHubToken('first')).called(1);
+    repositories.config[key.id] = 'second';
+    await pumpEventQueue();
+    verify(() => repositories.library.setHubToken('second')).called(1);
+    repositories.config[key.id] = '';
+    await pumpEventQueue();
+    verify(() => repositories.library.setHubToken('fallback')).called(1);
+    expect(key.field.secret, isTrue);
+    expect(key.defaultValue(), isEmpty);
+    await ops.dispose();
+  });
 
   group('library', () {
     test('opens with what the repository has now', () async {

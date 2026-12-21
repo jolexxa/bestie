@@ -73,6 +73,81 @@ HubClient _hub(Future<http.Response> Function(http.Request request) handler) =>
 void main() {
   setUpAll(() => registerFallbackValue(Uri()));
 
+  test('only Hub requests use the current token', () async {
+    final headers = <String?>[];
+    final hub = _hub((request) async {
+      headers.add(request.headers['authorization']);
+      expect(request.followRedirects, isFalse);
+      return http.Response('[]', 200);
+    });
+    await hub.searchModels();
+    hub.configureAccess('first');
+    await hub.searchModels(
+      cursor: Uri.parse('https://huggingface.co/api/models?cursor=2'),
+    );
+    await hub.getModel(_repo, revision: 'branch');
+    hub.configureAccess('second');
+    await hub.listTree(_repo);
+    hub.configureAccess(null);
+    await hub.searchModels();
+    expect(headers, [
+      null,
+      'Bearer first',
+      'Bearer first',
+      'Bearer second',
+      null,
+    ]);
+  });
+
+  test(
+    'rejects foreign cursors and follows only same-origin redirects',
+    () async {
+      final seen = <Uri>[];
+      final hub = _hub((request) async {
+        seen.add(request.url);
+        return http.Response(
+          '',
+          302,
+          headers: {
+            'location': seen.length == 1
+                ? '/api/next'
+                : 'https://elsewhere.test/',
+          },
+        );
+      })..configureAccess('private');
+      expect(
+        await hub.searchModels(cursor: Uri.parse('https://elsewhere.test/')),
+        isA<HfRequestFailed>(),
+      );
+      expect(seen, isEmpty);
+      expect(await hub.searchModels(), isA<HfRequestFailed>());
+      expect(seen.map((url) => url.path), ['/api/models', '/api/next']);
+    },
+  );
+
+  for (final status in [401, 403]) {
+    test(
+      'reports access denied for $status without echoing credentials',
+      () async {
+        final hub = _hub(
+          (request) async =>
+              http.Response(request.headers['authorization']!, status),
+        )..configureAccess('private');
+        for (final result in [
+          await hub.searchModels(),
+          await hub.getModel(_repo),
+          await hub.listTree(_repo),
+        ]) {
+          expect(result, isA<HfAccessDenied>());
+          expect(
+            (result as HfAccessDenied).message,
+            isNot(contains('private')),
+          );
+        }
+      },
+    );
+  }
+
   group('RepoId', () {
     test('parses namespace/name', () {
       final id = RepoId.tryParse('bartowski/Llama-3.2-1B')!;
@@ -365,7 +440,7 @@ void main() {
         result,
         isA<HfRequestFailed>()
             .having((it) => it.statusCode, 'statusCode', isNull)
-            .having((it) => it.message, 'message', contains('refused')),
+            .having((it) => it.message, 'message', contains('Hub response')),
       );
     });
 
@@ -445,8 +520,8 @@ void main() {
       );
     });
 
-    test('reports a missing repo for 404 and 401', () async {
-      for (final status in [401, 404]) {
+    test('reports a missing repo for 404', () async {
+      for (final status in [404]) {
         final hub = _hub(
           (_) async =>
               http.Response('{"error": "Repository not found"}', status),
@@ -555,8 +630,9 @@ void main() {
 
   test('leaves the injected http client open', () async {
     final client = _MockHttpClient();
-    when(() => client.get(any())).thenAnswer(
-      (_) async => http.Response('[]', 200),
+    registerFallbackValue(http.Request('GET', Uri()));
+    when(() => client.send(any())).thenAnswer(
+      (_) async => http.StreamedResponse(Stream.value(utf8.encode('[]')), 200),
     );
 
     await HubClient(client: client).searchModels();

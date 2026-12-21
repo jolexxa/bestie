@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:hugging_face_client/hugging_face_client.dart';
 import 'package:intentions/intentions.dart';
 import 'package:local_models_repository/src/local_models_repository.dart';
+import 'package:local_models_repository/src/models/repo_resolution.dart';
 import 'package:local_models_repository/src/models/repo_search.dart';
 import 'package:local_models_repository/src/support/model_family.dart';
 import 'package:local_models_repository/src/support/model_task.dart';
@@ -46,7 +47,10 @@ class RepoSearcher {
         HfSearchSucceeded(:final page) => RepoSearchSucceeded([
           for (final model in page.items) _summaryOf(model),
         ]),
-        HfRequestFailed(:final message) => RepoSearchFailed(message),
+        HfRequestFailed(:final message, :final statusCode) => RepoSearchFailed(
+          message,
+          access: HubAccessIssue.fromStatus(statusCode),
+        ),
       };
     } on TimeoutException {
       return RepoSearchTimedOut(timeout);

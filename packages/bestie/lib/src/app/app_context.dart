@@ -347,6 +347,8 @@ final class AppContext {
     );
 
     final configSchema = buildConfigSchema(
+      hasEnvironmentToken:
+          hostEnvironment['HF_TOKEN']?.trim().isNotEmpty ?? false,
       defaultSystemPrompt: systemPrompt,
       defaultTheme: appThemeDefault.name,
       availableThemes: appThemes.keys.toList(),

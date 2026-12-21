@@ -3,9 +3,28 @@ import 'package:intentions/intentions.dart';
 
 @model
 final class LocalModelsConfigKeys {
-  const LocalModelsConfigKeys({required this.paths});
+  const LocalModelsConfigKeys({
+    required this.paths,
+    required this.huggingFaceToken,
+  });
 
-  factory LocalModelsConfigKeys.defaults() => LocalModelsConfigKeys(
+  factory LocalModelsConfigKeys.defaults({
+    bool hasEnvironmentToken = false,
+  }) => LocalModelsConfigKeys(
+    huggingFaceToken: ConfigKey<String>(
+      id: 'models.hugging_face_token',
+      path: const ['models', 'huggingFaceToken'],
+      codec: ConfigCodecs.strings,
+      defaultValue: () => '',
+      effect: ConfigEffect.onCommit,
+      field: OpaqueField(
+        label: 'Hugging Face access token',
+        secret: true,
+        unsetLabel: hasEnvironmentToken ? 'HF_TOKEN' : 'Anonymous',
+        description:
+            'Stored in ~/.bestie/bestie.json. Use a read or scoped token from https://huggingface.co/settings/tokens',
+      ),
+    ),
     paths: ConfigKey<List<String>>(
       id: 'models.paths',
       path: const ['models', 'paths'],
@@ -21,4 +40,12 @@ final class LocalModelsConfigKeys {
 
   /// Folders searched for model files besides bestie's own.
   final ConfigKey<List<String>> paths;
+  final ConfigKey<String> huggingFaceToken;
+
+  String? token(String saved, String? environmentToken) {
+    final value = saved.trim().isEmpty
+        ? environmentToken?.trim()
+        : saved.trim();
+    return value == null || value.isEmpty ? null : value;
+  }
 }

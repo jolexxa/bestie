@@ -29,6 +29,7 @@ class LocalModelsUseCase implements CommandContribution {
     required String providerId,
     required AgentRepository agents,
     required OSPlatformRepository platform,
+    String? environmentToken,
     Clock clock = const Clock(),
   }) : _operations = LocalModelsOperations(
          library: library,
@@ -36,6 +37,7 @@ class LocalModelsUseCase implements CommandContribution {
          providers: providers,
          config: config,
          configKeys: configKeys,
+         environmentToken: environmentToken,
          modelKey: modelKey,
          providerId: providerId,
          agents: agents,

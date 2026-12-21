@@ -53,7 +53,12 @@ class ConfigUseCase implements ConfigView {
     if (field.validateValue(parsed) case Invalid(:final message)) {
       return ConfigTextRejected(message);
     }
-    updateBase(address, ConfigEditBase.set(parsed));
+    updateBase(
+      address,
+      field.secret && text.trim().isEmpty
+          ? const ConfigEditBase.clear()
+          : ConfigEditBase.set(parsed),
+    );
     if (editingAddress == address) _setEditing(null);
     return const ConfigTextApplied();
   }

@@ -183,7 +183,7 @@ void main() {
     // App -> Agent -> Provider. Sampling follows the fixed provider settings.
     cubit.changePage(1);
     cubit.changePage(1);
-    cubit.moveSelection(4);
+    cubit.moveSelection(5);
     cubit.adjustValue(1);
     cubit.adjustValue(1);
     await Future<void>.delayed(Duration.zero);
@@ -208,7 +208,7 @@ void main() {
     // App -> Agent -> Provider. Max agents follows the fixed provider keys.
     cubit.changePage(1);
     cubit.changePage(1);
-    cubit.moveSelection(3);
+    cubit.moveSelection(4);
     cubit.adjustValue(1);
     await Future<void>.delayed(Duration.zero);
     cubit.closeSession();
@@ -229,10 +229,10 @@ void main() {
     cubit.openSession(toolCount: 0);
     await Future<void>.delayed(Duration.zero);
 
-    // App -> Agent -> Provider. The cap follows the model folders.
+    // App -> Agent -> Provider. The cap follows the Hub token.
     cubit.changePage(1);
     cubit.changePage(1);
-    cubit.moveSelection(1);
+    cubit.moveSelection(2);
     cubit.adjustValue(1);
     await Future<void>.delayed(Duration.zero);
     cubit.closeSession();
@@ -256,7 +256,7 @@ void main() {
     // App -> Agent -> Provider. The KV cache type follows the cap.
     cubit.changePage(1);
     cubit.changePage(1);
-    cubit.moveSelection(2);
+    cubit.moveSelection(3);
     cubit.adjustValue(1);
     await Future<void>.delayed(Duration.zero);
     cubit.closeSession();
@@ -375,10 +375,10 @@ void main() {
     cubit.openSession(toolCount: 0);
     await Future<void>.delayed(Duration.zero);
 
-    // App -> Agent -> Provider. The cap follows the model folders.
+    // App -> Agent -> Provider. The cap follows the Hub token.
     cubit.changePage(1);
     cubit.changePage(1);
-    cubit.moveSelection(1);
+    cubit.moveSelection(2);
     cubit.beginEdit();
     await Future<void>.delayed(Duration.zero);
 

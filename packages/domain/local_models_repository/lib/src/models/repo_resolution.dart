@@ -64,7 +64,12 @@ final class RepoNoQuants extends RepoResolution {
 /// The Hub could not be asked, or did not answer usefully.
 @model
 final class RepoLookupFailed extends RepoResolution {
-  const RepoLookupFailed({required super.repo, required this.message});
+  const RepoLookupFailed({
+    required super.repo,
+    required this.message,
+    this.access,
+  });
+  final HubAccessIssue? access;
 
   final String message;
 }
@@ -133,4 +138,25 @@ final class RepoFile {
   final int sizeBytes;
 
   final String? sha256;
+}
+
+@model
+enum HubAccessIssue {
+  authentication,
+  forbidden;
+
+  static HubAccessIssue? fromStatus(int? status) => switch (status) {
+    401 => authentication,
+    403 => forbidden,
+    _ => null,
+  };
+
+  String guidance([String? repo]) => switch (this) {
+    authentication =>
+      'Check the Hugging Face token in Config → Provider or HF_TOKEN. '
+          'The repo may be private.',
+    forbidden =>
+      'Check token permissions and request access at '
+          'https://huggingface.co${repo == null ? '' : '/$repo'}.',
+  };
 }

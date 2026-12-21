@@ -59,7 +59,10 @@ ConfigLayout buildConfigLayout(BestieConfigKeys keys) {
         sections: [
           ConfigSection(
             heading: 'Local models',
-            addresses: [keys.localModels.paths.global],
+            addresses: [
+              keys.localModels.paths.global,
+              keys.localModels.huggingFaceToken.global,
+            ],
           ),
           ConfigSection(
             heading: 'Built-in server',

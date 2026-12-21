@@ -103,8 +103,8 @@ class DownloadPane extends Pane {
             ),
           ],
         ),
-        RepoSearchFailed(:final message) => _problem(
-          "Hugging Face couldn't search: $message",
+        RepoSearchFailed(:final message, :final access) => _problem(
+          access?.guidance() ?? "Hugging Face couldn't search: $message",
         ),
         RepoSearchTimedOut(:final timeout) => _problem(
           "Hugging Face didn't answer within ${timeout.inSeconds}s. Check "

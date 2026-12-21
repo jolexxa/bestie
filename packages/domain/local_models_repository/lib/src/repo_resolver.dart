@@ -33,7 +33,8 @@ class RepoResolver {
         inLibrary,
       ),
       HfRepoNotFound() => RepoNotFound(repo: repo),
-      HfRequestFailed(:final message) => RepoLookupFailed(
+      HfRequestFailed(:final message, :final statusCode) => RepoLookupFailed(
+        access: HubAccessIssue.fromStatus(statusCode),
         repo: repo,
         message: message,
       ),

@@ -61,3 +61,9 @@ final class HfRequestFailed
   /// The HTTP status, when a response arrived at all.
   final int? statusCode;
 }
+
+@model
+final class HfAccessDenied extends HfRequestFailed {
+  const HfAccessDenied(int status)
+    : super(message: 'Hub access denied.', statusCode: status);
+}

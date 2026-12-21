@@ -137,10 +137,15 @@ class QuantPane extends Pane {
           "Hugging Face has no repo called $repo, or it's private.",
           const [],
         ),
-        RepoLookupFailed(:final message) => _failed(
+        RepoLookupFailed(:final message, :final repo, :final access) => _failed(
           "Couldn't read the repo from Hugging Face.",
           [
-            PaneNote([PaneSpan('  $message', PaneTone.muted)]),
+            PaneNote([
+              PaneSpan(
+                '  ${access?.guidance(repo) ?? message}',
+                PaneTone.muted,
+              ),
+            ]),
           ],
         ),
         RepoNoQuants(:final reason) => _failed(

@@ -1,4 +1,5 @@
 import 'package:intentions/intentions.dart';
+import 'package:local_models_repository/src/models/repo_resolution.dart';
 import 'package:local_models_repository/src/models/unsupported_reason.dart';
 
 /// How a search of Hugging Face for GGUF repos went.
@@ -18,7 +19,8 @@ final class RepoSearchSucceeded extends RepoSearchResult {
 /// The Hub could not be asked, or answered with an error.
 @model
 final class RepoSearchFailed extends RepoSearchResult {
-  const RepoSearchFailed(this.message);
+  const RepoSearchFailed(this.message, {this.access});
+  final HubAccessIssue? access;
 
   final String message;
 }
