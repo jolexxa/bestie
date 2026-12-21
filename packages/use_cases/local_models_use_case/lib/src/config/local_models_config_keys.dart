@@ -22,7 +22,8 @@ final class LocalModelsConfigKeys {
         secret: true,
         unsetLabel: hasEnvironmentToken ? 'HF_TOKEN' : 'Anonymous',
         description:
-            'Stored in ~/.bestie/bestie.json. Use a read or scoped token from https://huggingface.co/settings/tokens',
+            'Read or scoped token saved in ~/.bestie/bestie.json.\n'
+            'https://huggingface.co/settings/tokens',
       ),
     ),
     paths: ConfigKey<List<String>>(

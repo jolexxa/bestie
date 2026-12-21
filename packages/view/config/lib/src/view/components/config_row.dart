@@ -12,7 +12,7 @@ import 'package:nocterm/nocterm.dart';
 /// **Browsing / single-line edit** — 4 rows tall:
 /// 1. Label + overridden chip + value (or single-line editor) + adjust hint
 /// 2. Description (or blank while single-line editing)
-/// 3. Error message or blank
+/// 3. Error message or continuation of the description
 /// 4. Outline divider (full pane width)
 ///
 /// **Multi-line edit** (`maxLines > 1`) — `maxLines + 3` rows:
@@ -75,8 +75,9 @@ class ConfigRow extends StatelessComponent {
       isMultiLineBrowse: isMultiLineBrowse,
     );
 
+    final showFeedback = isEditing || validation is Invalid;
     final descriptionRow = SizedBox(
-      height: 1,
+      height: showFeedback ? 1 : 2,
       child: Text(
         isEditing && !isMultiLineEdit ? '' : field.description,
         style: TextStyle(color: theme.muted),
@@ -102,7 +103,7 @@ class ConfigRow extends StatelessComponent {
       rows: [
         labelLine,
         if (editorBlock != null) editorBlock else descriptionRow,
-        feedbackRow,
+        if (showFeedback) feedbackRow,
       ],
     );
   }

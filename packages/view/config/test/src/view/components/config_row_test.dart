@@ -5,6 +5,7 @@ import 'package:bestie_ui/legacy.dart';
 import 'package:bestie_ui/testing.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:config_repository/testing.dart';
+import 'package:local_models_use_case/local_models_use_case.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:test/test.dart';
 
@@ -111,6 +112,20 @@ void main() {
       },
     );
   });
+
+  test(
+    'token setup shows the full settings link and environment fallback',
+    () async {
+      final key = LocalModelsConfigKeys.defaults(
+        hasEnvironmentToken: true,
+      ).huggingFaceToken;
+      await _render(key.global, FakeConfigRepository(), (screen) {
+        expect(screen, containsText('HF_TOKEN'));
+        expect(screen, containsText('~/.bestie/bestie.json'));
+        expect(screen, containsText('https://huggingface.co/settings/tokens'));
+      });
+    },
+  );
 
   test('shows the chosen value over the unset label', () async {
     await _render(
