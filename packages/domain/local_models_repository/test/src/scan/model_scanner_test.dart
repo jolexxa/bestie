@@ -45,7 +45,7 @@ void main() {
       fileSystem.file('/models/Qwen3-1.7B-Q4_K_M.gguf').lengthSync(),
     );
     expect(model.profile, ModelProfileId.qwen3);
-    expect(model.architecture, 'qwen3');
+    expect(model.architecture.identifier, 'qwen3');
     expect(model.quant, QuantType.q4KMedium);
     expect(model.contextLength, 40960);
     expect(model.parameterCount, 64);
@@ -161,12 +161,11 @@ void main() {
       expect((reason as MetadataMissing).key, 'general.file_type');
     });
 
-    test('an unknown file type', () async {
-      final reason = await reasonFor(
-        () => writeGguf(fileSystem, '/models/a.gguf', fileType: 33),
-      );
-
-      expect((reason as QuantUnsupported).fileType, 33);
+    test('offers unknown quantizations to the native loader', () async {
+      writeGguf(fileSystem, '/models/a.gguf', fileType: 33);
+      final model = (await scan(['/models'])).single as SupportedModel;
+      expect(model.quant, isA<UnknownQuantization>());
+      expect(model.indexEntry.fileType, 'File type 33');
     });
 
     test('no trained context length', () async {

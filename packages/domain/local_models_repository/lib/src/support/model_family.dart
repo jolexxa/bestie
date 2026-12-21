@@ -7,21 +7,41 @@ import 'package:intentions/intentions.dart';
 import 'package:local_models_repository/src/models/unsupported_reason.dart';
 import 'package:model_profiles/model_profiles.dart';
 
-/// Architectures with exactly one prompt format, in canonical form.
-const _profileByArchitecture = <String, ModelProfileId>{
-  'qwen2': ModelProfileId.qwen25,
-  'qwen35': ModelProfileId.qwen35,
-  'qwen35moe': ModelProfileId.qwen35,
-  'qwen4exp': ModelProfileId.qwen4exp,
-  'gptoss': ModelProfileId.gptOss,
-  'gemma4': ModelProfileId.gemma4,
-  'glm4': ModelProfileId.glm4,
-  'glm4moe': ModelProfileId.glm4,
-};
+@model
+enum ArchitectureFamily { qwen2, qwen3, qwen35, qwen4exp, gptOss, gemma4, glm4 }
 
-/// Architectures shared by Qwen 3, Qwen 3 Coder and some Qwen 3.5 builds,
-/// which only the chat template tells apart.
-const _qwen3Architectures = {'qwen3', 'qwen3moe', 'qwen3next'};
+@model
+sealed class ModelArchitecture {
+  const ModelArchitecture(this.identifier);
+
+  factory ModelArchitecture.parse(String raw) {
+    final family = switch (_canonical(raw)) {
+      'qwen2' => ArchitectureFamily.qwen2,
+      'qwen3' || 'qwen3moe' || 'qwen3next' => ArchitectureFamily.qwen3,
+      'qwen35' || 'qwen35moe' => ArchitectureFamily.qwen35,
+      'qwen4exp' => ArchitectureFamily.qwen4exp,
+      'gptoss' => ArchitectureFamily.gptOss,
+      'gemma4' => ArchitectureFamily.gemma4,
+      'glm4' || 'glm4moe' => ArchitectureFamily.glm4,
+      _ => null,
+    };
+    return family == null
+        ? AnyArchitecture(raw)
+        : KnownArchitecture(raw, family);
+  }
+  final String identifier;
+}
+
+@model
+final class KnownArchitecture extends ModelArchitecture {
+  const KnownArchitecture(super.identifier, this.family);
+  final ArchitectureFamily family;
+}
+
+@model
+final class AnyArchitecture extends ModelArchitecture {
+  const AnyArchitecture(super.identifier);
+}
 
 @model
 sealed class ProfileMatch {
@@ -49,13 +69,19 @@ final class ProfileUnmatched extends ProfileMatch {
 /// GLM-5 (`glm-dsa`) and Phi-4 (`phi3`) fall through on purpose: their
 /// templates resemble GLM-4 and ChatML but neither format runs them.
 ProfileMatch profileFor(String architecture, String? chatTemplate) {
-  final canonical = _canonical(architecture);
   final template = chatTemplate ?? '';
-  final profile =
-      _profileByArchitecture[canonical] ??
-      (_qwen3Architectures.contains(canonical)
-          ? _qwen3Profile(template)
-          : null);
+  final profile = switch (ModelArchitecture.parse(architecture)) {
+    AnyArchitecture() => null,
+    KnownArchitecture(:final family) => switch (family) {
+      ArchitectureFamily.qwen2 => ModelProfileId.qwen25,
+      ArchitectureFamily.qwen3 => _qwen3Profile(template),
+      ArchitectureFamily.qwen35 => ModelProfileId.qwen35,
+      ArchitectureFamily.qwen4exp => ModelProfileId.qwen4exp,
+      ArchitectureFamily.gptOss => ModelProfileId.gptOss,
+      ArchitectureFamily.gemma4 => ModelProfileId.gemma4,
+      ArchitectureFamily.glm4 => ModelProfileId.glm4,
+    },
+  };
   return switch (profile) {
     final profile? when _speaks(profile, template) => ProfileMatched(profile),
     _? => ProfileUnmatched(TemplateUnrecognized(architecture)),

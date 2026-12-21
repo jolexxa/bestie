@@ -52,7 +52,7 @@ SupportedModel supportedModel({
   fingerprint: '3fa9c2d1',
   source: source,
   profile: ModelProfileId.qwen3,
-  architecture: 'qwen3',
+  architecture: const KnownArchitecture('qwen3', ArchitectureFamily.qwen3),
   quant: QuantType.q4KMedium,
   contextLength: 40960,
   detectedReasoning: const ModelReasoningToggle(),

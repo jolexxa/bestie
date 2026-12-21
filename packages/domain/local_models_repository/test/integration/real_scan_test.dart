@@ -66,9 +66,9 @@ void main() {
 String _describe(LocalModel model) => switch (model) {
   SupportedModel() =>
     '✓ ${model.id}\n'
-        '    ${model.displayName} · ${model.architecture} → '
+        '    ${model.displayName} · ${model.architecture.identifier} → '
         '${model.profile.name} · ${model.quant.label} '
-        '(${model.quant.tier.name}) · ctx ${model.contextLength} · '
+        '(${model.quant.tier?.name}) · ctx ${model.contextLength} · '
         'reasoning ${_reasoning(model.reasoning)}',
   UnsupportedModel() =>
     '⊘ ${model.id}\n'

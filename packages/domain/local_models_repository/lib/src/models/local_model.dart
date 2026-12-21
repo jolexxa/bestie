@@ -2,6 +2,7 @@ import 'package:intentions/intentions.dart';
 import 'package:local_models_repository/src/models/model_source.dart';
 import 'package:local_models_repository/src/models/quant_type.dart';
 import 'package:local_models_repository/src/models/unsupported_reason.dart';
+import 'package:local_models_repository/src/support/model_family.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
 
 /// A GGUF on disk: a whole model, or the first file of a split one.
@@ -67,9 +68,9 @@ final class SupportedModel extends LocalModel {
   /// The prompt format the server uses for it.
   final ModelProfileId profile;
 
-  final String architecture;
+  final ModelArchitecture architecture;
 
-  final QuantType quant;
+  final ModelQuantization quant;
 
   /// The context the model was trained for.
   final int contextLength;
@@ -116,7 +117,7 @@ final class SupportedModel extends LocalModel {
     path: path,
     displayName: displayName,
     profileId: profile,
-    architecture: architecture,
+    architecture: architecture.identifier,
     fileType: quant.label,
     sizeBytes: sizeBytes,
     parameterCount: parameterCount,

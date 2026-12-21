@@ -9,13 +9,25 @@ enum QualityTier { overkill, great, good, mediocre, bad, awful }
 @model
 enum QuantFamily { float, legacy, kQuant, iQuant, ternary, microscaling }
 
-/// Every `general.file_type` bestie can run, with its quality tier.
-///
-/// [bitsPerWeight] follows llama.cpp's quantize table: the stated bits per
-/// weight, or the Llama-3-8B file size in gigabytes, which comes to nearly
-/// the same number. The file type ids are llama.cpp's `llama_ftype`.
 @model
-enum QuantType {
+sealed class ModelQuantization {
+  const ModelQuantization();
+  String get label;
+  QualityTier? get tier;
+}
+
+@model
+final class UnknownQuantization extends ModelQuantization {
+  const UnknownQuantization(this.fileType);
+  final int fileType;
+  @override
+  String get label => 'File type $fileType';
+  @override
+  QualityTier? get tier => null;
+}
+
+@model
+enum QuantType implements ModelQuantization {
   f32(0, 'F32', QuantFamily.float, 32, QualityTier.overkill),
   f16(1, 'F16', QuantFamily.float, 16, QualityTier.overkill),
   q4Zero(2, 'Q4_0', QuantFamily.legacy, 4.34, QualityTier.good),
@@ -68,12 +80,14 @@ enum QuantType {
   final int fileType;
 
   /// The name quant files and pickers use, e.g. `Q4_K_M`.
+  @override
   final String label;
 
   final QuantFamily family;
 
   final double bitsPerWeight;
 
+  @override
   final QualityTier tier;
 
   static final Map<int, QuantType> _byFileType = {

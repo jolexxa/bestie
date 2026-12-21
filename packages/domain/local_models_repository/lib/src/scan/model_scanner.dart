@@ -189,9 +189,6 @@ class ModelScanner {
     if (fileType == null) {
       return unsupported(const MetadataMissing('general.file_type'));
     }
-    if (quant == null) {
-      return unsupported(QuantUnsupported(fileType));
-    }
     final contextLength = header.contextLength;
     if (contextLength == null) {
       return unsupported(MetadataMissing('$architecture.context_length'));
@@ -205,8 +202,8 @@ class ModelScanner {
       fingerprint: fingerprint,
       source: file.source,
       profile: profile,
-      architecture: architecture,
-      quant: quant,
+      architecture: ModelArchitecture.parse(architecture),
+      quant: quant ?? UnknownQuantization(fileType),
       contextLength: contextLength,
       parameterCount:
           header.intValue('general.parameter_count') ??

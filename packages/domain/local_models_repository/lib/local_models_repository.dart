@@ -13,3 +13,9 @@ export 'src/models/quant_type.dart';
 export 'src/models/repo_resolution.dart';
 export 'src/models/repo_search.dart';
 export 'src/models/unsupported_reason.dart';
+export 'src/support/model_family.dart'
+    show
+        AnyArchitecture,
+        ArchitectureFamily,
+        KnownArchitecture,
+        ModelArchitecture;
