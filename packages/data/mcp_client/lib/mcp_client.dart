@@ -130,10 +130,11 @@ final class _DirectClient extends http.BaseClient {
 
 @model
 final class McpTool {
-  const McpTool(this.name, this.description, this.schema);
+  const McpTool(this.name, this.description, this.schema, {this.meta});
   final String name;
   final String description;
   final Map<String, Object?> schema;
+  final Map<String, Object?>? meta;
 }
 
 @model
@@ -285,6 +286,7 @@ class BestieMcpClient {
               tool.name,
               tool.description ?? tool.name,
               tool.inputSchema.toJson(),
+              meta: tool.meta,
             ),
           );
         }

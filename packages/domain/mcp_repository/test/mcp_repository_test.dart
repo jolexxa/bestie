@@ -15,7 +15,12 @@ void main() {
 
     when(client.discover).thenAnswer(
       (_) async => const McpDiscovered([
-        McpTool('rename.note', 'Rename', {'type': 'object'}),
+        McpTool(
+          'rename.note',
+          'Rename',
+          {'type': 'object'},
+          meta: {'custom': 1},
+        ),
       ]),
     );
     when(
@@ -26,6 +31,7 @@ void main() {
     expect(await repo.connect(), isA<McpConnected>());
     verify(client.discover).called(1);
     final name = repo.tools.keys.single;
+    expect(repo.tools[name]!.meta, {'custom': 1});
     expect(name, 'mcp__my_notes__rename_note');
     expect(await repo.invoke(name, args).result, isA<McpSucceeded>());
     await repo.dispose();

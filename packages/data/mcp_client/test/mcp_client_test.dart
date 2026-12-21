@@ -30,6 +30,9 @@ void main() {
   });
 
   test('negotiates before reading all pages and preserves schemas', () async {
+    const meta = {
+      'example.org/ui': {'visible': true},
+    };
     when(() => wire.listTools(params: any(named: 'params'))).thenAnswer((
       call,
     ) async {
@@ -38,6 +41,7 @@ void main() {
         tools: [
           sdk.Tool.fromJson({
             'name': page.cursor == null ? 'list_notes' : 'rename_note',
+            if (page.cursor != null) '_meta': meta,
             'inputSchema': {
               'type': 'object',
               'properties': {
@@ -54,6 +58,9 @@ void main() {
       'list_notes',
       'rename_note',
     ]);
+    expect(result.tools.first.meta, isNull);
+    expect(result.tools.last.meta, meta);
+    expect(result.tools.last.schema, isNot(contains('_meta')));
     expect(result.tools.last.schema['properties'], contains('name'));
     verify(() => wire.connect(transport)).called(1);
   });
