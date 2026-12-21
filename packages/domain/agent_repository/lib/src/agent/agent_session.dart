@@ -574,19 +574,12 @@ class AgentSession {
   void _onEvent(AgentRuntimeEvent event) {
     if (_disposed) return;
     if (_phase case final _InTurn phase) {
-      final projection = phase.turn.projector.apply(event);
-      switch (event) {
-        case AgentTextDelta(:final text) when text.isNotEmpty:
-          _turnEvents.add(TurnText(text));
-        case AgentToolCallEmitted(:final toolCall):
-          _turnEvents.add(TurnCall(toolCall));
-        case AgentToolResponseApplied(:final response):
-          _turnEvents.add(TurnReply(response));
-      }
-      switch (projection) {
-        case TurnProgressed():
+      switch (phase.turn.projector.apply(event)) {
+        case TurnProgressed(:final output):
+          if (output != null) _turnEvents.add(output);
           emitState();
         case TurnToolCallEmitted(:final toolCall):
+          _turnEvents.add(TurnCall(toolCall));
           _tools.start(toolCall, maxOutputChars: maxOutputChars);
           emitState();
         case TurnAtBreakpoint(:final toolCalls):
@@ -692,11 +685,18 @@ class AgentSession {
 
     // Pair any tool call left unanswered by a cancel/fail with a synthetic
     // interrupted result so the committed transcript stays well-formed.
+    final streamed = turn.projector.turnEntries;
     final entries = reconcileInterruptedToolCalls(
-      turn.projector.turnEntries,
+      streamed,
       nextEntryId: TranscriptEntryId.v7,
       nextBlockId: TranscriptBlockId.v7,
     );
+
+    for (final entry in entries.skip(streamed.length)) {
+      for (final block in entry.toolResponseBlocks) {
+        _turnEvents.add(TurnReply(block.response));
+      }
+    }
 
     // Any completed compactions whose checkpoint didn't survive the final fold
     // still persist, so nothing is silently dropped — except on cancel, where

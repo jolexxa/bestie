@@ -2385,6 +2385,9 @@ void main() {
     test(
       'pairs a tool call left in flight with an interrupted result',
       () async {
+        final output = <TurnEvent>[];
+        final subscription = session.turnEvents.listen(output.add);
+        addTearDown(subscription.cancel);
         await begin(session);
         events.add(started(transcript: handedToRun));
         await pump();
@@ -2412,6 +2415,15 @@ void main() {
           reason: 'every committed tool_use must be answered by a tool_result',
         );
         expect(resultsById['tc1'], isA<ToolCallCanceled>());
+        expect(output, [
+          isA<TurnCall>(),
+          isA<TurnReply>().having(
+            (e) => e.response,
+            'reply',
+            resultsById['tc1'],
+          ),
+          isA<TurnStopped>(),
+        ]);
       },
     );
 

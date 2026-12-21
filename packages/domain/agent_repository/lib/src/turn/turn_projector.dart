@@ -49,7 +49,8 @@ sealed class TurnProjection {
 /// The active turn advanced; the repository should re-emit state.
 @model
 final class TurnProgressed extends TurnProjection {
-  const TurnProgressed();
+  const TurnProgressed([this.output]);
+  final TurnEvent? output;
 }
 
 /// A tool call surfaced from the model's stream.
@@ -175,7 +176,7 @@ final class TurnProjector {
         _prefillFraction = null;
         if (text.trim().isNotEmpty) _activity = TurnActivity.responding;
         _patchText(entryId, blockId, text, at: timestamp, reasoning: false);
-        return const TurnProgressed();
+        return TurnProgressed(TurnText(text));
       case AgentReasoningDelta(
             :final timestamp,
             :final entryId,
@@ -240,7 +241,7 @@ final class TurnProjector {
         :final response,
       ):
         _applyToolResponse(entryId, blockId, response);
-        return const TurnProgressed();
+        return TurnProgressed(TurnReply(response));
       case AgentUpdated(:final transcript):
         _replaceMirror(transcript);
         _activity = TurnActivity.thinking;
