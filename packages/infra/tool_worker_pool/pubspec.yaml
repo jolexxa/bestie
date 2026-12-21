@@ -1,0 +1,22 @@
+name: tool_worker_pool
+description: Adapts worker scheduling and isolated execution to tool jobs.
+version: 0.0.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  isolate_worker:
+    path: ../isolate_worker
+  process_host:
+    path: ../process_host
+  tool_protocol:
+    path: ../tool_protocol
+  worker_pool:
+    path: ../worker_pool
+
+dev_dependencies:
+  test: ^1.31.1
+  very_good_analysis: ^10.2.0

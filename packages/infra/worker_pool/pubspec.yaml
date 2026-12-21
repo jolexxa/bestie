@@ -1,0 +1,13 @@
+name: worker_pool
+description: Bounded asynchronous workers with ordered lanes and cancellation.
+version: 0.0.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.11.0
+
+dev_dependencies:
+  mocktail: ^1.0.5
+  test: ^1.31.1
+  very_good_analysis: ^10.2.0

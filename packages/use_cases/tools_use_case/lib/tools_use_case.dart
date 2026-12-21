@@ -14,7 +14,4 @@ export 'src/tools_config_keys.dart';
 export 'src/tools_use_case.dart';
 export 'src/utility_tools_use_case.dart';
 export 'src/worker/tool_command_handler.dart';
-export 'src/worker/tool_work_request.dart';
-export 'src/worker/tool_worker.dart';
-export 'src/worker/tool_worker_pool.dart';
 export 'src/worker/toolbox.dart';

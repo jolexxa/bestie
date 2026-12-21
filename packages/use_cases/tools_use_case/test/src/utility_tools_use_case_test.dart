@@ -1,14 +1,12 @@
 import 'dart:async';
 
-import 'package:config_repository/config_repository.dart';
-import 'package:config_repository/testing.dart';
-import 'package:files_data_source/files_data_source.dart';
 import 'package:fs_tools/fs_tools.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:process_host/process_host.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
+import 'package:tool_worker_pool/tool_worker_pool.dart';
 import 'package:tools_use_case/tools_use_case.dart';
 
 class _MockToolWorkerPool extends Mock implements ToolWorkerPool {}
@@ -18,40 +16,6 @@ class _MockSandboxRepository extends Mock implements SandboxRepository {}
 class _MockWorkspacePaths extends Mock implements WorkspacePaths {}
 
 class _FakeSandbox implements Sandbox {}
-
-const _keyId = 'tools.concurrent';
-
-const _field = NumericField<int>(
-  label: 'n',
-  description: 'd',
-  min: 0,
-  max: 1 << 20,
-  step: 1,
-);
-
-ToolsConfigKeys _configKeys() => ToolsConfigKeys(
-  concurrentTools: ConfigKey<int>(
-    id: _keyId,
-    path: const [_keyId],
-    codec: ConfigCodecs.integers,
-    defaultValue: () => defaultConcurrentTools,
-    field: _field,
-  ),
-  toolCacheChars: ConfigKey<int>(
-    id: 'tools.cache_characters',
-    path: const ['tools.cache_characters'],
-    codec: ConfigCodecs.integers,
-    defaultValue: () => defaultToolCacheChars,
-    field: _field,
-  ),
-  inspectorHistory: ConfigKey<int>(
-    id: 'tools.inspector_history',
-    path: const ['tools.inspector_history'],
-    codec: ConfigCodecs.integers,
-    defaultValue: () => defaultInspectorHistory,
-    field: _field,
-  ),
-);
 
 ToolCallInvocation _invocation(
   String toolName, {
@@ -90,12 +54,9 @@ void main() {
   late _MockToolWorkerPool pool;
   late _MockSandboxRepository sandboxes;
   late _MockWorkspacePaths workspacePaths;
-  late FakeConfigRepository config;
 
   UtilityToolsUseCase useCaseWith() => UtilityToolsUseCase(
     pool: pool,
-    config: config,
-    configKeys: _configKeys(),
     sandboxes: sandboxes,
     workspacePaths: workspacePaths,
   );
@@ -113,8 +74,6 @@ void main() {
     sandboxes = _MockSandboxRepository();
     workspacePaths = _MockWorkspacePaths();
     when(() => workspacePaths.targetOf(any())).thenReturn('/work/a.md');
-    config = FakeConfigRepository();
-    when(() => pool.close()).thenAnswer((_) async {});
     when(
       () => pool.run(any(), lane: any(named: 'lane')),
     ).thenReturn(Job.done('done'));
@@ -282,60 +241,6 @@ void main() {
         contains('No such tool: missing'),
       );
       verifyNever(() => pool.run(any(), lane: any(named: 'lane')));
-    });
-  });
-
-  group('concurrency', () {
-    test('sizes the pool from configuration on construction', () {
-      config[_keyId] = 6;
-
-      useCaseWith();
-
-      verify(() => pool.size = 6).called(1);
-    });
-
-    test('falls back to the default when nothing is configured', () {
-      useCaseWith();
-
-      verify(() => pool.size = defaultConcurrentTools).called(1);
-    });
-
-    test('resizes the pool when the setting changes', () async {
-      useCaseWith();
-
-      config[_keyId] = 2;
-      await Future<void>.delayed(Duration.zero);
-
-      verify(() => pool.size = 2).called(1);
-    });
-
-    test('holds a hand-edited value to the range the pool trusts', () {
-      config[_keyId] = maxConcurrentTools + 100;
-
-      useCaseWith();
-
-      verify(() => pool.size = maxConcurrentTools).called(1);
-    });
-
-    test('holds a hand-edited value above zero', () {
-      config[_keyId] = 0;
-
-      useCaseWith();
-
-      verify(() => pool.size = minConcurrentTools).called(1);
-    });
-  });
-
-  group('dispose', () {
-    test('closes the pool and stops following configuration', () async {
-      final useCase = useCaseWith();
-
-      await useCase.dispose();
-      config[_keyId] = 3;
-      await Future<void>.delayed(Duration.zero);
-
-      verify(() => pool.close()).called(1);
-      verifyNever(() => pool.size = 3);
     });
   });
 }

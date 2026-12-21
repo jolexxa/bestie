@@ -1,8 +1,9 @@
 import 'dart:async';
 
+import 'package:isolate_worker/isolate_worker.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
-import 'package:tools_use_case/tools_use_case.dart';
+import 'package:tool_worker_pool/tool_worker_pool.dart';
 
 /// A worker whose calls settle only when the test says so.
 final class _FakeWorker implements ToolWorker {
@@ -57,7 +58,33 @@ Future<void> settle() => Future<void>.delayed(Duration.zero);
 void occupy(ToolWorkerPool pool, String callId, {String? lane}) =>
     pool.run(_ready(callId), lane: lane);
 
+final class _NoIsolates implements IsolateSpawner {
+  @override
+  Future<SpawnedIsolate> spawn<T>(
+    void Function(T) entryPoint,
+    T message, {
+    String? debugName,
+  }) async => throw StateError('unavailable');
+}
+
+JobOutcome _answer(ToolWorkRequest request, IsolateRequestContext context) =>
+    JobSucceeded(request.invocation.callId);
+
 void main() {
+  test('adapter reports spawn errors, answers and worker shutdown', () async {
+    final failed = await ToolIsolateWorker.spawn(
+      handler: _answer,
+      isolateSpawner: _NoIsolates(),
+    );
+    expect(failed, isA<ToolWorkerCreateFailed>());
+    final result = await ToolIsolateWorker.spawn(handler: _answer);
+    final worker = (result as ToolWorkerCreated).worker;
+    final input = _readied('first').request;
+    expect((await worker.run(input) as JobSucceeded).content, 'first');
+    await worker.terminate();
+    expect(await worker.run(input), isA<JobFailed>());
+  });
+
   late List<_FakeWorker> spawned;
   late int spawnCount;
   String? spawnFailure;
@@ -92,6 +119,7 @@ void main() {
       spawned.single.answer(const JobSucceeded('found it'));
 
       expect((await job.settled as JobSucceeded).content, 'found it');
+      expect(job.outcome, isA<JobSucceeded>());
       expect(spawned.single.ran.single.callId, 'a');
     });
 

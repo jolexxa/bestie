@@ -40,6 +40,7 @@ import 'package:file/file.dart' show FileSystem;
 import 'package:files_data_source/files_data_source.dart';
 import 'package:fireworks_repository/fireworks_repository.dart';
 import 'package:fireworks_use_case/fireworks_use_case.dart';
+import 'package:fs_tools/fs_tools.dart';
 import 'package:http/http.dart' as http;
 import 'package:hugging_face_client/hugging_face_client.dart';
 import 'package:intentions/intentions.dart';

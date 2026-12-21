@@ -188,6 +188,8 @@ dependencies:
     path: ../infra/tool_protocol
   tool_record_repository:
     path: ../domain/tool_record_repository
+  tool_worker_pool:
+    path: ../infra/tool_worker_pool
   tools_use_case:
     path: ../use_cases/tools_use_case
   ui_state_repository:

@@ -52,6 +52,8 @@ dependencies:
     path: ../../infra/tool_protocol
   tool_record_repository:
     path: ../../domain/tool_record_repository
+  tool_worker_pool:
+    path: ../../infra/tool_worker_pool
   web_fetch_tools:
     path: ../../domain/web_fetch_tools
   web_search_tools:

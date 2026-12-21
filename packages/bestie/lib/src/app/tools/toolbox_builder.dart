@@ -14,7 +14,7 @@ import 'package:file/local.dart' show LocalFileSystem;
 import 'package:files_data_source/files_data_source.dart';
 import 'package:fs_tools/fs_tools.dart';
 import 'package:metasearch_client/metasearch_client.dart';
-import 'package:sandbox_repository/sandbox_repository.dart';
+import 'package:tool_worker_pool/tool_worker_pool.dart';
 import 'package:tools_use_case/tools_use_case.dart';
 import 'package:web_fetch_tools/web_fetch_tools.dart';
 import 'package:web_page_client/web_page_client.dart';
@@ -22,17 +22,13 @@ import 'package:web_search_tools/web_search_tools.dart';
 import 'package:wikimedia_client/wikimedia_client.dart';
 import 'package:wikipedia_tools/wikipedia_tools.dart';
 
-/// Composes the feature for ordinary utility-style tools, backed by a pool of
-/// isolate workers each running [buildToolbox].
-UtilityToolsUseCase buildUtilityTools({
+ToolWorkerPool buildToolWorkers({
   required OSPlatform platform,
   required String workingDirectory,
   required ConfigRepository config,
   required ToolsConfigKeys configKeys,
   required String editorPath,
   required ProcessHostLocation processHost,
-  required SandboxRepository sandboxes,
-  required FilesDataSource files,
 }) {
   final workerConfig = ToolWorkerConfig(
     workingDirectory: workingDirectory,
@@ -44,18 +40,16 @@ UtilityToolsUseCase buildUtilityTools({
     toolCacheChars: config.resolve(configKeys.toolCacheChars.global),
   );
 
-  return UtilityToolsUseCase(
-    pool: ToolWorkerPool(
-      spawnWorker: () => ToolIsolateWorker.spawn(
+  return ToolWorkerPool(
+    spawnWorker: () => ToolIsolateWorker.spawn(
+      handler: ToolCommandHandler(
         config: workerConfig,
         toolboxFactory: buildToolbox,
-      ),
-      size: defaultConcurrentTools,
+      ).call,
     ),
-    config: config,
-    configKeys: configKeys,
-    sandboxes: sandboxes,
-    workspacePaths: WorkspacePaths(files: files),
+    size: config
+        .resolve(configKeys.concurrentTools.global)
+        .clamp(minConcurrentTools, maxConcurrentTools),
   );
 }
 

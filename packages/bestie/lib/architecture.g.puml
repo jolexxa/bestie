@@ -247,12 +247,6 @@ package "bestie" {
     class UtilityToolsUseCase << useCase >>
     class ToolCommandHandler << useCase >>
     UtilityToolsUseCase +-- ToolCommandHandler
-    class ToolWorker << useCase >>
-    UtilityToolsUseCase +-- ToolWorker
-    class ToolWorkerCreated << useCase >>
-    UtilityToolsUseCase +-- ToolWorkerCreated
-    class ToolWorkerPool << useCase >>
-    UtilityToolsUseCase +-- ToolWorkerPool
     class Toolbox << useCase >>
     UtilityToolsUseCase +-- Toolbox
   }
@@ -439,8 +433,6 @@ package "bestie" {
   ToolRouter --> ToolSettlements
   ToolSettlements --> JobReporter
   ToolSettlements --> ToolRecordIndex
-  ToolWorkerCreated --> ToolWorker
-  ToolWorkerPool --> ToolWorker
   Toolbox --> ArxivTools
   Toolbox --> Calculator
   Toolbox --> DateTimeTools
@@ -452,9 +444,7 @@ package "bestie" {
   ToolsUseCase --> ToolRecordRepository
   ToolsUseCase --> ToolRouter
   UiStateRepository --> UiStateStore
-  UtilityToolsUseCase --> ConfigRepository
   UtilityToolsUseCase --> SandboxRepository
-  UtilityToolsUseCase --> ToolWorkerPool
   UtilityToolsUseCase --> WorkspacePaths
   WebFetchTools --> FilesDataSource
   WebFetchTools --> WebPageClient

@@ -10,6 +10,7 @@ import 'package:process_host/process_host.dart';
 import 'package:sandbox/sandbox.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
+import 'package:tool_worker_pool/tool_worker_pool.dart';
 import 'package:tools_use_case/tools_use_case.dart';
 import 'package:web_fetch_tools/web_fetch_tools.dart';
 import 'package:web_search_tools/web_search_tools.dart';

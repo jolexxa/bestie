@@ -7,6 +7,7 @@ import 'package:isolate_worker/isolate_worker.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
+import 'package:tool_worker_pool/tool_worker_pool.dart';
 import 'package:tools_use_case/tools_use_case.dart';
 import 'package:web_fetch_tools/web_fetch_tools.dart';
 import 'package:web_search_tools/web_search_tools.dart';
@@ -79,8 +80,10 @@ ToolWorkRequest _request({
 
 Future<ToolWorker> spawnWorker() async {
   final result = await ToolIsolateWorker.spawn(
-    config: _config,
-    toolboxFactory: buildTestToolbox,
+    handler: ToolCommandHandler(
+      config: _config,
+      toolboxFactory: buildTestToolbox,
+    ).call,
   );
   return (result as ToolWorkerCreated).worker;
 }
@@ -89,8 +92,10 @@ void main() {
   group('spawning', () {
     test('reports why no worker could be started', () async {
       final result = await ToolIsolateWorker.spawn(
-        config: _config,
-        toolboxFactory: buildTestToolbox,
+        handler: ToolCommandHandler(
+          config: _config,
+          toolboxFactory: buildTestToolbox,
+        ).call,
         isolateSpawner: const _ThrowingSpawner(),
       );
 

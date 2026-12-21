@@ -164,17 +164,30 @@ final class AppSession extends AppSessionResult {
             : null,
       );
 
-      final utilityToolsUseCase = buildUtilityTools(
+      final workers = buildToolWorkers(
         platform: platform,
         workingDirectory: workingDirectory,
         config: configRepository,
         configKeys: parameters.tools,
         editorPath: editorPath,
         processHost: processHostLocation,
-        sandboxes: sandboxRepository,
-        files: files,
       );
-      release.add(utilityToolsUseCase.dispose);
+      release.add(workers.close);
+      final concurrency = configRepository
+          .watch(parameters.tools.concurrentTools.global)
+          .listen(
+            (size) => workers.size = size.clamp(
+              minConcurrentTools,
+              maxConcurrentTools,
+            ),
+          );
+      release.add(concurrency.cancel);
+      final paths = WorkspacePaths(files: files);
+      final utilityToolsUseCase = UtilityToolsUseCase(
+        pool: workers,
+        sandboxes: sandboxRepository,
+        workspacePaths: paths,
+      );
 
       final agentRepository = AgentRepository(
         configuration: AgentConfiguration(

@@ -1,15 +1,10 @@
-import 'dart:async';
-
-import 'package:config_repository/config_repository.dart';
 import 'package:fs_tools/fs_tools.dart';
 import 'package:intentions/intentions.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:tool_protocol/tool_protocol.dart';
+import 'package:tool_worker_pool/tool_worker_pool.dart';
 import 'package:tools_use_case/src/definitions/utility_tool_definitions.dart';
 import 'package:tools_use_case/src/definitions/utility_tool_names.dart';
-import 'package:tools_use_case/src/tools_config_keys.dart';
-import 'package:tools_use_case/src/worker/tool_work_request.dart';
-import 'package:tools_use_case/src/worker/tool_worker_pool.dart';
 
 /// Feature use case for the app's utility tools: what the model may call, what
 /// each call is described as, and what comes back from making one.
@@ -17,35 +12,18 @@ import 'package:tools_use_case/src/worker/tool_worker_pool.dart';
 class UtilityToolsUseCase implements ToolResponder {
   UtilityToolsUseCase({
     required ToolWorkerPool pool,
-    required ConfigRepository config,
-    required ToolsConfigKeys configKeys,
     required SandboxRepository sandboxes,
     required WorkspacePaths workspacePaths,
   }) : _pool = pool,
-       _config = config,
-       _configKeys = configKeys,
        _sandboxes = sandboxes,
-       _workspacePaths = workspacePaths {
-    _resize(_config.resolve(_configKeys.concurrentTools.global));
-    _concurrencySub = _config
-        .watch(_configKeys.concurrentTools.global)
-        .listen(_resize);
-  }
+       _workspacePaths = workspacePaths;
 
   final ToolWorkerPool _pool;
-  final ConfigRepository _config;
-  final ToolsConfigKeys _configKeys;
   final SandboxRepository _sandboxes;
-
   final WorkspacePaths _workspacePaths;
-  late final StreamSubscription<int> _concurrencySub;
 
   @override
   final ToolDefinitions definitions = ToolDefinitions(utilityToolDefinitions);
-
-  /// Sizes the pool to [workers], held to the range the setting offers.
-  void _resize(int workers) =>
-      _pool.size = workers.clamp(minConcurrentTools, maxConcurrentTools);
 
   /// Queues the call before anything is awaited, so calls reach the pool in
   /// the order they were made.
@@ -103,9 +81,4 @@ class UtilityToolsUseCase implements ToolResponder {
     UtilityToolNames.create,
     UtilityToolNames.edit,
   };
-
-  Future<void> dispose() async {
-    await _concurrencySub.cancel();
-    await _pool.close();
-  }
 }
