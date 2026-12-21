@@ -161,6 +161,31 @@ class LocalModelsOperations {
     return result;
   }
 
+  Future<PreferenceChangeResult> selectProjector(
+    String id,
+    ProjectorSelection selection,
+  ) {
+    final pairing = _library.current.projectorOf(id);
+    if (pairing == null) {
+      return Future.value(
+        const PreferenceRejected('Model is no longer available.'),
+      );
+    }
+    if (selection case SelectedProjector(id: final selected)) {
+      final match = pairing.match(selected);
+      if (match == null || match is IncompatibleProjector) {
+        return Future.value(
+          const PreferenceRejected('Projector is unavailable or incompatible.'),
+        );
+      }
+    }
+    final current = _config.resolve(_configKeys.preferences.global)[id];
+    return _save(
+      id,
+      LocalModelPreferences(profile: current?.profile, projector: selection),
+    );
+  }
+
   Future<PreferenceChangeResult> _save(
     String id,
     LocalModelPreferences preference,

@@ -160,6 +160,18 @@ class ModelScanner {
     final audio =
         header.hasAudioEncoder ??
         (header.audioProjectorType != null ? true : null);
+    final visionType =
+        header.visionProjectorType ??
+        (vision == true ? header.projectorType : null);
+    // A plain merger emits a single row. DeepStack adds more paths.
+    final plainMerger =
+        visionType == 'qwen3vl_merger' &&
+        switch (header.metadata['clip.vision.is_deepstack_layers']) {
+          GgufArray(:final elements) => elements.every(
+            (e) => e is GgufBool && !e.value,
+          ),
+          _ => false,
+        };
     return LocalProjector(
       id: 'mmproj-$fingerprint',
       path: file.name.path,
@@ -174,9 +186,14 @@ class ModelScanner {
       capabilities: ProjectorCapabilities(
         hasVisionEncoder: vision,
         hasAudioEncoder: audio,
-        visionArchitecture:
-            header.visionProjectorType ??
-            (vision == true ? header.projectorType : null),
+        visionArchitecture: visionType,
+        outputWidth: plainMerger
+            ? header.tensors
+                  .where((t) => t.name == 'mm.2.bias')
+                  .firstOrNull
+                  ?.dimensions
+                  .singleOrNull
+            : null,
         audioArchitecture:
             header.audioProjectorType ??
             (audio == true ? header.projectorType : null),
@@ -242,6 +259,7 @@ class ModelScanner {
       checkpoint: header.name,
       resolution: profileFor(architecture, header.chatTemplate),
       architecture: ModelArchitecture.parse(architecture),
+      embeddingWidth: header.intValue('$architecture.embedding_length'),
       quant: quant ?? UnknownQuantization(fileType),
       contextLength: contextLength,
       parameterCount:
@@ -334,7 +352,8 @@ final class _ScannedFile {
   final int shardsFound;
   final ScannedSource source;
 
-  UnsupportedModel unreadable(String reason) {
+  UnsupportedModel? unreadable(String reason) {
+    if (name.isProjector) return null;
     final fingerprint = fingerprintOf(
       sizeBytes: sizeBytes,
       identity: utf8.encode(name.path),

@@ -2,6 +2,20 @@ import 'package:intentions/intentions.dart';
 import 'package:local_models_repository/src/models/quant_type.dart';
 import 'package:local_models_repository/src/models/unsupported_reason.dart';
 import 'package:model_profiles/model_profiles.dart';
+import 'package:path/path.dart' as p;
+
+int projectorRank(String? label) => switch (label) {
+  'Q8_0' => 0,
+  'F16' => 1,
+  'BF16' => 2,
+  'F32' => 3,
+  _ => 4,
+};
+
+bool isCompanionPath(String model, String projector) {
+  final directory = p.url.dirname(projector);
+  return directory == '.' || p.url.isWithin(directory, model);
+}
 
 /// What a Hugging Face repo offers to download.
 @model
@@ -48,6 +62,24 @@ final class RepoResolved extends RepoResolution {
   /// Smallest first.
   final List<RepoQuant> quants;
   final List<RepoProjector> projectors;
+
+  /// Prefer the closest directory before choosing a precision.
+  List<RepoProjector> companions(RepoQuant model) {
+    final path = model.files.first.path;
+    final candidates = projectors
+        .where((p) => isCompanionPath(path, p.label))
+        .toList();
+    if (candidates.isEmpty) return const [];
+    int depth(RepoProjector item) => p.url.split(item.label).length;
+    final closest = candidates.map(depth).reduce((a, b) => a > b ? a : b);
+    return candidates.where((item) => depth(item) == closest).toList()
+      ..sort((a, b) {
+        final rank = projectorRank(
+          a.quantization,
+        ).compareTo(projectorRank(b.quantization));
+        return rank == 0 ? a.label.compareTo(b.label) : rank;
+      });
+  }
 }
 
 @model

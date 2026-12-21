@@ -72,10 +72,12 @@ final class LocalProjector extends LocalGguf {
 final class ProjectorCapabilities {
   const ProjectorCapabilities({
     this.visionArchitecture,
+    this.outputWidth,
     this.audioArchitecture,
     this.hasVisionEncoder,
     this.hasAudioEncoder,
   });
+  final int? outputWidth;
   final String? visionArchitecture;
   final String? audioArchitecture;
   final bool? hasVisionEncoder;
@@ -122,6 +124,7 @@ final class ValidModel extends LocalModel {
     required this.sampling,
     this.parameterCount,
     this.checkpoint,
+    this.embeddingWidth,
     ModelReasoning? reasoning,
   }) : _override = reasoning;
 
@@ -134,6 +137,7 @@ final class ValidModel extends LocalModel {
   };
 
   final ModelArchitecture architecture;
+  final int? embeddingWidth;
 
   final ModelQuantization quant;
 
@@ -179,6 +183,7 @@ final class ValidModel extends LocalModel {
     source: source ?? this.source,
     resolution: resolution ?? this.resolution,
     architecture: architecture,
+    embeddingWidth: embeddingWidth,
     quant: quant,
     contextLength: contextLength,
     reasoning: reasoning ?? _override,

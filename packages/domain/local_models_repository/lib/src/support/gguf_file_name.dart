@@ -23,7 +23,7 @@ final class GgufFileName {
   /// (`F16`, `BF16`) and microscaling formats (`MXFP4`, `NVFP4`).
   static final _quantPattern = RegExp(
     r'[._-]((?:[IT]?Q\d+_(?:K_[A-Z]+|[A-Z0-9]+|[A-Z]+)|[BF]F?\d+(?:_[A-Z]+)?'
-    r'|(?:MX|NV)FP\d+))'
+    r'|INT\d+|(?:MX|NV)FP\d+))'
     r'(?:[._-]|$)',
     caseSensitive: false,
   );

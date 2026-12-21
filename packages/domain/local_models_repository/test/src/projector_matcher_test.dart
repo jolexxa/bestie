@@ -1,0 +1,82 @@
+import 'package:local_models_repository/local_models_repository.dart';
+import 'package:local_models_repository/src/projector_matcher.dart';
+import 'package:test/test.dart';
+
+import 'support/fixtures.dart';
+
+void main() {
+  const matcher = ProjectorMatcher();
+  const automatic = AutomaticProjector();
+  const source = DownloadedSource(
+    downloadId: 'org/Q:model',
+    repo: 'org/Q',
+    file: 'Q4_K_M/model.gguf',
+    revision: 'abc',
+  );
+  final model = supportedModel(source: source, checkpoint: 'Qwen4 35B A3B');
+  LocalProjector projector(
+    String quant, {
+    String repo = 'org/Q',
+    String folder = '',
+    String name = 'Qwen4-35B-A3B',
+    bool audioOnly = false,
+  }) => LocalProjector(
+    id: quant,
+    path: '/models/$quant',
+    displayName: name,
+    sizeBytes: 123,
+    fingerprint: 'abc',
+    source: DownloadedSource(
+      downloadId: '$repo:$quant',
+      repo: repo,
+      file: '${folder}mmproj-$quant.gguf',
+      revision: 'abc',
+    ),
+    capabilities: ProjectorCapabilities(
+      hasVisionEncoder: !audioOnly,
+      hasAudioEncoder: true,
+    ),
+    quantization: quant,
+    checkpoint: name,
+  );
+  final q8 = projector('Q8_0');
+  final f16 = projector('F16');
+  test('prefers bundled Q8 and respects explicit choices', () {
+    expect(matcher.resolve(model, automatic, [f16, q8]).active, q8);
+    final nested = projector('F16', folder: 'Q4_K_M/');
+    expect(matcher.resolve(model, automatic, [nested, q8]).active, nested);
+    expect(
+      matcher.resolve(model, const DisabledProjector(), [q8]).active,
+      isNull,
+    );
+    const selected = SelectedProjector('F16');
+    expect(matcher.resolve(model, selected, [q8, f16]).active, f16);
+    expect(matcher.resolve(model, selected, [q8]).active, isNull);
+  });
+  test('pairs a unique cross-repo checkpoint and avoids ambiguous guesses', () {
+    final other = projector('F16', repo: 'other/model');
+    expect(matcher.resolve(model, automatic, [other]).active, other);
+    expect(
+      matcher.resolve(model, automatic, [
+        other,
+        projector('BF16', repo: 'org/B'),
+      ]).active,
+      isNull,
+    );
+    expect(
+      matcher.evaluate(model, projector('F16', folder: 'unrelated/')),
+      isNot(isA<BundledProjector>()),
+    );
+  });
+  test('permits uncertain overrides and refuses audio-only projectors', () {
+    final different = projector('F16', name: 'Another');
+    final audio = projector('F16', audioOnly: true);
+    const explicit = SelectedProjector('F16');
+    expect(
+      matcher.resolve(model, automatic, [different, audio]).active,
+      isNull,
+    );
+    expect(matcher.resolve(model, explicit, [audio]).active, isNull);
+    expect(matcher.resolve(model, explicit, [different]).active, different);
+  });
+}

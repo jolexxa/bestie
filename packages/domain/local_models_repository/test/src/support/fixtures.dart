@@ -49,6 +49,7 @@ ValidModel supportedModel({
   String id = 'qwen3-1.7b-q4_k_m-1a2b3c4d',
   String path = '/models/Qwen3-1.7B-Q4_K_M.gguf',
   String displayName = 'Qwen3 1.7B',
+  String? checkpoint,
   ModelSource source = const ScannedSource(root: '/models'),
   ModelReasoning detectedReasoning = const ModelReasoningToggle(),
 }) => ValidModel(
@@ -58,6 +59,7 @@ ValidModel supportedModel({
   sizeBytes: 1000,
   fingerprint: '1a2b3c4d',
   source: source,
+  checkpoint: checkpoint,
   resolution: DetectedProfile(ModelProfileId.qwen3, detectedReasoning),
   architecture: const KnownArchitecture('qwen3', ArchitectureFamily.qwen3),
   quant: QuantType.q4KMedium,

@@ -2,6 +2,7 @@ import 'package:intentions/intentions.dart';
 import 'package:local_models_repository/src/models/local_model.dart';
 import 'package:local_models_repository/src/models/model_download.dart';
 import 'package:local_models_repository/src/models/model_source.dart';
+import 'package:local_models_repository/src/models/projector_match.dart';
 
 @model
 enum DownloadStanding { installed, queued, available }
@@ -15,6 +16,7 @@ final class ModelLibrary {
     this.downloading = const [],
     this.needsAttention = const [],
     this.models = const [],
+    this.pairings = const {},
     this.projectors = const [],
     this.scanning = false,
     this.status = const LibraryLoading(),
@@ -32,6 +34,10 @@ final class ModelLibrary {
 
   final List<LocalModel> models;
   final List<LocalProjector> projectors;
+  final Map<String, ProjectorResolution> pairings;
+  ProjectorResolution? projectorOf(String id) => pairings[id];
+  Iterable<LocalModel> usingProjector(String id) =>
+      models.where((model) => projectorOf(model.id)?.active?.id == id);
 
   Iterable<LocalGguf> get assets => [...models, ...projectors];
 

@@ -16,6 +16,7 @@ import 'package:local_models_repository/src/models/model_source.dart';
 import 'package:local_models_repository/src/models/preferences.dart';
 import 'package:local_models_repository/src/models/repo_resolution.dart';
 import 'package:local_models_repository/src/models/repo_search.dart';
+import 'package:local_models_repository/src/projector_matcher.dart';
 import 'package:local_models_repository/src/repo_resolver.dart';
 import 'package:local_models_repository/src/scan/model_scanner.dart';
 import 'package:local_models_repository/src/scan/scan_input.dart';
@@ -260,7 +261,16 @@ class LocalModelsRepository {
         else
           model,
     ]);
+    final projectors = assets.whereType<LocalProjector>().toList();
     return ModelLibrary(
+      pairings: Map.unmodifiable({
+        for (final model in models.whereType<ValidModel>())
+          model.id: const ProjectorMatcher().resolve(
+            model,
+            _preferences[model.id]?.projector ?? const AutomaticProjector(),
+            projectors,
+          ),
+      }),
       downloading: [
         for (final download in downloads)
           if (!download.status.needsAttention) download,
@@ -270,7 +280,7 @@ class LocalModelsRepository {
           if (download.status.needsAttention) download,
       ],
       models: models,
-      projectors: assets.whereType<LocalProjector>().toList(),
+      projectors: projectors,
       scanning: _scan.value.scanning,
       status: _status,
       downloadsStatus: _downloads.status,

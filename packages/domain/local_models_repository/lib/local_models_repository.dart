@@ -10,8 +10,9 @@ export 'src/models/model_fit.dart';
 export 'src/models/model_library.dart';
 export 'src/models/model_source.dart';
 export 'src/models/preferences.dart';
+export 'src/models/projector_match.dart';
 export 'src/models/quant_type.dart';
-export 'src/models/repo_resolution.dart';
+export 'src/models/repo_resolution.dart' hide isCompanionPath, projectorRank;
 export 'src/models/repo_search.dart';
 export 'src/models/unsupported_reason.dart';
 export 'src/support/model_family.dart'
