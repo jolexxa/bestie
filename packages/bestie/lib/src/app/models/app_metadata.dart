@@ -3,9 +3,7 @@ import 'package:intentions/intentions.dart';
 
 /// Static, build-time facts about the bestie binary.
 @model
-class AppMetadata {
-  const AppMetadata._();
-
+abstract final class AppMetadata {
   /// The bestie version. Written into `bestie_version.dart` by
   /// `tool/set_version.dart` during release builds; `0.0.0` for local
   /// development.

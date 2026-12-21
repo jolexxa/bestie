@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:acp_dart/acp_dart.dart' as acp;
+import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
 import 'package:agents_use_case/agents_use_case.dart';
 import 'package:bestie/src/acp/acp_agent.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
@@ -119,6 +120,76 @@ void main() {
     await output.cancel();
     await events.close();
     await asks.close();
+  });
+
+  test(
+    'unsupported options and stale session IDs leave the session active',
+    () async {
+      await start();
+      send(3, 'session/new', {
+        'cwd': cwd,
+        'mcpServers': <Object>[],
+        'additionalDirectories': [cwd],
+      });
+      expect(await read(), contains('error'));
+      send(4, 'session/prompt', {
+        'sessionId': 'old',
+        'prompt': [
+          {'type': 'text', 'text': 'hi'},
+        ],
+      });
+      expect(await read(), contains('error'));
+      send(5, 'session/prompt', {
+        'sessionId': 'chat',
+        'prompt': [
+          {'type': 'image', 'data': 'AQ==', 'mimeType': 'image/png'},
+        ],
+      });
+      expect(await read(), contains('error'));
+      verifyNever(() => agents.prompt(any()));
+      when(
+        () => agents.prompt('note <file:///note>'),
+      ).thenAnswer((_) async => false);
+      send(6, 'session/prompt', {
+        'sessionId': 'chat',
+        'prompt': [
+          {'type': 'resource_link', 'name': 'note', 'uri': 'file:///note'},
+        ],
+      });
+      expect(await read(), contains('error'));
+      verify(() => agents.prompt('note <file:///note>')).called(1);
+    },
+  );
+
+  test('reports a failed inference and accepts a subsequent turn', () async {
+    await start();
+    prompt(3);
+    await pumpEventQueue();
+    events.add(
+      const TurnErrored(
+        TurnFailure(
+          reason: AgentRunFailureReason.loopFailed,
+          message: 'inference failed',
+        ),
+      ),
+    );
+    expect(
+      (await read())['error'],
+      containsPair('message', contains('inference failed')),
+    );
+    prompt(4);
+    await pumpEventQueue();
+    events.add(const TurnFinished());
+    expect((await read())['result'], containsPair('stopReason', 'end_turn'));
+  });
+
+  test('a closed turn stream fails the request', () async {
+    await start();
+    prompt(3);
+    await pumpEventQueue();
+    when(agents.cancel).thenReturn(null);
+    await events.close();
+    expect(await read(), contains('error'));
   });
 
   test('streams before completion and supports the next turn', () async {
