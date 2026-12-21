@@ -6,6 +6,20 @@ part 'tool_call_response.mapper.dart';
 /// What stands between a failure's message and the content told under it.
 const String messageSeparator = '\n\n';
 
+/// An image in the conversation that owns this response.
+@MappableClass()
+final class ImageRef with ImageRefMappable {
+  const ImageRef({
+    required this.digest,
+    required this.mediaType,
+    required this.byteCount,
+  });
+
+  final String digest;
+  final String mediaType;
+  final int byteCount;
+}
+
 /// A terminal answer to one tool call. Its job may continue in the background.
 @MappableClass(discriminatorKey: 'type')
 sealed class ToolCallResponse with ToolCallResponseMappable {
@@ -42,9 +56,20 @@ base class ToolCallSucceeded extends ToolCallResponse
     required this.content,
     super.contribution,
     super.elapsedMs,
-  });
+  }) : images = const [];
+
+  @MappableConstructor()
+  ToolCallSucceeded.withImages({
+    required super.callId,
+    required super.toolName,
+    required this.content,
+    List<ImageRef> images = const [],
+    super.contribution,
+    super.elapsedMs,
+  }) : images = List.unmodifiable(images);
 
   final String content;
+  final List<ImageRef> images;
 }
 
 /// The call was answered, while its job continues independently.

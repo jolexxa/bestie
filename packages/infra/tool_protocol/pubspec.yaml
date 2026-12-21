@@ -12,6 +12,8 @@ dependencies:
   clock: ^1.1.1
   dart_mappable: ^4.3.0
   meta: ^1.18.0
+  prompt_content_protocol:
+    path: ../prompt_content_protocol
 
 dev_dependencies:
   build_runner: ^2.4.12

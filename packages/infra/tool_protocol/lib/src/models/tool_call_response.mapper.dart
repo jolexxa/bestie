@@ -8,6 +8,138 @@
 
 part of 'tool_call_response.dart';
 
+class ImageRefMapper extends ClassMapperBase<ImageRef> {
+  ImageRefMapper._();
+
+  static ImageRefMapper? _instance;
+  static ImageRefMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = ImageRefMapper._());
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'ImageRef';
+
+  static String _$digest(ImageRef v) => v.digest;
+  static const Field<ImageRef, String> _f$digest = Field('digest', _$digest);
+  static String _$mediaType(ImageRef v) => v.mediaType;
+  static const Field<ImageRef, String> _f$mediaType = Field(
+    'mediaType',
+    _$mediaType,
+  );
+  static int _$byteCount(ImageRef v) => v.byteCount;
+  static const Field<ImageRef, int> _f$byteCount = Field(
+    'byteCount',
+    _$byteCount,
+  );
+
+  @override
+  final MappableFields<ImageRef> fields = const {
+    #digest: _f$digest,
+    #mediaType: _f$mediaType,
+    #byteCount: _f$byteCount,
+  };
+
+  static ImageRef _instantiate(DecodingData data) {
+    return ImageRef(
+      digest: data.dec(_f$digest),
+      mediaType: data.dec(_f$mediaType),
+      byteCount: data.dec(_f$byteCount),
+    );
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+
+  static ImageRef fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<ImageRef>(map);
+  }
+
+  static ImageRef fromJson(String json) {
+    return ensureInitialized().decodeJson<ImageRef>(json);
+  }
+}
+
+mixin ImageRefMappable {
+  String toJson() {
+    return ImageRefMapper.ensureInitialized().encodeJson<ImageRef>(
+      this as ImageRef,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return ImageRefMapper.ensureInitialized().encodeMap<ImageRef>(
+      this as ImageRef,
+    );
+  }
+
+  ImageRefCopyWith<ImageRef, ImageRef, ImageRef> get copyWith =>
+      _ImageRefCopyWithImpl<ImageRef, ImageRef>(
+        this as ImageRef,
+        $identity,
+        $identity,
+      );
+  @override
+  String toString() {
+    return ImageRefMapper.ensureInitialized().stringifyValue(this as ImageRef);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return ImageRefMapper.ensureInitialized().equalsValue(
+      this as ImageRef,
+      other,
+    );
+  }
+
+  @override
+  int get hashCode {
+    return ImageRefMapper.ensureInitialized().hashValue(this as ImageRef);
+  }
+}
+
+extension ImageRefValueCopy<$R, $Out> on ObjectCopyWith<$R, ImageRef, $Out> {
+  ImageRefCopyWith<$R, ImageRef, $Out> get $asImageRef =>
+      $base.as((v, t, t2) => _ImageRefCopyWithImpl<$R, $Out>(v, t, t2));
+}
+
+abstract class ImageRefCopyWith<$R, $In extends ImageRef, $Out>
+    implements ClassCopyWith<$R, $In, $Out> {
+  $R call({String? digest, String? mediaType, int? byteCount});
+  ImageRefCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
+}
+
+class _ImageRefCopyWithImpl<$R, $Out>
+    extends ClassCopyWithBase<$R, ImageRef, $Out>
+    implements ImageRefCopyWith<$R, ImageRef, $Out> {
+  _ImageRefCopyWithImpl(super.value, super.then, super.then2);
+
+  @override
+  late final ClassMapperBase<ImageRef> $mapper =
+      ImageRefMapper.ensureInitialized();
+  @override
+  $R call({String? digest, String? mediaType, int? byteCount}) => $apply(
+    FieldCopyWithData({
+      if (digest != null) #digest: digest,
+      if (mediaType != null) #mediaType: mediaType,
+      if (byteCount != null) #byteCount: byteCount,
+    }),
+  );
+  @override
+  ImageRef $make(CopyWithData data) => ImageRef(
+    digest: data.get(#digest, or: $value.digest),
+    mediaType: data.get(#mediaType, or: $value.mediaType),
+    byteCount: data.get(#byteCount, or: $value.byteCount),
+  );
+
+  @override
+  ImageRefCopyWith<$R2, ImageRef, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  ) => _ImageRefCopyWithImpl<$R2, $Out2>($value, $cast, t);
+}
+
 class ToolCallResponseMapper extends ClassMapperBase<ToolCallResponse> {
   ToolCallResponseMapper._();
 
@@ -101,6 +233,7 @@ class ToolCallSucceededMapper extends SubClassMapperBase<ToolCallSucceeded> {
       MapperContainer.globals.use(_instance = ToolCallSucceededMapper._());
       ToolCallResponseMapper.ensureInitialized().addSubMapper(_instance!);
       ToolCallInBackgroundMapper.ensureInitialized();
+      ImageRefMapper.ensureInitialized();
       ContributionMapper.ensureInitialized();
     }
     return _instance!;
@@ -124,6 +257,13 @@ class ToolCallSucceededMapper extends SubClassMapperBase<ToolCallSucceeded> {
     'content',
     _$content,
   );
+  static List<ImageRef> _$images(ToolCallSucceeded v) => v.images;
+  static const Field<ToolCallSucceeded, List<ImageRef>> _f$images = Field(
+    'images',
+    _$images,
+    opt: true,
+    def: const [],
+  );
   static Contribution? _$contribution(ToolCallSucceeded v) => v.contribution;
   static const Field<ToolCallSucceeded, Contribution> _f$contribution = Field(
     'contribution',
@@ -142,6 +282,7 @@ class ToolCallSucceededMapper extends SubClassMapperBase<ToolCallSucceeded> {
     #callId: _f$callId,
     #toolName: _f$toolName,
     #content: _f$content,
+    #images: _f$images,
     #contribution: _f$contribution,
     #elapsedMs: _f$elapsedMs,
   };
@@ -155,10 +296,11 @@ class ToolCallSucceededMapper extends SubClassMapperBase<ToolCallSucceeded> {
       ToolCallResponseMapper.ensureInitialized();
 
   static ToolCallSucceeded _instantiate(DecodingData data) {
-    return ToolCallSucceeded(
+    return ToolCallSucceeded.withImages(
       callId: data.dec(_f$callId),
       toolName: data.dec(_f$toolName),
       content: data.dec(_f$content),
+      images: data.dec(_f$images),
       contribution: data.dec(_f$contribution),
       elapsedMs: data.dec(_f$elapsedMs),
     );
@@ -278,10 +420,11 @@ class _ToolCallSucceededCopyWithImpl<$R, $Out>
     }),
   );
   @override
-  ToolCallSucceeded $make(CopyWithData data) => ToolCallSucceeded(
+  ToolCallSucceeded $make(CopyWithData data) => ToolCallSucceeded.withImages(
     callId: data.get(#callId, or: $value.callId),
     toolName: data.get(#toolName, or: $value.toolName),
     content: data.get(#content, or: $value.content),
+    images: data.get(#images, or: $value.images),
     contribution: data.get(#contribution, or: $value.contribution),
     elapsedMs: data.get(#elapsedMs, or: $value.elapsedMs),
   );
@@ -333,6 +476,12 @@ class ToolCallInBackgroundMapper
     _$elapsedMs,
     opt: true,
   );
+  static List<ImageRef> _$images(ToolCallInBackground v) => v.images;
+  static const Field<ToolCallInBackground, List<ImageRef>> _f$images = Field(
+    'images',
+    _$images,
+    mode: FieldMode.member,
+  );
 
   @override
   final MappableFields<ToolCallInBackground> fields = const {
@@ -341,6 +490,7 @@ class ToolCallInBackgroundMapper
     #content: _f$content,
     #contribution: _f$contribution,
     #elapsedMs: _f$elapsedMs,
+    #images: _f$images,
   };
 
   @override

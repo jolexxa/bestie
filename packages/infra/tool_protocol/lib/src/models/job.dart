@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:prompt_content_protocol/prompt_content_protocol.dart';
 import 'package:tool_protocol/src/models/contribution.dart';
 
 /// Work started by one tool call. A call may finish before its job does.
@@ -39,6 +40,13 @@ base class JobSucceeded extends JobOutcome {
   const JobSucceeded(this.content, {super.contribution});
 
   final String content;
+}
+
+/// A foreground answer awaiting storage in its owning conversation.
+final class ImageJobSucceeded extends JobSucceeded {
+  const ImageJobSucceeded(super.content, this.image);
+
+  final PromptImage image;
 }
 
 /// Work failed, optionally after producing output.
