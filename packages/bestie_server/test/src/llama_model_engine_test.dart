@@ -17,7 +17,9 @@ final class _MockLoader extends Mock implements LlamaModelLoader {}
 
 final class _MockModel extends Mock implements LlamaModel {}
 
-final class _MockContext extends Mock implements Context {}
+final class _MockContext extends Mock implements SnapshotContext {}
+
+final class _MockSnapshot extends Mock implements LlamaSnapshot {}
 
 final class _MockSequences extends Mock implements Sequences {}
 
@@ -181,6 +183,107 @@ void main() {
         ),
       )
       .toList();
+
+  group('residency', () {
+    late LoadedModel loaded;
+    late _MockSnapshot snapshot;
+
+    setUp(() async {
+      snapshot = _MockSnapshot();
+      when(() => snapshot.bytes).thenReturn(123);
+      when(() => context.save(maxBytes: 200)).thenReturn(snapshot);
+      loaded = ((await load()).last as ModelEngineLoaded).model;
+    });
+
+    tearDown(() async {
+      await loaded.runtime.dispose();
+      await loaded.unload();
+    });
+
+    test(
+      'reuses the fitted settings and frees the snapshot after restore',
+      () async {
+        expect(await loaded.restore(), isA<RestoreFailed>());
+        expect(
+          await loaded.suspend(maxBytes: 200),
+          isA<ModelEvicted>().having((v) => v.bytes, 'bytes', 123),
+        );
+        expect(await loaded.suspend(maxBytes: 200), isA<ModelEvicted>());
+        verifyInOrder([
+          () => context.save(maxBytes: 200),
+          context.dispose,
+          model.dispose,
+        ]);
+        expect(
+          await loaded.runtime.openPrimary('primary'),
+          isA<AgentLeaseFailed>(),
+        );
+        when(() => context.restore(snapshot)).thenReturn(true);
+        expect(await loaded.restore(), isA<ModelRestored>());
+        verify(snapshot.dispose).called(1);
+        final requests = verify(
+          () => model.createContext(captureAny()),
+        ).captured;
+        expect(requests, hasLength(2));
+        expect(requests.last, same(requests.first));
+        verify(() => loader.fitMaxContext(any())).called(1);
+      },
+    );
+
+    test('a refused save leaves the original resident intact', () async {
+      when(
+        () => context.save(maxBytes: 1),
+      ).thenReturn(const LlamaSnapshotFailed('budget'));
+      expect(await loaded.suspend(maxBytes: 1), isA<EvictionRefused>());
+      verifyNever(context.dispose);
+      verifyNever(model.dispose);
+      expect(await loaded.suspend(maxBytes: 200), isA<ModelEvicted>());
+    });
+
+    test('a failed release never grants access to the device', () async {
+      when(context.dispose).thenAnswer(
+        (_) async =>
+            const DisposeContextFailed(message: 'context', stackTrace: ''),
+      );
+      expect(await loaded.suspend(maxBytes: 200), isA<EvictionFailed>());
+      verifyNever(model.dispose);
+      verify(snapshot.dispose).called(1);
+    });
+
+    test('a failed weight release keeps inference closed', () async {
+      when(model.dispose).thenAnswer(
+        (_) async => const DisposeModelFailed(message: 'model', stackTrace: ''),
+      );
+      expect(await loaded.suspend(maxBytes: 200), isA<EvictionFailed>());
+      expect(
+        await loaded.runtime.openPrimary('primary'),
+        isA<AgentLeaseFailed>(),
+      );
+      verify(snapshot.dispose).called(1);
+    });
+
+    test(
+      'a failed setup can be retried and a bad restore frees the new context',
+      () async {
+        await loaded.suspend(maxBytes: 200);
+        when(() => model.createContext(any())).thenAnswer(
+          (_) async =>
+              const LlamaCreateContextFailed(message: 'memory', stackTrace: ''),
+        );
+        expect(await loaded.restore(), isA<RestoreFailed>());
+        when(
+          () => model.createContext(any()),
+        ).thenAnswer((_) async => LlamaCreateContextSucceeded(context));
+        when(() => context.restore(snapshot)).thenReturn(false);
+        expect(await loaded.restore(), isA<RestoreFailed>());
+        verify(context.dispose).called(2);
+        verifyNever(snapshot.dispose);
+        when(() => context.restore(snapshot)).thenReturn(true);
+        expect(await loaded.restore(), isA<ModelRestored>());
+        verify(snapshot.dispose).called(1);
+      },
+    );
+  });
 
   test('loads the placement selected by fitting the requested pair', () async {
     const projector = ProjectorMemory(

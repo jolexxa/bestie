@@ -18,7 +18,7 @@ final class _SavedSequence {
 
 /// Keeps independent CPU sampler chains, including RNG and penalty history.
 /// Failed restores leave the snapshot intact for a fresh attempt.
-final class LlamaSnapshot extends LlamaSnapshotResult {
+class LlamaSnapshot extends LlamaSnapshotResult {
   LlamaSnapshot._(
     this._client,
     this._envelope,

@@ -109,6 +109,19 @@ final class DisposeRuntimeCall extends ModelCall {
   const DisposeRuntimeCall({required super.callId, required super.modelId});
 }
 
+final class SuspendModelCall extends ModelCall {
+  const SuspendModelCall({
+    required super.callId,
+    required super.modelId,
+    required this.maxBytes,
+  });
+  final int maxBytes;
+}
+
+final class RestoreModelCall extends ModelCall {
+  const RestoreModelCall({required super.callId, required super.modelId});
+}
+
 final class UnloadModelCall extends ModelCall {
   const UnloadModelCall({required super.callId, required super.modelId});
 }

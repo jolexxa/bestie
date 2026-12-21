@@ -187,6 +187,23 @@ final class _IsolatedLoadedModel implements LoadedModel {
   ProjectorPlacement? get placement => _produced.placement;
 
   @override
+  Future<ModelSuspension> suspend({required int maxBytes}) =>
+      _engine._call<ModelSuspension>(
+        (callId) => SuspendModelCall(
+          callId: callId,
+          modelId: _modelId,
+          maxBytes: maxBytes,
+        ),
+        failed: EvictionFailed.new,
+      );
+
+  @override
+  Future<ModelRestoration> restore() => _engine._call<ModelRestoration>(
+    (callId) => RestoreModelCall(callId: callId, modelId: _modelId),
+    failed: RestoreFailed.new,
+  );
+
+  @override
   Future<void> unload() async {
     _engine._runtimes.remove(_modelId);
     await _engine._call<void>(

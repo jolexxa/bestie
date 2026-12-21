@@ -86,6 +86,10 @@ final class EngineDispatcher {
     CloseAllAgentsCall() => _runtime(call).closeAll(),
     CompleteCall() => _complete(call),
     DisposeRuntimeCall() => _disposeRuntime(call),
+    SuspendModelCall(:final modelId, :final maxBytes) => _loadedModel(
+      modelId,
+    ).suspend(maxBytes: maxBytes),
+    RestoreModelCall(:final modelId) => _loadedModel(modelId).restore(),
     UnloadModelCall(:final modelId) => _unload(modelId),
     CloseEngineCall() => _close(),
   };

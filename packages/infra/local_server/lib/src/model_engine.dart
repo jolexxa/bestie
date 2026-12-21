@@ -121,6 +121,45 @@ abstract interface class LoadedModel {
 
   ProjectorPlacement? get placement;
 
+  /// Drains all sequences before releasing native resources. Calls are
+  /// serialized with restore and unload by the host.
+  Future<ModelSuspension> suspend({required int maxBytes});
+  Future<ModelRestoration> restore();
+
   /// Frees the context and the model. The runtime must already be disposed.
   Future<void> unload();
+}
+
+sealed class ModelSuspension {
+  const ModelSuspension();
+}
+
+final class ModelEvicted extends ModelSuspension {
+  const ModelEvicted(this.bytes);
+  final int bytes;
+}
+
+/// The original context is still serving.
+final class EvictionRefused extends ModelSuspension {
+  const EvictionRefused(this.message);
+  final String message;
+}
+
+/// The engine could not confirm release. Do not grant the device.
+final class EvictionFailed extends ModelSuspension {
+  const EvictionFailed(this.message);
+  final String message;
+}
+
+sealed class ModelRestoration {
+  const ModelRestoration();
+}
+
+final class ModelRestored extends ModelRestoration {
+  const ModelRestored();
+}
+
+final class RestoreFailed extends ModelRestoration {
+  const RestoreFailed(this.message);
+  final String message;
 }

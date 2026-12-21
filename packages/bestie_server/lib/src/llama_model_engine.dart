@@ -166,75 +166,44 @@ final class LlamaModelEngine implements ModelEngine {
     emit(ModelEngineFitted(contextSize: fit.chosenContextSize));
     if (!wanted()) return;
 
-    final LlamaModel model;
-    switch (await _loader.load(
+    final projector = fit.projector?.options;
+    final configuration = _ModelConfiguration(
+      _loader,
       LlamaModelLoadRequest(path: entry.path),
-      onProgress: (progress) => emit(ModelEngineProgressed(progress: progress)),
-    )) {
-      case LlamaLoadModelSucceeded(model: final loaded):
-        model = loaded;
-      case LlamaLoadModelFailed(:final message):
-        return emit(ModelEngineFailed(reason: message));
-    }
-    if (!wanted()) {
-      await model.dispose();
-      return;
-    }
-
-    final Context context;
-    final PromptPreparer? preparer;
-    switch (await model.createContext(
       LlamaCreateContextRequest(
         options: options.copyWith(contextSize: fit.chosenContextSize),
-        projector: fit.projector?.options,
+        projector: projector,
       ),
+      vision: request.projectorPath != null,
+    );
+    final _Resident resident;
+    switch (await configuration.open(
+      onProgress: (progress) => emit(ModelEngineProgressed(progress: progress)),
+      wanted: wanted,
     )) {
-      case LlamaCreateContextSucceeded(
-        context: final created,
-        preparer: final input,
-      ):
-        preparer = input;
-        context = created;
-      case LlamaCreateContextFailed(:final message):
-        await model.dispose();
+      case _OpenFailed(:final message):
         return emit(ModelEngineFailed(reason: message));
+      case final _Resident opened:
+        resident = opened;
     }
-
-    final projector = fit.projector?.options;
-    if (request.projectorPath != null &&
-        (preparer == null || projector == null)) {
-      await context.dispose();
-      await model.dispose();
-      return emit(
-        const ModelEngineFailed(reason: 'The vision encoder did not open.'),
-      );
-    }
-    final envelope = context.envelope;
-    if (envelope.perSequenceLimit < envelope.contextSize) {
-      await context.dispose();
-      await model.dispose();
-      return emit(
-        ModelEngineFailed(
-          reason:
-              'The KV cache is not unified: each sequence holds '
-              '${envelope.perSequenceLimit} of ${envelope.contextSize} '
-              'tokens.',
-        ),
-      );
-    }
-
+    final context = resident.context;
     final allocator = LeaseAllocator(context: context);
     final defaults = entry.defaultSampling;
+    final scheduler = BatchingSequenceScheduler(
+      sequences: context.sequences,
+      allocator: allocator,
+      contextCheckpointCount: LlamaServerDefaults.contextCheckpoints,
+    );
     final loaded = _LlamaLoadedModel(
+      configuration: configuration,
+      resident: resident,
+      allocator: allocator,
+      scheduler: scheduler,
       runtime: ScheduledEngineCompletionRuntime(
-        preparer: preparer,
+        preparer: resident.preparer,
         allocator: allocator,
-        scheduler: BatchingSequenceScheduler(
-          sequences: context.sequences,
-          allocator: allocator,
-          contextCheckpointCount: LlamaServerDefaults.contextCheckpoints,
-        ),
-        tokenizer: model.tokenizer,
+        scheduler: scheduler,
+        tokenizer: resident.model.tokenizer,
         profile: profile,
         defaultSampling: EngineSampling(
           temperature: defaults.temperature,
@@ -251,8 +220,6 @@ final class LlamaModelEngine implements ModelEngine {
         ProjectorOptions(gpuDevice: null) => ProjectorPlacement.cpu,
         _ => ProjectorPlacement.gpu,
       },
-      context: context,
-      model: model,
     );
     if (wanted()) return emit(ModelEngineLoaded(model: loaded));
     await loaded.runtime.dispose();
@@ -264,19 +231,122 @@ final class LlamaModelEngine implements ModelEngine {
       '${device.totalBytes} total';
 }
 
+@model
+final class _ModelConfiguration {
+  const _ModelConfiguration(
+    this.loader,
+    this.weights,
+    this.request, {
+    required this.vision,
+  });
+  final LlamaModelLoader loader;
+  final LlamaModelLoadRequest weights;
+  final LlamaCreateContextRequest request;
+  final bool vision;
+
+  Future<_OpenResult> open({
+    required void Function(double) onProgress,
+    bool Function()? wanted,
+  }) async {
+    final LlamaModel model;
+    switch (await loader.load(weights, onProgress: onProgress)) {
+      case LlamaLoadModelSucceeded(model: final loaded):
+        model = loaded;
+      case LlamaLoadModelFailed(:final message):
+        return _OpenFailed(message);
+    }
+    if (wanted?.call() == false) {
+      await model.dispose();
+      return const _OpenFailed('Load cancelled.');
+    }
+    switch (await model.createContext(request)) {
+      case LlamaCreateContextFailed(:final message):
+        await model.dispose();
+        return _OpenFailed(message);
+      case LlamaCreateContextSucceeded(:final context, :final preparer):
+        final resident = _Resident(model, context, preparer);
+        if (vision && (preparer == null || request.projector == null)) {
+          await resident.release();
+          return const _OpenFailed('The vision encoder did not open.');
+        }
+        final envelope = context.envelope;
+        if (envelope.perSequenceLimit < envelope.contextSize) {
+          await resident.release();
+          return _OpenFailed(
+            'The KV cache is not unified: each sequence holds '
+            '${envelope.perSequenceLimit} of ${envelope.contextSize} tokens.',
+          );
+        }
+        return resident;
+    }
+  }
+}
+
+@model
+sealed class _OpenResult {
+  const _OpenResult();
+}
+
+@model
+final class _OpenFailed extends _OpenResult {
+  const _OpenFailed(this.message);
+  final String message;
+}
+
+@model
+sealed class _Resources {
+  Future<void> dispose();
+}
+
+@model
+final class _Resident extends _OpenResult implements _Resources {
+  const _Resident(this.model, this.context, this.preparer);
+  final LlamaModel model;
+  final SnapshotContext context;
+  final PromptPreparer? preparer;
+
+  Future<String?> release() async {
+    if (await context.dispose() case DisposeContextFailed(:final message)) {
+      return message;
+    }
+    if (await model.dispose() case DisposeModelFailed(:final message)) {
+      return message;
+    }
+    return null;
+  }
+
+  @override
+  Future<void> dispose() async {
+    await release();
+  }
+}
+
+@model
+final class _Suspended implements _Resources {
+  const _Suspended(this.snapshot);
+  final LlamaSnapshot snapshot;
+
+  @override
+  Future<void> dispose() async => snapshot.dispose();
+}
+
 @dataSource
 final class _LlamaLoadedModel implements LoadedModel {
   _LlamaLoadedModel({
     required this.runtime,
     required this.deviceBytes,
     required this.placement,
-    required Context context,
-    required LlamaModel model,
-  }) : _context = context,
-       _model = model;
+    required _ModelConfiguration configuration,
+    required LeaseAllocator allocator,
+    required BatchingSequenceScheduler scheduler,
+    required _Resident resident,
+  }) : _configuration = configuration,
+       _allocator = allocator,
+       _scheduler = scheduler,
+       _resources = resident;
 
   @override
-  final EngineCompletionRuntime runtime;
+  final ScheduledEngineCompletionRuntime runtime;
 
   @override
   final int deviceBytes;
@@ -284,14 +354,64 @@ final class _LlamaLoadedModel implements LoadedModel {
   @override
   final ProjectorPlacement? placement;
 
-  final Context _context;
-  final LlamaModel _model;
+  final _ModelConfiguration _configuration;
+  final LeaseAllocator _allocator;
+  final BatchingSequenceScheduler _scheduler;
+  _Resources _resources;
 
   @override
-  Future<void> unload() async {
-    await _context.dispose();
-    await _model.dispose();
+  Future<ModelSuspension> suspend({required int maxBytes}) async {
+    final resident = _resources;
+    if (resident is _Suspended) return ModelEvicted(resident.snapshot.bytes);
+    resident as _Resident;
+    await runtime.pause();
+    switch (resident.context.save(maxBytes: maxBytes)) {
+      case LlamaSnapshotFailed(:final message):
+        _resume(resident);
+        return EvictionRefused(message);
+      case final LlamaSnapshot snapshot:
+        if (await resident.release() case final error?) {
+          snapshot.dispose();
+          return EvictionFailed(error);
+        }
+        _resources = _Suspended(snapshot);
+        return ModelEvicted(snapshot.bytes);
+    }
   }
+
+  @override
+  Future<ModelRestoration> restore() async {
+    final resources = _resources;
+    if (resources is _Resident) {
+      return const RestoreFailed('The model is not suspended.');
+    }
+    final snapshot = (resources as _Suspended).snapshot;
+    switch (await _configuration.open(onProgress: (_) {})) {
+      case _OpenFailed(:final message):
+        return RestoreFailed(message);
+      case final _Resident resident:
+        final context = resident.context;
+        if (!context.restore(snapshot) || !_allocator.rebind(context)) {
+          await resident.dispose();
+          return const RestoreFailed(
+            'The saved context could not be restored.',
+          );
+        }
+        _scheduler.rebind(context.sequences);
+        _resources = resident;
+        snapshot.dispose();
+        _resume(resident);
+        return const ModelRestored();
+    }
+  }
+
+  void _resume(_Resident resident) => runtime.resume(
+    tokenizer: resident.model.tokenizer,
+    preparer: resident.preparer,
+  );
+
+  @override
+  Future<void> unload() => _resources.dispose();
 }
 
 extension on KvCacheType {

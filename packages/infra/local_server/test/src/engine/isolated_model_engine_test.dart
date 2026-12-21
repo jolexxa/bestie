@@ -107,6 +107,26 @@ void main() {
     return (events.single as ModelEngineLoaded).model;
   }
 
+  test('keeps the snapshot on the engine side of the isolate', () async {
+    final model = await loaded();
+    when(
+      () => innerModel.suspend(maxBytes: 1024),
+    ).thenAnswer((_) async => const EvictionRefused('budget'));
+    expect(await model.suspend(maxBytes: 1024), isA<EvictionRefused>());
+    when(
+      () => innerModel.suspend(maxBytes: 4096),
+    ).thenAnswer((_) async => const ModelEvicted(2048));
+    when(innerModel.restore).thenAnswer((_) async => const ModelRestored());
+    expect(
+      await model.suspend(maxBytes: 4096),
+      isA<ModelEvicted>().having((v) => v.bytes, 'bytes', 2048),
+    );
+    expect(await model.restore(), isA<ModelRestored>());
+    engine.lose('gone');
+    expect(await model.suspend(maxBytes: 4096), isA<EvictionFailed>());
+    expect(await model.restore(), isA<RestoreFailed>());
+  });
+
   group('loads', () {
     test('relay each step and hand back a proxy of the model', () async {
       when(() => inner.load(_request)).thenAnswer(

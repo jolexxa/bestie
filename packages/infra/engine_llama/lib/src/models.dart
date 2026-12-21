@@ -1,3 +1,4 @@
+import 'package:engine_llama/src/context/llama_context.dart';
 import 'package:engine_llama/src/native/models/models.dart';
 import 'package:engine_protocol/engine_protocol.dart';
 
@@ -71,7 +72,7 @@ final class LlamaCreateContextSucceeded extends LlamaCreateContextResult {
   const LlamaCreateContextSucceeded(this.context, {this.preparer});
   final PromptPreparer? preparer;
 
-  final Context context;
+  final SnapshotContext context;
 }
 
 final class LlamaCreateContextFailed extends LlamaCreateContextResult {
