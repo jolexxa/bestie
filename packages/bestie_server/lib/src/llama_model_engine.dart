@@ -22,12 +22,8 @@ abstract final class LlamaServerDefaults {
   /// The smallest context worth loading a model with.
   static const minimumContext = 2048;
 
-  /// Memory left free on each GPU, as a share of its total.
-  static const double gpuHeadroomShare = 0.10;
-
-  /// Memory left free on the host, as a share of its RAM. GPUs that share
-  /// host memory draw from the same budget.
-  static const double hostHeadroomShare = 0.15;
+  /// Preserve 10% of each selected GPU and 15% of host RAM.
+  static const fitMargins = FitMargins(gpuShare: 0.10, hostShare: 0.15);
 }
 
 /// Loads models with llama.cpp and serves them through the completion
@@ -100,14 +96,6 @@ final class LlamaModelEngine implements ModelEngine {
     final entry = request.entry;
     final profile = ModelProfiles.profileFor(entry.profileId);
 
-    final List<LlamaDeviceInfo> devices;
-    switch (await _loader.getDeviceInfo()) {
-      case LlamaDeviceInfoSucceeded(devices: final found):
-        devices = found;
-      case LlamaDeviceInfoFailed(:final message):
-        return emit(ModelEngineFailed(reason: message));
-    }
-
     final trained = entry.trainedContextLength;
     final cap = math.min(request.contextCap ?? trained, trained);
     final options = LlamaContextOptions(
@@ -128,11 +116,14 @@ final class LlamaModelEngine implements ModelEngine {
         contextOptions: options,
         minContextSize: math.min(LlamaServerDefaults.minimumContext, cap),
         maxContextSize: cap,
-        headroomBytesByDevice: _headroomFor(devices),
+        margins: LlamaServerDefaults.fitMargins,
       ),
     )) {
       case LlamaFitMaxContextSucceeded(:final result) when result.fits:
         fit = result;
+      case LlamaFitMaxContextSucceeded(:final result)
+          when result.status == BestFitStatus.error:
+        return emit(ModelEngineFailed(reason: result.errorMessage));
       case LlamaFitMaxContextSucceeded(:final result):
         return emit(
           ModelEngineFailed(
@@ -224,20 +215,6 @@ final class LlamaModelEngine implements ModelEngine {
   static String _describe(BestFitDeviceUsage device) =>
       '${device.name} uses ${device.usedBytes} of ${device.freeBytes} free, '
       '${device.totalBytes} total';
-
-  /// One headroom per GPU, in device order, then the host's.
-  static List<int> _headroomFor(List<LlamaDeviceInfo> devices) => [
-    for (final device in devices)
-      if (device.type == LlamaDeviceType.gpu ||
-          device.type == LlamaDeviceType.integratedGpu)
-        (device.totalMemory * LlamaServerDefaults.gpuHeadroomShare).round(),
-    (_hostMemoryOf(devices) * LlamaServerDefaults.hostHeadroomShare).round(),
-  ];
-
-  static int _hostMemoryOf(List<LlamaDeviceInfo> devices) => devices
-      .where((device) => device.type == LlamaDeviceType.cpu)
-      .map((device) => device.totalMemory)
-      .fold(0, math.max);
 }
 
 @dataSource

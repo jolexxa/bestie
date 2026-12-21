@@ -33,24 +33,6 @@ final class LlamaDeviceInfoFailed extends LlamaDeviceInfoResult {
   final String stackTrace;
 }
 
-final class LlamaFitMaxContextRequest {
-  const LlamaFitMaxContextRequest({
-    required this.path,
-    required this.contextOptions,
-    required this.minContextSize,
-    required this.maxContextSize,
-    required this.headroomBytesByDevice,
-    this.options = const LlamaModelOptions(),
-  });
-
-  final String path;
-  final LlamaModelOptions options;
-  final LlamaContextOptions contextOptions;
-  final int minContextSize;
-  final int maxContextSize;
-  final List<int> headroomBytesByDevice;
-}
-
 sealed class LlamaFitMaxContextResult {
   const LlamaFitMaxContextResult();
 }

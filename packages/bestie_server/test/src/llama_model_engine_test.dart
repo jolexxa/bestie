@@ -45,40 +45,10 @@ const _entry = ModelIndexEntry(
   fingerprint: 'f',
 );
 
-const _devices = [
-  LlamaDeviceInfo(
-    name: 'MTL0',
-    description: 'Apple GPU',
-    type: LlamaDeviceType.gpu,
-    freeMemory: 900,
-    totalMemory: 1000,
-  ),
-  LlamaDeviceInfo(
-    name: 'BLAS',
-    description: 'BLAS',
-    type: LlamaDeviceType.accelerator,
-    freeMemory: 0,
-    totalMemory: 0,
-  ),
-  LlamaDeviceInfo(
-    name: 'iGPU',
-    description: 'Integrated GPU',
-    type: LlamaDeviceType.integratedGpu,
-    freeMemory: 1500,
-    totalMemory: 2000,
-  ),
-  LlamaDeviceInfo(
-    name: 'CPU',
-    description: 'CPU',
-    type: LlamaDeviceType.cpu,
-    freeMemory: 5000,
-    totalMemory: 8000,
-  ),
-];
-
 BestFitMaxContextResult _fit({
   BestFitStatus status = BestFitStatus.success,
   int chosen = 16384,
+  String errorMessage = 'not enough',
 }) => BestFitMaxContextResult(
   status: status,
   chosenContextSize: chosen,
@@ -97,7 +67,7 @@ BestFitMaxContextResult _fit({
     ),
   ],
   nIterations: 3,
-  errorMessage: 'not enough',
+  errorMessage: errorMessage,
 );
 
 ContextEnvelope _envelope({int perSequenceLimit = 16384}) => ContextEnvelope(
@@ -130,7 +100,7 @@ void main() {
         ),
         minContextSize: 1,
         maxContextSize: 1,
-        headroomBytesByDevice: [],
+        margins: FitMargins(gpuShare: 0, hostShare: 0),
       ),
     );
     registerFallbackValue(const LlamaModelLoadRequest(path: ''));
@@ -160,9 +130,6 @@ void main() {
       log: log,
       closeNative: () async => nativeCloses++,
     );
-    when(
-      loader.getDeviceInfo,
-    ).thenAnswer((_) async => const LlamaDeviceInfoSucceeded(_devices));
     when(
       () => loader.fitMaxContext(any()),
     ).thenAnswer((_) async => LlamaFitMaxContextSucceeded(_fit()));
@@ -260,7 +227,9 @@ void main() {
     expect(fit.path, '/models/qwen.gguf');
     expect(fit.maxContextSize, 20000);
     expect(fit.minContextSize, 2048);
-    expect(fit.headroomBytesByDevice, [100, 200, 1200]);
+    expect(fit.margins.gpuShare, 0.10);
+    expect(fit.margins.hostShare, 0.15);
+    verifyNever(loader.getDeviceInfo);
     final options = fit.contextOptions;
     expect(options.contextSize, 20000);
     expect(options.nBatch, 512);
@@ -341,14 +310,21 @@ void main() {
     verifyInOrder([context.dispose, model.dispose]);
   });
 
-  test('fails when the devices cannot be read', () async {
-    when(loader.getDeviceInfo).thenAnswer(
-      (_) async =>
-          const LlamaDeviceInfoFailed(message: 'no devices', stackTrace: ''),
-    );
+  test(
+    'reports prediction errors separately from insufficient memory',
+    () async {
+      when(() => loader.fitMaxContext(any())).thenAnswer(
+        (_) async => LlamaFitMaxContextSucceeded(
+          _fit(status: BestFitStatus.error, errorMessage: 'no devices'),
+        ),
+      );
 
-    expect(failureOf(await load()), 'no devices');
-  });
+      expect(failureOf(await load()), 'no devices');
+      verifyNever(
+        () => loader.load(any(), onProgress: any(named: 'onProgress')),
+      );
+    },
+  );
 
   test('fails when the model does not fit', () async {
     when(() => loader.fitMaxContext(any())).thenAnswer(
@@ -403,7 +379,7 @@ void main() {
   });
 
   test('reports a load that breaks as a failure', () async {
-    when(loader.getDeviceInfo).thenThrow(StateError('ffi gone'));
+    when(() => loader.fitMaxContext(any())).thenThrow(StateError('ffi gone'));
 
     expect(failureOf(await load()), contains('ffi gone'));
   });
@@ -418,7 +394,7 @@ void main() {
     );
     await pumpEventQueue();
 
-    verifyNever(loader.getDeviceInfo);
+    verifyNever(() => loader.fitMaxContext(any()));
   });
 
   test('a load abandoned once fitted never reads the weights', () async {

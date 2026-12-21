@@ -61,16 +61,18 @@ void main() {
       final response =
           await handler(
                 const FitMaxLlamaModel(
-                  path: '/bestie/no/such/model.gguf',
-                  contextOptions: LlamaContextOptions(
-                    contextSize: 4096,
-                    nBatch: 512,
-                    nThreads: 1,
-                    nThreadsBatch: 1,
+                  LlamaFitMaxContextRequest(
+                    path: '/bestie/no/such/model.gguf',
+                    contextOptions: LlamaContextOptions(
+                      contextSize: 4096,
+                      nBatch: 512,
+                      nThreads: 1,
+                      nThreadsBatch: 1,
+                    ),
+                    minContextSize: 512,
+                    maxContextSize: 4096,
+                    margins: FitMargins(gpuShare: 0.1, hostShare: 0.15),
                   ),
-                  minContextSize: 512,
-                  maxContextSize: 4096,
-                  headroomBytesByDevice: [0],
                 ),
               )
               as FitMaxLlamaModelResponded;

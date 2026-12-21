@@ -220,6 +220,14 @@ void main() {
       );
     });
 
+    const fitRequest = LlamaFitMaxContextRequest(
+      path: 'model.gguf',
+      contextOptions: fakeContextOptions,
+      minContextSize: 1024,
+      maxContextSize: 8192,
+      margins: FitMargins(gpuShare: 0.1, hostShare: 0.15),
+    );
+
     test('forwards fit predictions to the predictor', () {
       const result = BestFitMaxContextResult(
         status: BestFitStatus.success,
@@ -227,26 +235,9 @@ void main() {
         devices: [],
         nIterations: 2,
       );
-      when(
-        () => fit.fitMaxContext(
-          modelPath: 'model.gguf',
-          modelOptions: any(named: 'modelOptions'),
-          contextOptions: fakeContextOptions,
-          minContextSize: 1024,
-          maxContextSize: 8192,
-          headroomBytesByDevice: [64],
-        ),
-      ).thenReturn(result);
+      when(() => fit.fitMaxContext(fitRequest)).thenReturn(result);
 
-      final response = handle(
-        const FitMaxLlamaModel(
-          path: 'model.gguf',
-          contextOptions: fakeContextOptions,
-          minContextSize: 1024,
-          maxContextSize: 8192,
-          headroomBytesByDevice: [64],
-        ),
-      );
+      final response = handle(const FitMaxLlamaModel(fitRequest));
 
       expect(
         ((response as FitMaxLlamaModelResponded).response
@@ -258,25 +249,10 @@ void main() {
 
     test('maps a native fit failure', () {
       when(
-        () => fit.fitMaxContext(
-          modelPath: any(named: 'modelPath'),
-          modelOptions: any(named: 'modelOptions'),
-          contextOptions: any(named: 'contextOptions'),
-          minContextSize: any(named: 'minContextSize'),
-          maxContextSize: any(named: 'maxContextSize'),
-          headroomBytesByDevice: any(named: 'headroomBytesByDevice'),
-        ),
+        () => fit.fitMaxContext(fitRequest),
       ).thenThrow(StateError('predict failed'));
 
-      final response = handle(
-        const FitMaxLlamaModel(
-          path: 'model.gguf',
-          contextOptions: fakeContextOptions,
-          minContextSize: 1024,
-          maxContextSize: 8192,
-          headroomBytesByDevice: [],
-        ),
-      );
+      final response = handle(const FitMaxLlamaModel(fitRequest));
 
       expect(
         (response as FitMaxLlamaModelResponded).response,

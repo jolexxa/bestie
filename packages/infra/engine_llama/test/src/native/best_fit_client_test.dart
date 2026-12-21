@@ -14,33 +14,69 @@ import '../../fixtures/fake_llama_cpp_bindings_stubs.dart';
 
 void main() {
   group('BestFitClient', () {
+    const request = LlamaFitMaxContextRequest(
+      path: '/models/qwen.gguf',
+      contextOptions: LlamaContextOptions(
+        contextSize: 32768,
+        nBatch: 512,
+        nThreads: 4,
+        nThreadsBatch: 4,
+        maxSequences: 2,
+      ),
+      minContextSize: 2048,
+      maxContextSize: 32768,
+      margins: FitMargins(gpuShare: 0.1, hostShare: 0.15),
+    );
+
+    BestFitMaxContextResult predict(_FakeBestFitBindings common) =>
+        BestFitClient(
+          llamaBindings: FakeLlamaCppBindings(),
+          commonBindings: common,
+        ).fitMaxContext(request);
+
     test('fitMaxContext applies model and context options', () {
       final common = _FakeBestFitBindings();
+      final llama = FakeLlamaCppBindings();
+      llama.contextParams.pipeline_parallel_typeAsInt =
+          llama_pipeline_parallel_type.LLAMA_PIPELINE_PARALLEL_AUTO.value;
       BestFitClient(
-        llamaBindings: FakeLlamaCppBindings(),
+        llamaBindings: llama,
         commonBindings: common,
       ).fitMaxContext(
-        modelPath: '/models/qwen.gguf',
-        modelOptions: const LlamaModelOptions(
-          nGpuLayers: 12,
-          mainGpu: 1,
-          loadMode: LlamaLoadMode.mmapMlock,
-          checkTensors: true,
+        const LlamaFitMaxContextRequest(
+          path: '/models/qwen.gguf',
+          options: LlamaModelOptions(
+            nGpuLayers: 12,
+            mainGpu: 1,
+            loadMode: LlamaLoadMode.mmapMlock,
+            checkTensors: true,
+          ),
+          contextOptions: LlamaContextOptions(
+            contextSize: 8192,
+            nBatch: 1024,
+            nThreads: 6,
+            nThreadsBatch: 8,
+            maxSequences: 3,
+            useFlashAttn: true,
+            useUnifiedKvCache: true,
+          ),
+          minContextSize: 2048,
+          maxContextSize: 8192,
+          margins: FitMargins(gpuShare: 0.1, hostShare: 0.15),
         ),
-        contextOptions: const LlamaContextOptions(
-          contextSize: 8192,
-          nBatch: 1024,
-          nThreads: 6,
-          nThreadsBatch: 8,
-          maxSequences: 3,
-          useFlashAttn: true,
-          useUnifiedKvCache: true,
-        ),
-        minContextSize: 2048,
-        maxContextSize: 8192,
-        headroomBytesByDevice: const [100, 200],
       );
 
+      expect(common.discoveryContext!.n_ctx, 2048);
+      expect(
+        common.discoveryContext!.pipeline_parallel_type,
+        llama_pipeline_parallel_type.LLAMA_PIPELINE_PARALLEL_DISABLED,
+      );
+      expect(
+        common.lastContextParams!.pipeline_parallel_type,
+        llama_pipeline_parallel_type.LLAMA_PIPELINE_PARALLEL_AUTO,
+      );
+      expect(common.discoveryModel!.main_gpu, 1);
+      expect(common.discoveryModel!.n_gpu_layers, 12);
       expect(common.lastModelPath, '/models/qwen.gguf');
       expect(common.lastModelParams!.n_gpu_layers, 12);
       expect(common.lastModelParams!.main_gpu, 1);
@@ -62,31 +98,159 @@ void main() {
       );
     });
 
-    test('fitMaxContext disables flash attention and defaults headroom', () {
-      final common = _FakeBestFitBindings();
-      BestFitClient(
-        llamaBindings: FakeLlamaCppBindings(),
-        commonBindings: common,
-      ).fitMaxContext(
-        modelPath: '/models/qwen.gguf',
-        modelOptions: const LlamaModelOptions(),
-        contextOptions: const LlamaContextOptions(
-          contextSize: 4096,
-          nBatch: 512,
-          nThreads: 4,
-          nThreadsBatch: 4,
-          useFlashAttn: false,
-        ),
-        minContextSize: 2048,
-        maxContextSize: 4096,
-        headroomBytesByDevice: const [],
-      );
+    test(
+      'fitMaxContext respects disabled flash attention and zero margins',
+      () {
+        final common = _FakeBestFitBindings();
+        BestFitClient(
+          llamaBindings: FakeLlamaCppBindings(),
+          commonBindings: common,
+        ).fitMaxContext(
+          const LlamaFitMaxContextRequest(
+            path: '/models/qwen.gguf',
+            contextOptions: LlamaContextOptions(
+              contextSize: 4096,
+              nBatch: 512,
+              nThreads: 4,
+              nThreadsBatch: 4,
+              useFlashAttn: false,
+            ),
+            minContextSize: 2048,
+            maxContextSize: 4096,
+            margins: FitMargins(gpuShare: 0, hostShare: 0),
+          ),
+        );
 
-      expect(
-        common.lastContextParams!.flash_attn_typeAsInt,
-        llama_flash_attn_type.LLAMA_FLASH_ATTN_TYPE_DISABLED.value,
-      );
-      expect(common.lastHeadroom, everyElement(0));
+        expect(
+          common.lastContextParams!.flash_attn_typeAsInt,
+          llama_flash_attn_type.LLAMA_FLASH_ATTN_TYPE_DISABLED.value,
+        );
+        expect(common.lastHeadroom, everyElement(0));
+      },
+    );
+
+    test('reserves host RAM directly after the selected discrete GPU', () {
+      final common = _FakeBestFitBindings()
+        ..discovery = _prediction(
+          nDevices: 1,
+          devices: const [
+            _DeviceMemory(name: 'Vulkan0', total: 17095983104),
+            _DeviceMemory(name: 'Host (CPU)', total: 64883101696),
+          ],
+        );
+
+      expect(predict(common).fits, isTrue);
+      expect(common.lastHeadroom.take(2), [1709598310, 9732465254]);
+    });
+
+    test('a CPU-only model gets the host margin in slot zero', () {
+      final common = _FakeBestFitBindings();
+
+      expect(predict(common).fits, isTrue);
+      expect(common.lastHeadroom.first, 1200);
+    });
+
+    test('keeps the model device order and applies the host margin last', () {
+      final common = _FakeBestFitBindings()
+        ..discovery = _prediction(
+          nDevices: 2,
+          devices: const [
+            _DeviceMemory(name: 'GPU1', total: 3000),
+            _DeviceMemory(name: 'GPU0', total: 5000),
+            _DeviceMemory(name: 'Host', total: 8000),
+          ],
+        );
+
+      expect(predict(common).fits, isTrue);
+      expect(common.lastHeadroom.take(3), [300, 500, 1200]);
+    });
+
+    test('rejects a device swap even with identical memory totals', () {
+      const first = _DeviceMemory(name: 'GPU0', total: 1000);
+      const second = _DeviceMemory(name: 'GPU1', total: 1000);
+      const host = _DeviceMemory(name: 'Host', total: 8000);
+      final common = _FakeBestFitBindings()
+        ..discovery = _prediction(
+          nDevices: 2,
+          devices: const [first, second, host],
+        )
+        ..maxContextResult = _maxContextResult(
+          prediction: _prediction(
+            nDevices: 2,
+            devices: const [second, first, host],
+          ),
+        );
+
+      expect(predict(common).status, BestFitStatus.error);
+    });
+
+    test('rejects a changed device count', () {
+      final common = _FakeBestFitBindings()
+        ..maxContextResult = _maxContextResult(
+          prediction: _prediction(
+            nDevices: 1,
+            devices: const [
+              _DeviceMemory(name: 'GPU0', total: 1000),
+              _DeviceMemory(name: 'Host', total: 8000),
+            ],
+          ),
+        );
+
+      expect(predict(common).status, BestFitStatus.error);
+    });
+
+    test('rejects a changed total even when the name is unchanged', () {
+      final common = _FakeBestFitBindings()
+        ..maxContextResult = _maxContextResult(
+          prediction: _prediction(
+            devices: const [_DeviceMemory(name: 'Host', total: 9000)],
+          ),
+        );
+
+      expect(predict(common).status, BestFitStatus.error);
+    });
+
+    test('a changed layout cannot be mistaken for insufficient memory', () {
+      final common = _FakeBestFitBindings()
+        ..maxContextResult = _maxContextResult(
+          status: best_fit_status.BEST_FIT_STATUS_FAILURE,
+          prediction: _prediction(devices: const []),
+        );
+
+      expect(predict(common).status, BestFitStatus.error);
+    });
+
+    test('a silent discovery error still gives the caller a reason', () {
+      final common = _FakeBestFitBindings()
+        ..discovery = _prediction(
+          status: best_fit_status.BEST_FIT_STATUS_ERROR,
+        );
+
+      expect(predict(common).errorMessage, isNotEmpty);
+      expect(common.lastHeadroom, isEmpty);
+    });
+
+    test('a failed prediction stops before the context search', () {
+      final common = _FakeBestFitBindings()
+        ..discovery = _prediction(
+          status: best_fit_status.BEST_FIT_STATUS_ERROR,
+          errorMessage: 'unreadable model',
+        );
+
+      final result = predict(common);
+      expect(result.status, BestFitStatus.error);
+      expect(result.errorMessage, 'unreadable model');
+      expect(common.lastHeadroom, isEmpty);
+    });
+
+    test('rejects missing and invalid native layouts before searching', () {
+      for (final count in [-1, 0, BEST_FIT_MAX_DEVICES + 1]) {
+        final common = _FakeBestFitBindings()
+          ..discovery = _prediction(nDevices: count, devices: const []);
+
+        expect(predict(common).status, BestFitStatus.error);
+        expect(common.lastHeadroom, isEmpty);
+      }
     });
 
     test('fitMaxContext maps native errors and messages', () {
@@ -95,24 +259,7 @@ void main() {
           status: best_fit_status.BEST_FIT_STATUS_ERROR,
           errorMessage: 'failed to load model',
         );
-      final fit = BestFitClient(
-        llamaBindings: FakeLlamaCppBindings(),
-        commonBindings: common,
-      );
-
-      final result = fit.fitMaxContext(
-        modelPath: '/missing.gguf',
-        modelOptions: const LlamaModelOptions(),
-        contextOptions: const LlamaContextOptions(
-          contextSize: 1,
-          nBatch: 1,
-          nThreads: 1,
-          nThreadsBatch: 1,
-        ),
-        minContextSize: 1,
-        maxContextSize: 1,
-        headroomBytesByDevice: const [0],
-      );
+      final result = predict(common);
 
       expect(result.status, BestFitStatus.error);
       expect(result.fits, isFalse);
@@ -121,36 +268,25 @@ void main() {
 
     test('fitMaxContext maps native max context result', () {
       final common = _FakeBestFitBindings()
+        ..discovery = _prediction(
+          nDevices: 1,
+          devices: const [
+            _DeviceMemory(name: 'MTL0', total: 4000),
+            _DeviceMemory(name: 'CPU', total: 6000),
+          ],
+        )
         ..maxContextResult = _maxContextResult(
           chosenContext: 16384,
           iterations: 4,
           prediction: _prediction(
             nDevices: 1,
-            devices: [
-              _device(name: 'MTL0', free: 2000, total: 4000, used: 1200),
-              _device(name: 'CPU', free: 3000, total: 6000, used: 700),
+            devices: const [
+              _DeviceMemory(name: 'MTL0', free: 2000, total: 4000, used: 1200),
+              _DeviceMemory(name: 'CPU', free: 3000, total: 6000, used: 700),
             ],
           ),
         );
-      final fit = BestFitClient(
-        llamaBindings: FakeLlamaCppBindings(),
-        commonBindings: common,
-      );
-
-      final result = fit.fitMaxContext(
-        modelPath: '/models/qwen.gguf',
-        modelOptions: const LlamaModelOptions(nGpuLayers: -1),
-        contextOptions: const LlamaContextOptions(
-          contextSize: 32768,
-          nBatch: 512,
-          nThreads: 4,
-          nThreadsBatch: 4,
-          maxSequences: 2,
-        ),
-        minContextSize: 2048,
-        maxContextSize: 32768,
-        headroomBytesByDevice: const [256, 512],
-      );
+      final result = predict(common);
 
       expect(result.status, BestFitStatus.success);
       expect(result.fits, isTrue);
@@ -173,8 +309,7 @@ void main() {
       expect(result.nIterations, 4);
       expect(common.lastMinContextSize, 2048);
       expect(common.lastMaxContextSize, 32768);
-      expect(common.lastHeadroom[0], 256);
-      expect(common.lastHeadroom.skip(1), everyElement(512));
+      expect(common.lastHeadroom.take(2), [400, 900]);
       expect(common.lastContextParams!.n_seq_max, 2);
     });
 
@@ -188,24 +323,7 @@ void main() {
             status: best_fit_status.BEST_FIT_STATUS_FAILURE,
           ),
         );
-      final fit = BestFitClient(
-        llamaBindings: FakeLlamaCppBindings(),
-        commonBindings: common,
-      );
-
-      final result = fit.fitMaxContext(
-        modelPath: '/models/qwen.gguf',
-        modelOptions: const LlamaModelOptions(),
-        contextOptions: const LlamaContextOptions(
-          contextSize: 4096,
-          nBatch: 512,
-          nThreads: 4,
-          nThreadsBatch: 4,
-        ),
-        minContextSize: 2048,
-        maxContextSize: 4096,
-        headroomBytesByDevice: const [0],
-      );
+      final result = predict(common);
 
       expect(result.status, BestFitStatus.failure);
       expect(result.fits, isFalse);
@@ -216,6 +334,21 @@ void main() {
 
 final class _FakeBestFitBindings extends FakeLlamaCppBindingsStubs {
   best_fit_max_ctx_result? maxContextResult;
+  late best_fit_prediction discovery = _prediction();
+  llama_context_params? discoveryContext;
+  llama_model_params? discoveryModel;
+
+  @override
+  best_fit_prediction best_fit_predict(
+    Pointer<Char> pathModel,
+    Pointer<llama_model_params> modelParams,
+    Pointer<llama_context_params> contextParams,
+  ) {
+    discoveryContext = _copyContextParams(contextParams.ref);
+    discoveryModel = _copyModelParams(modelParams.ref);
+    return discovery;
+  }
+
   String? lastModelPath;
   llama_model_params? lastModelParams;
   llama_context_params? lastContextParams;
@@ -241,27 +374,32 @@ final class _FakeBestFitBindings extends FakeLlamaCppBindingsStubs {
       for (var index = 0; index <= BEST_FIT_MAX_DEVICES; index += 1)
         headroomPerDevice[index],
     ];
-    return maxContextResult ?? _maxContextResult();
+    return maxContextResult ?? _maxContextResult(prediction: discovery);
   }
 }
 
 llama_model_params _copyModelParams(llama_model_params source) {
   final ptr = calloc<llama_model_params>()..ref = source;
+  addTearDown(() => calloc.free(ptr));
   return ptr.ref;
 }
 
 llama_context_params _copyContextParams(llama_context_params source) {
   final ptr = calloc<llama_context_params>()..ref = source;
+  addTearDown(() => calloc.free(ptr));
   return ptr.ref;
 }
 
 best_fit_prediction _prediction({
   best_fit_status status = best_fit_status.BEST_FIT_STATUS_SUCCESS,
   int nDevices = 0,
-  List<_DeviceMemory> devices = const [],
+  List<_DeviceMemory> devices = const [
+    _DeviceMemory(name: 'Host', total: 8000),
+  ],
   String errorMessage = '',
 }) {
   final ptr = calloc<best_fit_prediction>();
+  addTearDown(() => calloc.free(ptr));
   ptr.ref
     ..statusAsInt = status.value
     ..n_devices = nDevices;
@@ -285,6 +423,7 @@ best_fit_max_ctx_result _maxContextResult({
   String errorMessage = '',
 }) {
   final ptr = calloc<best_fit_max_ctx_result>();
+  addTearDown(() => calloc.free(ptr));
   ptr.ref
     ..statusAsInt = status.value
     ..n_ctx_chosen = chosenContext
@@ -294,19 +433,12 @@ best_fit_max_ctx_result _maxContextResult({
   return ptr.ref;
 }
 
-_DeviceMemory _device({
-  required int free,
-  required int total,
-  required int used,
-  String name = '',
-}) => _DeviceMemory(name: name, free: free, total: total, used: used);
-
 final class _DeviceMemory {
   const _DeviceMemory({
     required this.name,
-    required this.free,
     required this.total,
-    required this.used,
+    this.free = 0,
+    this.used = 0,
   });
 
   final String name;

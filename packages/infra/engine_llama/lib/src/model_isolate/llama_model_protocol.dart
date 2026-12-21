@@ -37,21 +37,9 @@ final class GetLlamaDeviceInfo extends LlamaModelRequest {
 /// Predicts the largest context size that fits for a model on this device,
 /// without loading it.
 final class FitMaxLlamaModel extends LlamaModelRequest {
-  const FitMaxLlamaModel({
-    required this.path,
-    required this.contextOptions,
-    required this.minContextSize,
-    required this.maxContextSize,
-    required this.headroomBytesByDevice,
-    this.options = const LlamaModelOptions(),
-  });
+  const FitMaxLlamaModel(this.request);
 
-  final String path;
-  final LlamaModelOptions options;
-  final LlamaContextOptions contextOptions;
-  final int minContextSize;
-  final int maxContextSize;
-  final List<int> headroomBytesByDevice;
+  final LlamaFitMaxContextRequest request;
 }
 
 /// Responses returned by the model worker, one wrapper per request kind.

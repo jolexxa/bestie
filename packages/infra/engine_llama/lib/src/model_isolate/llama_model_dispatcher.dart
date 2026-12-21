@@ -38,24 +38,14 @@ final class LlamaModelDispatcher {
         GetLlamaDeviceInfo() => GetLlamaDeviceInfoResponded(
           GetLlamaDeviceInfoSucceeded(_client.getDeviceInfo()),
         ),
-        FitMaxLlamaModel() => FitMaxLlamaModelResponded(_fitMax(request)),
+        FitMaxLlamaModel(request: final fitRequest) =>
+          FitMaxLlamaModelResponded(
+            FitMaxLlamaModelSucceeded(_fit.fitMaxContext(fitRequest)),
+          ),
       };
     } on Object catch (error, stackTrace) {
       return failedLlamaModelResponse(request, '$error', '$stackTrace');
     }
-  }
-
-  FitMaxLlamaModelResponse _fitMax(FitMaxLlamaModel request) {
-    return FitMaxLlamaModelSucceeded(
-      _fit.fitMaxContext(
-        modelPath: request.path,
-        modelOptions: request.options,
-        contextOptions: request.contextOptions,
-        minContextSize: request.minContextSize,
-        maxContextSize: request.maxContextSize,
-        headroomBytesByDevice: request.headroomBytesByDevice,
-      ),
-    );
   }
 
   LoadLlamaModelResponse _load(

@@ -101,16 +101,7 @@ class LlamaModelLoader {
   Future<LlamaFitMaxContextResult> fitMaxContext(
     LlamaFitMaxContextRequest request,
   ) async {
-    final response = await _worker.send(
-      FitMaxLlamaModel(
-        path: request.path,
-        options: request.options,
-        contextOptions: request.contextOptions,
-        minContextSize: request.minContextSize,
-        maxContextSize: request.maxContextSize,
-        headroomBytesByDevice: request.headroomBytesByDevice,
-      ),
-    );
+    final response = await _worker.send(FitMaxLlamaModel(request));
     return switch (response) {
       FitMaxLlamaModelResponded(
         response: FitMaxLlamaModelSucceeded(:final result),

@@ -235,7 +235,7 @@ void main() {
         contextOptions: fakeContextOptions,
         minContextSize: 1024,
         maxContextSize: 8192,
-        headroomBytesByDevice: [64],
+        margins: FitMargins(gpuShare: 0.1, hostShare: 0.15),
       );
 
       test('forwards the request and unwraps the result', () async {
@@ -259,12 +259,7 @@ void main() {
                   () => worker.send(captureAny(that: isA<FitMaxLlamaModel>())),
                 ).captured.single
                 as FitMaxLlamaModel;
-        expect(sent.path, 'model.gguf');
-        expect(sent.options.nGpuLayers, 3);
-        expect(sent.contextOptions, same(fakeContextOptions));
-        expect(sent.minContextSize, 1024);
-        expect(sent.maxContextSize, 8192);
-        expect(sent.headroomBytesByDevice, [64]);
+        expect(sent.request, same(request));
       });
 
       test('maps failures and unexpected responses', () async {
