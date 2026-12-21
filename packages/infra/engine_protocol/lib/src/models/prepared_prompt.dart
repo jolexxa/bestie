@@ -93,6 +93,7 @@ final class PromptPrepared extends PreparePromptResult {
 }
 
 final class PromptPreparationFailed extends PreparePromptResult {
-  const PromptPreparationFailed(this.message);
+  const PromptPreparationFailed(this.message, {this.image});
+  final ImageRejection? image;
   final String message;
 }

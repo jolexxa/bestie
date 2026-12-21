@@ -7,6 +7,7 @@ import 'package:agent_runtime_protocol/src/runtime/models/run_result.dart';
 import 'package:agent_runtime_protocol/src/runtime/models/submit_compaction_prompt_result.dart';
 import 'package:agent_runtime_protocol/src/runtime/models/submit_tool_results_result.dart';
 import 'package:agent_runtime_protocol/src/runtime/models/turn_goal.dart';
+import 'package:agent_runtime_protocol/src/snapshot_reader.dart';
 import 'package:agent_runtime_protocol/src/transcript/models/transcript.dart';
 import 'package:agent_runtime_protocol/src/transcript/models/transcript_entry.dart';
 import 'package:prompt_builder/prompt_builder.dart';
@@ -34,6 +35,7 @@ abstract interface class Agent {
     Transcript transcript, {
     AgentConfig? config,
     TurnGoal goal = TurnGoal.respond,
+    SnapshotReader? snapshots,
   });
 
   /// Continues a turn paused at an [AgentAtBreakpoint]: [responses] answer

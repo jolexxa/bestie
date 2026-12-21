@@ -4,6 +4,8 @@ import 'package:agent_runtime/src/mapping/summary_prompt_builder.dart';
 import 'package:agent_runtime/src/mapping/tool_mapper.dart';
 import 'package:agent_runtime/src/mapping/transcript_message_mapper.dart';
 import 'package:agent_runtime/src/turn/agent_turn_data.dart';
+import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
+    show TranscriptEntryId;
 import 'package:completion_protocol/completion_protocol.dart';
 
 /// Builds the two requests a turn makes: a step and a compaction summary.
@@ -13,10 +15,14 @@ final class CompletionRequestBuilder {
   static const _messages = TranscriptMessageMapper();
   static const _summaryPrompt = SummaryPromptBuilder();
 
-  CompletionRequest step(AgentTurnData data) => CompletionRequest(
+  CompletionRequest step(
+    AgentTurnData data, {
+    Map<TranscriptEntryId, List<PromptPart>> images = const {},
+  }) => CompletionRequest(
     model: data.modelId,
     messages: _messages.map(
       transcript: data.transcript,
+      images: images,
       systemPrompt: data.config.systemPrompt,
     ),
     compactionRatio: data.admissionRatio,

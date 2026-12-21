@@ -43,6 +43,13 @@ void main() {
       bestiePromptTokensField: 80,
       bestieEffectiveLimitField: 100,
     }, 'compact')!;
+    final invalid = dialect.decodeError({
+      'error': {'code': 'prompt_unreadable'},
+      bestieImageIndexField: 1,
+      bestieImageIssueField: 'invalid',
+    }, 'bad image')!;
+    expect(invalid.image, const ImageRejection(1, ImageRejectionKind.invalid));
+    expect(invalid.promptTokens, isNull);
     expect(error.promptTokens, 80);
     expect(error.effectiveLimit, 100);
   });

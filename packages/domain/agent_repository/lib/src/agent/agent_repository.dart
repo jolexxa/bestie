@@ -44,6 +44,7 @@ class AgentRepository implements ToolRequester {
        _layout = layout,
        _subagentSystemPromptBuilder = subagentSystemPromptBuilder,
        _compactionPromptContentBuilder = compactionPromptContentBuilder {
+    _setCapabilities(false);
     final journal = history == null
         ? _freshPrimaryJournal()
         : AgentJournal.fromSessionData(history, store: conversationStore);
@@ -57,18 +58,14 @@ class AgentRepository implements ToolRequester {
   }
 
   final ToolDefinitions _primaryCatalog;
-  late ToolDefinitions _toolDefinitions = _primaryCatalog.availableTo(
-    supportsImages: false,
-  );
+  late ToolDefinitions _toolDefinitions;
 
   /// Where the app is running; stamped onto every conversation started here.
   final String workingDirectory;
 
   /// What a subagent is told it may call.
   final ToolDefinitions _helperCatalog;
-  late ToolDefinitions _subagentToolDefinitions = _helperCatalog.availableTo(
-    supportsImages: false,
-  );
+  late ToolDefinitions _subagentToolDefinitions;
 
   final ConversationStore _conversationStore;
 

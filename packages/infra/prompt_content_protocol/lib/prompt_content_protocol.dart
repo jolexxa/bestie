@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:meta/meta.dart';
+
 /// One ordered input to the prompt tokenizer.
 sealed class PromptPart {
   const PromptPart();
@@ -43,10 +45,10 @@ final class PromptImageBudget {
   int _bytes = 0;
   int _pixels = 0;
 
+  bool canReserveBytes(int length) =>
+      length > 0 && length <= maxBytes - _bytes && _count < maxImages;
   bool reserveBytes(int length) {
-    if (length <= 0 || length > maxBytes - _bytes || _count >= maxImages) {
-      return false;
-    }
+    if (!canReserveBytes(length)) return false;
     _count++;
     _bytes += length;
     return true;
@@ -63,4 +65,21 @@ final class PromptImageBudget {
     _pixels += width * height;
     return true;
   }
+}
+
+enum ImageRejectionKind { invalid, budget }
+
+/// Zero-based occurrence in the submitted image order.
+@immutable
+final class ImageRejection {
+  const ImageRejection(this.index, this.kind);
+
+  final int index;
+  final ImageRejectionKind kind;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ImageRejection && index == other.index && kind == other.kind;
+  @override
+  int get hashCode => Object.hash(index, kind);
 }

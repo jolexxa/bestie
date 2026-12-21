@@ -127,6 +127,21 @@ final class BestieServerDialect
   CompletionFailure? decodeError(Map<String, Object?> body, String message) =>
       switch (body) {
         {
+          'error': {'code': 'prompt_unreadable'},
+          bestieImageIndexField: final int index,
+          bestieImageIssueField: final String issue,
+        }
+            when index >= 0 &&
+                ImageRejectionKind.values.asNameMap().containsKey(issue) =>
+          CompletionFailure(
+            kind: CompletionFailureKind.badRequest,
+            message: message,
+            image: ImageRejection(
+              index,
+              ImageRejectionKind.values.byName(issue),
+            ),
+          ),
+        {
           'error': {'code': 'context_length_exceeded'},
           bestiePromptTokensField: final int tokens,
           bestieEffectiveLimitField: final int limit,

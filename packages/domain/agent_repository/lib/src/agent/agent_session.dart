@@ -417,7 +417,12 @@ class AgentSession {
       tools: driver.toolDefinitions.definitions,
     );
 
-    final result = await driver.agent.run(base, config: config, goal: goal);
+    final result = await driver.agent.run(
+      base,
+      config: config,
+      goal: goal,
+      snapshots: _journal,
+    );
     if (_disposed || !identical(_phase, phase)) return false;
     if (result is RunRejected) {
       _rejectTurn(phase, result.reason.name);

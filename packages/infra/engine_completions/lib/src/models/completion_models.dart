@@ -54,9 +54,11 @@ final class EngineCompletionRejected extends EngineCompletionStart {
   const EngineCompletionRejected({
     required this.reason,
     required this.message,
+    this.image,
     this.promptTokens,
     this.effectiveLimit,
   });
+  final ImageRejection? image;
   final int? promptTokens;
   final int? effectiveLimit;
 

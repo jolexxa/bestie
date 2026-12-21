@@ -4,6 +4,19 @@ import 'package:prompt_content_protocol/prompt_content_protocol.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('each rejection distinguishes the occurrence and cause', () {
+    const first = ImageRejection(0, ImageRejectionKind.invalid);
+    expect({
+      first,
+      const ImageRejection(1, ImageRejectionKind.invalid),
+      const ImageRejection(0, ImageRejectionKind.budget),
+    }, hasLength(3));
+    expect(first, const ImageRejection(1 - 1, ImageRejectionKind.invalid));
+    expect(
+      first == const ImageRejection(1, ImageRejectionKind.invalid),
+      isFalse,
+    );
+  });
   test('snapshots encoded bytes and detects only PNG or JPEG', () {
     final source = Uint8List.fromList([255, 216, 255]);
     final image = PromptImage(source);

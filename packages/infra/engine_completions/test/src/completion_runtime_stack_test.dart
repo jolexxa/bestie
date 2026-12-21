@@ -126,6 +126,52 @@ void main() {
       addTearDown(stack.runtime.dispose);
       await stack.runtime.openPrimary('a');
     });
+    test('reports the submitted index after sorting replies by call', () async {
+      final a = PromptImage(Uint8List(1));
+      final b = PromptImage(Uint8List(2));
+      when(
+        () => preparer.prepare(any(), addBos: any(named: 'addBos')),
+      ).thenAnswer((invocation) {
+        final parts = invocation.positionalArguments.single as List<PromptPart>;
+        expect(parts.whereType<PromptImage>(), [a, b]);
+        return const PromptPreparationFailed(
+          'bad',
+          image: ImageRejection(0, ImageRejectionKind.invalid),
+        );
+      });
+      final rejected =
+          await stack.runtime.complete(
+                EngineCompletionRequest(
+                  agentId: 'a',
+                  messages: [
+                    const PromptAssistantMessage(
+                      toolCalls: [
+                        ToolCallDefault(id: 'a', name: 'view', arguments: {}),
+                        ToolCallDefault(id: 'b', name: 'view', arguments: {}),
+                      ],
+                    ),
+                    PromptToolMessage.parts(
+                      toolCallId: 'b',
+                      name: 'view',
+                      parts: [b],
+                    ),
+                    PromptToolMessage.parts(
+                      toolCallId: 'a',
+                      name: 'view',
+                      parts: [a],
+                    ),
+                  ],
+                  reasoningMode: 'off',
+                  sampling: _sampling,
+                ),
+              )
+              as EngineCompletionRejected;
+      expect(
+        rejected.image,
+        const ImageRejection(1, ImageRejectionKind.invalid),
+      );
+      expect(rejected.promptTokens, isNull);
+    });
     void prepare(int rows) {
       when(
         () => preparer.prepare(any(), addBos: any(named: 'addBos')),

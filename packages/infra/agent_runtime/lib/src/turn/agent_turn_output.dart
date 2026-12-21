@@ -1,4 +1,5 @@
 import 'package:agent_runtime/src/turn/agent_turn_data.dart';
+import 'package:agent_runtime/src/turn/step_images.dart';
 import 'package:completion_protocol/completion_protocol.dart';
 
 /// Work the owning agent performs on the turn's behalf. Everything else the
@@ -31,4 +32,9 @@ final class SpendReported extends AgentTurnWork {
   const SpendReported(this.cost);
 
   final double cost;
+}
+
+final class ResolveImages extends AgentTurnWork {
+  const ResolveImages(this.plan);
+  final ImagePlan plan;
 }

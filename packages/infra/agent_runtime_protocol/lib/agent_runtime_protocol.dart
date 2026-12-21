@@ -5,6 +5,7 @@ export 'package:prompt_builder/prompt_builder.dart'
     show CompactionPromptContent;
 export 'package:tool_protocol/tool_protocol.dart'
     show
+        ImageRef,
         ToolCall,
         ToolCallDefault,
         ToolCallReasoning,
@@ -50,6 +51,7 @@ export 'src/runtime/models/agent_runtime_event.dart'
         AgentTelemetryUpdated,
         AgentTextDelta,
         AgentToolCallEmitted,
+        AgentImageNotice,
         AgentToolCallStarted,
         AgentToolResponseApplied,
         AgentUpdated,

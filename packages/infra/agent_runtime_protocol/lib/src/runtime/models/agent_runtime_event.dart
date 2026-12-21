@@ -342,3 +342,13 @@ final class AgentPrefillProgress extends AgentRuntimeEvent {
   /// Total prompt tokens to prefill for this turn.
   final int total;
 }
+
+final class AgentImageNotice extends AgentRuntimeEvent {
+  const AgentImageNotice({
+    required super.timestamp,
+    required this.agent,
+    required this.message,
+  });
+  final AgentHandle agent;
+  final String message;
+}

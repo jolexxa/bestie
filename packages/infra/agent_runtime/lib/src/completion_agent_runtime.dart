@@ -198,8 +198,9 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
     AgentHandle handle,
     Transcript transcript,
     AgentConfig? config,
-    TurnGoal goal,
-  ) async {
+    TurnGoal goal, {
+    SnapshotReader? snapshots,
+  }) async {
     if (_disposed) {
       return const RunRejected(reason: AgentRuntimeRejectionReason.disposed);
     }
@@ -225,7 +226,7 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
         reason: AgentRuntimeRejectionReason.nothingToCompact,
       );
     }
-    _startTurn(record, transcript, goal);
+    _startTurn(record, transcript, goal, snapshots);
     return const RunAccepted();
   }
 
@@ -298,9 +299,7 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
         reason: AgentRuntimeRejectionReason.compacting,
       );
     }
-    // Only a streaming step has anything to cut; at a breakpoint the turn is
-    // already paused.
-    if (state is StreamingState) {
+    if (state is StreamingState || state is ResolvingImagesState) {
       turn
         ..abortStream()
         ..logic.input(const InterruptRequested());
@@ -361,6 +360,7 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
     _AgentRecord record,
     Transcript transcript,
     TurnGoal goal,
+    SnapshotReader? snapshots,
   ) {
     final logic = AgentTurnLogic(
       data: AgentTurnData(
@@ -371,6 +371,7 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
         modelId: options.modelId,
         contextWindow: options.contextWindow,
         exactAdmission: options.exactAdmission,
+        supportsImages: supportsImages && snapshots != null,
         maxOutputTokens: options.maxOutputTokens,
         summaryMaxOutputTokens: options.summaryMaxOutputTokens,
         usage: record.usage,
@@ -380,6 +381,20 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
     record.turn = turn;
     turn.binding
       ..onOutput<AgentRuntimeEvent>(record.events.add)
+      ..onOutput<ResolveImages>((work) async {
+        final abort = Completer<void>();
+        turn.abort = abort;
+        final result = await work.plan.resolve(
+          snapshots!,
+          () => abort.isCompleted,
+        );
+        if (abort.isCompleted ||
+            !identical(record.turn, turn) ||
+            !identical(turn.abort, abort)) {
+          return;
+        }
+        turn.logic.input(ImagesResolved(result));
+      })
       ..onOutput<CompletionRequested>((work) => _startStream(turn, work))
       ..onOutput<UsageChanged>((work) {
         record.usage = work.usage;

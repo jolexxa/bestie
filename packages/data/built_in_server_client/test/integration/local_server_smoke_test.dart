@@ -458,6 +458,10 @@ Future<void> _vision(
           .failure;
   expect(unreadable.kind, cp.CompletionFailureKind.badRequest);
   expect(unreadable.promptTokens, isNull);
+  expect(
+    unreadable.image,
+    const cp.ImageRejection(0, cp.ImageRejectionKind.invalid),
+  );
 
   final red = direct('red.png');
   final blue = direct('blue.png');

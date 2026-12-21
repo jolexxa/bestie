@@ -13,15 +13,29 @@ final class _ImageInput {
 
   PreparePromptResult prepare(List<PromptPart> parts, bool addBos) {
     final budget = PromptImageBudget();
+    final indices = <int, int>{};
+    PromptPreparationFailed reject(
+      int i,
+      String message, [
+      ImageRejectionKind kind = ImageRejectionKind.invalid,
+    ]) => PromptPreparationFailed(
+      message,
+      image: ImageRejection(indices[i]!, kind),
+    );
     final buffers = <int, Pointer<UnsignedChar>>{};
     final meta = arena<mtmd_helper_media_meta>();
     for (var i = 0; i < parts.length; i++) {
       if (parts[i] case PromptImage(:final bytes)) {
+        indices[i] = indices.length;
         if (!budget.reserveBytes(bytes.length)) {
-          return const PromptPreparationFailed(PromptImageBudget.exceeded);
+          return reject(
+            i,
+            PromptImageBudget.exceeded,
+            ImageRejectionKind.budget,
+          );
         }
         if (PromptImageFormat.detect(bytes) == null) {
-          return const PromptPreparationFailed('Expected a PNG or JPEG.');
+          return reject(i, 'Expected a PNG or JPEG.');
         }
         final buffer = arena<Uint8>(bytes.length);
         buffer.asTypedList(bytes.length).setAll(0, bytes);
@@ -35,13 +49,15 @@ final class _ImageInput {
                 0 ||
             meta.ref.type !=
                 mtmd_helper_media_type.MTMD_HELPER_MEDIA_TYPE_IMAGE) {
-          return const PromptPreparationFailed('Unreadable image header.');
+          return reject(i, 'Unreadable image header.');
         }
         final width = meta.ref.width;
         final height = meta.ref.height;
         if (!budget.reservePixels(width, height)) {
-          return const PromptPreparationFailed(
-            'Image dimensions exceed the prompt budget.',
+          return reject(
+            i,
+            'Image dimensions exceed the prompt budget. Try a smaller image.',
+            ImageRejectionKind.budget,
           );
         }
       }
@@ -71,7 +87,7 @@ final class _ImageInput {
               )
               .bitmap;
           if (bitmap == nullptr) {
-            return const PromptPreparationFailed('Could not decode the image.');
+            return reject(i, 'Could not decode the image.');
           }
           arena.onReleaseAll(() => api.mtmd_bitmap_free(bitmap));
           part.ref.bitmap = bitmap;

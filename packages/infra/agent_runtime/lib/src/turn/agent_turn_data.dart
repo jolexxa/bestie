@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:agent_runtime/src/turn/step_images.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
 import 'package:clock/clock.dart';
 import 'package:completion_protocol/completion_protocol.dart';
@@ -192,6 +193,7 @@ final class AgentTurnData {
     required this.summaryMaxOutputTokens,
     this.maxOutputTokens,
     this.exactAdmission = false,
+    this.supportsImages = false,
     this.usage,
   }) {
     callIdMinter.seedAll(_existingCallIds());
@@ -203,6 +205,9 @@ final class AgentTurnData {
   final String modelId;
   final int contextWindow;
   final bool exactAdmission;
+  final bool supportsImages;
+  final excludedImages = <String, String>{};
+  List<StepImage> submittedImages = const [];
   final int? maxOutputTokens;
   CompletionFailure? admissionFailure;
 

@@ -11,6 +11,7 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
         AgentCompleted,
         AgentFailed,
         AgentHandle,
+        AgentImageNotice,
         AgentNeedsCompactionPrompt,
         AgentPrefillProgress,
         AgentReasoningDelta,
@@ -188,6 +189,10 @@ final class TurnProjector {
         _activity = TurnActivity.thinking;
         _patchText(entryId, blockId, text, at: timestamp, reasoning: true);
         return const TurnProgressed();
+      case AgentImageNotice(:final message):
+        if (_alerts.contains(message)) return const TurnProjectionIgnored();
+        addAlert(message);
+        return TurnProgressed(TurnText('[$message]\n'));
       case AgentToolCallStarted():
         _prefillFraction = null;
         _activity = TurnActivity.draftingToolCall;

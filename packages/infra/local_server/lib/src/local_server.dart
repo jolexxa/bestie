@@ -652,6 +652,8 @@ final class LocalServer {
     final reason = rejection.reason;
     return connection.reply(
       jsonEncode({
+        bestieImageIndexField: ?rejection.image?.index,
+        bestieImageIssueField: ?rejection.image?.kind.name,
         bestiePromptTokensField: ?rejection.promptTokens,
         bestieEffectiveLimitField: ?rejection.effectiveLimit,
         ...openAiError(

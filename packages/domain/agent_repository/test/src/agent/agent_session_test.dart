@@ -33,6 +33,7 @@ void main() {
       () => agent.run(
         any(),
         config: any(named: 'config'),
+        snapshots: any(named: 'snapshots'),
         goal: any(named: 'goal'),
       ),
     ).thenAnswer((invocation) async {
@@ -120,6 +121,31 @@ void main() {
     return accepted;
   }
 
+  test('scopes reads and publishes one notice per unavailable image', () async {
+    final history = journal();
+    final session = live(history: history);
+    addTearDown(session.dispose);
+    const ref = ImageRef(digest: 'a', mediaType: 'image/jpeg', byteCount: 3);
+    when(
+      () => store.readImage(history.conversationId, ref),
+    ).thenAnswer((_) async => const ImageUnavailable());
+    expect(await history.read(ref), isA<ImageUnavailable>());
+    final output = <TurnEvent>[];
+    final sub = session.turnEvents.listen(output.add);
+    addTearDown(sub.cancel);
+    await begin(session);
+    final notice = AgentImageNotice(
+      timestamp: DateTime.utc(2026),
+      agent: agentHandle,
+      message: 'missing',
+    );
+    events
+      ..add(notice)
+      ..add(notice);
+    await pump();
+    expect((output.single as TurnText).text, contains('missing'));
+  });
+
   test(
     'public events preserve text order and omit private reasoning',
     () async {
@@ -169,6 +195,7 @@ void main() {
             () => agent.run(
               any(),
               config: captureAny(named: 'config'),
+              snapshots: any(named: 'snapshots'),
               goal: any(named: 'goal'),
             ),
           ).captured.single
@@ -237,6 +264,7 @@ void main() {
         () => agent.run(
           any(),
           config: any(named: 'config'),
+          snapshots: any(named: 'snapshots'),
           goal: any(named: 'goal'),
         ),
       ).called(1);
@@ -338,6 +366,7 @@ void main() {
         () => agent.run(
           any(),
           config: any(named: 'config'),
+          snapshots: any(named: 'snapshots'),
           goal: any(named: 'goal'),
         ),
       ).thenAnswer((_) => run.future);
@@ -366,6 +395,7 @@ void main() {
         () => next.run(
           any(),
           config: any(named: 'config'),
+          snapshots: any(named: 'snapshots'),
           goal: any(named: 'goal'),
         ),
       ).thenAnswer((_) async => const RunAccepted());
@@ -387,6 +417,7 @@ void main() {
         () => agent.run(
           any(),
           config: any(named: 'config'),
+          snapshots: any(named: 'snapshots'),
           goal: any(named: 'goal'),
         ),
       );
@@ -405,6 +436,7 @@ void main() {
         () => agent.run(
           any(),
           config: any(named: 'config'),
+          snapshots: any(named: 'snapshots'),
           goal: any(named: 'goal'),
         ),
       ).called(1);
@@ -427,6 +459,7 @@ void main() {
           () => agent.run(
             any(),
             config: any(named: 'config'),
+            snapshots: any(named: 'snapshots'),
             goal: any(named: 'goal'),
           ),
         ).thenAnswer((_) => gate.future);
@@ -506,6 +539,7 @@ void main() {
                   () => agent.run(
                     captureAny(),
                     config: any(named: 'config'),
+                    snapshots: any(named: 'snapshots'),
                     goal: any(named: 'goal'),
                   ),
                 ).captured.single
@@ -525,6 +559,7 @@ void main() {
         () => agent.run(
           any(),
           config: any(named: 'config'),
+          snapshots: any(named: 'snapshots'),
           goal: any(named: 'goal'),
         ),
       ).thenAnswer(
@@ -571,6 +606,7 @@ void main() {
                 () => agent.run(
                   captureAny(),
                   config: any(named: 'config'),
+                  snapshots: any(named: 'snapshots'),
                   goal: any(named: 'goal'),
                 ),
               ).captured.single
@@ -710,6 +746,7 @@ void main() {
         () => agent.run(
           any(),
           config: any(named: 'config'),
+          snapshots: any(named: 'snapshots'),
           goal: any(named: 'goal'),
         ),
       ).called(1);
@@ -821,6 +858,7 @@ void main() {
         () => agent.run(
           captureAny(),
           config: any(named: 'config'),
+          snapshots: any(named: 'snapshots'),
           goal: any(named: 'goal'),
         ),
       ).captured.cast<Transcript>();
@@ -846,6 +884,7 @@ void main() {
         () => agent.run(
           any(),
           config: any(named: 'config'),
+          snapshots: any(named: 'snapshots'),
           goal: any(named: 'goal'),
         ),
       ).called(1);
@@ -857,6 +896,7 @@ void main() {
         () => agent.run(
           any(),
           config: any(named: 'config'),
+          snapshots: any(named: 'snapshots'),
           goal: any(named: 'goal'),
         ),
       ).called(1);
@@ -910,6 +950,7 @@ void main() {
         () => agent.run(
           any(),
           config: any(named: 'config'),
+          snapshots: any(named: 'snapshots'),
           goal: any(named: 'goal'),
         ),
       );
@@ -927,6 +968,7 @@ void main() {
                 () => agent.run(
                   captureAny(),
                   config: captureAny(named: 'config'),
+                  snapshots: any(named: 'snapshots'),
                   goal: TurnGoal.compact,
                 ),
               ).captured
@@ -953,6 +995,7 @@ void main() {
         () => agent.run(
           any(),
           config: any(named: 'config'),
+          snapshots: any(named: 'snapshots'),
           goal: any(named: 'goal'),
         ),
       );
@@ -963,6 +1006,7 @@ void main() {
         () => agent.run(
           any(),
           config: any(named: 'config'),
+          snapshots: any(named: 'snapshots'),
           goal: TurnGoal.compact,
         ),
       ).called(1);
@@ -1035,6 +1079,7 @@ void main() {
         () => agent.run(
           any(),
           config: any(named: 'config'),
+          snapshots: any(named: 'snapshots'),
           goal: any(named: 'goal'),
         ),
       ).thenAnswer(
@@ -1555,6 +1600,7 @@ void main() {
           () => agent.run(
             any(),
             config: any(named: 'config'),
+            snapshots: any(named: 'snapshots'),
             goal: any(named: 'goal'),
           ),
         ).thenAnswer((
@@ -2200,6 +2246,7 @@ void main() {
         () => agent.run(
           captureAny(),
           config: any(named: 'config'),
+          snapshots: any(named: 'snapshots'),
           goal: any(named: 'goal'),
         ),
       ).captured.cast<Transcript>();
@@ -2448,6 +2495,7 @@ void main() {
                 () => agent.run(
                   captureAny(),
                   config: any(named: 'config'),
+                  snapshots: any(named: 'snapshots'),
                   goal: any(named: 'goal'),
                 ),
               ).captured.last
@@ -2481,6 +2529,7 @@ void main() {
         () => agent.run(
           any(),
           config: any(named: 'config'),
+          snapshots: any(named: 'snapshots'),
           goal: any(named: 'goal'),
         ),
       ).called(1);
@@ -2492,6 +2541,7 @@ void main() {
         () => agent.run(
           any(),
           config: any(named: 'config'),
+          snapshots: any(named: 'snapshots'),
           goal: any(named: 'goal'),
         ),
       );
@@ -2502,6 +2552,7 @@ void main() {
         () => agent.run(
           any(),
           config: any(named: 'config'),
+          snapshots: any(named: 'snapshots'),
           goal: any(named: 'goal'),
         ),
       ).called(1);

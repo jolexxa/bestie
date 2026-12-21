@@ -22,6 +22,8 @@ export 'src/bestie_routes.dart'
         bestieEffectiveLimitField,
         bestieEnableThinkingKey,
         bestieHealthPath,
+        bestieImageIndexField,
+        bestieImageIssueField,
         bestieModelPath,
         bestieOwnerHeader,
         bestieOwnerPidHeader,

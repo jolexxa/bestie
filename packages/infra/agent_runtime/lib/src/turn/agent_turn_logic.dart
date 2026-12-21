@@ -3,6 +3,7 @@ import 'package:agent_runtime/src/mapping/tool_mapper.dart';
 import 'package:agent_runtime/src/turn/agent_turn_data.dart';
 import 'package:agent_runtime/src/turn/agent_turn_input.dart';
 import 'package:agent_runtime/src/turn/agent_turn_output.dart';
+import 'package:agent_runtime/src/turn/step_images.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
 import 'package:clock/clock.dart';
 import 'package:completion_protocol/completion_protocol.dart';
@@ -15,6 +16,7 @@ final class AgentTurnLogic extends LogicBlock<AgentTurnState> {
   AgentTurnLogic({required AgentTurnData data}) {
     set(data);
     set(PreparingStepState());
+    set(ResolvingImagesState());
     set(StreamingState());
     set(AtBreakpointState());
     set(AwaitingCompactionPromptState());
@@ -91,6 +93,34 @@ sealed class ActiveState extends AgentTurnState {
         entryId: frame.entryId,
       ),
     );
+    return prepareImages();
+  }
+
+  Transition prepareImages() {
+    final plan = ImagePlan(
+      data.transcript,
+      data.retainedEntries,
+      data.excludedImages,
+    );
+    if (plan.items.isNotEmpty) {
+      if (data.supportsImages) {
+        output(ResolveImages(plan));
+        return to<ResolvingImagesState>();
+      }
+      notice('Image snapshots omitted for this text-only model.');
+    }
+    return streamStep();
+  }
+
+  void notice(String message) => output(
+    AgentImageNotice(timestamp: stamp, agent: data.handle, message: message),
+  );
+
+  Transition streamStep([StepImages? images]) {
+    data.submittedImages = images?.included ?? const [];
+    requestCompletion(
+      _requestBuilder.step(data, images: images?.parts ?? const {}),
+    );
     return to<StreamingState>();
   }
 
@@ -130,8 +160,6 @@ sealed class ActiveState extends AgentTurnState {
       ),
     );
   }
-
-  CompletionRequest stepRequest() => _requestBuilder.step(data);
 
   CompletionRequest summaryRequest() => _requestBuilder.summary(data);
 }
@@ -217,9 +245,28 @@ final class PreparingStepState extends ActiveState {
   }
 }
 
+final class ResolvingImagesState extends ActiveState {
+  ResolvingImagesState() {
+    on<InterruptRequested>((_) {
+      data.step = null;
+      return breakpoint(entry: null, toolCalls: const []);
+    });
+    on<ImagesResolved>((input) {
+      final images = input.result;
+      if (images.overflow &&
+          data.admissionRatio != null &&
+          images.included.any((item) => item.foldable)) {
+        data.step = null;
+        return to<AwaitingCompactionPromptState>();
+      }
+      images.notices.forEach(notice);
+      return streamStep(images);
+    });
+  }
+}
+
 final class StreamingState extends ReceivingState {
   StreamingState() {
-    onEnter(() => requestCompletion(stepRequest()));
     on<InterruptRequested>((_) => _interrupt());
   }
 
@@ -258,6 +305,12 @@ final class StreamingState extends ReceivingState {
     CompletionUsageReported() => _recordStepUsage(event),
     CompletionFinished(:final reason) => _recordStop(reason),
     CompletionFailed(:final failure)
+        when failure.image != null &&
+            !step.hasContent &&
+            failure.image!.index >= 0 &&
+            failure.image!.index < data.submittedImages.length =>
+      _omitImage(failure.image!, failure.message),
+    CompletionFailed(:final failure)
         when failure.promptTokens != null &&
             data.admissionRatio != null &&
             !step.hasContent =>
@@ -267,6 +320,19 @@ final class StreamingState extends ReceivingState {
       '${failure.kind.name}: ${failure.message}',
     ),
   };
+
+  Transition _omitImage(ImageRejection issue, String message) {
+    final submitted = data.submittedImages;
+    final failed = submitted[issue.index];
+    if (issue.kind == ImageRejectionKind.budget &&
+        data.admissionRatio != null &&
+        submitted.take(issue.index + 1).any((image) => image.foldable)) {
+      data.step = null;
+      return to<AwaitingCompactionPromptState>();
+    }
+    data.excludedImages[failed.key] = message;
+    return prepareImages();
+  }
 
   Transition _compactBeforePrefill(CompletionFailure failure) {
     data

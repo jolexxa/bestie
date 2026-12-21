@@ -27,6 +27,8 @@ const bestieReturnProgressField = 'return_progress';
 
 const bestieCompactionRatioField = 'bestie_compaction_ratio';
 const bestiePromptTokensField = 'bestie_prompt_tokens';
+const bestieImageIndexField = 'bestie_image_index';
+const bestieImageIssueField = 'bestie_image_issue';
 const bestieEffectiveLimitField = 'bestie_effective_limit';
 
 /// The chat-completion switch that puts a `timings` object on every streamed

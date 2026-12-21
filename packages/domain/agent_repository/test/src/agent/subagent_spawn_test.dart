@@ -45,6 +45,7 @@ void main() {
       () => primary.run(
         any(),
         config: any(named: 'config'),
+        snapshots: any(named: 'snapshots'),
         goal: any(named: 'goal'),
       ),
     ).thenAnswer((_) async => const RunAccepted());
@@ -193,6 +194,7 @@ void main() {
                 () => subagent.run(
                   captureAny(),
                   config: any(named: 'config'),
+                  snapshots: any(named: 'snapshots'),
                   goal: any(named: 'goal'),
                 ),
               ).captured.single
@@ -235,6 +237,7 @@ void main() {
         () => subagent.run(
           any(),
           config: any(named: 'config'),
+          snapshots: any(named: 'snapshots'),
           goal: any(named: 'goal'),
         ),
       ).thenAnswer((invocation) async {
@@ -308,6 +311,7 @@ void main() {
         () => subagent.run(
           any(),
           config: any(named: 'config'),
+          snapshots: any(named: 'snapshots'),
           goal: any(named: 'goal'),
         ),
       ).thenAnswer(
@@ -367,6 +371,7 @@ void main() {
         () => subagent.run(
           any(),
           config: any(named: 'config'),
+          snapshots: any(named: 'snapshots'),
           goal: any(named: 'goal'),
         ),
       ).thenAnswer((invocation) async {
@@ -432,6 +437,7 @@ void main() {
         () => subagent.run(
           any(),
           config: any(named: 'config'),
+          snapshots: any(named: 'snapshots'),
           goal: any(named: 'goal'),
         ),
       ).called(1);
@@ -622,6 +628,7 @@ void main() {
         () => primary.run(
           any(),
           config: any(named: 'config'),
+          snapshots: any(named: 'snapshots'),
           goal: any(named: 'goal'),
         ),
       ).called(1);
@@ -697,6 +704,7 @@ void main() {
         () => subagent.run(
           any(),
           config: any(named: 'config'),
+          snapshots: any(named: 'snapshots'),
           goal: any(named: 'goal'),
         ),
       ).called(2);
@@ -765,6 +773,7 @@ void main() {
         () => subagent.run(
           any(),
           config: any(named: 'config'),
+          snapshots: any(named: 'snapshots'),
           goal: any(named: 'goal'),
         ),
       ).thenAnswer((invocation) async {
@@ -954,6 +963,7 @@ MockAgent _subagentMock(
     () => subagent.run(
       any(),
       config: any(named: 'config'),
+      snapshots: any(named: 'snapshots'),
       goal: any(named: 'goal'),
     ),
   ).thenAnswer((_) async => const RunAccepted());

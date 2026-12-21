@@ -1,3 +1,4 @@
+import 'package:agent_runtime/src/turn/step_images.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
 import 'package:completion_protocol/completion_protocol.dart';
 
@@ -62,4 +63,9 @@ final class CompactionPromptSubmitted extends AgentTurnInput {
 
 final class CancelRequested extends AgentTurnInput {
   const CancelRequested();
+}
+
+final class ImagesResolved extends AgentTurnInput {
+  const ImagesResolved(this.result);
+  final StepImages result;
 }

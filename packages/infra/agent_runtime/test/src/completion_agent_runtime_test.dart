@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:agent_runtime/agent_runtime.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
@@ -50,6 +51,7 @@ const List<CompletionEvent> _toolReply = [
 final class _Harness {
   _Harness({
     int maxAgents = 4,
+    bool vision = false,
     int contextWindow = 1000,
     this.reservesSubagentClaims = false,
   }) : _contextWindow = contextWindow {
@@ -74,6 +76,8 @@ final class _Harness {
         modelId: 'test/model',
         contextWindow: contextWindow,
         maxAgents: maxAgents,
+        supportsImages: vision,
+        exactAdmission: vision,
       ),
     );
     runtime.pool.listen(snapshots.add);
@@ -173,7 +177,222 @@ AgentRuntimeRejectionReason? _reasonOf(Object result) => switch (result) {
   _ => null,
 };
 
+class _Reader extends Mock implements SnapshotReader {}
+
+const _ref = ImageRef(digest: 'test', mediaType: 'image/jpeg', byteCount: 3);
+
+TranscriptEntry _picture([int count = 1]) => toolEntry(
+  ToolCallSucceeded.withImages(
+    callId: 'image',
+    toolName: 'view_image',
+    content: 'cat.jpg',
+    images: List.filled(count, _ref),
+  ),
+);
+
 void main() {
+  group('snapshots', () {
+    final image = PromptImage(Uint8List.fromList([255, 216, 255]));
+    test('text requests and folded history never open snapshots', () async {
+      final reader = _Reader();
+      for (final vision in [true, false]) {
+        final harness = _Harness(vision: vision)
+          ..serveReplies([_textReply('done')]);
+        final started = await harness.startPrimary();
+        await started.agent.run(
+          transcriptOf([
+            _picture(),
+            if (vision) summaryEntry('folded'),
+            userEntry('hi'),
+          ]),
+          snapshots: reader,
+        );
+        await pumpEventQueue();
+        final tools = harness.requests.single.messages
+            .whereType<CompletionToolResultMessage>();
+        if (vision) {
+          expect(tools, isEmpty);
+        } else {
+          expect(tools.single.content, contains('text-only'));
+        }
+      }
+      verifyNever(() => reader.read(_ref));
+    });
+    test(
+      'marks missing snapshots and keeps usable ones in order',
+      () async {
+        final reader = _Reader();
+        final reads = <ReadImageResult>[
+          ImageRead(image),
+          const ImageUnavailable(),
+          ImageRead(image),
+        ];
+        when(
+          () => reader.read(_ref),
+        ).thenAnswer((_) async => reads.removeAt(0));
+        final harness = _Harness(vision: true)
+          ..serveReplies([_textReply('done')]);
+        final started = await harness.startPrimary();
+        await started.agent.run(transcriptOf([_picture(3)]), snapshots: reader);
+        await pumpEventQueue();
+        final message = harness.requests.single.messages
+            .whereType<CompletionToolResultMessage>()
+            .single;
+        expect(message.toolCallId, 'image');
+        expect(message.parts, [
+          isA<PromptText>(),
+          image,
+          isA<PromptText>().having(
+            (p) => p.text,
+            'text',
+            contains('unavailable'),
+          ),
+          image,
+        ]);
+        expect(
+          started.events.whereType<AgentImageNotice>().single.message,
+          contains('cat.jpg'),
+        );
+      },
+    );
+    test(
+      'keeps eight repeated images and reports the ninth without reading it',
+      () async {
+        final reader = _Reader();
+        when(() => reader.read(_ref)).thenAnswer((_) async => ImageRead(image));
+        final harness = _Harness(vision: true)
+          ..serveReplies([_textReply('done')]);
+        final started = await harness.startPrimary();
+        await started.agent.run(transcriptOf([_picture(9)]), snapshots: reader);
+        await pumpEventQueue();
+        verify(() => reader.read(_ref)).called(8);
+        expect(
+          started.events.whereType<AgentImageNotice>().single.message,
+          contains('image 9'),
+        );
+        expect(harness.requests, hasLength(1));
+      },
+    );
+    test(
+      'asks to compact when older pictures take slots from the new batch',
+      () async {
+        final reader = _Reader();
+        when(() => reader.read(_ref)).thenAnswer((_) async => ImageRead(image));
+        final harness = _Harness(vision: true);
+        final started = await harness.startPrimary();
+        await started.agent.run(
+          transcriptOf([
+            _picture(),
+            assistantEntry(text: 'ok'),
+            userEntry('look'),
+            assistantEntry(),
+            _picture(8),
+          ]),
+          snapshots: reader,
+        );
+        await pumpEventQueue();
+        expect(started.eventTypes.last, AgentNeedsCompactionPrompt);
+        expect(harness.requests, isEmpty);
+      },
+    );
+    test(
+      'compacts if a previous image exhausts the native pixel budget',
+      () async {
+        final reader = _Reader();
+        when(() => reader.read(_ref)).thenAnswer((_) async => ImageRead(image));
+        final harness = _Harness(vision: true)
+          ..serveReplies([
+            [
+              const CompletionFailed(
+                CompletionFailure(
+                  kind: CompletionFailureKind.badRequest,
+                  message: 'too large',
+                  image: ImageRejection(1, ImageRejectionKind.budget),
+                ),
+              ),
+            ],
+          ]);
+        final started = await harness.startPrimary();
+        await started.agent.run(
+          transcriptOf([
+            _picture(),
+            assistantEntry(text: 'ok'),
+            userEntry('look'),
+            assistantEntry(),
+            _picture(),
+          ]),
+          snapshots: reader,
+        );
+        await pumpEventQueue();
+        expect(started.eventTypes.last, AgentNeedsCompactionPrompt);
+        expect(harness.requests, hasLength(1));
+      },
+    );
+    test(
+      'omits only a rejected occurrence and retries before generation',
+      () async {
+        final reader = _Reader();
+        when(() => reader.read(_ref)).thenAnswer((_) async => ImageRead(image));
+        final harness = _Harness(vision: true)
+          ..serveReplies([
+            [
+              const CompletionFailed(
+                CompletionFailure(
+                  kind: CompletionFailureKind.badRequest,
+                  message: 'broken',
+                  image: ImageRejection(1, ImageRejectionKind.invalid),
+                ),
+              ),
+            ],
+            _textReply('done'),
+          ]);
+        final started = await harness.startPrimary();
+        await started.agent.run(transcriptOf([_picture(3)]), snapshots: reader);
+        await pumpEventQueue();
+        expect(harness.requests, hasLength(2));
+        final reply =
+            harness.requests.last.messages.last as CompletionToolResultMessage;
+        expect(reply.parts, [
+          isA<PromptText>(),
+          image,
+          isA<PromptText>().having((p) => p.text, 'text', contains('broken')),
+          image,
+        ]);
+        expect(started.eventTypes.last, AgentCompleted);
+      },
+    );
+    for (final interrupt in [false, true]) {
+      test(
+        'discards late reads on ${interrupt ? 'interruption' : 'cancellation'}',
+        () async {
+          final reader = _Reader();
+          final read = Completer<ReadImageResult>();
+          when(() => reader.read(_ref)).thenAnswer((_) => read.future);
+          final harness = _Harness(vision: true)
+            ..serveReplies([_textReply('fresh')]);
+          final started = await harness.startPrimary();
+          await started.agent.run(
+            transcriptOf([_picture(2)]),
+            snapshots: reader,
+          );
+          if (interrupt) {
+            await started.agent.interrupt();
+            await pumpEventQueue();
+            expect(started.eventTypes.last, AgentAtBreakpoint);
+          }
+          await started.agent.cancel();
+          await started.agent.run(transcriptOf([userEntry('fresh')]));
+          read.complete(ImageRead(image));
+          await pumpEventQueue();
+          verify(() => reader.read(_ref)).called(1);
+          expect(
+            harness.requests.single.messages.last,
+            isA<CompletionUserMessage>(),
+          );
+        },
+      );
+    }
+  });
   group('CompletionAgentRuntime', () {
     group('starting agents', () {
       test(
@@ -948,6 +1167,7 @@ void main() {
         expect(harness.requests, hasLength(1));
         expect(harness.requests.single.tools, isEmpty);
         expect(harness.snapshots.last.leases.single.residentTokens, 8);
+        harness.serveReplies([_textReply('again')]);
         expect(
           await started.agent.run(transcriptOf([userEntry('again')])),
           const RunAccepted(),
@@ -1132,6 +1352,7 @@ void main() {
         ]);
         final cancelled = started.events.last as AgentCancelled;
         expect(cancelled.transcript.entries, hasLength(2));
+        harness.serveReplies([_textReply('again')]);
         expect(
           await started.agent.run(transcriptOf([])),
           const RunAccepted(),

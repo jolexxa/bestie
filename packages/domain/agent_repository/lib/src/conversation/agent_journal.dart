@@ -15,7 +15,7 @@ import 'package:intentions/intentions.dart';
 /// are serialized and coalesced, so a burst of appends costs one save carrying
 /// the newest snapshot, and two saves of the same file never overlap.
 @PartOf(AgentRepository)
-final class AgentJournal implements AgentTranscript {
+final class AgentJournal implements AgentTranscript, SnapshotReader {
   AgentJournal._({
     required this.conversationId,
     required this.agentId,
@@ -79,6 +79,10 @@ final class AgentJournal implements AgentTranscript {
   DateTime _updatedAt;
 
   final ConversationStore _store;
+
+  @override
+  Future<ReadImageResult> read(ImageRef reference) =>
+      _store.readImage(conversationId, reference);
   final List<ConversationEntry> _entries;
   final TranscriptId _transcriptId = TranscriptId.v7();
 

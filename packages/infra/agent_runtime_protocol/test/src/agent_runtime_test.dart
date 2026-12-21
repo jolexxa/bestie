@@ -12,6 +12,14 @@ void main() {
     final agent = (started as StartPrimaryStarted).agent;
     expect(agent.events, isA<Stream<AgentRuntimeEvent>>());
     expect(agent.kind, AgentKind.primary);
+    expect(
+      AgentImageNotice(
+        timestamp: DateTime.utc(2026),
+        agent: agent.handle,
+        message: 'missing',
+      ).message,
+      'missing',
+    );
 
     expect(await agent.run(_transcript), isA<RunAccepted>());
     expect(await agent.interrupt(), isA<InterruptionAccepted>());
@@ -168,6 +176,7 @@ final class _FakeAgent implements Agent {
     Transcript transcript, {
     AgentConfig? config,
     TurnGoal goal = TurnGoal.respond,
+    SnapshotReader? snapshots,
   }) async {
     return const RunAccepted();
   }

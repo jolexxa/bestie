@@ -227,6 +227,7 @@ final class ScheduledEngineCompletionRuntime
       return EngineCompletionRejected(
         reason: EngineCompletionRejection.promptUnreadable,
         message: prepared.message,
+        image: prepared.image,
       );
     }
     final input = prepared as PromptPrepared;
@@ -251,14 +252,34 @@ final class ScheduledEngineCompletionRuntime
           'Images require a compatible prompt profile and a loaded projector.',
         );
       }
-      return preparer.prepare(
-        formatter.formatParts(
-          messages: request.messages,
-          tools: request.tools,
-          reasoningMode: request.reasoningMode,
-        ),
-        addBos: formatter.addBos,
+      final parts = formatter.formatParts(
+        messages: request.messages,
+        tools: request.tools,
+        reasoningMode: request.reasoningMode,
       );
+      final result = preparer.prepare(parts, addBos: formatter.addBos);
+      if (result case PromptPreparationFailed(image: final failed?)) {
+        // The formatter can group answers in call order.
+        final formatted = parts.whereType<PromptImage>().toList();
+        final submitted = request.messages
+            .whereType<PromptContentMessage>()
+            .expand((m) => m.parts)
+            .whereType<PromptImage>()
+            .toList();
+        final image = formatted[failed.index];
+        var skip = formatted
+            .take(failed.index)
+            .where((p) => identical(p, image))
+            .length;
+        final index = submitted.indexWhere(
+          (p) => identical(p, image) && skip-- == 0,
+        );
+        return PromptPreparationFailed(
+          result.message,
+          image: ImageRejection(index, failed.kind),
+        );
+      }
+      return result;
     }
     final tokenized = _tokenizer.tokenize(
       TokenizeRequest(

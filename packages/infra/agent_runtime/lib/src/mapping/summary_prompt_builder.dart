@@ -38,6 +38,11 @@ final class SummaryPromptBuilder {
       .where((text) => text.isNotEmpty)
       .join();
 
+  static String _marker(ToolCallResponse response) =>
+      response is ToolCallSucceeded && response.images.isNotEmpty
+      ? ' [Image omitted from summary.]'
+      : '';
+
   static String _blockText(
     TranscriptBlock block, {
     required bool keepReasoning,
@@ -51,6 +56,7 @@ final class SummaryPromptBuilder {
     TranscriptToolCallResponseBlock(:final response) =>
       '<tool_response name="${response.toolName}" '
           'call_id="${response.callId}">${response.modelText}'
+          '${_marker(response)}'
           '</tool_response>',
   };
 }

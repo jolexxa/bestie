@@ -38,6 +38,7 @@ void main() {
       () => primary.run(
         any(),
         config: any(named: 'config'),
+        snapshots: any(named: 'snapshots'),
         goal: any(named: 'goal'),
       ),
     ).thenAnswer((_) async => const RunAccepted());
@@ -132,6 +133,7 @@ void main() {
       () => subagent.run(
         any(),
         config: any(named: 'config'),
+        snapshots: any(named: 'snapshots'),
         goal: any(named: 'goal'),
       ),
     ).thenAnswer((_) async => const RunAccepted());

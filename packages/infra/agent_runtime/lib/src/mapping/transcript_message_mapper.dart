@@ -11,6 +11,7 @@ final class TranscriptMessageMapper {
   List<CompletionMessage> map({
     required Transcript transcript,
     required String systemPrompt,
+    Map<TranscriptEntryId, List<PromptPart>> images = const {},
   }) {
     final window = transcript.activeWindow;
     final systemText = _joinText(
@@ -44,7 +45,7 @@ final class TranscriptMessageMapper {
         case Role.assistant:
           messages.add(_assistantMessage(entry));
         case Role.tool:
-          messages.add(_toolMessage(entry));
+          messages.add(_toolMessage(entry, images[entry.id]));
       }
     }
     return messages;
@@ -67,7 +68,10 @@ final class TranscriptMessageMapper {
         ],
       );
 
-  CompletionToolResultMessage _toolMessage(TranscriptEntry entry) {
+  CompletionToolResultMessage _toolMessage(
+    TranscriptEntry entry,
+    List<PromptPart>? images,
+  ) {
     final response = entry.toolResponseBlocks.firstOrNull?.response;
     if (response == null) {
       return const CompletionToolResultMessage(
@@ -75,6 +79,19 @@ final class TranscriptMessageMapper {
         name: '',
         content: 'Tool response was unavailable.',
         isError: true,
+      );
+    }
+    if (response is ToolCallSucceeded && response.images.isNotEmpty) {
+      return CompletionToolResultMessage.parts(
+        toolCallId: response.callId,
+        name: response.toolName,
+        parts: [
+          PromptText(response.content),
+          if (images == null)
+            const PromptText('\n[Image omitted for text-only model.]')
+          else
+            ...images,
+        ],
       );
     }
     return CompletionToolResultMessage(
