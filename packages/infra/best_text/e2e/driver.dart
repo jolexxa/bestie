@@ -212,7 +212,7 @@ final class _Driver {
       rows: _rows,
       cols: _cols,
       scrollbackBytes: 0,
-      environment: Platform.environment,
+      environment: {...Platform.environment, 'NOCTERM_TRUECOLOR': '1'},
       executable: Platform.resolvedExecutable,
       arguments: arguments,
       launchMode: ShellLaunchMode.raw,
