@@ -72,10 +72,15 @@ class BuiltInServerRepository {
     };
   }
 
-  Future<GpuRelease> returnGpu(GpuAcquired reservation) async {
+  Future<GpuRelease> returnGpu(
+    GpuAcquired reservation, {
+    bool confirmed = true,
+  }) async {
     final id = reservation.id;
-    if (reservation.evicted) _resumes.add(ModelResumeStarted(id));
-    final reply = await _client.controlGpu(ReturnGpu(id: id));
+    if (reservation.evicted && confirmed) _resumes.add(ModelResumeStarted(id));
+    final reply = await _client.controlGpu(
+      ReturnGpu(id: id, confirmed: confirmed),
+    );
     final result = switch (reply) {
       GpuReturned() => const GpuReleased(),
       GpuRefused(:final message) ||

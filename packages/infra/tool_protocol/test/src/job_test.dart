@@ -3,6 +3,10 @@ import 'package:tool_protocol/tool_protocol.dart';
 
 void main() {
   group('Job', () {
+    test('an uncertain release is a failure with its original reason', () {
+      const JobOutcome outcome = JobReleaseUnknown('lost');
+      expect((outcome as JobFailed).message, 'lost');
+    });
     test('a completed success settles with its content', () async {
       final job = Job.done('done');
 

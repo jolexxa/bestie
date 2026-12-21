@@ -215,9 +215,19 @@ class ReturnGpuMapper extends SubClassMapperBase<ReturnGpu> {
 
   static int _$id(ReturnGpu v) => v.id;
   static const Field<ReturnGpu, int> _f$id = Field('id', _$id);
+  static bool _$confirmed(ReturnGpu v) => v.confirmed;
+  static const Field<ReturnGpu, bool> _f$confirmed = Field(
+    'confirmed',
+    _$confirmed,
+    opt: true,
+    def: true,
+  );
 
   @override
-  final MappableFields<ReturnGpu> fields = const {#id: _f$id};
+  final MappableFields<ReturnGpu> fields = const {
+    #id: _f$id,
+    #confirmed: _f$confirmed,
+  };
 
   @override
   final String discriminatorKey = 'action';
@@ -227,7 +237,7 @@ class ReturnGpuMapper extends SubClassMapperBase<ReturnGpu> {
   late final ClassMapperBase superMapper = GpuCommandMapper.ensureInitialized();
 
   static ReturnGpu _instantiate(DecodingData data) {
-    return ReturnGpu(id: data.dec(_f$id));
+    return ReturnGpu(id: data.dec(_f$id), confirmed: data.dec(_f$confirmed));
   }
 
   @override
@@ -290,7 +300,7 @@ extension ReturnGpuValueCopy<$R, $Out> on ObjectCopyWith<$R, ReturnGpu, $Out> {
 abstract class ReturnGpuCopyWith<$R, $In extends ReturnGpu, $Out>
     implements GpuCommandCopyWith<$R, $In, $Out> {
   @override
-  $R call({int? id});
+  $R call({int? id, bool? confirmed});
   ReturnGpuCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
 
@@ -303,10 +313,17 @@ class _ReturnGpuCopyWithImpl<$R, $Out>
   late final ClassMapperBase<ReturnGpu> $mapper =
       ReturnGpuMapper.ensureInitialized();
   @override
-  $R call({int? id}) => $apply(FieldCopyWithData({if (id != null) #id: id}));
+  $R call({int? id, bool? confirmed}) => $apply(
+    FieldCopyWithData({
+      if (id != null) #id: id,
+      if (confirmed != null) #confirmed: confirmed,
+    }),
+  );
   @override
-  ReturnGpu $make(CopyWithData data) =>
-      ReturnGpu(id: data.get(#id, or: $value.id));
+  ReturnGpu $make(CopyWithData data) => ReturnGpu(
+    id: data.get(#id, or: $value.id),
+    confirmed: data.get(#confirmed, or: $value.confirmed),
+  );
 
   @override
   ReturnGpuCopyWith<$R2, ReturnGpu, $Out2> $chain<$R2, $Out2>(

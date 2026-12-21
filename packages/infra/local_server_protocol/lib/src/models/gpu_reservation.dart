@@ -16,7 +16,10 @@ final class ReserveGpu extends GpuCommand with ReserveGpuMappable {
 
 @MappableClass(discriminatorValue: 'return')
 final class ReturnGpu extends GpuCommand with ReturnGpuMappable {
-  const ReturnGpu({required super.id});
+  const ReturnGpu({required super.id, this.confirmed = true});
+
+  /// False if the client lost contact with a job before it finished.
+  final bool confirmed;
 }
 
 @MappableClass(discriminatorKey: 'result')

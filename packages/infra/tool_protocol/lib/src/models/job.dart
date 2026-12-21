@@ -80,6 +80,11 @@ base class JobFailed extends JobOutcome {
   final String content;
 }
 
+/// The responder lost contact before it could confirm resource release.
+final class JobReleaseUnknown extends JobFailed {
+  const JobReleaseUnknown(super.message);
+}
+
 /// Work was deliberately stopped.
 base class JobCanceled extends JobFailed {
   const JobCanceled(super.message, {super.content, super.contribution});

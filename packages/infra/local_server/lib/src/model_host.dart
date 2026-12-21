@@ -99,6 +99,12 @@ final class ModelHost {
     if (held == null || held.id != id) {
       return GpuRefused(id: id, message: 'No matching GPU reservation.');
     }
+    if (!command.confirmed) {
+      return held.failed(
+        'GPU work may still be running. '
+        'Check the job before restarting the local server.',
+      );
+    }
     if (hosted case final current?) {
       if (!_index.unchanged(current.entry)) {
         return held.failed('The model or projector changed while suspended.');

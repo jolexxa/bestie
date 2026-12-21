@@ -53,9 +53,10 @@ final class GpuQueue {
         final job = _waiting.removeFirst();
         batch.add(job);
         await job.run();
+        if (!job.released) break;
       }
       final release = await _server
-          .returnGpu(access as GpuAcquired)
+          .returnGpu(access as GpuAcquired, confirmed: batch.last.released)
           .onError((error, _) => GpuReleaseFailed('$error'));
       for (final job in batch) {
         job.finish(release);
@@ -89,6 +90,7 @@ final class _GpuJob implements Job {
   Job? _active;
   bool stopped = false;
   late JobOutcome _result;
+  bool get released => _result is! JobReleaseUnknown;
 
   @override
   final Future<String> inBackground = Completer<String>().future;
@@ -114,7 +116,9 @@ final class _GpuJob implements Job {
       if (stopped) job.stop();
       _result = await job.settled;
     } on Object catch (error) {
-      _result = JobFailed('GPU tool failed: $error');
+      _result = _active == null
+          ? JobFailed('GPU tool failed: $error')
+          : JobReleaseUnknown('Lost GPU job: $error');
     } finally {
       _active = null;
     }

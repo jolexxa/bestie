@@ -119,6 +119,28 @@ void main() {
       await requests.close();
     });
 
+    test('does not hand an unconfirmed device to the next caller', () async {
+      when(
+        () => server.returnGpu(held, confirmed: false),
+      ).thenAnswer((_) async => const GpuReleaseFailed('unknown'));
+      final lost = _DeferredJob();
+      final first = queue.submit(() async => lost);
+      final second = queue.submit(() async => fail('started'));
+      lost.complete(const JobReleaseUnknown('connection lost'));
+      expect(await first.settled, isA<JobFailed>());
+      expect(await second.settled, isA<JobFailed>());
+      verify(() => server.returnGpu(held, confirmed: false)).called(1);
+      verifyNever(() => server.returnGpu(held));
+    });
+    test('reports loss of a running job as an uncertain release', () async {
+      when(
+        () => server.returnGpu(held, confirmed: false),
+      ).thenAnswer((_) async => const GpuReleaseFailed('unknown'));
+      final job = _Progress();
+      when(() => job.settled).thenAnswer((_) async => throw StateError('gone'));
+      expect(await queue.submit(() async => job).settled, isA<JobFailed>());
+      verify(() => server.returnGpu(held, confirmed: false)).called(1);
+    });
     test('holds through cancellation until the process exits', () async {
       final active = _DeferredJob();
       final job = queue.submit(() async => active);

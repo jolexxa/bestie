@@ -22,6 +22,32 @@ void main() {
     'notes': McpTool('notes', 'List', {'type': 'object'}),
   };
 
+  test(
+    'an exclusive tool retains its RPC until release is confirmed',
+    () async {
+      final repository = _Repository();
+      when(() => repository.tools).thenReturn(const {
+        'notes': McpTool(
+          'notes',
+          'List',
+          {},
+          meta: {'bestie.dev/gpu': 'exclusive'},
+        ),
+      });
+      final answer = Completer<McpResult>();
+      when(() => repository.invoke('notes', any())).thenReturn(
+        McpInvocation(answer.future, () => fail('lost acknowledgement')),
+      );
+      final responder = McpUseCase(repository);
+      expect(responder.requiresGpu(call), isTrue);
+      final job = await responder.respond(call);
+      job.stop();
+      expect(job.outcome, isNull);
+      answer.complete(const McpFailed('transport closed', confirmed: false));
+      expect(await job.settled, isA<JobReleaseUnknown>());
+    },
+  );
+
   test('returns a stoppable job while the server is still working', () async {
     final repository = _Repository();
     when(() => repository.tools).thenReturn(tools);

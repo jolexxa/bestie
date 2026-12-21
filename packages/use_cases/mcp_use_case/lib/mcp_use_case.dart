@@ -8,7 +8,7 @@ export 'src/mcp_config_keys.dart';
 export 'src/mcp_config_use_case.dart';
 
 @useCase
-class McpUseCase implements ToolResponder {
+class McpUseCase implements GpuToolResponder {
   McpUseCase(this._repository)
     : definitions = ToolDefinitions([
         for (final entry in _repository.tools.entries)
@@ -27,16 +27,25 @@ class McpUseCase implements ToolResponder {
   final ToolDefinitions definitions;
 
   @override
-  Future<Job> respond(ToolCallInvocation invocation) async =>
-      _McpJob(_repository.invoke(invocation.toolName, invocation.arguments));
+  bool requiresGpu(ToolCallInvocation invocation) =>
+      _repository.tools[invocation.toolName]?.meta?['bestie.dev/gpu'] ==
+      'exclusive';
+
+  @override
+  Future<Job> respond(ToolCallInvocation invocation) async => _McpJob(
+    _repository.invoke(invocation.toolName, invocation.arguments),
+    exclusive: requiresGpu(invocation),
+  );
 }
 
 @PartOf(McpUseCase)
 final class _McpJob implements Job {
-  _McpJob(this._call) {
+  _McpJob(this._call, {required this.exclusive}) {
     unawaited(
       _call.result.then(
         (result) => _finish(switch (result) {
+          McpOutcomeUnknown() || McpFailed(confirmed: false) when exclusive =>
+            const JobReleaseUnknown('MCP did not confirm GPU release.'),
           McpSucceeded(:final text) => JobSucceeded(text),
           McpFailed(:final message) => JobFailed(message),
           McpOutcomeUnknown() => const JobFailed(
@@ -49,6 +58,7 @@ final class _McpJob implements Job {
   }
 
   final McpInvocation _call;
+  final bool exclusive;
   final _done = Completer<JobOutcome>();
 
   @override
@@ -60,7 +70,8 @@ final class _McpJob implements Job {
 
   @override
   void stop() {
-    if (_done.isCompleted) return;
+    // Cancelling the RPC would discard the only acknowledgement of exit.
+    if (_done.isCompleted || exclusive) return;
     _finish(const JobCanceled('MCP call cancelled.'));
     _call.cancel();
   }

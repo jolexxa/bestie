@@ -167,7 +167,8 @@ final class McpSucceeded extends McpResult {
 
 @model
 final class McpFailed extends McpResult {
-  const McpFailed(this.message);
+  const McpFailed(this.message, {this.confirmed = true});
+  final bool confirmed;
   final String message;
 }
 
@@ -347,7 +348,10 @@ class BestieMcpClient {
       return McpFailed(output);
     } on Object catch (error) {
       if (_network != null) return const McpOutcomeUnknown();
-      return McpFailed('MCP call failed (${error.runtimeType}).');
+      return McpFailed(
+        'MCP call failed (${error.runtimeType}).',
+        confirmed: false,
+      );
     }
   }
 

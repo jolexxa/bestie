@@ -130,6 +130,17 @@ void main() {
       expect(host.admission, isNull);
     });
 
+    test('a lost GPU job fails waiting inference without reloading', () async {
+      await serve();
+      await host.control(reserve);
+      expect(
+        await host.control(const ReturnGpu(id: 1, confirmed: false)),
+        isA<GpuRecoveryRequired>(),
+      );
+      expect(await host.admission, isFalse);
+      verifyNever(model.restore);
+    });
+
     test('never restores a snapshot into replaced weights', () async {
       await serve();
       await host.control(reserve);

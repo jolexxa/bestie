@@ -96,6 +96,14 @@ void main() {
     },
   );
 
+  test('a dropped child response cannot confirm release', () async {
+    when(
+      () => wire.callTool(any(), options: any(named: 'options')),
+    ).thenThrow(StateError('gone'));
+    final result = await client.invoke('render', {}).result as McpFailed;
+    expect(result.confirmed, isFalse);
+  });
+
   test('keeps child credentials out of reported tool errors', () async {
     final child = BestieMcpClient(
       wire,
