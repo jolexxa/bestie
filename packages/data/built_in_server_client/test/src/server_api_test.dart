@@ -58,6 +58,32 @@ void main() {
 
   setUp(requests.clear);
 
+  test(
+    'requires a matching owner acknowledgement before granting the GPU',
+    () async {
+      const command = ReserveGpu(id: 3, maxSnapshotBytes: 100);
+      const granted = GpuReserved(id: 3, snapshotBytes: 40);
+      final api = apiAnswering((_) => http.Response(granted.toJson(), 200));
+      expect(await api.controlGpu(owner, command), granted);
+      expect(requests.single.headers[bestieOwnerHeader], owner.ownerToken);
+      expect(GpuCommandMapper.fromJson(requests.single.body), command);
+      for (final response in [
+        error(503, 'gone'),
+        http.Response('not json', 200),
+        http.Response(
+          const GpuReserved(id: 2, snapshotBytes: 40).toJson(),
+          200,
+        ),
+        http.Response(const GpuReturned(id: 3).toJson(), 200),
+      ]) {
+        expect(
+          await apiAnswering((_) => response).controlGpu(owner, command),
+          isA<GpuRecoveryRequired>(),
+        );
+      }
+    },
+  );
+
   group('load', () {
     test('rejects a ready response for another revision', () async {
       final stale = ready.copyWith(

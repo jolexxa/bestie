@@ -166,6 +166,10 @@ final class FakeServer {
         200,
       );
     }
+    if (path == bestieGpuPath) {
+      final command = GpuCommandMapper.fromJson(request.body);
+      return http.Response(GpuReturned(id: command.id).toJson(), 200);
+    }
     if (path == bestieModelPath) {
       return request.method == 'POST' ? _load(request) : http.Response('', 200);
     }

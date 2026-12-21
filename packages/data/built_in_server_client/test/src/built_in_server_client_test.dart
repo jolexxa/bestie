@@ -88,6 +88,13 @@ void main() {
 
   tearDown(() => connection.close());
 
+  test('GPU commands only run while attached', () async {
+    const command = ReturnGpu(id: 42);
+    expect(await connection.controlGpu(command), isA<GpuRefused>());
+    await connection.attach();
+    expect(await connection.controlGpu(command), const GpuReturned(id: 42));
+  });
+
   test('is named for the palette and always ready', () {
     expect(connection.id, 'local');
     expect(connection.displayName, 'Built-in server');

@@ -28,6 +28,7 @@ sealed class ServerConnectionState extends StateLogic<ServerConnectionState> {
     on<CloseRequested>(onClose);
     on<UnloadRequested>(onUnload);
     on<UnloadSettled>(onUnloadSettled);
+    on<GpuControlRequested>(onGpu);
     on<LoadRequested>(onLoad);
     on<LeaseOpenRequested>(onLeaseOpen);
     on<LeaseCloseRequested>(onLeaseClose);
@@ -63,6 +64,13 @@ sealed class ServerConnectionState extends StateLogic<ServerConnectionState> {
 
   Transition onUnloadSettled(UnloadSettled input) {
     input.reply.complete();
+    return toSelf();
+  }
+
+  Transition onGpu(GpuControlRequested input) {
+    input.reply.complete(
+      GpuRefused(id: input.command.id, message: notAttached),
+    );
     return toSelf();
   }
 
@@ -220,6 +228,12 @@ final class AttachedState extends ServerConnectionState {
   @override
   Transition onAttach(AttachRequested input) {
     input.reply.complete(data.holding.attached);
+    return toSelf();
+  }
+
+  @override
+  Transition onGpu(GpuControlRequested input) {
+    input.reply.complete(api.controlGpu(data.holding.attached, input.command));
     return toSelf();
   }
 

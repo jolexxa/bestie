@@ -41,6 +41,13 @@ final class UnloadRequested extends ServerConnectionInput {
   final Completer<void> reply;
 }
 
+@model
+final class GpuControlRequested extends ServerConnectionInput {
+  const GpuControlRequested(this.command, this.reply);
+  final GpuCommand command;
+  final Completer<GpuReply> reply;
+}
+
 /// Load the model [request] names.
 @model
 final class LoadRequested extends ServerConnectionInput {

@@ -19,6 +19,37 @@ final class ServerApi {
 
   final http.Client _client;
 
+  Future<GpuReply> controlGpu(
+    BuiltInServerAttached owner,
+    GpuCommand command,
+  ) async {
+    try {
+      final response = await _client.post(
+        loopbackUri(owner.port, bestieGpuPath),
+        headers: _ownedJson(owner),
+        body: command.toJson(),
+      );
+      if (response.statusCode != 200) {
+        return GpuRecoveryRequired(
+          id: command.id,
+          message: _reasonIn(response),
+        );
+      }
+      final reply = GpuReplyMapper.fromJson(response.body);
+      if (reply.id != command.id ||
+          command is ReserveGpu && reply is GpuReturned ||
+          command is ReturnGpu && reply is GpuReserved) {
+        return GpuRecoveryRequired(
+          id: command.id,
+          message: 'Mismatched GPU acknowledgement.',
+        );
+      }
+      return reply;
+    } on Object catch (error) {
+      return GpuRecoveryRequired(id: command.id, message: _describe(error));
+    }
+  }
+
   Future<ModelLoadResult> load(
     BuiltInServerAttached owner,
     ModelLoadRequest request,

@@ -146,6 +146,11 @@ class BuiltInServerClient implements ProviderClient, BuiltInServerLink {
   /// Holds the owner session, finding or starting the server first.
   Future<BuiltInServerConnection> attach() => _ask(AttachRequested.new);
 
+  Future<GpuReply> controlGpu(GpuCommand command) =>
+      _ask<GpuReply, GpuControlRequested>(
+        (reply) => GpuControlRequested(command, reply),
+      );
+
   /// Unloads the model and hangs up the owner session, so another bestie
   /// can take the server; a server left with no connection then exits.
   Future<void> release() => _ask(ReleaseRequested.new);
