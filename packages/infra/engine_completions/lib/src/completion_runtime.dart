@@ -58,6 +58,7 @@ final class ScheduledEngineCompletionRuntime
     required ModelProfile profile,
     required EngineSampling defaultSampling,
     PromptPreparer? preparer,
+    this.systemNote,
     CallIdMinter? callIdMinter,
   }) : _allocator = allocator,
        _scheduler = scheduler,
@@ -67,6 +68,8 @@ final class ScheduledEngineCompletionRuntime
        _defaultSampling = defaultSampling,
        _callIdMinter = callIdMinter ?? CallIdMinter();
 
+  /// Extra context for leased agents, included before measuring the prompt.
+  final String Function(List<PromptTool> tools)? systemNote;
   final Allocator _allocator;
   final SequenceScheduler _scheduler;
   Detokenizer _tokenizer;
@@ -294,9 +297,24 @@ final class ScheduledEngineCompletionRuntime
     }
   }
 
+  List<PromptMessage> _messages(EngineCompletionRequest request) {
+    final source = request.messages;
+    final note = systemNote;
+    if (note == null || request.agentId == null) return source;
+    final extra = note(request.tools);
+    return switch (source.firstOrNull) {
+      PromptSystemMessage(:final content) => [
+        PromptSystemMessage('$content\n\n$extra'),
+        ...source.skip(1),
+      ],
+      _ => [PromptSystemMessage(extra), ...source],
+    };
+  }
+
   PreparePromptResult _prepare(EngineCompletionRequest request) {
+    final messages = _messages(request);
     final formatter = _profile.formatter;
-    if (request.messages.whereType<PromptContentMessage>().any(
+    if (messages.whereType<PromptContentMessage>().any(
       (m) => m.hasImages,
     )) {
       final preparer = _preparer;
@@ -306,7 +324,7 @@ final class ScheduledEngineCompletionRuntime
         );
       }
       final parts = formatter.formatParts(
-        messages: request.messages,
+        messages: messages,
         tools: request.tools,
         reasoningMode: request.reasoningMode,
       );
@@ -337,7 +355,7 @@ final class ScheduledEngineCompletionRuntime
     final tokenized = _tokenizer.tokenize(
       TokenizeRequest(
         text: formatter.format(
-          messages: request.messages,
+          messages: messages,
           tools: request.tools,
           reasoningMode: request.reasoningMode,
         ),

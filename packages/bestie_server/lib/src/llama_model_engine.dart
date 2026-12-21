@@ -26,6 +26,64 @@ abstract final class LlamaServerDefaults {
   static const fitMargins = FitMargins(gpuShare: 0.10, hostShare: 0.15);
 }
 
+/// Static estimates for the chosen context, including any projector.
+/// Mapped host pages and shared device allocations may overlap.
+@model
+final class LocalPlacementNote {
+  LocalPlacementNote(BestFitMaxContextResult fit)
+    : _devices = fit.devices,
+      _projector = fit.projector?.options;
+
+  final List<BestFitDeviceUsage> _devices;
+  final ProjectorOptions? _projector;
+
+  String render(List<PromptTool> tools) {
+    final gpus = _devices
+        .take(_devices.length - 1)
+        .where((d) => d.usedBytes > 0);
+    final host = _devices.last;
+    final memory = [
+      for (final gpu in gpus) _estimate(gpu, 'GPU ${gpu.name}'),
+      _estimate(host, 'host RAM (including mapped files)'),
+    ];
+    final placement = gpus.isEmpty ? 'on CPU' : 'with GPU acceleration';
+    final text = StringBuffer(
+      'Bestie is running you locally $placement. Estimated memory at load '
+      'is ${memory.join(', ')}. These figures can overlap.',
+    );
+    if (_projector case final projector?) {
+      text.write(
+        ' The vision projector runs on ${projector.gpuDevice ?? 'CPU'}.',
+      );
+    }
+    if (gpus.isNotEmpty && tools.any(_offersExclusiveGpu)) {
+      text.write(
+        ' For a short command that needs the GPU exclusively, call bash '
+        'with gpu set to "exclusive". Bestie pauses all local inference, '
+        'unloads the model, then restores it after the commands exit.',
+      );
+    }
+    return text.toString();
+  }
+
+  static String _estimate(BestFitDeviceUsage device, String label) {
+    String gib(int bytes) => (bytes / 1073741824).toStringAsFixed(2);
+    final capacity = device.totalBytes > 0
+        ? ' of ${gib(device.totalBytes)} GiB total'
+        : '';
+    return '${gib(device.usedBytes)} GiB$capacity on $label';
+  }
+
+  static bool _offersExclusiveGpu(PromptTool tool) => switch (tool) {
+    PromptTool(
+      name: 'bash',
+      parameters: {'properties': {'gpu': {'enum': final List<Object?> modes}}},
+    ) =>
+      modes.contains('exclusive'),
+    _ => false,
+  };
+}
+
 /// Loads models with llama.cpp and serves them through the completion
 /// runtime.
 @dataSource
@@ -205,6 +263,7 @@ final class LlamaModelEngine implements ModelEngine {
         scheduler: scheduler,
         tokenizer: resident.model.tokenizer,
         profile: profile,
+        systemNote: LocalPlacementNote(fit).render,
         defaultSampling: EngineSampling(
           temperature: defaults.temperature,
           topK: defaults.topK,

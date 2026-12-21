@@ -62,6 +62,34 @@ void main() {
     ),
   );
 
+  test('applies local context once before measuring leased prompts', () async {
+    runtime = ScheduledEngineCompletionRuntime(
+      allocator: allocator,
+      scheduler: scheduler,
+      tokenizer: tokenizer,
+      profile: ModelProfiles.qwen3,
+      defaultSampling: _sampling,
+      systemNote: (_) => 'local facts',
+    );
+    await runtime.openPrimary('primary:1');
+    when(() => allocator.reservePrompt(_lease, 8)).thenReturn(false);
+    await complete();
+    await runtime.complete(
+      const EngineCompletionRequest(
+        agentId: 'primary:1',
+        messages: [PromptSystemMessage('existing'), PromptUserMessage('hi')],
+        reasoningMode: 'off',
+        sampling: _sampling,
+      ),
+    );
+    final requests = verify(
+      () => tokenizer.tokenize(captureAny()),
+    ).captured.cast<TokenizeRequest>();
+    expect(requests.first.text, contains('local facts'));
+    expect(requests.last.text, contains('existing\n\nlocal facts'));
+    expect('local facts'.allMatches(requests.last.text), hasLength(1));
+  });
+
   test('a failed reservation leaves the session available', () async {
     await runtime.openPrimary('primary:1');
     when(() => allocator.reservePrompt(_lease, 8)).thenReturn(false);

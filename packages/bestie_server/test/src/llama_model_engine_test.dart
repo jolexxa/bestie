@@ -5,6 +5,7 @@ import 'package:bestie_server/bestie_server.dart';
 import 'package:engine_completions/engine_completions.dart';
 import 'package:engine_llama/engine_llama.dart';
 import 'package:engine_protocol/engine_protocol.dart';
+import 'package:engine_templates/engine_templates.dart';
 import 'package:local_server/local_server.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:mocktail/mocktail.dart';
@@ -183,6 +184,51 @@ void main() {
         ),
       )
       .toList();
+
+  test('describes placement and only advertises an offered GPU argument', () {
+    const bash = PromptTool(
+      name: 'bash',
+      description: '',
+      parameters: {
+        'properties': {
+          'gpu': {
+            'enum': ['exclusive'],
+          },
+        },
+      },
+    );
+    final note = LocalPlacementNote(
+      _fit(
+        projector: const ProjectorMemory(
+          options: ProjectorOptions(path: 'p', threads: 2),
+          hostBytes: 1,
+          gpuBytes: 0,
+          shared: false,
+        ),
+      ),
+    );
+    expect(note.render([]), isNot(contains('exclusive')));
+    final text = note.render([bash]);
+    expect(text, contains('GPU MTL0'));
+    expect(text, contains('vision projector runs on CPU'));
+    expect(text, contains('"exclusive"'));
+    const fit = BestFitMaxContextResult(
+      status: BestFitStatus.success,
+      chosenContextSize: 4000,
+      nIterations: 1,
+      devices: [
+        BestFitDeviceUsage(
+          name: 'CPU',
+          usedBytes: 2147483648,
+          freeBytes: 1,
+          totalBytes: 8589934592,
+        ),
+      ],
+    );
+    final cpu = LocalPlacementNote(fit).render([bash]);
+    expect(cpu, contains('2.00 GiB of 8.00 GiB total'));
+    expect(cpu, isNot(contains('exclusive')));
+  });
 
   group('residency', () {
     late LoadedModel loaded;
