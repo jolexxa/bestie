@@ -240,7 +240,7 @@ void main() {
       'follows the conversation id as the primary moves between them',
       () async {
         when(
-          () => store.load('c-1', agentId: primaryAgentSessionId),
+          () => store.load('101', agentId: primaryAgentSessionId),
         ).thenAnswer((_) async => data([msgUser('old')]));
         final seen = <String>[];
         final sub = repo.primaryConversationStream
@@ -253,12 +253,12 @@ void main() {
         // A change inside the conversation is not a move to another one.
         repo.primary.addNotice('welcome');
         await pump();
-        await repo.load('c-1');
+        await repo.load('101');
         await pump();
         repo.clear();
         await pump();
 
-        expect(seen, [first, 'c-1', repo.primary.transcript.conversationId]);
+        expect(seen, [first, '101', repo.primary.transcript.conversationId]);
         expect(seen.toSet(), hasLength(3));
         await sub.cancel();
       },
@@ -266,7 +266,7 @@ void main() {
 
     test('lists the primary calls of one tool, newest first', () async {
       when(
-        () => store.load('c-1', agentId: primaryAgentSessionId),
+        () => store.load('101', agentId: primaryAgentSessionId),
       ).thenAnswer(
         (_) async => data([
           toolCall('call-1'),
@@ -274,7 +274,7 @@ void main() {
           toolCall('call-3'),
         ]),
       );
-      await repo.load('c-1');
+      await repo.load('101');
 
       final transcript = repo.primary.transcript;
       expect(transcript.toolCallIds(toolName: 'bash'), ['call-3', 'call-1']);
@@ -317,7 +317,7 @@ void main() {
       'lists the primary calls that left a text record, newest first',
       () async {
         when(
-          () => store.load('c-1', agentId: primaryAgentSessionId),
+          () => store.load('101', agentId: primaryAgentSessionId),
         ).thenAnswer(
           (_) async => data([
             toolCall('call-1', name: 'web_fetch'),
@@ -331,7 +331,7 @@ void main() {
             toolResponse('call-3', contribution: stored),
           ]),
         );
-        await repo.load('c-1');
+        await repo.load('101');
 
         expect(repo.primary.transcript.recordedCallIds(), ['call-3', 'call-1']);
       },
@@ -339,25 +339,45 @@ void main() {
 
     test('lists no recorded calls when no response left a record', () async {
       when(
-        () => store.load('c-1', agentId: primaryAgentSessionId),
+        () => store.load('101', agentId: primaryAgentSessionId),
       ).thenAnswer(
         (_) async => data([toolCall('call-1'), toolResponse('call-1')]),
       );
-      await repo.load('c-1');
+      await repo.load('101');
 
       expect(repo.primary.transcript.recordedCallIds(), isEmpty);
     });
   });
 
   group('load', () {
+    test('rejects invalid IDs before accessing storage', () async {
+      expect(await repo.load('../101'), isA<InvalidConversationId>());
+      verifyNever(() => store.load(any(), agentId: any(named: 'agentId')));
+    });
+
+    test('keeps the current session when history is invalid', () async {
+      final before = repo.primary.transcript.conversationId;
+      for (final invalid in [data([], id: '102'), data([], agentId: 'other')]) {
+        when(
+          () => store.load('101', agentId: primaryAgentSessionId),
+        ).thenAnswer((_) async => invalid);
+        expect(await repo.load('101'), isA<ConversationUnreadable>());
+      }
+      when(
+        () => store.load('101', agentId: primaryAgentSessionId),
+      ).thenThrow(const FormatException());
+      expect(await repo.load('101'), isA<ConversationUnreadable>());
+      expect(repo.primary.transcript.conversationId, before);
+    });
+
     test('swaps the saved conversation into the current session', () async {
       when(
-        () => store.load('c-1', agentId: primaryAgentSessionId),
+        () => store.load('101', agentId: primaryAgentSessionId),
       ).thenAnswer((_) async => data([msgUser('old'), msgAsst('prior')]));
 
-      expect(await repo.load('c-1'), isA<ConversationLoaded>());
+      expect(await repo.load('101'), isA<ConversationLoaded>());
 
-      expect(repo.primary.transcript.conversationId, 'c-1');
+      expect(repo.primary.transcript.conversationId, '101');
       expect(repo.primary.transcript.workingDirectory, '/elsewhere');
       expect(
         rowsOf(
@@ -371,7 +391,7 @@ void main() {
       repo.primary.addNotice('welcome');
       final before = repo.primary.transcript.conversationId;
 
-      expect(await repo.load('nope'), isA<ConversationNotFound>());
+      expect(await repo.load('404'), isA<ConversationNotFound>());
 
       expect(repo.primary.transcript.conversationId, before);
       expect(repo.primary.timeline.items, hasLength(1));
@@ -400,11 +420,11 @@ void main() {
       first = msgUser('first');
       second = msgUser('second', responseId: 2);
       when(
-        () => store.load('c-1', agentId: primaryAgentSessionId),
+        () => store.load('101', agentId: primaryAgentSessionId),
       ).thenAnswer(
         (_) async => data([first, msgAsst('reply'), second, msgAsst('more')]),
       );
-      await repo.load('c-1');
+      await repo.load('101');
       clearInteractions(store);
     });
 
@@ -419,7 +439,7 @@ void main() {
         'first',
         'reply',
       ]);
-      expect(repo.primary.transcript.conversationId, 'c-1');
+      expect(repo.primary.transcript.conversationId, '101');
     });
 
     test('saves the truncated conversation', () async {
@@ -429,7 +449,7 @@ void main() {
       final saved =
           verify(() => store.save(captureAny())).captured.single
               as AgentSessionData;
-      expect(saved.conversationId, 'c-1');
+      expect(saved.conversationId, '101');
       expect(saved.entries, hasLength(2));
     });
 
@@ -438,7 +458,7 @@ void main() {
       await pump();
 
       expect(repo.primary.timeline.items, isEmpty);
-      verify(() => store.delete('c-1')).called(1);
+      verify(() => store.delete('101')).called(1);
       verifyNever(() => store.save(any()));
     });
 
@@ -487,11 +507,11 @@ void main() {
     test('refuses a follow-up that joined a turn under way', () async {
       final joined = msgUser('and also');
       when(
-        () => store.load('c-2', agentId: primaryAgentSessionId),
+        () => store.load('102', agentId: primaryAgentSessionId),
       ).thenAnswer(
-        (_) async => data([first, msgAsst('reply'), joined], id: 'c-2'),
+        (_) async => data([first, msgAsst('reply'), joined], id: '102'),
       );
-      await repo.load('c-2');
+      await repo.load('102');
 
       expect(repo.previewRewind(joined.id), isNull);
       expect(repo.rewindTo(joined.id), isA<RewindTargetNotFound>());
@@ -531,7 +551,7 @@ void main() {
 
       setUp(() async {
         when(
-          () => store.load('c-3', agentId: primaryAgentSessionId),
+          () => store.load('103', agentId: primaryAgentSessionId),
         ).thenAnswer(
           (_) async => data([
             first,
@@ -542,9 +562,9 @@ void main() {
             calling('cut', responseId: 2),
             reporting('cut', responseId: 4),
             messaging('cut', responseId: 4),
-          ], id: 'c-3'),
+          ], id: '103'),
         );
-        await repo.load('c-3');
+        await repo.load('103');
       });
 
       test('previews what the cut would take without cutting', () {
@@ -598,7 +618,7 @@ void main() {
         repo.rewindTo(second.id);
 
         final abandoned = await repo.abandonedCalls.first;
-        expect(abandoned.conversationId, 'c-3');
+        expect(abandoned.conversationId, '103');
         expect(abandoned.agentId, primaryAgentSessionId);
         expect(abandoned.callIds, ['cut']);
       });

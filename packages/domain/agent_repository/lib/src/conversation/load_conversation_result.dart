@@ -1,3 +1,4 @@
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 
 /// Outcome of swapping a saved conversation into the primary session.
@@ -12,8 +13,35 @@ final class ConversationLoaded extends LoadConversationResult {
   const ConversationLoaded();
 }
 
+@model
+sealed class RestoreConversationResult {
+  const RestoreConversationResult();
+}
+
+@model
+final class ConversationRestored extends RestoreConversationResult {
+  const ConversationRestored(this.history);
+  final AgentSessionData history;
+}
+
+@model
+sealed class ConversationLoadFailure extends LoadConversationResult
+    implements RestoreConversationResult {
+  const ConversationLoadFailure();
+}
+
+@model
+final class InvalidConversationId extends ConversationLoadFailure {
+  const InvalidConversationId();
+}
+
+@model
+final class ConversationUnreadable extends ConversationLoadFailure {
+  const ConversationUnreadable();
+}
+
 /// Nothing is saved under that id.
 @model
-final class ConversationNotFound extends LoadConversationResult {
+final class ConversationNotFound extends ConversationLoadFailure {
   const ConversationNotFound();
 }

@@ -9,13 +9,20 @@ import 'package:path/path.dart' as p;
 import 'package:rxdart/rxdart.dart';
 import 'package:sandbox_use_case/sandbox_use_case.dart';
 
+@model
+final class AcpSessionPlan {
+  const AcpSessionPlan(this.directory, {this.history});
+  final String directory;
+  final AgentSessionData? history;
+}
+
 /// The application owns the session graph and its lifetime.
 abstract interface class AcpSessions {
+  Future<AcpSessionPlan> prepare(String directory, String? sessionId);
   Future<AcpConversation> open(
-    String directory,
-    List<acp.StdioMcpServer> servers, {
-    String? sessionId,
-  });
+    AcpSessionPlan plan,
+    List<acp.StdioMcpServer> servers,
+  );
   Future<void> close();
 }
 
@@ -294,9 +301,6 @@ class AcpAgent {
     if (systemPrompt != null || (directories?.isNotEmpty ?? false)) {
       throw acp.RequestError.invalidParams('Unsupported session options.');
     }
-    if (sessionId != null && !RegExp(r'^[0-9]{1,20}$').hasMatch(sessionId)) {
-      throw acp.RequestError.invalidParams('Invalid conversation ID.');
-    }
     if (!p.isAbsolute(cwd)) {
       throw acp.RequestError.invalidParams('Expected an absolute cwd.');
     }
@@ -329,8 +333,9 @@ class AcpAgent {
     acp.AppContext client,
     String? sessionId,
   ) async {
+    final plan = await sessions.prepare(cwd, sessionId);
     await _close();
-    final session = await sessions.open(cwd, servers, sessionId: sessionId);
+    final session = await sessions.open(plan, servers);
     try {
       if (sessionId != null) await session.replay(client);
       session.listen(client);

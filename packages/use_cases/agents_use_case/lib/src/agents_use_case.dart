@@ -829,6 +829,8 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     }
     return switch (await load(answers.get(_conversationKey))) {
       ConversationLoaded() => const CommandRan(),
+      InvalidConversationId() || ConversationUnreadable() =>
+        const CommandRejected('conversation could not be read'),
       ConversationNotFound() => const CommandRejected(
         'conversation no longer exists',
       ),

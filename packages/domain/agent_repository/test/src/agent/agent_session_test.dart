@@ -2679,7 +2679,7 @@ void main() {
     await session.dispose();
 
     final reloaded = await realStore.load(
-      'c-1',
+      '101',
       agentId: primaryAgentSessionId,
     );
     final texts = reloaded!.entries.whereType<MessageEntry>().map(

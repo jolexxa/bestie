@@ -300,17 +300,41 @@ class AgentRepository implements ToolRequester {
   Future<List<ConversationSummary>> conversations() =>
       _conversationStore.summaries();
 
+  /// Reads a primary history before replacing any session resources.
+  static Future<RestoreConversationResult> restore(
+    ConversationStore store,
+    String id, {
+    AgentRepository? active,
+  }) async {
+    if (!RegExp(r'^[0-9]{1,20}$').hasMatch(id)) {
+      return const InvalidConversationId();
+    }
+    try {
+      if (active != null && active.primary.transcript.conversationId == id) {
+        await active.primary.journal.flush();
+      }
+      final data = await store.load(id, agentId: primaryAgentSessionId);
+      if (data == null) return const ConversationNotFound();
+      if (data.conversationId != id || data.agentId != primaryAgentSessionId) {
+        return const ConversationUnreadable();
+      }
+      return ConversationRestored(data);
+    } on Object {
+      return const ConversationUnreadable();
+    }
+  }
+
   /// Swaps the saved conversation [id] into the primary session.
   Future<LoadConversationResult> load(String id) async {
-    final data = await _conversationStore.load(
-      id,
-      agentId: primaryAgentSessionId,
-    );
-    if (data == null) return const ConversationNotFound();
-    _loadIntoPrimary(
-      AgentJournal.fromSessionData(data, store: _conversationStore),
-    );
-    return const ConversationLoaded();
+    switch (await restore(_conversationStore, id, active: this)) {
+      case final ConversationLoadFailure failure:
+        return failure;
+      case ConversationRestored(:final history):
+        _loadIntoPrimary(
+          AgentJournal.fromSessionData(history, store: _conversationStore),
+        );
+        return const ConversationLoaded();
+    }
   }
 
   /// Reset the current session to a fresh, empty conversation.

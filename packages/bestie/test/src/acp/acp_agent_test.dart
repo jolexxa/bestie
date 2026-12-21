@@ -69,6 +69,8 @@ void main() {
     ],
   });
 
+  setUpAll(() => registerFallbackValue(AcpSessionPlan(cwd)));
+
   setUp(() {
     input = StreamController<List<int>>();
     final bytes = StreamController<List<int>>();
@@ -90,7 +92,10 @@ void main() {
     when(agents.cancel).thenAnswer((_) => events.add(const TurnStopped()));
     when(sessions.close).thenAnswer((_) async {});
     when(
-      () => sessions.open(any(), any(), sessionId: any(named: 'sessionId')),
+      () => sessions.prepare(any(), any()),
+    ).thenAnswer((_) async => AcpSessionPlan(cwd));
+    when(
+      () => sessions.open(any(), any()),
     ).thenAnswer((_) async => AcpConversation(agents, sandbox));
     agent = AcpAgent(sessions);
     connection = agent.connect(acp.ndJsonStream(input.stream, bytes.sink));
@@ -139,6 +144,7 @@ void main() {
     'load replays only public history in order without a new turn',
     () async {
       await start();
+      clearInteractions(sessions);
       when(() => agents.conversationId).thenReturn('123');
       TranscriptEntry entry(Role role, List<TranscriptBlock> blocks) =>
           TranscriptEntry(
@@ -203,9 +209,10 @@ void main() {
         expect(jsonEncode(message), isNot(contains('hidden')));
       }
       expect((await read())['id'], 3);
+      verify(() => sessions.prepare(any(), '123')).called(1);
       final specs =
           verify(
-                () => sessions.open(any(), captureAny(), sessionId: '123'),
+                () => sessions.open(any(), captureAny()),
               ).captured.single
               as List<acp.StdioMcpServer>;
       expect(specs.single.name, 'fresh');
@@ -215,6 +222,9 @@ void main() {
 
   test('invalid IDs cannot replace an active session', () async {
     await start();
+    when(
+      () => sessions.prepare(any(), '../123'),
+    ).thenThrow(acp.RequestError.invalidParams());
     send(3, 'session/load', {
       'sessionId': '../123',
       'cwd': cwd,
