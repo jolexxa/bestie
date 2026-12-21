@@ -372,8 +372,6 @@ final class AppContext {
     );
     final clients = BestieProviderClients(
       builtInServer: BuiltInServerClient(
-        client: httpClient,
-        sessionClientFactory: http.Client.new,
         fileSystem: fileSystem,
         lockFile: platform.serverLockFile,
         publications: localModelsRepository.publications,

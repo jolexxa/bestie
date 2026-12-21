@@ -33,14 +33,14 @@ import 'package:server_lifecycle/server_lifecycle.dart';
 @dataSource
 class BuiltInServerClient implements ProviderClient, BuiltInServerLink {
   BuiltInServerClient({
-    required http.Client client,
-    required http.Client Function() sessionClientFactory,
     required FileSystem fileSystem,
     required String lockFile,
     required String indexFile,
     required BuiltInServerLaunch launch,
     required int pid,
     required ServerSpawner spawner,
+    http.Client? client,
+    http.Client Function() sessionClientFactory = LoopbackClient.new,
     Stream<IndexPublicationResult>? publications,
     Clock clock = const Clock(),
     Duration startTimeout = const Duration(seconds: 90),
@@ -52,12 +52,14 @@ class BuiltInServerClient implements ProviderClient, BuiltInServerLink {
          publications: publications,
        ),
        _wording = DisconnectWording(logFile: launch.logFile) {
-    final api = ServerApi(client: client);
+    _ownedClient = client == null ? LoopbackClient() : null;
+    final transport = client ?? _ownedClient!;
+    final api = ServerApi(client: transport);
     _logic = ServerConnectionLogic(
       attacher: ServerAttacher(
         discovery: ServerDiscovery(
           probe: ServerHealthProbe(
-            client: client,
+            client: transport,
             healthPath: bestieHealthPath,
             timeout: healthTimeout,
           ),
@@ -86,6 +88,7 @@ class BuiltInServerClient implements ProviderClient, BuiltInServerLink {
       ..onOutput<SessionStarted>((started) => _follow(started.session));
   }
 
+  late final http.Client? _ownedClient;
   final ModelIndexFile _index;
   final DisconnectWording _wording;
   late final ServerConnectionLogic _logic;
@@ -299,6 +302,7 @@ class BuiltInServerClient implements ProviderClient, BuiltInServerLink {
     await _ask(CloseRequested.new);
     await _following?.cancel();
     _binding.dispose();
+    _ownedClient?.close();
     await _modelStatusChanges.close();
     await _connectionChanges.close();
     await _poolSnapshots.close();

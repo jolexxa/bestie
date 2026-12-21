@@ -7,4 +7,8 @@ export 'src/open_ai_dialect.dart'
         OpenAiDialect,
         OpenAiErrorDialect,
         OpenAiExtensions,
+        OpenAiImageBody,
+        OpenAiImageDialect,
+        OpenAiImageRejected,
+        OpenAiImageResult,
         StandardOpenAiDialect;

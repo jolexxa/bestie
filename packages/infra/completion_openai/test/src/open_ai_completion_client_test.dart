@@ -11,6 +11,8 @@ import 'package:test/test.dart';
 
 class MockHttpClient extends Mock implements http.Client {}
 
+class _ImageDialect extends Mock implements OpenAiDialect, OpenAiImageDialect {}
+
 class _ErrorDialect extends Mock implements OpenAiDialect, OpenAiErrorDialect {}
 
 class MockOpenAiDialect extends Mock implements OpenAiDialect {}
@@ -116,6 +118,56 @@ void main() {
           CompletionFailureKind.badRequest,
         );
       }
+    },
+  );
+
+  test(
+    'a structured body keeps plain text, SSE and cancellation semantics',
+    () async {
+      final imageRequest = CompletionRequest(
+        model: 'm',
+        messages: [
+          CompletionUserMessage.parts([PromptImage(Uint8List(1))]),
+        ],
+      );
+      final dialect = _ImageDialect();
+      when(
+        () => dialect.extensionsFor(imageRequest),
+      ).thenReturn(const OpenAiExtensions());
+      final body = utf8.encode(
+        jsonEncode(
+          OpenAiCompletionClient.textMessage(const CompletionUserMessage('a')),
+        ),
+      );
+      when(
+        () => dialect.encodeImages(imageRequest, any()),
+      ).thenAnswer((_) async => OpenAiImageBody(body));
+      final client = OpenAiCompletionClient(
+        baseUrl: baseUrl,
+        dialect: dialect,
+        clientFactory: () => MockClient((sent) async {
+          expect(sent.bodyBytes, body);
+          return http.Response(_sse([_chunk(content: 'ok')]), 200);
+        }),
+      );
+      final events = await client.complete(imageRequest).toList();
+      expect((events.first as CompletionTextDelta).text, 'ok');
+      expect(events.last, isA<CompletionFinished>());
+      final wait = Completer<OpenAiImageResult>();
+      when(
+        () => dialect.encodeImages(imageRequest, any()),
+      ).thenAnswer((_) => wait.future);
+      final abort = Completer<void>();
+      final stopped = client
+          .complete(imageRequest, abortTrigger: abort.future)
+          .single;
+      await pumpEventQueue();
+      abort.completeError(StateError('cancelled'));
+      expect(
+        ((await stopped) as CompletionFailed).failure.kind,
+        CompletionFailureKind.cancelled,
+      );
+      wait.complete(OpenAiImageBody(body));
     },
   );
 
@@ -927,6 +979,38 @@ void main() {
       expect(failed.failure.kind, CompletionFailureKind.malformedResponse);
       expect(failed.failure.message, contains('odd'));
     });
+
+    test(
+      'an abort after prefill cannot be reported as a successful stop',
+      () async {
+        final abort = Completer<void>();
+        final client = OpenAiCompletionClient(
+          baseUrl: baseUrl,
+          clientFactory: () => MockClient(
+            (_) async => http.Response(
+              _sse([
+                _chunk(promptProgress: {'processed': 1, 'total': 10}),
+                _chunk(content: 'late'),
+              ]),
+              200,
+            ),
+          ),
+        );
+        final events = await client
+            .complete(request, abortTrigger: abort.future)
+            .map((event) {
+              if (event is CompletionPrefillProgressed) abort.complete();
+              return event;
+            })
+            .toList();
+        expect(events.first, isA<CompletionPrefillProgressed>());
+        expect(
+          (events.last as CompletionFailed).failure.kind,
+          CompletionFailureKind.cancelled,
+        );
+        expect(events.whereType<CompletionFinished>(), isEmpty);
+      },
+    );
 
     test('reports an abort during the request as cancelled', () async {
       final httpClient = MockHttpClient();

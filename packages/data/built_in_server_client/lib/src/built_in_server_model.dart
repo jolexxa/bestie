@@ -7,7 +7,6 @@ import 'package:built_in_server_client/src/built_in_server_link.dart';
 import 'package:built_in_server_client/src/disconnect_wording.dart';
 import 'package:built_in_server_client/src/models/built_in_server_connection.dart';
 import 'package:completion_openai/completion_openai.dart';
-import 'package:http/http.dart' as http;
 import 'package:intentions/intentions.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:provider_protocol/provider_protocol.dart';
@@ -33,8 +32,8 @@ final class BuiltInServerModel implements ProviderModel {
          client: OpenAiCompletionClient(
            baseUrl: loopbackUri(attached.port, '/v1'),
            headers: {bestieOwnerHeader: attached.ownerToken},
-           dialect: const BestieServerDialect(),
-           clientFactory: http.Client.new,
+           dialect: BestieServerDialect(ready: ready),
+           clientFactory: LoopbackClient.new,
          ),
          sessions: BuiltInAgentSessions(link: link),
          options: AgentRuntimeOptions(

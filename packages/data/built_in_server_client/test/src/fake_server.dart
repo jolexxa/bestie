@@ -101,20 +101,22 @@ final class FakeServer {
 
   Future<void> endSession() => sessions.last.close();
 
-  BuiltInServerClient client({Stream<IndexPublicationResult>? publications}) =>
-      BuiltInServerClient(
-        publications: publications,
-        client: MockClient(_answer),
-        sessionClientFactory: _sessionClient,
-        fileSystem: fileSystem,
-        lockFile: lockFile,
-        indexFile: indexFile,
-        launch: _launch,
-        pid: 77,
-        spawner: spawner,
-        startTimeout: const Duration(seconds: 2),
-        lossGrace: lossGrace,
-      );
+  BuiltInServerClient client({
+    Stream<IndexPublicationResult>? publications,
+    bool ownsTransport = false,
+  }) => BuiltInServerClient(
+    publications: publications,
+    client: ownsTransport ? null : MockClient(_answer),
+    sessionClientFactory: _sessionClient,
+    fileSystem: fileSystem,
+    lockFile: lockFile,
+    indexFile: indexFile,
+    launch: _launch,
+    pid: 77,
+    spawner: spawner,
+    startTimeout: const Duration(seconds: 2),
+    lossGrace: lossGrace,
+  );
 
   static const _launch = BuiltInServerLaunch(
     command: ProgramCommand(executable: 'bestie_server'),

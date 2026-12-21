@@ -16,6 +16,14 @@ void main() {
     parts.clear();
     expect(user.parts, [const PromptText('a'), image, const PromptText('b')]);
     expect(tool.parts, user.parts);
+    expect(
+      CompletionRequest(model: 'model', messages: [user]).hasImages,
+      isTrue,
+    );
+    expect(
+      CompletionRequest(model: 'model', messages: [tool]).hasImages,
+      isTrue,
+    );
     expect(tool.hasImages, isTrue);
     expect(() => user.text, throwsUnsupportedError);
     expect(() => tool.content, throwsUnsupportedError);

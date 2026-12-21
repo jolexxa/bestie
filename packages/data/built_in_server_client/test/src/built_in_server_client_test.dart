@@ -575,6 +575,46 @@ void main() {
       expect(server.callsTo(bestieModelPath), hasLength(2));
     });
 
+    test(
+      'a closed library with an owned client never falls back to disk',
+      () async {
+        await connection.close();
+        connection = server.client(
+          ownsTransport: true,
+          publications: const Stream.empty(),
+        );
+        expect(await connection.models(), isA<ProviderModelsFailed>());
+      },
+    );
+
+    test(
+      'disconnect during publication interrupts the pending selection',
+      () async {
+        await connection.close();
+        final publication = StreamController<IndexPublicationResult>();
+        connection = server.client(publications: publication.stream);
+        final pending = failed();
+        while (!publication.hasListener) {
+          await pumpEventQueue();
+        }
+        await connection.release();
+        publication.add(
+          const IndexPublished(
+            ModelIndex(
+              version: ModelIndex.currentVersion,
+              models: [FakeServer.indexedModel],
+            ),
+          ),
+        );
+        expect(await pending, isA<ProviderCancelled>());
+        expect(
+          server.callsTo(bestieModelPath),
+          isNot(contains('POST $bestieModelPath')),
+        );
+        await publication.close();
+      },
+    );
+
     test('waits for this process to publish before loading', () async {
       await connection.close();
       final publication = Completer<IndexPublicationResult>();

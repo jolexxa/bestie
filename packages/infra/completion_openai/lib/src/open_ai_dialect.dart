@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:completion_protocol/completion_protocol.dart';
 import 'package:meta/meta.dart';
 
@@ -6,6 +8,29 @@ import 'package:meta/meta.dart';
 // ignore: one_member_abstracts
 abstract interface class OpenAiDialect {
   OpenAiExtensions extensionsFor(CompletionRequest request);
+}
+
+/// Opts into receiving structured image messages before opening a connection.
+// ignore: one_member_abstracts
+abstract interface class OpenAiImageDialect {
+  Future<OpenAiImageResult> encodeImages(
+    CompletionRequest request,
+    Map<String, Object?> fields,
+  );
+}
+
+sealed class OpenAiImageResult {
+  const OpenAiImageResult();
+}
+
+final class OpenAiImageBody extends OpenAiImageResult {
+  const OpenAiImageBody(this.bytes);
+  final Uint8List bytes;
+}
+
+final class OpenAiImageRejected extends OpenAiImageResult {
+  const OpenAiImageRejected(this.failure);
+  final CompletionFailure failure;
 }
 
 /// Optional structured failure fields returned by a particular server.

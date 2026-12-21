@@ -23,6 +23,10 @@ final class CompletionRequest {
 
   final List<CompletionMessage> messages;
 
+  bool get hasImages => messages.whereType<CompletionContentMessage>().any(
+    (message) => message.hasImages,
+  );
+
   final List<CompletionTool> tools;
 
   final CompletionSampling sampling;

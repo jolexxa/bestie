@@ -24,7 +24,7 @@ const Map<String, Object?> _streamed = {
 };
 
 void main() {
-  const dialect = BestieServerDialect();
+  final dialect = BestieServerDialect();
 
   test('a measured admission refusal carries demand and current limit', () {
     final fields = dialect

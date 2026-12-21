@@ -30,6 +30,11 @@ final class OpenAiCompletionClient implements CompletionClient {
   /// Base URL up to and including the API version segment.
   final Uri baseUrl;
 
+  static const _cancelled = CompletionFailure(
+    kind: CompletionFailureKind.cancelled,
+    message: 'Completion cancelled.',
+  );
+
   /// Bearer token sent with every request, when the server wants one.
   final String? apiKey;
 
@@ -47,9 +52,18 @@ final class OpenAiCompletionClient implements CompletionClient {
     CompletionRequest request, {
     Future<void>? abortTrigger,
   }) async* {
-    if (request.messages.whereType<CompletionContentMessage>().any(
-      (message) => message.hasImages,
-    )) {
+    var cancelled = false;
+    final abort = abortTrigger?.then<void>(
+      (_) {
+        cancelled = true;
+      },
+      onError: (Object _) {
+        cancelled = true;
+      },
+    );
+    final writer = dialect;
+    final hasImages = request.hasImages;
+    if (hasImages && writer is! OpenAiImageDialect) {
       yield const CompletionFailed(
         CompletionFailure(
           kind: CompletionFailureKind.badRequest,
@@ -58,12 +72,31 @@ final class OpenAiCompletionClient implements CompletionClient {
       );
       return;
     }
+    final extensions = dialect.extensionsFor(request);
+    http.Request? encoded;
+    if (hasImages) {
+      final result = await _imageBody(
+        writer as OpenAiImageDialect,
+        request,
+        extensions,
+        abort,
+      );
+      switch (result) {
+        case OpenAiImageRejected(:final failure):
+          yield CompletionFailed(failure);
+          return;
+        case OpenAiImageBody(:final bytes):
+          final url = baseUrl.replace(path: '${baseUrl.path}/chat/completions');
+          encoded = http.Request('POST', url)
+            ..followRedirects = false
+            ..bodyBytes = bytes;
+      }
+    }
     final accumulator = openai.ChatStreamAccumulator();
     final ledger = _TokenLedger();
     var announcedToolCalls = 0;
     double? cost;
     final wire = _clientFactory();
-    final extensions = dialect.extensionsFor(request);
     final client = openai.OpenAIClient(
       config: _config.copyWith(
         defaultHeaders: {..._config.defaultHeaders, ...extensions.headers},
@@ -74,10 +107,13 @@ final class OpenAiCompletionClient implements CompletionClient {
     try {
       final chunks = _chunks(
         client.chat.completions,
-        _toBody(request, extensions.body),
-        abortTrigger,
+        request,
+        extensions,
+        encoded,
+        abort,
       );
       await for (final raw in chunks) {
+        if (cancelled) break;
         final event = openai.ChatStreamEvent.fromJson(raw);
         accumulator.add(event);
         ledger.read(raw);
@@ -91,6 +127,10 @@ final class OpenAiCompletionClient implements CompletionClient {
         }
       }
     } on Object catch (error) {
+      if (cancelled) {
+        yield const CompletionFailed(_cancelled);
+        return;
+      }
       if (dialect case final OpenAiErrorDialect decoder) {
         if (error case openai.ApiException(body: final body?, :final message)) {
           yield CompletionFailed(
@@ -104,6 +144,10 @@ final class OpenAiCompletionClient implements CompletionClient {
     } finally {
       client.close();
       wire.close();
+    }
+    if (cancelled) {
+      yield const CompletionFailed(_cancelled);
+      return;
     }
     for (final call in accumulator.toolCalls) {
       yield CompletionToolCallEmitted(
@@ -122,26 +166,59 @@ final class OpenAiCompletionClient implements CompletionClient {
     yield CompletionFinished(_toStopReason(accumulator.finishReason));
   }
 
+  static Future<OpenAiImageResult> _imageBody(
+    OpenAiImageDialect writer,
+    CompletionRequest request,
+    OpenAiExtensions extensions,
+    Future<void>? abort,
+  ) async {
+    try {
+      final fields = _toBody(request, extensions.body, includeMessages: false);
+      return await Future.any([
+        if (abort != null)
+          abort.then<OpenAiImageResult>(
+            (_) => const OpenAiImageRejected(_cancelled),
+          ),
+        writer.encodeImages(request, fields),
+      ]);
+    } on Object {
+      return const OpenAiImageRejected(
+        CompletionFailure(
+          kind: CompletionFailureKind.badRequest,
+          message: 'Could not encode the image request.',
+        ),
+      );
+    }
+  }
+
   /// Every streamed chunk both as openai_dart reads it and as it arrived, so
   /// fields openai_dart drops can still be read.
   static Stream<Map<String, dynamic>> _chunks(
     openai.ChatCompletionsResource completions,
-    Map<String, dynamic> body,
+    CompletionRequest request,
+    OpenAiExtensions extensions,
+    http.Request? encoded,
     Future<void>? abortTrigger,
-  ) => completions
-      .streamSseEvents(
-        endpoint: '/chat/completions',
-        body: body,
-        abortTrigger: abortTrigger,
-      )
-      .map((json) {
-        final sseEvent = json['_event'] as String?;
-        final error = json['error'];
-        if (sseEvent == 'error' || error != null) {
-          completions.throwInlineStreamError(json, sseEvent, error);
-        }
-        return json;
-      });
+  ) {
+    final stream = encoded == null
+        ? completions.streamSseEvents(
+            endpoint: '/chat/completions',
+            body: _toBody(request, extensions.body),
+            abortTrigger: abortTrigger,
+          )
+        : completions.streamSseEventsForRequest(
+            request: encoded,
+            abortTrigger: abortTrigger,
+          );
+    return stream.map((json) {
+      final sseEvent = json['_event'] as String?;
+      final error = json['error'];
+      if (sseEvent == 'error' || error != null) {
+        completions.throwInlineStreamError(json, sseEvent, error);
+      }
+      return json;
+    });
+  }
 
   static double? _costOf(Map<String, dynamic> raw) => switch (raw) {
     {'usage': {'cost': final num cost}} => cost.toDouble(),
@@ -190,12 +267,16 @@ final class OpenAiCompletionClient implements CompletionClient {
 
   static Map<String, dynamic> _toBody(
     CompletionRequest request,
-    Map<String, Object?> extraFields,
-  ) {
+    Map<String, Object?> extraFields, {
+    bool includeMessages = true,
+  }) {
     final sampling = request.sampling;
     final typed = openai.ChatCompletionCreateRequest(
       model: request.model,
-      messages: [for (final message in request.messages) _toMessage(message)],
+      messages: [
+        if (includeMessages)
+          for (final message in request.messages) _toMessage(message),
+      ],
       tools: request.tools.isEmpty
           ? null
           : [
@@ -217,6 +298,9 @@ final class OpenAiCompletionClient implements CompletionClient {
     );
     return {...typed.toJson(), ...extraFields, 'stream': true};
   }
+
+  static Map<String, Object?> textMessage(CompletionMessage message) =>
+      _toMessage(message).toJson();
 
   static openai.ChatMessage _toMessage(CompletionMessage message) =>
       switch (message) {
@@ -312,8 +396,6 @@ final class OpenAiCompletionClient implements CompletionClient {
         },
       );
 }
-
-/// One streamed chunk, typed and raw.
 
 /// Credits the generated tokens a server counts in its cumulative
 /// `timings.predicted_n` to the deltas they decoded into. A chunk that carries
