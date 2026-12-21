@@ -322,6 +322,18 @@ void main() {
 
     test('reads quants in any case and of every family', () {
       expect(GgufFileName('llama-f16.gguf', paths: p.posix).quantLabel, 'F16');
+      expect(
+        GgufFileName('mmproj-fp16.gguf', paths: p.posix).quantLabel,
+        'F16',
+      );
+      expect(
+        GgufFileName('BF16_mmproj.gguf', paths: p.posix).quantLabel,
+        'BF16',
+      );
+      expect(
+        GgufFileName('mmproj.INT4.gguf', paths: p.posix).quantLabel,
+        'INT4',
+      );
       expect(GgufFileName('a-bf16.gguf', paths: p.posix).quantLabel, 'BF16');
       expect(
         GgufFileName('a.IQ2_XXS.gguf', paths: p.posix).quantLabel,

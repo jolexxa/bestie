@@ -76,12 +76,7 @@ String _describe(LocalModel model) => switch (model) {
 };
 
 String _why(UnsupportedReason reason) => switch (reason) {
-  ArchitectureUnsupported(:final architecture) =>
-    'architecture $architecture is not supported',
-  TemplateUnrecognized(:final architecture) =>
-    "template is not the $architecture family's",
   NotAChatModel(:final task) => 'a $task model, not a chat model',
-  QuantUnsupported(:final fileType) => 'file type $fileType is not supported',
   MetadataMissing(:final key) => 'missing $key',
   HeaderUnreadable(:final reason) => 'unreadable header: $reason',
   ShardsMissing(:final found, :final expected) =>

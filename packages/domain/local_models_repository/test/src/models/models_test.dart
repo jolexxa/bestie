@@ -1,5 +1,6 @@
 import 'package:local_models_repository/local_models_repository.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
+import 'package:model_downloader/model_downloader.dart';
 import 'package:test/test.dart';
 
 import '../support/fixtures.dart';
@@ -22,12 +23,12 @@ ModelDownload _download(String id, ModelDownloadStatus status) => ModelDownload(
 void main() {
   group('reasons', () {
     test('carry the data a caller words them from', () {
-      const UnsupportedReason architecture = ArchitectureUnsupported('gemma4v');
+      const UnrunnableReason architecture = ArchitectureUnsupported('gemma4v');
       const UnrunnableReason template = TemplateUnrecognized('qwen2');
 
       expect((architecture as ProfileUnavailable).architecture, 'gemma4v');
       expect((template as ProfileUnavailable).architecture, 'qwen2');
-      expect(const QuantUnsupported(33).fileType, 33);
+      expect(const UnknownQuantization(433).tier, isNull);
       expect(
         const MetadataMissing('general.file_type').key,
         'general.file_type',
@@ -153,9 +154,51 @@ void main() {
       final moved = unsupportedModel().withSource(_downloaded);
 
       expect(moved.source, _downloaded);
-      expect(moved.reason, isA<ArchitectureUnsupported>());
+      expect(moved.reason, isA<MetadataMissing>());
       expect(moved.displayName, 'Granite-4.0-H-Micro');
     });
+  });
+
+  test('ranks nearby projectors and leaves tied variants undecided', () {
+    RepoFile file(String path) => RepoFile(
+      path: path,
+      url: Uri.parse('https://hf.test/$path'),
+      sizeBytes: 1,
+    );
+    final model = RepoQuant(
+      repo: 'org/test',
+      label: 'Q4',
+      files: [file('small/model.gguf')],
+    );
+    RepoProjector item(String quant, [String folder = 'small/']) =>
+        RepoProjector(
+          repo: model.repo,
+          file: file('${folder}mmproj-$quant.gguf'),
+          quantization: quant,
+        );
+    RepoResolved listing(List<RepoProjector> options) =>
+        RepoResolved(repo: model.repo, quants: [model], projectors: options);
+    final bf16 = item('BF16');
+    final f32 = item('F32');
+    final t = listing([item('Q8_0', ''), f32, bf16]);
+    expect(t.companions(model), [bf16, f32]);
+    expect(t.recommendation(model), bf16);
+    expect(listing([item('A'), item('B')]).recommendation(model), isNull);
+    expect(listing([item('Q8_0', 'large/')]).recommendation(model), isNull);
+  });
+
+  test('HTTP access failures include repo guidance', () {
+    expect(
+      const DownloadTransferFailed(DownloadHttpStatus(401)).detail,
+      contains('HF_TOKEN'),
+    );
+    expect(
+      const DownloadTransferFailed(
+        DownloadHttpStatus(403),
+        repo: 'org/test',
+      ).detail,
+      contains('https://huggingface.co/org/test'),
+    );
   });
 
   group('ModelDownload', () {

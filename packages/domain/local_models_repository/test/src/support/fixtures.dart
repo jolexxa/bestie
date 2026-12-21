@@ -50,6 +50,11 @@ ValidModel supportedModel({
   String path = '/models/Qwen3-1.7B-Q4_K_M.gguf',
   String displayName = 'Qwen3 1.7B',
   String? checkpoint,
+  ModelArchitecture architecture = const KnownArchitecture(
+    'qwen3',
+    ArchitectureFamily.qwen3,
+  ),
+  int? embeddingWidth,
   ModelSource source = const ScannedSource(root: '/models'),
   ModelReasoning detectedReasoning = const ModelReasoningToggle(),
 }) => ValidModel(
@@ -61,7 +66,8 @@ ValidModel supportedModel({
   source: source,
   checkpoint: checkpoint,
   resolution: DetectedProfile(ModelProfileId.qwen3, detectedReasoning),
-  architecture: const KnownArchitecture('qwen3', ArchitectureFamily.qwen3),
+  architecture: architecture,
+  embeddingWidth: embeddingWidth,
   quant: QuantType.q4KMedium,
   contextLength: 40960,
   parameterCount: 1700,
@@ -81,5 +87,5 @@ UnsupportedModel unsupportedModel({
   sizeBytes: 2000,
   fingerprint: '0badf00d',
   source: source,
-  reason: const ArchitectureUnsupported('granitehybrid'),
+  reason: const MetadataMissing('general.architecture'),
 );

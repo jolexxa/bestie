@@ -184,11 +184,11 @@ void main() {
     );
   });
 
-  test('ordinary models are ready without extra I/O', () {
+  test('ordinary models are ready without extra I/O', () async {
     final single = GgufAssembly.fromSources([
       GgufFileName('model.gguf', paths: p.posix),
     ]);
-    expect(installer.assemble(single), isA<InstallationComplete>());
+    expect(await installer.install(single), isA<InstallationComplete>());
     verifyZeroInteractions(reader);
     verifyZeroInteractions(writer);
   });

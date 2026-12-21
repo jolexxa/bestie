@@ -69,7 +69,7 @@ ValidModel supportedModel({
 UnsupportedModel unsupportedModel({
   String id = 'granite',
   ModelSource source = const ScannedSource(root: '$homeDir/models'),
-  UnsupportedReason reason = const ArchitectureUnsupported('granitehybrid'),
+  UnsupportedReason reason = const MetadataMissing('general.architecture'),
 }) => UnsupportedModel(
   id: id,
   path: '$homeDir/models/granite-4.0-h-micro.gguf',

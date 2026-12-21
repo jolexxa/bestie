@@ -561,6 +561,12 @@ void main() {
       expect(server.callsTo(bestieModelPath), ['POST $bestieModelPath']);
     });
 
+    test('refuses to load using a damaged profile index', () async {
+      server.fileSystem.file(FakeServer.indexFile).writeAsStringSync('{');
+      expect(await failed(), isA<ProviderResponseMalformed>());
+      expect(server.callsTo(bestieModelPath), isEmpty);
+    });
+
     test('reloads the same model with a newly selected profile', () async {
       await serving(await loaded());
       server.writeIndex([

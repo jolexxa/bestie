@@ -241,7 +241,7 @@ void main() {
 
   group('split models', () {
     test(
-      'are listed once, by their first file, with every file counted',
+      'rejects malformed shards and counts all files',
       () async {
         writeGguf(
           fileSystem,
@@ -252,14 +252,31 @@ void main() {
           ..createSync()
           ..writeAsBytesSync(List.filled(1000, 1));
 
-        final model = (await scan(['/models'])).single as ValidModel;
-
+        final model = (await scan(['/models'])).single as UnsupportedModel;
         expect(model.path, '/models/big-Q8_0-00001-of-00002.gguf');
         expect(
           model.sizeBytes,
           fileSystem.file(model.path).lengthSync() + 1000,
         );
-        expect(model.parameterCount, isNull);
+        expect(model.reason, isA<HeaderUnreadable>());
+      },
+    );
+
+    test(
+      'rejects a shard from a different split even with a parameter count',
+      () async {
+        writeGguf(
+          fileSystem,
+          '/models/a-00001-of-00002.gguf',
+          extra: {'general.parameter_count': TestValue.uint32(100)},
+        );
+        writeGguf(
+          fileSystem,
+          '/models/a-00002-of-00002.gguf',
+          extra: {'split.no': TestValue.uint32(0)},
+        );
+        final model = (await scan(['/models'])).single as UnsupportedModel;
+        expect(model.reason, isA<HeaderUnreadable>());
       },
     );
 
@@ -300,6 +317,25 @@ void main() {
   });
 
   group('walks', () {
+    test('reads plain merger widths and excludes DeepStack outputs', () async {
+      for (final deep in [false, true]) {
+        final writer = GgufFixture()
+          ..put('general.architecture', TestValue.string('clip'))
+          ..put('clip.has_vision_encoder', TestValue.boolean(value: true))
+          ..put('clip.projector_type', TestValue.string('qwen3vl_merger'))
+          ..put(
+            'clip.vision.is_deepstack_layers',
+            TestValue.array(7, [TestValue.boolean(value: deep)]),
+          )
+          ..tensor('mm.2.bias', [2048]);
+        fileSystem.file('/models/$deep.gguf')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(writer.build());
+      }
+      final items = (await scan(['/models'])).cast<LocalProjector>();
+      expect(items.map((p) => p.capabilities.outputWidth), [2048, null]);
+    });
+
     test('reads renamed mixed and audio-only projectors as assets', () async {
       writeGguf(
         fileSystem,
@@ -313,7 +349,7 @@ void main() {
       );
       writeGguf(
         fileSystem,
-        '/models/audio-mmproj.gguf',
+        '/models/audio.gguf',
         architecture: 'clip',
         extra: {
           'clip.has_audio_encoder': TestValue.boolean(value: true),
@@ -446,6 +482,21 @@ void main() {
     late ModelScanner scanner;
 
     setUp(() => scanner = ModelScanner(fileSystem: fileSystem));
+
+    test('invalidates a cached model when a later shard changes', () async {
+      const first = '/models/a-00001-of-00002.gguf';
+      const last = '/models/a-00002-of-00002.gguf';
+      writeGguf(fileSystem, first);
+      writeGguf(fileSystem, last);
+      final result = await scanner.scan(['/models']);
+      expect(result.single, isA<ValidModel>());
+      final shard = fileSystem.file(last);
+      final bytes = shard.readAsBytesSync()..[0] = 0;
+      shard
+        ..writeAsBytesSync(bytes)
+        ..setLastModifiedSync(DateTime.utc(2019));
+      expect((await scanner.scan(['/models'])).single, isA<UnsupportedModel>());
+    });
 
     test('reuses what it read of a file that has not changed', () async {
       const path = '/models/a/model-Q4_K_M.gguf';

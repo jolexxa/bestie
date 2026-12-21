@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:local_models_repository/local_models_repository.dart';
+import 'package:local_models_use_case/src/local_models_operations.dart';
 import 'package:local_models_use_case/src/panes/installed_pane.dart';
+import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -47,6 +49,78 @@ void main() {
     );
     return content.rows.single;
   }
+
+  test('lists configured projectors once and separates audio assets', () async {
+    final model = supportedModel();
+    const vision = LocalProjector(
+      id: 'v',
+      path: '/v.gguf',
+      displayName: 'Vision',
+      sizeBytes: 123,
+      fingerprint: 'abc',
+      source: ScannedSource(root: '/'),
+      capabilities: ProjectorCapabilities(hasVisionEncoder: true),
+    );
+    const audio = LocalProjector(
+      id: 'a',
+      path: '/a.gguf',
+      displayName: 'Audio',
+      sizeBytes: 234,
+      fingerprint: 'def',
+      source: ScannedSource(root: '/'),
+      capabilities: ProjectorCapabilities(hasAudioEncoder: true),
+    );
+    final content = await contentOf(
+      ModelLibrary(
+        status: const LibraryReady(),
+        models: [model],
+        projectors: const [vision, audio],
+        pairings: {
+          model.id: const ProjectorResolution(
+            selection: AutomaticProjector(),
+            active: vision,
+            matches: [BundledProjector(vision)],
+          ),
+        },
+      ),
+      running: model.id,
+    );
+    expect(content.sections.first.rows.map((r) => r.id), [model.id, 'v']);
+    expect(content.sections.last.title, 'Projectors');
+    expect(content.sections.last.rows.single.id, 'a');
+    expect(spansText(content.rows.last.trailing), contains('Audio'));
+  });
+
+  test(
+    'offers profile selection, surfaces refusal and allows clearing',
+    () async {
+      final model = supportedModel(
+        resolution: const ProfileUnmatched(TemplateUnrecognized('qwen3')),
+      );
+      final content = await contentOf(
+        ModelLibrary(status: const LibraryReady(), models: [model]),
+      );
+      final action = actionOf(content.rows.single, const PrimaryKey());
+      expect(action.label, 'Choose profile');
+      final pane = (await action.invoke() as PanePush).pane;
+      expect(pane.title, 'Prompt profile');
+      final choices = await pane.content('').first;
+      when(
+        () => operations.selectProfile(model.id, ModelProfileId.qwen3),
+      ).thenAnswer((_) async => const PreferenceRejected('busy'));
+      expect(
+        await rowById(choices, 'qwen3').actions.single.invoke(),
+        isA<PaneRejected>(),
+      );
+      when(
+        () => operations.selectProfile(model.id, null),
+      ).thenAnswer((_) async => const PreferenceChanged());
+      expect(
+        await rowById(choices, 'clear').actions.single.invoke(),
+        isA<PanePop>(),
+      );
+    },
+  );
 
   test('lists installed models behind a fuzzy filter', () {
     expect(pane().title, 'Installed');
@@ -510,7 +584,7 @@ void main() {
       expect(spansText(row.trailing), '1.97 GB');
       expect(
         spansText(row.detail),
-        'Not supported yet: granitehybrid architecture · ~/models/granite-4.0-h-micro.gguf',
+        'Not supported: the header has no general.architecture · ~/models/granite-4.0-h-micro.gguf',
       );
       expect(actionLabels(row), ['Details']);
     });

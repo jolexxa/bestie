@@ -7,13 +7,8 @@ import 'package:local_server_protocol/local_server_protocol.dart';
 
 /// Why a GGUF on disk can't run, in one line.
 String unsupportedLabel(UnsupportedReason reason) => switch (reason) {
-  ArchitectureUnsupported(:final architecture) =>
-    'Not supported yet: $architecture architecture',
-  TemplateUnrecognized() => 'Unsupported model type',
   NotAChatModel(:final task) =>
     "Not supported: it's ${_taskKind(task)}, not a chat model",
-  QuantUnsupported(:final fileType) =>
-    'Not supported: unknown quantization (file type $fileType)',
   MetadataMissing(:final key) => 'Not supported: the header has no $key',
   HeaderUnreadable(:final reason) => "Can't read the GGUF header: $reason",
   ShardsMissing(:final found, :final expected) =>

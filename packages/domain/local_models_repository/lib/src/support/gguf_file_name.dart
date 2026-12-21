@@ -22,7 +22,7 @@ final class GgufFileName {
   /// Standard quant tokens (`Q4_K_M`, `IQ2_XXS`, `TQ1_0`, `Q8_0`), float types
   /// (`F16`, `BF16`) and microscaling formats (`MXFP4`, `NVFP4`).
   static final _quantPattern = RegExp(
-    r'[._-]((?:[IT]?Q\d+_(?:K_[A-Z]+|[A-Z0-9]+|[A-Z]+)|[BF]F?\d+(?:_[A-Z]+)?'
+    r'(?:^|[._-])((?:[IT]?Q\d+_(?:K_[A-Z]+|[A-Z0-9]+)|B?FP?\d+'
     r'|INT\d+|(?:MX|NV)FP\d+))'
     r'(?:[._-]|$)',
     caseSensitive: false,
@@ -89,8 +89,11 @@ final class GgufFileName {
   bool get isFirstShard => shardIndex == 1;
 
   /// Uppercase, e.g. `Q4_K_M`, or null when the name carries none.
-  String? get quantLabel =>
-      _quantPattern.firstMatch(stem)?.group(1)?.toUpperCase();
+  String? get quantLabel => _quantPattern
+      .firstMatch(stem)
+      ?.group(1)
+      ?.toUpperCase()
+      .replaceFirst(RegExp('^FP'), 'F');
 
   /// Every file of the model this one belongs to, first to last.
   List<String> get shardPaths => switch (_shard) {

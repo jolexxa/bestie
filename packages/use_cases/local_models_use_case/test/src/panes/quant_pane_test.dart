@@ -127,6 +127,35 @@ void main() {
     },
   );
 
+  test('leaves tied variants undecided and shows existing transfers', () async {
+    final second = RepoProjector(
+      repo: q4.repo,
+      quantization: 'Q8_0',
+      file: RepoFile(
+        path: 'other-mmproj-Q8_0.gguf',
+        url: Uri.parse('https://hf.test/other'),
+        sizeBytes: 123,
+      ),
+    );
+    final listing = RepoResolved(
+      repo: q4.repo,
+      quants: [q4],
+      projectors: [vision, second],
+      unrunnable: const NotAChatModel('text-ranking'),
+    );
+    final content = await contentOnce(
+      paneResolving(listing),
+      ModelLibrary(downloading: [modelDownload(id: vision.downloadId)]),
+    );
+    expect(rowById(content, vision.downloadId).actions, isEmpty);
+    final pane = DownloadChoicePane(operations, listing, q4);
+    expect(pane.title, 'Download Q4_K_M');
+    expect(pane.filter, PaneFilter.none);
+    final next = pane.content('').first;
+    library.add(readyLibrary);
+    expect((await next).rows.first.label, 'Model only');
+  });
+
   test('is titled by the repo and has no filter', () {
     final pane = paneResolving(resolved);
     expect(pane.title, 'gemma-4-E4B-it-GGUF');

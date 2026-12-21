@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:clock/clock.dart';
+import 'package:config_repository/config_repository.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:local_models_repository/local_models_repository.dart';
@@ -15,10 +16,13 @@ import 'package:test/test.dart';
 import '../helpers/fixtures.dart';
 import '../helpers/repositories.dart';
 
+class _MockConfig extends Mock implements ConfigRepository {}
+
 void main() {
   late Repositories repositories;
 
   LocalModelsOperations operationsWith({
+    ConfigRepository? config,
     String? environmentToken,
     Clock clock = const Clock(),
   }) => LocalModelsOperations(
@@ -26,7 +30,7 @@ void main() {
     library: repositories.library,
     server: repositories.server,
     providers: repositories.providers,
-    config: repositories.config,
+    config: config ?? repositories.config,
     configKeys: repositories.configKeys,
     modelKey: modelKey,
     providerId: localProviderId,
@@ -73,6 +77,7 @@ void main() {
       final model = supportedModel(
         resolution: const ProfileUnmatched(TemplateUnrecognized('qwen3')),
       );
+      repositories.select('local:${model.id}');
       final key = repositories.configKeys.preferences.global;
       final library = repositories.library;
       when(() => library.current).thenReturn(
@@ -106,6 +111,28 @@ void main() {
         await ops.selectProjector(model.id, const DisabledProjector()),
         isA<PreferenceChanged>(),
       );
+      verify(() => repositories.providers.reconnect()).called(1);
+      const projector = LocalProjector(
+        id: 'ok',
+        path: '/v.gguf',
+        displayName: 'test',
+        sizeBytes: 10,
+        fingerprint: '123',
+        source: ScannedSource(root: '/'),
+        capabilities: ProjectorCapabilities(hasVisionEncoder: true),
+      );
+      when(() => library.current).thenReturn(
+        ModelLibrary(
+          models: [model],
+          projectors: const [projector],
+          pairings: {
+            model.id: const ProjectorResolution(
+              selection: DisabledProjector(),
+              matches: [UnverifiedProjector(projector)],
+            ),
+          },
+        ),
+      );
       final pref = repositories.config.resolve(key)[model.id]!;
       expect(pref.profile, ModelProfileId.qwen3);
       expect(pref.projector, isA<DisabledProjector>());
@@ -113,16 +140,81 @@ void main() {
         await ops.selectProjector(model.id, const SelectedProjector('missing')),
         isA<PreferenceRejected>(),
       );
+      expect(
+        await ops.selectProjector(model.id, const SelectedProjector('ok')),
+        isA<PreferenceChanged>(),
+      );
       expect(await ops.selectProfile(model.id, null), isA<PreferenceChanged>());
       expect(
         repositories.config.resolve(key)[model.id]!.projector,
-        isA<DisabledProjector>(),
+        isA<SelectedProjector>(),
       );
       expect(
         await ops.selectProjector(model.id, const AutomaticProjector()),
         isA<PreferenceChanged>(),
       );
       expect(repositories.config.resolve(key), isEmpty);
+    },
+  );
+
+  test(
+    'read-only settings reject changes without publishing an index',
+    () async {
+      final config = _MockConfig();
+      final keys = repositories.configKeys;
+      when(
+        () => config.watch(keys.huggingFaceToken.global),
+      ).thenAnswer((_) => Stream.value(''));
+      when(
+        () => config.watch(keys.paths.global),
+      ).thenAnswer((_) => Stream.value(const []));
+      when(() => config.resolve(keys.huggingFaceToken.global)).thenReturn('');
+      when(() => config.resolve(keys.preferences.global)).thenReturn(const {});
+      when(() => config.resolve(modelKey.global)).thenReturn('');
+      when(() => config.commit(any())).thenReturn(ConfigCommitFailed.readOnly);
+      final model = supportedModel(
+        resolution: const ProfileUnmatched(TemplateUnrecognized('qwen3')),
+      );
+      when(
+        () => repositories.library.current,
+      ).thenReturn(ModelLibrary(models: [model]));
+      final ops = operationsWith(config: config);
+      addTearDown(ops.dispose);
+      expect(
+        await ops.selectProfile(model.id, ModelProfileId.qwen3),
+        isA<PreferenceRejected>(),
+      );
+      expect(ops.use(model.id), isA<ModelPickRefused>());
+      verifyNever(() => repositories.library.setPreferences(any()));
+    },
+  );
+
+  test(
+    'handles vanished pairings and passes through both queue outcomes',
+    () async {
+      final ops = operationsWith();
+      addTearDown(ops.dispose);
+      expect(
+        await ops.selectProjector('gone', const DisabledProjector()),
+        isA<PreferenceRejected>(),
+      );
+      final model = repoQuant();
+      final projector = RepoProjector(
+        repo: model.repo,
+        file: RepoFile(
+          path: 'mmproj.gguf',
+          url: Uri.parse('https://hf.test/mmproj.gguf'),
+          sizeBytes: 100,
+        ),
+      );
+      final result = BundleDownloadResult(
+        DownloadAccepted(model.downloadId),
+        DownloadAlreadyQueued(projector.downloadId),
+      );
+      when(
+        () => repositories.library.downloadBundle(model, projector),
+      ).thenAnswer((_) async => result);
+      expect(await ops.downloadBundle(model, projector), same(result));
     },
   );
 

@@ -99,7 +99,7 @@ void main() {
       'File': '~/models/granite-4.0-h-micro.gguf',
       'Source': 'Your folder · ~/models',
       'Size': '1.97 GB',
-      'Problem': 'Not supported yet: granitehybrid architecture',
+      'Problem': 'Not supported: the header has no general.architecture',
       'Fingerprint': '77aa0011',
     });
   });

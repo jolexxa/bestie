@@ -225,6 +225,17 @@ void main() {
     },
   );
 
+  test('surfaces unexpected installation errors', () async {
+    when(
+      () => installer.install(any()),
+    ).thenAnswer((_) async => throw StateError('disk'));
+    final logic = logicFor(pairedRecord)..input(const StartDownload());
+    await transfer.settle(const DownloadCompleted());
+    await logic.task;
+    final status = statusOf(logic) as DownloadFailedStatus;
+    expect(status.reason.detail, contains('disk'));
+  });
+
   test('never installs unverified sources', () async {
     final logic = logicFor(pairedRecord)..input(const StartDownload());
     await transfer.settle(

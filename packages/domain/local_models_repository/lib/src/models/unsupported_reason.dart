@@ -14,7 +14,7 @@ sealed class UnrunnableReason {
 
 /// No prompt format bestie knows fits the model.
 @model
-sealed class ProfileUnavailable implements UnsupportedReason, UnrunnableReason {
+sealed class ProfileUnavailable extends UnrunnableReason {
   const ProfileUnavailable(this.architecture);
 
   /// As the GGUF header names it, e.g. `granitehybrid`.
@@ -33,15 +33,6 @@ final class ArchitectureUnsupported extends ProfileUnavailable {
 @model
 final class TemplateUnrecognized extends ProfileUnavailable {
   const TemplateUnrecognized(super.architecture);
-}
-
-/// The header names a quantization bestie does not know.
-@model
-final class QuantUnsupported extends UnsupportedReason {
-  const QuantUnsupported(this.fileType);
-
-  /// The header's `general.file_type`.
-  final int fileType;
 }
 
 /// A header key every runnable model carries is missing.

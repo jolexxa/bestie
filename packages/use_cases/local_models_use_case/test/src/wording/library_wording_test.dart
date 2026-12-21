@@ -9,24 +9,12 @@ import '../../helpers/fixtures.dart';
 void main() {
   test('unsupportedLabel says why a GGUF on disk cannot run', () {
     expect(
-      unsupportedLabel(const ArchitectureUnsupported('granitehybrid')),
-      'Not supported yet: granitehybrid architecture',
-    );
-    expect(
-      unsupportedLabel(const TemplateUnrecognized('qwen3')),
-      'Unsupported model type',
-    );
-    expect(
       unsupportedLabel(const NotAChatModel('feature-extraction')),
       "Not supported: it's an embedding model, not a chat model",
     );
     expect(
       unsupportedLabel(const NotAChatModel('text-ranking')),
       "Not supported: it's a reranker, not a chat model",
-    );
-    expect(
-      unsupportedLabel(const QuantUnsupported(99)),
-      'Not supported: unknown quantization (file type 99)',
     );
     expect(
       unsupportedLabel(const MetadataMissing('general.architecture')),

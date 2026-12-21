@@ -15,7 +15,6 @@ import 'package:local_models_repository/src/support/inferred_repo.dart';
 import 'package:local_models_repository/src/support/local_id.dart';
 import 'package:local_models_repository/src/support/model_family.dart';
 import 'package:local_models_repository/src/support/model_task.dart';
-
 import 'package:local_server_protocol/local_server_protocol.dart';
 
 /// Finds every GGUF model under a set of folders and reads what each one is,
@@ -110,7 +109,7 @@ class ModelScanner {
     try {
       final stamp = _Stamp(
         sizeBytes: file.sizeBytes,
-        modified: _fileSystem.file(name.path).lastModifiedSync(),
+        modified: [for (final shard in shards) shard.lastModifiedSync()],
       );
       return switch (previous) {
         final previous? when stamp.sameAs(previous.stamp) => previous.from(
@@ -131,6 +130,8 @@ class ModelScanner {
             when header.generalType == 'mmproj' ||
                 header.architecture == 'clip' &&
                     (file.name.isProjector ||
+                        header.visionProjectorType != null ||
+                        header.audioProjectorType != null ||
                         header.hasVisionEncoder == true ||
                         header.hasAudioEncoder == true) =>
           _Described(stamp, _projector(file, header)),
@@ -233,7 +234,7 @@ class ModelScanner {
       );
     }
     final architecture = header.architecture;
-    if (architecture == null) {
+    if (architecture == null || architecture.trim().isEmpty) {
       return unsupported(const MetadataMissing('general.architecture'));
     }
     final pooling = header.intValue('$architecture.pooling_type');
@@ -241,12 +242,16 @@ class ModelScanner {
       return unsupported(notChat);
     }
     final fileType = header.fileType;
-    if (fileType == null) {
+    if (fileType == null || fileType < 0) {
       return unsupported(const MetadataMissing('general.file_type'));
     }
     final contextLength = header.contextLength;
     if (contextLength == null || contextLength <= 0) {
       return unsupported(MetadataMissing('$architecture.context_length'));
+    }
+    final count = _parameterCount(file.name, header);
+    if (count == null) {
+      return unsupported(const HeaderUnreadable('Invalid or unreadable shard'));
     }
     final sampling = header.sampling;
     return ValidModel(
@@ -259,13 +264,10 @@ class ModelScanner {
       checkpoint: header.name,
       resolution: profileFor(architecture, header.chatTemplate),
       architecture: ModelArchitecture.parse(architecture),
-      embeddingWidth: header.intValue('$architecture.embedding_length'),
+      embeddingWidth: header.embeddingLength,
       quant: quant ?? UnknownQuantization(fileType),
       contextLength: contextLength,
-      parameterCount:
-          header.intValue('general.parameter_count') ??
-          _parameterCount(file.name, header),
-
+      parameterCount: header.intValue('general.parameter_count') ?? count,
       sampling: ModelSamplingDefaults(
         temperature: sampling.temperature,
         topK: sampling.topK,
@@ -277,17 +279,20 @@ class ModelScanner {
     );
   }
 
-  /// Every shard's tensors summed, or null when a later shard's header
-  /// cannot be read.
+  /// Shard indexes are zero-based in metadata and one-based on disk.
   int? _parameterCount(GgufFileName name, GgufHeader first) {
+    bool consistent(GgufHeader header, int index) =>
+        (header.splitCount ?? name.shardCount) == name.shardCount &&
+        (header.splitIndex ?? index) == index &&
+        (header.architecture ?? first.architecture) == first.architecture;
+
+    if (!consistent(first, 0)) return null;
     var total = first.parameterCount;
-    for (final shard in name.shardPaths.skip(1)) {
-      switch (_reader.read(shard)) {
-        case GgufRead(:final header):
-          total += header.parameterCount;
-        case GgufMalformed() || GgufUnreadable():
-          return null;
-      }
+    final paths = name.shardPaths;
+    for (var index = 1; index < paths.length; index++) {
+      final result = _reader.read(paths[index]);
+      if (result is! GgufRead || !consistent(result.header, index)) return null;
+      total += result.header.parameterCount;
     }
     return total;
   }
@@ -318,10 +323,19 @@ final class _Stamp {
   const _Stamp({required this.sizeBytes, required this.modified});
 
   final int sizeBytes;
-  final DateTime modified;
+  final List<DateTime> modified;
 
-  bool sameAs(_Stamp? other) =>
-      other?.sizeBytes == sizeBytes && other?.modified == modified;
+  bool sameAs(_Stamp? other) {
+    if (other == null ||
+        sizeBytes != other.sizeBytes ||
+        modified.length != other.modified.length) {
+      return false;
+    }
+    for (var i = 0; i < modified.length; i++) {
+      if (modified[i] != other.modified[i]) return false;
+    }
+    return true;
+  }
 }
 
 /// What a file was found to be, or null for a file that is not a model.

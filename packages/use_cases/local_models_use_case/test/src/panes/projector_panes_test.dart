@@ -54,6 +54,7 @@ void main() {
       final row = rowById(await details.content('').first, 'Projector');
       expect(spansText(row.cells.single), 'Automatic · Vision · F16');
       final picker = await open(row);
+      expect(picker.title, 'Projector');
       final content = await picker.content('').first;
       expect(content.sections.last.title, 'Recommended');
       expect(
@@ -62,7 +63,15 @@ void main() {
       );
       final search = await open(rowById(content, 'download')) as DownloadPane;
       expect(search.initialQuery, model.displayName);
+      expect(search.placeholder, contains(model.displayName));
       await search.dispose();
+      when(
+        () => ops.selectProjector(model.id, const AutomaticProjector()),
+      ).thenAnswer((_) async => const PreferenceRejected('gone'));
+      expect(
+        await rowById(content, 'auto').actions.single.invoke(),
+        isA<PaneRejected>(),
+      );
       when(
         () => ops.selectProjector(model.id, const DisabledProjector()),
       ).thenAnswer((_) async => const PreferenceChanged());
@@ -81,6 +90,8 @@ void main() {
         'Configured · 1 model · Downloaded from org/name',
       );
       final info = await open(row);
+      expect(info.title, projector.displayName);
+      expect(info.filter, PaneFilter.none);
       expect((await info.content('').first).rows.last.label, 'Configured for');
       final confirmation = await open(row, const CharKey('d'));
       expect(

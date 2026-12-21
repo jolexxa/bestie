@@ -209,6 +209,47 @@ void main() {
     expect(await repository.setPreferences(prefs), isA<IndexPublished>());
   });
 
+  test('routes Hub credentials to discovery and downloads', () {
+    repository.setHubToken('scoped');
+    verify(() => hub.configureAccess('scoped')).called(1);
+    verify(
+      () =>
+          downloader.configureAccess(origin: HubClient.origin, token: 'scoped'),
+    ).called(1);
+  });
+
+  test('does not queue a companion for a refused model', () async {
+    await repository.start();
+    final model = await newQuant();
+    final projector = RepoProjector(
+      repo: model.repo,
+      file: RepoFile(
+        path: 'mmproj.gguf',
+        url: Uri.parse('https://hf.test/mmproj.gguf'),
+        sizeBytes: 400,
+      ),
+    );
+    writeGguf(fileSystem, _newPath);
+    final result = await repository.downloadBundle(model, projector);
+    expect(result.model, isA<DownloadTargetOccupied>());
+    expect(result.projector, isNull);
+    expect(repository.current.downloading, isEmpty);
+    expect(repository.current.additionalBytes([model, projector]), 500);
+  });
+
+  test('keeps malformed files visible without publishing them', () async {
+    writeGguf(fileSystem, '/mine/damaged.gguf', architecture: null);
+    await repository.start();
+    expect(
+      repository.current.models.whereType<UnsupportedModel>(),
+      hasLength(1),
+    );
+    expect(
+      indexes.last.models.any((entry) => entry.path == '/mine/damaged.gguf'),
+      isFalse,
+    );
+  });
+
   group('searchRepos', () {
     test('asks the Hub for GGUF repos, twenty at a time', () async {
       when(

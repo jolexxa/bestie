@@ -35,6 +35,15 @@ const _entry = ModelIndexEntry(
 );
 
 void main() {
+  test('reasoning efforts honor explicit defaults and fall back to medium', () {
+    const chosen = ModelReasoningEfforts(
+      efforts: ['low', 'high'],
+      defaultEffort: 'high',
+    );
+    const standard = ModelReasoningEfforts(efforts: ['low', 'medium']);
+    expect(chosen.effectiveDefault, 'high');
+    expect(standard.effectiveDefault, 'medium');
+  });
   group('routes', () {
     test('name the bestie extensions', () {
       expect(bestieProtocolVersion, 1);

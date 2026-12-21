@@ -16,6 +16,24 @@ GgufValue _float32(double value) => GgufFloat(GgufValueType.float32, value);
 
 void main() {
   group('GgufHeader', () {
+    test('reads legacy and per-modality projector keys independently', () {
+      final header = _header({
+        'general.type': _string('mmproj'),
+        'clip.has_vision_encoder': const GgufBool(value: true),
+        'clip.has_audio_encoder': const GgufBool(value: false),
+        'clip.projector_type': _string('legacy'),
+        'clip.vision.projector_type': _string('vision'),
+        'clip.audio.projector_type': _string('audio'),
+      });
+      expect(header.generalType, 'mmproj');
+      expect(header.hasVisionEncoder, isTrue);
+      expect(header.hasAudioEncoder, isFalse);
+      expect(header.projectorType, 'legacy');
+      expect(header.visionProjectorType, 'vision');
+      expect(header.audioProjectorType, 'audio');
+      expect(header.boolValue('general.type'), isNull);
+    });
+
     test('exposes general.* facts', () {
       final header = _header({
         'general.architecture': _string('qwen3'),

@@ -20,6 +20,8 @@ void main() {
     String folder = '',
     String name = 'Qwen4-35B-A3B',
     bool audioOnly = false,
+    int? width,
+    String? type,
   }) => LocalProjector(
     id: quant,
     path: '/models/$quant',
@@ -34,6 +36,8 @@ void main() {
     ),
     capabilities: ProjectorCapabilities(
       hasVisionEncoder: !audioOnly,
+      visionArchitecture: type,
+      outputWidth: width,
       hasAudioEncoder: true,
     ),
     quantization: quant,
@@ -41,6 +45,44 @@ void main() {
   );
   final q8 = projector('Q8_0');
   final f16 = projector('F16');
+  test('honors the variant chosen at download and records its users', () {
+    final chosen = model.withSource(
+      const DownloadedSource(
+        downloadId: 'org/Q:model',
+        repo: 'org/Q',
+        file: 'model.gguf',
+        revision: 'abc',
+        companionId: 'org/Q:F16',
+      ),
+    );
+    final result = matcher.resolve(chosen, automatic, [q8, f16]);
+    final library = ModelLibrary(
+      models: [chosen],
+      pairings: {chosen.id: result},
+    );
+    expect(
+      library.projectorOf(chosen.id)?.match(f16.id),
+      isA<BundledProjector>(),
+    );
+    expect(library.usingProjector(f16.id), [chosen]);
+    expect(library.usingProjector(q8.id), isEmpty);
+  });
+
+  test('rejects known width and vision architecture mismatches', () {
+    final qwen = supportedModel(
+      architecture: ModelArchitecture.parse('qwen4exp'),
+      embeddingWidth: 2048,
+    );
+    expect(
+      matcher.evaluate(qwen, projector('F16', width: 4096)),
+      isA<IncompatibleProjector>(),
+    );
+    expect(
+      matcher.evaluate(qwen, projector('F16', type: 'pixtral')),
+      isA<IncompatibleProjector>(),
+    );
+  });
+
   test('prefers bundled Q8 and respects explicit choices', () {
     expect(matcher.resolve(model, automatic, [f16, q8]).active, q8);
     final nested = projector('F16', folder: 'Q4_K_M/');
