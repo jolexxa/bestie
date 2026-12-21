@@ -186,8 +186,18 @@ final class McpInvocation {
 /// One negotiated connection and its owned transport.
 @dataSource
 class BestieMcpClient {
-  BestieMcpClient(this._client, this._transport) : _network = null;
-  BestieMcpClient._remote(this._client, this._transport, this._network);
+  BestieMcpClient(
+    this._client,
+    this._transport, {
+    Iterable<String> privateValues = const [],
+  }) : _privateValues = privateValues,
+       _network = null;
+  BestieMcpClient._remote(
+    this._client,
+    this._transport,
+    this._network,
+    this._privateValues,
+  );
 
   factory BestieMcpClient.forServer(
     McpServer server, {
@@ -216,6 +226,7 @@ class BestieMcpClient {
               environment: {...environment, ...overrides},
             ),
           ),
+          privateValues: overrides.values,
         );
       case final McpRemote remote:
         final network = _DirectClient(http.Client());
@@ -239,10 +250,17 @@ class BestieMcpClient {
           },
           () => network,
         );
-        return BestieMcpClient._remote(client, transport, network);
+        return BestieMcpClient._remote(client, transport, network, [
+          for (final header in remote.headers.entries) ...[
+            header.value,
+            if (header.key.toLowerCase() == 'authorization')
+              header.value.split(' ').last,
+          ],
+        ]);
     }
   }
 
+  final Iterable<String> _privateValues;
   final _DirectClient? _network;
   final sdk.McpClient _client;
   final sdk.Transport _transport;
@@ -316,7 +334,15 @@ class BestieMcpClient {
         if (result.hasStructuredContent)
           jsonEncode(result.structuredContentJson),
       ].join('\n');
-      return result.isError ? McpFailed(output) : McpSucceeded(output);
+      if (!result.isError) return McpSucceeded(output);
+      if (_privateValues.any(
+        (value) => value.isNotEmpty && output.contains(value),
+      )) {
+        return const McpFailed(
+          'MCP error hidden because it contained private settings.',
+        );
+      }
+      return McpFailed(output);
     } on Object catch (error) {
       if (_network != null) return const McpOutcomeUnknown();
       return McpFailed('MCP call failed (${error.runtimeType}).');

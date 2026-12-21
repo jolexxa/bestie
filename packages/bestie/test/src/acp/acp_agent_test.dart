@@ -231,6 +231,47 @@ void main() {
     },
   );
 
+  test('replacing a mixed session drops the old event subscription', () async {
+    await start();
+    final nextAgents = _Agents();
+    final nextEvents = StreamController<TurnEvent>.broadcast();
+    addTearDown(nextEvents.close);
+    when(() => nextAgents.conversationId).thenReturn('second');
+    when(() => nextAgents.turnEvents).thenAnswer((_) => nextEvents.stream);
+    when(
+      () => sessions.open(any(), any()),
+    ).thenAnswer((_) async => AcpConversation(nextAgents, sandbox));
+    send(3, 'session/new', {
+      'cwd': cwd,
+      'mcpServers': [
+        {
+          'name': 'local',
+          'command': 'notes',
+          'args': <String>[],
+          'env': <Object>[],
+        },
+        for (final type in ['http', 'sse'])
+          {
+            'name': type,
+            'type': type,
+            'url': 'https://host/$type',
+            'headers': <Object>[],
+          },
+      ],
+    });
+    expect((await read())['result'], containsPair('sessionId', 'second'));
+    expect(events.hasListener, isFalse);
+    events.add(const TurnText('late'));
+    nextEvents
+      ..add(const TurnText('first'))
+      ..add(const TurnText('last'));
+    for (final text in ['first', 'last']) {
+      final update = await read();
+      expect(jsonEncode(update), contains(text));
+      expect(update['params'], containsPair('sessionId', 'second'));
+    }
+  });
+
   test('invalid IDs cannot replace an active session', () async {
     await start();
     when(
@@ -330,6 +371,10 @@ void main() {
     );
     await pumpEventQueue();
     verifyNever(() => sandbox.answerWriteAccess('q', allow: true));
+    prompt(4);
+    await pumpEventQueue();
+    events.add(const TurnFinished());
+    expect((await read())['id'], 4);
   });
 
   test('streams autonomous work and approvals between prompts', () async {

@@ -217,7 +217,7 @@ void main() {
               reply({
                 'isError': true,
                 'content': [
-                  {'type': 'text', 'text': 'missing'},
+                  {'type': 'text', 'text': 'missing secret'},
                 ],
               }),
             );
@@ -240,7 +240,8 @@ void main() {
       await pumpEventQueue();
       pending.cancel();
       expect(await pending.result, isA<McpOutcomeUnknown>());
-      expect(await client.invoke('list', {}).result, isA<McpFailed>());
+      final failure = await client.invoke('list', {}).result as McpFailed;
+      expect(failure.message, isNot(contains('secret')));
       await client.close();
       expect(deleted, isTrue);
       expect(seen.first.headers['Mcp-Method'], 'server/discover');

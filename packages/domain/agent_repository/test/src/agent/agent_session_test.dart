@@ -2383,7 +2383,7 @@ void main() {
     }
 
     test(
-      'pairs a tool call left in flight with an interrupted result',
+      'answers each unfinished call once before reporting cancellation',
       () async {
         final output = <TurnEvent>[];
         final subscription = session.turnEvents.listen(output.add);
@@ -2392,6 +2392,7 @@ void main() {
         events.add(started(transcript: handedToRun));
         await pump();
         await emitToolCall('tc1');
+        await emitToolCall('tc2');
 
         session.cancel();
         await pump();
@@ -2408,20 +2409,22 @@ void main() {
             if (b is TranscriptToolCallResponseBlock)
               b.response.callId: b.response,
         };
-        expect(callIds, {'tc1'});
+        expect(callIds, {'tc1', 'tc2'});
         expect(
           resultsById.keys,
           containsAll(callIds),
           reason: 'every committed tool_use must be answered by a tool_result',
         );
-        expect(resultsById['tc1'], isA<ToolCallCanceled>());
+        expect(resultsById.values, everyElement(isA<ToolCallCanceled>()));
         expect(output, [
           isA<TurnCall>(),
-          isA<TurnReply>().having(
-            (e) => e.response,
-            'reply',
-            resultsById['tc1'],
-          ),
+          isA<TurnCall>(),
+          for (final id in ['tc1', 'tc2'])
+            isA<TurnReply>().having(
+              (e) => e.response,
+              'reply',
+              resultsById[id],
+            ),
           isA<TurnStopped>(),
         ]);
       },

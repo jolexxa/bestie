@@ -259,7 +259,8 @@ final class MapField extends ConfigField<ConfigMap> {
   ConfigMap adjust(ConfigMap current, int delta) => current;
 
   @override
-  String format(ConfigMap value) => '${value.length} entries';
+  String format(ConfigMap value) =>
+      value.length == 1 ? '1 entry' : '${value.length} entries';
 
   @override
   ConfigMap? parse(String text) => null;
@@ -303,7 +304,8 @@ final class OrderedTextField extends ConfigField<List<String>> {
   @override
   List<String> adjust(List<String> current, int delta) => current;
   @override
-  String format(List<String> value) => '${value.length} items';
+  String format(List<String> value) =>
+      value.length == 1 ? '1 item' : '${value.length} items';
   @override
   List<String>? parse(String text) => null;
   @override
@@ -322,7 +324,8 @@ final class KeyValueField extends ConfigField<ConfigMap> {
   @override
   ConfigMap adjust(ConfigMap current, int delta) => current;
   @override
-  String format(ConfigMap value) => '${value.length} entries';
+  String format(ConfigMap value) =>
+      value.length == 1 ? '1 entry' : '${value.length} entries';
   @override
   ConfigMap? parse(String text) => null;
   @override

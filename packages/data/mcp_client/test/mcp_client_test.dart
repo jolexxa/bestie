@@ -89,6 +89,22 @@ void main() {
     },
   );
 
+  test('keeps child credentials out of reported tool errors', () async {
+    final child = BestieMcpClient(
+      wire,
+      transport,
+      privateValues: const ['secret'],
+    );
+    when(() => wire.callTool(any(), options: any(named: 'options'))).thenAnswer(
+      (_) async => const sdk.CallToolResult(
+        content: [sdk.TextContent(text: 'invalid key secret')],
+        isError: true,
+      ),
+    );
+    final failure = await child.invoke('list', {}).result as McpFailed;
+    expect(failure.message, isNot(contains('secret')));
+  });
+
   test('a broken server is closed even when discovery fails', () async {
     when(() => wire.connect(transport)).thenThrow(const FormatException());
     expect(await client.discover(), isA<McpUnavailable>());

@@ -31,7 +31,7 @@ void main() {
   test('map field presents a collection without free-form JSON editing', () {
     final field = _endpoints.key.field;
     expect(field.customEditable, isFalse);
-    expect(field.formatValue(const {'one': <String, Object?>{}}), '1 entries');
+    expect(field.formatValue(const {'one': <String, Object?>{}}), '1 entry');
     expect(field.parseValue('{}'), isNull);
     expect(field.adjustValue(const <String, Object?>{}, 1), isEmpty);
     expect(field.validateValue(const <String, Object?>{}), isA<Valid>());
