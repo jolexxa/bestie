@@ -548,17 +548,79 @@ void main() {
     },
   );
 
-  test('fails when the model does not fit', () async {
+  void failFit(List<BestFitDeviceUsage> devices) {
     when(() => loader.fitMaxContext(any())).thenAnswer(
-      (_) async =>
-          LlamaFitMaxContextSucceeded(_fit(status: BestFitStatus.failure)),
+      (_) async => LlamaFitMaxContextSucceeded(
+        BestFitMaxContextResult(
+          status: BestFitStatus.failure,
+          chosenContextSize: 0,
+          devices: devices,
+          nIterations: 1,
+          errorMessage: 'not enough',
+        ),
+      ),
     );
+  }
 
-    expect(
-      failureOf(await load()),
-      'The model does not fit in memory. not enough',
-    );
-    verifyNever(() => loader.load(any(), onProgress: any(named: 'onProgress')));
+  const host = BestFitDeviceUsage(
+    name: 'Host',
+    usedBytes: 1 << 30,
+    freeBytes: 24 << 30,
+    totalBytes: 32 << 30,
+  );
+
+  test(
+    'reports free VRAM per GPU at the failed fit, excluding host RAM',
+    () async {
+      failFit(const [
+        BestFitDeviceUsage(
+          name: 'CUDA0',
+          usedBytes: 14 << 30,
+          freeBytes: 25 << 29,
+          totalBytes: 16 << 30,
+        ),
+        BestFitDeviceUsage(
+          name: 'CUDA1',
+          usedBytes: 4 << 30,
+          freeBytes: 0,
+          totalBytes: 8 << 30,
+        ),
+        host,
+      ]);
+
+      expect(
+        failureOf(await load()),
+        'Model does not fit (free VRAM 12.50 GiB on CUDA0, 0.00 GiB on CUDA1) '
+        'at 2048 tokens with reserved headroom.',
+      );
+      verifyNever(
+        () => loader.load(any(), onProgress: any(named: 'onProgress')),
+      );
+    },
+  );
+
+  test(
+    'keeps the effective minimum and omits VRAM on CPU-only systems',
+    () async {
+      failFit(const [host]);
+      expect(
+        failureOf(await load(contextCap: 1024)),
+        'Model does not fit at 1024 tokens with reserved headroom.',
+      );
+    },
+  );
+
+  test('does not present an unknown GPU budget as zero free VRAM', () async {
+    failFit(const [
+      BestFitDeviceUsage(
+        name: 'GPU',
+        usedBytes: 1,
+        freeBytes: 0,
+        totalBytes: 0,
+      ),
+      host,
+    ]);
+    expect(failureOf(await load()), isNot(contains('VRAM')));
   });
 
   test('fails when fitting fails', () async {

@@ -26,6 +26,8 @@ abstract final class LlamaServerDefaults {
   static const fitMargins = FitMargins(gpuShare: 0.10, hostShare: 0.15);
 }
 
+String _gib(int bytes) => '${(bytes / (1 << 30)).toStringAsFixed(2)} GiB';
+
 /// Static estimates for the chosen context, including any projector.
 /// Mapped host pages and shared device allocations may overlap.
 @model
@@ -67,11 +69,10 @@ final class LocalPlacementNote {
   }
 
   static String _estimate(BestFitDeviceUsage device, String label) {
-    String gib(int bytes) => (bytes / 1073741824).toStringAsFixed(2);
     final capacity = device.totalBytes > 0
-        ? ' of ${gib(device.totalBytes)} GiB total'
+        ? ' of ${_gib(device.totalBytes)} total'
         : '';
-    return '${gib(device.usedBytes)} GiB$capacity on $label';
+    return '${_gib(device.usedBytes)}$capacity on $label';
   }
 
   static bool _offersExclusiveGpu(PromptTool tool) => switch (tool) {
@@ -185,12 +186,13 @@ final class LlamaModelEngine implements ModelEngine {
       kvCacheType: request.kvCacheType.llama,
       contextCheckpointCount: LlamaServerDefaults.contextCheckpoints,
     );
+    final minimum = math.min(LlamaServerDefaults.minimumContext, cap);
     final BestFitMaxContextResult fit;
     switch (await _loader.fitMaxContext(
       LlamaFitMaxContextRequest(
         path: entry.path,
         contextOptions: options,
-        minContextSize: math.min(LlamaServerDefaults.minimumContext, cap),
+        minContextSize: minimum,
         maxContextSize: cap,
         margins: LlamaServerDefaults.fitMargins,
         projectorPath: request.projectorPath,
@@ -202,11 +204,8 @@ final class LlamaModelEngine implements ModelEngine {
           when result.status == BestFitStatus.error:
         return emit(ModelEngineFailed(reason: result.errorMessage));
       case LlamaFitMaxContextSucceeded(:final result):
-        return emit(
-          ModelEngineFailed(
-            reason: 'The model does not fit in memory. ${result.errorMessage}',
-          ),
-        );
+        _log.info('Could not fit ${entry.localId}: ${result.errorMessage}');
+        return emit(ModelEngineFailed(reason: _fitFailure(result, minimum)));
       case LlamaFitMaxContextFailed(:final message):
         return emit(ModelEngineFailed(reason: message));
     }
@@ -283,6 +282,17 @@ final class LlamaModelEngine implements ModelEngine {
     if (wanted()) return emit(ModelEngineLoaded(model: loaded));
     await loaded.runtime.dispose();
     await loaded.unload();
+  }
+
+  static String _fitFailure(BestFitMaxContextResult result, int minimum) {
+    final devices = result.devices;
+    final free = [
+      for (var i = 0; i < devices.length - 1; i++)
+        if (devices[i].totalBytes > 0 || devices[i].freeBytes > 0)
+          '${_gib(devices[i].freeBytes)} on ${devices[i].name}',
+    ];
+    final vram = free.isEmpty ? '' : ' (free VRAM ${free.join(', ')})';
+    return 'Model does not fit$vram at $minimum tokens with reserved headroom.';
   }
 
   static String _describe(BestFitDeviceUsage device) =>

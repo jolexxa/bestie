@@ -22,7 +22,7 @@ PaneStatus serverBand(
   required PaneAction retry,
 }) {
   final free = [
-    PaneSpan('${wholeGigabytesLabel(freeBytes)} free', PaneTone.success),
+    PaneSpan('${wholeGigabytesLabel(freeBytes)} RAM free', PaneTone.success),
   ];
   return switch (server) {
     ServerOffline(:final cause) => switch (_lost(cause, logFile: logFile)) {
@@ -98,7 +98,7 @@ PaneStatus serverBand(
         trailing: free,
       ),
     ServerModelFailed(:final localId, :final reason) => _failed(
-      'Could not load ${nameOf(localId)}: $reason',
+      '$reason · ${nameOf(localId)}',
       retry: retry,
       trailing: free,
     ),

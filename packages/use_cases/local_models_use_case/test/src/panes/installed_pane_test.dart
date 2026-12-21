@@ -242,7 +242,7 @@ void main() {
       spansText(band!.spans),
       'Qwen 3 8B  ready · ctx 32,768 · 2 of 4 agent slots in use',
     );
-    expect(spansText(band.trailing), '18 GB free');
+    expect(spansText(band.trailing), '18 GB RAM free');
   });
 
   test('retries the server from its band once it failed', () async {

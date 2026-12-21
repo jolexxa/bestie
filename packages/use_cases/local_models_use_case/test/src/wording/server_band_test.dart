@@ -61,7 +61,7 @@ void main() {
     final band = bandOf(const ServerOffline());
     expect(band.glyph, '○');
     expect(textOf(band), 'Built-in server is off');
-    expect(spansText(band.trailing), '18 GB free');
+    expect(spansText(band.trailing), '18 GB RAM free');
     expect(band.actions, [same(retry)]);
   });
 
@@ -108,7 +108,7 @@ void main() {
       expect(band.glyph, '✕', reason: '$cause');
       expect(band.glyphTone, PaneTone.danger, reason: '$cause');
       expect(textOf(band), wording, reason: '$cause');
-      expect(spansText(band.trailing), '18 GB free', reason: '$cause');
+      expect(spansText(band.trailing), '18 GB RAM free', reason: '$cause');
       expect(band.actions, [same(retry)], reason: '$cause');
     }
   });
@@ -124,7 +124,7 @@ void main() {
     final band = bandOf(const ServerIdle());
     expect(band.glyph, '○');
     expect(textOf(band), 'Built-in server is running · pick a model');
-    expect(spansText(band.trailing), '18 GB free');
+    expect(spansText(band.trailing), '18 GB RAM free');
     expect(band.actions, isEmpty);
   });
 
@@ -151,7 +151,7 @@ void main() {
       textOf(band),
       'Qwen 3 8B  ready · ctx 32,768 · 1 of 4 agent slots in use',
     );
-    expect(spansText(band.trailing), '18 GB free');
+    expect(spansText(band.trailing), '18 GB RAM free');
   });
 
   test('leaves the agents out until the server reports them', () {
@@ -167,8 +167,8 @@ void main() {
     );
     expect(band.glyph, '✕');
     expect(band.glyphTone, PaneTone.danger);
-    expect(textOf(band), 'Could not load Qwen 3 8B: out of memory');
-    expect(spansText(band.trailing), '18 GB free');
+    expect(textOf(band), 'out of memory · Qwen 3 8B');
+    expect(spansText(band.trailing), '18 GB RAM free');
     expect(band.actions, [same(retry)]);
   });
 
