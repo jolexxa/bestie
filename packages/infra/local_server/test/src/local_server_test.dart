@@ -910,6 +910,28 @@ void main() {
       },
     );
 
+    test(
+      'a model replaced during a slow upload cannot receive the prompt',
+      () async {
+        await loadModel();
+        final sender = HttpClient()..findProxy = null;
+        addTearDown(() => sender.close(force: true));
+        final upload = await sender.post('127.0.0.1', http.port, _chatPath);
+        upload.write('{');
+        await upload.flush();
+        await untilCalled(lifetime.opened);
+        await loadModel();
+        upload.write('"messages":[{"role":"user","content":"private"}]}');
+        final response = await upload.close();
+        expect(response.statusCode, HttpStatus.conflict);
+        expect(
+          await utf8.decoder.bind(response).join(),
+          contains('session_changed'),
+        );
+        verifyNever(() => runtime.complete(any()));
+      },
+    );
+
     test('refuse a request that cannot be read', () async {
       final reply = await client.send('POST', _chatPath, body: '{}');
 

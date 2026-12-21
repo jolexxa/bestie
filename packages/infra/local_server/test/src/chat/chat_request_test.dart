@@ -310,6 +310,17 @@ void main() {
       );
     });
 
+    test('refuses an empty tool call ID', () {
+      expect(
+        _invalid({
+          'messages': [
+            {'role': 'tool', 'tool_call_id': ''},
+          ],
+        }),
+        contains('tool_call_id'),
+      );
+    });
+
     test('refuses an unknown role', () {
       expect(
         _invalid({

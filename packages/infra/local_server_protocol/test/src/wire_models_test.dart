@@ -50,6 +50,38 @@ void main() {
     expect(chosen.effectiveDefault, 'high');
     expect(standard.effectiveDefault, 'medium');
   });
+  test(
+    'image load tag follows the published identity across status messages',
+    () {
+      const published = IndexPublished(
+        ModelIndex(version: ModelIndex.currentVersion, models: [_entry]),
+      );
+      final entry = published.index.models.single;
+      expect(entry.path, entry.files.first.path);
+      final load = ModelLoadRequest(identity: entry.identity, maxAgents: 1);
+      final ready = ModelReady(
+        identity: load.identity,
+        contextSize: 2048,
+        maxAgents: 1,
+        deviceBytes: 0,
+      );
+      final failed = ModelFailed(
+        identity: load.identity,
+        reason: const IndexPublicationFailed('disk').reason,
+      );
+      expect([
+        load.localId,
+        ready.localId,
+        failed.localId,
+      ], everyElement(entry.localId));
+      expect(ready.identity.imageLoadTag, load.identity.imageLoadTag);
+      expect(
+        ready.identity.imageLoadTag,
+        isNot(load.identity.copyWith(revision: 'new').imageLoadTag),
+      );
+    },
+  );
+
   group('routes', () {
     test('name the bestie extensions', () {
       expect(bestieProtocolVersion, 3);

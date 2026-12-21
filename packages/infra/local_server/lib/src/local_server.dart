@@ -481,10 +481,7 @@ final class LocalServer {
       if (parsed case ChatRequestInvalid(:final message)) {
         return _invalidBody(request, message);
       }
-      if (agentId != null && !identical(_owners.owner, owner)) {
-        return _ownerRequired(request);
-      }
-      if (hosted == null || !identical(hosted, _host.hosted)) {
+      if (hosted == null) {
         return _modelNotLoaded(request);
       }
       await _completeChat(

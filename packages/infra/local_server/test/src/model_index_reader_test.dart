@@ -15,6 +15,17 @@ void main() {
   late MemoryFileSystem fileSystem;
   late ModelIndexReader reader;
 
+  test('an unreadable shard invalidates the matching revision', () {
+    final fs = _MockFileSystem();
+    final file = _MockFile();
+    when(() => fs.file(qwenEntry.path)).thenReturn(file);
+    when(file.statSync).thenThrow(const FileSystemException('denied'));
+    expect(
+      ModelIndexReader(fileSystem: fs, path: path).unchanged(qwenEntry),
+      isFalse,
+    );
+  });
+
   setUp(() {
     fileSystem = MemoryFileSystem.test();
     reader = ModelIndexReader(fileSystem: fileSystem, path: path);
