@@ -29,6 +29,63 @@ void main() {
     when(transport.close).thenAnswer((_) async {});
   });
 
+  test('validates local launches before starting any process', () async {
+    final stdio = McpStdio(
+      command: 'notes',
+      args: ['list'],
+      environment: {'MODE': 'read'},
+    );
+    final notes = McpServer('notes', stdio);
+    expect(notes.valid, isTrue);
+    expect(McpServer('two\nlines', stdio).valid, isFalse);
+    expect(
+      McpStdio(
+        command: 'notes',
+        args: ['bad\x00'],
+        environment: const {},
+      ).valid,
+      isFalse,
+    );
+    expect(
+      McpStdio(
+        command: 'notes',
+        args: const [],
+        environment: const {'A=B': 'x'},
+      ).valid,
+      isFalse,
+    );
+    final local = BestieMcpClient.forServer(
+      notes,
+      cwd: '/',
+      version: '1',
+      environment: const {},
+    );
+    await local.close();
+  });
+
+  test('preserves non-text and structured results', () async {
+    when(() => wire.callTool(any(), options: any(named: 'options'))).thenAnswer(
+      (_) async => sdk.CallToolResult.fromJson({
+        'content': [
+          {'type': 'image', 'data': 'AQ==', 'mimeType': 'image/png'},
+        ],
+        'structuredContent': {'count': 1},
+      }),
+    );
+    final result = await client.invoke('list', {}).result as McpSucceeded;
+    expect(result.text, contains('image/png'));
+    expect(result.text, endsWith('\n{"count":1}'));
+  });
+
+  test('lost stdio replies never confirm tool completion', () async {
+    when(
+      () => wire.callTool(any(), options: any(named: 'options')),
+    ).thenThrow(StateError('private'));
+    final result = await client.invoke('draw', {}).result as McpFailed;
+    expect(result.confirmed, isFalse);
+    expect(result.message, isNot(contains('private')));
+  });
+
   test('negotiates before reading all pages and preserves schemas', () async {
     const meta = {
       'example.org/ui': {'visible': true},

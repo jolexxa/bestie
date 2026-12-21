@@ -43,6 +43,30 @@ void main() {
     return useCase;
   }
 
+  test('new servers default to an empty local launch', () {
+    expect(keys.transport.defaultValue(), McpKind.stdio);
+    expect(keys.transport.field.parse('Streamable HTTP'), McpKind.http);
+    expect(keys.command.defaultValue(), isEmpty);
+    expect(keys.args.defaultValue(), isEmpty);
+    expect(keys.httpUrl.defaultValue(), isEmpty);
+    expect(keys.httpHeaders.defaultValue(), isEmpty);
+  });
+
+  test(
+    'server roster publishes editable entries with a restart warning',
+    () async {
+      final useCase = editor();
+      expect(useCase.collectionId, 'mcp.servers');
+      final next = useCase.rosterStream.first;
+      changes.add({'added': local});
+      final roster = await next;
+      final row = roster.entry('added')!;
+      expect(row.displayName, 'added');
+      expect(row.command, isNull);
+      expect(roster.deletionWarning('added'), contains('restart'));
+    },
+  );
+
   test('resolves enabled references once without placing secrets on rows', () {
     saved.addAll({
       'off': {...local, 'enabled': false},
