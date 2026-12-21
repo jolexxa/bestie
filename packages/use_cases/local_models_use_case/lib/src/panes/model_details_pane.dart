@@ -129,11 +129,8 @@ class ModelDetailsPane extends Pane {
           'Problem': PaneSpan(unsupportedLabel(reason), PaneTone.warning),
         },
       },
-      if (model is ValidModel) 'Projector': PaneSpan(projectorLabel(pairing)),
-      'Fingerprint': PaneSpan(model.fingerprint),
     };
-    return [
-      for (final MapEntry(key: label, :value) in facts.entries)
+    PaneRow fact(String label, PaneSpan value, {List<PaneAction>? choices}) =>
         PaneRow(
           id: label,
           label: label,
@@ -141,16 +138,23 @@ class ModelDetailsPane extends Pane {
           cells: [
             [value],
           ],
-          actions: label == 'Projector'
-              ? [
-                  PaneAction.primary(
-                    label: 'Choose projector',
-                    invoke: () async =>
-                        PanePush(ProjectorPickerPane(_operations, localId)),
-                  ),
-                ]
-              : actions,
+          actions: choices ?? actions,
+        );
+    return [
+      for (final entry in facts.entries) fact(entry.key, entry.value),
+      if (model is ValidModel)
+        fact(
+          'Projector',
+          PaneSpan(projectorLabel(pairing)),
+          choices: [
+            PaneAction.primary(
+              label: 'Choose projector',
+              invoke: () async =>
+                  PanePush(ProjectorPickerPane(_operations, localId)),
+            ),
+          ],
         ),
+      fact('Fingerprint', PaneSpan(model.fingerprint)),
     ];
   }
 

@@ -115,8 +115,16 @@ void main() {
       when(
         () => operations.selectProfile(model.id, null),
       ).thenAnswer((_) async => const PreferenceChanged());
+      expect(choices.rows.any((row) => row.id == 'clear'), isFalse);
+      stubOperations(
+        operations,
+        currentLibrary: ModelLibrary(
+          models: [model.selecting(ModelProfileId.qwen3)],
+        ),
+      );
+      final selected = await pane.content('').first;
       expect(
-        await rowById(choices, 'clear').actions.single.invoke(),
+        await rowById(selected, 'clear').actions.single.invoke(),
         isA<PanePop>(),
       );
     },

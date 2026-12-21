@@ -32,7 +32,10 @@ class ProfilePickerPane extends Pane {
           ]),
         ],
         rows: [
-          for (final profile in [...ModelProfileId.values, null])
+          for (final profile in [
+            ...ModelProfileId.values,
+            if (model.profile != null) null,
+          ])
             PaneRow(
               id: profile?.name ?? 'clear',
               label: profile?.displayName ?? 'Clear manual selection',

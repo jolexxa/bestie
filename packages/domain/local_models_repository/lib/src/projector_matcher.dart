@@ -107,12 +107,15 @@ class ProjectorMatcher {
     final candidate = projector.source;
     if (source is DownloadedSource &&
         candidate is DownloadedSource &&
-        source.repo == candidate.repo &&
-        source.revision != null &&
-        source.revision == candidate.revision &&
-        isCompanionPath(source.file, candidate.file) &&
-        (same || checkpoint.isEmpty || other.isEmpty)) {
-      return BundledProjector(projector);
+        source.repo == candidate.repo) {
+      final bundled =
+          source.revision != null &&
+          source.revision == candidate.revision &&
+          isCompanionPath(source.file, candidate.file) &&
+          (same || checkpoint.isEmpty || other.isEmpty);
+      return bundled
+          ? BundledProjector(projector)
+          : UnverifiedProjector(projector);
     }
     if (same && checkpoint.contains(RegExp('[0-9]'))) {
       return MatchingCheckpoint(projector);

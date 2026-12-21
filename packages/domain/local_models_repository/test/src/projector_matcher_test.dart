@@ -18,6 +18,7 @@ void main() {
     String quant, {
     String repo = 'org/Q',
     String folder = '',
+    String revision = 'abc',
     String name = 'Qwen4-35B-A3B',
     bool audioOnly = false,
     int? width,
@@ -32,7 +33,7 @@ void main() {
       downloadId: '$repo:$quant',
       repo: repo,
       file: '${folder}mmproj-$quant.gguf',
-      revision: 'abc',
+      revision: revision,
     ),
     capabilities: ProjectorCapabilities(
       hasVisionEncoder: !audioOnly,
@@ -96,6 +97,8 @@ void main() {
     expect(matcher.resolve(model, selected, [q8]).active, isNull);
   });
   test('pairs a unique cross-repo checkpoint and avoids ambiguous guesses', () {
+    final stale = projector('Q8_0', revision: 'stale');
+    expect(matcher.resolve(model, automatic, [stale]).active, isNull);
     final other = projector('F16', repo: 'other/model');
     expect(matcher.resolve(model, automatic, [other]).active, other);
     expect(
@@ -107,7 +110,7 @@ void main() {
     );
     expect(
       matcher.evaluate(model, projector('F16', folder: 'unrelated/')),
-      isNot(isA<BundledProjector>()),
+      isA<UnverifiedProjector>(),
     );
   });
   test('permits uncertain overrides and refuses audio-only projectors', () {

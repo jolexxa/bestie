@@ -88,7 +88,9 @@ Bestie finds models in two places:
 - `~/.bestie/models/` is where Bestie saves models you download and manage through it.
 - `models.paths` lists any other folders to search, such as an LM Studio or Hugging Face cache.
 
-Bestie runs Qwen, gpt-oss, Gemma 4, and GLM-4 models. Anything else shows up with the reason it can't run. Only text input is supported.
+Bestie recognizes prompt profiles for Qwen, gpt-oss, Gemma 4, and GLM-4. If detection fails, choose a profile in **Installed models** to try the model. Loading, reasoning, and tool calls depend on compatibility.
+
+You can download a GGUF projector alongside a model or separately. In **Installed models**, press `i` on a model and open **Projector** to review automatic matches, select an installed file, or disable pairing. Switching models never downloads a projector. Projector settings are saved for future image support. Bestie currently accepts text input only.
 
 Models run using `bestie_server`, a small llama.cpp server that ships beside `bestie`. Only one Bestie process can own the local server at a time. Close the interactive app before starting a local ACP agent.
 
