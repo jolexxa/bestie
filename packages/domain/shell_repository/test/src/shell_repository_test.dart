@@ -74,6 +74,9 @@ class _FakeScreen extends Fake implements Screen {
   @override
   List<LineBytes> recordedLines() => List.of(lines);
 
+  @override
+  void flushPending() {}
+
   /// Bumped by anything that changes what is on screen, because that is what
   /// tells a recorder its held copy of the live half has gone stale.
   int _mutations = 0;

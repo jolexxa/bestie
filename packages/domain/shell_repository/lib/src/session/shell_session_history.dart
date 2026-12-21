@@ -89,6 +89,9 @@ final class ShellSessionHistory extends ShellHistoryReader {
   Future<ShellHistoryPage> finish() async {
     final done = _ending;
     if (done != null) return done;
+    // An unterminated line can still have one buffered grapheme at exit.
+    _bound?.flushPending();
+    _cachedScreen = null;
     await _stop();
     for (final line in _live.lines) {
       _record.append(line.text, line.pen, weight: line.units);

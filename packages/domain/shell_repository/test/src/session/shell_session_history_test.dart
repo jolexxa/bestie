@@ -42,6 +42,17 @@ class _FakeScreen extends Fake implements Screen {
   @override
   List<LineBytes> recordedLines() => List.of(lines);
 
+  String pending = '';
+  @override
+  void flushPending() {
+    if (pending.isEmpty) return;
+    final text = utf8.decode(lines.removeLast().text) + pending;
+    lines.add(
+      LineBytes(text: utf8.encode(text), pen: Uint8List(0), units: text.length),
+    );
+    pending = '';
+  }
+
   @override
   int get mutationCount => _mutations;
 
@@ -67,6 +78,14 @@ void main() {
     ),
     endingChars: 100,
   );
+
+  test('finishes an unterminated line even after a cached read', () async {
+    final screen = _FakeScreen(['GPU_O'])..pending = 'K';
+    when(() => session.screen).thenReturn(screen);
+    final history = await recording();
+    expect(history.chars, 6);
+    expect((await history.finish()).body.text, 'GPU_OK\n');
+  });
 
   test('is not closed by a reader letting go of it', () async {
     final history = await recording();
