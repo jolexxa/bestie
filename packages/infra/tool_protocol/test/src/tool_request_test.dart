@@ -22,6 +22,32 @@ ToolCallRequest request() => ToolCallRequest(
 );
 
 void main() {
+  test('progress stops at the first settlement', () {
+    final updates = <JobProgress>[];
+
+    ToolCallRequest(
+        _call,
+        definition: _definition,
+        conversationId: 'c',
+        agentId: 'a',
+        outputPath: 'x',
+        maxOutputChars: 10,
+        onProgress: updates.add,
+      )
+      ..report(const JobProgress('reading', completed: 1, total: 2))
+      ..settle(
+        const ToolCallCanceled(
+          callId: 'call',
+          toolName: 'read',
+          message: 'stop',
+        ),
+      )
+      ..report(const JobProgress('late'));
+    expect(updates.single.label, 'reading');
+    expect(updates.single.fraction, 0.5);
+    expect(const JobProgress('queued').fraction, isNull);
+    expect(const JobProgress('unknown', total: 0).fraction, isNull);
+  });
   test('carries the call and its addressing context', () {
     final value = request();
 

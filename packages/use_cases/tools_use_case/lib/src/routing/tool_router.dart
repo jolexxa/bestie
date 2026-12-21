@@ -87,6 +87,10 @@ final class ToolRouter {
           ),
         ),
       );
+      if (request.isSettled) {
+        job.stop();
+        return;
+      }
       final entry = JobEntry(
         call: request.call,
         definition: request.definition,
@@ -95,7 +99,14 @@ final class ToolRouter {
         job: job,
       );
       if (job.outcome == null) _jobs.add(entry);
-      await _settlements.settle(request, entry);
+      final progress = job is ProgressJob
+          ? job.progress.listen(request.report)
+          : null;
+      try {
+        await _settlements.settle(request, entry);
+      } finally {
+        await progress?.cancel();
+      }
     } on Object catch (error) {
       request.settle(
         ToolCallFailed(

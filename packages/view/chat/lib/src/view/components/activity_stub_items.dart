@@ -39,16 +39,32 @@ class ActivityStubItemView extends StatelessComponent {
         const ActivityBadge(glyph: '·', accent: DetailAccent.muted);
     final fact = RowFact.fromTimelineItem(item);
     final stop = onStop;
+    final progress = switch (item) {
+      ToolActivityTimelineItem(running: true, :final progress) => progress,
+      _ => null,
+    };
     return ActivityStubRow(
       accent: badge.accent.resolve(theme),
       glyph: badge.glyph,
       spinning: item.live,
       label: ActivityLabel(
-        spans,
+        [
+          ...spans,
+          if (progress != null)
+            LabelSpan(' · ${progress.label}', SpanRole.value),
+        ],
         literal: selected ? theme.text : theme.textMuted,
         value: theme.textSecondary,
         bold: selected,
       ),
+      secondLine: switch (progress?.fraction) {
+        final fraction? => BlockProgressBar(
+          fraction: fraction,
+          color: theme.progressIndicator,
+          track: theme.progressTrack,
+        ),
+        null => null,
+      },
       trailing: switch (item) {
         ActivityStubTimelineItem(running: true) when stop != null => StopButton(
           onStop: stop,

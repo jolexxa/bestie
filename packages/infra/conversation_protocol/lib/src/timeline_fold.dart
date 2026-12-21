@@ -13,7 +13,8 @@ import 'package:conversation_protocol/src/job_report.dart';
 import 'package:conversation_protocol/src/model_snapshot.dart';
 import 'package:conversation_protocol/src/running_jobs.dart';
 import 'package:conversation_protocol/src/timeline_item.dart';
-import 'package:tool_protocol/tool_protocol.dart' show ToolCallResponse;
+import 'package:tool_protocol/tool_protocol.dart'
+    show JobProgress, ToolCallResponse;
 
 /// Folds conversation entries into chat rows, grouped into the turns and
 /// role spans they fall into. User entries become rows; a burst of assistant
@@ -30,6 +31,7 @@ import 'package:tool_protocol/tool_protocol.dart' show ToolCallResponse;
 ConversationTimeline foldTimeline(
   Iterable<ConversationEntry> entries, {
   bool live = false,
+  Map<String, JobProgress> toolProgress = const {},
   bool tailOpen = true,
 }) {
   final reports = entries.reportsByCall;
@@ -41,6 +43,7 @@ ConversationTimeline foldTimeline(
     _splitBurst(
       open!,
       live: live,
+      toolProgress: toolProgress,
       tailOpen: tailOpen,
       reports: reports,
       into: items,
@@ -152,6 +155,7 @@ ConversationTimeline foldTimeline(
 void _splitBurst(
   _Burst turn, {
   required bool live,
+  required Map<String, JobProgress> toolProgress,
   required bool tailOpen,
   required Map<String, DeliveredJobReport> reports,
   required List<TimelineItem> into,
@@ -229,6 +233,9 @@ void _splitBurst(
             stat: block.stat,
             toolCall: block.toolCall,
             result: result,
+            progress: live && result == null
+                ? toolProgress[block.toolCall.id]
+                : null,
             labelTemplate: block.labelTemplate,
             responseId: turn.responseId,
             running: live && result == null,

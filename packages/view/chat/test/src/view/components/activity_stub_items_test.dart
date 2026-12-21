@@ -25,6 +25,7 @@ List<String> _rowsBelowTheFirst(NoctermTester tester) => tester.terminalState
 void main() {
   group('ActivityStubItemView / a tool call', () {
     ToolActivityTimelineItem tool({
+      JobProgress? progress,
       bool running = false,
       bool isError = false,
       bool interrupted = false,
@@ -39,6 +40,7 @@ void main() {
         name: 'calculator',
         arguments: arguments,
       ),
+      progress: progress,
       labelTemplate: label,
       running: running,
       result: running || interrupted
@@ -56,6 +58,26 @@ void main() {
             ),
     );
 
+    test('only a measured live tool shows a progress bar', () async {
+      await testNocterm('tool progress', (tester) async {
+        await tester.pumpComponent(
+          _themed(
+            ActivityStubItemView(
+              tool(
+                running: true,
+                progress: const JobProgress(
+                  'Reading image',
+                  completed: 1,
+                  total: 2,
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(tester.terminalState, containsText('Reading image'));
+        expect(_rowsBelowTheFirst(tester).isNotEmpty, isTrue);
+      });
+    });
     test('renders the interpolated label with a success glyph', () async {
       await testNocterm('tool success', (tester) async {
         await tester.pumpComponent(_themed(ActivityStubItemView(tool())));

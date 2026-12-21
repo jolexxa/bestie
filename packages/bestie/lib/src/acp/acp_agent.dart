@@ -189,6 +189,15 @@ class AcpConversation {
         status: acp.ToolCallStatus.inProgress,
         rawInput: call.arguments,
       ),
+      TurnToolProgress(:final callId, :final update) =>
+        acp.ToolCallUpdateSessionUpdate(
+          toolCallId: callId,
+          status: acp.ToolCallStatus.inProgress,
+          title: switch (update.fraction) {
+            final fraction? => '${update.label} ${(fraction * 100).floor()}%',
+            null => update.label,
+          },
+        ),
       TurnReply(:final response) => acp.ToolCallUpdateSessionUpdate(
         toolCallId: response.callId,
         status: response is ToolCallSucceeded

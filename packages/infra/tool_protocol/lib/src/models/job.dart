@@ -27,6 +27,24 @@ abstract interface class Job {
   Future<String> get inBackground;
 }
 
+/// A foreground job may publish measured progress until it answers.
+abstract interface class ProgressJob implements Job {
+  Stream<JobProgress> get progress;
+}
+
+final class JobProgress {
+  const JobProgress(this.label, {this.completed = 0, this.total});
+  final String label;
+  final int completed;
+  final int? total;
+
+  double? get fraction => switch (total) {
+    final count? when count > 0 && completed >= 0 && completed <= count =>
+      completed / count,
+    _ => null,
+  };
+}
+
 /// The terminal outcome of a [Job].
 sealed class JobOutcome {
   const JobOutcome({this.contribution});

@@ -21,6 +21,13 @@ final class TurnCall extends TurnEvent {
 }
 
 @model
+final class TurnToolProgress extends TurnEvent {
+  const TurnToolProgress(this.callId, this.update);
+  final String callId;
+  final JobProgress update;
+}
+
+@model
 final class TurnReply extends TurnEvent {
   const TurnReply(this.response);
   final ToolCallResponse response;

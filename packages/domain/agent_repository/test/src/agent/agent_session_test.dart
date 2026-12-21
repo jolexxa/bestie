@@ -1433,6 +1433,7 @@ void main() {
         () => toolOrchestrator.start(
           call,
           definitions: toolDefinitions,
+          onProgress: any(named: 'onProgress'),
           maxOutputChars: any(named: 'maxOutputChars'),
         ),
       ).called(1);

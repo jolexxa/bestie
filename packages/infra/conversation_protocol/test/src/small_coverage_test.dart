@@ -1,10 +1,19 @@
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:test/test.dart';
+import 'package:tool_protocol/tool_protocol.dart';
 
 /// Coverage for small leaf files: pure getters and value classes that the
 /// wider repository suite doesn't exercise.
 void main() {
+  test('progress identifies the call and its measured work', () {
+    const progress = TurnToolProgress(
+      'call1',
+      JobProgress('reading', completed: 2, total: 5),
+    );
+    expect(progress.callId, 'call1');
+    expect(progress.update.fraction, 0.4);
+  });
   test('turns distinguish intermediate output from terminal outcomes', () {
     const events = <TurnEvent>[
       TurnText('checking'),

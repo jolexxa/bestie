@@ -25,12 +25,14 @@ class FsTools {
   Future<JobOutcome> readImage(
     String path, {
     required Future<void> cancelled,
+    void Function(int, int)? onProgress,
     Sandbox? sandbox,
   }) async {
     final result = await _editor.readImage(
       path,
       limit: PromptImageBudget.maxBytes,
       cancelled: cancelled,
+      onProgress: onProgress,
       sandbox: sandbox,
     );
     return switch (result) {

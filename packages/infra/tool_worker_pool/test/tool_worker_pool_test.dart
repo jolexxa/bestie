@@ -70,7 +70,28 @@ final class _NoIsolates implements IsolateSpawner {
 JobOutcome _answer(ToolWorkRequest request, IsolateRequestContext context) =>
     JobSucceeded(request.invocation.callId);
 
+ToolWorkRequest? _oldRequest;
+JobOutcome _report(ToolWorkRequest request, IsolateRequestContext context) {
+  _oldRequest?.report(context, const JobProgress('stale'));
+  _oldRequest = request;
+  request.report(context, const JobProgress('current'));
+  return const JobSucceeded('done');
+}
+
 void main() {
+  test('reusing the call id never delivers a late worker update', () async {
+    final pool = ToolWorkerPool(
+      spawnWorker: () => ToolIsolateWorker.spawn(handler: _report),
+      size: 1,
+    );
+    addTearDown(pool.close);
+    for (var i = 0; i < 2; i++) {
+      final job = pool.run(_ready('repeat')) as ProgressJob;
+      final updates = job.progress.map((event) => event.label).toList();
+      await job.settled;
+      expect(await updates, ['current']);
+    }
+  });
   test('adapter reports spawn errors, answers and worker shutdown', () async {
     final failed = await ToolIsolateWorker.spawn(
       handler: _answer,

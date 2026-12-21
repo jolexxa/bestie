@@ -46,6 +46,7 @@ class PendingToolCalls {
     ToolCall call, {
     required ToolDefinitions definitions,
     required int maxOutputChars,
+    void Function(JobProgress)? onProgress,
   }) {
     if (_answers.containsKey(call.id)) return;
 
@@ -64,6 +65,7 @@ class PendingToolCalls {
     final request = ToolCallRequest(
       call,
       definition: definition,
+      onProgress: onProgress,
       conversationId: _conversationId,
       agentId: _agentId,
       outputPath: _layout.toolOutput(

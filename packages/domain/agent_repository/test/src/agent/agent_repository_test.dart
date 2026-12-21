@@ -137,6 +137,16 @@ void main() {
       ),
     );
     final request = await call;
+    request.report(const JobProgress('reading', completed: 1, total: 2));
+    await pump();
+    expect(
+      repo.primary.state.timelineItems
+          .whereType<ToolActivityTimelineItem>()
+          .last
+          .progress
+          ?.fraction,
+      0.5,
+    );
     final image = PromptImage(Uint8List.fromList([255, 216, 255]));
     final pending = Completer<SaveImageResult>();
     final id = request.conversationId;

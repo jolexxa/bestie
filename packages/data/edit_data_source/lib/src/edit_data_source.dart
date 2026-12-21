@@ -14,11 +14,13 @@ class EditDataSource {
     String path, {
     required int limit,
     required Future<void> cancelled,
+    void Function(int, int)? onProgress,
     Sandbox? sandbox,
   }) => _program.readImage(
     path,
     limit: limit,
     cancelled: cancelled,
+    onProgress: onProgress,
     sandbox: sandbox,
   );
 

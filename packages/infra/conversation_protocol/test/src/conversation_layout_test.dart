@@ -10,6 +10,10 @@ void main() {
 
   test('a conversation is a directory under the conversations', () {
     expect(layout.conversationDir('c-1'), '/home/j/.bestie/conversations/c-1');
+    expect(
+      layout.imagesDir('c-1'),
+      '/home/j/.bestie/conversations/c-1/.images',
+    );
   });
 
   test('an agent is a directory under its conversation', () {

@@ -389,8 +389,20 @@ void main() {
               target,
               cancelled: cancelled,
               sandbox: request.sandbox,
+              onProgress: any(named: 'onProgress'),
             ),
-          ).thenAnswer((_) async => const JobFailed('bad image'));
+          ).thenAnswer((call) async {
+            (call.namedArguments[#onProgress] as void Function(int, int)?)
+                ?.call(4, 8);
+            return const JobFailed('bad image');
+          });
+          final updates = <JobProgress>[];
+          await ImageCommandHandler(files)(
+            request,
+            cancelled,
+            report: updates.add,
+          );
+          expect(updates.single.fraction, 0.5);
           expect(
             (await ImageCommandHandler(files)(request, cancelled) as JobFailed)
                 .message,

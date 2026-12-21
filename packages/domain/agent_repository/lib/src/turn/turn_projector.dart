@@ -41,6 +41,7 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
         TranscriptToolCallResponseBlock;
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
+import 'package:tool_protocol/tool_protocol.dart' show JobProgress;
 
 /// Outcome of feeding one [AgentRuntimeEvent] to a [TurnProjector].
 @model
@@ -127,6 +128,7 @@ final class TurnProjector {
   final List<TranscriptEntry> _entries;
   final int _turnStart;
   final List<String> _alerts = [];
+  final toolProgress = <String, JobProgress>{};
   String? _liveSummary;
   String? _liveSummaryReasoning;
   double? _prefillFraction;
@@ -260,6 +262,7 @@ final class TurnProjector {
         :final blockId,
         :final response,
       ):
+        toolProgress.remove(response.callId);
         _applyToolResponse(entryId, blockId, response);
         return TurnProgressed(TurnReply(response));
       case AgentUpdated(:final transcript):

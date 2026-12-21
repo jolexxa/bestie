@@ -77,6 +77,32 @@ void main() {
       whenSpawned(ProcessSpawnSucceeded(process));
       when(() => process.kill(force: true)).thenAnswer((_) async => true);
     });
+    test(
+      'uses the helper size for bounded progress, never stderr text',
+      () async {
+        when(() => process.stdout).thenAnswer(
+          (_) => Stream.fromIterable([
+            [0],
+            [1, 2],
+          ]),
+        );
+        when(() => process.stderr).thenAnswer(
+          (_) =>
+              Stream.fromIterable([utf8.encode('si'), utf8.encode('ze 3\n')]),
+        );
+        final updates = <int>[];
+        await program.readImage(
+          '/work/a',
+          limit: 3,
+          cancelled: cancel.future,
+          onProgress: (read, total) {
+            expect(total, 3);
+            updates.add(read);
+          },
+        );
+        expect(updates, [3]);
+      },
+    );
     test('preserves raw bytes and ignores stderr', () async {
       when(() => process.stdout).thenAnswer(
         (_) => Stream.fromIterable([

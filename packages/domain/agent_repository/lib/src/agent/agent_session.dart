@@ -591,6 +591,12 @@ class AgentSession {
           _tools.start(
             toolCall,
             definitions: phase.driver.toolDefinitions,
+            onProgress: (update) {
+              if (!identical(_phase, phase) || _disposed) return;
+              phase.turn.projector.toolProgress[toolCall.id] = update;
+              _turnEvents.add(TurnToolProgress(toolCall.id, update));
+              emitState();
+            },
             maxOutputChars: maxOutputChars,
           );
           emitState();
@@ -912,6 +918,7 @@ class AgentSession {
       ...foldTimeline(
         live,
         live: true,
+        toolProgress: projector.toolProgress,
         tailOpen: activity != TurnActivity.draftingToolCall,
       ).items,
       ..._frontierRow(projector, timestamp),

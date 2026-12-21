@@ -136,6 +136,28 @@ void main() {
     }
   });
 
+  test('tool progress updates the in-flight call', () async {
+    await start();
+    prompt(3);
+    await pumpEventQueue();
+    events
+      ..add(
+        const TurnToolProgress(
+          'call',
+          JobProgress('Reading', completed: 2, total: 4),
+        ),
+      )
+      ..add(const TurnToolProgress('call', JobProgress('Processing')))
+      ..add(const TurnFinished());
+    for (final label in ['Reading 50%', 'Processing']) {
+      final message = await read();
+      final params = message['params'] as Map;
+      expect(params['update'], containsPair('title', label));
+      expect(params['update'], containsPair('toolCallId', 'call'));
+    }
+    expect((await read())['id'], 3);
+  });
+
   test('rejects overlap and reads cancellation during generation', () async {
     await start();
     prompt(3);

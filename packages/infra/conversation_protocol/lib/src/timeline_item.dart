@@ -157,6 +157,7 @@ final class ToolActivityTimelineItem extends ActivityStubTimelineItem {
     required this.stat,
     required this.toolCall,
     this.result,
+    this.progress,
     this.labelTemplate,
     super.responseId,
     super.running,
@@ -169,6 +170,7 @@ final class ToolActivityTimelineItem extends ActivityStubTimelineItem {
 
   /// The call's terminal response, once it has landed.
   final ToolCallResponse? result;
+  final JobProgress? progress;
 
   /// Denormalized label template (e.g. `'Read ${path:basename}'`), interpolated
   /// against [toolCall]'s arguments. Null falls back to the tool name.

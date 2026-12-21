@@ -538,7 +538,7 @@ Future<void> _vision(
     expect(encoding, isNotNull);
     expect(peerToken, isNotNull);
     expect(resumed, isNotNull);
-    expect(peerToken!, lessThan(resumed!));
+    expect(peerToken, lessThan(resumed!));
   }
   final cancel = Completer<void>();
   final interrupted = await ask(primary, direct('hd.png'), abort: cancel.future)

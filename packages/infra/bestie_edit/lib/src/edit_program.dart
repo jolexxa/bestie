@@ -44,6 +44,7 @@ class EditProgram {
     String source, {
     required int limit,
     required Future<void> cancelled,
+    void Function(int, int)? onProgress,
     Sandbox? sandbox,
   }) async {
     final spawn = host.piped(
@@ -65,6 +66,35 @@ class EditProgram {
 
     unawaited(cancelled.then((_) => stop(ImageReadFailure.cancelled)));
     final bytes = BytesBuilder(copy: false);
+    int? length;
+    var reported = 0;
+    void report() {
+      final total = length;
+      if (total == null ||
+          bytes.length <= reported ||
+          bytes.length > total ||
+          failure != null) {
+        return;
+      }
+      if (bytes.length < total && bytes.length - reported < 256 * 1024) return;
+      reported = bytes.length;
+      onProgress?.call(reported, total);
+    }
+
+    Future<void> readSize() async {
+      final header = BytesBuilder();
+      await for (final chunk in process.stderr) {
+        if (length != null || header.length >= 24) continue;
+        header.add(chunk.take(24 - header.length).toList());
+        final line = String.fromCharCodes(header.toBytes());
+        if (line.startsWith('size ') && line.endsWith('\n')) {
+          final size = int.tryParse(line.substring(5).trim());
+          if (size != null && size > 0 && size <= limit) length = size;
+          report();
+        }
+      }
+    }
+
     Future<void> collect() async {
       await for (final chunk in process.stdout) {
         if (failure != null) continue;
@@ -72,6 +102,7 @@ class EditProgram {
           await stop(ImageReadFailure.tooLarge);
         } else {
           bytes.add(chunk);
+          report();
         }
       }
     }
@@ -84,7 +115,7 @@ class EditProgram {
     try {
       await Future.wait([
         collect(),
-        process.stderr.drain<void>(),
+        readSize(),
         write(),
       ], eagerError: true);
       final exit = await process.exit;

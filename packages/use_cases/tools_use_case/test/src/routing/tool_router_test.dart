@@ -21,7 +21,62 @@ const _definition = ToolDefinition(
 
 final _frozen = Clock.fixed(DateTime.utc(2026, 1, 2));
 
+class _Progress extends Mock implements ProgressJob {}
+
 void main() {
+  test(
+    'forwards live progress and drops calls cancelled during dispatch',
+    () async {
+      final requests = StreamController<ToolCallRequest>();
+      final job = _Progress();
+      final progress = StreamController<JobProgress>.broadcast();
+      final result = Completer<JobOutcome>();
+      when(() => job.progress).thenAnswer((_) => progress.stream);
+      when(() => job.settled).thenAnswer((_) => result.future);
+      when(
+        () => job.inBackground,
+      ).thenAnswer((_) => Completer<String>().future);
+      final pending = Completer<Job>();
+      final router = ToolRouter(
+        requester: _requesterFor(requests),
+        records: _MockToolRecordIndex(),
+        responders: {
+          'search': _Responder(
+            (call) async => call.callId == 'late' ? pending.future : job,
+          ),
+        },
+      );
+      addTearDown(() async {
+        await progress.close();
+        await requests.close();
+        await router.dispose();
+      });
+      final updates = <JobProgress>[];
+      final request = _request(onProgress: updates.add);
+      requests.add(request);
+      await pumpEventQueue();
+      progress.add(const JobProgress('reading'));
+      await pumpEventQueue();
+      result.complete(const JobSucceeded('done'));
+      await request.response;
+      await pumpEventQueue();
+      expect(updates.single.label, 'reading');
+      expect(progress.hasListener, isFalse);
+      final late = _request(id: 'late');
+      requests.add(late);
+      await pumpEventQueue();
+      late.settle(
+        const ToolCallCanceled(
+          callId: 'late',
+          toolName: 'search',
+          message: 'stop',
+        ),
+      );
+      pending.complete(job);
+      await pumpEventQueue();
+      verify(job.stop).called(1);
+    },
+  );
   setUpAll(
     () => registerFallbackValue(
       const JobReport(
@@ -794,11 +849,13 @@ _MockToolRequester _requesterFor(
 }
 
 ToolCallRequest _request({
+  void Function(JobProgress)? onProgress,
   String id = 'call-1',
   String conversationId = 'conversation-1',
   int maxOutputChars = defaultMaxToolCallCharacters,
 }) => ToolCallRequest(
   ToolCallDefault(id: id, name: 'search', arguments: const {}),
+  onProgress: onProgress,
   definition: _definition,
   conversationId: conversationId,
   agentId: 'agent-1',

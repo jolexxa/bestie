@@ -9,10 +9,18 @@ final class ImageCommandHandler {
   const ImageCommandHandler(this._files);
   final FsTools _files;
 
-  Future<JobOutcome> call(ToolWorkRequest work, Future<void> cancelled) =>
-      _files.readImage(
-        work.invocation.arguments['path']! as String,
-        sandbox: work.sandbox,
-        cancelled: cancelled,
-      );
+  Future<JobOutcome> call(
+    ToolWorkRequest work,
+    Future<void> cancelled, {
+    void Function(JobProgress)? report,
+  }) => _files.readImage(
+    work.invocation.arguments['path']! as String,
+    sandbox: work.sandbox,
+    cancelled: cancelled,
+    onProgress: report == null
+        ? null
+        : (bytes, total) => report(
+            JobProgress('Reading image', completed: bytes, total: total),
+          ),
+  );
 }

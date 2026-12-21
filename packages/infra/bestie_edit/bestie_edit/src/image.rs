@@ -52,6 +52,8 @@ pub fn read(path: &str, mut out: impl Write) -> Result<(), Failure> {
     if metadata.len() > LIMIT {
         return Err(Failure::TooLarge);
     }
+    // The byte stream on stdout stays unframed. Only the size goes to stderr.
+    writeln!(std::io::stderr(), "size {}", metadata.len())?;
     let mut bounded = file.take(LIMIT);
     std::io::copy(&mut bounded, &mut out)?;
     if bounded.into_inner().read(&mut [0])? != 0 {

@@ -62,7 +62,11 @@ IsolateCommandHandler<ToolWorkRequest, JobOutcome> _workerHandler(
   );
   late final images = ImageCommandHandler(_fsTools(config, _files(config)));
   return (request, context) => request.invocation.toolName == viewImageName
-      ? images(request, context.cancellationToken.cancelled)
+      ? images(
+          request,
+          context.cancellationToken.cancelled,
+          report: (update) => request.report(context, update),
+        )
       : utility(request, context);
 }
 

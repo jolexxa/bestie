@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:clock/clock.dart';
+import 'package:tool_protocol/src/models/job.dart';
 import 'package:tool_protocol/src/models/tool_call.dart';
 import 'package:tool_protocol/src/models/tool_call_response.dart';
 import 'package:tool_protocol/src/models/tool_definition.dart';
@@ -14,8 +15,10 @@ class ToolCallRequest {
     required this.agentId,
     required this.outputPath,
     required this.maxOutputChars,
+    void Function(JobProgress)? onProgress,
     DateTime? createdAt,
-  }) : createdAt = createdAt ?? clock.now();
+  }) : _onProgress = onProgress,
+       createdAt = createdAt ?? clock.now();
 
   /// The call to fulfil.
   final ToolCall call;
@@ -44,6 +47,11 @@ class ToolCallRequest {
   int get elapsedMs => clock.now().difference(createdAt).inMilliseconds;
 
   final Completer<ToolCallResponse> _completer = Completer<ToolCallResponse>();
+
+  final void Function(JobProgress)? _onProgress;
+  void report(JobProgress update) {
+    if (!isSettled) _onProgress?.call(update);
+  }
 
   bool get isSettled => _completer.isCompleted;
 
