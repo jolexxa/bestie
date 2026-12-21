@@ -248,7 +248,7 @@ void main() {
       revision: 'abc',
       label: 'Q4_K_XL',
       type: QuantType.q4KMedium,
-      inLibrary: false,
+
       files: [
         RepoFile(
           path: 'UD-Q4_K_XL/a-00001-of-00002.gguf',
@@ -270,11 +270,6 @@ void main() {
       );
       expect(quant().sizeBytes, 7);
       expect(quant().tier, QualityTier.great);
-    });
-
-    test('reads as in the library when its download is', () {
-      expect(quant().within({quant().downloadId}).inLibrary, isTrue);
-      expect(quant().within({'org/split-GGUF:Q4_K_XL'}).inLibrary, isFalse);
     });
   });
 

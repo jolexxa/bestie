@@ -64,8 +64,7 @@ void main() {
   void hubAnswers(HfRepoResult result) =>
       when(() => hub.getModel(any())).thenAnswer((_) async => result);
 
-  Future<RepoResolution> resolve({Set<String> inLibrary = const {}}) =>
-      resolver.resolve('org/Model-GGUF', inLibrary: inLibrary);
+  Future<RepoResolution> resolve() => resolver.resolve('org/Model-GGUF');
 
   const first = 'Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf';
   const table = 'Qwen4-35B-A3B-engram-IQ4_NL.gguf';
@@ -152,9 +151,7 @@ void main() {
       ),
     );
 
-    final resolved =
-        await resolve(inLibrary: {'org/Model-GGUF:Model-Q8_0.gguf'})
-            as RepoResolved;
+    final resolved = await resolve() as RepoResolved;
 
     expect(resolved.repo, 'org/Model-GGUF');
     expect(resolved.revision, 'abc123');
@@ -170,7 +167,7 @@ void main() {
     final smallest = resolved.quants.first;
     expect(smallest.type, QuantType.q4KMedium);
     expect(smallest.downloadId, 'org/Model-GGUF:Model-Q4_K_M.gguf');
-    expect(smallest.inLibrary, isFalse);
+    expect(resolved.projectors.single.quantization, 'F16');
     expect(smallest.sizeBytes, 400);
     final file = smallest.files.single;
     expect(file.path, 'Model-Q4_K_M.gguf');
@@ -182,7 +179,31 @@ void main() {
       ),
     );
     expect(resolved.quants[1].files.single.sha256, isNull);
-    expect(resolved.quants.last.inLibrary, isTrue);
+  });
+
+  test('lists standalone projectors with pinned paths and hashes', () async {
+    const names = [
+      'mmproj-F16.gguf',
+      'nested/Ministral-BF16-MMPROJ.gguf',
+      'InternVL.mmproj-Q8_0.gguf',
+      'custom-mmproj.gguf',
+    ];
+    hubAnswers(
+      HfRepoResolved(
+        _model([
+          for (final name in names) _lfs(name, 123),
+          _lfs('mmproj-X-00001-of-00002.gguf', 50),
+        ], architecture: 'clip'),
+      ),
+    );
+    final result = await resolve() as RepoResolved;
+    expect(result.quants, isEmpty);
+    expect(result.unrunnable, isNull);
+    expect(result.projectors.map((p) => p.label), names);
+    for (final file in result.projectors.expand((p) => p.files)) {
+      expect(file.url.path, endsWith('/abc123/${file.path}'));
+      expect(file.sha256, 'sha-${file.path}');
+    }
   });
 
   test('groups split files into one quant', () async {
@@ -381,8 +402,7 @@ void main() {
       ),
     );
 
-    final resolved =
-        await resolver.resolve('org/model-gguf', inLibrary: {}) as RepoResolved;
+    final resolved = await resolver.resolve('org/model-gguf') as RepoResolved;
 
     expect(resolved.repo, 'Org/Model-GGUF');
     final quant = resolved.quants.single;
@@ -392,7 +412,7 @@ void main() {
   });
 
   test('finds nothing for a malformed repo id', () async {
-    final resolution = await resolver.resolve('not a repo', inLibrary: {});
+    final resolution = await resolver.resolve('not a repo');
 
     expect(resolution, isA<RepoNotFound>());
     expect(resolution.repo, 'not a repo');

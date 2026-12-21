@@ -153,8 +153,7 @@ class LocalModelsRepository {
     Duration timeout = const Duration(seconds: 10),
   }) => _searcher.search(query, limit: limit, timeout: timeout);
 
-  Future<RepoResolution> resolveRepo(String repo) =>
-      _resolver.resolve(repo, inLibrary: _downloads.knownIds);
+  Future<RepoResolution> resolveRepo(String repo) => _resolver.resolve(repo);
 
   /// Queues [quant] unless it is already downloaded or on its way, first
   /// trying the ledger again if this window could not use it.

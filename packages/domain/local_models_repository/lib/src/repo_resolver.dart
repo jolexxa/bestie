@@ -19,18 +19,13 @@ class RepoResolver {
 
   final HubClient _hub;
 
-  /// [inLibrary] holds the download ids already downloaded or on their way.
-  Future<RepoResolution> resolve(
-    String repo, {
-    required Set<String> inLibrary,
-  }) async {
+  Future<RepoResolution> resolve(String repo) async {
     final id = RepoId.tryParse(repo);
     if (id == null) return RepoNotFound(repo: repo);
     return switch (await _hub.getModel(id)) {
       HfRepoResolved(:final model) => _offer(
         RepoId.tryParse(model.id) ?? id,
         model,
-        inLibrary,
       ),
       HfRepoNotFound() => RepoNotFound(repo: repo),
       HfRequestFailed(:final message, :final statusCode) => RepoLookupFailed(
@@ -41,15 +36,27 @@ class RepoResolver {
     };
   }
 
-  RepoResolution _offer(RepoId id, HfModel model, Set<String> inLibrary) {
+  RepoResolution _offer(RepoId id, HfModel model) {
     final repo = id.fullName;
     final files = {
       for (final file in model.siblings ?? const <SiblingInfo>[])
         file.relativeFilename: file,
     };
-    final assembler = GgufAssembler(
-      files.keys.map((path) => GgufFileName(path, paths: p.url)),
-    );
+    final names = files.keys
+        .map((path) => GgufFileName(path, paths: p.url))
+        .toList();
+    final assembler = GgufAssembler(names);
+    final projectors = [
+      for (final name in names)
+        if (name.isProjector && name.shardCount == 1)
+          if (_file(id, model.sha, files[name.path]!) case final file?)
+            RepoProjector(
+              repo: repo,
+              revision: model.sha,
+              file: file,
+              quantization: name.quantLabel,
+            ),
+    ];
     final notChat = notAChatModel(model.pipelineTag, repo: repo);
     final architecture = model.gguf?.architecture;
     final match = switch (architecture) {
@@ -58,14 +65,14 @@ class RepoResolver {
     };
     final quants = [
       for (final assembly in assembler.assemblies)
-        ?_quantOf(id, model.sha, assembly, files)?.within(inLibrary),
+        ?_quantOf(id, model.sha, assembly, files),
     ]..sort((first, second) => first.sizeBytes.compareTo(second.sizeBytes));
     return switch (match) {
-      _ when assembler.isEmpty => RepoNoQuants(
+      _ when assembler.isEmpty && projectors.isEmpty => RepoNoQuants(
         repo: repo,
         reason: const NoGgufFiles(),
       ),
-      _ when quants.isEmpty => RepoNoQuants(
+      _ when quants.isEmpty && projectors.isEmpty => RepoNoQuants(
         repo: repo,
         reason: NoSupportedQuants(assembler.labels),
       ),
@@ -77,15 +84,17 @@ class RepoResolver {
           ProfileMatched(:final profile) => profile,
           _ => null,
         },
-        unrunnable:
-            notChat ??
-            switch (match) {
-              ProfileUnmatched(:final reason) => reason,
-              _ => null,
-            },
+        unrunnable: quants.isEmpty
+            ? null
+            : notChat ??
+                  switch (match) {
+                    ProfileUnmatched(:final reason) => reason,
+                    _ => null,
+                  },
         contextLength: model.gguf?.contextLength,
         parameterCount: model.gguf?.total,
         quants: quants,
+        projectors: projectors,
       ),
     };
   }
@@ -102,20 +111,7 @@ class RepoResolver {
     }
     final label = assembly.first.quantLabel ?? '';
     final type = QuantType.fromLabel(label);
-    final sized = [
-      for (final file in files)
-        if (file.lfs?.size ?? file.size case final size?)
-          RepoFile(
-            path: file.relativeFilename,
-            url: _hub.resolveFileUrl(
-              id,
-              file.relativeFilename,
-              revision: revision ?? 'main',
-            ),
-            sizeBytes: size,
-            sha256: file.lfs?.sha256,
-          ),
-    ];
+    final sized = [for (final file in files) ?_file(id, revision, file)];
     if (sized.length != assembly.sources.length) return null;
     return RepoQuant(
       repo: id.fullName,
@@ -123,7 +119,21 @@ class RepoResolver {
       label: label,
       type: type,
       files: sized,
-      inLibrary: false,
+    );
+  }
+
+  RepoFile? _file(RepoId id, String? revision, SiblingInfo file) {
+    final size = file.lfs?.size ?? file.size;
+    if (size == null || size <= 0) return null;
+    return RepoFile(
+      path: file.relativeFilename,
+      url: _hub.resolveFileUrl(
+        id,
+        file.relativeFilename,
+        revision: revision ?? 'main',
+      ),
+      sizeBytes: size,
+      sha256: file.lfs?.sha256,
     );
   }
 }

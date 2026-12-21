@@ -109,7 +109,6 @@ RepoQuant repoQuant({
       sizeBytes: sizeBytes,
     ),
   ],
-  inLibrary: false,
 );
 
 const gemmaRepo = RepoSummary(

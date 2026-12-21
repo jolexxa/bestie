@@ -217,27 +217,10 @@ class QuantPane extends Pane {
 
   /// Where the library already has [quant], or null when it doesn't.
   static PaneSpan? _standingOf(RepoQuant quant, ModelLibrary library) {
-    final downloaded = {
-      for (final model in library.downloaded)
-        if (model.source case DownloadedSource(:final downloadId)) downloadId,
-    };
-    final queued = {
-      for (final download in [
-        ...library.downloading,
-        ...library.needsAttention,
-      ])
-        download.id,
-    };
-    return switch (quant.downloadId) {
-      final id when downloaded.contains(id) => const PaneSpan(
-        'installed',
-        PaneTone.muted,
-      ),
-      final id when queued.contains(id) => const PaneSpan(
-        'queued',
-        PaneTone.loading,
-      ),
-      _ => null,
+    return switch (library.standingOf(quant.downloadId)) {
+      DownloadStanding.installed => const PaneSpan('installed', PaneTone.muted),
+      DownloadStanding.queued => const PaneSpan('queued', PaneTone.loading),
+      DownloadStanding.available => null,
     };
   }
 

@@ -20,6 +20,7 @@ final class RepoResolved extends RepoResolution {
   const RepoResolved({
     required super.repo,
     required this.quants,
+    this.projectors = const [],
     this.revision,
     this.architecture,
     this.profile,
@@ -46,6 +47,7 @@ final class RepoResolved extends RepoResolution {
 
   /// Smallest first.
   final List<RepoQuant> quants;
+  final List<RepoProjector> projectors;
 }
 
 @model
@@ -74,50 +76,44 @@ final class RepoLookupFailed extends RepoResolution {
   final String message;
 }
 
-/// One quant of a repo: a single GGUF, or every file of a split one.
 @model
-final class RepoQuant {
-  const RepoQuant({
+sealed class RepoDownload {
+  const RepoDownload({
     required this.repo,
     required this.label,
     required this.files,
-    required this.inLibrary,
-    this.type,
     this.revision,
   });
-
   final String repo;
-
   final String? revision;
-
-  /// As the file names spell it, e.g. `Q4_K_XL`.
   final String label;
-
-  /// The recognized quantization behind [label], when bestie can run it.
-  final QuantType? type;
-
-  /// In download order; a split model's first file comes first.
   final List<RepoFile> files;
-
-  /// Whether it is already downloaded or on its way.
-  final bool inLibrary;
-
-  /// The repo and the first file's path, which no other quant shares.
   String get downloadId => '$repo:${files.first.path}';
-
-  /// This quant, in the library when [downloadIds] holds its download.
-  RepoQuant within(Set<String> downloadIds) => RepoQuant(
-    repo: repo,
-    revision: revision,
-    label: label,
-    type: type,
-    files: files,
-    inLibrary: downloadIds.contains(downloadId),
-  );
-
   int get sizeBytes => files.fold(0, (sum, file) => sum + file.sizeBytes);
+}
 
+@model
+final class RepoQuant extends RepoDownload {
+  const RepoQuant({
+    required super.repo,
+    required super.label,
+    required super.files,
+    super.revision,
+    this.type,
+  });
+  final QuantType? type;
   QualityTier? get tier => type?.tier;
+}
+
+@model
+final class RepoProjector extends RepoDownload {
+  RepoProjector({
+    required super.repo,
+    required RepoFile file,
+    super.revision,
+    this.quantization,
+  }) : super(label: file.path, files: [file]);
+  final String? quantization;
 }
 
 /// One file of a quant.

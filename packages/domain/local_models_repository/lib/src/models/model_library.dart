@@ -1,6 +1,10 @@
 import 'package:intentions/intentions.dart';
 import 'package:local_models_repository/src/models/local_model.dart';
 import 'package:local_models_repository/src/models/model_download.dart';
+import 'package:local_models_repository/src/models/model_source.dart';
+
+@model
+enum DownloadStanding { installed, queued, available }
 
 /// Everything in the local model library, in the sections the Installed pane
 /// shows. Within a model section, runnable models come first by name, then
@@ -38,6 +42,21 @@ final class ModelLibrary {
   final LibraryStatus status;
 
   final DownloadsStatus downloadsStatus;
+
+  DownloadStanding standingOf(String id) {
+    if (models.any(
+      (model) => switch (model.source) {
+        DownloadedSource(:final downloadId) => downloadId == id,
+        _ => false,
+      },
+    )) {
+      return DownloadStanding.installed;
+    }
+    if ([...downloading, ...needsAttention].any((item) => item.id == id)) {
+      return DownloadStanding.queued;
+    }
+    return DownloadStanding.available;
+  }
 
   bool get isEmpty =>
       downloading.isEmpty &&

@@ -496,7 +496,10 @@ void main() {
 
       final quant = await newQuant();
 
-      expect(quant.inLibrary, isFalse);
+      expect(
+        repository.current.standingOf(quant.downloadId),
+        DownloadStanding.available,
+      );
       expect(
         quant.files.single.url,
         Uri.parse('https://hf.test/New-Q4_K_M.gguf'),
@@ -514,7 +517,10 @@ void main() {
       expect(await second, isA<DownloadAlreadyQueued>());
       expect(runs, hasLength(1));
       expect(repository.current.downloading.single.id, _newId);
-      expect((await newQuant()).inLibrary, isTrue);
+      expect(
+        repository.current.standingOf(quant.downloadId),
+        DownloadStanding.queued,
+      );
       final job =
           verify(() => downloader.start(captureAny())).captured.single
               as DownloadJob;

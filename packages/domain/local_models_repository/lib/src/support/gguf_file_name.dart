@@ -46,7 +46,7 @@ final class GgufFileName {
   int get shardCount => int.parse(_shard?.group(4) ?? '1');
 
   static final _auxiliaryWeights = RegExp(
-    'mmproj|^(?:dflash|mtp)[-_.]',
+    '^(?:dflash|mtp)[-_.]',
     caseSensitive: false,
   );
 
@@ -76,7 +76,12 @@ final class GgufFileName {
       _paths.join(_paths.dirname(path), prefix.toLowerCase());
 
   /// Excludes vision projectors, embedding tables and draft weights.
+  bool get isProjector =>
+      _extension.hasMatch(baseName) &&
+      baseName.toLowerCase().contains('mmproj');
+
   bool get isModel =>
+      !isProjector &&
       _extension.hasMatch(baseName) &&
       tableFamily == null &&
       !_auxiliaryWeights.hasMatch(baseName);
