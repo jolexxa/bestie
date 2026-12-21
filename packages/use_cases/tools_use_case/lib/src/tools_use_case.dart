@@ -1,15 +1,18 @@
 import 'dart:async';
 
 import 'package:agent_repository/agent_repository.dart';
+import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
+import 'package:platform_repository/platform_repository.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tool_record_repository/tool_record_repository.dart';
 import 'package:tools_use_case/src/records/tool_record_attachment.dart';
 import 'package:tools_use_case/src/records/tool_record_index.dart';
+import 'package:tools_use_case/src/routing/gpu_queue.dart';
 import 'package:tools_use_case/src/routing/job_manager.dart';
 import 'package:tools_use_case/src/routing/job_stop_result.dart';
 import 'package:tools_use_case/src/routing/tool_router.dart';
@@ -28,6 +31,8 @@ import 'package:tools_use_case/src/tools_config_keys.dart';
 @useCase
 class ToolsUseCase implements CommandContribution {
   ToolsUseCase({
+    required BuiltInServerRepository server,
+    required OSPlatformRepository platform,
     required ToolRequester agents,
     required AgentSession primary,
     required ToolRecordRepository records,
@@ -43,6 +48,7 @@ class ToolsUseCase implements CommandContribution {
          configKeys: configKeys,
        ) {
     _router = ToolRouter(
+      gpu: GpuQueue(server, platform),
       requester: agents,
       responders: responders,
       records: _records,

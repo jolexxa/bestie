@@ -1,12 +1,17 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart'
+    show SystemInfoSnapshot;
+import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:clock/clock.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:platform_repository/platform_repository.dart';
 import 'package:prompt_content_protocol/prompt_content_protocol.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tools_use_case/src/records/tool_record_index.dart';
+import 'package:tools_use_case/src/routing/gpu_queue.dart';
 import 'package:tools_use_case/src/routing/job_manager.dart';
 import 'package:tools_use_case/src/routing/tool_router.dart';
 
@@ -23,7 +28,154 @@ final _frozen = Clock.fixed(DateTime.utc(2026, 1, 2));
 
 class _Progress extends Mock implements ProgressJob, StagedJob {}
 
+class _Server extends Mock implements BuiltInServerRepository {}
+
+class _Platform extends Mock implements OSPlatformRepository {}
+
+final class _Exclusive extends _Responder implements GpuToolResponder {
+  _Exclusive(super._respond);
+  @override
+  bool requiresGpu(ToolCallInvocation invocation) => true;
+}
+
 void main() {
+  group('exclusive GPU calls', () {
+    late _Server server;
+    late _Platform platform;
+    late GpuQueue queue;
+    const held = GpuAcquired(1, evicted: true);
+
+    setUp(() {
+      server = _Server();
+      platform = _Platform();
+      when(platform.readSystemInfo).thenReturn(
+        const SystemInfoSnapshot(
+          logicalCoreCount: 1,
+          totalRamBytes: 100,
+          availableRamBytes: 75,
+          platformAlwaysUnified: false,
+        ),
+      );
+      when(
+        () => server.reserveGpu(maxSnapshotBytes: 60),
+      ).thenAnswer((_) async => held);
+      when(
+        () => server.returnGpu(held),
+      ).thenAnswer((_) async => const GpuReleased());
+      queue = GpuQueue(server, platform);
+    });
+    tearDown(() => queue.close());
+
+    test(
+      'waits for the last call before dispatch and amortizes eviction',
+      () async {
+        final requests = StreamController<ToolCallRequest>();
+        final generation = Completer<void>();
+        final first = _DeferredJob();
+        final starts = <String>[];
+        final router = ToolRouter(
+          gpu: queue,
+          requester: _requesterFor(requests),
+          records: _MockToolRecordIndex(),
+          responders: {
+            'search': _Exclusive((i) async {
+              starts.add(i.callId);
+              return i.callId == 'a' ? first : Job.done('done');
+            }),
+          },
+        );
+        final a = _request(id: 'a', barrier: generation.future);
+        final b = _request(id: 'b', barrier: generation.future);
+        requests
+          ..add(a)
+          ..add(b);
+        await pumpEventQueue();
+        verifyNever(platform.readSystemInfo);
+        generation.complete();
+        await pumpEventQueue();
+        expect(starts, ['a']);
+        verifyNever(() => server.returnGpu(held));
+        first.complete(const JobSucceeded('first'));
+        expect(await a.response, isA<ToolCallSucceeded>());
+        expect(await b.response, isA<ToolCallSucceeded>());
+        expect(starts, ['a', 'b']);
+        verify(() => server.reserveGpu(maxSnapshotBytes: 60)).called(1);
+        verify(() => server.returnGpu(held)).called(1);
+        await router.dispose();
+        await requests.close();
+      },
+    );
+    test('refuses an exclusive responder without a queue', () async {
+      final requests = StreamController<ToolCallRequest>();
+      final router = ToolRouter(
+        requester: _requesterFor(requests),
+        records: _MockToolRecordIndex(),
+        responders: {'search': _Exclusive((_) async => fail('started'))},
+      );
+      final request = _request();
+      requests.add(request);
+      expect(await request.response, isA<ToolCallFailed>());
+      await router.dispose();
+      await requests.close();
+    });
+
+    test('holds through cancellation until the process exits', () async {
+      final active = _DeferredJob();
+      final job = queue.submit(() async => active);
+      await pumpEventQueue();
+      final skip = queue.submit(() async => fail('started'))..stop();
+      job
+        ..stop()
+        ..stop();
+      expect(active.stops, 1);
+      verifyNever(() => server.returnGpu(held));
+      active.complete(const JobCanceled('stopped'));
+      expect(await job.settled, isA<JobCanceled>());
+      expect(await skip.settled, isA<JobCanceled>());
+      verify(() => server.returnGpu(held)).called(1);
+    });
+    test('skips stopped work and refuses submissions after close', () async {
+      final job = queue.submit(() async => fail('started'))..stop();
+      expect(await job.settled, isA<JobCanceled>());
+      await queue.close();
+      expect(
+        queue.submit(() async => fail('closed')).outcome,
+        isA<JobFailed>(),
+      );
+      verifyNever(platform.readSystemInfo);
+    });
+    test('never starts work without a grant', () async {
+      when(
+        () => server.reserveGpu(maxSnapshotBytes: 60),
+      ).thenAnswer((_) async => const GpuUnavailable('busy'));
+      expect(
+        await queue.submit(() async => fail('busy')).settled,
+        isA<JobFailed>(),
+      );
+      when(platform.readSystemInfo).thenThrow(StateError('unavailable'));
+      expect(
+        await queue.submit(() async => fail('no memory')).settled,
+        isA<JobFailed>(),
+      );
+    });
+    test(
+      'restores even after a responder throws and reports recovery failures',
+      () async {
+        expect(
+          await queue.submit(() async => throw StateError('oops')).settled,
+          isA<JobFailed>(),
+        );
+        verify(() => server.returnGpu(held)).called(1);
+        when(
+          () => server.returnGpu(held),
+        ).thenAnswer((_) async => const GpuReleaseFailed('oom'));
+        expect(
+          await queue.submit(() async => Job.done('done')).settled,
+          isA<JobFailed>().having((r) => r.message, 'reason', contains('oom')),
+        );
+      },
+    );
+  });
   test(
     'forwards live progress and drops calls cancelled during dispatch',
     () async {
@@ -850,6 +1002,7 @@ _MockToolRequester _requesterFor(
 }
 
 ToolCallRequest _request({
+  Future<void>? barrier,
   void Function(JobProgress)? onProgress,
   String id = 'call-1',
   String conversationId = 'conversation-1',
@@ -857,6 +1010,7 @@ ToolCallRequest _request({
 }) => ToolCallRequest(
   ToolCallDefault(id: id, name: 'search', arguments: const {}),
   onProgress: onProgress,
+  generationEnded: barrier,
   definition: _definition,
   conversationId: conversationId,
   agentId: 'agent-1',

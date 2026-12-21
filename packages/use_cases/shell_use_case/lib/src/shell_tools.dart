@@ -19,6 +19,13 @@ const ToolDefinition bashDefinition = ToolDefinition(
   parameters: <String, Object?>{
     'type': 'object',
     'properties': <String, Object?>{
+      'gpu': <String, Object?>{
+        'type': 'string',
+        'enum': ['exclusive'],
+        'description':
+            'Only for short GPU work that needs local inference '
+            'unloaded. Waits for exit. Do not launch detached processes.',
+      },
       'command': <String, Object?>{
         'type': 'string',
         'description': 'The command line to run, as a shell would read it.',

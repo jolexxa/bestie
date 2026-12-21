@@ -4,6 +4,7 @@ import 'package:intentions/intentions.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tools_use_case/src/records/tool_record_index.dart';
+import 'package:tools_use_case/src/routing/gpu_queue.dart';
 import 'package:tools_use_case/src/routing/job_manager.dart';
 import 'package:tools_use_case/src/routing/job_reporter.dart';
 import 'package:tools_use_case/src/routing/job_stop_result.dart';
@@ -17,6 +18,7 @@ final class ToolRouter {
     required ToolRequester requester,
     required Map<String, ToolResponder> responders,
     required ToolRecordIndex records,
+    this.gpu,
   }) : _responders = responders,
        _reporter = JobReporter(requester: requester) {
     _settlements = ToolSettlements(
@@ -28,6 +30,7 @@ final class ToolRouter {
     _abandoned = requester.abandonedCalls.listen(_jobs.stop);
   }
 
+  final GpuQueue? gpu;
   final Map<String, ToolResponder> _responders;
   final JobManager _jobs = JobManager();
   final JobReporter _reporter;
@@ -74,20 +77,28 @@ final class ToolRouter {
     }
     StagedJob? staged;
     try {
-      final job = await responder.respond(
-        ToolCallInvocation(
-          conversationId: request.conversationId,
-          agentId: request.agentId,
-          callId: request.call.id,
-          toolName: request.call.name,
-          outputPath: request.outputPath,
-          maxOutputChars: request.maxOutputChars,
-          arguments: coerceArguments(
-            request.definition,
-            request.call.arguments,
-          ),
+      final invocation = ToolCallInvocation(
+        conversationId: request.conversationId,
+        agentId: request.agentId,
+        callId: request.call.id,
+        toolName: request.call.name,
+        outputPath: request.outputPath,
+        maxOutputChars: request.maxOutputChars,
+        arguments: coerceArguments(
+          request.definition,
+          request.call.arguments,
         ),
       );
+      final Job job;
+      if (responder is GpuToolResponder && responder.requiresGpu(invocation)) {
+        await request.generationEnded;
+        if (request.isSettled) return;
+        job =
+            gpu?.submit(() => responder.respond(invocation)) ??
+            Job.failed('GPU reservations are unavailable.');
+      } else {
+        job = await responder.respond(invocation);
+      }
       if (job is StagedJob) staged = job;
       if (request.isSettled) {
         job.stop();
@@ -146,6 +157,7 @@ final class ToolRouter {
     await _requests.cancel();
     await _abandoned.cancel();
     _jobs.stopAll();
+    await gpu?.close();
     await _jobs.dispose();
     await _reporter.dispose();
   }

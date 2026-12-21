@@ -16,6 +16,7 @@ class ToolCallRequest {
     required this.outputPath,
     required this.maxOutputChars,
     void Function(JobProgress)? onProgress,
+    this.generationEnded,
     DateTime? createdAt,
   }) : _onProgress = onProgress,
        createdAt = createdAt ?? clock.now();
@@ -39,6 +40,9 @@ class ToolCallRequest {
 
   /// Tool call response cap.
   final int maxOutputChars;
+
+  /// Completes when all calls from the same generation have been emitted.
+  final Future<void>? generationEnded;
 
   /// When this call was handed upward.
   final DateTime createdAt;

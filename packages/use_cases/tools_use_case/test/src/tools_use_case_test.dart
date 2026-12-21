@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:agent_repository/agent_repository.dart';
+import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:path/path.dart' as p;
+import 'package:platform_repository/platform_repository.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tool_record_repository/tool_record_repository.dart';
@@ -43,6 +45,10 @@ extension on Command {
   CommandFlow get flow => body as CommandFlow;
 }
 
+class _Server extends Mock implements BuiltInServerRepository {}
+
+class _Platform extends Mock implements OSPlatformRepository {}
+
 void main() {
   final configKeys = ToolsConfigKeys.defaults();
 
@@ -78,6 +84,8 @@ void main() {
 
   ToolsUseCase useCaseWith(List<ToolResponder> responders) {
     final useCase = ToolsUseCase(
+      server: _Server(),
+      platform: _Platform(),
       agents: agents,
       primary: primary,
       records: records,
@@ -294,6 +302,8 @@ void main() {
   test('dispose stops every job it still holds', () async {
     final job = _BackgroundJob();
     final useCase = ToolsUseCase(
+      server: _Server(),
+      platform: _Platform(),
       agents: agents,
       primary: primary,
       records: records,

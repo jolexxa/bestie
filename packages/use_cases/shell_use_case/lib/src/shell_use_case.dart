@@ -30,7 +30,7 @@ const int _agentShellCols = 40;
 /// Opens and closes the shell sessions bestie runs, and answers the shell tools
 /// an agent calls.
 @useCase
-class ShellUseCase implements ToolResponder, CommandContribution {
+class ShellUseCase implements GpuToolResponder, CommandContribution {
   ShellUseCase({
     required this.repository,
     required this.environment,
@@ -166,6 +166,11 @@ class ShellUseCase implements ToolResponder, CommandContribution {
   ToolDefinitions get definitions => shellToolDefinitions;
 
   @override
+  bool requiresGpu(ToolCallInvocation invocation) =>
+      invocation.toolName == bashName &&
+      invocation.arguments['gpu'] == 'exclusive';
+
+  @override
   Future<Job> respond(ToolCallInvocation invocation) =>
       invocation.toolName == bashReadName
       ? _readBack(invocation)
@@ -257,7 +262,9 @@ class ShellUseCase implements ToolResponder, CommandContribution {
 
     // Once handed back, whatever it settles to is a report, not its answer.
     var reply = ShellReply.answer;
-    if (await _outlived(ended)) {
+    if (requiresGpu(invocation)) {
+      await ended;
+    } else if (await _outlived(ended)) {
       job.goToBackground(
         'Still running as ${invocation.callId}. You will be told how it '
         'finished.',

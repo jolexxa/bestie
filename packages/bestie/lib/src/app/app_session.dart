@@ -265,6 +265,8 @@ final class AppSession extends AppSessionResult {
           return AppSessionFailed(reason);
       }
       final toolsUseCase = ToolsUseCase(
+        server: app.builtInServerRepository,
+        platform: app.platformRepository,
         agents: agentRepository,
         primary: agentRepository.primary,
         records: toolRecordRepository,

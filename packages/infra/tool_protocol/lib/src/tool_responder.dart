@@ -8,6 +8,12 @@ abstract interface class ToolResponder {
   Future<Job> respond(ToolCallInvocation invocation);
 }
 
+/// A responder that can require sole access to the local GPU. Exclusive
+/// jobs must keep their settlement pending until the device is released.
+abstract interface class GpuToolResponder implements ToolResponder {
+  bool requiresGpu(ToolCallInvocation invocation);
+}
+
 /// Immutable context for one responder invocation.
 final class ToolCallInvocation {
   const ToolCallInvocation({

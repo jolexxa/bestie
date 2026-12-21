@@ -1087,6 +1087,27 @@ void main() {
       });
     });
 
+    test('keeps exclusive commands in the foreground until exit', () {
+      fakeAsync((async) {
+        final shell = liveShell();
+        stubHistory(_stored('working'));
+        String? handoff;
+        JobOutcome? result;
+        unawaited(
+          useCaseWith().respond(_invocation(exclusive: true)).then((job) {
+            unawaited(job.inBackground.then((text) => handoff = text));
+            unawaited(job.settled.then((value) => result = value));
+          }),
+        );
+        async.elapse(agentShellYieldWindow + const Duration(seconds: 1));
+        expect(handoff, isNull);
+        expect(result, isNull);
+        shell.exiting.complete(const ProcessExited(0));
+        async.flushMicrotasks();
+        expect(result, isA<JobSucceeded>());
+      });
+    });
+
     test('hands a command back under the call it can be read back by', () {
       // A reader cannot ask for the session a command went to; naming the
       // call is what lets the history be read back later.
@@ -1747,6 +1768,7 @@ final _agentRequest = ShellSessionRequest.agentShell(
 );
 
 ToolCallInvocation _invocation({
+  bool exclusive = false,
   String command = 'ls',
   String callId = 'call-1',
   String agentId = 'agent-1',
@@ -1762,7 +1784,10 @@ ToolCallInvocation _invocation({
       outputPath ??
       _outputPath(callId, agentId: agentId, conversationId: conversationId),
   maxOutputChars: maxOutputChars,
-  arguments: <String, Object?>{'command': command},
+  arguments: <String, Object?>{
+    'command': command,
+    if (exclusive) 'gpu': 'exclusive',
+  },
 );
 
 ToolCallInvocation _reading({

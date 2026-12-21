@@ -31,6 +31,8 @@ class PendingToolCalls {
   /// the barrier looks them up long after they arrive.
   final Map<String, Future<ToolCallResponse>> _answers = {};
 
+  final _generation = <String, Completer<void>>{};
+
   /// Calls still awaiting their terminal response, by tool call id.
   final Map<String, ToolCallRequest> _live = {};
 
@@ -62,9 +64,11 @@ class PendingToolCalls {
       return;
     }
 
+    final barrier = _generation[call.id] = Completer<void>();
     final request = ToolCallRequest(
       call,
       definition: definition,
+      generationEnded: barrier.future,
       onProgress: onProgress,
       conversationId: _conversationId,
       agentId: _agentId,
@@ -89,6 +93,9 @@ class PendingToolCalls {
       order.every((call) => _answers.containsKey(call.id)),
       'join before start: every tool call must be started by its stream delta',
     );
+    for (final call in order) {
+      _generation.remove(call.id)?.complete();
+    }
     final all = Future.wait([for (final call in order) _answers[call.id]!]);
     if (aborted == null) return all;
     final results = await Future.any<List<ToolCallResponse>?>([
@@ -106,6 +113,10 @@ class PendingToolCalls {
   void _abandonAll() {
     final live = _live.values.toList();
     _live.clear();
+    for (final barrier in _generation.values) {
+      barrier.complete();
+    }
+    _generation.clear();
     for (final request in live) {
       request.settle(
         ToolCallCanceled(
