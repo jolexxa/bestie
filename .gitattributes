@@ -2,6 +2,9 @@
 # on checkout, so a clone on Windows does not read as wholly modified.
 * text=auto
 
+# Terminal screen snapshots use LF between rows on every platform.
+**/test/goldens/*.txt text eol=lf
+
 # A raw capture of the bytes a child wrote to its tty, compared byte for
 # byte against the parser's output.
 *.bin -text
