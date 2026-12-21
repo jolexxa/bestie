@@ -16,6 +16,40 @@ Future<void> _send(
 
 void main() {
   group('Editor keys', () {
+    test('unbound shortcuts carrying text reach the host', () async {
+      await testNocterm('host shortcuts', (tester) async {
+        final controller = EditorController(text: '0.85');
+        final shortcuts = <LogicalKey>[];
+        await tester.pumpComponent(
+          Focusable(
+            focused: true,
+            onKeyEvent: (event) {
+              shortcuts.add(event.logicalKey);
+              return true;
+            },
+            child: Editor(controller: controller, focused: true),
+          ),
+        );
+        for (final key in [LogicalKey.keyO, LogicalKey.keyP]) {
+          await _send(tester, key, _ctrl);
+          await tester.sendKeyEvent(
+            KeyboardEvent(
+              logicalKey: key,
+              character: key == LogicalKey.keyO ? 'o' : 'p',
+              modifiers: _ctrl,
+            ),
+          );
+        }
+        expect(shortcuts, [
+          LogicalKey.keyO,
+          LogicalKey.keyO,
+          LogicalKey.keyP,
+          LogicalKey.keyP,
+        ]);
+        expect(controller.text, '0.85');
+      });
+    });
+
     test('Enter submits the text and completes editing', () async {
       await testNocterm('enter submits', (tester) async {
         final controller = EditorController(text: 'hi');

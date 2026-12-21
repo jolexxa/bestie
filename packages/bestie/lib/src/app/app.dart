@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:app_terminal_environment_use_case/app_terminal_environment_use_case.dart';
 import 'package:bestie/src/app/app_context.dart';
 import 'package:bestie/src/app/app_theme_provider.dart';
+import 'package:bestie/src/app/input_trace.dart';
 import 'package:bestie/src/app/router/router_component.dart';
 import 'package:bestie/src/common/theme_effects/theme_effects_scope.dart';
 import 'package:bestie_ui/bestie_ui.dart';
@@ -12,7 +13,11 @@ import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
 /// Builds the provider tree and runs the TUI.
-Future<void> runBestieApp(TuiContext deps, {TerminalBackend? backend}) {
+Future<void> runBestieApp(
+  TuiContext deps, {
+  TerminalBackend? backend,
+  InputCounts? inputCounts,
+}) {
   return runApp(
     MultiRepositoryProvider(
       providers: [
@@ -42,7 +47,17 @@ Future<void> runBestieApp(TuiContext deps, {TerminalBackend? backend}) {
         RepositoryProvider.value(value: deps.session.toolsUseCase),
         RepositoryProvider.value(value: deps.commandsUseCase),
       ],
-      child: const BestieApp(),
+      child: inputCounts == null
+          ? const BestieApp()
+          : Builder(
+              builder: (_) => InputTrace(
+                counts: inputCounts,
+                binding: TerminalBinding.instance,
+                overlay: deps.appUseCase.overlayStream,
+                focus: deps.appUseCase.keyFocusStream,
+                child: const BestieApp(),
+              ),
+            ),
     ),
     backend: backend,
   );

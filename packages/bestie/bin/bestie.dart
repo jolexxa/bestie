@@ -8,6 +8,7 @@ import 'package:bestie/src/app/app.dart';
 import 'package:bestie/src/app/app_context.dart';
 import 'package:bestie/src/app/assets/app_assets.dart';
 import 'package:bestie/src/app/headless_launch.dart';
+import 'package:bestie/src/app/input_trace.dart';
 import 'package:bestie/src/app/models/app_metadata.dart';
 import 'package:bestie_platform_linux/bestie_platform_linux.dart';
 import 'package:bestie_platform_macos/bestie_platform_macos.dart';
@@ -32,7 +33,21 @@ const kReleaseMode = bool.fromEnvironment('dart.vm.product');
 
 /// Return control to the application so it can close sessions before exit.
 final class _BestieTerminal extends StdioBackend {
+  _BestieTerminal(this._counts);
+
+  final InputCounts? _counts;
   int status = 0;
+
+  @override
+  Stream<List<int>>? get inputStream {
+    final input = super.inputStream;
+    final counts = _counts;
+    if (counts == null) return input;
+    return input?.map((bytes) {
+      counts.reads++;
+      return bytes;
+    });
+  }
 
   @override
   void requestExit([int exitCode = 0]) {
@@ -175,11 +190,19 @@ Future<void> main(List<String> args) async {
     final shellMode =
         shellHandle.existsSync() &&
         fileSystem.file(shellHandle.readAsStringSync().trim()).existsSync();
-    terminal = shellMode ? null : _BestieTerminal();
+    final counts =
+        !shellMode && hostPlatform.environment['BESTIE_TRACE_INPUT'] == '1'
+        ? InputCounts()
+        : null;
+    terminal = shellMode ? null : _BestieTerminal(counts);
 
     code = await runZonedGuarded<Future<int>>(
       () async {
-        await runBestieApp(activeContext, backend: terminal);
+        await runBestieApp(
+          activeContext,
+          backend: terminal,
+          inputCounts: counts,
+        );
         return terminal?.status ?? ExitCode.success.code;
       },
       (error, stack) {

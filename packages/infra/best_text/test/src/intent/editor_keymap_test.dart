@@ -28,6 +28,31 @@ void main() {
   );
 
   group('EditorKeymap', () {
+    test('keeps modifier shortcuts and Tab out of inserted text', () {
+      expect(
+        singleLine.intentFor(key(LogicalKey.tab, character: '\t')),
+        isNull,
+      );
+      expect(
+        singleLine.intentFor(key(LogicalKey.keyP, meta: true, character: 'p')),
+        isNull,
+      );
+      expect(
+        singleLine.intentFor(key(LogicalKey.keyC, ctrl: true, character: 'c')),
+        isNull,
+      );
+      expect(
+        multiline.intentFor(key(LogicalKey.keyN, ctrl: true, character: 'n')),
+        isNull,
+      );
+      expect(
+        multiline.intentFor(
+          key(LogicalKey.keyQ, ctrl: true, alt: true, character: '@'),
+        ),
+        const InsertText('@'),
+      );
+    });
+
     test('leaves Ctrl+C and Tab to the host', () {
       expect(multiline.intentFor(key(LogicalKey.keyC, ctrl: true)), isNull);
       expect(multiline.intentFor(key(LogicalKey.tab)), isNull);

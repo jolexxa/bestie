@@ -113,7 +113,7 @@ class ShellWorkspaceCubit extends LogicBloc<ShellWorkspaceState> {
   /// Closes the shell on screen, if one is.
   void closeShownShell() => input(const CloseShownShell());
 
-  /// Routes a raw left press to the pane it landed in.
+  /// Routes a primary press to the pane it landed in.
   void clickedAt(ClickRegion region) => input(ClickedAt(region));
 
   /// Moves the keys between the chat and the workspace.

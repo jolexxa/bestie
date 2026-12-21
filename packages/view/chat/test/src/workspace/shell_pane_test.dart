@@ -120,7 +120,8 @@ Component _pane(
   bool interactive = true,
   ShellSessionSummary? summary,
   bool lit = false,
-  void Function({required bool hovered})? onHoverChanged,
+  VoidCallback? onHeaderPress,
+  VoidCallback? onTerminalPress,
   VoidCallback? onToggleInput,
   Key? key,
   double width = 12,
@@ -135,7 +136,8 @@ Component _pane(
     focused: focused,
     lit: lit,
     interactive: interactive,
-    onHoverChanged: onHoverChanged,
+    onHeaderPress: onHeaderPress,
+    onTerminalPress: onTerminalPress,
     onToggleInput: onToggleInput,
   ),
 );
@@ -426,65 +428,30 @@ void main() {
       }, size: const Size(12, 6));
     });
 
-    test(
-      'reports hover upward through onHoverChanged',
-      () async {
-        await testNocterm('hover', (tester) async {
-          final session = _spawnedWith(_liveTerminal());
-          await settle();
-          final reported = <bool>[];
-          await tester.pumpComponent(
-            _themed(
-              Row(
-                children: [
-                  _pane(
-                    session,
-                    onHoverChanged: ({required hovered}) =>
-                        reported.add(hovered),
-                  ),
-                  const SizedBox(width: 20, height: 6),
-                ],
-              ),
-            ),
-          );
-
-          expect(reported, <bool>[]);
-
-          await tester.hover(5, 3);
-          expect(reported, [true]);
-
-          await tester.hover(20, 3);
-          expect(reported, [true, false]);
-
-          await session.dispose();
-        }, size: const Size(32, 6));
-      },
-    );
-
-    test('a pane unmounting under the cursor reports hover released', () async {
-      await testNocterm('hover-unmount', (tester) async {
+    test('only a fresh press focuses the header or terminal', () async {
+      await testNocterm('shell focus', (tester) async {
         final session = _spawnedWith(_liveTerminal());
         await settle();
-        final reported = <bool>[];
+        final pressed = <String>[];
         await tester.pumpComponent(
           _themed(
             _pane(
               session,
-              onHoverChanged: ({required hovered}) => reported.add(hovered),
+              summary: _summary,
+              width: 60,
+              height: 12,
+              onHeaderPress: () => pressed.add('header'),
+              onTerminalPress: () => pressed.add('terminal'),
             ),
           ),
         );
-
-        await tester.hover(5, 3);
-        expect(reported, [true]);
-
-        await tester.pumpComponent(
-          _themed(const SizedBox(width: 12, height: 6)),
-        );
-        expect(reported, [true, false]);
-
+        await tester.hover(5, 9);
+        expect(pressed, <String>[]);
+        await tester.tap(5, 0);
+        await tester.tap(5, 9);
+        expect(pressed, ['header', 'terminal']);
         await session.dispose();
-      }, size: const Size(12, 6));
+      }, size: const Size(60, 12));
     });
 
     test('read-only: never wires input to the session', () async {

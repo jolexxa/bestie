@@ -507,6 +507,7 @@ class _Page {
     int statusRows = 0,
     Size? size,
     bool ownCubit = false,
+    ValueListenable<bool>? overlay,
   }) => MultiRepositoryProvider(
     providers: [
       RepositoryProvider<AgentsUseCase>.value(value: chat),
@@ -518,14 +519,6 @@ class _Page {
       RepositoryProvider<MascotUseCase>.value(value: mascot),
       RepositoryProvider<OSPlatformRepository>.value(value: platform),
       Provider<BannerNotifier>(value: banners),
-      Provider<RouterContext>(
-        value: RouterContext(
-          mode: AppMode.chat,
-          overlayOpen: false,
-          switchToMode: (_) {},
-          toggleConfig: () => configToggles++,
-        ),
-      ),
       if (!ownCubit) BlocProvider<ChatCubit>.value(value: cubit),
     ],
     child: Motion(
@@ -549,9 +542,12 @@ class _Page {
                   child: Column(
                     children: [
                       Expanded(
-                        child: ownCubit
-                            ? const ChatPageView()
-                            : ChatPage(split: split),
+                        child: _routed(
+                          overlay,
+                          ownCubit
+                              ? const ChatPageView()
+                              : ChatPage(split: split),
+                        ),
                       ),
                       SizedBox(height: statusRows.toDouble()),
                     ],
@@ -564,6 +560,23 @@ class _Page {
       ),
     ),
   );
+
+  Component _routed(ValueListenable<bool>? overlay, Component page) {
+    Component provided({bool open = false}) => Provider<RouterContext>(
+      value: RouterContext(
+        mode: AppMode.chat,
+        overlayOpen: open,
+        switchToMode: (_) {},
+        toggleConfig: () => configToggles++,
+      ),
+      child: page,
+    );
+    if (overlay == null) return provided();
+    return ValueListenableBuilder<bool>(
+      valueListenable: overlay,
+      builder: (_, open, _) => provided(open: open),
+    );
+  }
 }
 
 /// The row the input's prompt sits on, or -1.
@@ -591,10 +604,8 @@ Future<void> _key(
   await tester.pump();
 }
 
-/// A raw left press at the 0-based cell, with the mouse hovering there.
 Future<void> _press(NoctermTester tester, int x, int y) async {
-  await tester.hover(x, y);
-  await tester.sendRawBytes(utf8.encode('\x1B[<0;${x + 1};${y + 1}M'));
+  await tester.tap(x, y);
   await _settle();
   await tester.pump();
 }
@@ -1173,9 +1184,6 @@ void main() {
         Future<void> clickPrompt() async {
           final prompt = _inChat(tester, 'hi there');
           await _press(tester, prompt.dx.toInt(), prompt.dy.toInt());
-          await tester.tap(prompt.dx.toInt(), prompt.dy.toInt());
-          await _settle();
-          await tester.pump();
         }
 
         await clickPrompt();
@@ -1245,6 +1253,43 @@ void main() {
 
         await _press(tester, 10, 20);
         expect(_chatCell(tester).style.color, _chatInk);
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('a modal press over a shell leaves the keys in chat', () async {
+      await testNocterm('modal over shell', size: _split, (tester) async {
+        final overlay = _Value(false);
+        await tester.pumpComponent(
+          page.mounted(split: true, overlay: overlay),
+        );
+        await _settle();
+        await tester.pump();
+        await _key(tester, LogicalKey.keyN, ctrl: true);
+        await _settle();
+        await tester.pump();
+        expect(page.shells, hasLength(1));
+        await _press(tester, 10, 20);
+        final x =
+            splitGeometry(
+              width: _split.width.toInt(),
+              fraction: null,
+            ).workspaceLeft +
+            10;
+        await tester.hover(x, 20);
+        overlay.value = true;
+        await tester.pump();
+        await tester.sendRawBytes(utf8.encode('\x1B[<0;${x + 1};21M'));
+        await tester.tap(x, 20);
+        overlay.value = false;
+        await tester.pump();
+        await tester.sendRawBytes(const [0x61]);
+        verifyNever(() => page.terminal.writeBytes(const [0x61]));
+        await tester.sendRawBytes(const [0x10]);
+        verifyNever(() => page.terminal.writeBytes(const [0x10]));
+        await _press(tester, x, 20);
+        await tester.sendRawBytes(const [0x62]);
+        verify(() => page.terminal.writeBytes(const [0x62])).called(1);
         await tester.pumpComponent(const SizedBox());
       });
     });
@@ -1401,6 +1446,44 @@ void main() {
   });
 
   group('at a single-view size', () {
+    test(
+      'a mounted chat releases and regains keys across an overlay',
+      () async {
+        await testNocterm('overlay focus', size: _single, (tester) async {
+          final overlay = _Value(false);
+          var toggles = 0;
+          await tester.pumpComponent(
+            InputActions(
+              actions: [
+                KeyAction(
+                  key: LogicalKey.keyP,
+                  ctrl: true,
+                  label: 'Palette',
+                  onActivate: () => toggles++,
+                ),
+              ],
+              child: page.mounted(split: false, overlay: overlay),
+            ),
+          );
+          await _settle();
+          await tester.pump();
+          overlay.value = true;
+          await tester.pump();
+          await tester.enterText('hidden');
+          expect(screenText(tester), isNot(contains('hidden')));
+          await _key(tester, LogicalKey.keyP, ctrl: true);
+          expect(toggles, 0);
+          overlay.value = false;
+          await tester.pump();
+          await tester.enterText('visible');
+          expect(screenText(tester), contains('visible'));
+          await _key(tester, LogicalKey.keyP, ctrl: true);
+          expect(toggles, 1);
+          await tester.pumpComponent(const SizedBox());
+        });
+      },
+    );
+
     test('Tab cycles the views and Esc returns to the chat', () async {
       await testNocterm('views', size: _single, (tester) async {
         await tester.pumpComponent(page.mounted(split: false));
@@ -2298,7 +2381,7 @@ void main() {
     test(
       'crossing the split breakpoint hands the workspace that side',
       () async {
-        final room = _Room(_split);
+        final room = _Value(_split);
         await testNocterm('breakpoint', size: _split, (tester) async {
           await tester.pumpComponent(
             ValueListenableBuilder<Size>(
@@ -2581,17 +2664,17 @@ void main() {
   });
 }
 
-/// The room around the page, which a test can change while it stays mounted.
-class _Room extends ChangeNotifier implements ValueListenable<Size> {
-  _Room(this._value);
+/// An input a test can change while the page stays mounted.
+class _Value<T> extends ChangeNotifier implements ValueListenable<T> {
+  _Value(this._value);
 
-  Size _value;
+  T _value;
 
   @override
-  Size get value => _value;
+  T get value => _value;
 
-  set value(Size size) {
-    _value = size;
+  set value(T next) {
+    _value = next;
     notifyListeners();
   }
 }

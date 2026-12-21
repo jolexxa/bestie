@@ -114,12 +114,10 @@ final class CloseShownShell extends ShellWorkspaceInput {
   const CloseShownShell();
 }
 
-/// Where a raw left press landed, as the page attributes it from what the
-/// mouse was over.
+/// A pane that can receive keyboard focus.
 @model
-enum ClickRegion { chat, workspace, terminal, elsewhere }
+enum ClickRegion { chat, workspace, terminal }
 
-/// A raw left press landed in [region].
 @model
 final class ClickedAt extends ShellWorkspaceInput {
   const ClickedAt(this.region);

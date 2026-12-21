@@ -494,11 +494,6 @@ void main() {
       final state = logic.input(const ClickedAt(ClickRegion.terminal));
       expect(state, isA<WorkspaceFocusedState>());
     });
-
-    test('a click elsewhere changes nothing', () {
-      final state = logic.start();
-      expect(logic.input(const ClickedAt(ClickRegion.elsewhere)), same(state));
-    });
   });
 
   group('ToggleTerminalInput', () {

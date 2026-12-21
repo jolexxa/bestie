@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:agentic_terminal/agentic_terminal.dart'
-    show MouseButton, parseHostInput;
 import 'package:agents_use_case/agents_use_case.dart';
 import 'package:app_use_case/app_use_case.dart';
 import 'package:best_text/best_text.dart';
@@ -32,6 +30,7 @@ import 'package:bestie_chat_view/src/view/details/item_details.dart'
     show DetailsTab, DetailsView;
 import 'package:bestie_chat_view/src/view/details/item_details_mapping.dart';
 import 'package:bestie_chat_view/src/view/inspector/inspector_pane.dart';
+import 'package:bestie_chat_view/src/workspace/pane_focus_region.dart';
 import 'package:bestie_chat_view/src/workspace/shell_workspace.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_cubit.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_input.dart'
@@ -42,8 +41,7 @@ import 'package:blocterm/blocterm.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:markdown_highlighted/markdown_highlighted.dart';
-import 'package:nocterm/nocterm.dart'
-    hide MarkdownStyleSheet, MarkdownText, MouseButton;
+import 'package:nocterm/nocterm.dart' hide MarkdownStyleSheet, MarkdownText;
 import 'package:pl_detection/pl_detection.dart';
 import 'package:platform_repository/platform_repository.dart';
 import 'package:provider_use_case/provider_use_case.dart';
@@ -164,27 +162,15 @@ class _ChatPageState extends State<ChatPage> {
   /// breakpoint.
   WidthClass? _widthClass;
 
-  /// What the mouse is over, so a raw press can be told apart by pane. The
-  /// terminal sits inside the workspace, so it is checked first.
-  bool _chatHovered = false;
-  bool _workspaceHovered = false;
-  bool _terminalHovered = false;
-
   /// Built once and handed to every rebuild by identity, so a chat state tick
   /// — one per streamed token — stops at this boundary instead of repainting
   /// a live terminal. Only the pinned tabs listen to chat state, and they
   /// aren't even built while a shell tab is on screen.
-  late final Component _workspacePane = MouseRegion(
-    onEnter: (_) => _workspaceHovered = true,
-    onExit: (_) => _workspaceHovered = false,
-    child: Builder(
-      builder: (context) => ShellWorkspace(
-        cubit: _workspaceCubit,
-        active: Provider.of<RouterContext>(context).focusFor(AppMode.chat),
-        pinnedTabs: _pinnedTabs,
-        onTerminalHoverChanged: ({required hovered}) =>
-            _terminalHovered = hovered,
-      ),
+  late final Component _workspacePane = Builder(
+    builder: (context) => ShellWorkspace(
+      cubit: _workspaceCubit,
+      active: Provider.of<RouterContext>(context).focusFor(AppMode.chat),
+      pinnedTabs: _pinnedTabs,
     ),
   );
 
@@ -349,28 +335,11 @@ class _ChatPageState extends State<ChatPage> {
     });
   }
 
-  /// Every raw left press, attributed to the pane under the mouse.
-  bool _onRawInput(List<int> bytes) {
-    for (final event in parseHostInput(bytes).mouseEvents) {
-      if (event.button != MouseButton.left || !event.press) continue;
-      _workspaceCubit.clickedAt(_clickRegion);
-    }
-    return false;
-  }
-
   /// A click that hands the chat the keys back only does that.
   void _pickRow(int index) {
     if (_workspaceCubit.state.pressFocusedChat) return;
     _chatCubit.selectTimelineItem(index);
   }
-
-  ClickRegion get _clickRegion => _terminalHovered
-      ? ClickRegion.terminal
-      : _workspaceHovered
-      ? ClickRegion.workspace
-      : _chatHovered
-      ? ClickRegion.chat
-      : ClickRegion.elsewhere;
 
   void _sendMessage() => _chatCubit.submit(_textController.text);
 
@@ -971,6 +940,7 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   Component build(BuildContext context) {
+    final router = Provider.of<RouterContext>(context);
     return BlocBuilder<ShellWorkspaceCubit, ShellWorkspaceState>(
       bloc: _workspaceCubit,
       builder: (context, workspace) => BlocBuilder<ChatCubit, ChatState>(
@@ -979,6 +949,7 @@ class _ChatPageState extends State<ChatPage> {
             context,
             state,
             workspace,
+            router: router,
             width: constraints.maxWidth.toInt(),
             height: constraints.maxHeight.toInt(),
           ),
@@ -991,6 +962,7 @@ class _ChatPageState extends State<ChatPage> {
     BuildContext context,
     ChatState state,
     ShellWorkspaceState workspace, {
+    required RouterContext router,
     required int width,
     required int height,
   }) {
@@ -1006,7 +978,7 @@ class _ChatPageState extends State<ChatPage> {
       zoneRows: state.zone.shown ? state.zone.rows : 0,
       queueRows: state.followUps.rowCount(sizeClass.height),
     ).fit(height);
-    final focused = Provider.of<RouterContext>(context).focusFor(AppMode.chat);
+    final focused = router.focusFor(AppMode.chat);
     final chatPane = _buildChatPane(
       state,
       workspace,
@@ -1016,55 +988,49 @@ class _ChatPageState extends State<ChatPage> {
     );
     return Container(
       color: theme.surfaceBase,
-      child: InputListener(
-        onInput: _onRawInput,
-        child: InputActions(
-          actions: _buildActions(state, workspace, split: split),
-          child: SelectionInputHost(
-            child: Builder(
-              builder: (ctx) => Focusable(
-                focused: focused,
-                onKeyEvent: (event) {
-                  if (workspace.keysInChat &&
-                      SelectionInputHost.of(ctx).tryHandle(event)) {
-                    return true;
-                  }
-                  return InputActions.dispatch(ctx, event);
-                },
-                child: SpeakerScope(
-                  name: state.viewedName,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (rows.extentOf(ScreenPart.topBar)
-                          case final topBarRows?)
-                        TopBar(
-                          content: topBar,
-                          rows: topBarRows,
-                          onConfig: Provider.of<RouterContext>(
-                            context,
-                          ).toggleConfig,
-                        ),
-                      Expanded(
-                        child: split
-                            ? SplitPane(
-                                left: PaneDim(
-                                  dimmed: !workspace.chatFocused,
-                                  color: theme.chatDim,
-                                  child: chatPane,
-                                ),
-                                right: _workspacePane,
-                                fraction: workspace.splitFraction,
-                                collapsed: !workspace.open,
-                                onResize: _workspaceCubit.splitDragged,
-                                onResizeEnd: _workspaceCubit.splitDragEnded,
-                              )
-                            : workspace.open
-                            ? _workspacePane
-                            : chatPane,
+      child: InputActions(
+        actions: _buildActions(state, workspace, split: split),
+        child: SelectionInputHost(
+          child: Builder(
+            builder: (ctx) => Focusable(
+              focused: focused,
+              onKeyEvent: (event) {
+                if (workspace.keysInChat &&
+                    SelectionInputHost.of(ctx).tryHandle(event)) {
+                  return true;
+                }
+                return InputActions.dispatch(ctx, event);
+              },
+              child: SpeakerScope(
+                name: state.viewedName,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (rows.extentOf(ScreenPart.topBar) case final topBarRows?)
+                      TopBar(
+                        content: topBar,
+                        rows: topBarRows,
+                        onConfig: router.toggleConfig,
                       ),
-                    ],
-                  ),
+                    Expanded(
+                      child: split
+                          ? SplitPane(
+                              left: PaneDim(
+                                dimmed: !workspace.chatFocused,
+                                color: theme.chatDim,
+                                child: chatPane,
+                              ),
+                              right: _workspacePane,
+                              fraction: workspace.splitFraction,
+                              collapsed: !workspace.open,
+                              onResize: _workspaceCubit.splitDragged,
+                              onResizeEnd: _workspaceCubit.splitDragEnded,
+                            )
+                          : workspace.open
+                          ? _workspacePane
+                          : chatPane,
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -1141,9 +1107,10 @@ class _ChatPageState extends State<ChatPage> {
                   (rows.extentOf(ScreenPart.zone) ?? 0),
             ),
     );
-    return MouseRegion(
-      onEnter: (_) => _chatHovered = true,
-      onExit: (_) => _chatHovered = false,
+    return PaneFocusRegion(
+      onPress: focused
+          ? () => _workspaceCubit.clickedAt(ClickRegion.chat)
+          : null,
       child: pane,
     );
   }

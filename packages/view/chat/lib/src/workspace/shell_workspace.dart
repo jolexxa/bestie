@@ -1,6 +1,8 @@
+import 'package:bestie_chat_view/src/workspace/pane_focus_region.dart';
 import 'package:bestie_chat_view/src/workspace/shell_header.dart';
 import 'package:bestie_chat_view/src/workspace/shell_pane.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_cubit.dart';
+import 'package:bestie_chat_view/src/workspace/state/shell_workspace_input.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_workspace_state.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:blocterm/blocterm.dart';
@@ -35,7 +37,6 @@ class ShellWorkspace extends StatelessComponent {
     required this.cubit,
     required this.pinnedTabs,
     required this.active,
-    this.onTerminalHoverChanged,
     super.key,
   });
 
@@ -50,10 +51,6 @@ class ShellWorkspace extends StatelessComponent {
   /// shell tab only captures input while this is `true`.
   final bool active;
 
-  /// Reports the mouse entering or leaving the shown shell's box, so the
-  /// page can tell a press on the terminal from one on the workspace.
-  final void Function({required bool hovered})? onTerminalHoverChanged;
-
   @override
   Component build(BuildContext context) =>
       BlocProvider<ShellWorkspaceCubit>.value(
@@ -61,7 +58,6 @@ class ShellWorkspace extends StatelessComponent {
         child: _ShellWorkspaceView(
           pinnedTabs: pinnedTabs,
           active: active,
-          onTerminalHoverChanged: onTerminalHoverChanged,
         ),
       );
 }
@@ -70,12 +66,10 @@ class _ShellWorkspaceView extends StatefulComponent {
   const _ShellWorkspaceView({
     required this.pinnedTabs,
     required this.active,
-    required this.onTerminalHoverChanged,
   });
 
   final List<WorkspacePinnedTab> pinnedTabs;
   final bool active;
-  final void Function({required bool hovered})? onTerminalHoverChanged;
 
   @override
   State<_ShellWorkspaceView> createState() => _ShellWorkspaceViewState();
@@ -104,6 +98,9 @@ class _ShellWorkspaceViewState extends State<_ShellWorkspaceView> {
     _cubit.paneSized(rows: rows, cols: cols);
   }
 
+  VoidCallback? _press(ClickRegion region) =>
+      component.active ? () => _cubit.clickedAt(region) : null;
+
   Component _buildContent(ShellWorkspaceState state) {
     final session = state.activeSession;
     if (session != null) {
@@ -113,11 +110,16 @@ class _ShellWorkspaceViewState extends State<_ShellWorkspaceView> {
         summary: state.activeShell,
         focused: state.terminalFocused && component.active,
         lit: state.workspaceFocused,
-        onHoverChanged: component.onTerminalHoverChanged,
+        interactive: component.active,
+        onHeaderPress: _press(ClickRegion.workspace),
+        onTerminalPress: _press(ClickRegion.terminal),
         onToggleInput: _cubit.toggleTerminalInput,
       );
     }
-    return _pinnedContent(state.activeId);
+    return PaneFocusRegion(
+      onPress: _press(ClickRegion.workspace),
+      child: _pinnedContent(state.activeId),
+    );
   }
 
   /// The pinned tab shown when no shell is up.

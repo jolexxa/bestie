@@ -328,7 +328,6 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
       chatFocused
           ? to<TerminalOverChatState>()
           : to<TerminalOverWorkspaceState>(),
-    ClickRegion.elsewhere => toSelf(),
   };
 
   /// The pane with the keys decides where Tab sends them.

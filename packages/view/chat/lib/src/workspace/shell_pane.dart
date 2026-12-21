@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:bestie_chat_view/src/workspace/interactive_terminal_view.dart';
+import 'package:bestie_chat_view/src/workspace/pane_focus_region.dart';
 import 'package:bestie_chat_view/src/workspace/shell_header.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_pane_cubit.dart';
 import 'package:bestie_chat_view/src/workspace/state/shell_pane_state.dart';
@@ -24,7 +25,8 @@ class ShellPane extends StatefulComponent {
     this.focused = false,
     this.lit = false,
     this.interactive = true,
-    this.onHoverChanged,
+    this.onHeaderPress,
+    this.onTerminalPress,
     this.onToggleInput,
     super.key,
   }) : windowRows = null;
@@ -40,7 +42,8 @@ class ShellPane extends StatefulComponent {
        focused = false,
        lit = false,
        interactive = false,
-       onHoverChanged = null,
+       onHeaderPress = null,
+       onTerminalPress = null,
        onToggleInput = null;
 
   /// What to render and, when [interactive], write to.
@@ -61,8 +64,8 @@ class ShellPane extends StatefulComponent {
   /// `false` renders a read-only viewer with no input routing at all.
   final bool interactive;
 
-  /// Reports the mouse entering or leaving the terminal's box.
-  final void Function({required bool hovered})? onHoverChanged;
+  final VoidCallback? onHeaderPress;
+  final VoidCallback? onTerminalPress;
 
   /// Ctrl+] while [focused].
   final VoidCallback? onToggleInput;
@@ -78,11 +81,8 @@ class _ShellPaneState extends State<ShellPane> {
 
   final GlobalKey _gridKey = GlobalKey();
 
-  bool _hovered = false;
-
   @override
   void dispose() {
-    if (_hovered) component.onHoverChanged?.call(hovered: false);
     unawaited(_cubit.close());
     super.dispose();
   }
@@ -96,12 +96,6 @@ class _ShellPaneState extends State<ShellPane> {
     );
   }
 
-  void _setHovered({required bool value}) {
-    if (!mounted) return;
-    _hovered = value;
-    component.onHoverChanged?.call(hovered: value);
-  }
-
   void _toggleInput() => component.onToggleInput?.call();
 
   /// The frame is the one border the chat keeps: it says where keystrokes go.
@@ -111,9 +105,8 @@ class _ShellPaneState extends State<ShellPane> {
   /// would leave.
   Component _framed(BuildContext context, Component child) {
     final appTheme = AppTheme.of(context);
-    return MouseRegion(
-      onEnter: (_) => _setHovered(value: true),
-      onExit: (_) => _setHovered(value: false),
+    return PaneFocusRegion(
+      onPress: component.onTerminalPress,
       child: component.interactive
           ? Container(
               decoration: BoxDecoration(
@@ -220,7 +213,10 @@ class _ShellPaneState extends State<ShellPane> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ShellHeader(summary: summary, lit: component.lit),
+        PaneFocusRegion(
+          onPress: component.onHeaderPress,
+          child: ShellHeader(summary: summary, lit: component.lit),
+        ),
         Expanded(child: _terminal(context)),
       ],
     );

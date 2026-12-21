@@ -37,9 +37,15 @@ final class EditorKeymap {
 
   /// The intent for [event], or null when the editor leaves it alone.
   EditorIntent? intentFor(KeyboardEvent event) {
-    if (event.matches(LogicalKey.keyC, ctrl: true)) return null;
     for (final binding in _bindings) {
       if (binding.matches(event)) return binding.intent(event);
+    }
+    // Enhanced terminal protocols also supply text for shortcut chords.
+    if (event.logicalKey == LogicalKey.tab ||
+        event.matches(LogicalKey.keyC, ctrl: true) ||
+        event.isMetaPressed ||
+        (event.isControlPressed && !event.isAltPressed)) {
+      return null;
     }
     final character = event.character ?? _characterFor(event.logicalKey);
     return character == null ? null : InsertText(character);
