@@ -311,6 +311,39 @@ void main() {
     verifyNever(() => sandbox.answerWriteAccess('q', allow: true));
   });
 
+  test('streams autonomous work and approvals between prompts', () async {
+    await start();
+    prompt(3);
+    await pumpEventQueue();
+    events.add(const TurnFinished());
+    expect((await read())['id'], 3);
+    events.add(const TurnText('background report'));
+    expect(jsonEncode(await read()), contains('background report'));
+    asks.add(ask);
+    final request = await read();
+    expect(request['method'], 'session/request_permission');
+    input.add(
+      utf8.encode(
+        '${jsonEncode({
+          'jsonrpc': '2.0',
+          'id': request['id'],
+          'result': {
+            'outcome': {'outcome': 'selected', 'optionId': 'deny'},
+          },
+        })}\n',
+      ),
+    );
+    await pumpEventQueue();
+    verify(() => sandbox.answerWriteAccess(ask.id, allow: false)).called(1);
+    events.add(const TurnFinished());
+    prompt(4);
+    await pumpEventQueue();
+    events.add(const TurnStopped());
+    final response = await read();
+    expect(response['id'], 4);
+    expect(response['result'], containsPair('stopReason', 'cancelled'));
+  });
+
   test('denies a permission the client cannot answer', () async {
     await start();
     prompt(3);

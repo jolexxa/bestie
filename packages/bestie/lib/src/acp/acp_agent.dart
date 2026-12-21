@@ -6,6 +6,7 @@ import 'package:bestie/src/app/models/app_metadata.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:path/path.dart' as p;
+import 'package:rxdart/rxdart.dart';
 import 'package:sandbox_use_case/sandbox_use_case.dart';
 
 /// The application owns the session graph and its lifetime.
@@ -88,40 +89,58 @@ class AcpConversation {
     }
   }
 
-  Future<acp.PromptResponse> run(
-    String message,
-    acp.AppContext client,
-  ) async {
-    final events = StreamIterator(agents.turnEvents);
-    final permissions = sandbox.pendingWriteAccess.listen((ask) {
+  late final StreamSubscription<TurnEvent> _events;
+  late final StreamSubscription<WriteAccessRequest?> _permissions;
+  Future<void> _writes = Future.value();
+
+  void listen(acp.AppContext client) {
+    _events = agents.turnEvents.listen((event) {
+      if (event is TurnEnded) return;
+      _writes = _writes
+          .then((_) => publish(client, event))
+          .catchError(
+            (Object error) => client.close(error),
+          );
+    });
+    _permissions = sandbox.pendingWriteAccess.listen((ask) {
       _withdraw();
       if (ask != null) unawaited(_ask(client, ask));
     });
+  }
+
+  Future<void> dispose() async {
+    _withdraw();
+    await _permissions.cancel();
+    await _events.cancel();
+    await _writes;
+  }
+
+  Future<acp.PromptResponse> run(String message) async {
+    // Only a turn admitted after this request can finish its prompt.
+    final endings = StreamIterator(agents.turnEvents.whereType<TurnEnded>());
     try {
-      final next = events.moveNext();
+      final next = endings.moveNext();
       if (!await agents.prompt(message)) {
         throw acp.RequestError(-32000, 'The agent is busy or unavailable.');
       }
-      var available = await next;
-      while (available) {
-        final event = events.current;
-        switch (event) {
-          case TurnFinished():
-            return acp.PromptResponse(stopReason: acp.StopReason.endTurn);
-          case TurnStopped():
-            return acp.PromptResponse(stopReason: acp.StopReason.cancelled);
-          case TurnErrored(:final failure):
-            throw acp.RequestError(-32000, failure.summary);
-          case TurnText() || TurnCall() || TurnReply():
-            await publish(client, event);
-        }
-        available = await events.moveNext();
+      if (!await next) {
+        throw acp.RequestError(-32000, 'Conversation closed during prompt.');
       }
-      throw acp.RequestError(-32000, 'Conversation closed during prompt.');
+      await _writes;
+      return switch (endings.current) {
+        TurnFinished() => acp.PromptResponse(
+          stopReason: acp.StopReason.endTurn,
+        ),
+        TurnStopped() => acp.PromptResponse(
+          stopReason: acp.StopReason.cancelled,
+        ),
+        TurnErrored(:final failure) => throw acp.RequestError(
+          -32000,
+          failure.summary,
+        ),
+      };
     } finally {
-      _withdraw();
-      await permissions.cancel();
-      await events.cancel();
+      await endings.cancel();
     }
   }
 
@@ -256,7 +275,7 @@ class AcpAgent {
               method: 'session/cancel',
               parse: _parse(acp.CancelNotification.fromJson),
               handler: (request, _) {
-                if (_turn != null && request.sessionId == _active?.id) {
+                if (request.sessionId == _active?.id) {
                   _active?.cancel();
                 }
               },
@@ -310,11 +329,11 @@ class AcpAgent {
     acp.AppContext client,
     String? sessionId,
   ) async {
-    _active = null;
-    await sessions.close();
+    await _close();
     final session = await sessions.open(cwd, servers, sessionId: sessionId);
     try {
       if (sessionId != null) await session.replay(client);
+      session.listen(client);
       _active = session;
     } on Object {
       await sessions.close();
@@ -343,7 +362,7 @@ class AcpAgent {
         .join('\n');
     if (message.trim().isEmpty) throw acp.RequestError.invalidParams();
     try {
-      return await (_turn = session.run(message, client));
+      return await (_turn = session.run(message));
     } finally {
       _turn = null;
     }
@@ -362,8 +381,17 @@ class AcpAgent {
       // Startup failure has already been reported to the client.
     }
     _active?.cancel();
-    await sessions.close();
+    await _close();
+  }
+
+  Future<void> _close() async {
+    final session = _active;
     _active = null;
+    try {
+      await session?.dispose();
+    } finally {
+      await sessions.close();
+    }
   }
 }
 
