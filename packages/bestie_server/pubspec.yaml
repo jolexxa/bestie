@@ -40,8 +40,12 @@ dependencies:
 
 dev_dependencies:
   coverage: ^1.15.0
+  isolate_worker:
+    path: ../infra/isolate_worker
   llama_cpp_dart:
     path: ../ffi/llama_cpp_dart
   mocktail: ^1.0.5
   test: ^1.31.1
+  tool_protocol:
+    path: ../infra/tool_protocol
   very_good_analysis: ^10.2.0
