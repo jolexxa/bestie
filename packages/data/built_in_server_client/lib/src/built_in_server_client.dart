@@ -210,6 +210,15 @@ class BuiltInServerClient implements ProviderClient, BuiltInServerLink {
       unawaited(progress.close());
       return ProviderModelLoadFailed(failureFor(attached));
     }
+    final index = await _index.read();
+    if (index case ModelIndexUnreadable(:final reason)) {
+      unawaited(progress.close());
+      return ProviderModelLoadFailed(ProviderResponseMalformed(reason));
+    }
+    final entries = (index as ModelIndexListed).entries;
+    final entry = entries
+        .where((e) => e.localId == request.modelId)
+        .firstOrNull;
     final reporting = _modelStatusChanges.stream.listen((status) {
       if (_progressOf(status, request.modelId) case final reported?) {
         progress.add(reported);
@@ -219,6 +228,7 @@ class BuiltInServerClient implements ProviderClient, BuiltInServerLink {
       (reply) => LoadRequested(
         request: ModelLoadRequest(
           localId: request.modelId,
+          profileId: entry?.profileId,
           maxAgents: request.maxAgents,
           contextCap: _options.contextCap,
           kvCacheType: _options.kvCacheType,

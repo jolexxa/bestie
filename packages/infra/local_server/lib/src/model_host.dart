@@ -74,6 +74,9 @@ final class ModelHost {
       case final ModelIndexRead read:
         final found = read.entryFor(request.localId);
         if (found == null) return _unknownModel(request.localId);
+        if (request.profileId != null && found.profileId != request.profileId) {
+          return _invalid('The prompt profile changed. Retry the load.');
+        }
         entry = found;
       case ModelIndexMissing():
         return _unknownModel(request.localId);
@@ -158,6 +161,7 @@ final class ModelHost {
 
   ModelLoadOutcome _ready(ModelIndexEntry entry, LoadedModel model) {
     final ready = ModelReady(
+      profileId: entry.profileId,
       localId: entry.localId,
       contextSize: model.runtime.contextSize,
       maxAgents: model.runtime.maxAgents,

@@ -142,6 +142,7 @@ void main() {
       ]);
       expect(_wire(events[5].toJson())['status'], {
         'state': 'ready',
+        'profile_id': null,
         'local_id': 'qwen3-4b-1a2b3c4d',
         'context_size': 32768,
         'max_agents': 4,
@@ -249,6 +250,7 @@ void main() {
       expect(_wire(capped.toJson()), {
         'local_id': 'qwen3-4b-1a2b3c4d',
         'max_agents': 4,
+        'profile_id': null,
         'context_cap': 16384,
         'kv_cache_type': 'q4_0',
       });

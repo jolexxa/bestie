@@ -516,6 +516,7 @@ void main() {
       expect(
         ModelStatusMapper.fromJson(reply.body),
         const ModelReady(
+          profileId: ModelProfileId.qwen3,
           localId: 'qwen3-1.7b',
           contextSize: 4096,
           maxAgents: 2,

@@ -45,6 +45,25 @@ void main() {
     ).thenAnswer((_) => Stream.fromIterable(events));
   }
 
+  test('rejects a stale profile before loading', () async {
+    final result = await host.load(
+      const ModelLoadRequest(
+        localId: 'qwen3-1.7b',
+        maxAgents: 1,
+        profileId: ModelProfileId.gemma4,
+      ),
+    );
+    expect(
+      result,
+      isA<ModelLoadRejected>().having(
+        (r) => r.reason,
+        'reason',
+        ModelLoadRejection.invalidRequest,
+      ),
+    );
+    verifyNever(() => engine.load(any()));
+  });
+
   test('starts unloaded', () {
     expect(host.status, isA<ModelUnloaded>());
     expect(host.hosted, isNull);
@@ -72,7 +91,8 @@ void main() {
 
     expect(
       (outcome as ModelLoadSucceeded).ready,
-      const ModelReady(
+      ModelReady(
+        profileId: qwenEntry.profileId,
         localId: 'qwen3-1.7b',
         contextSize: 8192,
         maxAgents: 3,

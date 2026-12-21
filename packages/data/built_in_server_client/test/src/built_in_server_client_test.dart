@@ -64,6 +64,7 @@ void main() {
     server.emit(
       ModelStatusEvent(
         status: ModelReady(
+          profileId: ModelProfileId.qwen3,
           localId: 'qwen',
           contextSize: model.contextWindow,
           maxAgents: model.maxAgents,
@@ -521,6 +522,7 @@ void main() {
         ),
         const ModelLoadRequest(
           localId: 'qwen',
+          profileId: ModelProfileId.qwen3,
           maxAgents: 3,
           contextCap: 16384,
           kvCacheType: KvCacheType.q4_0,
@@ -557,6 +559,15 @@ void main() {
       await loaded();
 
       expect(server.callsTo(bestieModelPath), ['POST $bestieModelPath']);
+    });
+
+    test('reloads the same model with a newly selected profile', () async {
+      await serving(await loaded());
+      server.writeIndex([
+        FakeServer.indexedModel.copyWith(profileId: ModelProfileId.qwen35),
+      ]);
+      await loaded();
+      expect(server.callsTo(bestieModelPath), hasLength(2));
     });
 
     test('reloads for a different request', () async {

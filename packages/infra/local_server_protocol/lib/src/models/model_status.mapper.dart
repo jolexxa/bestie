@@ -453,6 +453,7 @@ class ModelReadyMapper extends SubClassMapperBase<ModelReady> {
     if (_instance == null) {
       MapperContainer.globals.use(_instance = ModelReadyMapper._());
       ModelStatusMapper.ensureInitialized().addSubMapper(_instance!);
+      ModelProfileIdMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -484,6 +485,13 @@ class ModelReadyMapper extends SubClassMapperBase<ModelReady> {
     _$deviceBytes,
     key: r'device_bytes',
   );
+  static ModelProfileId? _$profileId(ModelReady v) => v.profileId;
+  static const Field<ModelReady, ModelProfileId> _f$profileId = Field(
+    'profileId',
+    _$profileId,
+    key: r'profile_id',
+    opt: true,
+  );
 
   @override
   final MappableFields<ModelReady> fields = const {
@@ -491,6 +499,7 @@ class ModelReadyMapper extends SubClassMapperBase<ModelReady> {
     #contextSize: _f$contextSize,
     #maxAgents: _f$maxAgents,
     #deviceBytes: _f$deviceBytes,
+    #profileId: _f$profileId,
   };
 
   @override
@@ -507,6 +516,7 @@ class ModelReadyMapper extends SubClassMapperBase<ModelReady> {
       contextSize: data.dec(_f$contextSize),
       maxAgents: data.dec(_f$maxAgents),
       deviceBytes: data.dec(_f$deviceBytes),
+      profileId: data.dec(_f$profileId),
     );
   }
 
@@ -576,6 +586,7 @@ abstract class ModelReadyCopyWith<$R, $In extends ModelReady, $Out>
     int? contextSize,
     int? maxAgents,
     int? deviceBytes,
+    ModelProfileId? profileId,
   });
   ModelReadyCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
@@ -594,12 +605,14 @@ class _ModelReadyCopyWithImpl<$R, $Out>
     int? contextSize,
     int? maxAgents,
     int? deviceBytes,
+    Object? profileId = $none,
   }) => $apply(
     FieldCopyWithData({
       if (localId != null) #localId: localId,
       if (contextSize != null) #contextSize: contextSize,
       if (maxAgents != null) #maxAgents: maxAgents,
       if (deviceBytes != null) #deviceBytes: deviceBytes,
+      if (profileId != $none) #profileId: profileId,
     }),
   );
   @override
@@ -608,6 +621,7 @@ class _ModelReadyCopyWithImpl<$R, $Out>
     contextSize: data.get(#contextSize, or: $value.contextSize),
     maxAgents: data.get(#maxAgents, or: $value.maxAgents),
     deviceBytes: data.get(#deviceBytes, or: $value.deviceBytes),
+    profileId: data.get(#profileId, or: $value.profileId),
   );
 
   @override
@@ -760,6 +774,7 @@ class ModelLoadRequestMapper extends ClassMapperBase<ModelLoadRequest> {
   static ModelLoadRequestMapper ensureInitialized() {
     if (_instance == null) {
       MapperContainer.globals.use(_instance = ModelLoadRequestMapper._());
+      ModelProfileIdMapper.ensureInitialized();
       KvCacheTypeMapper.ensureInitialized();
     }
     return _instance!;
@@ -779,6 +794,13 @@ class ModelLoadRequestMapper extends ClassMapperBase<ModelLoadRequest> {
     'maxAgents',
     _$maxAgents,
     key: r'max_agents',
+  );
+  static ModelProfileId? _$profileId(ModelLoadRequest v) => v.profileId;
+  static const Field<ModelLoadRequest, ModelProfileId> _f$profileId = Field(
+    'profileId',
+    _$profileId,
+    key: r'profile_id',
+    opt: true,
   );
   static int? _$contextCap(ModelLoadRequest v) => v.contextCap;
   static const Field<ModelLoadRequest, int> _f$contextCap = Field(
@@ -800,6 +822,7 @@ class ModelLoadRequestMapper extends ClassMapperBase<ModelLoadRequest> {
   final MappableFields<ModelLoadRequest> fields = const {
     #localId: _f$localId,
     #maxAgents: _f$maxAgents,
+    #profileId: _f$profileId,
     #contextCap: _f$contextCap,
     #kvCacheType: _f$kvCacheType,
   };
@@ -808,6 +831,7 @@ class ModelLoadRequestMapper extends ClassMapperBase<ModelLoadRequest> {
     return ModelLoadRequest(
       localId: data.dec(_f$localId),
       maxAgents: data.dec(_f$maxAgents),
+      profileId: data.dec(_f$profileId),
       contextCap: data.dec(_f$contextCap),
       kvCacheType: data.dec(_f$kvCacheType),
     );
@@ -878,6 +902,7 @@ abstract class ModelLoadRequestCopyWith<$R, $In extends ModelLoadRequest, $Out>
   $R call({
     String? localId,
     int? maxAgents,
+    ModelProfileId? profileId,
     int? contextCap,
     KvCacheType? kvCacheType,
   });
@@ -898,12 +923,14 @@ class _ModelLoadRequestCopyWithImpl<$R, $Out>
   $R call({
     String? localId,
     int? maxAgents,
+    Object? profileId = $none,
     Object? contextCap = $none,
     KvCacheType? kvCacheType,
   }) => $apply(
     FieldCopyWithData({
       if (localId != null) #localId: localId,
       if (maxAgents != null) #maxAgents: maxAgents,
+      if (profileId != $none) #profileId: profileId,
       if (contextCap != $none) #contextCap: contextCap,
       if (kvCacheType != null) #kvCacheType: kvCacheType,
     }),
@@ -912,6 +939,7 @@ class _ModelLoadRequestCopyWithImpl<$R, $Out>
   ModelLoadRequest $make(CopyWithData data) => ModelLoadRequest(
     localId: data.get(#localId, or: $value.localId),
     maxAgents: data.get(#maxAgents, or: $value.maxAgents),
+    profileId: data.get(#profileId, or: $value.profileId),
     contextCap: data.get(#contextCap, or: $value.contextCap),
     kvCacheType: data.get(#kvCacheType, or: $value.kvCacheType),
   );

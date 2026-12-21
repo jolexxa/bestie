@@ -1,6 +1,8 @@
 import 'package:dart_mappable/dart_mappable.dart';
 import 'package:local_server_protocol/src/models/kv_cache_type.dart';
 
+import 'package:model_profiles/model_profiles.dart';
+
 part 'model_status.mapper.dart';
 
 /// Where the server is in getting a model ready to serve.
@@ -42,6 +44,7 @@ final class ModelReady extends ModelStatus with ModelReadyMappable {
     required this.contextSize,
     required this.maxAgents,
     required this.deviceBytes,
+    this.profileId,
   });
 
   final String localId;
@@ -50,6 +53,7 @@ final class ModelReady extends ModelStatus with ModelReadyMappable {
   final int contextSize;
 
   final int maxAgents;
+  final ModelProfileId? profileId;
 
   /// Device memory the loaded model occupies.
   final int deviceBytes;
@@ -71,6 +75,7 @@ final class ModelLoadRequest with ModelLoadRequestMappable {
   const ModelLoadRequest({
     required this.localId,
     required this.maxAgents,
+    this.profileId,
     this.contextCap,
     this.kvCacheType = KvCacheType.q8_0,
   });
@@ -79,6 +84,7 @@ final class ModelLoadRequest with ModelLoadRequestMappable {
   final String localId;
 
   final int maxAgents;
+  final ModelProfileId? profileId;
 
   /// The most context to fit, or null to fit as much as the device allows.
   final int? contextCap;

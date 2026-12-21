@@ -177,6 +177,7 @@ final class FakeServer {
     return http.Response(
       ModelReady(
         localId: load.localId,
+        profileId: load.profileId,
         contextSize: load.contextCap ?? 8192,
         maxAgents: load.maxAgents,
         deviceBytes: 1,
