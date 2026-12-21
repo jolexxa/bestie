@@ -87,6 +87,40 @@ void main() {
     expect(harness.entries, isEmpty);
   });
 
+  for (final preset in openAiEndpointPresets) {
+    test('two ${preset.displayName} instances keep independent settings', () {
+      final harness = _Harness();
+      final draft = preset.draft.copyWith(
+        baseUrl: preset.baseUrl ?? 'https://example.test/v1',
+      );
+      expect(harness.entries, isEmpty);
+      final first =
+          harness.useCase.saveEndpoint(preset: preset, draft: draft)
+              as EndpointSaved;
+      final id = harness.entries.keys.single;
+      expect(first, EndpointSaved(id));
+      harness.useCase.selectModel('$id:team/model');
+      final second = harness.useCase.saveEndpoint(
+        preset: preset,
+        draft: draft.copyWith(apiKey: 'second'),
+      );
+      expect(second, EndpointSaved('$id-2'));
+      harness.useCase.saveEndpoint(
+        id: id,
+        preset: preset,
+        draft: draft.copyWith(baseUrl: 'https://changed.test/v1'),
+      );
+      final endpoints = harness.keys.readEndpoints(harness.config);
+      expect(harness.useCase.endpointDefinitions, endpoints);
+      expect(endpoints.map((e) => e.id), [id, '$id-2']);
+      expect(endpoints.first.baseUrl, Uri.parse('https://changed.test/v1'));
+      expect(endpoints.first.apiKey, isNull);
+      expect(endpoints.last.apiKey, 'second');
+      expect(endpoints.last.baseUrl, Uri.parse(draft.baseUrl));
+      expect(harness.useCase.settings.model?.qualified, '$id:team/model');
+    });
+  }
+
   test('drafts redact keys and compare their actual values', () {
     const draft = OpenAiEndpointDraft(baseUrl: 'https://a.test', apiKey: 'x');
 

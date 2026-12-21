@@ -22,10 +22,15 @@ void main() {
   late _Server server;
   late ProviderSessionUseCase session;
   final keys = ProviderConfigKeys.defaults();
-  final config = FakeConfigRepository();
-  final settings = keys.readSettings(config, modelOverride: model.qualified);
+  late FakeConfigRepository config;
+  final settings = keys.readSettings(
+    FakeConfigRepository(),
+    modelOverride: model.qualified,
+  );
 
   setUp(() {
+    config = FakeConfigRepository();
+    addTearDown(config.dispose);
     providers = _Providers();
     server = _Server();
     session = ProviderSessionUseCase(
@@ -39,6 +44,30 @@ void main() {
     when(server.dispose).thenAnswer((_) async {});
     when(() => providers.statusStream).thenAnswer((_) => Stream.value(failed));
   });
+
+  test(
+    'saved endpoints resolve for selection and retry without persisting the override',
+    () async {
+      config.seed({
+        keys.model.global: 'local:qwen',
+        keys.endpoints.collection.entry('team'): {
+          'baseUrl': 'https://team.test/v1',
+          'contextWindow': 65536,
+        },
+      });
+      const override = 'team:other';
+      when(
+        () => providers.settings,
+      ).thenReturn(keys.readSettings(config, modelOverride: override));
+      when(() => providers.status).thenReturn(failed);
+      await session.select(override);
+      await session.select(override);
+      final endpoints = keys.readEndpoints(config);
+      expect(endpoints.single.contextWindow, 65536);
+      verify(() => providers.configureOpenAiEndpoints(endpoints)).called(2);
+      expect(config[keys.model.id], 'local:qwen');
+    },
+  );
 
   test('invalid overrides leave both providers alone', () async {
     expect(await session.select('bad'), isA<ProviderStatusUnconfigured>());

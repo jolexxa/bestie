@@ -583,6 +583,40 @@ void main() {
       });
     });
 
+    for (final preset in openAiEndpointPresets) {
+      test(
+        'opening ${preset.displayName} only previews its defaults',
+        () async {
+          final providers = mockProviders(roster);
+          final cubit = cubitFor(providersLayout(), providers: providers);
+          await testNocterm('preview preset', size: const Size(132, 28), (
+            tester,
+          ) async {
+            await tester.pumpComponent(page(cubit, providers: providers));
+            for (final _ in roster.entries) {
+              await key(tester, LogicalKey.arrowDown);
+            }
+            await key(tester, LogicalKey.enter);
+            expect(screenText(tester), contains(preset.displayName));
+            for (var i = 0; i < openAiEndpointPresets.indexOf(preset); i++) {
+              await key(tester, LogicalKey.arrowDown);
+            }
+            await key(tester, LogicalKey.enter);
+            expect(screenText(tester), contains('Endpoint URL'));
+            if (preset.baseUrl case final url?) {
+              expect(screenText(tester), contains(url));
+            }
+            verifyNever(
+              () => providers.saveEndpoint(
+                preset: any(named: 'preset'),
+                draft: any(named: 'draft'),
+              ),
+            );
+          });
+        },
+      );
+    }
+
     test('keyboard creates a draft and edits its URL without saving', () async {
       final providers = mockProviders(roster);
       final cubit = cubitFor(providersLayout(), providers: providers);
