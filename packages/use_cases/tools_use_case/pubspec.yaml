@@ -41,6 +41,8 @@ dependencies:
     path: ../../infra/path_plus
   process_host:
     path: ../../infra/process_host
+  prompt_content_protocol:
+    path: ../../infra/prompt_content_protocol
   rxdart: ^0.28.0
   sandbox:
     path: ../../infra/sandbox

@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:agent_repository/agent_repository.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:prompt_content_protocol/prompt_content_protocol.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
@@ -99,6 +101,54 @@ void main() {
       expect(repo.primary.transcript.conversationId, id);
     },
   );
+
+  test('only the exact pending request can accept its image', () async {
+    await repo.dispose();
+    toolDefinitions = offering(const [
+      ToolDefinition(
+        name: 'view_image',
+        description: 'view',
+        parameters: {},
+        onProgress: 'reading',
+        onSuccess: 'read',
+        onError: 'failed',
+      ),
+    ]);
+    repo = buildRepository();
+    await repo.bindRuntime(runtime, contextSize: 2048);
+    final call = repo.toolRequests.first;
+    repo.primary.submit('read image');
+    events.add(
+      AgentToolCallEmitted(
+        timestamp: DateTime.utc(2026),
+        agent: agentHandle,
+        entryId: TranscriptEntryId.v7(),
+        blockId: TranscriptBlockId.v7(),
+        toolCall: const ToolCallDefault(
+          id: 'call',
+          name: 'view_image',
+          arguments: {},
+        ),
+      ),
+    );
+    final request = await call;
+    final image = PromptImage(Uint8List.fromList([255, 216, 255]));
+    final pending = Completer<SaveImageResult>();
+    final id = request.conversationId;
+    when(() => store.saveImage(id, image)).thenAnswer((_) => pending.future);
+    final accepting = repo.acceptImage(request, image);
+    await pump();
+    verify(() => store.saveImage(id, image)).called(1);
+    repo.primary.cancel();
+    pending.complete(
+      const ImageSaved(
+        ImageRef(digest: 'digest', mediaType: 'image/jpeg', byteCount: 3),
+      ),
+    );
+    expect(await accepting, isA<ImageRequestExpired>());
+    expect(await repo.acceptImage(request, image), isA<ImageRequestExpired>());
+    verifyNever(() => store.saveImage(id, image));
+  });
 
   group('construction', () {
     test('starts with a primary that has no agent to run turns', () {

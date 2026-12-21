@@ -21,6 +21,7 @@ import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:diagnostics/diagnostics.dart';
 import 'package:intentions/intentions.dart';
 import 'package:prompt_builder/prompt_builder.dart';
+import 'package:prompt_content_protocol/prompt_content_protocol.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
 /// Domain-layer repository that owns the lifecycle of [AgentSession]s.
@@ -340,6 +341,24 @@ class AgentRepository implements ToolRequester {
     return result;
   }
 
+  bool _ownsRequest(ToolCallRequest request) =>
+      !_disposed &&
+      request.conversationId == primary.transcript.conversationId &&
+      (sessionFor(request.agentId)?.ownsRequest(request) ?? false);
+
+  @override
+  Future<AcceptImageResult> acceptImage(
+    ToolCallRequest request,
+    PromptImage image,
+  ) => _withHistory(() async {
+    if (!_ownsRequest(request)) return const ImageRequestExpired();
+    final result = await _conversationStore.saveImage(
+      request.conversationId,
+      image,
+    );
+    return _ownsRequest(request) ? result : const ImageRequestExpired();
+  });
+
   Future<ClearConversationsResult> clearOtherConversations() {
     final keep = primary.transcript.conversationId;
     return _withHistory(() async {
@@ -387,7 +406,7 @@ class AgentRepository implements ToolRequester {
     // name, so it gives way to a fresh one and its file goes.
     if (journal.isEmpty) {
       _loadIntoPrimary(_freshPrimaryJournal());
-      unawaited(_discard(journal));
+      unawaited(_withHistory(() => _discard(journal)));
     } else {
       _loadIntoPrimary(journal);
     }

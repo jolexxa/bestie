@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:prompt_content_protocol/prompt_content_protocol.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tools_use_case/src/records/tool_record_index.dart';
@@ -103,6 +105,57 @@ void main() {
       },
     );
   }
+
+  group('image settlement', () {
+    const ref = ImageRef(
+      digest: 'digest',
+      mediaType: 'image/jpeg',
+      byteCount: 3,
+    );
+    for (final result in const <AcceptImageResult>[
+      ImageSaved(ref),
+      ImageRequestExpired(),
+      ImageSaveFailed('disk full'),
+    ]) {
+      test(
+        'settles a foreground response after ${result.runtimeType}',
+        () async {
+          final requests = StreamController<ToolCallRequest>();
+          final requester = _requesterFor(requests);
+          final job = _DeferredJob();
+          final request = _request();
+          final image = PromptImage(Uint8List.fromList([255, 216, 255]));
+          final saving = Completer<AcceptImageResult>();
+          when(
+            () => requester.acceptImage(request, image),
+          ).thenAnswer((_) => saving.future);
+          final router = ToolRouter(
+            requester: requester,
+            records: _MockToolRecordIndex(),
+            responders: {'search': _Responder((_) async => job)},
+          );
+          addTearDown(() async {
+            await requests.close();
+            await router.dispose();
+          });
+          requests.add(request);
+          job.complete(ImageJobSucceeded('read', image));
+          await _pump();
+          verify(() => requester.acceptImage(request, image)).called(1);
+          saving.complete(result);
+          final response = await request.response;
+          switch (result) {
+            case ImageSaved():
+              expect((response as ToolCallSucceeded).images, [ref]);
+            case ImageRequestExpired():
+              expect(response, isA<ToolCallCanceled>());
+            case ImageSaveFailed():
+              expect((response as ToolCallFailed).message, 'disk full');
+          }
+        },
+      );
+    }
+  });
 
   test('tells the record index what each call settled as', () async {
     await withClock(_frozen, () async {

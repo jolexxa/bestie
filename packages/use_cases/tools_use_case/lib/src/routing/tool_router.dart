@@ -18,8 +18,12 @@ final class ToolRouter {
     required Map<String, ToolResponder> responders,
     required ToolRecordIndex records,
   }) : _responders = responders,
-       _reporter = JobReporter(requester: requester),
-       _records = records {
+       _reporter = JobReporter(requester: requester) {
+    _settlements = ToolSettlements(
+      requester: requester,
+      records: records,
+      reporter: _reporter,
+    );
     _requests = requester.toolRequests.listen(_fulfil);
     _abandoned = requester.abandonedCalls.listen(_jobs.stop);
   }
@@ -27,11 +31,7 @@ final class ToolRouter {
   final Map<String, ToolResponder> _responders;
   final JobManager _jobs = JobManager();
   final JobReporter _reporter;
-  final ToolRecordIndex _records;
-  late final ToolSettlements _settlements = ToolSettlements(
-    reporter: _reporter,
-    records: _records,
-  );
+  late final ToolSettlements _settlements;
   late final StreamSubscription<ToolCallRequest> _requests;
   late final StreamSubscription<ToolCallsAbandoned> _abandoned;
 

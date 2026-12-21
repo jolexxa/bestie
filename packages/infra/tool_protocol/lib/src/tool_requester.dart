@@ -1,3 +1,5 @@
+import 'package:prompt_content_protocol/prompt_content_protocol.dart';
+import 'package:tool_protocol/src/models/image_result.dart';
 import 'package:tool_protocol/src/models/job_report.dart';
 import 'package:tool_protocol/src/models/job_running_in_background.dart';
 import 'package:tool_protocol/src/models/tool_calls_abandoned.dart';
@@ -13,6 +15,11 @@ abstract interface class ToolRequester {
 
   /// A call has been answered but its work goes on.
   void noteRunningInBackground(JobRunningInBackground job);
+
+  Future<AcceptImageResult> acceptImage(
+    ToolCallRequest request,
+    PromptImage image,
+  );
 
   void deliverReport(JobReport report);
 }

@@ -48,6 +48,9 @@ class AgentSession {
   /// the conversation currently loaded.
   PendingToolCalls _tools;
 
+  bool ownsRequest(ToolCallRequest request) =>
+      !_disposed && _phase is _InTurn && _tools.owns(request);
+
   AgentJournal _journal;
   ConversationTimeline _committedTimeline = ConversationTimeline.empty;
   ModelCardTimelineItem? _liveModelStatus;
