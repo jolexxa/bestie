@@ -1302,6 +1302,7 @@ void main() {
         HttpStatus.badRequest,
         HttpStatus.internalServerError,
         HttpStatus.serviceUnavailable,
+        HttpStatus.serviceUnavailable,
       ]);
       expect(codes, [
         'agent_not_found',
@@ -1310,6 +1311,7 @@ void main() {
         'context_length_exceeded',
         'prompt_unreadable',
         'engine_failed',
+        'inference_paused',
         'model_unloading',
       ]);
     });

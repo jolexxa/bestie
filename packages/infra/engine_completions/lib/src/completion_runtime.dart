@@ -69,9 +69,9 @@ final class ScheduledEngineCompletionRuntime
 
   final Allocator _allocator;
   final SequenceScheduler _scheduler;
-  final Detokenizer _tokenizer;
+  Detokenizer _tokenizer;
   final ModelProfile _profile;
-  final PromptPreparer? _preparer;
+  PromptPreparer? _preparer;
   final EngineSampling _defaultSampling;
   final CallIdMinter _callIdMinter;
   final _sessions = <String, AgentSequenceSession>{};
@@ -83,6 +83,38 @@ final class ScheduledEngineCompletionRuntime
   Future<void> _encodes = Future.value();
   EngineCompletionTurn? _encoding;
   var _disposed = false;
+  Completer<void>? _drain;
+  final _closing = <String>{};
+
+  /// Stop admission synchronously. Already accepted work runs to the end of
+  /// its completion, including any outstanding native encoder calls.
+  Future<void> pause() async {
+    final drain = _drain ??= Completer<void>();
+    _checkDrained();
+    await drain.future;
+    await _encodes;
+  }
+
+  void _checkDrained() {
+    final drain = _drain;
+    if (drain != null && !drain.isCompleted && _turns.isEmpty) {
+      drain.complete();
+    }
+  }
+
+  void resume({
+    required Detokenizer tokenizer,
+    required PromptPreparer? preparer,
+  }) {
+    _tokenizer = tokenizer;
+    _preparer = preparer;
+    _drain = null;
+    for (final id in _closing) {
+      _release(_sessions[id]!);
+    }
+    _closing.clear();
+    _publishPool();
+  }
 
   @override
   int get contextSize => _allocator.contextSize;
@@ -137,6 +169,9 @@ final class ScheduledEngineCompletionRuntime
     if (_disposed) {
       return const AgentLeaseFailed(message: 'The runtime is shut down.');
     }
+    if (_drain != null) {
+      return const AgentLeaseFailed(message: 'Inference paused.');
+    }
     final existing = _sessions[agentId];
     return existing == null
         ? null
@@ -158,17 +193,27 @@ final class ScheduledEngineCompletionRuntime
   Future<AgentCloseOutcome> close(String agentId) async {
     final session = _sessions[agentId];
     if (session == null) return const AgentLeaseUnknown();
+    if (_drain?.isCompleted ?? false) {
+      _closing.add(agentId);
+      return const AgentLeaseClosed();
+    }
     final outcome = _release(session);
+    _checkDrained();
     _publishPool();
     return outcome;
   }
 
   @override
   Future<void> closeAll() async {
+    if (_drain?.isCompleted ?? false) {
+      _closing.addAll(_sessions.keys);
+      return;
+    }
     [
       ..._sessions.values.where((session) => session.isSubagent),
       ..._sessions.values.where((session) => !session.isSubagent),
     ].forEach(_release);
+    _checkDrained();
     for (final session in _borrowed.toList()) {
       if (session.turn == null) _settle(session);
     }
@@ -203,6 +248,12 @@ final class ScheduledEngineCompletionRuntime
       return const EngineCompletionRejected(
         reason: EngineCompletionRejection.disposed,
         message: 'The runtime is shut down.',
+      );
+    }
+    if (_drain != null) {
+      return const EngineCompletionRejected(
+        reason: EngineCompletionRejection.suspended,
+        message: 'Inference paused.',
       );
     }
     final agentId = request.agentId;
@@ -484,6 +535,7 @@ final class ScheduledEngineCompletionRuntime
       _turns.remove(turn);
       _settle(turn.session);
     }
+    _checkDrained();
     _publishPool();
   }
 

@@ -69,7 +69,18 @@ abstract class Allocator {
 final class LeaseAllocator extends Allocator {
   LeaseAllocator({required Context context}) : _context = context;
 
-  final Context _context;
+  Context _context;
+
+  /// Retains lease identity and charges across a verified context restore.
+  bool rebind(Context restored) {
+    if (restored.envelope.contextSize != contextSize ||
+        restored.envelope.maxSequences != maxSequences) {
+      return false;
+    }
+    _context = restored;
+    return true;
+  }
+
   PrimaryLease? _primaryLease;
   final Map<SequenceId, SubagentLease> _subagentLeases = {};
 

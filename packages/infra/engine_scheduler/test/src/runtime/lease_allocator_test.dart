@@ -35,6 +35,27 @@ void main() {
       );
     });
 
+    test('only rebinds the original lease layout', () {
+      final allocator = LeaseAllocator(context: context);
+      final primary =
+          (allocator.reservePrimary(sampling: const EngineSampling())
+                  as ReservePrimarySucceeded)
+              .lease;
+      allocator.account(primary).commit(5);
+      final restored = _MockContext();
+      when(() => restored.envelope).thenReturn(_envelope(maxSequences: 2));
+      expect(allocator.rebind(restored), isFalse);
+      when(() => restored.envelope).thenReturn(_envelope());
+      final backend = _MockSequences();
+      when(() => restored.sequences).thenReturn(backend);
+      when(
+        () => backend.release(primary.sequence.id),
+      ).thenReturn(const ReleaseSequenceSucceeded());
+      expect(allocator.rebind(restored), isTrue);
+      expect(allocator.account(primary).committed, 5);
+      expect(allocator.release(primary), isA<ReleaseLeaseSucceeded>());
+      verify(() => backend.release(primary.sequence.id)).called(1);
+    });
     test('interleaved reservations never loan a protected row twice', () {
       const sampling = EngineSampling(seed: 1);
       final random = Random(42);

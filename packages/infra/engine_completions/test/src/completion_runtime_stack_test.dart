@@ -30,13 +30,14 @@ final class _Stack {
       contextSize: contextSize,
       sequences: backend,
     );
-    final allocator = LeaseAllocator(context: context);
+    allocator = LeaseAllocator(context: context);
+    scheduler = BatchingSequenceScheduler(
+      sequences: backend,
+      allocator: allocator,
+    );
     runtime = ScheduledEngineCompletionRuntime(
       allocator: allocator,
-      scheduler: BatchingSequenceScheduler(
-        sequences: backend,
-        allocator: allocator,
-      ),
+      scheduler: scheduler,
       tokenizer: const ByteTokenizer(),
       preparer: preparer,
       profile: profile ?? ModelProfiles.qwen3,
@@ -46,6 +47,8 @@ final class _Stack {
   }
 
   final ScriptedSequences backend;
+  late final LeaseAllocator allocator;
+  late final BatchingSequenceScheduler scheduler;
   late final ScheduledEngineCompletionRuntime runtime;
 
   Stream<EngineCompletionEvent> start(
@@ -99,6 +102,66 @@ class _Preparer extends Mock implements PromptPreparer {}
 class _Inputs extends Mock implements BackgroundEmbeddings {}
 
 void main() {
+  test(
+    'pause drains admitted work, retains claims and defers lease releases',
+    () async {
+      final stack = _Stack(
+        replies: {
+          1: ['alpha', 'beta'],
+          2: ['helper'],
+          3: ['peer'],
+        },
+      );
+      final runtime = stack.runtime;
+      addTearDown(runtime.dispose);
+      await runtime.openPrimary('a');
+      await runtime.openSubagent('b');
+      final primary = stack.start([_system], agentId: 'a').toList();
+      final helper = stack.start([_system], agentId: 'b').toList();
+      final peer = stack.start([_system]).toList();
+      final paused = runtime.pause();
+      expect(await runtime.openSubagent('c'), isA<AgentLeaseFailed>());
+      final refused =
+          await runtime.complete(
+                const EngineCompletionRequest(
+                  messages: [_system],
+                  reasoningMode: 'off',
+                  sampling: _sampling,
+                ),
+              )
+              as EngineCompletionRejected;
+      expect(refused.reason, EngineCompletionRejection.suspended);
+      await paused;
+      expect(_text(await primary), 'alpha');
+      expect(_text(await helper), 'helper');
+      expect(_text(await peer), 'peer');
+      final saved = runtime.pool;
+      expect(saved.borrowedTokens, 0);
+      expect(saved.agents, hasLength(2));
+      expect(await runtime.close('b'), isA<AgentLeaseClosed>());
+      expect(runtime.pool.agents, hasLength(2));
+      stack.allocator.rebind(
+        ScriptedContext(
+          contextSize: runtime.contextSize,
+          sequences: stack.backend,
+        ),
+      );
+      stack.scheduler.rebind(stack.backend);
+      runtime.resume(tokenizer: const ByteTokenizer(), preparer: null);
+      expect(
+        runtime.pool.agents.single.usedTokens,
+        saved.agents.first.usedTokens,
+      );
+      expect(
+        _text(await stack.start([_system], agentId: 'a').toList()),
+        'beta',
+      );
+      await runtime.pause();
+      await runtime.closeAll();
+      runtime.resume(tokenizer: const ByteTokenizer(), preparer: null);
+      expect(runtime.pool.agents, isEmpty);
+    },
+  );
   group('image turns', () {
     final messages = [
       PromptUserMessage.parts([PromptImage(Uint8List(1))]),

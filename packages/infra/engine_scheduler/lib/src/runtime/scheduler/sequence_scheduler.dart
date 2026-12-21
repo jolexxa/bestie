@@ -46,7 +46,15 @@ final class BatchingSequenceScheduler implements SequenceScheduler {
     _materializer = _SequenceMaterializer(owner: this);
   }
 
-  final Sequences _sequences;
+  Sequences _sequences;
+
+  /// Cached rows and checkpoints survive a restore. Logits belong to a
+  /// particular native decode batch and must be evaluated again.
+  void rebind(Sequences restored) {
+    _sequences = restored;
+    _ledger.invalidateLogitsExcept(const []);
+  }
+
   final Allocator _allocator;
   final AdaptiveStepBudget _stepBudget;
   final int _contextCheckpointCount;

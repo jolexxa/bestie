@@ -1347,6 +1347,26 @@ void main() {
       expect(backend.clearCalls, 0);
     });
 
+    test('restored rows survive but native logits expire', () {
+      final first = _primaryLease();
+      final scheduler = _sequenceScheduler(
+        backend: _FakeSequences(),
+        leases: [first],
+      );
+      _materialize(scheduler, first, _context([1, 2]));
+      final fresh = _FakeSequences();
+      scheduler.rebind(fresh);
+      expect(scheduler.cachedTokenCountFor(first), 2);
+      expect(
+        _sample(scheduler, first),
+        isA<SequenceSampleDeferred>().having(
+          (result) => result.reason,
+          'reason',
+          SequenceSchedulerDeferralReason.logitsUnavailable,
+        ),
+      );
+      expect(fresh.sampleBatchCalls, 0);
+    });
     test('prefill invalidates skipped logits before sampling', () {
       final backend = _FakeSequences();
       final first = _primaryLease();

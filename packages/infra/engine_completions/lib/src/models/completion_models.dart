@@ -86,6 +86,9 @@ enum EngineCompletionRejection {
   /// The backend could not take the request.
   engineFailed,
 
+  /// The native model is reserved for a suspension.
+  suspended,
+
   /// The runtime is shutting down.
   disposed,
 }

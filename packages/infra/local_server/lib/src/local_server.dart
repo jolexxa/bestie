@@ -670,6 +670,7 @@ final class LocalServer {
               'context_length_exceeded',
             EngineCompletionRejection.promptUnreadable => 'prompt_unreadable',
             EngineCompletionRejection.engineFailed => 'engine_failed',
+            EngineCompletionRejection.suspended => 'inference_paused',
             EngineCompletionRejection.disposed => 'model_unloading',
           },
         ),
@@ -682,6 +683,7 @@ final class LocalServer {
         EngineCompletionRejection.engineFailed =>
           HttpStatus.internalServerError,
         EngineCompletionRejection.noCapacity ||
+        EngineCompletionRejection.suspended ||
         EngineCompletionRejection.disposed => HttpStatus.serviceUnavailable,
       },
     );
