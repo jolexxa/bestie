@@ -34,9 +34,13 @@ class FsTools {
       sandbox: sandbox,
     );
     return switch (result) {
-      ImageBytes(:final bytes) when PromptImageFormat.detect(bytes) != null =>
-        ImageJobSucceeded('Image from $path', PromptImage(bytes)),
-      ImageBytes() => const JobFailed('Expected a PNG or JPEG file.'),
+      ImageBytes(:final bytes) => switch (PromptImageFormat.detect(bytes)) {
+        null => const JobFailed('Expected a PNG or JPEG file.'),
+        final format => ImageJobSucceeded(
+          'Image from $path (${format.mediaType}, ${bytes.length} bytes)',
+          PromptImage(bytes),
+        ),
+      },
       ImageReadFailed(:final reason) => switch (reason) {
         ImageReadFailure.missing => const JobFailed('Image file not found.'),
         ImageReadFailure.denied => const JobFailed(

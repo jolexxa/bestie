@@ -23,6 +23,8 @@ dependencies:
     path: ../../domain/config_repository
   conversation_protocol:
     path: ../../infra/conversation_protocol
+  fs_tools:
+    path: ../../domain/fs_tools
   intentions: ^0.1.0
   logic_blocks: ^1.0.0
   meta: ^1.18.0
@@ -33,10 +35,16 @@ dependencies:
   provider_repository:
     path: ../../domain/provider_repository
   rxdart: ^0.28.0
+  sandbox_repository:
+    path: ../../domain/sandbox_repository
   tool_protocol:
     path: ../../infra/tool_protocol
+  tool_worker_pool:
+    path: ../../infra/tool_worker_pool
 dev_dependencies:
   mocktail: ^1.0.4
+  process_host:
+    path: ../../infra/process_host
   test: ^1.26.3
   very_good_analysis: ^10.0.0
 

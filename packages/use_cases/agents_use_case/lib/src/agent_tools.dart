@@ -1,5 +1,26 @@
 import 'package:tool_protocol/tool_protocol.dart'
-    show ToolDefinition, ToolDefinitions;
+    show ToolDefinition, ToolDefinitions, ToolRequirement;
+
+const viewImageName = 'view_image';
+const viewImageDefinition = ToolDefinition(
+  name: viewImageName,
+  requirements: {ToolRequirement.imageInput},
+  description:
+      'Inspect a local PNG or JPEG image. Use this when asked about an '
+      'image file. Give its absolute path or a path relative to the workspace. '
+      'Read the file again if it changes.',
+  parameters: {
+    'type': 'object',
+    'properties': {
+      'path': {'type': 'string'},
+    },
+    'required': ['path'],
+    'additionalProperties': false,
+  },
+  onProgress: r'Reading ${path:basename}',
+  onSuccess: r'Viewed ${path:basename}',
+  onError: r'Could not view ${path:basename}',
+);
 
 /// The tool name an agent calls to start a subagent.
 const String agentStartName = 'agent_start';
@@ -106,9 +127,11 @@ final ToolDefinitions primaryAgentToolDefinitions = ToolDefinitions([
   agentEndDefinition,
   agentReadDefinition,
   agentMessageDefinition,
+  viewImageDefinition,
 ]);
 
 /// What a subagent may call: it talks to other agents but starts none.
 final ToolDefinitions subagentAgentToolDefinitions = ToolDefinitions([
   agentMessageDefinition,
+  viewImageDefinition,
 ]);

@@ -315,6 +315,14 @@ void main() {
       expect(invocation.toolName, 'bash');
       expect(invocation.outputPath, 'out/call-1');
       expect(invocation.maxOutputChars, 640);
+      final resolved = invocation.withPath('/work/file');
+      expect(resolved.arguments, {'command': 'ls', 'path': '/work/file'});
+      expect(resolved.agentId, invocation.agentId);
+      expect(resolved.callId, invocation.callId);
+      expect(resolved.conversationId, invocation.conversationId);
+      expect(resolved.outputPath, invocation.outputPath);
+      expect(resolved.maxOutputChars, invocation.maxOutputChars);
+      expect(resolved.toolName, invocation.toolName);
       expect(invocation.arguments, {'command': 'ls'});
     });
   });

@@ -58,6 +58,7 @@ void main() {
         ...shellToolDefinitions.definitions,
         ...sandboxToolDefinitions.definitions,
         agentMessageDefinition,
+        viewImageDefinition,
         ...a.definitions.definitions,
         ...b.definitions.definitions,
       ]),

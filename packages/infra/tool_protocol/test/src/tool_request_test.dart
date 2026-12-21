@@ -25,6 +25,7 @@ void main() {
   test('carries the call and its addressing context', () {
     final value = request();
 
+    expect(value.isSettled, isFalse);
     expect(value.call, _call);
     expect(value.conversationId, 'conversation');
     expect(value.agentId, 'agent');
@@ -55,6 +56,7 @@ void main() {
         ),
       );
 
+    expect(value.isSettled, isTrue);
     expect((await value.response as ToolCallSucceeded).content, 'first');
   });
 }

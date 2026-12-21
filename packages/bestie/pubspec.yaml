@@ -96,6 +96,8 @@ dependencies:
   humanizer: ^3.0.1
   intentions: ^0.1.0
   io: ^1.0.4
+  isolate_worker:
+    path: ../infra/isolate_worker
   local_models_repository:
     path: ../domain/local_models_repository
   local_models_use_case:

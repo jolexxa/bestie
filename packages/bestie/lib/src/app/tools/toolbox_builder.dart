@@ -1,5 +1,6 @@
 import 'dart:io' show Platform;
 
+import 'package:agents_use_case/agents_use_case.dart';
 import 'package:arxiv_client/arxiv_client.dart';
 import 'package:arxiv_tools/arxiv_tools.dart';
 import 'package:bestie/src/app/tools/process_host_builder.dart';
@@ -13,7 +14,9 @@ import 'package:edit_data_source/edit_data_source.dart';
 import 'package:file/local.dart' show LocalFileSystem;
 import 'package:files_data_source/files_data_source.dart';
 import 'package:fs_tools/fs_tools.dart';
+import 'package:isolate_worker/isolate_worker.dart';
 import 'package:metasearch_client/metasearch_client.dart';
+import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tool_worker_pool/tool_worker_pool.dart';
 import 'package:tools_use_case/tools_use_case.dart';
 import 'package:web_fetch_tools/web_fetch_tools.dart';
@@ -42,10 +45,7 @@ ToolWorkerPool buildToolWorkers({
 
   return ToolWorkerPool(
     spawnWorker: () => ToolIsolateWorker.spawn(
-      handler: ToolCommandHandler(
-        config: workerConfig,
-        toolboxFactory: buildToolbox,
-      ).call,
+      handler: _workerHandler(workerConfig),
     ),
     size: config
         .resolve(configKeys.concurrentTools.global)
@@ -53,29 +53,45 @@ ToolWorkerPool buildToolWorkers({
   );
 }
 
+IsolateCommandHandler<ToolWorkRequest, JobOutcome> _workerHandler(
+  ToolWorkerConfig config,
+) {
+  final utility = ToolCommandHandler(
+    config: config,
+    toolboxFactory: buildToolbox,
+  );
+  late final images = ImageCommandHandler(_fsTools(config, _files(config)));
+  return (request, context) => request.invocation.toolName == viewImageName
+      ? images(request, context.cancellationToken.cancelled)
+      : utility(request, context);
+}
+
+FilesDataSource _files(ToolWorkerConfig config) => FilesDataSource(
+  fileSystem: const LocalFileSystem(),
+  workingDirectory: config.workingDirectory,
+  headCacheChars: config.toolCacheChars,
+);
+
+FsTools _fsTools(ToolWorkerConfig config, FilesDataSource files) => FsTools(
+  editor: EditDataSource(
+    program: EditProgram(
+      host: buildProcessHost(config.processHost),
+      path: config.editorPath,
+      environment: Platform.environment,
+    ),
+  ),
+  files: files,
+);
+
 /// Builds the tools a worker runs with, on the worker.
 Toolbox buildToolbox(ToolWorkerConfig config) {
   final webClient = CurlImpersonateClient(
     libraryPath: config.curlLibraryPath,
     caCertPath: config.caCertPath,
   );
-  final files = FilesDataSource(
-    fileSystem: const LocalFileSystem(),
-    workingDirectory: config.workingDirectory,
-    headCacheChars: config.toolCacheChars,
-  );
-
+  final files = _files(config);
   return Toolbox(
-    fsTools: FsTools(
-      editor: EditDataSource(
-        program: EditProgram(
-          host: buildProcessHost(config.processHost),
-          path: config.editorPath,
-          environment: Platform.environment,
-        ),
-      ),
-      files: files,
-    ),
+    fsTools: _fsTools(config, files),
     webSearchTools: WebSearchTools(
       search: MetasearchClient(client: webClient),
       files: files,

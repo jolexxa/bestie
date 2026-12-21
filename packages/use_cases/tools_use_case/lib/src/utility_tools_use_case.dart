@@ -40,7 +40,7 @@ class UtilityToolsUseCase implements ToolResponder {
       );
     }
     final lane = _laneFor(invocation);
-    final resolved = lane == null ? invocation : _withPath(invocation, lane);
+    final resolved = lane == null ? invocation : invocation.withPath(lane);
     return _pool.run(_confine(resolved), lane: lane);
   }
 
@@ -53,17 +53,6 @@ class UtilityToolsUseCase implements ToolResponder {
         ),
         _ => null,
       };
-
-  ToolCallInvocation _withPath(ToolCallInvocation invocation, String path) =>
-      ToolCallInvocation(
-        conversationId: invocation.conversationId,
-        agentId: invocation.agentId,
-        callId: invocation.callId,
-        toolName: invocation.toolName,
-        outputPath: invocation.outputPath,
-        maxOutputChars: invocation.maxOutputChars,
-        arguments: {...invocation.arguments, 'path': path},
-      );
 
   Future<ToolWorkStart> _confine(ToolCallInvocation invocation) async =>
       switch (await _sandboxes.confine()) {

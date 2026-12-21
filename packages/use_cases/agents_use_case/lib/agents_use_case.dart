@@ -6,4 +6,5 @@ export 'src/agents_use_case.dart';
 export 'src/chat_config_keys.dart';
 export 'src/chat_strings.dart';
 export 'src/conversation_replacement.dart';
+export 'src/image_command_handler.dart';
 export 'src/reasoning_change.dart';

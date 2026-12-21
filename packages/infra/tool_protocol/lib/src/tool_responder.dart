@@ -30,4 +30,14 @@ final class ToolCallInvocation {
   final int maxOutputChars;
 
   final Map<String, Object?> arguments;
+
+  ToolCallInvocation withPath(String path) => ToolCallInvocation(
+    conversationId: conversationId,
+    agentId: agentId,
+    callId: callId,
+    toolName: toolName,
+    outputPath: outputPath,
+    maxOutputChars: maxOutputChars,
+    arguments: {...arguments, 'path': path},
+  );
 }

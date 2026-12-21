@@ -12,26 +12,35 @@ import 'package:agents_use_case/src/reasoning_change.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
+import 'package:fs_tools/fs_tools.dart';
 import 'package:intentions/intentions.dart';
 import 'package:path_plus/path_plus.dart';
 import 'package:provider_protocol/provider_protocol.dart'
     show ProviderModelLoading, ProviderModelMeasuring;
 import 'package:provider_repository/provider_repository.dart';
 import 'package:rxdart/rxdart.dart';
+import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:tool_protocol/tool_protocol.dart'
     show Job, ToolCallInvocation, ToolDefinitions, ToolResponder;
+import 'package:tool_worker_pool/tool_worker_pool.dart';
 
 /// Feature-aggregate use case for the chat surface.
 @useCase
 class AgentsUseCase implements ToolResponder, CommandContribution {
   AgentsUseCase({
+    required ToolWorkerPool workers,
+    required WorkspacePaths workspacePaths,
+    required SandboxRepository sandboxes,
     required ProviderRepository providerRepository,
     required AgentRepository agentRepository,
     required ConfigRepository config,
     required ChatConfigKeys configKeys,
     required String dynamicSystemPrompt,
     required UserPaths paths,
-  }) : _providers = providerRepository,
+  }) : _workers = workers,
+       _workspacePaths = workspacePaths,
+       _sandboxes = sandboxes,
+       _providers = providerRepository,
        _agents = agentRepository,
        _config = config,
        _configKeys = configKeys,
@@ -444,10 +453,36 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   @override
   Future<Job> respond(ToolCallInvocation invocation) =>
       switch (invocation.toolName) {
+        viewImageName => _viewImage(invocation),
         agentEndName => _endAgent(invocation),
         agentReadName => _readAgent(invocation),
         agentMessageName => _messageAgent(invocation),
         _ => _startAgent(invocation),
+      };
+
+  final ToolWorkerPool _workers;
+  final WorkspacePaths _workspacePaths;
+  final SandboxRepository _sandboxes;
+
+  Future<Job> _viewImage(ToolCallInvocation invocation) async {
+    final path = invocation.arguments['path'];
+    if (path is! String || path.isEmpty || path.contains('\x00')) {
+      return Job.failed('Expected a local image path.');
+    }
+    final target = _workspacePaths.targetOf(path);
+    return _workers.run(
+      _prepareRead(invocation.withPath(target)),
+      lane: target,
+    );
+  }
+
+  Future<ToolWorkStart> _prepareRead(ToolCallInvocation call) async =>
+      switch (await _sandboxes.confine(requirePlannedSandbox: true)) {
+        Confined(:final sandbox) => ToolWorkReady(
+          ToolWorkRequest(call, sandbox: sandbox),
+        ),
+        Unconfined() => ToolWorkReady(ToolWorkRequest(call)),
+        ConfinementRefused(:final reason) => ToolWorkRefused(reason),
       };
 
   Future<Job> _startAgent(ToolCallInvocation invocation) async {

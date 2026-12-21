@@ -13,13 +13,27 @@ import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:config_repository/testing.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
+import 'package:fs_tools/fs_tools.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:process_host/process_host.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
+import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
+import 'package:tool_worker_pool/tool_worker_pool.dart';
 
 import '../helpers/platform.dart';
+
+class _Workers extends Mock implements ToolWorkerPool {}
+
+class _Paths extends Mock implements WorkspacePaths {}
+
+class _Sandboxes extends Mock implements SandboxRepository {}
+
+class _Sandbox extends Fake implements Sandbox {}
+
+class _Files extends Mock implements FsTools {}
 
 class _MockProviderRepository extends Mock implements ProviderRepository {}
 
@@ -72,6 +86,9 @@ void main() {
   });
 
   group('AgentsUseCase', () {
+    final workers = _Workers();
+    final paths = _Paths();
+    final sandboxes = _Sandboxes();
     late _MockProviderRepository providers;
     late _MockAgentRepository agents;
     late _MockAgentSession session;
@@ -152,6 +169,9 @@ void main() {
       ).thenReturn(const ProviderStatusUnconfigured());
 
       useCase = AgentsUseCase(
+        workers: workers,
+        workspacePaths: paths,
+        sandboxes: sandboxes,
         providerRepository: providers,
         agentRepository: agents,
         config: config,
@@ -320,18 +340,79 @@ void main() {
           JobFailed(:final message) => message,
         };
 
+    test('refuses an absent local path', () async {
+      expect(
+        await answer(invocation(viewImageName)),
+        contains('local image path'),
+      );
+    });
+    test(
+      'locks the resolved target and passes only the required sandbox',
+      () async {
+        registerFallbackValue(
+          Future<ToolWorkStart>.value(const ToolWorkRefused('test')),
+        );
+        const target = '/work/source.png';
+        when(() => paths.targetOf('file.png')).thenReturn(target);
+        final box = _Sandbox();
+        for (final decision in [
+          const ConfinementRefused('denied'),
+          const Unconfined(),
+          Confined(box),
+        ]) {
+          final pending = Completer<ConfinementDecision>();
+          when(
+            () => sandboxes.confine(requirePlannedSandbox: true),
+          ).thenAnswer((_) => pending.future);
+          late Future<ToolWorkStart> start;
+          when(() => workers.run(any(), lane: target)).thenAnswer((call) {
+            start = call.positionalArguments.single as Future<ToolWorkStart>;
+            return Job.done('done');
+          });
+          await useCase.respond(
+            invocation(viewImageName, arguments: {'path': 'file.png'}),
+          );
+          verify(() => workers.run(any(), lane: target)).called(1);
+          pending.complete(decision);
+          final result = await start;
+          if (decision is ConfinementRefused) {
+            expect((result as ToolWorkRefused).message, 'denied');
+            continue;
+          }
+          final request = (result as ToolWorkReady).request;
+          expect(request.invocation.arguments['path'], target);
+          expect(request.sandbox, decision is Confined ? box : null);
+          final files = _Files();
+          final cancelled = Completer<void>().future;
+          when(
+            () => files.readImage(
+              target,
+              cancelled: cancelled,
+              sandbox: request.sandbox,
+            ),
+          ).thenAnswer((_) async => const JobFailed('bad image'));
+          expect(
+            (await ImageCommandHandler(files)(request, cancelled) as JobFailed)
+                .message,
+            'bad image',
+          );
+        }
+      },
+    );
     test('advertises every agent tool', () {
       expect(useCase.definitions.definitions.map((d) => d.name), [
         agentStartName,
         agentEndName,
         agentReadName,
         agentMessageName,
+        viewImageName,
       ]);
     });
 
-    test('gives subagents only the message tool', () {
+    test('lets subagents message peers and inspect images', () {
       expect(subagentAgentToolDefinitions.definitions.map((d) => d.name), [
         agentMessageName,
+        viewImageName,
       ]);
     });
 
@@ -1449,6 +1530,9 @@ void main() {
       final ready = stubReadyPrimary();
 
       final built = AgentsUseCase(
+        workers: workers,
+        workspacePaths: paths,
+        sandboxes: sandboxes,
         providerRepository: providers,
         agentRepository: agents,
         config: config,

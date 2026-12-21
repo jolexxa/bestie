@@ -8,7 +8,11 @@ package "bestie" {
     class AgentJournal << repository >>
     AgentRepository +-- AgentJournal
   }
-  class AgentsUseCase << useCase >>
+  package "AgentsUseCase" as _AgentsUseCase {
+    class AgentsUseCase << useCase >>
+    class ImageCommandHandler << useCase >>
+    AgentsUseCase +-- ImageCommandHandler
+  }
   class AppTerminalEnvironmentUseCase << useCase >>
   class AppUseCase << useCase >>
   class ArxivSearchClient << dataSource >>
@@ -265,6 +269,8 @@ package "bestie" {
   AgentsUseCase --> AgentRepository
   AgentsUseCase --> ConfigRepository
   AgentsUseCase --> ProviderRepository
+  AgentsUseCase --> SandboxRepository
+  AgentsUseCase --> WorkspacePaths
   AppTerminalEnvironmentUseCase --> OSPlatformRepository
   AppUseCase --> UiStateRepository
   ArxivTools --> ArxivSearchClient
@@ -314,6 +320,7 @@ package "bestie" {
   FireworksUseCase --> FireworksRepository
   FsTools --> EditDataSource
   FsTools --> FilesDataSource
+  ImageCommandHandler --> FsTools
   IndexPublisher --> ModelIndexStore
   InstalledPane --> LocalModelsOperations
   InteractiveTerminalView --> ShellPaneCubit
