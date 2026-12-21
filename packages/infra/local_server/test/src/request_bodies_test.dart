@@ -60,6 +60,30 @@ void main() {
     },
   );
 
+  test('sends the rejection before cancelling an unfinished upload', () async {
+    final events = <String>[];
+    final input = StreamController<List<int>>(
+      onCancel: () => events.add('cancel'),
+    );
+    addTearDown(input.close);
+    final request = upload(input.stream);
+    final response = request.response;
+    when(response.close).thenAnswer((_) async {
+      await Future<void>.value();
+      events.add('sent');
+    });
+    input.add([1, 2, 3, 4]);
+
+    await RequestBodies(limit: 3, capacity: 4).handle(
+      request,
+      (_) async => fail('too large'),
+    );
+
+    expect(events, ['sent', 'cancel']);
+    verify(() => response.statusCode = 413);
+    verify(() => response.persistentConnection = false);
+  });
+
   test('retains capacity until completion and releases on failure', () async {
     final bodies = RequestBodies(limit: 3, capacity: 4);
     final release = Completer<void>();

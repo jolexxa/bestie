@@ -26,17 +26,19 @@ final class RequestBodies {
     final length = request.contentLength;
     if (length > limit) return _tooLarge(request);
     if (_active >= 64 || length > capacity - _held) return _busy(request);
+    final chunks = StreamIterator<List<int>>(request);
     var charged = length < 0 ? 0 : length;
     _active++;
     _held += charged;
     try {
-      final result = await _read(request, (size) {
+      final result = await _read(chunks, (size) {
         if (size <= charged) return true;
         if (size - charged > capacity - _held) return false;
         _held += size - charged;
         charged = size;
         return true;
       });
+      if (result is _Rejected) request.response.persistentConnection = false;
       switch (result) {
         case _Received(:final text):
           await accept(text);
@@ -62,16 +64,18 @@ final class RequestBodies {
     } finally {
       _held -= charged;
       _active--;
+      // Cancelling an unread body can tear down the socket before the
+      // rejection reaches the client.
+      await chunks.cancel();
     }
   }
 
   Future<_Read> _read(
-    Stream<List<int>> input,
+    StreamIterator<List<int>> chunks,
     bool Function(int) reserve,
   ) async {
     final bytes = BytesBuilder(copy: false);
     final timer = Stopwatch()..start();
-    final chunks = StreamIterator(input);
     try {
       while (await chunks.moveNext().timeout(deadline - timer.elapsed)) {
         final size = bytes.length + chunks.current.length;
@@ -84,8 +88,6 @@ final class RequestBodies {
       return _Rejected.invalid;
     } on TimeoutException {
       return _Rejected.timedOut;
-    } finally {
-      await chunks.cancel();
     }
   }
 
