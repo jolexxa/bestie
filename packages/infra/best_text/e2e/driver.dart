@@ -140,9 +140,9 @@ final class _Driver {
         case 'type':
           await _type(steps.next());
         case 'paste':
-          _term.writeString('\x1b[200~${steps.next()}\x1b[201~');
+          await _edit('\x1b[200~${steps.next()}\x1b[201~');
         case 'write':
-          _term.writeString(steps.next());
+          await _edit(steps.next());
         case 'color':
           await _settle();
           stdout.writeln(_colorOf(steps.next()));
@@ -191,12 +191,28 @@ final class _Driver {
   AgentTerminal get _term =>
       _terminal ?? (throw const _StepFailed('open a fixture first'));
 
-  /// Sends [text] one character at a time, since a burst in one read is
-  /// taken for a paste.
+  /// Wait for the editor to acknowledge each edit so the PTY cannot
+  /// coalesce multiple keystrokes into a paste.
+  Future<void> _edit(String input) async {
+    final before = _version(_term.snapshot());
+    if (before == null) throw const _StepFailed('missing editor version');
+    _term.writeString(input);
+    await _term.waitFor(
+      (screen) => (_version(screen) ?? before) > before,
+      timeout: const Duration(seconds: 5),
+    );
+  }
+
+  static final _status = RegExp(r'sel \d+\.\.\d+ v(\d+) copied ');
+
+  static int? _version(ScreenSnapshot screen) {
+    final match = _status.firstMatch(screen.text);
+    return match == null ? null : int.parse(match[1]!);
+  }
+
   Future<void> _type(String text) async {
     for (final character in text.split('')) {
-      _term.writeString(character);
-      await Future<void>.delayed(const Duration(milliseconds: 5));
+      await _edit(character);
     }
   }
 
