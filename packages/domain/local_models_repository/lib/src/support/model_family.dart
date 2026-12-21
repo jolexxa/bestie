@@ -5,6 +5,9 @@ library;
 
 import 'package:intentions/intentions.dart';
 import 'package:local_models_repository/src/models/unsupported_reason.dart';
+import 'package:local_models_repository/src/support/reasoning.dart';
+import 'package:local_server_protocol/local_server_protocol.dart'
+    show ModelReasoning;
 import 'package:model_profiles/model_profiles.dart';
 
 @model
@@ -46,13 +49,29 @@ final class AnyArchitecture extends ModelArchitecture {
 @model
 sealed class ProfileMatch {
   const ProfileMatch();
+
+  ProfileMatch selecting(ModelProfileId? preference) => switch (this) {
+    ProfileUnmatched() when preference != null => SelectedProfile(preference),
+    _ => this,
+  };
 }
 
 @model
-final class ProfileMatched extends ProfileMatch {
-  const ProfileMatched(this.profile);
+sealed class ProfileMatched extends ProfileMatch {
+  const ProfileMatched(this.profile, this.reasoning);
+  final ModelReasoning reasoning;
 
   final ModelProfileId profile;
+}
+
+@model
+final class DetectedProfile extends ProfileMatched {
+  const DetectedProfile(super.profile, super.reasoning);
+}
+
+@model
+final class SelectedProfile extends ProfileMatched {
+  SelectedProfile(ModelProfileId id) : super(id, detectReasoning(id, null));
 }
 
 @model
@@ -83,7 +102,10 @@ ProfileMatch profileFor(String architecture, String? chatTemplate) {
     },
   };
   return switch (profile) {
-    final profile? when _speaks(profile, template) => ProfileMatched(profile),
+    final profile? when _speaks(profile, template) => DetectedProfile(
+      profile,
+      detectReasoning(profile, template),
+    ),
     _? => ProfileUnmatched(TemplateUnrecognized(architecture)),
     null => ProfileUnmatched(ArchitectureUnsupported(architecture)),
   };

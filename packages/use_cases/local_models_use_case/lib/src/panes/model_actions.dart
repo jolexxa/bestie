@@ -8,7 +8,7 @@ import 'package:local_models_use_case/src/panes/model_details_pane.dart';
 /// palette.
 PaneAction useModelAction(
   LocalModelsOperations operations,
-  SupportedModel model, {
+  ValidModel model, {
   String label = 'Use',
 }) => PaneAction.primary(
   label: label,
@@ -56,7 +56,8 @@ List<PaneAction> modelActions(
   required bool inUse,
   String useLabel = 'Use',
 }) => [
-  if (model case final SupportedModel supported when !inUse)
+  if (model case final ValidModel supported
+      when !inUse && supported.profile != null)
     useModelAction(operations, supported, label: useLabel),
   modelDetailsAction(operations, model),
   if (model.source is DownloadedSource) deleteModelAction(operations, model),

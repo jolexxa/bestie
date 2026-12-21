@@ -45,25 +45,25 @@ void writeGguf(
     ..writeAsBytesSync([...writer.build(), ...List.filled(padding, 0)]);
 }
 
-SupportedModel supportedModel({
+ValidModel supportedModel({
   String id = 'qwen3-1.7b-q4_k_m-1a2b3c4d',
   String path = '/models/Qwen3-1.7B-Q4_K_M.gguf',
   String displayName = 'Qwen3 1.7B',
   ModelSource source = const ScannedSource(root: '/models'),
   ModelReasoning detectedReasoning = const ModelReasoningToggle(),
-}) => SupportedModel(
+}) => ValidModel(
   id: id,
   path: path,
   displayName: displayName,
   sizeBytes: 1000,
   fingerprint: '1a2b3c4d',
   source: source,
-  profile: ModelProfileId.qwen3,
+  resolution: DetectedProfile(ModelProfileId.qwen3, detectedReasoning),
   architecture: const KnownArchitecture('qwen3', ArchitectureFamily.qwen3),
   quant: QuantType.q4KMedium,
   contextLength: 40960,
   parameterCount: 1700,
-  detectedReasoning: detectedReasoning,
+
   sampling: const ModelSamplingDefaults(temperature: 0.6),
 );
 

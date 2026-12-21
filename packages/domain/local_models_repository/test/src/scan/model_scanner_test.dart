@@ -35,7 +35,7 @@ void main() {
 
     final models = await scan(['/models']);
 
-    final model = models.single as SupportedModel;
+    final model = models.single as ValidModel;
     expect(model.id, matches(RegExp(r'^qwen3-1\.7b-q4_k_m-[0-9a-f]{8}$')));
     expect(model.id, endsWith(model.fingerprint));
     expect(model.path, '/models/Qwen3-1.7B-Q4_K_M.gguf');
@@ -73,7 +73,7 @@ void main() {
       extra: {'general.parameter_count': TestValue.uint64(1700000000)},
     );
 
-    final model = (await scan(['/models'])).single as SupportedModel;
+    final model = (await scan(['/models'])).single as ValidModel;
 
     expect(model.parameterCount, 1700000000);
   });
@@ -109,16 +109,22 @@ void main() {
       return ((await scan(['/models'])).single as UnsupportedModel).reason;
     }
 
-    test('an architecture no profile runs', () async {
-      final reason = await reasonFor(
-        () => writeGguf(
-          fileSystem,
-          '/models/granite.gguf',
-          architecture: 'granitehybrid',
-        ),
+    test('retains unknown models for manual profile resolution', () async {
+      writeGguf(
+        fileSystem,
+        '/models/granite.gguf',
+        architecture: 'granitehybrid',
       );
-
-      expect((reason as ArchitectureUnsupported).architecture, 'granitehybrid');
+      final model = (await scan(['/models'])).single as ValidModel;
+      expect(model.architecture, isA<AnyArchitecture>());
+      expect(model.indexEntry, isNull);
+      final selected = model.selecting(ModelProfileId.qwen4exp);
+      expect(selected.indexEntry!.profileId, ModelProfileId.qwen4exp);
+      expect(selected.reasoning, isA<ModelReasoningEfforts>());
+      expect(
+        model.selecting(ModelProfileId.qwen3Coder).reasoning,
+        isA<ModelReasoningNone>(),
+      );
     });
 
     test('a chat architecture that pools its output', () async {
@@ -163,9 +169,9 @@ void main() {
 
     test('offers unknown quantizations to the native loader', () async {
       writeGguf(fileSystem, '/models/a.gguf', fileType: 33);
-      final model = (await scan(['/models'])).single as SupportedModel;
+      final model = (await scan(['/models'])).single as ValidModel;
       expect(model.quant, isA<UnknownQuantization>());
-      expect(model.indexEntry.fileType, 'File type 33');
+      expect(model.indexEntry!.fileType, 'File type 33');
     });
 
     test('no trained context length', () async {
@@ -246,7 +252,7 @@ void main() {
           ..createSync()
           ..writeAsBytesSync(List.filled(1000, 1));
 
-        final model = (await scan(['/models'])).single as SupportedModel;
+        final model = (await scan(['/models'])).single as ValidModel;
 
         expect(model.path, '/models/big-Q8_0-00001-of-00002.gguf');
         expect(
@@ -269,7 +275,7 @@ void main() {
         fileType: 7,
       );
 
-      final model = (await scan(['/models'])).single as SupportedModel;
+      final model = (await scan(['/models'])).single as ValidModel;
 
       expect(model.parameterCount, 128);
     });
@@ -382,10 +388,11 @@ void main() {
       chatTemplate: deepSeekTemplate,
     );
 
-    final model = (await scan(['/models'])).single as UnsupportedModel;
+    final model = (await scan(['/models'])).single as ValidModel;
 
     expect(
-      (model.reason as TemplateUnrecognized).architecture,
+      ((model.resolution as ProfileUnmatched).reason as TemplateUnrecognized)
+          .architecture,
       'qwen2',
     );
   });
@@ -460,7 +467,7 @@ void main() {
       final second = (await flakyScanner.scan(['/models'])).single;
 
       expect(first, isA<UnsupportedModel>());
-      expect(second, isA<SupportedModel>());
+      expect(second, isA<ValidModel>());
     });
   });
 }

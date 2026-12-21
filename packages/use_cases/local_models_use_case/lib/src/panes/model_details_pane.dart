@@ -114,7 +114,7 @@ class ModelDetailsPane extends Pane {
       ),
       'Source': PaneSpan(_sourceOf(model.source)),
       ...switch (model) {
-        final SupportedModel supported => _supportedFacts(supported),
+        final ValidModel supported => _supportedFacts(supported),
         UnsupportedModel(:final reason, :final sizeBytes) => {
           'Size': PaneSpan(bytesLabel(sizeBytes)),
           'Problem': PaneSpan(unsupportedLabel(reason), PaneTone.warning),
@@ -136,10 +136,10 @@ class ModelDetailsPane extends Pane {
     ];
   }
 
-  static Map<String, PaneSpan> _supportedFacts(SupportedModel model) => {
+  static Map<String, PaneSpan> _supportedFacts(ValidModel model) => {
     'Architecture': PaneSpan(
       '${model.architecture.identifier} → '
-      '${model.profile.displayName} prompt format',
+      '${model.profile?.displayName ?? 'Choose a'} prompt format',
     ),
     if (model.parameterCount case final count?)
       'Parameters': PaneSpan(parametersLabel(count), PaneTone.info),

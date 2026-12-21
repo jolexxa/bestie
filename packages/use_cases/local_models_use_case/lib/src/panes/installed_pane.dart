@@ -368,12 +368,12 @@ class InstalledPane extends Pane {
   );
 
   PaneRow _modelRow(LocalModel model, {required bool inUse}) {
-    final supported = model is SupportedModel;
+    final supported = model is ValidModel;
     return PaneRow(
       id: model.id,
       glyph: switch (model) {
-        SupportedModel() when inUse => '●',
-        SupportedModel() => '○',
+        ValidModel() when inUse => '●',
+        ValidModel() => '○',
         UnsupportedModel() => '⊘',
       },
       glyphTone: inUse ? PaneTone.success : PaneTone.muted,
@@ -383,7 +383,7 @@ class InstalledPane extends Pane {
       keywords: '${model.displayName} ${model.path}',
       trailing: [
         PaneSpan(switch (model) {
-          SupportedModel(:final quant, :final sizeBytes) =>
+          ValidModel(:final quant, :final sizeBytes) =>
             '${quant.label} · ${bytesLabel(sizeBytes)}',
           UnsupportedModel(:final sizeBytes) => bytesLabel(sizeBytes),
         }, PaneTone.muted),
@@ -392,10 +392,10 @@ class InstalledPane extends Pane {
         UnsupportedModel(:final reason) => [
           PaneSpan(unsupportedLabel(reason), PaneTone.warning),
         ],
-        SupportedModel(source: DownloadedSource(:final repo)) => [
+        ValidModel(source: DownloadedSource(:final repo)) => [
           PaneSpan('Downloaded from $repo', PaneTone.muted),
         ],
-        SupportedModel(:final path) => [
+        ValidModel(:final path) => [
           PaneSpan(
             _operations.shorten(path),
             PaneTone.muted,

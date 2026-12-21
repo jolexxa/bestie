@@ -17,5 +17,10 @@ export 'src/support/model_family.dart'
     show
         AnyArchitecture,
         ArchitectureFamily,
+        DetectedProfile,
         KnownArchitecture,
-        ModelArchitecture;
+        ModelArchitecture,
+        ProfileMatch,
+        ProfileMatched,
+        ProfileUnmatched,
+        SelectedProfile;

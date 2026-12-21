@@ -64,10 +64,10 @@ void main() {
 }
 
 String _describe(LocalModel model) => switch (model) {
-  SupportedModel() =>
+  ValidModel() =>
     '✓ ${model.id}\n'
         '    ${model.displayName} · ${model.architecture.identifier} → '
-        '${model.profile.name} · ${model.quant.label} '
+        '${model.profile?.name} · ${model.quant.label} '
         '(${model.quant.tier?.name}) · ctx ${model.contextLength} · '
         'reasoning ${_reasoning(model.reasoning)}',
   UnsupportedModel() =>

@@ -45,28 +45,33 @@ sealed class LocalModel {
   ModelIndexEntry? get indexEntry;
 }
 
-/// A model bestie can run.
+/// A structurally valid model that may still need a prompt profile.
 @model
-final class SupportedModel extends LocalModel {
-  const SupportedModel({
+final class ValidModel extends LocalModel {
+  const ValidModel({
     required super.id,
     required super.path,
     required super.displayName,
     required super.sizeBytes,
     required super.fingerprint,
     required super.source,
-    required this.profile,
+    required this.resolution,
     required this.architecture,
     required this.quant,
     required this.contextLength,
-    required this.detectedReasoning,
+
     required this.sampling,
     this.parameterCount,
     ModelReasoning? reasoning,
-  }) : reasoning = reasoning ?? detectedReasoning;
+  }) : _override = reasoning;
 
   /// The prompt format the server uses for it.
-  final ModelProfileId profile;
+  final ProfileMatch resolution;
+
+  ModelProfileId? get profile => switch (resolution) {
+    ProfileMatched(:final profile) => profile,
+    ProfileUnmatched() => null,
+  };
 
   final ModelArchitecture architecture;
 
@@ -78,55 +83,67 @@ final class SupportedModel extends LocalModel {
   final int? parameterCount;
 
   /// What the profile and chat template say the model can do.
-  final ModelReasoning detectedReasoning;
+  ModelReasoning get detectedReasoning => switch (resolution) {
+    ProfileMatched(:final reasoning) => reasoning,
+    ProfileUnmatched() => const ModelReasoningNone(),
+  };
 
   /// [detectedReasoning], unless the user chose otherwise.
-  final ModelReasoning reasoning;
+  final ModelReasoning? _override;
+  ModelReasoning get reasoning => _override ?? detectedReasoning;
+
+  ValidModel selecting(ModelProfileId? id) =>
+      _copy(resolution: resolution.selecting(id));
 
   /// The sampling the model's author recommends.
   final ModelSamplingDefaults sampling;
 
   @override
-  SupportedModel withSource(ModelSource source) => _copy(source: source);
+  ValidModel withSource(ModelSource source) => _copy(source: source);
 
   @override
-  SupportedModel withReasoningOverride(ModelReasoning? override) =>
+  ValidModel withReasoningOverride(ModelReasoning? override) =>
       _copy(reasoning: override ?? detectedReasoning);
 
-  SupportedModel _copy({ModelSource? source, ModelReasoning? reasoning}) =>
-      SupportedModel(
-        id: id,
-        path: path,
-        displayName: displayName,
-        sizeBytes: sizeBytes,
-        fingerprint: fingerprint,
-        source: source ?? this.source,
-        profile: profile,
-        architecture: architecture,
-        quant: quant,
-        contextLength: contextLength,
-        detectedReasoning: detectedReasoning,
-        reasoning: reasoning ?? this.reasoning,
-        sampling: sampling,
-        parameterCount: parameterCount,
-      );
-
-  @override
-  ModelIndexEntry get indexEntry => ModelIndexEntry(
-    localId: id,
+  ValidModel _copy({
+    ModelSource? source,
+    ModelReasoning? reasoning,
+    ProfileMatch? resolution,
+  }) => ValidModel(
+    id: id,
     path: path,
     displayName: displayName,
-    profileId: profile,
-    architecture: architecture.identifier,
-    fileType: quant.label,
     sizeBytes: sizeBytes,
-    parameterCount: parameterCount,
-    trainedContextLength: contextLength,
-    reasoning: reasoning,
-    defaultSampling: sampling,
-    provenance: source.provenance,
     fingerprint: fingerprint,
+    source: source ?? this.source,
+    resolution: resolution ?? this.resolution,
+    architecture: architecture,
+    quant: quant,
+    contextLength: contextLength,
+
+    reasoning: reasoning ?? _override,
+    sampling: sampling,
+    parameterCount: parameterCount,
   );
+
+  @override
+  ModelIndexEntry? get indexEntry => profile == null
+      ? null
+      : ModelIndexEntry(
+          localId: id,
+          path: path,
+          displayName: displayName,
+          profileId: profile!,
+          architecture: architecture.identifier,
+          fileType: quant.label,
+          sizeBytes: sizeBytes,
+          parameterCount: parameterCount,
+          trainedContextLength: contextLength,
+          reasoning: reasoning,
+          defaultSampling: sampling,
+          provenance: source.provenance,
+          fingerprint: fingerprint,
+        );
 }
 
 /// A GGUF bestie cannot run, kept in the library so the user sees why.

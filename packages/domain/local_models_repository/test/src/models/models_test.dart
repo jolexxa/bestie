@@ -77,7 +77,7 @@ void main() {
     });
   });
 
-  group('SupportedModel', () {
+  group('ValidModel', () {
     test('runs with its detected reasoning until overridden', () {
       final model = supportedModel();
 

@@ -47,7 +47,8 @@ final class ModelLibrary {
 
   Iterable<LocalModel> get models => [...downloaded, ...inFolders];
 
-  Iterable<SupportedModel> get runnable => models.whereType<SupportedModel>();
+  Iterable<ValidModel> get runnable =>
+      models.whereType<ValidModel>().where((model) => model.profile != null);
 
   LocalModel? modelById(String id) =>
       models.where((model) => model.id == id).firstOrNull;

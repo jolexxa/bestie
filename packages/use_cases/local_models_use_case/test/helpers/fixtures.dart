@@ -28,7 +28,7 @@ final linuxPlatform = LinuxPlatform(
 
 const int gigabyte = 1000 * 1000 * 1000;
 
-SupportedModel supportedModel({
+ValidModel supportedModel({
   String id = 'qwen3-8b',
   String displayName = 'Qwen 3 8B',
   String path = '$homeDir/.bestie/models/qwen3-8b-q4_k_m.gguf',
@@ -44,18 +44,21 @@ SupportedModel supportedModel({
     topP: 0.95,
     topK: 20,
   ),
-}) => SupportedModel(
+}) => ValidModel(
   id: id,
   path: path,
   displayName: displayName,
   sizeBytes: sizeBytes,
   fingerprint: '3fa9c2d1',
   source: source,
-  profile: ModelProfileId.qwen3,
+  resolution: const DetectedProfile(
+    ModelProfileId.qwen3,
+    ModelReasoningToggle(),
+  ),
   architecture: const KnownArchitecture('qwen3', ArchitectureFamily.qwen3),
   quant: QuantType.q4KMedium,
   contextLength: 40960,
-  detectedReasoning: const ModelReasoningToggle(),
+
   sampling: sampling,
   parameterCount: parameterCount,
 );

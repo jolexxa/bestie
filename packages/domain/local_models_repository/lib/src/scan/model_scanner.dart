@@ -15,7 +15,7 @@ import 'package:local_models_repository/src/support/inferred_repo.dart';
 import 'package:local_models_repository/src/support/local_id.dart';
 import 'package:local_models_repository/src/support/model_family.dart';
 import 'package:local_models_repository/src/support/model_task.dart';
-import 'package:local_models_repository/src/support/reasoning.dart';
+
 import 'package:local_server_protocol/local_server_protocol.dart';
 
 /// Finds every GGUF model under a set of folders and reads what each one is,
@@ -178,37 +178,30 @@ class ModelScanner {
     if (notAChatModelPooling(pooling) case final notChat?) {
       return unsupported(notChat);
     }
-    final ModelProfileId profile;
-    switch (profileFor(architecture, header.chatTemplate)) {
-      case ProfileUnmatched(:final reason):
-        return unsupported(reason);
-      case ProfileMatched(profile: final matched):
-        profile = matched;
-    }
     final fileType = header.fileType;
     if (fileType == null) {
       return unsupported(const MetadataMissing('general.file_type'));
     }
     final contextLength = header.contextLength;
-    if (contextLength == null) {
+    if (contextLength == null || contextLength <= 0) {
       return unsupported(MetadataMissing('$architecture.context_length'));
     }
     final sampling = header.sampling;
-    return SupportedModel(
+    return ValidModel(
       id: id,
       path: file.name.path,
       displayName: displayName,
       sizeBytes: file.sizeBytes,
       fingerprint: fingerprint,
       source: file.source,
-      profile: profile,
+      resolution: profileFor(architecture, header.chatTemplate),
       architecture: ModelArchitecture.parse(architecture),
       quant: quant ?? UnknownQuantization(fileType),
       contextLength: contextLength,
       parameterCount:
           header.intValue('general.parameter_count') ??
           _parameterCount(file.name, header),
-      detectedReasoning: detectReasoning(profile, header.chatTemplate),
+
       sampling: ModelSamplingDefaults(
         temperature: sampling.temperature,
         topK: sampling.topK,

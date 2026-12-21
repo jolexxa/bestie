@@ -307,7 +307,7 @@ class LocalModelsRepository {
         ..sort((first, second) => _sortKey(first).compareTo(_sortKey(second)));
 
   static String _sortKey(LocalModel model) =>
-      '${model is SupportedModel ? 0 : 1}${model.displayName.toLowerCase()}';
+      '${model is ValidModel && model.profile != null ? 0 : 1}${model.displayName.toLowerCase()}';
 
   static List<String> _normalized(List<String> folders, p.Context paths) => [
     for (final folder in folders) paths.normalize(folder),

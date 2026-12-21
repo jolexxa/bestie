@@ -350,12 +350,12 @@ void main() {
 
   test('applies the reasoning the user chose', () async {
     await repository.start();
-    final beta = modelNamed('Beta') as SupportedModel;
+    final beta = modelNamed('Beta') as ValidModel;
 
     repository.setReasoningOverrides({beta.id: const ModelReasoningNone()});
     await repository.rescan();
 
-    final overridden = modelNamed('Beta') as SupportedModel;
+    final overridden = modelNamed('Beta') as ValidModel;
     expect(overridden.reasoning, const ModelReasoningNone());
     expect(overridden.detectedReasoning, const ModelReasoningToggle());
     expect(
