@@ -8,6 +8,7 @@ final class EngineCompletionRequest {
     required this.reasoningMode,
     required this.sampling,
     this.agentId,
+    this.compactionRatio,
     this.tools = const [],
     this.maxTokens,
     this.stopSequences = const [],
@@ -16,6 +17,7 @@ final class EngineCompletionRequest {
   /// The leased agent whose sequence runs the completion, or null to borrow a
   /// sequence for this request alone.
   final String? agentId;
+  final double? compactionRatio;
 
   final List<PromptMessage> messages;
 
@@ -49,7 +51,14 @@ final class EngineCompletionStarted extends EngineCompletionStart {
 }
 
 final class EngineCompletionRejected extends EngineCompletionStart {
-  const EngineCompletionRejected({required this.reason, required this.message});
+  const EngineCompletionRejected({
+    required this.reason,
+    required this.message,
+    this.promptTokens,
+    this.effectiveLimit,
+  });
+  final int? promptTokens;
+  final int? effectiveLimit;
 
   final EngineCompletionRejection reason;
 

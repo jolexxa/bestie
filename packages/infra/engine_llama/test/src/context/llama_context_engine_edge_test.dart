@@ -54,6 +54,51 @@ void main() {
       );
     });
 
+    test('a text decoder cannot silently ignore embedding input', () {
+      final engine = _engine();
+      const request = SequenceRequest(sampling: EngineSampling(seed: 1));
+      final id =
+          (engine.acquire(request) as AcquireLlamaSequenceSucceeded).sequenceId;
+      final result = engine.stepBatch(
+        StepRequest(
+          prefills: [
+            PrefillRequest(
+              sequenceId: id,
+              tokens: Int64List(0),
+              embedding: const EmbeddingSpan(
+                start: 1,
+                extent: PromptExtent(tokenCount: 16, positionCount: 4),
+                fingerprint: 'a',
+                encoderId: 'v1',
+              ),
+            ),
+          ],
+        ),
+      );
+      expect(result, isA<StepLlamaBatchFailed>());
+      engine.dispose();
+    });
+
+    test('refused cleanup retains the slot until release succeeds', () {
+      final client = stubbedLlamaClient();
+      final engine = _engine(client: client);
+      const request = SequenceRequest(sampling: EngineSampling(seed: 1));
+      final id =
+          (engine.acquire(request) as AcquireLlamaSequenceSucceeded).sequenceId;
+      var cleared = false;
+      when(
+        () => client.removeSequenceRange(fakeContextHandle, id, -1, -1),
+      ).thenAnswer((_) => cleared);
+      expect(engine.release(id), isA<ReleaseLlamaSequenceFailed>());
+      cleared = true;
+      expect(engine.release(id), isA<ReleaseLlamaSequenceSucceeded>());
+      expect(
+        (engine.acquire(request) as AcquireLlamaSequenceSucceeded).sequenceId,
+        id,
+      );
+      engine.dispose();
+    });
+
     test('release frees the sequence KV cells', () {
       final client = stubbedLlamaClient();
       when(() => client.sequencePositionMax(any(), any())).thenReturn(4);

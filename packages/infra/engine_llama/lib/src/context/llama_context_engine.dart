@@ -50,13 +50,15 @@ final class LlamaContextEngine {
     if (_disposed) {
       return _releaseFailedMessage('LlamaContext is disposed.');
     }
-    final state = _sequences.remove(id);
+    final state = _sequences[id];
     if (state == null) {
       return _releaseFailedMessage('Sequence $id has not been acquired.');
     }
 
-    // Free the sequence's KV cells so a reused slot can never inherit them.
-    _freeCells(id);
+    if (!_freeCells(id)) {
+      return _releaseFailedMessage('Failed to clear sequence $id.');
+    }
+    _sequences.remove(id);
     state.dispose();
     return const ReleaseLlamaSequenceSucceeded();
   }
@@ -253,13 +255,17 @@ final class LlamaContextEngine {
           'Sequence ${prefill.sequenceId} has not been acquired.',
         );
       }
+      if (prefill.embedding != null) {
+        return _stepFailedMessage('Embedding evaluation is unavailable.');
+      }
       if (prefill.tokens.isEmpty) {
         return _stepFailedMessage(
           'Sequence ${prefill.sequenceId} has no tokens to append.',
         );
       }
       final start =
-          _client.sequencePositionMax(_context, prefill.sequenceId) + 1;
+          prefill.startPosition ??
+          (_client.sequencePositionMax(_context, prefill.sequenceId) + 1);
       prefillPositions[prefill.sequenceId] = _PositionRange(
         min: start,
         max: start + prefill.tokens.length - 1,
@@ -423,6 +429,7 @@ final class LlamaContextEngine {
   ) {
     if (ticket != null) {
       return PrefillSequenceWithLogitsSucceeded(
+        extent: PromptExtent.tokens(request.tokens.length),
         sequenceId: request.sequenceId,
         positionMin: position.min,
         positionMax: position.max,
@@ -430,6 +437,7 @@ final class LlamaContextEngine {
       );
     }
     return PrefillSequenceSucceeded(
+      extent: PromptExtent.tokens(request.tokens.length),
       sequenceId: request.sequenceId,
       positionMin: position.min,
       positionMax: position.max,

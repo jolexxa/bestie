@@ -1,5 +1,6 @@
 import 'package:engine_protocol/engine_protocol.dart';
 import 'package:engine_scheduler/src/runtime/models/lease_allocator_result.dart';
+import 'package:engine_scheduler/src/runtime/scheduler/models/prepared_prompt.dart';
 
 enum MaterializationStrategy {
   fullPrefill,
@@ -16,6 +17,7 @@ final class SequenceMaterialization {
     required this.positionMax,
     required this.strategy,
     required this.reusedTokenCount,
+    this.embeddings = const [],
   });
 
   final TokenizedString tokens;
@@ -27,7 +29,9 @@ final class SequenceMaterialization {
   /// began, so they were not prefilled again.
   final int reusedTokenCount;
 
-  bool get isComplete => materializedTokenCount == tokens.length;
+  final List<EmbeddingSpan> embeddings;
+  PreparedPrompt get prompt => PreparedPrompt(tokens, embeddings);
+  bool get isComplete => materializedTokenCount == prompt.length;
 }
 
 final class SequenceUsage {
@@ -35,20 +39,14 @@ final class SequenceUsage {
     required this.lease,
     required this.tokenCount,
     required this.effectiveLimit,
-    this.positionMin = 0,
   });
 
   final Lease lease;
 
-  /// Context positions consumed by this sequence.
+  /// Input and generated rows committed to this sequence.
   final int tokenCount;
 
   final int effectiveLimit;
-
-  /// Lowest physical position still resident for this sequence. A value above
-  /// zero means the backend evicted the front of the sequence, so any cached
-  /// prefix that started at position zero is no longer materialized.
-  final int positionMin;
 }
 
 sealed class SequenceUsageResult {
@@ -101,8 +99,8 @@ sealed class SequenceMaterializeResult {
   const SequenceMaterializeResult();
 }
 
-final class SequenceMaterializeSucceeded extends SequenceMaterializeResult {
-  const SequenceMaterializeSucceeded({
+sealed class SequenceMaterializeProgress extends SequenceMaterializeResult {
+  const SequenceMaterializeProgress({
     required this.sequenceId,
     required this.positionMin,
     required this.positionMax,
@@ -115,18 +113,22 @@ final class SequenceMaterializeSucceeded extends SequenceMaterializeResult {
   final SequenceMaterialization materialization;
 }
 
-final class SequenceMaterializeAdvanced extends SequenceMaterializeResult {
-  const SequenceMaterializeAdvanced({
-    required this.sequenceId,
-    required this.positionMin,
-    required this.positionMax,
-    required this.materialization,
+final class SequenceMaterializeSucceeded extends SequenceMaterializeProgress {
+  const SequenceMaterializeSucceeded({
+    required super.sequenceId,
+    required super.positionMin,
+    required super.positionMax,
+    required super.materialization,
   });
+}
 
-  final SequenceId sequenceId;
-  final int positionMin;
-  final int positionMax;
-  final SequenceMaterialization materialization;
+final class SequenceMaterializeAdvanced extends SequenceMaterializeProgress {
+  const SequenceMaterializeAdvanced({
+    required super.sequenceId,
+    required super.positionMin,
+    required super.positionMax,
+    required super.materialization,
+  });
 
   /// Whether this step decoded nothing and only announced where the
   /// materialization starts, so the caller learns how much of the prompt is
@@ -148,7 +150,13 @@ final class SequenceMaterializeFailed extends SequenceMaterializeResult {
 }
 
 final class SequenceMaterializeRequest {
-  const SequenceMaterializeRequest({required this.lease, required this.tokens});
+  const SequenceMaterializeRequest({
+    required this.lease,
+    required this.tokens,
+    this.embeddings = const [],
+  });
+  final List<EmbeddingSpan> embeddings;
+  PreparedPrompt get prompt => PreparedPrompt(tokens, embeddings);
 
   final Lease lease;
   final TokenizedString tokens;
@@ -234,6 +242,7 @@ enum SequenceSchedulerDeferralReason {
 
 enum SequenceSchedulerFailureReason {
   unknownLease,
+  invalidPrompt,
   missingBatchResult,
   missingLogitsTicket,
   backendFailure,

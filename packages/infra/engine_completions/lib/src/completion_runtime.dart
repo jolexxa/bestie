@@ -75,7 +75,7 @@ final class ScheduledEngineCompletionRuntime
   final _turns = <EngineCompletionTurn>[];
   final _borrowed = <AgentSequenceSession>{};
   final _poolChanges = StreamController<PoolSnapshot>.broadcast();
-  Map<String, int> _publishedUsage = const {};
+  Map<String, PoolLease> _publishedUsage = const {};
   Future<void>? _driving;
   var _disposed = false;
 
@@ -98,7 +98,8 @@ final class ScheduledEngineCompletionRuntime
     agents: [
       for (final session in _sessions.values)
         session.poolLease(
-          usedTokens: _scheduler.cachedTokenCountFor(session.lease) ?? 0,
+          usedTokens: _allocator.account(session.lease).committed,
+          pendingTokens: _allocator.account(session.lease).reserved,
         ),
     ],
     borrowedTokens: _borrowed.fold(
@@ -150,31 +151,43 @@ final class ScheduledEngineCompletionRuntime
 
   @override
   Future<AgentCloseOutcome> close(String agentId) async {
-    final session = _sessions.remove(agentId);
+    final session = _sessions[agentId];
     if (session == null) return const AgentLeaseUnknown();
-    _release(session);
+    final outcome = _release(session);
     _publishPool();
-    return const AgentLeaseClosed();
+    return outcome;
   }
 
   @override
   Future<void> closeAll() async {
-    final ordered = [
+    [
       ..._sessions.values.where((session) => session.isSubagent),
       ..._sessions.values.where((session) => !session.isSubagent),
-    ];
-    _sessions.clear();
-    ordered.forEach(_release);
+    ].forEach(_release);
+    for (final session in _borrowed.toList()) {
+      if (session.turn == null) _settle(session);
+    }
     _publishPool();
   }
 
-  void _release(AgentSequenceSession session) {
-    session.turn?.fail(
-      EngineCompletionFailure.cancelled,
-      'The agent lease was closed.',
-    );
-    session.turn = null;
-    _scheduler.release(session.lease);
+  AgentCloseOutcome _release(AgentSequenceSession session) {
+    if (session.turn case final turn?) {
+      _turns.remove(turn);
+      turn.fail(
+        EngineCompletionFailure.cancelled,
+        'The agent lease was closed.',
+      );
+    }
+    _settle(session);
+    if (_scheduler.release(session.lease) case ReleaseLeaseFailed(
+      :final reason,
+    )) {
+      return AgentCloseFailed(
+        message: 'Could not release sequence: ${reason.name}.',
+      );
+    }
+    _sessions.remove(session.id);
+    return const AgentLeaseClosed();
   }
 
   @override
@@ -217,10 +230,10 @@ final class ScheduledEngineCompletionRuntime
         addSpecial: formatter.addBos,
       ),
     );
-    final TokenizedString prompt;
+    final PreparedPrompt prompt;
     switch (tokenized) {
       case TokenizeSucceeded(:final tokens):
-        prompt = tokens;
+        prompt = PreparedPrompt(tokens, const []);
       case TokenizeFailed(:final message):
         return EngineCompletionRejected(
           reason: EngineCompletionRejection.promptUnreadable,
@@ -230,13 +243,17 @@ final class ScheduledEngineCompletionRuntime
 
     final limit = session == null
         ? _claimSize
-        : _scheduler.effectiveLimitFor(session.lease);
-    if (prompt.length >= limit) {
+        : _allocator.effectiveLimitFor(session.lease);
+    final ratio = request.compactionRatio;
+    final threshold = ratio == null ? limit : (limit * ratio).floor();
+    if (prompt.length >= threshold) {
       return EngineCompletionRejected(
         reason: EngineCompletionRejection.promptTooLarge,
+        promptTokens: prompt.length,
+        effectiveLimit: limit,
         message:
-            'The prompt is ${prompt.length} tokens; the agent can hold '
-            '$limit.',
+            'The prompt needs ${prompt.length} tokens before generation. '
+            'The current limit is $limit tokens.',
       );
     }
 
@@ -247,8 +264,16 @@ final class ScheduledEngineCompletionRuntime
         message: 'No sequence is free to lend.',
       );
     }
+    if (!_allocator.reservePrompt(runner.lease, prompt.length)) {
+      _settle(runner);
+      return const EngineCompletionRejected(
+        reason: EngineCompletionRejection.noCapacity,
+        message: 'The lease cannot admit this prompt.',
+      );
+    }
     if (_applySampling(runner, request.sampling)
         case final SequenceSetSamplingFailed failed) {
+      _settle(runner);
       return EngineCompletionRejected(
         reason: EngineCompletionRejection.engineFailed,
         message: 'The sampler could not be rebuilt: ${failed.reason.name}.',
@@ -365,25 +390,32 @@ final class ScheduledEngineCompletionRuntime
 
   void _settle(AgentSequenceSession session) {
     session.turn = null;
-    if (_borrowed.remove(session)) _scheduler.release(session.lease);
+    if (_allocator.owns(session.lease)) {
+      _allocator.account(session.lease).settle();
+    }
+    if (_borrowed.contains(session) &&
+        _scheduler.release(session.lease) is ReleaseLeaseSucceeded) {
+      _borrowed.remove(session);
+    }
   }
-
-  Map<String, int> _usageNow() => {
-    for (final session in _sessions.values)
-      session.id: _scheduler.cachedTokenCountFor(session.lease) ?? 0,
-  };
 
   void _publishPool() {
     if (_poolChanges.isClosed) return;
-    _publishedUsage = _usageNow();
-    _poolChanges.add(pool);
+    final snapshot = pool;
+    _publishedUsage = {for (final agent in snapshot.agents) agent.id: agent};
+    _poolChanges.add(snapshot);
   }
 
   void _publishUsageChanges() {
-    final changed = _usageNow().entries.any(
-      (entry) => _publishedUsage[entry.key] != entry.value,
-    );
-    if (changed) _publishPool();
+    for (final session in _sessions.values) {
+      final previous = _publishedUsage[session.id];
+      final account = _allocator.account(session.lease);
+      if (previous?.usedTokens != account.committed ||
+          previous?.pendingTokens != account.reserved) {
+        _publishPool();
+        return;
+      }
+    }
   }
 
   @override

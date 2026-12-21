@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:engine_protocol/engine_protocol.dart';
 import 'package:engine_scheduler/src/runtime/lease_allocator.dart';
 import 'package:engine_scheduler/src/runtime/models/lease_allocator_result.dart';
+import 'package:engine_scheduler/src/runtime/scheduler/models/prepared_prompt.dart';
 import 'package:engine_scheduler/src/runtime/scheduler/models/sequence_scheduler_result.dart';
 import 'package:isolate_worker/isolate_worker.dart';
 
@@ -42,7 +43,7 @@ final class BatchingSequenceScheduler implements SequenceScheduler {
        _allocator = allocator,
        _stepBudget = stepBudget ?? AdaptiveStepBudget(),
        _contextCheckpointCount = contextCheckpointCount,
-       _ledger = SequenceLedger(allocator: allocator) {
+       _ledger = SequenceLedger() {
     _materializer = _SequenceMaterializer(owner: this);
   }
 
@@ -61,14 +62,18 @@ final class BatchingSequenceScheduler implements SequenceScheduler {
   @override
   ReleaseLeaseResult release(Lease lease) {
     final result = _allocator.release(lease);
-    if (result is ReleaseLeaseSucceeded) _ledger.forget(lease);
+    if (result is ReleaseLeaseSucceeded) {
+      _ledger.forget(lease);
+    } else if (_allocator.owns(lease)) {
+      _ledger.markDirty(lease);
+    }
     return result;
   }
 
   @override
   int? cachedTokenCountFor(Lease lease) {
     if (!_allocator.owns(lease)) return null;
-    return _ledger.cachedUsageFor(lease);
+    return _allocator.account(lease).committed;
   }
 
   @override
@@ -78,9 +83,13 @@ final class BatchingSequenceScheduler implements SequenceScheduler {
         reason: SequenceSchedulerFailureReason.unknownLease,
       );
     }
-    final cached = _ledger.cachedUsageFor(lease);
-    if (cached != null) return SequenceUsageSucceeded(_usage(lease, cached));
-    return _refreshUsageFor(lease);
+    return SequenceUsageSucceeded(_usage(lease));
+  }
+
+  void _uncertainSample(Lease lease) {
+    final account = _allocator.account(lease);
+    account.holdUntilRecovery(account.committed + 1);
+    _ledger.markDirty(lease);
   }
 
   void _recordSampleResult(
@@ -89,21 +98,21 @@ final class BatchingSequenceScheduler implements SequenceScheduler {
     Map<Lease, SequenceSampleResult> results,
   ) {
     if (result == null) {
-      _ledger.invalidateLogits(lease);
+      _uncertainSample(lease);
       results[lease] = const SequenceSampleFailed(
         reason: SequenceSchedulerFailureReason.missingBatchResult,
       );
       return;
     }
     if (result case SampleSequenceToken(:final position)) {
-      _ledger
-        ..appendUsage(lease, tokenCount: 1, positionMax: position)
-        ..appendMaterializedToken(
-          lease,
-          result.token,
-          position,
-          result.nextLogitsTicket,
-        );
+      final account = _allocator.account(lease);
+      account.commit(account.committed + 1);
+      _ledger.appendMaterializedToken(
+        lease,
+        result.token,
+        position,
+        result.nextLogitsTicket,
+      );
     } else {
       _ledger.invalidateLogits(lease);
     }
@@ -153,6 +162,14 @@ final class BatchingSequenceScheduler implements SequenceScheduler {
       maxPrefillRows: stepBudget.maxPrefillRows,
     );
 
+    if (slicedPlans.firstOrNull?.embedding != null) {
+      for (final sample in admittedSamples) {
+        sampleResults[sample.request.lease] = const SequenceSampleDeferred(
+          reason: SequenceSchedulerDeferralReason.logitsUnavailable,
+        );
+      }
+      admittedSamples.clear();
+    }
     if (admittedSamples.isEmpty && slicedPlans.isEmpty) {
       return SequenceStepResults(
         samples: sampleResults,
@@ -170,8 +187,12 @@ final class BatchingSequenceScheduler implements SequenceScheduler {
           PrefillRequest(
             sequenceId: plan.plan.lease.sequence.id,
             tokens: plan.tokens,
+            embedding: plan.embedding,
+            startPosition: plan.plan.prompt.positionAt(plan.startOffset),
             retainLogits: plan.isFinalSlice,
-            samplerMode: PrefillSamplerMode.accept,
+            samplerMode: plan.embedding == null
+                ? PrefillSamplerMode.accept
+                : PrefillSamplerMode.ignore,
           ),
       ],
     );
@@ -181,10 +202,18 @@ final class BatchingSequenceScheduler implements SequenceScheduler {
       prefillRows: prefillRows,
     );
     final stopwatch = _stepBudget.startStep();
-    final step = _sequences.stepBatch(
-      stepRequest,
-      cancellationToken: cancellationToken,
-    );
+    StepBatchResult step;
+    try {
+      step = _sequences.stepBatch(
+        stepRequest,
+        cancellationToken: cancellationToken,
+      );
+    } on Object catch (error, stack) {
+      step = StepBatchFailed(
+        message: error.toString(),
+        stackTrace: stack.toString(),
+      );
+    }
 
     final StepBatchSucceeded succeeded;
     switch (step) {
@@ -241,7 +270,8 @@ final class BatchingSequenceScheduler implements SequenceScheduler {
     IsolateCancellationToken? cancellationToken,
   }) {
     final cancelled = cancellationToken?.isCancellationRequested ?? false;
-    if (!cancelled &&
+    if (slicedPlans.firstOrNull?.embedding == null &&
+        !cancelled &&
         failed.backendCode == decodeKvSlotUnavailableBackendCode) {
       _stepBudget.observe(
         shape: shape,
@@ -283,8 +313,9 @@ final class BatchingSequenceScheduler implements SequenceScheduler {
         );
       }
     }
+    _ledger.invalidateLogitsExcept(const []);
     for (final request in admittedSamples) {
-      _ledger.markDirty(request.request.lease);
+      _uncertainSample(request.request.lease);
       sampleResults[request.request.lease] = cancelled
           ? const SequenceSampleFailed(
               reason: SequenceSchedulerFailureReason.cancelled,
@@ -295,7 +326,7 @@ final class BatchingSequenceScheduler implements SequenceScheduler {
             );
     }
     for (final plan in slicedPlans) {
-      _ledger.markDirty(plan.plan.lease);
+      _materializer._uncertainPrefill(plan);
       materializeResults[plan.plan.lease] = cancelled
           ? const SequenceMaterializeFailed(
               reason: SequenceSchedulerFailureReason.cancelled,
@@ -341,8 +372,7 @@ final class BatchingSequenceScheduler implements SequenceScheduler {
     _ledger.invalidateLogits(lease);
     final rebuilt = _sequences.rebuildSampler(
       lease.sequence.id,
-      materialization.tokens.sublist(
-        0,
+      materialization.prompt.samplerPrefix(
         materialization.materializedTokenCount,
       ),
     );
@@ -379,7 +409,7 @@ final class BatchingSequenceScheduler implements SequenceScheduler {
         ),
       );
     }
-    final usage = _ledger.usage(lease, _ledger.cachedUsageFor(lease) ?? 0);
+    final usage = _usage(lease);
     if (usage.tokenCount >= usage.effectiveLimit) {
       return const _SampleNotReady(
         SequenceSampleDeferred(
@@ -390,39 +420,11 @@ final class BatchingSequenceScheduler implements SequenceScheduler {
     return _SampleReady(logitsTicket);
   }
 
-  SequenceUsageResult _refreshUsageFor(Lease lease) {
-    final snapshot = _sequences.kvSnapshot();
-    return switch (snapshot) {
-      KvSnapshotSucceeded(:final snapshot) => _usageFromSnapshot(
-        lease,
-        snapshot,
-      ),
-      KvSnapshotFailed() => SequenceUsageFailed(
-        reason: SequenceSchedulerFailureReason.backendFailure,
-        backendFailure: SequenceSnapshotBackendFailed(snapshot),
-      ),
-    };
-  }
-
-  SequenceUsageSucceeded _usageFromSnapshot(Lease lease, KvSnapshot snapshot) {
-    var usedPositions = 0;
-    var positionMin = 0;
-    for (final sequence in snapshot.sequences) {
-      if (sequence.sequenceId == lease.sequence.id) {
-        usedPositions = sequence.usedPositions;
-        positionMin = sequence.positionMin < 0 ? 0 : sequence.positionMin;
-        break;
-      }
-    }
-    _ledger.cacheUsage(lease, usedPositions);
-    return SequenceUsageSucceeded(
-      _usage(lease, usedPositions, positionMin: positionMin),
-    );
-  }
-
-  SequenceUsage _usage(Lease lease, int tokenCount, {int positionMin = 0}) {
-    return _ledger.usage(lease, tokenCount, positionMin: positionMin);
-  }
+  SequenceUsage _usage(Lease lease) => SequenceUsage(
+    lease: lease,
+    tokenCount: _allocator.account(lease).committed,
+    effectiveLimit: _allocator.effectiveLimitFor(lease),
+  );
 
   PrefillSequenceResult? _findPrefillResult(
     SequenceId sequenceId,
@@ -448,43 +450,9 @@ final class BatchingSequenceScheduler implements SequenceScheduler {
 int _prefillRowCount(List<_SlicedMaterializePlan> plans) {
   var rows = 0;
   for (final plan in plans) {
-    rows += plan.tokens.length;
+    rows += plan.rows;
   }
   return rows;
-}
-
-bool _tokensEqual(TokenizedString first, TokenizedString second) {
-  if (first.length != second.length) return false;
-  for (var i = 0; i < first.length; i++) {
-    if (first[i] != second[i]) return false;
-  }
-  return true;
-}
-
-int _commonPrefixLength(TokenizedString first, TokenizedString second) {
-  final limit = first.length < second.length ? first.length : second.length;
-  for (var i = 0; i < limit; i++) {
-    if (first[i] != second[i]) return i;
-  }
-  return limit;
-}
-
-sealed class _MaterializedUsageResult {
-  const _MaterializedUsageResult();
-}
-
-final class _MaterializedUsageCurrent extends _MaterializedUsageResult {
-  const _MaterializedUsageCurrent();
-}
-
-final class _MaterializedUsageLost extends _MaterializedUsageResult {
-  const _MaterializedUsageLost();
-}
-
-final class _MaterializedUsageFailed extends _MaterializedUsageResult {
-  const _MaterializedUsageFailed(this.result);
-
-  final SequenceMaterializeFailed result;
 }
 
 sealed class _SampleReadiness {
@@ -526,7 +494,7 @@ final class _MaterializeReady extends _MaterializePlan {
 final class _MaterializePrefillPlan extends _MaterializePlan {
   const _MaterializePrefillPlan({
     required this.lease,
-    required this.tokens,
+    required this.prompt,
     required this.startOffset,
     required this.strategy,
     required this.reusedTokenCount,
@@ -534,7 +502,9 @@ final class _MaterializePrefillPlan extends _MaterializePlan {
   });
 
   final Lease lease;
-  final TokenizedString tokens;
+  final PreparedPrompt prompt;
+  EmbeddingSpan? get nextEmbedding =>
+      prompt.embeddings.where((span) => span.start >= startOffset).firstOrNull;
   final int startOffset;
   final MaterializationStrategy strategy;
   final int reusedTokenCount;
@@ -550,26 +520,13 @@ final class _SlicedMaterializePlan {
     required this.startOffset,
     required this.tokens,
     required this.isFinalSlice,
+    this.embedding,
   });
 
   final _MaterializePrefillPlan plan;
   final int startOffset;
   final TokenizedString tokens;
   final bool isFinalSlice;
-}
-
-sealed class _PrefillReadiness {
-  const _PrefillReadiness();
-}
-
-final class _PrefillDeferred extends _PrefillReadiness {
-  const _PrefillDeferred({required this.reason});
-
-  final SequenceSchedulerDeferralReason reason;
-}
-
-final class _PrefillFailed extends _PrefillReadiness {
-  const _PrefillFailed({required this.reason});
-
-  final SequenceSchedulerFailureReason reason;
+  final EmbeddingSpan? embedding;
+  int get rows => embedding?.extent.tokenCount ?? tokens.length;
 }

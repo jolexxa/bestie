@@ -1,16 +1,10 @@
 part of 'sequence_scheduler.dart';
 
 final class SequenceLedger {
-  SequenceLedger({required Allocator allocator}) : _allocator = allocator;
-
-  final Allocator _allocator;
-  final _usageCache = <Lease, int>{};
   final _materializations = <Lease, _LedgerMaterialization>{};
   final _logitsTickets = <Lease, LogitsTicket>{};
   final _dirtyMaterializations = <Lease>{};
   final _checkpoints = <Lease, List<_Checkpoint>>{};
-
-  int? cachedUsageFor(Lease lease) => _usageCache[lease];
 
   SequenceMaterialization? materializationFor(Lease lease) {
     return _materializations[lease]?.snapshot();
@@ -24,7 +18,7 @@ final class SequenceLedger {
   void forget(Lease lease) {
     _materializations.remove(lease);
     _logitsTickets.remove(lease);
-    _usageCache.remove(lease);
+
     _checkpoints.remove(lease);
     _dirtyMaterializations.remove(lease);
   }
@@ -84,19 +78,6 @@ final class SequenceLedger {
     _dirtyMaterializations.add(lease);
   }
 
-  void appendUsage(
-    Lease lease, {
-    required int tokenCount,
-    required int positionMax,
-  }) {
-    final cached = _usageCache[lease];
-    _usageCache[lease] = cached == null ? positionMax + 1 : cached + tokenCount;
-  }
-
-  void cacheUsage(Lease lease, int tokenCount) {
-    _usageCache[lease] = tokenCount;
-  }
-
   void invalidateLogits(Lease lease) {
     _logitsTickets.remove(lease);
   }
@@ -109,27 +90,19 @@ final class SequenceLedger {
     }
   }
 
-  SequenceUsage usage(Lease lease, int tokenCount, {int positionMin = 0}) {
-    return SequenceUsage(
-      lease: lease,
-      tokenCount: tokenCount,
-      effectiveLimit: _allocator.effectiveLimitFor(lease),
-      positionMin: positionMin,
-    );
-  }
-
-  SequenceMaterializeSucceeded recordMaterialization(
+  SequenceMaterializeProgress recordMaterialization(
     Lease lease,
-    TokenizedString tokens, {
+    PreparedPrompt prompt, {
     required int positionMin,
     required int positionMax,
     required int materializedTokenCount,
-    required LogitsTicket logitsTicket,
     required MaterializationStrategy strategy,
     required int reusedTokenCount,
+    LogitsTicket? logitsTicket,
   }) {
     final record = _LedgerMaterialization(
-      tokens: _TokenBuffer.from(tokens),
+      tokens: _TokenBuffer.from(prompt.tokens),
+      embeddings: List.unmodifiable(prompt.embeddings),
       materializedTokenCount: materializedTokenCount,
       positionMax: positionMax,
       strategy: strategy,
@@ -138,35 +111,17 @@ final class SequenceLedger {
     final materialization = record.snapshot();
     _dirtyMaterializations.remove(lease);
     _materializations[lease] = record;
+    if (logitsTicket == null) {
+      _logitsTickets.remove(lease);
+      return SequenceMaterializeAdvanced(
+        sequenceId: lease.sequence.id,
+        positionMin: positionMin,
+        positionMax: positionMax,
+        materialization: materialization,
+      );
+    }
     _logitsTickets[lease] = logitsTicket;
     return SequenceMaterializeSucceeded(
-      sequenceId: lease.sequence.id,
-      positionMin: positionMin,
-      positionMax: positionMax,
-      materialization: materialization,
-    );
-  }
-
-  SequenceMaterializeAdvanced recordMaterializationAdvanced(
-    Lease lease,
-    TokenizedString tokens, {
-    required int positionMin,
-    required int positionMax,
-    required int materializedTokenCount,
-    required MaterializationStrategy strategy,
-    required int reusedTokenCount,
-  }) {
-    final record = _LedgerMaterialization(
-      tokens: _TokenBuffer.from(tokens),
-      materializedTokenCount: materializedTokenCount,
-      positionMax: positionMax,
-      strategy: strategy,
-      reusedTokenCount: reusedTokenCount,
-    );
-    final materialization = record.snapshot();
-    _materializations[lease] = record;
-    _logitsTickets.remove(lease);
-    return SequenceMaterializeAdvanced(
       sequenceId: lease.sequence.id,
       positionMin: positionMin,
       positionMax: positionMax,
@@ -190,12 +145,14 @@ final class SequenceLedger {
 final class _LedgerMaterialization {
   _LedgerMaterialization({
     required _TokenBuffer tokens,
+    required this.embeddings,
     required this.materializedTokenCount,
     required this.positionMax,
     required this.strategy,
     required this.reusedTokenCount,
   }) : _tokens = tokens;
 
+  final List<EmbeddingSpan> embeddings;
   final _TokenBuffer _tokens;
   int materializedTokenCount;
   int positionMax;
@@ -204,13 +161,14 @@ final class _LedgerMaterialization {
 
   void appendToken(TokenId token, {required int positionMax}) {
     _tokens.append(token);
-    materializedTokenCount = _tokens.length;
+    materializedTokenCount++;
     this.positionMax = positionMax;
   }
 
   SequenceMaterialization snapshot() {
     return SequenceMaterialization(
       tokens: _tokens.toTokenizedString(),
+      embeddings: embeddings,
       materializedTokenCount: materializedTokenCount,
       positionMax: positionMax,
       strategy: strategy,
@@ -219,12 +177,11 @@ final class _LedgerMaterialization {
   }
 }
 
-/// A serialized sliding-window (`PARTIAL_ONLY`) KV snapshot captured at a clean
-/// forward-decode anchor, tagged with the prefix length it covers.
+/// Sliding-window or recurrent state captured at a complete chunk boundary.
 final class _Checkpoint {
-  const _Checkpoint({required this.tokenCount, required this.bytes});
-
-  final int tokenCount;
+  const _Checkpoint({required this.extent, required this.bytes});
+  final PromptExtent extent;
+  int get tokenCount => extent.tokenCount;
   final Uint8List bytes;
 }
 

@@ -6,36 +6,9 @@ import 'package:test/test.dart';
 
 void main() {
   group('SequenceLedger', () {
-    test('caches usage and reports allocator limits', () {
-      final primary = _primaryLease();
-      final ledger = SequenceLedger(
-        allocator: _FakeAllocator(leases: [primary]),
-      )..cacheUsage(primary, 3);
-
-      final usage = ledger.usage(primary, ledger.cachedUsageFor(primary)!);
-      expect(usage.tokenCount, 3);
-      expect(usage.effectiveLimit, 8);
-    });
-
-    test('appendUsage grows from a cacheUsage overwrite', () {
-      final primary = _primaryLease();
-      final ledger = SequenceLedger(
-        allocator: _FakeAllocator(leases: [primary]),
-      )..appendUsage(primary, tokenCount: 3, positionMax: 2);
-      expect(ledger.cachedUsageFor(primary), 3);
-
-      ledger.cacheUsage(primary, 5);
-      expect(ledger.cachedUsageFor(primary), 5);
-
-      ledger.appendUsage(primary, tokenCount: 1, positionMax: 5);
-      expect(ledger.cachedUsageFor(primary), 6);
-    });
-
     test('records completed materializations', () {
       final primary = _primaryLease();
-      final ledger = SequenceLedger(
-        allocator: _FakeAllocator(leases: [primary]),
-      );
+      final ledger = SequenceLedger();
       final context = _context([1, 2]);
       final ticket = _logitsTicket(sequenceId: primary.sequence.id);
 
@@ -61,9 +34,7 @@ void main() {
       'recorded materializations are isolated from context token changes',
       () {
         final primary = _primaryLease();
-        final ledger = SequenceLedger(
-          allocator: _FakeAllocator(leases: [primary]),
-        );
+        final ledger = SequenceLedger();
         final context = _context([1, 2]);
 
         ledger.recordMaterialization(
@@ -76,7 +47,7 @@ void main() {
           strategy: MaterializationStrategy.fullPrefill,
           reusedTokenCount: 0,
         );
-        context[0] = 99;
+        context.tokens[0] = 99;
 
         final materialization = ledger.materializationFor(primary);
         expect(materialization!.tokens, orderedEquals([1, 2]));
@@ -85,9 +56,7 @@ void main() {
 
     test('returned materializations are isolated from token changes', () {
       final primary = _primaryLease();
-      final ledger = SequenceLedger(
-        allocator: _FakeAllocator(leases: [primary]),
-      );
+      final ledger = SequenceLedger();
       final result = ledger.recordMaterialization(
         primary,
         _context([1, 2]),
@@ -107,12 +76,10 @@ void main() {
 
     test('records partial materializations', () {
       final primary = _primaryLease();
-      final ledger = SequenceLedger(
-        allocator: _FakeAllocator(leases: [primary]),
-      );
+      final ledger = SequenceLedger();
       final context = _context([1, 2, 3]);
 
-      final result = ledger.recordMaterializationAdvanced(
+      final result = ledger.recordMaterialization(
         primary,
         context,
         positionMin: 0,
@@ -132,9 +99,7 @@ void main() {
 
     test('sampled tokens extend a materialized prompt', () {
       final primary = _primaryLease();
-      final ledger = SequenceLedger(
-        allocator: _FakeAllocator(leases: [primary]),
-      );
+      final ledger = SequenceLedger();
       final nextTicket = _logitsTicket(sequenceId: primary.sequence.id);
       ledger
         ..recordMaterialization(
@@ -158,9 +123,7 @@ void main() {
 
     test('sampled token snapshots stay stable across later appends', () {
       final primary = _primaryLease();
-      final ledger = SequenceLedger(
-        allocator: _FakeAllocator(leases: [primary]),
-      );
+      final ledger = SequenceLedger();
       final firstTicket = _logitsTicket(sequenceId: primary.sequence.id);
       final secondTicket = _logitsTicket(sequenceId: primary.sequence.id);
       final result = ledger.recordMaterialization(
@@ -192,9 +155,7 @@ void main() {
 
     test('sampled tokens can extend an empty materialization', () {
       final primary = _primaryLease();
-      final ledger = SequenceLedger(
-        allocator: _FakeAllocator(leases: [primary]),
-      );
+      final ledger = SequenceLedger();
       final nextTicket = _logitsTicket(sequenceId: primary.sequence.id);
       ledger
         ..recordMaterialization(
@@ -218,21 +179,18 @@ void main() {
 
     test('can invalidate logits without clearing materialization', () {
       final primary = _primaryLease();
-      final ledger =
-          SequenceLedger(
-              allocator: _FakeAllocator(leases: [primary]),
-            )
-            ..recordMaterialization(
-              primary,
-              _context([1, 2]),
-              positionMin: 0,
-              positionMax: 1,
-              materializedTokenCount: 2,
-              logitsTicket: _logitsTicket(sequenceId: primary.sequence.id),
-              strategy: MaterializationStrategy.fullPrefill,
-              reusedTokenCount: 0,
-            )
-            ..invalidateLogits(primary);
+      final ledger = SequenceLedger()
+        ..recordMaterialization(
+          primary,
+          _context([1, 2]),
+          positionMin: 0,
+          positionMax: 1,
+          materializedTokenCount: 2,
+          logitsTicket: _logitsTicket(sequenceId: primary.sequence.id),
+          strategy: MaterializationStrategy.fullPrefill,
+          reusedTokenCount: 0,
+        )
+        ..invalidateLogits(primary);
 
       expect(ledger.materializationFor(primary), isNotNull);
       expect(ledger.logitsTicketFor(primary), isNull);
@@ -241,9 +199,7 @@ void main() {
     test('can invalidate logits for non-participating leases', () {
       final first = _primaryLease();
       final second = _primaryLease(id: 2);
-      final ledger = SequenceLedger(
-        allocator: _FakeAllocator(leases: [first, second]),
-      );
+      final ledger = SequenceLedger();
       final firstTicket = _logitsTicket(sequenceId: first.sequence.id);
       final secondTicket = _logitsTicket(sequenceId: second.sequence.id);
       ledger
@@ -274,47 +230,37 @@ void main() {
       expect(ledger.logitsTicketFor(second), isNull);
     });
 
-    test('forget clears materialization and cached usage', () {
+    test('forget clears materialization and logits', () {
       final primary = _primaryLease();
-      final ledger =
-          SequenceLedger(
-              allocator: _FakeAllocator(leases: [primary]),
-            )
-            ..cacheUsage(primary, 2)
-            ..recordMaterialization(
-              primary,
-              _context([1, 2]),
-              positionMin: 0,
-              positionMax: 1,
-              materializedTokenCount: 2,
-              logitsTicket: _logitsTicket(sequenceId: primary.sequence.id),
-              strategy: MaterializationStrategy.fullPrefill,
-              reusedTokenCount: 0,
-            )
-            ..forget(primary);
+      final ledger = SequenceLedger()
+        ..recordMaterialization(
+          primary,
+          _context([1, 2]),
+          positionMin: 0,
+          positionMax: 1,
+          materializedTokenCount: 2,
+          logitsTicket: _logitsTicket(sequenceId: primary.sequence.id),
+          strategy: MaterializationStrategy.fullPrefill,
+          reusedTokenCount: 0,
+        )
+        ..forget(primary);
 
-      expect(ledger.cachedUsageFor(primary), isNull);
       expect(ledger.materializationFor(primary), isNull);
       expect(ledger.isDirty(primary), isFalse);
     });
 
     test('forget clears a pending rebuild', () {
       final primary = _primaryLease();
-      final ledger =
-          SequenceLedger(
-              allocator: _FakeAllocator(leases: [primary]),
-            )
-            ..markDirty(primary)
-            ..forget(primary);
+      final ledger = SequenceLedger()
+        ..markDirty(primary)
+        ..forget(primary);
 
       expect(ledger.isDirty(primary), isFalse);
     });
 
     test('materializations carry how many tokens were reused', () {
       final primary = _primaryLease();
-      final ledger = SequenceLedger(
-        allocator: _FakeAllocator(leases: [primary]),
-      );
+      final ledger = SequenceLedger();
 
       final result = ledger.recordMaterialization(
         primary,
@@ -333,24 +279,19 @@ void main() {
 
     test('markDirty clears active state and records dirty lease', () {
       final primary = _primaryLease();
-      final ledger =
-          SequenceLedger(
-              allocator: _FakeAllocator(leases: [primary]),
-            )
-            ..cacheUsage(primary, 2)
-            ..recordMaterialization(
-              primary,
-              _context([1, 2]),
-              positionMin: 0,
-              positionMax: 1,
-              materializedTokenCount: 2,
-              logitsTicket: _logitsTicket(sequenceId: primary.sequence.id),
-              strategy: MaterializationStrategy.fullPrefill,
-              reusedTokenCount: 0,
-            )
-            ..markDirty(primary);
+      final ledger = SequenceLedger()
+        ..recordMaterialization(
+          primary,
+          _context([1, 2]),
+          positionMin: 0,
+          positionMax: 1,
+          materializedTokenCount: 2,
+          logitsTicket: _logitsTicket(sequenceId: primary.sequence.id),
+          strategy: MaterializationStrategy.fullPrefill,
+          reusedTokenCount: 0,
+        )
+        ..markDirty(primary);
 
-      expect(ledger.cachedUsageFor(primary), isNull);
       expect(ledger.materializationFor(primary), isNull);
       expect(ledger.isDirty(primary), isTrue);
     });
@@ -364,7 +305,8 @@ PrimaryLease _primaryLease({int id = 1, int fullLimit = 8}) {
   );
 }
 
-TokenizedString _context(List<int> tokens) => Int64List.fromList(tokens);
+PreparedPrompt _context(List<int> tokens) =>
+    PreparedPrompt(Int64List.fromList(tokens), const []);
 
 LogitsTicket _logitsTicket({required SequenceId sequenceId}) {
   return LogitsTicket(
@@ -373,54 +315,4 @@ LogitsTicket _logitsTicket({required SequenceId sequenceId}) {
     batchIndex: 0,
     generation: 0,
   );
-}
-
-final class _FakeAllocator implements Allocator {
-  const _FakeAllocator({required List<Lease> leases}) : _leases = leases;
-
-  final List<Lease> _leases;
-
-  @override
-  int get activeSubagentClaims => 0;
-
-  @override
-  int get contextSize => 8;
-
-  @override
-  int get maxSequences => 4;
-
-  @override
-  int get nSwa => 0;
-
-  @override
-  bool get isRecurrent => false;
-
-  @override
-  int effectiveLimitFor(Lease lease) => switch (lease) {
-    PrimaryLease(:final fullLimit) => fullLimit,
-    SubagentLease(:final claimSize) => claimSize,
-  };
-
-  @override
-  bool owns(Lease lease) {
-    return _leases.any((owned) => identical(owned, lease));
-  }
-
-  @override
-  ReleaseLeaseResult release(Lease lease) {
-    throw UnimplementedError();
-  }
-
-  @override
-  ReservePrimaryResult reservePrimary({required EngineSampling sampling}) {
-    throw UnimplementedError();
-  }
-
-  @override
-  ReserveSubagentResult reserveSubagent({
-    required int contextSize,
-    required EngineSampling sampling,
-  }) {
-    throw UnimplementedError();
-  }
 }

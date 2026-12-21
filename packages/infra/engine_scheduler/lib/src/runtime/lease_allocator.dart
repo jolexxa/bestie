@@ -3,7 +3,45 @@ import 'dart:math' as math;
 import 'package:engine_protocol/engine_protocol.dart';
 import 'package:engine_scheduler/src/runtime/models/lease_allocator_result.dart';
 
-abstract interface class Allocator {
+/// The peak of the existing prefix, a replacement in progress and any
+/// possibly written rows awaiting recovery. Only a confirmed mutation can
+/// shrink the charge after a partial failure.
+final class LeaseAccount {
+  int _committed = 0;
+  int _target = 0;
+  int _uncertain = 0;
+
+  int get committed => _committed;
+  int get protectedTokens =>
+      math.max(_committed, math.max(_target, _uncertain));
+  int get reserved => protectedTokens - _committed;
+
+  void commit(int tokens) {
+    _committed = tokens;
+    _uncertain = 0;
+  }
+
+  void holdUntilRecovery(int possibleTokens) {
+    _uncertain = math.max(_uncertain, possibleTokens);
+  }
+
+  void settle() => _target = 0;
+}
+
+abstract class Allocator {
+  final _accounts = <Lease, LeaseAccount>{};
+
+  LeaseAccount account(Lease lease) =>
+      _accounts.putIfAbsent(lease, LeaseAccount.new);
+
+  /// The reply needs room for at least one token. The rest is admitted
+  /// one sample at a time.
+  bool reservePrompt(Lease lease, int tokenCount) {
+    if (!owns(lease) || tokenCount >= effectiveLimitFor(lease)) return false;
+    account(lease)._target = tokenCount + 1;
+    return true;
+  }
+
   int get contextSize;
 
   int get maxSequences;
@@ -28,7 +66,7 @@ abstract interface class Allocator {
   ReleaseLeaseResult release(Lease lease);
 }
 
-final class LeaseAllocator implements Allocator {
+final class LeaseAllocator extends Allocator {
   LeaseAllocator({required Context context}) : _context = context;
 
   final Context _context;
@@ -104,13 +142,10 @@ final class LeaseAllocator implements Allocator {
         reason: ReserveLeaseFailureReason.noSequenceCapacity,
       );
     }
-    final resident = _primaryResidentTokens();
-    if (resident == null) {
-      return const ReserveLeaseFailed(
-        reason: ReserveLeaseFailureReason.schedulerFailure,
-      );
-    }
-    if (contextSize > this.contextSize - activeSubagentClaims - resident) {
+    final primary = _primaryLease;
+    final protected = primary == null ? 0 : account(primary).protectedTokens;
+    if (contextSize > _context.envelope.perSequenceLimit ||
+        contextSize > this.contextSize - activeSubagentClaims - protected) {
       return const ReserveLeaseFailed(
         reason: ReserveLeaseFailureReason.insufficientClaimSpace,
       );
@@ -127,22 +162,6 @@ final class LeaseAllocator implements Allocator {
       RequestSequenceFailed() => const ReserveLeaseFailed(
         reason: ReserveLeaseFailureReason.schedulerFailure,
       ),
-    };
-  }
-
-  /// Positions the primary's sequence holds, or null when the backend could
-  /// not report them.
-  int? _primaryResidentTokens() {
-    final primary = _primaryLease;
-    if (primary == null) return 0;
-    return switch (_context.sequences.kvSnapshot()) {
-      KvSnapshotSucceeded(:final snapshot) =>
-        snapshot.sequences
-                .where((state) => state.sequenceId == primary.sequence.id)
-                .firstOrNull
-                ?.usedPositions ??
-            0,
-      KvSnapshotFailed() => null,
     };
   }
 
@@ -192,6 +211,7 @@ final class LeaseAllocator implements Allocator {
   }
 
   ReleaseLeaseResult _release(Lease lease) {
+    _accounts.remove(lease);
     switch (lease) {
       case PrimaryLease():
         _primaryLease = null;

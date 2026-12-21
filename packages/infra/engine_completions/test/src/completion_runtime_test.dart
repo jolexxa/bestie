@@ -30,6 +30,9 @@ void main() {
 
   setUp(() {
     allocator = _MockAllocator();
+    when(() => allocator.account(any())).thenReturn(LeaseAccount());
+    when(() => allocator.owns(any())).thenReturn(true);
+    when(() => allocator.reservePrompt(any(), any())).thenReturn(true);
     scheduler = _MockScheduler();
     tokenizer = _MockTokenizer();
     when(() => allocator.contextSize).thenReturn(256);
@@ -37,8 +40,7 @@ void main() {
     when(
       () => allocator.reservePrimary(sampling: any(named: 'sampling')),
     ).thenReturn(const ReservePrimarySucceeded(_lease));
-    when(() => scheduler.effectiveLimitFor(any())).thenReturn(256);
-    when(() => scheduler.cachedTokenCountFor(any())).thenReturn(null);
+    when(() => allocator.effectiveLimitFor(any())).thenReturn(256);
     when(
       () => tokenizer.tokenize(any()),
     ).thenReturn(TokenizeSucceeded(Int64List(8)));
@@ -59,6 +61,38 @@ void main() {
       sampling: _sampling,
     ),
   );
+
+  test('a failed reservation leaves the session available', () async {
+    await runtime.openPrimary('primary:1');
+    when(() => allocator.reservePrompt(_lease, 8)).thenReturn(false);
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final result = await complete() as EngineCompletionRejected;
+      expect(result.reason, EngineCompletionRejection.noCapacity);
+    }
+    expect(runtime.pool.agents.single.id, 'primary:1');
+    verifyNever(() => scheduler.stepBatch());
+    when(
+      () => scheduler.release(_lease),
+    ).thenReturn(const ReleaseLeaseSucceeded());
+    await runtime.dispose();
+  });
+
+  test('a refused close keeps the lease charged and can be retried', () async {
+    await runtime.openPrimary('primary:1');
+    when(() => scheduler.release(_lease)).thenReturn(
+      const ReleaseLeaseFailed(
+        reason: ReleaseLeaseFailureReason.schedulerFailure,
+      ),
+    );
+    expect(await runtime.close('primary:1'), isA<AgentCloseFailed>());
+    expect(runtime.pool.agents.single.id, 'primary:1');
+    when(
+      () => scheduler.release(_lease),
+    ).thenReturn(const ReleaseLeaseSucceeded());
+    expect(await runtime.close('primary:1'), isA<AgentLeaseClosed>());
+    expect(runtime.pool.agents, isEmpty);
+    await runtime.dispose();
+  });
 
   test('reports its context size and agent count', () async {
     expect(runtime.contextSize, 256);

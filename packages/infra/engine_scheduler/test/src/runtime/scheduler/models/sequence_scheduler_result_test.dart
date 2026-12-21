@@ -11,12 +11,10 @@ void main() {
         lease: lease,
         tokenCount: 7,
         effectiveLimit: 8,
-        positionMin: 2,
       );
       expect(usage.lease, same(lease));
       expect(usage.tokenCount, 7);
       expect(usage.effectiveLimit, 8);
-      expect(usage.positionMin, 2);
     });
   });
 }

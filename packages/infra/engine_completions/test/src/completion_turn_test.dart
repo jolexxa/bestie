@@ -64,6 +64,7 @@ void main() {
   EngineCompletionTurn buildTurn({
     int? maxTokens,
     List<String> stops = const [],
+    List<EmbeddingSpan> embeddings = const [],
   }) {
     final built = EngineCompletionTurn(
       session: AgentSequenceSession(
@@ -71,7 +72,7 @@ void main() {
         lease: _lease,
         sampling: const EngineSampling(),
       ),
-      prompt: Int64List.fromList([1, 2, 3, 4]),
+      prompt: PreparedPrompt(Int64List.fromList([1, 2, 3, 4]), embeddings),
       parser: parser,
       detokenizer: detokenizer,
       callIdMinter: callIdMinter,
@@ -103,6 +104,49 @@ void main() {
     expect(turn.materializeRequest.lease, same(_lease));
     expect(turn.materializeRequest.tokens, [1, 2, 3, 4]);
     expect(turn.sampleRequest.lease, same(_lease));
+  });
+
+  test('counts embedding rows in progress, replay and final usage', () async {
+    const spans = [
+      EmbeddingSpan(
+        start: 1,
+        extent: PromptExtent(tokenCount: 16, positionCount: 4),
+        fingerprint: 'image',
+        encoderId: 'encoder',
+      ),
+    ];
+    turn = buildTurn(embeddings: spans);
+    turn.acceptMaterialize(
+      SequenceMaterializeSucceeded(
+        sequenceId: 3,
+        positionMin: 5,
+        positionMax: 7,
+        materialization: SequenceMaterialization(
+          tokens: turn.materializeRequest.tokens,
+          embeddings: spans,
+          materializedTokenCount: 20,
+          positionMax: 7,
+          strategy: MaterializationStrategy.prefixReuse,
+          reusedTokenCount: 17,
+        ),
+      ),
+    );
+    turn.acceptSample(_token(0x61));
+    final replay = turn.materializeRequest;
+    expect(replay.prompt.length, 21);
+    expect(replay.embeddings, spans);
+    expect(replay.tokens, [1, 2, 3, 4, 0x61]);
+    turn.acceptSample(_stopped);
+    await pumpEventQueue();
+    final progress = events
+        .whereType<EngineCompletionPrefillProgressed>()
+        .single;
+    expect(progress.total, 20);
+    expect(progress.cached, 17);
+    expect(progress.processed, 20);
+    final usage = (events.last as EngineCompletionFinished).usage;
+    expect(usage.promptTokens, 20);
+    expect(usage.completionTokens, 1);
   });
 
   test('decodes once the prompt is materialized', () async {
@@ -568,7 +612,7 @@ void main() {
         lease: _lease,
         sampling: const EngineSampling(),
       ),
-      prompt: Int64List(0),
+      prompt: PreparedPrompt(Int64List(0), const []),
       parser: parser,
       detokenizer: detokenizer,
       callIdMinter: callIdMinter,

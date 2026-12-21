@@ -34,7 +34,7 @@ final class EngineCompletionTurn {
   }
 
   final AgentSequenceSession session;
-  final TokenizedString prompt;
+  final PreparedPrompt prompt;
   final StreamParserSession _parser;
   final Detokenizer _detokenizer;
   final CallIdMinter _callIdMinter;
@@ -59,8 +59,9 @@ final class EngineCompletionTurn {
       SequenceMaterializeRequest(
         lease: session.lease,
         tokens: _generated.isEmpty
-            ? prompt
-            : Int64List.fromList([...prompt, ..._generated]),
+            ? prompt.tokens
+            : Int64List.fromList([...prompt.tokens, ..._generated]),
+        embeddings: prompt.embeddings,
       );
 
   SequenceSampleRequest get sampleRequest =>
@@ -88,7 +89,7 @@ final class EngineCompletionTurn {
 
   void _reportPrefill(SequenceMaterialization materialization) => _events.add(
     EngineCompletionPrefillProgressed(
-      total: materialization.tokens.length,
+      total: materialization.prompt.length,
       cached: materialization.reusedTokenCount,
       processed: materialization.materializedTokenCount,
       elapsed: _stopwatch.elapsed,

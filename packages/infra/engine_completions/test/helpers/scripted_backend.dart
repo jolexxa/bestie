@@ -75,9 +75,12 @@ final class ScriptedSequences implements Sequences {
     return RequestSequenceSucceeded(Sequence(id: id));
   }
 
+  ReleaseSequenceFailed? releaseFailure;
+
   @override
   ReleaseSequenceResult release(SequenceId id) {
     log.add(ReleaseOperation(id));
+    if (releaseFailure case final failure?) return failure;
     _positionMaxBySequence.remove(id);
     _speaking.remove(id);
     return const ReleaseSequenceSucceeded();
@@ -174,12 +177,14 @@ final class ScriptedSequences implements Sequences {
     _positionMaxBySequence[id] = positionMax;
     if (!request.retainLogits) {
       return PrefillSequenceSucceeded(
+        extent: PromptExtent.tokens(request.tokens.length),
         sequenceId: id,
         positionMin: positionMin,
         positionMax: positionMax,
       );
     }
     return PrefillSequenceWithLogitsSucceeded(
+      extent: PromptExtent.tokens(request.tokens.length),
       sequenceId: id,
       positionMin: positionMin,
       positionMax: positionMax,

@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:engine_protocol/engine_protocol.dart';
 import 'package:engine_scheduler/engine_scheduler.dart';
 import 'package:mocktail/mocktail.dart';
@@ -31,6 +33,56 @@ void main() {
       when(() => scheduler.kvSnapshot()).thenReturn(
         const KvSnapshotSucceeded(KvSnapshot(contextSize: 8, sequences: [])),
       );
+    });
+
+    test('interleaved reservations never loan a protected row twice', () {
+      const sampling = EngineSampling(seed: 1);
+      final random = Random(42);
+      final allocator = LeaseAllocator(context: context);
+      final primary =
+          (allocator.reservePrimary(sampling: sampling)
+                  as ReservePrimarySucceeded)
+              .lease;
+      final leases = <SubagentLease>[];
+      var committed = 0;
+      var target = 0;
+      for (var i = 0; i < 500; i++) {
+        final claimed = leases.fold(0, (sum, lease) => sum + lease.claimSize);
+        final available = 8 - claimed;
+        final n = random.nextInt(8) + 1;
+        switch (random.nextInt(4)) {
+          case 0:
+            final opened = allocator.reserveSubagent(
+              contextSize: n,
+              sampling: sampling,
+            );
+            final fits =
+                leases.length < 3 && n + max(committed, target) <= available;
+            expect(opened is ReserveSubagentSucceeded, fits);
+            if (opened is ReserveSubagentSucceeded) leases.add(opened.lease);
+          case 1:
+            if (leases.isNotEmpty) allocator.release(leases.removeLast());
+          case 2:
+            if (target != 0) continue;
+            expect(allocator.reservePrompt(primary, n), n < available);
+            if (n < available) target = n + 1;
+          case 3:
+            if (target == 0) continue;
+            committed = random.nextInt(target + 1);
+            allocator.account(primary)
+              ..commit(committed)
+              ..settle();
+            target = 0;
+        }
+        expect(
+          allocator.account(primary).protectedTokens,
+          max(committed, target),
+        );
+        expect(
+          allocator.activeSubagentClaims + max(committed, target),
+          lessThanOrEqualTo(8),
+        );
+      }
     });
 
     test('reports the attention shape of the backing context', () {
@@ -230,25 +282,7 @@ void main() {
       final primary =
           allocator.reservePrimary(sampling: const EngineSampling(seed: 1))
               as ReservePrimarySucceeded;
-      when(() => scheduler.kvSnapshot()).thenReturn(
-        KvSnapshotSucceeded(
-          KvSnapshot(
-            contextSize: 8,
-            sequences: [
-              const SequenceKvState(
-                sequenceId: 7,
-                positionMin: 0,
-                positionMax: 6,
-              ),
-              SequenceKvState(
-                sequenceId: primary.lease.sequence.id,
-                positionMin: 0,
-                positionMax: 5,
-              ),
-            ],
-          ),
-        ),
-      );
+      allocator.account(primary.lease).commit(6);
 
       final refused = allocator.reserveSubagent(
         contextSize: 3,
@@ -282,26 +316,34 @@ void main() {
       expect(result, isA<ReserveSubagentSucceeded>());
     });
 
-    test('refuses a subagent when the primary residency is unreadable', () {
-      final allocator = LeaseAllocator(context: context)
-        ..reservePrimary(sampling: const EngineSampling(seed: 1));
-      when(() => scheduler.kvSnapshot()).thenReturn(
-        const KvSnapshotFailed(message: 'failed', stackTrace: 'stack'),
-      );
-
-      final result = allocator.reserveSubagent(
-        contextSize: 1,
-        sampling: const EngineSampling(seed: 2),
-      );
-
+    test('holds the reply and prefill reservation until settlement', () {
+      final allocator = LeaseAllocator(context: context);
+      const sampling = EngineSampling(seed: 1);
+      final primary =
+          (allocator.reservePrimary(sampling: sampling)
+                  as ReservePrimarySucceeded)
+              .lease;
+      expect(allocator.reservePrompt(primary, 8), isFalse);
+      expect(allocator.reservePrompt(primary, 6), isTrue);
+      final account = allocator.account(primary)..commit(2);
+      expect(account.reserved, 5);
       expect(
-        result,
-        isA<ReserveLeaseFailed>().having(
-          (result) => result.reason,
-          'reason',
-          ReserveLeaseFailureReason.schedulerFailure,
-        ),
+        allocator.reserveSubagent(contextSize: 2, sampling: sampling),
+        isA<ReserveLeaseFailed>(),
       );
+      account
+        ..holdUntilRecovery(6)
+        ..settle();
+      expect(
+        allocator.reserveSubagent(contextSize: 3, sampling: sampling),
+        isA<ReserveLeaseFailed>(),
+      );
+      account.commit(2);
+      expect(
+        allocator.reserveSubagent(contextSize: 6, sampling: sampling),
+        isA<ReserveSubagentSucceeded>(),
+      );
+      verifyNever(() => scheduler.kvSnapshot());
     });
 
     test('caps the primary limit at what one sequence may hold', () {

@@ -74,12 +74,17 @@ final class PoolSnapshot {
 
 /// One agent's share of the context.
 sealed class PoolLease {
-  const PoolLease({required this.id, required this.usedTokens});
+  const PoolLease({
+    required this.id,
+    required this.usedTokens,
+    this.pendingTokens = 0,
+  });
 
   final String id;
 
   /// Tokens resident in the agent's sequence.
   final int usedTokens;
+  final int pendingTokens;
 
   /// Context tokens set aside for this agent alone.
   int get claimedTokens;
@@ -88,7 +93,11 @@ sealed class PoolLease {
 /// The primary agent, which claims nothing and grows into whatever the
 /// subagents leave.
 final class PrimaryPoolLease extends PoolLease {
-  const PrimaryPoolLease({required super.id, required super.usedTokens});
+  const PrimaryPoolLease({
+    required super.id,
+    required super.usedTokens,
+    super.pendingTokens,
+  });
 
   @override
   int get claimedTokens => 0;
@@ -99,6 +108,7 @@ final class SubagentPoolLease extends PoolLease {
     required super.id,
     required super.usedTokens,
     required this.claimedTokens,
+    super.pendingTokens,
   });
 
   @override

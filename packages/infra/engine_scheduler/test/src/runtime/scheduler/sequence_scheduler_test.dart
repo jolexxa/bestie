@@ -11,6 +11,244 @@ final class _MockStopwatch extends Mock implements Stopwatch {}
 const _fullStep = StepBatchShape(sampleRows: 0, prefillRows: 512);
 
 void main() {
+  group('interleaved embedding rows', () {
+    final primary = _primaryLease(fullLimit: 64);
+    SequenceMaterializeRequest mixed({
+      String image = 'a',
+      String encoder = 'v1',
+      int last = 2,
+      int start = 1,
+    }) => SequenceMaterializeRequest(
+      lease: primary,
+      tokens: _context([1, last]),
+      embeddings: [
+        EmbeddingSpan(
+          start: start,
+          extent: const PromptExtent(tokenCount: 16, positionCount: 4),
+          fingerprint: image,
+          encoderId: encoder,
+        ),
+      ],
+    );
+    late _FakeSequences backend;
+    late _FakeAllocator allocator;
+    late BatchingSequenceScheduler scheduler;
+    setUp(() {
+      backend = _FakeSequences();
+      allocator = _FakeAllocator(
+        leases: [primary],
+        effectiveLimits: {primary: 64},
+      );
+      scheduler = BatchingSequenceScheduler(
+        allocator: allocator,
+        sequences: backend,
+      );
+    });
+    SequenceMaterializeResult advance(SequenceMaterializeRequest request) =>
+        scheduler.stepBatch(materializes: [request]).materializes[primary]!;
+
+    test(
+      'charges rows and replays only vocabulary tokens',
+      () {
+        final input = mixed();
+        expect(advance(input), isA<SequenceMaterializeAdvanced>());
+        advance(input);
+        expect(backend.lastPrefillRequests.single.tokens, [1]);
+        final image = advance(input) as SequenceMaterializeAdvanced;
+        expect(image.positionMax, 1);
+        expect(
+          backend.lastPrefillRequests.single.samplerMode,
+          PrefillSamplerMode.ignore,
+        );
+        expect(scheduler.cachedTokenCountFor(primary), 17);
+        expect(advance(input), isA<SequenceMaterializeSucceeded>());
+        expect(backend.lastPrefillRequests.single.startPosition, 5);
+        expect(scheduler.cachedTokenCountFor(primary), 18);
+        expect(
+          (advance(input) as SequenceMaterializeSucceeded)
+              .materialization
+              .reusedTokenCount,
+          18,
+        );
+        expect(_sample(scheduler, primary), isA<SequenceSampleSucceeded>());
+        expect(scheduler.cachedTokenCountFor(primary), 19);
+        final changed = advance(mixed(last: 3)) as SequenceMaterializeAdvanced;
+        expect(changed.materialization.reusedTokenCount, 17);
+        expect(backend.lastRemoveRangeStart, 5);
+        expect(backend.lastRemoveRangeEnd, 7);
+        expect(backend.lastRebuildSamplerTokens, [1]);
+        expect(advance(mixed(last: 3)), isA<SequenceMaterializeSucceeded>());
+        expect(backend.lastPrefillRequests.single.startPosition, 5);
+      },
+    );
+    test('changing image or encoder stops reuse at the start of the span', () {
+      for (final request in [
+        mixed(),
+        mixed(image: 'b'),
+        mixed(image: 'b', encoder: 'v2'),
+      ]) {
+        final announced = advance(request) as SequenceMaterializeAdvanced;
+        if (announced.materialization.strategy ==
+            MaterializationStrategy.fullPrefill) {
+          advance(request);
+        } else {
+          expect(announced.materialization.reusedTokenCount, 1);
+        }
+        advance(request);
+        expect(
+          backend.lastPrefillRequests.single.embedding,
+          request.embeddings.single,
+        );
+        expect(advance(request), isA<SequenceMaterializeSucceeded>());
+      }
+    });
+    test('embedding evaluation runs alone and invalidates other logits', () {
+      final decoder = _primaryLease(id: 2, fullLimit: 64);
+      final other = _primaryLease(id: 3, fullLimit: 64);
+      allocator = _FakeAllocator(
+        leases: [primary, decoder, other],
+        effectiveLimits: {primary: 64, decoder: 64, other: 64},
+      );
+      scheduler = BatchingSequenceScheduler(
+        allocator: allocator,
+        sequences: backend,
+      );
+      advance(mixed());
+      advance(mixed());
+      final tokens = _context([3, 4]);
+      _materialize(scheduler, decoder, tokens);
+      _stepMaterialize(scheduler, other, tokens);
+      final batch = scheduler.stepBatch(
+        samples: [SequenceSampleRequest(lease: decoder)],
+        materializes: [
+          mixed(),
+          SequenceMaterializeRequest(lease: other, tokens: tokens),
+        ],
+      );
+      expect(batch.samples[decoder], isA<SequenceSampleDeferred>());
+      expect(batch.materializes[other], isA<SequenceMaterializeDeferred>());
+      expect(backend.lastPrefillRequests.single.embedding, isNotNull);
+      expect(backend.sampleBatchCalls, 0);
+      expect(_sample(scheduler, decoder), isA<SequenceSampleDeferred>());
+      expect(
+        _stepMaterialize(scheduler, other, tokens),
+        isA<SequenceMaterializeSucceeded>(),
+      );
+      expect(
+        _materialize(scheduler, decoder, tokens),
+        isA<SequenceMaterializeSucceeded>(),
+      );
+      expect(_sample(scheduler, decoder), isA<SequenceSampleSucceeded>());
+    });
+
+    test('an interrupted evaluation stays charged when clearing fails', () {
+      backend = _FakeSequences(
+        clearResult: const ClearSequenceFailed(message: 'busy', stackTrace: ''),
+      );
+      scheduler = BatchingSequenceScheduler(
+        allocator: allocator,
+        sequences: backend,
+      );
+      advance(mixed());
+      advance(mixed());
+      backend.onPrefillBatch = () => throw StateError('interrupted');
+      expect(advance(mixed()), isA<SequenceMaterializeFailed>());
+      final account = allocator.account(primary)..settle();
+      expect(account.protectedTokens, 17);
+      expect(advance(mixed()), isA<SequenceMaterializeFailed>());
+      expect(backend.clearCalls, 1);
+      expect(account.protectedTokens, 17);
+    });
+
+    test('recurrent restore replays the closing token at the image cursor', () {
+      backend.readCheckpointBytes = Uint8List.fromList([1, 2, 3]);
+      allocator = _FakeAllocator(
+        leases: [primary],
+        effectiveLimits: {primary: 512},
+        contextSize: 512,
+        isRecurrent: true,
+      );
+      scheduler = BatchingSequenceScheduler(
+        allocator: allocator,
+        sequences: backend,
+        contextCheckpointCount: 2,
+      );
+      final input = SequenceMaterializeRequest(
+        lease: primary,
+        tokens: _context([1, 2]),
+        embeddings: const [
+          EmbeddingSpan(
+            start: 1,
+            extent: PromptExtent(tokenCount: 256, positionCount: 16),
+            fingerprint: 'a',
+            encoderId: 'v1',
+          ),
+        ],
+      );
+      advance(input);
+      advance(input);
+      advance(input);
+      expect(advance(input), isA<SequenceMaterializeSucceeded>());
+      expect(allocator.account(primary).committed, 258);
+      scheduler.setSampling(primary, const EngineSampling());
+      final replay = advance(input) as SequenceMaterializeAdvanced;
+      expect(
+        replay.materialization.strategy,
+        MaterializationStrategy.checkpointRestore,
+      );
+      expect(backend.lastRebuildSamplerTokens, [1]);
+      expect(allocator.account(primary).committed, 257);
+      expect(advance(input), isA<SequenceMaterializeSucceeded>());
+      expect(backend.lastPrefillRequests.single.startPosition, 17);
+      expect(backend.lastPrefillRequests.single.tokens, [2]);
+      expect(allocator.account(primary).committed, 258);
+    });
+
+    test('cancelling during image evaluation protects the unfinished span', () {
+      final source = IsolateCancellationTokenSource();
+      final input = mixed();
+      advance(input);
+      advance(input);
+      backend.onPrefillBatch = source.cancel;
+      final batch = scheduler.stepBatch(
+        materializes: [input],
+        cancellationToken: source.token,
+      );
+      final failure = batch.materializes[primary]! as SequenceMaterializeFailed;
+      expect(failure.reason, SequenceSchedulerFailureReason.cancelled);
+      expect(allocator.account(primary).protectedTokens, 17);
+      backend.onPrefillBatch = null;
+      expect(advance(input), isA<SequenceMaterializeAdvanced>());
+      expect(backend.clearCalls, 1);
+      expect(allocator.account(primary).protectedTokens, 0);
+    });
+
+    test('a failed image operation holds the entire slice until recovery', () {
+      final request = mixed();
+      advance(request);
+      advance(request);
+      backend.stepResult = const StepBatchFailed(
+        message: 'stopped',
+        stackTrace: '',
+        backendCode: 1,
+      );
+      expect(advance(request), isA<SequenceMaterializeFailed>());
+      final account = allocator.account(primary)..settle();
+      expect(account.committed, 1);
+      expect(account.protectedTokens, 17);
+      backend.stepResult = null;
+      expect(advance(request), isA<SequenceMaterializeAdvanced>());
+      expect(backend.clearCalls, 1);
+      expect(account.protectedTokens, 0);
+    });
+    test('rejects malformed spans before a backend mutation', () {
+      for (final start in [-1, 2]) {
+        expect(advance(mixed(start: start)), isA<SequenceMaterializeFailed>());
+      }
+      expect(backend.stepBatchCalls, 0);
+    });
+  });
+
   group('AdaptiveStepBudget', () {
     test('uses full backend capacity by default', () {
       final budget = AdaptiveStepBudget();
@@ -301,21 +539,16 @@ void main() {
     test(
       'defers materialize prefill that would exceed the effective limit',
       () {
-        final backend = _FakeSequences(
-          snapshot: const KvSnapshot(
-            contextSize: 8,
-            sequences: [
-              SequenceKvState(sequenceId: 2, positionMin: 0, positionMax: 2),
-            ],
-          ),
-        );
         final subagent = _subagentLease();
         final scheduler = _sequenceScheduler(
-          backend: backend,
+          backend: _FakeSequences(),
           leases: [subagent],
-        )..usageFor(subagent);
-
-        final result = _materialize(scheduler, subagent, _context([1, 2]));
+        );
+        final result = _materialize(
+          scheduler,
+          subagent,
+          _context([1, 2, 3, 4, 5]),
+        );
 
         expect(
           result,
@@ -395,36 +628,22 @@ void main() {
       expect(scheduler.effectiveLimitFor(primary), 5);
     });
 
-    test('usageFor returns cached usage after the first snapshot', () async {
+    test('new lease usage is independent of backend position reports', () {
       final backend = _FakeSequences(
-        snapshot: const KvSnapshot(
-          contextSize: 8,
-          sequences: [
-            SequenceKvState(sequenceId: 1, positionMin: 0, positionMax: 1),
-          ],
+        snapshotResult: const KvSnapshotFailed(
+          message: 'offline',
+          stackTrace: '',
         ),
       );
       final primary = _primaryLease();
       final scheduler = _sequenceScheduler(backend: backend, leases: [primary]);
-
-      expect(scheduler.usageFor(primary), isA<SequenceUsageSucceeded>());
-      backend._snapshot = const KvSnapshot(
-        contextSize: 8,
-        sequences: [
-          SequenceKvState(sequenceId: 1, positionMin: 0, positionMax: 5),
-        ],
-      );
-      final result = scheduler.usageFor(primary);
-
-      expect(backend.snapshotCalls, 1);
       expect(
-        result,
-        isA<SequenceUsageSucceeded>().having(
-          (result) => result.usage.tokenCount,
-          'tokenCount',
-          2,
-        ),
+        (scheduler.usageFor(primary) as SequenceUsageSucceeded)
+            .usage
+            .tokenCount,
+        0,
       );
+      expect(backend.snapshotCalls, 0);
     });
 
     test('materialize prefills full prompt the first time', () async {
@@ -1051,40 +1270,6 @@ void main() {
         ),
       );
       expect(backend.restoreCheckpointCalls, 0);
-    });
-
-    test('hybrid tail-only snapshot reports consumed positions, not the '
-        'resident span', () async {
-      // Hybrid (recurrent + attention) memories report
-      // seq_pos_min ≈ seq_pos_max because the recurrent half only holds a
-      // tail cell. Usage must reflect the consumed ceiling, not the ~1-wide
-      // span between the reported bounds.
-      final backend = _FakeSequences(
-        snapshot: const KvSnapshot(
-          contextSize: 8,
-          sequences: [
-            SequenceKvState(sequenceId: 1, positionMin: 4, positionMax: 4),
-          ],
-        ),
-      );
-      final primary = _primaryLease();
-      final scheduler = _sequenceScheduler(
-        backend: backend,
-        leases: [primary],
-        isRecurrent: true,
-      );
-
-      final result = scheduler.usageFor(primary);
-
-      expect(
-        result,
-        isA<SequenceUsageSucceeded>().having(
-          (result) => result.usage.tokenCount,
-          'tokenCount',
-          5,
-        ),
-      );
-      expect(scheduler.cachedTokenCountFor(primary), 5);
     });
 
     test('re-materializing against a hybrid tail-only snapshot keeps the '
@@ -1788,7 +1973,12 @@ void main() {
       final first = _materialize(scheduler, primary, _context([1, 2, 3]));
       expect(first, isA<SequenceMaterializeSucceeded>());
       backend.prefillResults = const [
-        PrefillSequenceSucceeded(sequenceId: 1, positionMin: 3, positionMax: 3),
+        PrefillSequenceSucceeded(
+          extent: PromptExtent.tokens(1),
+          sequenceId: 1,
+          positionMin: 3,
+          positionMax: 3,
+        ),
       ];
 
       final second = _materialize(scheduler, primary, _context([1, 2, 3, 4]));
@@ -1838,6 +2028,7 @@ void main() {
       final backend = _FakeSequences(
         prefillResults: const [
           PrefillSequenceSucceeded(
+            extent: PromptExtent.tokens(1),
             sequenceId: 1,
             positionMin: 0,
             positionMax: 0,
@@ -1999,7 +2190,12 @@ void main() {
       final first = _materialize(scheduler, primary, _context([1, 2, 3]));
       expect(first, isA<SequenceMaterializeSucceeded>());
       backend.prefillResults = const [
-        PrefillSequenceSucceeded(sequenceId: 1, positionMin: 0, positionMax: 2),
+        PrefillSequenceSucceeded(
+          extent: PromptExtent.tokens(3),
+          sequenceId: 1,
+          positionMin: 0,
+          positionMax: 2,
+        ),
       ];
 
       final result = _materialize(
@@ -2093,31 +2289,6 @@ void main() {
           (result) => result.materialization.strategy,
           'strategy',
           MaterializationStrategy.rebuild,
-        ),
-      );
-    });
-
-    test('preserves snapshot backend failure result', () async {
-      const failure = KvSnapshotFailed(
-        message: 'snapshot failed',
-        stackTrace: 'stack',
-      );
-      final backend = _FakeSequences(snapshotResult: failure);
-      final primary = _primaryLease();
-      final scheduler = _sequenceScheduler(backend: backend, leases: [primary]);
-
-      final result = scheduler.usageFor(primary);
-
-      expect(
-        result,
-        isA<SequenceUsageFailed>().having(
-          (result) => result.backendFailure,
-          'backendFailure',
-          isA<SequenceSnapshotBackendFailed>().having(
-            (failure) => failure.result,
-            'result',
-            same(failure),
-          ),
         ),
       );
     });
@@ -2339,50 +2510,30 @@ void main() {
       },
     );
 
-    test('usage cache tracks consumed positions when the resident floor is '
-        'above zero', () {
+    test('a sliding window cannot reduce the committed charge', () {
       final primary = _primaryLease(fullLimit: 32);
-      final backend = _FakeSequences(
-        maxBatchTokens: 8,
-        initialPositionMins: {primary.sequence.id: 10},
-        initialPositionMaxes: {primary.sequence.id: 14},
+      final backend = _FakeSequences(maxBatchTokens: 8);
+      final scheduler = _sequenceScheduler(
+        backend: backend,
+        leases: [primary],
+        nSwa: 2,
       );
-      final scheduler = BatchingSequenceScheduler(
-        sequences: backend,
-        allocator: _FakeAllocator(
-          leases: [primary],
-          effectiveLimits: {primary: 32},
-        ),
+      final tokens = _context([1, 2, 3, 4, 5, 6]);
+      _materialize(scheduler, primary, tokens);
+      backend._snapshot = const KvSnapshot(
+        contextSize: 32,
+        sequences: [
+          SequenceKvState(sequenceId: 1, positionMin: 4, positionMax: 5),
+        ],
       );
-
-      // A floor above zero (evicted or folded front) does not shrink the
-      // consumed budget: positions [0, 14] are spent regardless of how many
-      // cells below the floor remain resident.
-      expect(
-        scheduler.usageFor(primary),
-        isA<SequenceUsageSucceeded>().having(
-          (result) => result.usage.tokenCount,
-          'tokenCount',
-          15,
-        ),
-      );
-      expect(
-        _materialize(scheduler, primary, _context([1, 2, 3, 4, 5, 6])),
-        isA<SequenceMaterializeSucceeded>(),
-      );
+      _materialize(scheduler, primary, tokens);
       expect(_sample(scheduler, primary), isA<SequenceSampleSucceeded>());
-
       expect(
-        scheduler.usageFor(primary),
-        isA<SequenceUsageSucceeded>().having(
-          (result) => result.usage.tokenCount,
-          'tokenCount',
-          22,
-        ),
+        (scheduler.usageFor(primary) as SequenceUsageSucceeded)
+            .usage
+            .tokenCount,
+        7,
       );
-      // The explicit usage read and the announced prefill's resume each
-      // refreshed once; sampling and the final read used the cache.
-      expect(backend.snapshotCalls, 2);
     });
 
     test('sets sampling for an owned lease', () async {
@@ -2541,8 +2692,8 @@ void main() {
 
       expect(result, isA<ReleaseLeaseSucceeded>());
       expect(allocator.released, [same(primary)]);
-      allocator.readmit(primary);
       expect(scheduler.cachedTokenCountFor(primary), isNull);
+      allocator.readmit(primary);
       backend.clearPositions();
       final rematerialized = _materialize(scheduler, primary, _context([1, 2]));
       expect(
@@ -2555,7 +2706,7 @@ void main() {
       );
     });
 
-    test('keeps the ledger when the allocator refuses the release', () {
+    test('retains the charge and rebuilds after a refused release', () {
       final backend = _FakeSequences();
       final primary = _primaryLease();
       final allocator = _ReleasingAllocator(
@@ -2574,6 +2725,11 @@ void main() {
 
       expect(result, isA<ReleaseLeaseFailed>());
       expect(scheduler.cachedTokenCountFor(primary), 2);
+      final retry =
+          _materialize(scheduler, primary, _context([1, 2]))
+              as SequenceMaterializeSucceeded;
+      expect(retry.materialization.strategy, MaterializationStrategy.rebuild);
+      expect(backend.clearCalls, 1);
     });
   });
 
@@ -3328,7 +3484,7 @@ TokenizedString _context(List<int> tokens) => _tokens(tokens);
 
 Future<void> _flush() => Future<void>.delayed(Duration.zero);
 
-final class _FakeAllocator implements Allocator {
+final class _FakeAllocator extends Allocator {
   _FakeAllocator({
     required List<Lease> leases,
     Map<Lease, int> effectiveLimits = const {},
@@ -3534,18 +3690,26 @@ final class _FakeSequences implements Sequences {
 
   PrefillSequenceResult _prefillSequence(PrefillRequest request) {
     final previous = _positionMaxBySequence[request.sequenceId] ?? -1;
-    final positionMin = previous + 1;
-    final positionMax = previous + request.tokens.length;
+    final positionMin = request.startPosition ?? previous + 1;
+    final positionMax = request.embedding == null
+        ? positionMin + request.tokens.length - 1
+        : positionMin;
     _positionMinBySequence.putIfAbsent(request.sequenceId, () => positionMin);
     _positionMaxBySequence[request.sequenceId] = positionMax;
     if (!request.retainLogits) {
       return PrefillSequenceSucceeded(
+        extent:
+            request.embedding?.extent ??
+            PromptExtent.tokens(request.tokens.length),
         sequenceId: request.sequenceId,
         positionMin: positionMin,
         positionMax: positionMax,
       );
     }
     return PrefillSequenceWithLogitsSucceeded(
+      extent:
+          request.embedding?.extent ??
+          PromptExtent.tokens(request.tokens.length),
       sequenceId: request.sequenceId,
       positionMin: positionMin,
       positionMax: positionMax,
@@ -3653,7 +3817,7 @@ final class _FakeSequences implements Sequences {
   }
 }
 
-final class _ReleasingAllocator implements Allocator {
+final class _ReleasingAllocator extends Allocator {
   _ReleasingAllocator({
     required List<Lease> leases,
     this.result = const ReleaseLeaseSucceeded(),

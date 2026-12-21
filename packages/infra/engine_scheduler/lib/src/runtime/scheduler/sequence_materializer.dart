@@ -43,7 +43,32 @@ final class _SequenceMaterializer {
 
   _MaterializePlan _planMaterialization(SequenceMaterializeRequest request) {
     final lease = request.lease;
-    final tokens = request.tokens;
+    final prompt = request.prompt;
+    if (!prompt.valid) {
+      return const _MaterializeReady(
+        SequenceMaterializeFailed(
+          reason: SequenceSchedulerFailureReason.invalidPrompt,
+        ),
+      );
+    }
+    if (!_allocator.owns(lease)) {
+      return const _MaterializeReady(
+        SequenceMaterializeFailed(
+          reason: SequenceSchedulerFailureReason.unknownLease,
+        ),
+      );
+    }
+    final limit = _allocator.effectiveLimitFor(lease);
+    if (prompt.length > limit) {
+      return _MaterializeReady(
+        SequenceMaterializeDeferred(
+          reason: _allocator.account(lease).committed >= limit
+              ? SequenceSchedulerDeferralReason.effectiveLimitReached
+              : SequenceSchedulerDeferralReason
+                    .requestWouldExceedEffectiveLimit,
+        ),
+      );
+    }
     final previous = _ledger.materializationFor(lease);
 
     if (previous == null) {
@@ -57,20 +82,38 @@ final class _SequenceMaterializer {
       );
     }
 
-    if (_tokensEqual(previous.tokens, tokens)) {
-      final valid = _hasMaterializedUsage(lease, previous);
-      if (valid case _MaterializedUsageFailed(:final result)) {
-        return _MaterializeReady(result);
-      }
-      if (valid case _MaterializedUsageLost()) {
-        return _planMaterializeViaCheckpoint(
-              request,
-              previous: previous,
-              reusable: previous.materializedTokenCount,
-            ) ??
-            _planMaterializeRebuild(request);
-      }
+    final common = prompt.commonPrefix(previous.prompt);
+    final samePrompt =
+        common == prompt.length && common == previous.prompt.length;
+    final reusable = common.clamp(0, previous.materializedTokenCount);
+    if (reusable == 0 && !samePrompt) return _planMaterializeRebuild(request);
 
+    if (reusable > 0) {
+      switch (_sequences.kvSnapshot()) {
+        case final KvSnapshotFailed failure:
+          return _MaterializeReady(
+            SequenceMaterializeFailed(
+              reason: SequenceSchedulerFailureReason.backendFailure,
+              backendFailure: SequenceSnapshotBackendFailed(failure),
+            ),
+          );
+        case KvSnapshotSucceeded(:final snapshot):
+          final resident = snapshot.sequences
+              .where((state) => state.sequenceId == lease.sequence.id)
+              .firstOrNull;
+          if (resident == null ||
+              !_residentHoldsPrefix(resident, prompt, reusable)) {
+            return _planMaterializeViaCheckpoint(
+                  request,
+                  previous: previous,
+                  reusable: reusable,
+                ) ??
+                _planMaterializeRebuild(request);
+          }
+      }
+    }
+
+    if (samePrompt) {
       if (!previous.isComplete) {
         return _planMaterializePrefill(
           request,
@@ -88,47 +131,22 @@ final class _SequenceMaterializer {
         return _MaterializeReady(
           _ledger.recordMaterialization(
             lease,
-            tokens,
+            prompt,
             positionMin: 0,
             positionMax: previous.positionMax,
-            materializedTokenCount: tokens.length,
+            materializedTokenCount: prompt.length,
             logitsTicket: logitsTicket,
             strategy: MaterializationStrategy.prefixReuse,
-            reusedTokenCount: tokens.length,
+            reusedTokenCount: prompt.length,
           ),
         );
       }
     }
 
-    final reusable = _reusablePrefixLength(previous, tokens);
-    if (reusable == 0) {
-      return _planMaterializeRebuild(request);
-    }
-
-    final SequenceUsage resident;
-    switch (_owner._refreshUsageFor(lease)) {
-      case SequenceUsageSucceeded(:final usage):
-        resident = usage;
-      case final SequenceUsageFailed failure:
-        return _MaterializeReady(failure.toMaterializeFailure());
-    }
-
-    // Prefix reuse is sound only while the shared prefix is still resident: a
-    // benign floor may sit below it, but a floor risen into the SWA window or a
-    // ceiling short of the prefix is genuine loss.
-    if (!_residentHoldsPrefix(resident, reusable)) {
-      return _planMaterializeViaCheckpoint(
-            request,
-            previous: previous,
-            reusable: reusable,
-          ) ??
-          _planMaterializeRebuild(request);
-    }
-
     // A pure truncation reuses the whole new prompt, but the retained tail no
     // longer carries logits. Re-evaluate the final token so the prefill yields
     // a fresh logits ticket to sample from.
-    final startOffset = reusable == tokens.length ? reusable - 1 : reusable;
+    final startOffset = reusable == prompt.length ? reusable - 1 : reusable;
 
     final droppedTail = startOffset < previous.materializedTokenCount;
     if (droppedTail) {
@@ -147,8 +165,8 @@ final class _SequenceMaterializer {
       final failure = _dropDivergentTail(
         lease,
         start: startOffset,
-        end: previous.materializedTokenCount,
-        tokens: tokens,
+        end: previous.prompt.positionAt(previous.materializedTokenCount),
+        prompt: prompt,
       );
       if (failure != null) return _MaterializeReady(failure);
     }
@@ -162,25 +180,15 @@ final class _SequenceMaterializer {
     );
   }
 
-  int _reusablePrefixLength(
-    SequenceMaterialization previous,
-    TokenizedString tokens,
-  ) {
-    final common = _commonPrefixLength(previous.tokens, tokens);
-    return common < previous.materializedTokenCount
-        ? common
-        : previous.materializedTokenCount;
-  }
-
   SequenceMaterializeFailed? _dropDivergentTail(
     Lease lease, {
     required int start,
     required int end,
-    required TokenizedString tokens,
+    required PreparedPrompt prompt,
   }) {
     final removed = _sequences.removeRange(
       lease.sequence.id,
-      start: start,
+      start: prompt.positionAt(start),
       end: end,
     );
     if (removed case final RemoveRangeFailed failed) {
@@ -193,7 +201,7 @@ final class _SequenceMaterializer {
 
     final rebuilt = _sequences.rebuildSampler(
       lease.sequence.id,
-      tokens.sublist(0, start),
+      prompt.samplerPrefix(start),
     );
     if (rebuilt case final RebuildSamplerFailed failed) {
       _ledger.markDirty(lease);
@@ -203,9 +211,9 @@ final class _SequenceMaterializer {
       );
     }
 
+    _allocator.account(lease).commit(start);
     _ledger
       ..invalidateLogits(lease)
-      ..cacheUsage(lease, start)
       ..invalidateCheckpointsAbove(lease, start);
     return null;
   }
@@ -226,7 +234,14 @@ final class _SequenceMaterializer {
     }
 
     final lease = request.lease;
-    final checkpoint = _ledger._findCheckpoint(lease, maxTokenCount: reusable);
+    // Restoring state does not restore logits. Leave the final text row
+    // for a fresh decode even when the entire prompt matches.
+    final checkpoint = _ledger._findCheckpoint(
+      lease,
+      maxTokenCount: reusable == request.prompt.length
+          ? reusable - 1
+          : reusable,
+    );
     if (checkpoint == null) return null;
 
     final id = lease.sequence.id;
@@ -245,8 +260,8 @@ final class _SequenceMaterializer {
         checkpoint.tokenCount < previous.materializedTokenCount) {
       final removed = _sequences.removeRange(
         id,
-        start: checkpoint.tokenCount,
-        end: previous.materializedTokenCount,
+        start: checkpoint.extent.positionCount,
+        end: previous.prompt.positionAt(previous.materializedTokenCount),
       );
       if (removed case final RemoveRangeFailed failed) {
         _ledger.markDirty(lease);
@@ -261,7 +276,7 @@ final class _SequenceMaterializer {
 
     final rebuilt = _sequences.rebuildSampler(
       id,
-      request.tokens.sublist(0, checkpoint.tokenCount),
+      request.prompt.samplerPrefix(checkpoint.tokenCount),
     );
     if (rebuilt case final RebuildSamplerFailed failed) {
       _ledger.markDirty(lease);
@@ -273,9 +288,9 @@ final class _SequenceMaterializer {
       );
     }
 
+    _allocator.account(lease).commit(checkpoint.tokenCount);
     _ledger
       ..invalidateLogits(lease)
-      ..cacheUsage(lease, checkpoint.tokenCount)
       ..invalidateCheckpointsAbove(lease, checkpoint.tokenCount);
     return _planMaterializePrefill(
       request,
@@ -291,20 +306,9 @@ final class _SequenceMaterializer {
     int? reusedTokenCount,
     bool resumes = false,
   }) {
-    final readiness = _prefillReadinessFor(
-      request.lease,
-      targetTokenCount: request.tokens.length,
-      additionalTokens: request.tokens.length - startOffset,
-    );
-    if (readiness case _PrefillDeferred(:final reason)) {
-      return _MaterializeReady(SequenceMaterializeDeferred(reason: reason));
-    }
-    if (readiness case _PrefillFailed(:final reason)) {
-      return _MaterializeReady(SequenceMaterializeFailed(reason: reason));
-    }
     return _MaterializePrefillPlan(
       lease: request.lease,
-      tokens: request.tokens,
+      prompt: request.prompt,
       startOffset: startOffset,
       strategy: strategy,
       reusedTokenCount: reusedTokenCount ?? startOffset,
@@ -326,11 +330,11 @@ final class _SequenceMaterializer {
         resumed.add(plan);
         continue;
       }
-      results[plan.lease] = _ledger.recordMaterializationAdvanced(
+      results[plan.lease] = _ledger.recordMaterialization(
         plan.lease,
-        plan.tokens,
-        positionMin: plan.startOffset,
-        positionMax: plan.startOffset - 1,
+        plan.prompt,
+        positionMin: plan.prompt.positionAt(plan.startOffset),
+        positionMax: plan.prompt.positionAt(plan.startOffset) - 1,
         materializedTokenCount: plan.startOffset,
         strategy: plan.strategy,
         reusedTokenCount: plan.reusedTokenCount,
@@ -340,27 +344,19 @@ final class _SequenceMaterializer {
   }
 
   _MaterializePlan _planMaterializeRebuild(SequenceMaterializeRequest request) {
-    final readiness = _materializeRebuildReadinessFor(
-      request.lease,
-      request.tokens,
-    );
-    if (readiness != null) return _MaterializeReady(readiness);
     final prepared = _prepareRebuild(request.lease);
-    if (prepared != null) {
-      return _MaterializeReady(
-        SequenceMaterializeFailed(
-          reason: prepared.reason,
-          backendFailure: prepared.backendFailure,
-        ),
-      );
-    }
-    return _MaterializePrefillPlan(
-      lease: request.lease,
-      tokens: request.tokens,
+    if (prepared != null) return _MaterializeReady(prepared);
+    return _planMaterializePrefill(
+      request,
       startOffset: 0,
       strategy: MaterializationStrategy.rebuild,
-      reusedTokenCount: 0,
     );
+  }
+
+  void _uncertainPrefill(_SlicedMaterializePlan plan) {
+    final lease = plan.plan.lease;
+    _allocator.account(lease).holdUntilRecovery(plan.startOffset + plan.rows);
+    _ledger.markDirty(lease);
   }
 
   void _recordPrefillResult(
@@ -369,8 +365,12 @@ final class _SequenceMaterializer {
     Map<Lease, SequenceMaterializeResult> results,
   ) {
     final lease = plan.plan.lease;
-    if (result == null) {
-      _ledger.markDirty(lease);
+    if (result == null ||
+        result.extent.tokenCount != plan.rows ||
+        result.positionMin != plan.plan.prompt.positionAt(plan.startOffset) ||
+        result.nextPosition !=
+            plan.plan.prompt.positionAt(plan.startOffset + plan.rows)) {
+      _uncertainPrefill(plan);
       results[lease] = const SequenceMaterializeFailed(
         reason: SequenceSchedulerFailureReason.missingBatchResult,
       );
@@ -380,63 +380,46 @@ final class _SequenceMaterializer {
       PrefillSequenceWithLogitsSucceeded(:final logitsTicket) => logitsTicket,
       PrefillSequenceSucceeded() => null,
     };
-    final decodedTokenCount = result.positionMax - result.positionMin + 1;
-    final materializedTokenCount = plan.startOffset + decodedTokenCount;
-    _ledger.appendUsage(
-      lease,
-      tokenCount: decodedTokenCount,
-      positionMax: result.positionMax,
-    );
-    if (logitsTicket == null) {
-      if (plan.isFinalSlice) {
-        _ledger.markDirty(lease);
-        results[lease] = const SequenceMaterializeFailed(
-          reason: SequenceSchedulerFailureReason.missingLogitsTicket,
-        );
-        return;
-      }
-      results[lease] = _ledger.recordMaterializationAdvanced(
-        lease,
-        plan.plan.tokens,
-        positionMin: result.positionMin,
-        positionMax: result.positionMax,
-        materializedTokenCount: materializedTokenCount,
-        strategy: plan.plan.strategy,
-        reusedTokenCount: plan.plan.reusedTokenCount,
+    final materializedTokenCount = plan.startOffset + result.extent.tokenCount;
+    _allocator.account(lease).commit(materializedTokenCount);
+    if (plan.isFinalSlice && logitsTicket == null) {
+      _ledger.markDirty(lease);
+      results[lease] = const SequenceMaterializeFailed(
+        reason: SequenceSchedulerFailureReason.missingLogitsTicket,
       );
-      // Anchor intermediate slice boundaries too, not just the final one. The
-      // sole final-length anchor always sits at or above the next turn's
-      // divergence (which lands where the prior turn's generated/stripped tail
-      // began), so without sub-prompt anchors a divergent turn can never find a
-      // usable checkpoint and falls back to a full rebuild.
-      _maybeCaptureCheckpoint(lease, materializedTokenCount);
       return;
     }
     results[lease] = _ledger.recordMaterialization(
       lease,
-      plan.plan.tokens,
+      plan.plan.prompt,
       positionMin: result.positionMin,
       positionMax: result.positionMax,
       materializedTokenCount: materializedTokenCount,
-      logitsTicket: logitsTicket,
+      logitsTicket: plan.isFinalSlice ? logitsTicket : null,
       strategy: plan.plan.strategy,
       reusedTokenCount: plan.plan.reusedTokenCount,
     );
-    _maybeCaptureCheckpoint(lease, materializedTokenCount);
+    _maybeCaptureCheckpoint(
+      lease,
+      PromptExtent(
+        tokenCount: materializedTokenCount,
+        positionCount: result.nextPosition,
+      ),
+    );
   }
 
   // Captures a state anchor once a completed prefix has settled. Every reuse
   // path here is a clean forward decode, so the captured state faithfully
   // seeds a future restore.
-  void _maybeCaptureCheckpoint(Lease lease, int materializedTokenCount) {
+  void _maybeCaptureCheckpoint(Lease lease, PromptExtent extent) {
     if ((!_isRecurrent && _nSwa <= 0) || _contextCheckpointCount <= 0) return;
     final last = _ledger.lastCheckpointTokenCountFor(lease) ?? 0;
-    if (materializedTokenCount - last < _checkpointMinStep) return;
+    if (extent.tokenCount - last < _checkpointMinStep) return;
     final read = _sequences.readCheckpoint(lease.sequence.id);
     if (read case ReadCheckpointSucceeded(:final bytes) when bytes.isNotEmpty) {
       _ledger._putCheckpoint(
         lease,
-        _Checkpoint(tokenCount: materializedTokenCount, bytes: bytes),
+        _Checkpoint(extent: extent, bytes: bytes),
         maxCount: _contextCheckpointCount,
       );
     }
@@ -447,13 +430,38 @@ final class _SequenceMaterializer {
     Map<Lease, SequenceMaterializeResult> results, {
     required int maxPrefillRows,
   }) {
+    // An embedding group owns one scheduler step. Its native evaluator
+    // may run multiple batches, so individual rows cannot be retried.
+    for (final plan in plans) {
+      final embedding = plan.nextEmbedding;
+      if (embedding == null || embedding.start != plan.startOffset) continue;
+      for (final other in plans) {
+        if (other != plan) {
+          results[other.lease] = const SequenceMaterializeDeferred(
+            reason: SequenceSchedulerDeferralReason.batchCapacityExhausted,
+          );
+        }
+      }
+      return [
+        _SlicedMaterializePlan(
+          plan: plan,
+          startOffset: plan.startOffset,
+          tokens: Int64List(0),
+          embedding: embedding,
+          isFinalSlice: false,
+        ),
+      ];
+    }
+
     final counts = _prefillSlicer.allocate(
       maxBatchTokens: maxPrefillRows,
       streams: [
         for (final plan in plans)
           FairPrefillStream(
             key: plan.lease,
-            remainingTokenCount: plan.tokens.length - plan.startOffset,
+            remainingTokenCount:
+                (plan.nextEmbedding?.start ?? plan.prompt.length) -
+                plan.startOffset,
             weight: _allocator.effectiveLimitFor(plan.lease),
           ),
       ],
@@ -473,71 +481,30 @@ final class _SequenceMaterializer {
         _SlicedMaterializePlan(
           plan: plan,
           startOffset: plan.startOffset,
-          tokens: Int64List.fromList(
-            plan.tokens.sublist(plan.startOffset, end),
+          tokens: plan.prompt.tokens.sublist(
+            plan.prompt.textOffset(plan.startOffset),
+            plan.prompt.textOffset(end),
           ),
-          isFinalSlice: end == plan.tokens.length,
+          isFinalSlice: end == plan.prompt.length,
         ),
       );
     }
     return sliced;
   }
 
-  SequenceMaterializeResult? _materializeRebuildReadinessFor(
-    Lease lease,
-    TokenizedString tokens,
+  /// A sliding window can evict old positions while the charged prefix
+  /// remains reusable. Embeddings can share their temporal coordinate.
+  bool _residentHoldsPrefix(
+    SequenceKvState resident,
+    PreparedPrompt prompt,
+    int length,
   ) {
-    if (!_allocator.owns(lease)) {
-      return const SequenceMaterializeFailed(
-        reason: SequenceSchedulerFailureReason.unknownLease,
-      );
-    }
-    if (tokens.length > _allocator.effectiveLimitFor(lease)) {
-      return const SequenceMaterializeDeferred(
-        reason:
-            SequenceSchedulerDeferralReason.requestWouldExceedEffectiveLimit,
-      );
-    }
-    return null;
-  }
-
-  _MaterializedUsageResult _hasMaterializedUsage(
-    Lease lease,
-    SequenceMaterialization materialization,
-  ) {
-    final SequenceUsage resident;
-    switch (_owner._refreshUsageFor(lease)) {
-      case SequenceUsageSucceeded(:final usage):
-        resident = usage;
-      case final SequenceUsageFailed failure:
-        return _MaterializedUsageFailed(failure.toMaterializeFailure());
-    }
-    if (!_residentHoldsPrefix(
-      resident,
-      materialization.materializedTokenCount,
-    )) {
-      return const _MaterializedUsageLost();
-    }
-    return const _MaterializedUsageCurrent();
-  }
-
-  /// Whether the resident cells still soundly hold the prefix `[0, length)`.
-  ///
-  /// Two ways to lose it, both of which a non-zero floor alone does *not*
-  /// imply: on a sliding-window model the floor has risen into the window the
-  /// next token attends to (`positionMin + nSwa > length`), or the resident
-  /// ceiling no longer reaches the prefix end (`tokenCount < length`, with
-  /// tokenCount counting consumed positions up to the ceiling). A benign SWA
-  /// floor sits below the window and — because the interleaved full-attention
-  /// layers keep the prefix resident — leaves reuse sound even though
-  /// `seq_pos_min` reports it above zero.
-  bool _residentHoldsPrefix(SequenceUsage resident, int length) {
     if (_nSwa > 0 &&
         resident.positionMin > 0 &&
-        resident.positionMin + _nSwa > length) {
+        resident.positionMin + _nSwa > prompt.positionAt(length)) {
       return false;
     }
-    return resident.tokenCount >= length;
+    return resident.positionMax >= prompt.minimumCeiling(length);
   }
 
   SequenceMaterializeFailed? _prepareRebuild(Lease lease) {
@@ -548,9 +515,8 @@ final class _SequenceMaterializer {
         backendFailure: SequenceClearBackendFailed(failed),
       );
     }
-    _ledger
-      ..forget(lease)
-      ..cacheUsage(lease, 0);
+    _ledger.forget(lease);
+    _allocator.account(lease).commit(0);
 
     final rebuild = _sequences.rebuildSampler(lease.sequence.id, Int64List(0));
     if (rebuild case final RebuildSamplerFailed failed) {
@@ -560,40 +526,5 @@ final class _SequenceMaterializer {
       );
     }
     return null;
-  }
-
-  _PrefillReadiness? _prefillReadinessFor(
-    Lease lease, {
-    required int targetTokenCount,
-    required int additionalTokens,
-  }) {
-    if (!_allocator.owns(lease)) {
-      return const _PrefillFailed(
-        reason: SequenceSchedulerFailureReason.unknownLease,
-      );
-    }
-    final usage = _ledger.usage(lease, _ledger.cachedUsageFor(lease) ?? 0);
-    if (usage.tokenCount >= usage.effectiveLimit) {
-      return const _PrefillDeferred(
-        reason: SequenceSchedulerDeferralReason.effectiveLimitReached,
-      );
-    }
-    if (targetTokenCount > usage.effectiveLimit ||
-        usage.tokenCount + additionalTokens > usage.effectiveLimit) {
-      return const _PrefillDeferred(
-        reason:
-            SequenceSchedulerDeferralReason.requestWouldExceedEffectiveLimit,
-      );
-    }
-    return null;
-  }
-}
-
-extension _SequenceUsageFailureMaterialization on SequenceUsageFailed {
-  SequenceMaterializeFailed toMaterializeFailure() {
-    return SequenceMaterializeFailed(
-      reason: reason,
-      backendFailure: backendFailure,
-    );
   }
 }

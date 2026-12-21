@@ -30,12 +30,18 @@ final class AgentSequenceSession {
   };
 
   /// This agent's share of the pool, with [usedTokens] resident.
-  PoolLease poolLease({required int usedTokens}) => switch (lease) {
-    PrimaryLease() => PrimaryPoolLease(id: id, usedTokens: usedTokens),
-    SubagentLease(:final claimSize) => SubagentPoolLease(
-      id: id,
-      usedTokens: usedTokens,
-      claimedTokens: claimSize,
-    ),
-  };
+  PoolLease poolLease({required int usedTokens, required int pendingTokens}) =>
+      switch (lease) {
+        PrimaryLease() => PrimaryPoolLease(
+          id: id,
+          usedTokens: usedTokens,
+          pendingTokens: pendingTokens,
+        ),
+        SubagentLease(:final claimSize) => SubagentPoolLease(
+          id: id,
+          usedTokens: usedTokens,
+          pendingTokens: pendingTokens,
+          claimedTokens: claimSize,
+        ),
+      };
 }

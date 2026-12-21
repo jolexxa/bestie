@@ -91,6 +91,107 @@ int _commonPrefix(String first, String second) {
 
 void main() {
   group('ScheduledEngineCompletionRuntime over the batching scheduler', () {
+    test(
+      'exact soft threshold rejects before changing the existing cache',
+      () async {
+        final stack = _Stack(
+          replies: {
+            1: ['ok'],
+          },
+          contextSize: 256,
+        );
+        await stack.runtime.openPrimary('primary:1');
+        await stack.start([
+          const PromptUserMessage('hi'),
+        ], agentId: 'primary:1').drain<void>();
+        final before = stack.backend.log.length;
+        const messages = [PromptUserMessage('inspect')];
+        final tokens = stack.prompt(messages).length;
+        final rejected =
+            await stack.runtime.complete(
+                  EngineCompletionRequest(
+                    agentId: 'primary:1',
+                    messages: messages,
+                    reasoningMode: 'off',
+                    sampling: const EngineSampling(seed: 3),
+                    compactionRatio: tokens / 256,
+                  ),
+                )
+                as EngineCompletionRejected;
+        expect(rejected.promptTokens, tokens);
+        expect(rejected.effectiveLimit, 256);
+        expect(stack.backend.log, hasLength(before));
+        expect(stack.runtime.pool.agents.single.pendingTokens, 0);
+        await stack.runtime.dispose();
+      },
+    );
+
+    test(
+      'a cancelled turn cannot settle its replacement after a refused close',
+      () async {
+        final stack = _Stack(replies: {}, contextSize: 256);
+        addTearDown(stack.runtime.dispose);
+        await stack.runtime.openPrimary('primary:1');
+        final request = EngineCompletionRequest(
+          agentId: 'primary:1',
+          messages: [PromptUserMessage('x' * 130)],
+          reasoningMode: 'off',
+          sampling: _sampling,
+        );
+        final first =
+            await stack.runtime.complete(request) as EngineCompletionStarted;
+        stack.backend.releaseFailure = const ReleaseSequenceFailed(
+          message: 'busy',
+          stackTrace: '',
+        );
+        expect(await stack.runtime.close('primary:1'), isA<AgentCloseFailed>());
+        stack.backend.releaseFailure = null;
+        final next =
+            await stack.runtime.complete(request) as EngineCompletionStarted;
+        expect(await first.events.last, isA<EngineCompletionFailed>());
+        final events = StreamIterator(next.events);
+        addTearDown(events.cancel);
+        expect(await events.moveNext(), isTrue);
+        expect(events.current, isA<EngineCompletionPrefillProgressed>());
+        expect(
+          stack.runtime.pool.agents.single.pendingTokens,
+          greaterThan(192),
+        );
+        expect(
+          await stack.runtime.openSubagent('sub:1'),
+          isA<AgentLeaseInsufficientClaim>(),
+        );
+      },
+    );
+
+    test('new claims cannot interrupt a prefill between slices', () async {
+      final stack = _Stack(replies: {}, contextSize: 256);
+      await stack.runtime.openPrimary('primary:1');
+      final started =
+          await stack.runtime.complete(
+                EngineCompletionRequest(
+                  agentId: 'primary:1',
+                  messages: [PromptUserMessage('x' * 130)],
+                  reasoningMode: 'off',
+                  sampling: _sampling,
+                ),
+              )
+              as EngineCompletionStarted;
+      expect(stack.runtime.pool.agents.single.pendingTokens, greaterThan(192));
+      expect(
+        await stack.runtime.openSubagent('sub:1'),
+        isA<AgentLeaseInsufficientClaim>(),
+      );
+      await started.events.listen(null).cancel();
+      await Future<void>.delayed(Duration.zero);
+      expect(stack.runtime.pool.agents.single.pendingTokens, 0);
+      expect(
+        await stack.runtime.openSubagent('sub:1'),
+        isA<AgentLeaseOpened>(),
+      );
+      await stack.runtime.dispose();
+    });
+
     test('a follow-up turn reuses the prefix the first turn left', () async {
       final stack = _Stack(
         replies: {
@@ -493,6 +594,9 @@ void main() {
           ],
           ['primary:1=0', 'sub:a=512'],
         );
+        expect(snapshots[2].agents.first.pendingTokens, 72);
+        expect(snapshots[3].agents.first.pendingTokens, 8);
+        expect(pool.agents.first.pendingTokens, 0);
         expect(pool.agents.first, isA<PrimaryPoolLease>());
         expect(pool.agents.last, isA<SubagentPoolLease>());
         expect(pool.agents.first.usedTokens, stack.backend.residentTokens(1));
@@ -504,6 +608,7 @@ void main() {
           ],
           [
             [0],
+            [0, 0],
             [0, 0],
             [64, 0],
             [71, 0],

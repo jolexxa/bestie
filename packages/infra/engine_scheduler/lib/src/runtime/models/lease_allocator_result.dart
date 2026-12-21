@@ -12,7 +12,7 @@ sealed class Lease {
 final class PrimaryLease extends Lease {
   const PrimaryLease({required super.sequence, required this.fullLimit});
 
-  /// The most positions the backend lets one sequence hold.
+  /// The maximum number of token rows allowed in one sequence.
   final int fullLimit;
 }
 

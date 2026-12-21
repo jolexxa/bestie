@@ -5,6 +5,24 @@ import 'package:test/test.dart';
 
 void main() {
   group('inference model types', () {
+    test('repeated image positions advance independently of row count', () {
+      const span = EmbeddingSpan(
+        start: 1,
+        extent: PromptExtent(tokenCount: 16, positionCount: 4),
+        fingerprint: 'image',
+        encoderId: 'v1',
+      );
+      final result = PrefillSequenceSucceeded(
+        sequenceId: 1,
+        extent: span.extent,
+        positionMin: 1,
+        positionMax: 1,
+      );
+      expect(span.matches(span), isTrue);
+      expect(span.end, 17);
+      expect(result.nextPosition, 5);
+    });
+
     test('expose the context envelope limits', () {
       const envelope = ContextEnvelope(
         contextSize: 4096,
@@ -112,11 +130,13 @@ void main() {
         generation: 4,
       );
       const prefilled = PrefillSequenceSucceeded(
+        extent: PromptExtent.tokens(3),
         sequenceId: 1,
         positionMin: 0,
         positionMax: 2,
       );
       const prefilledWithLogits = PrefillSequenceWithLogitsSucceeded(
+        extent: PromptExtent.tokens(3),
         sequenceId: 1,
         positionMin: 0,
         positionMax: 2,

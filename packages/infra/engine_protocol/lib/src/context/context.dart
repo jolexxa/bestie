@@ -118,16 +118,56 @@ final class SequenceRequest {
   final EngineSampling sampling;
 }
 
+/// Input rows charge the lease. Positions advance the decoder cursor.
+final class PromptExtent {
+  const PromptExtent({required this.tokenCount, required this.positionCount});
+  const PromptExtent.tokens(int count)
+    : tokenCount = count,
+      positionCount = count;
+
+  final int tokenCount;
+  final int positionCount;
+}
+
+/// One indivisible group of embedding rows. Its identity includes the
+/// source content and the encoder configuration that produced those rows.
+final class EmbeddingSpan {
+  const EmbeddingSpan({
+    required this.start,
+    required this.extent,
+    required this.fingerprint,
+    required this.encoderId,
+  });
+
+  /// Offset among all prompt rows, including earlier embeddings.
+  final int start;
+  final PromptExtent extent;
+  final String fingerprint;
+  final String encoderId;
+  int get end => start + extent.tokenCount;
+
+  bool matches(EmbeddingSpan other) =>
+      start == other.start &&
+      end == other.end &&
+      extent.positionCount == other.extent.positionCount &&
+      fingerprint == other.fingerprint &&
+      encoderId == other.encoderId;
+}
+
 final class PrefillRequest {
   const PrefillRequest({
     required this.sequenceId,
     required this.tokens,
+    this.startPosition,
+    this.embedding,
     this.retainLogits = false,
     this.samplerMode = PrefillSamplerMode.ignore,
   });
 
   final SequenceId sequenceId;
   final TokenizedString tokens;
+  final int? startPosition;
+  final EmbeddingSpan? embedding;
   final bool retainLogits;
   final PrefillSamplerMode samplerMode;
 }
@@ -175,7 +215,8 @@ final class SequenceKvState {
   final int positionMin;
   final int positionMax;
 
-  /// Context positions consumed by this sequence.
+  /// Upper bound of the resident position range, exclusive. Embeddings can
+  /// repeat positions, so this does not measure occupancy or the next cursor.
   int get usedPositions {
     if (positionMax < 0) {
       return 0;
@@ -233,7 +274,10 @@ final class SetSamplingFailed extends SetSamplingResult {
 }
 
 sealed class PrefillSequenceResult {
-  const PrefillSequenceResult();
+  const PrefillSequenceResult({required this.extent});
+
+  final PromptExtent extent;
+  int get nextPosition => positionMin + extent.positionCount;
 
   SequenceId get sequenceId;
   int get positionMin;
@@ -242,6 +286,7 @@ sealed class PrefillSequenceResult {
 
 final class PrefillSequenceSucceeded extends PrefillSequenceResult {
   const PrefillSequenceSucceeded({
+    required super.extent,
     required this.sequenceId,
     required this.positionMin,
     required this.positionMax,
@@ -259,6 +304,7 @@ final class PrefillSequenceSucceeded extends PrefillSequenceResult {
 
 final class PrefillSequenceWithLogitsSucceeded extends PrefillSequenceResult {
   const PrefillSequenceWithLogitsSucceeded({
+    required super.extent,
     required this.sequenceId,
     required this.positionMin,
     required this.positionMax,
