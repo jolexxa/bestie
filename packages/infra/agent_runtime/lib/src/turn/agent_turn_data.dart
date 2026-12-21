@@ -207,6 +207,7 @@ final class AgentTurnData {
   final bool exactAdmission;
   final bool supportsImages;
   final excludedImages = <String, String>{};
+  final imageNotices = <String>{};
   List<StepImage> submittedImages = const [];
   final int? maxOutputTokens;
   CompletionFailure? admissionFailure;

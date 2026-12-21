@@ -329,6 +329,47 @@ void main() {
       },
     );
     test(
+      'retains fitting images when the newest batch alone exceeds context',
+      () async {
+        final reader = _Reader();
+        when(() => reader.read(_ref)).thenAnswer((_) async => ImageRead(image));
+        const tooLarge = CompletionFailed(
+          CompletionFailure(
+            kind: CompletionFailureKind.badRequest,
+            message: 'too large',
+            promptTokens: 1000,
+            effectiveLimit: 1000,
+          ),
+        );
+        final harness = _Harness(vision: true)
+          ..serveReplies([
+            [tooLarge],
+            [tooLarge],
+            _textReply('done'),
+          ]);
+        final started = await harness.startPrimary();
+        await started.agent.run(transcriptOf([_picture(3)]), snapshots: reader);
+        await pumpEventQueue();
+        expect(
+          harness.requests.map(
+            (request) => (request.messages.last as CompletionToolResultMessage)
+                .parts
+                .whereType<PromptImage>()
+                .length,
+          ),
+          [3, 2, 1],
+        );
+        final last =
+            harness.requests.last.messages.last as CompletionToolResultMessage;
+        expect(
+          (last.parts.last as PromptText).text,
+          contains('remaining context'),
+        );
+        expect(started.events.whereType<AgentImageNotice>(), hasLength(2));
+        expect(started.eventTypes.last, AgentCompleted);
+      },
+    );
+    test(
       'omits only a rejected occurrence and retries before generation',
       () async {
         final reader = _Reader();

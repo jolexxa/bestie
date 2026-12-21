@@ -541,14 +541,20 @@ Future<void> _vision(
     expect(peerToken, lessThan(resumed!));
   }
   final cancel = Completer<void>();
-  final interrupted = await ask(primary, direct('hd.png'), abort: cancel.future)
-      .map((event) {
-        if (event is cp.CompletionPrefillProgressed && !cancel.isCompleted) {
+  final cpu = placement == ProjectorPlacement.cpu;
+  final interrupted =
+      await ask(
+        primary,
+        cpu ? red : direct('hd.png'),
+        abort: cancel.future,
+      ).map((event) {
+        if (event is cp.CompletionPrefillProgressed &&
+            (!cpu || event.imageStage == cp.ImageStage.encoding) &&
+            !cancel.isCompleted) {
           cancel.complete();
         }
         return event;
-      })
-      .toList();
+      }).toList();
   expect(cancel.isCompleted, isTrue);
   expect(
     (interrupted.last as cp.CompletionFailed).failure.kind,

@@ -112,9 +112,12 @@ sealed class ActiveState extends AgentTurnState {
     return streamStep();
   }
 
-  void notice(String message) => output(
-    AgentImageNotice(timestamp: stamp, agent: data.handle, message: message),
-  );
+  void notice(String message) {
+    if (!data.imageNotices.add(message)) return;
+    output(
+      AgentImageNotice(timestamp: stamp, agent: data.handle, message: message),
+    );
+  }
 
   Transition streamStep([StepImages? images]) {
     data.submittedImages = images?.included ?? const [];
@@ -316,6 +319,18 @@ final class StreamingState extends ReceivingState {
             data.admissionRatio != null &&
             !step.hasContent =>
       _compactBeforePrefill(failure),
+    CompletionFailed(:final failure)
+        when failure.promptTokens != null &&
+            data.exactAdmission &&
+            data.submittedImages.isNotEmpty &&
+            !step.hasContent =>
+      _omitImage(
+        ImageRejection(
+          data.submittedImages.length - 1,
+          ImageRejectionKind.budget,
+        ),
+        'Image does not fit in the remaining context. Try fewer or smaller images.',
+      ),
     CompletionFailed(:final failure) => fail(
       AgentRunFailureReason.loopFailed,
       '${failure.kind.name}: ${failure.message}',
