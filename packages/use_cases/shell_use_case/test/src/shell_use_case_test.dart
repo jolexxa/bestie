@@ -317,6 +317,7 @@ void main() {
     ).thenAnswer((_) => const Stream<void>.empty());
     when(() => terminal.exit).thenAnswer((_) => exiting.future);
     when(() => terminal.pid).thenAnswer((_) async => 4242);
+    when(terminal.kill).thenAnswer((_) async {});
     when(terminal.close).thenAnswer((_) async {});
     when(() => terminal.screen).thenReturn(_FakeScreen());
 
@@ -1085,6 +1086,36 @@ void main() {
         expect(held.last, _recorded, reason: 'the call let its shell go');
         unawaited(watching.cancel());
       });
+    });
+
+    test('lost supervision does not release an exclusive GPU', () async {
+      final shell = liveShell();
+      final job = await useCaseWith().respond(_invocation(exclusive: true));
+      shell.exiting.complete(const ProcessSupervisorLost());
+      expect(await job.settled, isA<JobReleaseUnknown>());
+    });
+
+    test(
+      'cancelling an exclusive command waits for a confirmed exit',
+      () async {
+        final shell = liveShell();
+        final job = await useCaseWith().respond(_invocation(exclusive: true));
+        job.stop();
+        await _settle();
+        expect(job.outcome, isNull);
+        verifyNever(() => repository.close(any()));
+        shell.exiting.complete(const ProcessSignaled(9));
+        expect(await job.settled, isA<JobCanceled>());
+      },
+    );
+
+    test('termination failure leaves the release uncertain', () async {
+      final shell = liveShell();
+      final job = await useCaseWith().respond(_invocation(exclusive: true));
+      await _settle();
+      when(shell.session.state.terminal!.kill).thenThrow(StateError('lost'));
+      job.stop();
+      expect(await job.settled, isA<JobReleaseUnknown>());
     });
 
     test('keeps exclusive commands in the foreground until exit', () {

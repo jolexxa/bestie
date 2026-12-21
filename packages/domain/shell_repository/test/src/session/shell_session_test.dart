@@ -112,6 +112,23 @@ void main() {
     return session;
   }
 
+  test('termination during startup waits for the spawned child', () async {
+    final spawn = Completer<TerminalSpawnResult>();
+    final terminal = _liveTerminal();
+    when(terminal.kill).thenAnswer((_) async {});
+    final shell = SingleUseShell(
+      id: 'pending',
+      host: _hostAnswering(() => spawn.future),
+      request: _loginShell,
+      end: Completer<SingleUseShellEnd>().future,
+    );
+    final stopping = shell.terminate();
+    spawn.complete(TerminalSpawnSucceeded(terminal));
+    await stopping;
+    verify(terminal.kill).called(1);
+    await shell.dispose();
+  });
+
   group('startup', () {
     test('a new session is already starting its shell', () async {
       final session = pendingSession();

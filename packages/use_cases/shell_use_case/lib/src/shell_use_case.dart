@@ -262,8 +262,17 @@ class ShellUseCase implements GpuToolResponder, CommandContribution {
 
     // Once handed back, whatever it settles to is a report, not its answer.
     var reply = ShellReply.answer;
-    if (requiresGpu(invocation)) {
+    final exclusive = requiresGpu(invocation);
+    if (exclusive) {
       await ended;
+      if (job.wasStopped) {
+        try {
+          await session.terminate();
+        } on Object catch (error) {
+          job.complete(JobReleaseUnknown('Could not stop shell: $error'));
+          return;
+        }
+      }
     } else if (await _outlived(ended)) {
       job.goToBackground(
         'Still running as ${invocation.callId}. You will be told how it '
@@ -273,12 +282,24 @@ class ShellUseCase implements GpuToolResponder, CommandContribution {
       await ended;
     }
 
-    // A stopped call is reaped now and never settles; a finished one already
-    // reaped itself on exit.
-    if (job.wasStopped) await repository.close(session.id);
+    if (job.wasStopped && !exclusive) await repository.close(session.id);
     final stored = await session.historyPage;
-    final state = job.wasStopped ? null : await session.settled;
-    final outcome = _outcomeFor(state, stored, reply, invocation, confinement);
+    final state = exclusive || !job.wasStopped ? await session.settled : null;
+    if (exclusive &&
+        state?.failure == null &&
+        (state?.exitStatus).asExitStatus is ExitUnreported) {
+      job.complete(
+        const JobReleaseUnknown('Shell exit could not be confirmed.'),
+      );
+      return;
+    }
+    final outcome = _outcomeFor(
+      job.wasStopped ? null : state,
+      stored,
+      reply,
+      invocation,
+      confinement,
+    );
     job.complete(outcome);
   }
 
@@ -322,7 +343,6 @@ class ShellUseCase implements GpuToolResponder, CommandContribution {
         'Exited with code $code.'
             '${_blockedWriteHint(exit, confinement, stored)}',
       ProcessSignaled(:final signal) => 'Killed by signal $signal.',
-      // Both mean the shell is gone without having said how it went.
       ProcessUnknown() ||
       ProcessSupervisorLost() ||
       null => 'The shell ended without reporting how.',

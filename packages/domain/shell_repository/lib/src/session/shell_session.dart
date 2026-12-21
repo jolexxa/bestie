@@ -252,6 +252,14 @@ final class SingleUseShell extends ShellSession {
   @override
   ShellSessionKind get kind => ShellSessionKind.singleUse;
 
+  /// Request termination without discarding the eventual exit status.
+  Future<void> terminate() async {
+    if (state.starting) {
+      await stream.firstWhere((next) => !next.starting);
+    }
+    if (state.running) await state.terminal!.kill();
+  }
+
   /// Completes with what this left once the repository reaps it.
   Future<SingleUseShellEnd> get ended => _end;
 
