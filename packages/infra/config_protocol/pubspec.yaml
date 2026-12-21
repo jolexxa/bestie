@@ -9,6 +9,8 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
+  command_protocol:
+    path: ../command_protocol
   meta: ^1.18.0
 
 dev_dependencies:

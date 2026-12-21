@@ -7,6 +7,7 @@ import 'package:bestie/src/app/router/router_component.dart';
 import 'package:bestie/src/common/theme_effects/theme_effects_scope.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:blocterm/blocterm.dart';
+import 'package:config_protocol/config_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 
@@ -31,6 +32,11 @@ Future<void> runBestieApp(TuiContext deps) {
         RepositoryProvider.value(value: deps.credits),
         RepositoryProvider.value(value: deps.session.toolDefinitions),
         RepositoryProvider.value(value: deps.providerUseCase),
+        RepositoryProvider<Map<String, ConfigCollectionEditor>>.value(
+          value: Map.unmodifiable({
+            deps.providerUseCase.collectionId: deps.providerUseCase,
+          }),
+        ),
         RepositoryProvider.value(value: deps.session.agentRepository),
         RepositoryProvider.value(value: deps.session.agentsUseCase),
         RepositoryProvider.value(value: deps.session.sandboxUseCase),

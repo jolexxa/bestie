@@ -117,7 +117,7 @@ sealed class ProviderConfigState extends StateLogic<ProviderConfigState> {
       case ProviderCommandDestination():
         final entry = data.selectedEntry;
         if (entry != null) {
-          output(ProviderCommandRequested(providerCommandRequest(entry)));
+          output(ProviderCommandRequested(entry.command.request));
         }
         return _formState();
     }

@@ -3,6 +3,7 @@ library;
 
 export 'src/config_change.dart';
 export 'src/config_codec.dart';
+export 'src/config_collection_editor.dart';
 export 'src/config_commit_result.dart';
 export 'src/config_effect.dart';
 export 'src/config_field.dart';

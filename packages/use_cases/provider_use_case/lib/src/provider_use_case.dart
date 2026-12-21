@@ -23,7 +23,7 @@ import 'package:ui_state_repository/ui_state_repository.dart';
 /// Keeps the provider session in step with configuration and exposes the
 /// chosen provider's status and credits to the UI and the palette.
 @useCase
-class ProviderUseCase implements CommandContribution {
+class ProviderUseCase implements CommandContribution, ConfigCollectionEditor {
   ProviderUseCase({
     required ConfigRepository config,
     required ProviderConfigKeys configKeys,
@@ -127,6 +127,80 @@ class ProviderUseCase implements CommandContribution {
 
   Stream<ProviderConfigSnapshot> get providerConfigStream =>
       _providerConfig.stream.distinct();
+
+  @override
+  String get collectionId => _configKeys.endpoints.collection.key.id;
+
+  @override
+  ProviderConfigSnapshot get roster => providerConfig;
+
+  @override
+  Stream<ProviderConfigSnapshot> get rosterStream => providerConfigStream;
+
+  @override
+  ConfigEntryDraft createDraft({String? presetId}) {
+    final preset = openAiEndpointPresets.firstWhere(
+      (preset) => preset.id == presetId,
+      orElse: () => OpenAiEndpointPreset.custom,
+    );
+    return _entryDraft(preset.draft, presetId: preset.id);
+  }
+
+  @override
+  ConfigEntryDraft? loadDraft(String id) {
+    final draft = endpointDraft(id);
+    return draft == null ? null : _entryDraft(draft, id: id);
+  }
+
+  ConfigEntryDraft _entryDraft(
+    OpenAiEndpointDraft draft, {
+    String? id,
+    String? presetId,
+  }) => ConfigEntryDraft(
+    id: id,
+    presetId: presetId,
+    values: {
+      _configKeys.endpoints.baseUrl: draft.baseUrl,
+      _configKeys.endpoints.apiKey: draft.apiKey,
+    },
+  );
+
+  @override
+  ConfigSaveResult saveDraft(ConfigEntryDraft draft) {
+    final preset = openAiEndpointPresets
+        .where(
+          (p) => p.id == (draft.presetId ?? OpenAiEndpointPreset.custom.id),
+        )
+        .firstOrNull;
+    if (preset == null) {
+      return const ConfigEntryInvalid('Unknown endpoint preset.');
+    }
+    final keys = _configKeys.endpoints;
+    final result = saveEndpoint(
+      id: draft.id,
+      preset: preset,
+      draft: OpenAiEndpointDraft(
+        baseUrl: draft.read(keys.baseUrl),
+        apiKey: draft.read(keys.apiKey),
+      ),
+    );
+    return switch (result) {
+      EndpointSaved(:final id) => ConfigEntrySaved(id),
+      EndpointSaveRejected(:final message) => ConfigEntryInvalid(
+        message,
+        field: keys.baseUrl,
+      ),
+      EndpointSaveMissing() => const ConfigEntryMissing(),
+      EndpointSaveFailed(:final message) => ConfigEntryWriteFailed(message),
+    };
+  }
+
+  @override
+  ConfigDeleteResult deleteEntry(String id) => switch (deleteEndpoint(id)) {
+    EndpointDeleted() => const ConfigEntryDeleted(),
+    EndpointDeleteMissing() => const ConfigEntryMissing(),
+    EndpointDeleteFailed(:final message) => ConfigEntryWriteFailed(message),
+  };
 
   /// The two editable values for an existing generic endpoint.
   OpenAiEndpointDraft? endpointDraft(String id) {

@@ -20,17 +20,20 @@ final class ProviderConfigProjection {
       for (final definition in endpoints.decode(endpointEntries))
         definition.id: definition,
     };
-    return ProviderConfigSnapshot([
-      for (final provider in roster)
-        ProviderConfigEntry(
-          id: provider.id,
-          displayName: provider.displayName,
-          kind: _kind(provider.id),
-          availability: provider.availability,
-          baseUrl: definitions[provider.id]?.baseUrl,
-          hasApiKey: definitions[provider.id]?.apiKey != null,
-        ),
-    ], selectedProviderId: selectedProviderId);
+    return ProviderConfigSnapshot(
+      List.unmodifiable([
+        for (final provider in roster)
+          ProviderConfigEntry(
+            id: provider.id,
+            displayName: provider.displayName,
+            kind: _kind(provider.id),
+            availability: provider.availability,
+            baseUrl: definitions[provider.id]?.baseUrl,
+            hasApiKey: definitions[provider.id]?.apiKey != null,
+          ),
+      ]),
+      selectedProviderId: selectedProviderId,
+    );
   }
 
   static ProviderEditorKind _kind(String id) => switch (id) {

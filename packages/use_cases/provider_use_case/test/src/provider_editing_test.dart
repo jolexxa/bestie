@@ -121,6 +121,37 @@ void main() {
     });
   }
 
+  test(
+    'collection editing keeps credentials local and allocates IDs on save',
+    () {
+      final harness = _Harness(
+        roster: [_provider('local'), _provider('openrouter')],
+      );
+      final ConfigCollectionEditor editor = harness.useCase;
+      final keys = harness.keys.endpoints;
+      expect(editor.collectionId, keys.collection.key.id);
+      expect(
+        editor.roster.entry('local')?.command?.request.commandId,
+        'models.installed',
+      );
+      expect(editor.roster.entry('openrouter')?.editable, isFalse);
+      expect(editor.roster.entries.clear, throwsUnsupportedError);
+      final draft = editor.createDraft(presetId: 'hyper');
+      expect(draft.id, isNull);
+      expect(draft.read(keys.baseUrl), 'https://hyper.charm.land/v1');
+      expect(harness.entries, isEmpty);
+      final changed = draft.withValue(keys.apiKey, 'secret');
+      expect(changed.toString(), isNot(contains('secret')));
+      expect(draft.read(keys.apiKey), isEmpty);
+      expect((editor.saveDraft(changed) as ConfigEntrySaved).id, 'hyper');
+      expect(editor.loadDraft('hyper')?.read(keys.apiKey), 'secret');
+      expect(editor.saveDraft(editor.createDraft()), isA<ConfigEntryInvalid>());
+      expect(editor.deleteEntry('hyper'), isA<ConfigEntryDeleted>());
+      expect(editor.deleteEntry('hyper'), isA<ConfigEntryMissing>());
+      expect(editor.loadDraft('hyper'), isNull);
+    },
+  );
+
   test('drafts redact keys and compare their actual values', () {
     const draft = OpenAiEndpointDraft(baseUrl: 'https://a.test', apiKey: 'x');
 
