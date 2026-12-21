@@ -16,6 +16,7 @@ import 'package:bestie/src/app/prompts/dynamic_system_prompt.dart';
 import 'package:bestie/src/app/prompts/subagent_system_prompt_builder.dart';
 import 'package:bestie/src/app/provider_session_use_case.dart';
 import 'package:bestie/src/app/providers.dart';
+import 'package:bestie/src/app/tools/mcp_connections.dart';
 import 'package:bestie/src/app/tools/process_host_builder.dart';
 import 'package:bestie/src/app/tools/session_tools.dart';
 import 'package:bestie/src/app/tools/toolbox_builder.dart';

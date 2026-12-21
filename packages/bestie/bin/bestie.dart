@@ -124,7 +124,37 @@ Future<void> main(List<String> args) async {
     bundled: kReleaseMode,
     platformRepository: platformRepository,
   );
-  final context = await TuiContext.open(app, terminalEnvironmentUseCase);
+  final cancelled = Completer<void>();
+  final signals =
+      [
+            ProcessSignal.sigint,
+            if (!hostPlatform.isWindows) ProcessSignal.sigterm,
+          ]
+          .map(
+            (signal) => signal.watch().listen((_) {
+              if (!cancelled.isCompleted) cancelled.complete();
+            }),
+          )
+          .toList();
+  TuiContext? context;
+  try {
+    context = await TuiContext.open(
+      app,
+      terminalEnvironmentUseCase,
+      cancelled: cancelled.future,
+    );
+  } finally {
+    for (final subscription in signals) {
+      await subscription.cancel();
+    }
+    if (context == null) {
+      await app.dispose();
+      await terminalEnvironmentUseCase.dispose();
+      await terminalEnvironmentUseCase.restore();
+    }
+  }
+  if (context == null) return;
+  final activeContext = context;
 
   final crashLog = File(platform.crashLogFile);
   Object? fatalError;
@@ -132,7 +162,7 @@ Future<void> main(List<String> args) async {
   try {
     code = await runZonedGuarded<Future<int>>(
       () async {
-        await runBestieApp(context);
+        await runBestieApp(activeContext);
         return ExitCode.success.code;
       },
       (error, stack) {

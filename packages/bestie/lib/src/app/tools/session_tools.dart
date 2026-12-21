@@ -30,7 +30,7 @@ final class SessionTools {
   final ToolDefinitions primary;
   final ToolDefinitions subagent;
 
-  ToolBinding bind(Iterable<ToolResponder> builtIns) {
+  ToolBindingFailed? get conflict {
     for (final catalog in [primary, subagent]) {
       final names = <String>{};
       for (final tool in catalog.definitions) {
@@ -43,6 +43,11 @@ final class SessionTools {
       }
     }
 
+    return null;
+  }
+
+  ToolBinding bind(Iterable<ToolResponder> builtIns) {
+    if (conflict case final failure?) return failure;
     final routes = <String, ToolResponder>{};
     for (final responder in builtIns.followedBy(_external)) {
       for (final tool in responder.definitions.definitions) {

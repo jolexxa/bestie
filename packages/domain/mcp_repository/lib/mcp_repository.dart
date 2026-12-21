@@ -28,6 +28,11 @@ final class McpConnected extends McpConnection {
 }
 
 @model
+final class McpConnectionCancelled extends McpConnection {
+  const McpConnectionCancelled();
+}
+
+@model
 final class McpConnectionFailed extends McpConnection {
   const McpConnectionFailed(this.reason);
   final String reason;
@@ -47,7 +52,7 @@ class McpRepository {
 
   static final _unsafe = RegExp('[^a-zA-Z0-9_-]');
 
-  static const _disconnected = McpConnectionFailed('Session closed.');
+  static const _disconnected = McpConnectionCancelled();
 
   Future<McpConnection> connect({Future<void>? cancelled}) {
     if (_closed.isCompleted) return Future.value(_disconnected);

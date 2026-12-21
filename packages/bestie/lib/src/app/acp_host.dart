@@ -7,6 +7,7 @@ import 'package:bestie/src/acp/acp_agent.dart';
 import 'package:bestie/src/app/app_context.dart';
 import 'package:intentions/intentions.dart';
 import 'package:mcp_client/mcp_client.dart';
+import 'package:mcp_use_case/mcp_use_case.dart';
 import 'package:provider_repository/provider_repository.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:sandbox_use_case/sandbox_use_case.dart';
@@ -22,6 +23,7 @@ final class AcpHost implements AcpSessions {
   bool _disconnected = false;
 
   void disconnect() {
+    if (_disconnected) return;
     _disconnected = true;
     _startup?.complete();
     app.providerSession.cancelStartup();
@@ -102,9 +104,13 @@ final class AcpHost implements AcpSessions {
         workingDirectory: plan.directory,
         history: plan.history,
         grantScope: WriteGrantScope.session,
-        servers: servers,
+        launch: McpLaunch(servers, const {}),
       )) {
         final AppSession session => session,
+        AppSessionCancelled() => throw acp.RequestError(
+          -32000,
+          'Session startup cancelled.',
+        ),
         AppSessionFailed(:final reason) => throw acp.RequestError(
           -32000,
           reason,
@@ -113,7 +119,12 @@ final class AcpHost implements AcpSessions {
       _checkConnection();
       await Future.any([checkSandbox(session.sandboxUseCase), startup.future]);
       _checkConnection();
-      if (await session.agentsUseCase.binding is! RuntimeBound) {
+      final binding = await Future.any<Object?>([
+        session.agentsUseCase.binding,
+        startup.future.then((_) => null),
+      ]);
+      _checkConnection();
+      if (binding is! RuntimeBound) {
         throw acp.RequestError(-32000, 'Could not start the primary agent.');
       }
       return AcpConversation(session.agentsUseCase, session.sandboxUseCase);

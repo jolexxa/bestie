@@ -6,6 +6,11 @@ sealed class AppSessionResult {
 }
 
 @model
+final class AppSessionCancelled extends AppSessionResult {
+  const AppSessionCancelled();
+}
+
+@model
 final class AppSessionFailed extends AppSessionResult {
   const AppSessionFailed(this.reason);
   final String reason;
@@ -22,6 +27,7 @@ final class AppSession extends AppSessionResult {
     required this.toolsUseCase,
     required this.toolDefinitions,
     required this.workingDirectory,
+    required this.mcpStatus,
   });
 
   final AgentRepository agentRepository;
@@ -31,6 +37,7 @@ final class AppSession extends AppSessionResult {
   final ToolsUseCase toolsUseCase;
   final ToolDefinitions toolDefinitions;
   final String workingDirectory;
+  final Map<String, McpStatus> mcpStatus;
 
   final List<Future<void> Function()> _release;
   Future<void>? _closing;
@@ -46,7 +53,7 @@ final class AppSession extends AppSessionResult {
       try {
         await close();
       } on Object catch (error) {
-        Diagnostics.log('session', 'cleanup failed: $error');
+        Diagnostics.log('session', 'cleanup failed: ${error.runtimeType}');
       }
     }
   }
@@ -54,9 +61,10 @@ final class AppSession extends AppSessionResult {
   static Future<AppSessionResult> open(
     AppContext app, {
     required String workingDirectory,
+    required McpLaunch launch,
     AgentSessionData? history,
     Future<void>? cancelled,
-    List<McpServer> servers = const [],
+    McpStartupMode mode = McpStartupMode.strict,
     WriteGrantScope grantScope = WriteGrantScope.persistent,
   }) async {
     final platform = app.platform;
@@ -82,37 +90,46 @@ final class AppSession extends AppSessionResult {
     final release = <Future<void> Function()>[];
     AppSession? opened;
     try {
-      final external = <McpUseCase>[];
-      for (final spec in servers) {
-        final client = BestieMcpClient.forServer(
-          spec,
-          cwd: workingDirectory,
-          version: AppMetadata.version,
-          environment: {
-            for (final key in const [
-              'PATH',
-              'HOME',
-              'USER',
-              'LANG',
-              'TMPDIR',
-              'TEMP',
-              'TMP',
-              'SystemRoot',
-              'USERPROFILE',
-            ])
-              key: ?hostEnvironment[key],
-          },
-        );
-        final repository = McpRepository(spec.name, client);
-        release.add(repository.dispose);
-        switch (await repository.connect(cancelled: cancelled)) {
-          case McpConnectionFailed(:final reason):
-            return AppSessionFailed('${spec.name}: $reason');
-          case McpConnected():
-            external.add(McpUseCase(repository));
-        }
+      final connections = McpConnections(
+        (spec) => McpRepository(
+          spec.name,
+          BestieMcpClient.forServer(
+            spec,
+            cwd: workingDirectory,
+            version: AppMetadata.version,
+            environment: {
+              for (final key in const [
+                'PATH',
+                'HOME',
+                'USER',
+                'LANG',
+                'TMPDIR',
+                'TEMP',
+                'TMP',
+                'SystemRoot',
+                'USERPROFILE',
+              ])
+                key: ?hostEnvironment[key],
+            },
+          ),
+        ),
+      );
+      release.add(connections.dispose);
+      final SessionTools tools;
+      final Map<String, McpStatus> report;
+      switch (await connections.open(
+        launch,
+        mode: mode,
+        cancelled: cancelled,
+      )) {
+        case McpStartupCancelled():
+          return const AppSessionCancelled();
+        case McpStartupFailed(:final reason):
+          return AppSessionFailed(reason);
+        case McpStarted(tools: final catalog, :final status):
+          tools = catalog;
+          report = status;
       }
-      final tools = SessionTools(external);
 
       final conversationLayout = app.conversationLayout;
       final toolRecordRepository = ToolRecordRepository(
@@ -124,6 +141,7 @@ final class AppSession extends AppSessionResult {
 
       final sandboxRepository = await app.createSandbox();
       release.add(sandboxRepository.dispose);
+      if (connections.cancelled) return const AppSessionCancelled();
       final sandboxUseCase = SandboxUseCase(
         sandboxes: sandboxRepository,
         config: configRepository,
@@ -243,6 +261,7 @@ final class AppSession extends AppSessionResult {
 
       return opened = AppSession._(
         release,
+        mcpStatus: report,
         agentRepository: agentRepository,
         agentsUseCase: agentsUseCase,
         sandboxUseCase: sandboxUseCase,

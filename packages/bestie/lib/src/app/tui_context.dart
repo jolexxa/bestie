@@ -170,10 +170,11 @@ final class TuiContext {
     await appTerminalEnvironmentUseCase.restore();
   }
 
-  static Future<TuiContext> open(
+  static Future<TuiContext?> open(
     AppContext app,
-    AppTerminalEnvironmentUseCase appTerminalEnvironmentUseCase,
-  ) async {
+    AppTerminalEnvironmentUseCase appTerminalEnvironmentUseCase, {
+    Future<void>? cancelled,
+  }) async {
     await app.start();
     final mcp = McpConfigUseCase(app.configRepository, app.configKeys.mcp);
     AppSession? opened;
@@ -181,10 +182,19 @@ final class TuiContext {
       final session = opened = switch (await AppSession.open(
         app,
         workingDirectory: app.platform.workingDirectory,
+        launch: mcp.launch(app.hostPlatform.environment),
+        mode: McpStartupMode.interactive,
+        cancelled: cancelled,
       )) {
         final AppSession session => session,
+        AppSessionCancelled() => null,
         AppSessionFailed(:final reason) => throw StateError(reason),
       };
+      if (session == null) {
+        await mcp.dispose();
+        return null;
+      }
+      mcp.recordStartup(session.mcpStatus);
       return TuiContext._compose(
         app,
         appTerminalEnvironmentUseCase,

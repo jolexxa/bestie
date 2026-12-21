@@ -48,12 +48,12 @@ void main() {
       } else {
         cancelled.complete();
       }
-      expect(await connection, isA<McpConnectionFailed>());
+      expect(await connection, isA<McpConnectionCancelled>());
       discovery.complete(
         const McpDiscovered([McpTool('rename', 'Rename', {})]),
       );
       await discovery.future;
-      expect(await repo.connect(), isA<McpConnectionFailed>());
+      expect(await repo.connect(), isA<McpConnectionCancelled>());
       expect(repo.tools, isEmpty);
       await repo.dispose();
       verify(client.close).called(1);
