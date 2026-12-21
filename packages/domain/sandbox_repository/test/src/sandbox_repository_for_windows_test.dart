@@ -139,6 +139,50 @@ void main() {
     return repo;
   }
 
+  for (final scope in WriteGrantScope.values) {
+    test('reclaims only temporary writes on disposal ($scope)', () async {
+      store.save(const SandboxGrants(read: desiredRead));
+      const original = SandboxSpec(
+        workspaceRoot: _ws,
+        writableRoots: [_ws, _pubCache],
+      );
+      final repo = repository()
+        ..adopt(
+          const SandboxPlanned(spec: original, failClosed: true),
+          grantScope: scope,
+        );
+      await repo.readiness.firstWhere((state) => state is SandboxReady);
+      await repo.replan(
+        original.copyWith(writableRoots: [_ws, _pubCache, _cargo]),
+      );
+      expect(store.load().workspaces.single.widenedRoots, [_pubCache, _cargo]);
+      await repo.dispose();
+      await repo.dispose();
+
+      if (scope == WriteGrantScope.session) {
+        verify(
+          () => guard.narrowWorkspace(
+            profileName: 'bestie.sandbox.hash',
+            roots: [_cargo],
+          ),
+        ).called(1);
+        expect(store.load().workspaces.single.widenedRoots, [_pubCache]);
+      } else {
+        verifyNever(
+          () => guard.narrowWorkspace(
+            profileName: any(named: 'profileName'),
+            roots: any(named: 'roots'),
+          ),
+        );
+        expect(store.load().workspaces.single.widenedRoots, [
+          _pubCache,
+          _cargo,
+        ]);
+      }
+      verify(guard.dispose).called(1);
+    });
+  }
+
   group('readiness gate', () {
     test('opens preparing the host, so acquire reports initializing', () async {
       final repo = repository();

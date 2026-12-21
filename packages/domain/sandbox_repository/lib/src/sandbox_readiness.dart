@@ -9,10 +9,16 @@ sealed class SandboxReadiness {
   const SandboxReadiness();
 }
 
+/// Startup has finished or paused for a user decision.
+@model
+sealed class SandboxSettled extends SandboxReadiness {
+  const SandboxSettled();
+}
+
 /// The host needs one-time grants the user has to approve; nothing happens
 /// until initialized.
 @model
-final class SandboxAwaitingInitialization extends SandboxReadiness {
+final class SandboxAwaitingInitialization extends SandboxSettled {
   const SandboxAwaitingInitialization();
 }
 
@@ -31,14 +37,14 @@ final class SandboxProvisioning extends SandboxReadiness {
 
 /// Startup work has settled: acquiring answers without waiting on it.
 @model
-final class SandboxReady extends SandboxReadiness {
+final class SandboxReady extends SandboxSettled {
   const SandboxReady();
 }
 
 /// Preparing the host failed for [reason]; the user may try again.
 @model
 @MappableClass()
-final class SandboxInitializationFailed extends SandboxReadiness
+final class SandboxInitializationFailed extends SandboxSettled
     with SandboxInitializationFailedMappable {
   const SandboxInitializationFailed(this.reason);
 

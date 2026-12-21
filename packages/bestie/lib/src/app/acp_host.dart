@@ -8,6 +8,7 @@ import 'package:bestie/src/app/app_context.dart';
 import 'package:intentions/intentions.dart';
 import 'package:mcp_client/mcp_client.dart';
 import 'package:provider_repository/provider_repository.dart';
+import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:sandbox_use_case/sandbox_use_case.dart';
 
 @model
@@ -59,6 +60,24 @@ final class AcpHost implements AcpSessions {
     };
   }
 
+  static Future<void> checkSandbox(SandboxUseCase sandbox) async {
+    switch (await sandbox.startup) {
+      case SandboxReady():
+        return;
+      case SandboxInitializationFailed(:final reason):
+        throw acp.RequestError(
+          -32000,
+          'Sandbox initialization failed: $reason',
+        );
+      case SandboxAwaitingInitialization():
+        throw acp.RequestError(
+          -32000,
+          'Open Bestie interactively in this workspace '
+          'to initialize the sandbox, then retry.',
+        );
+    }
+  }
+
   @override
   Future<AcpConversation> open(
     AcpSessionPlan plan,
@@ -99,6 +118,8 @@ final class AcpHost implements AcpSessions {
           reason,
         ),
       };
+      _checkConnection();
+      await Future.any([checkSandbox(session.sandboxUseCase), startup.future]);
       _checkConnection();
       if (await session.agentsUseCase.binding is! RuntimeBound) {
         throw acp.RequestError(-32000, 'Could not start the primary agent.');

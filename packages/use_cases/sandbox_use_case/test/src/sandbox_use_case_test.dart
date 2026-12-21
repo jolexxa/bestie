@@ -99,6 +99,27 @@ void main() {
     verifyNever(() => sandboxes.adopt(any()));
   });
 
+  test('startup does not wait for a disabled sandbox', () async {
+    final useCase = useCaseWith(enabled: false);
+    setup(useCase);
+    expect(await useCase.startup, isA<SandboxReady>());
+    verifyNever(() => sandboxes.readiness);
+  });
+
+  test('startup waits for a decision without initiating setup', () async {
+    final progress = BehaviorSubject<SandboxReadiness>.seeded(
+      const SandboxPreparingHost(),
+    );
+    addTearDown(progress.close);
+    when(() => sandboxes.readiness).thenAnswer((_) => progress);
+    final useCase = useCaseWith();
+    setup(useCase);
+    final result = useCase.startup;
+    progress.add(const SandboxAwaitingInitialization());
+    expect(await result, isA<SandboxAwaitingInitialization>());
+    verifyNever(sandboxes.initialize);
+  });
+
   test('carries the fail-closed toggle on the plan', () {
     expect(
       (setup(useCaseWith()) as SandboxPlanned).failClosed,
@@ -118,9 +139,12 @@ void main() {
   });
 
   test('adopts the planned spec at once', () {
-    final plan = setup(useCaseWith());
+    final useCase = useCaseWith();
+    final plan = setup(useCase);
 
-    verify(() => sandboxes.adopt(plan)).called(1);
+    verify(
+      () => sandboxes.adopt(plan, grantScope: useCase.grantScope),
+    ).called(1);
   });
 
   test('grants the saved directories for write, and so for read', () {
@@ -189,7 +213,10 @@ void main() {
       'a session grant carries the tool ID and leaves settings alone',
       () async {
         final useCase = useCaseWith(scope: WriteGrantScope.session);
-        setup(useCase);
+        final plan = setup(useCase);
+        verify(
+          () => sandboxes.adopt(plan, grantScope: WriteGrantScope.session),
+        ).called(1);
         whenReplan(SandboxAcquired(_FakeSandbox(), _enforcement));
         final job = await useCase.respond(invocation('/shared'));
         final request = useCase.pendingWriteAccess.value!;

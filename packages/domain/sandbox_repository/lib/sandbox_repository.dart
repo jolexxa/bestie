@@ -24,7 +24,8 @@ export 'src/sandbox_readiness.dart'
         SandboxPreparingHost,
         SandboxProvisioning,
         SandboxReadiness,
-        SandboxReady;
-export 'src/sandbox_repository.dart' show SandboxRepository;
+        SandboxReady,
+        SandboxSettled;
+export 'src/sandbox_repository.dart' show SandboxRepository, WriteGrantScope;
 export 'src/sandbox_repository_for_windows.dart'
     show SandboxRepositoryForWindows;

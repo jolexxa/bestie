@@ -120,6 +120,25 @@ class SandboxRepositoryForWindows extends SandboxRepository {
     return acquisition;
   }
 
+  @override
+  Future<void> revokeSessionWrites(String workspace, List<String> roots) async {
+    await _sandboxBackend.narrowWorkspace(
+      profileName: _sandboxBackend.profileNameFor(workspace),
+      roots: roots,
+    );
+    final entry = _store
+        .load()
+        .workspaces
+        .where((w) => w.workspaceRoot == workspace)
+        .firstOrNull;
+    if (entry == null) return;
+    _record(
+      workspace,
+      entry.containerSid,
+      entry.widenedRoots.where((root) => !roots.contains(root)).toList(),
+    );
+  }
+
   SandboxReadGrant get _desiredRead => SandboxReadGrant(
     capabilitySid: _bestieReadCapabilitySid,
     readRoots: _readPolicy.readRoots,

@@ -1,6 +1,9 @@
 /// Sandbox feature use case.
 library;
 
+export 'package:sandbox_repository/sandbox_repository.dart'
+    show WriteGrantScope;
+
 export 'src/sandbox_config_keys.dart';
 export 'src/sandbox_platform_model.dart';
 export 'src/sandbox_tools.dart';

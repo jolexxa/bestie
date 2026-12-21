@@ -35,9 +35,7 @@ sealed class SandboxReadinessState extends StateLogic<SandboxReadinessState> {
 
   /// Why a program is refused while [acceptsAcquire] is false.
   String get refusal =>
-      'The sandbox is still being initialized; the status bar shows its '
-      'progress. This can take a few minutes on Windows the first time. '
-      'Try again once it reports ready.';
+      'The sandbox is still being initialized. Try again once it is ready.';
 
   Transition warm(WarmUp input) {
     data.spec = input.spec;
@@ -137,9 +135,7 @@ final class SandboxAwaitingState extends SandboxGatedState {
 
   @override
   String get refusal =>
-      'The sandbox has not been initialized yet. Ask the user to press Enter '
-      'in the chat area to initialize it; on Windows this asks for '
-      'administrator approval once and can take a few minutes.';
+      'The sandbox requires one-time initialization before use.';
 }
 
 /// The host's one-time grants are being put in place.
@@ -215,8 +211,8 @@ final class SandboxFailedState extends SandboxGatedState {
 
   @override
   String get refusal =>
-      'Sandbox initialization failed: ${data.failure}. Ask the user to press '
-      'Enter in the chat area to try again.';
+      'Sandbox initialization failed: ${data.failure}. Resolve the failure '
+      'and try again.';
 }
 
 /// Every grant is being reversed; the session starts over once it is done.

@@ -255,7 +255,7 @@ void main() {
       );
     });
 
-    test('refuses a program with directions to the gate', () async {
+    test('refuses a program until the host is initialized', () async {
       final repository = unprepared()..adopt(_planned('/ws'));
       await pumpEventQueue();
 
@@ -266,7 +266,7 @@ void main() {
         isA<ConfinementRefused>().having(
           (d) => d.reason,
           'reason',
-          allOf(contains('press Enter'), contains('administrator')),
+          contains('requires one-time initialization'),
         ),
       );
     });

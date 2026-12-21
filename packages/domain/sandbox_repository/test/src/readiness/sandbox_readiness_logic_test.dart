@@ -137,7 +137,7 @@ void main() {
       expect(machine.value.acceptsAcquire, isFalse);
       expect(
         machine.value.refusal,
-        allOf(contains('press Enter'), contains('administrator')),
+        contains('requires one-time initialization'),
       );
       verifyNever(() => host.prepareHost(any()));
       verifyNever(() => host.provisionSession(any()));

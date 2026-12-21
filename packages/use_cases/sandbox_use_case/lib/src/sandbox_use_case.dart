@@ -18,8 +18,6 @@ import 'package:sandbox_use_case/src/write_access_request.dart';
 import 'package:sandbox_use_case/src/write_grants_forgotten.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
-enum WriteGrantScope { session, persistent }
-
 /// Plans the session's confinement: the one [SandboxPlan] every feature that
 /// runs the agent's programs composes over, widened as the user allows the
 /// agent's programs to write beyond the workspace.
@@ -107,11 +105,18 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
       spec: _widened(base, _grants),
       failClosed: config.resolve(configKeys.sandboxFailClosed.global),
     );
-    sandboxes.adopt(plan);
+    sandboxes.adopt(plan, grantScope: grantScope);
     commands
       ..add(_resetCommand)
       ..add(_forgetWriteGrantsCommand);
     return plan;
+  }
+
+  /// Waits for startup to finish or require a decision, without initiating
+  /// any interactive host preparation.
+  Future<SandboxSettled> get startup {
+    if (_session == null) return Future.value(const SandboxReady());
+    return readiness.whereType<SandboxSettled>().first;
   }
 
   /// The user's answer to the sandbox gate.

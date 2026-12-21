@@ -13,6 +13,8 @@ import 'package:sandbox_repository/src/readiness/sandbox_readiness_output.dart';
 import 'package:sandbox_repository/src/sandbox_plan.dart';
 import 'package:sandbox_repository/src/sandbox_readiness.dart';
 
+enum WriteGrantScope { session, persistent }
+
 /// Owns the process sandbox across a session: it provisions a confinement
 /// once per policy and hands the same one to every command, so the
 /// provisioning cost — on Windows a synchronous ACL tree-walk over the
@@ -40,6 +42,8 @@ class SandboxRepository {
   late final BehaviorSubject<SandboxReadiness> _readiness;
 
   _Entry? _entry;
+  SandboxSpec? _sessionBase;
+  Future<void>? _closing;
   SandboxPlan _plan = const SandboxOff();
 
   /// Where startup stands, as it moves.
@@ -53,7 +57,14 @@ class SandboxRepository {
   /// its confinement in the background, or stops at
   /// [SandboxAwaitingInitialization] when the host needs its one-time grants
   /// first.
-  void adopt(SandboxPlan plan) {
+  void adopt(
+    SandboxPlan plan, {
+    WriteGrantScope grantScope = WriteGrantScope.persistent,
+  }) {
+    _sessionBase =
+        grantScope == WriteGrantScope.session && plan is SandboxPlanned
+        ? plan.spec
+        : null;
     _plan = plan;
     if (plan case SandboxPlanned(:final spec)) _logic.input(WarmUp(spec));
   }
@@ -141,15 +152,39 @@ class SandboxRepository {
 
   /// Releases the live confinement, if any, then the backend's own resources.
   /// Idempotent.
-  Future<void> dispose() async {
+  Future<void> dispose() => _closing ??= _dispose();
+
+  Future<void> _dispose() async {
     _binding.dispose();
     _logic.dispose();
     final entry = _entry;
     _entry = null;
-    if (entry != null) await _release(entry);
-    await _guard.dispose();
-    await _readiness.close();
+    try {
+      if (entry != null) await _release(entry);
+    } finally {
+      await _revokeTemporaryWrites()
+          .whenComplete(_guard.dispose)
+          .whenComplete(_readiness.close);
+    }
   }
+
+  Future<void> _revokeTemporaryWrites() async {
+    final base = _sessionBase;
+    final current = _plan;
+    if (base == null || current is! SandboxPlanned) return;
+    final added = current.spec.writableRoots
+        .where((root) => !base.writableRoots.contains(root))
+        .toList();
+    if (added.isNotEmpty) await revokeSessionWrites(base.workspaceRoot, added);
+  }
+
+  /// Removes temporary grants on hosts where write permissions outlive
+  /// the confinement.
+  @protected
+  Future<void> revokeSessionWrites(
+    String workspace,
+    List<String> roots,
+  ) async {}
 
   /// Whether the host's one-time grants are already in place for [spec].
   @protected
