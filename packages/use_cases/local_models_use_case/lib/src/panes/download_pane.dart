@@ -16,6 +16,7 @@ import 'package:rxdart/rxdart.dart';
 class DownloadPane extends Pane {
   DownloadPane({
     required LocalModelsOperations operations,
+    this.initialQuery = '',
     this.debounce = const Duration(milliseconds: 350),
   }) : _operations = operations;
 
@@ -23,6 +24,7 @@ class DownloadPane extends Pane {
 
   /// How long typing must pause before a search goes out.
   final Duration debounce;
+  final String initialQuery;
 
   final _status = BehaviorSubject<PaneStatus?>.seeded(null);
   SearchedRepos? _last;
@@ -31,7 +33,9 @@ class DownloadPane extends Pane {
   String get title => 'Download';
 
   @override
-  String get placeholder => 'Search Hugging Face for GGUF models…';
+  String get placeholder => initialQuery.isNotEmpty
+      ? 'Searching for $initialQuery · type to change'
+      : 'Search Hugging Face for GGUF models…';
 
   @override
   PaneFilter get filter => PaneFilter.search;
@@ -40,7 +44,10 @@ class DownloadPane extends Pane {
   Stream<PaneStatus?> get status => _status.stream;
 
   @override
-  Stream<PaneContent> content(String query) =>
+  Stream<PaneContent> content(String typed) =>
+      _results(typed.isEmpty ? initialQuery : typed);
+
+  Stream<PaneContent> _results(String query) =>
       Stream<PaneContent>.multi((controller) {
         StreamSubscription<PaneContent>? listing;
         var cancelled = false;
@@ -162,7 +169,7 @@ class DownloadPane extends Pane {
       ...library.needsAttention,
     ])
       download.repo,
-    for (final model in library.downloaded)
+    for (final model in library.assets)
       if (model.source case DownloadedSource(:final repo)) repo,
   };
 

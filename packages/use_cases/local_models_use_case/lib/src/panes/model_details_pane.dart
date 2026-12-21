@@ -7,6 +7,7 @@ import 'package:local_models_repository/local_models_repository.dart';
 import 'package:local_models_use_case/src/local_models_operations.dart';
 import 'package:local_models_use_case/src/local_models_use_case.dart';
 import 'package:local_models_use_case/src/panes/model_actions.dart';
+import 'package:local_models_use_case/src/panes/projector_panes.dart';
 import 'package:local_models_use_case/src/wording/library_wording.dart';
 import 'package:local_models_use_case/src/wording/units.dart';
 import 'package:rxdart/rxdart.dart';
@@ -62,7 +63,11 @@ class ModelDetailsPane extends Pane {
       final model => PaneContent([
         PaneSection(
           columns: _columns,
-          rows: _rowsOf(model, inUse: running == localId),
+          rows: _rowsOf(
+            model,
+            library.projectorOf(localId),
+            inUse: running == localId,
+          ),
         ),
       ]),
     },
@@ -99,7 +104,11 @@ class ModelDetailsPane extends Pane {
         ),
       };
 
-  List<PaneRow> _rowsOf(LocalModel model, {required bool inUse}) {
+  List<PaneRow> _rowsOf(
+    LocalModel model,
+    ProjectorResolution? pairing, {
+    required bool inUse,
+  }) {
     final actions = modelActions(
       _operations,
       model,
@@ -120,6 +129,7 @@ class ModelDetailsPane extends Pane {
           'Problem': PaneSpan(unsupportedLabel(reason), PaneTone.warning),
         },
       },
+      if (model is ValidModel) 'Projector': PaneSpan(projectorLabel(pairing)),
       'Fingerprint': PaneSpan(model.fingerprint),
     };
     return [
@@ -131,7 +141,15 @@ class ModelDetailsPane extends Pane {
           cells: [
             [value],
           ],
-          actions: actions,
+          actions: label == 'Projector'
+              ? [
+                  PaneAction.primary(
+                    label: 'Choose projector',
+                    invoke: () async =>
+                        PanePush(ProjectorPickerPane(_operations, localId)),
+                  ),
+                ]
+              : actions,
         ),
     ];
   }

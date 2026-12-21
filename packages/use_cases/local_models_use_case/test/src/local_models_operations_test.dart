@@ -67,6 +67,65 @@ void main() {
     verifyNever(() => repositories.library.setPreferences(any()));
   });
 
+  test(
+    'preserves other preferences and retries publication',
+    () async {
+      final model = supportedModel(
+        resolution: const ProfileUnmatched(TemplateUnrecognized('qwen3')),
+      );
+      final key = repositories.configKeys.preferences.global;
+      final library = repositories.library;
+      when(() => library.current).thenReturn(
+        ModelLibrary(
+          models: [model],
+          pairings: {
+            model.id: const ProjectorResolution(
+              selection: AutomaticProjector(),
+              matches: [],
+            ),
+          },
+        ),
+      );
+      final ops = operationsWith();
+      addTearDown(ops.dispose);
+      when(
+        () => library.setPreferences(any()),
+      ).thenAnswer((_) async => const IndexPublicationFailed('quota'));
+      expect(
+        await ops.selectProfile(model.id, ModelProfileId.qwen3),
+        isA<PreferenceRejected>(),
+      );
+      when(
+        () => library.setPreferences(any()),
+      ).thenAnswer((_) async => const IndexPublished());
+      expect(
+        await ops.selectProfile(model.id, ModelProfileId.qwen3),
+        isA<PreferenceChanged>(),
+      );
+      expect(
+        await ops.selectProjector(model.id, const DisabledProjector()),
+        isA<PreferenceChanged>(),
+      );
+      final pref = repositories.config.resolve(key)[model.id]!;
+      expect(pref.profile, ModelProfileId.qwen3);
+      expect(pref.projector, isA<DisabledProjector>());
+      expect(
+        await ops.selectProjector(model.id, const SelectedProjector('missing')),
+        isA<PreferenceRejected>(),
+      );
+      expect(await ops.selectProfile(model.id, null), isA<PreferenceChanged>());
+      expect(
+        repositories.config.resolve(key)[model.id]!.projector,
+        isA<DisabledProjector>(),
+      );
+      expect(
+        await ops.selectProjector(model.id, const AutomaticProjector()),
+        isA<PreferenceChanged>(),
+      );
+      expect(repositories.config.resolve(key), isEmpty);
+    },
+  );
+
   group('library', () {
     test('opens with what the repository has now', () async {
       final operations = operationsWith();

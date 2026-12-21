@@ -305,7 +305,7 @@ void main() {
 
     test('shows installation without a cancel action', () async {
       final row = await downloadRow(const DownloadInstallingStatus());
-      expect(spansText(row.detail), 'Installing model…');
+      expect(spansText(row.detail), 'Installing…');
       expect(actionLabels(row), isEmpty);
     });
 
@@ -510,7 +510,7 @@ void main() {
       expect(spansText(row.trailing), '1.97 GB');
       expect(
         spansText(row.detail),
-        'Not supported yet: granitehybrid architecture',
+        'Not supported yet: granitehybrid architecture · ~/models/granite-4.0-h-micro.gguf',
       );
       expect(actionLabels(row), ['Details']);
     });

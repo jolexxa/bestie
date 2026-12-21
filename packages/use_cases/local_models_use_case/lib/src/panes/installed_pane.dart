@@ -4,6 +4,7 @@ import 'package:local_models_repository/local_models_repository.dart';
 import 'package:local_models_use_case/src/local_models_operations.dart';
 import 'package:local_models_use_case/src/local_models_use_case.dart';
 import 'package:local_models_use_case/src/panes/model_actions.dart';
+import 'package:local_models_use_case/src/panes/projector_panes.dart';
 import 'package:local_models_use_case/src/wording/library_wording.dart';
 import 'package:local_models_use_case/src/wording/server_band.dart';
 import 'package:local_models_use_case/src/wording/units.dart';
@@ -66,6 +67,9 @@ class InstalledPane extends Pane {
 
   PaneContent _contentOf(ModelLibrary library, String? running) {
     if (library.isEmpty) return _empty(library.status);
+    final configured = running == null
+        ? null
+        : library.projectorOf(running)?.active;
     final inUse = [
       for (final model in library.models)
         if (model.id == running) model,
@@ -84,6 +88,8 @@ class InstalledPane extends Pane {
       ]),
       ?_section('In use', [
         for (final model in inUse) _modelRow(model, inUse: true),
+        if (configured != null)
+          projectorRow(_operations, library, configured, configured: true),
       ]),
       ?_section('Models', [
         for (final model in resting(library.models))
@@ -91,11 +97,8 @@ class InstalledPane extends Pane {
       ]),
       ?_section('Projectors', [
         for (final projector in library.projectors)
-          PaneRow(
-            id: projector.id,
-            label: projector.displayName,
-            detail: [PaneSpan(_operations.shorten(projector.path))],
-          ),
+          if (projector.id != configured?.id)
+            projectorRow(_operations, library, projector),
       ]),
     ]);
   }
@@ -243,7 +246,7 @@ class InstalledPane extends Pane {
       download,
       glyph: '◉',
       tone: PaneTone.info,
-      detail: const [PaneSpan('Installing model…', PaneTone.info)],
+      detail: const [PaneSpan('Installing…', PaneTone.info)],
       actions: const [],
     ),
     DownloadInstalledStatus() => _rowFor(
@@ -393,23 +396,13 @@ class InstalledPane extends Pane {
           UnsupportedModel(:final sizeBytes) => bytesLabel(sizeBytes),
         }, PaneTone.muted),
       ],
-      detail: switch (model) {
-        UnsupportedModel(:final reason) => [
-          PaneSpan(unsupportedLabel(reason), PaneTone.warning),
-        ],
-        ValidModel(profile: null) => const [
-          PaneSpan('Choose a prompt profile', PaneTone.warning),
-        ],
-        ValidModel(source: DownloadedSource(:final repo)) => [
-          PaneSpan('Downloaded from $repo', PaneTone.muted),
-        ],
-        ValidModel(:final path) => [
-          PaneSpan(
-            _operations.shorten(path),
-            PaneTone.muted,
-          ),
-        ],
-      },
+      detail: [
+        if (model case UnsupportedModel(:final reason))
+          PaneSpan('${unsupportedLabel(reason)} · ', PaneTone.warning)
+        else if (model case ValidModel(profile: null))
+          const PaneSpan('Choose a prompt profile · ', PaneTone.warning),
+        PaneSpan(assetSource(_operations, model), PaneTone.muted),
+      ],
       actions: [
         if (inUse)
           PaneAction.primary(

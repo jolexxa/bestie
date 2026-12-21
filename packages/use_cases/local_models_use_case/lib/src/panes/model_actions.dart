@@ -3,7 +3,6 @@ import 'package:local_models_repository/local_models_repository.dart';
 import 'package:local_models_use_case/src/local_models_operations.dart';
 import 'package:local_models_use_case/src/panes/delete_model_pane.dart';
 import 'package:local_models_use_case/src/panes/model_details_pane.dart';
-
 import 'package:local_models_use_case/src/panes/profile_picker_pane.dart';
 
 /// Enter on a model the app can run: run the app on it and close the
@@ -35,7 +34,7 @@ PaneAction modelDetailsAction(
 /// running on it.
 PaneAction deleteModelAction(
   LocalModelsOperations operations,
-  LocalModel model,
+  LocalGguf model,
 ) => PaneAction(
   key: const CharKey('d'),
   label: 'Delete',
@@ -46,7 +45,7 @@ PaneAction deleteModelAction(
 );
 
 /// Why [model] can't be deleted while the app runs on it.
-String inUseRefusal(LocalModel model) =>
+String inUseRefusal(LocalGguf model) =>
     'Bestie is running ${model.displayName}; switch to another model before '
     'deleting it';
 

@@ -18,7 +18,7 @@ class DeleteModelPane extends Pane {
 
   final LocalModelsOperations _operations;
 
-  final LocalModel model;
+  final LocalGguf model;
 
   @override
   String get title => 'Delete ${model.displayName}';
@@ -50,6 +50,16 @@ class DeleteModelPane extends Pane {
               PaneTone.muted,
             ),
           ]),
+          if (model is LocalProjector)
+            for (final user in _operations.currentLibrary.usingProjector(
+              model.id,
+            ))
+              PaneNote([
+                PaneSpan(
+                  'Configured for ${user.displayName}',
+                  PaneTone.warning,
+                ),
+              ]),
           const PaneNote.blank(),
           const PaneNote([
             PaneSpan(

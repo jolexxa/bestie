@@ -52,6 +52,7 @@ void main() {
       'Trained context': '40,960 tokens',
       'Reasoning': 'On by default · can be turned off',
       'Sampling': 'temp 0.6 · top_p 0.95 · top_k 20 (from the GGUF)',
+      'Projector': 'Automatic · no unique match',
       'Fingerprint': '3fa9c2d1',
     });
   });
@@ -106,7 +107,7 @@ void main() {
   test('every row offers using and deleting the model, not details', () async {
     showing(ModelLibrary(models: [supportedModel()]));
     final content = await pane().content('').first;
-    for (final row in content.rows) {
+    for (final row in content.rows.where((row) => row.id != 'Projector')) {
       expect(actionLabels(row), ['Use this model', 'Delete']);
     }
   });

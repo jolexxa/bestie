@@ -29,6 +29,7 @@ final linuxPlatform = LinuxPlatform(
 const int gigabyte = 1000 * 1000 * 1000;
 
 ValidModel supportedModel({
+  ProfileMatch? resolution,
   String id = 'qwen3-8b',
   String displayName = 'Qwen 3 8B',
   String path = '$homeDir/.bestie/models/qwen3-8b-q4_k_m.gguf',
@@ -51,10 +52,12 @@ ValidModel supportedModel({
   sizeBytes: sizeBytes,
   fingerprint: '3fa9c2d1',
   source: source,
-  resolution: const DetectedProfile(
-    ModelProfileId.qwen3,
-    ModelReasoningToggle(),
-  ),
+  resolution:
+      resolution ??
+      const DetectedProfile(
+        ModelProfileId.qwen3,
+        ModelReasoningToggle(),
+      ),
   architecture: const KnownArchitecture('qwen3', ArchitectureFamily.qwen3),
   quant: QuantType.q4KMedium,
   contextLength: 40960,
