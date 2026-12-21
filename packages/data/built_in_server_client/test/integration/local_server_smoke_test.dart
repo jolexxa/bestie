@@ -130,7 +130,7 @@ void main() {
           if (load is ProviderModelLoadFailed) fail(load.failure.message);
           final model = (load as ProviderModelLoaded).model;
           try {
-            await _vision(model, entry, fixtures, placement);
+            await _vision(connection, model, entry, fixtures, placement);
           } finally {
             await model.release();
           }
@@ -374,6 +374,7 @@ void _writeIndex(String bestieDir, File model, String localId) {
 }
 
 Future<void> _vision(
+  BuiltInServerClient connection,
   ProviderModel model,
   ModelIndexEntry entry,
   String fixtures,
@@ -502,6 +503,29 @@ Future<void> _vision(
     answer(primary, red, 'red'),
     answer(helper, blue, 'blue'),
   ]);
+  final id = entry.profileId.index + 1;
+  final reservation = await connection.controlGpu(
+    ReserveGpu(id: id, maxSnapshotBytes: 2 * 1024 * 1024 * 1024),
+  );
+  expect(
+    reservation,
+    isA<GpuReserved>().having(
+      (r) => r.snapshotBytes,
+      'snapshot size',
+      isPositive,
+    ),
+  );
+  print(
+    'Evicted ${entry.localId} with '
+    '${(reservation as GpuReserved).snapshotBytes} bytes of state.',
+  );
+  final waiting = Future.wait([
+    answer(primary, red, 'red'),
+    answer(helper, blue, 'blue'),
+  ]);
+  expect(await connection.controlGpu(ReturnGpu(id: id)), GpuReturned(id: id));
+  expect((await waiting).first, rows);
+
   if (placement == ProjectorPlacement.cpu) {
     final time = Stopwatch()..start();
     Duration? encoding;
