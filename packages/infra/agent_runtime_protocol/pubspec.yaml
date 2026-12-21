@@ -11,6 +11,8 @@ environment:
 dependencies:
   characters: ^1.4.0
   dart_mappable: ^4.3.0
+  prompt_content_protocol:
+    path: ../prompt_content_protocol
   prompt_builder:
     path: ../prompt_builder
   tool_protocol:

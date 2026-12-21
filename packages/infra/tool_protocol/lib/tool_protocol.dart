@@ -7,6 +7,7 @@ export 'src/excerpt.dart';
 export 'src/models/contribution.dart';
 export 'src/models/exit_status.dart';
 export 'src/models/file_diff.dart';
+export 'src/models/image_result.dart';
 export 'src/models/job.dart';
 export 'src/models/job_report.dart';
 export 'src/models/job_running_in_background.dart';

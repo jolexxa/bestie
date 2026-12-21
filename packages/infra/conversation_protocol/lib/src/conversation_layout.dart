@@ -19,6 +19,9 @@ final class ConversationLayout {
   String conversationDir(String conversationId) =>
       _path.join(conversationsDir, conversationId);
 
+  String imagesDir(String conversationId) =>
+      _path.join(conversationDir(conversationId), '.images');
+
   String agentDir(String conversationId, String agentId) =>
       _path.join(conversationDir(conversationId), agentId);
 

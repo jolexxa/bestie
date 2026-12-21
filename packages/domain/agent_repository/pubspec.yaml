@@ -14,6 +14,7 @@ dependencies:
   clock:
   conversation_protocol:
     path: ../../infra/conversation_protocol
+  crypto: ^3.0.0
   dart_mappable:
   diagnostics:
     path: ../../infra/diagnostics
@@ -23,6 +24,8 @@ dependencies:
   path:
   prompt_builder:
     path: ../../infra/prompt_builder
+  prompt_content_protocol:
+    path: ../../infra/prompt_content_protocol
   tool_protocol:
     path: ../../infra/tool_protocol
   uuid:
