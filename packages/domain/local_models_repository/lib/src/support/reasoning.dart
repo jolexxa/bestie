@@ -24,6 +24,10 @@ ModelReasoning detectReasoning(ModelProfileId profile, String? chatTemplate) {
   return switch (profile) {
     ModelProfileId.qwen25 ||
     ModelProfileId.qwen3Coder => const ModelReasoningNone(),
+    ModelProfileId.museGlimmer => const ModelReasoningEfforts(
+      efforts: ['low', 'medium', 'high', 'xhigh'],
+      defaultEffort: 'xhigh',
+    ),
     ModelProfileId.qwen4exp => const ModelReasoningEfforts(
       efforts: _qwen4ExpEfforts,
       canDisable: true,

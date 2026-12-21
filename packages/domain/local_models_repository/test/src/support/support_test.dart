@@ -158,6 +158,27 @@ void main() {
       expect(profileOf('GLM4_MOE', _glm4Template), ModelProfileId.glm4);
     });
 
+    test('recognizes Muse Glimmer recipients and all four efforts', () {
+      const template =
+          'reasoning_effort '
+          '<|start|>assistant to=self<|message|><|eom|><|eot|>';
+      expect(profileOf('muse-glimmer', template), ModelProfileId.museGlimmer);
+      expect(profileOf('MUSE_GLIMMER', template), ModelProfileId.museGlimmer);
+      expect(
+        reasonFor('muse-glimmer', _gptOssTemplate),
+        isA<TemplateUnrecognized>(),
+      );
+      for (final source in [template, null]) {
+        expect(
+          detectReasoning(ModelProfileId.museGlimmer, source),
+          const ModelReasoningEfforts(
+            efforts: ['low', 'medium', 'high', 'xhigh'],
+            defaultEffort: 'xhigh',
+          ),
+        );
+      }
+    });
+
     test('tells the Qwen 3 family apart by template', () {
       expect(profileOf('qwen3', qwen3Template), ModelProfileId.qwen3);
       expect(profileOf('qwen3moe', _coderTemplate), ModelProfileId.qwen3Coder);

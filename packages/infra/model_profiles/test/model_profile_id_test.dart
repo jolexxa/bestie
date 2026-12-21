@@ -14,6 +14,7 @@ void main() {
         ModelProfileId.qwen3Coder: 'qwen3_coder',
         ModelProfileId.gemma4: 'gemma4',
         ModelProfileId.glm4: 'glm4',
+        ModelProfileId.museGlimmer: 'muse_glimmer',
       };
       for (final MapEntry(key: profile, value: family) in families.entries) {
         expect(profile.toValue(), family);
@@ -33,6 +34,7 @@ void main() {
           'Qwen 3 Coder',
           'Gemma 4',
           'GLM-4',
+          'Muse Glimmer',
         ],
       );
     });

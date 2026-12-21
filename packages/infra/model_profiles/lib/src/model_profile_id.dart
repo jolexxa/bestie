@@ -38,7 +38,11 @@ enum ModelProfileId {
   /// GLM-4 family — covers GLM-4, 4.5, 4.5-Air, 4.6, 4.7. Supports a
   /// binary on/off reasoning toggle.
   @MappableValue('glm4')
-  glm4;
+  glm4,
+
+  /// Meta Muse Glimmer with recipient routing and ATEM tool calls.
+  @MappableValue('muse_glimmer')
+  museGlimmer;
 
   /// Human-readable label for this family, surfaced in UI listings of
   /// supported architectures.
@@ -50,6 +54,7 @@ enum ModelProfileId {
     ModelProfileId.gptOss => 'GPT-OSS',
     ModelProfileId.qwen3Coder => 'Qwen 3 Coder',
     ModelProfileId.gemma4 => 'Gemma 4',
+    ModelProfileId.museGlimmer => 'Muse Glimmer',
     ModelProfileId.glm4 => 'GLM-4',
   };
 }

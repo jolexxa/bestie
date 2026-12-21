@@ -5,6 +5,7 @@ import 'package:engine_templates/src/extractors/xml_tool_call_extractor.dart';
 import 'package:engine_templates/src/formatters/gemma4_prompt_formatter.dart';
 import 'package:engine_templates/src/formatters/glm_prompt_formatter.dart';
 import 'package:engine_templates/src/formatters/harmony_prompt_formatter.dart';
+import 'package:engine_templates/src/formatters/muse_glimmer_prompt_formatter.dart';
 import 'package:engine_templates/src/formatters/prompt_formatter.dart';
 import 'package:engine_templates/src/formatters/qwen25_prompt_formatter.dart';
 import 'package:engine_templates/src/formatters/qwen35_prompt_formatter.dart';
@@ -12,6 +13,7 @@ import 'package:engine_templates/src/formatters/qwen3_coder_prompt_formatter.dar
 import 'package:engine_templates/src/formatters/qwen3_prompt_formatter.dart';
 import 'package:engine_templates/src/formatters/qwen4_exp_prompt_formatter.dart';
 import 'package:engine_templates/src/stream/harmony_stream_parser.dart';
+import 'package:engine_templates/src/stream/muse_glimmer_stream_parser.dart';
 import 'package:engine_templates/src/stream/stream_parser.dart';
 import 'package:engine_templates/src/stream/stream_tokenizer.dart';
 import 'package:engine_templates/src/stream/universal_stream_parser.dart';
@@ -146,6 +148,12 @@ final class ModelProfiles {
     tags: _qwen3CoderTagStrings,
   );
 
+  static final ModelProfile museGlimmer = ModelProfile(
+    formatter: const MuseGlimmerPromptFormatter(),
+    streamParser: MuseGlimmerStreamParser(),
+    tags: MuseGlimmerStreamParser.tags,
+  );
+
   static final ModelProfile gptOss = ModelProfile(
     formatter: const HarmonyPromptFormatter(),
     streamParser: HarmonyStreamParser(),
@@ -215,6 +223,7 @@ final class ModelProfiles {
       ModelProfileId.qwen35 => qwen35,
       ModelProfileId.qwen4exp => qwen4exp,
       ModelProfileId.qwen25 => qwen25,
+      ModelProfileId.museGlimmer => museGlimmer,
       ModelProfileId.gptOss => gptOss,
       ModelProfileId.qwen3Coder => qwen3Coder,
       ModelProfileId.gemma4 => gemma4,

@@ -11,7 +11,16 @@ import 'package:local_server_protocol/local_server_protocol.dart'
 import 'package:model_profiles/model_profiles.dart';
 
 @model
-enum ArchitectureFamily { qwen2, qwen3, qwen35, qwen4exp, gptOss, gemma4, glm4 }
+enum ArchitectureFamily {
+  qwen2,
+  qwen3,
+  qwen35,
+  qwen4exp,
+  gptOss,
+  gemma4,
+  glm4,
+  museGlimmer,
+}
 
 @model
 sealed class ModelArchitecture {
@@ -23,6 +32,7 @@ sealed class ModelArchitecture {
       'qwen3' || 'qwen3moe' || 'qwen3next' => ArchitectureFamily.qwen3,
       'qwen35' || 'qwen35moe' => ArchitectureFamily.qwen35,
       'qwen4exp' => ArchitectureFamily.qwen4exp,
+      'museglimmer' => ArchitectureFamily.museGlimmer,
       'gptoss' => ArchitectureFamily.gptOss,
       'gemma4' => ArchitectureFamily.gemma4,
       'glm4' || 'glm4moe' => ArchitectureFamily.glm4,
@@ -96,6 +106,7 @@ ProfileMatch profileFor(String architecture, String? chatTemplate) {
       ArchitectureFamily.qwen3 => _qwen3Profile(template),
       ArchitectureFamily.qwen35 => ModelProfileId.qwen35,
       ArchitectureFamily.qwen4exp => ModelProfileId.qwen4exp,
+      ArchitectureFamily.museGlimmer => ModelProfileId.museGlimmer,
       ArchitectureFamily.gptOss => ModelProfileId.gptOss,
       ArchitectureFamily.gemma4 => ModelProfileId.gemma4,
       ArchitectureFamily.glm4 => ModelProfileId.glm4,
@@ -138,6 +149,11 @@ bool _speaks(ModelProfileId profile, String template) => switch (profile) {
   ModelProfileId.qwen35 ||
   ModelProfileId.qwen4exp =>
     template.contains('<|im_start|>') && !template.contains('<|im_sep|>'),
+  ModelProfileId.museGlimmer =>
+    template.contains('<|start|>assistant to=') &&
+        template.contains('<|message|>') &&
+        template.contains('<|eom|>') &&
+        template.contains('<|eot|>'),
   ModelProfileId.gptOss =>
     template.contains('<|start|>') && template.contains('<|channel|>'),
   ModelProfileId.gemma4 =>

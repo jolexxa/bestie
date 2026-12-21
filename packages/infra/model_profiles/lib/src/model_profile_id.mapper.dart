@@ -43,6 +43,8 @@ class ModelProfileIdMapper extends EnumMapper<ModelProfileId> {
         return ModelProfileId.gemma4;
       case 'glm4':
         return ModelProfileId.glm4;
+      case 'muse_glimmer':
+        return ModelProfileId.museGlimmer;
       default:
         throw MapperException.unknownEnumValue(value);
     }
@@ -67,6 +69,8 @@ class ModelProfileIdMapper extends EnumMapper<ModelProfileId> {
         return 'gemma4';
       case ModelProfileId.glm4:
         return 'glm4';
+      case ModelProfileId.museGlimmer:
+        return 'muse_glimmer';
     }
   }
 }
