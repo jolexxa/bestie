@@ -5,12 +5,14 @@ import 'dart:ffi';
 
 import 'package:engine_llama/engine_llama.dart';
 import 'package:engine_llama/src/context/llama_context_engine.dart';
+import 'package:engine_llama/src/native/llama_projector.dart';
 import 'package:engine_protocol/engine_protocol.dart';
 import 'package:llama_cpp_dart/llama_cpp_dart.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
 import '../../fixtures/fake_bindings.dart';
+import '../../fixtures/image_bindings.dart';
 import '../../fixtures/mocks.dart';
 
 final class _Bindings extends FakeLlamaCppBindings {
@@ -53,11 +55,12 @@ void main() {
   late MockLlamaClientApi client;
   late LlamaClient native;
 
-  LlamaContext context({int size = 128}) {
+  LlamaContext context({int size = 128, LlamaProjector? projector}) {
     final envelope = fakeEnvelope(contextSize: size);
     final value = LlamaContext(
       engine: LlamaContextEngine(
         client: client,
+        projector: projector,
         model: fakeModelHandle,
         context: fakeContextHandle,
         envelope: envelope,
@@ -75,6 +78,28 @@ void main() {
     when(
       () => client.saveState(fakeContextHandle, maxBytes: 16),
     ).thenAnswer((_) => native.saveState(fakeContextHandle, maxBytes: 16));
+  });
+
+  test('only a restored projector inherits the cached image prefix', () {
+    final api = ImageBindings();
+    addTearDown(api.arena.releaseAll);
+    String key(LlamaProjector encoder) {
+      final input = encoder.prepare([image], addBos: false) as PromptPrepared;
+      final result = input.prompt.embeddings.single.encoderId;
+      input.resources?.dispose();
+      return result;
+    }
+
+    final original = api.open();
+    final fresh = api.open();
+    final expected = key(original);
+    expect(key(fresh), isNot(expected));
+    final snapshot =
+        context(projector: original).save(maxBytes: 16) as LlamaSnapshot;
+    addTearDown(snapshot.dispose);
+    expect(context().restore(snapshot), isFalse);
+    expect(context(projector: fresh).restore(snapshot), isTrue);
+    expect(key(fresh), expected);
   });
 
   test('rejects size errors, insufficient space and partial writes', () async {

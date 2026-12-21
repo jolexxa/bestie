@@ -460,6 +460,7 @@ final class LlamaContextEngine {
         buffer,
         copies,
         _logitsGeneration,
+        projector?.identity,
       );
     } on Object catch (error) {
       buffer?.dispose();

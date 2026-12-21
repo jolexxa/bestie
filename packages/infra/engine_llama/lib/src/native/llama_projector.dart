@@ -101,9 +101,22 @@ final class ProjectorOpened extends OpenProjectorResult {
   final LlamaProjector projector;
 }
 
+/// A cached image prefix belongs to one fitted projector configuration.
+final class EncoderIdentity {
+  const EncoderIdentity._(this._options, this._id);
+  final ProjectorOptions _options;
+  final String _id;
+}
+
 /// One context's vision encoder. The backing language model must outlive it.
 final class LlamaProjector implements PromptPreparer {
-  LlamaProjector._(this._bindings, this._handle, this._encodeBatch);
+  LlamaProjector._(
+    this._bindings,
+    this._handle,
+    this._encodeBatch,
+    this._options,
+  );
+  final ProjectorOptions _options;
   final Future<int> Function(int)? _encodeBatch;
 
   final LlamaCppBindings _bindings;
@@ -111,8 +124,15 @@ final class LlamaProjector implements PromptPreparer {
   var _disposed = false;
 
   static int _nextId = 0;
-  // Preprocessing parameters are fixed for the lifetime of this encoder.
-  final _encoderId = 'mtmd-${_nextId++}';
+  var _encoderId = 'mtmd-${_nextId++}';
+
+  EncoderIdentity get identity => EncoderIdentity._(_options, _encoderId);
+
+  bool restoreIdentity(EncoderIdentity identity) {
+    if (!identical(identity._options, _options)) return false;
+    _encoderId = identity._id;
+    return true;
+  }
 
   @override
   PreparePromptResult prepare(List<PromptPart> parts, {required bool addBos}) {
@@ -153,6 +173,7 @@ final class LlamaProjector implements PromptPreparer {
         bindings,
         handle,
         options.gpuDevice == null ? encodeBatch : null,
+        options,
       ),
     );
   });

@@ -25,6 +25,7 @@ class LlamaSnapshot extends LlamaSnapshotResult {
     this._buffer,
     this._sequences,
     this._generation,
+    this._encoder,
   );
 
   final LlamaClientApi _client;
@@ -32,6 +33,7 @@ class LlamaSnapshot extends LlamaSnapshotResult {
   final LlamaStateBuffer _buffer;
   final Map<SequenceId, _SavedSequence> _sequences;
   final int _generation;
+  final EncoderIdentity? _encoder;
   bool _disposed = false;
 
   int get bytes => _buffer.length;
@@ -62,6 +64,12 @@ class LlamaSnapshot extends LlamaSnapshotResult {
           _client.sequencePositionMax(target._context, id) != entry.value.max) {
         return false;
       }
+    }
+    final encoder = _encoder;
+    if (encoder == null
+        ? target.projector != null
+        : target.projector?.restoreIdentity(encoder) != true) {
+      return false;
     }
     target._logitsGeneration = _generation;
     for (final entry in _sequences.entries) {
