@@ -9,3 +9,4 @@ export 'llama_load_mode.dart';
 export 'llama_model_handle.dart';
 export 'llama_model_options.dart';
 export 'llama_pooling_type.dart';
+export 'projector.dart';

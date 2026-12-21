@@ -154,6 +154,20 @@ void main() {
       );
     });
 
+    test('opens mtmd only on demand and releases it once', () {
+      final backend = open();
+      verifyNever(() => libraries.open(any(that: contains('mtmd'))));
+      for (var i = 0; i < 2; i++) {
+        expect(
+          () => lookups.first<Void>('mtmd_nonexistent'),
+          throwsArgumentError,
+        );
+      }
+      verify(() => libraries.open(any(that: contains('mtmd')))).called(1);
+      backend.dispose();
+      verify(() => libraries.close(library)).called(3);
+    });
+
     test('binds the common library through its own lookup', () {
       final backend = open();
 

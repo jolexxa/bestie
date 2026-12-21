@@ -48,10 +48,12 @@ const _entry = ModelIndexEntry(
 BestFitMaxContextResult _fit({
   BestFitStatus status = BestFitStatus.success,
   int chosen = 16384,
+  ProjectorMemory? projector,
   String errorMessage = 'not enough',
 }) => BestFitMaxContextResult(
   status: status,
   chosenContextSize: chosen,
+  projector: projector,
   devices: const [
     BestFitDeviceUsage(
       name: 'MTL0',
@@ -164,6 +166,7 @@ void main() {
   Future<List<ModelEngineEvent>> load({
     ModelIndexEntry entry = _entry,
     int? contextCap,
+    String? projectorPath,
     KvCacheType kvCacheType = KvCacheType.q8_0,
   }) => engine
       .load(
@@ -171,10 +174,32 @@ void main() {
           entry: entry,
           maxAgents: 3,
           contextCap: contextCap,
+          projectorPath: projectorPath,
           kvCacheType: kvCacheType,
         ),
       )
       .toList();
+
+  test('loads the placement selected by fitting the requested pair', () async {
+    const projector = ProjectorMemory(
+      options: ProjectorOptions(path: 'vision', threads: 6),
+      gpuBytes: 0,
+      hostBytes: 300,
+      shared: false,
+    );
+    when(() => loader.fitMaxContext(any())).thenAnswer(
+      (_) async => LlamaFitMaxContextSucceeded(_fit(projector: projector)),
+    );
+    await load(projectorPath: 'vision');
+    final request =
+        verify(() => loader.fitMaxContext(captureAny())).captured.single
+            as LlamaFitMaxContextRequest;
+    expect(request.projectorPath, 'vision');
+    final actual =
+        verify(() => model.createContext(captureAny())).captured.single
+            as LlamaCreateContextRequest;
+    expect(actual.projector, same(projector.options));
+  });
 
   test('fits and runs the KV cache in the type asked for', () async {
     for (final MapEntry(key: asked, value: runs) in {

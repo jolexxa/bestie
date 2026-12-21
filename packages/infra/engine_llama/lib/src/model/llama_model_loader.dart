@@ -9,6 +9,7 @@ import 'package:engine_llama/src/model_isolate/llama_model_worker.dart';
 import 'package:engine_llama/src/models.dart';
 import 'package:engine_llama/src/native/llama_backend.dart';
 import 'package:engine_llama/src/native/llama_client.dart';
+import 'package:engine_llama/src/native/llama_projector.dart';
 import 'package:engine_protocol/engine_protocol.dart';
 import 'package:isolate_worker/isolate_worker.dart';
 
@@ -196,9 +197,20 @@ class LlamaModel implements Model {
         stackTrace: '',
       );
     }
+    LlamaProjector? projector;
+    LlamaContextHandle? acquired;
     try {
+      if (request.projector case final options?) {
+        switch (_client.openProjector(_handle, options)) {
+          case ProjectorOpenFailed(:final message):
+            return LlamaCreateContextFailed(message: message, stackTrace: '');
+          case ProjectorOpened(projector: final opened):
+            projector = opened;
+        }
+      }
       switch (_client.createContext(_handle, request.options)) {
         case LlamaClientCreateContextSucceeded(:final context):
+          acquired = context;
           final envelope = _client.readEnvelope(context);
           return LlamaCreateContextSucceeded(
             LlamaContext(
@@ -207,17 +219,21 @@ class LlamaModel implements Model {
                 model: _handle,
                 context: context,
                 envelope: envelope,
+                projector: projector,
               ),
               envelope: envelope,
             ),
           );
         case LlamaClientCreateContextFailed(:final message, :final stackTrace):
+          projector?.dispose();
           return LlamaCreateContextFailed(
             message: message,
             stackTrace: stackTrace,
           );
       }
     } on Object catch (error, stackTrace) {
+      if (acquired != null) _client.disposeContext(acquired);
+      projector?.dispose();
       return LlamaCreateContextFailed(
         message: '$error',
         stackTrace: '$stackTrace',

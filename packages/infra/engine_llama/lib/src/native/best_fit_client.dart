@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:ffi';
 
 import 'package:engine_llama/src/native/llama_native_params.dart';
+import 'package:engine_llama/src/native/llama_projector.dart';
 import 'package:engine_llama/src/native/models/models.dart';
 import 'package:ffi/ffi.dart';
 import 'package:llama_cpp_dart/llama_cpp_dart.dart';
@@ -50,34 +51,74 @@ final class BestFitClient implements BestFitApi {
       return _error('The model did not report a valid device layout.');
     }
 
-    final headroom = arena<Size>(BEST_FIT_MAX_DEVICES + 1);
-    for (var i = 0; i < devices.length; i++) {
-      final share = i == devices.length - 1
-          ? request.margins.hostShare
-          : request.margins.gpuShare;
-      headroom[i] = (devices[i].totalBytes * share).round();
-    }
     context.ref = options;
-    final result = _commonBindings.best_fit_max_ctx(
-      path,
-      model,
-      context,
-      headroom,
-      request.minContextSize,
-      request.maxContextSize,
-    );
-    final status = _statusFor(result.status);
-    final fitted = _devicesOf(result.prediction_at_chosen);
-    if (status != BestFitStatus.error && !_sameLayout(devices, fitted)) {
-      return _error('The model device layout changed during fitting.');
+    BestFitMaxContextResult search(ProjectorMemory? projector) {
+      final headroom = arena<Size>(BEST_FIT_MAX_DEVICES + 1);
+      for (var i = 0; i < devices.length; i++) {
+        final device = devices[i];
+        final host = i == devices.length - 1;
+        final share = host
+            ? request.margins.hostShare
+            : request.margins.gpuShare;
+        final reservation = host
+            ? projector?.hostReservation
+            : projector?.onGpu(device.name);
+        headroom[i] = (device.totalBytes * share).round() + (reservation ?? 0);
+      }
+      final result = _commonBindings.best_fit_max_ctx(
+        path,
+        model,
+        context,
+        headroom,
+        request.minContextSize,
+        request.maxContextSize,
+      );
+      final status = _statusFor(result.status);
+      final fitted = _devicesOf(result.prediction_at_chosen, projector);
+      if (status != BestFitStatus.error && !_sameLayout(devices, fitted)) {
+        return _error('The model device layout changed during fitting.');
+      }
+      return BestFitMaxContextResult(
+        status: status,
+        chosenContextSize: result.n_ctx_chosen,
+        devices: fitted,
+        nIterations: result.n_iterations,
+        errorMessage: _arrayToString(result.error_msg, 256),
+        projector: projector,
+      );
     }
-    return BestFitMaxContextResult(
-      status: status,
-      chosenContextSize: result.n_ctx_chosen,
-      devices: fitted,
-      nIterations: result.n_iterations,
-      errorMessage: _arrayToString(result.error_msg, 256),
-    );
+
+    final projectorPath = request.projectorPath;
+    if (projectorPath == null) return search(null);
+    final gpus = devices
+        .take(devices.length - 1)
+        .map((device) => device.name)
+        .toSet();
+    if (gpus.length != devices.length - 1) {
+      return _error('The model has ambiguous GPU names.');
+    }
+    BestFitMaxContextResult attempt(String? gpu) {
+      final candidate = ProjectorOptions(
+        path: projectorPath,
+        threads: request.contextOptions.nThreads,
+        gpuDevice: gpu,
+      );
+      return switch (_llamaBindings.estimateProjector(candidate)) {
+        ProjectorEstimateFailed(:final message) => _error(message),
+        final ProjectorMemory estimate => search(estimate),
+      };
+    }
+
+    BestFitMaxContextResult? best;
+    for (final gpu in gpus) {
+      final result = attempt(gpu);
+      if (result.status == BestFitStatus.error) return result;
+      if (result.fits &&
+          (best == null || result.chosenContextSize > best.chosenContextSize)) {
+        best = result;
+      }
+    }
+    return best ?? attempt(null);
   });
 }
 
@@ -111,22 +152,28 @@ BestFitStatus _statusFor(best_fit_status status) => switch (status) {
   best_fit_status.BEST_FIT_STATUS_ERROR => BestFitStatus.error,
 };
 
-List<BestFitDeviceUsage> _devicesOf(best_fit_prediction prediction) {
+List<BestFitDeviceUsage> _devicesOf(
+  best_fit_prediction prediction, [
+  ProjectorMemory? projector,
+]) {
   final host = prediction.n_devices;
   if (host < 0 ||
       host > BEST_FIT_MAX_DEVICES ||
       prediction.devices[host].name[0] == 0) {
     return const [];
   }
-  return [
-    for (var index = 0; index <= host; index++)
-      BestFitDeviceUsage(
-        name: _arrayToString(prediction.devices[index].name, 128),
-        usedBytes: prediction.devices[index].total_used_bytes,
-        freeBytes: prediction.devices[index].free_bytes,
-        totalBytes: prediction.devices[index].total_bytes,
-      ),
-  ];
+  return List.generate(host + 1, (index) {
+    final device = prediction.devices[index];
+    final name = _arrayToString(device.name, 128);
+    final bytes = index == host ? projector?.hostBytes : projector?.onGpu(name);
+    return BestFitDeviceUsage(
+      name: name,
+      projectorBytes: bytes ?? 0,
+      usedBytes: device.total_used_bytes + (bytes ?? 0),
+      freeBytes: device.free_bytes,
+      totalBytes: device.total_bytes,
+    );
+  });
 }
 
 String _arrayToString(Array<Char> chars, int length) {

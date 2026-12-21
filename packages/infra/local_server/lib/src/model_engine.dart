@@ -61,6 +61,7 @@ final class ModelEngineRequest {
     required this.maxAgents,
     required this.kvCacheType,
     this.contextCap,
+    this.projectorPath,
   });
 
   final ModelIndexEntry entry;
@@ -69,6 +70,7 @@ final class ModelEngineRequest {
 
   /// The largest context to fit, or null to fit up to the trained length.
   final int? contextCap;
+  final String? projectorPath;
 
   /// How the KV cache stores what it holds.
   final KvCacheType kvCacheType;

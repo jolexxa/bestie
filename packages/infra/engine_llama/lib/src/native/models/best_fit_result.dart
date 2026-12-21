@@ -1,3 +1,5 @@
+import 'package:engine_llama/src/native/models/projector.dart';
+
 /// Native best_fit prediction status.
 enum BestFitStatus {
   /// The requested context fits.
@@ -18,6 +20,7 @@ final class BestFitMaxContextResult {
     required this.chosenContextSize,
     required this.devices,
     required this.nIterations,
+    this.projector,
     this.errorMessage = '',
   });
 
@@ -38,6 +41,7 @@ final class BestFitMaxContextResult {
 
   /// Number of native search iterations.
   final int nIterations;
+  final ProjectorMemory? projector;
 
   /// Native error message, when available.
   final String errorMessage;
@@ -51,6 +55,7 @@ final class BestFitDeviceUsage {
     required this.usedBytes,
     required this.freeBytes,
     required this.totalBytes,
+    this.projectorBytes = 0,
   });
 
   /// Device name reported by the native predictor.
@@ -58,6 +63,7 @@ final class BestFitDeviceUsage {
 
   /// Predicted bytes the model and context use on this device.
   final int usedBytes;
+  final int projectorBytes;
 
   /// Free bytes the device reported before loading.
   final int freeBytes;

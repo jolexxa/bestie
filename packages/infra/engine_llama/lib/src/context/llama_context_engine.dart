@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:engine_llama/src/context/llama_context_results.dart';
 import 'package:engine_llama/src/native/llama_client.dart';
+import 'package:engine_llama/src/native/llama_projector.dart';
 import 'package:engine_llama/src/native/llama_sampler_chain.dart';
 import 'package:engine_llama/src/native/models/models.dart';
 import 'package:engine_protocol/engine_protocol.dart';
@@ -13,6 +14,7 @@ final class LlamaContextEngine {
     required LlamaModelHandle model,
     required LlamaContextHandle context,
     required this.envelope,
+    this.projector,
   }) : _client = client,
        _model = model,
        _context = context;
@@ -25,6 +27,7 @@ final class LlamaContextEngine {
   var _disposed = false;
 
   final ContextEnvelope envelope;
+  final LlamaProjector? projector;
 
   int get maxSequences => envelope.maxSequences;
 
@@ -398,6 +401,7 @@ final class LlamaContextEngine {
     }
     _sequences.clear();
     _client.disposeContext(_context);
+    projector?.dispose();
   }
 
   SequenceId? _firstAvailableSequenceId() {

@@ -106,7 +106,21 @@ final class LlamaBackend {
         libraries.open(path),
     ];
     final common = libraries.open(paths.commonLibraryPath);
-    final bindings = libraries.bind(_composeLookup(runtime));
+    final opened = [...runtime, common];
+    final lookup = _composeLookup(runtime);
+    DynamicLibrary openMtmd() {
+      final library = libraries.open(
+        p.join(libraryDirectory, LlamaCpp.defaultMtmdLibraryFileName()),
+      );
+      opened.add(library);
+      return library;
+    }
+
+    late final mtmd = openMtmd();
+    final bindings = libraries.bind(<T extends NativeType>(name) {
+      if (!name.startsWith('mtmd_')) return lookup<T>(name);
+      return mtmd.lookup<T>(name);
+    });
     final directory = libraryDirectory
         .toNativeUtf8(allocator: calloc)
         .cast<Char>();
@@ -125,7 +139,7 @@ final class LlamaBackend {
         commonBindings: libraries.bind(common.lookup),
       ),
       libraries: libraries,
-      opened: [...runtime, common],
+      opened: opened,
     );
   }
 
@@ -165,7 +179,7 @@ final class LlamaBackend {
     if (_disposed) return;
     _disposed = true;
     bindings.llama_backend_free();
-    _opened.forEach(_libraries.close);
+    _opened.reversed.forEach(_libraries.close);
   }
 
   // On POSIX the runtime handle already resolves ggml symbols through its

@@ -10,6 +10,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
 import '../../fixtures/fake_bindings.dart';
+import '../../fixtures/fake_mtmd_bindings.dart';
 import '../../fixtures/mocks.dart';
 import '../../fixtures/throwing_isolate_spawner.dart';
 
@@ -319,6 +320,95 @@ void main() {
     });
 
     group('model', () {
+      group('projectors', () {
+        const options = ProjectorOptions(
+          path: 'vision',
+          threads: 6,
+          gpuDevice: 'GPU0',
+        );
+        const request = LlamaCreateContextRequest(
+          options: fakeContextOptions,
+          projector: options,
+        );
+        late FakeMtmdBindings bindings;
+        setUp(() {
+          bindings = FakeMtmdBindings();
+          final native = LlamaClient(bindings: bindings);
+          when(() => client.openProjector(any(), options)).thenAnswer(
+            (invocation) => native.openProjector(
+              invocation.positionalArguments.first as LlamaModelHandle,
+              options,
+            ),
+          );
+        });
+
+        test('the encoder lives until the context is released', () async {
+          final model = await loadModel();
+          final result =
+              await model.createContext(request) as LlamaCreateContextSucceeded;
+          expect(bindings.opened, 'vision');
+          expect(bindings.threads, 6);
+          expect(bindings.warmed, isTrue);
+          expect(bindings.freed, 0);
+          await result.context.dispose();
+          await result.context.dispose();
+          expect(bindings.freed, 1);
+        });
+        test(
+          'missing GPU, incompatible and audio-only projectors refuse the load',
+          () async {
+            final model = await loadModel();
+            bindings.available = false;
+            expect(
+              await model.createContext(request),
+              isA<LlamaCreateContextFailed>(),
+            );
+            bindings
+              ..available = true
+              ..openFails = true;
+            expect(
+              await model.createContext(request),
+              isA<LlamaCreateContextFailed>(),
+            );
+            bindings
+              ..openFails = false
+              ..vision = false;
+            expect(
+              await model.createContext(request),
+              isA<LlamaCreateContextFailed>(),
+            );
+            expect(bindings.freed, 1);
+            verifyNever(() => client.createContext(any(), any()));
+          },
+        );
+        test('failure to read capacity releases both allocations', () async {
+          final model = await loadModel();
+          when(
+            () => client.readEnvelope(any()),
+          ).thenThrow(StateError('capacity'));
+          expect(
+            await model.createContext(request),
+            isA<LlamaCreateContextFailed>(),
+          );
+          expect(bindings.freed, 1);
+          verify(() => client.disposeContext(any())).called(1);
+        });
+        test('context allocation failure releases the projector', () async {
+          final model = await loadModel();
+          when(() => client.createContext(any(), any())).thenReturn(
+            const LlamaClientCreateContextFailed(
+              message: 'failed',
+              stackTrace: '',
+            ),
+          );
+          expect(
+            await model.createContext(request),
+            isA<LlamaCreateContextFailed>(),
+          );
+          expect(bindings.freed, 1);
+        });
+      });
+
       test('creates a context over its weights', () async {
         final model = await loadModel();
         when(

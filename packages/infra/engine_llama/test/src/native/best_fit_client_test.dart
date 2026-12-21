@@ -11,6 +11,7 @@ import 'package:test/test.dart';
 
 import '../../fixtures/fake_bindings.dart';
 import '../../fixtures/fake_llama_cpp_bindings_stubs.dart';
+import '../../fixtures/fake_mtmd_bindings.dart';
 
 void main() {
   group('BestFitClient', () {
@@ -33,6 +34,121 @@ void main() {
           llamaBindings: FakeLlamaCppBindings(),
           commonBindings: common,
         ).fitMaxContext(request);
+
+    group('projector memory', () {
+      late FakeMtmdBindings llama;
+      late _FakeBestFitBindings common;
+      setUp(() {
+        llama = FakeMtmdBindings();
+        common = _FakeBestFitBindings()
+          ..discovery = _prediction(
+            nDevices: 1,
+            devices: const [
+              _DeviceMemory(name: 'GPU0', total: 1000, used: 300),
+              _DeviceMemory(name: 'Host', total: 8000, used: 900),
+            ],
+          );
+      });
+      BestFitMaxContextResult fit() =>
+          BestFitClient(
+            llamaBindings: llama,
+            commonBindings: common,
+          ).fitMaxContext(
+            const LlamaFitMaxContextRequest(
+              path: 'model',
+              projectorPath: 'vision',
+              contextOptions: LlamaContextOptions(
+                contextSize: 8192,
+                nBatch: 512,
+                nThreads: 6,
+                nThreadsBatch: 6,
+              ),
+              minContextSize: 2048,
+              maxContextSize: 8192,
+              margins: FitMargins(gpuShare: 0.1, hostShare: 0.15),
+            ),
+          );
+
+      test('reserves GPU and CPU scratch in addition to safety margins', () {
+        final result = fit();
+        expect(result.fits, isTrue);
+        expect(result.projector!.options.gpuDevice, 'GPU0');
+        expect(result.devices.map((d) => d.projectorBytes), [350, 20]);
+        expect(result.usedBytes, 1570);
+        expect(common.lastHeadroom.take(2), [450, 1220]);
+        expect(llama.placements, [1]);
+      });
+      test('shared GPU bytes constrain both pools and count once', () {
+        for (final integrated in [false, true]) {
+          llama
+            ..integrated = integrated
+            ..shared = !integrated;
+          expect(fit().usedBytes, 1570);
+          expect(common.lastHeadroom.take(2), [450, 1570]);
+        }
+      });
+      test('a failed minimum fit retries with host weights and scratch', () {
+        common.searches.add(best_fit_status.BEST_FIT_STATUS_FAILURE);
+        final result = fit();
+        expect(result.fits, isTrue);
+        expect(result.projector!.options.gpuDevice, isNull);
+        expect(llama.placements, [1, 0]);
+        expect(common.lastHeadroom.take(2), [100, 1570]);
+        expect(result.usedBytes, 1570);
+      });
+      test('CPU-only execution starts on host', () {
+        common.discovery = _prediction();
+        expect(fit().fits, isTrue);
+        expect(llama.placements, [0]);
+        expect(common.lastHeadroom.first, 1570);
+      });
+      test('does not retry a hard fit error', () {
+        common.searches.add(best_fit_status.BEST_FIT_STATUS_ERROR);
+        expect(fit().status, BestFitStatus.error);
+        expect(llama.placements, [1]);
+      });
+      test('the largest GPU fit wins', () {
+        common.discovery = _prediction(
+          nDevices: 2,
+          devices: const [
+            _DeviceMemory(name: 'GPU0', total: 1000),
+            _DeviceMemory(name: 'GPU1', total: 2000),
+            _DeviceMemory(name: 'Host', total: 8000),
+          ],
+        );
+        final result = fit();
+        expect(result.projector!.options.gpuDevice, 'GPU1');
+        expect(llama.placements, [1, 2]);
+        expect(common.lastHeadroom.take(3), [100, 550, 1220]);
+      });
+      test('rejects ambiguous names', () {
+        common.discovery = _prediction(
+          nDevices: 2,
+          devices: const [
+            _DeviceMemory(name: 'GPU0', total: 1000),
+            _DeviceMemory(name: 'GPU0', total: 1000),
+            _DeviceMemory(name: 'Host', total: 8000),
+          ],
+        );
+        expect(fit().status, BestFitStatus.error);
+        expect(llama.placements, isEmpty);
+      });
+      test('fails closed on unavailable or inconsistent native estimates', () {
+        llama.available = false;
+        expect(fit().status, BestFitStatus.error);
+        llama
+          ..available = true
+          ..wrongDevice = true;
+        expect(fit().status, BestFitStatus.error);
+        llama.missingGpu = true;
+        expect(fit().status, BestFitStatus.error);
+        for (final count in [0, 100]) {
+          llama.reportedCount = count;
+          expect(fit().status, BestFitStatus.error);
+        }
+        expect(common.lastHeadroom, isEmpty);
+      });
+    });
 
     test('fitMaxContext applies model and context options', () {
       final common = _FakeBestFitBindings();
@@ -333,6 +449,8 @@ void main() {
 }
 
 final class _FakeBestFitBindings extends FakeLlamaCppBindingsStubs {
+  final searches = <best_fit_status>[];
+  int calls = 0;
   best_fit_max_ctx_result? maxContextResult;
   late best_fit_prediction discovery = _prediction();
   llama_context_params? discoveryContext;
@@ -374,7 +492,14 @@ final class _FakeBestFitBindings extends FakeLlamaCppBindingsStubs {
       for (var index = 0; index <= BEST_FIT_MAX_DEVICES; index += 1)
         headroomPerDevice[index],
     ];
-    return maxContextResult ?? _maxContextResult(prediction: discovery);
+    return maxContextResult ??
+        _maxContextResult(
+          status: searches.isEmpty
+              ? best_fit_status.BEST_FIT_STATUS_SUCCESS
+              : searches.removeAt(0),
+          chosenContext: ++calls * 2048,
+          prediction: discovery,
+        );
   }
 }
 

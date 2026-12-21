@@ -19,6 +19,7 @@ final class LlamaFitMaxContextRequest {
     required this.minContextSize,
     required this.maxContextSize,
     required this.margins,
+    this.projectorPath,
     this.options = const LlamaModelOptions(),
   });
 
@@ -28,4 +29,5 @@ final class LlamaFitMaxContextRequest {
   final int minContextSize;
   final int maxContextSize;
   final FitMargins margins;
+  final String? projectorPath;
 }

@@ -2,6 +2,7 @@ import 'dart:ffi';
 import 'dart:typed_data';
 
 import 'package:engine_llama/src/native/llama_native_params.dart';
+import 'package:engine_llama/src/native/llama_projector.dart';
 import 'package:engine_llama/src/native/llama_sampler_chain.dart';
 import 'package:engine_llama/src/native/models/models.dart';
 import 'package:engine_protocol/engine_protocol.dart';
@@ -140,6 +141,11 @@ abstract interface class LlamaClientApi {
 
   List<LlamaDeviceInfo> getDeviceInfo();
 
+  OpenProjectorResult openProjector(
+    LlamaModelHandle model,
+    ProjectorOptions options,
+  );
+
   void disposeContext(LlamaContextHandle context);
 
   void disposeModel(LlamaModelHandle model);
@@ -250,6 +256,12 @@ final class LlamaClient implements LlamaClientApi {
     return _bindings.llama_model_is_recurrent(model) ||
         _bindings.llama_model_is_hybrid(model);
   }
+
+  @override
+  OpenProjectorResult openProjector(
+    LlamaModelHandle model,
+    ProjectorOptions options,
+  ) => LlamaProjector.open(_bindings, model, options);
 
   @override
   void disposeContext(LlamaContextHandle context) {

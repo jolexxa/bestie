@@ -117,6 +117,7 @@ final class LlamaModelEngine implements ModelEngine {
         minContextSize: math.min(LlamaServerDefaults.minimumContext, cap),
         maxContextSize: cap,
         margins: LlamaServerDefaults.fitMargins,
+        projectorPath: request.projectorPath,
       ),
     )) {
       case LlamaFitMaxContextSucceeded(:final result) when result.fits:
@@ -137,6 +138,13 @@ final class LlamaModelEngine implements ModelEngine {
       'Fitted ${entry.localId} at ${fit.chosenContextSize} tokens: '
       '${fit.devices.map(_describe).join('; ')}.',
     );
+    if (fit.projector case final projector?) {
+      _log.info(
+        'Projector on ${projector.options.gpuDevice ?? 'CPU'} '
+        'uses ${projector.gpuBytes} GPU bytes and '
+        '${projector.hostBytes} host bytes.',
+      );
+    }
     emit(ModelEngineFitted(contextSize: fit.chosenContextSize));
     if (!wanted()) return;
 
@@ -159,6 +167,7 @@ final class LlamaModelEngine implements ModelEngine {
     switch (await model.createContext(
       LlamaCreateContextRequest(
         options: options.copyWith(contextSize: fit.chosenContextSize),
+        projector: fit.projector?.options,
       ),
     )) {
       case LlamaCreateContextSucceeded(context: final created):

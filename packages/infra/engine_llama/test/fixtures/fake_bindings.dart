@@ -10,7 +10,7 @@ import 'package:test/test.dart' as test;
 
 import 'fake_llama_cpp_bindings_stubs.dart';
 
-final class FakeLlamaCppBindings extends FakeLlamaCppBindingsStubs {
+base class FakeLlamaCppBindings extends FakeLlamaCppBindingsStubs {
   FakeLlamaCppBindings({
     this.tokenizeImpl,
     this.tokenToPieceImpl,

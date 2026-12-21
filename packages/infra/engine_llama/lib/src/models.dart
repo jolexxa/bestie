@@ -56,9 +56,11 @@ final class LlamaFitMaxContextFailed extends LlamaFitMaxContextResult {
 final class LlamaCreateContextRequest {
   const LlamaCreateContextRequest({
     required this.options,
+    this.projector,
   });
 
   final LlamaContextOptions options;
+  final ProjectorOptions? projector;
 }
 
 sealed class LlamaCreateContextResult {
