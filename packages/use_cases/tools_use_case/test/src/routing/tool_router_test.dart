@@ -166,6 +166,25 @@ void main() {
       );
       verifyNever(platform.readSystemInfo);
     });
+    test('returns a late grant when closed during reservation', () async {
+      final grant = Completer<GpuAccess>();
+      when(
+        () => server.reserveGpu(maxSnapshotBytes: 60),
+      ).thenAnswer((_) => grant.future);
+      var started = false;
+      final job = queue.submit(() async {
+        started = true;
+        return Job.done('unexpected');
+      });
+      await pumpEventQueue();
+      verify(() => server.reserveGpu(maxSnapshotBytes: 60)).called(1);
+      final closed = queue.close();
+      expect(await job.settled, isA<JobFailed>());
+      grant.complete(held);
+      await closed;
+      expect(started, isFalse);
+      verify(() => server.returnGpu(held)).called(1);
+    });
     test('never starts work without a grant', () async {
       when(
         () => server.reserveGpu(maxSnapshotBytes: 60),

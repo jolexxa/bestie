@@ -56,7 +56,10 @@ final class GpuQueue {
         if (!job.released) break;
       }
       final release = await _server
-          .returnGpu(access as GpuAcquired, confirmed: batch.last.released)
+          .returnGpu(
+            access as GpuAcquired,
+            confirmed: batch.every((job) => job.released),
+          )
           .onError((error, _) => GpuReleaseFailed('$error'));
       for (final job in batch) {
         job.finish(release);
