@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
 import 'package:command_protocol/command_protocol.dart';
+import 'package:config_repository/config_repository.dart';
 import 'package:config_repository/testing.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:process_host/process_host.dart';
@@ -32,6 +33,7 @@ void main() {
   setUpAll(() {
     registerFallbackValue(const SandboxSpec(workspaceRoot: '/'));
     registerFallbackValue(const SandboxOff());
+    registerFallbackValue(WriteGrantScope.persistent);
   });
 
   late _MockSandboxRepository sandboxes;
@@ -40,8 +42,13 @@ void main() {
   setUp(() {
     sandboxes = _MockSandboxRepository();
     config = FakeConfigRepository();
-    when(() => sandboxes.adopt(any())).thenReturn(null);
-    when(() => sandboxes.plan).thenReturn(const SandboxOff());
+    SandboxPlan active = const SandboxOff();
+    when(() => sandboxes.plan).thenAnswer((_) => active);
+    when(
+      () => sandboxes.adopt(any(), grantScope: any(named: 'grantScope')),
+    ).thenAnswer((call) {
+      active = call.positionalArguments.single as SandboxPlan;
+    });
     when(
       () => sandboxes.readiness,
     ).thenAnswer((_) => _seeded(const SandboxReady()));
@@ -70,33 +77,68 @@ void main() {
     );
   }
 
-  SandboxPlan setup(SandboxUseCase useCase, {String? cwd}) {
-    final plan = useCase.setupSandbox(
-      workingDirectory: cwd,
-      platform: LinuxPlatform(
-        architecture: OSArchitecture.linuxX64,
-        homeDir: '/home/cow',
-        tempDir: '/var/folders/cow/T',
-        workingDirectory: '/work',
-        bestieDir: '/home/cow/.bestie',
-        configFile: '/home/cow/.bestie/bestie.json',
-        conversationsDir: '/home/cow/.bestie/conversations',
-        curlLibraryPath: '/opt/libcurl.so',
-        caCertPath: '/opt/cacert.pem',
-        creditsPath: '/opt/CREDITS.md',
-        serverExecutable: const ProgramCommand(executable: '/opt/server'),
-      ),
-      programRoots: const ['/opt/bestie/bin', '/opt/bestie/editor'],
-    );
-    when(() => sandboxes.plan).thenReturn(plan);
-    return plan;
-  }
+  SandboxPlan setup(SandboxUseCase useCase, {String? cwd}) =>
+      useCase.setupSandbox(
+        workingDirectory: cwd,
+        platform: LinuxPlatform(
+          architecture: OSArchitecture.linuxX64,
+          homeDir: '/home/cow',
+          tempDir: '/var/folders/cow/T',
+          workingDirectory: '/work',
+          bestieDir: '/home/cow/.bestie',
+          configFile: '/home/cow/.bestie/bestie.json',
+          conversationsDir: '/home/cow/.bestie/conversations',
+          curlLibraryPath: '/opt/libcurl.so',
+          caCertPath: '/opt/cacert.pem',
+          creditsPath: '/opt/CREDITS.md',
+          serverExecutable: const ProgramCommand(executable: '/opt/server'),
+        ),
+        programRoots: const ['/opt/bestie/bin', '/opt/bestie/editor'],
+      );
 
-  test('plans no sandbox when the toggle is off, adopting nothing', () {
+  test('explicitly releases the startup gate when disabled', () {
     final plan = setup(useCaseWith(enabled: false));
 
     expect(plan, isA<SandboxOff>());
-    verifyNever(() => sandboxes.adopt(any()));
+    verify(() => sandboxes.adopt(const SandboxOff())).called(1);
+  });
+
+  test(
+    'applies a config batch to the original workspace and drops revoked grants',
+    () async {
+      final useCase = useCaseWith(grants: const ['/old']);
+      setup(useCase, cwd: '/project');
+      clearInteractions(sandboxes);
+      config
+        ..announce({'unrelated'})
+        ..setAll({
+          'app.sandbox_network_tier': NetworkTier.none,
+          'app.sandbox_fail_closed': false,
+          _grantsKey: ['/new'],
+        });
+      final next =
+          verify(() => sandboxes.adopt(captureAny())).captured.single
+              as SandboxPlanned;
+      expect(next.failClosed, isFalse);
+      expect(next.spec.network, NetworkTier.none);
+      expect(next.spec.workspaceRoot, '/project');
+      expect(next.spec.readableRoots, containsAll(['/opt/bestie/bin', '/new']));
+      expect(next.spec.writableRoots, contains('/new'));
+      expect(next.spec.writableRoots, isNot(contains('/old')));
+      expect(next.spec.readableRoots, isNot(contains('/old')));
+      expect(next.spec.deniedReads, contains('/home/cow/.ssh'));
+      await useCase.dispose();
+      config['app.sandbox_network_tier'] = NetworkTier.all;
+      await pumpEventQueue();
+      verifyNever(() => sandboxes.adopt(any()));
+    },
+  );
+
+  test('startup before setup needs no host decision', () async {
+    final useCase = useCaseWith();
+    expect(await useCase.startup, isA<SandboxReady>());
+    verifyNever(() => sandboxes.readiness);
+    await useCase.dispose();
   });
 
   test('startup does not wait for a disabled sandbox', () async {
@@ -104,6 +146,23 @@ void main() {
     setup(useCase);
     expect(await useCase.startup, isA<SandboxReady>());
     verifyNever(() => sandboxes.readiness);
+  });
+
+  test('startup follows the adopted plan across live toggles', () async {
+    final progress = _seeded<SandboxReadiness>(
+      const SandboxAwaitingInitialization(),
+    );
+    when(() => sandboxes.readiness).thenAnswer((_) => progress);
+    final useCase = useCaseWith(enabled: false);
+    setup(useCase);
+    config['app.sandbox_agent_shell'] = true;
+    expect(await useCase.startup, isA<SandboxAwaitingInitialization>());
+    config['app.sandbox_agent_shell'] = false;
+    expect(await useCase.startup, isA<SandboxReady>());
+    config['app.sandbox_agent_shell'] = true;
+    expect(await useCase.startup, isA<SandboxAwaitingInitialization>());
+    verifyNever(sandboxes.initialize);
+    await useCase.dispose();
   });
 
   test('startup waits for a decision without initiating setup', () async {
@@ -239,6 +298,33 @@ void main() {
       expect(await first.settled, isA<JobFailed>());
       expect(await second.settled, isA<JobFailed>());
       verifyNever(() => sandboxes.replan(any()));
+    });
+
+    test('turning confinement off withdraws outstanding requests', () async {
+      final useCase = useCaseWith();
+      setup(useCase);
+      final job = await useCase.respond(invocation('/shared'));
+      config['app.sandbox_agent_shell'] = false;
+      expect(await job.settled, isA<JobFailed>());
+      expect(useCase.pendingWriteAccess.value, isNull);
+      verify(() => sandboxes.adopt(const SandboxOff())).called(1);
+      verifyNever(() => sandboxes.replan(any()));
+      await useCase.dispose();
+    });
+
+    test('an approval racing with disable cannot persist a grant', () async {
+      final useCase = useCaseWith();
+      setup(useCase);
+      final job = await useCase.respond(invocation('/shared'));
+      useCase.answerWriteAccess(
+        useCase.pendingWriteAccess.value!.id,
+        allow: true,
+      );
+      config['app.sandbox_agent_shell'] = false;
+      expect(await job.settled, isA<JobFailed>());
+      expect(config[_grantsKey], isEmpty);
+      verifyNever(() => sandboxes.replan(any()));
+      await useCase.dispose();
     });
 
     test('fails a call with no path', () async {
@@ -377,6 +463,17 @@ void main() {
       await ask(useCase, '~/.pub-cache', allow: true);
 
       expect(config[_grantsKey], ['/home/cow/.cargo', '/home/cow/.pub-cache']);
+    });
+
+    test('failed persistence never widens the active sandbox', () async {
+      final useCase = useCaseWith();
+      setup(useCase);
+      config.commitFailure = ConfigCommitFailed.readOnly;
+      final outcome = await ask(useCase, '/shared', allow: true);
+      expect(outcome, isA<JobFailed>());
+      expect(config[_grantsKey], isEmpty);
+      verifyNever(() => sandboxes.replan(any()));
+      await useCase.dispose();
     });
 
     test('a yes the host would not consent to reads as declined', () async {
@@ -538,16 +635,43 @@ void main() {
     Command forgetCommand(SandboxUseCase useCase) =>
         command(useCase, 'sandbox.forgetWriteGrants');
 
-    test('are offered only once a sandbox is planned', () {
-      final off = useCaseWith(enabled: false);
-      setup(off);
-      expect(off.commands, isEmpty);
-
-      final on = useCaseWith();
-      setup(on);
-      expect(resetCommand(on).group, 'Sandbox');
-      expect(forgetCommand(on).group, 'Sandbox');
-    });
+    test(
+      'stay registered and follow the toggle from a disabled start',
+      () async {
+        final useCase = useCaseWith(enabled: false);
+        setup(useCase);
+        final reset = resetCommand(useCase);
+        final forget = forgetCommand(useCase);
+        final changes = expectLater(
+          reset.availability,
+          emitsInOrder([
+            isA<Unavailable>(),
+            isA<Available>(),
+            isA<Unavailable>(),
+          ]),
+        );
+        expect(await forget.availability.first, isA<Unavailable>());
+        clearInteractions(sandboxes);
+        config.setAll({
+          'app.sandbox_agent_shell': true,
+          'app.sandbox_network_tier': NetworkTier.local,
+        });
+        await pumpEventQueue();
+        final next =
+            verify(() => sandboxes.adopt(captureAny())).captured.single
+                as SandboxPlanned;
+        expect(next.spec.network, NetworkTier.local);
+        expect(await forget.availability.first, isA<Available>());
+        config['app.sandbox_agent_shell'] = false;
+        await changes;
+        expect(
+          await reset.flow.invoke(const Answers.empty()),
+          isA<CommandRejected>(),
+        );
+        verify(() => sandboxes.adopt(const SandboxOff())).called(1);
+        await useCase.dispose();
+      },
+    );
 
     test('reset warns about the wait on Windows, where the walk is long', () {
       final windows = useCaseWith(sandboxModel: SandboxPlatformModel.windows);
@@ -623,10 +747,12 @@ void main() {
 
     test(
       'forget clears the saved directories, forgets the noes, and rebuilds '
-      'the sandbox on the startup policy',
+      'the sandbox with the current network tier',
       () async {
         final useCase = useCaseWith(grants: const ['/home/cow/.pub-cache']);
         final plan = setup(useCase) as SandboxPlanned;
+        config['app.sandbox_network_tier'] = NetworkTier.none;
+        await pumpEventQueue();
         final told = <WriteGrantsForgotten>[];
         final sub = useCase.writeGrantsForgotten.listen(told.add);
 
@@ -646,6 +772,7 @@ void main() {
                 as SandboxSpec;
         expect(base.writableRoots, isNot(contains('/home/cow/.pub-cache')));
         expect(base.workspaceRoot, plan.spec.workspaceRoot);
+        expect(base.network, NetworkTier.none);
       },
     );
 
@@ -663,6 +790,22 @@ void main() {
       expect(result, isA<CommandRejected>());
       verifyNever(() => sandboxes.replan(any()));
     });
+
+    test(
+      'failed persistence leaves the saved and active writes intact',
+      () async {
+        final useCase = useCaseWith(grants: const ['/shared']);
+        setup(useCase);
+        config.commitFailure = ConfigCommitFailed.write;
+        final result = await forgetCommand(
+          useCase,
+        ).flow.invoke(const Answers.empty());
+        expect(result, isA<CommandRejected>());
+        expect(config[_grantsKey], ['/shared']);
+        verifyNever(() => sandboxes.replan(any()));
+        await useCase.dispose();
+      },
+    );
   });
 }
 

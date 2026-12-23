@@ -2,6 +2,28 @@ import 'package:dart_mappable/dart_mappable.dart';
 
 part 'sandbox_spec.mapper.dart';
 
+/// System paths shared by the POSIX backends.
+const List<String> _commonRoots = [
+  '/usr',
+  '/bin',
+  '/sbin',
+  '/dev',
+  '/var',
+  '/etc',
+  '/opt',
+];
+
+/// System trees for confined macOS processes.
+const List<String> macOSSystemReadRoots = [
+  ..._commonRoots,
+  '/System',
+  '/Library',
+  '/private',
+];
+
+/// Linux libraries and system utilities, excluding host process information.
+const List<String> linuxSystemReadRoots = [..._commonRoots, '/lib', '/lib64'];
+
 /// How much of the network a confined process may reach.
 @MappableEnum()
 enum NetworkTier {
@@ -43,4 +65,13 @@ class SandboxSpec with SandboxSpecMappable {
 
   /// The network tier requested.
   final NetworkTier network;
+
+  /// A write grant also lets the process read the directory.
+  SandboxSpec withWriteGrants(Iterable<String> directories) =>
+      directories.isEmpty
+      ? this
+      : copyWith(
+          writableRoots: [...writableRoots, ...directories],
+          readableRoots: [...readableRoots, ...directories],
+        );
 }

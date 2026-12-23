@@ -8,13 +8,13 @@ sealed class SandboxReadinessInput {
   const SandboxReadinessInput();
 }
 
-/// Start the session's confinement for [spec].
+/// Start the session's confinement for [spec], or return to idle when off.
 @model
 final class WarmUp extends SandboxReadinessInput {
   const WarmUp(this.spec);
 
   /// The policy to confine under.
-  final SandboxSpec spec;
+  final SandboxSpec? spec;
 }
 
 /// The user answered the gate: put the host's one-time grants in place.

@@ -24,6 +24,26 @@ void main() {
 
     tearDown(() => repo.dispose());
 
+    test(
+      'immediate listeners see a complete edit before queued observers',
+      () async {
+        final theme = keys.theme.global;
+        final seen = <String>[];
+        final immediate = repo.immediateChanges.listen((change) {
+          if (change.contains(theme)) seen.add(repo.resolve(theme));
+        });
+        final queued = repo.changes.listen((_) => seen.add('queued'));
+        repo.applyLive({theme: const ConfigEdit.set('preview')});
+        expect(seen, ['preview']);
+        repo.commit({theme: const ConfigEdit.set('saved')});
+        expect(seen, ['preview', 'saved']);
+        await pumpEventQueue();
+        expect(seen, ['preview', 'saved', 'queued', 'queued']);
+        await immediate.cancel();
+        await queued.cancel();
+      },
+    );
+
     test('global addresses resolve key defaults and committed overrides', () {
       final theme = keys.theme.global;
 

@@ -21,7 +21,7 @@ final class SandboxConfigKeys {
         label: 'Confine Commands',
         description:
             "Run the agent's shell commands and edits inside the host OS "
-            'sandbox. Takes effect on the next launch.',
+            'sandbox. Changes apply to the next command or edit.',
       ),
     ),
     sandboxFailClosed: ConfigKey<bool>(
@@ -77,6 +77,12 @@ final class SandboxConfigKeys {
   /// Directories beyond the workspace the user has allowed the agent's
   /// programs to write to, kept out of the config overlay.
   final ConfigKey<List<String>> sandboxWriteGrants;
+
+  bool affectedBy(ConfigChange change) =>
+      change.containsKey(sandboxAgentShell) ||
+      change.containsKey(sandboxFailClosed) ||
+      change.containsKey(sandboxNetworkTier) ||
+      change.containsKey(sandboxWriteGrants);
 }
 
 String _networkTierLabel(NetworkTier tier) => switch (tier) {

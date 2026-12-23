@@ -11,6 +11,9 @@
 //! allocation is safe. Every failure is fail-closed: the caller must refuse to
 //! run the child unconfined.
 
+#[cfg(target_os = "linux")]
+pub mod linux;
+
 mod policy;
 mod wire;
 
@@ -23,7 +26,7 @@ mod backend;
 
 #[cfg(target_os = "linux")]
 #[path = "landlock.rs"]
-mod backend;
+pub(crate) mod backend;
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 mod backend {

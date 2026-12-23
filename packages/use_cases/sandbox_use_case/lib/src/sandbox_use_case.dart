@@ -29,7 +29,7 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
     required this.configKeys,
     required this.sandboxModel,
     this.grantScope = WriteGrantScope.persistent,
-  }) : commands = [];
+  });
 
   /// Provisions and reuses this session's confinement.
   final SandboxRepository sandboxes;
@@ -46,9 +46,12 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   final SandboxPlatformModel sandboxModel;
   final WriteGrantScope grantScope;
 
-  /// The palette commands, filled in once a sandbox is planned.
+  /// The palette registers once and follows each command's availability.
   @override
-  final List<Command> commands;
+  late final List<Command> commands = [
+    _resetCommand,
+    _forgetWriteGrantsCommand,
+  ];
 
   @override
   ToolDefinitions get definitions => sandboxToolDefinitions;
@@ -57,7 +60,8 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   final StreamController<WriteGrantsForgotten> _forgotten =
       StreamController<WriteGrantsForgotten>.broadcast();
   final Set<String> _declined = {};
-  _Session? _session;
+  StreamSubscription<ConfigChange>? _configSub;
+  late _Session _session;
   int _asked = 0;
 
   /// Where the session's sandbox stands since startup, as it moves.
@@ -80,44 +84,44 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
     required List<String> programRoots,
     String? workingDirectory,
   }) {
-    if (!config.resolve(configKeys.sandboxAgentShell.global)) {
-      return const SandboxOff();
-    }
     final workspaceRoot = workingDirectory ?? platform.workingDirectory;
-    final base = SandboxSpec(
+    final base = sandboxModel.baseline(
+      platform: platform,
       workspaceRoot: workspaceRoot,
-      writableRoots: [
-        workspaceRoot,
-        ...sandboxModel.systemWriteRoots,
-        ...sandboxModel.tempWriteRoots(platform.tempDir),
-      ],
-      readableRoots: [
-        ...sandboxModel.systemReadRoots,
-        ...sandboxModel.homeReadRoots(platform.paths),
-        ...programRoots,
-        workspaceRoot,
-      ],
-      deniedReads: sandboxModel.deniedReadsFor(platform.paths),
+      programRoots: programRoots,
       network: config.resolve(configKeys.sandboxNetworkTier.global),
     );
     _session = _Session(platform: platform, base: base);
+    _configSub ??= config.immediateChanges
+        .where(configKeys.affectedBy)
+        .listen((_) => _refresh());
+    return _refresh();
+  }
+
+  SandboxSpec get _base => _session.base.copyWith(
+    network: config.resolve(configKeys.sandboxNetworkTier.global),
+  );
+
+  SandboxPlan _refresh() {
+    if (!config.resolve(configKeys.sandboxAgentShell.global)) {
+      _queue.withdrawAll();
+      sandboxes.adopt(const SandboxOff());
+      return const SandboxOff();
+    }
     final plan = SandboxPlanned(
-      spec: _widened(base, _grants),
+      spec: _base.withWriteGrants(_grants),
       failClosed: config.resolve(configKeys.sandboxFailClosed.global),
     );
     sandboxes.adopt(plan, grantScope: grantScope);
-    commands
-      ..add(_resetCommand)
-      ..add(_forgetWriteGrantsCommand);
     return plan;
   }
 
   /// Waits for startup to finish or require a decision, without initiating
   /// any interactive host preparation.
-  Future<SandboxSettled> get startup {
-    if (_session == null) return Future.value(const SandboxReady());
-    return readiness.whereType<SandboxSettled>().first;
-  }
+  Future<SandboxSettled> get startup => switch (sandboxes.plan) {
+    SandboxOff() => Future.value(const SandboxReady()),
+    SandboxPlanned() => readiness.whereType<SandboxSettled>().first,
+  };
 
   /// The user's answer to the sandbox gate.
   Future<void> initialize() => sandboxes.initialize();
@@ -155,6 +159,7 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   }
 
   Future<void> dispose() async {
+    await _configSub?.cancel();
     await _queue.dispose();
     await _forgotten.close();
   }
@@ -162,33 +167,28 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   List<String> get _grants =>
       config.resolve(configKeys.sandboxWriteGrants.global);
 
-  /// [base] with [directories] granted for write, and so for read.
-  SandboxSpec _widened(SandboxSpec base, List<String> directories) =>
-      base.copyWith(
-        writableRoots: [...base.writableRoots, ...directories],
-        readableRoots: [...base.readableRoots, ...directories],
-      );
+  Future<WriteAccessOutcome> _requestWriteAccess(WriteAccessRequest asked) =>
+      switch (sandboxes.plan) {
+        SandboxOff() => Future.value(WriteAccessAlreadyAllowed(asked.path)),
+        SandboxPlanned(:final spec) => _requestUnder(asked, spec),
+      };
 
-  Future<WriteAccessOutcome> _requestWriteAccess(
+  Future<WriteAccessOutcome> _requestUnder(
     WriteAccessRequest asked,
+    SandboxSpec spec,
   ) async {
-    final session = _session;
-    final plan = sandboxes.plan;
-    if (session == null || plan is! SandboxPlanned) {
-      return WriteAccessAlreadyAllowed(asked.path);
-    }
-    final directory = session.normalize(asked.path);
-    if (session.writable(plan.spec, directory)) {
+    final directory = _session.normalize(asked.path);
+    if (_session.writable(spec, directory)) {
       return WriteAccessAlreadyAllowed(directory);
     }
-    final refusal = session.refusalFor(directory, plan.spec.deniedReads);
+    final refusal = _session.refusalFor(directory, spec.deniedReads);
     if (refusal != null) return WriteAccessRefused(directory, refusal);
     if (_declined.contains(directory)) return WriteAccessDeclined(directory);
 
     final request = WriteAccessRequest(
       id: asked.id,
       path: directory,
-      shownPath: session.shorten(directory),
+      shownPath: _session.shorten(directory),
       reason: asked.reason,
       agentId: asked.agentId,
       callId: asked.callId,
@@ -207,26 +207,30 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
     return WriteAccessDeclined(directory);
   }
 
-  Future<WriteAccessOutcome> _grant(
-    String directory,
-  ) async {
+  Future<WriteAccessOutcome> _grant(String directory) async {
+    final current = sandboxes.plan;
+    if (current is! SandboxPlanned) {
+      return WriteAccessDeclined(directory);
+    }
     if (grantScope == WriteGrantScope.persistent) {
-      config.commit({
+      final saved = config.commit({
         configKeys.sandboxWriteGrants.global: ConfigEdit.set(
           {..._grants, directory}.toList(),
         ),
       });
+      if (saved case ConfigCommitFailed(:final message)) {
+        return WriteAccessRefused(directory, message);
+      }
     }
-    final current = sandboxes.plan;
-    if (current is! SandboxPlanned) return WriteAccessDeclined(directory);
     return switch (await sandboxes.replan(
-      _widened(current.spec, [directory]),
+      current.spec.withWriteGrants([directory]),
     )) {
       SandboxAcquired() => WriteAccessGranted(directory),
       SandboxInitializing() => WriteAccessFailed(
         directory,
         'the sandbox is still initializing',
       ),
+      SandboxRefused(:final reason) ||
       SandboxUnavailable(:final reason) => WriteAccessFailed(directory, reason),
       SandboxConsentDeclined(:final path) => WriteAccessFailed(
         directory,
@@ -266,7 +270,7 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
     glyph: '⟲',
     description: 'Reverse every sandbox grant on this machine and rebuild',
     group: 'Sandbox',
-    availability: readiness.map(_restingGate),
+    availability: _availability,
     body: CommandFlow(
       invoke: _resetInvoke,
       running: sandboxModel == SandboxPlatformModel.windows
@@ -284,22 +288,37 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
         'Take back every directory beyond the workspace the agent was '
         'allowed to write to',
     group: 'Sandbox',
-    availability: readiness.map(_restingGate),
+    availability: _availability,
     body: CommandFlow(
       invoke: _forgetWriteGrantsInvoke,
       running: 'Rebuilding the sandbox…',
     ),
   );
 
-  Availability _restingGate(SandboxReadiness readiness) => switch (readiness) {
-    SandboxReady() || SandboxInitializationFailed() => const Available(),
-    SandboxAwaitingInitialization() => const Unavailable(
-      'the sandbox has not been initialized yet',
-    ),
-    SandboxPreparingHost() || SandboxProvisioning() => const Unavailable(
-      'the sandbox is still initializing',
-    ),
-  };
+  Stream<Availability> get _availability => Rx.defer(
+    () => Rx.merge([
+      readiness.map(_restingGate),
+      config.changes
+          .where((change) => change.containsKey(configKeys.sandboxAgentShell))
+          .map((_) => _restingGate(readiness.value)),
+    ]),
+    reusable: true,
+  );
+
+  Availability _restingGate(SandboxReadiness readiness) {
+    if (sandboxes.plan is SandboxOff) {
+      return const Unavailable('the sandbox is off');
+    }
+    return switch (readiness) {
+      SandboxReady() || SandboxInitializationFailed() => const Available(),
+      SandboxAwaitingInitialization() => const Unavailable(
+        'the sandbox has not been initialized yet',
+      ),
+      SandboxPreparingHost() || SandboxProvisioning() => const Unavailable(
+        'the sandbox is still initializing',
+      ),
+    };
+  }
 
   Future<CommandResult> _resetInvoke(Answers answers) async {
     if (_restingGate(readiness.value) case Unavailable(:final reason)) {
@@ -314,12 +333,15 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
       return CommandRejected(reason);
     }
     final forgotten = _grants;
-    config.commit({
+    final saved = config.commit({
       configKeys.sandboxWriteGrants.global:
           const ConfigEdit<List<String>>.clear(),
     });
+    if (saved case ConfigCommitFailed(:final message)) {
+      return CommandRejected(message);
+    }
     _declined.clear();
-    await sandboxes.replan(_session!.base);
+    await sandboxes.replan(_base);
     _forgotten.add(WriteGrantsForgotten(directories: forgotten));
     return const CommandRan();
   }

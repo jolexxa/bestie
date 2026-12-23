@@ -46,6 +46,21 @@ final _qwen = ConfigScope.path(const ['models', 'qwen']);
 final _mistral = ConfigScope.path(const ['models', 'mistral']);
 
 void main() {
+  test(
+    'immediate observers see the entire batch before setAll returns',
+    () async {
+      final config = FakeConfigRepository();
+      final seen = <int>[];
+      final sub = config.immediateChanges.listen((change) {
+        if (change.containsKey(_ratio)) seen.add(config.resolve(_chars.global));
+      });
+      config.setAll({_ratio.id: 0.5, _chars.id: 50});
+      expect(seen, [50]);
+      await sub.cancel();
+      await config.dispose();
+    },
+  );
+
   late FakeConfigRepository config;
 
   setUp(() => config = FakeConfigRepository());

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bestie_config/bestie_config.dart';
 import 'package:config_protocol/config_protocol.dart';
 import 'package:config_repository/src/config_key_resolver.dart';
+import 'package:config_repository/src/config_notifications.dart';
 import 'package:config_repository/src/config_repository.dart';
 import 'package:meta/meta.dart';
 
@@ -20,10 +21,13 @@ final class FakeConfigRepository implements ConfigRepository {
   final Map<_Slot, Object?> _values;
   final Map<_Slot, ConfigAddressBase> _addresses = {};
   final Map<_Slot, Object?> _scopeDefaults = {};
-  final _changes = StreamController<ConfigChange>.broadcast();
+  final _notifications = ConfigNotifications();
 
   @override
-  Stream<ConfigChange> get changes => _changes.stream;
+  Stream<ConfigChange> get changes => _notifications.queued;
+
+  @override
+  Stream<ConfigChange> get immediateChanges => _notifications.immediate;
 
   /// The value set for [keyId] at the global scope, or null when it falls
   /// through to the key's own default.
@@ -206,7 +210,7 @@ final class FakeConfigRepository implements ConfigRepository {
   });
 
   @override
-  Future<void> dispose() => _changes.close();
+  Future<void> dispose() => _notifications.close();
 
   void _applyEdits(ConfigEdits edits) {
     if (edits.isEmpty) return;
@@ -244,10 +248,7 @@ final class FakeConfigRepository implements ConfigRepository {
     return true;
   }
 
-  void _announce(ConfigChange change) {
-    if (_changes.isClosed) return;
-    _changes.add(change);
-  }
+  void _announce(ConfigChange change) => _notifications.add(change);
 }
 
 /// One stored value: a key at a scope, compared by value so that addresses

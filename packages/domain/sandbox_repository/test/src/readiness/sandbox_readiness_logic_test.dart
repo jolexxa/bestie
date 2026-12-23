@@ -289,6 +289,32 @@ void main() {
   });
 
   group('resetting', () {
+    test(
+      'changes during reset check only the latest policy after cleanup',
+      () async {
+        final reset = Completer<void>();
+        when(host.resetSession).thenAnswer((_) => reset.future);
+        final machine = logic(preparesHost: true)..input(const WarmUp(_spec));
+        await machine.task;
+        clearInteractions(host);
+        const latest = SandboxSpec(
+          workspaceRoot: '/ws',
+          network: NetworkTier.none,
+        );
+        machine
+          ..input(const Reset())
+          ..input(const WarmUp(_spec))
+          ..input(const WarmUp(latest));
+        verifyNever(() => host.hostPrepared(any()));
+        reset.complete();
+        await machine.task;
+        verify(() => host.hostPrepared(latest)).called(1);
+        verify(() => host.provisionSession(latest)).called(1);
+        verifyNever(() => host.provisionSession(_spec));
+        expect(machine.value, isA<SandboxReadyState>());
+      },
+    );
+
     test('from ready resets the host and checks it again', () async {
       when(() => host.hostPrepared(any())).thenAnswer((_) async => false);
       final machine = logic(preparesHost: true)..input(const WarmUp(_spec));

@@ -341,8 +341,10 @@ class ShellUseCase implements GpuToolResponder, CommandContribution {
       ProcessExited(code: 0) => null,
       ProcessExited(:final code) =>
         'Exited with code $code.'
-            '${_blockedWriteHint(exit, confinement, stored)}',
-      ProcessSignaled(:final signal) => 'Killed by signal $signal.',
+            '${_sandboxHint(exit, confinement, stored)}',
+      ProcessSignaled(:final signal) =>
+        'Killed by signal $signal.'
+            '${_sandboxHint(exit, confinement, stored)}',
       ProcessUnknown() ||
       ProcessSupervisorLost() ||
       null => 'The shell ended without reporting how.',
@@ -369,13 +371,18 @@ class ShellUseCase implements GpuToolResponder, CommandContribution {
   }
 
   /// What the sandbox may have had to do with [exit], read from what the
-  /// command printed under [confinement]: empty unless a write looks blocked.
-  String _blockedWriteHint(
+  /// command printed under [confinement].
+  String _sandboxHint(
     ProcessExit exit,
     Sandbox? confinement,
     ShellHistoryPage stored,
   ) {
     if (confinement is! ConfinedSandbox) return '';
+    if (confinement is SandboxRuntimeDiagnostics) {
+      final hint = confinement.runtimeHint(stored.body.text);
+      if (hint != null) return ' $hint';
+    }
+    if (exit is ProcessSignaled) return '';
     final evidence = const SandboxSuspector()
         .suspect(
           exit: exit,

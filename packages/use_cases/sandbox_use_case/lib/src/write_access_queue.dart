@@ -47,12 +47,16 @@ final class WriteAccessQueue {
   /// Takes the ask [id] back before the user answers.
   void withdraw(String id) => _settle(id, WriteAccessAnswer.withdrawn);
 
-  Future<void> dispose() {
+  void withdrawAll() {
     for (final pending in _pending) {
       pending.answer.complete(WriteAccessAnswer.withdrawn);
     }
     _pending.clear();
     _publish();
+  }
+
+  Future<void> dispose() {
+    withdrawAll();
     return _head.close();
   }
 

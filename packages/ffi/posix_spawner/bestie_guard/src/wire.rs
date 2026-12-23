@@ -31,6 +31,12 @@ pub fn parse(bytes: &[u8]) -> Result<Policy, WireError> {
     if fields.next() != Some(MAGIC) {
         return Err(WireError::BadMagic);
     }
+    parse_fields(fields)
+}
+
+pub(crate) fn parse_fields<'a>(
+    mut fields: impl Iterator<Item = &'a [u8]>,
+) -> Result<Policy, WireError> {
     let network = match fields.next() {
         Some(tier) => parse_network(tier)?,
         None => return Err(WireError::Truncated),

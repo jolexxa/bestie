@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:sandbox/src/lowering/lowered_policy.dart';
 import 'package:sandbox/src/lowering/wire.dart';
+import 'package:sandbox/src/sandbox_enforcement.dart';
 import 'package:sandbox/src/sandbox_spec.dart';
 import 'package:test/test.dart';
 
@@ -14,6 +15,17 @@ List<String> fields(Uint8List bytes) {
 
 void main() {
   group('encodeWire', () {
+    test(
+      'the Linux header identifies the procfs view before the network tier',
+      () {
+        final bytes = encodeWire(
+          const GrantProgram([]),
+          NetworkTier.none,
+          procfs: ProcfsMode.closed,
+        );
+        expect(fields(bytes), ['sandbox/2', 'closed', 'none']);
+      },
+    );
     test('opens with the versioned magic and the network tier', () {
       final bytes = encodeWire(const GrantProgram([]), NetworkTier.local);
       expect(fields(bytes), [wireMagic, 'local']);

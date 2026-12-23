@@ -1,5 +1,7 @@
+import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
 import 'package:intentions/intentions.dart';
 import 'package:path_plus/path_plus.dart';
+import 'package:sandbox/sandbox.dart';
 
 /// The platform-shaped policy a `SandboxSpec` is built from: which system
 /// trees a confined program may read and write, whether it reads the home
@@ -19,34 +21,23 @@ class SandboxPlatformModel {
     required this.secretHomePaths,
   });
 
-  /// POSIX: the broad system trees a real binary loads from are readable, and
-  /// home is readable minus a small set of dotfile secrets. `/tmp` and the
-  /// process's own temp directory are writable, since build tools, package
-  /// managers, and the Xcode `git` shim all stage files there.
-  static const posix = SandboxPlatformModel(
-    systemReadRoots: [
-      '/usr',
-      '/bin',
-      '/sbin',
-      '/System',
-      '/Library',
-      '/dev',
-      '/private',
-      '/var',
-      '/etc',
-      '/opt',
-    ],
-    systemWriteRoots: ['/tmp'],
-    includesHome: true,
-    includesTemp: true,
-    secretHomePaths: [
-      '.ssh',
-      '.aws',
-      '.gnupg',
-      '.config/gh',
-      '.bestie/bestie.json',
-    ],
-  );
+  const SandboxPlatformModel._posix(this.systemReadRoots)
+    : systemWriteRoots = const ['/tmp'],
+      includesHome = true,
+      includesTemp = true,
+      secretHomePaths = const [
+        '.ssh',
+        '.aws',
+        '.gnupg',
+        '.config/gh',
+        '.bestie/bestie.json',
+      ];
+
+  /// System trees and the private temporary directories on macOS.
+  static const posix = SandboxPlatformModel._posix(macOSSystemReadRoots);
+
+  /// Include dynamic loaders on systems with a separate library tree.
+  static const linux = SandboxPlatformModel._posix(linuxSystemReadRoots);
 
   /// Windows: system trees are already readable via `ALL APPLICATION PACKAGES`,
   /// so none are listed. Home is a broad read root carved of the same secrets
@@ -101,4 +92,27 @@ class SandboxPlatformModel {
   List<String> deniedReadsFor(UserPaths paths) => [
     for (final secret in secretHomePaths) paths.underHome(secret),
   ];
+
+  /// The initial policy before any user-approved additions.
+  SandboxSpec baseline({
+    required OSPlatform platform,
+    required String workspaceRoot,
+    required List<String> programRoots,
+    required NetworkTier network,
+  }) => SandboxSpec(
+    workspaceRoot: workspaceRoot,
+    writableRoots: [
+      workspaceRoot,
+      ...systemWriteRoots,
+      ...tempWriteRoots(platform.tempDir),
+    ],
+    readableRoots: [
+      ...systemReadRoots,
+      ...homeReadRoots(platform.paths),
+      ...programRoots,
+      workspaceRoot,
+    ],
+    deniedReads: deniedReadsFor(platform.paths),
+    network: network,
+  );
 }

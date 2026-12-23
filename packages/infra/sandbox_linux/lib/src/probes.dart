@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:file/file.dart';
+import 'package:process/process.dart';
+import 'package:sandbox/sandbox.dart';
 
 /// The kernel confinement capabilities the Linux adapter branches on. Injected
 /// so acquisition is testable without a real kernel.
@@ -9,23 +11,52 @@ abstract interface class KernelProbe {
   /// is not, the adapter reports the sandbox unavailable.
   Future<bool> landlockAvailable();
 
-  /// Whether `unshare(CLONE_NEWUSER | CLONE_NEWNET)` succeeds unprivileged
-  /// *and* loopback can be brought up inside — the mechanism the `local`
-  /// network tier needs. Stock Ubuntu locks this down, so `local` degrades
-  /// there; `none`/`all` never depend on it.
-  Future<bool> netnsAvailable();
+  /// Runs the actual helper as this user, before committing to a mode.
+  Future<ProbeResult> check(ProcfsMode mode, NetworkTier tier);
 }
 
-/// The real probe: reads the active LSM list for Landlock, and attempts a
-/// throwaway `unshare` for netns. Both results are cached — capabilities do not
-/// change within a session.
-class RealKernelProbe implements KernelProbe {
-  /// Probes through [fileSystem].
-  RealKernelProbe({required FileSystem fileSystem}) : _fs = fileSystem;
+/// Result of a throwaway native confinement attempt.
+sealed class ProbeResult {
+  const ProbeResult();
+}
 
+/// The kernel accepted the requested configuration.
+final class Supported extends ProbeResult {
+  /// The check succeeded.
+  const Supported();
+}
+
+/// The host restricts this namespace or mount feature.
+final class Unsupported extends ProbeResult {
+  /// The kernel refused the requested feature.
+  const Unsupported();
+}
+
+/// A failed safety check must never trigger an unconfined retry.
+final class ProbeFailed extends ProbeResult {
+  /// Report an unexpected probe failure.
+  const ProbeFailed(this.reason);
+
+  /// Diagnostic returned to the caller.
+  final String reason;
+}
+
+/// Uses the same executable and namespace setup as a confined launch.
+class RealKernelProbe implements KernelProbe {
+  /// Probes through [fileSystem] and the resolved native helper.
+  RealKernelProbe({
+    required FileSystem fileSystem,
+    required this.spawnerBinaryPath,
+    ProcessManager processes = const LocalProcessManager(),
+  }) : _fs = fileSystem,
+       _processes = processes;
+
+  final ProcessManager _processes;
+
+  /// Absolute path supplied by the platform.
+  final String spawnerBinaryPath;
   final FileSystem _fs;
   bool? _landlock;
-  Future<bool>? _netns;
 
   @override
   Future<bool> landlockAvailable() async => _landlock ??= _checkLandlock();
@@ -43,28 +74,39 @@ class RealKernelProbe implements KernelProbe {
   }
 
   @override
-  Future<bool> netnsAvailable() => _netns ??= _checkNetns();
-
-  // Actually attempting the unshare in a throwaway child is the one reliable
-  // signal — the AppArmor lockdown that blocks it is not a single sysctl, and
-  // it can admit the unshare itself while denying CAP_NET_ADMIN inside, so the
-  // probe must also bring `lo` up the way the guard will.
-  Future<bool> _checkNetns() async {
+  Future<ProbeResult> check(ProcfsMode mode, NetworkTier tier) async {
     try {
-      final result = await Process.run('unshare', [
-        '--user',
-        '--map-root-user',
-        '--net',
-        '--',
-        'ip',
-        'link',
-        'set',
-        'lo',
-        'up',
+      final child = await _processes.start([
+        spawnerBinaryPath,
+        'probe-linux',
+        mode.name,
+        tier.name,
       ]);
-      return result.exitCode == 0;
-    } on ProcessException {
-      return false;
+      final drained = Future.wait<void>([
+        child.stdout.drain<void>(),
+        child.stderr.drain<void>(),
+      ]);
+      final code = await child.exitCode
+          .then((status) async {
+            await drained;
+            return status;
+          })
+          .timeout(
+            const Duration(seconds: 15),
+            onTimeout: () {
+              child.kill(ProcessSignal.sigkill);
+              return -1;
+            },
+          );
+      return switch (code) {
+        0 => const Supported(),
+        77 => const Unsupported(),
+        _ => ProbeFailed('Linux sandbox probe failed (exit $code).'),
+      };
+    } on ProcessException catch (error) {
+      return ProbeFailed(
+        'Cannot start the Linux sandbox probe: ${error.message}',
+      );
     }
   }
 }

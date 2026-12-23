@@ -33,6 +33,17 @@ void main() {
   );
 
   group('SandboxPlatformModel', () {
+    test('Linux exposes loaders but no host runtime trees', () {
+      const model = SandboxPlatformModel.linux;
+      expect(model.systemReadRoots, containsAll(['/lib', '/lib64', '/usr']));
+      expect(
+        model.systemReadRoots,
+        isNot(anyElement(isIn(['/proc', '/sys', '/run']))),
+      );
+      expect(model.deniedReadsFor(linux.paths), contains('/home/cow/.ssh'));
+      expect(model.systemWriteRoots, ['/tmp']);
+    });
+
     test("denies the secrets under home in the platform's own style", () {
       expect(
         SandboxPlatformModel.posix.deniedReadsFor(linux.paths),

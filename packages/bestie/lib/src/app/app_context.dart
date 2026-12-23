@@ -172,7 +172,16 @@ final class AppContext {
 
   Future<SandboxRepository> createSandbox() async {
     if (hostPlatform.isLinux) {
-      return SandboxRepository(SandboxLinux(fileSystem: fileSystem));
+      final location = processHostLocation as PosixProcessHostLocation;
+      return SandboxRepository(
+        SandboxLinux(
+          fileSystem: fileSystem,
+          kernelProbe: RealKernelProbe(
+            fileSystem: fileSystem,
+            spawnerBinaryPath: location.spawnerBinaryPath,
+          ),
+        ),
+      );
     }
     if (hostPlatform.isMacOS) {
       return SandboxRepository(SandboxMacos(fileSystem: fileSystem));
@@ -283,7 +292,7 @@ final class AppContext {
       );
       shellUserland = dataSource.resolveShellUserland();
       editorPath = dataSource.resolveEditorPath();
-      sandboxModel = SandboxPlatformModel.posix;
+      sandboxModel = SandboxPlatformModel.linux;
       linkDataSource = PosixExecutableLinkDataSource(fileSystem: fileSystem);
     } else if (hostPlatform.isWindows) {
       final dataSource = WindowsPlatformDataSource(

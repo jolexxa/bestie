@@ -10,22 +10,6 @@ import 'package:sandbox/sandbox.dart';
 import 'package:sandbox/test_support.dart';
 import 'package:sandbox_linux/sandbox_linux.dart';
 
-/// Broad system read roots so `/bin/sh` and coreutils can exec and load libc.
-const _systemReadRoots = <String>[
-  '/usr',
-  '/bin',
-  '/sbin',
-  '/lib',
-  '/lib64',
-  '/etc',
-  '/opt',
-  '/dev',
-  '/proc',
-  '/sys',
-  '/var',
-  '/run',
-];
-
 /// Args:
 ///   write      workspace outside
 ///   devnull    workspace outside
@@ -49,12 +33,12 @@ Future<void> main(List<String> args) async {
   final spec = switch (scenario) {
     'write' || 'devnull' => SandboxSpec(
       workspaceRoot: workspace,
-      readableRoots: _systemReadRoots,
+      readableRoots: linuxSystemReadRoots,
       writableRoots: [workspace],
     ),
     'read_deny' || 'glob_deny' || 'list_hide' => SandboxSpec(
       workspaceRoot: workspace,
-      readableRoots: [..._systemReadRoots, args[2]],
+      readableRoots: [...linuxSystemReadRoots, args[2]],
       writableRoots: [workspace],
       deniedReads: [args[3]],
     ),
@@ -66,7 +50,13 @@ Future<void> main(List<String> args) async {
     environment: Platform.environment,
   );
   final probe = await ConfinedProbe.tryAcquire(
-    SandboxLinux(fileSystem: const LocalFileSystem()),
+    SandboxLinux(
+      fileSystem: const LocalFileSystem(),
+      kernelProbe: RealKernelProbe(
+        fileSystem: const LocalFileSystem(),
+        spawnerBinaryPath: spawner,
+      ),
+    ),
     runner,
     spec,
   );

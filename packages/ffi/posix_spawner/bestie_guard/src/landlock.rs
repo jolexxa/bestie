@@ -10,20 +10,78 @@ use landlock::{
     Access, AccessFs, PathBeneath, PathFd, Ruleset, RulesetAttr, RulesetCreatedAttr, ABI,
 };
 
+use crate::linux::PrivateMounts;
 use crate::policy::{Access as GrantAccess, Network, Policy};
 use crate::ConfineError;
+use std::{
+    fs,
+    os::fd::{AsFd, AsRawFd},
+    path::Path,
+};
 
 /// Apply [`policy`] to the current process. Single-threaded only.
 pub fn apply(policy: &Policy) -> Result<(), ConfineError> {
-    // 1. Network — before the filesystem lock, since `local` writes to procfs.
-    match policy.network {
-        Network::All => {}
-        Network::None => net::deny_inet_sockets()?,
-        Network::Local => net::enter_loopback_namespace()?,
-    }
+    use crate::linux::{prepare, Prepared, Procfs};
+    prepare(Procfs::Closed, policy.network).map_err(failure)?;
+    Prepared::finish(Procfs::Closed, policy.network)
+        .map_err(failure)?
+        .restrict(policy)
+}
 
-    // 2. Filesystem — Landlock ruleset, applied last and inherited across exec.
-    apply_landlock(policy)
+fn failure(e: std::io::Error) -> ConfineError {
+    ConfineError::ApplyFailed(e.to_string())
+}
+
+pub(crate) fn restrict(policy: &Policy, mounts: Option<PrivateMounts>) -> Result<(), ConfineError> {
+    if policy.network == Network::None {
+        net::deny_inet_sockets()?;
+    }
+    apply_landlock(policy, mounts)
+}
+
+fn proc_or_root(fd: &PathFd) -> Result<bool, ConfineError> {
+    let raw = fd.as_fd().as_raw_fd();
+    let mut fs = unsafe { std::mem::zeroed::<libc::statfs>() };
+    if unsafe { libc::fstatfs(raw, &mut fs) } < 0 {
+        return Err(failure(std::io::Error::last_os_error()));
+    }
+    if fs.f_type == libc::PROC_SUPER_MAGIC {
+        return Ok(true);
+    }
+    let path = fs::read_link(format!("/proc/self/fd/{raw}")).map_err(failure)?;
+    Ok(path == Path::new("/"))
+}
+
+fn resolver_allowed(policy: &Policy) -> bool {
+    policy.network == Network::All
+        && policy.grants.iter().any(|grant| {
+            grant.path == "/etc"
+                && matches!(grant.access, GrantAccess::Read | GrantAccess::ReadWrite)
+        })
+}
+
+fn resolver_target(path: &Path) -> bool {
+    matches!(
+        path.to_str(),
+        Some(
+            "/run/systemd/resolve/stub-resolv.conf"
+                | "/run/systemd/resolve/resolv.conf"
+                | "/run/NetworkManager/resolv.conf"
+                | "/run/resolvconf/resolv.conf"
+        )
+    )
+}
+
+// Landlock checks the symlink destination. Validate the same descriptor that
+// will be granted, even if the resolver configuration changes during launch.
+fn resolver_config(policy: &Policy) -> Option<PathFd> {
+    if !resolver_allowed(policy) {
+        return None;
+    }
+    let fd = PathFd::new("/etc/resolv.conf").ok()?;
+    let link = format!("/proc/self/fd/{}", fd.as_fd().as_raw_fd());
+    let target = fs::read_link(&link).ok()?;
+    (resolver_target(&target) && fs::metadata(link).ok()?.is_file()).then_some(fd)
 }
 
 /// The device nodes every program assumes it can open for writing, whatever
@@ -32,7 +90,7 @@ pub fn apply(policy: &Policy) -> Result<(), ConfineError> {
 /// opens `/dev/null` read-write on every command) fails before it starts.
 const DEVICE_BASELINE: [&str; 4] = ["/dev/null", "/dev/tty", "/dev/ptmx", "/dev/pts"];
 
-fn apply_landlock(policy: &Policy) -> Result<(), ConfineError> {
+fn apply_landlock(policy: &Policy, mounts: Option<PrivateMounts>) -> Result<(), ConfineError> {
     // ABI v1 is the floor (read/write rights); this is the flat degradation
     // point the design commits to.
     let abi = ABI::V1;
@@ -57,11 +115,35 @@ fn apply_landlock(policy: &Policy) -> Result<(), ConfineError> {
             .map_err(|e| ConfineError::ApplyFailed(format!("landlock add_rule: {e}")))?;
     }
 
+    if let Some(mounts) = mounts {
+        ruleset = ruleset
+            .add_rule(PathBeneath::new(
+                mounts.procfs,
+                AccessFs::ReadDir | AccessFs::ReadFile,
+            ))
+            .map_err(|e| ConfineError::ApplyFailed(format!("private procfs: {e}")))?;
+        if let Some(fd) = mounts.shared_memory {
+            ruleset = ruleset
+                .add_rule(PathBeneath::new(fd, read_write))
+                .map_err(|e| ConfineError::ApplyFailed(format!("private shared memory: {e}")))?;
+        }
+    }
+
+    if let Some(fd) = resolver_config(policy) {
+        ruleset = ruleset
+            .add_rule(PathBeneath::new(fd, AccessFs::ReadFile))
+            .map_err(|e| ConfineError::ApplyFailed(format!("resolver configuration: {e}")))?;
+    }
+
     for grant in &policy.grants {
         // A grant on a path that does not exist is simply skipped
         let Ok(fd) = PathFd::new(&grant.path) else {
             continue;
         };
+        // Check the actual object, including aliases enumerated under home.
+        if proc_or_root(&fd)? {
+            continue;
+        }
         let access = match grant.access {
             GrantAccess::Read => read_only,
             GrantAccess::ReadWrite => read_write,
@@ -74,15 +156,17 @@ fn apply_landlock(policy: &Policy) -> Result<(), ConfineError> {
             .map_err(|e| ConfineError::ApplyFailed(format!("landlock add_rule: {e}")))?;
     }
 
-    ruleset
+    let status = ruleset
         .restrict_self()
         .map_err(|e| ConfineError::ApplyFailed(format!("landlock restrict_self: {e}")))?;
+    if status.ruleset == landlock::RulesetStatus::NotEnforced {
+        return Err(ConfineError::ApplyFailed("Landlock inactive".into()));
+    }
     Ok(())
 }
 
 /// The confining network tiers.
-mod net {
-    use std::io::Write;
+pub(crate) mod net {
     use std::mem;
 
     use crate::ConfineError;
@@ -168,34 +252,7 @@ mod net {
         ]
     }
 
-    /// `local`: an unprivileged user+network namespace with only `lo` (brought
-    /// up). Loopback works; everything off-box is unreachable by construction
-    /// (an empty netns has no route).
-    pub fn enter_loopback_namespace() -> Result<(), ConfineError> {
-        let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
-        unsafe {
-            if libc::unshare(libc::CLONE_NEWUSER | libc::CLONE_NEWNET) != 0 {
-                return Err(ConfineError::ApplyFailed("unshare(NEWUSER|NEWNET)".into()));
-            }
-        }
-        // Map our own uid/gid to root inside the userns so we hold CAP_NET_ADMIN
-        // there and can bring `lo` up.
-        write_proc("/proc/self/setgroups", b"deny")?;
-        write_proc("/proc/self/uid_map", format!("0 {uid} 1").as_bytes())?;
-        write_proc("/proc/self/gid_map", format!("0 {gid} 1").as_bytes())?;
-        bring_lo_up()
-    }
-
-    fn write_proc(path: &str, bytes: &[u8]) -> Result<(), ConfineError> {
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .open(path)
-            .map_err(|e| ConfineError::ApplyFailed(format!("open {path}: {e}")))?;
-        f.write_all(bytes)
-            .map_err(|e| ConfineError::ApplyFailed(format!("write {path}: {e}")))
-    }
-
-    fn bring_lo_up() -> Result<(), ConfineError> {
+    pub(crate) fn bring_lo_up() -> std::io::Result<()> {
         const SIOCGIFFLAGS: libc::c_ulong = 0x8913;
         const SIOCSIFFLAGS: libc::c_ulong = 0x8914;
         #[repr(C)]
@@ -207,7 +264,7 @@ mod net {
         unsafe {
             let s = libc::socket(libc::AF_INET, libc::SOCK_DGRAM, 0);
             if s < 0 {
-                return Err(ConfineError::ApplyFailed("socket for lo".into()));
+                return Err(std::io::Error::last_os_error());
             }
             let mut req: Ifreq = mem::zeroed();
             req.name[..2].copy_from_slice(b"lo");
@@ -215,11 +272,12 @@ mod net {
                 req.flags |= (libc::IFF_UP | libc::IFF_RUNNING) as libc::c_short;
                 libc::ioctl(s, SIOCSIFFLAGS, &req) == 0
             };
+            let error = std::io::Error::last_os_error();
             libc::close(s);
             if ok {
                 Ok(())
             } else {
-                Err(ConfineError::ApplyFailed("bring lo up".into()))
+                Err(error)
             }
         }
     }
@@ -231,6 +289,42 @@ mod tests {
     use crate::policy::{Grant, Network, Policy};
     use std::io::Read;
     use std::os::unix::io::FromRawFd;
+
+    #[test]
+    fn resolver_requires_network_and_readable_etc() {
+        let mut policy = Policy::default();
+        assert!(!resolver_allowed(&policy));
+        policy.grants.push(Grant {
+            path: "/etc".into(),
+            access: GrantAccess::ListDir,
+        });
+        assert!(!resolver_allowed(&policy));
+        policy.grants[0].access = GrantAccess::Read;
+        assert!(resolver_allowed(&policy));
+        for tier in [Network::None, Network::Local] {
+            policy.network = tier;
+            assert!(!resolver_allowed(&policy));
+        }
+    }
+
+    #[test]
+    fn resolver_grant_only_accepts_known_files() {
+        assert!(resolver_target(Path::new(
+            "/run/systemd/resolve/stub-resolv.conf"
+        )));
+        assert!(resolver_target(Path::new(
+            "/run/systemd/resolve/resolv.conf"
+        )));
+        for path in [
+            "/run",
+            "/run/systemd/resolve",
+            "/run/systemd/resolve/other",
+            "/home/user/resolv.conf",
+            "/proc/self/maps",
+        ] {
+            assert!(!resolver_target(Path::new(path)));
+        }
+    }
 
     // Landlock availability at v1+, so tests can skip on old kernels rather than
     // fail. Creating a ruleset proves support without restricting.
@@ -334,7 +428,7 @@ mod tests {
         let verdict = in_child(|| {
             // Skip (pass) where unprivileged userns is unavailable (e.g. stock
             // Ubuntu) — the Dart adapter degrades this tier there.
-            if net::enter_loopback_namespace().is_err() {
+            if crate::linux::prepare(crate::linux::Procfs::Closed, Network::Local).is_err() {
                 return 1;
             }
             unsafe {

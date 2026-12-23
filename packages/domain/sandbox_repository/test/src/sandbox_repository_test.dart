@@ -458,6 +458,125 @@ void main() {
 
   group('plan', () {
     test(
+      'a launch waiting on provisioning uses the replacement sandbox',
+      () async {
+        final starting = Completer<SandboxAcquisition>();
+        final fresh = _FakeSandbox();
+        final first = _planned('/ws');
+        final restricted = first.spec.copyWith(network: NetworkTier.none);
+        when(
+          () => guard.acquire(first.spec),
+        ).thenAnswer((_) => starting.future);
+        when(
+          () => guard.acquire(restricted),
+        ).thenAnswer((_) async => acquired(fresh));
+        repository.adopt(first);
+        await pumpEventQueue();
+        final pending = repository.confine();
+        repository.adopt(SandboxPlanned(spec: restricted, failClosed: true));
+        starting.complete(acquired());
+        expect((await pending as Confined).sandbox, same(fresh));
+        expect((await repository.confine() as Confined).sandbox, same(fresh));
+        verify(() => guard.acquire(restricted)).called(1);
+      },
+    );
+
+    test(
+      'a stricter failure policy applies to a pending acquisition',
+      () async {
+        final starting = Completer<SandboxAcquisition>();
+        when(() => guard.acquire(any())).thenAnswer((_) => starting.future);
+        repository.adopt(SandboxPlanned(spec: _spec('/ws'), failClosed: false));
+        await pumpEventQueue();
+        final pending = repository.confine();
+        repository.adopt(_planned('/ws'));
+        starting.complete(const SandboxUnavailable('no sandbox'));
+        expect(await pending, isA<ConfinementRefused>());
+      },
+    );
+
+    test(
+      'coalesces changes while checking the host and skips stale work',
+      () async {
+        final checking = Completer<void>();
+        final host = unprepared()
+          ..prepared = true
+          ..checking = checking.future;
+        whenAcquire([acquired()]);
+        final latest = _planned('/latest');
+        host
+          ..adopt(_planned('/old'))
+          ..adopt(_planned('/intermediate'))
+          ..adopt(latest);
+        checking.complete();
+        await pumpEventQueue();
+        verify(() => guard.acquire(latest.spec)).called(1);
+        verifyNever(() => guard.acquire(any()));
+        expect(await host.confine(), isA<Confined>());
+        host.adopt(const SandboxOff());
+        expect(await host.confine(), isA<Unconfined>());
+        expect(host.readiness.value, isA<SandboxReady>());
+        await host.dispose();
+      },
+    );
+
+    test(
+      'disabling during startup keeps the gate open and skips provisioning',
+      () async {
+        final host = unprepared()
+          ..adopt(_planned('/ws'))
+          ..adopt(const SandboxOff());
+        await pumpEventQueue();
+        expect(host.readiness.value, isA<SandboxReady>());
+        expect(await host.confine(), isA<Unconfined>());
+        verifyNever(() => guard.acquire(any()));
+        await host.dispose();
+      },
+    );
+
+    test(
+      'session grants survive a reload without restoring old saved writes',
+      () async {
+        const initial = SandboxSpec(
+          workspaceRoot: '/ws',
+          writableRoots: ['/old'],
+        );
+        const changed = SandboxSpec(
+          workspaceRoot: '/ws',
+          writableRoots: ['/new'],
+          network: NetworkTier.local,
+        );
+        whenAcquire([acquired(), acquired(), acquired()]);
+        repository.adopt(
+          const SandboxPlanned(spec: initial, failClosed: true),
+          grantScope: WriteGrantScope.session,
+        );
+        await pumpEventQueue();
+        await repository.replan(initial.withWriteGrants(['/temporary']));
+        repository
+          ..adopt(const SandboxOff())
+          ..adopt(
+            const SandboxPlanned(spec: changed, failClosed: false),
+            grantScope: WriteGrantScope.session,
+          );
+        await pumpEventQueue();
+        final plan = repository.plan as SandboxPlanned;
+        expect(plan.spec.writableRoots, ['/new', '/temporary']);
+        expect(plan.spec.readableRoots, contains('/temporary'));
+        expect(plan.spec.network, NetworkTier.local);
+        expect(plan.failClosed, isFalse);
+        repository.adopt(const SandboxOff());
+        await repository.dispose();
+      },
+    );
+    test('a failed safety check always refuses execution', () async {
+      when(
+        () => guard.acquire(any()),
+      ).thenAnswer((_) async => const SandboxRefused('probe failed'));
+      repository.adopt(SandboxPlanned(spec: _spec('/ws'), failClosed: false));
+      expect(await repository.confine(), isA<ConfinementRefused>());
+    });
+    test(
       'refuses failed provisioning even with shell fallback enabled',
       () async {
         when(
@@ -493,6 +612,20 @@ void main() {
   });
 
   group('replan', () {
+    test(
+      'disabled during a replan never reacquires the superseded spec',
+      () async {
+        whenAcquire([acquired()]);
+        repository.adopt(_planned('/ws'));
+        await pumpEventQueue();
+        final pending = repository.replan(_spec('/other'));
+        repository.adopt(const SandboxOff());
+        expect(await pending, isA<SandboxInitializing>());
+        verifyNever(() => guard.acquire(_spec('/other')));
+        expect(await repository.confine(), isA<Unconfined>());
+      },
+    );
+
     test(
       'ends a temporary write grant on hosts without persistent ACLs',
       () async {

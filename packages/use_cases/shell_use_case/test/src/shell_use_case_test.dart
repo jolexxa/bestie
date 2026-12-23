@@ -77,6 +77,8 @@ class _MockSandboxRepository extends Mock implements SandboxRepository {}
 
 class _FakeSandbox implements Sandbox {}
 
+class _MockDiagnostics extends Mock implements SandboxRuntimeDiagnostics {}
+
 /// A sandbox holding writes to `/work`, as the suspector reads it.
 class _FakeConfinedSandbox implements ConfinedSandbox {
   @override
@@ -982,6 +984,31 @@ void main() {
         expect(agentRequestUsed().sandbox, same(confinement));
         await shell.session.dispose();
       });
+
+      for (final exit in [const ProcessExited(134), const ProcessSignaled(6)]) {
+        test('runtime diagnostics precede write advice for $exit', () async {
+          final sandbox = _MockDiagnostics();
+          when(
+            () => sandbox.runtimeHint(any()),
+          ).thenReturn('Private process information unavailable.');
+          when(
+            () => sandboxes.confine(),
+          ).thenAnswer((_) async => Confined(sandbox));
+          stubHistory(_stored('Permission denied'));
+          final shell = liveShell();
+          final job = await useCaseWith().respond(_invocation());
+          shell.exiting.complete(exit);
+          expect(
+            await job.settled,
+            _failed(
+              message: allOf(
+                contains('Private process information unavailable.'),
+                isNot(contains('request_write_access')),
+              ),
+            ),
+          );
+        });
+      }
 
       test('points a blocked write at the write-access tool', () async {
         when(

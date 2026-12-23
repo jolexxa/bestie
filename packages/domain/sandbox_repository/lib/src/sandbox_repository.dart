@@ -43,6 +43,7 @@ class SandboxRepository {
 
   _Entry? _entry;
   SandboxSpec? _sessionBase;
+  List<String> _temporaryWrites = const [];
   Future<void>? _closing;
   SandboxPlan _plan = const SandboxOff();
 
@@ -61,13 +62,43 @@ class SandboxRepository {
     SandboxPlan plan, {
     WriteGrantScope grantScope = WriteGrantScope.persistent,
   }) {
-    _sessionBase =
-        grantScope == WriteGrantScope.session && plan is SandboxPlanned
-        ? plan.spec
-        : null;
-    _plan = plan;
-    if (plan case SandboxPlanned(:final spec)) _logic.input(WarmUp(spec));
+    if (plan is! SandboxPlanned) {
+      _plan = plan;
+      _logic.input(const WarmUp(null));
+      _publish(const SandboxReady());
+      return;
+    }
+    final spec = plan.spec;
+    _sessionBase = grantScope == WriteGrantScope.session ? spec : null;
+    _temporaryWrites = _sessionBase == null
+        ? const []
+        : _extraWrites(_temporaryWrites, spec);
+    final next = _temporaryWrites.isEmpty
+        ? plan
+        : SandboxPlanned(
+            spec: spec.withWriteGrants(_temporaryWrites),
+            failClosed: plan.failClosed,
+          );
+    _apply(next);
   }
+
+  void _apply(SandboxPlanned next) {
+    final previous = _plan;
+    if (previous is SandboxPlanned && previous.spec == next.spec) {
+      if (previous.failClosed != next.failClosed) _plan = next;
+      return;
+    }
+    _plan = next;
+    _logic.input(WarmUp(next.spec));
+  }
+
+  bool _current(SandboxSpec spec) => switch (_plan) {
+    SandboxPlanned(spec: final current) => current == spec,
+    SandboxOff() => false,
+  };
+
+  List<String> _extraWrites(List<String> roots, SandboxSpec base) =>
+      roots.where((root) => !base.writableRoots.contains(root)).toList();
 
   /// Widens a planned session to [spec]: the next program runs under it.
   /// Answers with what was provisioned for it once the host has settled, or
@@ -82,9 +113,13 @@ class SandboxRepository {
   };
 
   Future<SandboxAcquisition> _replanWith(SandboxPlanned plan) async {
-    _plan = plan;
-    _logic.input(WarmUp(plan.spec));
+    final base = _sessionBase;
+    if (base != null) {
+      _temporaryWrites = _extraWrites(plan.spec.writableRoots, base);
+    }
+    _apply(plan);
     await _logic.task;
+    if (!_current(plan.spec)) return const SandboxInitializing();
     return acquire(plan.spec);
   }
 
@@ -119,14 +154,21 @@ class SandboxRepository {
 
   /// Decides how a program should run under [plan]: confined by the sandbox
   /// provisioned for it, unconfined when the plan allows, or refused.
-  Future<ConfinementDecision> confine({bool requirePlannedSandbox = false}) =>
-      switch (_plan) {
+  Future<ConfinementDecision> confine({
+    bool requirePlannedSandbox = false,
+  }) async {
+    while (true) {
+      final requested = _plan;
+      final decision = await switch (requested) {
         SandboxOff() => Future.value(const Unconfined()),
         SandboxPlanned(:final spec, :final failClosed) => _confineWith(
           spec,
           failClosed: requirePlannedSandbox || failClosed,
         ),
       };
+      if (identical(requested, _plan)) return decision;
+    }
+  }
 
   Future<ConfinementDecision> _confineWith(
     SandboxSpec spec, {
@@ -135,6 +177,7 @@ class SandboxRepository {
     SandboxAcquired(:final sandbox) => Confined(sandbox),
     // Refused regardless of fail-closed: the sandbox is about to be ready.
     SandboxInitializing() => ConfinementRefused(_logic.value.refusal),
+    SandboxRefused(:final reason) => ConfinementRefused(reason),
     SandboxUnavailable(:final reason) => _failed(reason, failClosed),
     SandboxConsentDeclined(:final path) => _failed(
       'consent declined for $path',
@@ -171,12 +214,9 @@ class SandboxRepository {
 
   Future<void> _revokeTemporaryWrites() async {
     final base = _sessionBase;
-    final current = _plan;
-    if (base == null || current is! SandboxPlanned) return;
-    final added = current.spec.writableRoots
-        .where((root) => !base.writableRoots.contains(root))
-        .toList();
-    if (added.isNotEmpty) await revokeSessionWrites(base.workspaceRoot, added);
+    if (base != null && _temporaryWrites.isNotEmpty) {
+      await revokeSessionWrites(base.workspaceRoot, _temporaryWrites);
+    }
   }
 
   /// Removes temporary grants on hosts where write permissions outlive
@@ -237,7 +277,8 @@ class SandboxRepository {
     }
   }
 
-  void _publish(SandboxReadiness readiness) {
+  void _publish(SandboxReadiness progress) {
+    final readiness = _plan is SandboxOff ? const SandboxReady() : progress;
     if (_readiness.isClosed || _readiness.value == readiness) return;
     _readiness.add(readiness);
   }

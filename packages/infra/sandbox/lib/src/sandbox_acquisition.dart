@@ -57,3 +57,12 @@ final class SandboxProvisioningFailed extends SandboxAcquisition {
   /// Why it failed.
   final String reason;
 }
+
+/// An invalid or failed safety check always prevents execution.
+final class SandboxRefused extends SandboxAcquisition {
+  /// Refuses the launch for [reason].
+  const SandboxRefused(this.reason);
+
+  /// Why execution cannot safely continue.
+  final String reason;
+}

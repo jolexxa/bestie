@@ -35,6 +35,21 @@ void main() {
       );
     });
 
+    test('write grants extend both root lists without changing the base', () {
+      const base = SandboxSpec(
+        workspaceRoot: '/work',
+        readableRoots: ['/etc'],
+        writableRoots: ['/work'],
+        network: NetworkTier.none,
+      );
+      expect(base.withWriteGrants([]), same(base));
+      final widened = base.withWriteGrants(['/extra']);
+      expect(widened.readableRoots, ['/etc', '/extra']);
+      expect(widened.writableRoots, ['/work', '/extra']);
+      expect(widened.network, NetworkTier.none);
+      expect(base.writableRoots, ['/work']);
+    });
+
     test('enforcement equals one reporting the same restrictions', () {
       expect(_enforcement, _enforcement.copyWith());
     });
@@ -87,6 +102,9 @@ void main() {
   });
 
   group('acquisition outcomes', () {
+    test('a safety refusal explains why execution is blocked', () {
+      expect(const SandboxRefused('unsafe').reason, 'unsafe');
+    });
     test('an acquired sandbox carries what it enforces', () {
       final sandbox = _MockSandbox();
 

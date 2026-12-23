@@ -39,7 +39,9 @@ sealed class SandboxReadinessState extends StateLogic<SandboxReadinessState> {
 
   Transition warm(WarmUp input) {
     data.spec = input.spec;
-    return to<SandboxCheckingHostState>();
+    return input.spec == null
+        ? to<SandboxDormantState>()
+        : to<SandboxCheckingHostState>();
   }
 
   Transition fail(String reason) {
@@ -73,11 +75,31 @@ sealed class SandboxGatedState extends SandboxRestingState {
   SandboxReadiness get readiness => progress;
 }
 
+/// Host operations must finish in order. A newer request supersedes the
+/// result of the current step before another step can start.
+@model
+sealed class SandboxWorkingState extends SandboxReadinessState {
+  SandboxWorkingState() {
+    on<WarmUp>((request) {
+      data.pending = request;
+      return toSelf();
+    });
+  }
+
+  Transition settle(Transition Function() next) {
+    final pending = data.pending;
+    if (pending == null) return next();
+    data.pending = null;
+    input(pending);
+    return to<SandboxDormantState>();
+  }
+}
+
 /// The host is busy with a step of its own; nothing may be acquired.
 @model
-sealed class SandboxHostWorkingState extends SandboxReadinessState {
+sealed class SandboxHostWorkingState extends SandboxWorkingState {
   SandboxHostWorkingState() {
-    on<HostWorkFailed>((input) => fail(input.reason));
+    on<HostWorkFailed>((input) => settle(() => fail(input.reason)));
   }
 
   @override
@@ -113,9 +135,11 @@ final class SandboxCheckingHostState extends SandboxHostWorkingState {
     });
 
     on<HostChecked>(
-      (input) => input.prepared
-          ? to<SandboxProvisioningState>()
-          : to<SandboxAwaitingState>(),
+      (input) => settle(
+        () => input.prepared
+            ? to<SandboxProvisioningState>()
+            : to<SandboxAwaitingState>(),
+      ),
     );
   }
 
@@ -150,11 +174,13 @@ final class SandboxPreparingHostState extends SandboxHostWorkingState {
     });
 
     on<HostPreparationSettled>(
-      (input) => switch (input.preparation) {
-        HostPrepared() => to<SandboxProvisioningState>(),
-        HostPreparationDeclined() => fail(declinedReason),
-        HostPreparationFailed(:final reason) => fail(reason),
-      },
+      (input) => settle(
+        () => switch (input.preparation) {
+          HostPrepared() => to<SandboxProvisioningState>(),
+          HostPreparationDeclined() => fail(declinedReason),
+          HostPreparationFailed(:final reason) => fail(reason),
+        },
+      ),
     );
   }
 
@@ -163,7 +189,7 @@ final class SandboxPreparingHostState extends SandboxHostWorkingState {
 
 /// The session's confinement is being provisioned; acquiring joins it.
 @model
-final class SandboxProvisioningState extends SandboxReadinessState {
+final class SandboxProvisioningState extends SandboxWorkingState {
   SandboxProvisioningState() {
     onEnter(() {
       output(const ReadinessChanged());
@@ -172,14 +198,14 @@ final class SandboxProvisioningState extends SandboxReadinessState {
           .errorInput((_) => const SessionProvisioned());
     });
 
-    on<SessionProvisioned>((_) => to<SandboxReadyState>());
+    on<SessionProvisioned>((_) => settle(to<SandboxReadyState>));
   }
 
   @override
   SandboxReadiness get progress => const SandboxProvisioning();
 
   @override
-  bool get acceptsAcquire => true;
+  bool get acceptsAcquire => !data.preparesHost || data.pending == null;
 }
 
 /// Startup has settled; the host reclaims what it no longer needs behind it.
@@ -227,9 +253,11 @@ final class SandboxResettingState extends SandboxHostWorkingState {
     });
 
     on<HostReset>(
-      (_) => data.spec == null
-          ? to<SandboxDormantState>()
-          : to<SandboxCheckingHostState>(),
+      (_) => settle(
+        () => data.spec == null
+            ? to<SandboxDormantState>()
+            : to<SandboxCheckingHostState>(),
+      ),
     );
   }
 }

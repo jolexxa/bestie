@@ -10,6 +10,7 @@ environment:
 
 dependencies:
   file: ^7.0.1
+  process: ^5.0.5
   process_host:
     path: ../process_host
   process_host_posix:
@@ -18,6 +19,7 @@ dependencies:
     path: ../sandbox
 
 dev_dependencies:
+  fake_async: ^1.3.2
   mocktail: ^1.0.5
   posix_spawner:
     path: ../../ffi/posix_spawner
