@@ -64,7 +64,8 @@ final class AcpHost implements AcpSessions {
 
   static Future<void> checkSandbox(SandboxUseCase sandbox) async {
     switch (await sandbox.startup) {
-      case SandboxReady():
+      case SandboxReady(:final notice):
+        if (notice != null) stderr.writeln(notice);
         return;
       case SandboxInitializationFailed(:final reason):
         throw acp.RequestError(

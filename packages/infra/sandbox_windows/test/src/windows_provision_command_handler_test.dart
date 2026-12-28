@@ -31,7 +31,9 @@ void main() {
     fs = MemoryFileSystem(style: FileSystemStyle.windows);
     when(
       () => provisioner.provision(any()),
-    ).thenReturn(const ProvisionSucceeded(_sid, folder: _folder));
+    ).thenReturn(
+      const ProvisionSucceeded(_sid, folder: _folder, created: true),
+    );
     when(
       () => provisioner.grant(
         containerSid: any(named: 'containerSid'),
@@ -242,6 +244,17 @@ void main() {
           write: any(named: 'write'),
         ),
       );
+    });
+
+    test('never deletes an existing profile on rollback', () async {
+      when(
+        () => provisioner.provision(any()),
+      ).thenReturn(const ProvisionSucceeded(_sid, folder: _folder));
+      when(
+        () => provisioner.grant(containerSid: _sid, path: '/ws', write: true),
+      ).thenReturn('denied');
+      expect(await apply(handler(), plan()), isA<ProvisionFailedResponse>());
+      verifyNever(() => provisioner.dispose(any()));
     });
 
     test('a later failure revokes only what this call granted', () async {
@@ -615,7 +628,18 @@ void main() {
       verifyNever(() => provisioner.dispose(any()));
     });
 
-    test('a profile that cannot be derived is a no-op', () async {
+    test('a failed revoke is reported and keeps its profile', () async {
+      when(
+        () => provisioner.revoke(containerSid: _sid, path: '/cache'),
+      ).thenReturn('denied');
+      final response = await handler().call(
+        const NarrowWorkspace(profileName: 'test', roots: ['/cache']),
+      );
+      expect(response, isA<ProvisionFailedResponse>());
+      verifyNever(() => provisioner.dispose(any()));
+    });
+
+    test('a profile that cannot be derived fails narrowing', () async {
       when(
         () => provisioner.provision(any()),
       ).thenReturn(const ProvisionFailed('gone'));
@@ -627,7 +651,7 @@ void main() {
         ),
       );
 
-      expect(response, isA<Reversed>());
+      expect(response, isA<ProvisionFailedResponse>());
       verifyNever(
         () => provisioner.revoke(
           containerSid: any(named: 'containerSid'),
@@ -663,7 +687,7 @@ void main() {
       },
     );
 
-    test('a profile that cannot be derived is a no-op reversal', () async {
+    test('a profile that cannot be derived fails reversal', () async {
       when(
         () => provisioner.provision(any()),
       ).thenReturn(const ProvisionFailed('gone'));
@@ -676,7 +700,7 @@ void main() {
         ),
       );
 
-      expect(response, isA<Reversed>());
+      expect(response, isA<ProvisionFailedResponse>());
       verifyNever(() => provisioner.dispose(any()));
     });
   });

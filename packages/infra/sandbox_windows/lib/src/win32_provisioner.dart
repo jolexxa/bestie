@@ -18,7 +18,7 @@ class Win32Provisioner implements WindowsProvisioner {
       _bindings,
     ).provision(name: name, displayName: 'bestie sandbox');
     switch (result) {
-      case AppContainerProfileSucceeded(:final profile):
+      case AppContainerProfileSucceeded(:final profile, :final created):
         final sid = profile.sid.asString();
         if (sid == null) {
           profile.close();
@@ -32,7 +32,7 @@ class Win32Provisioner implements WindowsProvisioner {
             } else {
               _profiles[sid] = profile;
             }
-            return ProvisionSucceeded(sid, folder: path);
+            return ProvisionSucceeded(sid, folder: path, created: created);
           case AppContainerFolderFailed(:final failure):
             profile.close();
             return ProvisionFailed(failure.toString());
@@ -134,14 +134,14 @@ class Win32Provisioner implements WindowsProvisioner {
       };
 
   @override
-  void revokeCapability({
+  String? revokeCapability({
     required String capabilitySid,
     required String path,
   }) {
     final parsed = Sids(_bindings).fromString(capabilitySid);
-    if (parsed is! SidSucceeded) return;
+    if (parsed is! SidSucceeded) return 'invalid capability SID';
     try {
-      Dacls(_bindings).revoke(path: path, trustee: parsed.sid);
+      return _failure(Dacls(_bindings).revoke(path: path, trustee: parsed.sid));
     } finally {
       parsed.sid.close();
     }
@@ -154,14 +154,17 @@ class Win32Provisioner implements WindowsProvisioner {
   }
 
   @override
-  void revoke({required String containerSid, required String path}) {
+  String? revoke({required String containerSid, required String path}) {
     final profile = _profiles[containerSid];
-    if (profile == null) return;
-    Dacls(_bindings).revoke(path: path, trustee: profile.sid);
+    if (profile == null) return 'missing container profile';
+    return _failure(Dacls(_bindings).revoke(path: path, trustee: profile.sid));
   }
 
   @override
-  void unprotect(String path) => Dacls(_bindings).unprotect(path);
+  String? unprotect(String path) => _failure(Dacls(_bindings).unprotect(path));
+
+  String? _failure(DaclResult result) =>
+      result is DaclFailed ? result.failure.toString() : null;
 
   @override
   LoopbackOutcome addLoopback(String containerSid) {

@@ -38,7 +38,8 @@ final class SandboxProvisioning extends SandboxReadiness {
 /// Startup work has settled: acquiring answers without waiting on it.
 @model
 final class SandboxReady extends SandboxSettled {
-  const SandboxReady();
+  const SandboxReady({this.notice});
+  final String? notice;
 }
 
 /// Preparing the host failed for [reason]; the user may try again.

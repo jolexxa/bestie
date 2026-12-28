@@ -1,0 +1,13 @@
+name: StatBindings
+output: '../lib/src/bindings/macos_stat.dart'
+ffi-native:
+headers:
+  entry-points:
+    - '/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include/sys/stat.h'
+exclude-all-by-default: true
+functions:
+  include:
+    - stat
+structs:
+  rename:
+    'stat': 'Stat'

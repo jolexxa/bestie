@@ -35,8 +35,7 @@ final class WriteAccessRefused extends WriteAccessOutcome {
   final String reason;
 }
 
-/// The user allowed it and the grant is saved, but the sandbox could not be
-/// rebuilt around it now.
+/// Approval failed. A retry requires fresh consent.
 @model
 final class WriteAccessFailed extends WriteAccessOutcome {
   const WriteAccessFailed(super.path, this.reason);

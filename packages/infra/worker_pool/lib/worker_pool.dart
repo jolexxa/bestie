@@ -73,8 +73,12 @@ final class WorkerPool<I extends Object, O extends Object> {
     _pump();
   }
 
-  Work<O> run(Future<WorkStart<I>> start, {String? lane}) {
-    final pending = _Pending<I, O>(lane, _stop);
+  Work<O> run(
+    Future<WorkStart<I>> start, {
+    String? lane,
+    Future<WorkStart<I>> Function()? beforeRun,
+  }) {
+    final pending = _Pending<I, O>(lane, _stop, beforeRun);
     if (_closing != null) {
       pending.complete(_failure('The worker pool is shutting down.'));
     } else {
@@ -156,7 +160,21 @@ final class WorkerPool<I extends Object, O extends Object> {
     Worker<I, O> worker,
   ) async {
     try {
-      final value = await worker.run(request);
+      final prepare = pending.beforeRun;
+      var input = request;
+      if (prepare != null) {
+        final decision = await prepare();
+        if (pending.done) return;
+        switch (decision) {
+          case WorkRefused(:final message):
+            pending.complete(_failure(message));
+            _release(pending, worker);
+            return;
+          case WorkReady(:final request):
+            input = request;
+        }
+      }
+      final value = await worker.run(input);
       if (pending.done) return;
       pending.complete(value);
       _release(pending, worker);
@@ -216,7 +234,9 @@ final class WorkerPool<I extends Object, O extends Object> {
 }
 
 final class _Pending<I, O> implements Work<O> {
-  _Pending(this.lane, this._stop);
+  _Pending(this.lane, this._stop, this.beforeRun);
+
+  final Future<WorkStart<I>> Function()? beforeRun;
 
   final String? lane;
   final void Function(_Pending<I, O>) _stop;

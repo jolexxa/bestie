@@ -77,8 +77,8 @@ void main() {
         );
 
         expect(tester.terminalState, containsText(WriteAccessPromptRow.title));
-        expect(tester.terminalState, containsText('write to ~/.pub-cache'));
-        expect(tester.terminalState, containsText('normal agent operations?'));
+        expect(tester.terminalState, containsText('under ~/.pub-cache'));
+        expect(tester.terminalState, containsText('future sessions?'));
         expect(tester.terminalState, containsText('Reason: dart pub get'));
         expect(tester.terminalState, containsText('Asked by: the main agent'));
         expect(
@@ -137,7 +137,7 @@ void main() {
 
           final rows = screenText(tester).split('\n');
           expect(rows[0], contains(WriteAccessPromptRow.title));
-          expect(rows[1], contains('Allow spawned processes'));
+          expect(rows[1], contains('Allow all agents'));
           expect(rows[2], contains(WriteAccessPromptRow.denyLabel));
           expect(rows[3], 'below');
           expect(screenText(tester), isNot(contains('Reason:')));

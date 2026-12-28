@@ -85,13 +85,13 @@ class ChatCubit extends LogicBloc<ChatState> {
 
   void initializeSandbox() => input(const InitializeSandbox());
 
-  void allowWriteAccess() => input(const AnswerWriteAccess(allow: true));
+  void allowWriteAccess(String id) => input(AnswerWriteAccess(id, allow: true));
 
-  void denyWriteAccess() => input(const AnswerWriteAccess(allow: false));
+  void denyWriteAccess(String id) => input(AnswerWriteAccess(id, allow: false));
 
   void toggleWriteAccessChoice() => input(const ToggleWriteAccessChoice());
 
-  void confirmWriteAccess() => input(const ConfirmWriteAccess());
+  void confirmWriteAccess(String id) => input(ConfirmWriteAccess(id));
 
   @override
   Future<void> close() async {

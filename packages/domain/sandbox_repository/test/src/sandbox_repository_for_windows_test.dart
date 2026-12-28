@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
 import 'package:clock/clock.dart';
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
@@ -9,6 +10,8 @@ import 'package:sandbox_grant_store/sandbox_grant_store.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:sandbox_windows/sandbox_windows.dart';
 import 'package:test/test.dart';
+
+class _Targets extends Mock implements SandboxTargets {}
 
 class _MockSandboxBackend extends Mock implements SandboxWindows {}
 
@@ -27,7 +30,10 @@ class _FakeWindowsSandbox implements WindowsSandbox {
 }
 
 const _enforcement = SandboxEnforcement(
-  enforced: {},
+  enforced: {
+    SandboxCapability.filesystemRead,
+    SandboxCapability.filesystemWrite,
+  },
   network: NetworkConfined(NetworkTier.none),
   backend: 'AppContainer',
 );
@@ -53,6 +59,7 @@ void main() {
   });
 
   late _MockSandboxBackend guard;
+  late _Targets targets;
   late FileSystem fs;
   late SandboxGrantStore store;
 
@@ -70,6 +77,12 @@ void main() {
 
   setUp(() {
     guard = _MockSandboxBackend();
+    targets = _Targets();
+    when(() => targets.directory(any())).thenReturn(true);
+    when(() => targets.resolve(any())).thenAnswer((call) {
+      final path = call.positionalArguments.single as String;
+      return AccessTarget(path, path, path, 'id');
+    });
     fs = MemoryFileSystem.test();
     store = SandboxGrantStore(
       file: '/home/.bestie/sandboxes.json',
@@ -99,20 +112,20 @@ void main() {
         readRoots: any(named: 'readRoots'),
         holes: any(named: 'holes'),
       ),
-    ).thenAnswer((_) async {});
+    ).thenAnswer((_) async => const ReversalSucceeded());
     when(
       () => guard.reverseWorkspace(
         profileName: any(named: 'profileName'),
         workspaceRoot: any(named: 'workspaceRoot'),
         widenedRoots: any(named: 'widenedRoots'),
       ),
-    ).thenAnswer((_) async {});
+    ).thenAnswer((_) async => const ReversalSucceeded());
     when(
       () => guard.narrowWorkspace(
         profileName: any(named: 'profileName'),
         roots: any(named: 'roots'),
       ),
-    ).thenAnswer((_) async {});
+    ).thenAnswer((_) async => const ReversalSucceeded());
     when(() => guard.profileNameFor(any())).thenReturn('bestie.sandbox.hash');
     when(() => guard.release(any())).thenAnswer((_) async {});
     when(() => guard.dispose()).thenAnswer((_) async {});
@@ -122,6 +135,7 @@ void main() {
     Duration staleAfter = const Duration(days: 30),
   }) => SandboxRepositoryForWindows(
     sandboxBackend: guard,
+    targets: targets,
     store: store,
     bestieReadCapabilitySid: 'S-cap',
     readPolicy: policy,
@@ -142,19 +156,48 @@ void main() {
   for (final scope in WriteGrantScope.values) {
     test('reclaims only temporary writes on disposal ($scope)', () async {
       store.save(const SandboxGrants(read: desiredRead));
-      const original = SandboxSpec(
-        workspaceRoot: _ws,
-        writableRoots: [_ws, _pubCache],
+      final repo = repository();
+      SandboxPolicy settings(List<String> saved) => SandboxPolicy(
+        platform: WindowsPlatform(
+          architecture: OSArchitecture.windowsX64,
+          homeDir: _home,
+          workingDirectory: _ws,
+          tempDir: '',
+          bestieDir: '',
+          configFile: '',
+          conversationsDir: '',
+          curlLibraryPath: '',
+          caCertPath: '',
+          creditsPath: '',
+          serverExecutable: const ProgramCommand(executable: ''),
+        ),
+        model: SandboxPlatformModel.windows,
+        workspace: _ws,
+        programRoots: const [],
+        saved: saved,
+        scope: scope,
+        network: NetworkTier.none,
+        failClosed: true,
       );
-      final repo = repository()
-        ..adopt(
-          const SandboxPlanned(spec: original, failClosed: true),
-          grantScope: scope,
-        );
+      repo.configure(settings([_pubCache]));
       await repo.readiness.firstWhere((state) => state is SandboxReady);
-      await repo.replan(
-        original.copyWith(writableRoots: [_ws, _pubCache, _cargo]),
+      final ask = repo.evaluate(_cargo) as NeedsConsent;
+      when(() => targets.approve(ask.target)).thenReturn(ask.target);
+      when(() => guard.acquire(any())).thenAnswer(
+        (_) async => SandboxAcquired(
+          _FakeWindowsSandbox(),
+          _enforcement.copyWith(writableRoots: [_ws, _pubCache, _cargo]),
+        ),
       );
+      final change = await repo.grant(
+        ask,
+        cancelled: () => false,
+        persist: (path) {
+          repo.configure(settings([_pubCache, path]));
+          return const PolicyApplied();
+        },
+      );
+      expect(change, isA<PolicyApplied>());
       expect(store.load().workspaces.single.widenedRoots, [_pubCache, _cargo]);
       await repo.dispose();
       await repo.dispose();
@@ -541,6 +584,38 @@ void main() {
       ]);
       expect(store.load().workspaces.single.widenedRoots, [_cargo]);
     });
+
+    test(
+      'failed narrowing blocks launch and preserves recovery roots',
+      () async {
+        store.save(
+          SandboxGrants(
+            read: desiredRead,
+            workspaces: [
+              SandboxWorkspaceEntry(
+                workspaceRoot: _ws,
+                profileName: 'bestie.sandbox.hash',
+                containerSid: 'S-container',
+                lastSeen: _now,
+                widenedRoots: const [_cargo],
+              ),
+            ],
+          ),
+        );
+        when(
+          () => guard.narrowWorkspace(
+            profileName: any(named: 'profileName'),
+            roots: any(named: 'roots'),
+          ),
+        ).thenAnswer((_) async => const ReversalFailed('denied'));
+        final repo = repository()..adopt(_planned(_ws));
+        await pumpEventQueue();
+        expect(await repo.confine(), isA<ConfinementRefused>());
+        verifyNever(() => guard.acquire(any()));
+        expect(store.load().workspaces.single.widenedRoots, [_cargo]);
+        await repo.dispose();
+      },
+    );
 
     test('narrows nothing when the spec keeps every widened root', () async {
       store.save(

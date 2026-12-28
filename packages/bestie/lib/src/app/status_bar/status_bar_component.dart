@@ -71,7 +71,7 @@ class _StatusBarBandState extends State<_StatusBarBand> {
     super.initState();
     final cubit = BlocProvider.of<StatusBarCubit>(context, listen: false);
     _readySub = cubit.outputsOf<SandboxBecameReady>().listen(
-      (_) => _onSandboxReady(),
+      (output) => _onSandboxReady(output.notice),
     );
     _forgotSub = cubit.outputsOf<SandboxForgotWriteGrants>().listen(
       (output) => _onWriteGrantsForgotten(output.count),
@@ -87,13 +87,13 @@ class _StatusBarBandState extends State<_StatusBarBand> {
     super.dispose();
   }
 
-  void _onSandboxReady() {
+  void _onSandboxReady(String? notice) {
     if (!mounted) return;
     BannerNotifier.of(context).show(
-      const BannerNotification(
-        message: 'Sandbox ready',
-        icon: '✓',
-        style: BannerStyle.success,
+      BannerNotification(
+        message: notice ?? 'Sandbox ready',
+        icon: notice == null ? '✓' : '⛨',
+        style: notice == null ? BannerStyle.success : BannerStyle.info,
       ),
     );
   }

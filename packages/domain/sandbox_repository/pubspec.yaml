@@ -12,12 +12,16 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
+  bestie_platform_abstractions:
+    path: ../../data/bestie_platform_abstractions
   clock:
   dart_mappable: ^4.3.0
   intentions:
   logic_blocks:
   meta:
   path:
+  path_plus:
+    path: ../../infra/path_plus
   process_host:
     path: ../../infra/process_host
   rxdart:

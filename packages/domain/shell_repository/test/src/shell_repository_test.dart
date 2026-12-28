@@ -329,7 +329,7 @@ void main() {
       repository.open(_loginShell);
       await repository.openSingleUse(
         _agentShell,
-        path: '/work/out/call-1',
+        recording: await repository.prepareRecording('/work/out/call-1'),
         endingChars: 100,
       );
 
@@ -481,7 +481,7 @@ void main() {
         );
         final session = await repository.openSingleUse(
           _agentShell,
-          path: path,
+          recording: await repository.prepareRecording(path),
           endingChars: 100,
         );
         await settle();
@@ -563,7 +563,7 @@ void main() {
         );
         final session = await repository.openSingleUse(
           _agentShell,
-          path: path,
+          recording: await repository.prepareRecording(path),
           endingChars: 100,
         );
         await settle();
@@ -634,7 +634,7 @@ void main() {
       );
       final session = await repository.openSingleUse(
         _agentShell,
-        path: path,
+        recording: await repository.prepareRecording(path),
         endingChars: maxChars,
       );
       await settle();
@@ -1067,7 +1067,7 @@ void main() {
       );
       final session = await repository.openSingleUse(
         _agentShell,
-        path: path,
+        recording: await repository.prepareRecording(path),
         endingChars: 100,
       );
 
@@ -1125,7 +1125,7 @@ void main() {
       );
       final session = await repository.openSingleUse(
         _agentShell,
-        path: path,
+        recording: await repository.prepareRecording(path),
         endingChars: 100,
       );
       await settle();
@@ -1151,7 +1151,7 @@ void main() {
       );
       final session = await repository.openSingleUse(
         _agentShell,
-        path: path,
+        recording: await repository.prepareRecording(path),
         endingChars: 100,
       );
       await settle();
@@ -1174,12 +1174,12 @@ void main() {
       repository.open(_loginShell);
       await repository.openSingleUse(
         _agentShell,
-        path: '/work/out/a',
+        recording: await repository.prepareRecording('/work/out/a'),
         endingChars: 100,
       );
       await repository.openSingleUse(
         _agentShell,
-        path: '/work/out/b',
+        recording: await repository.prepareRecording('/work/out/b'),
         endingChars: 100,
       );
 

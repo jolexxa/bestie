@@ -1,6 +1,7 @@
 import 'package:intentions/intentions.dart';
 import 'package:sandbox/sandbox.dart';
 import 'package:sandbox_repository/src/host_preparation.dart';
+import 'package:sandbox_repository/src/sandbox_policy.dart';
 
 /// Inputs to the readiness state machine.
 @model
@@ -50,13 +51,15 @@ final class HostPreparationSettled extends SandboxReadinessInput {
 /// Provisioning the session's confinement settled, one way or the other.
 @model
 final class SessionProvisioned extends SandboxReadinessInput {
-  const SessionProvisioned();
+  const SessionProvisioned(this.result);
+  final SandboxAcquisition result;
 }
 
 /// The host's grants and records are gone.
 @model
 final class HostReset extends SandboxReadinessInput {
-  const HostReset();
+  const HostReset(this.result);
+  final PolicyChange result;
 }
 
 /// A step the host was asked for threw instead of answering.
@@ -66,4 +69,10 @@ final class HostWorkFailed extends SandboxReadinessInput {
 
   /// What it threw.
   final String reason;
+}
+
+@model
+final class HostReclaimed extends SandboxReadinessInput {
+  const HostReclaimed(this.result);
+  final PolicyChange result;
 }

@@ -510,6 +510,29 @@ void main() {
     _FakeWorker runnerOf(String callId) =>
         spawned.singleWhere((worker) => worker.ran.last.callId == callId);
 
+    test(
+      'a queued call sees a revocation before reaching the worker',
+      () async {
+        final pool = poolOf(1);
+        final first = pool.run(_ready('a'), lane: 'same');
+        var allowed = true;
+        final second = pool.run(
+          _ready('b'),
+          lane: 'same',
+          beforeRun: () async =>
+              allowed ? _readied('b') : const ToolWorkRefused('revoked'),
+        );
+        await settle();
+        expect(ran(), ['a']);
+        allowed = false;
+        runnerOf('a').answer(const JobSucceeded('one'));
+        await first.settled;
+        expect((await second.settled as JobFailed).message, 'revoked');
+        expect(ran(), ['a']);
+        await pool.close();
+      },
+    );
+
     test('runs a call only once the one ahead in its lane answers', () async {
       final pool = poolOf(2);
 

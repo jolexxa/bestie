@@ -153,7 +153,7 @@ final class AppSession extends AppSessionResult {
       final sandboxPlan = sandboxUseCase.setupSandbox(
         workingDirectory: workingDirectory,
         platform: platform,
-        programRoots: [shellUserland.binDir, p.dirname(editorPath)],
+        programRoots: app._programRoots,
       );
 
       final dynamicSystemPrompt = buildDynamicSystemPrompt(

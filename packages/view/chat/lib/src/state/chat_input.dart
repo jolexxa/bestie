@@ -5,6 +5,7 @@ import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:provider_repository/provider_repository.dart'
     show ProviderStatus;
+import 'package:sandbox_use_case/sandbox_use_case.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
 /// Inputs to the chat state machine.
@@ -308,13 +309,15 @@ final class InitializeSandbox extends ChatInput {
 /// starts over on deny.
 @model
 final class WriteAccessRequestChanged extends ChatInput {
-  const WriteAccessRequestChanged();
+  const WriteAccessRequestChanged(this.request);
+  final AccessRequest? request;
 }
 
 /// The user answered the ask for write access in front of them.
 @model
 final class AnswerWriteAccess extends ChatInput {
-  const AnswerWriteAccess({required this.allow});
+  const AnswerWriteAccess(this.id, {required this.allow});
+  final String id;
 
   final bool allow;
 }
@@ -329,5 +332,6 @@ final class ToggleWriteAccessChoice extends ChatInput {
 /// The user confirmed the answer keyboard focus rests on.
 @model
 final class ConfirmWriteAccess extends ChatInput {
-  const ConfirmWriteAccess();
+  const ConfirmWriteAccess(this.id);
+  final String id;
 }

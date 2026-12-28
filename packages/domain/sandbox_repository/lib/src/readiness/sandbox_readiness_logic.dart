@@ -6,6 +6,7 @@ import 'package:sandbox_repository/src/readiness/sandbox_readiness_data.dart';
 import 'package:sandbox_repository/src/readiness/sandbox_readiness_host.dart';
 import 'package:sandbox_repository/src/readiness/sandbox_readiness_input.dart';
 import 'package:sandbox_repository/src/readiness/sandbox_readiness_output.dart';
+import 'package:sandbox_repository/src/sandbox_policy.dart';
 import 'package:sandbox_repository/src/sandbox_readiness.dart';
 import 'package:sandbox_repository/src/sandbox_repository.dart';
 
@@ -39,6 +40,7 @@ sealed class SandboxReadinessState extends StateLogic<SandboxReadinessState> {
 
   Transition warm(WarmUp input) {
     data.spec = input.spec;
+    data.result = null;
     return input.spec == null
         ? to<SandboxDormantState>()
         : to<SandboxCheckingHostState>();
@@ -194,11 +196,19 @@ final class SandboxProvisioningState extends SandboxWorkingState {
     onEnter(() {
       output(const ReadinessChanged());
       async(host.provisionSession(spec))
-          .input((_) => const SessionProvisioned())
-          .errorInput((_) => const SessionProvisioned());
+          .input(SessionProvisioned.new)
+          .errorInput(SandboxReadinessState.unexpected);
     });
 
-    on<SessionProvisioned>((_) => settle(to<SandboxReadyState>));
+    on<HostWorkFailed>((error) => settle(() => fail(error.reason)));
+    on<SessionProvisioned>(
+      (event) => settle(() {
+        data.result = event.result;
+        final failure = event.result.failure;
+        if (failure != null) return fail(failure);
+        return to<SandboxReclaimingState>();
+      }),
+    );
   }
 
   @override
@@ -208,13 +218,39 @@ final class SandboxProvisioningState extends SandboxWorkingState {
   bool get acceptsAcquire => !data.preparesHost || data.pending == null;
 }
 
-/// Startup has settled; the host reclaims what it no longer needs behind it.
+@model
+final class SandboxReclaimingState extends SandboxWorkingState {
+  SandboxReclaimingState() {
+    onEnter(() {
+      async(
+        host.reclaimHost(),
+      ).input(HostReclaimed.new).errorInput(SandboxReadinessState.unexpected);
+    });
+    on<HostReclaimed>(
+      (event) => settle(() {
+        if (event.result case PolicyRejected(:final reason)) {
+          return fail(reason);
+        }
+        if (data.candidate?.spec != spec) data.verified = spec;
+        return to<SandboxReadyState>();
+      }),
+    );
+    on<HostWorkFailed>((error) => settle(() => fail(error.reason)));
+  }
+
+  @override
+  SandboxReadiness get progress => const SandboxProvisioning();
+
+  @override
+  bool get acceptsAcquire => data.pending == null;
+}
+
+/// All host work has settled.
 @model
 final class SandboxReadyState extends SandboxRestingState {
   SandboxReadyState() {
     onEnter(() {
       output(const ReadinessChanged());
-      async(host.reclaimHost());
     });
   }
 
@@ -247,17 +283,20 @@ final class SandboxResettingState extends SandboxHostWorkingState {
   SandboxResettingState() {
     onEnter(() {
       output(const ReadinessChanged());
-      async(host.resetSession())
-          .input((_) => const HostReset())
-          .errorInput(SandboxReadinessState.unexpected);
+      async(
+        host.resetSession(),
+      ).input(HostReset.new).errorInput(SandboxReadinessState.unexpected);
     });
 
     on<HostReset>(
-      (_) => settle(
-        () => data.spec == null
+      (event) => settle(() {
+        if (event.result case PolicyRejected(:final reason)) {
+          return fail(reason);
+        }
+        return data.spec == null
             ? to<SandboxDormantState>()
-            : to<SandboxCheckingHostState>(),
-      ),
+            : to<SandboxCheckingHostState>();
+      }),
     );
   }
 }
@@ -279,10 +318,23 @@ final class SandboxReadinessLogic extends LogicBlock<SandboxReadinessState> {
     set(SandboxPreparingHostState());
     set(SandboxProvisioningState());
     set(SandboxReadyState());
+    set(SandboxReclaimingState());
     set(SandboxFailedState());
     set(SandboxResettingState());
   }
 
   @override
   Transition getInitialState() => to<SandboxDormantState>();
+}
+
+extension AcquisitionFailure on SandboxAcquisition {
+  String? get failure => switch (this) {
+    SandboxAcquired() => null,
+    SandboxInitializing() => 'the sandbox is still initializing',
+    SandboxRefused(:final reason) ||
+    SandboxUnavailable(:final reason) => reason,
+    SandboxConsentDeclined(:final path) => 'consent declined for $path',
+    SandboxProvisioningFailed(:final operation, :final reason) =>
+      '$operation: $reason',
+  };
 }

@@ -11,6 +11,7 @@ const ToolDefinition requestWriteAccessDefinition = ToolDefinition(
   name: requestWriteAccessName,
   description:
       'Ask the user to let your commands and edits write to a directory. '
+      'If it is missing, approval also creates that directory. '
       'The sandbox only allows writes under the working directory, '
       'temp directories, and any granted directories. Toolchains that keep a '
       'cache or config elsewhere (a package cache, a global tool directory) '

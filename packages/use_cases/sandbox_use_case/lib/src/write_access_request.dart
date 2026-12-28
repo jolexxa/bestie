@@ -6,15 +6,18 @@ part 'write_access_request.mapper.dart';
 /// An agent's ask, awaiting the user: may its programs write under [path]?
 @model
 @MappableClass()
-final class WriteAccessRequest with WriteAccessRequestMappable {
-  const WriteAccessRequest({
+final class AccessRequest with AccessRequestMappable {
+  const AccessRequest({
     required this.id,
     required this.path,
     required this.shownPath,
     required this.reason,
     required this.agentId,
     this.callId,
+    this.create = false,
   });
+
+  final bool create;
 
   /// Names this ask for the answer to find it.
   final String id;
@@ -34,3 +37,5 @@ final class WriteAccessRequest with WriteAccessRequestMappable {
   /// The agent asking.
   final String agentId;
 }
+
+typedef WriteAccessRequest = AccessRequest;

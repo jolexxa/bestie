@@ -1,0 +1,133 @@
+import 'dart:io';
+
+import 'package:intentions/intentions.dart';
+import 'package:path/path.dart' as p;
+
+@model
+sealed class TargetLookup {
+  const TargetLookup();
+}
+
+@model
+final class TargetUnavailable extends TargetLookup {
+  const TargetUnavailable(this.reason);
+  final String reason;
+}
+
+/// Identity belongs to the deepest existing ancestor until creation succeeds.
+@model
+final class AccessTarget extends TargetLookup {
+  const AccessTarget(this.source, this.path, this.anchor, this.identity);
+  final String source;
+  final String path;
+  final String anchor;
+  final String identity;
+  bool get needsCreation => path != anchor;
+
+  bool matches(TargetLookup other) =>
+      other is AccessTarget &&
+      other.path == path &&
+      other.anchor == anchor &&
+      other.identity == identity;
+}
+
+@dataSource
+class SandboxTargets {
+  const SandboxTargets(this._identity);
+
+  final String? Function(String path) _identity;
+
+  TargetLookup resolve(String source) {
+    if (!p.isAbsolute(source) || source.contains('\x00')) {
+      return const TargetUnavailable('invalid absolute path');
+    }
+    if (Platform.isWindows &&
+        (!RegExp(r'^[a-zA-Z]:[\\/]').hasMatch(source) ||
+            source.substring(2).contains(':') ||
+            p
+                .split(source)
+                .any(
+                  (part) =>
+                      part != '..' &&
+                      part != '.' &&
+                      (part.endsWith(' ') || part.endsWith('.')),
+                ))) {
+      return const TargetUnavailable('ambiguous Windows path');
+    }
+    try {
+      var candidate = source;
+      final missing = <String>[];
+      while (true) {
+        try {
+          final anchor = Directory(candidate).resolveSymbolicLinksSync();
+          final identity = _identity(anchor);
+          if (identity == null) {
+            return const TargetUnavailable('cannot verify directory identity');
+          }
+          return AccessTarget(
+            source,
+            p.joinAll([anchor, ...missing]),
+            anchor,
+            identity,
+          );
+        } on FileSystemException catch (e) {
+          final code = e.osError?.errorCode;
+          final name = p.basename(candidate);
+          if ((code != 2 && !(Platform.isWindows && code == 3)) ||
+              FileSystemEntity.typeSync(candidate, followLinks: false) !=
+                  FileSystemEntityType.notFound ||
+              name == '..' ||
+              name == '.' ||
+              p.dirname(candidate) == candidate) {
+            return TargetUnavailable(e.message);
+          }
+          missing.insert(0, name);
+          candidate = p.dirname(candidate);
+        }
+      }
+    } on Object catch (e) {
+      return TargetUnavailable('cannot verify path: $e');
+    }
+  }
+
+  TargetLookup approve(AccessTarget target) {
+    const changed = TargetUnavailable('directory changed since approval');
+    if (!target.matches(resolve(target.source))) return changed;
+    if (!target.needsCreation) return target;
+    var parent = target.anchor;
+    var identity = target.identity;
+    try {
+      for (final name in p.split(
+        p.relative(target.path, from: target.anchor),
+      )) {
+        final next = p.join(parent, name);
+        if (Directory(parent).resolveSymbolicLinksSync() != parent ||
+            _identity(parent) != identity ||
+            FileSystemEntity.typeSync(next, followLinks: false) !=
+                FileSystemEntityType.notFound) {
+          return changed;
+        }
+        Directory(next).createSync();
+        final created = resolve(next);
+        if (created is! AccessTarget ||
+            created.needsCreation ||
+            created.path != next) {
+          return changed;
+        }
+        parent = next;
+        identity = created.identity;
+      }
+      final expected = AccessTarget(
+        target.source,
+        target.path,
+        target.path,
+        identity,
+      );
+      return expected.matches(resolve(target.source)) ? expected : changed;
+    } on FileSystemException catch (e) {
+      return TargetUnavailable('could not create directory: ${e.message}');
+    }
+  }
+
+  bool directory(String path) => Directory(path).existsSync();
+}

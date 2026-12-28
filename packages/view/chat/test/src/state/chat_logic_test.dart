@@ -1430,9 +1430,7 @@ void main() {
       when(
         () => sandbox.readiness,
       ).thenAnswer((_) => _seeded(const SandboxProvisioning()));
-      when(
-        () => sandbox.pendingWriteAccess,
-      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(_writeAsk));
+      data.pendingWriteAccess = _writeAsk;
 
       expect(
         state.composer,
@@ -1446,9 +1444,7 @@ void main() {
 
     test('an ask for write access is put even while viewing a subagent', () {
       when(() => useCase.viewedSessionId).thenReturn('subagent:x');
-      when(
-        () => sandbox.pendingWriteAccess,
-      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(_writeAsk));
+      data.pendingWriteAccess = _writeAsk;
 
       expect(state.composer, isA<WriteAccessPrompt>());
     });
@@ -1459,48 +1455,52 @@ void main() {
         ..set<ChatData>(data)
         ..set<AgentsUseCase>(useCase)
         ..set<SandboxUseCase>(sandbox);
-      when(
-        () => sandbox.pendingWriteAccess,
-      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(_writeAsk));
+      data.pendingWriteAccess = _writeAsk;
 
       expect(rewinding.composer, isA<RewindingComposer>());
     });
 
     test('a change in the ask is shown', () {
-      when(
-        () => sandbox.pendingWriteAccess,
-      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(_writeAsk));
-      state.handleInput(const WriteAccessRequestChanged());
+      data.pendingWriteAccess = _writeAsk;
+      state.handleInput(const WriteAccessRequestChanged(_writeAsk));
       expect(state.pendingWriteAccess, _writeAsk);
       expect(ctx.outputs.whereType<StateUpdated>(), hasLength(1));
 
       when(
         () => sandbox.pendingWriteAccess,
       ).thenAnswer((_) => _seeded<WriteAccessRequest?>(null));
-      state.handleInput(const WriteAccessRequestChanged());
+      state.handleInput(const WriteAccessRequestChanged(null));
       expect(state.pendingWriteAccess, isNull);
       expect(state.composer, isA<Composing>());
     });
 
     test('answering the ask passes the answer to the sandbox', () {
-      when(
-        () => sandbox.pendingWriteAccess,
-      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(_writeAsk));
+      data.pendingWriteAccess = _writeAsk;
 
-      state.handleInput(const AnswerWriteAccess(allow: true));
+      state.handleInput(const AnswerWriteAccess('write-access-1', allow: true));
       verify(
         () => sandbox.answerWriteAccess(_writeAsk.id, allow: true),
       ).called(1);
 
-      state.handleInput(const AnswerWriteAccess(allow: false));
+      state.handleInput(
+        const AnswerWriteAccess('write-access-1', allow: false),
+      );
       verify(
         () => sandbox.answerWriteAccess(_writeAsk.id, allow: false),
       ).called(1);
       expect(ctx.outputs, isEmpty);
     });
 
+    test('an answer tied to the previous prompt cannot approve the next', () {
+      data.pendingWriteAccess = _writeAsk;
+      state.handleInput(const AnswerWriteAccess('previous', allow: true));
+      verifyNever(
+        () => sandbox.answerWriteAccess(any(), allow: any(named: 'allow')),
+      );
+    });
+
     test('an answer with no ask in front of the user goes nowhere', () {
-      state.handleInput(const AnswerWriteAccess(allow: true));
+      state.handleInput(const AnswerWriteAccess('write-access-1', allow: true));
 
       verifyNever(
         () => sandbox.answerWriteAccess(any(), allow: any(named: 'allow')),
@@ -1519,30 +1519,28 @@ void main() {
 
       state
         ..handleInput(const ToggleWriteAccessChoice())
-        ..handleInput(const WriteAccessRequestChanged());
+        ..handleInput(const WriteAccessRequestChanged(null));
       expect(state.writeAccessChoice, WriteAccessChoice.deny);
     });
 
     test('confirming answers with whichever the focus rests on', () {
-      when(
-        () => sandbox.pendingWriteAccess,
-      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(_writeAsk));
+      data.pendingWriteAccess = _writeAsk;
 
-      state.handleInput(const ConfirmWriteAccess());
+      state.handleInput(const ConfirmWriteAccess('write-access-1'));
       verify(
         () => sandbox.answerWriteAccess(_writeAsk.id, allow: false),
       ).called(1);
 
       state
         ..handleInput(const ToggleWriteAccessChoice())
-        ..handleInput(const ConfirmWriteAccess());
+        ..handleInput(const ConfirmWriteAccess('write-access-1'));
       verify(
         () => sandbox.answerWriteAccess(_writeAsk.id, allow: true),
       ).called(1);
     });
 
     test('confirming with no ask in front of the user goes nowhere', () {
-      state.handleInput(const ConfirmWriteAccess());
+      state.handleInput(const ConfirmWriteAccess('write-access-1'));
 
       verifyNever(
         () => sandbox.answerWriteAccess(any(), allow: any(named: 'allow')),

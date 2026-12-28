@@ -118,7 +118,7 @@ class WindowsProvisionCommandHandler {
     try {
       _fs.directory(tempDir).createSync(recursive: true);
     } on FileSystemException catch (error) {
-      _provisioner.dispose(sid);
+      if (provisioned.created) _provisioner.dispose(sid);
       return ProvisionFailedResponse(
         operation: 'temp $tempDir',
         reason: error.message,
@@ -128,10 +128,9 @@ class WindowsProvisionCommandHandler {
     // Only grants this call applied are rolled back on failure.
     final granted = <String>[];
     ProvisionFailedResponse fail(String operation, String reason) {
-      for (final path in granted) {
-        _provisioner.revoke(containerSid: sid, path: path);
-      }
-      _provisioner.dispose(sid);
+      final failure = _revoke(sid, granted);
+      if (failure != null) return failure;
+      if (provisioned.created) _provisioner.dispose(sid);
       return ProvisionFailedResponse(operation: operation, reason: reason);
     }
 
@@ -200,7 +199,15 @@ class WindowsProvisionCommandHandler {
       return const Reversed();
     }
     final provisioner = _provisioner;
-    request.holes.forEach(provisioner.unprotect);
+    for (final hole in request.holes) {
+      final reason = provisioner.unprotect(hole);
+      if (reason != null) {
+        return ProvisionFailedResponse(
+          operation: 'unprotect $hole',
+          reason: reason,
+        );
+      }
+    }
     for (final root in request.readRoots) {
       // A revoke walks the whole tree, so a root never granted is skipped.
       final held = provisioner.holdsCapability(
@@ -208,19 +215,35 @@ class WindowsProvisionCommandHandler {
         path: root,
       );
       if (held is GrantMissing) continue;
-      provisioner.revokeCapability(
+      final reason = provisioner.revokeCapability(
         capabilitySid: request.capabilitySid,
         path: root,
       );
+      if (reason != null) {
+        return ProvisionFailedResponse(
+          operation: 'revoke $root',
+          reason: reason,
+        );
+      }
     }
     return const Reversed();
   }
 
   ProvisionResponse _reverseWorkspace(ReverseWorkspace request) {
     final provisioned = _provisioner.provision(request.profileName);
-    if (provisioned is! ProvisionSucceeded) return const Reversed();
+    if (provisioned is ProvisionFailed) {
+      return ProvisionFailedResponse(
+        operation: 'derive profile',
+        reason: provisioned.reason,
+      );
+    }
+    provisioned as ProvisionSucceeded;
     final sid = provisioned.containerSid;
-    _revoke(sid, [request.workspaceRoot, ...request.widenedRoots]);
+    final failure = _revoke(sid, [
+      request.workspaceRoot,
+      ...request.widenedRoots,
+    ]);
+    if (failure != null) return failure;
     _provisioner
       ..removeLoopback(sid)
       ..dispose(sid);
@@ -229,15 +252,27 @@ class WindowsProvisionCommandHandler {
 
   ProvisionResponse _narrowWorkspace(NarrowWorkspace request) {
     final provisioned = _provisioner.provision(request.profileName);
-    if (provisioned is! ProvisionSucceeded) return const Reversed();
-    _revoke(provisioned.containerSid, request.roots);
-    return const Reversed();
+    if (provisioned is ProvisionFailed) {
+      return ProvisionFailedResponse(
+        operation: 'derive profile',
+        reason: provisioned.reason,
+      );
+    }
+    provisioned as ProvisionSucceeded;
+    return _revoke(provisioned.containerSid, request.roots) ?? const Reversed();
   }
 
-  void _revoke(String sid, List<String> paths) {
+  ProvisionFailedResponse? _revoke(String sid, List<String> paths) {
     for (final path in paths) {
-      _provisioner.revoke(containerSid: sid, path: path);
+      final reason = _provisioner.revoke(containerSid: sid, path: path);
+      if (reason != null) {
+        return ProvisionFailedResponse(
+          operation: 'revoke $path',
+          reason: reason,
+        );
+      }
     }
+    return null;
   }
 
   /// The applied response for [sid], with the loopback exemption programmed

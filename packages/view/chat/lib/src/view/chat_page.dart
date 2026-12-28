@@ -442,13 +442,13 @@ class _ChatPageState extends State<ChatPage> {
           label: 'Allow',
           key: LogicalKey.keyY,
           index: 0,
-          onActivate: _chatCubit.allowWriteAccess,
+          onActivate: () => _chatCubit.allowWriteAccess(composer.request.id),
         ),
         KeyAction(
           label: 'Deny',
           key: LogicalKey.keyN,
           index: 1,
-          onActivate: _chatCubit.denyWriteAccess,
+          onActivate: () => _chatCubit.denyWriteAccess(composer.request.id),
         ),
         KeyAction(
           label: 'Switch',
@@ -472,7 +472,7 @@ class _ChatPageState extends State<ChatPage> {
           label: 'Confirm',
           key: LogicalKey.enter,
           index: 3,
-          onActivate: _chatCubit.confirmWriteAccess,
+          onActivate: () => _chatCubit.confirmWriteAccess(composer.request.id),
         ),
       ],
       if (workspace.keysInWorkspace)
@@ -1076,8 +1076,8 @@ class _ChatPageState extends State<ChatPage> {
           WriteAccessPromptRow(
             request: request,
             choice: state.writeAccessChoice,
-            onAllow: _chatCubit.allowWriteAccess,
-            onDeny: _chatCubit.denyWriteAccess,
+            onAllow: () => _chatCubit.allowWriteAccess(request.id),
+            onDeny: () => _chatCubit.denyWriteAccess(request.id),
           ),
         ),
         SandboxGate(:final readiness) => padded(

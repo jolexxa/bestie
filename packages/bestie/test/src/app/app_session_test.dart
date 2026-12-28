@@ -9,6 +9,7 @@ import 'package:bestie/src/app/assets/credits_loader.dart';
 import 'package:bestie/src/app/prompts/subagent_system_prompt_builder.dart';
 import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
 import 'package:built_in_server_repository/built_in_server_repository.dart';
+import 'package:config_repository/config_repository.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:file/memory.dart';
 import 'package:http/http.dart' as http;
@@ -187,6 +188,11 @@ void main() {
     ).thenAnswer((_) async => const DisposeAgentDisposed());
     final app = await withServer(_Server(), providers: providers);
     addTearDown(app.dispose);
+    app.configRepository.applyLive({
+      app.configKeys.sandbox.sandboxAgentShell.global: const ConfigEdit.set(
+        false,
+      ),
+    });
     final host = AcpHost(app, model.qualified);
     final plan = await host.prepare('/work', null);
     final denied = MockClient((_) async => http.Response('', 403));

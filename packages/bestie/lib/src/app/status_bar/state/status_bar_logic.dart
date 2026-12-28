@@ -247,7 +247,9 @@ final class WatchingState extends StatusBarState {
       final cameUp =
           input.readiness is SandboxReady && data.sandbox is! SandboxReady;
       data.sandbox = input.readiness;
-      if (cameUp) output(const SandboxBecameReady());
+      if (input.readiness case SandboxReady(:final notice)) {
+        if (cameUp || notice != null) output(SandboxBecameReady(notice));
+      }
       output(const StatusBarStateUpdated());
       return toSelf();
     });

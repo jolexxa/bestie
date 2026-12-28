@@ -29,5 +29,6 @@ final class SandboxForgotWriteGrants extends StatusBarOutput {
 /// The sandbox finished its startup after the user had been shown the wait.
 @model
 final class SandboxBecameReady extends StatusBarOutput {
-  const SandboxBecameReady();
+  const SandboxBecameReady([this.notice]);
+  final String? notice;
 }

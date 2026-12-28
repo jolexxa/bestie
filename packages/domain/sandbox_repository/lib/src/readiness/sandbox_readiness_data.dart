@@ -2,6 +2,17 @@ import 'package:intentions/intentions.dart';
 import 'package:sandbox/sandbox.dart';
 import 'package:sandbox_repository/src/readiness/sandbox_readiness_host.dart';
 import 'package:sandbox_repository/src/readiness/sandbox_readiness_input.dart';
+import 'package:sandbox_repository/src/sandbox_targets.dart';
+
+/// The directory identity a provisional policy was approved for.
+@model
+final class GrantCandidate {
+  GrantCandidate(SandboxSpec current, this.target)
+    : spec = current.withWriteGrants([target.path]);
+
+  final AccessTarget target;
+  final SandboxSpec spec;
+}
 
 /// Mutable state shared across the readiness states.
 @model
@@ -17,6 +28,9 @@ final class SandboxReadinessData {
 
   /// The policy the session was warmed for, once it has been.
   SandboxSpec? spec;
+  SandboxAcquisition? result;
+  SandboxSpec? verified;
+  GrantCandidate? candidate;
 
   /// Latest request received while a host operation is in flight.
   WarmUp? pending;

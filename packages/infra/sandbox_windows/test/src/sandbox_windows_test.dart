@@ -115,24 +115,24 @@ void main() {
       expect(sentPlan().grants.map((g) => g.path), ['/ws']);
     });
 
-    test('omits a write grant covered by system roots', () async {
+    test('refuses a write grant that cannot be applied', () async {
       fs.directory('/system/out').createSync(recursive: true);
-
-      await acquire(
-        adapter(systemRoots: const ['/system']),
-        spec(writableRoots: const ['/ws', '/system/out']),
-      );
-
-      expect(
-        sentPlan().grants.map((g) => g.path),
-        isNot(contains('/system/out')),
-      );
+      for (final root in ['/system/out', '/gone']) {
+        final result = await adapter(
+          systemRoots: const ['/system'],
+        ).acquire(spec(writableRoots: ['/ws', root]));
+        expect(result, isA<SandboxRefused>());
+      }
+      verifyNever(() => worker.send(any()));
     });
 
-    test('omits a write grant for a path absent on disk', () async {
-      await acquire(adapter(), spec(writableRoots: const ['/ws', '/gone']));
-
-      expect(sentPlan().grants.map((g) => g.path), isNot(contains('/gone')));
+    test('a sibling with a common prefix is outside system roots', () async {
+      fs.directory('/system-cache').createSync();
+      await acquire(
+        adapter(systemRoots: const ['/system']),
+        spec(writableRoots: const ['/ws', '/system-cache']),
+      );
+      expect(sentPlan().grants.map((g) => g.path), contains('/system-cache'));
     });
 
     test('carries the requested network tier into the plan', () async {
@@ -479,6 +479,20 @@ void main() {
   });
 
   group('narrow workspace', () {
+    test('rejects failed and unexpected worker responses', () async {
+      for (final response in [
+        const ProvisionFailedResponse(operation: 'revoke', reason: 'denied'),
+        const SharedReadApplied(),
+      ]) {
+        when(() => worker.send(any())).thenAnswer((_) async => response);
+        final result = await adapter().narrowWorkspace(
+          profileName: 'test',
+          roots: const ['/root'],
+        );
+        expect(result, isA<ReversalFailed>());
+      }
+    });
+
     test('sends a NarrowWorkspace for the profile and roots', () async {
       when(() => worker.send(any())).thenAnswer((_) async => const Reversed());
 

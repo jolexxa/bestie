@@ -148,14 +148,16 @@ class ShellRepository {
     return session;
   }
 
-  /// Brings up a single-use shell recording to [path], and reaps it once it
-  /// settles.
+  Future<ShellRecording> prepareRecording(String path) async =>
+      ShellRecording._(await _store.create(path));
+
+  /// Takes ownership of the prepared recording at launch.
   Future<SingleUseShell> openSingleUse(
     ShellSessionRequest request, {
-    required String path,
+    required ShellRecording recording,
     required int endingChars,
   }) async {
-    final record = await _store.create(path);
+    final record = recording._record;
     final id = 'shell:${_counter++}';
     final ending = Completer<SingleUseShellEnd>();
     final session = SingleUseShell(
@@ -244,4 +246,12 @@ class ShellRepository {
     if (_disposed || _summariesController.isClosed) return;
     _summariesController.add(sessions);
   }
+}
+
+@model
+class ShellRecording {
+  ShellRecording._(this._record);
+  final RecordFile _record;
+  String get path => _record.path;
+  Future<void> close() => _record.close();
 }

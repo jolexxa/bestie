@@ -8,12 +8,14 @@ import 'dart:typed_data';
 import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
 import 'package:config_repository/testing.dart';
 import 'package:file/local.dart';
+import 'package:posix_dart/posix_dart.dart' show posixFileIdentity;
 import 'package:process_host/process_host.dart';
 import 'package:process_host_posix/process_host_posix.dart';
 import 'package:sandbox/sandbox.dart';
 import 'package:sandbox_linux/sandbox_linux.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:sandbox_use_case/sandbox_use_case.dart';
+import 'package:tool_protocol/tool_protocol.dart';
 
 class _RejectedProgram implements PosixSandbox {
   const _RejectedProgram();
@@ -207,7 +209,10 @@ Future<void> _liveConfig(
 ) async {
   final config = FakeConfigRepository();
   final keys = SandboxConfigKeys.defaults();
-  final repository = SandboxRepository(backend);
+  final repository = SandboxRepository(
+    backend,
+    targets: const SandboxTargets(posixFileIdentity),
+  );
   final session = SandboxUseCase(
     sandboxes: repository,
     config: config,
@@ -243,6 +248,31 @@ Future<void> _liveConfig(
       'next shell respects revocation',
     );
     await _network(runner, await next(), NetworkTier.none);
+    final cache = Directory('${extra.path}/cache/new');
+    final job = await session.respond(
+      ToolCallInvocation(
+        agentId: 'primary',
+        conversationId: 'test',
+        callId: 'cache',
+        toolName: requestWriteAccessName,
+        outputPath: '${home.path}/out',
+        maxOutputChars: 1000,
+        arguments: {'path': cache.path, 'reason': 'cache'},
+      ),
+    );
+    final request = session.pendingWriteAccess.value!;
+    _check(request.create && !cache.existsSync(), 'creation awaits consent');
+    session.answerWriteAccess(request.id, allow: true);
+    _check(
+      await job.settled is JobSucceeded && cache.existsSync(),
+      'approved cache created',
+    );
+    _check(
+      await write('cache/new/ok') && !await write('parent'),
+      'only approved leaf is writable',
+    );
+    config.set(keys.sandboxWriteGrants.global, <String>[]);
+    _check(!await write('cache/new/revoked'), 'approved cache revocation');
     config.set(keys.sandboxAgentShell.global, false);
     _check(await repository.confine() is Unconfined, 'disable for next launch');
     config

@@ -43,7 +43,7 @@ abstract interface class WindowsProvisioner {
 
   /// Removes the capability [capabilitySid]'s ACEs from [path] (undo
   /// [grantCapability]).
-  void revokeCapability({
+  String? revokeCapability({
     required String capabilitySid,
     required String path,
   });
@@ -53,10 +53,10 @@ abstract interface class WindowsProvisioner {
   String? protect(String path);
 
   /// Removes the container [containerSid]'s ACEs from [path] (undo [grant]).
-  void revoke({required String containerSid, required String path});
+  String? revoke({required String containerSid, required String path});
 
   /// Restores inheritance at [path] (undo [protect]).
-  void unprotect(String path);
+  String? unprotect(String path);
 
   /// Merges [containerSid] into the live loopback-exemption set.
   LoopbackOutcome addLoopback(String containerSid);
@@ -102,7 +102,14 @@ sealed class ProvisionOutcome {
 /// Provisioned; the child runs as [containerSid] and owns [folder].
 final class ProvisionSucceeded extends ProvisionOutcome {
   /// Wraps the container SID string and the profile's [folder].
-  const ProvisionSucceeded(this.containerSid, {required this.folder});
+  const ProvisionSucceeded(
+    this.containerSid, {
+    required this.folder,
+    this.created = false,
+  });
+
+  /// A new profile can be removed on rollback.
+  final bool created;
 
   /// The AppContainer package SID (SDDL).
   final String containerSid;

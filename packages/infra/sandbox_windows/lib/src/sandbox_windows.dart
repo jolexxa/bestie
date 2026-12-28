@@ -61,7 +61,13 @@ class SandboxWindows implements SandboxBackend {
     final masked = outcome.policy as MaskedProgram;
     final report = outcome.report;
 
-    final response = await _worker.send(ApplyPlan(_plan(spec, masked)));
+    final plan = _plan(spec, masked);
+    for (final root in spec.writableRoots) {
+      if (!_present(root) || _coveredBySystem(root)) {
+        return SandboxRefused('Cannot grant writes under $root');
+      }
+    }
+    final response = await _worker.send(ApplyPlan(plan));
     switch (response) {
       case ProvisionApplied(
         :final containerSid,
@@ -127,12 +133,12 @@ class SandboxWindows implements SandboxBackend {
   }
 
   /// Reverses a prior [grantSharedRead], over the same present paths.
-  Future<void> reverseSharedRead({
+  Future<Reversal> reverseSharedRead({
     required String capabilitySid,
     required List<String> readRoots,
     required List<String> holes,
   }) async {
-    await _worker.send(
+    return _reverse(
       ReverseSharedRead(
         capabilitySid: capabilitySid,
         readRoots: readRoots.where(_present).toList(),
@@ -194,12 +200,12 @@ class SandboxWindows implements SandboxBackend {
   /// Reclaims a stale workspace: revokes its write grants, on the workspace
   /// and on [widenedRoots] beyond it, and deletes its profile. Called by the
   /// repository's startup GC and reset.
-  Future<void> reverseWorkspace({
+  Future<Reversal> reverseWorkspace({
     required String profileName,
     required String workspaceRoot,
     required List<String> widenedRoots,
   }) async {
-    await _worker.send(
+    return _reverse(
       ReverseWorkspace(
         profileName: profileName,
         workspaceRoot: workspaceRoot,
@@ -210,12 +216,20 @@ class SandboxWindows implements SandboxBackend {
 
   /// Takes write on [roots] back from a live workspace's container, leaving
   /// its profile for the narrower spec about to be acquired.
-  Future<void> narrowWorkspace({
+  Future<Reversal> narrowWorkspace({
     required String profileName,
     required List<String> roots,
   }) async {
-    await _worker.send(NarrowWorkspace(profileName: profileName, roots: roots));
+    return _reverse(NarrowWorkspace(profileName: profileName, roots: roots));
   }
+
+  Future<Reversal> _reverse(ProvisionRequest request) async =>
+      switch (await _worker.send(request)) {
+        Reversed() => const ReversalSucceeded(),
+        ProvisionFailedResponse(:final operation, :final reason) =>
+          ReversalFailed('$operation: $reason'),
+        _ => const ReversalFailed('unexpected reversal response'),
+      };
 
   /// The deterministic profile name for [workspaceRoot], so the GC and a later
   /// acquire agree on which profile a workspace maps to.
@@ -255,8 +269,9 @@ class SandboxWindows implements SandboxBackend {
       _fs.typeSync(path) != FileSystemEntityType.notFound;
 
   bool _coveredBySystem(String path) {
-    final lower = path.toLowerCase();
-    return _systemRoots.any((root) => lower.startsWith(root.toLowerCase()));
+    return _systemRoots.any(
+      (root) => _fs.path.equals(root, path) || _fs.path.isWithin(root, path),
+    );
   }
 
   /// A deterministic, filesystem-safe profile name per workspace, so reopening
@@ -367,4 +382,25 @@ String _fnv1a(String value) {
     hash = (hash * 0x01000193) & 0xffffffff;
   }
   return hash.toRadixString(16).padLeft(8, '0');
+}
+
+/// Outcome of removing access from a Windows profile or capability.
+sealed class Reversal {
+  /// Base outcome.
+  const Reversal();
+}
+
+/// All requested changes succeeded.
+final class ReversalSucceeded extends Reversal {
+  /// Successful removal.
+  const ReversalSucceeded();
+}
+
+/// Removal failed. Retain recovery information for another attempt.
+final class ReversalFailed extends Reversal {
+  /// Describes the unsuccessful operation.
+  const ReversalFailed(this.reason);
+
+  /// The diagnostic returned by the host.
+  final String reason;
 }

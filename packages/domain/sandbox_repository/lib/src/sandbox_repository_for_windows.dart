@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 import 'package:sandbox/sandbox.dart';
 import 'package:sandbox_grant_store/sandbox_grant_store.dart';
 import 'package:sandbox_repository/src/host_preparation.dart';
+import 'package:sandbox_repository/src/sandbox_policy.dart';
 import 'package:sandbox_repository/src/sandbox_read_policy.dart';
 import 'package:sandbox_repository/src/sandbox_repository.dart';
 import 'package:sandbox_windows/sandbox_windows.dart';
@@ -18,6 +19,7 @@ class SandboxRepositoryForWindows extends SandboxRepository {
     required SandboxGrantStore store,
     required String bestieReadCapabilitySid,
     required SandboxReadPolicy readPolicy,
+    required super.targets,
     Clock clock = const Clock(),
     Duration staleAfter = const Duration(days: 30),
   }) : _sandboxBackend = sandboxBackend,
@@ -71,26 +73,29 @@ class SandboxRepositoryForWindows extends SandboxRepository {
 
   /// Reclaims workspaces unseen past the stale window.
   @override
-  Future<void> reclaimHost() => _collectGarbage();
+  Future<PolicyChange> reclaimHost() => _collectGarbage();
 
   /// Reverses every grant on record and forgets the store. The ancestor
   /// grants stay: list-only, and needed again as soon as the sandbox is
   /// rebuilt.
   @override
-  Future<void> resetHost() async {
+  Future<PolicyChange> resetHost() async {
     final grants = _store.load();
     final read = grants.read;
     if (read != null) {
-      await _sandboxBackend.reverseSharedRead(
+      final result = await _sandboxBackend.reverseSharedRead(
         capabilitySid: read.capabilitySid,
         readRoots: read.readRoots,
         holes: read.holes,
       );
+      if (result is ReversalFailed) return PolicyRejected(result.reason);
     }
     for (final entry in grants.workspaces) {
-      await _reverse(entry);
+      final result = await _reverse(entry);
+      if (result is ReversalFailed) return PolicyRejected(result.reason);
     }
     _store.clear();
+    return const PolicyApplied();
   }
 
   /// Takes back the widened roots on record that [spec] drops, provisions it,
@@ -98,17 +103,27 @@ class SandboxRepositoryForWindows extends SandboxRepository {
   @override
   Future<SandboxAcquisition> provision(SandboxSpec spec) async {
     final widened = _widenedBy(spec);
-    final stale = _store
+    final previous = _store
         .load()
         .workspaces
         .where((entry) => entry.workspaceRoot == spec.workspaceRoot)
-        .expand((entry) => entry.widenedRoots)
-        .where((root) => !widened.contains(root))
-        .toList();
+        .firstOrNull;
+    final prior = previous?.widenedRoots ?? const <String>[];
+    final stale = prior.where((root) => !widened.contains(root)).toList();
     if (stale.isNotEmpty) {
-      await _sandboxBackend.narrowWorkspace(
+      final result = await _sandboxBackend.narrowWorkspace(
         profileName: _sandboxBackend.profileNameFor(spec.workspaceRoot),
         roots: stale,
+      );
+      if (result is ReversalFailed) return SandboxRefused(result.reason);
+    }
+    // Journal new roots before changing persistent ACLs, including attempts
+    // interrupted by a worker failure or an unsuccessful rollback.
+    if (previous != null && widened.any((root) => !prior.contains(root))) {
+      _record(
+        spec.workspaceRoot,
+        previous.containerSid,
+        {...prior, ...widened}.toList(),
       );
     }
     final acquisition = await _sandboxBackend.acquire(spec);
@@ -121,22 +136,27 @@ class SandboxRepositoryForWindows extends SandboxRepository {
   }
 
   @override
-  Future<void> revokeSessionWrites(String workspace, List<String> roots) async {
-    await _sandboxBackend.narrowWorkspace(
+  Future<PolicyChange> revokeSessionWrites(
+    String workspace,
+    List<String> roots,
+  ) async {
+    final result = await _sandboxBackend.narrowWorkspace(
       profileName: _sandboxBackend.profileNameFor(workspace),
       roots: roots,
     );
+    if (result is ReversalFailed) return PolicyRejected(result.reason);
     final entry = _store
         .load()
         .workspaces
         .where((w) => w.workspaceRoot == workspace)
         .firstOrNull;
-    if (entry == null) return;
+    if (entry == null) return const PolicyApplied();
     _record(
       workspace,
       entry.containerSid,
       entry.widenedRoots.where((root) => !roots.contains(root)).toList(),
     );
+    return const PolicyApplied();
   }
 
   SandboxReadGrant get _desiredRead => SandboxReadGrant(
@@ -160,7 +180,7 @@ class SandboxRepositoryForWindows extends SandboxRepository {
   List<String> _widenedBy(SandboxSpec spec) =>
       spec.writableRoots.where((root) => root != spec.workspaceRoot).toList();
 
-  Future<void> _reverse(SandboxWorkspaceEntry entry) =>
+  Future<Reversal> _reverse(SandboxWorkspaceEntry entry) =>
       _sandboxBackend.reverseWorkspace(
         profileName: entry.profileName,
         workspaceRoot: entry.workspaceRoot,
@@ -176,11 +196,12 @@ class SandboxRepositoryForWindows extends SandboxRepository {
     if (current == desired) return null;
 
     if (current != null) {
-      await _sandboxBackend.reverseSharedRead(
+      final result = await _sandboxBackend.reverseSharedRead(
         capabilitySid: current.capabilitySid,
         readRoots: current.readRoots,
         holes: current.holes,
       );
+      if (result is ReversalFailed) return result.reason;
     }
     final reason = await _sandboxBackend.grantSharedRead(
       capabilitySid: desired.capabilitySid,
@@ -192,7 +213,7 @@ class SandboxRepositoryForWindows extends SandboxRepository {
     return null;
   }
 
-  Future<void> _collectGarbage() async {
+  Future<PolicyChange> _collectGarbage() async {
     final grants = _store.load();
     final cutoff = _clock.now().subtract(_staleAfter);
     final live = <SandboxWorkspaceEntry>[];
@@ -200,12 +221,14 @@ class SandboxRepositoryForWindows extends SandboxRepository {
     for (final entry in grants.workspaces) {
       (entry.lastSeen.isBefore(cutoff) ? stale : live).add(entry);
     }
-    if (stale.isEmpty) return;
+    if (stale.isEmpty) return const PolicyApplied();
 
     for (final entry in stale) {
-      await _reverse(entry);
+      final result = await _reverse(entry);
+      if (result is ReversalFailed) return PolicyRejected(result.reason);
     }
     _store.save(SandboxGrants(read: grants.read, workspaces: live));
+    return const PolicyApplied();
   }
 
   void _record(

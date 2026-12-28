@@ -6,14 +6,18 @@ import 'package:meta/meta.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:sandbox/sandbox.dart';
 import 'package:sandbox_repository/src/host_preparation.dart';
+import 'package:sandbox_repository/src/policy_validation.dart';
+import 'package:sandbox_repository/src/readiness/sandbox_readiness_data.dart';
 import 'package:sandbox_repository/src/readiness/sandbox_readiness_host.dart';
 import 'package:sandbox_repository/src/readiness/sandbox_readiness_input.dart';
 import 'package:sandbox_repository/src/readiness/sandbox_readiness_logic.dart';
 import 'package:sandbox_repository/src/readiness/sandbox_readiness_output.dart';
 import 'package:sandbox_repository/src/sandbox_plan.dart';
+import 'package:sandbox_repository/src/sandbox_policy.dart';
 import 'package:sandbox_repository/src/sandbox_readiness.dart';
+import 'package:sandbox_repository/src/sandbox_targets.dart';
 
-enum WriteGrantScope { session, persistent }
+typedef WriteGrantScope = GrantScope;
 
 /// Owns the process sandbox across a session: it provisions a confinement
 /// once per policy and hands the same one to every command, so the
@@ -24,8 +28,12 @@ class SandboxRepository {
   /// Confines through [guard], the host's mechanism. A host that
   /// [preparesHost] has one-time grants to check first and refuses to confine
   /// until it has been warmed up.
-  SandboxRepository(SandboxBackend guard, {bool preparesHost = false})
-    : _guard = guard {
+  SandboxRepository(
+    SandboxBackend guard, {
+    required SandboxTargets targets,
+    bool preparesHost = false,
+  }) : _targets = targets,
+       _guard = guard {
     _logic = SandboxReadinessLogic(
       host: _ReadinessHost(this),
       preparesHost: preparesHost,
@@ -36,15 +44,14 @@ class SandboxRepository {
     _readiness = BehaviorSubject.seeded(_logic.value.readiness);
   }
 
+  final SandboxTargets _targets;
   final SandboxBackend _guard;
   late final SandboxReadinessLogic _logic;
   late final LogicBlockBinding<SandboxReadinessState> _binding;
   late final BehaviorSubject<SandboxReadiness> _readiness;
 
   _Entry? _entry;
-  SandboxSpec? _sessionBase;
-  List<String> _temporaryWrites = const [];
-  Future<void>? _closing;
+  Future<PolicyChange>? _closing;
   SandboxPlan _plan = const SandboxOff();
 
   /// Where startup stands, as it moves.
@@ -54,73 +61,212 @@ class SandboxRepository {
   /// is adopted, then the policy every program runs under, as last widened.
   SandboxPlan get plan => _plan;
 
-  /// Makes [plan] the session's plan. A planned session starts provisioning
-  /// its confinement in the background, or stops at
-  /// [SandboxAwaitingInitialization] when the host needs its one-time grants
-  /// first.
-  void adopt(
-    SandboxPlan plan, {
-    WriteGrantScope grantScope = WriteGrantScope.persistent,
+  PolicyValidation? _validation;
+  late String _sessionWorkspace;
+  final _session = <String, AccessTarget>{};
+  final _known = <String, AccessTarget>{};
+  Future<void>? _changes;
+  String? _blocked;
+
+  /// Configuration notifications install the new launch barrier synchronously.
+  SandboxPlan configure(SandboxPolicy? policy) {
+    if (policy == null) {
+      _validation = null;
+      adopt(const SandboxOff());
+      return _plan;
+    }
+    final validation = _validation = PolicyValidation(
+      policy,
+      _targets,
+      _session.values,
+      _known,
+    );
+    _known
+      ..removeWhere((path, _) => !policy.saved.contains(path))
+      ..addEntries(
+        validation.grants.entries.where((e) => policy.saved.contains(e.key)),
+      );
+    final next = SandboxPlanned(
+      spec: validation.spec,
+      failClosed: policy.failClosed,
+    );
+    final previous = _plan;
+    _plan = next;
+    if (validation.refusal case final reason?) {
+      _blocked = reason;
+      _logic.input(const WarmUp(null));
+      _publish(SandboxInitializationFailed(reason));
+    } else if (_logic.value.data.candidate?.spec == next.spec &&
+        _logic.value is SandboxReadyState) {
+      _logic.value.data.verified = next.spec;
+    } else if (previous is! SandboxPlanned ||
+        previous.spec != next.spec ||
+        _logic.value.data.spec != next.spec ||
+        _blocked != null) {
+      _logic.input(WarmUp(next.spec));
+    } else {
+      _publish(_logic.value.readiness);
+    }
+    return next;
+  }
+
+  AccessEvaluation evaluate(String raw) {
+    final validation = _validation;
+    if (validation == null) return AlreadyAllowed(raw);
+    final result = validation.evaluate(raw);
+    if (result is AlreadyAllowed &&
+        _logic.value.data.verified != validation.spec) {
+      return AccessDenied(result.path, 'the requested policy is not active');
+    }
+    return result;
+  }
+
+  Future<PolicyChange> grant(
+    NeedsConsent request, {
+    required PolicyChange Function(String path) persist,
+    required bool Function() cancelled,
   }) {
-    if (plan is! SandboxPlanned) {
-      _plan = plan;
+    final prior = _changes;
+    final change = _grantAfter(prior, request, persist, cancelled).onError(
+      (error, stack) {
+        _blocked = 'Unable to verify sandbox changes: $error';
+        return PolicyRejected(_blocked!);
+      },
+    );
+    final barrier = _changes = change.then<void>((_) {});
+    unawaited(
+      barrier.whenComplete(() {
+        if (identical(_changes, barrier)) _changes = null;
+      }),
+    );
+    return change;
+  }
+
+  Future<PolicyChange> _grantAfter(
+    Future<void>? prior,
+    NeedsConsent request,
+    PolicyChange Function(String) persist,
+    bool Function() cancelled,
+  ) async {
+    await prior;
+    await _logic.task;
+    const stale = PolicyRejected('the request or sandbox changed, ask again');
+    final current = _validation;
+    if (current == null || cancelled() || _closing != null) return stale;
+    if (_logic.value is! SandboxReadyState || _blocked != null) {
+      return PolicyRejected(_blocked ?? _logic.value.refusal);
+    }
+    final evaluation = current.evaluate(request.target.source);
+    if (evaluation is AlreadyAllowed) return const PolicyApplied();
+    if (evaluation is! NeedsConsent ||
+        !request.target.matches(evaluation.target)) {
+      return stale;
+    }
+    final target = _targets.approve(request.target);
+    if (target is TargetUnavailable) return PolicyRejected(target.reason);
+    target as AccessTarget;
+    if (!_targets.directory(target.path) ||
+        !target.matches(_targets.resolve(target.source))) {
+      return stale;
+    }
+    final candidate = GrantCandidate(current.spec, target);
+    final data = _logic.value.data..candidate = candidate;
+    _logic.input(WarmUp(candidate.spec));
+    await _logic.task;
+    final PolicyChange result;
+    try {
+      result =
+          cancelled() || _closing != null || !identical(current, _validation)
+          ? stale
+          : _commitGrant(current, target, persist);
+    } finally {
+      data.candidate = null;
+    }
+    if (result is PolicyApplied) return result;
+    if (identical(current, _validation) || _validation == null) {
+      _logic.input(WarmUp(current.spec));
+      await _logic.task;
+      if (_logic.value is! SandboxReadyState) {
+        _blocked =
+            'Unable to restore the previous sandbox: ${_logic.value.refusal}';
+        return PolicyRejected(_blocked!);
+      }
+    }
+    return result;
+  }
+
+  PolicyChange _commitGrant(
+    PolicyValidation current,
+    AccessTarget target,
+    PolicyChange Function(String) persist,
+  ) {
+    final data = _logic.value.data;
+    final active = data.result;
+    if (_logic.value is! SandboxReadyState || active is! SandboxAcquired) {
+      return PolicyRejected(active?.failure ?? _logic.value.refusal);
+    }
+    if (!active.enforcement.enforced.contains(
+          SandboxCapability.filesystemWrite,
+        ) ||
+        !active.enforcement.writableRoots.contains(target.path)) {
+      return const PolicyRejected('the requested directory was not granted');
+    }
+    if (!target.matches(_targets.resolve(target.source)) ||
+        current.verify() != null) {
+      return const PolicyRejected('the approved directory changed');
+    }
+    switch (current.policy.scope) {
+      case GrantScope.session:
+        _sessionWorkspace = current.policy.workspace;
+        _session[target.path] = target;
+        configure(current.policy);
+      case GrantScope.persistent:
+        try {
+          final result = persist(target.path);
+          if (result is PolicyRejected) return result;
+        } on Object catch (error) {
+          return PolicyRejected('$error');
+        }
+    }
+    if (data.verified != data.candidate?.spec ||
+        _validation?.spec != data.verified) {
+      return const PolicyRejected('the sandbox changed, ask again');
+    }
+    return const PolicyApplied();
+  }
+
+  Future<PolicyChange> forget() async {
+    final current = _validation;
+    if (current == null) return const PolicyRejected('the sandbox is off');
+    if (_session.isNotEmpty || _changes != null) {
+      _session.clear();
+      configure(current.policy);
+    }
+    final expected = _validation;
+    await _changes;
+    await _logic.task;
+    if (!identical(expected, _validation) ||
+        expected == null ||
+        expected.policy.saved.isNotEmpty ||
+        _logic.value is! SandboxReadyState ||
+        _logic.value.data.verified != expected.spec) {
+      return PolicyRejected(_blocked ?? _logic.value.refusal);
+    }
+    return const PolicyApplied();
+  }
+
+  /// Low-level readiness entry point for isolated lifecycle tests.
+  @visibleForTesting
+  void adopt(SandboxPlan next) {
+    final previous = _plan;
+    _plan = next;
+    if (next is SandboxOff) {
       _logic.input(const WarmUp(null));
       _publish(const SandboxReady());
-      return;
+    } else if (next is SandboxPlanned &&
+        (previous is! SandboxPlanned || previous.spec != next.spec)) {
+      _logic.input(WarmUp(next.spec));
     }
-    final spec = plan.spec;
-    _sessionBase = grantScope == WriteGrantScope.session ? spec : null;
-    _temporaryWrites = _sessionBase == null
-        ? const []
-        : _extraWrites(_temporaryWrites, spec);
-    final next = _temporaryWrites.isEmpty
-        ? plan
-        : SandboxPlanned(
-            spec: spec.withWriteGrants(_temporaryWrites),
-            failClosed: plan.failClosed,
-          );
-    _apply(next);
-  }
-
-  void _apply(SandboxPlanned next) {
-    final previous = _plan;
-    if (previous is SandboxPlanned && previous.spec == next.spec) {
-      if (previous.failClosed != next.failClosed) _plan = next;
-      return;
-    }
-    _plan = next;
-    _logic.input(WarmUp(next.spec));
-  }
-
-  bool _current(SandboxSpec spec) => switch (_plan) {
-    SandboxPlanned(spec: final current) => current == spec,
-    SandboxOff() => false,
-  };
-
-  List<String> _extraWrites(List<String> roots, SandboxSpec base) =>
-      roots.where((root) => !base.writableRoots.contains(root)).toList();
-
-  /// Widens a planned session to [spec]: the next program runs under it.
-  /// Answers with what was provisioned for it once the host has settled, or
-  /// [SandboxInitializing] when the host still needs the user.
-  Future<SandboxAcquisition> replan(SandboxSpec spec) => switch (_plan) {
-    SandboxOff() => Future.value(
-      const SandboxUnavailable('the sandbox is off'),
-    ),
-    SandboxPlanned(:final failClosed) => _replanWith(
-      SandboxPlanned(spec: spec, failClosed: failClosed),
-    ),
-  };
-
-  Future<SandboxAcquisition> _replanWith(SandboxPlanned plan) async {
-    final base = _sessionBase;
-    if (base != null) {
-      _temporaryWrites = _extraWrites(plan.spec.writableRoots, base);
-    }
-    _apply(plan);
-    await _logic.task;
-    if (!_current(plan.spec)) return const SandboxInitializing();
-    return acquire(plan.spec);
   }
 
   /// Puts the host's one-time grants in place, then provisions. Ignored
@@ -130,15 +276,23 @@ class SandboxRepository {
     return _logic.task;
   }
 
-  /// Reverses every grant, forgets every record, and warms up again. Ignored
-  /// while startup work is in flight.
-  Future<void> reset() {
+  /// Waits for changes, revalidates configured grants, then rebuilds.
+  Future<void> reset() async {
+    await _changes;
+    await _logic.task;
+    final current = _validation;
+    if (current != null) {
+      configure(current.policy);
+      await _logic.task;
+      if (_validation?.refusal != null) return;
+    }
     _logic.input(const Reset());
     return _logic.task;
   }
 
   /// The confinement for [spec], provisioned once and reused while the policy
   /// holds. Refuses with [SandboxInitializing] until the session has started.
+  @visibleForTesting
   Future<SandboxAcquisition> acquire(SandboxSpec spec) {
     if (!_logic.value.acceptsAcquire) {
       return Future.value(const SandboxInitializing());
@@ -158,6 +312,22 @@ class SandboxRepository {
     bool requirePlannedSandbox = false,
   }) async {
     while (true) {
+      if (_closing != null) {
+        return const ConfinementRefused('the sandbox is closing');
+      }
+      if (_changes case final change?) {
+        await change;
+        continue;
+      }
+      final validation = _validation;
+      if (validation != null) {
+        if (validation.verify() case final reason?) {
+          return ConfinementRefused(reason);
+        }
+        await _logic.task;
+        if (!identical(validation, _validation) || _changes != null) continue;
+        if (_blocked case final reason?) return ConfinementRefused(reason);
+      }
       final requested = _plan;
       final decision = await switch (requested) {
         SandboxOff() => Future.value(const Unconfined()),
@@ -166,14 +336,22 @@ class SandboxRepository {
           failClosed: requirePlannedSandbox || failClosed,
         ),
       };
-      if (identical(requested, _plan)) return decision;
+      if (identical(requested, _plan) && _changes == null && _closing == null) {
+        if (_validation?.verify() case final reason?) {
+          return ConfinementRefused(reason);
+        }
+        return decision;
+      }
     }
   }
 
   Future<ConfinementDecision> _confineWith(
     SandboxSpec spec, {
     required bool failClosed,
-  }) async => switch (await acquire(spec)) {
+  }) async => switch (_logic.value is SandboxFailedState &&
+          _logic.value.data.result is! SandboxAcquired
+      ? _logic.value.data.result ?? SandboxRefused(_logic.value.refusal)
+      : await acquire(spec)) {
     SandboxAcquired(:final sandbox) => Confined(sandbox),
     // Refused regardless of fail-closed: the sandbox is about to be ready.
     SandboxInitializing() => ConfinementRefused(_logic.value.refusal),
@@ -196,36 +374,34 @@ class SandboxRepository {
 
   /// Releases the live confinement, if any, then the backend's own resources.
   /// Idempotent.
-  Future<void> dispose() => _closing ??= _dispose();
+  Future<PolicyChange> dispose() => _closing ??= _dispose();
 
-  Future<void> _dispose() async {
+  Future<PolicyChange> _dispose() async {
+    await _changes;
+    await _logic.task;
     _binding.dispose();
     _logic.dispose();
     final entry = _entry;
     _entry = null;
     try {
       if (entry != null) await _release(entry);
+      if (_session.isEmpty) return const PolicyApplied();
+      return await revokeSessionWrites(
+        _sessionWorkspace,
+        _session.keys.toList(),
+      );
     } finally {
-      await _revokeTemporaryWrites()
-          .whenComplete(_guard.dispose)
-          .whenComplete(_readiness.close);
-    }
-  }
-
-  Future<void> _revokeTemporaryWrites() async {
-    final base = _sessionBase;
-    if (base != null && _temporaryWrites.isNotEmpty) {
-      await revokeSessionWrites(base.workspaceRoot, _temporaryWrites);
+      await _guard.dispose().whenComplete(_readiness.close);
     }
   }
 
   /// Removes temporary grants on hosts where write permissions outlive
   /// the confinement.
   @protected
-  Future<void> revokeSessionWrites(
+  Future<PolicyChange> revokeSessionWrites(
     String workspace,
     List<String> roots,
-  ) async {}
+  ) async => const PolicyApplied();
 
   /// Whether the host's one-time grants are already in place for [spec].
   @protected
@@ -239,11 +415,11 @@ class SandboxRepository {
   /// Reclaims what the host no longer needs, once the session's confinement
   /// is provisioned.
   @protected
-  Future<void> reclaimHost() async {}
+  Future<PolicyChange> reclaimHost() async => const PolicyApplied();
 
   /// Reverses every grant the host holds and forgets every record of them.
   @protected
-  Future<void> resetHost() async {}
+  Future<PolicyChange> resetHost() async => const PolicyApplied();
 
   /// Provisions a fresh confinement for [spec]. The extension point a
   /// platform-specialized repository overrides to drive its own grant
@@ -252,16 +428,30 @@ class SandboxRepository {
   Future<SandboxAcquisition> provision(SandboxSpec spec) =>
       _guard.acquire(spec);
 
-  Future<void> _resetSession() async {
+  Future<PolicyChange> _resetSession() async {
     final live = _entry;
     _entry = null;
     if (live != null) await _release(live);
-    await resetHost();
+    return resetHost();
   }
 
   Future<SandboxAcquisition> _replace(_Entry? live, SandboxSpec spec) async {
-    if (live != null) await _release(live);
-    return provision(spec);
+    try {
+      if (live != null) await _release(live);
+      final reason = _validation?.verify();
+      if (reason != null) return SandboxRefused(reason);
+      final candidate = _logic.value.data.candidate;
+      if (candidate != null &&
+          candidate.spec == spec &&
+          !candidate.target.matches(
+            _targets.resolve(candidate.target.source),
+          )) {
+        return const SandboxRefused('the approved directory changed');
+      }
+      return await provision(spec);
+    } on Object catch (error) {
+      return SandboxRefused('provisioning failed: $error');
+    }
   }
 
   Future<void> _release(_Entry entry) async {
@@ -277,8 +467,28 @@ class SandboxRepository {
     }
   }
 
-  void _publish(SandboxReadiness progress) {
-    final readiness = _plan is SandboxOff ? const SandboxReady() : progress;
+  void _publish(SandboxReadiness reported) {
+    final validation = _validation;
+    final data = _logic.value.data;
+    final progress = validation != null && _logic.value is SandboxWorkingState
+        ? _logic.value.progress
+        : reported;
+    if (progress is SandboxReady &&
+        data.candidate == null &&
+        data.verified == validation?.spec &&
+        _logic.value is SandboxReadyState) {
+      _blocked = null;
+    }
+    if (progress is SandboxInitializationFailed && data.verified != null) {
+      _blocked = progress.reason;
+    }
+    final readiness = _plan is SandboxOff
+        ? const SandboxReady()
+        : validation?.refusal != null
+        ? SandboxInitializationFailed(validation!.refusal!)
+        : progress is SandboxReady && validation?.notice != null
+        ? SandboxReady(notice: validation!.notice)
+        : progress;
     if (_readiness.isClosed || _readiness.value == readiness) return;
     _readiness.add(readiness);
   }
@@ -298,13 +508,14 @@ class _ReadinessHost implements SandboxReadinessHost {
       _repository.prepareHost(spec);
 
   @override
-  Future<void> provisionSession(SandboxSpec spec) => _repository.acquire(spec);
+  Future<SandboxAcquisition> provisionSession(SandboxSpec spec) =>
+      _repository.acquire(spec);
 
   @override
-  Future<void> reclaimHost() => _repository.reclaimHost();
+  Future<PolicyChange> reclaimHost() => _repository.reclaimHost();
 
   @override
-  Future<void> resetSession() => _repository._resetSession();
+  Future<PolicyChange> resetSession() => _repository._resetSession();
 }
 
 /// One provisioned (or provisioning) confinement, keyed by the policy that

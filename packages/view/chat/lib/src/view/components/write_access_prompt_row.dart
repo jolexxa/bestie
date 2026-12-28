@@ -62,8 +62,9 @@ class WriteAccessPromptRow extends StatefulComponent {
 
   /// The question put to the user for [request].
   static String questionFor(WriteAccessRequest request) =>
-      'Allow spawned processes to write to ${request.shownPath} during '
-      'normal agent operations?';
+      '${request.create ? "Create ${request.path} and allow" : "Allow"} '
+      'all agents to read, execute and write under ${request.shownPath} '
+      'in this and future sessions?';
 
   /// Who is asking, in the user's terms.
   static String askerFor(WriteAccessRequest request) =>

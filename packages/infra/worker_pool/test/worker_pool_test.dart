@@ -37,6 +37,37 @@ void main() {
     await pool.close();
   });
 
+  test('dispatch can replace a request after the worker is reserved', () async {
+    final job = pool.run(ready(1), beforeRun: () => ready(2));
+    output.complete('ok');
+    expect(await job.settled, 'ok');
+    verify(() => worker.run(2)).called(1);
+    verifyNever(() => worker.run(1));
+  });
+
+  test('dispatch refusal frees the reserved worker', () async {
+    final job = pool.run(
+      ready(1),
+      beforeRun: () async => const WorkRefused('revoked'),
+    );
+    expect(await job.settled, 'revoked');
+    verifyNever(() => worker.run(any()));
+    output.complete('ok');
+    expect(await pool.run(ready(2)).settled, 'ok');
+    expect(starts, 1);
+  });
+
+  test('stopping during dispatch prevents execution', () async {
+    final gate = Completer<WorkStart<int>>();
+    final job = pool.run(ready(1), beforeRun: () => gate.future);
+    await pumpEventQueue();
+    job.stop();
+    gate.complete(const WorkReady(2));
+    await pumpEventQueue();
+    expect(await job.settled, 'stopped');
+    verifyNever(() => worker.run(any()));
+  });
+
   test('a cancelled worker holds its lane until it has terminated', () async {
     final first = pool.run(ready(1), lane: 'a');
     await pumpEventQueue();

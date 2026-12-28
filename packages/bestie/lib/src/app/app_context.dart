@@ -61,6 +61,7 @@ import 'package:openrouter_use_case/openrouter_use_case.dart';
 import 'package:path/path.dart' as p;
 import 'package:platform/platform.dart';
 import 'package:platform_repository/platform_repository.dart';
+import 'package:posix_dart/posix_dart.dart' show posixFileIdentity;
 import 'package:process_host/process_host.dart';
 import 'package:provider_models_store/provider_models_store.dart';
 import 'package:provider_repository/provider_repository.dart';
@@ -81,7 +82,12 @@ import 'package:tools_use_case/tools_use_case.dart';
 import 'package:ui_state_repository/ui_state_repository.dart';
 import 'package:ui_state_store/ui_state_store.dart';
 import 'package:win32_dart/win32_dart.dart'
-    show Capabilities, SidSucceeded, bestieReadCapabilityName, win32;
+    show
+        Capabilities,
+        SidSucceeded,
+        bestieReadCapabilityName,
+        win32,
+        windowsFileIdentity;
 
 part 'app_session.dart';
 part 'tui_context.dart';
@@ -146,6 +152,10 @@ final class AppContext {
   final ProcessHostLocation processHostLocation;
   final String editorPath;
   final SandboxPlatformModel sandboxModel;
+  List<String> get _programRoots => [
+    shellUserland.binDir,
+    p.dirname(editorPath),
+  ];
   final bool bundled;
   final Clock clock;
   final BestieProviderClients clients;
@@ -181,10 +191,14 @@ final class AppContext {
             spawnerBinaryPath: location.spawnerBinaryPath,
           ),
         ),
+        targets: const SandboxTargets(posixFileIdentity),
       );
     }
     if (hostPlatform.isMacOS) {
-      return SandboxRepository(SandboxMacos(fileSystem: fileSystem));
+      return SandboxRepository(
+        SandboxMacos(fileSystem: fileSystem),
+        targets: const SandboxTargets(posixFileIdentity),
+      );
     }
     // The confined shell reads through a broad-access capability SID; without
     // it the sandbox could confine but never grant reads, so fail fast rather
@@ -197,16 +211,7 @@ final class AppContext {
       );
     }
 
-    final readPolicy = SandboxReadPolicy(
-      readRoots: [
-        ...sandboxModel.systemReadRoots,
-        ...sandboxModel.homeReadRoots(platform.paths),
-        shellUserland.binDir,
-        p.dirname(editorPath),
-      ],
-      holes: sandboxModel.deniedReadsFor(platform.paths),
-      policyVersion: 1,
-    );
+    final readPolicy = sandboxModel.sharedReads(platform.paths, _programRoots);
     final worker = switch (await Win32SandboxWorker.spawn()) {
       SandboxWorkerCreateSucceeded(:final worker) => worker,
       SandboxWorkerCreateFailed(:final message) => throw StateError(
@@ -214,6 +219,7 @@ final class AppContext {
       ),
     };
     return SandboxRepositoryForWindows(
+      targets: const SandboxTargets(windowsFileIdentity),
       sandboxBackend: SandboxWindows(
         worker,
         bestieReadCapabilitySid: capabilitySid,

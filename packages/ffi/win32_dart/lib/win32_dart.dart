@@ -40,6 +40,7 @@ export 'src/process/attribute_list.dart';
 export 'src/process/child_process.dart';
 export 'src/process/exit_waiter.dart';
 export 'src/query/disk.dart';
+export 'src/query/file_identity.dart';
 export 'src/query/link.dart';
 export 'src/query/memory.dart';
 export 'src/query/processors.dart';

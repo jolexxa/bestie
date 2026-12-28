@@ -219,8 +219,10 @@ class ShellUseCase implements GpuToolResponder, CommandContribution {
       );
     }
 
+    final recording = await repository.prepareRecording(invocation.outputPath);
     final decision = await sandboxes.confine();
     if (decision is ConfinementRefused) {
+      await recording.close();
       return Job.failed('Could not confine the shell: ${decision.reason}');
     }
     final confinement = decision is Confined ? decision.sandbox : null;
@@ -236,7 +238,7 @@ class ShellUseCase implements GpuToolResponder, CommandContribution {
         scrollbackBytes: _scrollbackBytes,
         sandbox: confinement,
       ),
-      path: invocation.outputPath,
+      recording: recording,
       endingChars: invocation.maxOutputChars,
     );
     _calls.attach(invocation, session);

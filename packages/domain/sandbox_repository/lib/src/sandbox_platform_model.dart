@@ -2,6 +2,7 @@ import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
 import 'package:intentions/intentions.dart';
 import 'package:path_plus/path_plus.dart';
 import 'package:sandbox/sandbox.dart';
+import 'package:sandbox_repository/src/sandbox_read_policy.dart';
 
 /// The platform-shaped policy a `SandboxSpec` is built from: which system
 /// trees a confined program may read and write, whether it reads the home
@@ -93,26 +94,35 @@ class SandboxPlatformModel {
     for (final secret in secretHomePaths) paths.underHome(secret),
   ];
 
+  SandboxReadPolicy sharedReads(UserPaths paths, List<String> programRoots) =>
+      SandboxReadPolicy(
+        readRoots: [
+          ...systemReadRoots,
+          ...homeReadRoots(paths),
+          ...programRoots,
+        ],
+        holes: deniedReadsFor(paths),
+        policyVersion: 1,
+      );
+
   /// The initial policy before any user-approved additions.
   SandboxSpec baseline({
     required OSPlatform platform,
     required String workspaceRoot,
     required List<String> programRoots,
     required NetworkTier network,
-  }) => SandboxSpec(
-    workspaceRoot: workspaceRoot,
-    writableRoots: [
-      workspaceRoot,
-      ...systemWriteRoots,
-      ...tempWriteRoots(platform.tempDir),
-    ],
-    readableRoots: [
-      ...systemReadRoots,
-      ...homeReadRoots(platform.paths),
-      ...programRoots,
-      workspaceRoot,
-    ],
-    deniedReads: deniedReadsFor(platform.paths),
-    network: network,
-  );
+  }) {
+    final reads = sharedReads(platform.paths, programRoots);
+    return SandboxSpec(
+      workspaceRoot: workspaceRoot,
+      writableRoots: [
+        workspaceRoot,
+        ...systemWriteRoots,
+        ...tempWriteRoots(platform.tempDir),
+      ],
+      readableRoots: [...reads.readRoots, workspaceRoot],
+      deniedReads: reads.holes,
+      network: network,
+    );
+  }
 }

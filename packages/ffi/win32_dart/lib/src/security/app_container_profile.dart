@@ -125,6 +125,7 @@ class AppContainerProfiles {
             name,
             _sids.adoptAppContainerSid(sidOut.value),
           ),
+          created: true,
         );
       }
 
@@ -164,7 +165,8 @@ sealed class AppContainerProfileResult {
 }
 
 final class AppContainerProfileSucceeded extends AppContainerProfileResult {
-  const AppContainerProfileSucceeded(this.profile);
+  const AppContainerProfileSucceeded(this.profile, {this.created = false});
+  final bool created;
   final AppContainerProfile profile;
 }
 

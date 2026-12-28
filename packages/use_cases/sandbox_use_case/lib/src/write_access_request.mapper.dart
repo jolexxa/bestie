@@ -8,140 +8,137 @@
 
 part of 'write_access_request.dart';
 
-class WriteAccessRequestMapper extends ClassMapperBase<WriteAccessRequest> {
-  WriteAccessRequestMapper._();
+class AccessRequestMapper extends ClassMapperBase<AccessRequest> {
+  AccessRequestMapper._();
 
-  static WriteAccessRequestMapper? _instance;
-  static WriteAccessRequestMapper ensureInitialized() {
+  static AccessRequestMapper? _instance;
+  static AccessRequestMapper ensureInitialized() {
     if (_instance == null) {
-      MapperContainer.globals.use(_instance = WriteAccessRequestMapper._());
+      MapperContainer.globals.use(_instance = AccessRequestMapper._());
     }
     return _instance!;
   }
 
   @override
-  final String id = 'WriteAccessRequest';
+  final String id = 'AccessRequest';
 
-  static String _$id(WriteAccessRequest v) => v.id;
-  static const Field<WriteAccessRequest, String> _f$id = Field('id', _$id);
-  static String _$path(WriteAccessRequest v) => v.path;
-  static const Field<WriteAccessRequest, String> _f$path = Field(
-    'path',
-    _$path,
-  );
-  static String _$shownPath(WriteAccessRequest v) => v.shownPath;
-  static const Field<WriteAccessRequest, String> _f$shownPath = Field(
+  static String _$id(AccessRequest v) => v.id;
+  static const Field<AccessRequest, String> _f$id = Field('id', _$id);
+  static String _$path(AccessRequest v) => v.path;
+  static const Field<AccessRequest, String> _f$path = Field('path', _$path);
+  static String _$shownPath(AccessRequest v) => v.shownPath;
+  static const Field<AccessRequest, String> _f$shownPath = Field(
     'shownPath',
     _$shownPath,
   );
-  static String _$reason(WriteAccessRequest v) => v.reason;
-  static const Field<WriteAccessRequest, String> _f$reason = Field(
+  static String _$reason(AccessRequest v) => v.reason;
+  static const Field<AccessRequest, String> _f$reason = Field(
     'reason',
     _$reason,
   );
-  static String _$agentId(WriteAccessRequest v) => v.agentId;
-  static const Field<WriteAccessRequest, String> _f$agentId = Field(
+  static String _$agentId(AccessRequest v) => v.agentId;
+  static const Field<AccessRequest, String> _f$agentId = Field(
     'agentId',
     _$agentId,
   );
-  static String? _$callId(WriteAccessRequest v) => v.callId;
-  static const Field<WriteAccessRequest, String> _f$callId = Field(
+  static String? _$callId(AccessRequest v) => v.callId;
+  static const Field<AccessRequest, String> _f$callId = Field(
     'callId',
     _$callId,
     opt: true,
   );
+  static bool _$create(AccessRequest v) => v.create;
+  static const Field<AccessRequest, bool> _f$create = Field(
+    'create',
+    _$create,
+    opt: true,
+    def: false,
+  );
 
   @override
-  final MappableFields<WriteAccessRequest> fields = const {
+  final MappableFields<AccessRequest> fields = const {
     #id: _f$id,
     #path: _f$path,
     #shownPath: _f$shownPath,
     #reason: _f$reason,
     #agentId: _f$agentId,
     #callId: _f$callId,
+    #create: _f$create,
   };
 
-  static WriteAccessRequest _instantiate(DecodingData data) {
-    return WriteAccessRequest(
+  static AccessRequest _instantiate(DecodingData data) {
+    return AccessRequest(
       id: data.dec(_f$id),
       path: data.dec(_f$path),
       shownPath: data.dec(_f$shownPath),
       reason: data.dec(_f$reason),
       agentId: data.dec(_f$agentId),
       callId: data.dec(_f$callId),
+      create: data.dec(_f$create),
     );
   }
 
   @override
   final Function instantiate = _instantiate;
 
-  static WriteAccessRequest fromMap(Map<String, dynamic> map) {
-    return ensureInitialized().decodeMap<WriteAccessRequest>(map);
+  static AccessRequest fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<AccessRequest>(map);
   }
 
-  static WriteAccessRequest fromJson(String json) {
-    return ensureInitialized().decodeJson<WriteAccessRequest>(json);
+  static AccessRequest fromJson(String json) {
+    return ensureInitialized().decodeJson<AccessRequest>(json);
   }
 }
 
-mixin WriteAccessRequestMappable {
+mixin AccessRequestMappable {
   String toJson() {
-    return WriteAccessRequestMapper.ensureInitialized()
-        .encodeJson<WriteAccessRequest>(this as WriteAccessRequest);
+    return AccessRequestMapper.ensureInitialized().encodeJson<AccessRequest>(
+      this as AccessRequest,
+    );
   }
 
   Map<String, dynamic> toMap() {
-    return WriteAccessRequestMapper.ensureInitialized()
-        .encodeMap<WriteAccessRequest>(this as WriteAccessRequest);
+    return AccessRequestMapper.ensureInitialized().encodeMap<AccessRequest>(
+      this as AccessRequest,
+    );
   }
 
-  WriteAccessRequestCopyWith<
-    WriteAccessRequest,
-    WriteAccessRequest,
-    WriteAccessRequest
-  >
-  get copyWith =>
-      _WriteAccessRequestCopyWithImpl<WriteAccessRequest, WriteAccessRequest>(
-        this as WriteAccessRequest,
-        $identity,
-        $identity,
-      );
+  AccessRequestCopyWith<AccessRequest, AccessRequest, AccessRequest>
+  get copyWith => _AccessRequestCopyWithImpl<AccessRequest, AccessRequest>(
+    this as AccessRequest,
+    $identity,
+    $identity,
+  );
   @override
   String toString() {
-    return WriteAccessRequestMapper.ensureInitialized().stringifyValue(
-      this as WriteAccessRequest,
+    return AccessRequestMapper.ensureInitialized().stringifyValue(
+      this as AccessRequest,
     );
   }
 
   @override
   bool operator ==(Object other) {
-    return WriteAccessRequestMapper.ensureInitialized().equalsValue(
-      this as WriteAccessRequest,
+    return AccessRequestMapper.ensureInitialized().equalsValue(
+      this as AccessRequest,
       other,
     );
   }
 
   @override
   int get hashCode {
-    return WriteAccessRequestMapper.ensureInitialized().hashValue(
-      this as WriteAccessRequest,
+    return AccessRequestMapper.ensureInitialized().hashValue(
+      this as AccessRequest,
     );
   }
 }
 
-extension WriteAccessRequestValueCopy<$R, $Out>
-    on ObjectCopyWith<$R, WriteAccessRequest, $Out> {
-  WriteAccessRequestCopyWith<$R, WriteAccessRequest, $Out>
-  get $asWriteAccessRequest => $base.as(
-    (v, t, t2) => _WriteAccessRequestCopyWithImpl<$R, $Out>(v, t, t2),
-  );
+extension AccessRequestValueCopy<$R, $Out>
+    on ObjectCopyWith<$R, AccessRequest, $Out> {
+  AccessRequestCopyWith<$R, AccessRequest, $Out> get $asAccessRequest =>
+      $base.as((v, t, t2) => _AccessRequestCopyWithImpl<$R, $Out>(v, t, t2));
 }
 
-abstract class WriteAccessRequestCopyWith<
-  $R,
-  $In extends WriteAccessRequest,
-  $Out
->
+abstract class AccessRequestCopyWith<$R, $In extends AccessRequest, $Out>
     implements ClassCopyWith<$R, $In, $Out> {
   $R call({
     String? id,
@@ -150,20 +147,19 @@ abstract class WriteAccessRequestCopyWith<
     String? reason,
     String? agentId,
     String? callId,
+    bool? create,
   });
-  WriteAccessRequestCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
-    Then<$Out2, $R2> t,
-  );
+  AccessRequestCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
 
-class _WriteAccessRequestCopyWithImpl<$R, $Out>
-    extends ClassCopyWithBase<$R, WriteAccessRequest, $Out>
-    implements WriteAccessRequestCopyWith<$R, WriteAccessRequest, $Out> {
-  _WriteAccessRequestCopyWithImpl(super.value, super.then, super.then2);
+class _AccessRequestCopyWithImpl<$R, $Out>
+    extends ClassCopyWithBase<$R, AccessRequest, $Out>
+    implements AccessRequestCopyWith<$R, AccessRequest, $Out> {
+  _AccessRequestCopyWithImpl(super.value, super.then, super.then2);
 
   @override
-  late final ClassMapperBase<WriteAccessRequest> $mapper =
-      WriteAccessRequestMapper.ensureInitialized();
+  late final ClassMapperBase<AccessRequest> $mapper =
+      AccessRequestMapper.ensureInitialized();
   @override
   $R call({
     String? id,
@@ -172,6 +168,7 @@ class _WriteAccessRequestCopyWithImpl<$R, $Out>
     String? reason,
     String? agentId,
     Object? callId = $none,
+    bool? create,
   }) => $apply(
     FieldCopyWithData({
       if (id != null) #id: id,
@@ -180,21 +177,23 @@ class _WriteAccessRequestCopyWithImpl<$R, $Out>
       if (reason != null) #reason: reason,
       if (agentId != null) #agentId: agentId,
       if (callId != $none) #callId: callId,
+      if (create != null) #create: create,
     }),
   );
   @override
-  WriteAccessRequest $make(CopyWithData data) => WriteAccessRequest(
+  AccessRequest $make(CopyWithData data) => AccessRequest(
     id: data.get(#id, or: $value.id),
     path: data.get(#path, or: $value.path),
     shownPath: data.get(#shownPath, or: $value.shownPath),
     reason: data.get(#reason, or: $value.reason),
     agentId: data.get(#agentId, or: $value.agentId),
     callId: data.get(#callId, or: $value.callId),
+    create: data.get(#create, or: $value.create),
   );
 
   @override
-  WriteAccessRequestCopyWith<$R2, WriteAccessRequest, $Out2> $chain<$R2, $Out2>(
+  AccessRequestCopyWith<$R2, AccessRequest, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
-  ) => _WriteAccessRequestCopyWithImpl<$R2, $Out2>($value, $cast, t);
+  ) => _AccessRequestCopyWithImpl<$R2, $Out2>($value, $cast, t);
 }
 

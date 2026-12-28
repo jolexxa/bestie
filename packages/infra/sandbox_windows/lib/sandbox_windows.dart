@@ -16,6 +16,9 @@ export 'src/sandbox_windows.dart'
         AncestorsGranted,
         AncestorsListable,
         AncestorsUnlisted,
+        Reversal,
+        ReversalFailed,
+        ReversalSucceeded,
         SandboxWindows;
 export 'src/sandbox_worker.dart'
     show

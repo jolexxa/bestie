@@ -22,6 +22,8 @@ enum WriteAccessAnswer {
 @PartOf(SandboxUseCase)
 final class WriteAccessQueue {
   final List<_Pending> _pending = [];
+  int _generation = 0;
+  int get generation => _generation;
   final BehaviorSubject<WriteAccessRequest?> _head = BehaviorSubject.seeded(
     null,
   );
@@ -48,6 +50,7 @@ final class WriteAccessQueue {
   void withdraw(String id) => _settle(id, WriteAccessAnswer.withdrawn);
 
   void withdrawAll() {
+    _generation++;
     for (final pending in _pending) {
       pending.answer.complete(WriteAccessAnswer.withdrawn);
     }
@@ -62,7 +65,9 @@ final class WriteAccessQueue {
 
   void _settle(String id, WriteAccessAnswer answer) {
     final index = _pending.indexWhere((pending) => pending.request.id == id);
-    if (index < 0) return;
+    if (index < 0 || (index != 0 && answer != WriteAccessAnswer.withdrawn)) {
+      return;
+    }
     _pending.removeAt(index).answer.complete(answer);
     _publish();
   }

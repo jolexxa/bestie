@@ -150,7 +150,10 @@ extension on Command {
   CommandFlow get flow => body as CommandFlow;
 }
 
+class _Recording extends Mock implements ShellRecording {}
+
 void main() {
+  registerFallbackValue(_Recording());
   const environment = ShellEnvironment(
     workingDirectory: '/home/cow',
     userland: ShellUserland(
@@ -237,6 +240,14 @@ void main() {
 
   setUp(() {
     repository = _MockShellRepository();
+    when(() => repository.prepareRecording(any())).thenAnswer((call) async {
+      final recording = _Recording();
+      when(
+        () => recording.path,
+      ).thenReturn(call.positionalArguments.single as String);
+      when(recording.close).thenAnswer((_) async {});
+      return recording;
+    });
     sandboxes = _MockSandboxRepository();
     primary = _MockAgentSession();
     transcript = _MockAgentTranscript();
@@ -301,7 +312,7 @@ void main() {
       verify(
             () => repository.openSingleUse(
               captureAny(),
-              path: any(named: 'path'),
+              recording: any(named: 'recording'),
               endingChars: any(named: 'endingChars'),
             ),
           ).captured.single
@@ -341,11 +352,12 @@ void main() {
     when(
       () => repository.openSingleUse(
         any(),
-        path: any(named: 'path'),
+        recording: any(named: 'recording'),
         endingChars: any(named: 'endingChars'),
       ),
     ).thenAnswer((invocation) async {
-      recordingAt = invocation.namedArguments[#path] as String;
+      recordingAt =
+          (invocation.namedArguments[#recording] as ShellRecording).path;
       return session;
     });
     when(() => repository.close(id)).thenAnswer((_) async {
@@ -612,7 +624,7 @@ void main() {
       when(
         () => repository.openSingleUse(
           any(),
-          path: any(named: 'path'),
+          recording: any(named: 'recording'),
           endingChars: any(named: 'endingChars'),
         ),
       ).thenAnswer((_) async => session);
@@ -690,7 +702,7 @@ void main() {
       verifyNever(
         () => repository.openSingleUse(
           any(),
-          path: any(named: 'path'),
+          recording: any(named: 'recording'),
           endingChars: any(named: 'endingChars'),
         ),
       );
@@ -750,7 +762,7 @@ void main() {
       verifyNever(
         () => repository.openSingleUse(
           any(),
-          path: any(named: 'path'),
+          recording: any(named: 'recording'),
           endingChars: any(named: 'endingChars'),
         ),
       );
@@ -784,11 +796,13 @@ void main() {
 
       shell.exiting.complete(const ProcessExited(0));
       await job.settled;
-
+      verify(
+        () => repository.prepareRecording(_outputPath('call-1')),
+      ).called(1);
       verify(
         () => repository.openSingleUse(
           any(),
-          path: _outputPath('call-1'),
+          recording: any(named: 'recording'),
           endingChars: any(named: 'endingChars'),
         ),
       ).called(1);
@@ -823,7 +837,7 @@ void main() {
           verify(
                 () => repository.openSingleUse(
                   any(),
-                  path: any(named: 'path'),
+                  recording: any(named: 'recording'),
                   endingChars: captureAny(named: 'endingChars'),
                 ),
               ).captured.single
@@ -1073,7 +1087,7 @@ void main() {
         verifyNever(
           () => repository.openSingleUse(
             any(),
-            path: any(named: 'path'),
+            recording: any(named: 'recording'),
             endingChars: any(named: 'endingChars'),
           ),
         );

@@ -62,23 +62,33 @@ class ToolWorkerPool {
 
   int get size => _pool.size;
   set size(int value) => _pool.size = value;
-  Job run(Future<ToolWorkStart> start, {String? lane, ResultSlots? staging}) {
+  Job run(
+    Future<ToolWorkStart> start, {
+    String? lane,
+    ResultSlots? staging,
+    Future<ToolWorkStart> Function()? beforeRun,
+  }) {
     final slot = staging?._slots.request();
     final updates = StreamController<JobProgress>.broadcast();
-    final prepared = start.then(
-      (result) async {
-        await slot;
-        return switch (result) {
-          ToolWorkReady(:final request) => ToolWorkReady(
-            _ObservedRequest(request, (progress) {
-              if (!updates.isClosed) updates.add(progress);
-            }),
-          ),
-          ToolWorkRefused() => result,
-        };
-      },
+    ToolWorkStart observe(ToolWorkStart result) => switch (result) {
+      ToolWorkReady(:final request) => ToolWorkReady(
+        _ObservedRequest(request, (progress) {
+          if (!updates.isClosed) updates.add(progress);
+        }),
+      ),
+      ToolWorkRefused() => result,
+    };
+    final prepared = start.then((result) async {
+      await slot;
+      return beforeRun == null ? observe(result) : result;
+    });
+    final work = _pool.run(
+      prepared,
+      lane: lane,
+      beforeRun: beforeRun == null
+          ? null
+          : () async => observe(await beforeRun()),
     );
-    final work = _pool.run(prepared, lane: lane);
     unawaited(work.settled.then((_) => updates.close()));
     return _PooledJob(work, updates.stream, slot);
   }

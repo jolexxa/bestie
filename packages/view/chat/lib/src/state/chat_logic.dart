@@ -136,8 +136,7 @@ sealed class ChatState extends StateLogic<ChatState> {
   SandboxReadiness get sandboxReadiness => sandboxUseCase.readiness.value;
 
   /// The agent's ask for write access awaiting the user.
-  WriteAccessRequest? get pendingWriteAccess =>
-      sandboxUseCase.pendingWriteAccess.value;
+  WriteAccessRequest? get pendingWriteAccess => data.pendingWriteAccess;
 
   /// Which answer to [pendingWriteAccess] keyboard focus rests on.
   WriteAccessChoice get writeAccessChoice => data.writeAccessChoice;
@@ -245,14 +244,16 @@ sealed class ChatState extends StateLogic<ChatState> {
     return toSelf();
   }
 
-  Transition _onWriteAccessRequestChanged(WriteAccessRequestChanged _) {
-    data.writeAccessChoice = WriteAccessChoice.deny;
+  Transition _onWriteAccessRequestChanged(WriteAccessRequestChanged input) {
+    data
+      ..pendingWriteAccess = input.request
+      ..writeAccessChoice = WriteAccessChoice.deny;
     output(const StateUpdated());
     return toSelf();
   }
 
   Transition _onAnswerWriteAccess(AnswerWriteAccess input) {
-    _answerWriteAccess(allow: input.allow);
+    _answerWriteAccess(input.id, allow: input.allow);
     return toSelf();
   }
 
@@ -262,14 +263,14 @@ sealed class ChatState extends StateLogic<ChatState> {
     return toSelf();
   }
 
-  Transition _onConfirmWriteAccess(ConfirmWriteAccess _) {
-    _answerWriteAccess(allow: writeAccessChoice.allows);
+  Transition _onConfirmWriteAccess(ConfirmWriteAccess input) {
+    _answerWriteAccess(input.id, allow: writeAccessChoice.allows);
     return toSelf();
   }
 
-  void _answerWriteAccess({required bool allow}) {
+  void _answerWriteAccess(String id, {required bool allow}) {
     final asked = pendingWriteAccess;
-    if (asked != null) {
+    if (asked != null && asked.id == id) {
       sandboxUseCase.answerWriteAccess(asked.id, allow: allow);
     }
   }
@@ -921,8 +922,10 @@ final class ChatLogic extends LogicBlock<ChatState> {
     _sandboxSub = sandboxUseCase.readiness.listen(
       (_) => input(const SourceChanged()),
     );
+    get<ChatData>().pendingWriteAccess =
+        sandboxUseCase.pendingWriteAccess.value;
     _writeAccessSub = sandboxUseCase.pendingWriteAccess.listen(
-      (_) => input(const WriteAccessRequestChanged()),
+      (request) => input(WriteAccessRequestChanged(request)),
     );
   }
 

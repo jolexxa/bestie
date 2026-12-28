@@ -55,18 +55,24 @@ class AcpConversation {
         sessionId: id,
         toolCall: acp.ToolCallUpdate(
           toolCallId: ask.callId ?? ask.id,
-          title: 'Write under ${ask.path}: ${ask.reason}',
+          title:
+              '${ask.create ? "Create directory and write" : "Write"} under '
+              '${ask.path}: ${ask.reason}',
           status: acp.ToolCallStatus.pending,
         ),
         options: [
           acp.PermissionOption(
             optionId: 'session',
-            name: 'Allow writes under ${ask.path} for this session',
+            name:
+                'Allow all agents to read, execute and write under '
+                '${ask.path} for this session',
             kind: acp.PermissionOptionKind.allowAlways,
           ),
           acp.PermissionOption(
             optionId: 'deny',
-            name: 'Deny writes under ${ask.path} for this session',
+            name:
+                'Deny writes under '
+                '${ask.path} for this session',
             kind: acp.PermissionOptionKind.rejectAlways,
           ),
         ],

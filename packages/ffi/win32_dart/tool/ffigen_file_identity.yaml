@@ -1,0 +1,24 @@
+name: FileIdentityBindings
+output: '../lib/src/bindings/file_identity.dart'
+ffi-native:
+headers:
+  entry-points:
+    - 'win32_surface.h'
+compiler-opts:
+  - '--target=x86_64-pc-windows-msvc'
+exclude-all-by-default: true
+functions:
+  include:
+    - CreateFileW
+    - GetFileInformationByHandle
+    - CloseHandle
+structs:
+  rename:
+    '_(.*)': '$1'
+macros:
+  include:
+    - FILE_SHARE_READ
+    - FILE_SHARE_WRITE
+    - FILE_SHARE_DELETE
+    - OPEN_EXISTING
+    - FILE_FLAG_BACKUP_SEMANTICS
