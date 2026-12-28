@@ -140,7 +140,13 @@ final class AppSession extends AppSessionResult {
       );
 
       final sandboxRepository = await app.createSandbox();
-      release.add(sandboxRepository.dispose);
+      release.add(() async {
+        if (await sandboxRepository.dispose() case PolicyRejected(
+          :final reason,
+        )) {
+          Diagnostics.log('sandbox', reason);
+        }
+      });
       if (connections.cancelled) return const AppSessionCancelled();
       final sandboxUseCase = SandboxUseCase(
         sandboxes: sandboxRepository,

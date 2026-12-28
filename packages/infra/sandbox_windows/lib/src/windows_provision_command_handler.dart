@@ -45,7 +45,8 @@ class WindowsProvisionCommandHandler {
     GrantSharedRead() => _grantSharedRead(request),
     ReverseSharedRead() => _reverseSharedRead(request),
     ReverseWorkspace() => _reverseWorkspace(request),
-    NarrowWorkspace() => _narrowWorkspace(request),
+    ReleaseProfile(:final name) => _reverseProfile(name, const []),
+    ReleaseGrant(:final sid, :final path) => _releaseGrant(sid, path),
     InspectAncestors(:final capabilitySid, :final paths) => _inspectAncestors(
       capabilitySid,
       paths,
@@ -125,33 +126,29 @@ class WindowsProvisionCommandHandler {
       );
     }
 
-    // Only grants this call applied are rolled back on failure.
-    final granted = <String>[];
+    final granted = <PlanGrant>[];
     ProvisionFailedResponse fail(String operation, String reason) {
-      final failure = _revoke(sid, granted);
-      if (failure != null) return failure;
+      for (final grant in granted.reversed) {
+        final result = _releaseGrant(grant.capabilitySid, grant.path);
+        if (result is ProvisionFailedResponse) return result;
+      }
       if (provisioned.created) _provisioner.dispose(sid);
       return ProvisionFailedResponse(operation: operation, reason: reason);
     }
 
     for (final grant in plan.grants) {
-      switch (_provisioner.holds(
-        containerSid: sid,
-        path: grant.path,
-        write: grant.write,
-      )) {
+      switch (_provisioner.holds(grant)) {
         case GrantHeld():
           continue;
         case GrantInspectionFailed(:final reason):
           return fail('inspect ${grant.path}', reason);
         case GrantMissing():
-          final reason = _provisioner.grant(
-            containerSid: sid,
-            path: grant.path,
-            write: grant.write,
-          );
+          final reason = _provisioner.grant(grant);
           if (reason != null) return fail('grant ${grant.path}', reason);
-          granted.add(grant.path);
+          granted.add(grant);
+          if (_provisioner.holds(grant) is! GrantHeld) {
+            return fail('verify ${grant.path}', 'cannot confirm permission');
+          }
       }
     }
 
@@ -229,37 +226,54 @@ class WindowsProvisionCommandHandler {
     return const Reversed();
   }
 
-  ProvisionResponse _reverseWorkspace(ReverseWorkspace request) {
-    final provisioned = _provisioner.provision(request.profileName);
-    if (provisioned is ProvisionFailed) {
-      return ProvisionFailedResponse(
-        operation: 'derive profile',
-        reason: provisioned.reason,
-      );
+  ProvisionResponse _reverseWorkspace(ReverseWorkspace request) =>
+      _reverseProfile(request.profileName, [
+        request.workspaceRoot,
+        ...request.widenedRoots,
+      ]);
+
+  ProvisionResponse _releaseGrant(String sid, String path) {
+    // A journal entry can precede a denied or interrupted grant.
+    switch (_provisioner.holdsCapability(
+      capabilitySid: sid,
+      path: path,
+      inheritance: NO_INHERITANCE,
+    )) {
+      case GrantMissing():
+        return const Reversed();
+      case GrantInspectionFailed(:final reason):
+        return ProvisionFailedResponse(
+          operation: 'inspect $path',
+          reason: reason,
+        );
+      case GrantHeld():
+        break;
     }
-    provisioned as ProvisionSucceeded;
-    final sid = provisioned.containerSid;
-    final failure = _revoke(sid, [
-      request.workspaceRoot,
-      ...request.widenedRoots,
-    ]);
-    if (failure != null) return failure;
-    _provisioner
-      ..removeLoopback(sid)
-      ..dispose(sid);
-    return const Reversed();
+    final reason = _provisioner.revokeCapability(
+      capabilitySid: sid,
+      path: path,
+    );
+    return reason == null
+        ? const Reversed()
+        : ProvisionFailedResponse(operation: 'revoke $path', reason: reason);
   }
 
-  ProvisionResponse _narrowWorkspace(NarrowWorkspace request) {
-    final provisioned = _provisioner.provision(request.profileName);
+  ProvisionResponse _reverseProfile(String name, List<String> paths) {
+    final provisioned = _provisioner.provision(name);
     if (provisioned is ProvisionFailed) {
       return ProvisionFailedResponse(
         operation: 'derive profile',
         reason: provisioned.reason,
       );
     }
-    provisioned as ProvisionSucceeded;
-    return _revoke(provisioned.containerSid, request.roots) ?? const Reversed();
+    final sid = (provisioned as ProvisionSucceeded).containerSid;
+    final failure = _revoke(sid, paths);
+    if (failure != null) return failure;
+    final reason =
+        _provisioner.removeLoopback(sid) ?? _provisioner.dispose(sid);
+    return reason == null
+        ? const Reversed()
+        : ProvisionFailedResponse(operation: 'release $name', reason: reason);
   }
 
   ProvisionFailedResponse? _revoke(String sid, List<String> paths) {

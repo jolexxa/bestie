@@ -91,7 +91,9 @@ melos:
       description: Regenerate Win32/UCRT bindings on a Windows host with the VS Build Tools C++ workload and Windows SDK.
       run: >-
         dart run melos exec --scope=win32_dart -- dart run ffigen --config tool/ffigen_windows.yaml &&
-        dart run melos exec --scope=win32_dart -- dart run ffigen --config tool/ffigen_file_identity.yaml
+        dart run melos exec --scope=win32_dart -- dart run ffigen --config tool/ffigen_file_identity.yaml &&
+        dart run melos exec --scope=win32_dart -- dart run ffigen --config tool/ffigen_jobs.yaml &&
+        dart run melos exec --scope=win32_dart -- dart run ffigen --config tool/ffigen_firewall.yaml
 
     coverage:
       description: Run 100% coverage checks for packages with tests.

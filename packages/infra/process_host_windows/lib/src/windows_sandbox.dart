@@ -42,3 +42,9 @@ extension WindowsSandboxEnvironment on WindowsSandbox {
 
   static const _tempNames = {'temp', 'tmp'};
 }
+
+/// A confined launch tied to a live policy generation.
+abstract interface class JobSandbox implements WindowsSandbox {
+  /// The name is safe to carry between isolates, unlike an owned handle.
+  String get jobName;
+}

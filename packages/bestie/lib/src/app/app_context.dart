@@ -229,6 +229,7 @@ final class AppContext {
             ? const []
             : ['run', hostPlatform.script.toFilePath()],
       ),
+      locks: SandboxLocks(fileSystem.file('${platform.sandboxesFile}.lock')),
       store: SandboxGrantStore(
         file: platform.sandboxesFile,
         fileSystem: fileSystem,

@@ -25,6 +25,8 @@ void main() {
   late _MockElevator elevator;
   late FileSystem fs;
 
+  const workspace = PlanGrant('/ws', _cap, WindowsAccess.modifyTree);
+  setUpAll(() => registerFallbackValue(workspace));
   setUp(() {
     provisioner = _MockProvisioner();
     elevator = _MockElevator();
@@ -34,20 +36,16 @@ void main() {
     ).thenReturn(
       const ProvisionSucceeded(_sid, folder: _folder, created: true),
     );
-    when(
-      () => provisioner.grant(
-        containerSid: any(named: 'containerSid'),
-        path: any(named: 'path'),
-        write: any(named: 'write'),
-      ),
-    ).thenReturn(null);
-    when(
-      () => provisioner.holds(
-        containerSid: any(named: 'containerSid'),
-        path: any(named: 'path'),
-        write: any(named: 'write'),
-      ),
-    ).thenReturn(const GrantMissing());
+    final granted = <PlanGrant>{};
+    when(() => provisioner.grant(any())).thenAnswer((c) {
+      granted.add(c.positionalArguments.first as PlanGrant);
+      return null;
+    });
+    when(() => provisioner.holds(any())).thenAnswer(
+      (c) => granted.contains(c.positionalArguments.first)
+          ? const GrantHeld()
+          : const GrantMissing(),
+    );
     when(
       () => provisioner.grantCapability(
         capabilitySid: any(named: 'capabilitySid'),
@@ -74,11 +72,12 @@ void main() {
   );
 
   ProvisionPlan plan({
-    List<PlanGrant> grants = const [PlanGrant('/ws', write: true)],
+    List<PlanGrant> grants = const [workspace],
     NetworkTier network = NetworkTier.none,
   }) => ProvisionPlan(
     profileName: 'bestie.sandbox.test',
     grants: grants,
+    jobName: 'job',
     network: network,
   );
 
@@ -97,7 +96,7 @@ void main() {
       );
       verify(() => provisioner.provision('bestie.sandbox.test')).called(1);
       verify(
-        () => provisioner.grant(containerSid: _sid, path: '/ws', write: true),
+        () => provisioner.grant(workspace),
       ).called(1);
     });
 
@@ -108,11 +107,7 @@ void main() {
 
         expect(response, isA<ProvisionApplied>());
         verifyNever(
-          () => provisioner.grant(
-            containerSid: any(named: 'containerSid'),
-            path: any(named: 'path'),
-            write: any(named: 'write'),
-          ),
+          () => provisioner.grant(any()),
         );
       },
     );
@@ -146,11 +141,7 @@ void main() {
       );
       verify(() => provisioner.dispose(_sid)).called(1);
       verifyNever(
-        () => provisioner.grant(
-          containerSid: any(named: 'containerSid'),
-          path: any(named: 'path'),
-          write: any(named: 'write'),
-        ),
+        () => provisioner.grant(any()),
       );
     });
 
@@ -163,21 +154,13 @@ void main() {
 
       expect(response, isA<ProvisionFailedResponse>());
       verifyNever(
-        () => provisioner.grant(
-          containerSid: any(named: 'containerSid'),
-          path: any(named: 'path'),
-          write: any(named: 'write'),
-        ),
+        () => provisioner.grant(any()),
       );
     });
 
     test('a grant failure tears down what was provisioned', () async {
       when(
-        () => provisioner.grant(
-          containerSid: any(named: 'containerSid'),
-          path: any(named: 'path'),
-          write: any(named: 'write'),
-        ),
+        () => provisioner.grant(any()),
       ).thenReturn('access denied');
 
       final response = await apply(handler(), plan());
@@ -188,22 +171,14 @@ void main() {
 
     test('skips a grant the DACL already holds', () async {
       when(
-        () => provisioner.holds(
-          containerSid: any(named: 'containerSid'),
-          path: any(named: 'path'),
-          write: any(named: 'write'),
-        ),
+        () => provisioner.holds(any()),
       ).thenReturn(const GrantHeld());
 
       final response = await apply(handler(), plan());
 
       expect(response, isA<ProvisionApplied>());
       verifyNever(
-        () => provisioner.grant(
-          containerSid: any(named: 'containerSid'),
-          path: any(named: 'path'),
-          write: any(named: 'write'),
-        ),
+        () => provisioner.grant(any()),
       );
     });
 
@@ -211,21 +186,15 @@ void main() {
       final response = await apply(handler(), plan());
 
       expect(response, isA<ProvisionApplied>());
+      verify(() => provisioner.holds(workspace)).called(2);
       verify(
-        () => provisioner.holds(containerSid: _sid, path: '/ws', write: true),
-      ).called(1);
-      verify(
-        () => provisioner.grant(containerSid: _sid, path: '/ws', write: true),
+        () => provisioner.grant(workspace),
       ).called(1);
     });
 
     test('an inspection failure tears down what was provisioned', () async {
       when(
-        () => provisioner.holds(
-          containerSid: any(named: 'containerSid'),
-          path: any(named: 'path'),
-          write: any(named: 'write'),
-        ),
+        () => provisioner.holds(any()),
       ).thenReturn(const GrantInspectionFailed('unreadable'));
 
       final response = await apply(handler(), plan());
@@ -238,11 +207,7 @@ void main() {
       );
       verify(() => provisioner.dispose(_sid)).called(1);
       verifyNever(
-        () => provisioner.grant(
-          containerSid: any(named: 'containerSid'),
-          path: any(named: 'path'),
-          write: any(named: 'write'),
-        ),
+        () => provisioner.grant(any()),
       );
     });
 
@@ -251,44 +216,29 @@ void main() {
         () => provisioner.provision(any()),
       ).thenReturn(const ProvisionSucceeded(_sid, folder: _folder));
       when(
-        () => provisioner.grant(containerSid: _sid, path: '/ws', write: true),
+        () => provisioner.grant(workspace),
       ).thenReturn('denied');
       expect(await apply(handler(), plan()), isA<ProvisionFailedResponse>());
       verifyNever(() => provisioner.dispose(any()));
     });
 
     test('a later failure revokes only what this call granted', () async {
-      when(
-        () => provisioner.holds(
-          containerSid: any(named: 'containerSid'),
-          path: '/held',
-          write: any(named: 'write'),
-        ),
-      ).thenReturn(const GrantHeld());
-      when(
-        () => provisioner.grant(
-          containerSid: any(named: 'containerSid'),
-          path: '/broken',
-          write: any(named: 'write'),
-        ),
-      ).thenReturn('access denied');
-
+      const held = PlanGrant('/held', 'held', WindowsAccess.readTree);
+      const broken = PlanGrant('/broken', 'broken', WindowsAccess.readFile);
+      when(() => provisioner.holds(held)).thenReturn(const GrantHeld());
+      when(() => provisioner.grant(broken)).thenReturn('denied');
       final response = await apply(
         handler(),
-        plan(
-          grants: const [
-            PlanGrant('/held', write: true),
-            PlanGrant('/ws', write: true),
-            PlanGrant('/broken', write: true),
-          ],
-        ),
+        plan(grants: const [held, workspace, broken]),
       );
-
       expect(response, isA<ProvisionFailedResponse>());
       verify(
-        () => provisioner.revoke(containerSid: _sid, path: '/ws'),
+        () => provisioner.revokeCapability(capabilitySid: _cap, path: '/ws'),
       ).called(1);
-      verifyNever(() => provisioner.revoke(containerSid: _sid, path: '/held'));
+      verifyNever(
+        () =>
+            provisioner.revokeCapability(capabilitySid: 'held', path: '/held'),
+      );
     });
   });
 
@@ -607,58 +557,45 @@ void main() {
     });
   });
 
-  group('narrow workspace', () {
-    test('derives and revokes each root, keeping the profile', () async {
-      final response = await handler().call(
-        const NarrowWorkspace(
-          profileName: 'bestie.sandbox.test',
-          roots: ['/home/.pub-cache', '/home/.cargo'],
-        ),
-      );
+  test('an unapplied journal entry leaves the ACL untouched', () async {
+    when(
+      () => provisioner.holdsCapability(
+        capabilitySid: _cap,
+        path: '/cache',
+        inheritance: NO_INHERITANCE,
+      ),
+    ).thenReturn(const GrantMissing());
+    expect(
+      await handler().call(const ReleaseGrant(_cap, '/cache')),
+      isA<Reversed>(),
+    );
+    verifyNever(
+      () => provisioner.revokeCapability(capabilitySid: _cap, path: '/cache'),
+    );
+  });
 
-      expect(response, isA<Reversed>());
-      verify(() => provisioner.provision('bestie.sandbox.test')).called(1);
-      verify(
-        () => provisioner.revoke(containerSid: _sid, path: '/home/.pub-cache'),
-      ).called(1);
-      verify(
-        () => provisioner.revoke(containerSid: _sid, path: '/home/.cargo'),
-      ).called(1);
-      verifyNever(() => provisioner.removeLoopback(any()));
-      verifyNever(() => provisioner.dispose(any()));
-    });
+  test('an unverified grant rolls back', () async {
+    when(() => provisioner.holds(any())).thenReturn(const GrantMissing());
+    expect(await apply(handler(), plan()), isA<ProvisionFailedResponse>());
+    verify(
+      () => provisioner.revokeCapability(capabilitySid: _cap, path: '/ws'),
+    ).called(1);
+  });
 
-    test('a failed revoke is reported and keeps its profile', () async {
-      when(
-        () => provisioner.revoke(containerSid: _sid, path: '/cache'),
-      ).thenReturn('denied');
-      final response = await handler().call(
-        const NarrowWorkspace(profileName: 'test', roots: ['/cache']),
-      );
-      expect(response, isA<ProvisionFailedResponse>());
-      verifyNever(() => provisioner.dispose(any()));
-    });
-
-    test('a profile that cannot be derived fails narrowing', () async {
-      when(
-        () => provisioner.provision(any()),
-      ).thenReturn(const ProvisionFailed('gone'));
-
-      final response = await handler().call(
-        const NarrowWorkspace(
-          profileName: 'bestie.sandbox.gone',
-          roots: ['/home/.pub-cache'],
-        ),
-      );
-
-      expect(response, isA<ProvisionFailedResponse>());
-      verifyNever(
-        () => provisioner.revoke(
-          containerSid: any(named: 'containerSid'),
-          path: any(named: 'path'),
-        ),
-      );
-    });
+  test('failed cleanup stays visible', () async {
+    when(() => provisioner.removeLoopback(_sid)).thenReturn('denied');
+    expect(
+      await handler().call(const ReleaseProfile('session')),
+      isA<ProvisionFailedResponse>(),
+    );
+    verifyNever(() => provisioner.dispose(any()));
+    when(
+      () => provisioner.revokeCapability(capabilitySid: _cap, path: '/cache'),
+    ).thenReturn('denied');
+    expect(
+      await handler().call(const ReleaseGrant(_cap, '/cache')),
+      isA<ProvisionFailedResponse>(),
+    );
   });
 
   group('reverse workspace', () {

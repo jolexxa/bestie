@@ -22,7 +22,12 @@ void main() {
   setUpAll(() {
     registerFallbackValue(
       const ApplyPlan(
-        ProvisionPlan(profileName: '', grants: [], network: NetworkTier.none),
+        ProvisionPlan(
+          profileName: '',
+          jobName: 'job',
+          grants: [],
+          network: NetworkTier.none,
+        ),
       ),
     );
   });
@@ -64,8 +69,22 @@ void main() {
     network: network,
   );
 
+  Future<SandboxAcquisition> launch(SandboxWindows backend, SandboxSpec spec) =>
+      backend.acquire(
+        spec,
+        plan: ProvisionPlan(
+          jobName: 'job',
+          profileName: 'profile',
+          network: spec.network,
+          grants: [
+            for (final root in spec.writableRoots)
+              PlanGrant(root, 'workspace', WindowsAccess.modifyTree),
+          ],
+        ),
+      );
+
   Future<SandboxAcquired> acquire(SandboxWindows cg, SandboxSpec s) async =>
-      await cg.acquire(s) as SandboxAcquired;
+      await launch(cg, s) as SandboxAcquired;
 
   ProvisionPlan sentPlan() =>
       (verify(() => worker.send(captureAny())).captured.single as ApplyPlan)
@@ -80,11 +99,11 @@ void main() {
       when(() => worker.send(any())).thenAnswer((_) async => const Reversed());
 
       expect(
-        await adapter().acquire(spec()),
-        isA<SandboxProvisioningFailed>().having(
-          (f) => f.operation,
-          'operation',
-          'apply',
+        await launch(adapter(), spec()),
+        isA<SandboxRefused>().having(
+          (f) => f.reason,
+          'reason',
+          contains('unexpected'),
         ),
       );
     });
@@ -100,11 +119,37 @@ void main() {
       expect((result.sandbox as WindowsSandbox).containerSid, _sid);
     });
 
+    test('does not apply missing or unapproved capabilities', () async {
+      fs.directory('/other').createSync();
+      for (final grants in [
+        const <PlanGrant>[],
+        for (final mode in WindowsAccess.values)
+          [
+            const PlanGrant('/ws', _sid, WindowsAccess.modifyTree),
+            PlanGrant('/other', _cap, mode),
+          ],
+      ]) {
+        expect(
+          await adapter().acquire(
+            spec(),
+            plan: ProvisionPlan(
+              profileName: 'test',
+              jobName: 'job',
+              network: NetworkTier.none,
+              grants: grants,
+            ),
+          ),
+          isA<SandboxRefused>(),
+        );
+      }
+      verifyNever(() => worker.send(any()));
+    });
+
     test('plans a write grant for the workspace', () async {
       await acquire(adapter(), spec());
 
       final grant = sentPlan().grants.singleWhere((g) => g.path == '/ws');
-      expect(grant.write, isTrue);
+      expect(grant.access, WindowsAccess.modifyTree);
     });
 
     test('plans no read grants — reads are the shared grant', () async {
@@ -118,9 +163,12 @@ void main() {
     test('refuses a write grant that cannot be applied', () async {
       fs.directory('/system/out').createSync(recursive: true);
       for (final root in ['/system/out', '/gone']) {
-        final result = await adapter(
-          systemRoots: const ['/system'],
-        ).acquire(spec(writableRoots: ['/ws', root]));
+        final result = await launch(
+          adapter(
+            systemRoots: const ['/system'],
+          ),
+          spec(writableRoots: ['/ws', root]),
+        );
         expect(result, isA<SandboxRefused>());
       }
       verifyNever(() => worker.send(any()));
@@ -174,16 +222,17 @@ void main() {
       final result = await acquire(adapter(), spec(network: NetworkTier.all));
 
       expect((result.sandbox as WindowsSandbox).capabilitySids, [
+        'workspace',
         capabilityInternetClientSid,
       ]);
     });
 
     test(
-      'without a bestie-read capability, none and local carry none',
+      'without a bestie-read capability, none still carries its workspace',
       () async {
         final none = await acquire(adapter(), spec());
 
-        expect((none.sandbox as WindowsSandbox).capabilitySids, isEmpty);
+        expect((none.sandbox as WindowsSandbox).capabilitySids, ['workspace']);
       },
     );
 
@@ -191,17 +240,21 @@ void main() {
       final cg = adapter(bestieReadCapabilitySid: _cap);
 
       final none = await acquire(cg, spec());
-      expect((none.sandbox as WindowsSandbox).capabilitySids, [_cap]);
+      expect((none.sandbox as WindowsSandbox).capabilitySids, [
+        _cap,
+        'workspace',
+      ]);
 
-      final all = await cg.acquire(spec(network: NetworkTier.all));
+      final all = await launch(cg, spec(network: NetworkTier.all));
       expect((all as SandboxAcquired).sandbox, isA<WindowsSandbox>());
       expect((all.sandbox as WindowsSandbox).capabilitySids, [
         _cap,
+        'workspace',
         capabilityInternetClientSid,
       ]);
     });
 
-    test('a worker failure returns SandboxProvisioningFailed', () async {
+    test('a worker failure refuses even with fallback', () async {
       when(() => worker.send(any())).thenAnswer(
         (_) async => const ProvisionFailedResponse(
           operation: 'grant /ws',
@@ -209,7 +262,7 @@ void main() {
         ),
       );
 
-      expect(await adapter().acquire(spec()), isA<SandboxProvisioningFailed>());
+      expect(await launch(adapter(), spec()), isA<SandboxRefused>());
     });
   });
 
@@ -478,36 +531,22 @@ void main() {
     });
   });
 
-  group('narrow workspace', () {
-    test('rejects failed and unexpected worker responses', () async {
-      for (final response in [
-        const ProvisionFailedResponse(operation: 'revoke', reason: 'denied'),
-        const SharedReadApplied(),
-      ]) {
-        when(() => worker.send(any())).thenAnswer((_) async => response);
-        final result = await adapter().narrowWorkspace(
-          profileName: 'test',
-          roots: const ['/root'],
-        );
-        expect(result, isA<ReversalFailed>());
-      }
-    });
-
-    test('sends a NarrowWorkspace for the profile and roots', () async {
-      when(() => worker.send(any())).thenAnswer((_) async => const Reversed());
-
-      await adapter().narrowWorkspace(
-        profileName: 'bestie.sandbox.abc',
-        roots: const ['/home/.pub-cache'],
-      );
-
+  test('a missing session refuses without a worker call', () async {
+    expect(await adapter().acquire(spec()), isA<SandboxRefused>());
+    verifyNever(() => worker.send(any()));
+  });
+  test('cleanup treats failures and unexpected replies as errors', () async {
+    for (final response in [
+      const ProvisionFailedResponse(operation: 'cleanup', reason: 'busy'),
+      const SharedReadApplied(),
+    ]) {
+      when(() => worker.send(any())).thenAnswer((_) async => response);
+      expect(await adapter().releaseProfile('test'), isA<ReversalFailed>());
       expect(
-        verify(() => worker.send(captureAny())).captured.single,
-        isA<NarrowWorkspace>()
-            .having((r) => r.profileName, 'profileName', 'bestie.sandbox.abc')
-            .having((r) => r.roots, 'roots', ['/home/.pub-cache']),
+        await adapter().releaseGrant('sid', '/file'),
+        isA<ReversalFailed>(),
       );
-    });
+    }
   });
 
   group('dispose', () {

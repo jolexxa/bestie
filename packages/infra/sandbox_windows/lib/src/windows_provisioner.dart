@@ -1,3 +1,4 @@
+import 'package:sandbox_windows/src/provision_protocol.dart';
 import 'package:win32_dart/win32_dart.dart'
     show SUB_CONTAINERS_AND_OBJECTS_INHERIT;
 
@@ -10,20 +11,11 @@ abstract interface class WindowsProvisioner {
   /// returning its container SID and the folder Windows keeps for it.
   ProvisionOutcome provision(String name);
 
-  /// Grants the container [containerSid] read (+execute), or read-write when
-  /// [write], on [path], inherited. Returns a failure reason, null on success.
-  String? grant({
-    required String containerSid,
-    required String path,
-    required bool write,
-  });
+  /// Applies a private capability with the requested access and inheritance.
+  String? grant(PlanGrant grant);
 
-  /// Whether [path]'s own DACL already carries what [grant] would set.
-  GrantInspection holds({
-    required String containerSid,
-    required String path,
-    required bool write,
-  });
+  /// Inspects the exact trustee and rights on the target.
+  GrantInspection holds(PlanGrant grant);
 
   /// Whether [path]'s own DACL already carries what [grantCapability] would
   /// set for [capabilitySid], at [inheritance].
@@ -62,10 +54,10 @@ abstract interface class WindowsProvisioner {
   LoopbackOutcome addLoopback(String containerSid);
 
   /// Removes [containerSid] from the live loopback-exemption set.
-  void removeLoopback(String containerSid);
+  String? removeLoopback(String containerSid);
 
   /// Deletes the profile for [containerSid] and frees its resources.
-  void dispose(String containerSid);
+  String? dispose(String containerSid);
 }
 
 /// What a DACL inspection found.

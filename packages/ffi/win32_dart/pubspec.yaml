@@ -10,7 +10,9 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
+  code_assets: ^1.0.0
   ffi: ^2.1.0
+  hooks: ^1.0.3
   meta: ^1.16.0
 
 dev_dependencies:

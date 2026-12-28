@@ -1,3 +1,4 @@
+import 'package:sandbox_windows/src/provision_protocol.dart';
 import 'package:sandbox_windows/src/windows_provisioner.dart';
 import 'package:win32_dart/win32_dart.dart';
 
@@ -43,45 +44,40 @@ class Win32Provisioner implements WindowsProvisioner {
   }
 
   @override
-  String? grant({
-    required String containerSid,
-    required String path,
-    required bool write,
-  }) {
-    final profile = _profiles[containerSid];
-    if (profile == null) return 'no live profile for $containerSid';
-    final result = Dacls(_bindings).grant(
-      path: path,
-      trustee: profile.sid,
-      rights: write ? fileAllAccess : fileReadExecuteRights,
-    );
-    return result is DaclFailed ? result.failure.toString() : null;
-  }
+  String? grant(PlanGrant grant) => grantCapability(
+    capabilitySid: grant.capabilitySid,
+    path: grant.path,
+    access: grant.access,
+    inheritance: grant.access == WindowsAccess.readFile
+        ? NO_INHERITANCE
+        : SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+  );
+
+  // Windows splits inheritable generic rights into two entries. Use concrete
+  // masks so a private grant can be verified as a single permission.
+  static int _rights(WindowsAccess? access) => switch (access) {
+    WindowsAccess.modifyTree => fileModifyRights,
+    WindowsAccess.readTree ||
+    WindowsAccess.readFile => fileGenericRead | fileGenericExecute,
+    null => fileReadExecuteRights,
+  };
 
   @override
-  GrantInspection holds({
-    required String containerSid,
-    required String path,
-    required bool write,
-  }) {
-    final profile = _profiles[containerSid];
-    if (profile == null) {
-      return GrantInspectionFailed('no live profile for $containerSid');
-    }
-    return _inspection(
-      Dacls(_bindings).holds(
-        path: path,
-        trustee: profile.sid,
-        rights: write ? fileAllAccess : fileReadExecuteRights,
-      ),
-    );
-  }
+  GrantInspection holds(PlanGrant grant) => holdsCapability(
+    capabilitySid: grant.capabilitySid,
+    path: grant.path,
+    access: grant.access,
+    inheritance: grant.access == WindowsAccess.readFile
+        ? NO_INHERITANCE
+        : SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+  );
 
   @override
   String? grantCapability({
     required String capabilitySid,
     required String path,
     int inheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+    WindowsAccess? access,
   }) {
     final parsed = Sids(_bindings).fromString(capabilitySid);
     if (parsed is! SidSucceeded) {
@@ -91,7 +87,7 @@ class Win32Provisioner implements WindowsProvisioner {
       final result = Dacls(_bindings).grant(
         path: path,
         trustee: parsed.sid,
-        rights: fileReadExecuteRights,
+        rights: _rights(access),
         inheritance: inheritance,
       );
       return result is DaclFailed ? result.failure.toString() : null;
@@ -105,6 +101,7 @@ class Win32Provisioner implements WindowsProvisioner {
     required String capabilitySid,
     required String path,
     int inheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+    WindowsAccess? access,
   }) {
     final parsed = Sids(_bindings).fromString(capabilitySid);
     if (parsed is! SidSucceeded) {
@@ -115,7 +112,8 @@ class Win32Provisioner implements WindowsProvisioner {
         Dacls(_bindings).holds(
           path: path,
           trustee: parsed.sid,
-          rights: fileReadExecuteRights,
+          exact: access != null,
+          rights: _rights(access),
           inheritance: inheritance,
         ),
       );
@@ -157,7 +155,11 @@ class Win32Provisioner implements WindowsProvisioner {
   String? revoke({required String containerSid, required String path}) {
     final profile = _profiles[containerSid];
     if (profile == null) return 'missing container profile';
-    return _failure(Dacls(_bindings).revoke(path: path, trustee: profile.sid));
+    final result = Dacls(_bindings).revoke(path: path, trustee: profile.sid);
+    if (result case DaclFailed(failure: Win32Failure(code: 2 || 3))) {
+      return null;
+    }
+    return _failure(result);
   }
 
   @override
@@ -170,9 +172,11 @@ class Win32Provisioner implements WindowsProvisioner {
   LoopbackOutcome addLoopback(String containerSid) {
     final exemptions = LoopbackExemptions(_bindings);
     final listed = exemptions.list();
-    final current = listed is LoopbackExemptionListed
-        ? listed.containerSids
-        : const <String>[];
+    if (listed is! LoopbackExemptionListed) {
+      return const LoopbackFailed('cannot inspect loopback exemptions');
+    }
+    final current = listed.containerSids;
+    if (current.contains(containerSid)) return const LoopbackApplied();
     return switch (exemptions.replaceAll({...current, containerSid}.toList())) {
       LoopbackExemptionSet() => const LoopbackApplied(),
       LoopbackExemptionDenied() => const LoopbackDeveloperModeOff(),
@@ -183,21 +187,29 @@ class Win32Provisioner implements WindowsProvisioner {
   }
 
   @override
-  void removeLoopback(String containerSid) {
+  String? removeLoopback(String containerSid) {
     final exemptions = LoopbackExemptions(_bindings);
     final listed = exemptions.list();
-    if (listed is! LoopbackExemptionListed) return;
-    exemptions.replaceAll(
+    if (listed is! LoopbackExemptionListed) {
+      return 'cannot inspect loopback exemptions';
+    }
+    if (!listed.containerSids.contains(containerSid)) return null;
+    final result = exemptions.replaceAll(
       listed.containerSids.where((sid) => sid != containerSid).toList(),
     );
+    return result is LoopbackExemptionSet
+        ? null
+        : 'cannot remove loopback exemption';
   }
 
   @override
-  void dispose(String containerSid) {
+  String? dispose(String containerSid) {
     final profile = _profiles.remove(containerSid);
-    if (profile == null) return;
-    profile
-      ..delete()
-      ..close();
+    if (profile == null) return null;
+    try {
+      return profile.delete()?.toString();
+    } finally {
+      profile.close();
+    }
   }
 }

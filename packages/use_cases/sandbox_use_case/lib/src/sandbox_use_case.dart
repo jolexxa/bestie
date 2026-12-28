@@ -122,7 +122,7 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   Future<void> initialize() => sandboxes.initialize();
 
   /// Reverses every grant and starts over.
-  Future<void> reset() => sandboxes.reset();
+  Future<PolicyChange> reset() => sandboxes.reset();
 
   /// The user's answer to the ask [id]; ignored for an ask no longer waiting.
   void answerWriteAccess(String id, {required bool allow}) =>
@@ -307,7 +307,9 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
     if (_restingGate(readiness.value) case Unavailable(:final reason)) {
       return CommandRejected(reason);
     }
-    await reset();
+    if (await reset() case PolicyRejected(:final reason)) {
+      return CommandRejected(reason);
+    }
     return switch (readiness.value) {
       SandboxReady() => const CommandRan(),
       SandboxInitializationFailed(:final reason) => CommandRejected(reason),

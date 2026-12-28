@@ -77,3 +77,7 @@ const String capabilityInternetClientServerSid = 'S-1-15-3-2';
 
 /// AppContainer `privateNetworkClientServer` capability SID (local subnet).
 const String capabilityPrivateNetworkClientServerSid = 'S-1-15-3-3';
+
+/// Modify includes deletion, without changing ACLs or ownership.
+const int fileModifyRights =
+    fileGenericRead | fileGenericExecute | fileGenericWrite | 0x10000;

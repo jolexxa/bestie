@@ -119,7 +119,7 @@ class WindowsProcessHost implements ProcessHost {
 
     final attributeResult = _attributeLists.build([
       ProcThreadAttribute.pseudoConsole(console),
-      if (capabilities != null) capabilities.attribute,
+      if (capabilities != null) ...capabilities.attributes,
     ]);
     if (attributeResult case AttributeListFailed(:final failure)) {
       capabilities?.close();
@@ -216,7 +216,7 @@ class WindowsProcessHost implements ProcessHost {
         stdoutPipe.writeEnd,
         stderrPipe.writeEnd,
       ]),
-      if (capabilities != null) capabilities.attribute,
+      if (capabilities != null) ...capabilities.attributes,
     ]);
     if (attributeResult case AttributeListFailed(:final failure)) {
       capabilities?.close();
@@ -347,7 +347,13 @@ class WindowsProcessHost implements ProcessHost {
 /// A `SECURITY_CAPABILITIES` attribute and the native memory behind it, freed
 /// once `CreateProcessW` has consumed the attribute list.
 class _AppliedCapabilities {
-  _AppliedCapabilities._(this.attribute, this._capabilities, this._sids);
+  _AppliedCapabilities._(
+    this.attributes,
+    this._capabilities,
+    this._sids,
+    this._job,
+    this._bindings,
+  );
 
   /// Parses [sandbox]'s container and capability SIDs and packs them into a
   /// `SECURITY_CAPABILITIES` attribute. Null if any SID fails to parse.
@@ -373,25 +379,42 @@ class _AppliedCapabilities {
       capabilities.add(parsed.sid);
     }
 
+    final job = sandbox is JobSandbox
+        ? ProcessJob.openForSpawn(sandbox.jobName)
+        : null;
+    if (job != null && !job.isValid) {
+      for (final sid in owned) {
+        sid.close();
+      }
+      return null;
+    }
     final caps = SecurityCapabilities.forContainer(
       container.sid,
       capabilities: capabilities,
     );
     return _AppliedCapabilities._(
-      ProcThreadAttribute.securityCapabilities(caps),
+      [
+        ProcThreadAttribute.securityCapabilities(caps),
+        if (job != null) ProcThreadAttribute.job(job),
+      ],
       caps,
       owned,
+      job,
+      bindings,
     );
   }
 
   /// The attribute to hand `AttributeLists.build`.
-  final ProcThreadAttribute attribute;
+  final List<ProcThreadAttribute> attributes;
+  final Win32Handle? _job;
+  final WindowsBindings _bindings;
 
   final SecurityCapabilities _capabilities;
   final List<Sid> _sids;
 
   /// Frees the `SECURITY_CAPABILITIES` struct and the SIDs it named.
   void close() {
+    if (_job case final handle?) _bindings.CloseHandle(handle);
     _capabilities.close();
     for (final sid in _sids) {
       sid.close();

@@ -2,6 +2,7 @@ import 'package:intentions/intentions.dart';
 import 'package:sandbox/sandbox.dart';
 import 'package:sandbox_repository/src/readiness/sandbox_readiness_host.dart';
 import 'package:sandbox_repository/src/readiness/sandbox_readiness_input.dart';
+import 'package:sandbox_repository/src/sandbox_policy.dart';
 import 'package:sandbox_repository/src/sandbox_targets.dart';
 
 /// The directory identity a provisional policy was approved for.
@@ -29,6 +30,7 @@ final class SandboxReadinessData {
   /// The policy the session was warmed for, once it has been.
   SandboxSpec? spec;
   SandboxAcquisition? result;
+  PolicyChange? resetResult;
   SandboxSpec? verified;
   GrantCandidate? candidate;
 

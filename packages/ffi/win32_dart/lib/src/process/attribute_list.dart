@@ -44,6 +44,18 @@ class ProcThreadAttribute {
     );
   }
 
+  /// Assigns the child to the job atomically during process creation.
+  factory ProcThreadAttribute.job(Win32Handle job) {
+    final value = calloc<HANDLE>()..value = job;
+    return ProcThreadAttribute._(
+      attribute:
+          (13 & PROC_THREAD_ATTRIBUTE_NUMBER) | PROC_THREAD_ATTRIBUTE_INPUT,
+      value: value.cast(),
+      size: sizeOf<HANDLE>(),
+      ownedValue: value.cast(),
+    );
+  }
+
   /// The `SECURITY_CAPABILITIES` attribute running the child under [caps]'
   /// AppContainer SID. [caps] owns its own memory (struct + capability array)
   /// and must outlive the spawn, so the finished list frees none of it.

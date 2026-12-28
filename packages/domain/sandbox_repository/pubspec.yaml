@@ -35,7 +35,12 @@ dependencies:
 dev_dependencies:
   build_runner: ^2.4.12
   dart_mappable_builder: ^4.3.0
+  fake_async:
   file:
   mocktail:
+  process_host_windows:
+    path: ../../infra/process_host_windows
   test:
   very_good_analysis:
+  win32_dart:
+    path: ../../ffi/win32_dart

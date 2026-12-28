@@ -1,18 +1,30 @@
 import 'package:sandbox/sandbox.dart';
 
-/// The wire protocol between `SandboxWindows` on the main isolate and the
-/// `WindowsProvisionCommandHandler` on the worker isolate.
+/// The rights and inheritance on a single approved object.
+enum WindowsAccess {
+  /// Read and execute only this file.
+  readFile,
 
-/// One grant to apply: read (+execute) on [path], or read-write when [write].
-class PlanGrant {
-  /// A grant of [path], read-write when [write].
-  const PlanGrant(this.path, {required this.write});
+  /// Read and execute this directory and its descendants.
+  readTree,
 
-  /// The path to grant the container.
+  /// Modify files and subdirectories without granting ACL management.
+  modifyTree,
+}
+
+/// A capability bound to exactly one filesystem target.
+final class PlanGrant {
+  /// Associates the target with its dedicated trustee.
+  const PlanGrant(this.path, this.capabilitySid, this.access);
+
+  /// Canonical target.
   final String path;
 
-  /// Whether the grant includes write.
-  final bool write;
+  /// Trustee attached only to approved launches.
+  final String capabilitySid;
+
+  /// Rights and inheritance on the target.
+  final WindowsAccess access;
 }
 
 /// The fully-resolved per-workspace provisioning to apply.
@@ -20,15 +32,19 @@ class ProvisionPlan {
   /// Provisions [profileName], applying [grants] and the [network] tier.
   const ProvisionPlan({
     required this.profileName,
+    required this.jobName,
     required this.grants,
     required this.network,
   });
 
-  /// The deterministic AppContainer profile name for this workspace.
+  /// The session profile for this network policy.
   final String profileName;
 
   /// The grants to apply, already filtered of system-covered and absent paths.
   final List<PlanGrant> grants;
+
+  /// Process tree owner for this generation.
+  final String jobName;
 
   /// The requested network tier.
   final NetworkTier network;
@@ -144,17 +160,25 @@ final class ReverseWorkspace extends ProvisionRequest {
   final List<String> widenedRoots;
 }
 
-/// Take write on [roots] back from a live workspace's container. The profile
-/// stays: the workspace goes on under it, narrower.
-final class NarrowWorkspace extends ProvisionRequest {
-  /// Revokes [roots] from the container of [profileName].
-  const NarrowWorkspace({required this.profileName, required this.roots});
+/// Releases a session profile without touching workspace permissions.
+final class ReleaseProfile extends ProvisionRequest {
+  /// Identifies the profile to retire.
+  const ReleaseProfile(this.name);
 
-  /// The profile to derive and narrow.
-  final String profileName;
+  /// The session profile name.
+  final String name;
+}
 
-  /// The directories whose write grants to revoke.
-  final List<String> roots;
+/// Removes one independently owned capability.
+final class ReleaseGrant extends ProvisionRequest {
+  /// Identifies a single ACL change.
+  const ReleaseGrant(this.sid, this.path);
+
+  /// The trustee to remove.
+  final String sid;
+
+  /// The target whose permissions must be restored.
+  final String path;
 }
 
 /// A response the worker isolate returns.

@@ -39,6 +39,7 @@ export 'src/io/read_loop.dart';
 export 'src/process/attribute_list.dart';
 export 'src/process/child_process.dart';
 export 'src/process/exit_waiter.dart';
+export 'src/process/process_job.dart';
 export 'src/query/disk.dart';
 export 'src/query/file_identity.dart';
 export 'src/query/link.dart';

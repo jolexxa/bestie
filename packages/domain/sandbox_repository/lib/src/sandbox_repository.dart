@@ -62,7 +62,6 @@ class SandboxRepository {
   SandboxPlan get plan => _plan;
 
   PolicyValidation? _validation;
-  late String _sessionWorkspace;
   final _session = <String, AccessTarget>{};
   final _known = <String, AccessTarget>{};
   Future<void>? _changes;
@@ -217,7 +216,6 @@ class SandboxRepository {
     }
     switch (current.policy.scope) {
       case GrantScope.session:
-        _sessionWorkspace = current.policy.workspace;
         _session[target.path] = target;
         configure(current.policy);
       case GrantScope.persistent:
@@ -277,18 +275,26 @@ class SandboxRepository {
   }
 
   /// Waits for changes, revalidates configured grants, then rebuilds.
-  Future<void> reset() async {
+  Future<PolicyChange> reset() async {
     await _changes;
     await _logic.task;
     final current = _validation;
     if (current != null) {
       configure(current.policy);
       await _logic.task;
-      if (_validation?.refusal != null) return;
+      if (_validation?.refusal case final reason?) {
+        return PolicyRejected(reason);
+      }
     }
+    final data = _logic.value.data..resetResult = null;
     _logic.input(const Reset());
-    return _logic.task;
+    await _logic.task;
+    return data.resetResult ?? PolicyRejected(_logic.value.refusal);
   }
+
+  /// Refuse launches if asynchronous host cleanup failed.
+  @protected
+  String? get hostFailure => null;
 
   /// The confinement for [spec], provisioned once and reused while the policy
   /// holds. Refuses with [SandboxInitializing] until the session has started.
@@ -326,7 +332,9 @@ class SandboxRepository {
         }
         await _logic.task;
         if (!identical(validation, _validation) || _changes != null) continue;
-        if (_blocked case final reason?) return ConfinementRefused(reason);
+        if (hostFailure ?? _blocked case final reason?) {
+          return ConfinementRefused(reason);
+        }
       }
       final requested = _plan;
       final decision = await switch (requested) {
@@ -385,23 +393,15 @@ class SandboxRepository {
     _entry = null;
     try {
       if (entry != null) await _release(entry);
-      if (_session.isEmpty) return const PolicyApplied();
-      return await revokeSessionWrites(
-        _sessionWorkspace,
-        _session.keys.toList(),
-      );
+      return await closeHost();
     } finally {
       await _guard.dispose().whenComplete(_readiness.close);
     }
   }
 
-  /// Removes temporary grants on hosts where write permissions outlive
-  /// the confinement.
+  /// Releases all owned host resources, including provisional changes.
   @protected
-  Future<PolicyChange> revokeSessionWrites(
-    String workspace,
-    List<String> roots,
-  ) async => const PolicyApplied();
+  Future<PolicyChange> closeHost() async => const PolicyApplied();
 
   /// Whether the host's one-time grants are already in place for [spec].
   @protected
@@ -435,18 +435,27 @@ class SandboxRepository {
     return resetHost();
   }
 
+  /// Recheck approved identities after waiting for exclusive host access.
+  @protected
+  String? verifyProvision(SandboxSpec spec) {
+    final reason = _validation?.verify();
+    if (reason != null) return reason;
+    final candidate = _logic.value.data.candidate;
+    if (candidate != null &&
+        candidate.spec == spec &&
+        !candidate.target.matches(
+          _targets.resolve(candidate.target.source),
+        )) {
+      return 'the approved directory changed';
+    }
+    return null;
+  }
+
   Future<SandboxAcquisition> _replace(_Entry? live, SandboxSpec spec) async {
     try {
       if (live != null) await _release(live);
-      final reason = _validation?.verify();
-      if (reason != null) return SandboxRefused(reason);
-      final candidate = _logic.value.data.candidate;
-      if (candidate != null &&
-          candidate.spec == spec &&
-          !candidate.target.matches(
-            _targets.resolve(candidate.target.source),
-          )) {
-        return const SandboxRefused('the approved directory changed');
+      if (verifyProvision(spec) case final reason?) {
+        return SandboxRefused(reason);
       }
       return await provision(spec);
     } on Object catch (error) {

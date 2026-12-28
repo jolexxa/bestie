@@ -11,24 +11,12 @@ class SandboxGrantStore {
   final String file;
   final FileSystem fileSystem;
 
-  SandboxGrants load() {
-    final read = readJsonFileSync(
-      fileSystem,
-      file,
-      SandboxGrantsMapper.fromJson,
-    );
-    return switch (read) {
-      StoreLoaded(:final value) => value,
-      _ => const SandboxGrants(),
-    };
-  }
+  StoreReadResult<SandboxGrants> read() => readJsonFileSync(
+    fileSystem,
+    file,
+    SandboxGrantsMapper.fromJson,
+  );
 
-  /// Deletes the document.
-  void clear() {
-    final handle = fileSystem.file(file);
-    if (handle.existsSync()) handle.deleteSync();
-  }
-
-  void save(SandboxGrants grants) =>
+  StoreWriteResult save(SandboxGrants grants) =>
       writeJsonFileSync(fileSystem, file, grants.toMap());
 }

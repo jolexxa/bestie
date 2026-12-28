@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
 import 'package:clock/clock.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:mocktail/mocktail.dart';
@@ -10,6 +11,10 @@ import 'package:sandbox_grant_store/sandbox_grant_store.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:sandbox_windows/sandbox_windows.dart';
 import 'package:test/test.dart';
+
+class _Locks extends Mock implements SandboxLocks {}
+
+class _Lease extends Mock implements SandboxLease {}
 
 class _Targets extends Mock implements SandboxTargets {}
 
@@ -62,6 +67,12 @@ void main() {
   late _Targets targets;
   late FileSystem fs;
   late SandboxGrantStore store;
+  late _Locks locks;
+  SandboxGrants load() => switch (store.read()) {
+    StoreLoaded(:final value) => value,
+    StoreAbsent() => const SandboxGrants(),
+    _ => throw StateError('bad store'),
+  };
 
   const policy = SandboxReadPolicy(
     readRoots: [_home],
@@ -77,6 +88,22 @@ void main() {
 
   setUp(() {
     guard = _MockSandboxBackend();
+    locks = _Locks();
+    when(locks.transaction).thenAnswer((_) async => _Lease());
+    when(() => locks.trySession(any())).thenAnswer((_) => _Lease());
+    when(
+      () => guard.capabilitySid(any()),
+    ).thenAnswer((c) => c.positionalArguments.first as String);
+    when(() => guard.openJob(any())).thenReturn(true);
+    when(
+      () => guard.retireJob(any(), force: any(named: 'force')),
+    ).thenReturn(true);
+    when(
+      () => guard.releaseGrant(any(), any()),
+    ).thenAnswer((_) async => const ReversalSucceeded());
+    when(
+      () => guard.releaseProfile(any()),
+    ).thenAnswer((_) async => const ReversalSucceeded());
     targets = _Targets();
     when(() => targets.directory(any())).thenReturn(true);
     when(() => targets.resolve(any())).thenAnswer((call) {
@@ -89,7 +116,7 @@ void main() {
       fileSystem: fs,
     );
 
-    when(() => guard.acquire(any())).thenAnswer(
+    when(() => guard.acquire(any(), plan: any(named: 'plan'))).thenAnswer(
       (_) async => SandboxAcquired(_FakeWindowsSandbox(), _enforcement),
     );
     when(() => guard.systemRoots).thenReturn(const []);
@@ -120,13 +147,6 @@ void main() {
         widenedRoots: any(named: 'widenedRoots'),
       ),
     ).thenAnswer((_) async => const ReversalSucceeded());
-    when(
-      () => guard.narrowWorkspace(
-        profileName: any(named: 'profileName'),
-        roots: any(named: 'roots'),
-      ),
-    ).thenAnswer((_) async => const ReversalSucceeded());
-    when(() => guard.profileNameFor(any())).thenReturn('bestie.sandbox.hash');
     when(() => guard.release(any())).thenAnswer((_) async {});
     when(() => guard.dispose()).thenAnswer((_) async {});
   });
@@ -135,6 +155,7 @@ void main() {
     Duration staleAfter = const Duration(days: 30),
   }) => SandboxRepositoryForWindows(
     sandboxBackend: guard,
+    locks: locks,
     targets: targets,
     store: store,
     bestieReadCapabilitySid: 'S-cap',
@@ -153,11 +174,8 @@ void main() {
     return repo;
   }
 
-  for (final scope in WriteGrantScope.values) {
-    test('reclaims only temporary writes on disposal ($scope)', () async {
-      store.save(const SandboxGrants(read: desiredRead));
-      final repo = repository();
-      SandboxPolicy settings(List<String> saved) => SandboxPolicy(
+  SandboxPolicy settings(List<String> saved, WriteGrantScope scope) =>
+      SandboxPolicy(
         platform: WindowsPlatform(
           architecture: OSArchitecture.windowsX64,
           homeDir: _home,
@@ -179,11 +197,39 @@ void main() {
         network: NetworkTier.none,
         failClosed: true,
       );
-      repo.configure(settings([_pubCache]));
+
+  test(
+    'refuses a saved directory replaced while waiting for the Windows lock',
+    () async {
+      store.save(const SandboxGrants(read: desiredRead));
+      final repo = repository();
+      when(() => guard.unlistedAncestors(any())).thenAnswer((_) async {
+        when(locks.transaction).thenAnswer((_) async {
+          when(() => targets.resolve(_pubCache)).thenReturn(
+            const AccessTarget(_pubCache, _pubCache, _pubCache, 'changed'),
+          );
+          return _Lease();
+        });
+        return const AncestorsListable();
+      });
+      repo.configure(settings([_pubCache], WriteGrantScope.persistent));
+      await pumpEventQueue();
+      expect(repo.readiness.value, isA<SandboxInitializationFailed>());
+      verifyNever(() => guard.openJob(any()));
+      verifyNever(() => guard.acquire(any(), plan: any(named: 'plan')));
+      expect(load().sessions, isEmpty);
+      await repo.dispose();
+    },
+  );
+
+  for (final scope in WriteGrantScope.values) {
+    test('reclaims native capabilities on disposal ($scope)', () async {
+      store.save(const SandboxGrants(read: desiredRead));
+      final repo = repository()..configure(settings([_pubCache], scope));
       await repo.readiness.firstWhere((state) => state is SandboxReady);
       final ask = repo.evaluate(_cargo) as NeedsConsent;
       when(() => targets.approve(ask.target)).thenReturn(ask.target);
-      when(() => guard.acquire(any())).thenAnswer(
+      when(() => guard.acquire(any(), plan: any(named: 'plan'))).thenAnswer(
         (_) async => SandboxAcquired(
           _FakeWindowsSandbox(),
           _enforcement.copyWith(writableRoots: [_ws, _pubCache, _cargo]),
@@ -193,36 +239,20 @@ void main() {
         ask,
         cancelled: () => false,
         persist: (path) {
-          repo.configure(settings([_pubCache, path]));
+          repo.configure(settings([_pubCache, path], scope));
           return const PolicyApplied();
         },
       );
       expect(change, isA<PolicyApplied>());
-      expect(store.load().workspaces.single.widenedRoots, [_pubCache, _cargo]);
+      final entry = load().sessions.single;
+      expect(entry.grants.map((g) => g.path), [_pubCache, _cargo]);
       await repo.dispose();
       await repo.dispose();
-
-      if (scope == WriteGrantScope.session) {
-        verify(
-          () => guard.narrowWorkspace(
-            profileName: 'bestie.sandbox.hash',
-            roots: [_cargo],
-          ),
-        ).called(1);
-        expect(store.load().workspaces.single.widenedRoots, [_pubCache]);
-      } else {
-        verifyNever(
-          () => guard.narrowWorkspace(
-            profileName: any(named: 'profileName'),
-            roots: any(named: 'roots'),
-          ),
-        );
-        expect(store.load().workspaces.single.widenedRoots, [
-          _pubCache,
-          _cargo,
-        ]);
+      for (final grant in entry.grants) {
+        verify(() => guard.releaseGrant(grant.sid, grant.path)).called(1);
       }
-      verify(guard.dispose).called(1);
+      expect(load().sessions, isEmpty);
+      expect(load().cache.single.path, _ws);
     });
   }
 
@@ -247,7 +277,7 @@ void main() {
             holes: any(named: 'holes'),
           ),
         );
-        verifyNever(() => guard.acquire(any()));
+        verifyNever(() => guard.acquire(any(), plan: any(named: 'plan')));
       },
     );
 
@@ -258,7 +288,7 @@ void main() {
       await pumpEventQueue();
 
       expect(repo.readiness.value, isA<SandboxReady>());
-      verify(() => guard.acquire(any())).called(1);
+      verify(() => guard.acquire(any(), plan: any(named: 'plan'))).called(1);
     });
 
     test(
@@ -292,7 +322,7 @@ void main() {
 
       expect(repo.readiness.value, isA<SandboxPreparingHost>());
       expect(await repo.acquire(_spec(_ws)), isA<SandboxInitializing>());
-      verifyNever(() => guard.acquire(any()));
+      verifyNever(() => guard.acquire(any(), plan: any(named: 'plan')));
 
       walked.complete(null);
       await initialized;
@@ -304,9 +334,9 @@ void main() {
       final repo = await readied();
 
       expect(repo.readiness.value, isA<SandboxReady>());
-      verify(() => guard.acquire(any())).called(1);
+      verify(() => guard.acquire(any(), plan: any(named: 'plan'))).called(1);
       expect(await repo.acquire(_spec(_ws)), isA<SandboxAcquired>());
-      verifyNever(() => guard.acquire(any()));
+      verifyNever(() => guard.acquire(any(), plan: any(named: 'plan')));
     });
 
     test('fails initialization when the shared read grant fails', () async {
@@ -321,7 +351,7 @@ void main() {
       final repo = await readied();
 
       expect(repo.readiness.value, const SandboxInitializationFailed('denied'));
-      verifyNever(() => guard.acquire(any()));
+      verifyNever(() => guard.acquire(any(), plan: any(named: 'plan')));
     });
   });
 
@@ -390,7 +420,7 @@ void main() {
           holes: any(named: 'holes'),
         ),
       );
-      expect(store.load().read, isNull);
+      expect(load().read, isNull);
     });
 
     test('a failed grant carries its reason', () async {
@@ -441,7 +471,7 @@ void main() {
           holes: any(named: 'holes'),
         ),
       );
-      expect(store.load().read, desiredRead);
+      expect(load().read, desiredRead);
     });
 
     test('skips when the stored grant already matches', () async {
@@ -487,7 +517,7 @@ void main() {
           holes: [r'C:\Users\cow\.ssh'],
         ),
       ).called(1);
-      expect(store.load().read, desiredRead);
+      expect(load().read, desiredRead);
     });
 
     test('does not persist a grant that failed', () async {
@@ -501,318 +531,266 @@ void main() {
 
       await readied();
 
-      expect(store.load().read, isNull);
+      expect(load().read, isNull);
     });
   });
 
-  group('workspace ledger', () {
-    test('records the workspace for the GC when first seen', () async {
-      final repo = await readied();
-      final acquisition = await repo.acquire(_spec(_ws));
-
-      expect(acquisition, isA<SandboxAcquired>());
-      verify(() => guard.acquire(any())).called(1);
-
-      final entry = store.load().workspaces.single;
-      expect(entry.workspaceRoot, _ws);
-      expect(entry.profileName, 'bestie.sandbox.hash');
-      expect(entry.containerSid, 'S-container');
-      expect(entry.lastSeen, _now);
+  group('session permissions', () {
+    test('same workspace shares only baseline access', () async {
+      final first = await readied();
+      final owner = load().sessions.single;
+      when(() => locks.trySession(owner.id)).thenReturn(null);
+      final second = await readied();
+      final peer = load().sessions.last;
+      expect(peer.workspaceSid, owner.workspaceSid);
+      expect(peer.profiles.single, isNot(owner.profiles.single));
+      expect(await second.reset(), isA<ResetBlocked>());
+      expect(second.readiness.value, isA<SandboxReady>());
+      verifyNever(() => guard.releaseProfile(any()));
+      await second.dispose();
+      expect(load().sessions.single, owner);
+      await first.dispose();
     });
-
-    test('always asks the backend, bumping last-seen when returning', () async {
-      store.save(
-        SandboxGrants(
-          read: desiredRead,
-          workspaces: [
-            SandboxWorkspaceEntry(
-              workspaceRoot: _ws,
-              profileName: 'bestie.sandbox.hash',
-              containerSid: 'S-container',
-              lastSeen: _now.subtract(const Duration(days: 2)),
-            ),
-          ],
-        ),
-      );
-
-      final repo = repository()..adopt(_planned(_ws));
-      await pumpEventQueue();
-      await repo.acquire(_spec(_ws));
-
-      verify(() => guard.acquire(any())).called(1);
-      expect(store.load().workspaces.single.lastSeen, _now);
+    test('lost leases are collected before launching', () async {
+      final abandoned = await readied();
+      final previous = load().sessions.single;
+      final replacement = await readied();
+      verify(() => guard.releaseProfile(previous.profiles.single)).called(1);
+      expect(load().sessions.single.id, isNot(previous.id));
+      await replacement.dispose();
+      await abandoned.dispose();
     });
-
-    test('records the roots the spec widens to', () async {
-      final repo = await readied();
-      await repo.acquire(
-        const SandboxSpec(workspaceRoot: _ws, writableRoots: [_ws, _pubCache]),
-      );
-
-      expect(store.load().workspaces.single.widenedRoots, [_pubCache]);
-    });
-
-    test('takes back the widened roots a narrower spec drops', () async {
-      store.save(
-        SandboxGrants(
-          read: desiredRead,
-          workspaces: [
-            SandboxWorkspaceEntry(
-              workspaceRoot: _ws,
-              profileName: 'bestie.sandbox.hash',
-              containerSid: 'S-container',
-              lastSeen: _now,
-              widenedRoots: const [_pubCache, _cargo],
-            ),
-          ],
-        ),
-      );
-      const kept = SandboxSpec(
-        workspaceRoot: _ws,
-        writableRoots: [_ws, _cargo],
-      );
-
-      repository().adopt(const SandboxPlanned(spec: kept, failClosed: true));
-      await pumpEventQueue();
-
-      verifyInOrder([
-        () => guard.narrowWorkspace(
-          profileName: 'bestie.sandbox.hash',
-          roots: [_pubCache],
-        ),
-        () => guard.acquire(kept),
-      ]);
-      expect(store.load().workspaces.single.widenedRoots, [_cargo]);
-    });
-
     test(
-      'failed narrowing blocks launch and preserves recovery roots',
+      'journal precedes the worker and a rejected change rolls back',
       () async {
-        store.save(
-          SandboxGrants(
-            read: desiredRead,
-            workspaces: [
-              SandboxWorkspaceEntry(
-                workspaceRoot: _ws,
-                profileName: 'bestie.sandbox.hash',
-                containerSid: 'S-container',
-                lastSeen: _now,
-                widenedRoots: const [_cargo],
-              ),
-            ],
-          ),
-        );
-        when(
-          () => guard.narrowWorkspace(
-            profileName: any(named: 'profileName'),
-            roots: any(named: 'roots'),
-          ),
-        ).thenAnswer((_) async => const ReversalFailed('denied'));
-        final repo = repository()..adopt(_planned(_ws));
-        await pumpEventQueue();
-        expect(await repo.confine(), isA<ConfinementRefused>());
-        verifyNever(() => guard.acquire(any()));
-        expect(store.load().workspaces.single.widenedRoots, [_cargo]);
+        final repo = await readied();
+        final before = load();
+        var recorded = false;
+        when(() => guard.acquire(any(), plan: any(named: 'plan'))).thenAnswer((
+          _,
+        ) async {
+          recorded = load().sessions.single.grants.single.path == _cargo;
+          return const SandboxRefused('denied');
+        });
+        final result = await repo.acquire(_spec(_ws).withWriteGrants([_cargo]));
+        expect(result, isA<SandboxRefused>());
+        expect(recorded, isTrue);
+        expect(load(), before);
+        verify(() => guard.releaseGrant(any(), _cargo)).called(1);
         await repo.dispose();
       },
     );
-
-    test('narrows nothing when the spec keeps every widened root', () async {
+    test(
+      'fresh capability on reapproval, never sent to the elevated helper',
+      () async {
+        final repo = await readied();
+        final wide = _spec(_ws).withWriteGrants([r'D:\cache']);
+        await repo.acquire(wide);
+        final original = load().sessions.single.grants.single;
+        await repo.acquire(_spec(_ws));
+        expect(load().sessions.single.grants, isEmpty);
+        await repo.acquire(wide);
+        expect(load().sessions.single.grants.single.sid, isNot(original.sid));
+        verifyNever(() => guard.grantAncestorListing(any()));
+        await repo.dispose();
+      },
+    );
+    test('cleanup failure is retained for recovery', () async {
+      final repo = await readied();
+      when(
+        () => guard.releaseProfile(any()),
+      ).thenAnswer((_) async => const ReversalFailed('busy'));
+      expect(await repo.dispose(), isA<PolicyRejected>());
+      expect(load().sessions, hasLength(1));
+      verify(() => guard.dispose()).called(1);
+    });
+    test('migrates legacy workspaces and expires unused cache', () async {
       store.save(
         SandboxGrants(
           read: desiredRead,
           workspaces: [
             SandboxWorkspaceEntry(
               workspaceRoot: _ws,
-              profileName: 'bestie.sandbox.hash',
-              containerSid: 'S-container',
+              profileName: 'legacy',
+              containerSid: 'sid',
               lastSeen: _now,
               widenedRoots: const [_cargo],
             ),
           ],
+          cache: [
+            StoredCapability(
+              path: _pubCache,
+              identity: 'id',
+              sid: 'old',
+              lastSeen: _now.subtract(const Duration(days: 31)),
+            ),
+          ],
         ),
       );
-
-      repository().adopt(
-        const SandboxPlanned(
-          spec: SandboxSpec(
-            workspaceRoot: _ws,
-            writableRoots: [_ws, _cargo],
-          ),
-          failClosed: true,
-        ),
-      );
-      await pumpEventQueue();
-
-      verifyNever(
-        () => guard.narrowWorkspace(
-          profileName: any(named: 'profileName'),
-          roots: any(named: 'roots'),
-        ),
-      );
-    });
-
-    test('records nothing when the backend refuses', () async {
-      when(() => guard.acquire(any())).thenAnswer(
-        (_) async => const SandboxProvisioningFailed(
-          operation: 'grant ws',
-          reason: 'denied',
-        ),
-      );
-
       final repo = await readied();
-      await repo.acquire(_spec(_ws));
-
-      expect(store.load().workspaces, isEmpty);
-    });
-  });
-
-  group('startup GC', () {
-    SandboxWorkspaceEntry entry(String root, DateTime lastSeen) =>
-        SandboxWorkspaceEntry(
-          workspaceRoot: root,
-          profileName: 'profile.$root',
-          containerSid: 'S-$root',
-          lastSeen: lastSeen,
-          widenedRoots: ['$root-widened'],
-        );
-
-    test('reverses only workspaces unseen past the window', () async {
-      store.save(
-        SandboxGrants(
-          read: desiredRead,
-          workspaces: [
-            entry(r'C:\stale', _now.subtract(const Duration(days: 40))),
-            entry(r'C:\fresh', _now.subtract(const Duration(days: 5))),
-          ],
-        ),
-      );
-
-      repository().adopt(_planned(r'C:\other'));
-      await pumpEventQueue();
-
       verify(
         () => guard.reverseWorkspace(
-          profileName: r'profile.C:\stale',
-          workspaceRoot: r'C:\stale',
-          widenedRoots: [r'C:\stale-widened'],
-        ),
-      ).called(1);
-      verifyNever(
-        () => guard.reverseWorkspace(
-          profileName: r'profile.C:\fresh',
-          workspaceRoot: any(named: 'workspaceRoot'),
-          widenedRoots: any(named: 'widenedRoots'),
-        ),
-      );
-
-      final roots = store.load().workspaces.map((w) => w.workspaceRoot);
-      expect(roots, isNot(contains(r'C:\stale')));
-      expect(roots, contains(r'C:\fresh'));
-    });
-  });
-
-  group('reset', () {
-    test('reverses the read grant and every workspace, forgets the store, '
-        'and gates again', () async {
-      store.save(
-        SandboxGrants(
-          read: desiredRead,
-          workspaces: [
-            SandboxWorkspaceEntry(
-              workspaceRoot: _ws,
-              profileName: 'bestie.sandbox.hash',
-              containerSid: 'S-container',
-              lastSeen: _now,
-              widenedRoots: const [_pubCache],
-            ),
-          ],
-        ),
-      );
-      final repo = repository()
-        ..adopt(
-          const SandboxPlanned(
-            spec: SandboxSpec(
-              workspaceRoot: _ws,
-              writableRoots: [_ws, _pubCache],
-            ),
-            failClosed: true,
-          ),
-        );
-      await pumpEventQueue();
-
-      await repo.reset();
-
-      verify(
-        () => guard.reverseSharedRead(
-          capabilitySid: 'S-cap',
-          readRoots: [_home],
-          holes: [r'C:\Users\cow\.ssh'],
-        ),
-      ).called(1);
-      verify(
-        () => guard.reverseWorkspace(
-          profileName: 'bestie.sandbox.hash',
+          profileName: 'legacy',
           workspaceRoot: _ws,
-          widenedRoots: const [_pubCache],
+          widenedRoots: [_cargo],
         ),
       ).called(1);
-      expect(fs.file('/home/.bestie/sandboxes.json').existsSync(), isFalse);
-      expect(repo.readiness.value, isA<SandboxAwaitingInitialization>());
-    });
-
-    test('with nothing recorded reverses nothing', () async {
-      final repo = repository()..adopt(_planned(_ws));
-      await pumpEventQueue();
-
+      verify(() => guard.releaseGrant('old', _pubCache)).called(1);
+      expect(load().workspaces, isEmpty);
+      expect(load().cache.single.path, _ws);
       await repo.reset();
-
-      verifyNever(
-        () => guard.reverseSharedRead(
-          capabilitySid: any(named: 'capabilitySid'),
-          readRoots: any(named: 'readRoots'),
-          holes: any(named: 'holes'),
-        ),
-      );
-      verifyNever(
-        () => guard.reverseWorkspace(
-          profileName: any(named: 'profileName'),
-          workspaceRoot: any(named: 'workspaceRoot'),
-          widenedRoots: any(named: 'widenedRoots'),
-        ),
-      );
-    });
-  });
-
-  group('eviction and dispose', () {
-    test('a policy change reverses nothing', () async {
-      final repo = await readied();
-      await repo.acquire(_spec(_ws));
-      await repo.acquire(_spec(r'C:\other'));
-
-      verifyNever(
-        () => guard.reverseWorkspace(
-          profileName: any(named: 'profileName'),
-          workspaceRoot: any(named: 'workspaceRoot'),
-          widenedRoots: any(named: 'widenedRoots'),
-        ),
-      );
-    });
-
-    test('dispose reverses nothing and closes the guard', () async {
-      final repo = await readied();
-      await repo.acquire(_spec(_ws));
-
+      expect(load(), const SandboxGrants());
+      expect(repo.readiness.value, isA<SandboxAwaitingInitialization>());
       await repo.dispose();
+    });
+    test('failed job ownership cannot leave provisional access', () async {
+      store.save(const SandboxGrants(read: desiredRead));
+      when(() => guard.openJob(any())).thenReturn(false);
+      final repo = await readied();
+      expect(repo.readiness.value, isA<SandboxInitializationFailed>());
+      expect(load(), const SandboxGrants(read: desiredRead));
+      verifyNever(() => guard.acquire(any(), plan: any(named: 'plan')));
+      await repo.dispose();
+    });
 
-      verifyNever(
-        () => guard.reverseWorkspace(
-          profileName: any(named: 'profileName'),
-          workspaceRoot: any(named: 'workspaceRoot'),
-          widenedRoots: any(named: 'widenedRoots'),
-        ),
-      );
-      verify(() => guard.dispose()).called(1);
+    test('a failed lease prevents all native changes', () async {
+      store.save(const SandboxGrants(read: desiredRead));
+      when(() => locks.trySession(any())).thenReturn(null);
+      final repo = await readied();
+      expect(repo.readiness.value, isA<SandboxInitializationFailed>());
+      verifyNever(() => guard.openJob(any()));
+      expect(load().sessions, isEmpty);
+      await repo.dispose();
+    });
+
+    test(
+      'a missing capability refuses the launch before creating a job',
+      () async {
+        store.save(const SandboxGrants(read: desiredRead));
+        when(() => guard.capabilitySid(any())).thenReturn(null);
+        final repo = await readied();
+        expect(repo.readiness.value, isA<SandboxInitializationFailed>());
+        verifyNever(() => guard.openJob(any()));
+        expect(load().cache, isEmpty);
+        await repo.dispose();
+      },
+    );
+
+    test('a changed workspace after provisioning cannot be used', () async {
+      store.save(const SandboxGrants(read: desiredRead));
+      when(() => guard.acquire(any(), plan: any(named: 'plan'))).thenAnswer((
+        _,
+      ) async {
+        when(() => targets.resolve(_ws)).thenReturn(
+          const AccessTarget(_ws, _ws, _ws, 'replacement'),
+        );
+        return SandboxAcquired(_FakeWindowsSandbox(), _enforcement);
+      });
+      final repo = await readied();
+      expect(repo.readiness.value, isA<SandboxInitializationFailed>());
+      verify(() => guard.retireJob(any(), force: true)).called(1);
+      verifyNever(() => guard.releaseGrant(any(), _ws));
+      expect(load().cache.single.identity, 'id');
+      await repo.dispose();
+    });
+
+    test(
+      'previous setup is reversed before retrying an interrupted walk',
+      () async {
+        store.save(const SandboxGrants(pendingRead: desiredRead));
+        final repo = await readied();
+        verify(
+          () => guard.reverseSharedRead(
+            capabilitySid: 'S-cap',
+            readRoots: desiredRead.readRoots,
+            holes: desiredRead.holes,
+          ),
+        ).called(1);
+        expect(load().pendingRead, isNull);
+        expect(load().read, desiredRead);
+        await repo.dispose();
+      },
+    );
+
+    test('an unverified identity is rejected before provisioning', () async {
+      store.save(const SandboxGrants(read: desiredRead));
+      when(
+        () => targets.resolve(_ws),
+      ).thenReturn(const TargetUnavailable('denied'));
+      final repo = await readied();
+      expect(repo.readiness.value, isA<SandboxInitializationFailed>());
+      verifyNever(() => guard.acquire(any(), plan: any(named: 'plan')));
+      await repo.dispose();
+    });
+
+    test('a different target is never revoked during cleanup', () async {
+      final repo = await readied();
+      await repo.acquire(_spec(_ws).withWriteGrants([_cargo]));
+      when(
+        () => targets.resolve(_cargo),
+      ).thenReturn(const AccessTarget(_cargo, _cargo, _cargo, 'replaced'));
+      expect(await repo.dispose(), isA<PolicyRejected>());
+      verifyNever(() => guard.releaseGrant(any(), _cargo));
+      expect(load().sessions.single.grants.single.identity, 'id');
+    });
+
+    test('revocation waits for earlier jobs to finish', () async {
+      final repo = await readied();
+      await repo.acquire(_spec(_ws).withWriteGrants([_cargo]));
+      final grant = load().sessions.single.grants.single;
+      when(() => guard.retireJob(any(), force: false)).thenReturn(false);
+      await repo.acquire(_spec(_ws));
+      verifyNever(() => guard.releaseGrant(grant.sid, grant.path));
+      when(() => guard.retireJob(any(), force: false)).thenReturn(true);
+      await repo.acquire(_spec(_ws).copyWith(network: NetworkTier.none));
+      verify(() => guard.releaseGrant(grant.sid, grant.path)).called(1);
+      await repo.dispose();
+    });
+
+    test('failed deferred cleanup blocks launches and retries on disposal', () {
+      fakeAsync((time) {
+        store.save(const SandboxGrants(read: desiredRead));
+        final repo = repository()
+          ..configure(settings([_cargo], WriteGrantScope.persistent));
+        time.flushMicrotasks();
+        final grant = load().sessions.single.grants.single;
+        when(() => guard.retireJob(any(), force: false)).thenReturn(false);
+        repo.configure(settings([], WriteGrantScope.persistent));
+        time.flushMicrotasks();
+        verifyNever(() => guard.releaseGrant(grant.sid, _cargo));
+        when(() => guard.retireJob(any(), force: false)).thenReturn(true);
+        when(
+          () => guard.releaseGrant(grant.sid, _cargo),
+        ).thenAnswer((_) async => const ReversalFailed('busy'));
+        time.elapse(const Duration(seconds: 2));
+        verify(() => guard.releaseGrant(grant.sid, _cargo)).called(1);
+        ConfinementDecision? decision;
+        unawaited(
+          repo.confine().then((value) {
+            decision = value;
+          }),
+        );
+        time.flushMicrotasks();
+        expect(decision, isA<ConfinementRefused>());
+        expect(load().sessions.single.grants.single, grant);
+        when(
+          () => guard.releaseGrant(grant.sid, _cargo),
+        ).thenAnswer((_) async => const ReversalSucceeded());
+        unawaited(repo.dispose());
+        time.flushMicrotasks();
+        expect(load().sessions, isEmpty);
+      });
+    });
+
+    test('a damaged journal never provisions or overwrites storage', () async {
+      final file = fs.file(store.file)
+        ..createSync(recursive: true)
+        ..writeAsStringSync('corrupt');
+      final repo = await readied();
+      expect(repo.readiness.value, isA<SandboxInitializationFailed>());
+      verifyNever(() => guard.acquire(any(), plan: any(named: 'plan')));
+      expect(file.readAsStringSync(), 'corrupt');
+      await repo.dispose();
     });
   });
 }

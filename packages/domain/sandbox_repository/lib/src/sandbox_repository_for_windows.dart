@@ -7,6 +7,9 @@ import 'package:sandbox_repository/src/host_preparation.dart';
 import 'package:sandbox_repository/src/sandbox_policy.dart';
 import 'package:sandbox_repository/src/sandbox_read_policy.dart';
 import 'package:sandbox_repository/src/sandbox_repository.dart';
+import 'package:sandbox_repository/src/sandbox_targets.dart';
+import 'package:sandbox_repository/src/windows_grant_journal.dart';
+import 'package:sandbox_repository/src/windows_session.dart';
 import 'package:sandbox_windows/sandbox_windows.dart';
 
 /// The Windows sandbox lifecycle: read the world, write the jail. The DACLs,
@@ -19,19 +22,21 @@ class SandboxRepositoryForWindows extends SandboxRepository {
     required SandboxGrantStore store,
     required String bestieReadCapabilitySid,
     required SandboxReadPolicy readPolicy,
-    required super.targets,
+    required SandboxTargets targets,
+    required SandboxLocks locks,
     Clock clock = const Clock(),
     Duration staleAfter = const Duration(days: 30),
   }) : _sandboxBackend = sandboxBackend,
-       _store = store,
+       _journal = WindowsGrantJournal(store, locks, sandboxBackend, targets),
        _bestieReadCapabilitySid = bestieReadCapabilitySid,
        _readPolicy = readPolicy,
        _clock = clock,
        _staleAfter = staleAfter,
-       super(sandboxBackend, preparesHost: true);
+       super(sandboxBackend, targets: targets, preparesHost: true);
 
   final SandboxWindows _sandboxBackend;
-  final SandboxGrantStore _store;
+  final WindowsGrantJournal _journal;
+  late final _session = WindowsSession(_journal);
   final String _bestieReadCapabilitySid;
   final SandboxReadPolicy _readPolicy;
   final Clock _clock;
@@ -41,7 +46,13 @@ class SandboxRepositoryForWindows extends SandboxRepository {
   /// ancestor is listable.
   @override
   Future<bool> hostPrepared(SandboxSpec spec) async {
-    if (_store.load().read != _desiredRead) return false;
+    if (!await _journal.locked(
+      () async =>
+          _journal.document.read == _desiredRead &&
+          _journal.document.pendingRead == null,
+    )) {
+      return false;
+    }
     return await _sandboxBackend.unlistedAncestors(_ancestorsOf(spec))
         is AncestorsListable;
   }
@@ -49,7 +60,16 @@ class SandboxRepositoryForWindows extends SandboxRepository {
   /// The elevated ancestor grant for whatever is missing, then the shared
   /// read reconcile. A declined prompt stops before the walk over home.
   @override
-  Future<HostPreparation> prepareHost(SandboxSpec spec) async {
+  Future<HostPreparation> prepareHost(
+    SandboxSpec spec,
+  ) => _journal.locked(() async {
+    await _journal.recover();
+    if (_journal.hasPeers && _journal.document.read != _desiredRead) {
+      return const HostPreparationFailed(
+        'Close other Bestie sandbox sessions before changing '
+        'shared permissions.',
+      );
+    }
     switch (await _sandboxBackend.unlistedAncestors(_ancestorsOf(spec))) {
       case AncestorsListable():
         break;
@@ -65,98 +85,116 @@ class SandboxRepositoryForWindows extends SandboxRepository {
             return HostPreparationFailed(reason);
         }
     }
-    final reason = await _reconcileSharedRead();
-    return reason == null
-        ? const HostPrepared()
-        : HostPreparationFailed(reason);
-  }
+    final current = _journal.document;
+    if (current.pendingRead case final pending?) {
+      await _reverseRead(pending);
+      _journal.save(current.copyWith(pendingRead: null));
+    }
+    if (current.read == _desiredRead) return const HostPrepared();
+    if (current.read case final previous?) {
+      await _reverseRead(previous);
+    }
+    _journal.save(
+      _journal.document.copyWith(read: null, pendingRead: _desiredRead),
+    );
+    final reason = await _sandboxBackend.grantSharedRead(
+      capabilitySid: _desiredRead.capabilitySid,
+      readRoots: _desiredRead.readRoots,
+      holes: _desiredRead.holes,
+    );
+    if (reason != null) return HostPreparationFailed(reason);
+    _journal.save(
+      _journal.document.copyWith(read: _desiredRead, pendingRead: null),
+    );
+    return const HostPrepared();
+  });
 
-  /// Reclaims workspaces unseen past the stale window.
-  @override
-  Future<PolicyChange> reclaimHost() => _collectGarbage();
-
-  /// Reverses every grant on record and forgets the store. The ancestor
-  /// grants stay: list-only, and needed again as soon as the sandbox is
-  /// rebuilt.
-  @override
-  Future<PolicyChange> resetHost() async {
-    final grants = _store.load();
-    final read = grants.read;
-    if (read != null) {
-      final result = await _sandboxBackend.reverseSharedRead(
+  Future<void> _reverseRead(SandboxReadGrant read) async {
+    WindowsGrantJournal.check(
+      await _sandboxBackend.reverseSharedRead(
         capabilitySid: read.capabilitySid,
         readRoots: read.readRoots,
         holes: read.holes,
-      );
-      if (result is ReversalFailed) return PolicyRejected(result.reason);
-    }
-    for (final entry in grants.workspaces) {
-      final result = await _reverse(entry);
-      if (result is ReversalFailed) return PolicyRejected(result.reason);
-    }
-    _store.clear();
-    return const PolicyApplied();
-  }
-
-  /// Takes back the widened roots on record that [spec] drops, provisions it,
-  /// and records the workspace for the startup GC.
-  @override
-  Future<SandboxAcquisition> provision(SandboxSpec spec) async {
-    final widened = _widenedBy(spec);
-    final previous = _store
-        .load()
-        .workspaces
-        .where((entry) => entry.workspaceRoot == spec.workspaceRoot)
-        .firstOrNull;
-    final prior = previous?.widenedRoots ?? const <String>[];
-    final stale = prior.where((root) => !widened.contains(root)).toList();
-    if (stale.isNotEmpty) {
-      final result = await _sandboxBackend.narrowWorkspace(
-        profileName: _sandboxBackend.profileNameFor(spec.workspaceRoot),
-        roots: stale,
-      );
-      if (result is ReversalFailed) return SandboxRefused(result.reason);
-    }
-    // Journal new roots before changing persistent ACLs, including attempts
-    // interrupted by a worker failure or an unsuccessful rollback.
-    if (previous != null && widened.any((root) => !prior.contains(root))) {
-      _record(
-        spec.workspaceRoot,
-        previous.containerSid,
-        {...prior, ...widened}.toList(),
-      );
-    }
-    final acquisition = await _sandboxBackend.acquire(spec);
-    if (acquisition case SandboxAcquired(
-      :final sandbox,
-    ) when sandbox is WindowsSandbox) {
-      _record(spec.workspaceRoot, sandbox.containerSid, widened);
-    }
-    return acquisition;
+      ),
+    );
   }
 
   @override
-  Future<PolicyChange> revokeSessionWrites(
-    String workspace,
-    List<String> roots,
-  ) async {
-    final result = await _sandboxBackend.narrowWorkspace(
-      profileName: _sandboxBackend.profileNameFor(workspace),
-      roots: roots,
-    );
-    if (result is ReversalFailed) return PolicyRejected(result.reason);
-    final entry = _store
-        .load()
-        .workspaces
-        .where((w) => w.workspaceRoot == workspace)
-        .firstOrNull;
-    if (entry == null) return const PolicyApplied();
-    _record(
-      workspace,
-      entry.containerSid,
-      entry.widenedRoots.where((root) => !roots.contains(root)).toList(),
-    );
-    return const PolicyApplied();
+  String? get hostFailure => _session.cleanupError?.toString();
+
+  @override
+  Future<SandboxAcquisition> provision(SandboxSpec spec) => _journal.locked(
+    () async {
+      await _journal.recover();
+      if (_journal.document.read != _desiredRead ||
+          _journal.document.pendingRead != null) {
+        return const SandboxRefused('Shared sandbox permissions changed');
+      }
+      final cutoff = _clock.now().subtract(_staleAfter);
+      for (final cached in _journal.document.cache) {
+        if (cached.lastSeen!.isBefore(cutoff) &&
+            !_journal.document.sessions.any(
+              (e) => e.workspaceSid == cached.sid,
+            ) &&
+            !p.windows.equals(cached.path, spec.workspaceRoot)) {
+          await _journal.release(cached);
+          _journal.save(
+            _journal.document.copyWith(
+              cache: _journal.document.cache.where((c) => c != cached).toList(),
+            ),
+          );
+        }
+      }
+      if (verifyProvision(spec) case final reason?) {
+        return SandboxRefused(reason);
+      }
+      return _session.provision(spec, _clock.now());
+    },
+  );
+
+  @override
+  Future<PolicyChange> resetHost() => _clean(reset: true);
+
+  @override
+  Future<PolicyChange> closeHost() => _clean(reset: false);
+
+  Future<PolicyChange> _clean({required bool reset}) async {
+    try {
+      if (!reset && !_journal.started) return const PolicyApplied();
+      if (!reset) await _session.stop();
+      return await _journal.locked(() async {
+        if (reset) {
+          await _journal.recover();
+          if (_journal.hasPeers) {
+            return const ResetBlocked(
+              'Close other Bestie sandbox sessions before resetting.',
+            );
+          }
+          _session.stopLocked();
+        }
+        if (_journal.own case final session?) {
+          await _journal.reverse(session);
+          _journal.record(null);
+        }
+        if (reset) {
+          for (final grant in _journal.document.cache) {
+            await _journal.release(grant);
+          }
+          for (final read in [
+            ?_journal.document.read,
+            ?_journal.document.pendingRead,
+          ]) {
+            await _reverseRead(read);
+          }
+          _journal.save(const SandboxGrants());
+        }
+        return const PolicyApplied();
+      });
+    } on Object catch (error) {
+      return PolicyRejected('Windows sandbox cleanup failed: $error');
+    } finally {
+      if (!reset) _journal.close();
+    }
   }
 
   SandboxReadGrant get _desiredRead => SandboxReadGrant(
@@ -169,86 +207,9 @@ class SandboxRepositoryForWindows extends SandboxRepository {
   List<String> _ancestorsOf(SandboxSpec spec) => unlistedAncestorsOf(
     roots: [
       ..._readPolicy.readRoots,
-      ...spec.readableRoots,
       spec.workspaceRoot,
     ],
     systemRoots: _sandboxBackend.systemRoots,
     context: p.windows,
   );
-
-  /// The write roots [spec] names beyond its workspace.
-  List<String> _widenedBy(SandboxSpec spec) =>
-      spec.writableRoots.where((root) => root != spec.workspaceRoot).toList();
-
-  Future<Reversal> _reverse(SandboxWorkspaceEntry entry) =>
-      _sandboxBackend.reverseWorkspace(
-        profileName: entry.profileName,
-        workspaceRoot: entry.workspaceRoot,
-        widenedRoots: entry.widenedRoots,
-      );
-
-  /// Reconciles broad read; returns a failure reason, or null once the record
-  /// matches.
-  Future<String?> _reconcileSharedRead() async {
-    final grants = _store.load();
-    final desired = _desiredRead;
-    final current = grants.read;
-    if (current == desired) return null;
-
-    if (current != null) {
-      final result = await _sandboxBackend.reverseSharedRead(
-        capabilitySid: current.capabilitySid,
-        readRoots: current.readRoots,
-        holes: current.holes,
-      );
-      if (result is ReversalFailed) return result.reason;
-    }
-    final reason = await _sandboxBackend.grantSharedRead(
-      capabilitySid: desired.capabilitySid,
-      readRoots: desired.readRoots,
-      holes: desired.holes,
-    );
-    if (reason != null) return reason;
-    _store.save(SandboxGrants(read: desired, workspaces: grants.workspaces));
-    return null;
-  }
-
-  Future<PolicyChange> _collectGarbage() async {
-    final grants = _store.load();
-    final cutoff = _clock.now().subtract(_staleAfter);
-    final live = <SandboxWorkspaceEntry>[];
-    final stale = <SandboxWorkspaceEntry>[];
-    for (final entry in grants.workspaces) {
-      (entry.lastSeen.isBefore(cutoff) ? stale : live).add(entry);
-    }
-    if (stale.isEmpty) return const PolicyApplied();
-
-    for (final entry in stale) {
-      final result = await _reverse(entry);
-      if (result is ReversalFailed) return PolicyRejected(result.reason);
-    }
-    _store.save(SandboxGrants(read: grants.read, workspaces: live));
-    return const PolicyApplied();
-  }
-
-  void _record(
-    String workspaceRoot,
-    String containerSid,
-    List<String> widenedRoots,
-  ) {
-    final grants = _store.load();
-    final entry = SandboxWorkspaceEntry(
-      workspaceRoot: workspaceRoot,
-      profileName: _sandboxBackend.profileNameFor(workspaceRoot),
-      containerSid: containerSid,
-      lastSeen: _clock.now(),
-      widenedRoots: widenedRoots,
-    );
-    final others = grants.workspaces.where(
-      (w) => w.workspaceRoot != workspaceRoot,
-    );
-    _store.save(
-      SandboxGrants(read: grants.read, workspaces: [...others, entry]),
-    );
-  }
 }

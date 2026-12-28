@@ -288,16 +288,18 @@ final class SandboxResettingState extends SandboxHostWorkingState {
       ).input(HostReset.new).errorInput(SandboxReadinessState.unexpected);
     });
 
-    on<HostReset>(
-      (event) => settle(() {
-        if (event.result case PolicyRejected(:final reason)) {
-          return fail(reason);
-        }
-        return data.spec == null
-            ? to<SandboxDormantState>()
-            : to<SandboxCheckingHostState>();
-      }),
-    );
+    on<HostReset>((event) {
+      data.resetResult = event.result;
+      return settle(
+        () => switch (event.result) {
+          ResetBlocked() || PolicyApplied() =>
+            data.spec == null
+                ? to<SandboxDormantState>()
+                : to<SandboxCheckingHostState>(),
+          PolicyRejected(:final reason) => fail(reason),
+        },
+      );
+    });
   }
 }
 

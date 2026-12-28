@@ -18,6 +18,14 @@ final _trusteePointer = Pointer<Void>.fromAddress(0x51D);
 final _otherPointer = Pointer<Void>.fromAddress(0x0DD);
 final _daclPointer = Pointer<ACL>.fromAddress(0xAC1);
 
+final class _Entry {
+  const _Entry(this.mode, this.rights, this.inheritance, this.sid);
+  final ACCESS_MODE mode;
+  final int rights;
+  final int inheritance;
+  final Pointer<Void> sid;
+}
+
 void main() {
   late MockWindowsBindings bindings;
   late Sid trustee;
@@ -88,14 +96,14 @@ void main() {
 
   /// Stubs the explicit-entry listing with [entries], each described as
   /// (mode, rights, inheritance, trustee pointer).
-  void whenEntriesAre(List<(ACCESS_MODE, int, int, Pointer<Void>)> entries) {
+  void whenEntriesAre(List<_Entry> entries) {
     when(
       () => bindings.GetExplicitEntriesFromAclW(any(), any(), any()),
     ).thenAnswer((invocation) {
       final list = calloc<EXPLICIT_ACCESS_W>(entries.length);
       allocated.add(list.cast());
       for (var i = 0; i < entries.length; i++) {
-        final (mode, rights, inheritance, sid) = entries[i];
+        final _Entry(:mode, :rights, :inheritance, :sid) = entries[i];
         list[i]
           ..grfAccessModeAsInt = mode.value
           ..grfAccessPermissions = rights
@@ -121,12 +129,63 @@ void main() {
   );
 
   group('holds', () {
+    test('rejects a second excessive grant for a private read capability', () {
+      whenDaclReads();
+      whenEntriesAre([
+        _Entry(
+          ACCESS_MODE.GRANT_ACCESS,
+          fileReadExecuteRights,
+          NO_INHERITANCE,
+          _trusteePointer,
+        ),
+        _Entry(
+          ACCESS_MODE.GRANT_ACCESS,
+          fileAllAccess,
+          NO_INHERITANCE,
+          _trusteePointer,
+        ),
+      ]);
+      expect(
+        Dacls(bindings).holds(
+          path: _path,
+          trustee: trustee,
+          rights: fileReadExecuteRights,
+          inheritance: NO_INHERITANCE,
+          exact: true,
+        ),
+        isA<DaclInspectionFailed>(),
+      );
+      expect(allocated, isEmpty);
+    });
+
+    test('rejects unexpected inheritance on an exact grant', () {
+      whenDaclReads();
+      whenEntriesAre([
+        _Entry(
+          ACCESS_MODE.GRANT_ACCESS,
+          fileReadExecuteRights,
+          SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+          _trusteePointer,
+        ),
+      ]);
+      expect(
+        Dacls(bindings).holds(
+          path: _path,
+          trustee: trustee,
+          rights: fileReadExecuteRights,
+          inheritance: NO_INHERITANCE,
+          exact: true,
+        ),
+        isA<DaclInspectionFailed>(),
+      );
+    });
+
     test(
       'is held by an explicit grant covering the rights and inheritance',
       () {
         whenDaclReads();
         whenEntriesAre([
-          (
+          _Entry(
             ACCESS_MODE.GRANT_ACCESS,
             fileAllAccess,
             SUB_CONTAINERS_AND_OBJECTS_INHERIT,
@@ -142,7 +201,7 @@ void main() {
     test('is held by a grant broader than what was asked', () {
       whenDaclReads();
       whenEntriesAre([
-        (
+        _Entry(
           ACCESS_MODE.GRANT_ACCESS,
           fileAllAccess,
           SUB_CONTAINERS_AND_OBJECTS_INHERIT,
@@ -158,7 +217,7 @@ void main() {
       () {
         whenDaclReads();
         whenEntriesAre([
-          (
+          _Entry(
             ACCESS_MODE.GRANT_ACCESS,
             fileGenericRead | fileGenericExecute,
             NO_INHERITANCE,
@@ -180,7 +239,7 @@ void main() {
     test('is missing when the stored rights fall short of the generic ask', () {
       whenDaclReads();
       whenEntriesAre([
-        (
+        _Entry(
           ACCESS_MODE.GRANT_ACCESS,
           fileGenericRead,
           NO_INHERITANCE,
@@ -208,7 +267,7 @@ void main() {
     test('ignores an entry that only flowed down from a parent', () {
       whenDaclReads();
       whenEntriesAre([
-        (
+        _Entry(
           ACCESS_MODE.GRANT_ACCESS,
           fileAllAccess,
           SUB_CONTAINERS_AND_OBJECTS_INHERIT | INHERITED_ACE,
@@ -222,25 +281,25 @@ void main() {
     test("ignores a deny, a narrower grant, and a stranger's grant", () {
       whenDaclReads();
       whenEntriesAre([
-        (
+        _Entry(
           ACCESS_MODE.DENY_ACCESS,
           fileAllAccess,
           SUB_CONTAINERS_AND_OBJECTS_INHERIT,
           _trusteePointer,
         ),
-        (
+        _Entry(
           ACCESS_MODE.GRANT_ACCESS,
           fileReadExecuteRights,
           SUB_CONTAINERS_AND_OBJECTS_INHERIT,
           _trusteePointer,
         ),
-        (
+        _Entry(
           ACCESS_MODE.GRANT_ACCESS,
           fileAllAccess,
           NO_INHERITANCE,
           _trusteePointer,
         ),
-        (
+        _Entry(
           ACCESS_MODE.GRANT_ACCESS,
           fileAllAccess,
           SUB_CONTAINERS_AND_OBJECTS_INHERIT,

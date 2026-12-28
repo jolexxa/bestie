@@ -48,12 +48,14 @@ class Dacls {
   );
 
   /// Whether [path]'s own (non-inherited) DACL grants [trustee] at least
-  /// [rights] with at least [inheritance].
+  /// [rights] with at least [inheritance]. For a private capability, [exact]
+  /// rejects any explicit grant with a different scope.
   DaclInspection holds({
     required String path,
     required Sid trustee,
     required int rights,
     int inheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+    bool exact = false,
   }) {
     final wanted = trustee.asString();
     if (wanted == null) return const DaclMissing();
@@ -94,19 +96,30 @@ class Dacls {
         );
       }
       final sids = Sids(_bindings);
+      var found = false;
       for (var i = 0; i < count.value; i++) {
         final entry = entries.value[i];
         if (entry.grfAccessModeAsInt != ACCESS_MODE.GRANT_ACCESS.value) {
           continue;
         }
         if (entry.grfInheritance & INHERITED_ACE != 0) continue;
+        if (sids.stringOf(entry.Trustee.ptstrName.cast()) != wanted) continue;
         final held = fileSpecificRights(entry.grfAccessPermissions);
+        if (exact &&
+            (held != wantedRights || entry.grfInheritance != inheritance)) {
+          return const DaclInspectionFailed(
+            Win32Failure.withoutCode(
+              'GetExplicitEntriesFromAclW',
+              'unexpected private capability permissions',
+            ),
+          );
+        }
         if (held & wantedRights != wantedRights) continue;
         if (entry.grfInheritance & inheritance != inheritance) continue;
-        if (sids.stringOf(entry.Trustee.ptstrName.cast()) != wanted) continue;
-        return const DaclHeld();
+        found = true;
+        if (!exact) break;
       }
-      return const DaclMissing();
+      return found ? const DaclHeld() : const DaclMissing();
     } finally {
       if (entries.value != nullptr) _bindings.LocalFree(entries.value.cast());
       if (descriptor.value != nullptr) _bindings.LocalFree(descriptor.value);

@@ -11,7 +11,6 @@ import 'package:process_host/process_host.dart';
 import 'package:process_host_windows/process_host_windows.dart';
 import 'package:sandbox/sandbox.dart';
 import 'package:sandbox/test_support.dart';
-import 'package:sandbox_windows/sandbox_windows.dart';
 import 'package:win32_dart/test_support.dart';
 import 'package:win32_dart/win32_dart.dart';
 
@@ -60,7 +59,7 @@ Future<void> main(List<String> args) async {
     // Put the bundled userland on PATH so brush resolves the multicall.
     environment: {...Platform.environment, 'PATH': binDir},
   );
-  final guard = SandboxWindows(
+  final guard = HarnessWindows(
     await spawnWorker(),
     bestieReadCapabilitySid: capabilitySid,
   );
@@ -140,7 +139,7 @@ Future<void> main(List<String> args) async {
 /// there, and once more after narrowing back: the last write proves the
 /// narrowing took.
 Future<void> _widenThenNarrow(
-  SandboxWindows guard,
+  HarnessWindows guard,
   ProcessRunner runner,
   SandboxSpec spec,
   ConfinedProbe base,
@@ -173,10 +172,6 @@ Future<void> _widenThenNarrow(
   }
   await write(wide, 'during');
   await guard.release(wide.sandbox);
-  await guard.narrowWorkspace(
-    profileName: guard.profileNameFor(spec.workspaceRoot),
-    roots: [outside],
-  );
   final narrowed = await ConfinedProbe.tryAcquire(guard, runner, spec);
   if (narrowed == null) {
     stdout.writeln('FAIL: could not re-acquire the base spec');
@@ -189,7 +184,7 @@ Future<void> _widenThenNarrow(
 
 /// Recreates [workspace], then acquires it again through [guard].
 Future<ConfinedProbe?> _returnToRecreated(
-  SandboxWindows guard,
+  HarnessWindows guard,
   ProcessRunner runner,
   SandboxSpec spec,
   String workspace,
@@ -203,17 +198,13 @@ Future<ConfinedProbe?> _returnToRecreated(
 /// Reverses the shared read grant and the workspace profile so nothing
 /// persists, then closes the worker isolate so this process can exit.
 Future<void> _cleanup(
-  SandboxWindows guard,
+  HarnessWindows guard,
   String capabilitySid,
   List<String> readRoots,
   List<String> holes,
   String workspace,
 ) async {
-  await guard.reverseWorkspace(
-    profileName: guard.profileNameFor(workspace),
-    workspaceRoot: workspace,
-    widenedRoots: const [],
-  );
+  await guard.cleanup();
   await guard.reverseSharedRead(
     capabilitySid: capabilitySid,
     readRoots: readRoots,

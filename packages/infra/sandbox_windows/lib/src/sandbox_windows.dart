@@ -7,15 +7,15 @@ import 'package:process_host_windows/process_host_windows.dart';
 import 'package:sandbox/sandbox.dart';
 import 'package:sandbox_windows/src/provision_protocol.dart';
 import 'package:sandbox_windows/src/sandbox_worker.dart';
-import 'package:win32_dart/win32_dart.dart' show capabilityInternetClientSid;
+import 'package:win32_dart/win32_dart.dart'
+    show
+        Capabilities,
+        ProcessJob,
+        SidSucceeded,
+        capabilityInternetClientSid,
+        win32;
 
 /// Windows confinement, via an AppContainer profile and the ACLs that grant it.
-///
-/// Reads are broad and shared: home is ACL'd once to the bestie-read capability
-/// (via [grantSharedRead]), which every child carries. Writes are the jail: a
-/// per-workspace package SID granted write on the workspace, applied once and
-/// left in place. Nothing is reversed on [release] — reclamation is the
-/// repository's startup GC driving [reverseWorkspace] and [reverseSharedRead].
 class SandboxWindows implements SandboxBackend {
   /// Confines through [worker] and [fileSystem]. [bestieReadCapabilitySid],
   /// when set, is attached to every child so it reads whatever the shared
@@ -50,18 +50,74 @@ class SandboxWindows implements SandboxBackend {
   /// The trees every AppContainer can already list.
   List<String> get systemRoots => _systemRoots;
 
-  /// Provisions [spec]; the worker re-walks only a tree whose ACE is missing.
+  final _jobs = <String, ProcessJob>{};
+
+  /// Derives an opaque trustee before recording any persistent changes.
+  String? capabilitySid(String name) {
+    final result = Capabilities(win32).sidFor(name);
+    if (result is! SidSucceeded) return null;
+    try {
+      return result.sid.asString();
+    } finally {
+      result.sid.close();
+    }
+  }
+
+  /// Creates a process tree owner for a new immutable launch policy.
+  bool openJob(String name) {
+    final job = ProcessJob.create(name);
+    if (job == null) return false;
+    _jobs[name] = job;
+    return true;
+  }
+
+  /// Retires an unused generation, or stops its whole tree on teardown.
+  bool retireJob(String name, {required bool force}) {
+    final job = _jobs[name];
+    if (job == null) return true;
+    if (!force && !job.idle) return false;
+    _jobs.remove(name);
+    job.close();
+    return true;
+  }
+
   @override
-  Future<SandboxAcquisition> acquire(SandboxSpec spec) async {
+  Future<SandboxAcquisition> acquire(
+    SandboxSpec spec, {
+    ProvisionPlan? plan,
+  }) async {
+    if (plan == null) return const SandboxRefused('missing Windows session');
     final outcome = _compiler.compile(spec);
     if (outcome is! LoweringSucceeded) {
       return SandboxUnavailable(outcome.toString());
     }
-    // Windows composes NativeDenyLowering, which always yields a MaskedProgram.
-    final masked = outcome.policy as MaskedProgram;
     final report = outcome.report;
 
-    final plan = _plan(spec, masked);
+    final writes = plan.grants
+        .where((g) => g.access == WindowsAccess.modifyTree)
+        .map((g) => g.path)
+        .toSet();
+    final expected = report.writableRoots;
+    if (plan.network != spec.network ||
+        plan.grants.any(
+          (grant) =>
+              grant.access != WindowsAccess.modifyTree &&
+              !report.readableRoots.contains(grant.path),
+        ) ||
+        writes.any((path) => !report.writableRoots.contains(path)) ||
+        expected.any(
+          (path) => !writes.contains(path) && !_isAlias(path, writes),
+        ) ||
+        plan.grants.any(
+          (grant) =>
+              _coveredBySystem(grant.path) ||
+              _fs.typeSync(grant.path) !=
+                  (grant.access == WindowsAccess.readFile
+                      ? FileSystemEntityType.file
+                      : FileSystemEntityType.directory),
+        )) {
+      return const SandboxRefused('invalid Windows grant');
+    }
     for (final root in spec.writableRoots) {
       if (!_present(root) || _coveredBySystem(root)) {
         return SandboxRefused('Cannot grant writes under $root');
@@ -88,7 +144,12 @@ class SandboxWindows implements SandboxBackend {
         return SandboxAcquired(
           _ConfinedWindowsSandbox(
             containerSid: containerSid,
-            capabilitySids: _capabilitiesFor(spec.network),
+            jobName: plan.jobName,
+            capabilitySids: List.unmodifiable([
+              ?_bestieReadCapabilitySid,
+              for (final grant in plan.grants) grant.capabilitySid,
+              if (spec.network == NetworkTier.all) capabilityInternetClientSid,
+            ]),
             workingDirectory: spec.workspaceRoot,
             tempDir: tempDir,
             enforcement: enforcement,
@@ -96,16 +157,13 @@ class SandboxWindows implements SandboxBackend {
           enforcement,
         );
       case ProvisionFailedResponse(:final operation, :final reason):
-        return SandboxProvisioningFailed(operation: operation, reason: reason);
+        return SandboxRefused('$operation: $reason');
       case SharedReadApplied() ||
           Reversed() ||
           AncestorsInspected() ||
           AncestorGrantApplied() ||
           AncestorGrantRefused():
-        return const SandboxProvisioningFailed(
-          operation: 'apply',
-          reason: 'worker returned an unexpected response',
-        );
+        return const SandboxRefused('worker returned an unexpected response');
     }
   }
 
@@ -214,14 +272,13 @@ class SandboxWindows implements SandboxBackend {
     );
   }
 
-  /// Takes write on [roots] back from a live workspace's container, leaving
-  /// its profile for the narrower spec about to be acquired.
-  Future<Reversal> narrowWorkspace({
-    required String profileName,
-    required List<String> roots,
-  }) async {
-    return _reverse(NarrowWorkspace(profileName: profileName, roots: roots));
-  }
+  /// Removes a session profile and its network exemption.
+  Future<Reversal> releaseProfile(String name) =>
+      _reverse(ReleaseProfile(name));
+
+  /// Removes only this trustee from the approved target.
+  Future<Reversal> releaseGrant(String sid, String path) =>
+      _reverse(ReleaseGrant(sid, path));
 
   Future<Reversal> _reverse(ProvisionRequest request) async =>
       switch (await _worker.send(request)) {
@@ -231,39 +288,25 @@ class SandboxWindows implements SandboxBackend {
         _ => const ReversalFailed('unexpected reversal response'),
       };
 
-  /// The deterministic profile name for [workspaceRoot], so the GC and a later
-  /// acquire agree on which profile a workspace maps to.
-  String profileNameFor(String workspaceRoot) => _profileName(workspaceRoot);
-
-  /// A no-op: grants persist across sessions; reclamation is the startup GC.
   @override
   Future<void> release(Sandbox sandbox) async {}
 
-  /// Shuts the provisioning worker isolate down. Call at app teardown.
   @override
-  Future<void> dispose() => _worker.close();
-
-  /// Compiles the masked program into a flat plan the worker executes — only
-  /// the write grants; reads are the shared capability's.
-  ProvisionPlan _plan(SandboxSpec spec, MaskedProgram masked) {
-    final grants = <PlanGrant>[
-      for (final grant in masked.grants)
-        if (grant.access == GrantAccess.readWrite &&
-            !_coveredBySystem(grant.path) &&
-            _present(grant.path))
-          PlanGrant(grant.path, write: true),
-    ];
-    return ProvisionPlan(
-      profileName: _profileName(spec.workspaceRoot),
-      grants: grants,
-      network: spec.network,
-    );
+  Future<void> dispose() {
+    for (final job in _jobs.values) {
+      job.close();
+    }
+    _jobs.clear();
+    return _worker.close();
   }
 
-  List<String> _capabilitiesFor(NetworkTier tier) => [
-    ?_bestieReadCapabilitySid,
-    if (tier == NetworkTier.all) capabilityInternetClientSid,
-  ];
+  bool _isAlias(String path, Set<String> roots) {
+    try {
+      return roots.contains(_fs.directory(path).resolveSymbolicLinksSync());
+    } on FileSystemException {
+      return false;
+    }
+  }
 
   bool _present(String path) =>
       _fs.typeSync(path) != FileSystemEntityType.notFound;
@@ -273,12 +316,6 @@ class SandboxWindows implements SandboxBackend {
       (root) => _fs.path.equals(root, path) || _fs.path.isWithin(root, path),
     );
   }
-
-  /// A deterministic, filesystem-safe profile name per workspace, so reopening
-  /// the same workspace reuses its profile (create-or-derive). FNV-1a keeps it
-  /// stable across runs, where `hashCode` would not.
-  String _profileName(String workspaceRoot) =>
-      'bestie.sandbox.${_fnv1a(workspaceRoot)}';
 }
 
 /// Whether the bestie-read capability can list a set of ancestor directories.
@@ -340,14 +377,18 @@ final class AncestorGrantFailed extends AncestorGrantOutcome {
 
 /// A Windows [Sandbox] carrying the container SID and capabilities the host
 /// rebuilds `SECURITY_CAPABILITIES` from, plus what it enforces.
-class _ConfinedWindowsSandbox implements WindowsSandbox, ConfinedSandbox {
+class _ConfinedWindowsSandbox implements JobSandbox, ConfinedSandbox {
   const _ConfinedWindowsSandbox({
+    required this.jobName,
     required this.containerSid,
     required this.capabilitySids,
     required this.workingDirectory,
     required this.tempDir,
     required this.enforcement,
   });
+
+  @override
+  final String jobName;
 
   @override
   final String containerSid;
@@ -374,15 +415,6 @@ List<String> _defaultSystemRoots() => [
   ])
     ?Platform.environment[key],
 ];
-
-String _fnv1a(String value) {
-  var hash = 0x811c9dc5;
-  for (final unit in value.codeUnits) {
-    hash = (hash ^ unit) & 0xffffffff;
-    hash = (hash * 0x01000193) & 0xffffffff;
-  }
-  return hash.toRadixString(16).padLeft(8, '0');
-}
 
 /// Outcome of removing access from a Windows profile or capability.
 sealed class Reversal {

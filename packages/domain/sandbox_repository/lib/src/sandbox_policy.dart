@@ -55,6 +55,12 @@ final class PolicyRejected extends PolicyChange {
   final String reason;
 }
 
+/// The current policy remains valid because reset could not start.
+@model
+final class ResetBlocked extends PolicyRejected {
+  const ResetBlocked(super.reason);
+}
+
 /// Immutable inputs. Only validated directories enter the effective spec.
 @model
 final class SandboxPolicy {

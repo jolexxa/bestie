@@ -237,7 +237,9 @@ void main() {
 
   test("initialize and reset are the repository's", () async {
     when(() => sandboxes.initialize()).thenAnswer((_) async {});
-    when(() => sandboxes.reset()).thenAnswer((_) async {});
+    when(
+      () => sandboxes.reset(),
+    ).thenAnswer((_) async => const PolicyApplied());
     final useCase = useCaseWith();
 
     await useCase.initialize();
@@ -687,7 +689,9 @@ void main() {
     setUp(() {
       readiness = BehaviorSubject.seeded(const SandboxReady());
       when(() => sandboxes.readiness).thenAnswer((_) => readiness);
-      when(() => sandboxes.reset()).thenAnswer((_) async {});
+      when(
+        () => sandboxes.reset(),
+      ).thenAnswer((_) async => const PolicyApplied());
     });
 
     tearDown(() => readiness.close());
@@ -853,11 +857,28 @@ void main() {
       expect(await forgotten, isEmpty);
     });
 
+    test('a reset that cannot start preserves readiness', () async {
+      final useCase = useCaseWith();
+      setup(useCase);
+      when(sandboxes.reset).thenAnswer((_) async => const ResetBlocked('busy'));
+      final result = await resetCommand(
+        useCase,
+      ).flow.invoke(const Answers.empty());
+      expect(
+        result,
+        isA<CommandRejected>().having((r) => r.reason, 'reason', 'busy'),
+      );
+      expect(readiness.value, isA<SandboxReady>());
+    });
+
     test('failed reset reports the host failure', () async {
       final useCase = useCaseWith();
       setup(useCase);
       when(sandboxes.reset).thenAnswer(
-        (_) async => readiness.add(const SandboxInitializationFailed('denied')),
+        (_) async {
+          readiness.add(const SandboxInitializationFailed('denied'));
+          return const PolicyApplied();
+        },
       );
       expect(
         await resetCommand(useCase).flow.invoke(const Answers.empty()),
