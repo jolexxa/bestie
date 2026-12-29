@@ -24,6 +24,7 @@ import 'package:platform/platform.dart';
 import 'package:platform_repository/platform_repository.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
+import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:test/test.dart';
 
 class _Providers extends Mock implements ProviderRepository {}
@@ -143,7 +144,7 @@ void main() {
     return app;
   }
 
-  test('ACP exposes vision tools only on the bound vision runtime', () async {
+  test('ACP binds tools and session-only permissions to its runtime', () async {
     registerFallbackValue(
       const AgentConfig(
         systemPrompt: '',
@@ -213,6 +214,7 @@ void main() {
     );
     final conversation = await host.open(plan, []);
     expect(conversation.id, isNotEmpty);
+    expect(conversation.sandbox.grantScope, WriteGrantScope.session);
     final config =
         verify(
               () => runtime.startPrimary(config: captureAny(named: 'config')),

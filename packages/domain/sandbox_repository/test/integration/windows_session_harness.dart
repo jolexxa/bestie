@@ -169,7 +169,9 @@ Future<void> main(List<String> args) async {
     if (result is PolicyRejected) throw StateError(result.reason);
     final wide = await next(first);
     await _write(host, wide, extra, 'during', allowed: true);
-    await _write(host, await next(second), extra, 'sibling', allowed: false);
+    final narrow = await next(second);
+    await _write(host, narrow, extra, 'sibling', allowed: false);
+    await _descendants(host, narrow, wide, extra);
     second.configure(policy([extra]));
     final saved = await next(second);
     _check(
@@ -227,6 +229,33 @@ Future<void> main(List<String> args) async {
     _check(state.sessions.isEmpty, 'session cleanup');
     root.deleteSync(recursive: true);
   }
+}
+
+Future<void> _descendants(
+  WindowsProcessHost host,
+  WindowsSandbox narrow,
+  WindowsSandbox wide,
+  String extra,
+) async {
+  final target = File('$extra\\nested.txt');
+  File('${narrow.workingDirectory}\\nested.cmd').writeAsStringSync(
+    '@echo off\r\n'
+    'echo granted> "${target.path}"\r\n'
+    'echo child-finished\r\n',
+  );
+  const command =
+      r'start /b /wait C:\Windows\System32\cmd.exe /d /c nested.cmd';
+  final denied = await _command(host, narrow, command);
+  _check(
+    denied.contains('child-finished') && !target.existsSync(),
+    'descendant cannot use a peer session grant',
+  );
+  final approved = await _command(host, wide, command);
+  _check(
+    approved.contains('child-finished') &&
+        target.readAsStringSync().trim() == 'granted',
+    'same descendant inherits its own session grant',
+  );
 }
 
 Future<void> _write(
