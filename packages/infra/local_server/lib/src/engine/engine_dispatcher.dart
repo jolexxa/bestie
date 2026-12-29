@@ -84,6 +84,7 @@ final class EngineDispatcher {
     OpenSubagentCall(:final agentId) => _runtime(call).openSubagent(agentId),
     CloseAgentCall(:final agentId) => _runtime(call).close(agentId),
     CloseAllAgentsCall() => _runtime(call).closeAll(),
+    MeasurePromptCall() => _runtime(call).measure(call.request),
     CompleteCall() => _complete(call),
     DisposeRuntimeCall() => _disposeRuntime(call),
     SuspendModelCall(:final modelId, :final maxBytes) => _loadedModel(

@@ -90,6 +90,16 @@ final class CloseAllAgentsCall extends ModelCall {
   const CloseAllAgentsCall({required super.callId, required super.modelId});
 }
 
+final class MeasurePromptCall extends ModelCall {
+  const MeasurePromptCall({
+    required super.callId,
+    required super.modelId,
+    required this.request,
+  });
+
+  final EngineCompletionRequest request;
+}
+
 /// Answered with the [EngineCompletionRejected] that refused the completion, or
 /// null when it started; its events then follow under [turnId].
 final class CompleteCall extends ModelCall {

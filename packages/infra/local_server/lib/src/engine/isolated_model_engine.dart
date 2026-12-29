@@ -273,6 +273,23 @@ final class _IsolatedRuntime implements EngineCompletionRuntime {
   );
 
   @override
+  Future<EnginePromptMeasurement> measure(EngineCompletionRequest request) =>
+      _engine._call(
+        (callId) => MeasurePromptCall(
+          callId: callId,
+          modelId: _modelId,
+          request: request,
+        ),
+        failed: _engineFailed,
+      );
+
+  static EngineCompletionRejected _engineFailed(String message) =>
+      EngineCompletionRejected(
+        reason: EngineCompletionRejection.engineFailed,
+        message: message,
+      );
+
+  @override
   Future<EngineCompletionStart> complete(
     EngineCompletionRequest request,
   ) async {
@@ -284,10 +301,7 @@ final class _IsolatedRuntime implements EngineCompletionRuntime {
         turnId: turnId,
         request: request,
       ),
-      failed: (message) => EngineCompletionRejected(
-        reason: EngineCompletionRejection.engineFailed,
-        message: message,
-      ),
+      failed: _engineFailed,
     );
     return rejected ?? EngineCompletionStarted(_engine._openTurn(turnId));
   }
