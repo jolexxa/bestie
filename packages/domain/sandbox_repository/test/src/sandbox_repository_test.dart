@@ -198,7 +198,7 @@ void main() {
     );
 
     test(
-      'reads ready throughout, since nothing on the way needs the user',
+      'moves from disabled to ready without asking the user',
       () async {
         whenAcquire([acquired()]);
         final seen = <SandboxReadiness>[];
@@ -207,7 +207,7 @@ void main() {
         repository.adopt(_planned('/ws'));
         await pumpEventQueue();
 
-        expect(seen, [const SandboxReady()]);
+        expect(seen, [const SandboxDisabled(), const SandboxReady()]);
         await sub.cancel();
       },
     );
@@ -394,7 +394,7 @@ void main() {
 
       await repository.initialize();
 
-      expect(repository.readiness.value, isA<SandboxPreparingHost>());
+      expect(repository.readiness.value, isA<SandboxDisabled>());
       verifyNever(() => guard.acquire(any()));
     });
 
@@ -464,6 +464,38 @@ void main() {
   });
 
   group('plan', () {
+    test('skipping survives edits and retry uses the latest policy', () async {
+      final host = unprepared()..adopt(_planned('/ws'));
+      await pumpEventQueue();
+      final next = SandboxPlanned(spec: _spec('/other'), failClosed: false);
+      host
+        ..skipInitialization()
+        ..adopt(next);
+      await pumpEventQueue();
+      expect(host.readiness.value, isA<SandboxInitializationSkipped>());
+      expect(await host.confine(), isA<ConfinementRefused>());
+      verifyNever(() => guard.acquire(any()));
+      whenAcquire([acquired()]);
+      await host.initialize();
+      expect(await host.confine(), isA<Confined>());
+      verify(() => guard.acquire(next.spec)).called(1);
+      await host.dispose();
+    });
+
+    test('turning off and back on allows a fresh setup decision', () async {
+      final host = unprepared()..adopt(_planned('/ws'));
+      await pumpEventQueue();
+      host
+        ..skipInitialization()
+        ..adopt(const SandboxOff());
+      expect(host.readiness.value, isA<SandboxDisabled>());
+      expect(await host.confine(), isA<Unconfined>());
+      host.adopt(_planned('/ws'));
+      await pumpEventQueue();
+      expect(host.readiness.value, isA<SandboxAwaitingInitialization>());
+      await host.dispose();
+    });
+
     test(
       'a launch waiting on provisioning uses the replacement sandbox',
       () async {
@@ -522,7 +554,33 @@ void main() {
         expect(await host.confine(), isA<Confined>());
         host.adopt(const SandboxOff());
         expect(await host.confine(), isA<Unconfined>());
+        expect(host.readiness.value, isA<SandboxDisabled>());
+        await host.dispose();
+      },
+    );
+
+    test(
+      're-enabling during host preparation waits for the latest policy',
+      () async {
+        final preparing = Completer<HostPreparation>();
+        final host = unprepared(preparation: preparing.future)
+          ..adopt(_planned('/old'));
+        await pumpEventQueue();
+        final setup = host.initialize();
+        host.adopt(const SandboxOff());
+        expect(host.readiness.value, isA<SandboxDisabled>());
+        expect(await host.confine(), isA<Unconfined>());
+        final latest = _planned('/latest');
+        host.adopt(latest);
+        expect(host.readiness.value, isA<SandboxPreparingHost>());
+        expect(await host.confine(), isA<ConfinementRefused>());
+        host.prepared = true;
+        whenAcquire([acquired()]);
+        preparing.complete(const HostPrepared());
+        await setup;
         expect(host.readiness.value, isA<SandboxReady>());
+        verify(() => guard.acquire(latest.spec)).called(1);
+        verifyNever(() => guard.acquire(any()));
         await host.dispose();
       },
     );
@@ -534,7 +592,7 @@ void main() {
           ..adopt(_planned('/ws'))
           ..adopt(const SandboxOff());
         await pumpEventQueue();
-        expect(host.readiness.value, isA<SandboxReady>());
+        expect(host.readiness.value, isA<SandboxDisabled>());
         expect(await host.confine(), isA<Unconfined>());
         verifyNever(() => guard.acquire(any()));
         await host.dispose();

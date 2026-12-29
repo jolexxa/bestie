@@ -64,6 +64,8 @@ final class AcpHost implements AcpSessions {
 
   static Future<void> checkSandbox(SandboxUseCase sandbox) async {
     switch (await sandbox.startup) {
+      case SandboxDisabled():
+        return;
       case SandboxReady(:final notice):
         if (notice != null) stderr.writeln(notice);
         return;
@@ -73,6 +75,7 @@ final class AcpHost implements AcpSessions {
           'Sandbox initialization failed: $reason',
         );
       case SandboxAwaitingInitialization():
+      case SandboxInitializationSkipped():
         throw acp.RequestError(
           -32000,
           'Open Bestie interactively in this workspace '

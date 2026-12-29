@@ -113,13 +113,12 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
 
   /// Waits for startup to finish or require a decision, without initiating
   /// any interactive host preparation.
-  Future<SandboxSettled> get startup => switch (sandboxes.plan) {
-    SandboxOff() => Future.value(const SandboxReady()),
-    SandboxPlanned() => readiness.whereType<SandboxSettled>().first,
-  };
+  Future<SandboxSettled> get startup =>
+      readiness.whereType<SandboxSettled>().first;
 
-  /// The user's answer to the sandbox gate.
   Future<void> initialize() => sandboxes.initialize();
+
+  void skipInitialization() => sandboxes.skipInitialization();
 
   /// Reverses every grant and starts over.
   Future<PolicyChange> reset() => sandboxes.reset();
@@ -278,23 +277,14 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
     ),
   );
 
-  Stream<Availability> get _availability => Rx.defer(
-    () => Rx.merge([
-      readiness.map(_restingGate),
-      config.changes
-          .where((change) => change.containsKey(configKeys.sandboxAgentShell))
-          .map((_) => _restingGate(readiness.value)),
-    ]),
-    reusable: true,
-  );
+  Stream<Availability> get _availability => readiness.map(_restingGate);
 
   Availability _restingGate(SandboxReadiness readiness) {
-    if (sandboxes.plan is SandboxOff) {
-      return const Unavailable('the sandbox is off');
-    }
     return switch (readiness) {
+      SandboxDisabled() => const Unavailable('the sandbox is off'),
       SandboxReady() || SandboxInitializationFailed() => const Available(),
-      SandboxAwaitingInitialization() => const Unavailable(
+      SandboxAwaitingInitialization() ||
+      SandboxInitializationSkipped() => const Unavailable(
         'the sandbox has not been initialized yet',
       ),
       SandboxPreparingHost() || SandboxProvisioning() => const Unavailable(

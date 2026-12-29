@@ -1341,9 +1341,16 @@ void main() {
       ).thenReturn(null);
     });
 
-    test('composes once the sandbox is ready', () {
-      expect(state.composer, isA<Composing>());
-    });
+    for (final readiness in const [
+      SandboxReady(),
+      SandboxDisabled(),
+      SandboxInitializationSkipped(),
+    ]) {
+      test('allows composing with ${readiness.runtimeType}', () {
+        when(() => sandbox.readiness).thenAnswer((_) => _seeded(readiness));
+        expect(state.composer, isA<Composing>());
+      });
+    }
 
     test('gates the composer while the sandbox is not ready', () {
       for (final readiness in const [

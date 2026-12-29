@@ -147,8 +147,12 @@ sealed class ChatState extends StateLogic<ChatState> {
     final asked = pendingWriteAccess;
     if (asked != null) return WriteAccessPrompt(asked);
     if (readonly) return const ReadOnlyComposer();
-    if (sandboxReadiness is! SandboxReady) return SandboxGate(sandboxReadiness);
-    return const Composing();
+    return switch (sandboxReadiness) {
+      SandboxReady() ||
+      SandboxDisabled() ||
+      SandboxInitializationSkipped() => const Composing(),
+      final pending => SandboxGate(pending),
+    };
   }
 
   // ── Rewind ────────────────────────────────────────────

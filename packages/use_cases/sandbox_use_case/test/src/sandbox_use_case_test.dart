@@ -33,14 +33,19 @@ void main() {
 
   late _MockSandboxRepository sandboxes;
   late FakeConfigRepository config;
+  late BehaviorSubject<SandboxReadiness> readiness;
+  late SandboxReadiness enabledState;
 
   setUp(() {
     sandboxes = _MockSandboxRepository();
     config = FakeConfigRepository();
+    readiness = _seeded<SandboxReadiness>(const SandboxDisabled());
+    enabledState = const SandboxReady();
     SandboxPlan active = const SandboxOff();
     when(() => sandboxes.plan).thenAnswer((_) => active);
     when(() => sandboxes.configure(any())).thenAnswer((call) {
       final policy = call.positionalArguments.single as SandboxPolicy?;
+      readiness.add(policy == null ? const SandboxDisabled() : enabledState);
       return active = policy == null
           ? const SandboxOff()
           : SandboxPlanned(
@@ -71,9 +76,7 @@ void main() {
           call.namedArguments[#persist] as PolicyChange Function(String);
       return save(ask.target.path);
     });
-    when(
-      () => sandboxes.readiness,
-    ).thenAnswer((_) => _seeded(const SandboxReady()));
+    when(() => sandboxes.readiness).thenAnswer((_) => readiness);
   });
 
   SandboxUseCase useCaseWith({
@@ -157,29 +160,24 @@ void main() {
 
   test('startup before setup needs no host decision', () async {
     final useCase = useCaseWith();
-    expect(await useCase.startup, isA<SandboxReady>());
-    verifyNever(() => sandboxes.readiness);
+    expect(await useCase.startup, isA<SandboxDisabled>());
     await useCase.dispose();
   });
 
   test('startup does not wait for a disabled sandbox', () async {
     final useCase = useCaseWith(enabled: false);
     setup(useCase);
-    expect(await useCase.startup, isA<SandboxReady>());
-    verifyNever(() => sandboxes.readiness);
+    expect(await useCase.startup, isA<SandboxDisabled>());
   });
 
   test('startup follows the adopted plan across live toggles', () async {
-    final progress = _seeded<SandboxReadiness>(
-      const SandboxAwaitingInitialization(),
-    );
-    when(() => sandboxes.readiness).thenAnswer((_) => progress);
+    enabledState = const SandboxAwaitingInitialization();
     final useCase = useCaseWith(enabled: false);
     setup(useCase);
     config['app.sandbox_agent_shell'] = true;
     expect(await useCase.startup, isA<SandboxAwaitingInitialization>());
     config['app.sandbox_agent_shell'] = false;
-    expect(await useCase.startup, isA<SandboxReady>());
+    expect(await useCase.startup, isA<SandboxDisabled>());
     config['app.sandbox_agent_shell'] = true;
     expect(await useCase.startup, isA<SandboxAwaitingInitialization>());
     verifyNever(sandboxes.initialize);
@@ -187,15 +185,11 @@ void main() {
   });
 
   test('startup waits for a decision without initiating setup', () async {
-    final progress = BehaviorSubject<SandboxReadiness>.seeded(
-      const SandboxPreparingHost(),
-    );
-    addTearDown(progress.close);
-    when(() => sandboxes.readiness).thenAnswer((_) => progress);
+    enabledState = const SandboxPreparingHost();
     final useCase = useCaseWith();
     setup(useCase);
     final result = useCase.startup;
-    progress.add(const SandboxAwaitingInitialization());
+    readiness.add(const SandboxAwaitingInitialization());
     expect(await result, isA<SandboxAwaitingInitialization>());
     verifyNever(sandboxes.initialize);
   });
@@ -235,16 +229,16 @@ void main() {
     expect(plan.spec.readableRoots, contains('/home/cow/.pub-cache'));
   });
 
-  test("initialize and reset are the repository's", () async {
+  test("setup decisions and reset are the repository's", () async {
     when(() => sandboxes.initialize()).thenAnswer((_) async {});
     when(
       () => sandboxes.reset(),
     ).thenAnswer((_) async => const PolicyApplied());
-    final useCase = useCaseWith();
-
+    final useCase = useCaseWith()..skipInitialization();
     await useCase.initialize();
     await useCase.reset();
 
+    verify(sandboxes.skipInitialization).called(1);
     verify(() => sandboxes.initialize()).called(1);
     verify(() => sandboxes.reset()).called(1);
   });
@@ -684,17 +678,11 @@ void main() {
   });
 
   group('the sandbox commands', () {
-    late BehaviorSubject<SandboxReadiness> readiness;
-
     setUp(() {
-      readiness = BehaviorSubject.seeded(const SandboxReady());
-      when(() => sandboxes.readiness).thenAnswer((_) => readiness);
       when(
         () => sandboxes.reset(),
       ).thenAnswer((_) async => const PolicyApplied());
     });
-
-    tearDown(() => readiness.close());
 
     Command command(SandboxUseCase useCase, String id) =>
         useCase.commands.singleWhere((c) => c.id == id);
@@ -767,6 +755,7 @@ void main() {
             isA<Unavailable>(),
             isA<Unavailable>(),
             isA<Unavailable>(),
+            isA<Unavailable>(),
             isA<Available>(),
           ]),
         );
@@ -774,6 +763,7 @@ void main() {
 
       readiness
         ..add(const SandboxAwaitingInitialization())
+        ..add(const SandboxInitializationSkipped())
         ..add(const SandboxPreparingHost())
         ..add(const SandboxProvisioning())
         ..add(const SandboxInitializationFailed('no'));
@@ -792,9 +782,7 @@ void main() {
     });
 
     test('reset is rejected when invoked mid-initialization', () async {
-      when(
-        () => sandboxes.readiness,
-      ).thenAnswer((_) => _seeded(const SandboxProvisioning()));
+      enabledState = const SandboxProvisioning();
       final useCase = useCaseWith();
       setup(useCase);
 
@@ -888,9 +876,7 @@ void main() {
     });
 
     test('forget is rejected when invoked mid-initialization', () async {
-      when(
-        () => sandboxes.readiness,
-      ).thenAnswer((_) => _seeded(const SandboxProvisioning()));
+      enabledState = const SandboxProvisioning();
       final useCase = useCaseWith();
       setup(useCase);
 

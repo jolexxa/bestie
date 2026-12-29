@@ -174,29 +174,32 @@ void main() {
     return repo;
   }
 
-  SandboxPolicy settings(List<String> saved, WriteGrantScope scope) =>
-      SandboxPolicy(
-        platform: WindowsPlatform(
-          architecture: OSArchitecture.windowsX64,
-          homeDir: _home,
-          workingDirectory: _ws,
-          tempDir: '',
-          bestieDir: '',
-          configFile: '',
-          conversationsDir: '',
-          curlLibraryPath: '',
-          caCertPath: '',
-          creditsPath: '',
-          serverExecutable: const ProgramCommand(executable: ''),
-        ),
-        model: SandboxPlatformModel.windows,
-        workspace: _ws,
-        programRoots: const [],
-        saved: saved,
-        scope: scope,
-        network: NetworkTier.none,
-        failClosed: true,
-      );
+  SandboxPolicy settings(
+    List<String> saved,
+    WriteGrantScope scope, {
+    bool failClosed = true,
+  }) => SandboxPolicy(
+    platform: WindowsPlatform(
+      architecture: OSArchitecture.windowsX64,
+      homeDir: _home,
+      workingDirectory: _ws,
+      tempDir: '',
+      bestieDir: '',
+      configFile: '',
+      conversationsDir: '',
+      curlLibraryPath: '',
+      caCertPath: '',
+      creditsPath: '',
+      serverExecutable: const ProgramCommand(executable: ''),
+    ),
+    model: SandboxPlatformModel.windows,
+    workspace: _ws,
+    programRoots: const [],
+    saved: saved,
+    scope: scope,
+    network: NetworkTier.none,
+    failClosed: failClosed,
+  );
 
   test(
     'refuses a saved directory replaced while waiting for the Windows lock',
@@ -257,10 +260,77 @@ void main() {
   }
 
   group('readiness gate', () {
-    test('opens preparing the host, so acquire reports initializing', () async {
+    test('starts disabled and cannot acquire before setup', () async {
       final repo = repository();
-      expect(repo.readiness.value, isA<SandboxPreparingHost>());
+      expect(repo.readiness.value, isA<SandboxDisabled>());
       expect(await repo.acquire(_spec(_ws)), isA<SandboxInitializing>());
+    });
+
+    test(
+      'skipping blocks tools and grants even with fallback enabled',
+      () async {
+        final repo = repository()
+          ..configure(settings([], WriteGrantScope.session));
+        await repo.readiness.firstWhere(
+          (s) => s is SandboxAwaitingInitialization,
+        );
+        expect(repo.evaluate(_cargo), isA<AccessDenied>());
+        repo
+          ..skipInitialization()
+          ..configure(settings([], WriteGrantScope.session, failClosed: false));
+        expect(repo.readiness.value, isA<SandboxInitializationSkipped>());
+        expect(repo.evaluate(_cargo), isA<AccessDenied>());
+        expect(await repo.confine(), isA<ConfinementRefused>());
+        expect(
+          await repo.confine(requirePlannedSandbox: true),
+          isA<ConfinementRefused>(),
+        );
+        verifyNever(() => guard.openJob(any()));
+        await repo.initialize();
+        expect(repo.readiness.value, isA<SandboxReady>());
+        expect(await repo.confine(), isA<Confined>());
+        await repo.dispose();
+      },
+    );
+
+    test('tools refuse promptly and late provisioning cannot undo disable', () {
+      fakeAsync((time) {
+        store.save(const SandboxGrants(read: desiredRead));
+        final pending = Completer<SandboxAcquisition>();
+        when(
+          () => guard.acquire(any(), plan: any(named: 'plan')),
+        ).thenAnswer((_) => pending.future);
+        final repo = repository()
+          ..configure(settings([], WriteGrantScope.session, failClosed: false));
+        final seen = <SandboxReadiness>[];
+        final subscription = repo.readiness.listen(seen.add);
+        time.flushMicrotasks();
+        expect(repo.readiness.value, isA<SandboxProvisioning>());
+        expect(repo.evaluate(_cargo), isA<AccessDenied>());
+        final decisions = <ConfinementDecision>[];
+        unawaited(repo.confine().then(decisions.add));
+        unawaited(
+          repo.confine(requirePlannedSandbox: true).then(decisions.add),
+        );
+        time.flushMicrotasks();
+        expect(decisions, [
+          isA<ConfinementRefused>(),
+          isA<ConfinementRefused>(),
+        ]);
+        repo.configure(null);
+        expect(repo.readiness.value, isA<SandboxDisabled>());
+        unawaited(repo.confine().then(decisions.add));
+        time.flushMicrotasks();
+        expect(decisions.last, isA<Unconfined>());
+        pending.complete(SandboxAcquired(_FakeWindowsSandbox(), _enforcement));
+        time.flushMicrotasks();
+        expect(seen.last, isA<SandboxDisabled>());
+        expect(seen.whereType<SandboxReady>(), isEmpty);
+        unawaited(subscription.cancel());
+        unawaited(repo.dispose());
+        time.flushMicrotasks();
+        verify(() => guard.release(any())).called(1);
+      });
     });
 
     test(

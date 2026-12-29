@@ -24,6 +24,12 @@ final class Initialize extends SandboxReadinessInput {
   const Initialize();
 }
 
+/// Leave the host untouched until the user chooses to initialize it.
+@model
+final class SkipInitialization extends SandboxReadinessInput {
+  const SkipInitialization();
+}
+
 /// Reverse every grant, forget every record, and start over.
 @model
 final class Reset extends SandboxReadinessInput {

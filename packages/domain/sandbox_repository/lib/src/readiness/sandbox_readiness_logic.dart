@@ -65,8 +65,7 @@ sealed class SandboxRestingState extends SandboxReadinessState {
   }
 }
 
-/// The gate is showing: the user can ask for initialization. Read as it is
-/// on every host, since the gate needs the user.
+/// The user can start or retry initialization.
 @model
 sealed class SandboxGatedState extends SandboxRestingState {
   SandboxGatedState() {
@@ -84,6 +83,7 @@ sealed class SandboxWorkingState extends SandboxReadinessState {
   SandboxWorkingState() {
     on<WarmUp>((request) {
       data.pending = request;
+      output(const ReadinessChanged());
       return toSelf();
     });
   }
@@ -154,6 +154,7 @@ final class SandboxCheckingHostState extends SandboxHostWorkingState {
 final class SandboxAwaitingState extends SandboxGatedState {
   SandboxAwaitingState() {
     onEnter(() => output(const ReadinessChanged()));
+    on<SkipInitialization>((_) => to<SandboxSkippedState>());
   }
 
   @override
@@ -162,6 +163,27 @@ final class SandboxAwaitingState extends SandboxGatedState {
   @override
   String get refusal =>
       'The sandbox requires one-time initialization before use.';
+}
+
+/// Policy edits still apply when setup resumes.
+@model
+final class SandboxSkippedState extends SandboxGatedState {
+  SandboxSkippedState() {
+    onEnter(() => output(const ReadinessChanged()));
+  }
+
+  @override
+  Transition warm(WarmUp input) {
+    if (input.spec == null) return super.warm(input);
+    data.spec = input.spec;
+    return toSelf();
+  }
+
+  @override
+  SandboxReadiness get progress => const SandboxInitializationSkipped();
+
+  @override
+  String get refusal => 'Sandbox setup was skipped. Initialize it before use.';
 }
 
 /// The host's one-time grants are being put in place.
@@ -317,6 +339,7 @@ final class SandboxReadinessLogic extends LogicBlock<SandboxReadinessState> {
     set(SandboxDormantState());
     set(SandboxCheckingHostState());
     set(SandboxAwaitingState());
+    set(SandboxSkippedState());
     set(SandboxPreparingHostState());
     set(SandboxProvisioningState());
     set(SandboxReadyState());

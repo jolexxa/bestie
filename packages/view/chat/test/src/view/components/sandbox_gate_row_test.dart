@@ -34,8 +34,8 @@ void main() {
       'asks for Enter before the sandbox is set up',
       () => _expectGate(
         const SandboxAwaitingInitialization(),
-        'Press Enter to initialize the sandbox (one-time administrator '
-        'privileges required). This can take a few minutes on Windows.',
+        'Press Enter to initialize the sandbox. '
+        'This can take a few minutes on Windows.',
         accent: appThemeDefault.accent.border,
       ),
     );

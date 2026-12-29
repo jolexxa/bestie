@@ -369,11 +369,17 @@ void main() {
   });
 
   test('a host exception cannot allow writes under a failed policy', () async {
-    provision = (spec) async => throw StateError('host unavailable');
     repository.configure(_settings());
+    expect(repository.evaluate('/ws'), isA<AccessDenied>());
+    expect(await repository.confine(), isA<Confined>());
+    final pending = ask('/cache');
+    provision = (spec) async => throw StateError('host unavailable');
+    repository.configure(_settings(network: NetworkTier.none));
     expect(await repository.confine(), isA<ConfinementRefused>());
     expect(repository.evaluate('/ws'), isA<AccessDenied>());
-    expect(await grant(ask('/cache')), isA<PolicyRejected>());
+    expect(repository.evaluate('/cache'), isA<AccessDenied>());
+    expect(await grant(pending), isA<PolicyRejected>());
+    verifyNever(() => targets.approve(any()));
   });
 
   test('a replacement invalidates a session grant on reload', () async {

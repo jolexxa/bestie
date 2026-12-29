@@ -41,13 +41,13 @@ extension on SandboxReadiness {
   /// What the gate says while the sandbox stands here.
   String get gateHint => switch (this) {
     SandboxAwaitingInitialization() =>
-      'Press Enter to initialize the sandbox (one-time administrator '
-          'privileges required). This can take a few minutes on Windows.',
+      'Press Enter to initialize the sandbox. '
+          'This can take a few minutes on Windows.',
     SandboxPreparingHost() =>
       'Initializing the sandbox… this can take a few minutes on Windows.',
     SandboxProvisioning() => 'Provisioning the sandbox…',
     SandboxInitializationFailed(:final reason) =>
       'Sandbox initialization failed: $reason. Press Enter to try again.',
-    SandboxReady() => '',
+    SandboxReady() || SandboxDisabled() || SandboxInitializationSkipped() => '',
   };
 }

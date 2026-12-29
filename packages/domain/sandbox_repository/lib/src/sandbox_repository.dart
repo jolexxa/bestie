@@ -38,10 +38,9 @@ class SandboxRepository {
       host: _ReadinessHost(this),
       preparesHost: preparesHost,
     );
-    _binding = _logic.bind()
-      ..onOutput<ReadinessChanged>((_) => _publish(_logic.value.readiness));
+    _binding = _logic.bind()..onOutput<ReadinessChanged>((_) => _publish());
     _logic.start();
-    _readiness = BehaviorSubject.seeded(_logic.value.readiness);
+    _readiness = BehaviorSubject.seeded(const SandboxDisabled());
   }
 
   final SandboxTargets _targets;
@@ -94,7 +93,7 @@ class SandboxRepository {
     if (validation.refusal case final reason?) {
       _blocked = reason;
       _logic.input(const WarmUp(null));
-      _publish(SandboxInitializationFailed(reason));
+      _publish();
     } else if (_logic.value.data.candidate?.spec == next.spec &&
         _logic.value is SandboxReadyState) {
       _logic.value.data.verified = next.spec;
@@ -104,7 +103,7 @@ class SandboxRepository {
         _blocked != null) {
       _logic.input(WarmUp(next.spec));
     } else {
-      _publish(_logic.value.readiness);
+      _publish();
     }
     return next;
   }
@@ -112,6 +111,9 @@ class SandboxRepository {
   AccessEvaluation evaluate(String raw) {
     final validation = _validation;
     if (validation == null) return AlreadyAllowed(raw);
+    if (_logic.value is SandboxGatedState || _waitingOnHost) {
+      return AccessDenied(raw, _logic.value.refusal);
+    }
     final result = validation.evaluate(raw);
     if (result is AlreadyAllowed &&
         _logic.value.data.verified != validation.spec) {
@@ -260,19 +262,20 @@ class SandboxRepository {
     _plan = next;
     if (next is SandboxOff) {
       _logic.input(const WarmUp(null));
-      _publish(const SandboxReady());
+      _publish();
     } else if (next is SandboxPlanned &&
         (previous is! SandboxPlanned || previous.spec != next.spec)) {
       _logic.input(WarmUp(next.spec));
     }
   }
 
-  /// Puts the host's one-time grants in place, then provisions. Ignored
-  /// unless the gate is showing.
+  /// Starts or retries one-time setup, then provisions the session.
   Future<void> initialize() {
     _logic.input(const Initialize());
     return _logic.task;
   }
+
+  void skipInitialization() => _logic.input(const SkipInitialization());
 
   /// Waits for changes, revalidates configured grants, then rebuilds.
   Future<PolicyChange> reset() async {
@@ -312,6 +315,9 @@ class SandboxRepository {
     return entry.acquisition;
   }
 
+  bool get _waitingOnHost =>
+      _logic.value is SandboxWorkingState && _logic.value.data.preparesHost;
+
   /// Decides how a program should run under [plan]: confined by the sandbox
   /// provisioned for it, unconfined when the plan allows, or refused.
   Future<ConfinementDecision> confine({
@@ -324,6 +330,9 @@ class SandboxRepository {
       if (_changes case final change?) {
         await change;
         continue;
+      }
+      if (_plan is SandboxPlanned && _waitingOnHost) {
+        return ConfinementRefused(_logic.value.refusal);
       }
       final validation = _validation;
       if (validation != null) {
@@ -476,12 +485,12 @@ class SandboxRepository {
     }
   }
 
-  void _publish(SandboxReadiness reported) {
+  void _publish() {
     final validation = _validation;
     final data = _logic.value.data;
     final progress = validation != null && _logic.value is SandboxWorkingState
         ? _logic.value.progress
-        : reported;
+        : _logic.value.readiness;
     if (progress is SandboxReady &&
         data.candidate == null &&
         data.verified == validation?.spec &&
@@ -492,7 +501,7 @@ class SandboxRepository {
       _blocked = progress.reason;
     }
     final readiness = _plan is SandboxOff
-        ? const SandboxReady()
+        ? const SandboxDisabled()
         : validation?.refusal != null
         ? SandboxInitializationFailed(validation!.refusal!)
         : progress is SandboxReady && validation?.notice != null

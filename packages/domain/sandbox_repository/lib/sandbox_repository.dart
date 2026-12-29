@@ -22,7 +22,9 @@ export 'src/sandbox_read_policy.dart' show SandboxReadPolicy;
 export 'src/sandbox_readiness.dart'
     show
         SandboxAwaitingInitialization,
+        SandboxDisabled,
         SandboxInitializationFailed,
+        SandboxInitializationSkipped,
         SandboxPreparingHost,
         SandboxProvisioning,
         SandboxReadiness,

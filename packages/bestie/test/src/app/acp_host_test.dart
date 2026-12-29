@@ -8,14 +8,17 @@ import 'package:test/test.dart';
 class _Sandbox extends Mock implements SandboxUseCase {}
 
 void main() {
-  test('headless sessions can start with a ready sandbox', () async {
-    final sandbox = _Sandbox();
-    when(() => sandbox.startup).thenAnswer((_) async => const SandboxReady());
-    await AcpHost.checkSandbox(sandbox);
-  });
+  for (final state in const [SandboxReady(), SandboxDisabled()]) {
+    test('headless sessions can start with ${state.runtimeType}', () async {
+      final sandbox = _Sandbox();
+      when(() => sandbox.startup).thenAnswer((_) async => state);
+      await AcpHost.checkSandbox(sandbox);
+    });
+  }
 
   for (final entry in <SandboxSettled, String>{
     const SandboxAwaitingInitialization(): 'Open Bestie interactively',
+    const SandboxInitializationSkipped(): 'Open Bestie interactively',
     const SandboxInitializationFailed('permission denied'): 'permission denied',
   }.entries) {
     test('reports ${entry.key.runtimeType} without prompting', () async {
