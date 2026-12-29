@@ -67,6 +67,7 @@ class OpenAiEndpointClient implements ProviderClient {
         final baseUrl => ProviderModelLoaded(
           HostedProviderModel(
             runtime: CompletionAgentRuntime.perAgentWindow(
+              planner: const SubmissionPlanner.unmeasured(),
               client: OpenAiCompletionClient(
                 baseUrl: baseUrl,
                 apiKey: _settings.apiKey,

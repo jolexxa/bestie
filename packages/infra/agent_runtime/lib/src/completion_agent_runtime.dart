@@ -4,6 +4,7 @@ import 'package:agent_runtime/src/agent_runtime_options.dart';
 import 'package:agent_runtime/src/completion_agent.dart';
 import 'package:agent_runtime/src/mapping/agent_identity_mapper.dart';
 import 'package:agent_runtime/src/pool/pool_snapshot.dart';
+import 'package:agent_runtime/src/submission/submission_planner.dart';
 import 'package:agent_runtime/src/turn/agent_turn_data.dart';
 import 'package:agent_runtime/src/turn/agent_turn_input.dart';
 import 'package:agent_runtime/src/turn/agent_turn_logic.dart';
@@ -20,6 +21,7 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
     required this.client,
     required AgentSessions sessions,
     required this.options,
+    required this.planner,
   }) : _sessions = sessions {
     _reports = sessions.pool.listen(_onReport);
   }
@@ -29,14 +31,18 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
   factory CompletionAgentRuntime.perAgentWindow({
     required CompletionClient client,
     required AgentRuntimeOptions options,
+    required SubmissionPlanner planner,
   }) => CompletionAgentRuntime(
     client: client,
     sessions: PerAgentWindowSessions(contextWindow: options.contextWindow),
     options: options,
+    planner: planner,
   );
 
   /// Streams the completions every agent step runs.
   final CompletionClient client;
+
+  final SubmissionPlanner planner;
 
   /// How the runtime drives its model.
   final AgentRuntimeOptions options;
@@ -382,15 +388,15 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
     turn.binding
       ..onOutput<AgentRuntimeEvent>(record.events.add)
       ..onOutput<ResolveImages>((work) async {
-        final abort = Completer<void>();
-        turn.abort = abort;
+        final cancellation = CancellationTokenSource();
+        turn.cancellation = cancellation;
         final result = await work.plan.resolve(
           snapshots!,
-          () => abort.isCompleted,
+          cancellation.token,
         );
-        if (abort.isCompleted ||
+        if (cancellation.token.isCancellationRequested ||
             !identical(record.turn, turn) ||
-            !identical(turn.abort, abort)) {
+            !identical(turn.cancellation, cancellation)) {
           return;
         }
         turn.logic.input(ImagesResolved(result));
@@ -408,11 +414,11 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
   }
 
   void _startStream(_Turn turn, CompletionRequested work) {
-    final abort = Completer<void>();
+    final cancellation = CancellationTokenSource();
     turn
-      ..abort = abort
+      ..cancellation = cancellation
       ..subscription = client
-          .complete(work.request, abortTrigger: abort.future)
+          .complete(work.request, cancellationToken: cancellation.token)
           .listen(
             (event) => turn.logic.input(
               CompletionEventReceived(
@@ -513,12 +519,11 @@ final class _Turn {
   final AgentTurnLogic logic;
   final LogicBlockBinding<AgentTurnState> binding;
   StreamSubscription<CompletionEvent>? subscription;
-  Completer<void>? abort;
+  CancellationTokenSource? cancellation;
   var _disposed = false;
 
   void abortStream() {
-    final pending = abort;
-    if (pending != null && !pending.isCompleted) pending.complete();
+    cancellation?.cancel();
     unawaited(subscription?.cancel());
     subscription = null;
   }

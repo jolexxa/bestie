@@ -50,17 +50,13 @@ final class OpenAiCompletionClient implements CompletionClient {
   @override
   Stream<CompletionEvent> complete(
     CompletionRequest request, {
-    Future<void>? abortTrigger,
+    CancellationToken cancellationToken = CancellationToken.none,
   }) async* {
-    var cancelled = false;
-    final abort = abortTrigger?.then<void>(
-      (_) {
-        cancelled = true;
-      },
-      onError: (Object _) {
-        cancelled = true;
-      },
-    );
+    if (cancellationToken.isCancellationRequested) {
+      yield const CompletionFailed(_cancelled);
+      return;
+    }
+    final abort = cancellationToken.cancelled;
     final writer = dialect;
     final hasImages = request.hasImages;
     if (hasImages && writer is! OpenAiImageDialect) {
@@ -81,6 +77,10 @@ final class OpenAiCompletionClient implements CompletionClient {
         extensions,
         abort,
       );
+      if (cancellationToken.isCancellationRequested) {
+        yield const CompletionFailed(_cancelled);
+        return;
+      }
       switch (result) {
         case OpenAiImageRejected(:final failure):
           yield CompletionFailed(failure);
@@ -113,7 +113,7 @@ final class OpenAiCompletionClient implements CompletionClient {
         abort,
       );
       await for (final raw in chunks) {
-        if (cancelled) break;
+        if (cancellationToken.isCancellationRequested) break;
         final event = openai.ChatStreamEvent.fromJson(raw);
         accumulator.add(event);
         ledger.read(raw);
@@ -127,7 +127,7 @@ final class OpenAiCompletionClient implements CompletionClient {
         }
       }
     } on Object catch (error) {
-      if (cancelled) {
+      if (cancellationToken.isCancellationRequested) {
         yield const CompletionFailed(_cancelled);
         return;
       }
@@ -145,7 +145,7 @@ final class OpenAiCompletionClient implements CompletionClient {
       client.close();
       wire.close();
     }
-    if (cancelled) {
+    if (cancellationToken.isCancellationRequested) {
       yield const CompletionFailed(_cancelled);
       return;
     }
@@ -170,15 +170,14 @@ final class OpenAiCompletionClient implements CompletionClient {
     OpenAiImageDialect writer,
     CompletionRequest request,
     OpenAiExtensions extensions,
-    Future<void>? abort,
+    Future<void> abort,
   ) async {
     try {
       final fields = _toBody(request, extensions.body, includeMessages: false);
       return await Future.any([
-        if (abort != null)
-          abort.then<OpenAiImageResult>(
-            (_) => const OpenAiImageRejected(_cancelled),
-          ),
+        abort.then<OpenAiImageResult>(
+          (_) => const OpenAiImageRejected(_cancelled),
+        ),
         writer.encodeImages(request, fields),
       ]);
     } on Object {
@@ -198,7 +197,7 @@ final class OpenAiCompletionClient implements CompletionClient {
     CompletionRequest request,
     OpenAiExtensions extensions,
     http.Request? encoded,
-    Future<void>? abortTrigger,
+    Future<void> abortTrigger,
   ) {
     final stream = encoded == null
         ? completions.streamSseEvents(

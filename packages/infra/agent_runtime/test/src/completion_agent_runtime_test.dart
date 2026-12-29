@@ -57,6 +57,7 @@ final class _Harness {
   }) : _contextWindow = contextWindow {
     registerFallbackValue(const CompletionRequest(model: '', messages: []));
     registerFallbackValue(_primaryIdentity);
+    registerFallbackValue(CancellationToken.none);
     when(sessions.dispose).thenAnswer((_) async {});
     when(() => sessions.pool).thenAnswer((_) => reports.stream);
     when(() => sessions.open(any())).thenAnswer((invocation) async {
@@ -72,6 +73,7 @@ final class _Harness {
     runtime = CompletionAgentRuntime(
       client: client,
       sessions: sessions,
+      planner: const SubmissionPlanner.unmeasured(),
       options: AgentRuntimeOptions(
         modelId: 'test/model',
         contextWindow: contextWindow,
@@ -95,17 +97,20 @@ final class _Harness {
   late final CompletionAgentRuntime runtime;
   final List<ContextPoolSnapshot> snapshots = [];
   final List<CompletionRequest> requests = [];
-  final List<Future<void>?> abortTriggers = [];
+  final List<CancellationToken> tokens = [];
 
   /// Serves the given streams to successive completions, in order.
   void serve(List<Stream<CompletionEvent>> streams) {
     final queue = List.of(streams);
     when(
-      () => client.complete(any(), abortTrigger: any(named: 'abortTrigger')),
+      () => client.complete(
+        any(),
+        cancellationToken: any(named: 'cancellationToken'),
+      ),
     ).thenAnswer((invocation) {
       requests.add(invocation.positionalArguments.single as CompletionRequest);
-      abortTriggers.add(
-        invocation.namedArguments[#abortTrigger] as Future<void>?,
+      tokens.add(
+        invocation.namedArguments[#cancellationToken] as CancellationToken,
       );
       return queue.removeAt(0);
     });
@@ -829,7 +834,7 @@ void main() {
         final request = harness.requests.single;
         expect(request.model, 'test/model');
         expect(request.messages, hasLength(2));
-        expect(harness.abortTriggers.single, isNotNull);
+        expect(harness.tokens.single, isNot(same(CancellationToken.none)));
         expect(harness.snapshots.last.leases.single.residentTokens, 60);
       });
 
@@ -1262,7 +1267,7 @@ void main() {
         await pumpEventQueue();
 
         expect(result, const InterruptionAccepted());
-        expect(harness.abortTriggers.single, completes);
+        expect(harness.tokens.single.cancelled, completes);
         expect(started.eventTypes, [
           AgentStarted,
           AgentStepStarted,
@@ -1384,7 +1389,7 @@ void main() {
         await pumpEventQueue();
 
         expect(result, const CancelAccepted());
-        expect(harness.abortTriggers.single, completes);
+        expect(harness.tokens.single.cancelled, completes);
         expect(started.eventTypes, [
           AgentStarted,
           AgentStepStarted,
@@ -1480,7 +1485,7 @@ void main() {
         await pumpEventQueue();
 
         expect(result, const DisposeRuntimeSucceeded());
-        expect(harness.abortTriggers.single, completes);
+        expect(harness.tokens.single.cancelled, completes);
         expect(running.eventTypes, [
           AgentStarted,
           AgentStepStarted,

@@ -1,7 +1,7 @@
+import 'package:cancellation/cancellation.dart';
 import 'package:crypto/crypto.dart';
 import 'package:file/file.dart';
 import 'package:intentions/intentions.dart';
-import 'package:isolate_worker/isolate_worker.dart';
 import 'package:model_downloader/src/model_downloader.dart';
 
 /// Streams a file through sha256.
@@ -13,7 +13,7 @@ class FileHasher {
   /// next chunk once [cancellation] is requested.
   Future<FileHashResult> sha256Of(
     File file, {
-    required IsolateCancellationToken cancellation,
+    required CancellationToken cancellation,
   }) async {
     final digest = await sha256
         .bind(

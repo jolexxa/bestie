@@ -1,3 +1,4 @@
+import 'package:cancellation/cancellation.dart';
 import 'package:completion_protocol/src/models/completion_event.dart';
 import 'package:completion_protocol/src/models/completion_request.dart';
 
@@ -7,9 +8,8 @@ import 'package:completion_protocol/src/models/completion_request.dart';
 abstract interface class CompletionClient {
   /// Streams one chat completion. Never throws: failures arrive as an
   /// [CompletionFailed] event and then the stream closes.
-  /// Completing [abortTrigger] cancels the request.
   Stream<CompletionEvent> complete(
     CompletionRequest request, {
-    Future<void>? abortTrigger,
+    CancellationToken cancellationToken = CancellationToken.none,
   });
 }

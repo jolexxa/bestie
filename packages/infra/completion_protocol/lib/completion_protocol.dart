@@ -1,6 +1,8 @@
 /// The provider-free chat completion contract for bestie.
 library;
 
+export 'package:cancellation/cancellation.dart'
+    show CancellationToken, CancellationTokenSource;
 export 'package:prompt_content_protocol/prompt_content_protocol.dart';
 
 export 'src/completion_client.dart' show CompletionClient;
@@ -39,6 +41,14 @@ export 'src/models/completion_sampling.dart' show CompletionSampling;
 export 'src/models/completion_stop_reason.dart' show CompletionStopReason;
 export 'src/models/completion_tool.dart' show CompletionTool;
 export 'src/models/completion_tool_call.dart' show CompletionToolCall;
+export 'src/prompt_measurer.dart'
+    show
+        EstimatedTokenCount,
+        ExactTokenCount,
+        MeasurementUnavailable,
+        PromptMeasurement,
+        PromptMeasurer,
+        PromptTokenCount;
 export 'src/sessions/agent_pool_report.dart'
     show AgentPoolEntry, AgentPoolReport;
 export 'src/sessions/agent_session_result.dart'

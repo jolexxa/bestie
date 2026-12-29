@@ -156,7 +156,10 @@ void main() {
   test('cancelling encoding opens no connection', () async {
     final local = client(ready: _ready);
     final event = await local
-        .complete(request, abortTrigger: Future.value())
+        .complete(
+          request,
+          cancellationToken: (CancellationTokenSource()..cancel()).token,
+        )
         .single;
     expect(
       (event as CompletionFailed).failure.kind,

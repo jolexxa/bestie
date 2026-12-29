@@ -29,6 +29,7 @@ final class BuiltInServerModel implements ProviderModel {
        maxAgents = ready.maxAgents,
        deviceBytes = ready.deviceBytes,
        runtime = CompletionAgentRuntime(
+         planner: const SubmissionPlanner.unmeasured(),
          client: OpenAiCompletionClient(
            baseUrl: loopbackUri(attached.port, '/v1'),
            headers: {bestieOwnerHeader: attached.ownerToken},

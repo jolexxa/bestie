@@ -11,10 +11,10 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
+  cancellation:
+    path: ../cancellation
   engine_protocol:
     path: ../engine_protocol
-  isolate_worker:
-    path: ../isolate_worker
 
 dev_dependencies:
   mocktail: ^1.0.5

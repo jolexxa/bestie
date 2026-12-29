@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:isolate';
 
+import 'package:cancellation/cancellation.dart';
 import 'package:isolate_worker/isolate_worker.dart';
 import 'package:isolate_worker/src/isolate/isolate_protocol.dart';
 import 'package:test/test.dart';
@@ -120,27 +121,11 @@ void main() {
       expect(response, isA<IsolateWorkerClosed<String>>());
     });
 
-    test('cancellation tokens expose cancellation state', () async {
-      const never = NeverCancelledIsolateCancellationToken();
-      var neverCompleted = false;
-      unawaited(never.cancelled.then((_) => neverCompleted = true));
-
-      expect(IsolateRequestContext.none.cancellationToken, same(never));
-      expect(never.isCancellationRequested, isFalse);
-      await Future<void>.delayed(Duration.zero);
-      expect(neverCompleted, isFalse);
-
-      final source = IsolateCancellationTokenSource();
-      var completed = false;
-      unawaited(source.token.cancelled.then((_) => completed = true));
-
-      expect(source.token.isCancellationRequested, isFalse);
-      source
-        ..cancel()
-        ..cancel();
-      await source.token.cancelled;
-      expect(source.token.isCancellationRequested, isTrue);
-      expect(completed, isTrue);
+    test('the default worker context never requests cancellation', () {
+      expect(
+        IsolateRequestContext.none.cancellationToken,
+        same(CancellationToken.none),
+      );
     });
 
     test('ignores responses for inactive requests', () async {

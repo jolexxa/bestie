@@ -1,3 +1,4 @@
+import 'package:cancellation/cancellation.dart';
 import 'package:isolate_worker/isolate_worker.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:model_downloader/model_downloader.dart';
@@ -36,16 +37,16 @@ FileTransfer _transfer(List<FileProgress> progress, FileOutcome outcome) =>
 void main() {
   late _MockEngine engine;
   late _MockSink sink;
-  late IsolateCancellationTokenSource cancellation;
+  late CancellationTokenSource cancellation;
 
   setUpAll(
-    () => registerFallbackValue(const NeverCancelledIsolateCancellationToken()),
+    () => registerFallbackValue(CancellationToken.none),
   );
 
   setUp(() {
     engine = _MockEngine();
     sink = _MockSink();
-    cancellation = IsolateCancellationTokenSource();
+    cancellation = CancellationTokenSource();
   });
 
   IsolateRequestContext context() => IsolateRequestContext(

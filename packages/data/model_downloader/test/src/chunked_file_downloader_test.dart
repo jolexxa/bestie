@@ -3,12 +3,12 @@ import 'dart:convert';
 import 'dart:io'
     show FileMode, FileSystemException, HttpStatus, OSError, SocketException;
 
+import 'package:cancellation/cancellation.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:isolate_worker/isolate_worker.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:model_downloader/src/chunked_file_downloader.dart';
 import 'package:model_downloader/src/download_failure.dart';
@@ -23,7 +23,7 @@ class _MockHasher extends Mock implements FileHasher {}
 
 class _MockFile extends Mock implements File {}
 
-class _MockToken extends Mock implements IsolateCancellationToken {}
+class _MockToken extends Mock implements CancellationToken {}
 
 class _MockHttpClient extends Mock implements http.Client {}
 
@@ -41,7 +41,7 @@ void main() {
   setUpAll(() {
     registerFallbackValue(MemoryFileSystem.test().file('/x'));
     registerFallbackValue(http.Request('GET', Uri()));
-    registerFallbackValue(const NeverCancelledIsolateCancellationToken());
+    registerFallbackValue(CancellationToken.none);
   });
 
   setUp(() {
@@ -101,8 +101,7 @@ void main() {
     int expectedBytes = 40,
     String? expectedSha256,
     int workers = 4,
-    IsolateCancellationToken cancellation =
-        const NeverCancelledIsolateCancellationToken(),
+    CancellationToken cancellation = CancellationToken.none,
   }) => collect(
     engine.download(
       url: url ?? 'https://example.com/$name',
@@ -736,7 +735,7 @@ void main() {
     });
 
     test('cancels mid-stream', () async {
-      final cancellation = IsolateCancellationTokenSource();
+      final cancellation = CancellationTokenSource();
       final client = MockClient.streaming(
         (_, _) async => http.StreamedResponse(
           streamOf(
@@ -991,7 +990,7 @@ void main() {
     });
 
     test('does not retry once cancellation is requested', () async {
-      final cancellation = IsolateCancellationTokenSource();
+      final cancellation = CancellationTokenSource();
       var chunkRequests = 0;
       final client = MockClient.streaming((request, _) async {
         final range = RequestedRange(request);
@@ -1034,7 +1033,7 @@ void main() {
 
   group('ChunkedFileDownloader cancellation', () {
     test('cancels before any request', () async {
-      final cancellation = IsolateCancellationTokenSource()..cancel();
+      final cancellation = CancellationTokenSource()..cancel();
       final client = MockClient.streaming(
         (_, _) async => fail('no request after cancellation'),
       );
@@ -1049,7 +1048,7 @@ void main() {
     });
 
     test('keeps resume artifacts when cancelled mid-download', () async {
-      final cancellation = IsolateCancellationTokenSource();
+      final cancellation = CancellationTokenSource();
       final client = MockClient.streaming(
         (request, _) async => partialResponse(
           _payload,
@@ -1071,7 +1070,7 @@ void main() {
     });
 
     test('reads a request aborted by cancellation as cancelled', () async {
-      final cancellation = IsolateCancellationTokenSource();
+      final cancellation = CancellationTokenSource();
       final client = MockClient.streaming((request, _) async {
         final range = RequestedRange(request);
         if (range.start == 0) return partialResponse(_payload, range);
@@ -1126,7 +1125,7 @@ void main() {
     });
 
     test('keeps resume artifacts when cancelled while verifying', () async {
-      final cancellation = IsolateCancellationTokenSource();
+      final cancellation = CancellationTokenSource();
       final hasher = _MockHasher();
       when(
         () => hasher.sha256Of(
@@ -1311,7 +1310,7 @@ void main() {
 
     test('settles promptly when cancelled on a stalled socket', () {
       fakeAsync((async) {
-        final cancellation = IsolateCancellationTokenSource();
+        final cancellation = CancellationTokenSource();
         final stalled = StreamController<List<int>>();
         final requests = <http.BaseRequest>[];
         final client = MockClient.streaming((request, _) async {
@@ -1353,7 +1352,7 @@ void main() {
 
     test('settles promptly when cancelled while awaiting a response', () {
       fakeAsync((async) {
-        final cancellation = IsolateCancellationTokenSource();
+        final cancellation = CancellationTokenSource();
         final client = MockClient.streaming(
           (_, _) => Completer<http.StreamedResponse>().future,
         );
@@ -1377,7 +1376,7 @@ void main() {
 
     test('stops waiting out a retry delay when cancelled', () {
       fakeAsync((async) {
-        final cancellation = IsolateCancellationTokenSource();
+        final cancellation = CancellationTokenSource();
         final client = MockClient.streaming(
           (request, _) async => RequestedRange(request).start == 0
               ? partialResponse(_payload, RequestedRange(request))
@@ -1643,7 +1642,7 @@ void main() {
       expect(
         await const FileHasher().sha256Of(
           payloadFile,
-          cancellation: const NeverCancelledIsolateCancellationToken(),
+          cancellation: CancellationToken.none,
         ),
         isA<FileHashed>().having(
           (hashed) => hashed.digest,
@@ -1654,7 +1653,7 @@ void main() {
     });
 
     test('stops reading at the next chunk once cancelled', () async {
-      final cancellation = IsolateCancellationTokenSource();
+      final cancellation = CancellationTokenSource();
       var stoppedReading = false;
       final chunks = StreamController<List<int>>(
         onCancel: () => stoppedReading = true,

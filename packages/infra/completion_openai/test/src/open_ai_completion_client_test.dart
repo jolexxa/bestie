@@ -122,6 +122,38 @@ void main() {
   );
 
   test(
+    'image rejection keeps its cause without opening a connection',
+    () async {
+      final request = CompletionRequest(
+        model: 'vision',
+        messages: [
+          CompletionUserMessage.parts([PromptImage(Uint8List(1))]),
+        ],
+      );
+      const failure = CompletionFailure(
+        kind: CompletionFailureKind.badRequest,
+        message: 'Invalid image',
+      );
+      final dialect = _ImageDialect();
+      when(() => dialect.extensionsFor(request)).thenReturn(
+        const OpenAiExtensions(),
+      );
+      when(() => dialect.encodeImages(request, any())).thenAnswer(
+        (_) async => const OpenAiImageRejected(failure),
+      );
+      final client = OpenAiCompletionClient(
+        baseUrl: baseUrl,
+        dialect: dialect,
+        clientFactory: () => fail('Opened a connection for a rejected image'),
+      );
+      expect(
+        await client.complete(request).single,
+        const CompletionFailed(failure),
+      );
+    },
+  );
+
+  test(
     'a structured body keeps plain text, SSE and cancellation semantics',
     () async {
       final imageRequest = CompletionRequest(
@@ -157,12 +189,12 @@ void main() {
       when(
         () => dialect.encodeImages(imageRequest, any()),
       ).thenAnswer((_) => wait.future);
-      final abort = Completer<void>();
+      final cancellation = CancellationTokenSource();
       final stopped = client
-          .complete(imageRequest, abortTrigger: abort.future)
+          .complete(imageRequest, cancellationToken: cancellation.token)
           .single;
       await pumpEventQueue();
-      abort.completeError(StateError('cancelled'));
+      cancellation.cancel();
       expect(
         ((await stopped) as CompletionFailed).failure.kind,
         CompletionFailureKind.cancelled,
@@ -988,7 +1020,7 @@ void main() {
     test(
       'an abort after prefill cannot be reported as a successful stop',
       () async {
-        final abort = Completer<void>();
+        final cancellation = CancellationTokenSource();
         final client = OpenAiCompletionClient(
           baseUrl: baseUrl,
           clientFactory: () => MockClient(
@@ -1002,9 +1034,9 @@ void main() {
           ),
         );
         final events = await client
-            .complete(request, abortTrigger: abort.future)
+            .complete(request, cancellationToken: cancellation.token)
             .map((event) {
-              if (event is CompletionPrefillProgressed) abort.complete();
+              if (event is CompletionPrefillProgressed) cancellation.cancel();
               return event;
             })
             .toList();
@@ -1016,6 +1048,21 @@ void main() {
         expect(events.whereType<CompletionFinished>(), isEmpty);
       },
     );
+
+    test('a cancelled token prevents opening a connection', () async {
+      final cancellation = CancellationTokenSource()..cancel();
+      final client = OpenAiCompletionClient(
+        baseUrl: baseUrl,
+        clientFactory: () => fail('Opened a connection after cancellation'),
+      );
+      final result = await client
+          .complete(request, cancellationToken: cancellation.token)
+          .single;
+      expect(
+        (result as CompletionFailed).failure.kind,
+        CompletionFailureKind.cancelled,
+      );
+    });
 
     test('reports an abort during the request as cancelled', () async {
       final httpClient = MockHttpClient();
@@ -1033,13 +1080,13 @@ void main() {
         baseUrl: baseUrl,
         clientFactory: () => httpClient,
       );
-      final abort = Completer<void>();
+      final cancellation = CancellationTokenSource();
 
       final events = client
-          .complete(request, abortTrigger: abort.future)
+          .complete(request, cancellationToken: cancellation.token)
           .toList();
       await Future<void>.delayed(Duration.zero);
-      abort.complete();
+      cancellation.cancel();
 
       final collected = await events;
       expect(collected, hasLength(1));

@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:cancellation/cancellation.dart';
 import 'package:engine_protocol/engine_protocol.dart';
-import 'package:isolate_worker/isolate_worker.dart';
 
 /// A context over [ScriptedSequences], standing in for the native llama
 /// context.
@@ -148,7 +148,7 @@ final class ScriptedSequences implements Sequences {
   @override
   StepBatchResult stepBatch(
     StepRequest request, {
-    IsolateCancellationToken? cancellationToken,
+    CancellationToken? cancellationToken,
   }) {
     log.add(
       StepOperation(

@@ -11,9 +11,9 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
+  cancellation:
+    path: ../cancellation
   dart_mappable: ^4.3.0
-  isolate_worker:
-    path: ../isolate_worker
   prompt_content_protocol:
     path: ../prompt_content_protocol
 

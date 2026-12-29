@@ -1,10 +1,10 @@
 import 'dart:typed_data';
 
+import 'package:cancellation/cancellation.dart';
 import 'package:engine_protocol/engine_protocol.dart';
 import 'package:engine_scheduler/src/runtime/lease_allocator.dart';
 import 'package:engine_scheduler/src/runtime/models/lease_allocator_result.dart';
 import 'package:engine_scheduler/src/runtime/scheduler/models/sequence_scheduler_result.dart';
-import 'package:isolate_worker/isolate_worker.dart';
 
 part 'adaptive_step_budget.dart';
 part 'fair_prefill_slicer.dart';
@@ -22,7 +22,7 @@ abstract interface class SequenceScheduler {
   SequenceStepResults stepBatch({
     List<SequenceSampleRequest> samples,
     List<SequenceMaterializeRequest> materializes,
-    IsolateCancellationToken? cancellationToken,
+    CancellationToken? cancellationToken,
   });
 
   SequenceSetSamplingResult setSampling(Lease lease, EngineSampling sampling);
@@ -130,7 +130,7 @@ final class BatchingSequenceScheduler implements SequenceScheduler {
   SequenceStepResults stepBatch({
     List<SequenceSampleRequest> samples = const [],
     List<SequenceMaterializeRequest> materializes = const [],
-    IsolateCancellationToken? cancellationToken,
+    CancellationToken? cancellationToken,
   }) {
     final sampleResults = <Lease, SequenceSampleResult>{};
     final materializeResults = <Lease, SequenceMaterializeResult>{};
@@ -279,7 +279,7 @@ final class BatchingSequenceScheduler implements SequenceScheduler {
     required List<_SlicedMaterializePlan> slicedPlans,
     required Map<Lease, SequenceSampleResult> sampleResults,
     required Map<Lease, SequenceMaterializeResult> materializeResults,
-    IsolateCancellationToken? cancellationToken,
+    CancellationToken? cancellationToken,
   }) {
     final cancelled = cancellationToken?.isCancellationRequested ?? false;
     if (slicedPlans.firstOrNull?.embedding == null &&

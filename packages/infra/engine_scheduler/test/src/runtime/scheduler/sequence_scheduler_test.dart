@@ -1,8 +1,8 @@
 import 'dart:typed_data';
 
+import 'package:cancellation/cancellation.dart';
 import 'package:engine_protocol/engine_protocol.dart';
 import 'package:engine_scheduler/engine_scheduler.dart';
-import 'package:isolate_worker/isolate_worker.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -245,7 +245,7 @@ void main() {
     });
 
     test('cancelling during image evaluation protects the unfinished span', () {
-      final source = IsolateCancellationTokenSource();
+      final source = CancellationTokenSource();
       final input = mixed();
       advance(input);
       advance(input);
@@ -539,7 +539,7 @@ void main() {
       final backend = _FakeSequences();
       final primary = _primaryLease();
       final scheduler = _sequenceScheduler(backend: backend, leases: [primary]);
-      final cancellation = IsolateCancellationTokenSource();
+      final cancellation = CancellationTokenSource();
 
       _materialize(
         scheduler,
@@ -568,7 +568,7 @@ void main() {
       final backend = _FakeSequences();
       final primary = _primaryLease();
       final scheduler = _sequenceScheduler(backend: backend, leases: [primary]);
-      final cancellation = IsolateCancellationTokenSource();
+      final cancellation = CancellationTokenSource();
       _materialize(scheduler, primary, _context([1]));
 
       _sample(scheduler, primary, cancellationToken: cancellation.token);
@@ -2883,7 +2883,7 @@ void main() {
     final backend = _FakeSequences();
     final primary = _primaryLease();
     final scheduler = _sequenceScheduler(backend: backend, leases: [primary]);
-    final cancellation = IsolateCancellationTokenSource()..cancel();
+    final cancellation = CancellationTokenSource()..cancel();
 
     final result = _materialize(
       scheduler,
@@ -3464,7 +3464,7 @@ SequenceMaterializeResult _stepMaterialize(
   BatchingSequenceScheduler scheduler,
   Lease lease,
   TokenizedString tokens, {
-  IsolateCancellationToken? cancellationToken,
+  CancellationToken? cancellationToken,
 }) {
   final batch = scheduler.stepBatch(
     materializes: [SequenceMaterializeRequest(lease: lease, tokens: tokens)],
@@ -3481,7 +3481,7 @@ SequenceMaterializeResult _materialize(
   BatchingSequenceScheduler scheduler,
   Lease lease,
   TokenizedString tokens, {
-  IsolateCancellationToken? cancellationToken,
+  CancellationToken? cancellationToken,
 }) {
   final first = _stepMaterialize(
     scheduler,
@@ -3503,7 +3503,7 @@ SequenceMaterializeResult _materialize(
 SequenceSampleResult _sample(
   BatchingSequenceScheduler scheduler,
   Lease lease, {
-  IsolateCancellationToken? cancellationToken,
+  CancellationToken? cancellationToken,
 }) {
   final batch = scheduler.stepBatch(
     samples: [SequenceSampleRequest(lease: lease)],
@@ -3651,7 +3651,7 @@ final class _FakeSequences implements Sequences {
   int stepBatchCalls = 0;
   StepBatchResult? stepResult;
   StepRequest? lastStepRequest;
-  IsolateCancellationToken? lastStepCancellationToken;
+  CancellationToken? lastStepCancellationToken;
   int clearCalls = 0;
   int removeRangeCalls = 0;
   int? lastRemoveRangeStart;
@@ -3664,8 +3664,8 @@ final class _FakeSequences implements Sequences {
   EngineSampling? lastSampling;
   List<PrefillRequest> lastPrefillRequests = const [];
   List<SampleRequest> lastSampleRequests = const [];
-  IsolateCancellationToken? lastPrefillCancellationToken;
-  IsolateCancellationToken? lastSampleCancellationToken;
+  CancellationToken? lastPrefillCancellationToken;
+  CancellationToken? lastSampleCancellationToken;
   void Function()? onClear;
   void Function()? onPrefillBatch;
 
@@ -3695,7 +3695,7 @@ final class _FakeSequences implements Sequences {
   @override
   StepBatchResult stepBatch(
     StepRequest request, {
-    IsolateCancellationToken? cancellationToken,
+    CancellationToken? cancellationToken,
   }) {
     stepBatchCalls += 1;
     lastStepRequest = request;

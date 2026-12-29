@@ -5,10 +5,10 @@ import 'dart:io' show FileMode, FileSystemException, HttpStatus;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:cancellation/cancellation.dart';
 import 'package:file/file.dart';
 import 'package:http/http.dart' as http;
 import 'package:intentions/intentions.dart';
-import 'package:isolate_worker/isolate_worker.dart';
 import 'package:model_downloader/src/download_failure.dart';
 import 'package:model_downloader/src/download_job.dart';
 import 'package:model_downloader/src/file_hasher.dart';
@@ -71,8 +71,7 @@ class ChunkedFileDownloader {
     DownloadAccess? access,
     String? expectedSha256,
     int workers = 8,
-    IsolateCancellationToken cancellation =
-        const NeverCancelledIsolateCancellationToken(),
+    CancellationToken cancellation = CancellationToken.none,
   }) {
     final uri = Uri.tryParse(url);
     if (uri == null ||
@@ -583,7 +582,7 @@ class _FileSession {
   final int expectedBytes;
   final String? expectedSha256;
   final int workers;
-  final IsolateCancellationToken cancellation;
+  final CancellationToken cancellation;
   final progress = StreamController<FileProgress>(sync: true);
   final _stopped = Completer<void>();
 
