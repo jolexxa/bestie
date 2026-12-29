@@ -81,6 +81,8 @@ ConversationTimeline foldTimeline(
           case Role.system:
             break; // Summary checkpoints are CompactionEntry, not MessageEntry.
         }
+      case ModelNotificationEntry():
+        continue;
       case NoticeEntry():
         flush();
         items.add(

@@ -50,6 +50,26 @@ final class NoticeEntry extends ConversationEntry with NoticeEntryMappable {
   final String text;
 }
 
+/// A passive Bestie update admitted alongside a regular submission.
+@model
+@MappableClass(discriminatorValue: 'model_notification')
+final class ModelNotificationEntry extends ConversationEntry
+    with ModelNotificationEntryMappable {
+  const ModelNotificationEntry({
+    required super.id,
+    required super.timestamp,
+    required this.text,
+  });
+
+  final String text;
+
+  TranscriptEntry get transcriptEntry => _automatedMessage(
+    id,
+    '<bestie_notification>\n$text\n</bestie_notification>',
+    includeInSummary: false,
+  );
+}
+
 /// A model load/swap, denormalized to baked strings.
 @model
 @MappableClass(discriminatorValue: 'model_change')
@@ -119,19 +139,8 @@ final class JobReportEntry extends ConversationEntry
   final List<DeliveredJobReport> reports;
 
   /// Transcript entry for this job report entry.
-  TranscriptEntry get transcriptEntry {
-    final uuid = UuidValue.fromString(id);
-    return TranscriptEntry(
-      id: TranscriptEntryId(uuid),
-      role: Role.user,
-      blocks: [
-        TranscriptParagraphBlock(
-          id: TranscriptBlockId(uuid),
-          text: composeJobReportText(reports),
-        ),
-      ],
-    );
-  }
+  TranscriptEntry get transcriptEntry =>
+      _automatedMessage(id, composeJobReportText(reports));
 }
 
 /// A coalesced batch of messages from other agents delivered to one agent.
@@ -150,19 +159,8 @@ final class AgentMessageEntry extends ConversationEntry
   final List<AgentMessage> messages;
 
   /// Transcript entry for this agent message entry.
-  TranscriptEntry get transcriptEntry {
-    final uuid = UuidValue.fromString(id);
-    return TranscriptEntry(
-      id: TranscriptEntryId(uuid),
-      role: Role.user,
-      blocks: [
-        TranscriptParagraphBlock(
-          id: TranscriptBlockId(uuid),
-          text: composeAgentMessageText(messages),
-        ),
-      ],
-    );
-  }
+  TranscriptEntry get transcriptEntry =>
+      _automatedMessage(id, composeAgentMessageText(messages));
 }
 
 /// A UI-only row for one call whose work carried on after it answered.
@@ -177,4 +175,20 @@ final class JobRunningInBackgroundEntry extends ConversationEntry
   });
 
   final JobRunningInBackground job;
+}
+
+TranscriptEntry _automatedMessage(
+  String id,
+  String text, {
+  bool includeInSummary = true,
+}) {
+  final uuid = UuidValue.fromString(id);
+  return TranscriptEntry(
+    id: TranscriptEntryId(uuid),
+    role: Role.user,
+    includeInSummary: includeInSummary,
+    blocks: [
+      TranscriptParagraphBlock(id: TranscriptBlockId(uuid), text: text),
+    ],
+  );
 }

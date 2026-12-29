@@ -35,6 +35,7 @@ final class ConversationSummary {
           searchable.add(summary);
         case ModelChangeEntry() ||
             NoticeEntry() ||
+            ModelNotificationEntry() ||
             JobReportEntry() ||
             AgentMessageEntry() ||
             JobRunningInBackgroundEntry():

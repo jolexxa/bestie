@@ -1,0 +1,66 @@
+import 'package:agent_repository/src/agent/agent_repository.dart';
+import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
+import 'package:clock/clock.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
+import 'package:intentions/intentions.dart';
+import 'package:uuid/uuid.dart';
+
+/// Passive updates for one conversation. Each source has one pending value.
+/// Updates are offered in the order their latest values arrived.
+@model
+@PartOf(AgentRepository)
+final class ModelNotificationQueue {
+  final _pending = <String, ModelNotificationEntry>{};
+
+  void post({required String key, required String text}) {
+    final content = text.trim();
+    if (content.isEmpty || _pending[key]?.text == content) return;
+    _pending.remove(key);
+    _pending[key] = ModelNotificationEntry(
+      id: const Uuid().v7(),
+      timestamp: clock.now(),
+      text: content,
+    );
+  }
+
+  void clear() => _pending.clear();
+
+  SubmissionContext openTurn({
+    required bool Function() isCurrent,
+    required void Function(ModelNotificationEntry) onAccepted,
+  }) => _TurnNotifications(this, isCurrent, onAccepted);
+}
+
+/// Keeps the exact versions offered to this turn until admission. A newer
+/// update can be waiting under the same key by the time the model replies.
+final class _TurnNotifications implements SubmissionContext {
+  _TurnNotifications(this._queue, this._isCurrent, this._onAccepted);
+
+  final ModelNotificationQueue _queue;
+  final bool Function() _isCurrent;
+  final void Function(ModelNotificationEntry) _onAccepted;
+  final _offered = <String, MapEntry<String, ModelNotificationEntry>>{};
+
+  @override
+  List<TranscriptEntry> get pending {
+    if (!_isCurrent()) return const [];
+    _offered.clear();
+    for (final entry in _queue._pending.entries) {
+      _offered[entry.value.id] = entry;
+    }
+    return [for (final entry in _offered.values) entry.value.transcriptEntry];
+  }
+
+  @override
+  void accept(List<TranscriptEntry> entries) {
+    if (!_isCurrent()) return;
+    for (final entry in entries) {
+      final accepted = _offered.remove(entry.id.value.uuid);
+      if (accepted == null) continue;
+      if (identical(_queue._pending[accepted.key], accepted.value)) {
+        _queue._pending.remove(accepted.key);
+      }
+      _onAccepted(accepted.value);
+    }
+  }
+}

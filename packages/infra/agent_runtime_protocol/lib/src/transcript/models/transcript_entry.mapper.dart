@@ -43,6 +43,13 @@ class TranscriptEntryMapper extends ClassMapperBase<TranscriptEntry> {
     _$name,
     opt: true,
   );
+  static bool _$includeInSummary(TranscriptEntry v) => v.includeInSummary;
+  static const Field<TranscriptEntry, bool> _f$includeInSummary = Field(
+    'includeInSummary',
+    _$includeInSummary,
+    opt: true,
+    def: true,
+  );
 
   @override
   final MappableFields<TranscriptEntry> fields = const {
@@ -50,6 +57,7 @@ class TranscriptEntryMapper extends ClassMapperBase<TranscriptEntry> {
     #role: _f$role,
     #blocks: _f$blocks,
     #name: _f$name,
+    #includeInSummary: _f$includeInSummary,
   };
 
   static TranscriptEntry _instantiate(DecodingData data) {
@@ -58,6 +66,7 @@ class TranscriptEntryMapper extends ClassMapperBase<TranscriptEntry> {
       role: data.dec(_f$role),
       blocks: data.dec(_f$blocks),
       name: data.dec(_f$name),
+      includeInSummary: data.dec(_f$includeInSummary),
     );
   }
 
@@ -135,6 +144,7 @@ abstract class TranscriptEntryCopyWith<$R, $In extends TranscriptEntry, $Out>
     Role? role,
     List<TranscriptBlock>? blocks,
     String? name,
+    bool? includeInSummary,
   });
   TranscriptEntryCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
@@ -169,12 +179,14 @@ class _TranscriptEntryCopyWithImpl<$R, $Out>
     Role? role,
     List<TranscriptBlock>? blocks,
     Object? name = $none,
+    bool? includeInSummary,
   }) => $apply(
     FieldCopyWithData({
       if (id != null) #id: id,
       if (role != null) #role: role,
       if (blocks != null) #blocks: blocks,
       if (name != $none) #name: name,
+      if (includeInSummary != null) #includeInSummary: includeInSummary,
     }),
   );
   @override
@@ -183,6 +195,7 @@ class _TranscriptEntryCopyWithImpl<$R, $Out>
     role: data.get(#role, or: $value.role),
     blocks: data.get(#blocks, or: $value.blocks),
     name: data.get(#name, or: $value.name),
+    includeInSummary: data.get(#includeInSummary, or: $value.includeInSummary),
   );
 
   @override

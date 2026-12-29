@@ -16,7 +16,7 @@ interface class SubmissionPlanner {
 
   static const _mapper = TranscriptMessageMapper();
 
-  /// [optionalEntries] is one bounded batch of user-role text entries.
+  /// [optionalEntries] is one batch of user-role text entries.
   /// Include it whole or leave it for a later submission.
   Future<SubmissionPlanningResult> plan(
     CompletionRequest request, {

@@ -39,6 +39,7 @@ void main() {
         any(),
         config: any(named: 'config'),
         snapshots: any(named: 'snapshots'),
+        context: any(named: 'context'),
         goal: any(named: 'goal'),
       ),
     ).thenAnswer((_) async => const RunAccepted());
@@ -134,6 +135,7 @@ void main() {
         any(),
         config: any(named: 'config'),
         snapshots: any(named: 'snapshots'),
+        context: any(named: 'context'),
         goal: any(named: 'goal'),
       ),
     ).thenAnswer((_) async => const RunAccepted());

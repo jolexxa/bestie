@@ -76,12 +76,7 @@ final class TranscriptBlockLexer {
       blocks.addAll(split);
     }
     if (!changed) return entry;
-    return TranscriptEntry(
-      id: entry.id,
-      role: entry.role,
-      name: entry.name,
-      blocks: blocks,
-    );
+    return entry.copyWith(blocks: blocks);
   }
 
   List<TranscriptBlock>? _lexBlock(TranscriptBlock block) {

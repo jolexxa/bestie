@@ -11,6 +11,7 @@ void main() {
       entries: [
         summaryEntry('Earlier.'),
         userEntry('hi'),
+        userEntry('initializing').copyWith(includeInSummary: false),
         assistantEntry(
           reasoning: 'dropped',
           text: 'Calling.',
@@ -27,6 +28,7 @@ void main() {
         ),
         systemNoteEntry('Note.', toolOutput: ' Output.'),
         assistantEntry(reasoning: 'kept ', text: 'Done.'),
+        userEntry('ready').copyWith(includeInSummary: false),
       ],
       content: compactionContent,
     );

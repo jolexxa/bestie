@@ -17,6 +17,7 @@ class ConversationEntryMapper extends ClassMapperBase<ConversationEntry> {
       MapperContainer.globals.use(_instance = ConversationEntryMapper._());
       MessageEntryMapper.ensureInitialized();
       NoticeEntryMapper.ensureInitialized();
+      ModelNotificationEntryMapper.ensureInitialized();
       ModelChangeEntryMapper.ensureInitialized();
       CompactionEntryMapper.ensureInitialized();
       JobReportEntryMapper.ensureInitialized();
@@ -397,6 +398,165 @@ class _NoticeEntryCopyWithImpl<$R, $Out>
   NoticeEntryCopyWith<$R2, NoticeEntry, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
   ) => _NoticeEntryCopyWithImpl<$R2, $Out2>($value, $cast, t);
+}
+
+class ModelNotificationEntryMapper
+    extends SubClassMapperBase<ModelNotificationEntry> {
+  ModelNotificationEntryMapper._();
+
+  static ModelNotificationEntryMapper? _instance;
+  static ModelNotificationEntryMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = ModelNotificationEntryMapper._());
+      ConversationEntryMapper.ensureInitialized().addSubMapper(_instance!);
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'ModelNotificationEntry';
+
+  static String _$id(ModelNotificationEntry v) => v.id;
+  static const Field<ModelNotificationEntry, String> _f$id = Field('id', _$id);
+  static DateTime _$timestamp(ModelNotificationEntry v) => v.timestamp;
+  static const Field<ModelNotificationEntry, DateTime> _f$timestamp = Field(
+    'timestamp',
+    _$timestamp,
+  );
+  static String _$text(ModelNotificationEntry v) => v.text;
+  static const Field<ModelNotificationEntry, String> _f$text = Field(
+    'text',
+    _$text,
+  );
+
+  @override
+  final MappableFields<ModelNotificationEntry> fields = const {
+    #id: _f$id,
+    #timestamp: _f$timestamp,
+    #text: _f$text,
+  };
+
+  @override
+  final String discriminatorKey = 'kind';
+  @override
+  final dynamic discriminatorValue = 'model_notification';
+  @override
+  late final ClassMapperBase superMapper =
+      ConversationEntryMapper.ensureInitialized();
+
+  static ModelNotificationEntry _instantiate(DecodingData data) {
+    return ModelNotificationEntry(
+      id: data.dec(_f$id),
+      timestamp: data.dec(_f$timestamp),
+      text: data.dec(_f$text),
+    );
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+
+  static ModelNotificationEntry fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<ModelNotificationEntry>(map);
+  }
+
+  static ModelNotificationEntry fromJson(String json) {
+    return ensureInitialized().decodeJson<ModelNotificationEntry>(json);
+  }
+}
+
+mixin ModelNotificationEntryMappable {
+  String toJson() {
+    return ModelNotificationEntryMapper.ensureInitialized()
+        .encodeJson<ModelNotificationEntry>(this as ModelNotificationEntry);
+  }
+
+  Map<String, dynamic> toMap() {
+    return ModelNotificationEntryMapper.ensureInitialized()
+        .encodeMap<ModelNotificationEntry>(this as ModelNotificationEntry);
+  }
+
+  ModelNotificationEntryCopyWith<
+    ModelNotificationEntry,
+    ModelNotificationEntry,
+    ModelNotificationEntry
+  >
+  get copyWith =>
+      _ModelNotificationEntryCopyWithImpl<
+        ModelNotificationEntry,
+        ModelNotificationEntry
+      >(this as ModelNotificationEntry, $identity, $identity);
+  @override
+  String toString() {
+    return ModelNotificationEntryMapper.ensureInitialized().stringifyValue(
+      this as ModelNotificationEntry,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return ModelNotificationEntryMapper.ensureInitialized().equalsValue(
+      this as ModelNotificationEntry,
+      other,
+    );
+  }
+
+  @override
+  int get hashCode {
+    return ModelNotificationEntryMapper.ensureInitialized().hashValue(
+      this as ModelNotificationEntry,
+    );
+  }
+}
+
+extension ModelNotificationEntryValueCopy<$R, $Out>
+    on ObjectCopyWith<$R, ModelNotificationEntry, $Out> {
+  ModelNotificationEntryCopyWith<$R, ModelNotificationEntry, $Out>
+  get $asModelNotificationEntry => $base.as(
+    (v, t, t2) => _ModelNotificationEntryCopyWithImpl<$R, $Out>(v, t, t2),
+  );
+}
+
+abstract class ModelNotificationEntryCopyWith<
+  $R,
+  $In extends ModelNotificationEntry,
+  $Out
+>
+    implements ConversationEntryCopyWith<$R, $In, $Out> {
+  @override
+  $R call({String? id, DateTime? timestamp, String? text});
+  ModelNotificationEntryCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  );
+}
+
+class _ModelNotificationEntryCopyWithImpl<$R, $Out>
+    extends ClassCopyWithBase<$R, ModelNotificationEntry, $Out>
+    implements
+        ModelNotificationEntryCopyWith<$R, ModelNotificationEntry, $Out> {
+  _ModelNotificationEntryCopyWithImpl(super.value, super.then, super.then2);
+
+  @override
+  late final ClassMapperBase<ModelNotificationEntry> $mapper =
+      ModelNotificationEntryMapper.ensureInitialized();
+  @override
+  $R call({String? id, DateTime? timestamp, String? text}) => $apply(
+    FieldCopyWithData({
+      if (id != null) #id: id,
+      if (timestamp != null) #timestamp: timestamp,
+      if (text != null) #text: text,
+    }),
+  );
+  @override
+  ModelNotificationEntry $make(CopyWithData data) => ModelNotificationEntry(
+    id: data.get(#id, or: $value.id),
+    timestamp: data.get(#timestamp, or: $value.timestamp),
+    text: data.get(#text, or: $value.text),
+  );
+
+  @override
+  ModelNotificationEntryCopyWith<$R2, ModelNotificationEntry, $Out2>
+  $chain<$R2, $Out2>(Then<$Out2, $R2> t) =>
+      _ModelNotificationEntryCopyWithImpl<$R2, $Out2>($value, $cast, t);
 }
 
 class ModelChangeEntryMapper extends SubClassMapperBase<ModelChangeEntry> {

@@ -46,6 +46,7 @@ void main() {
         any(),
         config: any(named: 'config'),
         snapshots: any(named: 'snapshots'),
+        context: any(named: 'context'),
         goal: any(named: 'goal'),
       ),
     ).thenAnswer((_) async => const RunAccepted());
@@ -227,6 +228,7 @@ void main() {
                   captureAny(),
                   config: any(named: 'config'),
                   snapshots: any(named: 'snapshots'),
+                  context: any(named: 'context'),
                   goal: any(named: 'goal'),
                 ),
               ).captured.single
@@ -270,6 +272,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       ).thenAnswer((invocation) async {
@@ -344,6 +347,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       ).thenAnswer(
@@ -404,6 +408,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       ).thenAnswer((invocation) async {
@@ -470,6 +475,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       ).called(1);
@@ -661,6 +667,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       ).called(1);
@@ -737,6 +744,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       ).called(2);
@@ -806,6 +814,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       ).thenAnswer((invocation) async {
@@ -996,6 +1005,7 @@ MockAgent _subagentMock(
       any(),
       config: any(named: 'config'),
       snapshots: any(named: 'snapshots'),
+      context: any(named: 'context'),
       goal: any(named: 'goal'),
     ),
   ).thenAnswer((_) async => const RunAccepted());

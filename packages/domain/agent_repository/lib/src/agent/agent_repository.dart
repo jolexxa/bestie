@@ -470,13 +470,13 @@ class AgentRepository implements ToolRequester {
   );
 
   void _loadIntoPrimary(AgentJournal journal) {
-    final pending = primary.journal.flush();
+    final previous = primary.journal;
     primary.loadJournal(
       journal,
       _pendingToolCallsFor(journal),
     );
     final settled = _roster.clearSettled();
-    _history = Future.wait([_history, pending, settled]).then((_) {});
+    _history = Future.wait([_history, previous.flush(), settled]).then((_) {});
   }
 
   // ── Subagents ─────────────────────────────────────────
