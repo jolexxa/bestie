@@ -49,5 +49,8 @@ String bestieAgentPath(String agentId) =>
 /// `POST` loads a model, `DELETE` unloads it, `GET` reports its status.
 const bestieModelPath = '/bestie/v1/model';
 
+/// Owner-only count of a chat prompt and its effective context limit.
+const bestieMeasurePath = '/bestie/v1/measure';
+
 /// Owner-only control of temporary GPU reservations.
 const bestieGpuPath = '/bestie/v1/gpu';

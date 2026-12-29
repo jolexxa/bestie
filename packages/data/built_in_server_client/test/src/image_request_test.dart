@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:built_in_server_client/src/bestie_server_dialect.dart';
+import 'package:built_in_server_client/src/built_in_prompt_measurer.dart';
+import 'package:built_in_server_client/src/models/built_in_server_connection.dart';
 import 'package:completion_openai/completion_openai.dart';
 import 'package:completion_protocol/completion_protocol.dart';
 import 'package:http/http.dart' as http;
@@ -61,6 +63,56 @@ void main() {
     headers: const {bestieOwnerHeader: 'owner'},
     clientFactory: factory ?? () => fail('unexpected send'),
   );
+
+  test('measurement sends identical image parts and model identity', () async {
+    final sent = <http.Request>[];
+    http.Client factory() => MockClient((post) async {
+      sent.add(post);
+      return http.Response(
+        jsonEncode({
+          bestiePromptTokensField: 123,
+          bestieEffectiveLimitField: 256,
+        }),
+        post.url.path == bestieMeasurePath ? 200 : 400,
+      );
+    });
+    BuiltInPromptMeasurer measurer(ModelReady? ready) => BuiltInPromptMeasurer(
+      endpoint: MeasurementEndpoint(
+        const BuiltInServerAttached(ownerToken: 'owner', port: 8000, pid: 1),
+      ),
+      dialect: BestieServerDialect(ready: ready),
+      clientFactory: factory,
+      timeout: const Duration(seconds: 3),
+    );
+    expect(
+      await measurer(
+        null,
+      ).measure(request, cancellationToken: CancellationToken.none),
+      isA<MeasurementUnavailable>(),
+    );
+    expect(sent, isEmpty);
+    final counter = measurer(_ready);
+    final source = CancellationTokenSource();
+    final pending = counter.measure(request, cancellationToken: source.token);
+    source.cancel();
+    expect(await pending, isA<MeasurementUnavailable>());
+    final count = await counter.measure(
+      request,
+      cancellationToken: CancellationToken.none,
+    );
+    expect(count, isA<ExactTokenCount>());
+    final post = sent.single;
+    expect(post.url.path, bestieMeasurePath);
+    expect(post.headers[bestieOwnerHeader], 'owner');
+    expect(post.headers[bestieImageHeader], _ready.identity.imageLoadTag);
+    expect(post.headers[bestieAgentHeader], 'p');
+    await client(
+      ready: _ready,
+      factory: factory,
+    ).complete(request).drain<void>();
+    expect(sent.last.url.path, '/v1/chat/completions');
+    expect(post.bodyBytes, sent.last.bodyBytes);
+  });
 
   test('encodes user images but rejects a body over the wire budget', () async {
     final dialect = BestieServerDialect(ready: _ready);

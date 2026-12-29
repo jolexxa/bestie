@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:built_in_server_client/src/built_in_prompt_measurer.dart';
 import 'package:built_in_server_client/src/built_in_server_client.dart';
 import 'package:built_in_server_client/src/connection/server_connection_data.dart';
 import 'package:built_in_server_client/src/connection/server_connection_input.dart';
@@ -159,6 +160,7 @@ final class AttachingState extends ServerConnectionState {
         case final AttachHeld held:
           data
             ..holding = held
+            ..measurements = MeasurementEndpoint(held.attached)
             ..leases = SessionLeases(api: api, owner: held.attached);
           output(SessionStarted(held.session));
           output(ConnectionChanged(held.attached));

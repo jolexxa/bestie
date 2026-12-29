@@ -168,7 +168,7 @@ void main() {
       ).thenReturn(const OpenAiExtensions());
       final body = utf8.encode(
         jsonEncode(
-          OpenAiCompletionClient.textMessage(const CompletionUserMessage('a')),
+          OpenAiChatBody.textMessage(const CompletionUserMessage('a')),
         ),
       );
       when(

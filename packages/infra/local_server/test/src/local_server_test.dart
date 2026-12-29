@@ -886,6 +886,138 @@ void main() {
     });
   });
 
+  group('prompt measurement', () {
+    const counted = EnginePromptMeasured(promptTokens: 105, effectiveLimit: 96);
+
+    Future<Reply> measure({
+      Map<String, String> headers = _owner,
+      Object body = _hello,
+    }) => client.send('POST', bestieMeasurePath, headers: headers, body: body);
+
+    tearDown(() => verifyNever(() => runtime.complete(any())));
+
+    test('requires the current owner even without an agent', () async {
+      expect((await measure()).errorCode, 'owner_required');
+      final session = await openSession();
+      expect((await measure(headers: {})).errorCode, 'owner_required');
+      expect((await measure(body: '{}')).errorCode, 'invalid_request');
+      expect((await measure()).errorCode, 'model_not_loaded');
+      await loadModel();
+      expect(
+        (await measure(body: {..._hello, 'model': 'other'})).errorCode,
+        'model_not_found',
+      );
+      verifyNever(() => runtime.measure(any()));
+      await session.hangUp();
+    });
+
+    test('reports oversized prompts as counts and never streams', () async {
+      await loadModel();
+      final session = await openSession();
+      when(() => runtime.measure(any())).thenAnswer((_) async => counted);
+      final reply = await measure(
+        headers: {..._owner, bestieAgentHeader: 'primary:1'},
+        body: {
+          ..._hello,
+          'stream': true,
+          'temperature': 0.1,
+          'max_completion_tokens': 8,
+          'stop': ['END'],
+          'chat_template_kwargs': {'enable_thinking': false},
+          bestieCompactionRatioField: 0.8,
+          'tools': [
+            {
+              'type': 'function',
+              'function': {
+                'name': 'lookup',
+                'parameters': {'type': 'object'},
+              },
+            },
+          ],
+        },
+      );
+      expect(reply.status, HttpStatus.ok);
+      expect(reply.object, {
+        bestiePromptTokensField: 105,
+        bestieEffectiveLimitField: 96,
+      });
+      final prompt =
+          verify(() => runtime.measure(captureAny())).captured.single
+              as EngineCompletionRequest;
+      expect(prompt.agentId, 'primary:1');
+      expect(prompt.compactionRatio, 0.8);
+      expect(prompt.reasoningMode, 'off');
+      expect(prompt.sampling, const EngineSampling(temperature: 0.1, topK: 20));
+      expect(prompt.maxTokens, 8);
+      expect(prompt.stopSequences, ['END']);
+      expect(prompt.tools.single.name, 'lookup');
+      expect((prompt.messages.single as PromptUserMessage).content, 'hi');
+      await session.hangUp();
+    });
+
+    test('distinguishes a missing lease from a missing route', () async {
+      await loadModel();
+      final session = await openSession();
+      when(() => runtime.measure(any())).thenAnswer(
+        (_) async => const EngineCompletionRejected(
+          reason: EngineCompletionRejection.unknownAgent,
+          message: 'Unknown agent.',
+        ),
+      );
+      final reply = await measure(
+        headers: {..._owner, bestieAgentHeader: 'gone'},
+      );
+      expect(reply.status, HttpStatus.notFound);
+      expect(reply.errorCode, 'agent_not_found');
+      await session.hangUp();
+    });
+
+    for (final change in ['owner', 'model']) {
+      test('discards a count if the $change changes while measuring', () async {
+        await loadModel();
+        final session = await openSession();
+        final pending = Completer<EnginePromptMeasurement>();
+        when(() => runtime.measure(any())).thenAnswer((_) => pending.future);
+        final reply = measure();
+        await untilCalled(() => runtime.measure(any()));
+        if (change == 'owner') {
+          await session.hangUp();
+          await untilCalled(() => runtime.closeAll());
+        } else {
+          await loadModel();
+          addTearDown(session.hangUp);
+        }
+        pending.complete(counted);
+        expect((await reply).status, HttpStatus.conflict);
+        expect((await reply).errorCode, 'session_changed');
+      });
+    }
+
+    test(
+      'releases the connection when the measuring client hangs up',
+      () async {
+        await loadModel();
+        final session = await openSession();
+        final pending = Completer<EnginePromptMeasurement>();
+        when(() => runtime.measure(any())).thenAnswer((_) => pending.future);
+        final sender = TestClient(http.port);
+        final reply = sender.send(
+          'POST',
+          bestieMeasurePath,
+          headers: _owner,
+          body: _hello,
+        );
+        final disconnected = expectLater(reply, throwsA(isA<Exception>()));
+        await untilCalled(() => runtime.measure(any()));
+        sender.close();
+        await disconnected;
+        await untilCalled(lifetime.closed);
+        pending.complete(counted);
+        await session.hangUp();
+      },
+    );
+  });
+
   group('chat completions', () {
     test(
       'requires an owned image load and forwards ordered tool content',
@@ -945,6 +1077,25 @@ void main() {
           (await send({...headers, bestieImageHeader: 'old'})).status,
           HttpStatus.badRequest,
         );
+        when(() => runtime.measure(any())).thenAnswer(
+          (_) async => const EnginePromptMeasured(
+            promptTokens: 42,
+            effectiveLimit: 4096,
+          ),
+        );
+        final measured = await client.send(
+          'POST',
+          bestieMeasurePath,
+          headers: headers,
+          body: body,
+        );
+        expect(measured.object[bestiePromptTokensField], 42);
+        final prompt =
+            verify(() => runtime.measure(captureAny())).captured.single
+                as EngineCompletionRequest;
+        final imageTool = prompt.messages.last as PromptToolMessage;
+        expect(imageTool.name, 'view_image');
+        expect((imageTool.parts[1] as PromptImage).bytes, [255, 216, 255]);
         verifyNever(() => runtime.complete(any()));
         completes(const [
           EngineCompletionTextDelta('blue', tokens: 1),
