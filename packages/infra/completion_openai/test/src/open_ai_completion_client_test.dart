@@ -889,6 +889,24 @@ void main() {
       ]);
     });
 
+    test(
+      'identifies only structured context rejections before generation',
+      () async {
+        final client = clientFor(
+          respond: streamBody(
+            jsonEncode({
+              'error': {'message': 'full', 'code': 'context_length_exceeded'},
+            }),
+            status: 400,
+          ),
+        );
+        final event = await client.complete(request).single as CompletionFailed;
+        expect(event.failure.kind, CompletionFailureKind.contextLengthExceeded);
+        expect(event.failure.message, 'full');
+        expect(event.failure.promptTokens, isNull);
+      },
+    );
+
     test('maps HTTP failures to failure kinds', () async {
       const cases = {
         401: CompletionFailureKind.auth,

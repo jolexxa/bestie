@@ -147,7 +147,7 @@ final class BestieServerDialect
           bestieEffectiveLimitField: final int limit,
         } =>
           CompletionFailure(
-            kind: CompletionFailureKind.badRequest,
+            kind: CompletionFailureKind.contextLengthExceeded,
             message: message,
             promptTokens: tokens,
             effectiveLimit: limit,

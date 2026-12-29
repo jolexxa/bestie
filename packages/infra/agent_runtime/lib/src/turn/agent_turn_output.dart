@@ -1,11 +1,27 @@
 import 'package:agent_runtime/src/turn/agent_turn_data.dart';
 import 'package:agent_runtime/src/turn/step_images.dart';
+import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
 import 'package:completion_protocol/completion_protocol.dart';
 
 /// Work the owning agent performs on the turn's behalf. Everything else the
 /// turn outputs is an `AgentRuntimeEvent` for the event stream.
 sealed class AgentTurnWork {
   const AgentTurnWork();
+}
+
+/// Plan the ordinary request after images and follow-ups have been resolved.
+final class PlanSubmission extends AgentTurnWork {
+  const PlanSubmission({required this.stepId, required this.request});
+
+  final TranscriptEntryId stepId;
+  final CompletionRequest request;
+}
+
+/// Acknowledge only the optional entries on the accepted attempt.
+final class SubmissionAccepted extends AgentTurnWork {
+  const SubmissionAccepted(this.entries);
+
+  final List<TranscriptEntry> entries;
 }
 
 /// Open a completion stream and feed its events back tagged

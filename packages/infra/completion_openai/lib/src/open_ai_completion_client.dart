@@ -308,6 +308,11 @@ final class OpenAiCompletionClient implements CompletionClient {
       CompletionFailureKind.server,
       error,
     ),
+    openai.ApiException(
+      statusCode: 400,
+      body: {'error': {'code': 'context_length_exceeded'}},
+    ) =>
+      _failure(CompletionFailureKind.contextLengthExceeded, error),
     openai.ApiException(:final statusCode) => _failure(
       statusCode >= 500
           ? CompletionFailureKind.server

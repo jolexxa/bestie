@@ -177,6 +177,7 @@ final class _FakeAgent implements Agent {
     AgentConfig? config,
     TurnGoal goal = TurnGoal.respond,
     SnapshotReader? snapshots,
+    SubmissionContext? context,
   }) async {
     return const RunAccepted();
   }

@@ -11,6 +11,12 @@ import '../helpers.dart';
 
 final class _MockCompletionClient extends Mock implements CompletionClient {}
 
+final class _MockContext extends Mock implements SubmissionContext {}
+
+final class _MockPlanner extends Mock implements SubmissionPlanner {}
+
+final class _MockMeasurer extends Mock implements PromptMeasurer {}
+
 final class _MockAgentSessions extends Mock implements AgentSessions {}
 
 const _primaryIdentity = AgentIdentity(
@@ -50,6 +56,7 @@ const List<CompletionEvent> _toolReply = [
 /// [_claimFor] tokens, whenever the set of open sessions changes.
 final class _Harness {
   _Harness({
+    SubmissionPlanner planner = const SubmissionPlanner.unmeasured(),
     int maxAgents = 4,
     bool vision = false,
     int contextWindow = 1000,
@@ -73,7 +80,7 @@ final class _Harness {
     runtime = CompletionAgentRuntime(
       client: client,
       sessions: sessions,
-      planner: const SubmissionPlanner.unmeasured(),
+      planner: planner,
       options: AgentRuntimeOptions(
         modelId: 'test/model',
         contextWindow: contextWindow,
@@ -196,6 +203,406 @@ TranscriptEntry _picture([int count = 1]) => toolEntry(
 );
 
 void main() {
+  group('submission', () {
+    const full = CompletionFailed(
+      CompletionFailure(
+        kind: CompletionFailureKind.contextLengthExceeded,
+        message: 'full',
+      ),
+    );
+    late _MockContext context;
+    late TranscriptEntry extra;
+    late Transcript base;
+
+    setUp(() {
+      extra = userEntry('extra');
+      base = transcriptOf([userEntry('required')]);
+      context = _MockContext();
+      when(() => context.pending).thenReturn([extra]);
+    });
+
+    test(
+      'acknowledges just the planned batch before the first delta',
+      () async {
+        final stream = StreamController<CompletionEvent>();
+        final harness = _Harness()..serve([stream.stream]);
+        final started = await harness.startPrimary();
+        await started.agent.run(base, context: context);
+        await pumpEventQueue();
+        expect(
+          (harness.requests.single.messages.last as CompletionUserMessage).text,
+          'extra',
+        );
+        expect(started.eventTypes, [AgentStarted, AgentStepStarted]);
+        verifyNever(() => context.accept(any()));
+        when(() => context.pending).thenReturn([userEntry('newer')]);
+        stream
+          ..add(const CompletionTextDelta('hi'))
+          ..add(const CompletionTextDelta('!'))
+          ..add(_finished);
+        await stream.close();
+        await pumpEventQueue();
+        final accepted =
+            verify(() => context.accept(captureAny())).captured.single
+                as List<TranscriptEntry>;
+        expect(accepted.single.id, extra.id);
+        expect(started.eventTypes, [
+          AgentStarted,
+          AgentStepStarted,
+          AgentUpdated,
+          AgentTextDelta,
+          AgentTextDelta,
+          AgentCompleted,
+        ]);
+        final done = started.events.last as AgentCompleted;
+        expect(done.transcript.entries[1].id, extra.id);
+        expect(done.transcript.entries.last.role, Role.assistant);
+        expect(base.entries, hasLength(1));
+      },
+    );
+
+    test(
+      'defers a measured overflow, then replans after tool results',
+      () async {
+        final measurer = _MockMeasurer();
+        final harness = _Harness(planner: SubmissionPlanner(measurer: measurer))
+          ..serveReplies([_toolReply, _textReply('done')]);
+        final measured = <CompletionRequest>[];
+        when(
+          () => measurer.measure(
+            any(),
+            cancellationToken: any(named: 'cancellationToken'),
+          ),
+        ).thenAnswer((invocation) async {
+          measured.add(
+            invocation.positionalArguments.single as CompletionRequest,
+          );
+          return ExactTokenCount(measured.length == 1 ? 1000 : 30);
+        });
+        final started = await harness.startPrimary();
+        await started.agent.run(base, context: context);
+        await pumpEventQueue();
+        expect(harness.requests.single.messages, hasLength(2));
+        verifyNever(() => context.accept(any()));
+        await started.agent.submitToolResults(
+          const [
+            ToolCallSucceeded(
+              callId: 'call_a',
+              toolName: 'echo',
+              content: 'ok',
+            ),
+          ],
+          [userEntry('also')],
+        );
+        await pumpEventQueue();
+        expect(measured, hasLength(2));
+        expect(harness.requests.last, same(measured.last));
+        expect(measured.last.messages[3], isA<CompletionToolResultMessage>());
+        expect(
+          measured.last.messages.whereType<CompletionUserMessage>().map(
+            (m) => m.text,
+          ),
+          ['required', 'also', 'extra'],
+        );
+        verify(() => context.accept([extra])).called(1);
+        expect(started.completed, isTrue);
+      },
+    );
+
+    test(
+      'a context refusal retries the frozen required request only once',
+      () async {
+        final harness = _Harness()
+          ..serveReplies([
+            [full],
+            [full],
+          ]);
+        final started = await harness.startPrimary();
+        await started.agent.run(base, context: context);
+        await pumpEventQueue();
+        expect(harness.requests.map((r) => r.messages.length), [3, 2]);
+        expect(
+          harness.requests.last.messages.last,
+          same(harness.requests.first.messages[1]),
+        );
+        expect(harness.tokens.first.isCancellationRequested, isTrue);
+        verify(() => context.pending).called(1);
+        verifyNever(() => context.accept(any()));
+        expect(started.eventTypes, [
+          AgentStarted,
+          AgentStepStarted,
+          AgentFailed,
+        ]);
+      },
+    );
+
+    test(
+      'required-only retry reuses images without a second lookup',
+      () async {
+        final reader = _Reader();
+        final image = PromptImage(Uint8List.fromList([255, 216, 255]));
+        when(() => reader.read(_ref)).thenAnswer((_) async => ImageRead(image));
+        final harness = _Harness(vision: true)
+          ..serveReplies([
+            [full],
+            _textReply('done'),
+          ]);
+        final started = await harness.startPrimary();
+        await started.agent.run(
+          transcriptOf([_picture()]),
+          context: context,
+          snapshots: reader,
+        );
+        await pumpEventQueue();
+        expect(harness.requests, hasLength(2));
+        expect(harness.requests.last.hasImages, isTrue);
+        verify(() => reader.read(_ref)).called(1);
+        verifyNever(() => context.accept(any()));
+        expect(started.eventTypes, [
+          AgentStarted,
+          AgentStepStarted,
+          AgentTextDelta,
+          AgentTelemetryUpdated,
+          AgentCompleted,
+        ]);
+      },
+    );
+
+    test('image recovery never reintroduces a rejected batch', () async {
+      final reader = _Reader();
+      final image = PromptImage(Uint8List.fromList([255, 216, 255]));
+      when(() => reader.read(_ref)).thenAnswer((_) async => ImageRead(image));
+      final harness = _Harness(vision: true)
+        ..serveReplies([
+          [full],
+          [
+            const CompletionFailed(
+              CompletionFailure(
+                kind: CompletionFailureKind.contextLengthExceeded,
+                message: 'still full',
+                promptTokens: 1000,
+                effectiveLimit: 1000,
+              ),
+            ),
+          ],
+          _textReply('done'),
+        ]);
+      final started = await harness.startPrimary();
+      await started.agent.run(
+        transcriptOf([_picture()]),
+        context: context,
+        snapshots: reader,
+      );
+      await pumpEventQueue();
+      expect(harness.requests.map((r) => r.messages.length), [3, 2, 2]);
+      expect(harness.requests.map((r) => r.hasImages), [true, true, false]);
+      verify(() => context.pending).called(1);
+      verifyNever(() => context.accept(any()));
+      expect(started.completed, isTrue);
+    });
+
+    test(
+      'compaction waits for required rejection and excludes optional input',
+      () async {
+        const rejected = CompletionFailed(
+          CompletionFailure(
+            kind: CompletionFailureKind.contextLengthExceeded,
+            message: 'full',
+            promptTokens: 800,
+            effectiveLimit: 1000,
+          ),
+        );
+        final harness = _Harness(vision: true)
+          ..serveReplies([
+            [full],
+            [rejected],
+            _textReply('summary'),
+          ]);
+        final started = await harness.startPrimary();
+        await started.agent.run(
+          transcriptOf([
+            userEntry('old'),
+            assistantEntry(text: 'ok'),
+            userEntry('question'),
+          ]),
+          context: context,
+        );
+        await pumpEventQueue();
+        expect(harness.requests, hasLength(2));
+        expect(
+          started.events
+              .whereType<AgentCompactionStarted>()
+              .single
+              .tokensBefore,
+          800,
+        );
+        await started.agent.submitCompactionPrompt(compactionContent);
+        await pumpEventQueue();
+        expect(harness.requests.last.messages, hasLength(2));
+        expect(
+          (harness.requests.last.messages.last as CompletionUserMessage).text,
+          isNot(contains('extra')),
+        );
+        verify(() => context.pending).called(1);
+        verifyNever(() => context.accept(any()));
+        expect(started.eventTypes.last, AgentAtBreakpoint);
+      },
+    );
+
+    test(
+      'an unrelated bad request cannot retry or acknowledge the batch',
+      () async {
+        final harness = _Harness()
+          ..serveReplies([
+            [
+              const CompletionFailed(
+                CompletionFailure(
+                  kind: CompletionFailureKind.badRequest,
+                  message: 'context_length_exceeded',
+                ),
+              ),
+            ],
+          ]);
+        final started = await harness.startPrimary();
+        await started.agent.run(base, context: context);
+        await pumpEventQueue();
+        expect(started.eventTypes.last, AgentFailed);
+        expect(harness.requests, hasLength(1));
+        verifyNever(() => context.accept(any()));
+      },
+    );
+
+    for (final signal in <CompletionEvent>[
+      const CompletionPrefillProgressed(total: 20, processed: 1),
+      const CompletionToolCallStarted(name: 'echo'),
+      const CompletionReasoningDelta('thinking'),
+      const CompletionTextDelta('hi'),
+      _usage,
+      _finished,
+    ]) {
+      test('never replays after ${signal.runtimeType}', () async {
+        final harness = _Harness()
+          ..serveReplies([
+            [signal, full],
+          ]);
+        final started = await harness.startPrimary();
+        await started.agent.run(base, context: context);
+        await pumpEventQueue();
+        expect(harness.requests, hasLength(1));
+        expect(started.eventTypes.last, AgentFailed);
+        verify(() => context.accept([extra])).called(1);
+      });
+    }
+
+    for (final stop in ['interrupt', 'cancel', 'dispose']) {
+      test('$stop abandons a late plan without opening its stream', () async {
+        final planner = _MockPlanner();
+        final harness = _Harness(planner: planner);
+        final pending = Completer<SubmissionPlanningResult>();
+        late CancellationToken token;
+        late CompletionRequest request;
+        when(
+          () => planner.plan(
+            any(),
+            contextWindow: 1000,
+            cancellationToken: any(named: 'cancellationToken'),
+            optionalEntries: [extra],
+          ),
+        ).thenAnswer((call) {
+          token = call.namedArguments[#cancellationToken] as CancellationToken;
+          request = call.positionalArguments.single as CompletionRequest;
+          return pending.future;
+        });
+        final started = await harness.startPrimary();
+        await started.agent.run(base, context: context);
+        expect(token.isCancellationRequested, isFalse);
+        switch (stop) {
+          case 'interrupt':
+            expect(
+              await started.agent.interrupt(),
+              const InterruptionAccepted(),
+            );
+          case 'cancel':
+            await started.agent.cancel();
+          case 'dispose':
+            await harness.runtime.dispose();
+        }
+        expect(token.isCancellationRequested, isTrue);
+        pending.complete(
+          SubmissionPlan(
+            request: request,
+            requiredRequest: request,
+            includedEntries: [extra],
+            candidateMeasurement: const MeasurementUnavailable(),
+            budget: SubmissionBudget(request, contextLimit: 1000),
+          ),
+        );
+        await pumpEventQueue();
+        verifyZeroInteractions(harness.client);
+        verifyNever(() => context.accept(any()));
+        expect(started.eventTypes.last, switch (stop) {
+          'interrupt' => AgentAtBreakpoint,
+          'cancel' => AgentCancelled,
+          _ => AgentEnded,
+        });
+      });
+    }
+
+    test('a failed plan ends safely without echoing prompt content', () async {
+      final planner = _MockPlanner();
+      final harness = _Harness(planner: planner);
+      when(
+        () => planner.plan(
+          any(),
+          contextWindow: 1000,
+          cancellationToken: any(named: 'cancellationToken'),
+          optionalEntries: [extra],
+        ),
+      ).thenThrow(StateError('private prompt'));
+      final started = await harness.startPrimary();
+      await started.agent.run(base, context: context);
+      await pumpEventQueue();
+      final failure = started.events.last as AgentFailed;
+      expect(failure.message, isNot(contains('private prompt')));
+      verifyZeroInteractions(harness.client);
+      verifyNever(() => context.accept(any()));
+    });
+
+    test('cancellation before admission keeps the batch pending', () async {
+      final stream = StreamController<CompletionEvent>();
+      final harness = _Harness()..serve([stream.stream]);
+      final started = await harness.startPrimary();
+      await started.agent.run(base, context: context);
+      await pumpEventQueue();
+      expect(harness.requests, hasLength(1));
+      await started.agent.cancel();
+      await stream.close();
+      await pumpEventQueue();
+      final cancelled = started.events.last as AgentCancelled;
+      expect(cancelled.transcript.entries, base.entries);
+      verifyNever(() => context.accept(any()));
+    });
+
+    test('an independently cancelled plan ends the turn', () async {
+      final planner = _MockPlanner();
+      final harness = _Harness(planner: planner);
+      when(
+        () => planner.plan(
+          any(),
+          contextWindow: 1000,
+          cancellationToken: any(named: 'cancellationToken'),
+          optionalEntries: [extra],
+        ),
+      ).thenAnswer((_) async => const SubmissionPlanningCancelled());
+      final started = await harness.startPrimary();
+      await started.agent.run(base, context: context);
+      await pumpEventQueue();
+      expect(started.eventTypes.last, AgentCancelled);
+      verifyZeroInteractions(harness.client);
+      verifyNever(() => context.accept(any()));
+    });
+  });
+
   group('snapshots', () {
     final image = PromptImage(Uint8List.fromList([255, 216, 255]));
     test('text requests and folded history never open snapshots', () async {
@@ -340,7 +747,7 @@ void main() {
         when(() => reader.read(_ref)).thenAnswer((_) async => ImageRead(image));
         const tooLarge = CompletionFailed(
           CompletionFailure(
-            kind: CompletionFailureKind.badRequest,
+            kind: CompletionFailureKind.contextLengthExceeded,
             message: 'too large',
             promptTokens: 1000,
             effectiveLimit: 1000,

@@ -1,3 +1,4 @@
+import 'package:agent_runtime/agent_runtime.dart';
 import 'package:agent_runtime/src/turn/agent_turn_data.dart';
 import 'package:agent_runtime/src/turn/agent_turn_input.dart';
 import 'package:agent_runtime/src/turn/agent_turn_logic.dart';
@@ -36,7 +37,26 @@ final class _Harness {
          usage: usage,
        ) {
     logic = AgentTurnLogic(data: data);
-    logic.bind().onOutput<Object>(outputs.add);
+    logic.bind().onOutput<Object>((work) {
+      if (work is PlanSubmission) {
+        logic.input(
+          SubmissionPlanned(
+            SubmissionPlan(
+              request: work.request,
+              requiredRequest: work.request,
+              includedEntries: const [],
+              candidateMeasurement: const MeasurementUnavailable(),
+              budget: SubmissionBudget(
+                work.request,
+                contextLimit: contextWindow,
+              ),
+            ),
+          ),
+        );
+      } else {
+        outputs.add(work);
+      }
+    });
     logic.start();
   }
 
@@ -86,7 +106,7 @@ void main() {
     harness.event(
       const CompletionFailed(
         CompletionFailure(
-          kind: CompletionFailureKind.badRequest,
+          kind: CompletionFailureKind.contextLengthExceeded,
           message: 'full',
           promptTokens: 101,
           effectiveLimit: 100,
@@ -102,7 +122,7 @@ void main() {
     () {
       const pressure = CompletionFailed(
         CompletionFailure(
-          kind: CompletionFailureKind.badRequest,
+          kind: CompletionFailureKind.contextLengthExceeded,
           message: 'full',
           promptTokens: 55,
           effectiveLimit: 80,

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:agent_runtime/src/submission/submission_plan.dart';
 import 'package:agent_runtime/src/turn/step_images.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
 import 'package:clock/clock.dart';
@@ -41,6 +42,9 @@ final class StepFrame {
   StepFrame({required this.entryId});
 
   final TranscriptEntryId entryId;
+
+  /// Held only until the first response or a required-only retry.
+  SubmissionPlan? candidate;
   final List<TranscriptBlock> blocks = [];
 
   /// How much output each of [blocks] holds, in characters.

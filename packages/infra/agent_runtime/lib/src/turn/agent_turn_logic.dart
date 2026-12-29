@@ -1,5 +1,6 @@
 import 'package:agent_runtime/src/mapping/completion_request_builder.dart';
 import 'package:agent_runtime/src/mapping/tool_mapper.dart';
+import 'package:agent_runtime/src/submission/submission_plan.dart';
 import 'package:agent_runtime/src/turn/agent_turn_data.dart';
 import 'package:agent_runtime/src/turn/agent_turn_input.dart';
 import 'package:agent_runtime/src/turn/agent_turn_output.dart';
@@ -17,6 +18,8 @@ final class AgentTurnLogic extends LogicBlock<AgentTurnState> {
     set(data);
     set(PreparingStepState());
     set(ResolvingImagesState());
+    set(PlanningSubmissionState());
+    set(AwaitingAdmissionState());
     set(StreamingState());
     set(AtBreakpointState());
     set(AwaitingCompactionPromptState());
@@ -39,12 +42,12 @@ sealed class AgentTurnState extends StateLogic<AgentTurnState> {
 /// A turn that can still be cancelled.
 sealed class ActiveState extends AgentTurnState {
   ActiveState() {
-    on<CancelRequested>(_cancel);
+    on<CancelRequested>((_) => _cancel());
   }
 
   static const _requestBuilder = CompletionRequestBuilder();
 
-  Transition _cancel(CancelRequested _) {
+  Transition _cancel() {
     final step = data.step;
     if (step != null && step.hasContent) data.append([step.toEntry()]);
     data
@@ -109,7 +112,7 @@ sealed class ActiveState extends AgentTurnState {
       }
       notice('Image snapshots omitted for this text-only model.');
     }
-    return streamStep();
+    return planStep();
   }
 
   void notice(String message) {
@@ -119,12 +122,14 @@ sealed class ActiveState extends AgentTurnState {
     );
   }
 
-  Transition streamStep([StepImages? images]) {
+  Transition planStep([StepImages? images]) {
     data.submittedImages = images?.included ?? const [];
-    requestCompletion(
-      _requestBuilder.step(data, images: images?.parts ?? const {}),
+    final request = _requestBuilder.step(
+      data,
+      images: images?.parts ?? const {},
     );
-    return to<StreamingState>();
+    output(PlanSubmission(stepId: data.step!.entryId, request: request));
+    return to<PlanningSubmissionState>();
   }
 
   /// Pauses for tool results and follow-up messages.
@@ -249,12 +254,23 @@ final class PreparingStepState extends ActiveState {
   }
 }
 
-final class ResolvingImagesState extends ActiveState {
-  ResolvingImagesState() {
+sealed class PreparingSubmissionState extends ActiveState {
+  PreparingSubmissionState() {
+    on<SubmissionPreparationFailed>(
+      (_) => fail(
+        AgentRunFailureReason.loopFailed,
+        'Could not prepare the submission.',
+      ),
+    );
     on<InterruptRequested>((_) {
       data.step = null;
       return breakpoint(entry: null, toolCalls: const []);
     });
+  }
+}
+
+final class ResolvingImagesState extends PreparingSubmissionState {
+  ResolvingImagesState() {
     on<ImagesResolved>((input) {
       final images = input.result;
       if (images.overflow &&
@@ -264,8 +280,101 @@ final class ResolvingImagesState extends ActiveState {
         return to<AwaitingCompactionPromptState>();
       }
       images.notices.forEach(notice);
-      return streamStep(images);
+      return planStep(images);
     });
+  }
+}
+
+final class PlanningSubmissionState extends PreparingSubmissionState {
+  PlanningSubmissionState() {
+    on<SubmissionPlanned>((input) {
+      switch (input.result) {
+        case SubmissionPlanningCancelled():
+          return _cancel();
+        case final SubmissionPlan plan:
+          if (plan.includedEntries.isNotEmpty) data.step!.candidate = plan;
+          requestCompletion(plan.request);
+          return to<AwaitingAdmissionState>();
+      }
+    });
+  }
+}
+
+/// Only the first response can reject a submission before generation.
+/// Once admitted, even a late context error must not replay the step.
+final class AwaitingAdmissionState extends StreamingState {
+  @override
+  Transition onEvent(CompletionEvent event) {
+    final candidate = step.candidate;
+    step.candidate = null;
+    if (event case CompletionFailed(:final failure)) {
+      if (candidate != null &&
+          failure.kind == CompletionFailureKind.contextLengthExceeded) {
+        requestCompletion(candidate.requiredRequest);
+        return toSelf();
+      }
+      return _reject(failure);
+    }
+    if (candidate != null) {
+      data.append(candidate.includedEntries);
+      output(SubmissionAccepted(candidate.includedEntries));
+      output(
+        AgentUpdated(
+          timestamp: stamp,
+          agent: data.handle,
+          transcript: data.transcript,
+        ),
+      );
+    }
+    input(
+      CompletionEventReceived(completionId: data.completionId, event: event),
+    );
+    return to<StreamingState>();
+  }
+
+  Transition _reject(CompletionFailure failure) => switch (failure) {
+    CompletionFailure(image: final issue?)
+        when issue.index >= 0 && issue.index < data.submittedImages.length =>
+      _omitImage(issue, failure.message),
+    CompletionFailure(
+      kind: CompletionFailureKind.contextLengthExceeded,
+      promptTokens: != null,
+    )
+        when data.admissionRatio != null =>
+      _compactBeforePrefill(failure),
+    CompletionFailure(
+      kind: CompletionFailureKind.contextLengthExceeded,
+      promptTokens: != null,
+    )
+        when data.exactAdmission && data.submittedImages.isNotEmpty =>
+      _omitImage(
+        ImageRejection(
+          data.submittedImages.length - 1,
+          ImageRejectionKind.budget,
+        ),
+        'Image exceeds the remaining context. Try fewer or smaller images.',
+      ),
+    _ => super.onEvent(CompletionFailed(failure)),
+  };
+
+  Transition _omitImage(ImageRejection issue, String message) {
+    final submitted = data.submittedImages;
+    final failed = submitted[issue.index];
+    if (issue.kind == ImageRejectionKind.budget &&
+        data.admissionRatio != null &&
+        submitted.take(issue.index + 1).any((image) => image.foldable)) {
+      data.step = null;
+      return to<AwaitingCompactionPromptState>();
+    }
+    data.excludedImages[failed.key] = message;
+    return prepareImages();
+  }
+
+  Transition _compactBeforePrefill(CompletionFailure failure) {
+    data
+      ..admissionFailure = failure
+      ..step = null;
+    return to<AwaitingCompactionPromptState>();
   }
 }
 
@@ -308,54 +417,11 @@ final class StreamingState extends ReceivingState {
     ),
     CompletionUsageReported() => _recordStepUsage(event),
     CompletionFinished(:final reason) => _recordStop(reason),
-    CompletionFailed(:final failure)
-        when failure.image != null &&
-            !step.hasContent &&
-            failure.image!.index >= 0 &&
-            failure.image!.index < data.submittedImages.length =>
-      _omitImage(failure.image!, failure.message),
-    CompletionFailed(:final failure)
-        when failure.promptTokens != null &&
-            data.admissionRatio != null &&
-            !step.hasContent =>
-      _compactBeforePrefill(failure),
-    CompletionFailed(:final failure)
-        when failure.promptTokens != null &&
-            data.exactAdmission &&
-            data.submittedImages.isNotEmpty &&
-            !step.hasContent =>
-      _omitImage(
-        ImageRejection(
-          data.submittedImages.length - 1,
-          ImageRejectionKind.budget,
-        ),
-        'Image exceeds the remaining context. Try fewer or smaller images.',
-      ),
     CompletionFailed(:final failure) => fail(
       AgentRunFailureReason.loopFailed,
       '${failure.kind.name}: ${failure.message}',
     ),
   };
-
-  Transition _omitImage(ImageRejection issue, String message) {
-    final submitted = data.submittedImages;
-    final failed = submitted[issue.index];
-    if (issue.kind == ImageRejectionKind.budget &&
-        data.admissionRatio != null &&
-        submitted.take(issue.index + 1).any((image) => image.foldable)) {
-      data.step = null;
-      return to<AwaitingCompactionPromptState>();
-    }
-    data.excludedImages[failed.key] = message;
-    return prepareImages();
-  }
-
-  Transition _compactBeforePrefill(CompletionFailure failure) {
-    data
-      ..admissionFailure = failure
-      ..step = null;
-    return to<AwaitingCompactionPromptState>();
-  }
 
   Transition _startToolCall(String name) {
     output(

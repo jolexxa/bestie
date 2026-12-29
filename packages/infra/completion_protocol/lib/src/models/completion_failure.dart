@@ -7,6 +7,7 @@ enum CompletionFailureKind {
   auth,
   rateLimit,
   badRequest,
+  contextLengthExceeded,
   server,
   malformedResponse,
   cancelled,

@@ -185,11 +185,13 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
   Future<DisposeRuntimeResult> dispose() async {
     if (_disposed) return const DisposeRuntimeSucceeded();
     _disposed = true;
-    await _reports.cancel();
     final records = _records.values.toList();
     _records.clear();
     for (final record in records) {
       if (record.isRunning) _cancelTurn(record);
+    }
+    await _reports.cancel();
+    for (final record in records) {
       await _closeRecord(record);
       await _sessions.close(toAgentIdentity(record.handle));
     }
@@ -206,6 +208,7 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
     AgentConfig? config,
     TurnGoal goal, {
     SnapshotReader? snapshots,
+    SubmissionContext? context,
   }) async {
     if (_disposed) {
       return const RunRejected(reason: AgentRuntimeRejectionReason.disposed);
@@ -232,7 +235,7 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
         reason: AgentRuntimeRejectionReason.nothingToCompact,
       );
     }
-    _startTurn(record, transcript, goal, snapshots);
+    _startTurn(record, transcript, goal, snapshots, context);
     return const RunAccepted();
   }
 
@@ -305,9 +308,9 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
         reason: AgentRuntimeRejectionReason.compacting,
       );
     }
-    if (state is StreamingState || state is ResolvingImagesState) {
+    if (state is StreamingState || state is PreparingSubmissionState) {
       turn
-        ..abortStream()
+        ..abortWork()
         ..logic.input(const InterruptRequested());
     }
     return const InterruptionAccepted();
@@ -367,6 +370,7 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
     Transcript transcript,
     TurnGoal goal,
     SnapshotReader? snapshots,
+    SubmissionContext? context,
   ) {
     final logic = AgentTurnLogic(
       data: AgentTurnData(
@@ -385,22 +389,30 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
     );
     final turn = _Turn(logic: logic, binding: logic.bind());
     record.turn = turn;
+    TranscriptEntryId? plannedStep;
     turn.binding
       ..onOutput<AgentRuntimeEvent>(record.events.add)
-      ..onOutput<ResolveImages>((work) async {
-        final cancellation = CancellationTokenSource();
-        turn.cancellation = cancellation;
-        final result = await work.plan.resolve(
-          snapshots!,
-          cancellation.token,
-        );
-        if (cancellation.token.isCancellationRequested ||
-            !identical(record.turn, turn) ||
-            !identical(turn.cancellation, cancellation)) {
-          return;
-        }
-        turn.logic.input(ImagesResolved(result));
-      })
+      ..onOutput<ResolveImages>(
+        (work) => turn.prepare((token) async {
+          final images = await work.plan.resolve(snapshots!, token);
+          return ImagesResolved(images);
+        }),
+      )
+      ..onOutput<PlanSubmission>(
+        (work) => turn.prepare((token) async {
+          // Image recovery rebuilds the same step with required content only.
+          final retry = plannedStep == work.stepId;
+          plannedStep = work.stepId;
+          final result = await planner.plan(
+            work.request,
+            contextWindow: contextWindow,
+            cancellationToken: token,
+            optionalEntries: retry ? const [] : context?.pending ?? const [],
+          );
+          return SubmissionPlanned(result);
+        }),
+      )
+      ..onOutput<SubmissionAccepted>((work) => context!.accept(work.entries))
       ..onOutput<CompletionRequested>((work) => _startStream(turn, work))
       ..onOutput<UsageChanged>((work) {
         record.usage = work.usage;
@@ -414,33 +426,31 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
   }
 
   void _startStream(_Turn turn, CompletionRequested work) {
-    final cancellation = CancellationTokenSource();
-    turn
-      ..cancellation = cancellation
-      ..subscription = client
-          .complete(work.request, cancellationToken: cancellation.token)
-          .listen(
-            (event) => turn.logic.input(
-              CompletionEventReceived(
-                completionId: work.completionId,
-                event: event,
-              ),
+    final token = turn.beginWork();
+    turn.subscription = client
+        .complete(work.request, cancellationToken: token)
+        .listen(
+          (event) => turn.logic.input(
+            CompletionEventReceived(
+              completionId: work.completionId,
+              event: event,
             ),
-            onError: (Object error) => turn.logic.input(
-              CompletionStreamErrored(
-                completionId: work.completionId,
-                error: error,
-              ),
+          ),
+          onError: (Object error) => turn.logic.input(
+            CompletionStreamErrored(
+              completionId: work.completionId,
+              error: error,
             ),
-            onDone: () => turn.logic.input(
-              CompletionStreamEnded(completionId: work.completionId),
-            ),
-          );
+          ),
+          onDone: () => turn.logic.input(
+            CompletionStreamEnded(completionId: work.completionId),
+          ),
+        );
   }
 
   void _cancelTurn(_AgentRecord record) {
     record.turn!
-      ..abortStream()
+      ..abortWork()
       ..logic.input(const CancelRequested());
   }
 
@@ -522,7 +532,29 @@ final class _Turn {
   CancellationTokenSource? cancellation;
   var _disposed = false;
 
-  void abortStream() {
+  CancellationToken beginWork() {
+    abortWork();
+    cancellation = CancellationTokenSource();
+    return cancellation!.token;
+  }
+
+  Future<void> prepare<T extends AgentTurnInput>(
+    Future<T> Function(CancellationToken token) work,
+  ) async {
+    final token = beginWork();
+    final T result;
+    try {
+      result = await work(token);
+    } on Object {
+      if (!token.isCancellationRequested) {
+        logic.input(const SubmissionPreparationFailed());
+      }
+      return;
+    }
+    if (!token.isCancellationRequested) logic.input<T>(result);
+  }
+
+  void abortWork() {
     cancellation?.cancel();
     unawaited(subscription?.cancel());
     subscription = null;
@@ -531,7 +563,7 @@ final class _Turn {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    abortStream();
+    abortWork();
     binding.dispose();
     logic
       ..stop()

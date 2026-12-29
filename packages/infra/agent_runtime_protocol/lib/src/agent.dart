@@ -13,6 +13,15 @@ import 'package:agent_runtime_protocol/src/transcript/models/transcript_entry.da
 import 'package:prompt_builder/prompt_builder.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
+/// Optional text offered to ordinary submissions throughout a turn.
+/// Reading the current batch leaves it pending. Only the entries actually
+/// admitted by the model are acknowledged, by their stable entry ids.
+abstract interface class SubmissionContext {
+  List<TranscriptEntry> get pending;
+
+  void accept(List<TranscriptEntry> entries);
+}
+
 /// A live agent handed back by [AgentRuntime.startPrimary] /
 /// [AgentRuntime.startSubagent].
 ///
@@ -36,6 +45,7 @@ abstract interface class Agent {
     AgentConfig? config,
     TurnGoal goal = TurnGoal.respond,
     SnapshotReader? snapshots,
+    SubmissionContext? context,
   });
 
   /// Continues a turn paused at an [AgentAtBreakpoint]: [responses] answer
