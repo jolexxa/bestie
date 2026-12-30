@@ -31,5 +31,5 @@ final class RewindingComposer extends ComposerMode {
 final class WriteAccessPrompt extends ComposerMode {
   const WriteAccessPrompt(this.request);
 
-  final WriteAccessRequest request;
+  final ApprovalRequest request;
 }

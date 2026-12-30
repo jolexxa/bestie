@@ -10,7 +10,7 @@ import 'package:sandbox_use_case/sandbox_use_case.dart';
 @model
 final class ChatData {
   /// Which answer to the ask for write access keyboard focus rests on.
-  AccessRequest? pendingWriteAccess;
+  ApprovalRequest? pendingApproval;
   WriteAccessChoice writeAccessChoice = WriteAccessChoice.deny;
 
   /// When an Escape last landed that a second one soon after would complete:

@@ -93,7 +93,7 @@ class _Bar {
     when(() => chat.statsFor(any())).thenReturn(null);
     when(() => chat.reasoningMode).thenAnswer((_) => reasoning);
     when(() => sandboxes.readiness).thenAnswer((_) => readiness);
-    when(() => sandboxes.pendingWriteAccess).thenAnswer((_) => asks);
+    when(() => sandboxes.pendingApproval).thenAnswer((_) => asks);
     when(
       () => sandboxes.writeGrantsForgotten,
     ).thenAnswer((_) => forgotten.stream);
@@ -124,7 +124,7 @@ class _Bar {
   );
   final overlays = BehaviorSubject<AppOverlay>.seeded(AppOverlay.none);
   final focuses = BehaviorSubject<KeyFocus>.seeded(KeyFocus.chat);
-  final asks = BehaviorSubject<WriteAccessRequest?>.seeded(null);
+  final asks = BehaviorSubject<ApprovalRequest?>.seeded(null);
   final editing = BehaviorSubject<ConfigAddressBase?>.seeded(null);
   final sessions = BehaviorSubject<CommandSession>.seeded(
     const CommandSessionClosed(),
@@ -182,7 +182,7 @@ class _Bar {
       );
 }
 
-const _ask = WriteAccessRequest(
+const _ask = FilesystemApproval(
   id: 'write-access-1',
   path: '/home/cow/.pub-cache',
   shownPath: '~/.pub-cache',

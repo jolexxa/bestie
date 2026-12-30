@@ -17,8 +17,6 @@ import 'package:sandbox_repository/src/sandbox_policy.dart';
 import 'package:sandbox_repository/src/sandbox_readiness.dart';
 import 'package:sandbox_repository/src/sandbox_targets.dart';
 
-typedef WriteGrantScope = GrantScope;
-
 /// Owns the process sandbox across a session: it provisions a confinement
 /// once per policy and hands the same one to every command, so the
 /// provisioning cost — on Windows a synchronous ACL tree-walk over the

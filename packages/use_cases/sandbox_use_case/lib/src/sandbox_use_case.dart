@@ -11,8 +11,7 @@ import 'package:sandbox_use_case/src/sandbox_setup_action.dart';
 import 'package:sandbox_use_case/src/sandbox_tools.dart';
 import 'package:sandbox_use_case/src/write_access_job.dart';
 import 'package:sandbox_use_case/src/write_access_outcome.dart';
-import 'package:sandbox_use_case/src/write_access_queue.dart';
-import 'package:sandbox_use_case/src/write_access_request.dart';
+
 import 'package:sandbox_use_case/src/write_grants_forgotten.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
@@ -23,11 +22,12 @@ import 'package:tool_protocol/tool_protocol.dart';
 class SandboxUseCase implements CommandContribution, ToolResponder {
   SandboxUseCase({
     required this.sandboxes,
+    required ApprovalRepository approvals,
     required this.config,
     required this.configKeys,
     required this.sandboxModel,
-    this.grantScope = WriteGrantScope.persistent,
-  });
+    this.grantScope = GrantScope.persistent,
+  }) : _queue = approvals;
 
   /// Provisions and reuses this session's confinement.
   final SandboxRepository sandboxes;
@@ -42,7 +42,7 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   /// program may read, and which temp trees it may write. Selected by OS at
   /// the composition root.
   final SandboxPlatformModel sandboxModel;
-  final WriteGrantScope grantScope;
+  final GrantScope grantScope;
 
   /// The palette registers once and follows each command's availability.
   @override
@@ -56,7 +56,7 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   @override
   ToolDefinitions get definitions => sandboxToolDefinitions;
 
-  final WriteAccessQueue _queue = WriteAccessQueue();
+  final ApprovalRepository _queue;
   final StreamController<WriteGrantsForgotten> _forgotten =
       StreamController<WriteGrantsForgotten>.broadcast();
   final _declined = <AccessMode, Set<String>>{};
@@ -64,13 +64,12 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   late OSPlatform _platform;
   late String _workspace;
   late List<String> _programRoots;
-  int _asked = 0;
 
   /// Where the session's sandbox stands since startup, as it moves.
   ValueStream<SandboxReadiness> get readiness => sandboxes.readiness;
 
   /// The ask in front of the user, or null when there is none, as it moves.
-  ValueStream<WriteAccessRequest?> get pendingWriteAccess => _queue.head;
+  ValueStream<ApprovalRequest?> get pendingApproval => _queue.head;
 
   /// Each time the user takes back their write grants, once the sandbox has
   /// been rebuilt without them.
@@ -134,7 +133,9 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   Future<PolicyChange> reset() => sandboxes.reset();
 
   /// The user's answer to the ask [id]; ignored for an ask no longer waiting.
-  void answerWriteAccess(String id, {required bool allow}) =>
+  void withdrawApproval(String id) => _queue.withdraw(id);
+  void approvalUnavailable(String id) => _queue.unavailable(id);
+  void answerApproval(String id, {required bool allow}) =>
       _queue.answer(id, allow: allow);
 
   @override
@@ -144,9 +145,14 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
     if (path.isEmpty) {
       return Job.failed('$requestWriteAccessName requires a non-empty "path".');
     }
-    final id = 'write-access-${++_asked}';
+    if (reason.isEmpty) {
+      return Job.failed(
+        '$requestWriteAccessName requires a non-empty "reason".',
+      );
+    }
+    final id = _queue.nextId();
     final job = WriteAccessJob(onStop: () => _queue.withdraw(id));
-    final asked = WriteAccessRequest(
+    final asked = FilesystemApproval(
       id: id,
       path: path,
       shownPath: path,
@@ -165,7 +171,7 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
 
   Future<void> dispose() async {
     await _configSub?.cancel();
-    await _queue.dispose();
+    _queue.withdrawAll();
     await _forgotten.close();
   }
 
@@ -173,7 +179,7 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
       config.resolve(configKeys.sandboxWriteGrants.global);
 
   Future<WriteAccessOutcome> _requestWriteAccess(
-    AccessRequest asked,
+    FilesystemApproval asked,
     WriteAccessJob job,
   ) async {
     final evaluation = sandboxes.evaluate(asked.path);
@@ -187,19 +193,27 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
         if (declines.contains(target.path)) {
           return WriteAccessDeclined(target.path);
         }
-        final request = asked.copyWith(
+        final request = FilesystemApproval(
+          id: asked.id,
+          callId: asked.callId,
+          agentId: asked.agentId,
+          reason: asked.reason,
+          scope: grantScope,
+          mode: mode,
           path: target.path,
           shownPath: shownPath,
           create: target.needsCreation,
         );
         final generation = _queue.generation;
         switch (await _queue.enqueue(request)) {
-          case WriteAccessAnswer.declined:
+          case ApprovalAnswer.declined:
             declines.add(target.path);
             return WriteAccessDeclined(target.path);
-          case WriteAccessAnswer.withdrawn:
+          case ApprovalAnswer.unavailable:
+            return WriteAccessFailed(target.path, 'Approval unavailable.');
+          case ApprovalAnswer.withdrawn:
             return WriteAccessDeclined(target.path);
-          case WriteAccessAnswer.allowed:
+          case ApprovalAnswer.allowed:
             bool cancelled() =>
                 job.outcome != null || generation != _queue.generation;
             if (cancelled() || sandboxes.plan is SandboxOff) {
@@ -249,7 +263,7 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
       'Write access to $path cannot be requested: $reason.',
     ),
     WriteAccessFailed(:final path, :final reason) => JobFailed(
-      grantScope == WriteGrantScope.session
+      grantScope == GrantScope.session
           ? 'Unable to grant writes under $path for this session: $reason.'
           : 'Write access to $path failed: $reason. '
                 'Fresh approval is required.',

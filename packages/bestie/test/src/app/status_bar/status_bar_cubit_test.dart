@@ -111,7 +111,7 @@ CommandSessionPane _paneSession(int id, {PaneStatus? status}) =>
       ],
     );
 
-const _ask = WriteAccessRequest(
+const _ask = FilesystemApproval(
   id: 'write-access-1',
   path: '/home/cow/.pub-cache',
   shownPath: '~/.pub-cache',
@@ -129,7 +129,7 @@ void main() {
     late _MockCommandsUseCase commands;
     late BehaviorSubject<AppOverlay> overlays;
     late BehaviorSubject<KeyFocus> focuses;
-    late BehaviorSubject<WriteAccessRequest?> asks;
+    late BehaviorSubject<ApprovalRequest?> asks;
     late BehaviorSubject<ConfigAddressBase?> editing;
     late BehaviorSubject<CommandSession> sessions;
     late StreamController<ProviderStatus> statuses;
@@ -174,7 +174,7 @@ void main() {
       ).thenAnswer((_) => forgotten.stream);
       when(() => sandboxes.readiness).thenAnswer((_) => readiness);
       asks = BehaviorSubject.seeded(null);
-      when(() => sandboxes.pendingWriteAccess).thenAnswer((_) => asks);
+      when(() => sandboxes.pendingApproval).thenAnswer((_) => asks);
       when(() => providers.statusStream).thenAnswer((_) => statuses.stream);
       when(() => providers.creditsStream).thenAnswer((_) => credits.stream);
       when(

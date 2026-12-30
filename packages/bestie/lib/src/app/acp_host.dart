@@ -107,7 +107,7 @@ final class AcpHost implements AcpSessions {
         cancelled: startup.future,
         workingDirectory: plan.directory,
         history: plan.history,
-        grantScope: WriteGrantScope.session,
+        grantScope: GrantScope.session,
         launch: McpLaunch(servers, const {}),
       )) {
         final AppSession session => session,

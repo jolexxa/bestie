@@ -65,7 +65,7 @@ final class AppSession extends AppSessionResult {
     AgentSessionData? history,
     Future<void>? cancelled,
     McpStartupMode mode = McpStartupMode.strict,
-    WriteGrantScope grantScope = WriteGrantScope.persistent,
+    GrantScope grantScope = GrantScope.persistent,
   }) async {
     final platform = app.platform;
     final fileSystem = app.fileSystem;
@@ -148,7 +148,10 @@ final class AppSession extends AppSessionResult {
         }
       });
       if (connections.cancelled) return const AppSessionCancelled();
+      final approvals = ApprovalRepository();
+      release.add(approvals.dispose);
       final sandboxUseCase = SandboxUseCase(
+        approvals: approvals,
         sandboxes: sandboxRepository,
         config: configRepository,
         configKeys: parameters.sandbox,

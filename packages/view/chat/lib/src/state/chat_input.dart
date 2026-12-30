@@ -302,9 +302,9 @@ final class ConversationStateChanged extends ChatInput {
 /// The ask for write access in front of the user changed, so keyboard focus
 /// starts over on deny.
 @model
-final class WriteAccessRequestChanged extends ChatInput {
-  const WriteAccessRequestChanged(this.request);
-  final AccessRequest? request;
+final class ApprovalRequestChanged extends ChatInput {
+  const ApprovalRequestChanged(this.request);
+  final ApprovalRequest? request;
 }
 
 /// The user answered the ask for write access in front of them.

@@ -169,7 +169,7 @@ void main() {
 
   SandboxPolicy settings(
     List<String> saved,
-    WriteGrantScope scope,
+    GrantScope scope,
   ) => SandboxPolicy(
     platform: WindowsPlatform(
       architecture: OSArchitecture.windowsX64,
@@ -199,7 +199,7 @@ void main() {
       final repo = repository();
       final lock = Completer<SandboxLease>();
       when(locks.transaction).thenAnswer((_) => lock.future);
-      repo.configure(settings([_pubCache], WriteGrantScope.persistent));
+      repo.configure(settings([_pubCache], GrantScope.persistent));
       await pumpEventQueue();
       when(() => targets.resolve(_pubCache)).thenReturn(
         const AccessTarget(_pubCache, _pubCache, _pubCache, 'changed'),
@@ -215,7 +215,7 @@ void main() {
     },
   );
 
-  for (final scope in WriteGrantScope.values) {
+  for (final scope in GrantScope.values) {
     test('reclaims native capabilities on disposal ($scope)', () async {
       store.save(const SandboxGrants(read: desiredRead));
       final repo = repository()..configure(settings([_pubCache], scope));
@@ -259,15 +259,14 @@ void main() {
     test(
       'skipping blocks tools and grants even with fallback enabled',
       () async {
-        final repo = repository()
-          ..configure(settings([], WriteGrantScope.session));
+        final repo = repository()..configure(settings([], GrantScope.session));
         await repo.readiness.firstWhere(
           (s) => s is SandboxAwaitingInitialization,
         );
         expect(repo.evaluate(_cargo), isA<AccessDenied>());
         repo
           ..skipInitialization()
-          ..configure(settings([], WriteGrantScope.session));
+          ..configure(settings([], GrantScope.session));
         expect(repo.readiness.value, isA<SandboxInitializationSkipped>());
         expect(repo.evaluate(_cargo), isA<AccessDenied>());
         expect(await repo.confine(), isA<ConfinementRefused>());
@@ -285,8 +284,7 @@ void main() {
 
     test('launches wait for the latest policy after startup', () async {
       store.save(const SandboxGrants(read: desiredRead));
-      final repo = repository()
-        ..configure(settings([], WriteGrantScope.session));
+      final repo = repository()..configure(settings([], GrantScope.session));
       addTearDown(repo.dispose);
       await repo.readiness.firstWhere((state) => state is SandboxReady);
       final pending = Completer<SandboxAcquisition>();
@@ -299,11 +297,11 @@ void main() {
         return SandboxAcquired(restricted, _enforcement);
       });
 
-      repo.configure(settings([_cargo], WriteGrantScope.session));
+      repo.configure(settings([_cargo], GrantScope.session));
       final first = repo.confine();
       await repo.readiness.firstWhere((state) => state is SandboxProvisioning);
       final second = repo.confine();
-      repo.configure(settings([], WriteGrantScope.session));
+      repo.configure(settings([], GrantScope.session));
       pending.complete(SandboxAcquired(_FakeWindowsSandbox(), _enforcement));
       for (final decision in await Future.wait([first, second])) {
         expect(
@@ -318,14 +316,14 @@ void main() {
       () async {
         store.save(const SandboxGrants(read: desiredRead));
         final repo = repository()
-          ..configure(settings([_cargo], WriteGrantScope.session));
+          ..configure(settings([_cargo], GrantScope.session));
         addTearDown(repo.dispose);
         await repo.readiness.firstWhere((state) => state is SandboxReady);
         when(() => guard.acquire(any(), plan: any(named: 'plan'))).thenAnswer(
           (_) async => const SandboxUnavailable('replacement failed'),
         );
         repo.configure(
-          settings([], WriteGrantScope.session),
+          settings([], GrantScope.session),
         );
         expect(await repo.confine(), isA<ConfinementRefused>());
         expect(repo.readiness.value, isA<SandboxInitializationFailed>());
@@ -339,8 +337,7 @@ void main() {
         when(
           () => guard.acquire(any(), plan: any(named: 'plan')),
         ).thenAnswer((_) => pending.future);
-        final repo = repository()
-          ..configure(settings([], WriteGrantScope.session));
+        final repo = repository()..configure(settings([], GrantScope.session));
         final seen = <SandboxReadiness>[];
         final subscription = repo.readiness.listen(seen.add);
         time.flushMicrotasks();
@@ -918,11 +915,11 @@ void main() {
       fakeAsync((time) {
         store.save(const SandboxGrants(read: desiredRead));
         final repo = repository()
-          ..configure(settings([_cargo], WriteGrantScope.persistent));
+          ..configure(settings([_cargo], GrantScope.persistent));
         time.flushMicrotasks();
         final grant = load().sessions.single.grants.single;
         when(() => guard.retireJob(any(), force: false)).thenReturn(false);
-        repo.configure(settings([], WriteGrantScope.persistent));
+        repo.configure(settings([], GrantScope.persistent));
         time.flushMicrotasks();
         verifyNever(() => guard.releaseGrant(grant.sid, _cargo));
         when(() => guard.retireJob(any(), force: false)).thenReturn(true);

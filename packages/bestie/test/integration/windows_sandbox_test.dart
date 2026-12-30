@@ -70,6 +70,7 @@ void main() {
       targets: const SandboxTargets(windowsFileIdentity),
     );
     return SandboxUseCase(
+      approvals: ApprovalRepository(),
       sandboxes: repository,
       config: config,
       configKeys: keys,

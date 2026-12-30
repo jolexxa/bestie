@@ -3,7 +3,7 @@ import 'package:sandbox_use_case/src/write_access_job.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
-const _ask = WriteAccessRequest(
+const _ask = FilesystemApproval(
   id: 'a',
   path: '/home/cow/.pub-cache',
   shownPath: '~/.pub-cache',
@@ -12,9 +12,9 @@ const _ask = WriteAccessRequest(
 );
 
 void main() {
-  group('WriteAccessRequest', () {
+  group('ApprovalRequest', () {
     test('is equal to an ask with the same every field', () {
-      const same = WriteAccessRequest(
+      const same = FilesystemApproval(
         id: 'a',
         path: '/home/cow/.pub-cache',
         shownPath: '~/.pub-cache',
@@ -28,7 +28,7 @@ void main() {
 
     test('differs when any field does', () {
       expect(
-        const WriteAccessRequest(
+        const FilesystemApproval(
           id: 'a',
           path: '/home/cow/.pub-cache',
           shownPath: '~/.pub-cache',
@@ -38,7 +38,7 @@ void main() {
         isNot(_ask),
       );
       expect(
-        const WriteAccessRequest(
+        const FilesystemApproval(
           id: 'a',
           path: '/home/cow/.pub-cache',
           shownPath: '~/.pub-cache',

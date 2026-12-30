@@ -25,7 +25,7 @@ void main() {
   late _Sessions sessions;
   late _Agents agents;
   late _Sandbox sandbox;
-  late BehaviorSubject<WriteAccessRequest?> asks;
+  late BehaviorSubject<ApprovalRequest?> asks;
   late StreamController<TurnEvent> events;
   late StreamController<List<int>> input;
   late StreamIterator<Map<String, dynamic>> output;
@@ -98,7 +98,7 @@ void main() {
     agents = _Agents();
     sandbox = _Sandbox();
     asks = BehaviorSubject.seeded(null);
-    when(() => sandbox.pendingWriteAccess).thenAnswer((_) => asks.stream);
+    when(() => sandbox.pendingApproval).thenAnswer((_) => asks.stream);
     events = StreamController<TurnEvent>.broadcast();
     when(() => agents.conversationId).thenReturn('chat');
     when(() => agents.turnEvents).thenAnswer((_) => events.stream);
@@ -385,7 +385,7 @@ void main() {
     expect((await read())['id'], 4);
   });
 
-  const ask = WriteAccessRequest(
+  const ask = FilesystemApproval(
     id: 'q',
     callId: 'call1',
     path: '/tmp/notes',
@@ -422,8 +422,8 @@ void main() {
     );
     selectPermission(request, 'persistent');
     await pumpEventQueue();
-    verify(() => sandbox.answerWriteAccess(ask.id, allow: false)).called(1);
-    verifyNever(() => sandbox.answerWriteAccess(any(), allow: true));
+    verify(() => sandbox.answerApproval(ask.id, allow: false)).called(1);
+    verifyNever(() => sandbox.answerApproval(any(), allow: true));
   });
 
   test(
@@ -435,8 +435,8 @@ void main() {
       expect(outer['method'], 'session/request_permission');
 
       final inner = _Sandbox();
-      final pending = BehaviorSubject<WriteAccessRequest?>.seeded(ask);
-      when(() => inner.pendingWriteAccess).thenAnswer((_) => pending.stream);
+      final pending = BehaviorSubject<ApprovalRequest?>.seeded(ask);
+      when(() => inner.pendingApproval).thenAnswer((_) => pending.stream);
       final client = _Client();
       when(
         () => client.request<Map<String, dynamic>>(
@@ -454,15 +454,15 @@ void main() {
       addTearDown(pending.close);
       addTearDown(nested.dispose);
       await pumpEventQueue();
-      verify(() => inner.answerWriteAccess(ask.id, allow: true)).called(1);
+      verify(() => inner.answerApproval(ask.id, allow: true)).called(1);
       verifyNever(
-        () => sandbox.answerWriteAccess(any(), allow: any(named: 'allow')),
+        () => sandbox.answerApproval(any(), allow: any(named: 'allow')),
       );
       selectPermission(outer, 'deny');
       await pumpEventQueue();
-      verify(() => sandbox.answerWriteAccess(ask.id, allow: false)).called(1);
-      verifyNever(() => sandbox.answerWriteAccess(any(), allow: true));
-      verifyNever(() => inner.answerWriteAccess(any(), allow: false));
+      verify(() => sandbox.answerApproval(ask.id, allow: false)).called(1);
+      verifyNever(() => sandbox.answerApproval(any(), allow: true));
+      verifyNever(() => inner.answerApproval(any(), allow: false));
     },
   );
 
@@ -475,9 +475,9 @@ void main() {
       expect(previous['method'], 'session/request_permission');
 
       final next = _Sandbox();
-      final pending = BehaviorSubject<WriteAccessRequest?>.seeded(null);
+      final pending = BehaviorSubject<ApprovalRequest?>.seeded(null);
       addTearDown(pending.close);
-      when(() => next.pendingWriteAccess).thenAnswer((_) => pending.stream);
+      when(() => next.pendingApproval).thenAnswer((_) => pending.stream);
       when(
         () => sessions.open(any(), any()),
       ).thenAnswer((_) async => AcpConversation(agents, next));
@@ -493,14 +493,14 @@ void main() {
       expect(current['id'], isNot(previous['id']));
       selectPermission(previous, 'session');
       await pumpEventQueue();
-      verifyNever(() => sandbox.answerWriteAccess(any(), allow: true));
+      verifyNever(() => sandbox.answerApproval(any(), allow: true));
       verifyNever(
-        () => next.answerWriteAccess(any(), allow: any(named: 'allow')),
+        () => next.answerApproval(any(), allow: any(named: 'allow')),
       );
       selectPermission(current, 'session');
       await pumpEventQueue();
-      verify(() => next.answerWriteAccess(ask.id, allow: true)).called(1);
-      verifyNever(() => sandbox.answerWriteAccess(any(), allow: true));
+      verify(() => next.answerApproval(ask.id, allow: true)).called(1);
+      verifyNever(() => sandbox.answerApproval(any(), allow: true));
     },
   );
 
@@ -526,7 +526,7 @@ void main() {
       expect(jsonEncode(request), contains('call1'));
       selectPermission(request, 'session');
       await pumpEventQueue();
-      verify(() => sandbox.answerWriteAccess('q', allow: true)).called(1);
+      verify(() => sandbox.answerApproval('q', allow: true)).called(1);
       events
         ..add(
           const TurnReply(
@@ -555,7 +555,7 @@ void main() {
     expect(result['result'], containsPair('stopReason', 'cancelled'));
     selectPermission(request, 'session');
     await pumpEventQueue();
-    verifyNever(() => sandbox.answerWriteAccess('q', allow: true));
+    verifyNever(() => sandbox.answerApproval('q', allow: true));
     prompt(4);
     await pumpEventQueue();
     events.add(const TurnFinished());
@@ -575,7 +575,7 @@ void main() {
     expect(request['method'], 'session/request_permission');
     selectPermission(request, 'deny');
     await pumpEventQueue();
-    verify(() => sandbox.answerWriteAccess(ask.id, allow: false)).called(1);
+    verify(() => sandbox.answerApproval(ask.id, allow: false)).called(1);
     events.add(const TurnFinished());
     prompt(4);
     await pumpEventQueue();
@@ -601,7 +601,7 @@ void main() {
       ),
     );
     await pumpEventQueue();
-    verify(() => sandbox.answerWriteAccess('q', allow: false)).called(1);
+    verify(() => sandbox.answerApproval('q', allow: false)).called(1);
     events.add(const TurnFinished());
     expect((await read())['id'], 3);
   });

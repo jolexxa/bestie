@@ -214,7 +214,7 @@ void main() {
     );
     final conversation = await host.open(plan, []);
     expect(conversation.id, isNotEmpty);
-    expect(conversation.sandbox.grantScope, WriteGrantScope.session);
+    expect(conversation.sandbox.grantScope, GrantScope.session);
     final config =
         verify(
               () => runtime.startPrimary(config: captureAny(named: 'config')),

@@ -96,7 +96,7 @@ const _shellRequest = ShellSessionRequest(
   forwardHostResize: false,
 );
 
-const _writeAccess = WriteAccessRequest(
+const _writeAccess = FilesystemApproval(
   id: 'write-access-1',
   path: '/home/cow/.pub-cache',
   shownPath: '~/.pub-cache',
@@ -335,7 +335,7 @@ class _Page {
     bool turnActive = false,
     ProviderStatus? providerStatus,
     FollowUpQueueState followUps = FollowUpQueueState.empty,
-    WriteAccessRequest? writeAccess,
+    ApprovalRequest? writeAccess,
     TurnActivity activity = TurnActivity.executingTools,
     SandboxReadiness readiness = const SandboxReady(),
     Map<AgentSessionId, List<JobRunningInBackground>> backgroundJobs = const {},
@@ -356,11 +356,11 @@ class _Page {
     setup = _seeded(readiness);
     when(() => sandbox.readiness).thenAnswer((_) => setup);
     when(
-      () => sandbox.answerWriteAccess(any(), allow: any(named: 'allow')),
+      () => sandbox.answerApproval(any(), allow: any(named: 'allow')),
     ).thenReturn(null);
     when(
-      () => sandbox.pendingWriteAccess,
-    ).thenAnswer((_) => _seeded<WriteAccessRequest?>(writeAccess));
+      () => sandbox.pendingApproval,
+    ).thenAnswer((_) => _seeded<ApprovalRequest?>(writeAccess));
     when(() => chat.conversationState).thenReturn(conversation);
     when(() => chat.conversationStateOf(any())).thenReturn(conversation);
     when(() => chat.viewedSessionId).thenReturn(viewed);
@@ -2638,8 +2638,8 @@ void main() {
         final deny = _inChat(tester, 'n Deny');
         await _press(tester, deny.dx.toInt(), deny.dy.toInt());
         verifyInOrder([
-          () => page.sandbox.answerWriteAccess(_writeAccess.id, allow: true),
-          () => page.sandbox.answerWriteAccess(_writeAccess.id, allow: false),
+          () => page.sandbox.answerApproval(_writeAccess.id, allow: true),
+          () => page.sandbox.answerApproval(_writeAccess.id, allow: false),
         ]);
         for (final action in SandboxSetupAction.values) {
           verifyNever(() => page.sandbox.answerSetup(action));
@@ -2659,7 +2659,7 @@ void main() {
           await tester.pump();
           final answers = <bool>[];
           when(
-            () => page.sandbox.answerWriteAccess(
+            () => page.sandbox.answerApproval(
               _writeAccess.id,
               allow: any(named: 'allow'),
             ),

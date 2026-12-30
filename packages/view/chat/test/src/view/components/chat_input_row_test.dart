@@ -57,8 +57,8 @@ ChatLogic _logic({FollowUpQueueState followUps = FollowUpQueueState.empty}) {
     () => sandbox.readiness,
   ).thenAnswer((_) => _seeded(const SandboxReady()));
   when(
-    () => sandbox.pendingWriteAccess,
-  ).thenAnswer((_) => _seeded<WriteAccessRequest?>(null));
+    () => sandbox.pendingApproval,
+  ).thenAnswer((_) => _seeded<ApprovalRequest?>(null));
   const idle = ConversationIdle(
     timeline: ConversationTimeline.empty,
     conversationPhase: ConversationPhase.idle,

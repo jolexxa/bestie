@@ -10,7 +10,7 @@ import 'package:test/test.dart';
 
 const _size = Size(80, 8);
 
-const _ask = WriteAccessRequest(
+const _ask = FilesystemApproval(
   id: 'write-access-1',
   path: '/home/cow/.pub-cache',
   shownPath: '~/.pub-cache',
@@ -204,7 +204,7 @@ void main() {
     test('names a subagent as the asker', () {
       expect(
         WriteAccessPromptRow.askerFor(
-          const WriteAccessRequest(
+          const FilesystemApproval(
             id: 'write-access-2',
             path: '/home/cow/.cargo',
             shownPath: '~/.cargo',

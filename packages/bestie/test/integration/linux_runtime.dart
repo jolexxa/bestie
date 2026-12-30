@@ -214,6 +214,7 @@ Future<void> _liveConfig(
     targets: const SandboxTargets(posixFileIdentity),
   );
   final session = SandboxUseCase(
+    approvals: ApprovalRepository(),
     sandboxes: repository,
     config: config,
     configKeys: keys,
@@ -260,9 +261,12 @@ Future<void> _liveConfig(
         arguments: {'path': cache.path, 'reason': 'cache'},
       ),
     );
-    final request = session.pendingWriteAccess.value!;
-    _check(request.create && !cache.existsSync(), 'creation awaits consent');
-    session.answerWriteAccess(request.id, allow: true);
+    final request = session.pendingApproval.value!;
+    _check(
+      request is FilesystemApproval && request.create && !cache.existsSync(),
+      'creation awaits consent',
+    );
+    session.answerApproval(request.id, allow: true);
     _check(
       await job.settled is JobSucceeded && cache.existsSync(),
       'approved cache created',

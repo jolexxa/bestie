@@ -44,7 +44,11 @@ class AcpConversation {
     _permission = null;
   }
 
-  Future<void> _ask(acp.AppContext client, WriteAccessRequest ask) async {
+  Future<void> _ask(acp.AppContext client, ApprovalRequest ask) async {
+    if (ask is! FilesystemApproval) {
+      sandbox.approvalUnavailable(ask.id);
+      return;
+    }
     final cancelled = _permission = Completer<void>();
     final timer = Timer(const Duration(minutes: 2), () {
       if (!cancelled.isCompleted) cancelled.complete();
@@ -95,7 +99,7 @@ class AcpConversation {
       timer.cancel();
       if (identical(_permission, cancelled)) {
         _permission = null;
-        sandbox.answerWriteAccess(
+        sandbox.answerApproval(
           ask.id,
           allow: allow && !cancelled.isCompleted,
         );
@@ -104,7 +108,7 @@ class AcpConversation {
   }
 
   late final StreamSubscription<TurnEvent> _events;
-  late final StreamSubscription<WriteAccessRequest?> _permissions;
+  late final StreamSubscription<ApprovalRequest?> _permissions;
   Future<void> _writes = Future.value();
 
   void listen(acp.AppContext client) {
@@ -116,7 +120,7 @@ class AcpConversation {
             (Object error) => client.close(error),
           );
     });
-    _permissions = sandbox.pendingWriteAccess.listen((ask) {
+    _permissions = sandbox.pendingApproval.listen((ask) {
       _withdraw();
       if (ask != null) unawaited(_ask(client, ask));
     });

@@ -46,7 +46,7 @@ class _MockAgentRuntime extends Mock implements AgentRuntime {}
 
 class _FakeAgentRuntime extends Fake implements AgentRuntime {}
 
-const _writeAsk = WriteAccessRequest(
+const _writeAsk = FilesystemApproval(
   id: 'write-access-1',
   path: '/home/cow/.pub-cache',
   shownPath: '~/.pub-cache',
@@ -308,8 +308,8 @@ void main() {
         () => sandbox.readiness,
       ).thenAnswer((_) => _seeded(const SandboxReady()));
       when(
-        () => sandbox.pendingWriteAccess,
-      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(null));
+        () => sandbox.pendingApproval,
+      ).thenAnswer((_) => _seeded<ApprovalRequest?>(null));
       data = ChatData();
       selectionLogic = SelectionLogic()
         ..start()
@@ -1333,10 +1333,10 @@ void main() {
         () => sandbox.readiness,
       ).thenAnswer((_) => _seeded(const SandboxReady()));
       when(
-        () => sandbox.pendingWriteAccess,
-      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(null));
+        () => sandbox.pendingApproval,
+      ).thenAnswer((_) => _seeded<ApprovalRequest?>(null));
       when(
-        () => sandbox.answerWriteAccess(any(), allow: any(named: 'allow')),
+        () => sandbox.answerApproval(any(), allow: any(named: 'allow')),
       ).thenReturn(null);
     });
 
@@ -1401,7 +1401,7 @@ void main() {
       when(
         () => sandbox.readiness,
       ).thenAnswer((_) => _seeded(const SandboxProvisioning()));
-      data.pendingWriteAccess = _writeAsk;
+      data.pendingApproval = _writeAsk;
 
       expect(
         state.composer,
@@ -1415,7 +1415,7 @@ void main() {
 
     test('an ask for write access is put even while viewing a subagent', () {
       when(() => useCase.viewedSessionId).thenReturn('subagent:x');
-      data.pendingWriteAccess = _writeAsk;
+      data.pendingApproval = _writeAsk;
 
       expect(state.composer, isA<WriteAccessPrompt>());
     });
@@ -1426,48 +1426,48 @@ void main() {
         ..set<ChatData>(data)
         ..set<AgentsUseCase>(useCase)
         ..set<SandboxUseCase>(sandbox);
-      data.pendingWriteAccess = _writeAsk;
+      data.pendingApproval = _writeAsk;
 
       expect(rewinding.composer, isA<RewindingComposer>());
       expect(rewinding.sandboxSetup, isNull);
     });
 
     test('a change in the ask is shown', () {
-      data.pendingWriteAccess = _writeAsk;
-      state.handleInput(const WriteAccessRequestChanged(_writeAsk));
-      expect(state.pendingWriteAccess, _writeAsk);
+      data.pendingApproval = _writeAsk;
+      state.handleInput(const ApprovalRequestChanged(_writeAsk));
+      expect(state.pendingApproval, _writeAsk);
       expect(ctx.outputs.whereType<StateUpdated>(), hasLength(1));
 
       when(
-        () => sandbox.pendingWriteAccess,
-      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(null));
-      state.handleInput(const WriteAccessRequestChanged(null));
-      expect(state.pendingWriteAccess, isNull);
+        () => sandbox.pendingApproval,
+      ).thenAnswer((_) => _seeded<ApprovalRequest?>(null));
+      state.handleInput(const ApprovalRequestChanged(null));
+      expect(state.pendingApproval, isNull);
       expect(state.composer, isA<Composing>());
     });
 
     test('answering the ask passes the answer to the sandbox', () {
-      data.pendingWriteAccess = _writeAsk;
+      data.pendingApproval = _writeAsk;
 
       state.handleInput(const AnswerWriteAccess('write-access-1', allow: true));
       verify(
-        () => sandbox.answerWriteAccess(_writeAsk.id, allow: true),
+        () => sandbox.answerApproval(_writeAsk.id, allow: true),
       ).called(1);
 
       state.handleInput(
         const AnswerWriteAccess('write-access-1', allow: false),
       );
       verify(
-        () => sandbox.answerWriteAccess(_writeAsk.id, allow: false),
+        () => sandbox.answerApproval(_writeAsk.id, allow: false),
       ).called(1);
       expect(ctx.outputs, isEmpty);
     });
 
     test('an answer tied to the previous prompt cannot approve the next', () {
-      data.pendingWriteAccess = _writeAsk;
+      data.pendingApproval = _writeAsk;
       state.handleInput(const AnswerWriteAccess('previous', allow: true));
       verifyNever(
-        () => sandbox.answerWriteAccess(any(), allow: any(named: 'allow')),
+        () => sandbox.answerApproval(any(), allow: any(named: 'allow')),
       );
     });
 
@@ -1475,7 +1475,7 @@ void main() {
       state.handleInput(const AnswerWriteAccess('write-access-1', allow: true));
 
       verifyNever(
-        () => sandbox.answerWriteAccess(any(), allow: any(named: 'allow')),
+        () => sandbox.answerApproval(any(), allow: any(named: 'allow')),
       );
     });
 
@@ -1491,23 +1491,23 @@ void main() {
 
       state
         ..handleInput(const ToggleWriteAccessChoice())
-        ..handleInput(const WriteAccessRequestChanged(null));
+        ..handleInput(const ApprovalRequestChanged(null));
       expect(state.writeAccessChoice, WriteAccessChoice.deny);
     });
 
     test('confirming answers with whichever the focus rests on', () {
-      data.pendingWriteAccess = _writeAsk;
+      data.pendingApproval = _writeAsk;
 
       state.handleInput(const ConfirmWriteAccess('write-access-1'));
       verify(
-        () => sandbox.answerWriteAccess(_writeAsk.id, allow: false),
+        () => sandbox.answerApproval(_writeAsk.id, allow: false),
       ).called(1);
 
       state
         ..handleInput(const ToggleWriteAccessChoice())
         ..handleInput(const ConfirmWriteAccess('write-access-1'));
       verify(
-        () => sandbox.answerWriteAccess(_writeAsk.id, allow: true),
+        () => sandbox.answerApproval(_writeAsk.id, allow: true),
       ).called(1);
     });
 
@@ -1515,7 +1515,7 @@ void main() {
       state.handleInput(const ConfirmWriteAccess('write-access-1'));
 
       verifyNever(
-        () => sandbox.answerWriteAccess(any(), allow: any(named: 'allow')),
+        () => sandbox.answerApproval(any(), allow: any(named: 'allow')),
       );
     });
   });
@@ -1911,8 +1911,8 @@ void main() {
         () => sandbox.readiness,
       ).thenAnswer((_) => _seeded(const SandboxReady()));
       when(
-        () => sandbox.pendingWriteAccess,
-      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(null));
+        () => sandbox.pendingApproval,
+      ).thenAnswer((_) => _seeded<ApprovalRequest?>(null));
       when(() => provider.statusStream).thenAnswer((_) => const Stream.empty());
       when(
         () => useCase.conversationStream,
@@ -2427,9 +2427,9 @@ void main() {
     test(
       'reads the ask for write access live and repaints when it moves',
       () async {
-        final asks = _seeded<WriteAccessRequest?>(_writeAsk);
+        final asks = _seeded<ApprovalRequest?>(_writeAsk);
         when(() => provider.status).thenReturn(_unconfigured);
-        when(() => sandbox.pendingWriteAccess).thenAnswer((_) => asks);
+        when(() => sandbox.pendingApproval).thenAnswer((_) => asks);
 
         final logic =
             ChatLogic(
@@ -2443,12 +2443,12 @@ void main() {
         final repaints = <ChatOutput>[];
         final binding = logic.bind()..onOutput<StateUpdated>(repaints.add);
         addTearDown(binding.dispose);
-        expect(logic.value.pendingWriteAccess, _writeAsk);
+        expect(logic.value.pendingApproval, _writeAsk);
 
         asks.add(null);
         await pumpEventQueue();
 
-        expect(logic.value.pendingWriteAccess, isNull);
+        expect(logic.value.pendingApproval, isNull);
         expect(repaints, isNotEmpty);
         logic
           ..stop()

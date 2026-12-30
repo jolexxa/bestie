@@ -79,7 +79,7 @@ void main() {
   });
 
   SandboxUseCase useCaseWith({
-    WriteGrantScope scope = WriteGrantScope.persistent,
+    GrantScope scope = GrantScope.persistent,
     bool enabled = true,
     NetworkTier networkTier = NetworkTier.all,
     SandboxPlatformModel sandboxModel = SandboxPlatformModel.posix,
@@ -90,7 +90,10 @@ void main() {
       'app.sandbox_network_tier': networkTier,
       _grantsKey: grants,
     });
+    final approvals = ApprovalRepository();
+    addTearDown(approvals.dispose);
     return SandboxUseCase(
+      approvals: approvals,
       sandboxes: sandboxes,
       config: config,
       configKeys: SandboxConfigKeys.defaults(),
@@ -244,9 +247,9 @@ void main() {
     }) async {
       final pending = useCase.respond(invocation(path));
       await pumpEventQueue();
-      final request = useCase.pendingWriteAccess.value!;
+      final request = useCase.pendingApproval.value!;
       expect(request.reason, 'dart pub get keeps packages there');
-      useCase.answerWriteAccess(request.id, allow: allow);
+      useCase.answerApproval(request.id, allow: allow);
       return (await pending).settled;
     }
 
@@ -261,7 +264,7 @@ void main() {
     test(
       'a session grant carries the tool ID and leaves settings alone',
       () async {
-        final useCase = useCaseWith(scope: WriteGrantScope.session);
+        final useCase = useCaseWith(scope: GrantScope.session);
         setup(useCase);
         final policy =
             verify(() => sandboxes.configure(captureAny())).captured.single
@@ -269,9 +272,9 @@ void main() {
         expect(policy.scope, GrantScope.session);
         onGrant(const PolicyApplied());
         final job = await useCase.respond(invocation('/shared'));
-        final request = useCase.pendingWriteAccess.value!;
+        final request = useCase.pendingApproval.value!;
         expect(request.callId, 'call-1');
-        useCase.answerWriteAccess(request.id, allow: true);
+        useCase.answerApproval(request.id, allow: true);
         expect(await job.settled, isA<JobSucceeded>());
         expect(config[_grantsKey], isEmpty);
         await useCase.dispose();
@@ -279,13 +282,13 @@ void main() {
     );
 
     test('disposal withdraws every unanswered job', () async {
-      final useCase = useCaseWith(scope: WriteGrantScope.session);
+      final useCase = useCaseWith(scope: GrantScope.session);
       setup(useCase);
       final first = await useCase.respond(invocation('/shared'));
       final second = await useCase.respond(invocation('/other'));
-      final id = useCase.pendingWriteAccess.value!.id;
+      final id = useCase.pendingApproval.value!.id;
       await useCase.dispose();
-      useCase.answerWriteAccess(id, allow: true);
+      useCase.answerApproval(id, allow: true);
       expect(await first.settled, isA<JobFailed>());
       expect(await second.settled, isA<JobFailed>());
       verifyNever(
@@ -303,7 +306,7 @@ void main() {
       final job = await useCase.respond(invocation('/shared'));
       config['app.sandbox_agent_shell'] = false;
       expect(await job.settled, isA<JobFailed>());
-      expect(useCase.pendingWriteAccess.value, isNull);
+      expect(useCase.pendingApproval.value, isNull);
       verify(() => sandboxes.configure(null)).called(1);
       verifyNever(
         () => sandboxes.grant(
@@ -319,8 +322,8 @@ void main() {
       final useCase = useCaseWith();
       setup(useCase);
       final job = await useCase.respond(invocation('/shared'));
-      useCase.answerWriteAccess(
-        useCase.pendingWriteAccess.value!.id,
+      useCase.answerApproval(
+        useCase.pendingApproval.value!.id,
         allow: true,
       );
       config['app.sandbox_agent_shell'] = false;
@@ -340,8 +343,8 @@ void main() {
       final useCase = useCaseWith();
       setup(useCase);
       final job = await useCase.respond(invocation('/cache'));
-      useCase.answerWriteAccess(
-        useCase.pendingWriteAccess.value!.id,
+      useCase.answerApproval(
+        useCase.pendingApproval.value!.id,
         allow: true,
       );
       config['app.sandbox_agent_shell'] = false;
@@ -387,7 +390,7 @@ void main() {
           contains('already allowed'),
         ),
       );
-      expect(useCase.pendingWriteAccess.value, isNull);
+      expect(useCase.pendingApproval.value, isNull);
     });
 
     test('has nothing to ask for a directory already writable', () async {
@@ -400,7 +403,7 @@ void main() {
       final job = await useCase.respond(invocation('/work/build'));
 
       expect(await job.settled, isA<JobSucceeded>());
-      expect(useCase.pendingWriteAccess.value, isNull);
+      expect(useCase.pendingApproval.value, isNull);
     });
 
     test('puts the normalized directory to the user', () async {
@@ -410,11 +413,17 @@ void main() {
       final pending = useCase.respond(invocation('~/.pub-cache/'));
       await pumpEventQueue();
 
-      expect(useCase.pendingWriteAccess.value?.path, '/home/cow/.pub-cache');
-      expect(useCase.pendingWriteAccess.value?.shownPath, '~/.pub-cache');
-      expect(useCase.pendingWriteAccess.value?.agentId, 'primary');
-      useCase.answerWriteAccess(
-        useCase.pendingWriteAccess.value!.id,
+      expect(
+        (useCase.pendingApproval.value! as FilesystemApproval).path,
+        '/home/cow/.pub-cache',
+      );
+      expect(
+        (useCase.pendingApproval.value! as FilesystemApproval).shownPath,
+        '~/.pub-cache',
+      );
+      expect(useCase.pendingApproval.value?.agentId, 'primary');
+      useCase.answerApproval(
+        useCase.pendingApproval.value!.id,
         allow: false,
       );
       await pending;
@@ -427,10 +436,16 @@ void main() {
       final pending = useCase.respond(invocation('../shared/cache'));
       await pumpEventQueue();
 
-      expect(useCase.pendingWriteAccess.value?.path, '/shared/cache');
-      expect(useCase.pendingWriteAccess.value?.shownPath, '/shared/cache');
-      useCase.answerWriteAccess(
-        useCase.pendingWriteAccess.value!.id,
+      expect(
+        (useCase.pendingApproval.value! as FilesystemApproval).path,
+        '/shared/cache',
+      );
+      expect(
+        (useCase.pendingApproval.value! as FilesystemApproval).shownPath,
+        '/shared/cache',
+      );
+      useCase.answerApproval(
+        useCase.pendingApproval.value!.id,
         allow: false,
       );
       await pending;
@@ -455,7 +470,7 @@ void main() {
           reason: path,
         );
       }
-      expect(useCase.pendingWriteAccess.value, isNull);
+      expect(useCase.pendingApproval.value, isNull);
     });
 
     test(
@@ -481,7 +496,7 @@ void main() {
             contains('/home/cow/.pub-cache'),
           ),
         );
-        expect(useCase.pendingWriteAccess.value, isNull);
+        expect(useCase.pendingApproval.value, isNull);
       },
     );
 
@@ -528,7 +543,7 @@ void main() {
     });
 
     test('failed session grants never promise a saved permission', () async {
-      final useCase = useCaseWith(scope: WriteGrantScope.session);
+      final useCase = useCaseWith(scope: GrantScope.session);
       setup(useCase);
       onGrant(const PolicyRejected('acl: denied'));
       final outcome = await ask(useCase, '~/.pub-cache', allow: true);
@@ -578,7 +593,7 @@ void main() {
         ),
       );
       expect(await again.settled, isA<JobFailed>());
-      expect(useCase.pendingWriteAccess.value, isNull);
+      expect(useCase.pendingApproval.value, isNull);
       expect(config[_grantsKey], isEmpty);
       verifyNever(
         () => sandboxes.grant(
@@ -598,13 +613,13 @@ void main() {
       await pumpEventQueue();
 
       expect(job.outcome, isA<JobCanceled>());
-      expect(useCase.pendingWriteAccess.value, isNull);
+      expect(useCase.pendingApproval.value, isNull);
 
       final again = useCase.respond(invocation('~/.pub-cache'));
       await pumpEventQueue();
-      expect(useCase.pendingWriteAccess.value, isNotNull);
-      useCase.answerWriteAccess(
-        useCase.pendingWriteAccess.value!.id,
+      expect(useCase.pendingApproval.value, isNotNull);
+      useCase.answerApproval(
+        useCase.pendingApproval.value!.id,
         allow: false,
       );
       await again;
@@ -614,20 +629,20 @@ void main() {
       final useCase = useCaseWith();
       setup(useCase);
       final seen = <String?>[];
-      final sub = useCase.pendingWriteAccess
-          .map((request) => request?.path)
+      final sub = useCase.pendingApproval
+          .map((request) => (request as FilesystemApproval?)?.path)
           .listen(seen.add);
 
       final first = useCase.respond(invocation('~/.pub-cache'));
       final second = useCase.respond(invocation('~/.cargo'));
       await pumpEventQueue();
-      useCase.answerWriteAccess(
-        useCase.pendingWriteAccess.value!.id,
+      useCase.answerApproval(
+        useCase.pendingApproval.value!.id,
         allow: true,
       );
       await pumpEventQueue();
-      useCase.answerWriteAccess(
-        useCase.pendingWriteAccess.value!.id,
+      useCase.answerApproval(
+        useCase.pendingApproval.value!.id,
         allow: true,
       );
       await Future.wait([first, second]);
@@ -643,7 +658,7 @@ void main() {
 
     await useCase.dispose();
 
-    expect(await useCase.pendingWriteAccess.toList(), [null]);
+    expect(useCase.pendingApproval.value, isNull);
     expect(await useCase.writeGrantsForgotten.toList(), isEmpty);
   });
 

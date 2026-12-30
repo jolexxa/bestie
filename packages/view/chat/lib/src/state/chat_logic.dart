@@ -62,7 +62,7 @@ sealed class ChatState extends StateLogic<ChatState> {
     on<ZoneJobReleased>(_onZoneJobReleased);
     on<SourceChanged>(_onSourceChanged);
     on<ToggleDebugView>(_onToggleDebugView);
-    on<WriteAccessRequestChanged>(_onWriteAccessRequestChanged);
+    on<ApprovalRequestChanged>(_onApprovalRequestChanged);
     on<AnswerWriteAccess>(_onAnswerWriteAccess);
     on<ToggleWriteAccessChoice>(_onToggleWriteAccessChoice);
     on<ConfirmWriteAccess>(_onConfirmWriteAccess);
@@ -136,15 +136,15 @@ sealed class ChatState extends StateLogic<ChatState> {
       readonly || rewinding ? null : sandboxUseCase.readiness.value;
 
   /// The agent's ask for write access awaiting the user.
-  WriteAccessRequest? get pendingWriteAccess => data.pendingWriteAccess;
+  ApprovalRequest? get pendingApproval => data.pendingApproval;
 
-  /// Which answer to [pendingWriteAccess] keyboard focus rests on.
+  /// Which answer to [pendingApproval] keyboard focus rests on.
   WriteAccessChoice get writeAccessChoice => data.writeAccessChoice;
 
   /// What the composer slot shows.
   ComposerMode get composer {
     if (rewinding) return const RewindingComposer();
-    final asked = pendingWriteAccess;
+    final asked = pendingApproval;
     if (asked != null) return WriteAccessPrompt(asked);
     if (readonly) return const ReadOnlyComposer();
     return const Composing();
@@ -238,16 +238,16 @@ sealed class ChatState extends StateLogic<ChatState> {
     return toSelf();
   }
 
-  Transition _onWriteAccessRequestChanged(WriteAccessRequestChanged input) {
+  Transition _onApprovalRequestChanged(ApprovalRequestChanged input) {
     data
-      ..pendingWriteAccess = input.request
+      ..pendingApproval = input.request
       ..writeAccessChoice = WriteAccessChoice.deny;
     output(const StateUpdated());
     return toSelf();
   }
 
   Transition _onAnswerWriteAccess(AnswerWriteAccess input) {
-    _answerWriteAccess(input.id, allow: input.allow);
+    _answerApproval(input.id, allow: input.allow);
     return toSelf();
   }
 
@@ -258,14 +258,14 @@ sealed class ChatState extends StateLogic<ChatState> {
   }
 
   Transition _onConfirmWriteAccess(ConfirmWriteAccess input) {
-    _answerWriteAccess(input.id, allow: writeAccessChoice.allows);
+    _answerApproval(input.id, allow: writeAccessChoice.allows);
     return toSelf();
   }
 
-  void _answerWriteAccess(String id, {required bool allow}) {
-    final asked = pendingWriteAccess;
+  void _answerApproval(String id, {required bool allow}) {
+    final asked = pendingApproval;
     if (asked != null && asked.id == id) {
-      sandboxUseCase.answerWriteAccess(asked.id, allow: allow);
+      sandboxUseCase.answerApproval(asked.id, allow: allow);
     }
   }
 
@@ -852,7 +852,7 @@ final class ChatLogic extends LogicBlock<ChatState> {
   StreamSubscription<ConversationState>? _viewedSub;
   StreamSubscription<FollowUpQueueState>? _followUpsSub;
   StreamSubscription<SandboxReadiness>? _sandboxSub;
-  StreamSubscription<WriteAccessRequest?>? _writeAccessSub;
+  StreamSubscription<ApprovalRequest?>? _writeAccessSub;
   LogicBlockBinding<SelectionState>? _selectionBinding;
   LogicBlockBinding<AgentsZoneState>? _zoneBinding;
   LogicBlockBinding<InspectorState>? _inspectorBinding;
@@ -916,10 +916,9 @@ final class ChatLogic extends LogicBlock<ChatState> {
     _sandboxSub = sandboxUseCase.readiness.listen(
       (_) => input(const SourceChanged()),
     );
-    get<ChatData>().pendingWriteAccess =
-        sandboxUseCase.pendingWriteAccess.value;
-    _writeAccessSub = sandboxUseCase.pendingWriteAccess.listen(
-      (request) => input(WriteAccessRequestChanged(request)),
+    get<ChatData>().pendingApproval = sandboxUseCase.pendingApproval.value;
+    _writeAccessSub = sandboxUseCase.pendingApproval.listen(
+      (request) => input(ApprovalRequestChanged(request)),
     );
   }
 

@@ -85,7 +85,7 @@ final class StatusBarLogic extends LogicBlock<StatusBarState> {
         ),
       )
       ..add(
-        _sandboxes.pendingWriteAccess.listen(
+        _sandboxes.pendingApproval.listen(
           (request) => input(WriteAccessAskChanged(asked: request != null)),
         ),
       )
