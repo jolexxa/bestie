@@ -1,7 +1,7 @@
 import 'dart:math';
 
-import 'package:bestie_chat_view/src/state/models/write_access_choice.dart';
-import 'package:bestie_chat_view/src/view/components/write_access_prompt_row.dart';
+import 'package:bestie_chat_view/src/state/models/approval_choice.dart';
+import 'package:bestie_chat_view/src/view/components/approval_prompt_row.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:bestie_ui/testing.dart';
 import 'package:nocterm/nocterm.dart';
@@ -39,7 +39,7 @@ Component _themed(Component child, {int? rows}) => AppTheme(
 );
 
 void main() {
-  group('WriteAccessPromptRow', () {
+  group('ApprovalPromptRow', () {
     late int allowed;
     late int denied;
 
@@ -48,8 +48,8 @@ void main() {
       denied = 0;
     });
 
-    Component row({WriteAccessChoice choice = WriteAccessChoice.deny}) =>
-        WriteAccessPromptRow(
+    Component row({ApprovalChoice choice = ApprovalChoice.deny}) =>
+        ApprovalPromptRow(
           request: _ask,
           choice: choice,
           onAllow: () => allowed++,
@@ -64,9 +64,9 @@ void main() {
     /// padding, and the gap.
     final denyX =
         allowX +
-        WriteAccessPromptRow.allowLabel.length +
+        ApprovalPromptRow.allowLabel.length +
         2 +
-        WriteAccessPromptRow.buttonGap.toInt() +
+        ApprovalPromptRow.buttonGap.toInt() +
         2;
     const buttonY = 5;
 
@@ -76,18 +76,18 @@ void main() {
           _themed(row()),
         );
 
-        expect(tester.terminalState, containsText(WriteAccessPromptRow.title));
+        expect(tester.terminalState, containsText(ApprovalPromptRow.title));
         expect(tester.terminalState, containsText('under ~/.pub-cache'));
         expect(tester.terminalState, containsText('future sessions?'));
         expect(tester.terminalState, containsText('Reason: dart pub get'));
         expect(tester.terminalState, containsText('Asked by: the main agent'));
         expect(
           tester.terminalState,
-          containsText(WriteAccessPromptRow.allowLabel),
+          containsText(ApprovalPromptRow.allowLabel),
         );
         expect(
           tester.terminalState,
-          containsText(WriteAccessPromptRow.denyLabel),
+          containsText(ApprovalPromptRow.denyLabel),
         );
       });
     });
@@ -99,7 +99,7 @@ void main() {
         );
 
         final title = tester.terminalState.getCellAt(
-          WriteAccessPromptRow.inset + 1,
+          ApprovalPromptRow.inset + 1,
           0,
         );
         expect(title?.char, '⛨');
@@ -122,7 +122,7 @@ void main() {
 
         expect(
           tester.terminalState
-              .getCellAt(0, WriteAccessPromptRow.idealRows)
+              .getCellAt(0, ApprovalPromptRow.idealRows)
               ?.char,
           'b',
         );
@@ -136,9 +136,9 @@ void main() {
           await tester.pumpComponent(_themed(row(), rows: 3));
 
           final rows = screenText(tester).split('\n');
-          expect(rows[0], contains(WriteAccessPromptRow.title));
+          expect(rows[0], contains(ApprovalPromptRow.title));
           expect(rows[1], contains('Allow all agents'));
-          expect(rows[2], contains(WriteAccessPromptRow.denyLabel));
+          expect(rows[2], contains(ApprovalPromptRow.denyLabel));
           expect(rows[3], 'below');
           expect(screenText(tester), isNot(contains('Reason:')));
         });
@@ -150,8 +150,8 @@ void main() {
         await tester.pumpComponent(_themed(row(), rows: 1));
 
         final rows = screenText(tester).split('\n');
-        expect(rows[0], contains(WriteAccessPromptRow.allowLabel));
-        expect(rows[0], contains(WriteAccessPromptRow.denyLabel));
+        expect(rows[0], contains(ApprovalPromptRow.allowLabel));
+        expect(rows[0], contains(ApprovalPromptRow.denyLabel));
         expect(rows[1], 'below');
       });
     });
@@ -171,7 +171,7 @@ void main() {
         );
 
         await tester.pumpComponent(
-          _themed(row(choice: WriteAccessChoice.allow)),
+          _themed(row(choice: ApprovalChoice.allow)),
         );
 
         expect(
@@ -203,7 +203,7 @@ void main() {
 
     test('names a subagent as the asker', () {
       expect(
-        WriteAccessPromptRow.askerFor(
+        ApprovalPromptRow.askerFor(
           const FilesystemApproval(
             id: 'write-access-2',
             path: '/home/cow/.cargo',

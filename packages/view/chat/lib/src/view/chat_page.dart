@@ -436,51 +436,51 @@ class _ChatPageState extends State<ChatPage> {
     if (state.rewinding) return _buildRewindActions(state);
     final composer = state.composer;
     return [
-      // ── The write-access prompt, wherever the keys are ──
-      if (composer is WriteAccessPrompt) ...[
+      // ── The approval prompt, wherever the keys are ──
+      if (composer is ApprovalPrompt) ...[
         KeyAction(
           label: 'Allow',
           key: LogicalKey.keyY,
           index: 0,
-          onActivate: () => _chatCubit.allowWriteAccess(composer.request.id),
+          onActivate: () => _chatCubit.allowApproval(composer.request.id),
         ),
         KeyAction(
           label: 'Deny',
           key: LogicalKey.keyN,
           index: 1,
-          onActivate: () => _chatCubit.denyWriteAccess(composer.request.id),
+          onActivate: () => _chatCubit.denyApproval(composer.request.id),
         ),
         KeyAction(
           label: 'Switch',
           key: LogicalKey.tab,
           index: 2,
-          onActivate: _chatCubit.toggleWriteAccessChoice,
+          onActivate: _chatCubit.toggleApprovalChoice,
         ),
         KeyAction(
           label: 'Switch',
           key: LogicalKey.arrowLeft,
           visible: false,
-          onActivate: _chatCubit.toggleWriteAccessChoice,
+          onActivate: _chatCubit.toggleApprovalChoice,
         ),
         KeyAction(
           label: 'Switch',
           key: LogicalKey.arrowRight,
           visible: false,
-          onActivate: _chatCubit.toggleWriteAccessChoice,
+          onActivate: _chatCubit.toggleApprovalChoice,
         ),
         KeyAction(
           label: 'Confirm',
           key: LogicalKey.enter,
           index: 3,
-          onActivate: () => _chatCubit.confirmWriteAccess(composer.request.id),
+          onActivate: () => _chatCubit.confirmApproval(composer.request.id),
         ),
       ],
       if (workspace.keysInWorkspace)
         ..._workspaceActions(state, workspace, split: split)
       else
         ..._chatActions(state, workspace),
-      // The write-access prompt's Tab wins while it is up.
-      if (composer is! WriteAccessPrompt)
+      // The approval prompt's Tab wins while it is up.
+      if (composer is! ApprovalPrompt)
         for (final shift in [false, true])
           KeyAction(
             label: 'Focus',
@@ -1080,12 +1080,13 @@ class _ChatPageState extends State<ChatPage> {
       composer: (column, fit) => switch (state.composer) {
         RewindingComposer() => padded(const RewindHintRow()),
         ReadOnlyComposer() => const SizedBox.shrink(),
-        WriteAccessPrompt(:final request) => padded(
-          WriteAccessPromptRow(
+        ApprovalPrompt(:final request) => padded(
+          ApprovalPromptRow(
+            key: ValueKey(request.id),
             request: request,
-            choice: state.writeAccessChoice,
-            onAllow: () => _chatCubit.allowWriteAccess(request.id),
-            onDeny: () => _chatCubit.denyWriteAccess(request.id),
+            choice: state.approvalChoice,
+            onAllow: () => _chatCubit.allowApproval(request.id),
+            onDeny: () => _chatCubit.denyApproval(request.id),
           ),
         ),
         Composing() => ChatInputRow(

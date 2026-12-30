@@ -299,7 +299,7 @@ final class ConversationStateChanged extends ChatInput {
   final ConversationState conversationState;
 }
 
-/// The ask for write access in front of the user changed, so keyboard focus
+/// The permission request in front of the user changed, so keyboard focus
 /// starts over on deny.
 @model
 final class ApprovalRequestChanged extends ChatInput {
@@ -307,10 +307,10 @@ final class ApprovalRequestChanged extends ChatInput {
   final ApprovalRequest? request;
 }
 
-/// The user answered the ask for write access in front of them.
+/// The user answered the permission request in front of them.
 @model
-final class AnswerWriteAccess extends ChatInput {
-  const AnswerWriteAccess(this.id, {required this.allow});
+final class AnswerApproval extends ChatInput {
+  const AnswerApproval(this.id, {required this.allow});
   final String id;
 
   final bool allow;
@@ -319,13 +319,13 @@ final class AnswerWriteAccess extends ChatInput {
 /// The user moved keyboard focus to the other answer to the ask for write
 /// access.
 @model
-final class ToggleWriteAccessChoice extends ChatInput {
-  const ToggleWriteAccessChoice();
+final class ToggleApprovalChoice extends ChatInput {
+  const ToggleApprovalChoice();
 }
 
 /// The user confirmed the answer keyboard focus rests on.
 @model
-final class ConfirmWriteAccess extends ChatInput {
-  const ConfirmWriteAccess(this.id);
+final class ConfirmApproval extends ChatInput {
+  const ConfirmApproval(this.id);
   final String id;
 }

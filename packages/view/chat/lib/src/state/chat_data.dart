@@ -1,4 +1,4 @@
-import 'package:bestie_chat_view/src/state/models/write_access_choice.dart';
+import 'package:bestie_chat_view/src/state/models/approval_choice.dart';
 import 'package:bestie_chat_view/src/state/selection/selection_position.dart';
 import 'package:intentions/intentions.dart';
 import 'package:sandbox_use_case/sandbox_use_case.dart';
@@ -9,9 +9,9 @@ import 'package:sandbox_use_case/sandbox_use_case.dart';
 /// state lives on the embedded `SelectionLogic` child block.
 @model
 final class ChatData {
-  /// Which answer to the ask for write access keyboard focus rests on.
+  /// Which answer to the permission request keyboard focus rests on.
   ApprovalRequest? pendingApproval;
-  WriteAccessChoice writeAccessChoice = WriteAccessChoice.deny;
+  ApprovalChoice approvalChoice = ApprovalChoice.deny;
 
   /// When an Escape last landed that a second one soon after would complete:
   /// into rewind when idle, into a cancel when a turn was interrupted.

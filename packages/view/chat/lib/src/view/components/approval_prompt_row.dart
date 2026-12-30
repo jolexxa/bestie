@@ -1,17 +1,17 @@
 import 'dart:math' as math;
 
-import 'package:bestie_chat_view/src/state/models/write_access_choice.dart';
+import 'package:bestie_chat_view/src/state/models/approval_choice.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:sandbox_use_case/sandbox_use_case.dart';
 
-/// Stands in for the text field while an agent's ask for write access
+/// Stands in for the text field while an agent's permission request
 /// awaits the user.
 @view
-class WriteAccessPromptRow extends StatefulComponent {
-  const WriteAccessPromptRow({
+class ApprovalPromptRow extends StatefulComponent {
+  const ApprovalPromptRow({
     required this.request,
     required this.choice,
     required this.onAllow,
@@ -40,33 +40,17 @@ class WriteAccessPromptRow extends StatefulComponent {
   /// Rows the prompt takes when the room allows.
   static const int idealRows = 6;
 
-  /// The prompt's rows, first to go first when the room is short.
-  static const List<DropStep<WriteAccessPromptPart>> steps = [
-    DropStep.remove(WriteAccessPromptPart.asker),
-    DropStep.remove(WriteAccessPromptPart.reason),
-    DropStep.shrink(WriteAccessPromptPart.question, to: 1),
-    DropStep.remove(WriteAccessPromptPart.question),
-    DropStep.remove(WriteAccessPromptPart.title),
-  ];
-
-  static const DropOrder<WriteAccessPromptPart> order = DropOrder(
-    parts: [
-      DropPart(WriteAccessPromptPart.title, ideal: 1),
-      DropPart(WriteAccessPromptPart.question, ideal: questionRows),
-      DropPart(WriteAccessPromptPart.reason, ideal: 1),
-      DropPart(WriteAccessPromptPart.asker, ideal: 1),
-      DropPart(WriteAccessPromptPart.answers, ideal: 1),
-    ],
-    steps: steps,
-  );
-
   /// The question put to the user for [request].
   static String questionFor(ApprovalRequest request) =>
       request is! FilesystemApproval
       ? 'Command approval unavailable.'
       : '${request.create ? "Create ${request.path} and allow" : "Allow"} '
             'all agents to read, execute and write under ${request.shownPath} '
-            'in this and future sessions?';
+            '${_duration(request.scope)}?';
+
+  static String _duration(GrantScope scope) => scope == GrantScope.session
+      ? 'for this session'
+      : 'in this and future sessions';
 
   /// Who is asking, in the user's terms.
   static String askerFor(ApprovalRequest request) =>
@@ -77,7 +61,7 @@ class WriteAccessPromptRow extends StatefulComponent {
   final ApprovalRequest request;
 
   /// Which answer keyboard focus rests on.
-  final WriteAccessChoice choice;
+  final ApprovalChoice choice;
 
   /// The answers, pressed by mouse.
   final VoidCallback onAllow;
@@ -87,29 +71,33 @@ class WriteAccessPromptRow extends StatefulComponent {
   final math.Random? random;
 
   @override
-  State<WriteAccessPromptRow> createState() => _WriteAccessPromptRowState();
+  State<ApprovalPromptRow> createState() => _ApprovalPromptRowState();
 }
 
-/// The prompt's rows, top to bottom.
-enum WriteAccessPromptPart { title, question, reason, asker, answers }
-
-class _WriteAccessPromptRowState extends State<WriteAccessPromptRow>
+class _ApprovalPromptRowState extends State<ApprovalPromptRow>
     with GlitterClock {
+  final _scroll = ScrollController();
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
   @override
   Component build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final room = constraints.maxHeight.isFinite
           ? constraints.maxHeight.toInt()
-          : WriteAccessPromptRow.idealRows;
-      final layout = WriteAccessPromptRow.order.fit(room);
+          : ApprovalPromptRow.idealRows;
+
       final theme = AppTheme.of(context);
       final request = component.request;
       final muted = TextStyle(color: theme.textMuted);
-      final questionRows = layout.extentOf(WriteAccessPromptPart.question);
+      final details = room.clamp(0, ApprovalPromptRow.idealRows) - 2;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (layout.shows(WriteAccessPromptPart.title))
+          if (room >= 3)
             SizedBox(
               height: 1,
               child: Stack(
@@ -122,10 +110,10 @@ class _WriteAccessPromptRowState extends State<WriteAccessPromptRow>
                     ),
                   ),
                   Positioned(
-                    left: WriteAccessPromptRow.inset.toDouble(),
+                    left: ApprovalPromptRow.inset.toDouble(),
                     top: 0,
                     child: Text(
-                      ' ${WriteAccessPromptRow.title} ',
+                      ' ${ApprovalPromptRow.title} ',
                       style: TextStyle(
                         color: theme.danger.onSolid,
                         backgroundColor: theme.danger.solid,
@@ -136,41 +124,51 @@ class _WriteAccessPromptRowState extends State<WriteAccessPromptRow>
                 ],
               ),
             ),
-          if (questionRows != null)
+          if (room >= 2)
             SizedBox(
-              height: questionRows.toDouble(),
-              child: Text(
-                WriteAccessPromptRow.questionFor(request),
-                maxLines: questionRows,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: theme.text),
+              height: math.max(1, details).toDouble(),
+              child: AppScrollbar(
+                controller: _scroll,
+                thumbVisibility: true,
+                child: SingleChildScrollView(
+                  controller: _scroll,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 1),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          approvalText(ApprovalPromptRow.questionFor(request)),
+                          style: TextStyle(color: theme.text),
+                        ),
+                        Text(
+                          'Reason: ${approvalText(request.reason)}',
+                          style: muted,
+                        ),
+                        Text(
+                          'Asked by: ${ApprovalPromptRow.askerFor(request)} '
+                          '(${approvalText(request.agentId)})',
+                          style: muted,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
-            ),
-          if (layout.shows(WriteAccessPromptPart.reason))
-            Text(
-              'Reason: ${request.reason}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: muted,
-            ),
-          if (layout.shows(WriteAccessPromptPart.asker))
-            Text(
-              'Asked by: ${WriteAccessPromptRow.askerFor(request)}',
-              style: muted,
             ),
           Row(
             children: [
               AppButton(
-                label: WriteAccessPromptRow.allowLabel,
+                label: ApprovalPromptRow.allowLabel,
                 onPressed: component.onAllow,
                 color: theme.danger.solid,
                 onColor: theme.danger.onSolid,
                 selected: component.choice.allows,
                 dense: true,
               ),
-              const SizedBox(width: WriteAccessPromptRow.buttonGap),
+              const SizedBox(width: ApprovalPromptRow.buttonGap),
               AppButton(
-                label: WriteAccessPromptRow.denyLabel,
+                label: ApprovalPromptRow.denyLabel,
                 onPressed: component.onDeny,
                 selected: !component.choice.allows,
                 dense: true,

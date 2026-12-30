@@ -1,8 +1,8 @@
 import 'package:intentions/intentions.dart';
 
-/// Which answer to an ask for write access keyboard focus rests on.
+/// Which answer to an permission request keyboard focus rests on.
 @model
-enum WriteAccessChoice {
+enum ApprovalChoice {
   /// Say yes.
   allow,
 
@@ -10,7 +10,7 @@ enum WriteAccessChoice {
   deny;
 
   /// The other answer.
-  WriteAccessChoice get other => switch (this) {
+  ApprovalChoice get other => switch (this) {
     allow => deny,
     deny => allow,
   };

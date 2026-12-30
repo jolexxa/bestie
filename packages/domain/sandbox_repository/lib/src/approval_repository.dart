@@ -25,7 +25,9 @@ final class FilesystemApproval extends ApprovalRequest {
     required super.id,
     required super.agentId,
     required super.reason,
-    required this.path, required this.shownPath, super.callId,
+    required this.path,
+    required this.shownPath,
+    super.callId,
     this.create = false,
     this.mode = AccessMode.write,
     this.scope = GrantScope.persistent,
@@ -143,3 +145,11 @@ final class _Pending {
   final ApprovalRequest request;
   final Completer<ApprovalAnswer> answer = Completer<ApprovalAnswer>();
 }
+
+/// Preserve line breaks while making control and direction changes visible.
+String approvalText(String input) => input.replaceAllMapped(
+  RegExp(
+    r'[\x00-\x09\x0b-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]',
+  ),
+  (match) => '\\u${match[0]!.codeUnitAt(0).toRadixString(16).padLeft(4, '0')}',
+);

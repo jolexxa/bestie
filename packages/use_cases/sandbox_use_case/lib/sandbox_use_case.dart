@@ -9,7 +9,8 @@ export 'package:sandbox_repository/sandbox_repository.dart'
         CommandApproval,
         FilesystemApproval,
         GrantScope,
-        SandboxPlatformModel;
+        SandboxPlatformModel,
+        approvalText;
 
 export 'src/sandbox_config_keys.dart';
 export 'src/sandbox_setup_action.dart';

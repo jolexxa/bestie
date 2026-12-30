@@ -12,8 +12,8 @@ import 'package:bestie_chat_view/src/state/agents_zone/agents_zone.dart';
 import 'package:bestie_chat_view/src/state/chat_cubit.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/state/inspector/inspector_logic.dart';
+import 'package:bestie_chat_view/src/state/models/approval_choice.dart';
 import 'package:bestie_chat_view/src/state/models/escape_stop.dart';
-import 'package:bestie_chat_view/src/state/models/write_access_choice.dart';
 import 'package:bestie_chat_view/src/view/chat_page.dart';
 import 'package:bestie_chat_view/src/view/components/mascot_icon.dart';
 import 'package:bestie_chat_view/src/view/components/message_item.dart';
@@ -1148,17 +1148,17 @@ void main() {
       });
     });
 
-    test('the write-access prompt keeps Tab for its choice', () async {
+    test('the approval prompt keeps Tab for its choice', () async {
       await page.dispose();
       page = _Page(writeAccess: _writeAccess);
       await testNocterm('write access tab', size: _split, (tester) async {
         await tester.pumpComponent(page.mounted(split: true));
         await _settle();
         await tester.pump();
-        expect(page.cubit.state.writeAccessChoice, WriteAccessChoice.deny);
+        expect(page.cubit.state.approvalChoice, ApprovalChoice.deny);
 
         await _key(tester, LogicalKey.tab);
-        expect(page.cubit.state.writeAccessChoice, WriteAccessChoice.allow);
+        expect(page.cubit.state.approvalChoice, ApprovalChoice.allow);
         expect(_chatCell(tester).style.color, _chatInk);
         await tester.pumpComponent(const SizedBox());
       });
@@ -2649,7 +2649,7 @@ void main() {
     });
 
     test(
-      'Y allows, N denies and Enter confirms the ask for write access',
+      'Y allows, N denies and Enter confirms the permission request',
       () async {
         await page.dispose();
         page = _Page(writeAccess: _writeAccess);

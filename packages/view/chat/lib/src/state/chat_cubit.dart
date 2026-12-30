@@ -87,13 +87,13 @@ class ChatCubit extends LogicBloc<ChatState> {
   void answerSandboxSetup(SandboxSetupAction action) =>
       get<SandboxUseCase>().answerSetup(action);
 
-  void allowWriteAccess(String id) => input(AnswerWriteAccess(id, allow: true));
+  void allowApproval(String id) => input(AnswerApproval(id, allow: true));
 
-  void denyWriteAccess(String id) => input(AnswerWriteAccess(id, allow: false));
+  void denyApproval(String id) => input(AnswerApproval(id, allow: false));
 
-  void toggleWriteAccessChoice() => input(const ToggleWriteAccessChoice());
+  void toggleApprovalChoice() => input(const ToggleApprovalChoice());
 
-  void confirmWriteAccess(String id) => input(ConfirmWriteAccess(id));
+  void confirmApproval(String id) => input(ConfirmApproval(id));
 
   @override
   Future<void> close() async {

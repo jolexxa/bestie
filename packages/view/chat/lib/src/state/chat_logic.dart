@@ -9,9 +9,9 @@ import 'package:bestie_chat_view/src/state/chat_input.dart';
 import 'package:bestie_chat_view/src/state/chat_output.dart';
 import 'package:bestie_chat_view/src/state/composer_mode.dart';
 import 'package:bestie_chat_view/src/state/inspector/inspector.dart';
+import 'package:bestie_chat_view/src/state/models/approval_choice.dart';
 import 'package:bestie_chat_view/src/state/models/chat_phase.dart';
 import 'package:bestie_chat_view/src/state/models/escape_stop.dart';
-import 'package:bestie_chat_view/src/state/models/write_access_choice.dart';
 import 'package:bestie_chat_view/src/state/selection/selection.dart';
 import 'package:clock/clock.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
@@ -63,9 +63,9 @@ sealed class ChatState extends StateLogic<ChatState> {
     on<SourceChanged>(_onSourceChanged);
     on<ToggleDebugView>(_onToggleDebugView);
     on<ApprovalRequestChanged>(_onApprovalRequestChanged);
-    on<AnswerWriteAccess>(_onAnswerWriteAccess);
-    on<ToggleWriteAccessChoice>(_onToggleWriteAccessChoice);
-    on<ConfirmWriteAccess>(_onConfirmWriteAccess);
+    on<AnswerApproval>(_onAnswerApproval);
+    on<ToggleApprovalChoice>(_onToggleApprovalChoice);
+    on<ConfirmApproval>(_onConfirmApproval);
     on<ConversationStateChanged>(_onConversationStateChanged);
     on<RecallDraft>(_onRecallDraft);
   }
@@ -135,17 +135,17 @@ sealed class ChatState extends StateLogic<ChatState> {
   SandboxReadiness? get sandboxSetup =>
       readonly || rewinding ? null : sandboxUseCase.readiness.value;
 
-  /// The agent's ask for write access awaiting the user.
+  /// The agent's permission request awaiting the user.
   ApprovalRequest? get pendingApproval => data.pendingApproval;
 
   /// Which answer to [pendingApproval] keyboard focus rests on.
-  WriteAccessChoice get writeAccessChoice => data.writeAccessChoice;
+  ApprovalChoice get approvalChoice => data.approvalChoice;
 
   /// What the composer slot shows.
   ComposerMode get composer {
     if (rewinding) return const RewindingComposer();
     final asked = pendingApproval;
-    if (asked != null) return WriteAccessPrompt(asked);
+    if (asked != null) return ApprovalPrompt(asked);
     if (readonly) return const ReadOnlyComposer();
     return const Composing();
   }
@@ -241,24 +241,24 @@ sealed class ChatState extends StateLogic<ChatState> {
   Transition _onApprovalRequestChanged(ApprovalRequestChanged input) {
     data
       ..pendingApproval = input.request
-      ..writeAccessChoice = WriteAccessChoice.deny;
+      ..approvalChoice = ApprovalChoice.deny;
     output(const StateUpdated());
     return toSelf();
   }
 
-  Transition _onAnswerWriteAccess(AnswerWriteAccess input) {
+  Transition _onAnswerApproval(AnswerApproval input) {
     _answerApproval(input.id, allow: input.allow);
     return toSelf();
   }
 
-  Transition _onToggleWriteAccessChoice(ToggleWriteAccessChoice _) {
-    data.writeAccessChoice = data.writeAccessChoice.other;
+  Transition _onToggleApprovalChoice(ToggleApprovalChoice _) {
+    data.approvalChoice = data.approvalChoice.other;
     output(const StateUpdated());
     return toSelf();
   }
 
-  Transition _onConfirmWriteAccess(ConfirmWriteAccess input) {
-    _answerApproval(input.id, allow: writeAccessChoice.allows);
+  Transition _onConfirmApproval(ConfirmApproval input) {
+    _answerApproval(input.id, allow: approvalChoice.allows);
     return toSelf();
   }
 

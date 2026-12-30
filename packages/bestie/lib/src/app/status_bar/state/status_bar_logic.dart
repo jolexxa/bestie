@@ -86,7 +86,7 @@ final class StatusBarLogic extends LogicBlock<StatusBarState> {
       )
       ..add(
         _sandboxes.pendingApproval.listen(
-          (request) => input(WriteAccessAskChanged(asked: request != null)),
+          (request) => input(ApprovalAskChanged(asked: request != null)),
         ),
       )
       ..add(
@@ -166,7 +166,7 @@ sealed class StatusBarState extends StateLogic<StatusBarState> {
   /// Where Tab moves the keys from, or null while an overlay or an ask for
   /// write access has Tab.
   KeyFocus? get tabFocus =>
-      data.overlay == AppOverlay.none && !data.writeAccessAsked
+      data.overlay == AppOverlay.none && !data.approvalPending
       ? data.keyFocus
       : null;
 
@@ -223,9 +223,9 @@ final class WatchingState extends StatusBarState {
       output(const StatusBarStateUpdated());
       return toSelf();
     });
-    on<WriteAccessAskChanged>((input) {
-      if (input.asked == data.writeAccessAsked) return toSelf();
-      data.writeAccessAsked = input.asked;
+    on<ApprovalAskChanged>((input) {
+      if (input.asked == data.approvalPending) return toSelf();
+      data.approvalPending = input.asked;
       output(const StatusBarStateUpdated());
       return toSelf();
     });
