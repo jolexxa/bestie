@@ -38,6 +38,7 @@ class ShellUseCase implements PreparingResponder, CommandContribution {
     required this.configKeys,
     required this.sandboxes,
     required this.approvals,
+    required this.allowUnsandboxedRequests,
     required this.primary,
     required this.layout,
   }) {
@@ -83,6 +84,7 @@ class ShellUseCase implements PreparingResponder, CommandContribution {
   /// Provisions the confinement each agent command runs under.
   final SandboxRepository sandboxes;
   final ApprovalRepository approvals;
+  final bool allowUnsandboxedRequests;
 
   /// The session whose conversation's shell calls stay warm.
   final AgentSession primary;
@@ -296,7 +298,9 @@ class ShellUseCase implements PreparingResponder, CommandContribution {
         }
       }
     } else if (await _outlived(ended)) {
+      final outside = invocation.arguments['unsandboxed'] == true;
       job.goToBackground(
+        '${outside ? "Outside sandbox. " : ""}'
         'Still running as ${invocation.callId}. You will be told how it '
         'finished.',
       );
@@ -414,7 +418,12 @@ class ShellUseCase implements PreparingResponder, CommandContribution {
     );
     if (diagnosis == null) return '';
     final evidence = diagnosis.evidence.trim();
-    if (diagnosis.cause == SandboxCause.runtime) return ' $evidence';
+    if (diagnosis.cause == SandboxCause.runtime) {
+      return allowUnsandboxedRequests
+          ? ' $evidence If a scoped grant cannot help, request one launch '
+                'with unsandboxed: true and a reason.'
+          : ' $evidence';
+    }
     final enforcement = confinement.enforcement;
     if (enforcement.deniedReads.any(
       (path) => path.isNotEmpty && evidence.contains(path),
@@ -486,6 +495,9 @@ final class _ShellLaunch implements PreparedInvocation {
       return const JobFailed('unsandboxed must be a boolean.');
     }
     if (outside == true) {
+      if (!owner.allowUnsandboxedRequests) {
+        return const JobFailed('Command approval is unavailable.');
+      }
       final reason = arguments['reason'];
       if (reason is! String || reason.trim().isEmpty) {
         return const JobFailed('Provide a reason to run outside the sandbox.');

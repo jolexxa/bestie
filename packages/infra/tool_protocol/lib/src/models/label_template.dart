@@ -32,7 +32,10 @@ Map<String, Object?> labelArgumentsFor(
 ///
 /// Modifiers: `basename`, `host`, `quoted`, `truncate`, `lower`. One that
 /// cannot apply leaves the flattened value as is.
-String resolveLabelArgument(Object? value, String? modifier) {
+String resolveLabelArgument(Object? value, String? modifier, {String? name}) {
+  if (modifier == 'flag') {
+    return name != null && (value == true || value == 'true') ? '[$name] ' : '';
+  }
   if (value == null) return '';
   final line = '$value'.replaceAll(_lineBreak, ' ').trim();
   switch (modifier) {
@@ -63,6 +66,7 @@ String renderLabel(String template, Map<String, Object?> arguments) => template
       (match) => resolveLabelArgument(
         arguments[(match as RegExpMatch).group(1)],
         match.group(2),
+        name: match.group(1),
       ),
     )
     .trim();

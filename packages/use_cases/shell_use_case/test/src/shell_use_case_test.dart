@@ -303,6 +303,7 @@ void main() {
     configKeys: shellConfigKeys,
     sandboxes: sandboxes,
     approvals: approvals,
+    allowUnsandboxedRequests: true,
     primary: primary,
     layout: _layout,
   );
@@ -620,6 +621,30 @@ void main() {
     )!;
     setUp(() {
       when(() => sandboxes.commandContext(directory)).thenReturn(context);
+    });
+
+    test('rejects malformed options without asking', () async {
+      for (final options in [
+        {'unsandboxed': true},
+        {'unsandboxed': 1},
+        {'unsandboxed': true, 'reason': ' '},
+      ]) {
+        final plan = useCaseWith().prepare(_invocation(options: options))!;
+        expect(await plan.authorize(), isA<JobFailed>());
+        expect(approvals.head.value, isNull);
+      }
+    });
+
+    test('labels background launches only when requested', () {
+      final label = bashDefinition.onRunningInBackground;
+      expect(
+        renderLabel(label, {'command': 'ls'}),
+        'Running in the background ls',
+      );
+      expect(
+        renderLabel(label, {'command': 'ls', 'unsandboxed': true}),
+        startsWith('[unsandboxed]'),
+      );
     });
 
     test('binds the original command to one launch', () async {
@@ -1082,6 +1107,7 @@ void main() {
             _failed(
               message: allOf(
                 contains('Private process information unavailable.'),
+                contains('unsandboxed: true'),
                 isNot(contains('request_write_access')),
               ),
             ),

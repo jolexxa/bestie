@@ -65,6 +65,7 @@ final class AppSession extends AppSessionResult {
     AgentSessionData? history,
     Future<void>? cancelled,
     McpStartupMode mode = McpStartupMode.strict,
+    bool allowUnsandboxedRequests = true,
     GrantScope grantScope = GrantScope.persistent,
   }) async {
     final platform = app.platform;
@@ -253,6 +254,7 @@ final class AppSession extends AppSessionResult {
       );
 
       final shellUseCase = ShellUseCase(
+        allowUnsandboxedRequests: allowUnsandboxedRequests,
         approvals: approvals,
         repository: shellRepository,
         environment: shellEnvironment,

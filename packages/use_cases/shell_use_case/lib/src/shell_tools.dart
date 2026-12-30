@@ -19,6 +19,18 @@ const ToolDefinition bashDefinition = ToolDefinition(
   parameters: <String, Object?>{
     'type': 'object',
     'properties': <String, Object?>{
+      'unsandboxed': <String, Object?>{
+        'type': 'boolean',
+        'description':
+            'Request approval for this command and its children to run once '
+            'with the user’s file and network access. Prefer a scoped grant. '
+            'Requires a reason. Never retry automatically.',
+      },
+      'reason': <String, Object?>{
+        'type': 'string',
+        'description':
+            'Why a scoped grant cannot solve this command’s problem.',
+      },
       'gpu': <String, Object?>{
         'type': 'string',
         'enum': ['exclusive'],
@@ -33,12 +45,13 @@ const ToolDefinition bashDefinition = ToolDefinition(
     },
     'required': <String>['command'],
   },
-  onProgress: r'Running ${command}',
-  onSuccess: r'Ran ${command}',
-  onError: r'Failed to run ${command}',
-  onRunningInBackground: r'Running in the background ${command}',
-  onJobSuccess: r'Finished: ${command}',
-  onJobError: r'Failed: ${command}',
+  onProgress: r'${unsandboxed:flag}Running ${command}',
+  onSuccess: r'${unsandboxed:flag}Ran ${command}',
+  onError: r'${unsandboxed:flag}Failed to run ${command}',
+  onRunningInBackground:
+      r'${unsandboxed:flag}Running in the background ${command}',
+  onJobSuccess: r'${unsandboxed:flag}Finished: ${command}',
+  onJobError: r'${unsandboxed:flag}Failed: ${command}',
 );
 
 /// The model-facing definition of the shell paging tool.

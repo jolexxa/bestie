@@ -109,6 +109,7 @@ final class AcpHost implements AcpSessions {
         workingDirectory: plan.directory,
         history: plan.history,
         grantScope: GrantScope.session,
+        allowUnsandboxedRequests: allowUnsandboxedRequests,
         launch: McpLaunch(servers, const {}),
       )) {
         final AppSession session => session,
