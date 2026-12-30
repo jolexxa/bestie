@@ -1,6 +1,7 @@
 /// Owns the session lifecycle of the process sandbox.
 library;
 
+export 'src/approval_repository.dart';
 export 'src/host_preparation.dart'
     show HostPreparation, HostPreparationFailed, HostPrepared, SandboxSetup;
 export 'src/sandbox_plan.dart'
