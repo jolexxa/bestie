@@ -340,12 +340,20 @@ Future<void> _reads(
 
   await allow(file.path, AccessMode.read);
   final exact = await current();
+  Future<String> probe(WindowsSandbox box, String script) {
+    File(
+      '${box.workingDirectory}\\probe.cmd',
+    ).writeAsStringSync('@echo off\r\n$script\r\n');
+    return _command(host, box, 'probe.cmd');
+  }
+
   Future<String> read(WindowsSandbox box, File target) =>
-      _command(host, box, 'more < "${target.path}"');
-  _check((await read(exact, file)).contains('allowed'), 'file read');
+      probe(box, 'more < "${target.path}"');
+  final output = await read(exact, file);
+  _check(output.contains('allowed'), 'file read ($output)');
   _check(!(await read(exact, sibling)).contains('sibling'), 'sibling denied');
   _check(!(await read(peer, file)).contains('allowed'), 'peer denied');
-  await _command(host, exact, 'echo changed > "${file.path}"');
+  await probe(exact, 'echo changed > "${file.path}"');
   _check(file.readAsStringSync() == 'allowed', 'file remains read only');
   File('$dir\\save.txt')
     ..writeAsStringSync('saved')
