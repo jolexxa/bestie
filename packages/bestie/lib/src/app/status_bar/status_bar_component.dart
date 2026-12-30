@@ -64,7 +64,7 @@ class _StatusBarBand extends StatefulComponent {
 
 class _StatusBarBandState extends State<_StatusBarBand> {
   StreamSubscription<SandboxBecameReady>? _readySub;
-  StreamSubscription<SandboxForgotWriteGrants>? _forgotSub;
+  StreamSubscription<SandboxForgotGrants>? _forgotSub;
 
   @override
   void initState() {
@@ -73,8 +73,8 @@ class _StatusBarBandState extends State<_StatusBarBand> {
     _readySub = cubit.outputsOf<SandboxBecameReady>().listen(
       (output) => _onSandboxReady(output.notice),
     );
-    _forgotSub = cubit.outputsOf<SandboxForgotWriteGrants>().listen(
-      (output) => _onWriteGrantsForgotten(output.count),
+    _forgotSub = cubit.outputsOf<SandboxForgotGrants>().listen(
+      (output) => _onGrantsForgotten(output.forgotten),
     );
   }
 
@@ -98,11 +98,11 @@ class _StatusBarBandState extends State<_StatusBarBand> {
     );
   }
 
-  void _onWriteGrantsForgotten(int count) {
+  void _onGrantsForgotten(GrantsForgotten event) {
     if (!mounted) return;
     BannerNotifier.of(context).show(
       BannerNotification(
-        message: writeGrantsForgottenReading(count),
+        message: grantsForgottenReading(event.paths.length, mode: event.mode),
         icon: '⛨',
         style: BannerStyle.info,
       ),
@@ -162,9 +162,17 @@ ContextReading? contextReadingOf(ChatContextStats? stats) => switch (stats) {
   ),
 };
 
-/// What forgetting the write grants came to, by how many there were.
-String writeGrantsForgottenReading(int count) => switch (count) {
-  0 => 'No granted write directories to forget',
-  1 => 'Forgot 1 granted write directory',
-  _ => 'Forgot $count granted write directories',
-};
+String grantsForgottenReading(int count, {AccessMode mode = AccessMode.write}) {
+  if (mode == AccessMode.read) {
+    return switch (count) {
+      0 => 'No read grants to forget',
+      1 => 'Forgot 1 read grant',
+      _ => 'Forgot $count read grants',
+    };
+  }
+  return switch (count) {
+    0 => 'No granted write directories to forget',
+    1 => 'Forgot 1 granted write directory',
+    _ => 'Forgot $count granted write directories',
+  };
+}

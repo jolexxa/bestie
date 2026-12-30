@@ -50,15 +50,15 @@ void main() {
     });
   });
 
-  group('WriteGrantsForgotten', () {
+  group('GrantsForgotten', () {
     test('is equal when the same directories went, in order', () {
-      const forgotten = WriteGrantsForgotten(directories: ['/a', '/b']);
-      const same = WriteGrantsForgotten(directories: ['/a', '/b']);
+      const forgotten = GrantsForgotten(paths: ['/a', '/b']);
+      const same = GrantsForgotten(paths: ['/a', '/b']);
 
       expect(same, forgotten);
       expect(same.hashCode, forgotten.hashCode);
       expect(
-        const WriteGrantsForgotten(directories: ['/b', '/a']),
+        const GrantsForgotten(paths: ['/b', '/a']),
         isNot(forgotten),
       );
     });

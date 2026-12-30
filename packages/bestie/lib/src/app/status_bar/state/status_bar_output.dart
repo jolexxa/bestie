@@ -1,4 +1,5 @@
 import 'package:intentions/intentions.dart';
+import 'package:sandbox_use_case/sandbox_use_case.dart';
 
 @model
 sealed class StatusBarOutput {
@@ -17,13 +18,14 @@ final class RefreshCreditsRequested extends StatusBarOutput {
   const RefreshCreditsRequested();
 }
 
-/// The sandbox let go of [count] granted write directories at the user's
+/// The sandbox let go of [count] granted paths at the user's
 /// request.
 @model
-final class SandboxForgotWriteGrants extends StatusBarOutput {
-  const SandboxForgotWriteGrants(this.count);
+final class SandboxForgotGrants extends StatusBarOutput {
+  const SandboxForgotGrants(this.forgotten);
 
-  final int count;
+  final GrantsForgotten forgotten;
+  int get count => forgotten.paths.length;
 }
 
 /// The sandbox finished its startup after the user had been shown the wait.

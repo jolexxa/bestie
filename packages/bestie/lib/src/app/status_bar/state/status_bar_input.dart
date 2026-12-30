@@ -23,10 +23,10 @@ final class SandboxReadinessChanged extends StatusBarInput {
 
 /// The user took back their write grants and the sandbox was rebuilt.
 @model
-final class WriteGrantsForgottenReported extends StatusBarInput {
-  const WriteGrantsForgottenReported(this.forgotten);
+final class GrantsForgottenReported extends StatusBarInput {
+  const GrantsForgottenReported(this.forgotten);
 
-  final WriteGrantsForgotten forgotten;
+  final GrantsForgotten forgotten;
 }
 
 /// The provider reported a new connection status.

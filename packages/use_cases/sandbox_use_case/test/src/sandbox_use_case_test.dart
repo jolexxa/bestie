@@ -24,6 +24,7 @@ void main() {
   setUpAll(() {
     registerFallbackValue(const SandboxSpec(workspaceRoot: '/'));
     registerFallbackValue(const SandboxOff());
+    registerFallbackValue(AccessMode.read);
     registerFallbackValue(
       const NeedsConsent(AccessTarget('/a', '/a', '/a', 'id'), '/a'),
     );
@@ -63,7 +64,7 @@ void main() {
       return NeedsConsent(AccessTarget(path, path, path, 'id'), shown);
     });
     when(
-      () => sandboxes.forget(),
+      () => sandboxes.forget(mode: any(named: 'mode')),
     ).thenAnswer((_) async => const PolicyApplied());
     when(
       () => sandboxes.grant(
@@ -696,7 +697,7 @@ void main() {
     await useCase.dispose();
 
     expect(useCase.pendingApproval.value, isNull);
-    expect(await useCase.writeGrantsForgotten.toList(), isEmpty);
+    expect(await useCase.grantsForgotten.toList(), isEmpty);
   });
 
   group('the sandbox commands', () {
@@ -919,8 +920,8 @@ void main() {
         final plan = setup(useCase) as SandboxPlanned;
         config['app.sandbox_network_tier'] = NetworkTier.none;
         await pumpEventQueue();
-        final told = <WriteGrantsForgotten>[];
-        final sub = useCase.writeGrantsForgotten.listen(told.add);
+        final told = <GrantsForgotten>[];
+        final sub = useCase.grantsForgotten.listen(told.add);
 
         final result = await forgetCommand(
           useCase,
@@ -930,7 +931,7 @@ void main() {
         expect(config[_grantsKey], isNull);
         await pumpEventQueue();
         expect(told, [
-          const WriteGrantsForgotten(directories: ['/home/cow/.pub-cache']),
+          const GrantsForgotten(paths: ['/home/cow/.pub-cache']),
         ]);
         await sub.cancel();
         final base = (sandboxes.plan as SandboxPlanned).spec;
@@ -940,13 +941,37 @@ void main() {
       },
     );
 
+    test(
+      'forget reads preserves writes and reports the selected access',
+      () async {
+        final useCase = useCaseWith(grants: const ['/write']);
+        addTearDown(useCase.dispose);
+        setup(useCase);
+        const read = ReadGrant('/file', TargetKind.file);
+        config.set(useCase.configKeys.sandboxReadGrants.global, [read]);
+        final notice = useCase.grantsForgotten.first;
+        final result = await command(
+          useCase,
+          'sandbox.forgetReadGrants',
+        ).flow.invoke(const Answers.empty());
+        expect(result, isA<CommandRan>());
+        expect(
+          config.resolve(useCase.configKeys.sandboxReadGrants.global),
+          isEmpty,
+        );
+        expect(config[_grantsKey], ['/write']);
+        expect((await notice).mode, AccessMode.read);
+        verify(() => sandboxes.forget(mode: AccessMode.read)).called(1);
+      },
+    );
+
     test('a failed revocation never reports forgotten grants', () async {
       final useCase = useCaseWith(grants: const ['/old']);
       setup(useCase);
       when(
-        sandboxes.forget,
+        () => sandboxes.forget(mode: any(named: 'mode')),
       ).thenAnswer((_) async => const PolicyRejected('denied'));
-      final forgotten = useCase.writeGrantsForgotten.toList();
+      final forgotten = useCase.grantsForgotten.toList();
       expect(
         await forgetCommand(useCase).flow.invoke(const Answers.empty()),
         isA<CommandRejected>(),

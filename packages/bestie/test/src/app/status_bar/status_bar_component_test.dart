@@ -95,7 +95,7 @@ class _Bar {
     when(() => sandboxes.readiness).thenAnswer((_) => readiness);
     when(() => sandboxes.pendingApproval).thenAnswer((_) => asks);
     when(
-      () => sandboxes.writeGrantsForgotten,
+      () => sandboxes.grantsForgotten,
     ).thenAnswer((_) => forgotten.stream);
     when(() => app.overlay).thenAnswer((_) => overlays.value);
     when(() => app.overlayStream).thenAnswer((_) => overlays);
@@ -115,7 +115,7 @@ class _Bar {
   final statuses = StreamController<ProviderStatus>.broadcast();
   final credits = StreamController<CreditsResult>.broadcast();
   final conversations = StreamController<ConversationState>.broadcast();
-  final forgotten = StreamController<WriteGrantsForgotten>.broadcast();
+  final forgotten = StreamController<GrantsForgotten>.broadcast();
   final readiness = BehaviorSubject<SandboxReadiness>.seeded(
     const SandboxReady(),
   );
@@ -340,7 +340,7 @@ void main() {
       await pump(tester);
 
       bar.readiness.add(const SandboxReady());
-      bar.forgotten.add(const WriteGrantsForgotten(directories: ['/a']));
+      bar.forgotten.add(const GrantsForgotten(paths: ['/a']));
       await _settle();
       await _settle();
 

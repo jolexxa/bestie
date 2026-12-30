@@ -8,10 +8,10 @@ import 'package:rxdart/rxdart.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:sandbox_use_case/src/filesystem_access_job.dart';
 import 'package:sandbox_use_case/src/filesystem_access_outcome.dart';
+import 'package:sandbox_use_case/src/grants_forgotten.dart';
 import 'package:sandbox_use_case/src/sandbox_config_keys.dart';
 import 'package:sandbox_use_case/src/sandbox_setup_action.dart';
 import 'package:sandbox_use_case/src/sandbox_tools.dart';
-import 'package:sandbox_use_case/src/write_grants_forgotten.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
 /// Plans the session's confinement: the one [SandboxPlan] every feature that
@@ -49,15 +49,15 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
     for (final action in SandboxSetupAction.values) _setupCommand(action),
     if (sandboxModel == SandboxPlatformModel.windows) _addParents,
     _resetCommand,
-    _forgetWriteGrantsCommand,
+    for (final mode in AccessMode.values) _forgetCommand(mode),
   ];
 
   @override
   ToolDefinitions get definitions => sandboxToolDefinitions;
 
   final ApprovalRepository _queue;
-  final StreamController<WriteGrantsForgotten> _forgotten =
-      StreamController<WriteGrantsForgotten>.broadcast();
+  final StreamController<GrantsForgotten> _forgotten =
+      StreamController<GrantsForgotten>.broadcast();
   final _declined = <AccessMode, Set<String>>{};
   StreamSubscription<ConfigChange>? _configSub;
   late OSPlatform _platform;
@@ -70,9 +70,9 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   /// The ask in front of the user, or null when there is none, as it moves.
   ValueStream<ApprovalRequest?> get pendingApproval => _queue.head;
 
-  /// Each time the user takes back their write grants, once the sandbox has
+  /// Each time the user takes back their grants, once the sandbox has
   /// been rebuilt without them.
-  Stream<WriteGrantsForgotten> get writeGrantsForgotten => _forgotten.stream;
+  Stream<GrantsForgotten> get grantsForgotten => _forgotten.stream;
 
   /// Plans confinement for a session on [platform]: working in its working
   /// directory, as the user whose home it names, with programs staging files
@@ -369,17 +369,21 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
     ),
   );
 
-  Command get _forgetWriteGrantsCommand => Command(
-    id: 'sandbox.forgetWriteGrants',
-    title: 'Forget granted write directories',
+  Command _forgetCommand(AccessMode mode) => Command(
+    id: mode == AccessMode.read
+        ? 'sandbox.forgetReadGrants'
+        : 'sandbox.forgetWriteGrants',
+    title: mode == AccessMode.read
+        ? 'Forget granted read access'
+        : 'Forget granted write directories',
     glyph: '⛨',
-    description:
-        'Take back every directory beyond the workspace the agent was '
-        'allowed to write to',
+    description: mode == AccessMode.read
+        ? 'Remove read grants. Writable folders remain readable.'
+        : 'Remove write grants. Separate read grants remain.',
     group: 'Sandbox',
     availability: _availability,
     body: CommandFlow(
-      invoke: _forgetWriteGrantsInvoke,
+      invoke: (_) => _forget(mode),
       running: 'Rebuilding the sandbox…',
     ),
   );
@@ -414,24 +418,30 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
     };
   }
 
-  Future<CommandResult> _forgetWriteGrantsInvoke(Answers answers) async {
+  Future<CommandResult> _forget(AccessMode mode) async {
     if (_restingGate(readiness.value) case Unavailable(:final reason)) {
       return CommandRejected(reason);
     }
-    final forgotten = _grants;
+    final read = mode == AccessMode.read;
+    final forgotten = read ? _reads.map((g) => g.path).toList() : _grants;
     final saved = config.commit({
-      configKeys.sandboxWriteGrants.global:
-          const ConfigEdit<List<String>>.clear(),
+      if (read)
+        configKeys.sandboxReadGrants.global:
+            const ConfigEdit<List<ReadGrant>>.clear()
+      else
+        configKeys.sandboxWriteGrants.global:
+            const ConfigEdit<List<String>>.clear(),
     });
     if (saved case ConfigCommitFailed(:final message)) {
       return CommandRejected(message);
     }
     _queue.withdrawAll();
-    if (await sandboxes.forget() case PolicyRejected(:final reason)) {
+    final result = await sandboxes.forget(mode: mode);
+    if (result case PolicyRejected(:final reason)) {
       return CommandRejected(reason);
     }
-    _declined.clear();
-    _forgotten.add(WriteGrantsForgotten(directories: forgotten));
+    _declined.remove(mode);
+    _forgotten.add(GrantsForgotten(paths: forgotten, mode: mode));
     return const CommandRan();
   }
 }

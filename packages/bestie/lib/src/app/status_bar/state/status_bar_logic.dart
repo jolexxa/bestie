@@ -90,8 +90,8 @@ final class StatusBarLogic extends LogicBlock<StatusBarState> {
         ),
       )
       ..add(
-        _sandboxes.writeGrantsForgotten.listen(
-          (forgotten) => input(WriteGrantsForgottenReported(forgotten)),
+        _sandboxes.grantsForgotten.listen(
+          (forgotten) => input(GrantsForgottenReported(forgotten)),
         ),
       )
       ..add(
@@ -253,8 +253,8 @@ final class WatchingState extends StatusBarState {
       output(const StatusBarStateUpdated());
       return toSelf();
     });
-    on<WriteGrantsForgottenReported>((input) {
-      output(SandboxForgotWriteGrants(input.forgotten.directories.length));
+    on<GrantsForgottenReported>((input) {
+      output(SandboxForgotGrants(input.forgotten));
       return toSelf();
     });
   }
