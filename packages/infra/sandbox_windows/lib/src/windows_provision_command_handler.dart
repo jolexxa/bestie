@@ -6,11 +6,12 @@ import 'package:isolate_worker/isolate_worker.dart';
 import 'package:sandbox/sandbox.dart';
 import 'package:sandbox_windows/src/ancestor_grant_helper.dart';
 import 'package:sandbox_windows/src/provision_protocol.dart';
+import 'package:sandbox_windows/src/shared_reads.dart';
 import 'package:sandbox_windows/src/win32_provisioner.dart';
 import 'package:sandbox_windows/src/windows_elevator.dart';
 import 'package:sandbox_windows/src/windows_provisioner.dart';
 import 'package:win32_dart/win32_dart.dart'
-    show NO_INHERITANCE, fileReadAttributes;
+    show NO_INHERITANCE, SUB_CONTAINERS_AND_OBJECTS_INHERIT, fileReadAttributes;
 
 /// Runs the blocking AppContainer provisioning on the worker isolate.
 class WindowsProvisionCommandHandler {
@@ -159,10 +160,19 @@ class WindowsProvisionCommandHandler {
 
   ProvisionResponse _grantSharedRead(GrantSharedRead request) {
     final granted = <String>[];
-    for (final root in request.readRoots) {
+    for (final target in sharedReads(
+      _fs,
+      request.readRoots,
+      request.holes,
+    ).toList()) {
+      final root = target.path;
+      final inheritance = target.recursive
+          ? SUB_CONTAINERS_AND_OBJECTS_INHERIT
+          : NO_INHERITANCE;
       final reason = _provisioner.grantCapability(
         capabilitySid: request.capabilitySid,
         path: root,
+        inheritance: inheritance,
       );
       if (reason != null) {
         for (final path in granted) {
@@ -178,15 +188,6 @@ class WindowsProvisionCommandHandler {
       }
       granted.add(root);
     }
-    for (final hole in request.holes) {
-      final reason = _provisioner.protect(hole);
-      if (reason != null) {
-        return ProvisionFailedResponse(
-          operation: 'protect $hole',
-          reason: reason,
-        );
-      }
-    }
     return const SharedReadApplied();
   }
 
@@ -198,20 +199,20 @@ class WindowsProvisionCommandHandler {
       return const Reversed();
     }
     final provisioner = _provisioner;
-    for (final hole in request.holes) {
-      final reason = provisioner.unprotect(hole);
-      if (reason != null) {
-        return ProvisionFailedResponse(
-          operation: 'unprotect $hole',
-          reason: reason,
-        );
-      }
-    }
-    for (final root in request.readRoots) {
+    for (final target in sharedReads(
+      _fs,
+      request.readRoots,
+      request.holes,
+    ).toList()) {
+      final root = target.path;
+      final inheritance = target.recursive
+          ? SUB_CONTAINERS_AND_OBJECTS_INHERIT
+          : NO_INHERITANCE;
       // A revoke walks the whole tree, so a root never granted is skipped.
       final held = provisioner.holdsCapability(
         capabilitySid: request.capabilitySid,
         path: root,
+        inheritance: inheritance,
       );
       if (held is GrantMissing) continue;
       final reason = provisioner.revokeCapability(

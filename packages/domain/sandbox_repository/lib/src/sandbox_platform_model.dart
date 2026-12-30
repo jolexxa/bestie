@@ -102,7 +102,7 @@ class SandboxPlatformModel {
           ...programRoots,
         ],
         holes: deniedReadsFor(paths),
-        policyVersion: 1,
+        policyVersion: 2,
       );
 
   /// The initial policy before any user-approved additions.

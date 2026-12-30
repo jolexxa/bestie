@@ -53,7 +53,7 @@ void main() {
         path: any(named: 'path'),
       ),
     ).thenReturn(null);
-    when(() => provisioner.protect(any())).thenReturn(null);
+
     when(
       () => provisioner.holdsCapability(
         capabilitySid: any(named: 'capabilitySid'),
@@ -319,6 +319,11 @@ void main() {
   });
 
   group('shared read', () {
+    setUp(() {
+      fs = MemoryFileSystem();
+      fs.directory('/home').createSync();
+      fs.directory('/opt/bin').createSync(recursive: true);
+    });
     GrantSharedRead grant({
       List<String> readRoots = const ['/home'],
       List<String> holes = const [],
@@ -343,11 +348,44 @@ void main() {
       ).called(1);
     });
 
-    test('carves each hole', () async {
-      await handler().call(grant(holes: const ['/home/.ssh']));
-
-      verify(() => provisioner.protect('/home/.ssh')).called(1);
-    });
+    test(
+      'protects present and future secrets without replacing ACLs',
+      () async {
+        fs.directory('/home/.ssh').createSync();
+        fs.directory('/home/.config').createSync();
+        fs.directory('/home/projects').createSync();
+        fs.file('/home/.config/visible').createSync();
+        await handler().call(
+          grant(holes: const ['/home/.ssh', '/home/.config/gh']),
+        );
+        for (final path in [
+          '/home',
+          '/home/.config',
+          '/home/.config/visible',
+        ]) {
+          verify(
+            () => provisioner.grantCapability(
+              capabilitySid: _cap,
+              path: path,
+              inheritance: NO_INHERITANCE,
+            ),
+          ).called(1);
+        }
+        verify(
+          () => provisioner.grantCapability(
+            capabilitySid: _cap,
+            path: '/home/projects',
+          ),
+        ).called(1);
+        verifyNever(
+          () => provisioner.grantCapability(
+            capabilitySid: _cap,
+            path: '/home/.ssh',
+            inheritance: any(named: 'inheritance'),
+          ),
+        );
+      },
+    );
 
     test('a capability grant failure reverses what was granted', () async {
       when(
@@ -392,7 +430,7 @@ void main() {
       );
     });
 
-    test('reverse undoes holes then revokes each root', () async {
+    test('reverse never modifies a protected object', () async {
       final response = await handler().call(
         const ReverseSharedRead(
           capabilitySid: _cap,
@@ -402,7 +440,12 @@ void main() {
       );
 
       expect(response, isA<Reversed>());
-      verify(() => provisioner.unprotect('/home/.ssh')).called(1);
+      verifyNever(
+        () => provisioner.revokeCapability(
+          capabilitySid: _cap,
+          path: '/home/.ssh',
+        ),
+      );
       verify(
         () => provisioner.revokeCapability(capabilitySid: _cap, path: '/home'),
       ).called(1);

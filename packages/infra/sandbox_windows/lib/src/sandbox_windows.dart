@@ -168,7 +168,7 @@ class SandboxWindows implements SandboxBackend {
   }
 
   /// Grants the bestie-read capability [readRoots] RX with [holes] carved out,
-  /// skipping absent paths so a secret dir the user lacks can't fail the grant.
+  /// including absent secrets in the plan.
   /// Returns a failure reason, or null on success.
   Future<String?> grantSharedRead({
     required String capabilitySid,
@@ -179,7 +179,7 @@ class SandboxWindows implements SandboxBackend {
       GrantSharedRead(
         capabilitySid: capabilitySid,
         readRoots: readRoots.where(_present).toList(),
-        holes: holes.where(_present).toList(),
+        holes: holes,
       ),
     );
     return switch (response) {
@@ -200,7 +200,7 @@ class SandboxWindows implements SandboxBackend {
       ReverseSharedRead(
         capabilitySid: capabilitySid,
         readRoots: readRoots.where(_present).toList(),
-        holes: holes.where(_present).toList(),
+        holes: holes,
       ),
     );
   }

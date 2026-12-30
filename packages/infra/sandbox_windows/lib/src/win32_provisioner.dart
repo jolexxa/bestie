@@ -147,12 +147,6 @@ class Win32Provisioner implements WindowsProvisioner {
   }
 
   @override
-  String? protect(String path) {
-    final result = Dacls(_bindings).protect(path);
-    return result is DaclFailed ? result.failure.toString() : null;
-  }
-
-  @override
   String? revoke({required String containerSid, required String path}) {
     final profile = _profiles[containerSid];
     if (profile == null) return 'missing container profile';
@@ -162,9 +156,6 @@ class Win32Provisioner implements WindowsProvisioner {
     }
     return _failure(result);
   }
-
-  @override
-  String? unprotect(String path) => _failure(Dacls(_bindings).unprotect(path));
 
   String? _failure(DaclResult result) =>
       result is DaclFailed ? result.failure.toString() : null;

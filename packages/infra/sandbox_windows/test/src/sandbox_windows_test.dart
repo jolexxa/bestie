@@ -309,7 +309,7 @@ void main() {
       },
     );
 
-    test('skips holes and roots that do not exist on disk', () async {
+    test('retains future holes and skips absent roots', () async {
       fs.directory('/home').createSync();
       when(
         () => worker.send(any()),
@@ -325,7 +325,7 @@ void main() {
           verify(() => worker.send(captureAny())).captured.single
               as GrantSharedRead;
       expect(sent.readRoots, ['/home']);
-      expect(sent.holes, isEmpty);
+      expect(sent.holes, ['/home/.ssh']);
     });
 
     test('maps a failure response to its reason', () async {

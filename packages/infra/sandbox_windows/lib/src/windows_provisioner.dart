@@ -42,15 +42,8 @@ abstract interface class WindowsProvisioner {
     required String path,
   });
 
-  /// Carves a hole at [path] by breaking DACL inheritance and leaving it
-  /// ungranted. Returns a failure reason, or null on success.
-  String? protect(String path);
-
   /// Removes the container [containerSid]'s ACEs from [path] (undo [grant]).
   String? revoke({required String containerSid, required String path});
-
-  /// Restores inheritance at [path] (undo [protect]).
-  String? unprotect(String path);
 
   /// Merges [containerSid] into the live loopback-exemption set.
   LoopbackOutcome addLoopback(String containerSid);
