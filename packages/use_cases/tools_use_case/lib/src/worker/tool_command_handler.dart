@@ -154,14 +154,20 @@ final class ToolCommandHandler {
   /// under one; the file's own permissions otherwise.
   String _denied(String verb, String path, Sandbox? sandbox) {
     if (sandbox == null) return 'Permission denied: could not $verb $path.';
-    if (sandbox is ConfinedSandbox && _writableBySandbox(path, sandbox)) {
-      return 'The sandbox refused to $verb $path even though it is inside the '
-          'working directory: its write grant is missing. Ask the user to '
-          'restart, or to run "Sandbox: reset" from the command palette.';
+    if (sandbox is ConfinedSandbox) {
+      if (sandbox.enforcement.deniedReads.any(
+        (secret) => _config.paths.covers(secret, path),
+      )) {
+        return 'Cannot $verb $path. This path is protected.';
+      }
+      if (_writableBySandbox(path, sandbox)) {
+        return 'Permission denied while trying to $verb $path inside a '
+            'writable directory. Check file permissions and sandbox setup.';
+      }
     }
-    return 'The sandbox does not allow you to $verb $path. Only files inside '
-        'the working directory can be changed, unless the user grants more '
-        'through request_write_access.';
+    return 'The sandbox does not allow you to $verb $path. Outside the '
+        'working directory, check writable roots before requesting the '
+        'narrowest eligible folder with request_write_access.';
   }
 
   bool _writableBySandbox(String path, ConfinedSandbox sandbox) =>

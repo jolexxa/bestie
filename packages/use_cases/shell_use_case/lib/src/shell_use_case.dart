@@ -380,28 +380,34 @@ class ShellUseCase implements GpuToolResponder, CommandContribution {
     ShellHistoryPage stored,
   ) {
     if (confinement is! ConfinedSandbox) return '';
-    if (confinement is SandboxRuntimeDiagnostics) {
-      final hint = confinement.runtimeHint(stored.body.text);
-      if (hint != null) return ' $hint';
+    final diagnosis = const SandboxSuspector().diagnose(
+      exit: exit,
+      sandbox: confinement,
+      output: stored.body.text,
+    );
+    if (diagnosis == null) return '';
+    final evidence = diagnosis.evidence.trim();
+    if (diagnosis.cause == SandboxCause.runtime) return ' $evidence';
+    final enforcement = confinement.enforcement;
+    if (enforcement.deniedReads.any(
+      (path) => path.isNotEmpty && evidence.contains(path),
+    )) {
+      return ' This path is protected. Additional grants cannot cover it.';
     }
-    if (exit is ProcessSignaled) return '';
-    final evidence = const SandboxSuspector()
-        .suspect(
-          exit: exit,
-          sandbox: confinement,
-          output: stored.body.text.split('\n'),
-        )
-        .where(
-          (suspicion) =>
-              suspicion.dimension == SandboxDimension.filesystemWrite,
-        )
-        .expand((suspicion) => suspicion.evidence)
-        .firstOrNull;
-    if (evidence == null) return '';
-    final writable = confinement.enforcement.writableRoots.join(', ');
-    return ' The sandbox may have blocked a write: ${evidence.trim()} '
-        'Writable: $writable. To write elsewhere, call request_write_access '
-        'with the directory and why.';
+    return switch (diagnosis.cause) {
+      SandboxCause.runtime => ' $evidence',
+      SandboxCause.read => ' The sandbox may have blocked a read: $evidence',
+      SandboxCause.ambiguous =>
+        ' Permission denied. Check the operation and '
+            'target before requesting additional access.',
+      SandboxCause.network =>
+        ' Network access is restricted in this sandbox. '
+            'Check the destination and network policy.',
+      SandboxCause.write =>
+        ' The sandbox may have blocked a write: $evidence '
+            'Writable: ${enforcement.writableRoots.join(', ')}. '
+            'If needed, call request_write_access for the narrowest directory.',
+    };
   }
 
   /// What the command printed, told as [reply] to go under [message].
