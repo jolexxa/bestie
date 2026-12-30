@@ -35,6 +35,7 @@ _MockTerminalHost _hostAnswering(
   final host = _MockTerminalHost();
   when(
     () => host.spawn(
+      superviseTree: true,
       workingDirectory: spawned.workingDirectory,
       executable: spawned.executable,
       arguments: spawned.arguments,
@@ -166,6 +167,7 @@ void main() {
 
       verify(
         () => host.spawn(
+          superviseTree: true,
           workingDirectory: request.workingDirectory,
           executable: 'brush',
           arguments: ['-l', '-c', 'echo hi'],
@@ -213,6 +215,7 @@ void main() {
 
       verify(
         () => host.spawn(
+          superviseTree: true,
           workingDirectory: any(named: 'workingDirectory'),
           executable: any(named: 'executable'),
           arguments: any(named: 'arguments'),

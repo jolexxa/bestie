@@ -15,6 +15,7 @@ abstract interface class TerminalHost {
     required Map<String, String> environment,
     String? executable,
     String? workingDirectory,
+    bool superviseTree = false,
     List<String> arguments,
     ShellLaunchMode launchMode,
     bool forwardHostResize,
@@ -39,6 +40,7 @@ final class ProcessHostTerminalHost implements TerminalHost {
     required Map<String, String> environment,
     String? executable,
     String? workingDirectory,
+    bool superviseTree = false,
     List<String> arguments = const [],
     ShellLaunchMode launchMode = ShellLaunchMode.login,
     bool forwardHostResize = true,
@@ -49,6 +51,7 @@ final class ProcessHostTerminalHost implements TerminalHost {
     return switch (host.terminal(
       executable: executable,
       workingDirectory: workingDirectory,
+      superviseTree: superviseTree,
       arguments: arguments,
       environment: environment,
       launchMode: launchMode,

@@ -58,6 +58,7 @@ class WindowsProcessHost implements ProcessHost {
     required Map<String, String> environment,
     String? executable,
     String? workingDirectory,
+    bool superviseTree = false,
     List<String> arguments = const [],
     int? initialRows,
     int? initialCols,
@@ -118,11 +119,22 @@ class WindowsProcessHost implements ProcessHost {
       return _capabilitiesFailure(sandbox);
     }
 
+    final tree = superviseTree ? ProcessJob.create() : null;
+    if (superviseTree && tree == null) {
+      capabilities?.close();
+      console.close();
+      input.close();
+      output.close();
+      return _treeFailure;
+    }
     final attributeResult = _attributeLists.build([
       ProcThreadAttribute.pseudoConsole(console),
       if (capabilities != null) ...capabilities.attributes,
+      if (capabilities?._job != null || tree != null)
+        ProcThreadAttribute.jobs([?capabilities?._job, ?tree?.handle]),
     ]);
     if (attributeResult case AttributeListFailed(:final failure)) {
+      tree?.close();
       capabilities?.close();
       console.close();
       input.close();
@@ -144,6 +156,7 @@ class WindowsProcessHost implements ProcessHost {
     capabilities?.close();
 
     if (childResult case ChildProcessStartFailed(:final failure)) {
+      tree?.close();
       console.close();
       input.close();
       output.close();
@@ -159,6 +172,7 @@ class WindowsProcessHost implements ProcessHost {
     return ProcessSpawnSucceeded(
       WindowsRunningProcess.terminal(
         child: child,
+        tree: tree,
         console: console,
         inputPipe: input,
         outputPipe: output,
@@ -175,6 +189,7 @@ class WindowsProcessHost implements ProcessHost {
     required Map<String, String> environment,
     String? executable,
     String? workingDirectory,
+    bool superviseTree = false,
     List<String> arguments = const [],
     ShellLaunchMode launchMode = ShellLaunchMode.raw,
     covariant WindowsSandbox? sandbox,
@@ -212,6 +227,14 @@ class WindowsProcessHost implements ProcessHost {
     }
 
     // The child inherits exactly its three stdio ends and nothing else.
+    final tree = superviseTree ? ProcessJob.create() : null;
+    if (superviseTree && tree == null) {
+      capabilities?.close();
+      for (final pipe in pipes) {
+        pipe.close();
+      }
+      return _treeFailure;
+    }
     final attributeResult = _attributeLists.build([
       ProcThreadAttribute.handleList([
         stdinPipe.readEnd,
@@ -219,8 +242,11 @@ class WindowsProcessHost implements ProcessHost {
         stderrPipe.writeEnd,
       ]),
       if (capabilities != null) ...capabilities.attributes,
+      if (capabilities?._job != null || tree != null)
+        ProcThreadAttribute.jobs([?capabilities?._job, ?tree?.handle]),
     ]);
     if (attributeResult case AttributeListFailed(:final failure)) {
+      tree?.close();
       capabilities?.close();
       for (final pipe in pipes) {
         pipe.close();
@@ -244,6 +270,7 @@ class WindowsProcessHost implements ProcessHost {
     capabilities?.close();
 
     if (childResult case ChildProcessStartFailed(:final failure)) {
+      tree?.close();
       for (final pipe in pipes) {
         pipe.close();
       }
@@ -260,6 +287,7 @@ class WindowsProcessHost implements ProcessHost {
     return ProcessSpawnSucceeded(
       WindowsRunningProcess.piped(
         child: child,
+        tree: tree,
         stdinPipe: stdinPipe,
         stdoutPipe: stdoutPipe,
         stderrPipe: stderrPipe,
@@ -279,6 +307,13 @@ class WindowsProcessHost implements ProcessHost {
       sandbox == null
       ? null
       : _AppliedCapabilities.build(_bindings ?? win32, sandbox);
+
+  static const _treeFailure = ProcessSpawnFailed(
+    SpawnFailure(
+      function: 'CreateJobObjectW',
+      message: 'Could not supervise the command tree.',
+    ),
+  );
 
   static ProcessSpawnFailed _capabilitiesFailure(WindowsSandbox sandbox) =>
       ProcessSpawnFailed(
@@ -395,10 +430,7 @@ class _AppliedCapabilities {
       capabilities: capabilities,
     );
     return _AppliedCapabilities._(
-      [
-        ProcThreadAttribute.securityCapabilities(caps),
-        if (job != null) ProcThreadAttribute.job(job),
-      ],
+      [ProcThreadAttribute.securityCapabilities(caps)],
       caps,
       owned,
       job,

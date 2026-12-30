@@ -444,6 +444,7 @@ class _Page {
     });
     when(
       () => host.spawn(
+        superviseTree: true,
         workingDirectory: _shellRequest.workingDirectory,
         executable: _shellRequest.executable,
         arguments: _shellRequest.arguments,

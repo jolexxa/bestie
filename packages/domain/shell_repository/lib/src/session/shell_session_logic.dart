@@ -64,6 +64,7 @@ final class ShellSessionStarting extends ShellSessionState {
         data.host.spawn(
           executable: request.executable,
           workingDirectory: request.workingDirectory,
+          superviseTree: true,
           arguments: request.arguments,
           environment: request.environment,
           launchMode: request.launchMode,

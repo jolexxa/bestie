@@ -11,16 +11,18 @@ final class ProcessJob {
   final Win32Handle _handle;
 
   /// Creates a fresh job, rejecting collisions. The owner handle is private.
-  static ProcessJob? create(String name) {
+  static ProcessJob? create([String? name]) {
     GetLastError();
-    final handle = withWideString(name, (pointer) {
-      final job = CreateJobObjectW(nullptr, pointer);
-      if (job != nullptr && GetLastError() == ERROR_ALREADY_EXISTS) {
-        CloseHandle(job);
-        return nullptr;
-      }
-      return job;
-    });
+    final handle = name == null
+        ? CreateJobObjectW(nullptr, nullptr)
+        : withWideString(name, (pointer) {
+            final job = CreateJobObjectW(nullptr, pointer);
+            if (job != nullptr && GetLastError() == ERROR_ALREADY_EXISTS) {
+              CloseHandle(job);
+              return nullptr;
+            }
+            return job;
+          });
     if (handle == nullptr) return null;
     final configured = using((arena) {
       final limits = arena<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>();
@@ -63,9 +65,12 @@ final class ProcessJob {
         info.ref.ActiveProcesses == 0;
   });
 
+  /// Non-inheritable handle retained by the owner until teardown.
+  Win32Handle get handle => _handle;
+
   /// Stops the process tree and releases ownership.
-  void close() {
-    TerminateJobObject(_handle, 1);
-    CloseHandle(_handle);
+  bool close() {
+    final stopped = TerminateJobObject(_handle, 1) != 0 || idle;
+    return CloseHandle(_handle) != 0 && stopped;
   }
 }

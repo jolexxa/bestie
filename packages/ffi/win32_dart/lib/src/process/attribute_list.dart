@@ -45,13 +45,16 @@ class ProcThreadAttribute {
   }
 
   /// Assigns the child to the job atomically during process creation.
-  factory ProcThreadAttribute.job(Win32Handle job) {
-    final value = calloc<HANDLE>()..value = job;
+  factory ProcThreadAttribute.jobs(List<Win32Handle> jobs) {
+    final value = calloc<HANDLE>(jobs.length);
+    for (var i = 0; i < jobs.length; i++) {
+      value[i] = jobs[i];
+    }
     return ProcThreadAttribute._(
       attribute:
           (13 & PROC_THREAD_ATTRIBUTE_NUMBER) | PROC_THREAD_ATTRIBUTE_INPUT,
       value: value.cast(),
-      size: sizeOf<HANDLE>(),
+      size: jobs.length * sizeOf<HANDLE>(),
       ownedValue: value.cast(),
     );
   }

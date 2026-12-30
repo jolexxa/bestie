@@ -89,6 +89,7 @@ class _Shell {
     final buildTerminal = terminal ?? _liveTerminal;
     when(
       () => _host.spawn(
+        superviseTree: true,
         workingDirectory: _request.workingDirectory,
         executable: _request.executable,
         arguments: _request.arguments,

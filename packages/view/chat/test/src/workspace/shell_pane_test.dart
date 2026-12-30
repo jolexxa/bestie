@@ -66,6 +66,7 @@ _MockTerminalHost _hostAnswering(
   final host = _MockTerminalHost();
   when(
     () => host.spawn(
+      superviseTree: true,
       workingDirectory: _request.workingDirectory,
       executable: _request.executable,
       arguments: _request.arguments,
