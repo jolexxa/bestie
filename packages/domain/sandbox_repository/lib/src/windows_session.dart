@@ -32,13 +32,17 @@ final class WindowsSession {
     return target;
   }
 
-  StoredCapability _newGrant(AccessTarget target) {
+  StoredCapability _newGrant(
+    AccessTarget target, [
+    StoredAccess access = StoredAccess.modifyTree,
+  ]) {
     final sid = backend.capabilitySid(journal.uniqueName('grant'));
     if (sid == null) throw StateError('Unable to derive Windows capability');
     return StoredCapability(
       path: target.path,
       identity: target.identity,
       sid: sid,
+      access: access,
     );
   }
 
@@ -65,22 +69,44 @@ final class WindowsSession {
     final requested = <PlanGrant>[
       PlanGrant(root.path, workspace.sid, WindowsAccess.modifyTree),
     ];
-    for (final path in spec.writableRoots) {
-      if (p.windows.equals(path, spec.workspaceRoot)) continue;
+    void include(String path, WindowsAccess access, [String? identity]) {
       final target = _target(path);
+      if (identity != null &&
+          (identity != target.identity ||
+              path != target.path ||
+              (access == WindowsAccess.readFile) !=
+                  (target.kind == TargetKind.file))) {
+        throw StateError('Read target changed: $path');
+      }
+      final stored = switch (access) {
+        WindowsAccess.modifyTree => StoredAccess.modifyTree,
+        WindowsAccess.readTree => StoredAccess.readTree,
+        WindowsAccess.readFile => StoredAccess.readObject,
+      };
       final held = grants
           .where(
             (g) =>
                 activeSids.contains(g.sid) &&
+                g.access == stored &&
                 g.identity == target.identity &&
                 p.windows.equals(g.path, target.path),
           )
           .firstOrNull;
-      final grant = held ?? _newGrant(target);
+      final grant = held ?? _newGrant(target, stored);
       if (held == null) additions.add(grant);
-      requested.add(
-        PlanGrant(target.path, grant.sid, WindowsAccess.modifyTree),
-      );
+      requested.add(PlanGrant(target.path, grant.sid, access));
+    }
+
+    for (final path in spec.writableRoots) {
+      if (!p.windows.equals(path, spec.workspaceRoot)) {
+        include(path, WindowsAccess.modifyTree);
+      }
+    }
+    for (final grant in spec.directoryGrants.entries) {
+      include(grant.key, WindowsAccess.readTree, grant.value);
+    }
+    for (final grant in spec.fileGrants.entries) {
+      include(grant.key, WindowsAccess.readFile, grant.value);
     }
     final profiles = <String>[...?old?.profiles];
     final kind = spec.network == NetworkTier.none ? 'offline' : 'online';

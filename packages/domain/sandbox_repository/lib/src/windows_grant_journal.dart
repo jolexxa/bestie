@@ -88,6 +88,11 @@ final class WindowsGrantJournal {
   Future<void> release(StoredCapability grant) async {
     final target = targets.resolve(grant.path);
     if (target is AccessTarget && target.needsCreation) return;
+    if (grant.access == StoredAccess.readObject &&
+        target is AccessTarget &&
+        target.identity != grant.identity) {
+      return;
+    }
     if (target is! AccessTarget ||
         target.identity != grant.identity ||
         target.path != grant.path) {

@@ -102,12 +102,17 @@ class SandboxWindows implements SandboxBackend {
         .map((g) => g.path)
         .toSet();
     final expected = report.writableRoots;
+    bool matchesReads(WindowsAccess access, Iterable<String> paths) {
+      final actual = plan.grants
+          .where((g) => g.access == access)
+          .map((g) => g.path)
+          .toSet();
+      return actual.length == paths.length && paths.every(actual.contains);
+    }
+
     if (plan.network != spec.network ||
-        plan.grants.any(
-          (grant) =>
-              grant.access != WindowsAccess.modifyTree &&
-              !report.readableRoots.contains(grant.path),
-        ) ||
+        !matchesReads(WindowsAccess.readFile, spec.fileGrants.keys) ||
+        !matchesReads(WindowsAccess.readTree, spec.directoryGrants.keys) ||
         writes.any((path) => !report.writableRoots.contains(path)) ||
         expected.any(
           (path) => !writes.contains(path) && !_isAlias(path, writes),

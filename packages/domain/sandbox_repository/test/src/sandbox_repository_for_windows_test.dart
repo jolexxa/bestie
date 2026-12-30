@@ -215,6 +215,36 @@ void main() {
     },
   );
 
+  test('downgrading a write never reuses its capability for reading', () async {
+    const path = r'C:\external';
+    store.save(const SandboxGrants(read: desiredRead));
+    final repo = repository()..configure(settings([path], GrantScope.session));
+    await repo.readiness.firstWhere((state) => state is SandboxReady);
+    final write = load().sessions.single.grants.single;
+    expect(write.access, StoredAccess.modifyTree);
+    repo.configure(settings([], GrantScope.session));
+    await repo.confine();
+    when(() => guard.acquire(any(), plan: any(named: 'plan'))).thenAnswer(
+      (_) async => SandboxAcquired(
+        _FakeWindowsSandbox(),
+        _enforcement.copyWith(readableRoots: [path]),
+      ),
+    );
+    final read = repo.evaluate(path, mode: AccessMode.read) as NeedsConsent;
+    expect(
+      await repo.grant(
+        read,
+        cancelled: () => false,
+        persist: (_) => fail('session'),
+      ),
+      isA<PolicyApplied>(),
+    );
+    final granted = load().sessions.single.grants.single;
+    expect(granted.access, StoredAccess.readTree);
+    expect(granted.sid, isNot(write.sid));
+    await repo.dispose();
+  });
+
   for (final scope in GrantScope.values) {
     test('reclaims native capabilities on disposal ($scope)', () async {
       store.save(const SandboxGrants(read: desiredRead));

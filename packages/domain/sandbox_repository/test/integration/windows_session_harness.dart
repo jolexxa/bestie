@@ -160,6 +160,7 @@ Future<void> main(List<String> args) async {
     await _write(host, b, ws, 'piped', allowed: true);
     await _write(host, b, a.tempDir, 'private', allowed: false);
     await _write(host, a, extra, 'before', allowed: false);
+    await _reads(host, first, b, extra);
     final ask = first.evaluate(extra) as NeedsConsent;
     final result = await first.grant(
       ask,
@@ -218,7 +219,6 @@ Future<void> main(List<String> args) async {
     );
     _check(await first.dispose() is PolicyApplied, 'first disposal');
     await _write(host, offline, extra, 'survivor', allowed: true);
-    await _reads(host, ws, extra);
   } finally {
     if (peer == null) {
       await first.reset();
@@ -318,60 +318,63 @@ Future<String> _command(
   return String.fromCharCodes([...await output, ...await errors]).trim();
 }
 
-Future<void> _reads(WindowsProcessHost host, String ws, String dir) async {
+Future<void> _reads(
+  WindowsProcessHost host,
+  SandboxRepository repo,
+  WindowsSandbox peer,
+  String dir,
+) async {
   final file = File('$dir\\one.txt')..writeAsStringSync('allowed');
   final sibling = File('$dir\\two.txt')..writeAsStringSync('sibling');
-  final backend = await _backend();
-  try {
-    for (final mode in [WindowsAccess.readFile, WindowsAccess.readTree]) {
-      final path = mode == WindowsAccess.readFile ? file.path : dir;
-      final name = 'bestie.probe.${DateTime.now().microsecondsSinceEpoch}';
-      final job = '$name.job';
-      final sid = backend.capabilitySid(name)!;
-      final workspace = backend.capabilitySid('$name.workspace')!;
-      try {
-        _check(backend.openJob(job), 'job created');
-        final result = await backend.acquire(
-          SandboxSpec(
-            workspaceRoot: ws,
-            readableRoots: [path],
-            network: NetworkTier.none,
-          ),
-          plan: ProvisionPlan(
-            profileName: name,
-            jobName: job,
-            network: NetworkTier.none,
-            grants: [
-              PlanGrant(ws, workspace, WindowsAccess.modifyTree),
-              PlanGrant(path, sid, mode),
-            ],
-          ),
-        );
-        if (result is SandboxRefused) throw StateError(result.reason);
-        final sandbox = (result as SandboxAcquired).sandbox as WindowsSandbox;
-        final raw = await _command(host, sandbox, 'more < ${file.path}');
-        _check(raw.contains('allowed'), '$mode reads target');
-        _check(
-          (await _command(
-                host,
-                sandbox,
-                'more < ${sibling.path}',
-              )).contains('sibling') ==
-              (mode == WindowsAccess.readTree),
-          '$mode respects scope',
-        );
-        await _command(host, sandbox, 'echo changed > ${file.path}');
-        _check(file.readAsStringSync() == 'allowed', '$mode denies write');
-      } finally {
-        backend.retireJob(job, force: true);
-        await backend.releaseGrant(sid, path);
-        await backend.releaseGrant(workspace, ws);
-        await backend.releaseProfile(name);
-      }
-    }
-  } finally {
-    await backend.dispose();
+  Future<WindowsSandbox> current() async =>
+      ((await repo.confine()) as Confined).sandbox as WindowsSandbox;
+  Future<void> allow(String path, AccessMode mode) async {
+    final ask = repo.evaluate(path, mode: mode) as NeedsConsent;
+    final result = await repo.grant(
+      ask,
+      persist: (_) => throw StateError('unexpected save'),
+      cancelled: () => false,
+    );
+    if (result is PolicyRejected) throw StateError(result.reason);
   }
+
+  await allow(file.path, AccessMode.read);
+  final exact = await current();
+  Future<String> read(WindowsSandbox box, File target) =>
+      _command(host, box, 'more < "${target.path}"');
+  _check((await read(exact, file)).contains('allowed'), 'file read');
+  _check(!(await read(exact, sibling)).contains('sibling'), 'sibling denied');
+  _check(!(await read(peer, file)).contains('allowed'), 'peer denied');
+  await _command(host, exact, 'echo changed > "${file.path}"');
+  _check(file.readAsStringSync() == 'allowed', 'file remains read only');
+  File('$dir\\save.txt')
+    ..writeAsStringSync('saved')
+    ..renameSync(file.path);
+  final refreshed = await current();
+  _check((await read(refreshed, file)).contains('saved'), 'safe editor save');
+  _check(
+    exact.capabilitySids.last != refreshed.capabilitySids.last,
+    'fresh file capability',
+  );
+  await allow(dir, AccessMode.read);
+  _check(
+    (await read(await current(), sibling)).contains('sibling'),
+    'tree read',
+  );
+  await allow(dir, AccessMode.write);
+  await _write(host, await current(), dir, 'widened', allowed: true);
+  _check(await repo.forget() is PolicyApplied, 'forget writes only');
+  final reduced = await current();
+  _check((await read(reduced, sibling)).contains('sibling'), 'retained read');
+  await _write(host, reduced, dir, 'downgraded', allowed: false);
+  _check(
+    await repo.forget(mode: AccessMode.read) is PolicyApplied,
+    'forget reads',
+  );
+  _check(
+    !(await read(await current(), file)).contains('saved'),
+    'read revoked',
+  );
 }
 
 bool _exempt(String sid) {
