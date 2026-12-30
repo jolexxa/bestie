@@ -95,6 +95,7 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   }
 
   SandboxPlan _refresh() {
+    _queue.withdrawCommands();
     if (!config.resolve(configKeys.sandboxAgentShell.global)) {
       _queue.withdrawAll();
       return sandboxes.configure(null);
@@ -119,6 +120,7 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
 
   /// Setup continues in the background. Readiness reports the outcome.
   void answerSetup(SandboxSetupAction action) {
+    _queue.withdrawCommands();
     switch (action) {
       case SandboxSetupAction.initialize:
         unawaited(sandboxes.initialize());
@@ -130,7 +132,10 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   }
 
   /// Reverses every grant and starts over.
-  Future<PolicyChange> reset() => sandboxes.reset();
+  Future<PolicyChange> reset() {
+    _queue.withdrawCommands();
+    return sandboxes.reset();
+  }
 
   /// The user's answer to the ask [id]; ignored for an ask no longer waiting.
   void withdrawApproval(String id) => _queue.withdraw(id);

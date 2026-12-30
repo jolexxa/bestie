@@ -253,6 +253,7 @@ final class AppSession extends AppSessionResult {
       );
 
       final shellUseCase = ShellUseCase(
+        approvals: approvals,
         repository: shellRepository,
         environment: shellEnvironment,
         config: configUseCase,

@@ -58,6 +58,32 @@ class SandboxRepository {
   /// is adopted, then the policy every program runs under, as last widened.
   SandboxPlan get plan => _plan;
 
+  int _revision = 0;
+
+  /// Captures the active policy and the identity of the launch directory.
+  CommandContext? commandContext(String directory) {
+    final current = _plan;
+    if (current is! SandboxPlanned ||
+        _logic.value is! SandboxReadyState ||
+        _logic.value.data.verified != current.spec ||
+        _changes != null ||
+        _closing != null ||
+        hostFailure != null ||
+        _blocked != null ||
+        _validation == null ||
+        _validation!.verify() != null) {
+      return null;
+    }
+    final target = _targets.resolve(directory);
+    if (target is! AccessTarget ||
+        target.needsCreation ||
+        !_targets.directory(target.path) ||
+        !target.matches(_targets.resolve(current.spec.workspaceRoot))) {
+      return null;
+    }
+    return CommandContext(current, target, _revision);
+  }
+
   PolicyValidation? _validation;
   final _session = <String, AccessTarget>{};
   final _known = <String, AccessTarget>{};
@@ -271,6 +297,7 @@ class SandboxRepository {
 
   /// Starts or retries one-time setup, then provisions the session.
   Future<void> initialize([SandboxSetup setup = SandboxSetup.standard]) {
+    _revision++;
     _logic.input(Initialize(setup));
     return _logic.task;
   }
@@ -279,6 +306,7 @@ class SandboxRepository {
 
   /// Waits for changes, revalidates configured grants, then rebuilds.
   Future<PolicyChange> reset() async {
+    _revision++;
     await _changes;
     await _logic.task;
     final current = _validation;
@@ -533,4 +561,18 @@ class _Entry {
 
   final SandboxSpec spec;
   final Future<SandboxAcquisition> acquisition;
+}
+
+@model
+final class CommandContext {
+  const CommandContext(this.plan, this.directory, this.revision);
+  final SandboxPlanned plan;
+  final AccessTarget directory;
+  final int revision;
+
+  bool matches(CommandContext? other) =>
+      other != null &&
+      identical(plan, other.plan) &&
+      revision == other.revision &&
+      directory.matches(other.directory);
 }

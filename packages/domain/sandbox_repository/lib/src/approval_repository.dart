@@ -109,6 +109,15 @@ final class ApprovalRepository {
 
   void withdraw(String id) => _settle(id, ApprovalAnswer.withdrawn);
 
+  void withdrawCommands() {
+    _pending.removeWhere((pending) {
+      if (pending.request is! CommandApproval) return false;
+      pending.answer.complete(ApprovalAnswer.withdrawn);
+      return true;
+    });
+    _publish();
+  }
+
   void withdrawAll() {
     _generation++;
     for (final pending in _pending) {

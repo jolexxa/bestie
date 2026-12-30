@@ -37,6 +37,7 @@ class ShellUseCase implements PreparingResponder, CommandContribution {
     required this.config,
     required this.configKeys,
     required this.sandboxes,
+    required this.approvals,
     required this.primary,
     required this.layout,
   }) {
@@ -81,6 +82,7 @@ class ShellUseCase implements PreparingResponder, CommandContribution {
 
   /// Provisions the confinement each agent command runs under.
   final SandboxRepository sandboxes;
+  final ApprovalRepository approvals;
 
   /// The session whose conversation's shell calls stay warm.
   final AgentSession primary;
@@ -228,7 +230,14 @@ class ShellUseCase implements PreparingResponder, CommandContribution {
       await recording.close();
       return Job.failed('Launch cancelled.');
     }
-    final decision = await sandboxes.confine();
+    final context = plan.context;
+    final decision = context == null
+        ? await sandboxes.confine()
+        : context.matches(
+            sandboxes.commandContext(plan.request.workingDirectory),
+          )
+        ? const Unconfined()
+        : const ConfinementRefused('The approved launch context changed.');
     if (plan.cancelled ||
         repository.runningSingleUseShells >= concurrentAgentShells) {
       await recording.close();
@@ -447,10 +456,17 @@ final class _ShellLaunch implements PreparedInvocation {
   final ShellUseCase owner;
   final ToolCallInvocation invocation;
   late final ShellSessionRequest request;
-  bool cancelled = false;
+  _LaunchPhase phase = _LaunchPhase.created;
+  CommandContext? context;
+  String? pendingId;
+  bool get cancelled => phase == _LaunchPhase.cancelled;
 
   @override
   Future<JobFailed?> authorize() async {
+    if (phase != _LaunchPhase.created) {
+      return const JobFailed('Invalid launch.');
+    }
+    phase = _LaunchPhase.authorizing;
     final command = invocation.arguments['command'];
     if (command is! String ||
         command.trim().isEmpty ||
@@ -464,17 +480,66 @@ final class _ShellLaunch implements PreparedInvocation {
       cols: _agentShellCols,
       scrollbackBytes: owner._scrollbackBytes,
     );
+    final arguments = invocation.arguments;
+    final outside = arguments['unsandboxed'];
+    if (arguments.containsKey('unsandboxed') && outside is! bool) {
+      return const JobFailed('unsandboxed must be a boolean.');
+    }
+    if (outside == true) {
+      final reason = arguments['reason'];
+      if (reason is! String || reason.trim().isEmpty) {
+        return const JobFailed('Provide a reason to run outside the sandbox.');
+      }
+      final snapshot = owner.sandboxes.commandContext(request.workingDirectory);
+      if (snapshot == null) {
+        return const JobFailed(
+          'A ready sandbox and verified workspace are required.',
+        );
+      }
+      final queue = owner.approvals;
+      final id = pendingId = queue.nextId();
+      final answer = await queue.enqueue(
+        CommandApproval(
+          id: id,
+          command: command,
+          directory: snapshot.directory.path,
+          agentId: invocation.agentId,
+          callId: invocation.callId,
+          reason: reason,
+          exclusiveGpu: owner.requiresGpu(invocation),
+        ),
+      );
+      pendingId = null;
+      if (cancelled || answer != ApprovalAnswer.allowed) {
+        return JobFailed(switch (answer) {
+          ApprovalAnswer.declined => 'The user denied this command.',
+          ApprovalAnswer.unavailable => 'Command approval is unavailable.',
+          _ => 'Command approval cancelled.',
+        });
+      }
+      context = snapshot;
+    }
+    phase = _LaunchPhase.authorized;
     return null;
   }
 
   @override
   void cancel() {
-    cancelled = true;
+    phase = _LaunchPhase.cancelled;
+    if (pendingId case final id?) owner.approvals.withdraw(id);
   }
 
   @override
-  Future<Job> launch() => owner._run(this);
+  Future<Job> launch() async {
+    if (phase != _LaunchPhase.authorized) {
+      return Job.failed('Launch not authorized.');
+    }
+    phase = _LaunchPhase.consumed;
+    return owner._run(this);
+  }
 }
+
+enum _LaunchPhase { created, authorizing, authorized, consumed, cancelled }
 
 /// A [Job] whose work is a shell session.
 final class _ShellJob implements Job {

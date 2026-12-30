@@ -200,6 +200,7 @@ void main() {
 
   late _MockShellRepository repository;
   late _MockSandboxRepository sandboxes;
+  late ApprovalRepository approvals;
   late _MockAgentSession primary;
   late _MockAgentTranscript transcript;
 
@@ -249,6 +250,8 @@ void main() {
       return recording;
     });
     sandboxes = _MockSandboxRepository();
+    approvals = ApprovalRepository();
+    addTearDown(approvals.dispose);
     primary = _MockAgentSession();
     transcript = _MockAgentTranscript();
     states = StreamController<ConversationState>.broadcast();
@@ -299,6 +302,7 @@ void main() {
     ),
     configKeys: shellConfigKeys,
     sandboxes: sandboxes,
+    approvals: approvals,
     primary: primary,
     layout: _layout,
   );
@@ -598,6 +602,67 @@ void main() {
   setUp(() {
     stored = _stored('hello');
     when(() => repository.close(any())).thenAnswer((_) async => stored);
+  });
+
+  group('single command approval', () {
+    const directory = '/home/cow';
+    const context = CommandContext(
+      SandboxPlanned(spec: SandboxSpec(workspaceRoot: directory)),
+      AccessTarget(directory, directory, directory, 'original'),
+      1,
+    );
+    PreparedInvocation prepare() => useCaseWith().prepare(
+      _invocation(
+        command: ' ls\necho hi ',
+        exclusive: true,
+        options: {'unsandboxed': true, 'reason': 'test runtime'},
+      ),
+    )!;
+    setUp(() {
+      when(() => sandboxes.commandContext(directory)).thenReturn(context);
+    });
+
+    test('binds the original command to one launch', () async {
+      final plan = prepare();
+      final pending = plan.authorize();
+      final ask = approvals.head.value! as CommandApproval;
+      expect(ask.command, ' ls\necho hi ');
+      expect(ask.exclusiveGpu, isTrue);
+      verifyNever(() => repository.prepareRecording(any()));
+      approvals.answer(ask.id, allow: true);
+      expect(await pending, isNull);
+      final shell = liveShell();
+      final job = await plan.launch();
+      final request = agentRequestUsed();
+      expect(request.arguments.last, ask.command);
+      expect(request.sandbox, isNull);
+      verifyNever(sandboxes.confine);
+      shell.exiting.complete(const ProcessExited(0));
+      await job.settled;
+      expect(await (await plan.launch()).settled, isA<JobFailed>());
+    });
+
+    test('withdraws on stop and rejects late replies', () async {
+      final plan = prepare();
+      final pending = plan.authorize();
+      final id = approvals.head.value!.id;
+      plan.cancel();
+      approvals.answer(id, allow: true);
+      expect(await pending, isA<JobFailed>());
+      expect(approvals.head.value, isNull);
+      expect(await (await plan.launch()).settled, isA<JobFailed>());
+      verifyNever(() => repository.prepareRecording(any()));
+    });
+
+    test('refuses a changed workspace after waiting', () async {
+      final plan = prepare();
+      final pending = plan.authorize();
+      approvals.answer(approvals.head.value!.id, allow: true);
+      expect(await pending, isNull);
+      when(() => sandboxes.commandContext(directory)).thenReturn(null);
+      expect(await (await plan.launch()).settled, isA<JobFailed>());
+      verifyNever(sandboxes.confine);
+    });
   });
 
   group('bash', () {
@@ -1842,6 +1907,7 @@ final _agentRequest = ShellSessionRequest.agentShell(
 );
 
 ToolCallInvocation _invocation({
+  Map<String, Object?> options = const {},
   bool exclusive = false,
   String command = 'ls',
   String callId = 'call-1',
@@ -1859,6 +1925,7 @@ ToolCallInvocation _invocation({
       _outputPath(callId, agentId: agentId, conversationId: conversationId),
   maxOutputChars: maxOutputChars,
   arguments: <String, Object?>{
+    ...options,
     'command': command,
     if (exclusive) 'gpu': 'exclusive',
   },
