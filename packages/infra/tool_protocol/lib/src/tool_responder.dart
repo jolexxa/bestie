@@ -47,3 +47,15 @@ final class ToolCallInvocation {
     arguments: {...arguments, 'path': path},
   );
 }
+
+/// Preparation is synchronous so the job can be registered before any wait.
+abstract interface class PreparingResponder implements GpuToolResponder {
+  PreparedInvocation? prepare(ToolCallInvocation invocation);
+}
+
+/// A cancellable launch with authorization before resource acquisition.
+abstract interface class PreparedInvocation {
+  Future<JobFailed?> authorize();
+  void cancel();
+  Future<Job> launch();
+}
