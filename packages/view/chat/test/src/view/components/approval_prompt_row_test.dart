@@ -92,6 +92,37 @@ void main() {
       });
     });
 
+    test('offers one launch and exposes every command line safely', () async {
+      const request = CommandApproval(
+        id: 'outside',
+        command: 'dart run\nsecond\x1b[2J',
+        directory: '/work',
+        exclusiveGpu: true,
+        reason: 'runtime',
+        agentId: 'child',
+        callId: 'call',
+      );
+      final prompt = approvalText(ApprovalPromptRow.questionFor(request));
+      expect(prompt, contains(r'second\u001b[2J'));
+      expect(prompt, contains('children'));
+      expect(prompt, contains('GPU'));
+      await testNocterm('one command', size: _size, (tester) async {
+        await tester.pumpComponent(
+          _themed(
+            ApprovalPromptRow(
+              request: request,
+              choice: ApprovalChoice.deny,
+              onAllow: () => allowed++,
+              onDeny: () => denied++,
+            ),
+          ),
+        );
+        expect(tester.terminalState, containsText('Outside sandbox'));
+        expect(tester.terminalState, containsText('Allow once'));
+        expect(tester.terminalState, containsText('dart run'));
+      });
+    });
+
     test('sets the title in the error colors on a glitter bar', () async {
       await testNocterm('write access bar', size: _size, (tester) async {
         await tester.pumpComponent(
@@ -121,9 +152,7 @@ void main() {
         );
 
         expect(
-          tester.terminalState
-              .getCellAt(0, ApprovalPromptRow.idealRows)
-              ?.char,
+          tester.terminalState.getCellAt(0, ApprovalPromptRow.idealRows)?.char,
           'b',
         );
       });

@@ -16,6 +16,7 @@ class ApprovalPromptRow extends StatefulComponent {
     required this.choice,
     required this.onAllow,
     required this.onDeny,
+    this.controller,
     this.random,
     super.key,
   });
@@ -41,12 +42,13 @@ class ApprovalPromptRow extends StatefulComponent {
   static const int idealRows = 6;
 
   /// The question put to the user for [request].
-  static String questionFor(ApprovalRequest request) =>
-      request is! FilesystemApproval
-      ? 'Command approval unavailable.'
-      : '${request.create ? "Create ${request.path} and allow" : "Allow"} '
-            'all agents to read, execute and write under ${request.shownPath} '
-            '${_duration(request.scope)}?';
+  static String questionFor(ApprovalRequest request) => switch (request) {
+    CommandApproval() => request.prompt,
+    FilesystemApproval() =>
+      '${request.create ? "Create ${request.path} and allow" : "Allow"} '
+          'all agents to read, execute and write under ${request.shownPath} '
+          '${_duration(request.scope)}?',
+  };
 
   static String _duration(GrantScope scope) => scope == GrantScope.session
       ? 'for this session'
@@ -59,6 +61,7 @@ class ApprovalPromptRow extends StatefulComponent {
       : 'a subagent';
 
   final ApprovalRequest request;
+  final ScrollController? controller;
 
   /// Which answer keyboard focus rests on.
   final ApprovalChoice choice;
@@ -76,10 +79,17 @@ class ApprovalPromptRow extends StatefulComponent {
 
 class _ApprovalPromptRowState extends State<ApprovalPromptRow>
     with GlitterClock {
-  final _scroll = ScrollController();
+  late final ScrollController _scroll =
+      component.controller ?? ScrollController();
+  @override
+  void initState() {
+    super.initState();
+    _scroll.scrollToStart();
+  }
+
   @override
   void dispose() {
-    _scroll.dispose();
+    if (component.controller == null) _scroll.dispose();
     super.dispose();
   }
 
@@ -92,6 +102,7 @@ class _ApprovalPromptRowState extends State<ApprovalPromptRow>
 
       final theme = AppTheme.of(context);
       final request = component.request;
+      final command = request is CommandApproval;
       final muted = TextStyle(color: theme.textMuted);
       final details = room.clamp(0, ApprovalPromptRow.idealRows) - 2;
       return Column(
@@ -113,7 +124,9 @@ class _ApprovalPromptRowState extends State<ApprovalPromptRow>
                     left: ApprovalPromptRow.inset.toDouble(),
                     top: 0,
                     child: Text(
-                      ' ${ApprovalPromptRow.title} ',
+                      command
+                          ? ' ⛨ Outside sandbox · ↑↓ Review '
+                          : ' ${ApprovalPromptRow.title} ',
                       style: TextStyle(
                         color: theme.danger.onSolid,
                         backgroundColor: theme.danger.solid,
@@ -158,14 +171,17 @@ class _ApprovalPromptRowState extends State<ApprovalPromptRow>
             ),
           Row(
             children: [
-              AppButton(
-                label: ApprovalPromptRow.allowLabel,
-                onPressed: component.onAllow,
-                color: theme.danger.solid,
-                onColor: theme.danger.onSolid,
-                selected: component.choice.allows,
-                dense: true,
-              ),
+              if (!command || room >= 3)
+                AppButton(
+                  label: command
+                      ? 'y Allow once'
+                      : ApprovalPromptRow.allowLabel,
+                  onPressed: component.onAllow,
+                  color: theme.danger.solid,
+                  onColor: theme.danger.onSolid,
+                  selected: component.choice.allows,
+                  dense: true,
+                ),
               const SizedBox(width: ApprovalPromptRow.buttonGap),
               AppButton(
                 label: ApprovalPromptRow.denyLabel,

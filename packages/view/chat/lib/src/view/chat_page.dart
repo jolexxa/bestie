@@ -138,6 +138,7 @@ class _ChatPageState extends State<ChatPage> {
       ViewportListScrollController();
   final AutoScrollController _detailsController = AutoScrollController();
   final EditorController _textController = EditorController();
+  final _approvalScroll = ScrollController();
   final ScrollController _inputScrollController = ScrollController();
   final LanguageRegistry _languages = allLanguagesRegistry();
   final Detector _detector = Detector(detectableLanguages);
@@ -279,6 +280,7 @@ class _ChatPageState extends State<ChatPage> {
     unawaited(_workspaceCubit.close());
     _textController.dispose();
     _inputScrollController.dispose();
+    _approvalScroll.dispose();
     _scrollController.dispose();
     _threadController.dispose();
     _detailsController.dispose();
@@ -439,10 +441,15 @@ class _ChatPageState extends State<ChatPage> {
       // ── The approval prompt, wherever the keys are ──
       if (composer is ApprovalPrompt) ...[
         KeyAction(
-          label: 'Allow',
+          label: composer.request is CommandApproval ? 'Allow once' : 'Allow',
           key: LogicalKey.keyY,
           index: 0,
-          onActivate: () => _chatCubit.allowApproval(composer.request.id),
+          onActivate: () {
+            if (composer.request is! CommandApproval ||
+                _approvalScroll.viewportDimension > 0) {
+              _chatCubit.allowApproval(composer.request.id);
+            }
+          },
         ),
         KeyAction(
           label: 'Deny',
@@ -472,7 +479,25 @@ class _ChatPageState extends State<ChatPage> {
           label: 'Confirm',
           key: LogicalKey.enter,
           index: 3,
-          onActivate: () => _chatCubit.confirmApproval(composer.request.id),
+          onActivate: () {
+            if (!state.approvalChoice.allows ||
+                composer.request is! CommandApproval ||
+                _approvalScroll.viewportDimension > 0) {
+              _chatCubit.confirmApproval(composer.request.id);
+            }
+          },
+        ),
+        KeyAction(
+          label: 'Review',
+          key: LogicalKey.arrowUp,
+          visible: false,
+          onActivate: _approvalScroll.scrollUp,
+        ),
+        KeyAction(
+          label: 'Review',
+          key: LogicalKey.arrowDown,
+          visible: false,
+          onActivate: _approvalScroll.scrollDown,
         ),
       ],
       if (workspace.keysInWorkspace)
@@ -1083,6 +1108,7 @@ class _ChatPageState extends State<ChatPage> {
         ApprovalPrompt(:final request) => padded(
           ApprovalPromptRow(
             key: ValueKey(request.id),
+            controller: _approvalScroll,
             request: request,
             choice: state.approvalChoice,
             onAllow: () => _chatCubit.allowApproval(request.id),

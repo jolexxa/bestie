@@ -53,6 +53,13 @@ final class CommandApproval extends ApprovalRequest {
   final String command;
   final String directory;
   final bool exclusiveGpu;
+
+  String get prompt =>
+      'Run outside the sandbox in $directory?\n'
+      '$command\n'
+      'This command and its children get your file and network access. '
+      'Scripts and dependencies can change. '
+      '${exclusiveGpu ? "Uses the GPU exclusively and waits for exit." : "May continue in the background."}';
 }
 
 /// How an ask left the queue.
