@@ -269,6 +269,9 @@ class SandboxRepository {
     }
   }
 
+  /// Whether the host can extend an already working setup.
+  Future<bool> canAddParentAccess() async => false;
+
   /// Starts or retries one-time setup, then provisions the session.
   Future<void> initialize([SandboxSetup setup = SandboxSetup.standard]) {
     _logic.input(Initialize(setup));
@@ -512,7 +515,9 @@ class SandboxRepository {
         ? const SandboxDisabled()
         : validation?.refusal != null
         ? SandboxInitializationFailed(validation!.refusal!)
-        : progress is SandboxReady && validation?.notice != null
+        : progress is SandboxReady &&
+              progress.notice == null &&
+              validation?.notice != null
         ? SandboxReady(notice: validation!.notice)
         : progress;
     if (_readiness.isClosed || _readiness.value == readiness) return;

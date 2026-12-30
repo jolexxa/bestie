@@ -48,6 +48,7 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   @override
   late final List<Command> commands = [
     for (final action in SandboxSetupAction.values) _setupCommand(action),
+    if (sandboxModel == SandboxPlatformModel.windows) _addParents,
     _resetCommand,
     _forgetWriteGrantsCommand,
   ];
@@ -278,11 +279,39 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
     ),
   );
 
+  Command get _addParents => Command(
+    id: 'sandbox.addParentAccess',
+    title: 'Add Windows parent-folder access (UAC)',
+    glyph: '⛨',
+    group: 'Sandbox',
+    description:
+        'Allow reading parent folder attributes across sessions. '
+        'Some commands and runtimes require this access.',
+    availability: readiness.asyncMap(
+      (state) async =>
+          state is SandboxReady && await sandboxes.canAddParentAccess()
+          ? const Available()
+          : const Unavailable(
+              'Parent access is not needed or setup is pending.',
+            ),
+    ),
+    body: CommandFlow(
+      invoke: (_) async {
+        if (!await sandboxes.canAddParentAccess() ||
+            readiness.value is! SandboxReady) {
+          return const CommandRejected('Sandbox setup has changed.');
+        }
+        answerSetup(SandboxSetupAction.initializeWithParentAccess);
+        return const CommandRan();
+      },
+    ),
+  );
+
   Command get _resetCommand => Command(
     id: 'sandbox.reset',
     title: 'Reset sandbox',
     glyph: '⟲',
-    description: 'Reverse every sandbox grant on this machine and rebuild',
+    description: 'Remove permissions added by Bestie and restart setup',
     group: 'Sandbox',
     availability: _availability,
     body: CommandFlow(

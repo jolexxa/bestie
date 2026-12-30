@@ -4,8 +4,10 @@ import 'package:path/path.dart' as p;
 import 'package:sandbox/sandbox.dart';
 import 'package:sandbox_grant_store/sandbox_grant_store.dart';
 import 'package:sandbox_repository/src/host_preparation.dart';
+import 'package:sandbox_repository/src/sandbox_plan.dart';
 import 'package:sandbox_repository/src/sandbox_policy.dart';
 import 'package:sandbox_repository/src/sandbox_read_policy.dart';
+import 'package:sandbox_repository/src/sandbox_readiness.dart';
 import 'package:sandbox_repository/src/sandbox_repository.dart';
 import 'package:sandbox_repository/src/sandbox_targets.dart';
 import 'package:sandbox_repository/src/windows_grant_journal.dart';
@@ -120,13 +122,25 @@ class SandboxRepositoryForWindows extends SandboxRepository {
         return const HostPrepared();
       });
 
+  @override
+  Future<bool> canAddParentAccess() async {
+    final current = plan;
+    if (current is! SandboxPlanned || readiness.value is! SandboxReady) {
+      return false;
+    }
+    return await _sandboxBackend.inspectAncestorAttributes(
+          _parents(current.spec),
+        )
+        is AncestorAttributesMissing;
+  }
+
+  List<String> _parents(SandboxSpec spec) => uncoveredAncestorsOf(
+    roots: [..._readPolicy.readRoots, spec.workspaceRoot],
+    systemRoots: _sandboxBackend.systemRoots,
+    context: p.windows,
+  );
   Future<HostPreparationFailed?> _prepareParents(SandboxSpec spec) async {
-    final parents = uncoveredAncestorsOf(
-      roots: [..._readPolicy.readRoots, spec.workspaceRoot],
-      systemRoots: _sandboxBackend.systemRoots,
-      context: p.windows,
-    );
-    switch (await _sandboxBackend.inspectAncestorAttributes(parents)) {
+    switch (await _sandboxBackend.inspectAncestorAttributes(_parents(spec))) {
       case AncestorAttributesGranted():
         return null;
       case AncestorInspectionFailed(:final reason):

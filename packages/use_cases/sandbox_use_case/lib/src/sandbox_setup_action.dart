@@ -7,7 +7,7 @@ enum SandboxSetupAction {
   ),
   initializeWithParentAccess(
     'Set up sandbox with parent access (UAC)',
-    'Allow reading parent folder attributes for tools such as Node.js. '
+    'Allow reading parent folder attributes for common commands. '
         'This permission persists across sessions.',
   ),
   skip('Skip sandbox setup', 'Leave sandboxed tools unavailable until setup');

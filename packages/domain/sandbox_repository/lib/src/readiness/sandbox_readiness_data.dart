@@ -41,4 +41,5 @@ final class SandboxReadinessData {
 
   /// Why the last initialization failed, while it stands failed.
   String failure = '';
+  String? setupNotice;
 }

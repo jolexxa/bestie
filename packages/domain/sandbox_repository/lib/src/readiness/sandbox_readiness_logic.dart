@@ -39,6 +39,7 @@ sealed class SandboxReadinessState extends StateLogic<SandboxReadinessState> {
       'The sandbox is still being initialized. Try again once it is ready.';
 
   Transition warm(WarmUp input) {
+    data.setupNotice = null;
     data.spec = input.spec;
     data.result = null;
     return input.spec == null
@@ -178,6 +179,7 @@ final class SandboxSkippedState extends SandboxGatedState {
   @override
   Transition warm(WarmUp input) {
     if (input.spec == null) return super.warm(input);
+    data.setupNotice = null;
     data.spec = input.spec;
     return toSelf();
   }
@@ -203,11 +205,25 @@ final class SandboxPreparingHostState extends SandboxHostWorkingState {
     on<HostPreparationSettled>(
       (input) => settle(
         () => switch (input.preparation) {
-          HostPrepared() => to<SandboxProvisioningState>(),
+          HostPrepared() => _prepared(),
+          HostPreparationFailed(:final reason) when data.verified == spec =>
+            _retained(reason),
           HostPreparationFailed(:final reason) => fail(reason),
         },
       ),
     );
+  }
+
+  Transition _prepared() {
+    data.setupNotice = data.verified == spec
+        ? 'Windows parent access enabled.'
+        : null;
+    return to<SandboxProvisioningState>();
+  }
+
+  Transition _retained(String reason) {
+    data.setupNotice = reason;
+    return to<SandboxReadyState>();
   }
 }
 
@@ -271,13 +287,22 @@ final class SandboxReclaimingState extends SandboxWorkingState {
 @model
 final class SandboxReadyState extends SandboxRestingState {
   SandboxReadyState() {
+    on<Initialize>((input) {
+      if (input.setup != SandboxSetup.withParentAccess || !data.preparesHost) {
+        return toSelf();
+      }
+      data.setup = input.setup;
+      return to<SandboxPreparingHostState>();
+    });
     onEnter(() {
       output(const ReadinessChanged());
     });
   }
 
   @override
-  SandboxReadiness get progress => const SandboxReady();
+  SandboxReadiness get progress => data.setupNotice == null
+      ? const SandboxReady()
+      : SandboxReady(notice: data.setupNotice);
 
   @override
   bool get acceptsAcquire => true;

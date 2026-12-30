@@ -515,6 +515,25 @@ void main() {
       },
     );
 
+    test('standard setup remains usable after a declined upgrade', () async {
+      final repo = await readied();
+      addTearDown(repo.dispose);
+      when(() => guard.systemRoots).thenReturn(const []);
+      when(
+        () => guard.inspectAncestorAttributes(parents),
+      ).thenAnswer((_) async => const AncestorAttributesMissing(missing));
+      when(
+        () => guard.grantAncestorAttributes(
+          missing,
+          identities: any(named: 'identities'),
+        ),
+      ).thenAnswer((_) async => const AncestorGrantDeclined());
+      expect(await repo.canAddParentAccess(), isTrue);
+      await repo.initialize(SandboxSetup.withParentAccess);
+      expect(repo.readiness.value, isA<SandboxReady>());
+      expect(load().parents, isEmpty);
+    });
+
     test('standard setup never inspects or elevates for parents', () async {
       final repo = await readied();
       addTearDown(repo.dispose);
