@@ -333,6 +333,43 @@ void main() {
       holes: holes,
     );
 
+    test(
+      'cleanup leaves pre-existing access intact and refuses substitutions',
+      () async {
+        final worker = WindowsProvisionCommandHandler(
+          provisioner: provisioner,
+          fileSystem: fs,
+          identity: (_) => 'new',
+        );
+        const existing = SharedPermission(
+          '/home',
+          'old',
+          recursive: false,
+          owned: false,
+        );
+        const replaced = SharedPermission(
+          '/home/notes',
+          'old',
+          recursive: false,
+          owned: true,
+        );
+        expect(
+          await worker.call(const ChangeShared(_cap, [existing], remove: true)),
+          isA<SharedReadApplied>(),
+        );
+        expect(
+          await worker.call(const ChangeShared(_cap, [replaced], remove: true)),
+          isA<ProvisionFailedResponse>(),
+        );
+        verifyNever(
+          () => provisioner.revokeCapability(
+            capabilitySid: _cap,
+            path: any(named: 'path'),
+          ),
+        );
+      },
+    );
+
     test('grants each root to the capability and returns applied', () async {
       final response = await handler().call(
         grant(readRoots: const ['/home', '/opt/bin']),

@@ -8,6 +8,60 @@
 
 part of 'sandbox_grants.dart';
 
+class StoredAccessMapper extends EnumMapper<StoredAccess> {
+  StoredAccessMapper._();
+
+  static StoredAccessMapper? _instance;
+  static StoredAccessMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = StoredAccessMapper._());
+    }
+    return _instance!;
+  }
+
+  static StoredAccess fromValue(dynamic value) {
+    ensureInitialized();
+    return MapperContainer.globals.fromValue(value);
+  }
+
+  @override
+  StoredAccess decode(dynamic value) {
+    switch (value) {
+      case r'modifyTree':
+        return StoredAccess.modifyTree;
+      case r'readTree':
+        return StoredAccess.readTree;
+      case r'readObject':
+        return StoredAccess.readObject;
+      case r'attributes':
+        return StoredAccess.attributes;
+      default:
+        throw MapperException.unknownEnumValue(value);
+    }
+  }
+
+  @override
+  dynamic encode(StoredAccess self) {
+    switch (self) {
+      case StoredAccess.modifyTree:
+        return r'modifyTree';
+      case StoredAccess.readTree:
+        return r'readTree';
+      case StoredAccess.readObject:
+        return r'readObject';
+      case StoredAccess.attributes:
+        return r'attributes';
+    }
+  }
+}
+
+extension StoredAccessMapperExtension on StoredAccess {
+  String toValue() {
+    StoredAccessMapper.ensureInitialized();
+    return MapperContainer.globals.toValue<StoredAccess>(this) as String;
+  }
+}
+
 class SandboxGrantsMapper extends ClassMapperBase<SandboxGrants> {
   SandboxGrantsMapper._();
 
@@ -52,6 +106,31 @@ class SandboxGrantsMapper extends ClassMapperBase<SandboxGrants> {
     _$pendingRead,
     opt: true,
   );
+  static List<StoredCapability> _$shared(SandboxGrants v) => v.shared;
+  static const Field<SandboxGrants, List<StoredCapability>> _f$shared = Field(
+    'shared',
+    _$shared,
+    opt: true,
+    def: const [],
+  );
+  static List<StoredCapability> _$parents(SandboxGrants v) => v.parents;
+  static const Field<SandboxGrants, List<StoredCapability>> _f$parents = Field(
+    'parents',
+    _$parents,
+    opt: true,
+    def: const [],
+  );
+  static List<StoredCapability> _$pendingParents(SandboxGrants v) =>
+      v.pendingParents;
+  static const Field<SandboxGrants, List<StoredCapability>> _f$pendingParents =
+      Field('pendingParents', _$pendingParents, opt: true, def: const []);
+  static bool _$resetting(SandboxGrants v) => v.resetting;
+  static const Field<SandboxGrants, bool> _f$resetting = Field(
+    'resetting',
+    _$resetting,
+    opt: true,
+    def: false,
+  );
 
   @override
   final MappableFields<SandboxGrants> fields = const {
@@ -60,6 +139,10 @@ class SandboxGrantsMapper extends ClassMapperBase<SandboxGrants> {
     #cache: _f$cache,
     #sessions: _f$sessions,
     #pendingRead: _f$pendingRead,
+    #shared: _f$shared,
+    #parents: _f$parents,
+    #pendingParents: _f$pendingParents,
+    #resetting: _f$resetting,
   };
 
   static SandboxGrants _instantiate(DecodingData data) {
@@ -69,6 +152,10 @@ class SandboxGrantsMapper extends ClassMapperBase<SandboxGrants> {
       cache: data.dec(_f$cache),
       sessions: data.dec(_f$sessions),
       pendingRead: data.dec(_f$pendingRead),
+      shared: data.dec(_f$shared),
+      parents: data.dec(_f$parents),
+      pendingParents: data.dec(_f$pendingParents),
+      resetting: data.dec(_f$resetting),
     );
   }
 
@@ -159,12 +246,34 @@ abstract class SandboxGrantsCopyWith<$R, $In extends SandboxGrants, $Out>
   get sessions;
   SandboxReadGrantCopyWith<$R, SandboxReadGrant, SandboxReadGrant>?
   get pendingRead;
+  ListCopyWith<
+    $R,
+    StoredCapability,
+    StoredCapabilityCopyWith<$R, StoredCapability, StoredCapability>
+  >
+  get shared;
+  ListCopyWith<
+    $R,
+    StoredCapability,
+    StoredCapabilityCopyWith<$R, StoredCapability, StoredCapability>
+  >
+  get parents;
+  ListCopyWith<
+    $R,
+    StoredCapability,
+    StoredCapabilityCopyWith<$R, StoredCapability, StoredCapability>
+  >
+  get pendingParents;
   $R call({
     SandboxReadGrant? read,
     List<SandboxWorkspaceEntry>? workspaces,
     List<StoredCapability>? cache,
     List<WindowsSessionEntry>? sessions,
     SandboxReadGrant? pendingRead,
+    List<StoredCapability>? shared,
+    List<StoredCapability>? parents,
+    List<StoredCapability>? pendingParents,
+    bool? resetting,
   });
   SandboxGrantsCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
@@ -222,12 +331,49 @@ class _SandboxGrantsCopyWithImpl<$R, $Out>
   get pendingRead =>
       $value.pendingRead?.copyWith.$chain((v) => call(pendingRead: v));
   @override
+  ListCopyWith<
+    $R,
+    StoredCapability,
+    StoredCapabilityCopyWith<$R, StoredCapability, StoredCapability>
+  >
+  get shared => ListCopyWith(
+    $value.shared,
+    (v, t) => v.copyWith.$chain(t),
+    (v) => call(shared: v),
+  );
+  @override
+  ListCopyWith<
+    $R,
+    StoredCapability,
+    StoredCapabilityCopyWith<$R, StoredCapability, StoredCapability>
+  >
+  get parents => ListCopyWith(
+    $value.parents,
+    (v, t) => v.copyWith.$chain(t),
+    (v) => call(parents: v),
+  );
+  @override
+  ListCopyWith<
+    $R,
+    StoredCapability,
+    StoredCapabilityCopyWith<$R, StoredCapability, StoredCapability>
+  >
+  get pendingParents => ListCopyWith(
+    $value.pendingParents,
+    (v, t) => v.copyWith.$chain(t),
+    (v) => call(pendingParents: v),
+  );
+  @override
   $R call({
     Object? read = $none,
     List<SandboxWorkspaceEntry>? workspaces,
     List<StoredCapability>? cache,
     List<WindowsSessionEntry>? sessions,
     Object? pendingRead = $none,
+    List<StoredCapability>? shared,
+    List<StoredCapability>? parents,
+    List<StoredCapability>? pendingParents,
+    bool? resetting,
   }) => $apply(
     FieldCopyWithData({
       if (read != $none) #read: read,
@@ -235,6 +381,10 @@ class _SandboxGrantsCopyWithImpl<$R, $Out>
       if (cache != null) #cache: cache,
       if (sessions != null) #sessions: sessions,
       if (pendingRead != $none) #pendingRead: pendingRead,
+      if (shared != null) #shared: shared,
+      if (parents != null) #parents: parents,
+      if (pendingParents != null) #pendingParents: pendingParents,
+      if (resetting != null) #resetting: resetting,
     }),
   );
   @override
@@ -244,6 +394,10 @@ class _SandboxGrantsCopyWithImpl<$R, $Out>
     cache: data.get(#cache, or: $value.cache),
     sessions: data.get(#sessions, or: $value.sessions),
     pendingRead: data.get(#pendingRead, or: $value.pendingRead),
+    shared: data.get(#shared, or: $value.shared),
+    parents: data.get(#parents, or: $value.parents),
+    pendingParents: data.get(#pendingParents, or: $value.pendingParents),
+    resetting: data.get(#resetting, or: $value.resetting),
   );
 
   @override
@@ -259,6 +413,7 @@ class StoredCapabilityMapper extends ClassMapperBase<StoredCapability> {
   static StoredCapabilityMapper ensureInitialized() {
     if (_instance == null) {
       MapperContainer.globals.use(_instance = StoredCapabilityMapper._());
+      StoredAccessMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -281,6 +436,20 @@ class StoredCapabilityMapper extends ClassMapperBase<StoredCapability> {
     _$lastSeen,
     opt: true,
   );
+  static StoredAccess _$access(StoredCapability v) => v.access;
+  static const Field<StoredCapability, StoredAccess> _f$access = Field(
+    'access',
+    _$access,
+    opt: true,
+    def: StoredAccess.modifyTree,
+  );
+  static bool _$owned(StoredCapability v) => v.owned;
+  static const Field<StoredCapability, bool> _f$owned = Field(
+    'owned',
+    _$owned,
+    opt: true,
+    def: true,
+  );
 
   @override
   final MappableFields<StoredCapability> fields = const {
@@ -288,6 +457,8 @@ class StoredCapabilityMapper extends ClassMapperBase<StoredCapability> {
     #identity: _f$identity,
     #sid: _f$sid,
     #lastSeen: _f$lastSeen,
+    #access: _f$access,
+    #owned: _f$owned,
   };
 
   static StoredCapability _instantiate(DecodingData data) {
@@ -296,6 +467,8 @@ class StoredCapabilityMapper extends ClassMapperBase<StoredCapability> {
       identity: data.dec(_f$identity),
       sid: data.dec(_f$sid),
       lastSeen: data.dec(_f$lastSeen),
+      access: data.dec(_f$access),
+      owned: data.dec(_f$owned),
     );
   }
 
@@ -361,7 +534,14 @@ extension StoredCapabilityValueCopy<$R, $Out>
 
 abstract class StoredCapabilityCopyWith<$R, $In extends StoredCapability, $Out>
     implements ClassCopyWith<$R, $In, $Out> {
-  $R call({String? path, String? identity, String? sid, DateTime? lastSeen});
+  $R call({
+    String? path,
+    String? identity,
+    String? sid,
+    DateTime? lastSeen,
+    StoredAccess? access,
+    bool? owned,
+  });
   StoredCapabilityCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
   );
@@ -381,12 +561,16 @@ class _StoredCapabilityCopyWithImpl<$R, $Out>
     String? identity,
     String? sid,
     Object? lastSeen = $none,
+    StoredAccess? access,
+    bool? owned,
   }) => $apply(
     FieldCopyWithData({
       if (path != null) #path: path,
       if (identity != null) #identity: identity,
       if (sid != null) #sid: sid,
       if (lastSeen != $none) #lastSeen: lastSeen,
+      if (access != null) #access: access,
+      if (owned != null) #owned: owned,
     }),
   );
   @override
@@ -395,6 +579,8 @@ class _StoredCapabilityCopyWithImpl<$R, $Out>
     identity: data.get(#identity, or: $value.identity),
     sid: data.get(#sid, or: $value.sid),
     lastSeen: data.get(#lastSeen, or: $value.lastSeen),
+    access: data.get(#access, or: $value.access),
+    owned: data.get(#owned, or: $value.owned),
   );
 
   @override

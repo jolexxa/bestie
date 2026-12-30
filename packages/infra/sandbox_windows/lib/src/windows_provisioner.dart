@@ -22,6 +22,7 @@ abstract interface class WindowsProvisioner {
   GrantInspection holdsCapability({
     required String capabilitySid,
     required String path,
+    bool exact = false,
     int rights = fileReadExecuteRights,
     int inheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT,
   });

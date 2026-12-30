@@ -11,7 +11,13 @@ import 'package:sandbox_windows/src/win32_provisioner.dart';
 import 'package:sandbox_windows/src/windows_elevator.dart';
 import 'package:sandbox_windows/src/windows_provisioner.dart';
 import 'package:win32_dart/win32_dart.dart'
-    show NO_INHERITANCE, SUB_CONTAINERS_AND_OBJECTS_INHERIT, fileReadAttributes;
+    show
+        NO_INHERITANCE,
+        SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+        fileGenericExecute,
+        fileGenericRead,
+        fileReadAttributes,
+        windowsFileIdentity;
 
 /// Runs the blocking AppContainer provisioning on the worker isolate.
 class WindowsProvisionCommandHandler {
@@ -21,14 +27,17 @@ class WindowsProvisionCommandHandler {
   WindowsProvisionCommandHandler({
     WindowsProvisioner? provisioner,
     WindowsElevator? elevator,
+    String? Function(String) identity = windowsFileIdentity,
     FileSystem fileSystem = const LocalFileSystem(),
-  }) : _provided = provisioner,
+  }) : _identity = identity,
+       _provided = provisioner,
        _providedElevator = elevator,
        _fs = fileSystem;
 
   final WindowsProvisioner? _provided;
   final WindowsElevator? _providedElevator;
   final FileSystem _fs;
+  final String? Function(String) _identity;
 
   WindowsProvisioner? _instance;
   WindowsProvisioner get _provisioner =>
@@ -44,6 +53,8 @@ class WindowsProvisionCommandHandler {
     IsolateRequestContext context = IsolateRequestContext.none,
   ]) => switch (request) {
     ApplyPlan(:final plan) => _apply(plan),
+    ChangeShared() => _changeShared(request),
+    GrantSharedRead(inspect: true) => _inspectShared(request),
     GrantSharedRead() => _grantSharedRead(request),
     ReverseSharedRead() => _reverseSharedRead(request),
     ReverseWorkspace() => _reverseWorkspace(request),
@@ -156,6 +167,92 @@ class WindowsProvisionCommandHandler {
     }
 
     return _applied(sid, tempDir, plan.network);
+  }
+
+  GrantInspection _inspect(
+    String sid,
+    String path, {
+    required bool recursive,
+  }) => _provisioner.holdsCapability(
+    capabilitySid: sid,
+    path: path,
+    rights: fileGenericRead | fileGenericExecute,
+    exact: true,
+    inheritance: recursive
+        ? SUB_CONTAINERS_AND_OBJECTS_INHERIT
+        : NO_INHERITANCE,
+  );
+
+  ProvisionResponse _inspectShared(GrantSharedRead request) {
+    final entries = <SharedPermission>[];
+    for (final target in sharedReads(_fs, request.readRoots, request.holes)) {
+      final path = target.path;
+      final id = _identity(path);
+      if (id == null) {
+        return ProvisionFailedResponse(
+          operation: 'inspect $path',
+          reason: 'unverified identity',
+        );
+      }
+      final seen = _inspect(
+        request.capabilitySid,
+        path,
+        recursive: target.recursive,
+      );
+      if (seen case GrantInspectionFailed(:final reason)) {
+        return ProvisionFailedResponse(
+          operation: 'inspect $path',
+          reason: reason,
+        );
+      }
+      entries.add(
+        SharedPermission(
+          path,
+          id,
+          recursive: target.recursive,
+          owned: seen is GrantMissing,
+        ),
+      );
+    }
+    return SharedReadApplied(entries);
+  }
+
+  ProvisionResponse _changeShared(ChangeShared request) {
+    for (final entry in request.entries) {
+      final path = entry.path;
+      ProvisionFailedResponse failed(String reason) => ProvisionFailedResponse(
+        operation: 'shared access $path',
+        reason: reason,
+      );
+      if (!entry.owned && request.remove) continue;
+      if (_identity(path) != entry.identity) return failed('object changed');
+      GrantInspection inspect() =>
+          _inspect(request.sid, path, recursive: entry.recursive);
+      final seen = inspect();
+      if (seen case GrantInspectionFailed(:final reason)) return failed(reason);
+      if ((seen is GrantMissing) == request.remove) continue;
+      if (!entry.owned) return failed('pre-existing permission changed');
+      final reason = request.remove
+          ? _provisioner.revokeCapability(
+              capabilitySid: request.sid,
+              path: path,
+            )
+          : _provisioner.grantCapability(
+              capabilitySid: request.sid,
+              path: path,
+              rights: fileGenericRead | fileGenericExecute,
+              inheritance: entry.recursive
+                  ? SUB_CONTAINERS_AND_OBJECTS_INHERIT
+                  : NO_INHERITANCE,
+            );
+      if (reason != null) return failed(reason);
+      final after = inspect();
+      if (_identity(path) != entry.identity ||
+          (request.remove ? after is! GrantMissing : after is! GrantHeld)) {
+        return failed('could not verify change');
+      }
+    }
+    return const SharedReadApplied();
   }
 
   ProvisionResponse _grantSharedRead(GrantSharedRead request) {

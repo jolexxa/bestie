@@ -16,10 +16,18 @@ final class SandboxGrants with SandboxGrantsMappable {
     this.cache = const [],
     this.sessions = const [],
     this.pendingRead,
+    this.shared = const [],
+    this.parents = const [],
+    this.pendingParents = const [],
+    this.resetting = false,
   });
 
   final SandboxReadGrant? read;
   final SandboxReadGrant? pendingRead;
+  final List<StoredCapability> shared;
+  final List<StoredCapability> parents;
+  final List<StoredCapability> pendingParents;
+  final bool resetting;
   final List<SandboxWorkspaceEntry> workspaces;
   final List<StoredCapability> cache;
   final List<WindowsSessionEntry> sessions;
@@ -34,11 +42,15 @@ final class StoredCapability with StoredCapabilityMappable {
     required this.identity,
     required this.sid,
     this.lastSeen,
+    this.access = StoredAccess.modifyTree,
+    this.owned = true,
   });
   final String path;
   final String identity;
   final String sid;
   final DateTime? lastSeen;
+  final StoredAccess access;
+  final bool owned;
 }
 
 /// Everything to release if the session loses its lifetime lock.
@@ -56,3 +68,6 @@ final class WindowsSessionEntry with WindowsSessionEntryMappable {
   final List<String> profiles;
   final List<StoredCapability> grants;
 }
+
+@MappableEnum()
+enum StoredAccess { modifyTree, readTree, readObject, attributes }

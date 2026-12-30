@@ -167,6 +167,41 @@ class SandboxWindows implements SandboxBackend {
     }
   }
 
+  /// Collects exact grants before the journal is committed.
+  Future<List<SharedPermission>> inspectShared(
+    String sid,
+    List<String> roots,
+    List<String> holes,
+  ) async {
+    final result = await _worker.send(
+      GrantSharedRead(
+        capabilitySid: sid,
+        readRoots: roots,
+        holes: holes,
+        inspect: true,
+      ),
+    );
+    return switch (result) {
+      SharedReadApplied(:final entries) => entries,
+      ProvisionFailedResponse(:final operation, :final reason) =>
+        throw StateError('$operation: $reason'),
+      _ => throw StateError('unexpected inspection response'),
+    };
+  }
+
+  /// Mutates only verified entries belonging to this installation.
+  Future<String?> changeShared(
+    String sid,
+    List<SharedPermission> entries, {
+    required bool remove,
+  }) async =>
+      switch (await _worker.send(ChangeShared(sid, entries, remove: remove))) {
+        SharedReadApplied() => null,
+        ProvisionFailedResponse(:final operation, :final reason) =>
+          '$operation: $reason',
+        _ => 'unexpected permission response',
+      };
+
   /// Grants the bestie-read capability [readRoots] RX with [holes] carved out,
   /// including absent secrets in the plan.
   /// Returns a failure reason, or null on success.

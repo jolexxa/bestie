@@ -72,14 +72,42 @@ class SandboxRepositoryForWindows extends SandboxRepository {
         if (current.read case final previous?) {
           await _reverseRead(previous);
         }
+        final inspected = _desiredRead.policyVersion >= 2
+            ? await _sandboxBackend.inspectShared(
+                _desiredRead.capabilitySid,
+                _desiredRead.readRoots,
+                _desiredRead.holes,
+              )
+            : const <SharedPermission>[];
         _journal.save(
-          _journal.document.copyWith(read: null, pendingRead: _desiredRead),
+          _journal.document.copyWith(
+            read: null,
+            pendingRead: _desiredRead,
+            shared: [
+              for (final entry in inspected)
+                StoredCapability(
+                  path: entry.path,
+                  identity: entry.identity,
+                  sid: _desiredRead.capabilitySid,
+                  owned: entry.owned,
+                  access: entry.recursive
+                      ? StoredAccess.readTree
+                      : StoredAccess.readObject,
+                ),
+            ],
+          ),
         );
-        final reason = await _sandboxBackend.grantSharedRead(
-          capabilitySid: _desiredRead.capabilitySid,
-          readRoots: _desiredRead.readRoots,
-          holes: _desiredRead.holes,
-        );
+        final reason = _desiredRead.policyVersion >= 2
+            ? await _sandboxBackend.changeShared(
+                _desiredRead.capabilitySid,
+                inspected,
+                remove: false,
+              )
+            : await _sandboxBackend.grantSharedRead(
+                capabilitySid: _desiredRead.capabilitySid,
+                readRoots: _desiredRead.readRoots,
+                holes: _desiredRead.holes,
+              );
         if (reason != null) return HostPreparationFailed(reason);
         _journal.save(
           _journal.document.copyWith(read: _desiredRead, pendingRead: null),
@@ -110,6 +138,19 @@ class SandboxRepositoryForWindows extends SandboxRepository {
   }
 
   Future<void> _reverseRead(SandboxReadGrant read) async {
+    if (read.policyVersion >= 2) {
+      final reason = await _sandboxBackend.changeShared(read.capabilitySid, [
+        for (final entry in _journal.document.shared.reversed)
+          SharedPermission(
+            entry.path,
+            entry.identity,
+            recursive: entry.access == StoredAccess.readTree,
+            owned: entry.owned,
+          ),
+      ], remove: true);
+      if (reason != null) throw StateError(reason);
+      return;
+    }
     WindowsGrantJournal.check(
       await _sandboxBackend.reverseSharedRead(
         capabilitySid: read.capabilitySid,

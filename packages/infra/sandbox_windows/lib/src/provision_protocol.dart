@@ -72,7 +72,11 @@ final class GrantSharedRead extends ProvisionRequest {
     required this.capabilitySid,
     required this.readRoots,
     required this.holes,
+    this.inspect = false,
   });
+
+  /// Only collect the proposed changes.
+  final bool inspect;
 
   /// The bestie-read capability SID (SDDL) the roots are ACL'd to.
   final String capabilitySid;
@@ -82,6 +86,44 @@ final class GrantSharedRead extends ProvisionRequest {
 
   /// The secret subpaths carved out of the granted roots.
   final List<String> holes;
+}
+
+/// A verified shared access-control entry.
+final class SharedPermission {
+  /// Captures the object and ownership before changing it.
+  const SharedPermission(
+    this.path,
+    this.identity, {
+    required this.recursive,
+    required this.owned,
+  });
+
+  /// Canonical object.
+  final String path;
+
+  /// Volume and file index.
+  final String identity;
+
+  /// Inheritance into descendants.
+  final bool recursive;
+
+  /// True only for missing entries at inspection.
+  final bool owned;
+}
+
+/// Applies or releases exactly the recorded objects.
+final class ChangeShared extends ProvisionRequest {
+  /// Selected entries in journal order.
+  const ChangeShared(this.sid, this.entries, {required this.remove});
+
+  /// Shared capability.
+  final String sid;
+
+  /// Changes verified before mutation.
+  final List<SharedPermission> entries;
+
+  /// Whether this is cleanup.
+  final bool remove;
 }
 
 /// Reverse a prior [GrantSharedRead] — undo the holes and revoke the capability
@@ -214,7 +256,10 @@ final class ProvisionApplied extends ProvisionResponse {
 /// The shared read capability's roots and holes were applied.
 final class SharedReadApplied extends ProvisionResponse {
   /// Applied.
-  const SharedReadApplied();
+  const SharedReadApplied([this.entries = const []]);
+
+  /// Snapshot before applying changes.
+  final List<SharedPermission> entries;
 }
 
 /// A prior shared-read grant, or a stale workspace, was reversed.
