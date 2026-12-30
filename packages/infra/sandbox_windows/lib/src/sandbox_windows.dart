@@ -421,7 +421,7 @@ final class AncestorGrantFailed extends AncestorGrantOutcome {
 
 /// A Windows [Sandbox] carrying the container SID and capabilities the host
 /// rebuilds `SECURITY_CAPABILITIES` from, plus what it enforces.
-class _ConfinedWindowsSandbox implements JobSandbox, ConfinedSandbox {
+class _ConfinedWindowsSandbox implements JobSandbox, SandboxRuntimeDiagnostics {
   const _ConfinedWindowsSandbox({
     required this.jobName,
     required this.containerSid,
@@ -448,6 +448,17 @@ class _ConfinedWindowsSandbox implements JobSandbox, ConfinedSandbox {
 
   @override
   final SandboxEnforcement enforcement;
+
+  @override
+  String? runtimeHint(String output) {
+    final text = output.toLowerCase();
+    if (text.contains('getfinalpathnamebyhandle') &&
+        (text.contains('access is denied') || text.contains('error 5'))) {
+      return 'Windows blocked path resolution in the AppContainer. '
+          'Granting write access may not help.';
+    }
+    return null;
+  }
 }
 
 List<String> _defaultSystemRoots() => [

@@ -37,5 +37,6 @@ export 'src/sandbox_enforcement.dart'
         SandboxEnforcement;
 export 'src/sandbox_spec.dart'
     show NetworkTier, SandboxSpec, linuxSystemReadRoots, macOSSystemReadRoots;
-export 'src/suspect.dart' show SandboxSuspector;
+export 'src/suspect.dart'
+    show SandboxCause, SandboxDiagnostic, SandboxSuspector;
 export 'src/suspicion.dart' show SandboxDimension, SandboxSuspicion;

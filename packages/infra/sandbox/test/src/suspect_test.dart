@@ -31,6 +31,19 @@ List<SandboxDimension> _dimensionsOf(List<SandboxSuspicion> suspicions) => [
 ];
 
 void main() {
+  test('hints require evidence of the requested operation', () {
+    final sandbox = _ConfinedSandbox(
+      _enforcing(SandboxCapability.values.toSet()),
+    );
+    SandboxCause? cause(String text) => const SandboxSuspector()
+        .diagnose(exit: const ProcessExited(1), sandbox: sandbox, output: text)
+        ?.cause;
+    expect(cause('permission denied'), SandboxCause.ambiguous);
+    expect(cause('cat: /x: Permission denied'), SandboxCause.read);
+    expect(cause('mkdir: /x: Permission denied'), SandboxCause.write);
+    expect(cause('Null check operator used on a null value'), isNull);
+  });
+
   group('when there is nothing to explain', () {
     test('a clean exit raises nothing, however loud the output', () {
       final suspicions = const SandboxSuspector().suspect(
