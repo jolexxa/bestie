@@ -13,6 +13,7 @@ import 'package:bestie/src/app/models/agent_defaults.dart';
 import 'package:bestie/src/app/models/app_metadata.dart';
 import 'package:bestie/src/app/prompts/compaction_prompt_content_builder.dart';
 import 'package:bestie/src/app/prompts/dynamic_system_prompt.dart';
+import 'package:bestie/src/app/prompts/sandbox_notification.dart';
 import 'package:bestie/src/app/prompts/subagent_system_prompt_builder.dart';
 import 'package:bestie/src/app/provider_session_use_case.dart';
 import 'package:bestie/src/app/providers.dart';

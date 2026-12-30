@@ -48,6 +48,7 @@ void main() {
       () => runtime.startPrimary(config: any(named: 'config')),
     ).thenAnswer((_) async => StartPrimaryStarted(primary));
     repository = AgentRepository(
+      notificationSources: const {},
       workingDirectory: '/work',
       configuration: testAgentConfiguration,
       toolDefinitions: offering(),

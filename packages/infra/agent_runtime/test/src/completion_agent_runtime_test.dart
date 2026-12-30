@@ -214,11 +214,13 @@ void main() {
     late TranscriptEntry extra;
     late Transcript base;
 
+    setUpAll(() => registerFallbackValue(const <TranscriptEntryId>[]));
+
     setUp(() {
       extra = userEntry('extra');
       base = transcriptOf([userEntry('required')]);
       context = _MockContext();
-      when(() => context.pending).thenReturn([extra]);
+      when(() => context.pending(any())).thenReturn([extra]);
     });
 
     test(
@@ -235,7 +237,7 @@ void main() {
         );
         expect(started.eventTypes, [AgentStarted, AgentStepStarted]);
         verifyNever(() => context.accept(any()));
-        when(() => context.pending).thenReturn([userEntry('newer')]);
+        when(() => context.pending(any())).thenReturn([userEntry('newer')]);
         stream
           ..add(const CompletionTextDelta('hi'))
           ..add(const CompletionTextDelta('!'))
@@ -326,7 +328,7 @@ void main() {
           same(harness.requests.first.messages[1]),
         );
         expect(harness.tokens.first.isCancellationRequested, isTrue);
-        verify(() => context.pending).called(1);
+        verify(() => context.pending(any())).called(1);
         verifyNever(() => context.accept(any()));
         expect(started.eventTypes, [
           AgentStarted,
@@ -396,7 +398,7 @@ void main() {
       await pumpEventQueue();
       expect(harness.requests.map((r) => r.messages.length), [3, 2, 2]);
       expect(harness.requests.map((r) => r.hasImages), [true, true, false]);
-      verify(() => context.pending).called(1);
+      verify(() => context.pending(any())).called(1);
       verifyNever(() => context.accept(any()));
       expect(started.completed, isTrue);
     });
@@ -443,9 +445,76 @@ void main() {
           (harness.requests.last.messages.last as CompletionUserMessage).text,
           isNot(contains('extra')),
         );
-        verify(() => context.pending).called(1);
+        verify(() => context.pending(any())).called(1);
         verifyNever(() => context.accept(any()));
         expect(started.eventTypes.last, AgentAtBreakpoint);
+      },
+    );
+
+    test(
+      'compaction preserves an admitted notice in the open tool exchange',
+      () async {
+        final old = userEntry('old');
+        final question = userEntry('question');
+        final windows = <List<TranscriptEntryId>>[];
+        when(() => context.pending(any())).thenAnswer((call) {
+          final ids =
+              call.positionalArguments.single as Iterable<TranscriptEntryId>;
+          windows.add(ids.toList());
+          return ids.contains(extra.id) ? [] : [extra];
+        });
+        final harness = _Harness(vision: true)
+          ..serveReplies([
+            _toolReply,
+            [
+              const CompletionFailed(
+                CompletionFailure(
+                  kind: CompletionFailureKind.contextLengthExceeded,
+                  message: 'full',
+                  promptTokens: 800,
+                  effectiveLimit: 1000,
+                ),
+              ),
+            ],
+            _textReply('summary'),
+            _textReply('done'),
+          ]);
+        final started = await harness.startPrimary();
+        await started.agent.run(
+          transcriptOf([old, assistantEntry(text: 'ok'), question]),
+          context: context,
+        );
+        await pumpEventQueue();
+        await started.agent.submitToolResults(
+          const [
+            ToolCallSucceeded(
+              callId: 'call_a',
+              toolName: 'echo',
+              content: 'ok',
+            ),
+          ],
+          const [],
+        );
+        await pumpEventQueue();
+        expect(started.eventTypes.last, AgentNeedsCompactionPrompt);
+        await started.agent.submitCompactionPrompt(compactionContent);
+        await pumpEventQueue();
+        expect(windows, hasLength(2));
+        expect(windows.last, containsAll([old.id, question.id, extra.id]));
+        expect(started.eventTypes.last, AgentAtBreakpoint);
+        await started.agent.submitToolResults(const [], const []);
+        await pumpEventQueue();
+        expect(windows, hasLength(3));
+        expect(windows.last, isNot(contains(old.id)));
+        expect(windows.last, containsAll([question.id, extra.id]));
+        expect(
+          harness.requests.last.messages
+              .whereType<CompletionUserMessage>()
+              .where((message) => message.text == 'extra'),
+          hasLength(1),
+        );
+        verify(() => context.accept([extra])).called(1);
+        expect(started.completed, isTrue);
       },
     );
 

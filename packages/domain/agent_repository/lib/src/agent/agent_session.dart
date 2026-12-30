@@ -33,7 +33,9 @@ class AgentSession {
     required this.maxOutputChars,
     required AgentJournal journal,
     required PendingToolCalls tools,
-  }) : _journal = journal,
+    required Map<String, String Function()> notificationSources,
+  }) : _notifications = ModelNotificationQueue(notificationSources),
+       _journal = journal,
        _tools = tools {
     _refreshCommitted();
     _lastState = _buildIdleState();
@@ -44,7 +46,7 @@ class AgentSession {
 
   /// What is waiting for the model.
   final FollowUpQueue followUps = FollowUpQueue();
-  final _notifications = ModelNotificationQueue();
+  final ModelNotificationQueue _notifications;
 
   /// Holds this session's outstanding tool calls, filing spilled output under
   /// the conversation currently loaded.

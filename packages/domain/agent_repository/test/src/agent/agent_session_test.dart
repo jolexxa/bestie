@@ -85,8 +85,12 @@ void main() {
         store: store,
       );
 
-  AgentSession detached({AgentJournal? history}) => AgentSession(
+  AgentSession detached({
+    AgentJournal? history,
+    Map<String, String Function()> notificationSources = const {},
+  }) => AgentSession(
     id: primaryAgentSessionId,
+    notificationSources: notificationSources,
     compactionRatio: testCompactionRatio,
     maxOutputChars: testMaxToolCallCharacters,
     journal: history ?? journal(),
@@ -195,6 +199,23 @@ void main() {
       .join();
 
   group('passive model notifications', () {
+    test('a journal swap starts a fresh live status history', () async {
+      final session = detached(
+        notificationSources: {'sandbox': () => 'ready'},
+      );
+      addTearDown(session.dispose);
+      attach(session);
+      await begin(session);
+      final old = context!.pending(const []);
+      context!.accept(old);
+      expect(context!.pending([old.single.id]), isEmpty);
+      session.loadJournal(journal(), MockPendingToolCalls());
+      await begin(session, message: 'new conversation');
+      final current = context!.pending([old.single.id]).single;
+      expect(textOf(current), contains('ready'));
+      expect(current.id, isNot(old.single.id));
+    });
+
     test(
       'stay silent while detached or idle and leave the draft alone',
       () async {
@@ -211,12 +232,12 @@ void main() {
 
         await begin(session);
         expect(textOf(handedToRun!.entries.single), 'hello');
-        expect(textOf(context!.pending.single), contains('ready'));
+        expect(textOf(context!.pending(const []).single), contains('ready'));
         expect(session.transcript.entries.single, isA<MessageEntry>());
         verifyNever(agent.interrupt);
         await session.dispose();
         session.notifyModel(key: 'sandbox', text: 'late');
-        expect(context!.pending, isEmpty);
+        expect(context!.pending(const []), isEmpty);
       },
     );
 
@@ -226,7 +247,7 @@ void main() {
         final session = live()..notifyModel(key: 'sandbox', text: 'ready');
         addTearDown(session.dispose);
         await begin(session);
-        final offered = context!.pending;
+        final offered = context!.pending(const []);
         context!.accept(offered);
         final mirrored = ts([...handedToRun!.entries, ...offered]);
         events.add(
@@ -238,7 +259,7 @@ void main() {
         );
         await pump();
         expect(rowsOf(session.timeline.items).single.text, 'hello');
-        expect(context!.pending, isEmpty);
+        expect(context!.pending(const []), isEmpty);
         events.add(
           AgentCompleted(
             timestamp: DateTime.utc(2026),
@@ -264,7 +285,7 @@ void main() {
           isEmpty,
         );
         await begin(session, message: 'again');
-        expect(context!.pending, isEmpty);
+        expect(context!.pending(const []), isEmpty);
         expect(handedToRun!.entries[1], offered.single);
       },
     );
@@ -273,12 +294,12 @@ void main() {
       final session = live();
       addTearDown(session.dispose);
       await begin(session);
-      expect(context!.pending, isEmpty);
+      expect(context!.pending(const []), isEmpty);
       session.notifyModel(key: 'status', text: 'ready now');
       events.add(breakpoint());
       await pump();
       expect(followUpMessages(), isEmpty);
-      expect(textOf(context!.pending.single), contains('ready now'));
+      expect(textOf(context!.pending(const []).single), contains('ready now'));
       expect(session.followUps.isEmpty, isTrue);
     });
 
@@ -299,7 +320,7 @@ void main() {
         addTearDown(session.dispose);
         await pump();
         expect(handedToRun!.entries, hasLength(1));
-        expect(textOf(context!.pending.single), contains('ready'));
+        expect(textOf(context!.pending(const []).single), contains('ready'));
       });
     }
 
@@ -308,13 +329,13 @@ void main() {
       addTearDown(session.dispose);
       await begin(session);
       final stale = context!;
-      final offered = stale.pending;
+      final offered = stale.pending(const []);
       await session.detach();
       attach(session);
       await begin(session);
       stale.accept(offered);
-      expect(stale.pending, isEmpty);
-      expect(context!.pending, offered);
+      expect(stale.pending(const []), isEmpty);
+      expect(context!.pending(const []), offered);
       expect(
         session.transcript.entries.whereType<ModelNotificationEntry>(),
         isEmpty,
@@ -327,13 +348,13 @@ void main() {
         final session = live()..notifyModel(key: 'status', text: 'ready');
         addTearDown(session.dispose);
         await begin(session);
-        final offered = context!.pending;
+        final offered = context!.pending(const []);
         context!.accept(offered);
         session.cancel();
         await pump();
         expect(session.transcript.transcript.entries.last, offered.single);
         await begin(session);
-        expect(context!.pending, isEmpty);
+        expect(context!.pending(const []), isEmpty);
       },
     );
 
@@ -344,14 +365,14 @@ void main() {
         addTearDown(session.dispose);
         await begin(session);
         final stale = context!;
-        final old = stale.pending;
+        final old = stale.pending(const []);
         session
           ..loadJournal(journal(), MockPendingToolCalls())
           ..notifyModel(key: 'status', text: 'new');
         stale.accept(old);
-        expect(stale.pending, isEmpty);
+        expect(stale.pending(const []), isEmpty);
         await begin(session, message: 'next');
-        expect(textOf(context!.pending.single), contains('new'));
+        expect(textOf(context!.pending(const []).single), contains('new'));
         expect(textOf(handedToRun!.entries.single), 'next');
         expect(session.transcript.entries.single, isA<MessageEntry>());
       },
@@ -366,7 +387,7 @@ void main() {
       expect(context, isNull);
       session.cancel();
       await begin(session);
-      expect(textOf(context!.pending.single), contains('ready'));
+      expect(textOf(context!.pending(const []).single), contains('ready'));
     });
   });
 

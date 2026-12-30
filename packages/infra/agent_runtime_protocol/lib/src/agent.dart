@@ -10,6 +10,7 @@ import 'package:agent_runtime_protocol/src/runtime/models/turn_goal.dart';
 import 'package:agent_runtime_protocol/src/snapshot_reader.dart';
 import 'package:agent_runtime_protocol/src/transcript/models/transcript.dart';
 import 'package:agent_runtime_protocol/src/transcript/models/transcript_entry.dart';
+import 'package:agent_runtime_protocol/src/transcript/models/transcript_id.dart';
 import 'package:prompt_builder/prompt_builder.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
@@ -17,7 +18,8 @@ import 'package:tool_protocol/tool_protocol.dart';
 /// Reading the current batch leaves it pending. Only the entries actually
 /// admitted by the model are acknowledged, by their stable entry ids.
 abstract interface class SubmissionContext {
-  List<TranscriptEntry> get pending;
+  /// [activeIds] identifies the history still visible to this submission.
+  List<TranscriptEntry> pending(Iterable<TranscriptEntryId> activeIds);
 
   void accept(List<TranscriptEntry> entries);
 }

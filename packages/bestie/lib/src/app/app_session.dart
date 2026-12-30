@@ -156,7 +156,7 @@ final class AppSession extends AppSessionResult {
         grantScope: grantScope,
       );
       release.add(sandboxUseCase.dispose);
-      final sandboxPlan = sandboxUseCase.setupSandbox(
+      sandboxUseCase.setupSandbox(
         workingDirectory: workingDirectory,
         platform: platform,
         programRoots: app._programRoots,
@@ -165,9 +165,7 @@ final class AppSession extends AppSessionResult {
       final dynamicSystemPrompt = buildDynamicSystemPrompt(
         now: clock.now(),
         cwd: workingDirectory,
-        platformNote: hostPlatform.isWindows && sandboxPlan is SandboxPlanned
-            ? windowsSandboxNote
-            : null,
+        platformNote: hostPlatform.isWindows ? windowsSandboxNote : null,
       );
 
       final workers = buildToolWorkers(
@@ -196,6 +194,9 @@ final class AppSession extends AppSessionResult {
       );
 
       final agentRepository = AgentRepository(
+        notificationSources: {
+          'sandbox': () => sandboxNotification(sandboxUseCase.readiness.value),
+        },
         configuration: AgentConfiguration(
           compactionRatio: configRepository.resolve(
             parameters.chat.memoryCompactionRatio.global,

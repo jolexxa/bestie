@@ -10,6 +10,11 @@ import 'package:uuid/uuid.dart';
 @model
 @PartOf(AgentRepository)
 final class ModelNotificationQueue {
+  ModelNotificationQueue(this._sources);
+
+  /// Live status is sampled at submission time, even between tool steps.
+  final Map<String, String Function()> _sources;
+  final _admitted = <String, ModelNotificationEntry>{};
   final _pending = <String, ModelNotificationEntry>{};
 
   void post({required String key, required String text}) {
@@ -23,7 +28,30 @@ final class ModelNotificationQueue {
     );
   }
 
-  void clear() => _pending.clear();
+  void _refresh(Iterable<TranscriptEntryId> activeIds) {
+    // Compaction can preserve the unanswered exchange, including its notices.
+    _admitted.removeWhere(
+      (_, entry) => !activeIds.any((id) => id.value.uuid == entry.id),
+    );
+    for (final MapEntry(:key, value: read) in _sources.entries) {
+      final text = read().trim();
+      if (text.isEmpty || text == _admitted[key]?.text) {
+        _pending.remove(key);
+      } else {
+        post(key: key, text: text);
+      }
+    }
+  }
+
+  void _accept(String key, ModelNotificationEntry entry) {
+    if (_sources.containsKey(key)) _admitted[key] = entry;
+    if (identical(_pending[key], entry)) _pending.remove(key);
+  }
+
+  void clear() {
+    _admitted.clear();
+    _pending.clear();
+  }
 
   SubmissionContext openTurn({
     required bool Function() isCurrent,
@@ -42,8 +70,9 @@ final class _TurnNotifications implements SubmissionContext {
   final _offered = <String, MapEntry<String, ModelNotificationEntry>>{};
 
   @override
-  List<TranscriptEntry> get pending {
+  List<TranscriptEntry> pending(Iterable<TranscriptEntryId> activeIds) {
     if (!_isCurrent()) return const [];
+    _queue._refresh(activeIds);
     _offered.clear();
     for (final entry in _queue._pending.entries) {
       _offered[entry.value.id] = entry;
@@ -57,9 +86,7 @@ final class _TurnNotifications implements SubmissionContext {
     for (final entry in entries) {
       final accepted = _offered.remove(entry.id.value.uuid);
       if (accepted == null) continue;
-      if (identical(_queue._pending[accepted.key], accepted.value)) {
-        _queue._pending.remove(accepted.key);
-      }
+      _queue._accept(accepted.key, accepted.value);
       _onAccepted(accepted.value);
     }
   }

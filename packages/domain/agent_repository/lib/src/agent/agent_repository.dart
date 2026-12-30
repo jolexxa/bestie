@@ -35,9 +35,11 @@ class AgentRepository implements ToolRequester {
     required SubagentSystemPromptBuilder subagentSystemPromptBuilder,
     required CompactionPromptContentBuilder compactionPromptContentBuilder,
     required AgentConfiguration configuration,
+    required Map<String, String Function()> notificationSources,
     required this.workingDirectory,
     AgentSessionData? history,
   }) : _configuration = configuration,
+       _notificationSources = Map.unmodifiable(notificationSources),
        _primaryCatalog = toolDefinitions,
        _helperCatalog = subagentToolDefinitions,
        _conversationStore = conversationStore,
@@ -48,14 +50,19 @@ class AgentRepository implements ToolRequester {
     final journal = history == null
         ? _freshPrimaryJournal()
         : AgentJournal.fromSessionData(history, store: conversationStore);
-    _primarySession = AgentSession(
-      id: primaryAgentSessionId,
-      compactionRatio: _configuration.compactionRatio,
-      maxOutputChars: _configuration.maxToolCallCharacters,
-      journal: journal,
-      tools: _pendingToolCallsFor(journal),
-    );
+    _primarySession = _session(journal);
   }
+
+  final Map<String, String Function()> _notificationSources;
+
+  AgentSession _session(AgentJournal journal) => AgentSession(
+    id: journal.agentId,
+    compactionRatio: _configuration.compactionRatio,
+    maxOutputChars: _configuration.maxToolCallCharacters,
+    journal: journal,
+    tools: _pendingToolCallsFor(journal),
+    notificationSources: _notificationSources,
+  );
 
   final ToolDefinitions _primaryCatalog;
   late ToolDefinitions _toolDefinitions;
@@ -549,13 +556,7 @@ class AgentRepository implements ToolRequester {
       workingDirectory: primary.transcript.workingDirectory,
       store: _conversationStore,
     );
-    return AgentSession(
-      id: id,
-      compactionRatio: _configuration.compactionRatio,
-      maxOutputChars: _configuration.maxToolCallCharacters,
-      journal: journal,
-      tools: _pendingToolCallsFor(journal),
-    )..attach(
+    return _session(journal)..attach(
       agent,
       options: _subagentOptions(),
       toolDefinitions: _subagentToolDefinitions,

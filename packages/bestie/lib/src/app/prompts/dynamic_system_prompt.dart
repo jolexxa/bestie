@@ -17,9 +17,8 @@ const List<String> _months = [
 
 /// Told to the model up front: an AppContainer cannot canonicalize paths.
 const String windowsSandboxNote =
-    'You are running on Windows: `realpath` and '
-    '`readlink -f` fail inside the sandbox; use relative paths or the working '
-    'directory as given instead.';
+    'On Windows, `realpath` and `readlink -f` fail when the sandbox is active. '
+    'In that case, use relative paths or the working directory as given.';
 
 /// Builds the dynamic portion of the system prompt (date + cwd, plus any
 /// [platformNote]), resolved once at bootstrap and shared by the chat and

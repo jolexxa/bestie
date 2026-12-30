@@ -26,6 +26,7 @@ void main() {
   AgentRepository buildRepository({AgentSessionData? history}) =>
       AgentRepository(
         history: history,
+        notificationSources: const {},
         workingDirectory: '/work',
         configuration: testAgentConfiguration,
         toolDefinitions: toolDefinitions,

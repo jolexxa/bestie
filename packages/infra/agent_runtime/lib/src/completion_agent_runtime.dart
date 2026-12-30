@@ -407,7 +407,11 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
             work.request,
             contextWindow: contextWindow,
             cancellationToken: token,
-            optionalEntries: retry ? const [] : context?.pending ?? const [],
+            optionalEntries: retry || context == null
+                ? const []
+                : context.pending(
+                    logic.value.data.transcript.activeWindow.map((e) => e.id),
+                  ),
           );
           return SubmissionPlanned(result);
         }),
