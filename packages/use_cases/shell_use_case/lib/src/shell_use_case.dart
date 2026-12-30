@@ -432,7 +432,9 @@ class ShellUseCase implements PreparingResponder, CommandContribution {
     }
     return switch (diagnosis.cause) {
       SandboxCause.runtime => ' $evidence',
-      SandboxCause.read => ' The sandbox may have blocked a read: $evidence',
+      SandboxCause.read =>
+        ' The sandbox may have blocked a read: $evidence '
+            'If needed, use request_read_access for the narrowest target.',
       SandboxCause.ambiguous =>
         ' Permission denied. Check the operation and '
             'target before requesting additional access.',

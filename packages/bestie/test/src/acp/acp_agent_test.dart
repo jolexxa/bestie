@@ -457,6 +457,30 @@ void main() {
     );
   }
 
+  test('an exact read describes scope and lasts a session', () async {
+    await start();
+    asks.add(
+      const FilesystemApproval(
+        id: 'read',
+        agentId: 'child',
+        path: '/one',
+        shownPath: '/one',
+        reason: 'load',
+        mode: AccessMode.read,
+        kind: TargetKind.file,
+        scope: GrantScope.session,
+      ),
+    );
+    final request = await read();
+    final text = request['params'].toString();
+    expect(text, contains('read and execute only the file /one'));
+    expect(text, contains('for this session'));
+    expect(text, isNot(contains('write')));
+    selectPermission(request, 'session');
+    await pumpEventQueue();
+    verify(() => sandbox.answerApproval('read', allow: true)).called(1);
+  });
+
   test('the client can only select a session grant or denial', () async {
     await start();
     asks.add(ask);

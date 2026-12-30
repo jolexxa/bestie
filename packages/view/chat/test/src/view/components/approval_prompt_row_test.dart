@@ -123,6 +123,22 @@ void main() {
       });
     });
 
+    test('distinguishes a persistent file from a directory tree', () {
+      const file = FilesystemApproval(
+        id: 'f',
+        agentId: 'child',
+        reason: 'test',
+        mode: AccessMode.read,
+        kind: TargetKind.file,
+        path: '/one',
+        shownPath: '/one',
+      );
+      final text = ApprovalPromptRow.questionFor(file);
+      expect(text, contains('read and execute only the file /one'));
+      expect(text, contains('future sessions'));
+      expect(text, isNot(contains('write')));
+    });
+
     test('sets the title in the error colors on a glitter bar', () async {
       await testNocterm('write access bar', size: _size, (tester) async {
         await tester.pumpComponent(

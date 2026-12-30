@@ -52,7 +52,9 @@ void main() {
               spec: policy.baseline.withWriteGrants(policy.saved),
             );
     });
-    when(() => sandboxes.evaluate(any())).thenAnswer((call) {
+    when(() => sandboxes.evaluate(any())).thenAnswer((
+      call,
+    ) {
       final raw = call.positionalArguments.single as String;
       final shown = raw == '../shared/cache'
           ? '/shared/cache'
@@ -226,13 +228,14 @@ void main() {
   group('requesting write access', () {
     ToolCallInvocation invocation(
       String path, {
+      String tool = requestWriteAccessName,
       String reason = 'dart pub get keeps packages there',
       String agentId = 'primary',
     }) => ToolCallInvocation(
       conversationId: 'c',
       agentId: agentId,
       callId: 'call-1',
-      toolName: requestWriteAccessName,
+      toolName: tool,
       outputPath: '/tmp/out',
       maxOutputChars: 4000,
       arguments: {'path': path, 'reason': reason},
@@ -277,6 +280,40 @@ void main() {
         useCase.answerApproval(request.id, allow: true);
         expect(await job.settled, isA<JobSucceeded>());
         expect(config[_grantsKey], isEmpty);
+        await useCase.dispose();
+      },
+    );
+
+    test(
+      'subagent file access persists kind without granting writes',
+      () async {
+        final useCase = useCaseWith();
+        setup(useCase);
+        const path = '/one';
+        when(() => sandboxes.evaluate(path, mode: AccessMode.read)).thenReturn(
+          const NeedsConsent(
+            AccessTarget(path, path, path, 'id', kind: TargetKind.file),
+            path,
+            mode: AccessMode.read,
+          ),
+        );
+        final job = await useCase.respond(
+          invocation(path, tool: requestReadAccessName, agentId: 'child'),
+        );
+        final ask = useCase.pendingApproval.value! as FilesystemApproval;
+        expect(ask.agentId, 'child');
+        expect(ask.kind, TargetKind.file);
+        expect(ask.create, isFalse);
+        expect(ask.rights, contains('only the file'));
+        useCase.answerApproval(ask.id, allow: true);
+        expect(await job.settled, isA<JobSucceeded>());
+        expect(config.resolve(useCase.configKeys.sandboxReadGrants.global), [
+          const ReadGrant(path, TargetKind.file),
+        ]);
+        expect(
+          config.resolve(useCase.configKeys.sandboxWriteGrants.global),
+          isEmpty,
+        );
         await useCase.dispose();
       },
     );

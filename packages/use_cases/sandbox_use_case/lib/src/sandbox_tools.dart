@@ -39,7 +39,29 @@ const ToolDefinition requestWriteAccessDefinition = ToolDefinition(
   onError: r'Refused writes to ${path}',
 );
 
+const requestReadAccessName = 'request_read_access';
+
+const requestReadAccessDefinition = ToolDefinition(
+  name: requestReadAccessName,
+  description:
+      'Request read and execute access to one existing file or an existing '
+      'directory tree. Prefer a file when possible. Does not allow writes '
+      'or override protected paths. Retry only after approval.',
+  parameters: {
+    'type': 'object',
+    'properties': {
+      'path': {'type': 'string', 'description': 'Existing file or directory.'},
+      'reason': {'type': 'string', 'description': 'Why you need to read it.'},
+    },
+    'required': ['path', 'reason'],
+  },
+  onProgress: r'Asking to read ${path}',
+  onSuccess: r'Allowed reads of ${path}',
+  onError: r'Refused reads of ${path}',
+);
+
 /// The tools an agent uses to widen the sandbox.
 final ToolDefinitions sandboxToolDefinitions = ToolDefinitions([
   requestWriteAccessDefinition,
+  requestReadAccessDefinition,
 ]);

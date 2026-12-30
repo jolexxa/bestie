@@ -70,8 +70,9 @@ class AcpConversation {
         CommandApproval() =>
           '${ask.prompt}\nRequested by ${ask.agentId}\nReason: ${ask.reason}',
         FilesystemApproval() =>
-          '${ask.create ? "Create directory and write" : "Write"} under '
-              '${ask.path}: ${ask.reason}',
+          '${ask.create ? "Create directory and " : ""}Allow agents to '
+              '${ask.rights} ${ask.path}\nRequested by ${ask.agentId}\n'
+              'Reason: ${ask.reason}',
       };
       final params = acp.RequestPermissionRequest(
         sessionId: id,
@@ -86,7 +87,7 @@ class AcpConversation {
             name: switch (ask) {
               CommandApproval() => 'Allow once outside the sandbox',
               FilesystemApproval() =>
-                'Allow all agents to read, execute and write under '
+                'Allow all agents to ${ask.rights} '
                     '${approvalText(ask.path)} for this session',
             },
             kind: ask is CommandApproval

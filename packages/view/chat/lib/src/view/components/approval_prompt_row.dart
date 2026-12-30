@@ -46,7 +46,7 @@ class ApprovalPromptRow extends StatefulComponent {
     CommandApproval() => request.prompt,
     FilesystemApproval() =>
       '${request.create ? "Create ${request.path} and allow" : "Allow"} '
-          'all agents to read, execute and write under ${request.shownPath} '
+          'all agents to ${request.rights} ${request.shownPath} '
           '${_duration(request.scope)}?',
   };
 
@@ -102,6 +102,11 @@ class _ApprovalPromptRowState extends State<ApprovalPromptRow>
 
       final theme = AppTheme.of(context);
       final request = component.request;
+      final title = switch (request) {
+        CommandApproval() => '⛨ Outside sandbox · ↑↓ Review',
+        FilesystemApproval(mode: AccessMode.read) => '⛨ Read access requested',
+        FilesystemApproval() => ApprovalPromptRow.title,
+      };
       final command = request is CommandApproval;
       final muted = TextStyle(color: theme.textMuted);
       final details = room.clamp(0, ApprovalPromptRow.idealRows) - 2;
@@ -124,9 +129,7 @@ class _ApprovalPromptRowState extends State<ApprovalPromptRow>
                     left: ApprovalPromptRow.inset.toDouble(),
                     top: 0,
                     child: Text(
-                      command
-                          ? ' ⛨ Outside sandbox · ↑↓ Review '
-                          : ' ${ApprovalPromptRow.title} ',
+                      ' $title ',
                       style: TextStyle(
                         color: theme.danger.onSolid,
                         backgroundColor: theme.danger.solid,

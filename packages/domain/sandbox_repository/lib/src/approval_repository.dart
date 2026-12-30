@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:intentions/intentions.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:sandbox_repository/src/sandbox_policy.dart';
+import 'package:sandbox_repository/src/sandbox_targets.dart';
 
 /// Identity is local to the owning application session.
 @model
@@ -30,12 +31,22 @@ final class FilesystemApproval extends ApprovalRequest {
     super.callId,
     this.create = false,
     this.mode = AccessMode.write,
+    this.kind = TargetKind.directory,
     this.scope = GrantScope.persistent,
   });
   final String path;
   final String shownPath;
   final bool create;
   final AccessMode mode;
+  final TargetKind kind;
+
+  String get rights => switch (mode) {
+    AccessMode.write => 'read, execute and write under',
+    AccessMode.read =>
+      kind == TargetKind.file
+          ? 'read and execute only the file'
+          : 'read and execute under',
+  };
   final GrantScope scope;
 }
 

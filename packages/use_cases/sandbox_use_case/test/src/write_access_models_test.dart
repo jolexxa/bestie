@@ -1,5 +1,5 @@
 import 'package:sandbox_use_case/sandbox_use_case.dart';
-import 'package:sandbox_use_case/src/write_access_job.dart';
+import 'package:sandbox_use_case/src/filesystem_access_job.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
@@ -64,9 +64,9 @@ void main() {
     });
   });
 
-  group('WriteAccessJob', () {
+  group('FilesystemAccessJob', () {
     test('never goes to the background', () async {
-      final job = WriteAccessJob(onStop: () {});
+      final job = FilesystemAccessJob(onStop: () {});
       const stillWaiting = 'still waiting';
 
       expect(

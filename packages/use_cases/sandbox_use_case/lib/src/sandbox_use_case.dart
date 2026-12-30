@@ -6,12 +6,11 @@ import 'package:config_repository/config_repository.dart';
 import 'package:intentions/intentions.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
+import 'package:sandbox_use_case/src/filesystem_access_job.dart';
+import 'package:sandbox_use_case/src/filesystem_access_outcome.dart';
 import 'package:sandbox_use_case/src/sandbox_config_keys.dart';
 import 'package:sandbox_use_case/src/sandbox_setup_action.dart';
 import 'package:sandbox_use_case/src/sandbox_tools.dart';
-import 'package:sandbox_use_case/src/write_access_job.dart';
-import 'package:sandbox_use_case/src/write_access_outcome.dart';
-
 import 'package:sandbox_use_case/src/write_grants_forgotten.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
@@ -146,31 +145,37 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
 
   @override
   Future<Job> respond(ToolCallInvocation invocation) async {
-    final path = (invocation.arguments['path'] as String?)?.trim() ?? '';
-    final reason = (invocation.arguments['reason'] as String?)?.trim() ?? '';
-    if (path.isEmpty) {
-      return Job.failed('$requestWriteAccessName requires a non-empty "path".');
+    final tool = invocation.toolName;
+    final mode = switch (tool) {
+      requestReadAccessName => AccessMode.read,
+      requestWriteAccessName => AccessMode.write,
+      _ => null,
+    };
+    if (mode == null) return Job.failed('Unknown access request.');
+    final path = invocation.arguments['path'];
+    final reason = invocation.arguments['reason'];
+    if (path is! String || path.trim().isEmpty) {
+      return Job.failed('$tool requires a non-empty "path".');
     }
-    if (reason.isEmpty) {
-      return Job.failed(
-        '$requestWriteAccessName requires a non-empty "reason".',
-      );
+    if (reason is! String || reason.trim().isEmpty) {
+      return Job.failed('$tool requires a non-empty "reason".');
     }
     final id = _queue.nextId();
-    final job = WriteAccessJob(onStop: () => _queue.withdraw(id));
+    final job = FilesystemAccessJob(onStop: () => _queue.withdraw(id));
     final asked = FilesystemApproval(
       id: id,
       path: path,
       shownPath: path,
+      mode: mode,
       reason: reason,
       agentId: invocation.agentId,
       callId: invocation.callId,
     );
     unawaited(
-      _requestWriteAccess(
+      _requestAccess(
         asked,
         job,
-      ).then((outcome) => job.complete(_told(outcome))),
+      ).then((outcome) => job.complete(_told(outcome, mode))),
     );
     return job;
   }
@@ -187,20 +192,22 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   List<String> get _grants =>
       config.resolve(configKeys.sandboxWriteGrants.global);
 
-  Future<WriteAccessOutcome> _requestWriteAccess(
+  Future<FilesystemAccessOutcome> _requestAccess(
     FilesystemApproval asked,
-    WriteAccessJob job,
+    FilesystemAccessJob job,
   ) async {
-    final evaluation = sandboxes.evaluate(asked.path);
+    final evaluation = asked.mode == AccessMode.write
+        ? sandboxes.evaluate(asked.path)
+        : sandboxes.evaluate(asked.path, mode: asked.mode);
     switch (evaluation) {
       case AlreadyAllowed(:final path):
-        return WriteAccessAlreadyAllowed(path);
+        return FilesystemAccessAlreadyAllowed(path);
       case AccessDenied(:final path, :final reason):
-        return WriteAccessRefused(path, reason);
+        return FilesystemAccessRefused(path, reason);
       case NeedsConsent(:final target, :final shownPath, :final mode):
         final declines = _declined.putIfAbsent(mode, () => <String>{});
         if (declines.contains(target.path)) {
-          return WriteAccessDeclined(target.path);
+          return FilesystemAccessDeclined(target.path);
         }
         final request = FilesystemApproval(
           id: asked.id,
@@ -209,6 +216,7 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
           reason: asked.reason,
           scope: grantScope,
           mode: mode,
+          kind: target.kind,
           path: target.path,
           shownPath: shownPath,
           create: target.needsCreation,
@@ -217,25 +225,25 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
         switch (await _queue.enqueue(request)) {
           case ApprovalAnswer.declined:
             declines.add(target.path);
-            return WriteAccessDeclined(target.path);
+            return FilesystemAccessDeclined(target.path);
           case ApprovalAnswer.unavailable:
-            return WriteAccessFailed(target.path, 'Approval unavailable.');
+            return FilesystemAccessFailed(target.path, 'Approval unavailable.');
           case ApprovalAnswer.withdrawn:
-            return WriteAccessDeclined(target.path);
+            return FilesystemAccessDeclined(target.path);
           case ApprovalAnswer.allowed:
             bool cancelled() =>
                 job.outcome != null || generation != _queue.generation;
             if (cancelled() || sandboxes.plan is SandboxOff) {
-              return WriteAccessDeclined(target.path);
+              return FilesystemAccessDeclined(target.path);
             }
             final outcome = await sandboxes.grant(
               evaluation,
-              persist: _persist,
+              persist: (path) => _persist(path, mode, target.kind),
               cancelled: cancelled,
             );
             return switch (outcome) {
-              PolicyApplied() => WriteAccessGranted(target.path),
-              PolicyRejected(:final reason) => WriteAccessFailed(
+              PolicyApplied() => FilesystemAccessGranted(target.path),
+              PolicyRejected(:final reason) => FilesystemAccessFailed(
                 target.path,
                 reason,
               ),
@@ -244,11 +252,18 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
     }
   }
 
-  PolicyChange _persist(String directory) {
+  PolicyChange _persist(String path, AccessMode mode, TargetKind kind) {
     final saved = config.commit({
-      configKeys.sandboxWriteGrants.global: ConfigEdit.set(
-        {..._grants, directory}.toList(),
-      ),
+      if (mode == AccessMode.write)
+        configKeys.sandboxWriteGrants.global: ConfigEdit.set(
+          {..._grants, path}.toList(),
+        )
+      else
+        configKeys.sandboxReadGrants.global: ConfigEdit.set([
+          for (final read in _reads)
+            if (read.path != path) read,
+          ReadGrant(path, kind),
+        ]),
     });
     return switch (saved) {
       ConfigCommitted() => const PolicyApplied(),
@@ -257,27 +272,36 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   }
 
   /// [outcome] as the model is told it.
-  JobOutcome _told(WriteAccessOutcome outcome) => switch (outcome) {
-    WriteAccessGranted(:final path) => JobSucceeded(
-      'You may now write under $path. Retry the command.',
-    ),
-    WriteAccessAlreadyAllowed(:final path) => JobSucceeded(
-      'Writes under $path are already allowed; nothing to ask.',
-    ),
-    WriteAccessDeclined(:final path) => JobFailed(
-      'The user declined write access to $path. Do not ask again for this '
-      'directory unless the user tells you to.',
-    ),
-    WriteAccessRefused(:final path, :final reason) => JobFailed(
-      'Write access to $path cannot be requested: $reason.',
-    ),
-    WriteAccessFailed(:final path, :final reason) => JobFailed(
-      grantScope == GrantScope.session
-          ? 'Unable to grant writes under $path for this session: $reason.'
-          : 'Write access to $path failed: $reason. '
-                'Fresh approval is required.',
-    ),
-  };
+  JobOutcome _told(FilesystemAccessOutcome outcome, AccessMode mode) {
+    final read = mode == AccessMode.read;
+    final access = read ? 'Read' : 'Write';
+    return switch (outcome) {
+      FilesystemAccessGranted(:final path) => JobSucceeded(
+        read
+            ? 'You may now read and execute $path. Retry the command.'
+            : 'You may now write under $path. Retry the command.',
+      ),
+      FilesystemAccessAlreadyAllowed(:final path) => JobSucceeded(
+        read
+            ? 'Read access to $path is already allowed.'
+            : 'Writes under $path are already allowed; nothing to ask.',
+      ),
+      FilesystemAccessDeclined(:final path) => JobFailed(
+        'The user declined ${mode.name} access to $path. Do not ask again '
+        'unless the user tells you to.',
+      ),
+      FilesystemAccessRefused(:final path, :final reason) => JobFailed(
+        '$access access to $path cannot be requested: $reason.',
+      ),
+      FilesystemAccessFailed(:final path, :final reason) => JobFailed(
+        grantScope == GrantScope.session
+            ? 'Unable to grant ${mode.name}s under $path '
+                  'for this session: $reason.'
+            : '$access access to $path failed: $reason. '
+                  'Fresh approval is required.',
+      ),
+    };
+  }
 
   Command _setupCommand(SandboxSetupAction action) => Command(
     id: 'sandbox.${action.name}',

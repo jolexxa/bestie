@@ -4,12 +4,12 @@ import 'package:intentions/intentions.dart';
 import 'package:sandbox_use_case/src/sandbox_use_case.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
-/// A write-access call as its job: open while the user is being asked,
+/// A filesystem access call as its job: open while the user is being asked,
 /// settled by their answer, or canceled when the call is stopped first.
 @PartOf(SandboxUseCase)
-final class WriteAccessJob implements Job {
+final class FilesystemAccessJob implements Job {
   /// [onStop] takes the ask back when the call is stopped before an answer.
-  WriteAccessJob({required void Function() onStop}) : _onStop = onStop;
+  FilesystemAccessJob({required void Function() onStop}) : _onStop = onStop;
 
   final void Function() _onStop;
   final Completer<JobOutcome> _settled = Completer<JobOutcome>();
@@ -36,6 +36,6 @@ final class WriteAccessJob implements Job {
   void stop() {
     if (_settled.isCompleted) return;
     _onStop();
-    complete(const JobCanceled('The write-access request was withdrawn.'));
+    complete(const JobCanceled('The access request was withdrawn.'));
   }
 }
