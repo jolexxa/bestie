@@ -11,6 +11,7 @@ abstract interface class ProcessHost {
   ProcessSpawnResult terminal({
     required Map<String, String> environment,
     String? executable,
+    String? workingDirectory,
     List<String> arguments,
     int? initialRows,
     int? initialCols,
@@ -25,6 +26,7 @@ abstract interface class ProcessHost {
   ProcessSpawnResult piped({
     required Map<String, String> environment,
     String? executable,
+    String? workingDirectory,
     List<String> arguments,
     ShellLaunchMode launchMode = ShellLaunchMode.raw,
     Sandbox? sandbox,

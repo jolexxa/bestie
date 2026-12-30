@@ -208,8 +208,10 @@ class ShellUseCase implements GpuToolResponder, CommandContribution {
   };
 
   Future<Job> _run(ToolCallInvocation invocation) async {
-    final command = (invocation.arguments['command'] as String?)?.trim() ?? '';
-    if (command.isEmpty) {
+    final command = invocation.arguments['command'];
+    if (command is! String ||
+        command.trim().isEmpty ||
+        command.contains('\x00')) {
       return Job.failed('$bashName requires a non-empty "command".');
     }
     if (repository.runningSingleUseShells >= concurrentAgentShells) {

@@ -59,6 +59,7 @@ RunningProcess _unwrap(ProcessSpawnResult result) => switch (result) {
 };
 
 final _scenarios = <String, Scenario>{
+  'working_directory': _workingDirectory,
   'exit_code': _scenarioExitCode,
   'term_passthrough': _scenarioTermPassthrough,
   'home_matches_host': _scenarioHomeMatchesHost,
@@ -136,6 +137,28 @@ Future<String> _drain(Stream<List<int>> output) async {
     buffer.write(utf8.decode(chunk, allowMalformed: true));
   }
   return buffer.toString();
+}
+
+Future<void> _workingDirectory() async {
+  final folder = await Directory.systemTemp.createTemp('test directory ');
+  try {
+    final expected = await folder.resolveSymbolicLinks();
+    for (final spawn in [_host.terminal, _host.piped]) {
+      final process = _unwrap(
+        spawn(
+          workingDirectory: folder.path,
+          executable: '/bin/pwd',
+          environment: Platform.environment,
+          launchMode: ShellLaunchMode.raw,
+        ),
+      );
+      final output = await _drain(process.stdout);
+      await process.close();
+      _expect(output.trim() == expected, 'Unexpected directory $output');
+    }
+  } finally {
+    await folder.delete();
+  }
 }
 
 Future<void> _scenarioExitCode() async {

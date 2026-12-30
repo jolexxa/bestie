@@ -66,7 +66,17 @@ struct Invocation {
 }
 
 fn main() {
-    let args: Vec<String> = env::args().collect();
+    let mut args: Vec<String> = env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--cwd") {
+        let Some(directory) = args.get(2) else {
+            std::process::exit(EXIT_BAD_ARGS);
+        };
+        if let Err(error) = env::set_current_dir(directory) {
+            eprintln!("spawner: working directory: {error}");
+            std::process::exit(EXIT_BAD_ARGS);
+        }
+        args.drain(1..3);
+    }
     #[cfg(target_os = "linux")]
     if args.get(1).map(String::as_str) == Some("probe-linux") {
         linux::probe(&args[2..]);

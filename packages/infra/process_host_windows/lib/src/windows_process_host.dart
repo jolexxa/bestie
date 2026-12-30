@@ -57,6 +57,7 @@ class WindowsProcessHost implements ProcessHost {
   ProcessSpawnResult terminal({
     required Map<String, String> environment,
     String? executable,
+    String? workingDirectory,
     List<String> arguments = const [],
     int? initialRows,
     int? initialCols,
@@ -135,7 +136,7 @@ class WindowsProcessHost implements ProcessHost {
       commandLine: command,
       attributeList: attributeList,
       environment: sandbox?.environmentFor(environment) ?? environment,
-      workingDirectory: sandbox?.workingDirectory,
+      workingDirectory: workingDirectory ?? sandbox?.workingDirectory,
     );
     // The attribute list and its capabilities can be released once
     // CreateProcessW has consumed them.
@@ -173,6 +174,7 @@ class WindowsProcessHost implements ProcessHost {
   ProcessSpawnResult piped({
     required Map<String, String> environment,
     String? executable,
+    String? workingDirectory,
     List<String> arguments = const [],
     ShellLaunchMode launchMode = ShellLaunchMode.raw,
     covariant WindowsSandbox? sandbox,
@@ -232,7 +234,7 @@ class WindowsProcessHost implements ProcessHost {
       commandLine: command,
       attributeList: attributeList,
       environment: sandbox?.environmentFor(environment) ?? environment,
-      workingDirectory: sandbox?.workingDirectory,
+      workingDirectory: workingDirectory ?? sandbox?.workingDirectory,
       inheritHandles: true,
       stdInput: stdinPipe.readEnd,
       stdOutput: stdoutPipe.writeEnd,

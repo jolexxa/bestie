@@ -35,6 +35,7 @@ _MockTerminalHost _hostAnswering(
   final host = _MockTerminalHost();
   when(
     () => host.spawn(
+      workingDirectory: spawned.workingDirectory,
       executable: spawned.executable,
       arguments: spawned.arguments,
       environment: spawned.environment,
@@ -165,6 +166,7 @@ void main() {
 
       verify(
         () => host.spawn(
+          workingDirectory: request.workingDirectory,
           executable: 'brush',
           arguments: ['-l', '-c', 'echo hi'],
           environment: {'TERM': 'xterm-256color'},
@@ -211,6 +213,7 @@ void main() {
 
       verify(
         () => host.spawn(
+          workingDirectory: any(named: 'workingDirectory'),
           executable: any(named: 'executable'),
           arguments: any(named: 'arguments'),
           environment: any(named: 'environment'),

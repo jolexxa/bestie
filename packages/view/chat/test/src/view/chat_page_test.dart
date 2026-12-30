@@ -444,6 +444,7 @@ class _Page {
     });
     when(
       () => host.spawn(
+        workingDirectory: _shellRequest.workingDirectory,
         executable: _shellRequest.executable,
         arguments: _shellRequest.arguments,
         environment: _shellRequest.environment,

@@ -163,6 +163,7 @@ _MockTerminalHost _hostAnswering(
   final host = _MockTerminalHost();
   when(
     () => host.spawn(
+      workingDirectory: any(named: 'workingDirectory'),
       executable: any(named: 'executable'),
       arguments: any(named: 'arguments'),
       environment: any(named: 'environment'),

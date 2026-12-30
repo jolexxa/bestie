@@ -14,6 +14,7 @@ abstract interface class TerminalHost {
     required int scrollbackBytes,
     required Map<String, String> environment,
     String? executable,
+    String? workingDirectory,
     List<String> arguments,
     ShellLaunchMode launchMode,
     bool forwardHostResize,
@@ -37,6 +38,7 @@ final class ProcessHostTerminalHost implements TerminalHost {
     required int scrollbackBytes,
     required Map<String, String> environment,
     String? executable,
+    String? workingDirectory,
     List<String> arguments = const [],
     ShellLaunchMode launchMode = ShellLaunchMode.login,
     bool forwardHostResize = true,
@@ -46,6 +48,7 @@ final class ProcessHostTerminalHost implements TerminalHost {
     final clampedCols = cols < 1 ? 1 : cols;
     return switch (host.terminal(
       executable: executable,
+      workingDirectory: workingDirectory,
       arguments: arguments,
       environment: environment,
       launchMode: launchMode,

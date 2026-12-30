@@ -771,9 +771,9 @@ void main() {
     test('runs the command it was asked to run', () async {
       final shell = liveShell();
 
-      await useCaseWith().respond(_invocation(command: 'ls -la'));
+      await useCaseWith().respond(_invocation(command: '  ls -la\n'));
 
-      expect(agentRequestUsed().arguments, ['-c', 'ls -la']);
+      expect(agentRequestUsed().arguments, ['-c', '  ls -la\n']);
       await shell.session.dispose();
     });
 
@@ -1808,6 +1808,7 @@ _MockTerminalHost _hostAnswering(
   final host = _MockTerminalHost();
   when(
     () => host.spawn(
+      workingDirectory: any(named: 'workingDirectory'),
       executable: any(named: 'executable'),
       arguments: any(named: 'arguments'),
       environment: any(named: 'environment'),

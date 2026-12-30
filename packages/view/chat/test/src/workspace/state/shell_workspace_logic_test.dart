@@ -32,6 +32,7 @@ TerminalHost _inertHost() {
   final host = _MockTerminalHost();
   when(
     () => host.spawn(
+      workingDirectory: _request.workingDirectory,
       executable: _request.executable,
       arguments: _request.arguments,
       environment: _request.environment,
