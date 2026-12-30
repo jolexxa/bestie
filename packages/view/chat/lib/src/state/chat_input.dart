@@ -299,12 +299,6 @@ final class ConversationStateChanged extends ChatInput {
   final ConversationState conversationState;
 }
 
-/// The user answered the sandbox gate.
-@model
-final class InitializeSandbox extends ChatInput {
-  const InitializeSandbox();
-}
-
 /// The ask for write access in front of the user changed, so keyboard focus
 /// starts over on deny.
 @model

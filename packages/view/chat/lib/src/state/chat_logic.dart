@@ -62,7 +62,6 @@ sealed class ChatState extends StateLogic<ChatState> {
     on<ZoneJobReleased>(_onZoneJobReleased);
     on<SourceChanged>(_onSourceChanged);
     on<ToggleDebugView>(_onToggleDebugView);
-    on<InitializeSandbox>(_onInitializeSandbox);
     on<WriteAccessRequestChanged>(_onWriteAccessRequestChanged);
     on<AnswerWriteAccess>(_onAnswerWriteAccess);
     on<ToggleWriteAccessChoice>(_onToggleWriteAccessChoice);
@@ -132,8 +131,9 @@ sealed class ChatState extends StateLogic<ChatState> {
   /// The input is hidden/disabled as a read-only cue.
   bool get readonly => viewedSessionId != primaryAgentSessionId;
 
-  /// Where the sandbox stands.
-  SandboxReadiness get sandboxReadiness => sandboxUseCase.readiness.value;
+  /// Session setup is shown only alongside the primary conversation.
+  SandboxReadiness? get sandboxSetup =>
+      readonly || rewinding ? null : sandboxUseCase.readiness.value;
 
   /// The agent's ask for write access awaiting the user.
   WriteAccessRequest? get pendingWriteAccess => data.pendingWriteAccess;
@@ -147,12 +147,7 @@ sealed class ChatState extends StateLogic<ChatState> {
     final asked = pendingWriteAccess;
     if (asked != null) return WriteAccessPrompt(asked);
     if (readonly) return const ReadOnlyComposer();
-    return switch (sandboxReadiness) {
-      SandboxReady() ||
-      SandboxDisabled() ||
-      SandboxInitializationSkipped() => const Composing(),
-      final pending => SandboxGate(pending),
-    };
+    return const Composing();
   }
 
   // ── Rewind ────────────────────────────────────────────
@@ -240,11 +235,6 @@ sealed class ChatState extends StateLogic<ChatState> {
 
   Transition _onSourceChanged(SourceChanged _) {
     output(const StateUpdated());
-    return toSelf();
-  }
-
-  Transition _onInitializeSandbox(InitializeSandbox _) {
-    unawaited(sandboxUseCase.initialize());
     return toSelf();
   }
 

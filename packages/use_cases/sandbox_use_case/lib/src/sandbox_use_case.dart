@@ -7,6 +7,7 @@ import 'package:intentions/intentions.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:sandbox_use_case/src/sandbox_config_keys.dart';
+import 'package:sandbox_use_case/src/sandbox_setup_action.dart';
 import 'package:sandbox_use_case/src/sandbox_tools.dart';
 import 'package:sandbox_use_case/src/write_access_job.dart';
 import 'package:sandbox_use_case/src/write_access_outcome.dart';
@@ -46,6 +47,7 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   /// The palette registers once and follows each command's availability.
   @override
   late final List<Command> commands = [
+    for (final action in SandboxSetupAction.values) _setupCommand(action),
     _resetCommand,
     _forgetWriteGrantsCommand,
   ];
@@ -77,7 +79,7 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   /// directory, as the user whose home it names, with programs staging files
   /// in its temp directory, where the agent's programs live under
   /// [programRoots]. Provisioning starts at once on a prepared host;
-  /// otherwise it waits at the gate for [initialize].
+  /// otherwise it waits for permission.
   SandboxPlan setupSandbox({
     required OSPlatform platform,
     required List<String> programRoots,
@@ -116,9 +118,15 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   Future<SandboxSettled> get startup =>
       readiness.whereType<SandboxSettled>().first;
 
-  Future<void> initialize() => sandboxes.initialize();
-
-  void skipInitialization() => sandboxes.skipInitialization();
+  /// Setup continues in the background. Readiness reports the outcome.
+  void answerSetup(SandboxSetupAction action) {
+    switch (action) {
+      case SandboxSetupAction.initialize:
+        unawaited(sandboxes.initialize());
+      case SandboxSetupAction.skip:
+        sandboxes.skipInitialization();
+    }
+  }
 
   /// Reverses every grant and starts over.
   Future<PolicyChange> reset() => sandboxes.reset();
@@ -245,6 +253,28 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
                 'Fresh approval is required.',
     ),
   };
+
+  Command _setupCommand(SandboxSetupAction action) => Command(
+    id: 'sandbox.${action.name}',
+    title: action.title,
+    glyph: '⛨',
+    description: action.description,
+    group: 'Sandbox',
+    availability: readiness.map(
+      (state) => state.setupActions.contains(action)
+          ? const Available()
+          : const Unavailable('no setup decision is pending'),
+    ),
+    body: CommandFlow(
+      invoke: (_) async {
+        if (!readiness.value.setupActions.contains(action)) {
+          return const CommandRejected('Sandbox setup has changed.');
+        }
+        answerSetup(action);
+        return const CommandRan();
+      },
+    ),
+  );
 
   Command get _resetCommand => Command(
     id: 'sandbox.reset',

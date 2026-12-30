@@ -34,7 +34,9 @@ void main() {
           ),
         ),
       );
-      verifyNever(sandbox.initialize);
+      for (final action in SandboxSetupAction.values) {
+        verifyNever(() => sandbox.answerSetup(action));
+      }
     });
   }
 }

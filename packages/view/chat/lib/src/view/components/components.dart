@@ -23,7 +23,7 @@ export 'message_item.dart';
 export 'model_card_item.dart';
 export 'reasoning_row.dart';
 export 'rewind_hint_row.dart';
-export 'sandbox_gate_row.dart';
+export 'sandbox_setup_row.dart';
 export 'timeline_marker.dart';
 export 'timeline_roles.dart';
 export 'timeline_row.dart';

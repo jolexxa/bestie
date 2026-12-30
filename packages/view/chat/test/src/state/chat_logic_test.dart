@@ -1312,7 +1312,7 @@ void main() {
     });
   });
 
-  group('sandbox gate', () {
+  group('sandbox setup', () {
     late ReadyState state;
     late _MockAgentsUseCase useCase;
     late _MockSandboxUseCase sandbox;
@@ -1335,7 +1335,6 @@ void main() {
       when(
         () => sandbox.pendingWriteAccess,
       ).thenAnswer((_) => _seeded<WriteAccessRequest?>(null));
-      when(() => sandbox.initialize()).thenAnswer((_) async {});
       when(
         () => sandbox.answerWriteAccess(any(), allow: any(named: 'allow')),
       ).thenReturn(null);
@@ -1345,46 +1344,16 @@ void main() {
       SandboxReady(),
       SandboxDisabled(),
       SandboxInitializationSkipped(),
+      SandboxAwaitingInitialization(),
+      SandboxPreparingHost(),
+      SandboxProvisioning(),
+      SandboxInitializationFailed('no'),
     ]) {
       test('allows composing with ${readiness.runtimeType}', () {
         when(() => sandbox.readiness).thenAnswer((_) => _seeded(readiness));
         expect(state.composer, isA<Composing>());
       });
     }
-
-    test('gates the composer while the sandbox is not ready', () {
-      for (final readiness in const [
-        SandboxAwaitingInitialization(),
-        SandboxPreparingHost(),
-        SandboxProvisioning(),
-        SandboxInitializationFailed('no'),
-      ]) {
-        when(() => sandbox.readiness).thenAnswer((_) => _seeded(readiness));
-        expect(
-          state.composer,
-          isA<SandboxGate>().having((g) => g.readiness, 'readiness', readiness),
-        );
-      }
-    });
-
-    test('offers Enter at the gate only when there is something to do', () {
-      when(
-        () => sandbox.readiness,
-      ).thenAnswer((_) => _seeded(const SandboxAwaitingInitialization()));
-      expect((state.composer as SandboxGate).acceptsEnter, isTrue);
-      when(
-        () => sandbox.readiness,
-      ).thenAnswer((_) => _seeded(const SandboxInitializationFailed('no')));
-      expect((state.composer as SandboxGate).acceptsEnter, isTrue);
-      when(
-        () => sandbox.readiness,
-      ).thenAnswer((_) => _seeded(const SandboxPreparingHost()));
-      expect((state.composer as SandboxGate).acceptsEnter, isFalse);
-      when(
-        () => sandbox.readiness,
-      ).thenAnswer((_) => _seeded(const SandboxProvisioning()));
-      expect((state.composer as SandboxGate).acceptsEnter, isFalse);
-    });
 
     test('names the viewed agent, or the primary when no agent has its '
         'id', () {
@@ -1398,13 +1367,14 @@ void main() {
       expect(state.viewedName, primaryAgentName);
     });
 
-    test('a read-only agent leaves the composer empty, gate or not', () {
+    test('a read-only agent hides setup and the composer', () {
       when(() => useCase.viewedSessionId).thenReturn('subagent:x');
       when(
         () => sandbox.readiness,
       ).thenAnswer((_) => _seeded(const SandboxAwaitingInitialization()));
 
       expect(state.composer, isA<ReadOnlyComposer>());
+      expect(state.sandboxSetup, isNull);
     });
 
     test('rewinding takes the composer over everything else', () {
@@ -1418,6 +1388,7 @@ void main() {
       ).thenAnswer((_) => _seeded(const SandboxAwaitingInitialization()));
 
       expect(rewinding.composer, isA<RewindingComposer>());
+      expect(rewinding.sandboxSetup, isNull);
     });
 
     test('a change at a source is shown', () {
@@ -1426,14 +1397,7 @@ void main() {
       expect(ctx.outputs.whereType<StateUpdated>(), hasLength(1));
     });
 
-    test('answering the gate asks the sandbox to initialize', () {
-      state.handleInput(const InitializeSandbox());
-
-      verify(() => sandbox.initialize()).called(1);
-      expect(ctx.outputs, isEmpty);
-    });
-
-    test('an ask for write access takes the composer over the gate', () {
+    test('write approval keeps priority during setup', () {
       when(
         () => sandbox.readiness,
       ).thenAnswer((_) => _seeded(const SandboxProvisioning()));
@@ -1465,6 +1429,7 @@ void main() {
       data.pendingWriteAccess = _writeAsk;
 
       expect(rewinding.composer, isA<RewindingComposer>());
+      expect(rewinding.sandboxSetup, isNull);
     });
 
     test('a change in the ask is shown', () {
@@ -2444,14 +2409,14 @@ void main() {
         final binding = logic.bind()..onOutput<StateUpdated>(repaints.add);
         addTearDown(binding.dispose);
         expect(
-          logic.value.sandboxReadiness,
+          logic.value.sandboxSetup,
           isA<SandboxAwaitingInitialization>(),
         );
 
         readiness.add(const SandboxReady());
         await pumpEventQueue();
 
-        expect(logic.value.sandboxReadiness, isA<SandboxReady>());
+        expect(logic.value.sandboxSetup, isA<SandboxReady>());
         expect(repaints, isNotEmpty);
         logic
           ..stop()

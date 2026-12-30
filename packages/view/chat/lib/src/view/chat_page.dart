@@ -550,13 +550,6 @@ class _ChatPageState extends State<ChatPage> {
   ) {
     final composer = state.composer;
     return [
-      if (composer is SandboxGate && composer.acceptsEnter)
-        KeyAction(
-          label: 'Initialize sandbox',
-          key: LogicalKey.enter,
-          index: 0,
-          onActivate: _chatCubit.initializeSandbox,
-        ),
       if (!state.loading && composer is Composing)
         KeyAction(
           label: 'Send',
@@ -1059,10 +1052,25 @@ class _ChatPageState extends State<ChatPage> {
     );
     final pane = ChatPane(
       rows: rows,
-      timeline: (column) => _buildChatList(
-        state,
-        column: column,
-        onStop: _escStopsTurn(state, workspace) ? _chatCubit.cancel : null,
+      timeline: (column) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: _buildChatList(
+              state,
+              column: column,
+              onStop: _escStopsTurn(state, workspace)
+                  ? _chatCubit.cancel
+                  : null,
+            ),
+          ),
+          if (state.sandboxSetup case final setup?)
+            SandboxSetupRow(
+              column: column,
+              readiness: setup,
+              onAnswer: _chatCubit.answerSandboxSetup,
+            ),
+        ],
       ),
       queue: (column) => FollowUpQueueView(
         state: state,
@@ -1079,9 +1087,6 @@ class _ChatPageState extends State<ChatPage> {
             onAllow: () => _chatCubit.allowWriteAccess(request.id),
             onDeny: () => _chatCubit.denyWriteAccess(request.id),
           ),
-        ),
-        SandboxGate(:final readiness) => padded(
-          SandboxGateRow(readiness: readiness),
         ),
         Composing() => ChatInputRow(
           textController: _textController,

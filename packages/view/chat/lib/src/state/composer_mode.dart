@@ -1,5 +1,4 @@
 import 'package:intentions/intentions.dart';
-import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:sandbox_use_case/sandbox_use_case.dart';
 
 /// What the composer slot shows.
@@ -33,17 +32,4 @@ final class WriteAccessPrompt extends ComposerMode {
   const WriteAccessPrompt(this.request);
 
   final WriteAccessRequest request;
-}
-
-/// The sandbox gate, showing where [readiness] stands.
-@model
-final class SandboxGate extends ComposerMode {
-  const SandboxGate(this.readiness);
-
-  final SandboxReadiness readiness;
-
-  /// Whether Enter initializes (or retries).
-  bool get acceptsEnter =>
-      readiness is SandboxAwaitingInitialization ||
-      readiness is SandboxInitializationFailed;
 }

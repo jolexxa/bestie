@@ -229,20 +229,6 @@ void main() {
     expect(plan.spec.readableRoots, contains('/home/cow/.pub-cache'));
   });
 
-  test("setup decisions and reset are the repository's", () async {
-    when(() => sandboxes.initialize()).thenAnswer((_) async {});
-    when(
-      () => sandboxes.reset(),
-    ).thenAnswer((_) async => const PolicyApplied());
-    final useCase = useCaseWith()..skipInitialization();
-    await useCase.initialize();
-    await useCase.reset();
-
-    verify(sandboxes.skipInitialization).called(1);
-    verify(() => sandboxes.initialize()).called(1);
-    verify(() => sandboxes.reset()).called(1);
-  });
-
   test('offers the write-access tool', () {
     expect(
       useCaseWith().definitions.definitionFor(requestWriteAccessName),
@@ -692,6 +678,62 @@ void main() {
 
     Command forgetCommand(SandboxUseCase useCase) =>
         command(useCase, 'sandbox.forgetWriteGrants');
+
+    test('skip leaves setup available later and stops offering skip', () async {
+      enabledState = const SandboxAwaitingInitialization();
+      final useCase = useCaseWith();
+      setup(useCase);
+      final skip = command(useCase, 'sandbox.skip');
+      final initialize = command(useCase, 'sandbox.initialize');
+      expect(await skip.availability.first, isA<Available>());
+      expect(await initialize.availability.first, isA<Available>());
+      expect(await skip.flow.invoke(const Answers.empty()), isA<CommandRan>());
+      verify(sandboxes.skipInitialization).called(1);
+      verifyNever(sandboxes.initialize);
+      readiness.add(const SandboxInitializationSkipped());
+      expect(await skip.availability.first, isA<Unavailable>());
+      expect(await initialize.availability.first, isA<Available>());
+      await useCase.dispose();
+    });
+
+    test(
+      'the palette closes while setup continues and allows retry on failure',
+      () async {
+        final preparing = Completer<void>();
+        when(sandboxes.initialize).thenAnswer((_) => preparing.future);
+        enabledState = const SandboxAwaitingInitialization();
+        final useCase = useCaseWith();
+        setup(useCase);
+        final initialize = command(useCase, 'sandbox.initialize');
+        expect(
+          await initialize.flow.invoke(const Answers.empty()),
+          isA<CommandRan>(),
+        );
+        verify(sandboxes.initialize).called(1);
+        for (final state in const [
+          SandboxPreparingHost(),
+          SandboxProvisioning(),
+          SandboxReady(),
+          SandboxDisabled(),
+        ]) {
+          readiness.add(state);
+          expect(await initialize.availability.first, isA<Unavailable>());
+          expect(
+            await initialize.flow.invoke(const Answers.empty()),
+            isA<CommandRejected>(),
+          );
+        }
+        verifyNever(sandboxes.initialize);
+        preparing.complete();
+        readiness.add(const SandboxInitializationFailed('denied'));
+        expect(await initialize.availability.first, isA<Available>());
+        expect(
+          await command(useCase, 'sandbox.skip').availability.first,
+          isA<Unavailable>(),
+        );
+        await useCase.dispose();
+      },
+    );
 
     test(
       'stay registered and follow the toggle from a disabled start',
