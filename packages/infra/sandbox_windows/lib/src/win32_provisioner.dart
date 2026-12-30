@@ -47,7 +47,7 @@ class Win32Provisioner implements WindowsProvisioner {
   String? grant(PlanGrant grant) => grantCapability(
     capabilitySid: grant.capabilitySid,
     path: grant.path,
-    access: grant.access,
+    rights: _rights(grant.access),
     inheritance: grant.access == WindowsAccess.readFile
         ? NO_INHERITANCE
         : SUB_CONTAINERS_AND_OBJECTS_INHERIT,
@@ -55,18 +55,18 @@ class Win32Provisioner implements WindowsProvisioner {
 
   // Windows splits inheritable generic rights into two entries. Use concrete
   // masks so a private grant can be verified as a single permission.
-  static int _rights(WindowsAccess? access) => switch (access) {
+  static int _rights(WindowsAccess access) => switch (access) {
     WindowsAccess.modifyTree => fileModifyRights,
     WindowsAccess.readTree ||
     WindowsAccess.readFile => fileGenericRead | fileGenericExecute,
-    null => fileReadExecuteRights,
   };
 
   @override
   GrantInspection holds(PlanGrant grant) => holdsCapability(
+    exact: true,
     capabilitySid: grant.capabilitySid,
     path: grant.path,
-    access: grant.access,
+    rights: _rights(grant.access),
     inheritance: grant.access == WindowsAccess.readFile
         ? NO_INHERITANCE
         : SUB_CONTAINERS_AND_OBJECTS_INHERIT,
@@ -77,7 +77,7 @@ class Win32Provisioner implements WindowsProvisioner {
     required String capabilitySid,
     required String path,
     int inheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT,
-    WindowsAccess? access,
+    int rights = fileReadExecuteRights,
   }) {
     final parsed = Sids(_bindings).fromString(capabilitySid);
     if (parsed is! SidSucceeded) {
@@ -87,7 +87,7 @@ class Win32Provisioner implements WindowsProvisioner {
       final result = Dacls(_bindings).grant(
         path: path,
         trustee: parsed.sid,
-        rights: _rights(access),
+        rights: rights,
         inheritance: inheritance,
       );
       return result is DaclFailed ? result.failure.toString() : null;
@@ -100,8 +100,9 @@ class Win32Provisioner implements WindowsProvisioner {
   GrantInspection holdsCapability({
     required String capabilitySid,
     required String path,
+    bool exact = false,
     int inheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT,
-    WindowsAccess? access,
+    int rights = fileReadExecuteRights,
   }) {
     final parsed = Sids(_bindings).fromString(capabilitySid);
     if (parsed is! SidSucceeded) {
@@ -112,8 +113,8 @@ class Win32Provisioner implements WindowsProvisioner {
         Dacls(_bindings).holds(
           path: path,
           trustee: parsed.sid,
-          exact: access != null,
-          rights: _rights(access),
+          exact: exact,
+          rights: rights,
           inheritance: inheritance,
         ),
       );

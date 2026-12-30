@@ -1,6 +1,6 @@
 import 'package:sandbox_windows/src/provision_protocol.dart';
 import 'package:win32_dart/win32_dart.dart'
-    show SUB_CONTAINERS_AND_OBJECTS_INHERIT;
+    show SUB_CONTAINERS_AND_OBJECTS_INHERIT, fileReadExecuteRights;
 
 /// The native AppContainer operations `SandboxWindows` orchestrates, behind
 /// an interface so the adapter's logic — which paths to ACL, how the network
@@ -22,14 +22,16 @@ abstract interface class WindowsProvisioner {
   GrantInspection holdsCapability({
     required String capabilitySid,
     required String path,
+    int rights = fileReadExecuteRights,
     int inheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT,
   });
 
-  /// Grants the capability [capabilitySid] read (+execute) on [path] with
+  /// Grants the capability [capabilitySid] [rights] on [path] with
   /// [inheritance]. Returns a failure reason, or null on success.
   String? grantCapability({
     required String capabilitySid,
     required String path,
+    int rights = fileReadExecuteRights,
     int inheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT,
   });
 

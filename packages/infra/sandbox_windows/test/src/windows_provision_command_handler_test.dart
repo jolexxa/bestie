@@ -8,7 +8,8 @@ import 'package:sandbox_windows/src/windows_elevator.dart';
 import 'package:sandbox_windows/src/windows_provision_command_handler.dart';
 import 'package:sandbox_windows/src/windows_provisioner.dart';
 import 'package:test/test.dart';
-import 'package:win32_dart/win32_dart.dart' show NO_INHERITANCE;
+import 'package:win32_dart/win32_dart.dart'
+    show NO_INHERITANCE, fileReadAttributes;
 
 class _MockProvisioner extends Mock implements WindowsProvisioner {}
 
@@ -415,6 +416,7 @@ void main() {
           () => provisioner.holdsCapability(
             capabilitySid: any(named: 'capabilitySid'),
             path: entry.key,
+            rights: fileReadAttributes,
             inheritance: any(named: 'inheritance'),
           ),
         ).thenReturn(entry.value);
@@ -452,6 +454,7 @@ void main() {
         () => provisioner.holdsCapability(
           capabilitySid: _cap,
           path: r'C:\',
+          rights: fileReadAttributes,
           inheritance: NO_INHERITANCE,
         ),
       ).called(1);
@@ -512,6 +515,7 @@ void main() {
         () => provisioner.holdsCapability(
           capabilitySid: any(named: 'capabilitySid'),
           path: any(named: 'path'),
+          rights: fileReadAttributes,
           inheritance: any(named: 'inheritance'),
         ),
       );
@@ -535,7 +539,7 @@ void main() {
       );
     });
 
-    test('grant fails, naming what stayed unlisted, when the DACLs say '
+    test('grant fails, naming the missing grants, when the DACLs say '
         'so after the helper', () async {
       holding({r'C:\': const GrantHeld(), r'C:\Users': const GrantMissing()});
       when(

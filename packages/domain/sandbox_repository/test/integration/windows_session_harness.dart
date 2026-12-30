@@ -137,6 +137,7 @@ Future<void> main(List<String> args) async {
     extra,
   ]);
   SandboxRepositoryForWindows? peer;
+  String? onlineSid;
   try {
     _check(child.exitCode == 23, 'abrupt exit ${child.stderr}');
     _check(held.existsSync() && !locked(), 'crash stops detached descendant');
@@ -200,16 +201,17 @@ Future<void> main(List<String> args) async {
     await _write(host, saved, extra, 'still', allowed: true);
     second.configure(policy([extra], tier: NetworkTier.local));
     final local = await next(second);
+    onlineSid = local.containerSid;
     _check(local.containerSid != saved.containerSid, 'loopback profile');
-    final localEnforcement = (local as ConfinedSandbox).enforcement.network;
-    if (localEnforcement case NetworkIneligibleForConfinement(:final reason)) {
-      stdout.writeln('Loopback unavailable: $reason');
-    }
-    await _loopback(host, local, expected: localEnforcement is NetworkConfined);
-    await _loopback(host, await next(first), expected: false);
+    await _network(host, local, NetworkTier.local);
+    await _network(host, await next(first), NetworkTier.none);
+    second.configure(policy([extra], tier: NetworkTier.all));
+    final unrestricted = await next(second);
+    _check(unrestricted.containerSid == onlineSid, 'reuses online profile');
+    await _network(host, unrestricted, NetworkTier.all);
     second.configure(policy([extra]));
     final offline = await next(second);
-    await _loopback(host, offline, expected: false);
+    await _network(host, offline, NetworkTier.none);
     final reset = await first.reset();
     _check(
       reset is ResetBlocked && first.readiness.value is SandboxReady,
@@ -228,6 +230,9 @@ Future<void> main(List<String> args) async {
     final state = (store.read() as StoreLoaded<SandboxGrants>).value;
     _check(state.sessions.isEmpty, 'session cleanup');
     root.deleteSync(recursive: true);
+    if (onlineSid != null) {
+      _check(!_exempt(onlineSid), 'loopback exemption removed on close');
+    }
   }
 }
 
@@ -370,11 +375,45 @@ Future<void> _reads(WindowsProcessHost host, String ws, String dir) async {
   }
 }
 
-Future<void> _loopback(
+bool _exempt(String sid) {
+  final list = LoopbackExemptions(win32).list() as LoopbackExemptionListed;
+  return list.containerSids.contains(sid);
+}
+
+Future<void> _network(
   WindowsProcessHost host,
-  WindowsSandbox sandbox, {
-  required bool expected,
-}) async {
+  WindowsSandbox sandbox,
+  NetworkTier tier,
+) async {
+  final network = (sandbox as ConfinedSandbox).enforcement.network;
+  final expected =
+      switch (Platform.environment['BESTIE_TEST_WINDOWS_LOOPBACK']) {
+        'allowed' => tier != NetworkTier.none,
+        'denied' => false,
+        null => tier != NetworkTier.none && network is NetworkConfined,
+        _ => throw ArgumentError(
+          'Expected allowed or denied for BESTIE_TEST_WINDOWS_LOOPBACK',
+        ),
+      };
+  final enforcement = switch (tier) {
+    NetworkTier.local when !expected => const NetworkIneligibleForConfinement(
+      NetworkTier.local,
+      'loopback needs Developer Mode',
+    ),
+    NetworkTier.all when !expected => const NetworkPartiallyConfined(
+      NetworkTier.all,
+      'loopback',
+      'localhost needs Developer Mode',
+    ),
+    _ => NetworkConfined(tier),
+  };
+  _check(network == enforcement, '$tier enforcement: $network');
+  _check(
+    sandbox.capabilitySids.contains(capabilityInternetClientSid) ==
+        (tier == NetworkTier.all),
+    '$tier internet capability',
+  );
+  _check(_exempt(sandbox.containerSid) == expected, '$tier exemption');
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   var hit = false;
   server.listen((request) async {
@@ -382,12 +421,34 @@ Future<void> _loopback(
     await request.response.close();
   });
   try {
-    await _command(
-      host,
-      sandbox,
-      'curl.exe --noproxy * -s -m 5 http://127.0.0.1:${server.port}/',
+    final runner = ProcessRunner(host: host, environment: Platform.environment);
+    final result = await runner.runCaptured(
+      r'C:\Windows\System32\curl.exe',
+      arguments: [
+        '--noproxy',
+        '*',
+        '-sS',
+        '-m',
+        '5',
+        'http://127.0.0.1:${server.port}/',
+      ],
+      sandbox: sandbox,
     );
-    _check(hit == expected, 'loopback allowed=$expected');
+    if (result is ProcessCaptureNotStarted) {
+      throw StateError('${result.failure}');
+    }
+    final captured = result as ProcessCaptureCompleted;
+    final connected = switch (captured.exit) {
+      ProcessExited(code: 0) => true,
+      ProcessExited(code: 7 || 28) => false,
+      _ => throw StateError(
+        'curl failed: ${String.fromCharCodes(captured.stderr)}',
+      ),
+    };
+    _check(
+      hit == expected && connected == expected,
+      '$tier loopback allowed=$expected (hit=$hit, ${captured.exit})',
+    );
   } finally {
     await server.close(force: true);
   }

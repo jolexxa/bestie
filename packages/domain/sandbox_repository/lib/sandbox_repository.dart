@@ -2,11 +2,7 @@
 library;
 
 export 'src/host_preparation.dart'
-    show
-        HostPreparation,
-        HostPreparationDeclined,
-        HostPreparationFailed,
-        HostPrepared;
+    show HostPreparation, HostPreparationFailed, HostPrepared, SandboxSetup;
 export 'src/sandbox_plan.dart'
     show
         Confined,

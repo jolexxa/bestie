@@ -377,32 +377,34 @@ void main() {
       systemRoots: const [],
     );
 
-    test('are all listable without a capability, asking nothing', () async {
+    test('need no inspection without a capability', () async {
       expect(
-        await adapter().unlistedAncestors(ancestors),
-        isA<AncestorsListable>(),
+        await adapter().inspectAncestorAttributes(ancestors),
+        isA<AncestorAttributesGranted>(),
       );
       verifyNever(() => worker.send(any()));
     });
 
-    test('an empty set is listable, asking nothing', () async {
+    test('an empty set needs no inspection', () async {
       expect(
-        await withHelper().unlistedAncestors(const []),
-        isA<AncestorsListable>(),
+        await withHelper().inspectAncestorAttributes(const []),
+        isA<AncestorAttributesGranted>(),
       );
       verifyNever(() => worker.send(any()));
     });
 
-    test('inspection reports the unlisted ones', () async {
+    test('inspection reports missing attribute access', () async {
       when(
         () => worker.send(any()),
       ).thenAnswer((_) async => const AncestorsInspected([r'C:\Users']));
 
-      final inspection = await withHelper().unlistedAncestors(ancestors);
+      final inspection = await withHelper().inspectAncestorAttributes(
+        ancestors,
+      );
 
       expect(
         inspection,
-        isA<AncestorsUnlisted>().having(
+        isA<AncestorAttributesMissing>().having(
           (i) => i.missing,
           'missing',
           [r'C:\Users'],
@@ -416,14 +418,14 @@ void main() {
       );
     });
 
-    test('inspection with nothing missing is listable', () async {
+    test('inspection confirms all attribute grants', () async {
       when(
         () => worker.send(any()),
       ).thenAnswer((_) async => const AncestorsInspected([]));
 
       expect(
-        await withHelper().unlistedAncestors(ancestors),
-        isA<AncestorsListable>(),
+        await withHelper().inspectAncestorAttributes(ancestors),
+        isA<AncestorAttributesGranted>(),
       );
     });
 
@@ -435,7 +437,9 @@ void main() {
         ),
       );
 
-      final inspection = await withHelper().unlistedAncestors(ancestors);
+      final inspection = await withHelper().inspectAncestorAttributes(
+        ancestors,
+      );
 
       expect(
         inspection,
@@ -452,7 +456,7 @@ void main() {
         () => worker.send(any()),
       ).thenAnswer((_) async => const AncestorGrantApplied());
 
-      final outcome = await withHelper().grantAncestorListing(ancestors);
+      final outcome = await withHelper().grantAncestorAttributes(ancestors);
 
       expect(outcome, isA<AncestorsGranted>());
       expect(
@@ -473,7 +477,7 @@ void main() {
       ).thenAnswer((_) async => const AncestorGrantRefused());
 
       expect(
-        await withHelper().grantAncestorListing(ancestors),
+        await withHelper().grantAncestorAttributes(ancestors),
         isA<AncestorGrantDeclined>(),
       );
     });
@@ -486,7 +490,7 @@ void main() {
         ),
       );
 
-      final outcome = await withHelper().grantAncestorListing(ancestors);
+      final outcome = await withHelper().grantAncestorAttributes(ancestors);
 
       expect(
         outcome,
@@ -502,7 +506,7 @@ void main() {
       expect(
         await adapter(
           bestieReadCapabilitySid: _cap,
-        ).grantAncestorListing(ancestors),
+        ).grantAncestorAttributes(ancestors),
         isA<AncestorGrantFailed>(),
       );
       verifyNever(() => worker.send(any()));

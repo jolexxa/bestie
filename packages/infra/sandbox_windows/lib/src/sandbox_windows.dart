@@ -205,12 +205,13 @@ class SandboxWindows implements SandboxBackend {
     );
   }
 
-  /// Which of [ancestors] the bestie-read capability cannot list yet; all are
-  /// listable when no capability is set.
-  Future<AncestorInspection> unlistedAncestors(List<String> ancestors) async {
+  /// Checks whether the capability can read the attributes of [ancestors].
+  Future<AncestorInspection> inspectAncestorAttributes(
+    List<String> ancestors,
+  ) async {
     final capabilitySid = _bestieReadCapabilitySid;
     if (capabilitySid == null || ancestors.isEmpty) {
-      return const AncestorsListable();
+      return const AncestorAttributesGranted();
     }
     final response = await _worker.send(
       InspectAncestors(capabilitySid: capabilitySid, paths: ancestors),
@@ -218,8 +219,8 @@ class SandboxWindows implements SandboxBackend {
     return switch (response) {
       AncestorsInspected(:final missing) =>
         missing.isEmpty
-            ? const AncestorsListable()
-            : AncestorsUnlisted(missing),
+            ? const AncestorAttributesGranted()
+            : AncestorAttributesMissing(missing),
       ProvisionFailedResponse(:final operation, :final reason) =>
         AncestorInspectionFailed('$operation: $reason'),
       _ => const AncestorInspectionFailed(
@@ -228,9 +229,8 @@ class SandboxWindows implements SandboxBackend {
     };
   }
 
-  /// Grants the bestie-read capability list access on [ancestors] through the
-  /// elevated helper, then reports what the DACLs say.
-  Future<AncestorGrantOutcome> grantAncestorListing(
+  /// Requests elevated attribute access on [ancestors] and checks the DACLs.
+  Future<AncestorGrantOutcome> grantAncestorAttributes(
     List<String> ancestors,
   ) async {
     final capabilitySid = _bestieReadCapabilitySid;
@@ -318,24 +318,24 @@ class SandboxWindows implements SandboxBackend {
   }
 }
 
-/// Whether the bestie-read capability can list a set of ancestor directories.
+/// Whether the bestie-read capability can read ancestor attributes.
 sealed class AncestorInspection {
   /// Const base for the sealed hierarchy.
   const AncestorInspection();
 }
 
-/// Every ancestor is listable; nothing to grant.
-final class AncestorsListable extends AncestorInspection {
+/// The required attributes are readable.
+final class AncestorAttributesGranted extends AncestorInspection {
   /// Const so it composes once.
-  const AncestorsListable();
+  const AncestorAttributesGranted();
 }
 
-/// [missing] cannot be listed yet.
-final class AncestorsUnlisted extends AncestorInspection {
+/// [missing] lack attribute access.
+final class AncestorAttributesMissing extends AncestorInspection {
   /// Wraps the [missing] directories.
-  const AncestorsUnlisted(this.missing);
+  const AncestorAttributesMissing(this.missing);
 
-  /// The directories the capability cannot list.
+  /// The directories whose attributes the capability cannot read.
   final List<String> missing;
 }
 
@@ -354,7 +354,7 @@ sealed class AncestorGrantOutcome {
   const AncestorGrantOutcome();
 }
 
-/// Every ancestor now holds its list grant.
+/// Every ancestor now holds its attribute grant.
 final class AncestorsGranted extends AncestorGrantOutcome {
   /// Const so it composes once.
   const AncestorsGranted();
@@ -366,7 +366,7 @@ final class AncestorGrantDeclined extends AncestorGrantOutcome {
   const AncestorGrantDeclined();
 }
 
-/// The helper could not run or left ancestors unlisted, for [reason].
+/// The helper could not run or left missing attribute grants, for [reason].
 final class AncestorGrantFailed extends AncestorGrantOutcome {
   /// Wraps the failure [reason].
   const AncestorGrantFailed(this.reason);

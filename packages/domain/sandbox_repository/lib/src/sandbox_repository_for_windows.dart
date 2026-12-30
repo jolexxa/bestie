@@ -42,72 +42,72 @@ class SandboxRepositoryForWindows extends SandboxRepository {
   final Clock _clock;
   final Duration _staleAfter;
 
-  /// Prepared once the shared read grant matches the policy and every
-  /// ancestor is listable.
   @override
-  Future<bool> hostPrepared(SandboxSpec spec) async {
-    if (!await _journal.locked(
-      () async =>
-          _journal.document.read == _desiredRead &&
-          _journal.document.pendingRead == null,
-    )) {
-      return false;
-    }
-    return await _sandboxBackend.unlistedAncestors(_ancestorsOf(spec))
-        is AncestorsListable;
-  }
+  Future<bool> hostPrepared() => _journal.locked(
+    () async =>
+        _journal.document.read == _desiredRead &&
+        _journal.document.pendingRead == null,
+  );
 
-  /// The elevated ancestor grant for whatever is missing, then the shared
-  /// read reconcile. A declined prompt stops before the walk over home.
   @override
-  Future<HostPreparation> prepareHost(
-    SandboxSpec spec,
-  ) => _journal.locked(() async {
-    await _journal.recover();
-    if (_journal.hasPeers && _journal.document.read != _desiredRead) {
-      return const HostPreparationFailed(
-        'Close other Bestie sandbox sessions before changing '
-        'shared permissions.',
-      );
-    }
-    switch (await _sandboxBackend.unlistedAncestors(_ancestorsOf(spec))) {
-      case AncestorsListable():
-        break;
+  Future<HostPreparation> prepareHost(SandboxSpec spec, SandboxSetup setup) =>
+      _journal.locked(() async {
+        await _journal.recover();
+        if (_journal.hasPeers && _journal.document.read != _desiredRead) {
+          return const HostPreparationFailed(
+            'Close other Bestie sandbox sessions before changing '
+            'shared permissions.',
+          );
+        }
+        if (setup == SandboxSetup.withParentAccess) {
+          final failure = await _prepareParents(spec);
+          if (failure != null) return failure;
+        }
+        final current = _journal.document;
+        if (current.pendingRead case final pending?) {
+          await _reverseRead(pending);
+          _journal.save(current.copyWith(pendingRead: null));
+        }
+        if (current.read == _desiredRead) return const HostPrepared();
+        if (current.read case final previous?) {
+          await _reverseRead(previous);
+        }
+        _journal.save(
+          _journal.document.copyWith(read: null, pendingRead: _desiredRead),
+        );
+        final reason = await _sandboxBackend.grantSharedRead(
+          capabilitySid: _desiredRead.capabilitySid,
+          readRoots: _desiredRead.readRoots,
+          holes: _desiredRead.holes,
+        );
+        if (reason != null) return HostPreparationFailed(reason);
+        _journal.save(
+          _journal.document.copyWith(read: _desiredRead, pendingRead: null),
+        );
+        return const HostPrepared();
+      });
+
+  Future<HostPreparationFailed?> _prepareParents(SandboxSpec spec) async {
+    final parents = uncoveredAncestorsOf(
+      roots: [..._readPolicy.readRoots, spec.workspaceRoot],
+      systemRoots: _sandboxBackend.systemRoots,
+      context: p.windows,
+    );
+    switch (await _sandboxBackend.inspectAncestorAttributes(parents)) {
+      case AncestorAttributesGranted():
+        return null;
       case AncestorInspectionFailed(:final reason):
         return HostPreparationFailed(reason);
-      case AncestorsUnlisted(:final missing):
-        switch (await _sandboxBackend.grantAncestorListing(missing)) {
-          case AncestorsGranted():
-            break;
-          case AncestorGrantDeclined():
-            return const HostPreparationDeclined();
-          case AncestorGrantFailed(:final reason):
-            return HostPreparationFailed(reason);
-        }
+      case AncestorAttributesMissing(:final missing):
+        return switch (await _sandboxBackend.grantAncestorAttributes(missing)) {
+          AncestorsGranted() => null,
+          AncestorGrantDeclined() => const HostPreparationFailed(
+            'Administrator approval was declined. Try standard setup instead.',
+          ),
+          AncestorGrantFailed(:final reason) => HostPreparationFailed(reason),
+        };
     }
-    final current = _journal.document;
-    if (current.pendingRead case final pending?) {
-      await _reverseRead(pending);
-      _journal.save(current.copyWith(pendingRead: null));
-    }
-    if (current.read == _desiredRead) return const HostPrepared();
-    if (current.read case final previous?) {
-      await _reverseRead(previous);
-    }
-    _journal.save(
-      _journal.document.copyWith(read: null, pendingRead: _desiredRead),
-    );
-    final reason = await _sandboxBackend.grantSharedRead(
-      capabilitySid: _desiredRead.capabilitySid,
-      readRoots: _desiredRead.readRoots,
-      holes: _desiredRead.holes,
-    );
-    if (reason != null) return HostPreparationFailed(reason);
-    _journal.save(
-      _journal.document.copyWith(read: _desiredRead, pendingRead: null),
-    );
-    return const HostPrepared();
-  });
+  }
 
   Future<void> _reverseRead(SandboxReadGrant read) async {
     WindowsGrantJournal.check(
@@ -202,14 +202,5 @@ class SandboxRepositoryForWindows extends SandboxRepository {
     readRoots: _readPolicy.readRoots,
     holes: _readPolicy.holes,
     policyVersion: _readPolicy.policyVersion,
-  );
-
-  List<String> _ancestorsOf(SandboxSpec spec) => unlistedAncestorsOf(
-    roots: [
-      ..._readPolicy.readRoots,
-      spec.workspaceRoot,
-    ],
-    systemRoots: _sandboxBackend.systemRoots,
-    context: p.windows,
   );
 }

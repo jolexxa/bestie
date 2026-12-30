@@ -5,10 +5,9 @@ import 'package:sandbox_windows/src/windows_provisioner.dart';
 import 'package:win32_dart/win32_dart.dart';
 
 /// The argument that turns a bestie launch into the elevated helper.
-const grantSandboxAncestorsFlag = '--grant-sandbox-ancestors';
+const grantSandboxAncestorsFlag = '--grant-sandbox-ancestor-attributes';
 
-/// The elevated helper: grants the bestie-read capability list access, this
-/// folder only, on each directory it is handed.
+/// Grants read access to each directory’s attributes without inheritance.
 class SandboxAncestorGrant {
   /// Grants through [provisioner] to [capabilitySid], complaining on [stderr].
   /// A null SID is reported as a failure.
@@ -44,6 +43,7 @@ class SandboxAncestorGrant {
       final reason = provisioner.grantCapability(
         capabilitySid: capabilitySid,
         path: path,
+        rights: fileReadAttributes,
         inheritance: NO_INHERITANCE,
       );
       if (reason != null) {

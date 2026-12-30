@@ -3,7 +3,7 @@ library;
 
 export 'src/confined_sandbox.dart'
     show ConfinedSandbox, SandboxRuntimeDiagnostics;
-export 'src/lowering/ancestors.dart' show unlistedAncestorsOf;
+export 'src/lowering/ancestors.dart' show uncoveredAncestorsOf;
 export 'src/lowering/effective_policy.dart' show EffectivePolicy;
 export 'src/lowering/enumerated_deny_lowering.dart' show EnumeratedDenyLowering;
 export 'src/lowering/glob.dart' show GlobExpander;

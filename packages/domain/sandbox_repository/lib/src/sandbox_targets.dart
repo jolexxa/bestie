@@ -60,6 +60,9 @@ class SandboxTargets {
       while (true) {
         try {
           final anchor = Directory(candidate).resolveSymbolicLinksSync();
+          if (missing.isNotEmpty && !directory(anchor)) {
+            return const TargetUnavailable('parent is not a directory');
+          }
           final identity = _identity(anchor);
           if (identity == null) {
             return const TargetUnavailable('cannot verify directory identity');

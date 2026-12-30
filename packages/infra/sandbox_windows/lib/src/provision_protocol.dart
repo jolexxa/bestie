@@ -104,7 +104,7 @@ final class ReverseSharedRead extends ProvisionRequest {
   final List<String> holes;
 }
 
-/// Which of [paths] the capability [capabilitySid] cannot yet list.
+/// Checks which parent folders still need read access to their attributes.
 final class InspectAncestors extends ProvisionRequest {
   /// Inspects [paths] for [capabilitySid].
   const InspectAncestors({required this.capabilitySid, required this.paths});
@@ -116,7 +116,7 @@ final class InspectAncestors extends ProvisionRequest {
   final List<String> paths;
 }
 
-/// Grant [capabilitySid] list access on [paths] through the elevated helper.
+/// Grant [capabilitySid] attribute access on [paths] with elevation.
 final class GrantAncestors extends ProvisionRequest {
   /// Grants [paths] to [capabilitySid] through an elevated [executable].
   const GrantAncestors({
@@ -223,12 +223,12 @@ final class Reversed extends ProvisionResponse {
   const Reversed();
 }
 
-/// The ancestors were inspected; [missing] cannot be listed yet.
+/// The ancestors were inspected; [missing] lack attribute access.
 final class AncestorsInspected extends ProvisionResponse {
   /// Wraps the [missing] directories.
   const AncestorsInspected(this.missing);
 
-  /// The directories still lacking a list grant.
+  /// The directories still lacking an attribute grant.
   final List<String> missing;
 }
 

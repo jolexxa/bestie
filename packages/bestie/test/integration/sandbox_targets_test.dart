@@ -62,9 +62,19 @@ void main() {
     expect(targets.approve(ask), isA<TargetUnavailable>());
   });
 
-  test('relative, malformed and non-directory parents are rejected', () {
+  test('a file can be identified but cannot parent a requested folder', () {
     final file = File(p.join(root.path, 'plain'))..createSync();
-    for (final path in ['relative', '\x00', p.join(file.path, 'child')]) {
+    final target = targets.resolve(file.path) as AccessTarget;
+    expect(target.identity, identity(file.path));
+    expect(target.needsCreation, isFalse);
+    expect(
+      targets.resolve(p.join(file.path, 'child')),
+      isA<TargetUnavailable>(),
+    );
+  });
+
+  test('relative and malformed paths are rejected', () {
+    for (final path in ['relative', '\x00']) {
       expect(targets.resolve(path), isA<TargetUnavailable>());
     }
   });

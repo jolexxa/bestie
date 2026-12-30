@@ -25,7 +25,9 @@ class SandboxSetupRow extends StatelessComponent {
     final message = switch (readiness) {
       SandboxAwaitingInitialization() =>
         'Allow Bestie to set up the sandbox? '
-            'Sandboxed tools are unavailable until then.',
+            'Without admin setup, some common commands and runtimes may fail. '
+            'Admin setup grants lasting read access to parent folder '
+            'attributes. Sandboxed tools stay unavailable until setup.',
       SandboxPreparingHost() =>
         'Preparing the sandbox… This can take a few minutes on Windows.',
       SandboxProvisioning() => 'Starting the sandbox for this session…',
@@ -49,7 +51,7 @@ class SandboxSetupRow extends StatelessComponent {
         children: [
           Text(
             message,
-            maxLines: 3,
+            maxLines: failed ? 3 : null,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: failed ? theme.danger.text : theme.textMuted,
@@ -63,14 +65,17 @@ class SandboxSetupRow extends StatelessComponent {
                     dense: true,
                     label: switch (action) {
                       SandboxSetupAction.initialize =>
-                        failed ? 'Retry' : 'Set up',
+                        failed ? 'Retry' : 'Standard',
+                      SandboxSetupAction.initializeWithParentAccess =>
+                        'Admin (UAC)',
                       SandboxSetupAction.skip => 'Skip',
                     },
                     onPressed: () => onAnswer(action),
                   ),
                 Expanded(
                   child: Text(
-                    'Ctrl+P · Sandbox',
+                    'Ctrl+P',
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: theme.textMuted),
                   ),

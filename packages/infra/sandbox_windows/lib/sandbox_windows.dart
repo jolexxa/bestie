@@ -10,14 +10,14 @@ export 'src/provision_protocol.dart'
     show PlanGrant, ProvisionPlan, WindowsAccess;
 export 'src/sandbox_windows.dart'
     show
+        AncestorAttributesGranted,
+        AncestorAttributesMissing,
         AncestorGrantDeclined,
         AncestorGrantFailed,
         AncestorGrantOutcome,
         AncestorInspection,
         AncestorInspectionFailed,
         AncestorsGranted,
-        AncestorsListable,
-        AncestorsUnlisted,
         Reversal,
         ReversalFailed,
         ReversalSucceeded,

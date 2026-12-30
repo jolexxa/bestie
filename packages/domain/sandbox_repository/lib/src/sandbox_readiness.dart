@@ -58,7 +58,11 @@ final class SandboxReady extends SandboxSettled {
 @MappableClass()
 final class SandboxInitializationFailed extends SandboxSettled
     with SandboxInitializationFailedMappable {
-  const SandboxInitializationFailed(this.reason);
+  const SandboxInitializationFailed(
+    this.reason, {
+    this.canRequestParentAccess = false,
+  });
 
   final String reason;
+  final bool canRequestParentAccess;
 }

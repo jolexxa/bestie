@@ -1,5 +1,6 @@
 import 'package:intentions/intentions.dart';
 import 'package:sandbox/sandbox.dart';
+import 'package:sandbox_repository/src/host_preparation.dart';
 import 'package:sandbox_repository/src/readiness/sandbox_readiness_host.dart';
 import 'package:sandbox_repository/src/readiness/sandbox_readiness_input.dart';
 import 'package:sandbox_repository/src/sandbox_policy.dart';
@@ -28,6 +29,7 @@ final class SandboxReadinessData {
   final bool preparesHost;
 
   /// The policy the session was warmed for, once it has been.
+  SandboxSetup setup = SandboxSetup.standard;
   SandboxSpec? spec;
   SandboxAcquisition? result;
   PolicyChange? resetResult;

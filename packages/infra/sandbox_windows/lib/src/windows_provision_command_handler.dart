@@ -9,7 +9,8 @@ import 'package:sandbox_windows/src/provision_protocol.dart';
 import 'package:sandbox_windows/src/win32_provisioner.dart';
 import 'package:sandbox_windows/src/windows_elevator.dart';
 import 'package:sandbox_windows/src/windows_provisioner.dart';
-import 'package:win32_dart/win32_dart.dart' show NO_INHERITANCE;
+import 'package:win32_dart/win32_dart.dart'
+    show NO_INHERITANCE, fileReadAttributes;
 
 /// Runs the blocking AppContainer provisioning on the worker isolate.
 class WindowsProvisionCommandHandler {
@@ -54,8 +55,8 @@ class WindowsProvisionCommandHandler {
     GrantAncestors() => _grantAncestors(request),
   };
 
-  /// Which of [paths] lack a this-folder-only list grant for [capabilitySid];
-  /// an unreadable DACL counts as missing.
+  /// Checks each folder for attribute access. An unreadable DACL counts
+  /// as missing.
   ProvisionResponse _inspectAncestors(
     String capabilitySid,
     List<String> paths,
@@ -65,6 +66,7 @@ class WindowsProvisionCommandHandler {
         if (_provisioner.holdsCapability(
               capabilitySid: capabilitySid,
               path: path,
+              rights: fileReadAttributes,
               inheritance: NO_INHERITANCE,
             )
             is! GrantHeld)
@@ -97,8 +99,8 @@ class WindowsProvisionCommandHandler {
         return ProvisionFailedResponse(
           operation: 'grant ancestors',
           reason:
-              'the helper ended with ${ran.exitCode} and left '
-              '${inspected.missing.join(', ')} unlisted',
+              'the helper ended with ${ran.exitCode} but could not grant '
+              'attribute access on ${inspected.missing.join(', ')}',
         );
     }
   }

@@ -270,8 +270,8 @@ class SandboxRepository {
   }
 
   /// Starts or retries one-time setup, then provisions the session.
-  Future<void> initialize() {
-    _logic.input(const Initialize());
+  Future<void> initialize([SandboxSetup setup = SandboxSetup.standard]) {
+    _logic.input(Initialize(setup));
     return _logic.task;
   }
 
@@ -331,7 +331,11 @@ class SandboxRepository {
         await change;
         continue;
       }
-      if (_plan is SandboxPlanned && _waitingOnHost) {
+      // Initial setup can require user input. Once a policy has been verified,
+      // queued launches can wait for its replacement and recheck it below.
+      if (_plan is SandboxPlanned &&
+          _waitingOnHost &&
+          _logic.value.data.verified == null) {
         return ConfinementRefused(_logic.value.refusal);
       }
       final validation = _validation;
@@ -412,14 +416,16 @@ class SandboxRepository {
   @protected
   Future<PolicyChange> closeHost() async => const PolicyApplied();
 
-  /// Whether the host's one-time grants are already in place for [spec].
+  /// Whether the host's one-time grants are already in place.
   @protected
-  Future<bool> hostPrepared(SandboxSpec spec) async => true;
+  Future<bool> hostPrepared() async => true;
 
-  /// Puts the host's one-time grants in place for [spec].
+  /// Puts the host's one-time grants in place.
   @protected
-  Future<HostPreparation> prepareHost(SandboxSpec spec) async =>
-      const HostPrepared();
+  Future<HostPreparation> prepareHost(
+    SandboxSpec spec,
+    SandboxSetup setup,
+  ) async => const HostPrepared();
 
   /// Reclaims what the host no longer needs, once the session's confinement
   /// is provisioned.
@@ -519,11 +525,11 @@ class _ReadinessHost implements SandboxReadinessHost {
   final SandboxRepository _repository;
 
   @override
-  Future<bool> hostPrepared(SandboxSpec spec) => _repository.hostPrepared(spec);
+  Future<bool> hostPrepared() => _repository.hostPrepared();
 
   @override
-  Future<HostPreparation> prepareHost(SandboxSpec spec) =>
-      _repository.prepareHost(spec);
+  Future<HostPreparation> prepareHost(SandboxSpec spec, SandboxSetup setup) =>
+      _repository.prepareHost(spec, setup);
 
   @override
   Future<SandboxAcquisition> provisionSession(SandboxSpec spec) =>

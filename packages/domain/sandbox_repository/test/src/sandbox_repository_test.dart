@@ -28,13 +28,14 @@ class _HostPreparingRepository extends SandboxRepository {
   int resets = 0;
 
   @override
-  Future<bool> hostPrepared(SandboxSpec spec) async {
+  Future<bool> hostPrepared() async {
     await checking;
     return prepared;
   }
 
   @override
-  Future<HostPreparation> prepareHost(SandboxSpec spec) => preparation;
+  Future<HostPreparation> prepareHost(SandboxSpec spec, SandboxSetup setup) =>
+      preparation;
 
   @override
   Future<PolicyChange> reclaimHost() async {
@@ -57,7 +58,7 @@ class _GatedRepository extends SandboxRepository {
     : super(preparesHost: true, targets: _MockTargets());
 
   @override
-  Future<bool> hostPrepared(SandboxSpec spec) async => false;
+  Future<bool> hostPrepared() async => false;
 }
 
 const _enforcement = SandboxEnforcement(
@@ -313,26 +314,6 @@ void main() {
       verify(() => guard.acquire(any())).called(1);
     });
 
-    test('a declined preparation fails without provisioning', () async {
-      final repository = unprepared(
-        preparation: Future.value(const HostPreparationDeclined()),
-      )..adopt(_planned('/ws'));
-      await pumpEventQueue();
-
-      await repository.initialize();
-
-      expect(
-        repository.readiness.value,
-        isA<SandboxInitializationFailed>().having(
-          (r) => r.reason,
-          'reason',
-          contains('declined'),
-        ),
-      );
-      verifyNever(() => guard.acquire(any()));
-      expect(repository.reclaimed, isFalse);
-    });
-
     test('a failed preparation carries its reason to the gate', () async {
       final repository = unprepared(
         preparation: Future.value(const HostPreparationFailed('no acl')),
@@ -343,7 +324,10 @@ void main() {
 
       expect(
         repository.readiness.value,
-        const SandboxInitializationFailed('no acl'),
+        const SandboxInitializationFailed(
+          'no acl',
+          canRequestParentAccess: true,
+        ),
       );
       final decision = await repository.confine();
       expect(

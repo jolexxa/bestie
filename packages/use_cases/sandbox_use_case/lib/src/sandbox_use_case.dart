@@ -123,6 +123,8 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
     switch (action) {
       case SandboxSetupAction.initialize:
         unawaited(sandboxes.initialize());
+      case SandboxSetupAction.initializeWithParentAccess:
+        unawaited(sandboxes.initialize(SandboxSetup.withParentAccess));
       case SandboxSetupAction.skip:
         sandboxes.skipInitialization();
     }

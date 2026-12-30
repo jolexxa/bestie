@@ -47,7 +47,6 @@ final _now = DateTime.utc(2026, 8, 15);
 
 const _home = r'C:\Users\cow';
 const _ws = r'C:\Users\cow\ws';
-const _ancestors = [r'C:\', r'C:\Users'];
 const _pubCache = r'C:\Users\cow\.pub-cache';
 const _cargo = r'C:\Users\cow\.cargo';
 
@@ -119,13 +118,6 @@ void main() {
     when(() => guard.acquire(any(), plan: any(named: 'plan'))).thenAnswer(
       (_) async => SandboxAcquired(_FakeWindowsSandbox(), _enforcement),
     );
-    when(() => guard.systemRoots).thenReturn(const []);
-    when(
-      () => guard.unlistedAncestors(any()),
-    ).thenAnswer((_) async => const AncestorsListable());
-    when(
-      () => guard.grantAncestorListing(any()),
-    ).thenAnswer((_) async => const AncestorsGranted());
     when(
       () => guard.grantSharedRead(
         capabilitySid: any(named: 'capabilitySid'),
@@ -206,16 +198,15 @@ void main() {
     () async {
       store.save(const SandboxGrants(read: desiredRead));
       final repo = repository();
-      when(() => guard.unlistedAncestors(any())).thenAnswer((_) async {
-        when(locks.transaction).thenAnswer((_) async {
-          when(() => targets.resolve(_pubCache)).thenReturn(
-            const AccessTarget(_pubCache, _pubCache, _pubCache, 'changed'),
-          );
-          return _Lease();
-        });
-        return const AncestorsListable();
-      });
+      final lock = Completer<SandboxLease>();
+      when(locks.transaction).thenAnswer((_) => lock.future);
       repo.configure(settings([_pubCache], WriteGrantScope.persistent));
+      await pumpEventQueue();
+      when(() => targets.resolve(_pubCache)).thenReturn(
+        const AccessTarget(_pubCache, _pubCache, _pubCache, 'changed'),
+      );
+      when(locks.transaction).thenAnswer((_) async => _Lease());
+      lock.complete(_Lease());
       await pumpEventQueue();
       expect(repo.readiness.value, isA<SandboxInitializationFailed>());
       verifyNever(() => guard.openJob(any()));
@@ -293,6 +284,55 @@ void main() {
       },
     );
 
+    test('launches wait for the latest policy after startup', () async {
+      store.save(const SandboxGrants(read: desiredRead));
+      final repo = repository()
+        ..configure(settings([], WriteGrantScope.session));
+      addTearDown(repo.dispose);
+      await repo.readiness.firstWhere((state) => state is SandboxReady);
+      final pending = Completer<SandboxAcquisition>();
+      final restricted = _FakeWindowsSandbox();
+      when(() => guard.acquire(any(), plan: any(named: 'plan'))).thenAnswer((
+        call,
+      ) async {
+        final spec = call.positionalArguments.first as SandboxSpec;
+        if (spec.writableRoots.contains(_cargo)) return pending.future;
+        return SandboxAcquired(restricted, _enforcement);
+      });
+
+      repo.configure(settings([_cargo], WriteGrantScope.session));
+      final first = repo.confine();
+      await repo.readiness.firstWhere((state) => state is SandboxProvisioning);
+      final second = repo.confine(requirePlannedSandbox: true);
+      repo.configure(settings([], WriteGrantScope.session));
+      pending.complete(SandboxAcquired(_FakeWindowsSandbox(), _enforcement));
+      for (final decision in await Future.wait([first, second])) {
+        expect(
+          decision,
+          isA<Confined>().having((d) => d.sandbox, 'sandbox', same(restricted)),
+        );
+      }
+    });
+
+    test(
+      'a failed replacement cannot launch with the revoked grant or fallback',
+      () async {
+        store.save(const SandboxGrants(read: desiredRead));
+        final repo = repository()
+          ..configure(settings([_cargo], WriteGrantScope.session));
+        addTearDown(repo.dispose);
+        await repo.readiness.firstWhere((state) => state is SandboxReady);
+        when(() => guard.acquire(any(), plan: any(named: 'plan'))).thenAnswer(
+          (_) async => const SandboxUnavailable('replacement failed'),
+        );
+        repo.configure(
+          settings([], WriteGrantScope.session, failClosed: false),
+        );
+        expect(await repo.confine(), isA<ConfinementRefused>());
+        expect(repo.readiness.value, isA<SandboxInitializationFailed>());
+      },
+    );
+
     test('tools refuse promptly and late provisioning cannot undo disable', () {
       fakeAsync((time) {
         store.save(const SandboxGrants(read: desiredRead));
@@ -351,7 +391,7 @@ void main() {
       },
     );
 
-    test('a recorded read grant with listable ancestors is prepared', () async {
+    test('a matching read grant is prepared', () async {
       store.save(const SandboxGrants(read: desiredRead));
 
       final repo = repository()..adopt(_planned(_ws));
@@ -360,21 +400,6 @@ void main() {
       expect(repo.readiness.value, isA<SandboxReady>());
       verify(() => guard.acquire(any(), plan: any(named: 'plan'))).called(1);
     });
-
-    test(
-      'a recorded read grant with unlisted ancestors still awaits',
-      () async {
-        store.save(const SandboxGrants(read: desiredRead));
-        when(
-          () => guard.unlistedAncestors(any()),
-        ).thenAnswer((_) async => const AncestorsUnlisted([r'C:\']));
-
-        final repo = repository()..adopt(_planned(_ws));
-        await pumpEventQueue();
-
-        expect(repo.readiness.value, isA<SandboxAwaitingInitialization>());
-      },
-    );
 
     test('refuses while the shared read walk is in flight', () async {
       final walked = Completer<String?>();
@@ -420,106 +445,104 @@ void main() {
 
       final repo = await readied();
 
-      expect(repo.readiness.value, const SandboxInitializationFailed('denied'));
+      expect(
+        repo.readiness.value,
+        const SandboxInitializationFailed(
+          'denied',
+          canRequestParentAccess: true,
+        ),
+      );
       verifyNever(() => guard.acquire(any(), plan: any(named: 'plan')));
     });
   });
 
-  group('ancestors', () {
-    test('are the directories above the read roots and the workspace, '
-        'less the system trees', () async {
-      when(() => guard.systemRoots).thenReturn(const [r'C:\Program Files']);
+  group('optional parent attributes', () {
+    const parents = [r'C:\', r'C:\Users'];
+    const missing = [r'C:\Users'];
 
-      await readied(r'D:\code\x');
-
-      final inspected = verify(
-        () => guard.unlistedAncestors(captureAny()),
-      ).captured;
-      expect(inspected.first, [..._ancestors, r'D:\', r'D:\code']);
-    });
-
-    test('are granted through the elevated helper before the walk', () async {
+    Future<SandboxRepositoryForWindows> start(
+      AncestorInspection inspection, {
+      AncestorGrantOutcome? outcome,
+    }) async {
+      when(() => guard.systemRoots).thenReturn(const []);
       when(
-        () => guard.unlistedAncestors(any()),
-      ).thenAnswer((_) async => const AncestorsUnlisted([r'C:\Users']));
-      final order = <String>[];
-      when(() => guard.grantAncestorListing(any())).thenAnswer((_) async {
-        order.add('ancestors');
-        return const AncestorsGranted();
-      });
-      when(
-        () => guard.grantSharedRead(
-          capabilitySid: any(named: 'capabilitySid'),
-          readRoots: any(named: 'readRoots'),
-          holes: any(named: 'holes'),
-        ),
-      ).thenAnswer((_) async {
-        order.add('shared read');
-        return null;
-      });
+        () => guard.inspectAncestorAttributes(parents),
+      ).thenAnswer((_) async => inspection);
+      if (outcome != null) {
+        when(
+          () => guard.grantAncestorAttributes(missing),
+        ).thenAnswer((_) async => outcome);
+      }
+      final repo = repository()..adopt(_planned(_ws));
+      addTearDown(repo.dispose);
+      await pumpEventQueue();
+      expect(repo.readiness.value, isA<SandboxAwaitingInitialization>());
+      verifyNever(() => guard.inspectAncestorAttributes(any()));
+      await repo.initialize(SandboxSetup.withParentAccess);
+      return repo;
+    }
 
+    test('standard setup never inspects or elevates for parents', () async {
       final repo = await readied();
-
+      addTearDown(repo.dispose);
       expect(repo.readiness.value, isA<SandboxReady>());
-      expect(order, ['ancestors', 'shared read']);
-      verify(() => guard.grantAncestorListing([r'C:\Users'])).called(1);
+      verifyNever(() => guard.inspectAncestorAttributes(any()));
+      verifyNever(() => guard.grantAncestorAttributes(any()));
     });
 
-    test('a declined prompt fails initialization before the walk', () async {
-      when(
-        () => guard.unlistedAncestors(any()),
-      ).thenAnswer((_) async => const AncestorsUnlisted(_ancestors));
-      when(
-        () => guard.grantAncestorListing(any()),
-      ).thenAnswer((_) async => const AncestorGrantDeclined());
+    test('only missing parent attributes are requested', () async {
+      final repo = await start(
+        const AncestorAttributesMissing(missing),
+        outcome: const AncestorsGranted(),
+      );
+      expect(repo.readiness.value, isA<SandboxReady>());
+      verify(() => guard.grantAncestorAttributes(missing)).called(1);
+    });
 
-      final repo = await readied();
+    test('existing grants do not prompt for elevation', () async {
+      final repo = await start(const AncestorAttributesGranted());
+      expect(repo.readiness.value, isA<SandboxReady>());
+      verifyNever(() => guard.grantAncestorAttributes(any()));
+    });
 
+    test('declining UAC lets the user retry without elevation', () async {
+      final repo = await start(
+        const AncestorAttributesMissing(missing),
+        outcome: const AncestorGrantDeclined(),
+      );
+      expect(repo.readiness.value, isA<SandboxInitializationFailed>());
+      expect(await repo.confine(), isA<ConfinementRefused>());
+      expect(load().read, isNull);
+      await repo.initialize();
+      expect(repo.readiness.value, isA<SandboxReady>());
+      verify(() => guard.grantAncestorAttributes(any())).called(1);
+    });
+
+    test('inspection failure prevents elevation', () async {
+      final repo = await start(const AncestorInspectionFailed('unreadable'));
       expect(
         repo.readiness.value,
-        isA<SandboxInitializationFailed>().having(
-          (r) => r.reason,
-          'reason',
-          contains('declined'),
+        const SandboxInitializationFailed(
+          'unreadable',
+          canRequestParentAccess: true,
         ),
       );
-      verifyNever(
-        () => guard.grantSharedRead(
-          capabilitySid: any(named: 'capabilitySid'),
-          readRoots: any(named: 'readRoots'),
-          holes: any(named: 'holes'),
+      verifyNever(() => guard.grantAncestorAttributes(any()));
+    });
+
+    test('helper failure leaves setup pending', () async {
+      final repo = await start(
+        const AncestorAttributesMissing(missing),
+        outcome: const AncestorGrantFailed('failed'),
+      );
+      expect(
+        repo.readiness.value,
+        const SandboxInitializationFailed(
+          'failed',
+          canRequestParentAccess: true,
         ),
       );
       expect(load().read, isNull);
-    });
-
-    test('a failed grant carries its reason', () async {
-      when(
-        () => guard.unlistedAncestors(any()),
-      ).thenAnswer((_) async => const AncestorsUnlisted(_ancestors));
-      when(
-        () => guard.grantAncestorListing(any()),
-      ).thenAnswer((_) async => const AncestorGrantFailed('helper died'));
-
-      final repo = await readied();
-
-      expect(
-        repo.readiness.value,
-        const SandboxInitializationFailed('helper died'),
-      );
-    });
-
-    test('an unreadable DACL fails initialization with its reason', () async {
-      when(
-        () => guard.unlistedAncestors(any()),
-      ).thenAnswer((_) async => const AncestorInspectionFailed('unreadable'));
-
-      final repo = await readied();
-
-      expect(
-        repo.readiness.value,
-        const SandboxInitializationFailed('unreadable'),
-      );
     });
   });
 
@@ -651,7 +674,7 @@ void main() {
       },
     );
     test(
-      'fresh capability on reapproval, never sent to the elevated helper',
+      'reapproving a write grant creates a fresh capability',
       () async {
         final repo = await readied();
         final wide = _spec(_ws).withWriteGrants([r'D:\cache']);
@@ -661,7 +684,6 @@ void main() {
         expect(load().sessions.single.grants, isEmpty);
         await repo.acquire(wide);
         expect(load().sessions.single.grants.single.sid, isNot(original.sid));
-        verifyNever(() => guard.grantAncestorListing(any()));
         await repo.dispose();
       },
     );

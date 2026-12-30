@@ -21,7 +21,9 @@ final class WarmUp extends SandboxReadinessInput {
 /// The user answered the gate: put the host's one-time grants in place.
 @model
 final class Initialize extends SandboxReadinessInput {
-  const Initialize();
+  const Initialize([this.setup = SandboxSetup.standard]);
+
+  final SandboxSetup setup;
 }
 
 /// Leave the host untouched until the user chooses to initialize it.

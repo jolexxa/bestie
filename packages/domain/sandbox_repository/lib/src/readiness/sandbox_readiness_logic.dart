@@ -69,7 +69,10 @@ sealed class SandboxRestingState extends SandboxReadinessState {
 @model
 sealed class SandboxGatedState extends SandboxRestingState {
   SandboxGatedState() {
-    on<Initialize>((_) => to<SandboxPreparingHostState>());
+    on<Initialize>((input) {
+      data.setup = input.setup;
+      return to<SandboxPreparingHostState>();
+    });
   }
 
   @override
@@ -131,7 +134,7 @@ final class SandboxCheckingHostState extends SandboxHostWorkingState {
   SandboxCheckingHostState() {
     onEnter(() {
       output(const ReadinessChanged());
-      async(host.hostPrepared(spec))
+      async(host.hostPrepared())
           .input((prepared) => HostChecked(prepared: prepared))
           .errorInput(SandboxReadinessState.unexpected);
     });
@@ -192,7 +195,7 @@ final class SandboxPreparingHostState extends SandboxHostWorkingState {
   SandboxPreparingHostState() {
     onEnter(() {
       output(const ReadinessChanged());
-      async(host.prepareHost(spec))
+      async(host.prepareHost(spec, data.setup))
           .input(HostPreparationSettled.new)
           .errorInput(SandboxReadinessState.unexpected);
     });
@@ -201,14 +204,11 @@ final class SandboxPreparingHostState extends SandboxHostWorkingState {
       (input) => settle(
         () => switch (input.preparation) {
           HostPrepared() => to<SandboxProvisioningState>(),
-          HostPreparationDeclined() => fail(declinedReason),
           HostPreparationFailed(:final reason) => fail(reason),
         },
       ),
     );
   }
-
-  static const declinedReason = 'administrator approval was declined';
 }
 
 /// The session's confinement is being provisioned; acquiring joins it.
@@ -291,7 +291,10 @@ final class SandboxFailedState extends SandboxGatedState {
   }
 
   @override
-  SandboxReadiness get progress => SandboxInitializationFailed(data.failure);
+  SandboxReadiness get progress => SandboxInitializationFailed(
+    data.failure,
+    canRequestParentAccess: data.preparesHost && data.verified == null,
+  );
 
   @override
   String get refusal =>
@@ -312,6 +315,7 @@ final class SandboxResettingState extends SandboxHostWorkingState {
 
     on<HostReset>((event) {
       data.resetResult = event.result;
+      if (event.result is PolicyApplied) data.verified = null;
       return settle(
         () => switch (event.result) {
           ResetBlocked() || PolicyApplied() =>

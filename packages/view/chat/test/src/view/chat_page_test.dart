@@ -2521,6 +2521,28 @@ void main() {
       });
     });
 
+    test('admin setup is a separate explicit choice', () async {
+      page.setup.add(const SandboxAwaitingInitialization());
+      await testNocterm('admin setup', size: const Size(50, 20), (
+        tester,
+      ) async {
+        await tester.pumpComponent(page.mounted(split: false));
+        await _settle();
+        await tester.pump();
+        final admin = _inChat(tester, 'Admin (UAC)');
+        await _press(tester, admin.dx.toInt(), admin.dy.toInt());
+        verify(
+          () => page.sandbox.answerSetup(
+            SandboxSetupAction.initializeWithParentAccess,
+          ),
+        ).called(1);
+        verifyNever(
+          () => page.sandbox.answerSetup(SandboxSetupAction.initialize),
+        );
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
     test('setup and retry leave the draft and selection intact', () async {
       page.setup.add(const SandboxAwaitingInitialization());
       await testNocterm('sandbox progress', size: _split, (tester) async {
@@ -2529,7 +2551,7 @@ void main() {
         await tester.pump();
         await tester.paste('work in progress');
         final selected = page.cubit.state.selectedTimelineItem;
-        final setup = _inChat(tester, 'Set up');
+        final setup = _inChat(tester, 'Standard');
         await _press(tester, setup.dx.toInt(), setup.dy.toInt());
         verify(
           () => page.sandbox.answerSetup(SandboxSetupAction.initialize),
@@ -2579,6 +2601,12 @@ void main() {
         await tester.pump();
         expect(screenText(tester), contains('unavailable'));
         expect(screenText(tester), contains('Ctrl+P'));
+        final message = screenText(
+          tester,
+        ).replaceAll(RegExp('[^A-Za-z]+'), ' ');
+        expect(message, contains('Without admin setup'));
+        expect(message, contains('common commands and runtimes may fail'));
+        expect(message, contains('parent folder attributes'));
         final skip = _inChat(tester, 'Skip');
         await _press(tester, skip.dx.toInt(), skip.dy.toInt());
         verify(
@@ -2603,7 +2631,8 @@ void main() {
         await tester.pumpComponent(page.mounted(split: false));
         await _settle();
         await tester.pump();
-        expect(screenText(tester), contains('Set up'));
+        expect(screenText(tester), contains('Standard'));
+        expect(screenText(tester), contains('Admin (UAC)'));
         final allow = _inChat(tester, 'y Allow');
         await _press(tester, allow.dx.toInt(), allow.dy.toInt());
         final deny = _inChat(tester, 'n Deny');

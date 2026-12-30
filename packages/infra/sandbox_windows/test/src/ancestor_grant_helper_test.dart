@@ -2,7 +2,8 @@ import 'package:mocktail/mocktail.dart';
 import 'package:sandbox_windows/sandbox_windows.dart';
 import 'package:sandbox_windows/src/windows_provisioner.dart';
 import 'package:test/test.dart';
-import 'package:win32_dart/win32_dart.dart' show NO_INHERITANCE;
+import 'package:win32_dart/win32_dart.dart'
+    show NO_INHERITANCE, fileReadAttributes;
 
 class _MockProvisioner extends Mock implements WindowsProvisioner {}
 
@@ -19,6 +20,7 @@ void main() {
       () => provisioner.grantCapability(
         capabilitySid: any(named: 'capabilitySid'),
         path: any(named: 'path'),
+        rights: fileReadAttributes,
         inheritance: any(named: 'inheritance'),
       ),
     ).thenReturn(null);
@@ -40,6 +42,7 @@ void main() {
         () => provisioner.grantCapability(
           capabilitySid: _cap,
           path: path,
+          rights: fileReadAttributes,
           inheritance: NO_INHERITANCE,
         ),
       ).called(1);
@@ -52,6 +55,7 @@ void main() {
       () => provisioner.grantCapability(
         capabilitySid: any(named: 'capabilitySid'),
         path: r'C:\',
+        rights: fileReadAttributes,
         inheritance: any(named: 'inheritance'),
       ),
     ).thenReturn('access denied');
@@ -64,6 +68,7 @@ void main() {
       () => provisioner.grantCapability(
         capabilitySid: any(named: 'capabilitySid'),
         path: r'C:\Users',
+        rights: fileReadAttributes,
         inheritance: any(named: 'inheritance'),
       ),
     );
@@ -78,6 +83,7 @@ void main() {
       () => provisioner.grantCapability(
         capabilitySid: any(named: 'capabilitySid'),
         path: any(named: 'path'),
+        rights: fileReadAttributes,
         inheritance: any(named: 'inheritance'),
       ),
     );

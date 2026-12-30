@@ -3,7 +3,7 @@ import 'package:path/path.dart' as p;
 /// The proper ancestors of each of [roots], up to its drive or filesystem
 /// root, minus any covered by a root or under [systemRoots]. Top-down per
 /// root, each directory once.
-List<String> unlistedAncestorsOf({
+List<String> uncoveredAncestorsOf({
   required Iterable<String> roots,
   required p.Context context,
   Iterable<String> systemRoots = const [],

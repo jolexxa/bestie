@@ -30,14 +30,27 @@ class SandboxInitializationFailedMapper
     'reason',
     _$reason,
   );
+  static bool _$canRequestParentAccess(SandboxInitializationFailed v) =>
+      v.canRequestParentAccess;
+  static const Field<SandboxInitializationFailed, bool>
+  _f$canRequestParentAccess = Field(
+    'canRequestParentAccess',
+    _$canRequestParentAccess,
+    opt: true,
+    def: false,
+  );
 
   @override
   final MappableFields<SandboxInitializationFailed> fields = const {
     #reason: _f$reason,
+    #canRequestParentAccess: _f$canRequestParentAccess,
   };
 
   static SandboxInitializationFailed _instantiate(DecodingData data) {
-    return SandboxInitializationFailed(data.dec(_f$reason));
+    return SandboxInitializationFailed(
+      data.dec(_f$reason),
+      canRequestParentAccess: data.dec(_f$canRequestParentAccess),
+    );
   }
 
   @override
@@ -114,7 +127,7 @@ abstract class SandboxInitializationFailedCopyWith<
   $Out
 >
     implements ClassCopyWith<$R, $In, $Out> {
-  $R call({String? reason});
+  $R call({String? reason, bool? canRequestParentAccess});
   SandboxInitializationFailedCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
   );
@@ -138,11 +151,22 @@ class _SandboxInitializationFailedCopyWithImpl<$R, $Out>
   late final ClassMapperBase<SandboxInitializationFailed> $mapper =
       SandboxInitializationFailedMapper.ensureInitialized();
   @override
-  $R call({String? reason}) =>
-      $apply(FieldCopyWithData({if (reason != null) #reason: reason}));
+  $R call({String? reason, bool? canRequestParentAccess}) => $apply(
+    FieldCopyWithData({
+      if (reason != null) #reason: reason,
+      if (canRequestParentAccess != null)
+        #canRequestParentAccess: canRequestParentAccess,
+    }),
+  );
   @override
   SandboxInitializationFailed $make(CopyWithData data) =>
-      SandboxInitializationFailed(data.get(#reason, or: $value.reason));
+      SandboxInitializationFailed(
+        data.get(#reason, or: $value.reason),
+        canRequestParentAccess: data.get(
+          #canRequestParentAccess,
+          or: $value.canRequestParentAccess,
+        ),
+      );
 
   @override
   SandboxInitializationFailedCopyWith<$R2, SandboxInitializationFailed, $Out2>

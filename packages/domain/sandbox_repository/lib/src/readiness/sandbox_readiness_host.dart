@@ -4,11 +4,11 @@ import 'package:sandbox_repository/src/sandbox_policy.dart';
 
 /// The work the readiness machine asks of the host at each step.
 abstract interface class SandboxReadinessHost {
-  /// Whether the host's one-time grants are already in place for [spec].
-  Future<bool> hostPrepared(SandboxSpec spec);
+  /// Whether the host's one-time grants are already in place.
+  Future<bool> hostPrepared();
 
-  /// Puts the host's one-time grants in place for [spec].
-  Future<HostPreparation> prepareHost(SandboxSpec spec);
+  /// Puts the host's one-time grants in place.
+  Future<HostPreparation> prepareHost(SandboxSpec spec, SandboxSetup setup);
 
   /// Provisions the session's confinement for [spec].
   Future<SandboxAcquisition> provisionSession(SandboxSpec spec);

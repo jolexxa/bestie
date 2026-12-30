@@ -679,6 +679,38 @@ void main() {
     Command forgetCommand(SandboxUseCase useCase) =>
         command(useCase, 'sandbox.forgetWriteGrants');
 
+    test('only the admin command requests parent access', () async {
+      when(
+        () => sandboxes.initialize(SandboxSetup.withParentAccess),
+      ).thenAnswer((_) async {});
+      enabledState = const SandboxAwaitingInitialization();
+      final useCase = useCaseWith();
+      addTearDown(useCase.dispose);
+      setup(useCase);
+      final admin = command(useCase, 'sandbox.initializeWithParentAccess');
+      expect(await admin.availability.first, isA<Available>());
+      expect(await admin.flow.invoke(const Answers.empty()), isA<CommandRan>());
+      readiness.add(
+        const SandboxInitializationFailed(
+          'administrator approval declined',
+          canRequestParentAccess: true,
+        ),
+      );
+      expect(await admin.availability.first, isA<Available>());
+      readiness.add(const SandboxInitializationFailed('invalid policy'));
+      expect(await admin.availability.first, isA<Unavailable>());
+      readiness.add(const SandboxReady());
+      expect(await admin.availability.first, isA<Unavailable>());
+      expect(
+        await admin.flow.invoke(const Answers.empty()),
+        isA<CommandRejected>(),
+      );
+      verify(
+        () => sandboxes.initialize(SandboxSetup.withParentAccess),
+      ).called(1);
+      verifyNever(sandboxes.initialize);
+    });
+
     test('skip leaves setup available later and stops offering skip', () async {
       enabledState = const SandboxAwaitingInitialization();
       final useCase = useCaseWith();
