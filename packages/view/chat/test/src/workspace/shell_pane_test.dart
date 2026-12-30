@@ -81,11 +81,12 @@ _MockTerminalHost _hostAnswering(
   return host;
 }
 
-ShellSession _notSpawned() => InteractiveShell(
-  id: 'shell:0',
-  host: _hostAnswering(() => Completer<TerminalSpawnResult>().future),
-  request: _request,
-);
+ShellSession _notSpawned(Completer<TerminalSpawnResult> spawn) =>
+    InteractiveShell(
+      id: 'shell:0',
+      host: _hostAnswering(() => spawn.future),
+      request: _request,
+    );
 
 ShellSession _spawnedWith(_MockAgentTerminal terminal) => InteractiveShell(
   id: 'shell:0',
@@ -187,9 +188,11 @@ void main() {
   group('ShellPane', () {
     test('shows a placeholder before the shell has spawned', () async {
       await testNocterm('placeholder', (tester) async {
-        final session = _notSpawned();
+        final spawn = Completer<TerminalSpawnResult>();
+        final session = _notSpawned(spawn);
         await tester.pumpComponent(_themed(_pane(session)));
         expect(tester.terminalState, containsText('Starting'));
+        spawn.complete(TerminalSpawnSucceeded(_liveTerminal()));
         await session.dispose();
       }, size: const Size(12, 6));
     });
@@ -559,7 +562,8 @@ void main() {
 
     test('says it is starting until the shell is up', () async {
       await testNocterm('window spawning', (tester) async {
-        final session = _notSpawned();
+        final spawn = Completer<TerminalSpawnResult>();
+        final session = _notSpawned(spawn);
         await tester.pumpComponent(window(session));
 
         final rows = tester.terminalState
@@ -569,6 +573,7 @@ void main() {
             .toList();
         expect(rows[0], 'Starting…');
         expect(rows[1], 'after');
+        spawn.complete(TerminalSpawnSucceeded(_liveTerminal()));
         await session.dispose();
       }, size: const Size(12, 6));
     });

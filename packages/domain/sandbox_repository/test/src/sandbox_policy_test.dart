@@ -110,6 +110,23 @@ void main() {
     persist: persist ?? (path) => fail('unexpected save of $path'),
   );
 
+  test(
+    'command contexts do not survive a policy round trip or directory swap',
+    () async {
+      expect(repository.commandContext('/ws'), isNull);
+      await start();
+      final original = repository.commandContext('/ws')!;
+      expect(repository.commandContext('/elsewhere'), isNull);
+      expect(original.matches(repository.commandContext('/ws')), isTrue);
+      paths['/ws'] = const AccessTarget('/ws', '/ws', '/ws', 'changed');
+      expect(repository.commandContext('/ws'), isNull);
+      paths.clear();
+      repository.configure(null);
+      await start();
+      expect(original.matches(repository.commandContext('/ws')), isFalse);
+    },
+  );
+
   group('read policy', () {
     AccessTarget file(String identity) => AccessTarget(
       '/one',

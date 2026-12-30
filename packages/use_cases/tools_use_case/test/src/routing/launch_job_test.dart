@@ -10,7 +10,57 @@ class _Plan extends Mock implements PreparedInvocation {}
 
 class _Queue extends Mock implements GpuScheduler {}
 
+class _Child extends Mock implements Job {}
+
 void main() {
+  test('reports handoff and settles only when the child settles', () async {
+    final plan = _Plan();
+    final child = _Child();
+    final end = Completer<JobOutcome>();
+    when(plan.authorize).thenAnswer((_) async => null);
+    when(plan.launch).thenAnswer((_) async => child);
+    when(() => child.inBackground).thenAnswer((_) async => 'running');
+    when(() => child.settled).thenAnswer((_) => end.future);
+    final job = LaunchJob(plan);
+    final pending = job.start(exclusive: false);
+    expect(await job.inBackground, 'running');
+    expect(job.outcome, isNull);
+    job.stop();
+    verify(child.stop).called(1);
+    end.complete(const JobCanceled('stopped'));
+    await pending;
+    expect(await job.settled, isA<JobCanceled>());
+  });
+
+  test('refuses an exclusive launch with no scheduler', () async {
+    final plan = _Plan();
+    when(plan.authorize).thenAnswer((_) async => null);
+    final job = LaunchJob(plan);
+    await job.start(exclusive: true);
+    expect(await job.settled, isA<JobFailed>());
+    verifyNever(plan.launch);
+  });
+
+  for (final before in [true, false]) {
+    test(
+      'separates preparation failure from lost launch (before $before)',
+      () async {
+        final plan = _Plan();
+        when(plan.authorize).thenAnswer((_) async {
+          if (before) throw StateError('authorization');
+          return null;
+        });
+        when(plan.launch).thenThrow(StateError('lost'));
+        final job = LaunchJob(plan);
+        await job.start(exclusive: false);
+        expect(
+          await job.settled,
+          before ? isA<JobFailed>() : isA<JobReleaseUnknown>(),
+        );
+      },
+    );
+  }
+
   test('approval and generation both precede exclusive reservation', () async {
     final plan = _Plan();
     final queue = _Queue();

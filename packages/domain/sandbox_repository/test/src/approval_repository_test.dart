@@ -41,6 +41,54 @@ void main() {
     expect(await second, ApprovalAnswer.unavailable);
   });
 
+  test(
+    'policy changes withdraw commands and preserve ordered file asks',
+    () async {
+      final first = queue.enqueue(_request('write'));
+      expect(await queue.enqueue(_request('write')), ApprovalAnswer.withdrawn);
+      const command = CommandApproval(
+        id: 'once',
+        agentId: 'child',
+        callId: 'c',
+        reason: 'test',
+        command: 'first\nsecond',
+        directory: '/work',
+        exclusiveGpu: true,
+      );
+      final second = queue.enqueue(command);
+      const read = FilesystemApproval(
+        id: 'read',
+        agentId: 'primary',
+        reason: 'test',
+        path: '/one',
+        shownPath: '/one',
+        mode: AccessMode.read,
+        kind: TargetKind.file,
+      );
+      final last = queue.enqueue(read);
+      final generation = queue.generation;
+      queue.withdrawCommands();
+      expect(await second, ApprovalAnswer.withdrawn);
+      expect(queue.generation, generation);
+      expect(command.prompt, contains('GPU'));
+      expect(command.prompt, contains('first\nsecond'));
+      expect(read.rights, contains('only the file'));
+      expect(_request('x').rights, contains('write'));
+      queue.answer('write', allow: false);
+      expect(await first, ApprovalAnswer.declined);
+      expect(queue.head.value, read);
+      queue.withdrawAll();
+      expect(await last, ApprovalAnswer.withdrawn);
+      expect(queue.generation, greaterThan(generation));
+      expect(
+        approvalText('a\x1b\nb\u202e'),
+        r'a\u001b'
+        '\n'
+        r'b\u202e',
+      );
+    },
+  );
+
   test('opens empty', () {
     expect(queue.head.value, isNull);
     expect(queue.head, emits(isNull));

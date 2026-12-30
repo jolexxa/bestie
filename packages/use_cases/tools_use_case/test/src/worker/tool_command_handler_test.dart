@@ -38,6 +38,7 @@ class _ConfinedFakeSandbox implements ConfinedSandbox {
   SandboxEnforcement get enforcement => const SandboxEnforcement(
     enforced: {SandboxCapability.filesystemWrite},
     writableRoots: ['/work'],
+    deniedReads: ['/work/.ssh'],
     network: NetworkConfined(NetworkTier.none),
     backend: 'fake',
   );
@@ -343,6 +344,14 @@ void main() {
           contains('The sandbox does not allow you to create /etc/hosts'),
           contains('working directory'),
         ),
+      );
+    });
+
+    test('never recommends a grant over a protected target', () async {
+      answerWith(const CreateFileDenied('/work/.ssh/id'));
+      expect(
+        await _message(call(sandbox: _ConfinedFakeSandbox())),
+        contains('protected'),
       );
     });
 
