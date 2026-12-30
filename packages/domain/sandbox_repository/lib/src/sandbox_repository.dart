@@ -85,6 +85,8 @@ class SandboxRepository {
   }
 
   PolicyValidation? _validation;
+  final _sessionReads = <String, AccessTarget>{};
+  final _knownReads = <String, AccessTarget>{};
   final _session = <String, AccessTarget>{};
   final _known = <String, AccessTarget>{};
   Future<void>? _changes;
@@ -102,7 +104,15 @@ class SandboxRepository {
       _targets,
       _session.values,
       _known,
+      _sessionReads,
+      _knownReads,
     );
+    final savedReads = policy.reads.map((read) => read.path).toSet();
+    _knownReads
+      ..removeWhere((path, _) => !savedReads.contains(path))
+      ..addEntries(
+        validation.reads.entries.where((e) => savedReads.contains(e.key)),
+      );
     _known
       ..removeWhere((path, _) => !policy.saved.contains(path))
       ..addEntries(
@@ -131,13 +141,13 @@ class SandboxRepository {
     return next;
   }
 
-  AccessEvaluation evaluate(String raw) {
+  AccessEvaluation evaluate(String raw, {AccessMode mode = AccessMode.write}) {
     final validation = _validation;
     if (validation == null) return AlreadyAllowed(raw);
     if (_logic.value is SandboxGatedState || _waitingOnHost) {
       return AccessDenied(raw, _logic.value.refusal);
     }
-    final result = validation.evaluate(raw);
+    final result = validation.evaluate(raw, mode);
     if (result is AlreadyAllowed &&
         _logic.value.data.verified != validation.spec) {
       return AccessDenied(result.path, 'the requested policy is not active');
@@ -180,20 +190,24 @@ class SandboxRepository {
     if (_logic.value is! SandboxReadyState || _blocked != null) {
       return PolicyRejected(_blocked ?? _logic.value.refusal);
     }
-    final evaluation = current.evaluate(request.target.source);
+    final evaluation = current.evaluate(request.target.source, request.mode);
     if (evaluation is AlreadyAllowed) return const PolicyApplied();
     if (evaluation is! NeedsConsent ||
         !request.target.matches(evaluation.target)) {
       return stale;
     }
-    final target = _targets.approve(request.target);
+    final target = request.mode == AccessMode.read
+        ? _targets.resolve(request.target.source)
+        : _targets.approve(request.target);
     if (target is TargetUnavailable) return PolicyRejected(target.reason);
     target as AccessTarget;
-    if (!_targets.directory(target.path) ||
+    if ((request.mode == AccessMode.write &&
+            !_targets.directory(target.path)) ||
+        (request.mode == AccessMode.read && !request.target.matches(target)) ||
         !target.matches(_targets.resolve(target.source))) {
       return stale;
     }
-    final candidate = GrantCandidate(current.spec, target);
+    final candidate = GrantCandidate(current.spec, target, request.mode);
     final data = _logic.value.data..candidate = candidate;
     _logic.input(WarmUp(candidate.spec));
     await _logic.task;
@@ -229,7 +243,17 @@ class SandboxRepository {
     if (_logic.value is! SandboxReadyState || active is! SandboxAcquired) {
       return PolicyRejected(active?.failure ?? _logic.value.refusal);
     }
-    if (!active.enforcement.enforced.contains(
+    final mode = data.candidate!.mode;
+    if (mode == AccessMode.read) {
+      final report = active.enforcement;
+      final paths = target.kind == TargetKind.file
+          ? report.readableFiles
+          : report.readableRoots;
+      if (!report.enforced.contains(SandboxCapability.filesystemRead) ||
+          !paths.contains(target.path)) {
+        return const PolicyRejected('the requested read was not granted');
+      }
+    } else if (!active.enforcement.enforced.contains(
           SandboxCapability.filesystemWrite,
         ) ||
         !active.enforcement.writableRoots.contains(target.path)) {
@@ -241,7 +265,8 @@ class SandboxRepository {
     }
     switch (current.policy.scope) {
       case GrantScope.session:
-        _session[target.path] = target;
+        (mode == AccessMode.read ? _sessionReads : _session)[target.path] =
+            target;
         configure(current.policy);
       case GrantScope.persistent:
         try {
@@ -258,11 +283,12 @@ class SandboxRepository {
     return const PolicyApplied();
   }
 
-  Future<PolicyChange> forget() async {
+  Future<PolicyChange> forget({AccessMode mode = AccessMode.write}) async {
     final current = _validation;
     if (current == null) return const PolicyRejected('the sandbox is off');
-    if (_session.isNotEmpty || _changes != null) {
-      _session.clear();
+    final session = mode == AccessMode.read ? _sessionReads : _session;
+    if (session.isNotEmpty || _changes != null) {
+      session.clear();
       configure(current.policy);
     }
     final expected = _validation;
@@ -270,7 +296,9 @@ class SandboxRepository {
     await _logic.task;
     if (!identical(expected, _validation) ||
         expected == null ||
-        expected.policy.saved.isNotEmpty ||
+        (mode == AccessMode.read
+            ? expected.policy.reads.isNotEmpty
+            : expected.policy.saved.isNotEmpty) ||
         _logic.value is! SandboxReadyState ||
         _logic.value.data.verified != expected.spec) {
       return PolicyRejected(_blocked ?? _logic.value.refusal);
@@ -366,6 +394,13 @@ class SandboxRepository {
       }
       final validation = _validation;
       if (validation != null) {
+        if (validation.filesChanged) {
+          configure(validation.policy);
+          if (_validation!.filesChanged) {
+            return const ConfinementRefused('read target is changing');
+          }
+          continue;
+        }
         if (validation.verify() case final reason?) {
           return ConfinementRefused(reason);
         }

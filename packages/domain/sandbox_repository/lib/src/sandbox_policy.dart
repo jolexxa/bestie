@@ -1,11 +1,26 @@
 import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
 import 'package:intentions/intentions.dart';
+import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:sandbox/sandbox.dart';
 import 'package:sandbox_repository/src/sandbox_platform_model.dart';
 import 'package:sandbox_repository/src/sandbox_targets.dart';
 
-enum AccessMode { write }
+enum AccessMode { write, read }
+
+@immutable
+@model
+final class ReadGrant {
+  const ReadGrant(this.path, this.kind);
+  final String path;
+  final TargetKind kind;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ReadGrant && path == other.path && kind == other.kind;
+  @override
+  int get hashCode => Object.hash(path, kind);
+}
 
 enum GrantScope { session, persistent }
 
@@ -71,15 +86,18 @@ final class SandboxPolicy {
     required List<String> programRoots,
     required List<String> saved,
     required this.network,
+    List<ReadGrant> reads = const [],
     this.scope = GrantScope.persistent,
   }) : programRoots = List.unmodifiable(programRoots),
-       saved = List.unmodifiable(saved);
+       saved = List.unmodifiable(saved),
+       reads = List.unmodifiable(reads);
 
   final OSPlatform platform;
   final SandboxPlatformModel model;
   final String workspace;
   final List<String> programRoots;
   final List<String> saved;
+  final List<ReadGrant> reads;
   final NetworkTier network;
   final GrantScope scope;
 

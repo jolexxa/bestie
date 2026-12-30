@@ -12,6 +12,8 @@ final class PolicyValidation {
     this.targets,
     Iterable<AccessTarget> session,
     Map<String, AccessTarget> previous,
+    Map<String, AccessTarget> sessionReads,
+    Map<String, AccessTarget> knownReads,
   ) {
     final base = policy.baseline;
     for (final secret in base.deniedReads) {
@@ -57,7 +59,34 @@ final class PolicyValidation {
       }
       grants[target.path] = target;
     }
-    spec = base.withWriteGrants(grants.keys);
+    for (final read in [
+      ...policy.reads,
+      for (final target in sessionReads.values)
+        ReadGrant(target.path, target.kind),
+    ]) {
+      final path = read.path;
+      final target = targets.resolve(path);
+      final prior = sessionReads[path] ?? knownReads[path];
+      if (target is! AccessTarget ||
+          target.needsCreation ||
+          target.path != path ||
+          target.kind != read.kind ||
+          _unsafe(target) != null ||
+          (prior != null &&
+              (prior.kind != target.kind ||
+                  (target.kind == TargetKind.directory &&
+                      !prior.matches(target))))) {
+        skipped.add(path);
+        continue;
+      }
+      reads[path] = target;
+    }
+    spec = base
+        .withWriteGrants(grants.keys)
+        .withReads(
+          files: _identities(TargetKind.file),
+          directories: _identities(TargetKind.directory),
+        );
   }
 
   final SandboxPolicy policy;
@@ -65,6 +94,18 @@ final class PolicyValidation {
   final protected = <String>{};
   final roots = <AccessTarget>[];
   final grants = <String, AccessTarget>{};
+  final reads = <String, AccessTarget>{};
+
+  Map<String, String> _identities(TargetKind kind) => {
+    for (final target in reads.values)
+      if (target.kind == kind) target.path: target.identity,
+  };
+
+  bool get filesChanged => reads.values.any(
+    (target) =>
+        target.kind == TargetKind.file &&
+        !target.matches(targets.resolve(target.path)),
+  );
   final skipped = <String>[];
   late final SandboxSpec spec;
   String? refusal;
@@ -82,7 +123,7 @@ final class PolicyValidation {
 
   String? verify() {
     if (refusal != null) return refusal;
-    for (final target in [...roots, ...grants.values]) {
+    for (final target in [...roots, ...grants.values, ...reads.values]) {
       if (!target.matches(targets.resolve(target.source))) {
         return 'Sandbox directory changed: ${target.path}';
       }
@@ -96,7 +137,7 @@ final class PolicyValidation {
     return null;
   }
 
-  AccessEvaluation evaluate(String raw) {
+  AccessEvaluation evaluate(String raw, AccessMode mode) {
     final paths = policy.platform.paths;
     final source = policy.absolute(raw);
     final target = targets.resolve(source);
@@ -104,7 +145,21 @@ final class PolicyValidation {
     target as AccessTarget;
     final reason = verify() ?? _unsafe(target);
     if (reason != null) return AccessDenied(target.path, reason);
-    if (!target.needsCreation && !targets.directory(target.path)) {
+    if (mode == AccessMode.read) {
+      if (target.needsCreation) {
+        return AccessDenied(
+          target.path,
+          'read access requires an existing target',
+        );
+      }
+      if (spec.fileGrants.containsKey(target.path) ||
+          [
+            ...spec.readableRoots,
+            ...spec.directoryGrants.keys,
+          ].any((root) => paths.covers(root, target.path))) {
+        return AlreadyAllowed(target.path);
+      }
+    } else if (!target.needsCreation && !targets.directory(target.path)) {
       return AccessDenied(target.path, 'it is not a directory');
     }
     if ([
@@ -113,6 +168,6 @@ final class PolicyValidation {
     ].any((root) => paths.covers(root.path, target.path))) {
       return AlreadyAllowed(target.path);
     }
-    return NeedsConsent(target, paths.shortenHome(target.path));
+    return NeedsConsent(target, paths.shortenHome(target.path), mode: mode);
   }
 }

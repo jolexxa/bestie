@@ -59,7 +59,11 @@ final class CommandApproval extends ApprovalRequest {
       '$command\n'
       'This command and its children get your file and network access. '
       'Scripts and dependencies can change. '
-      '${exclusiveGpu ? "Uses the GPU exclusively and waits for exit." : "May continue in the background."}';
+      '$_duration';
+
+  String get _duration => exclusiveGpu
+      ? 'Uses the GPU exclusively and waits for exit.'
+      : 'May continue in the background.';
 }
 
 /// How an ask left the queue.

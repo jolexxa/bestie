@@ -15,6 +15,7 @@ class _Box extends Fake implements Sandbox {}
 
 SandboxPolicy _settings({
   List<String> saved = const [],
+  List<ReadGrant> reads = const [],
   String workspace = '/ws',
   GrantScope scope = GrantScope.persistent,
   NetworkTier network = NetworkTier.all,
@@ -37,6 +38,7 @@ SandboxPolicy _settings({
   scope: scope,
   programRoots: const ['/opt'],
   saved: saved,
+  reads: reads,
   network: network,
 );
 
@@ -52,7 +54,12 @@ void main() {
   SandboxAcquired success(SandboxSpec spec) => SandboxAcquired(
     _Box(),
     SandboxEnforcement(
-      enforced: const {SandboxCapability.filesystemWrite},
+      enforced: const {
+        SandboxCapability.filesystemWrite,
+        SandboxCapability.filesystemRead,
+      },
+      readableFiles: spec.fileGrants.keys.toList(),
+      readableRoots: [...spec.readableRoots, ...spec.directoryGrants.keys],
       writableRoots: spec.writableRoots,
       network: NetworkConfined(spec.network),
       backend: 'test',
@@ -102,6 +109,101 @@ void main() {
     cancelled: () => false,
     persist: persist ?? (path) => fail('unexpected save of $path'),
   );
+
+  group('read policy', () {
+    AccessTarget file(String identity) => AccessTarget(
+      '/one',
+      '/one',
+      '/one',
+      identity,
+      kind: TargetKind.file,
+    );
+    AccessEvaluation read(String path) =>
+        repository.evaluate(path, mode: AccessMode.read);
+    setUp(() {
+      paths['/one'] = file('original');
+      when(() => targets.directory('/one')).thenReturn(false);
+    });
+    test(
+      'checks protected and missing paths before existing coverage',
+      () async {
+        await start();
+        paths['/ws/missing'] = const AccessTarget(
+          '/ws/missing',
+          '/ws/missing',
+          '/ws',
+          'id',
+        );
+        expect(read('/ws/missing'), isA<AccessDenied>());
+        expect(read('~/.ssh/id'), isA<AccessDenied>());
+        expect(read('/usr/local'), isA<AlreadyAllowed>());
+        expect(read('/ws/src'), isA<AlreadyAllowed>());
+        expect(repository.evaluate('/one'), isA<AccessDenied>());
+      },
+    );
+    test('a pending approval is bound to the original file', () async {
+      await start();
+      final approval = read('/one') as NeedsConsent;
+      paths['/one'] = file('replacement');
+      expect(await grant(approval), isA<PolicyRejected>());
+      verifyNever(() => targets.approve(any()));
+    });
+    test(
+      'follows safe saves but drops type changes without widening',
+      () async {
+        await start(_settings(scope: GrantScope.session));
+        expect(await grant(read('/one') as NeedsConsent), isA<PolicyApplied>());
+        expect(read('/one'), isA<AlreadyAllowed>());
+        expect(read('/sibling'), isA<NeedsConsent>());
+        paths['/one'] = file('new');
+        expect(await repository.confine(), isA<Confined>());
+        expect(specs.last.fileGrants, {'/one': 'new'});
+        expect(specs.last.writableRoots, isNot(contains('/one')));
+        paths['/one'] = _target('/one');
+        expect(await repository.confine(), isA<Confined>());
+        expect(specs.last.fileGrants, isEmpty);
+        expect(specs.last.directoryGrants, isEmpty);
+      },
+    );
+    test(
+      'reload skips an alias, a protected path and a mismatched kind',
+      () async {
+        paths['/alias'] = const AccessTarget(
+          '/alias',
+          '/other',
+          '/other',
+          'id',
+        );
+        await start(
+          _settings(
+            reads: const [
+              ReadGrant('/one', TargetKind.directory),
+              ReadGrant('/alias', TargetKind.directory),
+              ReadGrant('/home/me/.ssh', TargetKind.directory),
+              ReadGrant('/outside', TargetKind.directory),
+            ],
+          ),
+        );
+        expect(specs.single.directoryGrants.keys, ['/outside']);
+        expect(specs.single.fileGrants, isEmpty);
+        expect(read('/outside/child'), isA<AlreadyAllowed>());
+        expect(repository.evaluate('/outside'), isA<NeedsConsent>());
+      },
+    );
+    test('forgetting writes preserves a separately granted read', () async {
+      await start(_settings(scope: GrantScope.session));
+      expect(await grant(read('/other') as NeedsConsent), isA<PolicyApplied>());
+      expect(await grant(ask('/other')), isA<PolicyApplied>());
+      expect(await repository.forget(), isA<PolicyApplied>());
+      expect(read('/other'), isA<AlreadyAllowed>());
+      expect(repository.evaluate('/other'), isA<NeedsConsent>());
+      expect(
+        await repository.forget(mode: AccessMode.read),
+        isA<PolicyApplied>(),
+      );
+      expect(read('/other'), isA<NeedsConsent>());
+    });
+  });
 
   test('protects secrets, aliases, ancestors and reserved mounts', () async {
     paths['/alias'] = const AccessTarget(

@@ -9,8 +9,21 @@ import 'package:sandbox_repository/src/sandbox_targets.dart';
 /// The directory identity a provisional policy was approved for.
 @model
 final class GrantCandidate {
-  GrantCandidate(SandboxSpec current, this.target)
-    : spec = current.withWriteGrants([target.path]);
+  GrantCandidate(SandboxSpec current, this.target, this.mode)
+    : spec = mode == AccessMode.write
+          ? current.withWriteGrants([target.path])
+          : current.withReads(
+              files: {
+                if (target.kind == TargetKind.file)
+                  target.path: target.identity,
+              },
+              directories: {
+                if (target.kind == TargetKind.directory)
+                  target.path: target.identity,
+              },
+            );
+
+  final AccessMode mode;
 
   final AccessTarget target;
   final SandboxSpec spec;

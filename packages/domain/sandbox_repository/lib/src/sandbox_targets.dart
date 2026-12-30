@@ -14,10 +14,18 @@ final class TargetUnavailable extends TargetLookup {
   final String reason;
 }
 
-/// Identity belongs to the deepest existing ancestor until creation succeeds.
+enum TargetKind { file, directory }
+
 @model
 final class AccessTarget extends TargetLookup {
-  const AccessTarget(this.source, this.path, this.anchor, this.identity);
+  const AccessTarget(
+    this.source,
+    this.path,
+    this.anchor,
+    this.identity, {
+    this.kind = TargetKind.directory,
+  });
+  final TargetKind kind;
   final String source;
   final String path;
   final String anchor;
@@ -26,6 +34,7 @@ final class AccessTarget extends TargetLookup {
 
   bool matches(TargetLookup other) =>
       other is AccessTarget &&
+      other.kind == kind &&
       other.path == path &&
       other.anchor == anchor &&
       other.identity == identity;
@@ -67,11 +76,21 @@ class SandboxTargets {
           if (identity == null) {
             return const TargetUnavailable('cannot verify directory identity');
           }
+          final kind = missing.isNotEmpty || directory(anchor)
+              ? TargetKind.directory
+              : FileSystemEntity.typeSync(anchor, followLinks: false) ==
+                    FileSystemEntityType.file
+              ? TargetKind.file
+              : null;
+          if (kind == null) {
+            return const TargetUnavailable('not a regular file or directory');
+          }
           return AccessTarget(
             source,
             p.joinAll([anchor, ...missing]),
             anchor,
             identity,
+            kind: kind,
           );
         } on FileSystemException catch (e) {
           final code = e.osError?.errorCode;
