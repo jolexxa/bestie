@@ -51,7 +51,7 @@ const _pubCache = r'C:\Users\cow\.pub-cache';
 const _cargo = r'C:\Users\cow\.cargo';
 
 SandboxPlanned _planned(String workspace) =>
-    SandboxPlanned(spec: _spec(workspace), failClosed: true);
+    SandboxPlanned(spec: _spec(workspace));
 
 SandboxSpec _spec(String workspace) => SandboxSpec(workspaceRoot: workspace);
 
@@ -169,9 +169,8 @@ void main() {
 
   SandboxPolicy settings(
     List<String> saved,
-    WriteGrantScope scope, {
-    bool failClosed = true,
-  }) => SandboxPolicy(
+    WriteGrantScope scope,
+  ) => SandboxPolicy(
     platform: WindowsPlatform(
       architecture: OSArchitecture.windowsX64,
       homeDir: _home,
@@ -191,7 +190,6 @@ void main() {
     saved: saved,
     scope: scope,
     network: NetworkTier.none,
-    failClosed: failClosed,
   );
 
   test(
@@ -269,12 +267,12 @@ void main() {
         expect(repo.evaluate(_cargo), isA<AccessDenied>());
         repo
           ..skipInitialization()
-          ..configure(settings([], WriteGrantScope.session, failClosed: false));
+          ..configure(settings([], WriteGrantScope.session));
         expect(repo.readiness.value, isA<SandboxInitializationSkipped>());
         expect(repo.evaluate(_cargo), isA<AccessDenied>());
         expect(await repo.confine(), isA<ConfinementRefused>());
         expect(
-          await repo.confine(requirePlannedSandbox: true),
+          await repo.confine(),
           isA<ConfinementRefused>(),
         );
         verifyNever(() => guard.openJob(any()));
@@ -304,7 +302,7 @@ void main() {
       repo.configure(settings([_cargo], WriteGrantScope.session));
       final first = repo.confine();
       await repo.readiness.firstWhere((state) => state is SandboxProvisioning);
-      final second = repo.confine(requirePlannedSandbox: true);
+      final second = repo.confine();
       repo.configure(settings([], WriteGrantScope.session));
       pending.complete(SandboxAcquired(_FakeWindowsSandbox(), _enforcement));
       for (final decision in await Future.wait([first, second])) {
@@ -327,7 +325,7 @@ void main() {
           (_) async => const SandboxUnavailable('replacement failed'),
         );
         repo.configure(
-          settings([], WriteGrantScope.session, failClosed: false),
+          settings([], WriteGrantScope.session),
         );
         expect(await repo.confine(), isA<ConfinementRefused>());
         expect(repo.readiness.value, isA<SandboxInitializationFailed>());
@@ -342,7 +340,7 @@ void main() {
           () => guard.acquire(any(), plan: any(named: 'plan')),
         ).thenAnswer((_) => pending.future);
         final repo = repository()
-          ..configure(settings([], WriteGrantScope.session, failClosed: false));
+          ..configure(settings([], WriteGrantScope.session));
         final seen = <SandboxReadiness>[];
         final subscription = repo.readiness.listen(seen.add);
         time.flushMicrotasks();
@@ -351,7 +349,7 @@ void main() {
         final decisions = <ConfinementDecision>[];
         unawaited(repo.confine().then(decisions.add));
         unawaited(
-          repo.confine(requirePlannedSandbox: true).then(decisions.add),
+          repo.confine().then(decisions.add),
         );
         time.flushMicrotasks();
         expect(decisions, [

@@ -6,7 +6,6 @@ import 'package:sandbox/sandbox.dart';
 final class SandboxConfigKeys {
   const SandboxConfigKeys({
     required this.sandboxAgentShell,
-    required this.sandboxFailClosed,
     required this.sandboxNetworkTier,
     required this.sandboxWriteGrants,
   });
@@ -22,18 +21,6 @@ final class SandboxConfigKeys {
         description:
             "Run the agent's shell commands and edits inside the host OS "
             'sandbox. Changes apply to the next command or edit.',
-      ),
-    ),
-    sandboxFailClosed: ConfigKey<bool>(
-      id: 'app.sandbox_fail_closed',
-      path: const ['app', 'sandboxFailClosed'],
-      codec: ConfigCodecs.booleans,
-      defaultValue: () => true,
-      field: const BoolField(
-        label: 'Fail Closed',
-        description:
-            'When confinement cannot be acquired, refuse the command '
-            'rather than running it unconfined.',
       ),
     ),
     sandboxNetworkTier: ConfigKey<NetworkTier>(
@@ -67,10 +54,6 @@ final class SandboxConfigKeys {
   /// Whether the agent's programs run confined by the host sandbox.
   final ConfigKey<bool> sandboxAgentShell;
 
-  /// Whether a supported sandbox that cannot be acquired refuses the program
-  /// rather than running it unconfined.
-  final ConfigKey<bool> sandboxFailClosed;
-
   /// The network tier the agent's programs run under.
   final ConfigKey<NetworkTier> sandboxNetworkTier;
 
@@ -80,7 +63,6 @@ final class SandboxConfigKeys {
 
   bool affectedBy(ConfigChange change) =>
       change.containsKey(sandboxAgentShell) ||
-      change.containsKey(sandboxFailClosed) ||
       change.containsKey(sandboxNetworkTier) ||
       change.containsKey(sandboxWriteGrants);
 }

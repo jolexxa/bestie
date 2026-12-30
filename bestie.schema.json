@@ -263,10 +263,6 @@
           "type": "boolean",
           "description": "Whether the agent's shell runs inside the platform sandbox."
         },
-        "sandboxFailClosed": {
-          "type": "boolean",
-          "description": "Refuse to run the agent shell when the sandbox cannot be set up."
-        },
         "sandboxNetworkTier": {
           "type": "string",
           "description": "Network access granted to the sandboxed agent shell.",

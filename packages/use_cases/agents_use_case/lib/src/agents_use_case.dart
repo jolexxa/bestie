@@ -516,7 +516,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   }
 
   Future<ToolWorkStart> _prepareRead(ToolCallInvocation call) async =>
-      switch (await _sandboxes.confine(requirePlannedSandbox: true)) {
+      switch (await _sandboxes.confine()) {
         Confined(:final sandbox) => ToolWorkReady(
           ToolWorkRequest(call, sandbox: sandbox),
         ),

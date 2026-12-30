@@ -70,7 +70,7 @@ const _enforcement = SandboxEnforcement(
 SandboxSpec _spec(String workspace) => SandboxSpec(workspaceRoot: workspace);
 
 SandboxPlanned _planned(String workspace) =>
-    SandboxPlanned(spec: _spec(workspace), failClosed: true);
+    SandboxPlanned(spec: _spec(workspace));
 
 void main() {
   setUpAll(() {
@@ -266,12 +266,12 @@ void main() {
     test('strict reads honor off but refuse an unavailable sandbox', () async {
       final repository = unprepared();
       expect(
-        await repository.confine(requirePlannedSandbox: true),
+        await repository.confine(),
         isA<Unconfined>(),
       );
-      repository.adopt(SandboxPlanned(spec: _spec('/ws'), failClosed: false));
+      repository.adopt(SandboxPlanned(spec: _spec('/ws')));
       expect(
-        await repository.confine(requirePlannedSandbox: true),
+        await repository.confine(),
         isA<ConfinementRefused>(),
       );
     });
@@ -451,7 +451,7 @@ void main() {
     test('skipping survives edits and retry uses the latest policy', () async {
       final host = unprepared()..adopt(_planned('/ws'));
       await pumpEventQueue();
-      final next = SandboxPlanned(spec: _spec('/other'), failClosed: false);
+      final next = SandboxPlanned(spec: _spec('/other'));
       host
         ..skipInitialization()
         ..adopt(next);
@@ -496,7 +496,7 @@ void main() {
         repository.adopt(first);
         await pumpEventQueue();
         final pending = repository.confine();
-        repository.adopt(SandboxPlanned(spec: restricted, failClosed: true));
+        repository.adopt(SandboxPlanned(spec: restricted));
         starting.complete(acquired());
         expect((await pending as Confined).sandbox, same(fresh));
         expect((await repository.confine() as Confined).sandbox, same(fresh));
@@ -505,11 +505,11 @@ void main() {
     );
 
     test(
-      'a stricter failure policy applies to a pending acquisition',
+      'a pending failure cannot open the sandbox',
       () async {
         final starting = Completer<SandboxAcquisition>();
         when(() => guard.acquire(any())).thenAnswer((_) => starting.future);
-        repository.adopt(SandboxPlanned(spec: _spec('/ws'), failClosed: false));
+        repository.adopt(SandboxPlanned(spec: _spec('/ws')));
         await pumpEventQueue();
         final pending = repository.confine();
         repository.adopt(_planned('/ws'));
@@ -587,21 +587,21 @@ void main() {
       when(
         () => guard.acquire(any()),
       ).thenAnswer((_) async => const SandboxRefused('probe failed'));
-      repository.adopt(SandboxPlanned(spec: _spec('/ws'), failClosed: false));
+      repository.adopt(SandboxPlanned(spec: _spec('/ws')));
       expect(await repository.confine(), isA<ConfinementRefused>());
     });
     test(
-      'refuses failed provisioning even with shell fallback enabled',
+      'refuses failed provisioning',
       () async {
         when(
           () => guard.acquire(any()),
         ).thenAnswer((_) async => const SandboxUnavailable('no sandbox'));
-        repository.adopt(SandboxPlanned(spec: _spec('/ws'), failClosed: false));
+        repository.adopt(SandboxPlanned(spec: _spec('/ws')));
         expect(
-          await repository.confine(requirePlannedSandbox: true),
+          await repository.confine(),
           isA<ConfinementRefused>(),
         );
-        expect(await repository.confine(), isA<Unconfined>());
+        expect(await repository.confine(), isA<ConfinementRefused>());
       },
     );
     test('is off until one is adopted, and warms nothing up', () async {
@@ -616,7 +616,7 @@ void main() {
 
     test('holds the adopted plan', () async {
       whenAcquire([acquired()]);
-      final planned = SandboxPlanned(spec: _spec('/ws'), failClosed: false);
+      final planned = SandboxPlanned(spec: _spec('/ws'));
 
       repository.adopt(planned);
       await pumpEventQueue();

@@ -108,7 +108,6 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
         programRoots: _programRoots,
         saved: _grants,
         network: config.resolve(configKeys.sandboxNetworkTier.global),
-        failClosed: config.resolve(configKeys.sandboxFailClosed.global),
         scope: grantScope,
       ),
     );

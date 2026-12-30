@@ -86,7 +86,6 @@ class SandboxRepository {
       );
     final next = SandboxPlanned(
       spec: validation.spec,
-      failClosed: policy.failClosed,
     );
     final previous = _plan;
     _plan = next;
@@ -323,9 +322,7 @@ class SandboxRepository {
 
   /// Decides how a program should run under [plan]: confined by the sandbox
   /// provisioned for it, unconfined when the plan allows, or refused.
-  Future<ConfinementDecision> confine({
-    bool requirePlannedSandbox = false,
-  }) async {
+  Future<ConfinementDecision> confine() async {
     while (true) {
       if (_closing != null) {
         return const ConfinementRefused('the sandbox is closing');
@@ -355,10 +352,7 @@ class SandboxRepository {
       final requested = _plan;
       final decision = await switch (requested) {
         SandboxOff() => Future.value(const Unconfined()),
-        SandboxPlanned(:final spec, :final failClosed) => _confineWith(
-          spec,
-          failClosed: requirePlannedSandbox || failClosed,
-        ),
+        SandboxPlanned(:final spec) => _confineWith(spec),
       };
       if (identical(requested, _plan) && _changes == null && _closing == null) {
         if (_validation?.verify() case final reason?) {
@@ -369,32 +363,17 @@ class SandboxRepository {
     }
   }
 
-  Future<ConfinementDecision> _confineWith(
-    SandboxSpec spec, {
-    required bool failClosed,
-  }) async => switch (_logic.value is SandboxFailedState &&
+  Future<ConfinementDecision> _confineWith(SandboxSpec spec) async =>
+      switch (_logic.value is SandboxFailedState &&
           _logic.value.data.result is! SandboxAcquired
       ? _logic.value.data.result ?? SandboxRefused(_logic.value.refusal)
       : await acquire(spec)) {
-    SandboxAcquired(:final sandbox) => Confined(sandbox),
-    // Refused regardless of fail-closed: the sandbox is about to be ready.
-    SandboxInitializing() => ConfinementRefused(_logic.value.refusal),
-    SandboxRefused(:final reason) => ConfinementRefused(reason),
-    SandboxUnavailable(:final reason) => _failed(reason, failClosed),
-    SandboxConsentDeclined(:final path) => _failed(
-      'consent declined for $path',
-      failClosed,
-    ),
-    SandboxProvisioningFailed(:final operation, :final reason) => _failed(
-      '$operation: $reason',
-      failClosed,
-    ),
-  };
-
-  /// What a sandbox that could not be had means for the program: refused
-  /// when the plan fails closed, else let through unconfined.
-  static ConfinementDecision _failed(String reason, bool failClosed) =>
-      failClosed ? ConfinementRefused(reason) : const Unconfined();
+        SandboxAcquired(:final sandbox) => Confined(sandbox),
+        SandboxInitializing() => ConfinementRefused(_logic.value.refusal),
+        final failure => ConfinementRefused(
+          failure.failure ?? _logic.value.refusal,
+        ),
+      };
 
   /// Releases the live confinement, if any, then the backend's own resources.
   /// Idempotent.

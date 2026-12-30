@@ -106,7 +106,6 @@ ConfigLayout buildConfigLayout(BestieConfigKeys keys) {
             heading: 'Agent Shell',
             addresses: [
               keys.sandbox.sandboxAgentShell.global,
-              keys.sandbox.sandboxFailClosed.global,
             ],
           ),
           ConfigSection(

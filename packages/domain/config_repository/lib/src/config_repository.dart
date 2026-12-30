@@ -8,9 +8,13 @@ import 'package:intentions/intentions.dart';
 
 @repository
 class ConfigRepository implements ConfigView {
-  ConfigRepository({required ConfigDataSource dataSource})
-    : _dataSource = dataSource;
+  ConfigRepository({
+    required ConfigDataSource dataSource,
+    List<List<String>> retiredPaths = const [],
+  }) : _retiredPaths = retiredPaths,
+       _dataSource = dataSource;
 
+  final List<List<String>> _retiredPaths;
   final ConfigDataSource _dataSource;
   final ConfigEdits _liveEdits = {};
   Map<ConfigAddressBase, Object?> _scopeDefaults = const {};
@@ -111,6 +115,9 @@ class ConfigRepository implements ConfigView {
     final candidate = ConfigLayer(_dataSource.user.toMap());
     for (final entry in edits.entries) {
       _applyPersistedEdit(candidate, entry.key, entry.value);
+    }
+    for (final path in _retiredPaths) {
+      candidate.write(path, null);
     }
     final result = _dataSource.persist(candidate);
     if (result is ConfigCommitted) {

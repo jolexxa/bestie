@@ -402,7 +402,7 @@ void main() {
         ]) {
           final pending = Completer<ConfinementDecision>();
           when(
-            () => sandboxes.confine(requirePlannedSandbox: true),
+            sandboxes.confine,
           ).thenAnswer((_) => pending.future);
           late Future<ToolWorkStart> start;
           when(

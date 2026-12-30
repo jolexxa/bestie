@@ -357,7 +357,12 @@ final class AppContext {
     );
     final parameters = configSchema.keys;
     final configLayout = configSchema.layout;
-    final configRepository = ConfigRepository(dataSource: configDataSource);
+    final configRepository = ConfigRepository(
+      dataSource: configDataSource,
+      retiredPaths: const [
+        ['app', 'sandboxFailClosed'],
+      ],
+    );
     if (!readOnly) {
       configRepository.commit(
         openAiEndpointMigration(

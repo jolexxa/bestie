@@ -50,7 +50,6 @@ void main() {
           ? const SandboxOff()
           : SandboxPlanned(
               spec: policy.baseline.withWriteGrants(policy.saved),
-              failClosed: policy.failClosed,
             );
     });
     when(() => sandboxes.evaluate(any())).thenAnswer((call) {
@@ -82,14 +81,12 @@ void main() {
   SandboxUseCase useCaseWith({
     WriteGrantScope scope = WriteGrantScope.persistent,
     bool enabled = true,
-    bool failClosed = true,
     NetworkTier networkTier = NetworkTier.all,
     SandboxPlatformModel sandboxModel = SandboxPlatformModel.posix,
     List<String> grants = const [],
   }) {
     config.setAll({
       'app.sandbox_agent_shell': enabled,
-      'app.sandbox_fail_closed': failClosed,
       'app.sandbox_network_tier': networkTier,
       _grantsKey: grants,
     });
@@ -138,12 +135,10 @@ void main() {
         ..announce({'unrelated'})
         ..setAll({
           'app.sandbox_network_tier': NetworkTier.none,
-          'app.sandbox_fail_closed': false,
           _grantsKey: ['/new'],
         });
       final next = sandboxes.plan as SandboxPlanned;
       verify(() => sandboxes.configure(any())).called(1);
-      expect(next.failClosed, isFalse);
       expect(next.spec.network, NetworkTier.none);
       expect(next.spec.workspaceRoot, '/project');
       expect(next.spec.readableRoots, containsAll(['/opt/bestie/bin', '/new']));
@@ -192,17 +187,6 @@ void main() {
     readiness.add(const SandboxAwaitingInitialization());
     expect(await result, isA<SandboxAwaitingInitialization>());
     verifyNever(sandboxes.initialize);
-  });
-
-  test('carries the fail-closed toggle on the plan', () {
-    expect(
-      (setup(useCaseWith()) as SandboxPlanned).failClosed,
-      isTrue,
-    );
-    expect(
-      (setup(useCaseWith(failClosed: false)) as SandboxPlanned).failClosed,
-      isFalse,
-    );
   });
 
   test('a host-supplied workspace replaces the process directory', () {

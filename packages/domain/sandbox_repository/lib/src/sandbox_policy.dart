@@ -71,7 +71,6 @@ final class SandboxPolicy {
     required List<String> programRoots,
     required List<String> saved,
     required this.network,
-    required this.failClosed,
     this.scope = GrantScope.persistent,
   }) : programRoots = List.unmodifiable(programRoots),
        saved = List.unmodifiable(saved);
@@ -82,7 +81,6 @@ final class SandboxPolicy {
   final List<String> programRoots;
   final List<String> saved;
   final NetworkTier network;
-  final bool failClosed;
   final GrantScope scope;
 
   SandboxSpec get baseline => model.baseline(

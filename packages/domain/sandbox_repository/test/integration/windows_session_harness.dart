@@ -63,7 +63,6 @@ Future<void> main(List<String> args) async {
     programRoots: const [],
     saved: paths,
     network: tier,
-    failClosed: true,
     scope: GrantScope.session,
   );
   Future<SandboxRepositoryForWindows> open() async {

@@ -38,7 +38,6 @@ SandboxPolicy _settings({
   programRoots: const ['/opt'],
   saved: saved,
   network: network,
-  failClosed: false,
 );
 
 AccessTarget _target(String path) => AccessTarget(path, path, path, 'identity');
@@ -132,7 +131,7 @@ void main() {
   });
 
   test(
-    'skips unsafe settings, refuses an unsafe workspace even fail-open',
+    'skips unsafe settings, refuses an unsafe workspace',
     () async {
       paths['/gone'] = const AccessTarget('/gone', '/gone', '/', 'id');
       await start(_settings(saved: ['/gone', '/proc', '/ok']));
@@ -224,7 +223,7 @@ void main() {
   });
 
   test(
-    'rollback uncertainty blocks dispatch regardless of fail-open',
+    'rollback uncertainty blocks dispatch',
     () async {
       await start();
       provision = (spec) async => const SandboxUnavailable('failed');
