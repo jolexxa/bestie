@@ -100,7 +100,12 @@ void main() {
 
   InteractiveShell pendingSession() => InteractiveShell(
     id: 'test',
-    host: _hostAnswering(() => Completer<TerminalSpawnResult>().future),
+    host: _hostAnswering(
+      () => Future.delayed(
+        Duration.zero,
+        () => TerminalSpawnSucceeded(_liveTerminal()),
+      ),
+    ),
     request: _loginShell,
   );
 
@@ -117,7 +122,7 @@ void main() {
   test('termination during startup waits for the spawned child', () async {
     final spawn = Completer<TerminalSpawnResult>();
     final terminal = _liveTerminal();
-    when(terminal.kill).thenAnswer((_) async {});
+    when(terminal.kill).thenAnswer((_) async => true);
     final shell = SingleUseShell(
       id: 'pending',
       host: _hostAnswering(() => spawn.future),
@@ -155,7 +160,10 @@ void main() {
         forwardHostResize: false,
       );
       final host = _hostAnswering(
-        () => Completer<TerminalSpawnResult>().future,
+        () => Future.delayed(
+          Duration.zero,
+          () => TerminalSpawnSucceeded(_liveTerminal()),
+        ),
         request: request,
       );
 
@@ -203,7 +211,10 @@ void main() {
         sandbox: sandbox,
       );
       final host = _hostAnswering(
-        () => Completer<TerminalSpawnResult>().future,
+        () => Future.delayed(
+          Duration.zero,
+          () => TerminalSpawnSucceeded(_liveTerminal()),
+        ),
         request: request,
       );
 

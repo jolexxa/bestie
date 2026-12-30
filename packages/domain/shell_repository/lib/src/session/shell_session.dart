@@ -193,10 +193,13 @@ sealed class ShellSession implements TerminalSurface {
     // down before this future resolves.
     _logic.stop();
     final closing = _logic.terminalCloseFuture;
-    if (closing != null) await closing;
-    _logic.dispose();
-    await _controller.close();
-    await _screenChanges.close();
+    try {
+      await closing;
+    } finally {
+      _logic.dispose();
+      await _controller.close();
+      await _screenChanges.close();
+    }
   }
 
   void _emit() {
@@ -253,11 +256,11 @@ final class SingleUseShell extends ShellSession {
   ShellSessionKind get kind => ShellSessionKind.singleUse;
 
   /// Request termination without discarding the eventual exit status.
-  Future<void> terminate() async {
+  Future<bool> terminate() async {
     if (state.starting) {
       await stream.firstWhere((next) => !next.starting);
     }
-    if (state.running) await state.terminal!.kill();
+    return !state.running || await state.terminal!.kill();
   }
 
   /// Completes with what this left once the repository reaps it.

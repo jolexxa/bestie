@@ -277,7 +277,10 @@ class ShellUseCase implements PreparingResponder, CommandContribution {
       await ended;
       if (job.wasStopped) {
         try {
-          await session.terminate();
+          if (!await session.terminate()) {
+            job.complete(const JobReleaseUnknown('Shell termination failed.'));
+            return;
+          }
         } on Object catch (error) {
           job.complete(JobReleaseUnknown('Could not stop shell: $error'));
           return;
@@ -293,7 +296,14 @@ class ShellUseCase implements PreparingResponder, CommandContribution {
     }
 
     if (job.wasStopped && !exclusive) await repository.close(session.id);
-    final stored = await session.historyPage;
+    final end = await session.ended;
+    if (!end.released) {
+      job.complete(
+        const JobReleaseUnknown('Shell cleanup could not be confirmed.'),
+      );
+      return;
+    }
+    final stored = end.page;
     final state = exclusive || !job.wasStopped ? await session.settled : null;
     if (exclusive &&
         state?.failure == null &&

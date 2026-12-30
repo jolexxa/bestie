@@ -330,7 +330,7 @@ void main() {
     ).thenAnswer((_) => const Stream<void>.empty());
     when(() => terminal.exit).thenAnswer((_) => exiting.future);
     when(() => terminal.pid).thenAnswer((_) async => 4242);
-    when(terminal.kill).thenAnswer((_) async {});
+    when(terminal.kill).thenAnswer((_) async => true);
     when(terminal.close).thenAnswer((_) async {});
     when(() => terminal.screen).thenReturn(_FakeScreen());
 
