@@ -31,6 +31,14 @@ void main() {
       expect(fields(bytes), [wireMagic, 'local']);
     });
 
+    test('distinguishes exact reads from trees', () {
+      final bytes = encodeWire(
+        const GrantProgram([Grant('/file', GrantAccess.readFile)]),
+        NetworkTier.none,
+      );
+      expect(fields(bytes), [wireMagic, 'none', 'rf', '/file']);
+    });
+
     test('emits r, rw, and l grant records', () {
       final bytes = encodeWire(
         const GrantProgram([

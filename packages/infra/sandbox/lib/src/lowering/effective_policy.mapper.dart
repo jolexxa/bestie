@@ -29,6 +29,13 @@ class EffectivePolicyMapper extends ClassMapperBase<EffectivePolicy> {
     opt: true,
     def: const [],
   );
+  static List<String> _$readableFiles(EffectivePolicy v) => v.readableFiles;
+  static const Field<EffectivePolicy, List<String>> _f$readableFiles = Field(
+    'readableFiles',
+    _$readableFiles,
+    opt: true,
+    def: const [],
+  );
   static List<String> _$writableRoots(EffectivePolicy v) => v.writableRoots;
   static const Field<EffectivePolicy, List<String>> _f$writableRoots = Field(
     'writableRoots',
@@ -47,6 +54,7 @@ class EffectivePolicyMapper extends ClassMapperBase<EffectivePolicy> {
   @override
   final MappableFields<EffectivePolicy> fields = const {
     #readableRoots: _f$readableRoots,
+    #readableFiles: _f$readableFiles,
     #writableRoots: _f$writableRoots,
     #deniedReads: _f$deniedReads,
   };
@@ -54,6 +62,7 @@ class EffectivePolicyMapper extends ClassMapperBase<EffectivePolicy> {
   static EffectivePolicy _instantiate(DecodingData data) {
     return EffectivePolicy(
       readableRoots: data.dec(_f$readableRoots),
+      readableFiles: data.dec(_f$readableFiles),
       writableRoots: data.dec(_f$writableRoots),
       deniedReads: data.dec(_f$deniedReads),
     );
@@ -124,10 +133,13 @@ abstract class EffectivePolicyCopyWith<$R, $In extends EffectivePolicy, $Out>
   ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>>
   get readableRoots;
   ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>>
+  get readableFiles;
+  ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>>
   get writableRoots;
   ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>> get deniedReads;
   $R call({
     List<String>? readableRoots,
+    List<String>? readableFiles,
     List<String>? writableRoots,
     List<String>? deniedReads,
   });
@@ -153,6 +165,13 @@ class _EffectivePolicyCopyWithImpl<$R, $Out>
   );
   @override
   ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>>
+  get readableFiles => ListCopyWith(
+    $value.readableFiles,
+    (v, t) => ObjectCopyWith(v, $identity, t),
+    (v) => call(readableFiles: v),
+  );
+  @override
+  ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>>
   get writableRoots => ListCopyWith(
     $value.writableRoots,
     (v, t) => ObjectCopyWith(v, $identity, t),
@@ -168,11 +187,13 @@ class _EffectivePolicyCopyWithImpl<$R, $Out>
   @override
   $R call({
     List<String>? readableRoots,
+    List<String>? readableFiles,
     List<String>? writableRoots,
     List<String>? deniedReads,
   }) => $apply(
     FieldCopyWithData({
       if (readableRoots != null) #readableRoots: readableRoots,
+      if (readableFiles != null) #readableFiles: readableFiles,
       if (writableRoots != null) #writableRoots: writableRoots,
       if (deniedReads != null) #deniedReads: deniedReads,
     }),
@@ -180,6 +201,7 @@ class _EffectivePolicyCopyWithImpl<$R, $Out>
   @override
   EffectivePolicy $make(CopyWithData data) => EffectivePolicy(
     readableRoots: data.get(#readableRoots, or: $value.readableRoots),
+    readableFiles: data.get(#readableFiles, or: $value.readableFiles),
     writableRoots: data.get(#writableRoots, or: $value.writableRoots),
     deniedReads: data.get(#deniedReads, or: $value.deniedReads),
   );

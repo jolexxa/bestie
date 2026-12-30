@@ -37,6 +37,7 @@ Uint8List encodeWire(
   for (final grant in grants) {
     field(switch (grant.access) {
       GrantAccess.read => 'r',
+      GrantAccess.readFile => 'rf',
       GrantAccess.readWrite => 'rw',
       GrantAccess.listDir => 'l',
     });

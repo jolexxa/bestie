@@ -35,10 +35,14 @@ class ResolvedSpec {
     required this.writableRoots,
     required this.denies,
     required this.network,
+    this.readableFiles = const [],
   });
 
   /// Trees the process may read.
   final List<String> readableRoots;
+
+  /// Individual files, never subtrees.
+  final List<String> readableFiles;
 
   /// Trees the process may write, workspace folded in.
   final List<String> writableRoots;

@@ -140,6 +140,7 @@ class SandboxWindows implements SandboxBackend {
             SandboxCapability.filesystemWrite,
           },
           readableRoots: report.readableRoots,
+          readableFiles: report.readableFiles,
           writableRoots: [...report.writableRoots, tempDir],
           deniedReads: report.deniedReads,
           network: network,

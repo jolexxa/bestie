@@ -90,6 +90,7 @@ class SandboxEnforcement with SandboxEnforcementMappable {
     required this.backend,
     this.procfs,
     this.readableRoots = const [],
+    this.readableFiles = const [],
     this.deniedReads = const [],
     this.writableRoots = const [],
   });
@@ -99,6 +100,9 @@ class SandboxEnforcement with SandboxEnforcementMappable {
 
   /// Trees the process may read.
   final List<String> readableRoots;
+
+  /// Individual files, never subtrees.
+  final List<String> readableFiles;
 
   /// Carve-outs it may not, after glob expansion.
   final List<String> deniedReads;

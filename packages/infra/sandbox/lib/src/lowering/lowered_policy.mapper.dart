@@ -29,6 +29,8 @@ class GrantAccessMapper extends EnumMapper<GrantAccess> {
     switch (value) {
       case r'read':
         return GrantAccess.read;
+      case r'readFile':
+        return GrantAccess.readFile;
       case r'readWrite':
         return GrantAccess.readWrite;
       case r'listDir':
@@ -43,6 +45,8 @@ class GrantAccessMapper extends EnumMapper<GrantAccess> {
     switch (self) {
       case GrantAccess.read:
         return r'read';
+      case GrantAccess.readFile:
+        return r'readFile';
       case GrantAccess.readWrite:
         return r'readWrite';
       case GrantAccess.listDir:

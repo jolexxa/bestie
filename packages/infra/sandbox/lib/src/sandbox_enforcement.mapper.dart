@@ -677,6 +677,13 @@ class SandboxEnforcementMapper extends ClassMapperBase<SandboxEnforcement> {
     opt: true,
     def: const [],
   );
+  static List<String> _$readableFiles(SandboxEnforcement v) => v.readableFiles;
+  static const Field<SandboxEnforcement, List<String>> _f$readableFiles = Field(
+    'readableFiles',
+    _$readableFiles,
+    opt: true,
+    def: const [],
+  );
   static List<String> _$deniedReads(SandboxEnforcement v) => v.deniedReads;
   static const Field<SandboxEnforcement, List<String>> _f$deniedReads = Field(
     'deniedReads',
@@ -699,6 +706,7 @@ class SandboxEnforcementMapper extends ClassMapperBase<SandboxEnforcement> {
     #backend: _f$backend,
     #procfs: _f$procfs,
     #readableRoots: _f$readableRoots,
+    #readableFiles: _f$readableFiles,
     #deniedReads: _f$deniedReads,
     #writableRoots: _f$writableRoots,
   };
@@ -710,6 +718,7 @@ class SandboxEnforcementMapper extends ClassMapperBase<SandboxEnforcement> {
       backend: data.dec(_f$backend),
       procfs: data.dec(_f$procfs),
       readableRoots: data.dec(_f$readableRoots),
+      readableFiles: data.dec(_f$readableFiles),
       deniedReads: data.dec(_f$deniedReads),
       writableRoots: data.dec(_f$writableRoots),
     );
@@ -790,6 +799,8 @@ abstract class SandboxEnforcementCopyWith<
   get network;
   ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>>
   get readableRoots;
+  ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>>
+  get readableFiles;
   ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>> get deniedReads;
   ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>>
   get writableRoots;
@@ -799,6 +810,7 @@ abstract class SandboxEnforcementCopyWith<
     String? backend,
     ProcfsMode? procfs,
     List<String>? readableRoots,
+    List<String>? readableFiles,
     List<String>? deniedReads,
     List<String>? writableRoots,
   });
@@ -827,6 +839,13 @@ class _SandboxEnforcementCopyWithImpl<$R, $Out>
   );
   @override
   ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>>
+  get readableFiles => ListCopyWith(
+    $value.readableFiles,
+    (v, t) => ObjectCopyWith(v, $identity, t),
+    (v) => call(readableFiles: v),
+  );
+  @override
+  ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>>
   get deniedReads => ListCopyWith(
     $value.deniedReads,
     (v, t) => ObjectCopyWith(v, $identity, t),
@@ -846,6 +865,7 @@ class _SandboxEnforcementCopyWithImpl<$R, $Out>
     String? backend,
     Object? procfs = $none,
     List<String>? readableRoots,
+    List<String>? readableFiles,
     List<String>? deniedReads,
     List<String>? writableRoots,
   }) => $apply(
@@ -855,6 +875,7 @@ class _SandboxEnforcementCopyWithImpl<$R, $Out>
       if (backend != null) #backend: backend,
       if (procfs != $none) #procfs: procfs,
       if (readableRoots != null) #readableRoots: readableRoots,
+      if (readableFiles != null) #readableFiles: readableFiles,
       if (deniedReads != null) #deniedReads: deniedReads,
       if (writableRoots != null) #writableRoots: writableRoots,
     }),
@@ -866,6 +887,7 @@ class _SandboxEnforcementCopyWithImpl<$R, $Out>
     backend: data.get(#backend, or: $value.backend),
     procfs: data.get(#procfs, or: $value.procfs),
     readableRoots: data.get(#readableRoots, or: $value.readableRoots),
+    readableFiles: data.get(#readableFiles, or: $value.readableFiles),
     deniedReads: data.get(#deniedReads, or: $value.deniedReads),
     writableRoots: data.get(#writableRoots, or: $value.writableRoots),
   );

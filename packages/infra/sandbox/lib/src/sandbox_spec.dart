@@ -46,6 +46,8 @@ class SandboxSpec with SandboxSpecMappable {
   const SandboxSpec({
     required this.workspaceRoot,
     this.readableRoots = const [],
+    this.fileGrants = const {},
+    this.directoryGrants = const {},
     this.deniedReads = const [],
     this.writableRoots = const [],
     this.network = NetworkTier.all,
@@ -56,6 +58,21 @@ class SandboxSpec with SandboxSpecMappable {
 
   /// Trees the process may read.
   final List<String> readableRoots;
+
+  /// Additional canonical read grants keyed by path with the verified identity.
+  final Map<String, String> fileGrants;
+
+  /// Recursive grants keyed by canonical directory with its identity.
+  final Map<String, String> directoryGrants;
+
+  /// Adds verified reads without granting writes.
+  SandboxSpec withReads({
+    required Map<String, String> files,
+    required Map<String, String> directories,
+  }) => copyWith(
+    fileGrants: {...fileGrants, ...files},
+    directoryGrants: {...directoryGrants, ...directories},
+  );
 
   /// Carve-outs of [readableRoots] it may not, as paths or globs.
   final List<String> deniedReads;

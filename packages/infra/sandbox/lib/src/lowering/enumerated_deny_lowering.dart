@@ -20,7 +20,11 @@ class EnumeratedDenyLowering implements Lowering {
     final deniedPaths = _snapshotDenies(spec.denies, globs);
     final writable = spec.writableRoots.toSet();
 
+    final files = spec.readableFiles
+        .where((path) => !deniedPaths.any((deny) => _isUnder(path, deny)))
+        .toList();
     final grants = <Grant>[
+      for (final path in files) Grant(path, GrantAccess.readFile),
       for (final path in spec.writableRoots) Grant(path, GrantAccess.readWrite),
     ];
 
@@ -38,6 +42,7 @@ class EnumeratedDenyLowering implements Lowering {
       GrantProgram(grants),
       EffectivePolicy(
         readableRoots: spec.readableRoots,
+        readableFiles: files,
         writableRoots: spec.writableRoots,
         deniedReads: deniedPaths.toList()..sort(),
       ),
