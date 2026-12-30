@@ -36,8 +36,12 @@ class AcpConversation {
 
   String get id => agents.conversationId;
   Completer<void>? _permission;
+  String? _pendingId;
 
-  void _withdraw() {
+  void _withdraw({bool cancel = false}) {
+    final requestId = _pendingId;
+    _pendingId = null;
+    if (cancel && requestId != null) sandbox.withdrawApproval(requestId);
     if (_permission case final pending? when !pending.isCompleted) {
       pending.complete();
     }
@@ -49,11 +53,12 @@ class AcpConversation {
       sandbox.approvalUnavailable(ask.id);
       return;
     }
+    _pendingId = ask.id;
     final cancelled = _permission = Completer<void>();
     final timer = Timer(const Duration(minutes: 2), () {
       if (!cancelled.isCompleted) cancelled.complete();
     });
-    var allow = false;
+    bool? allow;
     try {
       final params = acp.RequestPermissionRequest(
         sessionId: id,
@@ -91,18 +96,21 @@ class AcpConversation {
         response,
       ).outcome) {
         acp.SelectedOutcome(optionId: 'session') => true,
-        _ => false,
+        acp.SelectedOutcome(optionId: 'deny') => false,
+        _ => null,
       };
     } on Object {
-      allow = false;
+      allow = null;
     } finally {
       timer.cancel();
       if (identical(_permission, cancelled)) {
         _permission = null;
-        sandbox.answerApproval(
-          ask.id,
-          allow: allow && !cancelled.isCompleted,
-        );
+        _pendingId = null;
+        if (cancelled.isCompleted || allow == null) {
+          sandbox.approvalUnavailable(ask.id);
+        } else {
+          sandbox.answerApproval(ask.id, allow: allow);
+        }
       }
     }
   }
@@ -127,7 +135,7 @@ class AcpConversation {
   }
 
   Future<void> dispose() async {
-    _withdraw();
+    _withdraw(cancel: true);
     await _permissions.cancel();
     await _events.cancel();
     await _writes;
@@ -236,7 +244,7 @@ class AcpConversation {
   }
 
   void cancel() {
-    _withdraw();
+    _withdraw(cancel: true);
     agents.cancel();
   }
 }

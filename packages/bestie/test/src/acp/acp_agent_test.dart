@@ -422,7 +422,7 @@ void main() {
     );
     selectPermission(request, 'persistent');
     await pumpEventQueue();
-    verify(() => sandbox.answerApproval(ask.id, allow: false)).called(1);
+    verify(() => sandbox.approvalUnavailable(ask.id)).called(1);
     verifyNever(() => sandbox.answerApproval(any(), allow: true));
   });
 
@@ -553,6 +553,7 @@ void main() {
     var result = await read();
     if (result['method'] != null) result = await read();
     expect(result['result'], containsPair('stopReason', 'cancelled'));
+    verify(() => sandbox.withdrawApproval(ask.id)).called(1);
     selectPermission(request, 'session');
     await pumpEventQueue();
     verifyNever(() => sandbox.answerApproval('q', allow: true));
@@ -601,7 +602,7 @@ void main() {
       ),
     );
     await pumpEventQueue();
-    verify(() => sandbox.answerApproval('q', allow: false)).called(1);
+    verify(() => sandbox.approvalUnavailable('q')).called(1);
     events.add(const TurnFinished());
     expect((await read())['id'], 3);
   });
