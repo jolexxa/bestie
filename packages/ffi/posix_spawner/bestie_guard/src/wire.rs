@@ -1,6 +1,6 @@
 //! Decoder for the NUL-delimited wire program the Dart sandbox layer hands the child.
 //!
-//! Layout: `magic \0 tier \0 (verb \0 path \0)*`, verbs `r` / `rw` / `l` / `d`.
+//! Layout: `magic \0 tier \0 (verb \0 path \0)*`, verbs `r` / `rf` / `rw` / `l` / `d`.
 //! `l` is the Landlock-only list-directory grant; `d` is the macOS-only native
 //! deny.
 
@@ -16,7 +16,7 @@ pub enum WireError {
     BadMagic,
     /// The network tier field was not one of `all` / `local` / `none`.
     UnknownNetworkTier,
-    /// A record verb was not one of `r` / `rw` / `l` / `d`.
+    /// A record verb was not one of `r` / `rf` / `rw` / `l` / `d`.
     UnknownVerb,
     /// A verb was present without its path.
     Truncated,
@@ -64,6 +64,10 @@ pub(crate) fn parse_fields<'a>(
                 path: path.to_owned(),
                 access: Access::Read,
             }),
+            b"rf" => policy.grants.push(Grant {
+                path: path.to_owned(),
+                access: Access::ReadFile,
+            }),
             b"rw" => policy.grants.push(Grant {
                 path: path.to_owned(),
                 access: Access::ReadWrite,
@@ -101,6 +105,12 @@ mod tests {
             out.push(0);
         }
         out
+    }
+
+    #[test]
+    fn exact_file_is_distinct_from_a_tree() {
+        let policy = parse(&wire(&[b"sandbox/1", b"all", b"rf", b"/one"])).unwrap();
+        assert_eq!(policy.grants[0].access, Access::ReadFile);
     }
 
     #[test]

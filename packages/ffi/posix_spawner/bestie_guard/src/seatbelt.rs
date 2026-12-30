@@ -66,7 +66,11 @@ fn generate_profile(policy: &Policy) -> Result<String, ConfineError> {
     }
 
     for grant in &policy.grants {
-        let subpath = subpath(&grant.path)?;
+        let subpath = if grant.access == Access::ReadFile {
+            literal(&grant.path)?
+        } else {
+            subpath(&grant.path)?
+        };
         writeln_rule(&mut p, "file-read*", &subpath);
         writeln_rule(&mut p, "file-map-executable", &subpath);
         writeln_rule(&mut p, "file-ioctl", &subpath);
@@ -228,6 +232,19 @@ mod tests {
         });
         assert!(p.contains("(allow file-read* (subpath \"/w\"))"));
         assert!(p.contains("(allow file-write* (subpath \"/w\"))"));
+    }
+
+    #[test]
+    fn exact_read_has_no_subtree_filter() {
+        let p = profile(&Policy {
+            grants: vec![Grant {
+                path: "/file".into(),
+                access: Access::ReadFile,
+            }],
+            ..Policy::default()
+        });
+        assert!(p.contains("(allow file-read* (literal \"/file\"))"));
+        assert!(!p.contains("(subpath \"/file\")"));
     }
 
     #[test]

@@ -146,6 +146,15 @@ fn apply_landlock(policy: &Policy, mounts: Option<PrivateMounts>) -> Result<(), 
         }
         let access = match grant.access {
             GrantAccess::Read => read_only,
+            GrantAccess::ReadFile => {
+                let link = format!("/proc/self/fd/{}", fd.as_fd().as_raw_fd());
+                if !fs::metadata(&link).map_err(failure)?.is_file()
+                    || fs::read_link(&link).map_err(failure)? != Path::new(&grant.path)
+                {
+                    return Err(ConfineError::ApplyFailed("read target changed".into()));
+                }
+                AccessFs::ReadFile | AccessFs::Execute
+            }
             GrantAccess::ReadWrite => read_write,
             // List-only: the entries of a decomposed parent are visible (`ls`
             // works) but their contents are not readable.
