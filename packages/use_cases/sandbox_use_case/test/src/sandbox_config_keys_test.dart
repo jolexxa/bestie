@@ -18,6 +18,27 @@ void main() {
     expect(keys.sandboxWriteGrants.field, isA<ListField>());
   });
 
+  test('read grants retain kind and ignore malformed entries', () {
+    final codec = keys.sandboxReadGrants.codec;
+    const valid = [
+      {'path': '/one', 'kind': 'file'},
+      {'path': '/tree', 'kind': 'directory'},
+    ];
+    expect(
+      codec.encode(
+        codec.decode([
+          ...valid,
+          '/unsafe',
+          {'path': '/two', 'kind': 'other'},
+          {'path': '', 'kind': 'directory'},
+        ]),
+      ),
+      valid,
+    );
+    expect(codec.decode(false), isNull);
+    expect(keys.sandboxReadGrants.defaultValue(), isEmpty);
+  });
+
   test('names every network tier for the overlay', () {
     final field = keys.sandboxNetworkTier.field as EnumField<NetworkTier>;
 

@@ -272,6 +272,19 @@
             "all"
           ]
         },
+        "sandboxReadGrants": {
+          "type": "array",
+          "description": "Existing files or directory trees the user allowed agents to read and execute.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "kind"],
+            "properties": {
+              "path": { "type": "string", "minLength": 1 },
+              "kind": { "enum": ["file", "directory"] }
+            }
+          }
+        },
         "sandboxWriteGrants": {
           "type": "array",
           "items": {

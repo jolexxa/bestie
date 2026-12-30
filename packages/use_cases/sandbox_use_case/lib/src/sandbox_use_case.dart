@@ -107,6 +107,7 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
         workspace: _workspace,
         programRoots: _programRoots,
         saved: _grants,
+        reads: _reads,
         network: config.resolve(configKeys.sandboxNetworkTier.global),
         scope: grantScope,
       ),
@@ -179,6 +180,9 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
     _queue.withdrawAll();
     await _forgotten.close();
   }
+
+  List<ReadGrant> get _reads =>
+      config.resolve(configKeys.sandboxReadGrants.global);
 
   List<String> get _grants =>
       config.resolve(configKeys.sandboxWriteGrants.global);
