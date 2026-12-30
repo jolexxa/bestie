@@ -14,7 +14,8 @@ import 'package:sandbox_use_case/sandbox_use_case.dart';
 
 @model
 final class AcpHost implements AcpSessions {
-  AcpHost(this.app, this.model);
+  AcpHost(this.app, this.model, {this.allowUnsandboxedRequests = false});
+  final bool allowUnsandboxedRequests;
 
   final AppContext app;
   final String? model;
@@ -131,7 +132,11 @@ final class AcpHost implements AcpSessions {
       if (binding is! RuntimeBound) {
         throw acp.RequestError(-32000, 'Could not start the primary agent.');
       }
-      return AcpConversation(session.agentsUseCase, session.sandboxUseCase);
+      return AcpConversation(
+        session.agentsUseCase,
+        session.sandboxUseCase,
+        allowUnsandboxedRequests: allowUnsandboxedRequests,
+      );
     } on Object {
       await close();
       rethrow;
@@ -148,8 +153,16 @@ final class AcpHost implements AcpSessions {
   }
 }
 
-Future<void> serveAcp(AppContext app, String? model) async {
-  final host = AcpHost(app, model);
+Future<void> serveAcp(
+  AppContext app,
+  String? model, {
+  required bool allowUnsandboxedRequests,
+}) async {
+  final host = AcpHost(
+    app,
+    model,
+    allowUnsandboxedRequests: allowUnsandboxedRequests,
+  );
   final agent = AcpAgent(host);
   final client = agent.connect(acp.ndJsonStream(stdin, stdout));
   final signals = [

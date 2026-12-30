@@ -408,6 +408,55 @@ void main() {
     );
   }
 
+  const command = CommandApproval(
+    id: 'c',
+    agentId: 'child',
+    callId: 'tool',
+    reason: 'runtime',
+    command: 'dart run',
+    directory: '/work',
+    exclusiveGpu: false,
+  );
+
+  test('does not send commands to a client without explicit opt-in', () async {
+    await start();
+    asks.add(command);
+    await pumpEventQueue();
+    verify(() => sandbox.approvalUnavailable('c')).called(1);
+    verifyNever(() => sandbox.answerApproval(any(), allow: true));
+  });
+
+  for (final option in ['once-c', 'session', 'once-stale']) {
+    test(
+      'trusted client selecting $option is limited to this command',
+      () async {
+        when(() => sessions.open(any(), any())).thenAnswer(
+          (_) async =>
+              AcpConversation(agents, sandbox, allowUnsandboxedRequests: true),
+        );
+        await start();
+        asks.add(command);
+        final request = await read();
+        final params = request['params'] as Map<String, dynamic>;
+        expect(params['toolCall'].toString(), contains('dart run'));
+        final options = (params['options'] as List)
+            .cast<Map<String, dynamic>>();
+        expect(options.map((item) => item['kind']), [
+          'allow_once',
+          'reject_once',
+        ]);
+        selectPermission(request, option);
+        await pumpEventQueue();
+        if (option == 'once-c') {
+          verify(() => sandbox.answerApproval('c', allow: true)).called(1);
+        } else {
+          verify(() => sandbox.approvalUnavailable('c')).called(1);
+          verifyNever(() => sandbox.answerApproval(any(), allow: true));
+        }
+      },
+    );
+  }
+
   test('the client can only select a session grant or denial', () async {
     await start();
     asks.add(ask);

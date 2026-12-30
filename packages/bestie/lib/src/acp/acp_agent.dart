@@ -29,7 +29,12 @@ abstract interface class AcpSessions {
 
 @viewModel
 class AcpConversation {
-  AcpConversation(this.agents, this.sandbox);
+  AcpConversation(
+    this.agents,
+    this.sandbox, {
+    this.allowUnsandboxedRequests = false,
+  });
+  final bool allowUnsandboxedRequests;
 
   final AgentsUseCase agents;
   final SandboxUseCase sandbox;
@@ -49,7 +54,7 @@ class AcpConversation {
   }
 
   Future<void> _ask(acp.AppContext client, ApprovalRequest ask) async {
-    if (ask is! FilesystemApproval) {
+    if (ask is CommandApproval && !allowUnsandboxedRequests) {
       sandbox.approvalUnavailable(ask.id);
       return;
     }
@@ -60,29 +65,38 @@ class AcpConversation {
     });
     bool? allow;
     try {
+      final allowId = ask is CommandApproval ? 'once-${ask.id}' : 'session';
+      final title = switch (ask) {
+        CommandApproval() =>
+          '${ask.prompt}\nRequested by ${ask.agentId}\nReason: ${ask.reason}',
+        FilesystemApproval() =>
+          '${ask.create ? "Create directory and write" : "Write"} under '
+              '${ask.path}: ${ask.reason}',
+      };
       final params = acp.RequestPermissionRequest(
         sessionId: id,
         toolCall: acp.ToolCallUpdate(
           toolCallId: ask.callId ?? ask.id,
-          title:
-              '${ask.create ? "Create directory and write" : "Write"} under '
-              '${ask.path}: ${ask.reason}',
+          title: approvalText(title),
           status: acp.ToolCallStatus.pending,
         ),
         options: [
           acp.PermissionOption(
-            optionId: 'session',
-            name:
+            optionId: allowId,
+            name: switch (ask) {
+              CommandApproval() => 'Allow once outside the sandbox',
+              FilesystemApproval() =>
                 'Allow all agents to read, execute and write under '
-                '${ask.path} for this session',
-            kind: acp.PermissionOptionKind.allowAlways,
+                    '${approvalText(ask.path)} for this session',
+            },
+            kind: ask is CommandApproval
+                ? acp.PermissionOptionKind.allowOnce
+                : acp.PermissionOptionKind.allowAlways,
           ),
           acp.PermissionOption(
             optionId: 'deny',
-            name:
-                'Deny writes under '
-                '${ask.path} for this session',
-            kind: acp.PermissionOptionKind.rejectAlways,
+            name: 'Deny this request',
+            kind: acp.PermissionOptionKind.rejectOnce,
           ),
         ],
       );
@@ -95,7 +109,7 @@ class AcpConversation {
       allow = switch (acp.RequestPermissionResponse.fromJson(
         response,
       ).outcome) {
-        acp.SelectedOutcome(optionId: 'session') => true,
+        acp.SelectedOutcome(:final optionId) when optionId == allowId => true,
         acp.SelectedOutcome(optionId: 'deny') => false,
         _ => null,
       };
