@@ -30,7 +30,7 @@ const int _agentShellCols = 40;
 /// Opens and closes the shell sessions bestie runs, and answers the shell tools
 /// an agent calls.
 @useCase
-class ShellUseCase implements GpuToolResponder, CommandContribution {
+class ShellUseCase implements PreparingResponder, CommandContribution {
   ShellUseCase({
     required this.repository,
     required this.environment,
@@ -171,10 +171,16 @@ class ShellUseCase implements GpuToolResponder, CommandContribution {
       invocation.arguments['gpu'] == 'exclusive';
 
   @override
-  Future<Job> respond(ToolCallInvocation invocation) =>
-      invocation.toolName == bashReadName
-      ? _readBack(invocation)
-      : _run(invocation);
+  PreparedInvocation? prepare(ToolCallInvocation invocation) =>
+      invocation.toolName == bashName ? _ShellLaunch(this, invocation) : null;
+
+  @override
+  Future<Job> respond(ToolCallInvocation invocation) async {
+    if (invocation.toolName == bashReadName) return _readBack(invocation);
+    final plan = _ShellLaunch(this, invocation);
+    final error = await plan.authorize();
+    return error == null ? plan.launch() : Job.failed(error.message);
+  }
 
   /// Answers a `bash_read` call with a page of what a command printed.
   Future<Job> _readBack(ToolCallInvocation invocation) async {
@@ -207,13 +213,9 @@ class ShellUseCase implements GpuToolResponder, CommandContribution {
     _ => null,
   };
 
-  Future<Job> _run(ToolCallInvocation invocation) async {
-    final command = invocation.arguments['command'];
-    if (command is! String ||
-        command.trim().isEmpty ||
-        command.contains('\x00')) {
-      return Job.failed('$bashName requires a non-empty "command".');
-    }
+  Future<Job> _run(_ShellLaunch plan) async {
+    final invocation = plan.invocation;
+    if (plan.cancelled) return Job.failed('Launch cancelled.');
     if (repository.runningSingleUseShells >= concurrentAgentShells) {
       return Job.failed(
         'Already running $concurrentAgentShells shells, which is as many as '
@@ -222,7 +224,18 @@ class ShellUseCase implements GpuToolResponder, CommandContribution {
     }
 
     final recording = await repository.prepareRecording(invocation.outputPath);
+    if (plan.cancelled) {
+      await recording.close();
+      return Job.failed('Launch cancelled.');
+    }
     final decision = await sandboxes.confine();
+    if (plan.cancelled ||
+        repository.runningSingleUseShells >= concurrentAgentShells) {
+      await recording.close();
+      return Job.failed(
+        plan.cancelled ? 'Launch cancelled.' : 'No free shell slot.',
+      );
+    }
     if (decision is ConfinementRefused) {
       await recording.close();
       return Job.failed('Could not confine the shell: ${decision.reason}');
@@ -232,14 +245,7 @@ class ShellUseCase implements GpuToolResponder, CommandContribution {
     // The repository records from open and reaps on settle, so the record is
     // complete once the shell is gone.
     final session = await repository.openSingleUse(
-      ShellSessionRequest.agentShell(
-        environment: environment,
-        command: command,
-        rows: _agentShellRows,
-        cols: _agentShellCols,
-        scrollbackBytes: _scrollbackBytes,
-        sandbox: confinement,
-      ),
+      plan.request.confinedBy(confinement),
       recording: recording,
       endingChars: invocation.maxOutputChars,
     );
@@ -423,6 +429,41 @@ class ShellUseCase implements GpuToolResponder, CommandContribution {
     id: invocation.callId,
     maxChars: roomUnderMessage(message, maxChars: invocation.maxOutputChars),
   );
+}
+
+@PartOf(ShellUseCase)
+final class _ShellLaunch implements PreparedInvocation {
+  _ShellLaunch(this.owner, this.invocation);
+  final ShellUseCase owner;
+  final ToolCallInvocation invocation;
+  late final ShellSessionRequest request;
+  bool cancelled = false;
+
+  @override
+  Future<JobFailed?> authorize() async {
+    final command = invocation.arguments['command'];
+    if (command is! String ||
+        command.trim().isEmpty ||
+        command.contains('\x00')) {
+      return const JobFailed('$bashName requires a non-empty "command".');
+    }
+    request = ShellSessionRequest.agentShell(
+      environment: owner.environment,
+      command: command,
+      rows: _agentShellRows,
+      cols: _agentShellCols,
+      scrollbackBytes: owner._scrollbackBytes,
+    );
+    return null;
+  }
+
+  @override
+  void cancel() {
+    cancelled = true;
+  }
+
+  @override
+  Future<Job> launch() => owner._run(this);
 }
 
 /// A [Job] whose work is a shell session.

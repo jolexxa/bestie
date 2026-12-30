@@ -10,7 +10,13 @@ import 'package:tools_use_case/src/tools_use_case.dart';
 /// Serializes GPU users across all agents. A foreground response waits for
 /// the entire batch so a follow-up cannot race a still-running sibling.
 @PartOf(ToolsUseCase)
-final class GpuQueue {
+abstract interface class GpuScheduler {
+  Job submit(Future<Job> Function() start);
+  Future<void> close();
+}
+
+@PartOf(ToolsUseCase)
+final class GpuQueue implements GpuScheduler {
   GpuQueue(this._server, this._platform);
   final BuiltInServerRepository _server;
   final OSPlatformRepository _platform;
@@ -18,6 +24,7 @@ final class GpuQueue {
   Future<void>? _running;
   bool _closed = false;
 
+  @override
   Job submit(Future<Job> Function() start) {
     if (_closed) return Job.failed('GPU queue closed.');
     final job = _GpuJob(start);
@@ -78,6 +85,7 @@ final class GpuQueue {
     }
   }
 
+  @override
   Future<void> close() async {
     _closed = true;
     _reject('GPU queue closed.');

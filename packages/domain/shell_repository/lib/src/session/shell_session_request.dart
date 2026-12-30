@@ -58,6 +58,20 @@ final class ShellSessionRequest {
     sandbox: sandbox,
   );
 
+  /// Attach the policy valid at dispatch without rebuilding the command.
+  ShellSessionRequest confinedBy(Sandbox? confinement) => ShellSessionRequest(
+    rows: rows,
+    cols: cols,
+    scrollbackBytes: scrollbackBytes,
+    environment: environment,
+    workingDirectory: workingDirectory,
+    executable: executable,
+    arguments: arguments,
+    launchMode: launchMode,
+    forwardHostResize: forwardHostResize,
+    sandbox: confinement,
+  );
+
   /// Executable to run. Null asks the platform for its own default, which
   /// only POSIX has — bestie names its bundled shell instead.
   final String? executable;

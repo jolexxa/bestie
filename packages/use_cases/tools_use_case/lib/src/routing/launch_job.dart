@@ -45,7 +45,7 @@ final class LaunchJob implements Job {
   Future<void> start({
     required bool exclusive,
     Future<void>? generation,
-    GpuQueue? gpu,
+    GpuScheduler? gpu,
   }) async {
     if (_phase != _Phase.pending) return;
     try {

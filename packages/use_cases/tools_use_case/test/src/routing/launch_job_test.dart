@@ -3,11 +3,36 @@ import 'dart:async';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
+import 'package:tools_use_case/src/routing/gpu_queue.dart';
 import 'package:tools_use_case/src/routing/launch_job.dart';
 
 class _Plan extends Mock implements PreparedInvocation {}
 
+class _Queue extends Mock implements GpuScheduler {}
+
 void main() {
+  test('approval and generation both precede exclusive reservation', () async {
+    final plan = _Plan();
+    final queue = _Queue();
+    final decision = Completer<JobFailed?>();
+    final generation = Completer<void>();
+    when(plan.authorize).thenAnswer((_) => decision.future);
+    when(() => queue.submit(plan.launch)).thenReturn(Job.done('ok'));
+    final job = LaunchJob(plan);
+    final pending = job.start(
+      exclusive: true,
+      generation: generation.future,
+      gpu: queue,
+    );
+    verifyNever(() => queue.submit(plan.launch));
+    decision.complete(null);
+    await pumpEventQueue();
+    verifyNever(() => queue.submit(plan.launch));
+    generation.complete();
+    await pending;
+    verify(() => queue.submit(plan.launch)).called(1);
+  });
+
   test('stop while waiting for permission prevents launch', () async {
     final decision = Completer<JobFailed?>();
     final plan = _Plan();
