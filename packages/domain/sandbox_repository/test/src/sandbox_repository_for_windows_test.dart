@@ -486,6 +486,35 @@ void main() {
       return repo;
     }
 
+    test(
+      'declined reset leaves a working install and can be retried',
+      () async {
+        final repo = await start(
+          const AncestorAttributesMissing(missing),
+          outcome: const AncestorsGranted(),
+        );
+        final outcomes = <AncestorGrantOutcome>[
+          const AncestorGrantDeclined(),
+          const AncestorsGranted(),
+        ];
+        when(
+          () => guard.grantAncestorAttributes(
+            missing,
+            identities: any(named: 'identities'),
+            remove: true,
+          ),
+        ).thenAnswer((_) async => outcomes.removeAt(0));
+        expect(load().parents.single.path, missing.single);
+        expect(await repo.reset(), isA<ResetBlocked>());
+        expect(load().resetting, isFalse);
+        expect(load().parents, isNotEmpty);
+        expect(repo.readiness.value, isA<SandboxReady>());
+        expect(await repo.reset(), isA<PolicyApplied>());
+        expect(load().parents, isEmpty);
+        expect(load().read, isNull);
+      },
+    );
+
     test('standard setup never inspects or elevates for parents', () async {
       final repo = await readied();
       addTearDown(repo.dispose);

@@ -444,10 +444,12 @@ class SandboxRepository {
       _guard.acquire(spec);
 
   Future<PolicyChange> _resetSession() async {
+    final result = await resetHost();
+    if (result is ResetBlocked) return result;
     final live = _entry;
     _entry = null;
     if (live != null) await _release(live);
-    return resetHost();
+    return result;
   }
 
   /// Recheck approved identities after waiting for exclusive host access.

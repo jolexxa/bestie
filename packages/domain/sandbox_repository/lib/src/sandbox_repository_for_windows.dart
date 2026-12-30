@@ -43,16 +43,21 @@ class SandboxRepositoryForWindows extends SandboxRepository {
   final Duration _staleAfter;
 
   @override
-  Future<bool> hostPrepared() => _journal.locked(
-    () async =>
-        _journal.document.read == _desiredRead &&
-        _journal.document.pendingRead == null,
-  );
+  Future<bool> hostPrepared() => _journal.locked(() async {
+    if (_journal.document.resetting) {
+      throw StateError('Windows cleanup is incomplete. Retry Reset sandbox.');
+    }
+    return _journal.document.read == _desiredRead &&
+        _journal.document.pendingRead == null;
+  });
 
   @override
   Future<HostPreparation> prepareHost(SandboxSpec spec, SandboxSetup setup) =>
       _journal.locked(() async {
         await _journal.recover();
+        if (_journal.document.resetting) {
+          return const HostPreparationFailed('Retry Reset sandbox first.');
+        }
         if (_journal.hasPeers && _journal.document.read != _desiredRead) {
           return const HostPreparationFailed(
             'Close other Bestie sandbox sessions before changing '
@@ -205,7 +210,8 @@ class SandboxRepositoryForWindows extends SandboxRepository {
   Future<SandboxAcquisition> provision(SandboxSpec spec) => _journal.locked(
     () async {
       await _journal.recover();
-      if (_journal.document.read != _desiredRead ||
+      if (_journal.document.resetting ||
+          _journal.document.read != _desiredRead ||
           _journal.document.pendingRead != null) {
         return const SandboxRefused('Shared sandbox permissions changed');
       }
@@ -237,6 +243,53 @@ class SandboxRepositoryForWindows extends SandboxRepository {
   @override
   Future<PolicyChange> closeHost() => _clean(reset: false);
 
+  Future<PolicyChange> _beginReset() async {
+    final before = _journal.document;
+    final identities = <String, String>{};
+    for (final entry in [...before.parents, ...before.pendingParents]) {
+      final current = _journal.targets.resolve(entry.path);
+      if (entry.sid != _sandboxBackend.parentSid ||
+          entry.access != StoredAccess.attributes ||
+          current is! AccessTarget ||
+          current.needsCreation ||
+          current.identity != entry.identity ||
+          !p.windows.equals(current.path, entry.path)) {
+        return PolicyRejected(
+          'Cannot verify parent permission on ${entry.path}',
+        );
+      }
+      identities[entry.path] = entry.identity;
+    }
+    _journal.save(before.copyWith(resetting: true));
+    if (identities.isEmpty) return const PolicyApplied();
+    final outcome = await _sandboxBackend.grantAncestorAttributes(
+      identities.keys.toList(),
+      identities: identities,
+      remove: true,
+    );
+    switch (outcome) {
+      case AncestorGrantDeclined():
+        _journal.save(before);
+        return before.resetting
+            ? const PolicyRejected('Cleanup incomplete. Retry reset.')
+            : const ResetBlocked(
+                'Administrator cleanup declined. Retry reset.',
+              );
+      case AncestorGrantFailed(:final reason):
+        return PolicyRejected(
+          'Parent cleanup incomplete. Retry reset. $reason',
+        );
+      case AncestorsGranted():
+        _journal.save(
+          _journal.document.copyWith(
+            parents: const [],
+            pendingParents: const [],
+          ),
+        );
+        return const PolicyApplied();
+    }
+  }
+
   Future<PolicyChange> _clean({required bool reset}) async {
     try {
       if (!reset && !_journal.started) return const PolicyApplied();
@@ -249,6 +302,8 @@ class SandboxRepositoryForWindows extends SandboxRepository {
               'Close other Bestie sandbox sessions before resetting.',
             );
           }
+          final result = await _beginReset();
+          if (result is PolicyRejected) return result;
           _session.stopLocked();
         }
         if (_journal.own case final session?) {
