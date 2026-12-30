@@ -166,6 +166,8 @@ final class GrantAncestors extends ProvisionRequest {
     required this.paths,
     required this.executable,
     this.leadingArguments = const [],
+    this.remove = false,
+    this.identities = const {},
   });
 
   /// The bestie-read capability SID (SDDL).
@@ -173,6 +175,12 @@ final class GrantAncestors extends ProvisionRequest {
 
   /// The ancestor directories to grant.
   final List<String> paths;
+
+  /// Expected volume and file index of each folder.
+  final Map<String, String> identities;
+
+  /// Remove tracked access.
+  final bool remove;
 
   /// The program to run elevated.
   final String executable;

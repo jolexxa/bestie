@@ -127,13 +127,51 @@ class SandboxRepositoryForWindows extends SandboxRepository {
       case AncestorInspectionFailed(:final reason):
         return HostPreparationFailed(reason);
       case AncestorAttributesMissing(:final missing):
-        return switch (await _sandboxBackend.grantAncestorAttributes(missing)) {
-          AncestorsGranted() => null,
-          AncestorGrantDeclined() => const HostPreparationFailed(
-            'Administrator approval was declined. Try standard setup instead.',
+        final sid = _sandboxBackend.parentSid;
+        if (sid == null) {
+          return const HostPreparationFailed('Missing parent capability');
+        }
+        final before = _journal.document;
+        final entries = <StoredCapability>[];
+        for (final path in missing) {
+          final target = _journal.targets.resolve(path);
+          if (target is! AccessTarget ||
+              target.needsCreation ||
+              !p.windows.equals(target.path, path)) {
+            return HostPreparationFailed('Cannot verify $path');
+          }
+          entries.add(
+            StoredCapability(
+              path: path,
+              identity: target.identity,
+              sid: sid,
+              access: StoredAccess.attributes,
+            ),
+          );
+        }
+        _journal.save(
+          before.copyWith(
+            pendingParents: [...before.pendingParents, ...entries],
           ),
-          AncestorGrantFailed(:final reason) => HostPreparationFailed(reason),
-        };
+        );
+        switch (await _sandboxBackend.grantAncestorAttributes(
+          missing,
+          identities: {for (final entry in entries) entry.path: entry.identity},
+        )) {
+          case AncestorsGranted():
+            _journal.save(
+              before.copyWith(parents: [...before.parents, ...entries]),
+            );
+            return null;
+          case AncestorGrantDeclined():
+            _journal.save(before);
+            return const HostPreparationFailed(
+              'Administrator approval was declined. '
+              'Try standard setup instead.',
+            );
+          case AncestorGrantFailed(:final reason):
+            return HostPreparationFailed(reason);
+        }
     }
   }
 

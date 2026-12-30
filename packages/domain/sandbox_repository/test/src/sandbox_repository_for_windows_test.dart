@@ -87,6 +87,7 @@ void main() {
 
   setUp(() {
     guard = _MockSandboxBackend();
+    when(() => guard.parentSid).thenReturn('S-parents');
     locks = _Locks();
     when(locks.transaction).thenAnswer((_) async => _Lease());
     when(() => locks.trySession(any())).thenAnswer((_) => _Lease());
@@ -470,7 +471,10 @@ void main() {
       ).thenAnswer((_) async => inspection);
       if (outcome != null) {
         when(
-          () => guard.grantAncestorAttributes(missing),
+          () => guard.grantAncestorAttributes(
+            missing,
+            identities: any(named: 'identities'),
+          ),
         ).thenAnswer((_) async => outcome);
       }
       final repo = repository()..adopt(_planned(_ws));
@@ -487,7 +491,12 @@ void main() {
       addTearDown(repo.dispose);
       expect(repo.readiness.value, isA<SandboxReady>());
       verifyNever(() => guard.inspectAncestorAttributes(any()));
-      verifyNever(() => guard.grantAncestorAttributes(any()));
+      verifyNever(
+        () => guard.grantAncestorAttributes(
+          any(),
+          identities: any(named: 'identities'),
+        ),
+      );
     });
 
     test('only missing parent attributes are requested', () async {
@@ -496,13 +505,23 @@ void main() {
         outcome: const AncestorsGranted(),
       );
       expect(repo.readiness.value, isA<SandboxReady>());
-      verify(() => guard.grantAncestorAttributes(missing)).called(1);
+      verify(
+        () => guard.grantAncestorAttributes(
+          missing,
+          identities: any(named: 'identities'),
+        ),
+      ).called(1);
     });
 
     test('existing grants do not prompt for elevation', () async {
       final repo = await start(const AncestorAttributesGranted());
       expect(repo.readiness.value, isA<SandboxReady>());
-      verifyNever(() => guard.grantAncestorAttributes(any()));
+      verifyNever(
+        () => guard.grantAncestorAttributes(
+          any(),
+          identities: any(named: 'identities'),
+        ),
+      );
     });
 
     test('declining UAC lets the user retry without elevation', () async {
@@ -515,7 +534,12 @@ void main() {
       expect(load().read, isNull);
       await repo.initialize();
       expect(repo.readiness.value, isA<SandboxReady>());
-      verify(() => guard.grantAncestorAttributes(any())).called(1);
+      verify(
+        () => guard.grantAncestorAttributes(
+          any(),
+          identities: any(named: 'identities'),
+        ),
+      ).called(1);
     });
 
     test('inspection failure prevents elevation', () async {
@@ -527,7 +551,12 @@ void main() {
           canRequestParentAccess: true,
         ),
       );
-      verifyNever(() => guard.grantAncestorAttributes(any()));
+      verifyNever(
+        () => guard.grantAncestorAttributes(
+          any(),
+          identities: any(named: 'identities'),
+        ),
+      );
     });
 
     test('helper failure leaves setup pending', () async {

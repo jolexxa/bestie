@@ -25,6 +25,7 @@ class SandboxWindows implements SandboxBackend {
   SandboxWindows(
     SandboxWorker worker, {
     String? bestieReadCapabilitySid,
+    this.parentSid,
     String? helperExecutable,
     List<String> helperArguments = const [],
     FileSystem fileSystem = const LocalFileSystem(),
@@ -39,6 +40,9 @@ class SandboxWindows implements SandboxBackend {
 
   final FileSystem _fs;
   final String? _bestieReadCapabilitySid;
+
+  /// Dedicated SID for optional parent attributes.
+  final String? parentSid;
 
   final String? _helperExecutable;
 
@@ -147,6 +151,7 @@ class SandboxWindows implements SandboxBackend {
             jobName: plan.jobName,
             capabilitySids: List.unmodifiable([
               ?_bestieReadCapabilitySid,
+              ?parentSid,
               for (final grant in plan.grants) grant.capabilitySid,
               if (spec.network == NetworkTier.all) capabilityInternetClientSid,
             ]),
@@ -244,7 +249,7 @@ class SandboxWindows implements SandboxBackend {
   Future<AncestorInspection> inspectAncestorAttributes(
     List<String> ancestors,
   ) async {
-    final capabilitySid = _bestieReadCapabilitySid;
+    final capabilitySid = parentSid;
     if (capabilitySid == null || ancestors.isEmpty) {
       return const AncestorAttributesGranted();
     }
@@ -266,9 +271,11 @@ class SandboxWindows implements SandboxBackend {
 
   /// Requests elevated attribute access on [ancestors] and checks the DACLs.
   Future<AncestorGrantOutcome> grantAncestorAttributes(
-    List<String> ancestors,
-  ) async {
-    final capabilitySid = _bestieReadCapabilitySid;
+    List<String> ancestors, {
+    Map<String, String> identities = const {},
+    bool remove = false,
+  }) async {
+    final capabilitySid = parentSid;
     final executable = _helperExecutable;
     if (capabilitySid == null || executable == null) {
       return const AncestorGrantFailed('no elevated helper is configured');
@@ -277,6 +284,8 @@ class SandboxWindows implements SandboxBackend {
       GrantAncestors(
         capabilitySid: capabilitySid,
         paths: ancestors,
+        identities: identities,
+        remove: remove,
         executable: executable,
         leadingArguments: _helperArguments,
       ),

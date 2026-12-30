@@ -65,7 +65,7 @@ Future<void> main(List<String> args) async {
     exit(
       SandboxAncestorGrant(
         capabilitySid: SandboxAncestorGrant.derivedCapabilitySid(),
-      ).run(args.skip(1).toList()),
+      ).runVerified(args.skip(1).toList()),
     );
   }
 

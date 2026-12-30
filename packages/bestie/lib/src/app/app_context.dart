@@ -224,6 +224,7 @@ final class AppContext {
       sandboxBackend: SandboxWindows(
         worker,
         bestieReadCapabilitySid: capabilitySid,
+        parentSid: _capabilitySidOf(parentCapabilityName),
         // From source, the helper is the Dart VM re-running this script.
         helperExecutable: hostPlatform.resolvedExecutable,
         helperArguments: bundled

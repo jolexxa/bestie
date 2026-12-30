@@ -4,6 +4,9 @@ import 'package:sandbox_windows/src/win32_provisioner.dart';
 import 'package:sandbox_windows/src/windows_provisioner.dart';
 import 'package:win32_dart/win32_dart.dart';
 
+/// Non-inheriting optional folder metadata.
+const parentCapabilityName = 'bestie.parents';
+
 /// The argument that turns a bestie launch into the elevated helper.
 const grantSandboxAncestorsFlag = '--grant-sandbox-ancestor-attributes';
 
@@ -29,12 +32,54 @@ class SandboxAncestorGrant {
   /// The exit code the helper ends with when a grant could not be applied.
   static const failed = 2;
 
+  /// Handles a fixed operation and verified local directories only.
+  int runVerified(List<String> arguments) {
+    if (arguments.length < 3 ||
+        arguments.length.isEven ||
+        !const {'add', 'remove'}.contains(arguments.first)) {
+      return failed;
+    }
+    final sid = _capabilitySid;
+    if (sid == null) return failed;
+    final remove = arguments.first == 'remove';
+    final native = _provisioner ?? Win32Provisioner();
+    for (var i = 1; i < arguments.length; i += 2) {
+      final path = arguments[i];
+      if (!RegExp(r'^[a-zA-Z]:\\').hasMatch(path) ||
+          path.substring(2).contains(':') ||
+          FileSystemEntity.typeSync(path, followLinks: false) !=
+              FileSystemEntityType.directory ||
+          Directory(path).resolveSymbolicLinksSync().toLowerCase() !=
+              path.toLowerCase() ||
+          windowsFileIdentity(path) != arguments[i + 1]) {
+        return failed;
+      }
+      final held = native.holdsCapability(
+        capabilitySid: sid,
+        path: path,
+        rights: fileReadAttributes,
+        inheritance: NO_INHERITANCE,
+        exact: true,
+      );
+      if (held is GrantInspectionFailed) return failed;
+      if (remove) {
+        if (held is GrantHeld &&
+            native.revokeCapability(capabilitySid: sid, path: path) != null) {
+          return failed;
+        }
+      } else if (held is GrantMissing && run([path]) != applied) {
+        return failed;
+      }
+    }
+    return applied;
+  }
+
   /// Grants each of [paths], reporting the exit code for the helper process.
   int run(List<String> paths) {
     final capabilitySid = _capabilitySid;
     if (capabilitySid == null) {
       (_stderr ?? stderr).writeln(
-        'could not derive the bestie.read capability',
+        'could not derive the bestie.parents capability',
       );
       return failed;
     }
@@ -58,7 +103,7 @@ class SandboxAncestorGrant {
   /// The bestie-read capability SID on this host, or null if it cannot be
   /// derived.
   static String? derivedCapabilitySid() {
-    final derived = Capabilities(win32).sidFor(bestieReadCapabilityName);
+    final derived = Capabilities(win32).sidFor(parentCapabilityName);
     if (derived is! SidSucceeded) return null;
     try {
       return derived.sid.asString();

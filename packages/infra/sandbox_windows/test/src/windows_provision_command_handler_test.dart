@@ -496,6 +496,7 @@ void main() {
           () => provisioner.holdsCapability(
             capabilitySid: any(named: 'capabilitySid'),
             path: entry.key,
+            exact: true,
             rights: fileReadAttributes,
             inheritance: any(named: 'inheritance'),
           ),
@@ -534,13 +535,14 @@ void main() {
         () => provisioner.holdsCapability(
           capabilitySid: _cap,
           path: r'C:\',
+          exact: true,
           rights: fileReadAttributes,
           inheritance: NO_INHERITANCE,
         ),
       ).called(1);
     });
 
-    test('inspect counts an unreadable DACL as missing', () async {
+    test('inspection fails for an unreadable DACL', () async {
       holding({
         r'C:\': const GrantInspectionFailed('unreadable'),
         r'C:\Users': const GrantHeld(),
@@ -548,7 +550,7 @@ void main() {
 
       final response = await handler().call(inspect);
 
-      expect((response as AncestorsInspected).missing, [r'C:\']);
+      expect(response, isA<ProvisionFailedResponse>());
     });
 
     test(
@@ -572,8 +574,11 @@ void main() {
               'run',
               r'C:\bestie.dart',
               grantSandboxAncestorsFlag,
+              'add',
               r'C:\',
+              '',
               r'C:\Users',
+              '',
             ],
           ),
         ).called(1);
@@ -595,6 +600,7 @@ void main() {
         () => provisioner.holdsCapability(
           capabilitySid: any(named: 'capabilitySid'),
           path: any(named: 'path'),
+          exact: true,
           rights: fileReadAttributes,
           inheritance: any(named: 'inheritance'),
         ),

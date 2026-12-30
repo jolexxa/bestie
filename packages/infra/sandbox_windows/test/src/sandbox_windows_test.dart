@@ -370,6 +370,7 @@ void main() {
 
     SandboxWindows withHelper() => SandboxWindows(
       worker,
+      parentSid: _cap,
       bestieReadCapabilitySid: _cap,
       helperExecutable: r'C:\dart.exe',
       helperArguments: const ['run', r'C:\bestie.dart'],

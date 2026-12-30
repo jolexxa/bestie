@@ -5,7 +5,7 @@ export 'package:process_host_windows/process_host_windows.dart'
     show WindowsSandbox;
 
 export 'src/ancestor_grant_helper.dart'
-    show SandboxAncestorGrant, grantSandboxAncestorsFlag;
+    show SandboxAncestorGrant, grantSandboxAncestorsFlag, parentCapabilityName;
 export 'src/provision_protocol.dart'
     show PlanGrant, ProvisionPlan, SharedPermission, WindowsAccess;
 export 'src/sandbox_windows.dart'

@@ -67,23 +67,30 @@ class WindowsProvisionCommandHandler {
     GrantAncestors() => _grantAncestors(request),
   };
 
-  /// Checks each folder for attribute access. An unreadable DACL counts
-  /// as missing.
   ProvisionResponse _inspectAncestors(
     String capabilitySid,
     List<String> paths,
   ) {
-    final missing = <String>[
-      for (final path in paths)
-        if (_provisioner.holdsCapability(
-              capabilitySid: capabilitySid,
-              path: path,
-              rights: fileReadAttributes,
-              inheritance: NO_INHERITANCE,
-            )
-            is! GrantHeld)
-          path,
-    ];
+    final missing = <String>[];
+    for (final path in paths) {
+      switch (_provisioner.holdsCapability(
+        capabilitySid: capabilitySid,
+        path: path,
+        rights: fileReadAttributes,
+        inheritance: NO_INHERITANCE,
+        exact: true,
+      )) {
+        case GrantHeld():
+          break;
+        case GrantMissing():
+          missing.add(path);
+        case GrantInspectionFailed(:final reason):
+          return ProvisionFailedResponse(
+            operation: 'inspect $path',
+            reason: reason,
+          );
+      }
+    }
     return AncestorsInspected(missing);
   }
 
@@ -95,7 +102,11 @@ class WindowsProvisionCommandHandler {
       arguments: [
         ...request.leadingArguments,
         grantSandboxAncestorsFlag,
-        ...request.paths,
+        if (request.remove) 'remove' else 'add',
+        for (final path in request.paths) ...[
+          path,
+          request.identities[path] ?? '',
+        ],
       ],
     );
     switch (ran) {
@@ -104,10 +115,16 @@ class WindowsProvisionCommandHandler {
       case ElevatedRunFailed(:final reason):
         return ProvisionFailedResponse(operation: 'elevate', reason: reason);
       case ElevatedRunCompleted():
-        final inspected =
-            _inspectAncestors(request.capabilitySid, request.paths)
-                as AncestorsInspected;
-        if (inspected.missing.isEmpty) return const AncestorGrantApplied();
+        final inspected = _inspectAncestors(
+          request.capabilitySid,
+          request.paths,
+        );
+        if (inspected is! AncestorsInspected) return inspected;
+        if (request.remove
+            ? inspected.missing.length == request.paths.length
+            : inspected.missing.isEmpty) {
+          return const AncestorGrantApplied();
+        }
         return ProvisionFailedResponse(
           operation: 'grant ancestors',
           reason:
