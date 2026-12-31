@@ -304,6 +304,11 @@
           "type": "boolean",
           "description": "Color each variable in rendered equations. Omitted falls back to the app default (true)."
         },
+        "soundEffects": {
+          "type": "boolean",
+          "default": true,
+          "description": "Play sound effects independently of spoken replies."
+        },
         "mascot": {
           "type": "string",
           "enum": [

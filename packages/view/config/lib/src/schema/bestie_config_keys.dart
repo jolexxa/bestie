@@ -52,6 +52,7 @@ final class AppConfigKeys {
     required this.themeName,
     required this.themeEffects,
     required this.mathColors,
+    required this.soundEffects,
   });
 
   factory AppConfigKeys.defaults({
@@ -90,9 +91,20 @@ final class AppConfigKeys {
         description: 'Color each variable in rendered equations.',
       ),
     ),
+    soundEffects: ConfigKey<bool>(
+      id: 'app.sound_effects',
+      path: const ['app', 'soundEffects'],
+      codec: ConfigCodecs.booleans,
+      defaultValue: () => true,
+      field: const BoolField(
+        label: 'Sound effects',
+        description: 'Play sound effects independently of spoken replies.',
+      ),
+    ),
   );
 
   final ConfigKey<String> themeName;
   final ConfigKey<bool> themeEffects;
   final ConfigKey<bool> mathColors;
+  final ConfigKey<bool> soundEffects;
 }

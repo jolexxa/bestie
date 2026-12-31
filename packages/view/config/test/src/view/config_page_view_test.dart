@@ -251,7 +251,7 @@ void main() {
 
         await testNocterm('speech preference', size: size, (tester) async {
           await tester.pumpComponent(page(cubit));
-          for (var i = 0; i < 4; i++) {
+          for (var i = 0; i < 5; i++) {
             await key(tester, LogicalKey.arrowDown);
           }
           expect(cubit.state.selectedAddress, voice.global);

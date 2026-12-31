@@ -21,6 +21,7 @@ ConfigLayout buildConfigLayout(BestieConfigKeys keys) {
               keys.app.themeEffects.global,
               keys.app.mathColors.global,
               keys.mascot.mascot.global,
+              keys.app.soundEffects.global,
             ],
           ),
           ConfigSection(

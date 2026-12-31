@@ -181,6 +181,35 @@ void main() {
     ).called(1);
   });
 
+  test('sound effects can be saved and reset independently of voice', () {
+    final session = SessionConfigStub();
+    addTearDown(session.dispose);
+    final cubit = _buildCubit(useCase: session.useCase, layout: layout);
+    addTearDown(cubit.close);
+    final sounds = keys.app.soundEffects;
+    final voice = keys.chat.voice;
+    final page = layout.pageById('app')! as ConfigParamPage;
+
+    cubit
+      ..openSession(toolCount: 0)
+      ..moveSelection(page.sections.first.addresses.indexOf(sounds.global));
+    expect(cubit.state.selectedAddress, sounds.global);
+
+    cubit.adjustValue(-1);
+    expect(cubit.resolver.resolveBase(sounds.global), isFalse);
+    expect(session.store.user.read(sounds.path), isNull);
+    cubit.closeSession();
+    expect(session.store.user.read(['app', 'soundEffects']), isFalse);
+
+    cubit
+      ..openSession(toolCount: 0)
+      ..resetParam();
+    expect(cubit.resolver.resolveBase(sounds.global), isTrue);
+    cubit.closeSession();
+    expect(session.store.user.read(sounds.path), isNull);
+    expect(session.store.user.read(voice.path), isNull);
+  });
+
   test('provider sampling writes through the config use case', () async {
     final cubit = _buildCubit(useCase: useCase, layout: layout);
     addTearDown(cubit.close);

@@ -24,6 +24,14 @@ void main() {
     expect(field.optionLabel('Neo'), 'Neo');
   });
 
+  test('sound effects are on by default and update immediately', () {
+    final sounds = schema.keys.app.soundEffects;
+    expect(sounds.path, ['app', 'soundEffects']);
+    expect(sounds.defaultValue(), isTrue);
+    expect(sounds.effect, ConfigEffect.live);
+    expect(sounds.field.label, 'Sound effects');
+  });
+
   test('arrow adjustments reach all 42 voices and wrap in both directions', () {
     final voice = schema.keys.chat.voice;
     final field = voice.field;
