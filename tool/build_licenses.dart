@@ -10,12 +10,14 @@ import 'dart:io';
 
 import 'src/helpers.dart';
 import 'src/shipped_packages.dart';
+import 'src/speech_notices.dart';
 
 const _appPackage = 'packages/bestie';
 const _staticLicensesDir = 'assets/third_party_licenses';
 
 Future<void> main() async {
   final root = repoRoot().path;
+  verifySpeechNotices(root);
   final missing = <String>[];
   final sections = <_Section>[];
 
@@ -76,8 +78,8 @@ String _render(List<_Section> sections) {
       "text of every third-party component that ships inside this Bestie\n"
       'release archive — the Dart CLI binaries (bestie and bestie_server)\n'
       'and their transitive runtime packages, the bundled native libraries\n'
-      '(curl-impersonate, llama.cpp and ggml, and on Windows the LLVM\n'
-      'OpenMP and Microsoft Visual C++ runtimes),\n'
+      '(curl-impersonate, llama.cpp, ggml, miniaudio, Sonora,\n'
+      'NeMo-Speech.cpp and platform-specific runtime libraries),\n'
       'the spawner PTY helper, the Windows console host (conpty.dll and\n'
       'OpenConsole.exe), and the statically linked Rust sidecars (brush,\n'
       'uutils coreutils, ripgrep, uutils findutils, uutils sed, and the\n'

@@ -1,10 +1,12 @@
 Microsoft Visual C++ Runtime
-Files: msvcp140.dll, vcruntime140.dll, vcruntime140_1.dll (Windows x64 only)
+Files (Windows x64 only):
+- C++ runtime: msvcp140.dll, vcruntime140.dll, vcruntime140_1.dll
+- OpenMP runtime for NeMo-Speech.cpp: vcomp140.dll
 
-These files are Microsoft "Distributable Code" shipped with Visual Studio 2026
-under VC\Redist\MSVC\<version>\x64\Microsoft.VC145.CRT. They are redistributed
-in unmodified form, as required. They are not open-source software and are not
-covered by any of the other notices in this file.
+Bestie obtains the C++ runtime for the local inference server from Visual
+Studio. The NeMo-Speech.cpp 0.4.0 Windows CPU SDK includes its own copies
+of the C++ runtime and the OpenMP runtime. The files are unmodified Microsoft
+Distributable Code and remain subject to the Visual Studio licence terms.
 
 The Visual Studio 2026 Distributable List states:
 

@@ -140,6 +140,14 @@ Source: https://pub.dev/packages/range_request
 
 Copyright 2025, Kyohei Ito.
 
+### Sonora 0.3.0
+
+The echo canceller links Sonora’s Rust port of WebRTC audio processing, including AEC3. THIRD_PARTY_LICENSES.txt includes the notices for the linked crates.
+
+Source: https://github.com/dignifiedquire/sonora/tree/1632d47c1e77d0857f9145bd175134b348541e11
+
+Copyright 2011 The WebRTC Project Authors, 2016 Arun Raghavan and contributors, 2026 dignifiedquire.
+
 | Package | Copyright |
 |---------|-----------|
 | [_fe_analyzer_shared](https://github.com/dart-lang/sdk/tree/main/pkg/_fe_analyzer_shared) | the Dart project authors |
@@ -173,6 +181,7 @@ Copyright 2025, Kyohei Ito.
 | [path](https://github.com/dart-lang/core/tree/main/pkgs/path) | the Dart project authors |
 | [platform](https://github.com/dart-lang/core/tree/main/pkgs/platform) | the Dart project authors |
 | [pool](https://github.com/dart-lang/tools/tree/main/pkgs/pool) | the Dart project authors |
+| [process](https://github.com/dart-lang/tools/tree/main/pkgs/process) | the Dart project authors |
 | [pub_semver](https://github.com/dart-lang/tools/tree/main/pkgs/pub_semver) | the Dart project authors |
 | [record_use](https://github.com/dart-lang/native/tree/main/pkgs/record_use) | the Dart project authors |
 | [source_span](https://github.com/dart-lang/tools/tree/main/pkgs/source_span) | the Dart project authors |
@@ -203,6 +212,14 @@ On Windows, Bestie ships the LLVM OpenMP runtime (`libomp.dll`) that ggml's CPU 
 Source: https://github.com/llvm/llvm-project/tree/main/openmp
 
 Copyright The LLVM Project contributors.
+
+### NeMo-Speech.cpp 0.4.0
+
+Bestie ships CPU libraries from the NeMo-Speech.cpp SDK for recognition and synthesis. The SDK has its own build of llama.cpp and ggml. THIRD_PARTY_LICENSES.txt lists the libraries shipped on each platform and includes the SDK’s third-party notices.
+
+Source: https://github.com/NVIDIA/NeMo-Speech.cpp/releases/tag/v0.4.0
+
+Copyright 2026 NVIDIA CORPORATION & AFFILIATES.
 
 | Package | Copyright |
 |---------|-----------|
@@ -254,11 +271,35 @@ The following components are licensed under the [curl](https://curl.se/docs/copy
 
 The following components are licensed under their own terms.
 
+### GCC runtime libraries
+
+The Linux NeMo-Speech.cpp SDK supplies libgcc_s, libgomp and libstdc++ under GPL-3.0-or-later with the GCC Runtime Library Exception 3.1.
+
+Source: https://gcc.gnu.org/onlinedocs/libstdc++/manual/license.html
+
+Copyright Free Software Foundation, Inc.
+
 ### Microsoft Visual C++ Runtime
 
-On Windows, Bestie ships `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` beside the llama.cpp libraries, as Distributable Code under the Visual Studio licence terms.
+On Windows, Bestie ships `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` beside the llama.cpp libraries, as Distributable Code under the Visual Studio licence terms. The speech SDK includes its own copies alongside the Microsoft OpenMP runtime (vcomp140.dll).
 
 Source: https://learn.microsoft.com/en-us/visualstudio/releases/2026/redistribution
 
 Copyright Microsoft Corporation.
+
+### miniaudio 0.11.26
+
+Bestie uses the MIT No Attribution option for the library that captures microphone input and plays replies.
+
+Source: https://github.com/mackron/miniaudio/tree/0.11.26
+
+Copyright 2026 David Reid.
+
+### Optional voice models and dictionaries
+
+On request, Bestie downloads Nemotron Speech Streaming, Magpie TTS and its tokenizer, speaker definitions and pronunciation dictionaries, and the NanoCodec decoder. The NVIDIA Open Model License applies to these models. The dictionaries include Apache-2.0 and CMUdict material. See share/speech/NOTICE.txt for pinned sources, attributions and the accompanying terms.
+
+Source: https://github.com/NVIDIA/NeMo-Speech.cpp/tree/v0.4.0
+
+Copyright NVIDIA CORPORATION & AFFILIATES, Carnegie Mellon University and contributors.
 

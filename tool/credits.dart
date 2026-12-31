@@ -16,6 +16,7 @@ import 'dart:io';
 
 import 'src/helpers.dart';
 import 'src/shipped_packages.dart';
+import 'src/speech_notices.dart';
 
 /// License buckets, in the display order used for the generated file.
 enum License {
@@ -215,7 +216,67 @@ final _manualDeps = <Dep>[
     note:
         'On Windows, Bestie ships `msvcp140.dll`, `vcruntime140.dll` and '
         '`vcruntime140_1.dll` beside the llama.cpp libraries, as '
-        'Distributable Code under the Visual Studio licence terms.',
+        'Distributable Code under the Visual Studio licence terms. '
+        'The speech SDK includes its own copies alongside the Microsoft '
+        'OpenMP runtime (vcomp140.dll).',
+  ),
+
+  // -- Speech ------------------------------------------------------------
+  Dep(
+    'miniaudio 0.11.26',
+    License.other,
+    '2026 David Reid',
+    url: 'https://github.com/mackron/miniaudio/tree/0.11.26',
+    note:
+        'Bestie uses the MIT No Attribution option for the library that '
+        'captures microphone input and plays replies.',
+  ),
+  Dep(
+    'Sonora 0.3.0',
+    License.bsd3,
+    '2011 The WebRTC Project Authors, 2016 Arun Raghavan and '
+        'contributors, 2026 dignifiedquire',
+    url:
+        'https://github.com/dignifiedquire/sonora/tree/1632d47c1e77d0857f9145bd175134b348541e11',
+    note:
+        'The echo canceller links Sonora’s Rust port of WebRTC audio '
+        'processing, including AEC3. THIRD_PARTY_LICENSES.txt includes '
+        'the notices for the linked crates.',
+  ),
+  Dep(
+    'NeMo-Speech.cpp 0.4.0',
+    License.apache2,
+    '2026 NVIDIA CORPORATION & AFFILIATES',
+    url: 'https://github.com/NVIDIA/NeMo-Speech.cpp/releases/tag/v0.4.0',
+    note:
+        'Bestie ships CPU libraries from the NeMo-Speech.cpp SDK for '
+        'recognition and synthesis. The SDK has its own build of llama.cpp '
+        'and ggml. THIRD_PARTY_LICENSES.txt lists the libraries shipped '
+        'on each platform and includes the SDK’s third-party notices.',
+  ),
+  Dep(
+    'GCC runtime libraries',
+    License.other,
+    'Free Software Foundation, Inc',
+    url: 'https://gcc.gnu.org/onlinedocs/libstdc++/manual/license.html',
+    note:
+        'The Linux NeMo-Speech.cpp SDK supplies libgcc_s, libgomp and '
+        'libstdc++ under GPL-3.0-or-later with the GCC Runtime Library '
+        'Exception 3.1.',
+  ),
+  Dep(
+    'Optional voice models and dictionaries',
+    License.other,
+    'NVIDIA CORPORATION & AFFILIATES, Carnegie Mellon University '
+        'and contributors',
+    url: 'https://github.com/NVIDIA/NeMo-Speech.cpp/tree/v0.4.0',
+    note:
+        'On request, Bestie downloads Nemotron Speech Streaming, Magpie '
+        'TTS and its tokenizer, speaker definitions and pronunciation '
+        'dictionaries, and the NanoCodec decoder. The NVIDIA Open Model '
+        'License applies to these models. The dictionaries include '
+        'Apache-2.0 and CMUdict material. See share/speech/NOTICE.txt '
+        'for pinned sources, attributions and the accompanying terms.',
   ),
 
   // -- Native helper (spawner PTY helper, Rust) ----------------------------
@@ -313,6 +374,7 @@ const _licenseOverrides = <String, License>{};
 
 Future<void> main() async {
   final root = repoRoot().path;
+  verifySpeechNotices(root);
   final missing = <String>[];
 
   final shipped = await resolveShippedDartPackages(
