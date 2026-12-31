@@ -9,24 +9,22 @@ final class _Capture {
     this._events,
     this._device,
     this._models,
-    this._processEcho, {
-    required this.handsFree,
+    this.echo, {
     required void Function() interrupt,
   }) : _interrupt = interrupt,
        _session = config.sessionId,
        _generation = config.generation,
-       _phase = config.muted || !handsFree
+       _phase = echo.startsMuted(config)
            ? _CapturePhase.muted
            : _CapturePhase.listening,
        _capture = arena<Float>(_frame),
        _render = arena<Float>(_frame);
 
-  final bool handsFree;
+  final EchoPolicy echo;
   final int _session;
   final IsolateEventSink _events;
   final DuplexDevice _device;
   final SpeechModels _models;
-  final ProcessEcho? _processEcho;
   final void Function() _interrupt;
   final Pointer<Float> _capture;
   final Pointer<Float> _render;
@@ -36,14 +34,14 @@ final class _Capture {
   int _generation;
   int _utterance = 0;
 
-  bool get allowsPlayback => handsFree || _phase == _CapturePhase.muted;
+  bool get allowsPlayback => echo.handsFree || _phase == _CapturePhase.muted;
 
   MuteResult mute(Mute command) {
     if (command.generation <= _generation) {
       return const MuteFailed('Stale capture generation.');
     }
     _generation = command.generation;
-    if (!command.muted && !handsFree) _interrupt();
+    if (!command.muted && !echo.handsFree) _interrupt();
     _setMuted(muted: command.muted);
     return const MuteApplied();
   }
@@ -59,9 +57,7 @@ final class _Capture {
     for (var i = 0; i < 8 && _device.read(_capture, _render, _frame); i++) {
       // The synchronized pair waited in the same queue. Their common wait
       // does not add to the acoustic delay between speaker and microphone.
-      if (!(_processEcho?.call(_render, _capture, delayMs) ?? true)) {
-        throw StateError('Echo cancellation failed.');
-      }
+      echo.process(_render, _capture, delayMs);
       if (_phase == _CapturePhase.muted) continue;
       final rms = _levels.measure(_capture, _render);
       if (_levels.meterDue) {
@@ -97,7 +93,7 @@ final class _Capture {
       );
     }
     if (!result.complete) return;
-    if (!handsFree && text.isNotEmpty) {
+    if (!echo.handsFree && text.isNotEmpty) {
       _setMuted(muted: true);
     } else {
       _phase = _CapturePhase.listening;

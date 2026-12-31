@@ -169,8 +169,15 @@ Future<void> _roundTrip(
 ) => using((arena) async {
   // Keep the overlap between the two synthesized voices reproducible.
   final models = native.models(config, arena, synthesisSeed: 42);
-  final device = native.device(config.libraries.miniaudio, arena, muted: true);
-  final echo = native.echo(config.libraries.webrtc, arena);
+  final filter = native.echo(config.libraries.webrtc, arena);
+  final echo = EchoPolicy.filteredHandsFree(
+    (render, capture, _) => filter.process(render, capture, 40),
+  );
+  final device = native.device(
+    config.libraries.miniaudio,
+    arena,
+    muted: echo.startsMuted(config),
+  );
   final events = _FixtureEvents();
   final loop = AudioLoop(
     config,
@@ -178,8 +185,7 @@ Future<void> _roundTrip(
     events,
     device,
     models,
-    (render, capture, _) => echo.process(render, capture, 40),
-    allowHandsFree: true,
+    echo,
     watchdog: Stopwatch(),
   );
   arena.onReleaseAll(loop.dispose);

@@ -21,6 +21,8 @@ class _Worker extends Mock
 
 class _Native extends Mock implements NativeSpeech {}
 
+class _Events extends Mock implements IsolateEventSink {}
+
 class _Models extends Mock implements SpeechModels {}
 
 class _Device extends Mock implements DuplexDevice {}
@@ -86,6 +88,72 @@ void main() {
     expect(failure.reason, contains('permission'));
     verify(() => native.device('', any(), muted: true)).called(1);
   });
+
+  test('a missing echo filter always opens muted in Talk mode', () {
+    when(() => native.echo('', any())).thenThrow(StateError('missing'));
+    when(device.start).thenReturn(0);
+    final opened =
+        handler.handle(const Open(configuration), context) as SpeechOpened;
+    expect(opened.handsFree, isFalse);
+    verify(() => native.device('', any(), muted: true)).called(1);
+    expect(handler.handle(const Close(), context), isA<SpeechClosed>());
+  });
+
+  test('a muted launch stays muted even when hands-free is qualified', () {
+    const muted = SpeechConfiguration(
+      sessionId: 1,
+      generation: 1,
+      muted: true,
+      libraries: libraries,
+      models: modelPaths,
+    );
+    when(device.start).thenReturn(0);
+    final opened = handler.handle(const Open(muted), context) as SpeechOpened;
+    expect(opened.handsFree, const bool.fromEnvironment('BESTIE_HANDS_FREE'));
+    verify(() => native.device('', any(), muted: true)).called(1);
+    expect(handler.handle(const Close(), context), isA<SpeechClosed>());
+  });
+
+  test(
+    'filter failure mid-call halts audio without switching to raw capture',
+    () {
+      final events = _Events();
+      final request = IsolateRequestContext(
+        cancellationToken: context.cancellationToken,
+        events: events,
+      );
+      when(() => native.echo('', any())).thenReturn(
+        EchoFilter((_, _, _) => false, () => true),
+      );
+      when(device.start).thenReturn(0);
+      when(device.refresh).thenReturn(true);
+      when(() => device.status).thenReturn(arena<bestie_ma_levels>().ref);
+      when(() => device.read(any(), any(), 480)).thenReturn(true);
+      fakeAsync((time) {
+        expect(
+          handler.handle(const Open(configuration), request),
+          isA<SpeechOpened>(),
+        );
+        expect(
+          handler.handle(const Mute(muted: false, generation: 3), request),
+          isA<MuteApplied>(),
+        );
+        time.elapse(const Duration(milliseconds: 10));
+        expect(time.periodicTimerCount, 0);
+        final failure =
+            verify(() => events.emit(captureAny())).captured.single
+                as SpeechUnavailable;
+        expect(failure.reason, contains('Echo cancellation failed'));
+        verifyNever(() => models.feed(any(), any()));
+        verifyNever(models.next);
+        verify(() => native.echo('', any())).called(1);
+        expect(
+          handler.handle(const Mute(muted: false, generation: 4), request),
+          isA<MuteFailed>(),
+        );
+      });
+    },
+  );
 
   test(
     'verification always closes the worker, including a transport failure',

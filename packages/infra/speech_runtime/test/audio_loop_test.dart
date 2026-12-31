@@ -72,12 +72,11 @@ void main() {
       events,
       device,
       models,
-      (render, capture, delay) {
+      EchoPolicy.filteredHandsFree((render, capture, delay) {
         expect(delay, 30);
         echoFrames++;
         return true;
-      },
-      allowHandsFree: true,
+      }),
       watchdog: watchdog,
     );
   });
@@ -207,8 +206,7 @@ void main() {
       events,
       device,
       models,
-      null,
-      allowHandsFree: true,
+      const EchoPolicy.unfilteredTalk(),
       watchdog: watchdog,
     );
     expect(loop.handsFree, isFalse);
@@ -220,11 +218,13 @@ void main() {
       ..mute(const Mute(muted: false, generation: 3));
     verify(models.cancel).called(1);
     expect(loop.speak(const Speak(5, 'hi')), isA<SpeakFailed>());
+    available = 1;
     when(models.next).thenReturn(const Recognition('ok', complete: true));
     loop
       ..tick()
       ..tick();
     verify(() => device.setMuted(muted: true)).called(1);
+    verify(() => models.feed(any(), 480)).called(1);
     verify(models.next).called(1);
   });
 
@@ -375,8 +375,7 @@ void main() {
       events,
       device,
       models,
-      (_, _, _) => false,
-      allowHandsFree: true,
+      EchoPolicy.filteredHandsFree((_, _, _) => false),
       watchdog: watchdog,
     );
     available = 1;
@@ -392,11 +391,10 @@ void main() {
       events,
       device,
       models,
-      (_, _, _) {
+      EchoPolicy.filteredTalk((_, _, _) {
         echoFrames++;
         return true;
-      },
-      allowHandsFree: false,
+      }),
       watchdog: watchdog,
     );
     expect(loop.handsFree, isFalse);

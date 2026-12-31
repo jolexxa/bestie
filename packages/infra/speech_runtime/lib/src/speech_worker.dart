@@ -129,23 +129,31 @@ final class SpeechHandler {
     return const SpeechClosed();
   }
 
+  static const EchoPolicy Function(ProcessEcho) _filtered =
+      bool.fromEnvironment('BESTIE_HANDS_FREE')
+      ? EchoPolicy.filteredHandsFree
+      : EchoPolicy.filteredTalk;
+
+  EchoPolicy _echoPolicy(String path, Arena arena) {
+    try {
+      final filter = _native.echo(path, arena);
+      return _filtered(filter.process);
+    } on Object {
+      return const EchoPolicy.unfilteredTalk();
+    }
+  }
+
   AudioLoop _open(
     SpeechConfiguration config,
     Arena arena,
     IsolateEventSink events,
   ) {
     final models = _native.models(config, arena);
-    EchoFilter? echo;
-    try {
-      echo = _native.echo(config.libraries.webrtc, arena);
-    } on Object {
-      echo = null;
-    }
-    const allowHandsFree = bool.fromEnvironment('BESTIE_HANDS_FREE');
+    final echo = _echoPolicy(config.libraries.webrtc, arena);
     final device = _native.device(
       config.libraries.miniaudio,
       arena,
-      muted: config.muted || !allowHandsFree || echo == null,
+      muted: echo.startsMuted(config),
     );
     final loop = AudioLoop(
       config,
@@ -153,8 +161,7 @@ final class SpeechHandler {
       events,
       device,
       models,
-      echo?.process,
-      allowHandsFree: allowHandsFree,
+      echo,
       watchdog: Stopwatch(),
     );
     final error = device.start();

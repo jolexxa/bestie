@@ -9,17 +9,10 @@ import 'package:speech_protocol/speech_protocol.dart' hide SpeechModels;
 import 'package:speech_runtime/src/requests.dart';
 
 part 'capture.dart';
+part 'echo_policy.dart';
 part 'playback.dart';
 
 const _frame = 480;
-
-/// Filter one paired frame in place and report whether it remains valid.
-typedef ProcessEcho =
-    bool Function(
-      Pointer<Float> render,
-      Pointer<Float> capture,
-      int delayMs,
-    );
 
 /// Capture and playback advance independently on the same device clock.
 class AudioLoop {
@@ -30,8 +23,7 @@ class AudioLoop {
     IsolateEventSink events,
     DuplexDevice device,
     SpeechModels models,
-    ProcessEcho? processEcho, {
-    required bool allowHandsFree,
+    EchoPolicy echo, {
     required Stopwatch watchdog,
   }) : _monitor = _DeviceMonitor(device, watchdog),
        _playback = _Playback(config.sessionId, arena, events, device, models) {
@@ -41,8 +33,7 @@ class AudioLoop {
       events,
       device,
       models,
-      processEcho,
-      handsFree: allowHandsFree && processEcho != null,
+      echo,
       interrupt: _playback.stop,
     );
   }
@@ -52,7 +43,7 @@ class AudioLoop {
   late final _Capture _capture;
 
   /// Automatic capture is safe only with a working echo filter.
-  bool get handsFree => _capture.handsFree;
+  bool get handsFree => _capture.echo.handsFree;
 
   /// Invalidate prior capture, including pending recognizer results.
   MuteResult mute(Mute command) => _capture.mute(command);
