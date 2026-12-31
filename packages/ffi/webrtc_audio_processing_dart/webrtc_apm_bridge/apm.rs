@@ -1,3 +1,4 @@
+use sonora::config::{EchoCanceller, TransparentModeType};
 use sonora::{AudioProcessing, Config, StreamConfig};
 use sonora_agc2::vad_wrapper::VoiceActivityDetectorWrapper;
 use sonora_simd::detect_backend;
@@ -21,7 +22,12 @@ fn new_detector() -> VoiceActivityDetectorWrapper {
 impl BestieApm {
     fn new() -> Self {
         let config = Config {
-            echo_canceller: Some(Default::default()),
+            // Let a quiet talker through promptly when the microphone picks
+            // up no speaker echo, as with a headset.
+            echo_canceller: Some(EchoCanceller {
+                transparent_mode: TransparentModeType::Hmm,
+                ..Default::default()
+            }),
             noise_suppression: None,
             ..Default::default()
         };
@@ -169,6 +175,36 @@ mod tests {
             }
             bestie_apm_destroy(apm);
         }
+    }
+
+    #[test]
+    fn keeps_the_start_of_quiet_speech_when_there_is_no_acoustic_return() {
+        const INTERRUPTION: usize = 350;
+        const FIRST_200_MS: usize = 20;
+        let mut apm = BestieApm::new();
+        let mut render = [0.0; SAMPLES];
+        let mut capture = [0.0; SAMPLES];
+        let mut received = 0.;
+        let mut sent = 0.;
+        let turn = std::f32::consts::TAU / 48_000.0;
+        // The headset microphone picks up only a faint hum before the user
+        // interrupts a long reply at a lower level than the headphones.
+        for frame in 0..INTERRUPTION + FIRST_200_MS {
+            for i in 0..SAMPLES {
+                let t = turn * (frame * SAMPLES + i) as f32;
+                render[i] = 0.12 * (231. * t).sin() + 0.06 * (933. * t).sin();
+                capture[i] = 0.0002 * (60. * t).sin();
+                if frame >= INTERRUPTION {
+                    capture[i] += 0.006 * (151. * t).sin() + 0.003 * (604. * t).sin();
+                    sent += capture[i] * capture[i];
+                }
+            }
+            apm.process(&render, &mut capture, 30).unwrap();
+            if frame >= INTERRUPTION {
+                received += capture.iter().map(|x| x * x).sum::<f32>();
+            }
+        }
+        assert!(received > sent * 0.2, "received {received} of {sent}");
     }
 
     #[test]
