@@ -36,6 +36,17 @@ pub struct Recognizer {
     stream: *mut nemo_speech_asr_stream,
 }
 
+fn endpointing() -> nemo_speech_asr_endpointing_config {
+    nemo_speech_asr_endpointing_config {
+        size: size_of::<nemo_speech_asr_endpointing_config>(),
+        enable: true,
+        vad_based: false,
+        // A half-second breath can span five blank 160 ms decoder steps.
+        // Wait for the sixth before committing the transcript.
+        stop_history_eou_ms: 960,
+    }
+}
+
 impl Recognizer {
     pub fn load(path: CString) -> Result<(Self, i32)> {
         let file = path
@@ -60,12 +71,7 @@ impl Recognizer {
             ctc_right_padding: 0.32,
             rnnt_right_context: 1,
         };
-        let endpoint = nemo_speech_asr_endpointing_config {
-            size: size_of::<nemo_speech_asr_endpointing_config>(),
-            enable: true,
-            vad_based: false,
-            stop_history_eou_ms: 560,
-        };
+        let endpoint = endpointing();
         let config = nemo_speech_asr_recognizer_config {
             size: size_of::<nemo_speech_asr_recognizer_config>(),
             backend: &cpu,
@@ -149,5 +155,20 @@ impl Drop for Recognizer {
             }
             nemo_speech_asr_destroy(self.model)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_breath_can_span_five_blank_steps_before_the_sixth_ends_the_turn() {
+        const STEP_MS: i32 = 160;
+        let endpoint = endpointing();
+        assert!(endpoint.enable);
+        assert!(!endpoint.vad_based);
+        assert!(endpoint.stop_history_eou_ms > 5 * STEP_MS);
+        assert!(endpoint.stop_history_eou_ms <= 6 * STEP_MS);
     }
 }

@@ -186,13 +186,52 @@ void main() {
     expect(samples.skip(38).take(2), everyElement(closeTo(.002, .00001)));
     expect(samples.last, closeTo(.003, .00001));
     probability = 0;
-    captureFrames(100, .0003);
-    expect(samples, hasLength(140));
+    captureFrames(144, .0003);
+    expect(samples, hasLength(184));
     verifyNever(synthesizer.cancel);
     loop.interrupt(1);
     captureFrames(1, .004);
-    expect(samples, hasLength(142));
+    expect(samples, hasLength(186));
     expect(samples.last, closeTo(.004, .00001));
+  });
+
+  test('quiet interruption spans a breath and yields one final', () {
+    loop.speak(const Speak(4, 'reply', voice: 'tilly'));
+    probability = .9;
+    captureFrames(8, .002);
+    probability = 0;
+    captureFrames(50, 0);
+    probability = .9;
+    captureFrames(8, .002);
+    probability = 0;
+    // Recognition can need lookahead beyond the last 960 ms of silence.
+    captureFrames(120, 0);
+    verify(() => recognizer.feed(any(), 480)).called(186);
+    verifyNever(synthesizer.cancel);
+    verifyNever(() => events.emit(any(that: isA<UtteranceEvent>())));
+    final words = <Recognition?>[
+      const Recognition('check', complete: false),
+      const Recognition('check the report', complete: true),
+      null,
+    ];
+    when(recognizer.next).thenAnswer((_) => words.removeAt(0));
+    loop.tick();
+    final emitted = verify(
+      () => events.emit(captureAny()),
+    ).captured.where((e) => e is! MicLevel);
+    expect(emitted, [
+      isA<SpeechOnset>(),
+      isA<PlaybackInterrupted>().having((e) => e.replyId, 'reply', 4),
+      isA<SpeechPartial>(),
+      isA<SpeechFinal>().having((e) => e.text, 'text', 'check the report'),
+    ]);
+    final speech = emitted.whereType<UtteranceEvent>();
+    expect(speech.map((e) => e.utteranceId), everyElement(1));
+    expect(
+      speech.map((e) => e.generation),
+      everyElement(configuration.generation),
+    );
+    verifyNever(recognizer.reset);
   });
 
   test(

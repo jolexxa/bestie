@@ -159,7 +159,7 @@ final class _Levels {
 
   bool get onset => _loudFrames >= (_renderEnvelope > 0.03 ? 5 : 3);
   bool get speech => _voicedFrames >= 3;
-  // Match the recognizer's 560 ms end-of-utterance pause.
+  // After dropped audio, a short pause is enough to start a clean stream.
   bool get paused => _quietFrames >= 56;
   // Two seconds of consecutive 10 ms frames allow for normal speech pauses.
   bool get quiet => _quietFrames >= 200;

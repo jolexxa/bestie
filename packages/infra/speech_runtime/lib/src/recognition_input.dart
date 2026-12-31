@@ -9,10 +9,10 @@ final class _RecognitionInput {
     : frame = arena<Float>(_frame),
       _history = arena<Float>(_capacity * _frame);
 
-  // Each frame is 10 ms. Keep the preceding 400 ms and stream for a full
-  // second after the last detection to cover pauses and endpointing.
+  // Each frame is 10 ms. Keep the preceding 400 ms and allow 960 ms of
+  // blank history plus 480 ms for decoder lookahead and frame alignment.
   static const _capacity = 40;
-  static const _tail = 100;
+  static const _tail = 144;
   final Pointer<Float> frame;
   final Pointer<Float> _history;
   late final Float32List _current = frame.asTypedList(_frame);
