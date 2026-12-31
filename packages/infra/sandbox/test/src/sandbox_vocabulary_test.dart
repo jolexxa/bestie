@@ -13,6 +13,22 @@ const _enforcement = SandboxEnforcement(
 );
 
 void main() {
+  test('read grants preserve existing scopes and never add writes', () {
+    const spec = SandboxSpec(
+      workspaceRoot: '/work',
+      fileGrants: {'/notes': 'old', '/keep': 'keep'},
+      directoryGrants: {'/docs': 'docs'},
+    );
+    final updated = spec.withReads(
+      files: {'/notes': 'replacement'},
+      directories: {'/src': 'src'},
+    );
+    expect(updated.fileGrants, {'/notes': 'replacement', '/keep': 'keep'});
+    expect(updated.directoryGrants, {'/docs': 'docs', '/src': 'src'});
+    expect(updated.writableRoots, spec.writableRoots);
+    expect(spec.fileGrants['/notes'], 'old');
+  });
+
   group('value types compare by value', () {
     test('a spec equals one built the same way', () {
       expect(

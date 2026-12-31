@@ -3,6 +3,8 @@ import 'package:process_host/process_host.dart';
 import 'package:sandbox/sandbox.dart';
 import 'package:test/test.dart';
 
+class _Runtime extends Mock implements SandboxRuntimeDiagnostics {}
+
 class _MockForeignSandbox extends Mock implements Sandbox {}
 
 class _ConfinedSandbox implements ConfinedSandbox {
@@ -31,6 +33,29 @@ List<SandboxDimension> _dimensionsOf(List<SandboxSuspicion> suspicions) => [
 ];
 
 void main() {
+  test('a known runtime limitation takes priority over generic denials', () {
+    final sandbox = _Runtime();
+    const output = 'runtime: permission denied';
+    when(() => sandbox.runtimeHint(output)).thenReturn('runtime blocked');
+    final result = const SandboxSuspector().diagnose(
+      exit: const ProcessExited(1),
+      sandbox: sandbox,
+      output: output,
+    );
+    expect(result?.cause, SandboxCause.runtime);
+  });
+
+  test('a network denial does not recommend filesystem access', () {
+    final result = const SandboxSuspector().diagnose(
+      exit: const ProcessExited(1),
+      sandbox: _ConfinedSandbox(
+        _enforcing(const {}, network: const NetworkConfined(NetworkTier.none)),
+      ),
+      output: 'curl: (7) Connection refused',
+    );
+    expect(result?.cause, SandboxCause.network);
+  });
+
   test('hints require evidence of the requested operation', () {
     final sandbox = _ConfinedSandbox(
       _enforcing(SandboxCapability.values.toSet()),
