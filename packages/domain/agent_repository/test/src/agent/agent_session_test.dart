@@ -786,6 +786,130 @@ void main() {
     });
   });
 
+  group('turn admission', () {
+    test('holding defers the whole batch until one release', () async {
+      final session = live();
+      addTearDown(session.dispose);
+      session
+        ..holdUpdates(hold: true)
+        ..deliver(JobReportFollowUp(deliveredReport('first')))
+        ..holdUpdates(hold: true)
+        ..submit('question');
+
+      expect(session.conversationPhase, ConversationPhase.idle);
+      expect(session.isAtRest, isFalse);
+      expect(session.transcript.entries, isEmpty);
+      expect(handedToRun, isNull);
+
+      session
+        ..holdUpdates(hold: false)
+        ..holdUpdates(hold: false);
+      await pump();
+      final messages = handedToRun!.entries.map(textOf);
+      expect(messages, [contains('id="first"'), 'question']);
+      expect(session.followUps.isEmpty, isTrue);
+      expect(session.conversationPhase, ConversationPhase.turnInFlight);
+    });
+
+    test(
+      'a hold while tools finish keeps their turn and defers input',
+      () async {
+        final joining = Completer<List<ToolCallResponse>>();
+        when(
+          () => toolOrchestrator.join(any(), aborted: any(named: 'aborted')),
+        ).thenAnswer((_) => joining.future);
+        final session = live();
+        addTearDown(session.dispose);
+        await begin(session);
+        events
+          ..add(started(transcript: handedToRun))
+          ..add(breakpoint());
+        await pump();
+        session
+          ..submit('next')
+          ..holdUpdates(hold: true);
+        joining.complete(const []);
+        await pump();
+        expect(followUpMessages(), isEmpty);
+        expect(session.followUps.state.draft, 'next');
+
+        session.holdUpdates(hold: false);
+        events.add(breakpoint());
+        await pump();
+        expect(followUpMessages().map(textOf), ['next']);
+        expect(handedToRun!.entries.map(textOf), ['hello']);
+        expect(session.followUps.isEmpty, isTrue);
+      },
+    );
+
+    test('a completed turn returns to holding until released', () async {
+      final session = live();
+      addTearDown(session.dispose);
+      await begin(session);
+      session
+        ..holdUpdates(hold: true)
+        ..submit('next');
+      events
+        ..add(started(transcript: handedToRun))
+        ..add(
+          AgentCompleted(
+            timestamp: DateTime.utc(2025),
+            agent: agentHandle,
+            transcript: handedToRun!,
+          ),
+        );
+      await pump();
+      expect(session.conversationPhase, ConversationPhase.idle);
+      expect(session.followUps.state.draft, 'next');
+      expect(handedToRun!.entries.map(textOf), ['hello']);
+
+      session.holdUpdates(hold: false);
+      await pump();
+      expect(textOf(handedToRun!.entries.last), 'next');
+    });
+
+    test('a hold can change while cancellation is settling', () async {
+      final cancelled = Completer<CancelResult>();
+      when(agent.cancel).thenAnswer((_) => cancelled.future);
+      final session = live();
+      addTearDown(session.dispose);
+      await begin(session);
+      session
+        ..holdUpdates(hold: true)
+        ..cancel()
+        ..submit('one')
+        ..holdUpdates(hold: false)
+        ..submit('two')
+        ..holdUpdates(hold: true);
+      expect(session.followUps.state.draft, 'one\ntwo');
+
+      cancelled.complete(const CancelAccepted());
+      await pump();
+      expect(session.followUps.state.draft, 'one\ntwo');
+      expect(session.conversationPhase, ConversationPhase.idle);
+
+      session.holdUpdates(hold: false);
+      await pump();
+      expect(textOf(handedToRun!.entries.last), 'one\ntwo');
+      expect(session.followUps.isEmpty, isTrue);
+    });
+
+    test('a detached driver cannot hold its replacement', () async {
+      final session = live();
+      addTearDown(session.dispose);
+      session.holdUpdates(hold: true);
+      await session.detach();
+      session
+        ..holdUpdates(hold: true)
+        ..deliver(JobReportFollowUp(deliveredReport('late')));
+      expect(handedToRun, isNull);
+
+      attach(session);
+      await pump();
+      expect(textOf(handedToRun!.entries.single), contains('id="late"'));
+    });
+  });
+
   group('follow-ups', () {
     test('a report while idle starts a turn after prior replies', () async {
       final transcript = journal()
@@ -1147,6 +1271,22 @@ void main() {
       store: store,
       data([msgUser('earlier'), msgAsst('a')]),
     );
+
+    test('only one turn starts after cancellation settles', () async {
+      final cancelled = Completer<CancelResult>();
+      when(agent.cancel).thenAnswer((_) => cancelled.future);
+      final session = live(history: foldable());
+      addTearDown(session.dispose);
+      await begin(session);
+      session.cancel();
+      final compacting = session.beginCompactionTurn(options);
+      session.submit('user input');
+      cancelled.complete(const CancelAccepted());
+
+      expect(await compacting, isFalse);
+      expect(textOf(handedToRun!.entries.last), 'user input');
+      expect(session.conversationPhase, ConversationPhase.turnInFlight);
+    });
 
     test('returns false while a turn is active', () async {
       final session = live(history: foldable());

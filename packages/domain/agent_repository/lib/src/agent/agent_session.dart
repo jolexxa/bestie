@@ -47,12 +47,6 @@ class AgentSession {
   final AgentSessionId id;
   final TurnObserver? observer;
 
-  bool _holdingUpdates = false;
-  void holdUpdates({required bool hold}) {
-    _holdingUpdates = hold;
-    if (!hold) _startIfIdle();
-  }
-
   /// What is waiting for the model.
   final FollowUpQueue followUps = FollowUpQueue();
   final ModelNotificationQueue _notifications;
@@ -197,7 +191,7 @@ class AgentSession {
     required List<RunningSubagent> Function() runningSubagents,
   }) {
     assert(_phase is _Detached, 'detach the current agent first');
-    _phase = _Idle(
+    _phase = _Ready(
       _AttachedAgent(
         agent: agent,
         options: options,
@@ -208,7 +202,7 @@ class AgentSession {
       ),
     );
     emitState();
-    _startIfIdle();
+    _admitTurn();
   }
 
   /// Lets the attached agent go, committing whatever turn it had in flight as
@@ -267,18 +261,32 @@ class AgentSession {
     _phase.driver?.options = options;
   }
 
+  /// Defer queued input at idle and at tool breakpoints without interrupting
+  /// an active turn. The hold belongs to the current attachment.
+  void holdUpdates({required bool hold}) {
+    switch (_phase) {
+      case _Detached():
+        return;
+      case final _Busy busy:
+        busy.next = busy.next.withHold(hold: hold);
+      case final _AtRest rest:
+        _phase = rest.withHold(hold: hold);
+        _admitTurn();
+    }
+  }
+
   /// Queues the user's [text] for the model.
   bool submit(String text) {
     if (_phase.driver == null) return false;
     followUps.appendDraft(text);
-    _startIfIdle();
+    _admitTurn();
     return true;
   }
 
   /// Queues [followUp] the same way.
   void deliver(FollowUp followUp) {
     followUps.add(followUp);
-    _startIfIdle();
+    _admitTurn();
   }
 
   /// Offers a Bestie update on the next ordinary submission without starting
@@ -302,61 +310,37 @@ class AgentSession {
   /// without generating a reply. Returns whether the turn started; there must
   /// be an agent, foldable history and no turn in flight.
   Future<bool> beginCompactionTurn(TurnOptions options) async {
-    final driver = _driverAtRest;
-    if (driver == null || !_journal.hasFoldableHistory) return false;
+    if (!_journal.hasFoldableHistory) return false;
     if (_phase case final _Settling settling) {
-      if (!await _settled(settling)) return false;
+      await settling.cancelling;
+      if (!identical(_phase, settling.next)) return false;
     }
-    driver.options = options;
+    final ready = _phase;
+    if (ready is! _Ready) return false;
+    ready.driver.options = options;
     return _runTurn(
-      driver,
+      ready,
       base: _journal.transcript,
       responseId: _nextResponseId(),
       goal: TurnGoal.compact,
     );
   }
 
-  /// The attached agent while it has no turn in flight, or null when a turn
-  /// cannot start now.
-  _AttachedAgent? get _driverAtRest => switch (_phase) {
-    _Idle(:final driver) || _Settling(:final driver) => driver,
-    _Detached() || _InTurn() => null,
-  };
-
-  /// Starts a turn from the queue once the session is at rest.
-  void _startIfIdle() {
-    switch (_phase) {
-      case final _Settling settling:
-        unawaited(_startAfter(settling));
-      case _Idle(:final driver):
-        _startFromQueue(driver);
-      case _Detached() || _InTurn():
-        break;
-    }
-  }
-
-  Future<void> _startAfter(_Settling settling) async {
-    if (await _settled(settling)) _startFromQueue(settling.driver);
-  }
-
-  /// Whether the session is still where it was once [settling] lands.
-  Future<bool> _settled(_Settling settling) async {
-    await settling.cancelling;
-    return !_disposed && identical(_phase, settling);
-  }
-
-  /// Commits what is queued and runs a turn answering it.
-  void _startFromQueue(_AttachedAgent driver) {
-    if (followUps.isEmpty || _holdingUpdates) return;
+  /// Only a ready session may commit a queued batch and start a turn.
+  void _admitTurn() {
+    final ready = _phase;
+    if (ready is! _Ready) return;
+    final batch = ready.take(followUps);
+    if (batch == null) return;
     final responseId = _nextResponseId();
-    for (final followUp in _followUpsOf(followUps.drain(), responseId)) {
+    for (final followUp in _followUpsOf(batch, responseId)) {
       _journal.append(followUp.entry);
     }
     _refreshCommitted();
     emitState();
     unawaited(
       _runTurn(
-        driver,
+        ready,
         base: _journal.transcript,
         responseId: responseId,
         goal: TurnGoal.respond,
@@ -417,7 +401,7 @@ class AgentSession {
   /// The shared turn body: opens a turn over [base] and runs the agent
   /// toward [goal], and returns whether the turn started.
   Future<bool> _runTurn(
-    _AttachedAgent driver, {
+    _Ready ready, {
     required Transcript base,
     required int responseId,
     required TurnGoal goal,
@@ -425,8 +409,9 @@ class AgentSession {
     _failure = null;
     _tools.reset();
 
+    final driver = ready.driver;
     final phase = _InTurn(
-      driver,
+      ready,
       _OpenTurn(
         startedAt: DateTime.now(),
         projector: TurnProjector(responseId: responseId, base: base.entries),
@@ -485,11 +470,20 @@ class AgentSession {
       _tools.abortTurn();
       _commit(phase, cancelled: true);
       _closeTurn(phase.turn, const TurnStopped());
-      _phase = _Settling(phase.driver, cancelling);
+      final settling = _Settling(phase.next, cancelling);
+      _phase = settling;
       _refreshCommitted();
       emitState();
-      _startIfIdle();
+      unawaited(_settle(settling));
     }
+  }
+
+  /// One cancellation acknowledgement admits at most one waiting batch.
+  Future<void> _settle(_Settling settling) async {
+    await settling.cancelling;
+    if (!identical(_phase, settling)) return;
+    _phase = settling.next;
+    _admitTurn();
   }
 
   // ── Conversation content ──────────────────────────────
@@ -627,11 +621,7 @@ class AgentSession {
       reason: AgentRunFailureReason.loopFailed,
       message: 'submission rejected: $reasonName',
     );
-    _closeTurn(phase.turn, TurnErrored(_failure!));
-    _phase = _Idle(phase.driver);
-    _refreshCommitted();
-    emitState();
-    _startIfIdle();
+    _returnToRest(phase, TurnErrored(_failure!));
   }
 
   void _onEvent(AgentRuntimeEvent event) {
@@ -698,17 +688,16 @@ class AgentSession {
       aborted: phase.turn.cancelled.future,
     );
     if (_disposed || !identical(_phase, phase)) return;
-    final followUpMessages = _deliverFollowUps(phase.turn);
+    final followUpMessages = _deliverFollowUps(phase);
     await phase.driver.agent.submitToolResults(results, followUpMessages);
   }
 
-  /// Drains the queue into [turn], rendered for the runtime.
-  List<TranscriptEntry> _deliverFollowUps(_OpenTurn turn) {
-    if (_holdingUpdates) return const [];
-    final delivered = _followUpsOf(
-      followUps.drain(),
-      turn.projector.responseId,
-    );
+  /// Admits queued messages at the active turn's breakpoint.
+  List<TranscriptEntry> _deliverFollowUps(_InTurn phase) {
+    final batch = phase.next.take(followUps);
+    if (batch == null) return const [];
+    final turn = phase.turn;
+    final delivered = _followUpsOf(batch, turn.projector.responseId);
     for (final followUp in delivered) {
       turn.deliveries[followUp.entry.id] = followUp.entry;
     }
@@ -721,14 +710,18 @@ class AgentSession {
   void _finishTurn(_InTurn phase, {bool cancelled = false}) {
     if (cancelled) _tools.abortTurn();
     _commit(phase, cancelled: cancelled);
-    _closeTurn(phase.turn, switch (_failure) {
+    _returnToRest(phase, switch (_failure) {
       final failure? => TurnErrored(failure),
       null => cancelled ? const TurnStopped() : const TurnFinished(),
     });
-    _phase = _Idle(phase.driver);
+  }
+
+  void _returnToRest(_InTurn phase, TurnEnded result) {
+    _closeTurn(phase.turn, result);
+    _phase = phase.next;
     _refreshCommitted();
     emitState();
-    _startIfIdle();
+    _admitTurn();
   }
 
   void _failTurn(_InTurn phase, AgentRunFailureReason reason, String? message) {
@@ -1106,31 +1099,58 @@ final class _Detached extends _Phase {
   _AttachedAgent? get driver => null;
 }
 
-/// An agent is attached and nothing is in flight.
-final class _Idle extends _Phase {
-  const _Idle(this.driver);
+/// Where the session rests between turns. The same admission state decides
+/// whether a running turn can consume waiting messages at a breakpoint.
+sealed class _AtRest extends _Phase {
+  const _AtRest(this.driver);
 
   @override
   final _AttachedAgent driver;
+
+  _AtRest withHold({required bool hold}) => switch (this) {
+    _Ready() when hold => _Holding(driver),
+    _Holding() when !hold => _Ready(driver),
+    _ => this,
+  };
+
+  FollowUpQueueState? take(FollowUpQueue queue);
+}
+
+final class _Ready extends _AtRest {
+  const _Ready(super.driver);
+
+  @override
+  FollowUpQueueState? take(FollowUpQueue queue) =>
+      queue.isEmpty ? null : queue.drain();
+}
+
+final class _Holding extends _AtRest {
+  const _Holding(super.driver);
+
+  @override
+  FollowUpQueueState? take(FollowUpQueue queue) => null;
+}
+
+/// Changing admission leaves the current operation's identity intact.
+sealed class _Busy extends _Phase {
+  _Busy(this.next);
+  _AtRest next;
+
+  @override
+  _AttachedAgent get driver => next.driver;
 }
 
 /// A turn was just cancelled and the runtime has yet to finish stopping it;
 /// the next turn waits for that.
-final class _Settling extends _Phase {
-  const _Settling(this.driver, this.cancelling);
-
-  @override
-  final _AttachedAgent driver;
+final class _Settling extends _Busy {
+  _Settling(super.next, this.cancelling);
 
   final Future<void> cancelling;
 }
 
 /// A turn is in flight.
-final class _InTurn extends _Phase {
-  const _InTurn(this.driver, this.turn);
-
-  @override
-  final _AttachedAgent driver;
+final class _InTurn extends _Busy {
+  _InTurn(super.next, this.turn);
 
   final _OpenTurn turn;
 }
