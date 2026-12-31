@@ -4,6 +4,7 @@ import 'dart:isolate';
 import 'package:crypto/crypto.dart';
 import 'package:file/file.dart';
 import 'package:file/local.dart';
+import 'package:file_verification/file_verification.dart';
 import 'package:intentions/intentions.dart';
 import 'package:model_downloader/src/download_job.dart';
 import 'package:path/path.dart' as p;
@@ -22,6 +23,7 @@ final class SpeechPackDefinition {
   }) : _recognizer = recognizer,
        job = DownloadJob(
          directory: p.join(root, '.$id.staging'),
+         verificationRoot: root,
          access: const DownloadAccess('https://huggingface.co', null),
          files: List.unmodifiable([recognizer, ...checkpoint, ...voices]),
        );
@@ -168,46 +170,19 @@ class SpeechPackStore {
     }
   }
 
-  String? _verifiedStamp;
-
-  // Remember successful verification in this process only. Check the entire
-  // directory on each use, including file sizes and content-change times.
-  String? _stamp(SpeechPackDefinition plan, String directory) {
+  bool _complete(SpeechPackDefinition plan, String directory) {
     if (_fs.typeSync(directory, followLinks: false) !=
         FileSystemEntityType.directory) {
-      return null;
+      return false;
     }
     final expected = plan._contents(directory);
     final files = _fs
         .directory(directory)
         .listSync(recursive: true, followLinks: false);
-    final stamps = <String>[];
     for (final file in files) {
-      if (!expected.remove(file.path) || file is Link) return null;
-      final stat = file.statSync();
-      stamps.add(
-        '${file.path}/${stat.size}/${stat.changed.microsecondsSinceEpoch}/'
-        '${stat.modified.microsecondsSinceEpoch}',
-      );
+      if (!expected.remove(file.path) || file is Link) return false;
     }
-    if (expected.isNotEmpty) return null;
-    stamps.sort();
-    return stamps.join('\n');
-  }
-
-  Future<bool> ready(SpeechPackDefinition plan) async {
-    final stamp = _stamp(plan, plan.directory);
-    if (stamp == null) return false;
-    if (stamp == _verifiedStamp && _fs is LocalFileSystem) return true;
-    final verified = _fs is LocalFileSystem
-        ? await Isolate.run(() => _verify(plan, plan.directory))
-        : await _verify(plan, plan.directory);
-    if (!verified || stamp != _stamp(plan, plan.directory)) return false;
-    _verifiedStamp = stamp;
-    return true;
-  }
-
-  Future<bool> _verify(SpeechPackDefinition plan, String directory) async {
+    if (expected.isNotEmpty) return false;
     for (final entry in plan.metadata.entries) {
       final file = _fs.file(p.join(directory, 'notices', entry.key));
       if (!file.existsSync() || file.readAsStringSync() != entry.value) {
@@ -215,18 +190,57 @@ class SpeechPackStore {
       }
     }
     for (final file in plan.job.files) {
-      if (!await _matches(directory, file)) return false;
+      final stat = _fs.statSync(p.join(directory, file.relativePath));
+      if (stat.type != FileSystemEntityType.file || stat.size != file.bytes) {
+        return false;
+      }
     }
     return true;
   }
 
-  Future<bool> _matches(String directory, DownloadFile expected) async {
-    final file = _fs.file(p.join(directory, expected.relativePath));
-    return _fs.typeSync(file.path, followLinks: false) ==
-            FileSystemEntityType.file &&
-        file.lengthSync() == expected.bytes &&
-        (await sha256.bind(file.openRead()).single).toString() ==
-            expected.sha256;
+  Future<bool> ready(SpeechPackDefinition plan) {
+    if (_fs is LocalFileSystem) return Isolate.run(() => _ready(plan));
+    return _ready(plan);
+  }
+
+  Future<bool> _ready(SpeechPackDefinition plan) async =>
+      await _verify(plan, plan.directory) != null;
+
+  Future<Map<String, FileVerified>?> _verify(
+    SpeechPackDefinition plan,
+    String directory,
+  ) async {
+    if (!_complete(plan, directory)) return null;
+    final verifier = FileVerifier(plan.job.checksums);
+    final verified = <String, FileVerified>{};
+    for (final file in plan.job.files) {
+      final result = await _check(verifier, directory, file);
+      if (result is! FileVerified) return null;
+      verified[file.relativePath] = result;
+    }
+    return _unchanged(plan, directory, verified) ? verified : null;
+  }
+
+  bool _unchanged(
+    SpeechPackDefinition plan,
+    String directory,
+    Map<String, FileVerified> verified,
+  ) =>
+      _complete(plan, directory) &&
+      verified.values.every((file) => file.isCurrent);
+
+  Future<FileVerification> _check(
+    FileVerifier verifier,
+    String directory,
+    DownloadFile expected,
+  ) {
+    final digest = expected.sha256;
+    if (digest == null) return Future.value(const FileUnavailable());
+    return verifier.verify(
+      _fs.file(p.join(directory, expected.relativePath)),
+      bytes: expected.bytes,
+      sha256: digest,
+    );
   }
 
   Future<int> verifiedBytes(SpeechPackDefinition plan) {
@@ -235,20 +249,18 @@ class SpeechPackStore {
   }
 
   Future<int> _verifiedBytes(SpeechPackDefinition plan) async {
+    final verifier = FileVerifier(plan.job.checksums);
     var total = 0;
     for (final file in plan.job.files) {
-      if (await _matches(plan.staging, file)) total += file.bytes;
+      final result = await _check(verifier, plan.staging, file);
+      if (result is FileVerified) total += file.bytes;
     }
     return total;
   }
 
-  Future<void> publish(SpeechPackDefinition plan) async {
-    if (_fs is LocalFileSystem) {
-      await Isolate.run(() => _publish(plan));
-    } else {
-      await _publish(plan);
-    }
-    _verifiedStamp = _stamp(plan, plan.directory);
+  Future<void> publish(SpeechPackDefinition plan) {
+    if (_fs is LocalFileSystem) return Isolate.run(() => _publish(plan));
+    return _publish(plan);
   }
 
   Future<void> _publish(SpeechPackDefinition plan) async {
@@ -268,30 +280,38 @@ class SpeechPackStore {
     for (final entry in plan.metadata.entries) {
       notices.childFile(entry.key).writeAsStringSync(entry.value, flush: true);
     }
-    final stamp = _stamp(plan, plan.staging);
-    if (stamp == null ||
-        !await _verify(plan, plan.staging) ||
-        stamp != _stamp(plan, plan.staging)) {
+    final verified = await _verify(plan, plan.staging);
+    if (verified == null) {
       throw const FormatException('Speech pack verification failed.');
     }
     // A different version has a different directory. Only an invalid
     // installation of this exact version may need to be replaced.
     final current = _fs.directory(plan.directory);
     if (current.existsSync()) {
-      if (await ready(plan)) return;
+      if (await _ready(plan)) return;
+      if (!_unchanged(plan, plan.staging, verified)) {
+        throw const FormatException('Speech pack changed before publication.');
+      }
       current.deleteSync(recursive: true);
     }
     stage.renameSync(plan.directory);
+    final verifier = FileVerifier(plan.job.checksums);
+    for (final entry in verified.entries) {
+      verifier.relocated(entry.value, current.childFile(entry.key));
+    }
   }
 
   Future<void> remove(
     SpeechPackDefinition plan, {
     required bool installed,
   }) async {
-    _verifiedStamp = null;
+    final verifier = FileVerifier(plan.job.checksums);
     for (final path in [plan.staging, if (installed) plan.directory]) {
       final folder = _fs.directory(path);
       if (folder.existsSync()) await folder.delete(recursive: true);
+      for (final file in plan.job.files) {
+        verifier.forget(folder.childFile(file.relativePath));
+      }
     }
   }
 }
