@@ -560,11 +560,19 @@ void main() {
           }),
         );
         await started.future;
+        final closingAgain = repository.close(session.id);
+        expect(closingAgain, same(closing));
+        var disposed = false;
+        final disposing = repository.dispose().then((_) {
+          disposed = true;
+        });
+        await settle();
+        expect(disposed, isFalse);
         expect(finished, isFalse);
         release.completeError(StateError('lost'));
         await closing;
         expect((await session.ended).released, isFalse);
-        await repository.dispose();
+        await disposing;
       });
 
       test('whole when nothing left the screen', () async {

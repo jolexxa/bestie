@@ -32,6 +32,7 @@ class ShellRepository {
   final Map<ShellSessionId, ShellTrackedSession> _sessions = {};
   final Map<ShellSessionId, ShellSessionHistory> _histories = {};
   final Map<ShellSessionId, Completer<SingleUseShellEnd>> _endings = {};
+  final _closing = <ShellSessionId, Future<ShellHistoryPage>>{};
   final _summariesController =
       StreamController<List<ShellSessionSummary>>.broadcast();
 
@@ -186,7 +187,14 @@ class ShellRepository {
 
   /// Closes the session under [id], keeping whatever it recorded and answering
   /// with the end of that record.
-  Future<ShellHistoryPage> close(ShellSessionId id) async {
+  Future<ShellHistoryPage> close(ShellSessionId id) => _closing.putIfAbsent(
+    id,
+    () => _close(id).whenComplete(() {
+      unawaited(_closing.remove(id));
+    }),
+  );
+
+  Future<ShellHistoryPage> _close(ShellSessionId id) async {
     final tracked = _sessions.remove(id);
     if (tracked == null) return _nothingCaptured;
     final ending = _endings.remove(id);
@@ -240,7 +248,10 @@ class ShellRepository {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
-    await Future.wait(_sessions.keys.toList().map(close));
+    await Future.wait([
+      ..._closing.values,
+      ..._sessions.keys.toList().map(close),
+    ]);
     await _summariesController.close();
   }
 
