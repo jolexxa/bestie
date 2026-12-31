@@ -17,6 +17,8 @@ import 'package:rxdart/rxdart.dart';
 import 'package:speech_repository/speech_repository.dart';
 import 'package:test/test.dart';
 
+import '../helpers/sound_effects.dart';
+
 class _Agents extends Mock implements AgentRepository {}
 
 class _Providers extends Mock implements ProviderRepository {}
@@ -87,6 +89,7 @@ void main() {
       call.changes.firstWhere((state) => state.phase == phase);
 
   setUpAll(() {
+    registerSoundFallbacks();
     registerFallbackValue(
       const SpeechModels(
         asr: 'asr',
@@ -134,6 +137,7 @@ void main() {
     slot = VoiceCallSlot();
     call = VoiceSupport.interactive(
       speech: repository,
+      effects: mutedEffects(),
       downloads: downloads,
       slot: slot,
       prompt: 'prompt',

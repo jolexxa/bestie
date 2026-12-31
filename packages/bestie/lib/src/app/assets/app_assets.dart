@@ -57,6 +57,14 @@ const posixServer = AppAsset(
 
 const _serverScript = 'packages/bestie_server/bin/bestie_server.dart';
 
+const _sounds = AppAsset(
+  path: 'sounds',
+  packageOwner: '.',
+  isPlatformSpecific: false,
+  bundleSubdir: 'share',
+  missingMessage: 'Restore the bundled sounds directory from assets/sounds/.',
+);
+
 const _speechPack = AppAsset(
   path: 'speech',
   packageOwner: '.',
@@ -69,13 +77,16 @@ const _missingAudio =
 
 /// The native assets bestie resolves and ships on macOS.
 const macOSAppAssets = PosixAppAssets(
-  speech: SpeechAssets(
-    pack: _speechPack,
+  audio: AudioAssets(
+    sounds: _sounds,
     miniaudio: AppAsset(
       path: 'libbestie_miniaudio.dylib',
       packageOwner: 'packages/ffi/miniaudio_dart',
       missingMessage: _missingAudio,
     ),
+  ),
+  speech: SpeechAssets(
+    pack: _speechPack,
     webrtc: AppAsset(
       path: 'libbestie_webrtc_apm.dylib',
       packageOwner: 'packages/ffi/webrtc_audio_processing_dart',
@@ -108,13 +119,16 @@ const macOSAppAssets = PosixAppAssets(
 
 /// The native assets bestie resolves and ships on Linux.
 const linuxAppAssets = PosixAppAssets(
-  speech: SpeechAssets(
-    pack: _speechPack,
+  audio: AudioAssets(
+    sounds: _sounds,
     miniaudio: AppAsset(
       path: 'libbestie_miniaudio.so',
       packageOwner: 'packages/ffi/miniaudio_dart',
       missingMessage: _missingAudio,
     ),
+  ),
+  speech: SpeechAssets(
+    pack: _speechPack,
     webrtc: AppAsset(
       path: 'libbestie_webrtc_apm.so',
       packageOwner: 'packages/ffi/webrtc_audio_processing_dart',
@@ -147,13 +161,16 @@ const linuxAppAssets = PosixAppAssets(
 
 /// The native assets bestie resolves and ships on Windows.
 const windowsAppAssets = WindowsAppAssets(
-  speech: SpeechAssets(
-    pack: _speechPack,
+  audio: AudioAssets(
+    sounds: _sounds,
     miniaudio: AppAsset(
       path: 'bestie_miniaudio.dll',
       packageOwner: 'packages/ffi/miniaudio_dart',
       missingMessage: _missingAudio,
     ),
+  ),
+  speech: SpeechAssets(
+    pack: _speechPack,
     webrtc: AppAsset(
       path: 'bestie_webrtc_apm.dll',
       packageOwner: 'packages/ffi/webrtc_audio_processing_dart',

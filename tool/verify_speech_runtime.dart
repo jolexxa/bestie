@@ -55,21 +55,23 @@ Future<void> main(List<String> arguments) async {
     return p.absolute(release, directory, name);
   }
 
-  final result = await LocalSpeechRuntime().verify(
-    SpeechLibraries(
-      miniaudio: resolve('miniaudio', 'bestie_miniaudio'),
-      webrtc: resolve('webrtc', 'bestie_webrtc_apm'),
-      nemo: resolve('nemo', 'nemo_speech_adapter'),
-      ptts: resolve('ptts', 'ptts_adapter'),
-    ),
-    models.any(args.wasParsed)
-        ? SpeechModels(
-            asr: args.option('asr') ?? '',
-            tts: args.option('tts') ?? '',
-            voice: args.option('voice') ?? '',
-          )
-        : null,
-  );
+  final result =
+      await LocalSpeechRuntime.offline(
+        adapterPath: resolve('miniaudio', 'bestie_miniaudio'),
+      ).verify(
+        SpeechLibraries(
+          webrtc: resolve('webrtc', 'bestie_webrtc_apm'),
+          nemo: resolve('nemo', 'nemo_speech_adapter'),
+          ptts: resolve('ptts', 'ptts_adapter'),
+        ),
+        models.any(args.wasParsed)
+            ? SpeechModels(
+                asr: args.option('asr') ?? '',
+                tts: args.option('tts') ?? '',
+                voice: args.option('voice') ?? '',
+              )
+            : null,
+      );
   if (result case SpeechVerificationFailed(:final reason)) {
     stderr.writeln(reason);
     exitCode = 1;

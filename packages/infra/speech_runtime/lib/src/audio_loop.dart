@@ -21,12 +21,12 @@ const _frame = 480;
 
 /// Capture and playback advance independently on the same device clock.
 class AudioLoop {
-  /// Allocate all transfer buffers before the first hardware callback.
+  /// Prepare the transfer buffers before enabling capture on the endpoint.
   AudioLoop(
     SpeechConfiguration config,
     Arena arena,
     IsolateEventSink events,
-    DuplexDevice device,
+    DuplexEndpoint device,
     SpeechRecognizer recognizer,
     SpeechSynthesizer synthesizer,
     EchoPolicy echo, {
@@ -56,9 +56,6 @@ class AudioLoop {
 
   /// Automatic capture is safe only with a working echo filter.
   bool get handsFree => _capture.echo.handsFree;
-
-  /// Request the default device only for a live call.
-  SpeechOpenResult start() => _monitor.start(handsFree: handsFree);
 
   /// Invalidate prior capture, including pending recognizer results.
   MuteResult mute(Mute command) => _capture.mute(command);
@@ -96,26 +93,9 @@ final class _DeviceMonitor {
     _watchdog.start();
   }
 
-  final DuplexDevice _device;
+  final DuplexEndpoint _device;
   final Stopwatch _watchdog;
   int? _lastTimestamp;
-
-  SpeechOpenResult start({required bool handsFree}) {
-    if (_device.microphoneBlocked) return const MicrophoneBlocked();
-    final error = _device.start();
-    return switch (error) {
-      0 => SpeechOpened(
-        handsFree: handsFree,
-        inputName: _device.inputName,
-        outputName: _device.outputName,
-      ),
-      DuplexDevice.accessDenied => const MicrophoneBlocked(),
-      _ => SpeechOpenFailed(
-        'Could not start audio ($error). '
-        'Check your microphone permission and devices.',
-      ),
-    };
-  }
 
   bestie_ma_levels refresh() {
     if (!_device.refresh()) throw StateError('Audio device disconnected.');

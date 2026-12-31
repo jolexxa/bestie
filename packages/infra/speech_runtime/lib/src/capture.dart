@@ -23,7 +23,7 @@ final class _Capture {
   final EchoPolicy echo;
   final int _session;
   final IsolateEventSink _events;
-  final DuplexDevice _device;
+  final DuplexEndpoint _device;
   final SpeechRecognizer _recognizer;
   final void Function() _interrupt;
   final _RecognitionInput _input;
@@ -92,7 +92,8 @@ final class _Capture {
       return;
     }
     final mode = switch (_phase) {
-      _CapturePhase.listening when replying && !_levels.onset =>
+      _CapturePhase.listening
+          when (replying || _levels.audibleOutput) && !_levels.onset =>
         _RecognitionMode.monitoring,
       _ => _RecognitionMode.streaming,
     };
@@ -157,7 +158,8 @@ final class _Levels {
   int _voicedFrames = 0;
   double _renderEnvelope = 0;
 
-  bool get onset => _loudFrames >= (_renderEnvelope > 0.03 ? 5 : 3);
+  bool get audibleOutput => _renderEnvelope > 0.03;
+  bool get onset => _loudFrames >= (audibleOutput ? 5 : 3);
   bool get speech => _voicedFrames >= 3;
   // After dropped audio, a short pause is enough to start a clean stream.
   bool get paused => _quietFrames >= 56;

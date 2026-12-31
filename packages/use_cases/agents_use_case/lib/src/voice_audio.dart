@@ -68,6 +68,7 @@ final class _VoiceAudio {
     required AgentRepository agents,
     required AgentSession participant,
     required SpeechSession speech,
+    required _VoiceCues cues,
     required VoiceSelection selection,
     required VerifiedSpeechPack pack,
     required SpeechPackInUse access,
@@ -78,6 +79,7 @@ final class _VoiceAudio {
        _microphone = muted ? const _Muted() : _Listening(),
        _replies = _VoiceReplies(participant.turnSequence),
        _speech = speech,
+       _cues = cues,
        _selection = selection,
        _pack = pack,
        _access = access,
@@ -88,6 +90,7 @@ final class _VoiceAudio {
   final AgentRepository _agents;
   final AgentSession _participant;
   final SpeechSession _speech;
+  final _VoiceCues _cues;
   final VoiceSelection _selection;
   final VerifiedSpeechPack _pack;
   final SpeechPackInUse _access;
@@ -133,6 +136,7 @@ final class _VoiceAudio {
       switch (result) {
         case SpeechOpened(:final handsFree):
           if (!handsFree) _microphone = const _Muted();
+          _cues.ready();
           final voice = _selection.current;
           _participant.addNotice(
             ChatStrings.audioConnected(
@@ -167,6 +171,7 @@ final class _VoiceAudio {
       VoiceCallState(phase: VoicePhase.textOnly, id: _id, message: reason),
     );
     unawaited(close());
+    _cues.end();
   }
 
   void _playNext() {

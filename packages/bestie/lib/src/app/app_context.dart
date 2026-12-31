@@ -8,6 +8,7 @@ import 'package:agents_use_case/agents_use_case.dart';
 import 'package:app_terminal_environment_use_case/app_terminal_environment_use_case.dart';
 import 'package:app_use_case/app_use_case.dart';
 import 'package:asset_download_repository/asset_download_repository.dart';
+import 'package:audio_runtime/audio_runtime.dart';
 import 'package:bestie/src/app/assets/app_assets.dart';
 import 'package:bestie/src/app/assets/credits_loader.dart';
 import 'package:bestie/src/app/models/app_metadata.dart';
@@ -78,6 +79,8 @@ import 'package:sandbox_windows/sandbox_windows.dart';
 import 'package:shell_history_store/shell_history_store.dart';
 import 'package:shell_repository/shell_repository.dart';
 import 'package:shell_use_case/shell_use_case.dart';
+import 'package:sound_effects_client/sound_effects_client.dart';
+import 'package:sound_effects_repository/sound_effects_repository.dart';
 import 'package:speech_client/speech_client.dart';
 import 'package:speech_repository/speech_repository.dart';
 import 'package:speech_runtime/speech_runtime.dart';
@@ -98,6 +101,23 @@ import 'package:win32_dart/win32_dart.dart'
 part 'app_session.dart';
 part 'tui_context.dart';
 
+/// Cleanup runs in dependency order. A failed release must neither skip the
+/// remaining resources nor replace the error that caused shutdown.
+Future<void> releaseResources(
+  Map<String, FutureOr<void> Function()> resources,
+) async {
+  for (final resource in resources.entries) {
+    try {
+      await resource.value();
+    } on Object catch (error, stack) {
+      Diagnostics.log(
+        'shutdown',
+        '${resource.key} cleanup failed: ${error.runtimeType}\n$stack',
+      );
+    }
+  }
+}
+
 @model
 final class AppContext {
   AppContext({
@@ -108,6 +128,8 @@ final class AppContext {
     required this.httpClient,
     required this.builtInServerRepository,
     required this.localModelsRepository,
+    required LocalAudioRuntime audio,
+    required this.effects,
     required this.speech,
     required this.downloads,
     required this.providerRepository,
@@ -127,7 +149,7 @@ final class AppContext {
     required this.bundled,
     required this.clock,
     required this.clients,
-  });
+  }) : _audio = audio;
 
   final OSPlatform platform;
 
@@ -146,6 +168,8 @@ final class AppContext {
   final http.Client httpClient;
   final BuiltInServerRepository builtInServerRepository;
   final LocalModelsRepository localModelsRepository;
+  final LocalAudioRuntime _audio;
+  final SoundEffectsRepository effects;
   final SpeechRepository speech;
   final AssetDownloadRepository downloads;
   final voiceSlot = VoiceCallSlot();
@@ -251,19 +275,23 @@ final class AppContext {
     );
   }
 
-  Future<void> dispose({bool leaveSharedModelRunning = false}) async {
-    await openAiEndpointUseCase.dispose();
-    await openRouterUseCase.dispose();
-    await fireworksUseCase.dispose();
-    await providerSession.dispose(
-      leaveSharedModelRunning: leaveSharedModelRunning,
-    );
-    await localModelsRepository.dispose();
-    await downloads.dispose();
-    await speech.dispose();
-    httpClient.close();
-    await configUseCase.dispose();
-  }
+  Future<void>? _closing;
+  Future<void> dispose({bool leaveSharedModelRunning = false}) =>
+      _closing ??= releaseResources({
+        'OpenAI endpoints': openAiEndpointUseCase.dispose,
+        'OpenRouter': openRouterUseCase.dispose,
+        'Fireworks': fireworksUseCase.dispose,
+        'provider session': () => providerSession.dispose(
+          leaveSharedModelRunning: leaveSharedModelRunning,
+        ),
+        'local models': localModelsRepository.dispose,
+        'speech': speech.dispose,
+        'sound effects': effects.dispose,
+        'audio': _audio.dispose,
+        'downloads': downloads.dispose,
+        'HTTP client': httpClient.close,
+        'configuration': configUseCase.dispose,
+      });
 
   static Future<AppContext> initialize({
     required Platform hostPlatform,
@@ -283,6 +311,7 @@ final class AppContext {
     final ProcessHostLocation processHostLocation;
     final ShellUserland shellUserland;
     final String editorPath;
+    final AudioPaths audioPaths;
     final SpeechPaths speechPaths;
     final SandboxPlatformModel sandboxModel;
     final ExecutableLinkDataSource linkDataSource;
@@ -299,6 +328,7 @@ final class AppContext {
       );
       shellUserland = dataSource.resolveShellUserland();
       editorPath = dataSource.resolveEditorPath();
+      audioPaths = dataSource.resolveAudioPaths();
       speechPaths = dataSource.resolveSpeechPaths();
       sandboxModel = SandboxPlatformModel.posix;
       linkDataSource = PosixExecutableLinkDataSource(fileSystem: fileSystem);
@@ -315,6 +345,7 @@ final class AppContext {
       );
       shellUserland = dataSource.resolveShellUserland();
       editorPath = dataSource.resolveEditorPath();
+      audioPaths = dataSource.resolveAudioPaths();
       speechPaths = dataSource.resolveSpeechPaths();
       sandboxModel = SandboxPlatformModel.linux;
       linkDataSource = PosixExecutableLinkDataSource(fileSystem: fileSystem);
@@ -331,6 +362,7 @@ final class AppContext {
       );
       shellUserland = dataSource.resolveShellUserland();
       editorPath = dataSource.resolveEditorPath();
+      audioPaths = dataSource.resolveAudioPaths();
       speechPaths = dataSource.resolveSpeechPaths();
 
       sandboxModel = SandboxPlatformModel.windows;
@@ -389,11 +421,17 @@ final class AppContext {
     }
     final configUseCase = ConfigUseCase(configRepository);
 
+    final audio = LocalAudioRuntime(audioPaths.miniaudio);
+    final settings = parameters.app.soundEffects.global;
+    final effects = SoundEffectsRepository(
+      SoundEffectsClient(output: audio, directory: audioPaths.sounds),
+      enabled: configRepository.resolve(settings),
+      changes: configRepository.watch(settings),
+    );
     final speech = SpeechRepository(
       SpeechClient(
-        runtime: LocalSpeechRuntime(),
+        runtime: LocalSpeechRuntime(audio: audio),
         libraries: SpeechLibraries(
-          miniaudio: speechPaths.miniaudio,
           webrtc: speechPaths.webrtc,
           nemo: speechPaths.nemo,
           ptts: speechPaths.ptts,
@@ -498,6 +536,8 @@ final class AppContext {
       httpClient: httpClient,
       builtInServerRepository: builtInServerRepository,
       localModelsRepository: localModelsRepository,
+      audio: audio,
+      effects: effects,
       speech: speech,
       downloads: downloads,
       providerRepository: providerRepository,

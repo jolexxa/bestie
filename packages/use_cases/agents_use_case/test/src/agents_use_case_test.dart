@@ -29,6 +29,7 @@ import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tool_worker_pool/tool_worker_pool.dart';
 
 import '../helpers/platform.dart';
+import '../helpers/sound_effects.dart';
 
 class _Speech extends Mock implements SpeechSession {}
 
@@ -70,6 +71,7 @@ const _systemPrompt = 'prompt [dyn]$_identity';
 
 void main() {
   setUpAll(() {
+    registerSoundFallbacks();
     registerFallbackValue(_FakeAgentRuntime());
     registerFallbackValue(
       const ToolCallInvocation(
@@ -1801,6 +1803,7 @@ void main() {
         final interactive = AgentsUseCase(
           voice: VoiceSupport.interactive(
             speech: repository,
+            effects: mutedEffects(),
             downloads: downloads,
             prompt: 'talk',
             tools: voiceAgentToolDefinitions,

@@ -19,6 +19,8 @@ dependencies:
     path: ../../data/bestie_platform_abstractions
   built_in_server_repository:
     path: ../../domain/built_in_server_repository
+  cancellation:
+    path: ../../infra/cancellation
   command_protocol:
     path: ../../infra/command_protocol
   config_protocol:
@@ -41,6 +43,8 @@ dependencies:
   rxdart: ^0.28.0
   sandbox_repository:
     path: ../../domain/sandbox_repository
+  sound_effects_repository:
+    path: ../../domain/sound_effects_repository
   speech_repository:
     path: ../../domain/speech_repository
   spoken_text:

@@ -286,7 +286,7 @@ void main() {
     },
   );
 
-  test('hangup waits for pending open and rejects queued controls', () async {
+  test('hangup revokes capture immediately while opening drains', () async {
     final gate = Completer<SpeechOpenResult>();
     when(
       () => client.open(models, sessionId: 1, generation: 1, muted: false),
@@ -294,12 +294,13 @@ void main() {
     final opening = session.open(models);
     final mute = session.setMuted(muted: true);
     final closing = session.close();
+    verify(client.close).called(1);
     expect(await mute, isA<MuteFailed>());
-    verifyNever(client.close);
+    expect(repository.acquire(), isA<SpeechRefused>());
     gate.complete(const SpeechOpened());
     expect(await opening, isA<SpeechOpenFailed>());
     expect(await closing, isA<SpeechClosed>());
-    verify(client.close).called(1);
+    verifyNever(client.close);
   });
 
   test('microphone transitions and shutdown are observable in order', () async {
@@ -362,12 +363,13 @@ void main() {
       final opening = session.open(models);
       input.add(const SpeechUnavailable(1, 'gone'));
       final closing = session.close();
+      verify(client.close).called(1);
       await Future<void>.delayed(Duration.zero);
-      verifyNever(client.close);
+      expect(repository.acquire(), isA<SpeechRefused>());
       gate.complete(const SpeechOpened());
       expect(await opening, isA<SpeechOpenFailed>());
       await closing;
-      verify(client.close).called(1);
+      verifyNever(client.close);
     },
   );
 
@@ -377,6 +379,25 @@ void main() {
     await session.close();
     expect(await changing, isA<MuteFailed>());
     verifyNever(() => client.setMuted(muted: true, generation: 2));
+  });
+
+  test('hangup revokes capture before an in-flight unmute returns', () async {
+    final gate = Completer<MuteResult>();
+    when(
+      () => client.setMuted(muted: false, generation: 2),
+    ).thenAnswer((_) => gate.future);
+    await session.open(models, muted: true);
+    final unmute = session.setMuted(muted: false);
+    await pumpEventQueue();
+    final closing = session.close();
+    verify(client.close).called(1);
+    expect(session.state, SpeechSessionState.closing);
+    expect(repository.acquire(), isA<SpeechRefused>());
+    gate.complete(const MuteApplied());
+    await unmute;
+    expect(await closing, isA<SpeechClosed>());
+    expect(session.state, SpeechSessionState.closed);
+    verifyNever(client.close);
   });
 
   test('a listener cancellation failure still shuts down the device', () async {

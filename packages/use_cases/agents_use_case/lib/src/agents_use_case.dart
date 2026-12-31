@@ -19,6 +19,7 @@ import 'package:agents_use_case/src/conversation_replacement.dart';
 import 'package:agents_use_case/src/reasoning_change.dart';
 import 'package:asset_download_repository/asset_download_repository.dart';
 import 'package:built_in_server_repository/built_in_server_repository.dart';
+import 'package:cancellation/cancellation.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
@@ -31,6 +32,7 @@ import 'package:provider_protocol/provider_protocol.dart'
 import 'package:provider_repository/provider_repository.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
+import 'package:sound_effects_repository/sound_effects_repository.dart';
 import 'package:speech_repository/speech_repository.dart';
 import 'package:spoken_text/spoken_text.dart';
 import 'package:tool_protocol/tool_protocol.dart'
@@ -42,6 +44,7 @@ part 'session_lifecycle.dart';
 part 'voice_audio.dart';
 part 'voice_call.dart';
 part 'voice_commands.dart';
+part 'voice_cues.dart';
 part 'voice_replies.dart';
 part 'voice_selection.dart';
 part 'voice_support.dart';

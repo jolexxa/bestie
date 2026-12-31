@@ -5,6 +5,7 @@ import 'package:acp_dart/acp_dart.dart' as acp;
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
 import 'package:app_terminal_environment_use_case/app_terminal_environment_use_case.dart';
 import 'package:asset_download_repository/asset_download_repository.dart';
+import 'package:audio_runtime/audio_runtime.dart';
 import 'package:bestie/src/app/app_context.dart';
 import 'package:bestie/src/app/assets/credits_loader.dart';
 import 'package:bestie/src/app/prompts/subagent_system_prompt_builder.dart';
@@ -16,6 +17,7 @@ import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:file/memory.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:isolate_worker/isolate_worker.dart';
 import 'package:local_models_repository/local_models_repository.dart';
 import 'package:local_server_protocol/local_server_protocol.dart'
     show ModelIndex;
@@ -27,6 +29,8 @@ import 'package:platform_repository/platform_repository.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
+import 'package:sound_effects_repository/sound_effects_repository.dart';
+import 'package:speech_repository/speech_repository.dart';
 import 'package:test/test.dart';
 
 class _Providers extends Mock implements ProviderRepository {}
@@ -36,6 +40,10 @@ class _Runtime extends Mock implements AgentRuntime {}
 class _Agent extends Mock implements Agent {}
 
 class _Downloads extends Mock implements AssetDownloadRepository {}
+
+class _Effects extends Mock implements SoundEffectsRepository {}
+
+class _Speech extends Mock implements SpeechRepository {}
 
 class _Library extends Mock implements LocalModelsRepository {}
 
@@ -50,7 +58,20 @@ class _Platform extends Mock implements OSPlatformRepository {}
 void main() {
   late MemoryFileSystem files;
   late _Platform platform;
+  late LocalAudioRuntime audio;
+  late Future<void> audioStartup;
+  late int audioStarts;
   setUp(() {
+    audioStartup = Future<void>.value();
+    audioStarts = 0;
+    audio = LocalAudioRuntime(
+      'unused',
+      spawn: ({required commandHandler, debugName}) async {
+        audioStarts++;
+        await audioStartup;
+        return const IsolateSpawnFailed(message: 'offline', stackTrace: '');
+      },
+    );
     files = MemoryFileSystem();
     for (final path in [
       'spawner',
@@ -99,6 +120,13 @@ void main() {
     final runtime = await boot();
     final library = _Library();
     final downloads = _Downloads();
+    final effects = _Effects();
+    final speech = _Speech();
+    when(effects.prepare).thenAnswer((_) async {});
+    when(effects.dispose).thenAnswer((_) async {});
+    when(speech.dispose).thenAnswer((_) async {});
+    addTearDown(runtime.effects.dispose);
+    addTearDown(runtime.speech.dispose);
     when(() => downloads.speechPacks).thenAnswer(
       (_) => runtime.downloads.speechPacks,
     );
@@ -134,7 +162,9 @@ void main() {
       httpClient: runtime.httpClient,
       builtInServerRepository: server,
       localModelsRepository: library,
-      speech: runtime.speech,
+      audio: audio,
+      effects: effects,
+      speech: speech,
       downloads: downloads,
       providerRepository: providers ?? runtime.providerRepository,
       userlandRepository: runtime.userlandRepository,
@@ -355,15 +385,102 @@ void main() {
     when(terminal.dispose).thenAnswer((_) async {});
     when(terminal.restore).thenAnswer((_) async {});
     final app = await withServer(server);
-    expect(
-      await TuiContext.open(app, terminal, cancelled: Future<void>.value()),
-      isNull,
-    );
     final tui = await TuiContext.open(app, terminal);
     expect(tui!.session.workingDirectory, '/work');
     expect(tui.session.toolDefinitions().definitionFor('bash'), isNotNull);
     await tui.dispose();
     verifyInOrder([server.dispose, terminal.dispose, terminal.restore]);
+  });
+
+  test(
+    'cancelled startup releases audio before restoring the terminal',
+    () async {
+      final pending = Completer<void>();
+      audioStartup = pending.future;
+      final terminal = _Terminal();
+      when(terminal.dispose).thenThrow(StateError('exit stream'));
+      when(terminal.restore).thenAnswer((_) async {});
+      final app = await withServer(_Server());
+      final tui = await TuiContext.open(
+        app,
+        terminal,
+        cancelled: Future<void>.value(),
+      );
+      expect(tui, isNull);
+      expect(audioStarts, 1);
+      final closing = TuiContext.releaseApplication(app, terminal);
+      await pumpEventQueue();
+      verifyNever(terminal.restore);
+      pending.complete();
+      await closing;
+      await audio.prepare();
+      expect(audioStarts, 1);
+      verifyInOrder([
+        app.effects.prepare,
+        app.speech.dispose,
+        app.effects.dispose,
+        terminal.dispose,
+        terminal.restore,
+      ]);
+    },
+  );
+
+  test('partial terminal setup preserves the original startup error', () async {
+    final terminal = _Terminal();
+    final failure = StateError('app initialization');
+    when(terminal.dispose).thenThrow(StateError('terminal'));
+    when(terminal.restore).thenAnswer((_) async {});
+    await expectLater(() async {
+      try {
+        throw failure;
+      } finally {
+        await TuiContext.releaseApplication(null, terminal);
+      }
+    }, throwsA(same(failure)));
+    verifyInOrder([terminal.dispose, terminal.restore]);
+  });
+
+  test('failed disposers cannot strand audio or the terminal', () async {
+    final terminal = _Terminal();
+    when(() => terminal.commands).thenReturn([]);
+    when(terminal.dispose).thenThrow(StateError('terminal'));
+    when(terminal.restore).thenAnswer((_) async {});
+    final server = _Server();
+    final app = await withServer(server);
+    final tui = (await TuiContext.open(app, terminal))!;
+    final speechStarted = Completer<void>();
+    final speechEnd = Completer<void>();
+    when(server.dispose).thenThrow(StateError('server'));
+    when(app.speech.dispose).thenAnswer((_) {
+      speechStarted.complete();
+      return speechEnd.future;
+    });
+    when(app.effects.dispose).thenAnswer((_) async {
+      await audio.prepare();
+      throw StateError('effects');
+    });
+
+    final closing = tui.dispose();
+    expect(tui.dispose(), same(closing));
+    await speechStarted.future;
+    verifyNever(app.effects.dispose);
+    verifyNever(terminal.restore);
+    speechEnd.completeError(StateError('speech'));
+    await closing;
+    await app.dispose();
+    expect(audioStarts, 2, reason: 'effects still own the audio worker');
+    await audio.prepare();
+    expect(audioStarts, 2, reason: 'the audio worker cannot restart');
+    verifyInOrder([
+      server.dispose,
+      app.localModelsRepository.dispose,
+      app.speech.dispose,
+      app.effects.dispose,
+      app.downloads.dispose,
+      terminal.dispose,
+      terminal.restore,
+    ]);
+    verifyNoMoreInteractions(app.speech);
   });
 
   test(

@@ -30,6 +30,7 @@ sealed class VoiceSupport {
   const factory VoiceSupport.headless() = _Headless;
   const factory VoiceSupport.interactive({
     required SpeechRepository speech,
+    required SoundEffectsRepository effects,
     required AssetDownloadRepository downloads,
     required VoiceCallSlot slot,
     required String prompt,
@@ -58,12 +59,14 @@ final class _Headless extends VoiceSupport {
 final class _InteractiveVoice extends VoiceSupport {
   const _InteractiveVoice({
     required this.speech,
+    required this.effects,
     required this.downloads,
     required this.slot,
     required this.prompt,
     required this.tools,
   });
   final SpeechRepository speech;
+  final SoundEffectsRepository effects;
   final AssetDownloadRepository downloads;
   final VoiceCallSlot slot;
   final String prompt;

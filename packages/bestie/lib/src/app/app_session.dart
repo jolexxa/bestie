@@ -235,6 +235,7 @@ final class AppSession extends AppSessionResult {
         voice: switch (mode) {
           AppSessionMode.acp => const VoiceSupport.headless(),
           AppSessionMode.interactive => VoiceSupport.interactive(
+            effects: app.effects,
             speech: app.speech,
             downloads: app.downloads,
             slot: app.voiceSlot,

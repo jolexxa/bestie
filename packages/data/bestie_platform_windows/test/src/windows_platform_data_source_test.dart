@@ -31,6 +31,7 @@ const _shared = SharedAppAssets(
 );
 
 const _assets = WindowsAppAssets(
+  audio: _audio,
   speech: _speech,
   curl: AppAsset(
     path: 'libcurl-impersonate.dll',
@@ -123,8 +124,21 @@ void _createAssets(MemoryFileSystem fs, AppAssetResolver resolver) {
 }
 
 const _fixture = AppAsset(path: 'speech', missingMessage: 'missing');
+const _audio = AudioAssets(
+  miniaudio: AppAsset(
+    path: 'device',
+    packageOwner: 'audio',
+    missingMessage: 'missing',
+  ),
+  sounds: AppAsset(
+    path: 'sounds',
+    packageOwner: '.',
+    isPlatformSpecific: false,
+    bundleSubdir: 'share',
+    missingMessage: 'missing',
+  ),
+);
 const _speech = SpeechAssets(
-  miniaudio: _fixture,
   webrtc: _fixture,
   nemo: _fixture,
   ptts: AppAsset(
@@ -137,13 +151,20 @@ const _speech = SpeechAssets(
 
 void main() {
   for (final bundled in [false, true]) {
-    test('resolves optional voice paths before setup (bundled: $bundled)', () {
-      final fs = MemoryFileSystem.test();
-      final resolver = _mirror(fs, bundled: bundled);
-      final paths = _dataSource(fs, bundled: bundled).resolveSpeechPaths();
-      expect(paths.ptts, resolver.pathFor(_speech.ptts));
-      expect(paths.pack, resolver.pathFor(_speech.pack));
-    });
+    test(
+      'resolves audio and speech paths before setup (bundled: $bundled)',
+      () {
+        final fs = MemoryFileSystem.test();
+        final resolver = _mirror(fs, bundled: bundled);
+        final source = _dataSource(fs, bundled: bundled);
+        final audio = source.resolveAudioPaths();
+        expect(audio.miniaudio, resolver.pathFor(_audio.miniaudio));
+        expect(audio.sounds, resolver.pathFor(_audio.sounds));
+        final paths = source.resolveSpeechPaths();
+        expect(paths.ptts, resolver.pathFor(_speech.ptts));
+        expect(paths.pack, resolver.pathFor(_speech.pack));
+      },
+    );
 
     test('describes how to start the server (bundled: $bundled)', () {
       final fs = MemoryFileSystem.test();

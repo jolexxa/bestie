@@ -1,11 +1,10 @@
 import 'dart:async';
 
-import 'package:fake_async/fake_async.dart';
+import 'package:audio_protocol/audio_protocol.dart';
 import 'package:isolate_worker/isolate_worker.dart';
 import 'package:mocktail/mocktail.dart' hide Verify;
 import 'package:speech_protocol/speech_protocol.dart';
 import 'package:speech_runtime/speech_runtime.dart';
-import 'package:speech_runtime/src/audio_loop.dart';
 import 'package:speech_runtime/src/requests.dart';
 import 'package:speech_runtime/src/speech_worker.dart';
 import 'package:test/test.dart';
@@ -15,19 +14,27 @@ import 'fixture.dart';
 class _Worker extends Mock
     implements IsolateWorker<SpeechRequest<Object>, Object> {}
 
-class _Loop extends Mock implements AudioLoop {}
+class _Port extends Mock implements DuplexPort {}
 
-class _Events extends Mock implements IsolateEventSink {}
+class _Lease extends Mock implements DuplexLease {}
 
 void main() {
-  const open = Open(configuration);
   const close = Close();
-  const mute = Mute(muted: true, generation: 3);
-  const speak = Speak(2, 'hello', voice: 'tilly');
-  const interrupt = Interrupt(2);
-  const context = IsolateRequestContext.none;
+  const endpoint = DuplexOpened(91, adapterPath: 'shared');
+  late _Port port;
+  late _Lease lease;
 
-  setUpAll(() => registerFallbackValue(open));
+  setUpAll(() => registerFallbackValue(const Prepare(configuration)));
+
+  setUp(() {
+    port = _Port();
+    when(() => port.adapterPath).thenReturn('offline');
+    lease = _Lease();
+    when(port.reserve).thenReturn(lease);
+    when(lease.check).thenAnswer((_) async => AudioCheck.available);
+    when(() => lease.open(handsFree: true)).thenAnswer((_) async => endpoint);
+    when(lease.close).thenAnswer((_) async {});
+  });
 
   group('control channel', () {
     late _Worker worker;
@@ -43,7 +50,8 @@ void main() {
         final request =
             call.positionalArguments.single as SpeechRequest<Object>;
         final value = switch (request) {
-          Open() => const SpeechOpened(),
+          Prepare() => const Prepared(handsFree: true),
+          Attach() => const SpeechOpened(),
           Close() => const SpeechClosed(),
           Mute() => const MuteApplied(),
           Speak() => const SpeechQueued(),
@@ -53,12 +61,195 @@ void main() {
         return IsolateSucceeded(value);
       });
       runtime = LocalSpeechRuntime(
+        audio: port,
         spawn: () async => IsolateSpeechWorker(worker),
       );
     });
     tearDown(() async {
       await runtime.close();
       await events.close();
+    });
+
+    test('a rejected reservation is reported before preflight', () async {
+      when(port.reserve).thenThrow(StateError('no audio runtime'));
+      expect(await runtime.open(configuration), isA<SpeechOpenFailed>());
+      verifyNever(lease.check);
+      verifyNever(() => worker.send(any()));
+    });
+
+    test('an explicitly blocked microphone never loads models', () async {
+      when(lease.check).thenAnswer((_) async => AudioCheck.blocked);
+      final result = await runtime.open(configuration) as SpeechOpenFailed;
+      expect(result, isA<MicrophoneBlocked>());
+      expect(result.reason, contains('terminal or editor'));
+      verifyNever(() => worker.send(any()));
+      verifyNever(() => lease.open(handsFree: true));
+      verify(lease.close).called(1);
+    });
+
+    test('unavailable audio does not imply a blocked microphone', () async {
+      when(lease.check).thenAnswer((_) async => AudioCheck.unavailable);
+      final result = await runtime.open(configuration) as SpeechOpenFailed;
+      expect(result, isNot(isA<MicrophoneBlocked>()));
+      expect(result.reason, contains('devices'));
+      verifyNever(() => worker.send(any()));
+      verify(lease.close).called(1);
+    });
+
+    test('a failed model load never opens the microphone', () async {
+      when(() => worker.send(any(that: isA<Prepare>()))).thenAnswer(
+        (_) async => const IsolateWorkerClosed(),
+      );
+      final result = await runtime.open(configuration);
+      expect(result, isA<SpeechOpenFailed>());
+      verifyNever(() => lease.open(handsFree: true));
+      verify(lease.close).called(1);
+      verify(worker.close).called(1);
+    });
+
+    test('permission withdrawal after preparation releases models', () async {
+      when(() => lease.open(handsFree: true)).thenAnswer(
+        (_) async => const DuplexFailed(AudioCheck.blocked),
+      );
+      expect(await runtime.open(configuration), isA<MicrophoneBlocked>());
+      verifyInOrder([
+        lease.check,
+        () => worker.send(any(that: isA<Prepare>())),
+        () => lease.open(handsFree: true),
+        lease.close,
+        () => worker.send(close),
+        worker.close,
+      ]);
+      verifyNever(() => worker.send(any(that: isA<Attach>())));
+    });
+
+    test('without a filter the lease requires playback exclusion', () async {
+      when(() => worker.send(any(that: isA<Prepare>()))).thenAnswer(
+        (_) async => const IsolateSucceeded(Prepared(handsFree: false)),
+      );
+      when(() => lease.open(handsFree: false)).thenAnswer(
+        (_) async => endpoint,
+      );
+      expect(await runtime.open(configuration), isA<SpeechOpened>());
+      verify(() => lease.open(handsFree: false)).called(1);
+      verifyNever(() => lease.open(handsFree: true));
+    });
+
+    test('close revokes permission while preflight is pending', () async {
+      final check = Completer<AudioCheck>();
+      when(lease.check).thenAnswer((_) => check.future);
+      final start = runtime.open(configuration);
+      final stopped = runtime.close();
+      verify(lease.close).called(1);
+      check.complete(AudioCheck.available);
+      expect(await start, isA<SpeechOpenFailed>());
+      expect(await stopped, isA<SpeechClosed>());
+      verifyNever(() => worker.send(any()));
+      verifyNever(() => lease.open(handsFree: true));
+    });
+
+    test('close reaps a worker that finishes spawning late', () async {
+      final spawn = Completer<SpeechWorker>();
+      runtime = LocalSpeechRuntime(audio: port, spawn: () => spawn.future);
+      final start = runtime.open(configuration);
+      await pumpEventQueue();
+      final stopped = runtime.close();
+      verify(lease.close).called(1);
+      spawn.complete(IsolateSpeechWorker(worker));
+      expect(await start, isA<SpeechOpenFailed>());
+      expect(await stopped, isA<SpeechClosed>());
+      verifyNever(() => worker.send(any(that: isA<Prepare>())));
+      verifyNever(() => lease.open(handsFree: true));
+      verify(worker.close).called(1);
+    });
+
+    test('hangup during model loading cannot open the microphone', () async {
+      final loading = Completer<IsolateResult<Object>>();
+      when(() => worker.send(any(that: isA<Prepare>()))).thenAnswer(
+        (_) => loading.future,
+      );
+      final start = runtime.open(configuration);
+      await pumpEventQueue();
+      final stop = runtime.close();
+      final duplicate = runtime.close();
+      verify(lease.close).called(1);
+      verifyNever(worker.close);
+      expect(await runtime.open(configuration), isA<SpeechOpenFailed>());
+      loading.complete(const IsolateSucceeded(Prepared(handsFree: true)));
+      expect(await start, isA<SpeechOpenFailed>());
+      expect(await stop, isA<SpeechClosed>());
+      expect(await duplicate, isA<SpeechClosed>());
+      verifyNever(() => lease.open(handsFree: true));
+      verifyNever(() => worker.send(any(that: isA<Attach>())));
+      verify(() => worker.send(close)).called(1);
+      verify(worker.close).called(1);
+    });
+
+    test('a revoked hardware route is never handed to a worker', () async {
+      final route = Completer<DuplexOpenResult>();
+      when(() => lease.open(handsFree: true)).thenAnswer((_) => route.future);
+      final start = runtime.open(configuration);
+      await pumpEventQueue();
+      final stop = runtime.close();
+      verify(lease.close).called(1);
+      route.complete(endpoint);
+      expect(await start, isA<SpeechOpenFailed>());
+      expect(await stop, isA<SpeechClosed>());
+      verifyNever(() => worker.send(any(that: isA<Attach>())));
+      verify(worker.close).called(1);
+    });
+
+    test('a late attach cannot resurrect a closed call', () async {
+      final attaching = Completer<IsolateResult<Object>>();
+      when(() => worker.send(any(that: isA<Attach>()))).thenAnswer(
+        (_) => attaching.future,
+      );
+      final start = runtime.open(configuration);
+      await pumpEventQueue();
+      final stop = runtime.close();
+      verify(lease.close).called(1);
+      attaching.complete(const IsolateSucceeded(SpeechOpened()));
+      expect(await start, isA<SpeechOpenFailed>());
+      expect(await stop, isA<SpeechClosed>());
+      verify(worker.close).called(1);
+    });
+
+    test('a hardware release error cannot leak the speech worker', () async {
+      await runtime.open(configuration);
+      when(lease.close).thenThrow(StateError('release failed'));
+      final result = await runtime.close() as SpeechCloseFailed;
+      expect(result.reason, contains('release failed'));
+      verify(() => worker.send(close)).called(1);
+      verify(worker.close).called(1);
+    });
+
+    test('transport errors become operation-specific failures', () async {
+      await runtime.open(configuration);
+      when(() => worker.send(any(that: isA<Speak>()))).thenThrow(
+        StateError('speech failed'),
+      );
+      expect(
+        await runtime.speak(3, 'hello', voice: 'tilly'),
+        isA<SpeakFailed>(),
+      );
+      expect(await runtime.interrupt(3), isA<PlaybackStopped>());
+    });
+
+    test('losing the endpoint revokes capture and drops late events', () async {
+      await runtime.open(configuration);
+      final received = <SpeechEvent>[];
+      final sub = runtime.events.listen(received.add);
+      addTearDown(sub.cancel);
+      const lost = SpeechUnavailable(7, 'disconnected');
+      events
+        ..add(lost)
+        ..add(const SpeechFinal(7, 1, 1, 'late'));
+      await pumpEventQueue();
+      expect(received, [lost]);
+      verify(lease.close).called(1);
+      expect(await runtime.close(), isA<SpeechClosed>());
+      verifyNever(lease.close);
+      verify(worker.close).called(1);
     });
 
     test(
@@ -86,12 +277,22 @@ void main() {
         expect(await received, [first, second]);
         final calls = verify(() => worker.send(captureAny())).captured;
         expect(calls, [
-          isA<Open>(),
+          isA<Prepare>(),
+          isA<Attach>().having(
+            (r) => r.endpoint.token,
+            'token',
+            endpoint.token,
+          ),
           isA<Mute>(),
           isA<Speak>(),
           isA<Interrupt>(),
           isA<Close>(),
-          isA<Open>(),
+          isA<Prepare>(),
+          isA<Attach>().having(
+            (r) => r.endpoint.token,
+            'token',
+            endpoint.token,
+          ),
         ]);
       },
     );
@@ -151,7 +352,7 @@ void main() {
       () async {
         final pending = Completer<IsolateResult<Object>>();
         when(
-          () => worker.send(any(that: isA<Open>())),
+          () => worker.send(any(that: isA<Attach>())),
         ).thenAnswer((_) => pending.future);
         final starting = runtime.open(configuration);
         await pumpEventQueue();
@@ -176,110 +377,24 @@ void main() {
     });
 
     test('failed open detaches and permits a new session', () async {
-      when(() => worker.send(any(that: isA<Open>()))).thenAnswer(
+      when(() => worker.send(any(that: isA<Attach>()))).thenAnswer(
         (_) async => const IsolateSucceeded(SpeechOpenFailed('offline')),
       );
       expect(await runtime.open(configuration), isA<SpeechOpenFailed>());
       verify(worker.close).called(1);
       expect(events.hasListener, isFalse);
       when(
-        () => worker.send(any(that: isA<Open>())),
+        () => worker.send(any(that: isA<Attach>())),
       ).thenThrow(StateError('failed'));
       expect(await runtime.open(configuration), isA<SpeechOpenFailed>());
       verify(worker.close).called(1);
     });
   });
 
-  group('worker resource lifetime', () {
-    test('native resources survive turns but close exactly once', () {
-      fakeAsync((time) {
-        final loop = _Loop();
-        when(loop.start).thenReturn(const SpeechOpened(handsFree: false));
-        when(() => loop.mute(mute)).thenReturn(const MuteApplied());
-        when(() => loop.speak(speak)).thenReturn(const SpeechQueued());
-        when(() => loop.interrupt(2)).thenReturn(const PlaybackStopped());
-        var freed = false;
-        final handler = SpeechHandler(
-          open: (_, arena, _) {
-            arena.onReleaseAll(() => freed = true);
-            return AudioPreparation.ready(loop);
-          },
-        );
-        final opened = handler.handle(open, context) as SpeechOpened;
-        expect(opened.handsFree, isFalse);
-        time.elapse(const Duration(milliseconds: 15));
-        verify(loop.tick).called(3);
-        expect(handler.handle(mute, context), isA<MuteApplied>());
-        expect(handler.handle(speak, context), isA<SpeechQueued>());
-        expect(handler.handle(interrupt, context), isA<PlaybackStopped>());
-        expect(freed, isFalse);
-        expect(handler.handle(close, context), isA<SpeechClosed>());
-        expect(freed, isTrue);
-        expect(handler.handle(speak, context), isA<SpeakFailed>());
-        expect(handler.handle(mute, context), isA<MuteFailed>());
-        expect(handler.handle(interrupt, context), isA<InterruptFailed>());
-        verify(loop.dispose).called(1);
-        expect(time.periodicTimerCount, 0);
-      });
-    });
-
-    test('a duplicate open never replaces the running device pump', () {
-      fakeAsync((time) {
-        final loop = _Loop();
-        when(loop.start).thenReturn(const SpeechOpened());
-        final handler = SpeechHandler(
-          open: (_, _, _) => AudioPreparation.ready(loop),
-        );
-        expect(handler.handle(open, context), isA<SpeechOpened>());
-        expect(handler.handle(open, context), isA<SpeechOpenFailed>());
-        expect(time.periodicTimerCount, 1);
-        expect(handler.handle(close, context), isA<SpeechClosed>());
-        verify(loop.dispose).called(1);
-      });
-    });
-
-    test('partial startup releases the arena without starting the timer', () {
-      var released = false;
-      final handler = SpeechHandler(
-        open: (_, arena, _) {
-          arena.onReleaseAll(() => released = true);
-          throw StateError('device unavailable');
-        },
-      );
-      expect(handler.handle(open, context), isA<SpeechOpenFailed>());
-      expect(released, isTrue);
-    });
-
-    test('terminal audio failure stops pumping and reports its session', () {
-      fakeAsync((time) {
-        final loop = _Loop();
-        final events = _Events();
-        when(loop.start).thenReturn(const SpeechOpened());
-        when(loop.tick).thenThrow(StateError('Audio device disconnected.'));
-        final handler = SpeechHandler(
-          open: (_, _, _) => AudioPreparation.ready(loop),
-        );
-        final request = IsolateRequestContext(
-          cancellationToken: context.cancellationToken,
-          events: events,
-        );
-        expect(handler.handle(open, request), isA<SpeechOpened>());
-        time.elapse(const Duration(seconds: 1));
-        verify(loop.dispose).called(1);
-        verify(loop.tick).called(1);
-        final failure =
-            verify(() => events.emit(captureAny())).captured.single
-                as SpeechUnavailable;
-        expect(failure.sessionId, configuration.sessionId);
-        expect(failure.reason, 'Audio device disconnected.');
-        expect(time.periodicTimerCount, 0);
-      });
-    });
-  });
-
   group('verification', () {
     test('a partial or empty pack fails before worker startup', () async {
-      final runtime = LocalSpeechRuntime(
+      final runtime = LocalSpeechRuntime.offline(
+        adapterPath: 'offline',
         spawn: () => fail('incomplete models cannot reach a worker'),
       );
       for (final models in const [
@@ -307,13 +422,17 @@ void main() {
         final roundTrip = _Worker();
         final workers = [live, synthetic, roundTrip];
         final runtime = LocalSpeechRuntime(
+          audio: port,
           spawn: () async => IsolateSpeechWorker(workers.removeAt(0)),
         );
         final liveEvents = StreamController<SpeechEvent>.broadcast();
         addTearDown(liveEvents.close);
         when(() => live.events).thenAnswer((_) => liveEvents.stream);
         when(live.close).thenAnswer((_) async {});
-        when(() => live.send(any(that: isA<Open>()))).thenAnswer(
+        when(() => live.send(any(that: isA<Prepare>()))).thenAnswer(
+          (_) async => const IsolateSucceeded(Prepared(handsFree: true)),
+        );
+        when(() => live.send(any(that: isA<Attach>()))).thenAnswer(
           (_) async => const IsolateSucceeded(SpeechOpened()),
         );
         when(() => live.send(close)).thenAnswer(
@@ -334,6 +453,7 @@ void main() {
         final basic =
             verify(() => synthetic.send(captureAny())).captured.single
                 as Verify;
+        expect(basic.adapterPath, 'offline');
         expect(basic.libraries, same(libraries));
         expect(basic.models, isNull);
         final full =
@@ -344,6 +464,8 @@ void main() {
         verify(synthetic.close).called(1);
         verify(roundTrip.close).called(1);
         verifyNever(live.close);
+        verify(port.reserve).called(1);
+        verifyNever(lease.close);
         expect(await runtime.close(), isA<SpeechClosed>());
         verify(live.close).called(1);
       },
@@ -353,7 +475,8 @@ void main() {
       'transport and cleanup exceptions are verification failures',
       () async {
         final worker = _Worker();
-        final runtime = LocalSpeechRuntime(
+        final runtime = LocalSpeechRuntime.offline(
+          adapterPath: 'offline',
           spawn: () async => IsolateSpeechWorker(worker),
         );
         when(worker.close).thenAnswer((_) async {});

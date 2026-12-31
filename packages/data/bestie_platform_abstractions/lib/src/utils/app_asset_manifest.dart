@@ -24,24 +24,19 @@ final class SharedAppAssets {
   List<AppAsset> get all => [caCert, credits, shellBin];
 }
 
-/// The native assets a POSIX platform (macOS, Linux) resolves at runtime and
-/// ships in its release bundle. macOS and Linux share this shape; only the
-/// concrete library filenames differ.
+/// The assets resolved at runtime and shipped in the release bundle.
 @model
-final class PosixAppAssets {
-  const PosixAppAssets({
+sealed class PlatformAppAssets {
+  const PlatformAppAssets({
     required this.curl,
-    required this.spawner,
     required this.editor,
     required this.server,
     required this.shared,
+    required this.audio,
     required this.speech,
   });
 
   final AppAsset curl;
-
-  /// The PTY helper binary.
-  final AppAsset spawner;
 
   /// The `bestie_edit` program behind the edit tool.
   final AppAsset editor;
@@ -50,35 +45,53 @@ final class PosixAppAssets {
   final AppAsset server;
 
   final SharedAppAssets shared;
+  final AudioAssets audio;
   final SpeechAssets speech;
 
-  /// Every asset this platform ships — the single source of truth for both
-  /// runtime resolution and release bundling.
+  List<AppAsset> get _terminalAssets;
+
   List<AppAsset> get bundleAssets => [
     curl,
-    spawner,
+    ..._terminalAssets,
     editor,
     server,
     ...shared.all,
+    ...audio.all,
     ...speech.all,
   ];
 }
 
-/// The native assets Windows resolves at runtime and ships in its release
-/// bundle.
 @model
-final class WindowsAppAssets {
-  const WindowsAppAssets({
-    required this.curl,
-    required this.conptyLibrary,
-    required this.consoleHostExecutable,
-    required this.editor,
-    required this.server,
-    required this.shared,
-    required this.speech,
+final class PosixAppAssets extends PlatformAppAssets {
+  const PosixAppAssets({
+    required super.curl,
+    required this.spawner,
+    required super.editor,
+    required super.server,
+    required super.shared,
+    required super.audio,
+    required super.speech,
   });
 
-  final AppAsset curl;
+  /// The PTY helper binary.
+  final AppAsset spawner;
+
+  @override
+  List<AppAsset> get _terminalAssets => [spawner];
+}
+
+@model
+final class WindowsAppAssets extends PlatformAppAssets {
+  const WindowsAppAssets({
+    required super.curl,
+    required this.conptyLibrary,
+    required this.consoleHostExecutable,
+    required super.editor,
+    required super.server,
+    required super.shared,
+    required super.audio,
+    required super.speech,
+  });
 
   /// Microsoft's redistributable ConPTY.
   final AppAsset conptyLibrary;
@@ -86,49 +99,52 @@ final class WindowsAppAssets {
   /// The console host `conpty.dll` launches.
   final AppAsset consoleHostExecutable;
 
-  /// The `bestie_edit` program behind the edit tool.
-  final AppAsset editor;
-
-  /// The local inference server.
-  final AppAsset server;
-
-  final SharedAppAssets shared;
-  final SpeechAssets speech;
-
-  /// Every asset this platform ships — the single source of truth for both
-  /// runtime resolution and release bundling.
-  List<AppAsset> get bundleAssets => [
-    curl,
-    conptyLibrary,
-    consoleHostExecutable,
-    editor,
-    server,
-    ...shared.all,
-    ...speech.all,
-  ];
+  @override
+  List<AppAsset> get _terminalAssets => [conptyLibrary, consoleHostExecutable];
 }
 
-/// Audio is optional at startup. Resolve paths without loading any libraries.
+/// Shared device library and bundled clips, available independently of speech.
+@model
+final class AudioAssets {
+  const AudioAssets({required this.miniaudio, required this.sounds});
+
+  final AppAsset miniaudio;
+  final AppAsset sounds;
+
+  List<AppAsset> get all => [miniaudio, sounds];
+
+  AudioPaths resolve(AppAssetResolver resolver) => AudioPaths(
+    miniaudio: resolver.pathFor(miniaudio),
+    sounds: resolver.pathFor(sounds),
+  );
+}
+
+@model
+final class AudioPaths {
+  const AudioPaths({required this.miniaudio, required this.sounds});
+
+  final String miniaudio;
+  final String sounds;
+}
+
+/// Speech is optional at startup. Resolve paths without loading any libraries.
 @model
 final class SpeechAssets {
   const SpeechAssets({
-    required this.miniaudio,
     required this.webrtc,
     required this.nemo,
     required this.ptts,
     required this.pack,
   });
 
-  final AppAsset miniaudio;
   final AppAsset webrtc;
   final AppAsset nemo;
   final AppAsset ptts;
   final AppAsset pack;
 
-  List<AppAsset> get all => [miniaudio, webrtc, nemo, ptts, pack];
+  List<AppAsset> get all => [webrtc, nemo, ptts, pack];
 
   SpeechPaths resolve(AppAssetResolver resolver) => SpeechPaths(
-    miniaudio: resolver.pathFor(miniaudio),
     webrtc: resolver.pathFor(webrtc),
     nemo: resolver.pathFor(nemo),
     ptts: resolver.pathFor(ptts),
@@ -139,13 +155,11 @@ final class SpeechAssets {
 @model
 final class SpeechPaths {
   const SpeechPaths({
-    required this.miniaudio,
     required this.webrtc,
     required this.nemo,
     required this.ptts,
     required this.pack,
   });
-  final String miniaudio;
   final String webrtc;
   final String nemo;
   final String ptts;

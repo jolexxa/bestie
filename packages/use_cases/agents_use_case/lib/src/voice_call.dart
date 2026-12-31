@@ -130,6 +130,7 @@ final class VoiceCallCoordinator {
   final ProviderRepository _providers;
   final _InteractiveVoice _support;
   final VoiceSelection _selection;
+  late final _VoiceCues _cues = _VoiceCues(_support.effects);
   final _state = BehaviorSubject<VoiceCallState>.seeded(const VoiceCallState());
   final _navigation = StreamController<AgentSessionId>.broadcast(sync: true);
 
@@ -145,6 +146,7 @@ final class VoiceCallCoordinator {
 
   Future<void> sessionChanged(SessionAvailability next) {
     if (_availability != SessionAvailability.closing) _availability = next;
+    if (_availability == SessionAvailability.closing) _cues.shutdown();
     return _availability == SessionAvailability.available
         ? Future.value()
         : close();
@@ -199,6 +201,7 @@ final class VoiceCallCoordinator {
       _call = opening;
       _state.add(const VoiceCallState(phase: VoicePhase.connecting));
       opening.start._admit();
+      if (pack != null) _cues.start();
       return await _start(opening, ready, pack);
     } on Object catch (error) {
       return VoiceRejected('Could not check voice models: $error');
@@ -276,6 +279,7 @@ final class VoiceCallCoordinator {
               agents: _agents,
               participant: participant,
               speech: session,
+              cues: _cues,
               selection: _selection,
               pack: pack,
               access: access,
@@ -292,6 +296,7 @@ final class VoiceCallCoordinator {
   }
 
   void _textOnly(AgentSessionId id, String reason) {
+    _cues.end();
     _agents.sessionFor(id)?.addNotice(ChatStrings.audioUnavailable);
     _state.add(
       VoiceCallState(phase: VoicePhase.textOnly, id: id, message: reason),
@@ -333,6 +338,7 @@ final class VoiceCallCoordinator {
         _textOnly(call.id, 'Download voice models first.');
         return;
       }
+      _cues.start();
       final previous = _audio;
       final stopped = await previous?.close();
       if (_call != call) return;
@@ -399,6 +405,7 @@ final class VoiceCallCoordinator {
       final releasing = _audio?.close().then<void>((result) {
         if (result case SpeechCloseFailed(:final reason)) failure = reason;
       });
+      _cues.end();
       await Future.wait<void>([
         ?opening,
         ?_retry,

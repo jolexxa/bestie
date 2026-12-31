@@ -2,7 +2,7 @@ part of 'audio_loop.dart';
 
 enum _RecognitionMode { streaming, monitoring }
 
-/// Keep the beginning of an interruption while the synthesizer has the CPU.
+/// Preserve quiet speech onset while monitoring the mixed speaker output.
 /// A detector hit only wakes recognition. It cannot cancel a reply by itself.
 final class _RecognitionInput {
   _RecognitionInput(Arena arena)

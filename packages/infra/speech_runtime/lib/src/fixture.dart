@@ -17,9 +17,10 @@ Future<SpeechVerificationResult> runFixture(
   NativeSpeech native,
 ) async {
   native.verifyAdapters(request.libraries);
-  _verifyEcho(request.libraries, native);
+  _verifyEcho(request, native);
   if (request.models case final models?) {
     await _roundTrip(
+      request.adapterPath,
       SpeechConfiguration(
         sessionId: 1,
         generation: 1,
@@ -81,10 +82,10 @@ double _energy(Pointer<Float> samples) {
   return power;
 }
 
-void _verifyEcho(SpeechLibraries libraries, NativeSpeech native) {
+void _verifyEcho(Verify request, NativeSpeech native) {
   using((arena) {
-    final device = native.device(libraries.miniaudio, arena, muted: true);
-    final processor = native.echo(libraries.webrtc, arena);
+    final device = native.device(request.adapterPath, arena, muted: true);
+    final processor = native.echo(request.libraries.webrtc, arena);
     final random = Random(53);
     final room = _Room();
     final source = arena<Float>(_frame);
@@ -227,6 +228,7 @@ String _answer(_FixtureEvents events) {
 }
 
 Future<void> _roundTrip(
+  String adapterPath,
   SpeechConfiguration config,
   NativeSpeech native,
 ) => using((arena) async {
@@ -241,7 +243,7 @@ Future<void> _roundTrip(
     ),
   );
   final device = native.device(
-    config.libraries.miniaudio,
+    adapterPath,
     arena,
     muted: echo.startsMuted(config),
   );

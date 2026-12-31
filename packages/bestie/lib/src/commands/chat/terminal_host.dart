@@ -44,47 +44,45 @@ Future<void> runChat({
 
   // Take over the terminal before the heavy native build, so load-time
   // stderr from native libraries is already redirected into native.log.
-  final terminalEnvironmentUseCase =
-      AppTerminalEnvironmentUseCase(platformRepository: platformRepository)
-        ..activate(
-          nativeLogPath: platform.nativeLogFile,
-          title: AppMetadata.title,
-        );
-
-  final app = await AppContext.initialize(
-    hostPlatform: hostPlatform,
-    fileSystem: fileSystem,
-    abi: Abi.current(),
-    bundled: bundled,
+  final terminalEnvironmentUseCase = AppTerminalEnvironmentUseCase(
     platformRepository: platformRepository,
   );
-  final cancelled = Completer<void>();
-  final signals =
-      [
-            ProcessSignal.sigint,
-            if (!hostPlatform.isWindows) ProcessSignal.sigterm,
-          ]
-          .map(
-            (signal) => signal.watch().listen((_) {
-              if (!cancelled.isCompleted) cancelled.complete();
-            }),
-          )
-          .toList();
+  final signals = <ProcessSignal, StreamSubscription<ProcessSignal>>{};
+  AppContext? app;
   TuiContext? context;
   try {
+    terminalEnvironmentUseCase.activate(
+      nativeLogPath: platform.nativeLogFile,
+      title: AppMetadata.title,
+    );
+    app = await AppContext.initialize(
+      hostPlatform: hostPlatform,
+      fileSystem: fileSystem,
+      abi: Abi.current(),
+      bundled: bundled,
+      platformRepository: platformRepository,
+    );
+    final cancelled = Completer<void>();
+    for (final signal in [
+      ProcessSignal.sigint,
+      if (!hostPlatform.isWindows) ProcessSignal.sigterm,
+    ]) {
+      signals[signal] = signal.watch().listen((_) {
+        if (!cancelled.isCompleted) cancelled.complete();
+      });
+    }
     context = await TuiContext.open(
       app,
       terminalEnvironmentUseCase,
       cancelled: cancelled.future,
     );
   } finally {
-    for (final subscription in signals) {
-      await subscription.cancel();
-    }
+    await releaseResources({
+      for (final signal in signals.entries)
+        'startup ${signal.key}': signal.value.cancel,
+    });
     if (context == null) {
-      await app.dispose();
-      await terminalEnvironmentUseCase.dispose();
-      await terminalEnvironmentUseCase.restore();
+      await TuiContext.releaseApplication(app, terminalEnvironmentUseCase);
     }
   }
   if (context == null) return;
@@ -116,12 +114,13 @@ Future<void> runChat({
       },
     );
   } finally {
-    try {
-      await terminal?.drainOutput();
-    } finally {
-      terminal?.dispose();
-      await context.dispose();
-    }
+    await releaseResources({
+      if (terminal != null) ...{
+        'terminal output': terminal.drainOutput,
+        'terminal backend': terminal.dispose,
+      },
+      'TUI': context.dispose,
+    });
   }
 
   if (fatalError != null) {

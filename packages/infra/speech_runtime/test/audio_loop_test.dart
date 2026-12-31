@@ -19,7 +19,7 @@ class _Recognizer extends Mock implements SpeechRecognizer {}
 
 class _Synthesizer extends Mock implements SpeechSynthesizer {}
 
-class _Device extends Mock implements DuplexDevice {}
+class _Device extends Mock implements DuplexEndpoint {}
 
 class _Events extends Mock implements IsolateEventSink {}
 
@@ -364,6 +364,23 @@ void main() {
     available = 2;
     loop.tick();
     verify(() => events.emit(any(that: isA<MicLevel>()))).called(1);
+  });
+
+  test('effects contribute to echo monitoring and survive speech onset', () {
+    speaker = 0.5;
+    captureFrames(50, .02);
+    expect(echoFrames, 50);
+    verifyNever(() => recognizer.feed(any(), 480));
+    verifyNever(() => events.emit(any(that: isA<SpeechOnset>())));
+
+    probability = .9;
+    captureFrames(3, .005);
+    verify(() => recognizer.feed(any(), 480)).called(41);
+    captureFrames(5, .25);
+    verify(() => events.emit(any(that: isA<SpeechOnset>()))).called(1);
+    verifyNever(device.flush);
+    verifyNever(synthesizer.cancel);
+    verifyNever(() => events.emit(any(that: isA<PlaybackEvent>())));
   });
 
   test(

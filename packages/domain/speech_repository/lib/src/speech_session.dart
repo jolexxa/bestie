@@ -184,19 +184,15 @@ final class _DeviceSession implements SpeechSession {
         await _subscription.cancel();
         return const SpeechClosed();
       }
-      Object? failure;
-      try {
-        await Future.wait<void>([
-          Future.sync(() => _subscription.cancel()),
-          _logic.opening.result.future,
-          _controls,
-        ]);
-      } on Object catch (error) {
-        failure = error;
-      }
-      final result = await _client.close();
-      if (failure == null || result is SpeechCloseFailed) return result;
-      return SpeechCloseFailed(failure.toString());
+      // Revoke the microphone before awaiting model loads or control replies.
+      late SpeechCloseResult result;
+      await Future.wait<void>([
+        Future.sync(_client.close).then<void>((value) => result = value),
+        Future.sync(_subscription.cancel),
+        _logic.opening.result.future,
+        _controls,
+      ]);
+      return result;
     } on Object catch (error) {
       return SpeechCloseFailed(error.toString());
     } finally {

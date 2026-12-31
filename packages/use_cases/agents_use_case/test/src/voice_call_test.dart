@@ -5,6 +5,7 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
     show AgentRuntime;
 import 'package:agents_use_case/agents_use_case.dart';
 import 'package:asset_download_repository/asset_download_repository.dart';
+import 'package:cancellation/cancellation.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/testing.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
@@ -14,9 +15,12 @@ import 'package:path/path.dart' as p;
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
 import 'package:rxdart/rxdart.dart';
+import 'package:sound_effects_repository/sound_effects_repository.dart';
 import 'package:speech_repository/speech_repository.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
+
+import '../helpers/sound_effects.dart';
 
 class _Agents extends Mock implements AgentRepository {}
 
@@ -27,6 +31,8 @@ class _Runtime extends Mock implements AgentRuntime {}
 class _Speech extends Mock implements SpeechSession {}
 
 class _SpeechRepository extends Mock implements SpeechRepository {}
+
+class _Playback extends Mock implements SoundPlayback {}
 
 class _Session extends Mock implements AgentSession {}
 
@@ -51,6 +57,7 @@ void main() {
   late _Downloads downloads;
   late _Speech speech;
   late _SpeechRepository repository;
+  late SoundEffectsRepository effects;
   late StreamController<SpeechEvent> audio;
   late StreamController<SessionTurnEvent> turns;
   late _Session participant;
@@ -63,6 +70,7 @@ void main() {
   VoiceCallCoordinator coordinator() {
     final call = VoiceSupport.interactive(
       speech: repository,
+      effects: effects,
       downloads: downloads,
       slot: slot,
       prompt: 'talk',
@@ -101,6 +109,8 @@ void main() {
   }
 
   setUpAll(() {
+    registerSoundFallbacks();
+    registerFallbackValue(Duration.zero);
     registerFallbackValue(
       const SpeechModels(
         asr: 'asr',
@@ -119,6 +129,7 @@ void main() {
     downloads = _Downloads();
     speech = _Speech();
     repository = _SpeechRepository();
+    effects = mutedEffects();
     when(repository.acquire).thenReturn(SpeechAcquired(speech));
     turns = StreamController.broadcast(sync: true);
     audio = StreamController.broadcast(sync: true);
@@ -198,6 +209,7 @@ void main() {
     verifyNever(launch);
     verifyNever(downloads.downloadSpeechPack);
     verifyNever(() => speech.open(any()));
+    verifyZeroInteractions(effects);
   });
 
   test('completion is a notification and never opens the microphone', () async {
@@ -208,6 +220,226 @@ void main() {
     expect(await notice, contains('Call VOICE'));
     expect(call.state.active, isFalse);
     verifyNever(launch);
+    verifyZeroInteractions(effects);
+  });
+
+  group('call sounds', () {
+    const fade = Duration(milliseconds: 80);
+
+    Future<PlayResult> play(SoundEffect sound, {bool loop = false}) =>
+        effects.playSound(
+          sound,
+          loop: loop,
+          cancellation: any(named: 'cancellation'),
+        );
+
+    _Playback track({Future<SoundCompletion>? done}) {
+      final playback = _Playback();
+      final completion = done ?? Completer<SoundCompletion>().future;
+      when(() => playback.done).thenAnswer((_) => completion);
+      when(() => playback.stop(fade: any(named: 'fade'))).thenAnswer(
+        (_) async => PlaybackControlResult.applied,
+      );
+      return playback;
+    }
+
+    _Playback accept(
+      SoundEffect sound, {
+      bool loop = false,
+      Future<SoundCompletion>? done,
+    }) {
+      final playback = track(done: done);
+      when(() => play(sound, loop: loop)).thenAnswer(
+        (_) async => SoundStarted(playback),
+      );
+      return playback;
+    }
+
+    test('ringing starts only after the opening sound finishes', () async {
+      final device = Completer<SpeechOpenResult>();
+      when(() => speech.open(any())).thenAnswer((_) => device.future);
+      final finished = Completer<SoundCompletion>();
+      final start = accept(callStartSound, done: finished.future);
+      final ring = accept(callRingSound, loop: true);
+      final ready = accept(callReadySound);
+      final opening = call.start();
+      await opening.admitted;
+      verify(() => play(callStartSound)).called(1);
+      verifyNoMoreInteractions(effects);
+      finished.complete(SoundCompletion.finished);
+      await pumpEventQueue();
+      verifyNever(() => start.stop(fade: any(named: 'fade')));
+      verify(() => play(callRingSound, loop: true)).called(1);
+      verifyNoMoreInteractions(effects);
+      device.complete(const SpeechOpened(handsFree: false));
+      await opening.opened;
+      expect(call.state.phase, VoicePhase.muted);
+      expect(call.state.speaking, isFalse);
+      verifyInOrder([
+        () => ring.stop(fade: fade),
+        () => play(callReadySound),
+      ]);
+      await call.open();
+      await call.close();
+      await call.close();
+      verifyInOrder([
+        () => ready.stop(fade: fade),
+        () => play(callEndSound),
+      ]);
+      verifyNoMoreInteractions(effects);
+    });
+
+    test('hangup revokes an open Talk microphone before the end cue', () async {
+      when(
+        () => speech.open(any()),
+      ).thenAnswer((_) async => const SpeechOpened(handsFree: false));
+      await call.open();
+      await call.toggleMicrophone();
+      expect(call.state.muted, isFalse);
+      await call.close();
+      verifyInOrder([
+        speech.close,
+        () => play(callEndSound),
+      ]);
+    });
+
+    test('a late completion cannot restart ringing on a live call', () async {
+      final finished = Completer<SoundCompletion>();
+      final start = accept(callStartSound, done: finished.future);
+      final stopping = Completer<PlaybackControlResult>();
+      when(() => start.stop(fade: fade)).thenAnswer((_) => stopping.future);
+      await call.open();
+      verifyInOrder([
+        () => play(callStartSound),
+        () => start.stop(fade: fade),
+        () => play(callReadySound),
+      ]);
+      stopping.complete(PlaybackControlResult.applied);
+      finished.complete(SoundCompletion.finished);
+      await pumpEventQueue();
+      verifyNoMoreInteractions(effects);
+    });
+
+    test('a missing opening clip still allows ringing', () async {
+      final device = Completer<SpeechOpenResult>();
+      when(() => speech.open(any())).thenAnswer((_) => device.future);
+      when(() => play(callStartSound)).thenAnswer(
+        (_) async => const SoundSkipped(SoundIssue.missing),
+      );
+      final opening = call.open();
+      await pumpEventQueue();
+      verifyInOrder([
+        () => play(callStartSound),
+        () => play(callRingSound, loop: true),
+      ]);
+      device.complete(const MicrophoneBlocked());
+      await opening;
+      await call.close();
+      expect(call.state.active, isFalse);
+      verify(() => play(callEndSound)).called(1);
+      verifyNoMoreInteractions(effects);
+    });
+
+    test('stopping a sound cannot begin another one', () async {
+      final device = Completer<SpeechOpenResult>();
+      when(() => speech.open(any())).thenAnswer((_) => device.future);
+      accept(callStartSound, done: Future.value(SoundCompletion.stopped));
+      final opening = call.open();
+      await pumpEventQueue();
+      verify(() => play(callStartSound)).called(1);
+      verifyNoMoreInteractions(effects);
+      device.complete(const SpeechOpened());
+      await opening;
+      verify(() => play(callReadySound)).called(1);
+    });
+
+    test('hangup withdraws pending sounds and stops a late handle', () async {
+      final launchResult = Completer<SubagentStartResult>();
+      when(launch).thenAnswer((_) => launchResult.future);
+      final pending = Completer<PlayResult>();
+      when(() => play(callStartSound)).thenAnswer((_) => pending.future);
+      final opening = call.start();
+      await opening.admitted;
+      final cancellation =
+          verify(
+                () => effects.playSound(
+                  callStartSound,
+                  cancellation: captureAny(named: 'cancellation'),
+                ),
+              ).captured.single
+              as CancellationToken;
+      expect(cancellation.isCancellationRequested, isFalse);
+      final closing = call.close();
+      expect(cancellation.isCancellationRequested, isTrue);
+      launchResult.complete(const SubagentStarted(id));
+      await closing;
+      verify(() => play(callEndSound)).called(1);
+      final stale = track();
+      pending.complete(SoundStarted(stale));
+      await pumpEventQueue();
+      verify(stale.stop).called(1);
+      verifyNoMoreInteractions(effects);
+    });
+
+    test('every admitted attempt ends once, including a retry', () async {
+      await call.open(VoiceMode.text);
+      packs.add(const SpeechPackState(status: SpeechPackStatus.absent));
+      await call.retryAudio();
+      verifyZeroInteractions(effects);
+      packs.add(pack);
+      final end = accept(callEndSound);
+      when(repository.acquire).thenReturn(const SpeechRefused('busy'));
+      await call.retryAudio();
+      expect(call.state.phase, VoicePhase.textOnly);
+      verifyInOrder([
+        () => play(callStartSound),
+        () => play(callEndSound),
+      ]);
+      when(repository.acquire).thenReturn(SpeechAcquired(speech));
+      await call.retryAudio();
+      audio.add(const SpeechUnavailable(1, 'device lost'));
+      await call.close();
+      verifyInOrder([
+        end.stop,
+        () => play(callStartSound),
+        () => play(callReadySound),
+        () => play(callEndSound),
+      ]);
+      verifyNoMoreInteractions(effects);
+    });
+
+    test(
+      'history replacement ends the attempt and shutdown is silent',
+      () async {
+        final end = accept(callEndSound);
+        await call.open();
+        await call.sessionChanged(SessionAvailability.suspended);
+        await call.sessionChanged(SessionAvailability.available);
+        final ready = accept(callReadySound);
+        await call.open();
+        await call.sessionChanged(SessionAvailability.closing);
+        verifyInOrder([
+          () => play(callStartSound),
+          () => play(callReadySound),
+          () => play(callEndSound),
+          end.stop,
+          () => play(callStartSound),
+          () => play(callReadySound),
+          ready.stop,
+        ]);
+        verifyNoMoreInteractions(effects);
+      },
+    );
+
+    test('rejection after admission closes the sound sequence', () async {
+      when(launch).thenAnswer((_) async => const SubagentRejected('Full'));
+      expect(await call.open(), isA<VoiceRejected>());
+      verifyInOrder([
+        () => play(callStartSound),
+        () => play(callEndSound),
+      ]);
+      verifyNoMoreInteractions(effects);
+    });
   });
 
   test(

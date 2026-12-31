@@ -43,6 +43,8 @@ package "bestie" {
     AgentsUseCase +-- _SessionLifecycle
     class _VoiceAudio << useCase >>
     AgentsUseCase +-- _VoiceAudio
+    class _VoiceCues << useCase >>
+    AgentsUseCase +-- _VoiceCues
   }
   class AppTerminalEnvironmentUseCase << useCase >>
   class AppUseCase << useCase >>
@@ -285,6 +287,8 @@ package "bestie" {
     class ShellWorkspaceLogic << viewModel >>
     ShellWorkspaceCubit +-- ShellWorkspaceLogic
   }
+  class SoundEffectsClient << dataSource >>
+  class SoundEffectsRepository << repository >>
   class SpeechClient << dataSource >>
   class SpeechPackStore << dataSource >>
   class SpeechRepository << repository >>
@@ -528,6 +532,7 @@ package "bestie" {
   ShellWorkspaceCubit --> ShellWorkspaceLogic
   ShellWorkspaceLogic --> AppUseCase
   ShellWorkspaceLogic --> ShellUseCase
+  SoundEffectsRepository --> SoundEffectsClient
   SpeechInstallation --> DiskSpaceDataSource
   SpeechInstallation --> DownloadOwnership
   SpeechInstallation --> LedgerWriter
@@ -582,6 +587,7 @@ package "bestie" {
   VoiceCallCoordinator --> VoiceSelection
   VoiceCallCoordinator --> _InteractiveVoice
   VoiceCallCoordinator --> _VoiceAudio
+  VoiceCallCoordinator --> _VoiceCues
   VoiceCommands --> AssetDownloadRepository
   VoiceCommands --> ProviderRepository
   VoiceCommands --> VoiceCallCoordinator
@@ -592,6 +598,7 @@ package "bestie" {
   VoiceSelfTestUseCase --> AssetDownloadRepository
   VoiceSelfTestUseCase --> SpeechRepository
   VoiceSupport --> AssetDownloadRepository
+  VoiceSupport --> SoundEffectsRepository
   VoiceSupport --> SpeechRepository
   WebFetchTools --> FilesDataSource
   WebFetchTools --> WebPageClient

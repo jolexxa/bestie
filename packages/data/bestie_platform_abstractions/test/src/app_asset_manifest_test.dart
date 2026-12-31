@@ -16,8 +16,12 @@ const _shared = SharedAppAssets(
   shellBin: _shellBin,
 );
 
-const _speech = SpeechAssets(
+const _audio = AudioAssets(
   miniaudio: AppAsset(path: 'audio', missingMessage: 'no audio'),
+  sounds: AppAsset(path: 'sounds', missingMessage: 'no sounds'),
+);
+
+const _speech = SpeechAssets(
   webrtc: AppAsset(path: 'echo', missingMessage: 'no echo'),
   nemo: AppAsset(path: 'recognition', missingMessage: 'no recognizer'),
   ptts: AppAsset(path: 'synthesis', missingMessage: 'no synthesizer'),
@@ -25,13 +29,21 @@ const _speech = SpeechAssets(
 );
 
 void main() {
+  test('resolves the mixer and sounds independently of speech', () {
+    final resolver = _Resolver();
+    when(() => resolver.pathFor(_audio.miniaudio)).thenReturn('/lib/mixer');
+    when(() => resolver.pathFor(_audio.sounds)).thenReturn('/share/sounds');
+    final paths = _audio.resolve(resolver);
+    expect(paths.miniaudio, '/lib/mixer');
+    expect(paths.sounds, '/share/sounds');
+  });
+
   test('resolves independent speech assets without requiring installation', () {
     final resolver = _Resolver();
     for (final asset in _speech.all) {
       when(() => resolver.pathFor(asset)).thenReturn('/bundle/${asset.path}');
     }
     final paths = _speech.resolve(resolver);
-    expect(paths.miniaudio, '/bundle/audio');
     expect(paths.webrtc, '/bundle/echo');
     expect(paths.nemo, '/bundle/recognition');
     expect(paths.ptts, '/bundle/synthesis');
@@ -48,6 +60,7 @@ void main() {
     const editor = AppAsset(path: 'bestie_edit', missingMessage: 'no editor');
 
     const assets = PosixAppAssets(
+      audio: _audio,
       speech: _speech,
       curl: curl,
       spawner: spawner,
@@ -62,6 +75,7 @@ void main() {
       editor,
       _server,
       ..._shared.all,
+      ..._audio.all,
       ..._speech.all,
     ]);
     expect(assets.server, _server);
@@ -81,6 +95,7 @@ void main() {
     );
 
     const assets = WindowsAppAssets(
+      audio: _audio,
       speech: _speech,
       curl: curl,
       conptyLibrary: conpty,
@@ -98,6 +113,7 @@ void main() {
       editor,
       _server,
       ..._shared.all,
+      ..._audio.all,
       ..._speech.all,
     ]);
   });

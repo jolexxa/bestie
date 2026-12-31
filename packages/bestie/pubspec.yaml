@@ -31,6 +31,8 @@ dependencies:
     path: ../domain/arxiv_tools
   asset_download_repository:
     path: ../domain/asset_download_repository
+  audio_runtime:
+    path: ../infra/audio_runtime
   bestie_chat_view:
     path: ../view/chat
   bestie_config:
@@ -189,6 +191,10 @@ dependencies:
     path: ../domain/shell_repository
   shell_use_case:
     path: ../use_cases/shell_use_case
+  sound_effects_client:
+    path: ../data/sound_effects_client
+  sound_effects_repository:
+    path: ../domain/sound_effects_repository
   speech_client:
     path: ../data/speech_client
   speech_repository:

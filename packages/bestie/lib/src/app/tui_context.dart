@@ -141,28 +141,44 @@ final class TuiContext {
   final AppContext app;
   final AppSession session;
 
-  Future<void> dispose() async {
-    await session.agentsUseCase.beginShutdown();
-    await mcpConfigUseCase.dispose();
-    await commandsUseCase.dispose();
-    await builtInServerUseCase.dispose();
-    await providerUseCase.dispose();
-    await localModelsUseCase.dispose();
-    await session.dispose();
-    await appUseCase.dispose();
-    await app.dispose();
-    await appTerminalEnvironmentUseCase.dispose();
-    await appTerminalEnvironmentUseCase.restore();
+  Future<void>? _closing;
+  Future<void> dispose() => _closing ??= _dispose();
+
+  Future<void> _dispose() async {
+    await releaseResources({
+      'agent shutdown': session.agentsUseCase.beginShutdown,
+      'MCP configuration': mcpConfigUseCase.dispose,
+      'commands': commandsUseCase.dispose,
+      'built-in server': builtInServerUseCase.dispose,
+      'provider': providerUseCase.dispose,
+      'local model controls': localModelsUseCase.dispose,
+      'session': session.dispose,
+      'application state': appUseCase.dispose,
+    });
+    await releaseApplication(app, appTerminalEnvironmentUseCase);
   }
+
+  /// Startup can end after taking over the terminal but before creating an app.
+  static Future<void> releaseApplication(
+    AppContext? app,
+    AppTerminalEnvironmentUseCase terminal,
+  ) => releaseResources({
+    if (app != null) 'application': app.dispose,
+    'terminal': terminal.dispose,
+    'terminal overrides': terminal.restore,
+  });
 
   static Future<TuiContext?> open(
     AppContext app,
     AppTerminalEnvironmentUseCase appTerminalEnvironmentUseCase, {
     Future<void>? cancelled,
   }) async {
+    unawaited(app._audio.prepare());
+    unawaited(app.effects.prepare());
     await app.start();
     final mcp = McpConfigUseCase(app.configRepository, app.configKeys.mcp);
     AppSession? opened;
+    TuiContext? context;
     try {
       final session = opened = switch (await AppSession.open(
         app,
@@ -175,21 +191,21 @@ final class TuiContext {
         AppSessionCancelled() => null,
         AppSessionFailed(:final reason) => throw StateError(reason),
       };
-      if (session == null) {
-        await mcp.dispose();
-        return null;
-      }
+      if (session == null) return null;
       mcp.recordStartup(session.mcpStatus);
-      return await TuiContext._compose(
+      return context = await TuiContext._compose(
         app,
         appTerminalEnvironmentUseCase,
         session,
         mcp,
       );
-    } on Object {
-      await mcp.dispose();
-      await opened?.dispose();
-      rethrow;
+    } finally {
+      if (context == null) {
+        await releaseResources({
+          'MCP configuration': mcp.dispose,
+          if (opened != null) 'session': opened.dispose,
+        });
+      }
     }
   }
 }

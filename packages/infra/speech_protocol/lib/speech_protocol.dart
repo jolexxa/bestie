@@ -16,13 +16,11 @@ abstract interface class SpeechRuntime {
 
 final class SpeechLibraries {
   const SpeechLibraries({
-    required this.miniaudio,
     required this.webrtc,
     required this.nemo,
     required this.ptts,
   });
 
-  final String miniaudio;
   final String webrtc;
   final String nemo;
   final String ptts;

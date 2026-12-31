@@ -8,6 +8,8 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
+  audio_protocol:
+    path: ../audio_protocol
   ffi: ^2.1.0
   isolate_worker:
     path: ../isolate_worker

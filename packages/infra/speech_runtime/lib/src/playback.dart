@@ -19,7 +19,7 @@ final class _Playback {
 
   final int _session;
   final IsolateEventSink _events;
-  final DuplexDevice _device;
+  final DuplexEndpoint _device;
   final SpeechSynthesizer _synthesizer;
   final Pointer<Float> _source;
   final List<Pointer<Float>> _buffers;
@@ -143,7 +143,7 @@ final class _Reply extends _PlaybackState {
     return last != null && last.accepting ? last : null;
   }
 
-  void write(DuplexDevice device) {
+  void write(DuplexEndpoint device) {
     while (_sentences.isNotEmpty) {
       final first = _sentences.first;
       _written += first.write(device);
@@ -214,7 +214,7 @@ final class _Sentence {
 
   void finish() => _phase = _BufferPhase.finished;
 
-  int write(DuplexDevice device) {
+  int write(DuplexEndpoint device) {
     if (_start == _end || !finished && _phase != _BufferPhase.streaming) {
       return 0;
     }

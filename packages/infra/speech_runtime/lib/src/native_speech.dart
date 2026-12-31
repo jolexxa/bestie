@@ -50,9 +50,13 @@ class NativeSpeech {
     }
   }
 
-  /// Allocate queues only. Hardware startup is always a separate step.
+  /// Allocate isolated queues for hardware-free diagnostics.
   DuplexDevice device(String path, Arena arena, {required bool muted}) =>
       DuplexDevice.open(path, arena, muted: muted);
+
+  /// Claim a single producer and capture reader for an active route.
+  DuplexEndpoint attach(String path, Arena arena, {required int token}) =>
+      DuplexDevice.attach(path, arena, token: token);
 
   /// Bind the processor and arrange release after the final callback.
   EchoFilter echo(String path, Arena arena) {

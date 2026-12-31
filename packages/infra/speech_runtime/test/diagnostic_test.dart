@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ffi';
 
+import 'package:audio_protocol/audio_protocol.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:ffi/ffi.dart';
 import 'package:isolate_worker/isolate_worker.dart';
@@ -53,7 +54,16 @@ enum _Scenario {
 }
 
 void main() {
-  const request = Verify(libraries, null);
+  const request = Verify('offline', libraries, null);
+  const prepare = Prepare(configuration);
+  const attach = Attach(
+    DuplexOpened(
+      5,
+      adapterPath: 'live',
+      inputName: 'USB Mic',
+      outputName: 'Headphones',
+    ),
+  );
   const context = IsolateRequestContext.none;
   late _Native native;
   late _Device device;
@@ -73,13 +83,15 @@ void main() {
     recognizer = _Recognizer();
     synthesizer = _Synthesizer();
     device = _Device();
-    when(() => device.microphoneBlocked).thenReturn(false);
+    when(
+      () => native.attach('live', any(), token: attach.endpoint.token),
+    ).thenReturn(device);
     arena = Arena();
     handler = SpeechHandler(native: native);
     when(() => native.recognizer(any(), any())).thenReturn(recognizer);
     when(() => native.synthesizer(any(), any())).thenReturn(synthesizer);
     when(
-      () => native.device('', any(), muted: any(named: 'muted')),
+      () => native.device('offline', any(), muted: any(named: 'muted')),
     ).thenReturn(device);
     when(
       () => native.echo('', any()),
@@ -87,101 +99,138 @@ void main() {
   });
   tearDown(() => arena.releaseAll());
 
-  test('a working echo filter starts capture on an explicit call', () {
-    when(device.start).thenReturn(0);
-    when(() => device.inputName).thenReturn('USB Mic');
-    when(() => device.outputName).thenReturn('Headphones');
-    final opened =
-        handler.handle(const Open(configuration), context) as SpeechOpened;
-    expect(opened.handsFree, isTrue);
-    expect(opened.inputName, 'USB Mic');
-    expect(opened.outputName, 'Headphones');
-    verifyInOrder([
-      device.start,
-      () => device.inputName,
-      () => device.outputName,
-    ]);
-    verify(() => native.device('', any(), muted: false)).called(1);
-    expect(handler.handle(const Close(), context), isA<SpeechClosed>());
-  });
-
-  test('permission denial keeps the device closed and names the host app', () {
-    when(() => device.microphoneBlocked).thenReturn(true);
-    final failure =
-        handler.handle(const Open(configuration), context) as SpeechOpenFailed;
-    expect(failure, isA<MicrophoneBlocked>());
-    expect(failure.reason, contains('terminal or editor'));
-    verifyNever(() => native.recognizer(any(), any()));
-    verifyNever(() => native.synthesizer(any(), any()));
-    verifyNever(device.start);
-    verifyNever(() => device.inputName);
-    verifyNever(() => device.outputName);
-    when(() => device.microphoneBlocked).thenReturn(false);
-    when(device.start).thenReturn(0);
-    expect(
-      handler.handle(const Open(configuration), context),
-      isA<SpeechOpened>(),
-    );
-    expect(handler.handle(const Close(), context), isA<SpeechClosed>());
-  });
-
-  test('permission denial during device startup gives the same guidance', () {
-    when(device.start).thenReturn(DuplexDevice.accessDenied);
-    final failure =
-        handler.handle(const Open(configuration), context) as SpeechOpenFailed;
-    expect(failure, isA<MicrophoneBlocked>());
-    expect(failure.reason, contains('terminal or editor'));
-    verifyNever(() => device.inputName);
-    verifyNever(() => device.outputName);
-  });
-
-  test('a permission change during model loading prevents capture', () {
-    final answers = [false, true].iterator;
-    when(() => device.microphoneBlocked).thenAnswer((_) {
-      answers.moveNext();
-      return answers.current;
+  group('worker resource lifetime', () {
+    test('preparation allocates models without claiming a device', () {
+      fakeAsync((time) {
+        final result = handler.handle(prepare, context) as Prepared;
+        expect(result.handsFree, isTrue);
+        verify(() => native.recognizer(configuration, any())).called(1);
+        verify(() => native.synthesizer(configuration, any())).called(1);
+        verifyNever(() => native.attach('live', any(), token: 5));
+        verifyNever(device.start);
+        expect(time.periodicTimerCount, 0);
+        expect(handler.handle(const Close(), context), isA<SpeechClosed>());
+      });
     });
-    final failure = handler.handle(const Open(configuration), context);
-    expect(failure, isA<MicrophoneBlocked>());
-    verify(() => native.recognizer(any(), any())).called(1);
-    verifyNever(device.start);
-  });
 
-  test('a device startup failure suggests checking permission', () {
-    when(() => native.echo('', any())).thenThrow(StateError('unavailable'));
-    when(device.start).thenReturn(-1);
-    final failure =
-        handler.handle(const Open(configuration), context) as SpeechOpenFailed;
-    expect(failure.reason, contains('permission'));
-    verify(() => native.device('', any(), muted: true)).called(1);
-  });
+    test('hangup during preparation releases the models exactly once', () {
+      var released = 0;
+      when(() => native.recognizer(any(), any())).thenAnswer((call) {
+        (call.positionalArguments.last as Arena).onReleaseAll(() => released++);
+        return recognizer;
+      });
+      expect(handler.handle(prepare, context), isA<Prepared>());
+      expect(handler.handle(prepare, context), isA<PreparationFailed>());
+      expect(handler.handle(const Close(), context), isA<SpeechClosed>());
+      expect(handler.handle(const Close(), context), isA<SpeechClosed>());
+      expect(handler.handle(attach, context), isA<SpeechOpenFailed>());
+      expect(released, 1);
+    });
 
-  test('a missing echo filter always opens muted in Talk mode', () {
-    when(() => native.echo('', any())).thenThrow(StateError('missing'));
-    when(device.start).thenReturn(0);
-    when(() => device.outputName).thenReturn('Monitor');
-    final opened =
-        handler.handle(const Open(configuration), context) as SpeechOpened;
-    expect(opened.handsFree, isFalse);
-    expect(opened.inputName, isNull);
-    expect(opened.outputName, 'Monitor');
-    verify(() => native.device('', any(), muted: true)).called(1);
-    expect(handler.handle(const Close(), context), isA<SpeechClosed>());
-  });
+    test('failed synthesis setup releases the recognizer', () {
+      var released = false;
+      when(() => native.recognizer(any(), any())).thenAnswer((call) {
+        (call.positionalArguments.last as Arena).onReleaseAll(
+          () => released = true,
+        );
+        return recognizer;
+      });
+      when(() => native.synthesizer(any(), any())).thenThrow(
+        StateError('invalid model'),
+      );
+      final failed = handler.handle(prepare, context) as PreparationFailed;
+      expect(failed.reason, 'invalid model');
+      expect(released, isTrue);
+      expect(handler.handle(attach, context), isA<SpeechOpenFailed>());
+    });
 
-  test('a muted launch stays muted even when hands-free is qualified', () {
-    const muted = SpeechConfiguration(
-      sessionId: 1,
-      generation: 1,
-      muted: true,
-      libraries: libraries,
-      models: modelPaths,
-    );
-    when(device.start).thenReturn(0);
-    final opened = handler.handle(const Open(muted), context) as SpeechOpened;
-    expect(opened.handsFree, isTrue);
-    verify(() => native.device('', any(), muted: true)).called(1);
-    expect(handler.handle(const Close(), context), isA<SpeechClosed>());
+    test('an expired token cannot unmute or start the pump', () {
+      when(() => native.attach('live', any(), token: 5)).thenThrow(
+        StateError('expired'),
+      );
+      fakeAsync((time) {
+        expect(handler.handle(prepare, context), isA<Prepared>());
+        final failed = handler.handle(attach, context) as SpeechOpenFailed;
+        expect(failed.reason, 'expired');
+        expect(time.periodicTimerCount, 0);
+        verifyNever(() => device.setMuted(muted: false));
+        expect(handler.handle(prepare, context), isA<Prepared>());
+        expect(handler.handle(const Close(), context), isA<SpeechClosed>());
+      });
+    });
+
+    test('a working filter activates the admitted route exactly once', () {
+      final status = arena<bestie_ma_levels>().ref;
+      when(device.refresh).thenReturn(true);
+      when(() => device.status).thenReturn(status);
+      when(() => device.read(any(), any(), 480)).thenReturn(false);
+      when(recognizer.next).thenReturn(null);
+      fakeAsync((time) {
+        expect(handler.handle(prepare, context), isA<Prepared>());
+        final result = handler.handle(attach, context) as SpeechOpened;
+        expect(result.handsFree, isTrue);
+        expect(result.inputName, 'USB Mic');
+        expect(result.outputName, 'Headphones');
+        expect(handler.handle(attach, context), isA<SpeechOpenFailed>());
+        verifyInOrder([
+          () => native.attach('live', any(), token: 5),
+          () => device.setMuted(muted: false),
+        ]);
+        verifyNever(device.start);
+        time.elapse(const Duration(milliseconds: 15));
+        verify(device.refresh).called(3);
+        expect(handler.handle(const Close(), context), isA<SpeechClosed>());
+        expect(time.periodicTimerCount, 0);
+      });
+    });
+
+    test('controls address only an attached session', () {
+      const mute = Mute(muted: true, generation: 3);
+      const speak = Speak(2, 'hello', voice: 'tilly');
+      const interrupt = Interrupt(2);
+      final converter = _Converter();
+      when(() => device.converter(24000)).thenReturn(converter);
+      when(() => synthesizer.rate).thenReturn(24000);
+      when(() => synthesizer.speak('hello', voice: 'tilly')).thenReturn(true);
+      expect(handler.handle(prepare, context), isA<Prepared>());
+      expect(handler.handle(speak, context), isA<SpeakFailed>());
+      expect(handler.handle(attach, context), isA<SpeechOpened>());
+      expect(handler.handle(mute, context), isA<MuteApplied>());
+      expect(handler.handle(speak, context), isA<SpeechQueued>());
+      expect(handler.handle(interrupt, context), isA<PlaybackStopped>());
+      verify(device.flush).called(1);
+      expect(handler.handle(const Close(), context), isA<SpeechClosed>());
+      expect(handler.handle(speak, context), isA<SpeakFailed>());
+      expect(handler.handle(mute, context), isA<MuteFailed>());
+      expect(handler.handle(interrupt, context), isA<InterruptFailed>());
+    });
+
+    test('a missing echo filter always opens muted in Talk mode', () {
+      when(() => native.echo('', any())).thenThrow(StateError('missing'));
+      final ready = handler.handle(prepare, context) as Prepared;
+      expect(ready.handsFree, isFalse);
+      final opened = handler.handle(attach, context) as SpeechOpened;
+      expect(opened.handsFree, isFalse);
+      verify(() => device.setMuted(muted: true)).called(1);
+      verifyNever(() => device.setMuted(muted: false));
+      expect(handler.handle(const Close(), context), isA<SpeechClosed>());
+    });
+
+    test('a muted launch stays muted even with hands-free capability', () {
+      const muted = SpeechConfiguration(
+        sessionId: 1,
+        generation: 1,
+        muted: true,
+        libraries: libraries,
+        models: modelPaths,
+      );
+      expect(handler.handle(const Prepare(muted), context), isA<Prepared>());
+      final opened = handler.handle(attach, context) as SpeechOpened;
+      expect(opened.handsFree, isTrue);
+      verify(() => device.setMuted(muted: true)).called(1);
+      verifyNever(() => device.setMuted(muted: false));
+      expect(handler.handle(const Close(), context), isA<SpeechClosed>());
+    });
   });
 
   test(
@@ -195,15 +244,12 @@ void main() {
       when(() => native.echo('', any())).thenReturn(
         EchoFilter((_, _, _) => false, () => true, () => 0),
       );
-      when(device.start).thenReturn(0);
       when(device.refresh).thenReturn(true);
       when(() => device.status).thenReturn(arena<bestie_ma_levels>().ref);
       when(() => device.read(any(), any(), 480)).thenReturn(true);
       fakeAsync((time) {
-        expect(
-          handler.handle(const Open(configuration), request),
-          isA<SpeechOpened>(),
-        );
+        expect(handler.handle(prepare, request), isA<Prepared>());
+        expect(handler.handle(attach, request), isA<SpeechOpened>());
         expect(
           handler.handle(const Mute(muted: false, generation: 3), request),
           isA<MuteApplied>(),
@@ -233,7 +279,8 @@ void main() {
       when(
         () => worker.send(any()),
       ).thenAnswer((_) async => const IsolateWorkerClosed());
-      final runtime = LocalSpeechRuntime(
+      final runtime = LocalSpeechRuntime.offline(
+        adapterPath: 'offline',
         spawn: () => spawnSpeechWorker(
           spawn: ({required commandHandler, debugName}) async =>
               IsolateSpawnSucceeded(worker),
@@ -244,7 +291,8 @@ void main() {
         isA<SpeechVerificationFailed>(),
       );
       verify(worker.close).called(1);
-      final unavailable = LocalSpeechRuntime(
+      final unavailable = LocalSpeechRuntime.offline(
+        adapterPath: 'offline',
         spawn: () => spawnSpeechWorker(
           spawn: ({required commandHandler, debugName}) async =>
               const IsolateSpawnFailed(message: 'failed', stackTrace: ''),
@@ -376,7 +424,9 @@ void main() {
         var recognized = false;
         var transferred = false;
         var opened = false;
-        when(() => native.device('', any(), muted: true)).thenAnswer((_) {
+        when(() => native.device('offline', any(), muted: true)).thenAnswer((
+          _,
+        ) {
           if (opened) return playback;
           opened = true;
           return device;
@@ -493,7 +543,7 @@ void main() {
         fakeAsync((time) {
           Object? outcome;
           final operation = handler.handle(
-            const Verify(libraries, modelPaths),
+            const Verify('offline', libraries, modelPaths),
             context,
           );
           unawaited(

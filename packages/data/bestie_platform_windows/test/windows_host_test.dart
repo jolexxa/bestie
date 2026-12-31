@@ -20,6 +20,7 @@ final String _repoRoot = p.normalize(
 /// actual source-tree libraries. The composition root ships the canonical copy
 /// (`package:bestie`), which this data-layer package cannot import.
 const _hostAssets = WindowsAppAssets(
+  audio: AudioAssets(miniaudio: _fixture, sounds: _fixture),
   speech: _speech,
   curl: AppAsset(
     path: 'libcurl-impersonate.dll',
@@ -77,7 +78,6 @@ const _hostAssets = WindowsAppAssets(
 /// only against doubles.
 const _fixture = AppAsset(path: 'speech', missingMessage: 'missing');
 const _speech = SpeechAssets(
-  miniaudio: _fixture,
   webrtc: _fixture,
   nemo: _fixture,
   ptts: _fixture,

@@ -16,7 +16,6 @@ void main() {
 
   setUpAll(() {
     const libraries = SpeechLibraries(
-      miniaudio: '',
       nemo: '',
       webrtc: '',
       ptts: '',
@@ -37,7 +36,6 @@ void main() {
     client = SpeechClient(
       runtime: runtime,
       libraries: const SpeechLibraries(
-        miniaudio: 'audio',
         webrtc: 'echo',
         nemo: 'adapter',
         ptts: 'synthesizer',
@@ -60,7 +58,6 @@ void main() {
       expect(config.sessionId, 7);
       expect(config.generation, 3);
       expect(config.muted, isTrue);
-      expect(config.libraries.miniaudio, 'audio');
       expect(config.libraries.webrtc, 'echo');
       expect(config.libraries.nemo, 'adapter');
       expect(config.libraries.ptts, 'synthesizer');
@@ -78,7 +75,6 @@ void main() {
     final libraries =
         verify(() => runtime.verify(captureAny(), null)).captured.single
             as SpeechLibraries;
-    expect(libraries.miniaudio, 'audio');
     expect(libraries.webrtc, 'echo');
     expect(libraries.nemo, 'adapter');
     expect(libraries.ptts, 'synthesizer');

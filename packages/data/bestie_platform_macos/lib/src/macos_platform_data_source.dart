@@ -42,6 +42,8 @@ class MacOSPlatformDataSource {
   /// Absolute path of the bundled `bestie_edit` program.
   String resolveEditorPath() => _resolver.resolve(assets.editor);
 
+  AudioPaths resolveAudioPaths() => assets.audio.resolve(_resolver);
+
   SpeechPaths resolveSpeechPaths() => assets.speech.resolve(_resolver);
 
   /// The resolved shell userland (brush + the coreutils multicall). Throws

@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:ffi/ffi.dart';
 import 'package:isolate_worker/isolate_worker.dart';
+import 'package:nemo_speech_dart/nemo_speech_dart.dart';
+import 'package:ptts_dart/ptts_dart.dart';
 import 'package:speech_protocol/speech_protocol.dart';
 import 'package:speech_runtime/src/audio_loop.dart';
 import 'package:speech_runtime/src/fixture.dart';
@@ -62,94 +64,99 @@ class IsolateSpeechWorker implements SpeechWorker {
   Future<void> close() => _worker.close();
 }
 
-/// Preparing the native resources does not start capture.
-sealed class AudioPreparation {
-  const AudioPreparation();
-
-  /// An initialized loop, ready to open the hardware.
-  const factory AudioPreparation.ready(AudioLoop loop) = _AudioPrepared;
-}
-
-final class _AudioPrepared extends AudioPreparation {
-  const _AudioPrepared(this.loop);
-
-  final AudioLoop loop;
-}
-
-final class _AudioRefused extends AudioPreparation {
-  const _AudioRefused(this.failure);
-
-  final SpeechOpenFailed failure;
-}
-
-/// Allocate one call in its owning isolate.
-typedef OpenAudio =
-    AudioPreparation Function(SpeechConfiguration, Arena, IsolateEventSink);
-
 /// All native state, including the arena, must originate in the worker.
 final class SpeechHandler {
   /// Create the command dispatcher before spawning the worker isolate.
-  SpeechHandler({OpenAudio? open, NativeSpeech native = const NativeSpeech()})
-    : _create = open,
-      _native = native;
-  final OpenAudio? _create;
+  SpeechHandler({NativeSpeech native = const NativeSpeech()})
+    : _native = native;
+
   final NativeSpeech _native;
-  _RunningAudio? _audio;
+  _Session? _session;
 
   /// Process one command between bounded batches of audio frames.
   FutureOr<Object> handle(
     SpeechRequest<Object> request,
     IsolateRequestContext context,
   ) {
+    final current = _session;
+    final loop = current is _RunningAudio ? current.loop : null;
     return switch (request) {
       Verify() => runFixture(request, _native),
-      Open() => _start(request, context),
+      Prepare() => _prepare(request),
+      Attach() => _attach(request, context.events),
       Close() => _close(),
-      Mute() =>
-        _audio?.loop.mute(request) ?? request.failed('Speech session closed.'),
+      Mute() => loop?.mute(request) ?? request.failed('Speech session closed.'),
       Speak() =>
-        _audio?.loop.speak(request) ?? request.failed('Speech session closed.'),
+        loop?.speak(request) ?? request.failed('Speech session closed.'),
       Interrupt() =>
-        _audio?.loop.interrupt(request.replyId) ??
+        loop?.interrupt(request.replyId) ??
             request.failed('Speech session closed.'),
     };
   }
 
-  SpeechOpenResult _start(Open request, IsolateRequestContext context) {
-    if (_audio != null) return request.failed('Speech is already open.');
+  PreparationResult _prepare(Prepare request) {
+    if (_session != null) return request.failed('Speech is already open.');
     final arena = Arena();
+    final config = request.configuration;
     try {
-      final config = request.configuration;
-      final prepare = _create ?? _open;
-      switch (prepare(config, arena, context.events)) {
-        case _AudioRefused(:final failure):
-          return failure;
-        case _AudioPrepared(:final loop):
-          final result = loop.start();
-          if (result is SpeechOpenFailed) {
-            loop.dispose();
-            return result;
-          }
-          _audio = _RunningAudio(
-            arena,
-            loop,
-            config.sessionId,
-            context.events,
-            _close,
-          );
-          return result;
-      }
+      final echo = _echoPolicy(config.libraries.webrtc, arena);
+      _session = _Loaded(
+        arena,
+        config,
+        _native.recognizer(config, arena),
+        _native.synthesizer(config, arena),
+        echo,
+      );
+      return Prepared(handsFree: echo.handsFree);
     } on Object catch (error) {
+      arena.releaseAll();
       return request.failed(_failureMessage(error));
-    } finally {
-      if (_audio == null) arena.releaseAll();
+    }
+  }
+
+  SpeechOpenResult _attach(Attach request, IsolateEventSink events) {
+    final loaded = _session;
+    if (loaded is! _Loaded) return request.failed('Speech is not prepared.');
+    final endpoint = request.endpoint;
+    final config = loaded.config;
+    try {
+      final device = _native.attach(
+        endpoint.adapterPath,
+        loaded.arena,
+        token: endpoint.token,
+      );
+      final loop = AudioLoop(
+        config,
+        loaded.arena,
+        events,
+        device,
+        loaded.recognizer,
+        loaded.synthesizer,
+        loaded.echo,
+        watchdog: Stopwatch(),
+      );
+      _session = _RunningAudio(
+        loaded,
+        loop,
+        events,
+        _close,
+      );
+      device.setMuted(muted: loaded.echo.startsMuted(config));
+      return SpeechOpened(
+        handsFree: loop.handsFree,
+        inputName: endpoint.inputName,
+        outputName: endpoint.outputName,
+      );
+    } on Object catch (error) {
+      _close();
+      return request.failed(_failureMessage(error));
     }
   }
 
   SpeechCloseResult _close() {
-    final audio = _audio;
-    _audio = null;
-    audio?.dispose();
+    final session = _session;
+    _session = null;
+    session?.dispose();
     return const SpeechClosed();
   }
 
@@ -161,54 +168,42 @@ final class SpeechHandler {
       return const EchoPolicy.unfilteredTalk();
     }
   }
-
-  AudioPreparation _open(
-    SpeechConfiguration config,
-    Arena arena,
-    IsolateEventSink events,
-  ) {
-    final echo = _echoPolicy(config.libraries.webrtc, arena);
-    final device = _native.device(
-      config.libraries.miniaudio,
-      arena,
-      muted: echo.startsMuted(config),
-    );
-    if (device.microphoneBlocked) {
-      return const _AudioRefused(MicrophoneBlocked());
-    }
-    return AudioPreparation.ready(
-      AudioLoop(
-        config,
-        arena,
-        events,
-        device,
-        _native.recognizer(config, arena),
-        _native.synthesizer(config, arena),
-        echo,
-        watchdog: Stopwatch(),
-      ),
-    );
-  }
 }
 
 String _failureMessage(Object error) =>
     error is StateError ? error.message : error.toString();
 
-/// A session owns the device pump and the native allocations as a unit.
-final class _RunningAudio {
-  _RunningAudio(
-    this._arena,
-    this.loop,
-    this._session,
-    this._events,
-    this._stop,
-  ) {
+sealed class _Session {
+  void dispose();
+}
+
+final class _Loaded implements _Session {
+  _Loaded(
+    this.arena,
+    this.config,
+    this.recognizer,
+    this.synthesizer,
+    this.echo,
+  );
+
+  final Arena arena;
+  final SpeechConfiguration config;
+  final SpeechRecognizer recognizer;
+  final SpeechSynthesizer synthesizer;
+  final EchoPolicy echo;
+
+  @override
+  void dispose() => arena.releaseAll();
+}
+
+/// The pump consumes a dedicated endpoint while the hardware stays shared.
+final class _RunningAudio implements _Session {
+  _RunningAudio(this._loaded, this.loop, this._events, this._stop) {
     _timer = Timer.periodic(const Duration(milliseconds: 5), _tick);
   }
 
-  final Arena _arena;
+  final _Loaded _loaded;
   final AudioLoop loop;
-  final int _session;
   final IsolateEventSink _events;
   final void Function() _stop;
   late final Timer _timer;
@@ -217,17 +212,20 @@ final class _RunningAudio {
     try {
       loop.tick();
     } on Object catch (error) {
-      _events.emit(SpeechUnavailable(_session, _failureMessage(error)));
+      _events.emit(
+        SpeechUnavailable(_loaded.config.sessionId, _failureMessage(error)),
+      );
       _stop();
     }
   }
 
+  @override
   void dispose() {
     _timer.cancel();
     try {
       loop.dispose();
     } finally {
-      _arena.releaseAll();
+      _loaded.dispose();
     }
   }
 }
