@@ -1,0 +1,23 @@
+name: file_verification
+description: Cancellable file checksums and reuse of verified local file revisions.
+version: 0.0.0
+publish_to: none
+
+resolution: workspace
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  cancellation:
+    path: ../cancellation
+  crypto: ^3.0.6
+  file: ^7.0.1
+  json_file:
+    path: ../json_file
+
+dev_dependencies:
+  coverage: ^1.15.0
+  mocktail: ^1.0.4
+  test: ^1.26.3
+  very_good_analysis: ^10.0.0

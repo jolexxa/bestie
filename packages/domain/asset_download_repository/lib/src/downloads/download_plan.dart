@@ -13,6 +13,7 @@ final class DownloadPlan {
   const DownloadPlan._({
     required this.record,
     required this.directory,
+    required this.modelsDir,
     required this.assembly,
   });
 
@@ -56,6 +57,7 @@ final class DownloadPlan {
         DownloadPlan._(
           record: record,
           directory: directory,
+          modelsDir: modelsDir,
           assembly: GgufAssembly.fromSources([
             for (final file in record.files)
               GgufFileName(
@@ -73,6 +75,7 @@ final class DownloadPlan {
 
   /// The repo's folder under the models folder.
   final String directory;
+  final String modelsDir;
 
   final GgufAssembly assembly;
 
@@ -101,6 +104,7 @@ final class DownloadPlan {
 
   DownloadJob get job => DownloadJob(
     directory: directory,
+    verificationRoot: modelsDir,
     files: [
       for (final file in record.files)
         DownloadFile(
@@ -115,6 +119,7 @@ final class DownloadPlan {
   DownloadPlan withRecord(DownloadRecord record) => DownloadPlan._(
     record: record,
     directory: directory,
+    modelsDir: modelsDir,
     assembly: assembly,
   );
 }

@@ -28,11 +28,15 @@ final class DownloadJob {
     required this.directory,
     required this.files,
     this.access,
-  });
+    String? verificationRoot,
+  }) : verificationRoot = verificationRoot ?? directory;
 
   final DownloadAccess? access;
 
   final String directory;
+  final String verificationRoot;
+
+  String get checksums => p.join(verificationRoot, '.checksums');
 
   final List<DownloadFile> files;
 

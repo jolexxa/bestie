@@ -1,4 +1,5 @@
 import 'package:file/local.dart';
+import 'package:file_verification/file_verification.dart';
 import 'package:http/http.dart' as http;
 import 'package:intentions/intentions.dart';
 import 'package:isolate_worker/isolate_worker.dart';
@@ -19,19 +20,21 @@ import 'package:model_downloader/src/transfer_progress.dart';
 @PartOf(ModelDownloader)
 class DownloadCommandHandler {
   const DownloadCommandHandler({
-    ChunkedFileDownloader Function() engineFactory = localEngine,
+    ChunkedFileDownloader Function(DownloadJob job) engineFactory = localEngine,
     this.progressStepBytes = 512 * 1024,
     this.workersPerFile = 24,
   }) : _engineFactory = engineFactory;
 
   /// Builds the engine against the real file system and network. Called
   /// inside the download isolate.
-  static ChunkedFileDownloader localEngine() => ChunkedFileDownloader(
-    fileSystem: const LocalFileSystem(),
-    client: http.Client(),
-  );
+  static ChunkedFileDownloader localEngine(DownloadJob job) =>
+      ChunkedFileDownloader(
+        verifier: FileVerifier(job.checksums),
+        fileSystem: const LocalFileSystem(),
+        client: http.Client(),
+      );
 
-  final ChunkedFileDownloader Function() _engineFactory;
+  final ChunkedFileDownloader Function(DownloadJob job) _engineFactory;
   final int progressStepBytes;
   final int workersPerFile;
 
@@ -48,7 +51,7 @@ class DownloadCommandHandler {
         file: escaping,
       );
     }
-    final engine = _engineFactory();
+    final engine = _engineFactory(job);
     final tally = _JobTally();
     try {
       for (final file in job.files) {

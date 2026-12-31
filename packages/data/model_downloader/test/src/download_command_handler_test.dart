@@ -66,7 +66,7 @@ void main() {
   ).thenAnswer((_) => transfer);
 
   DownloadCommandHandler handler() => DownloadCommandHandler(
-    engineFactory: () => engine,
+    engineFactory: (_) => engine,
     progressStepBytes: 40,
     workersPerFile: 3,
   );
@@ -233,6 +233,9 @@ void main() {
   });
 
   test('builds a real engine by default', () {
-    expect(DownloadCommandHandler.localEngine(), isA<ChunkedFileDownloader>());
+    expect(
+      DownloadCommandHandler.localEngine(_job),
+      isA<ChunkedFileDownloader>(),
+    );
   });
 }

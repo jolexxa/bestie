@@ -7,6 +7,7 @@ import 'package:cancellation/cancellation.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
+import 'package:file_verification/file_verification.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mocktail/mocktail.dart';
@@ -14,15 +15,12 @@ import 'package:model_downloader/model_downloader.dart' show ModelDownloader;
 import 'package:model_downloader/src/chunked_file_downloader.dart';
 import 'package:model_downloader/src/download_failure.dart';
 import 'package:model_downloader/src/download_job.dart';
-import 'package:model_downloader/src/file_hasher.dart';
 import 'package:model_downloader/src/file_transfer.dart';
 import 'package:test/test.dart';
 
 import 'support/range_server.dart';
 
 class _MockHasher extends Mock implements FileHasher {}
-
-class _MockFile extends Mock implements File {}
 
 class _MockToken extends Mock implements CancellationToken {}
 
@@ -62,7 +60,7 @@ void main() {
   }) => ChunkedFileDownloader(
     fileSystem: fileSystem,
     client: client,
-    hasher: hasher,
+    verifier: FileVerifier('/checksums', hasher: hasher),
     chunkSizeBytes: chunkSizeBytes,
     writeBufferBytes: writeBufferBytes,
     manifestFlushBytes: manifestFlushBytes,
@@ -374,6 +372,91 @@ void main() {
       expect(result.events.first, isA<FileVerifying>());
       expect(result.outcome, isA<FileDownloaded>());
       expectDownloaded('verified-existing.bin');
+    });
+
+    test('a resumed shard skips hashing until the file changes', () async {
+      const name = 'model-00001-of-00002.gguf';
+      final first = await run(
+        downloader(rangeServingClient(_payload)),
+        name,
+        expectedSha256: _correctHash,
+      );
+      expect(first.outcome, isA<FileDownloaded>());
+      final resumed = await run(
+        downloader(
+          MockClient((_) => fail('the first shard is complete')),
+          hasher: _MockHasher(),
+        ),
+        name,
+        expectedSha256: _correctHash,
+      );
+      expect(resumed.outcome, isA<FileDownloaded>());
+      expect(resumed.events.whereType<FileVerifying>(), isEmpty);
+
+      file(target(name)).writeAsBytesSync(List.filled(40, 0));
+      final repaired = await run(
+        downloader(rangeServingClient(_payload)),
+        name,
+        expectedSha256: _correctHash,
+      );
+      expect(repaired.outcome, isA<FileDownloaded>());
+      expectDownloaded(name);
+    });
+
+    test('forgetting a download removes only its own receipts', () async {
+      const job = DownloadJob(
+        directory: directory,
+        verificationRoot: '/',
+        files: [
+          DownloadFile(
+            url: 'https://example.com/model.gguf',
+            relativePath: 'model.gguf',
+            bytes: 40,
+            sha256: _correctHash,
+          ),
+        ],
+      );
+      final verifier = FileVerifier(job.checksums);
+      final model = file(target('model.gguf'))..writeAsBytesSync(_payload);
+      final other = file(target('other.gguf'))..writeAsBytesSync(_payload);
+      final hashed = <String>[];
+      Future<FileVerification> check(File source) => verifier.verify(
+        source,
+        bytes: 40,
+        sha256: _correctHash,
+        onHash: () => hashed.add(source.path),
+      );
+      await check(model);
+      await check(other);
+
+      ModelDownloader.forgetVerification(fileSystem, job);
+      hashed.clear();
+      expect(await check(model), isA<FileVerified>());
+      expect(await check(other), isA<FileVerified>());
+      expect(hashed, [model.path]);
+    });
+
+    test('a change while hashing does not replace a target', () async {
+      const name = 'changed.gguf';
+      final existing = file(target(name))..writeAsBytesSync(_payload);
+      final hasher = _MockHasher();
+      when(
+        () => hasher.sha256Of(
+          any(),
+          cancellation: any(named: 'cancellation'),
+        ),
+      ).thenAnswer((_) async {
+        existing.writeAsBytesSync([1]);
+        return const FileHashed(_correctHash);
+      });
+
+      final result = await run(
+        downloader(MockClient((_) => fail('file changed')), hasher: hasher),
+        name,
+        expectedSha256: _correctHash,
+      );
+      expect(result.outcome, failedWith(isA<DownloadIoError>()));
+      expect(existing.readAsBytesSync(), [1]);
     });
 
     test('downloads again over an existing target of the wrong size', () async {
@@ -1475,6 +1558,7 @@ void main() {
                 ),
         );
         final engine = ChunkedFileDownloader(
+          verifier: const FileVerifier('/checksums'),
           fileSystem: fileSystem,
           client: client,
           chunkSizeBytes: 10,
@@ -1722,45 +1806,5 @@ void main() {
     downloader(client).close();
 
     verify(client.close).called(1);
-  });
-
-  group('FileHasher', () {
-    test('digests a file', () async {
-      final payloadFile = file('/payload.bin')..writeAsBytesSync(_payload);
-
-      expect(
-        await const FileHasher().sha256Of(
-          payloadFile,
-          cancellation: CancellationToken.none,
-        ),
-        isA<FileHashed>().having(
-          (hashed) => hashed.digest,
-          'digest',
-          _correctHash,
-        ),
-      );
-    });
-
-    test('stops reading at the next chunk once cancelled', () async {
-      final cancellation = CancellationTokenSource();
-      var stoppedReading = false;
-      final chunks = StreamController<List<int>>(
-        onCancel: () => stoppedReading = true,
-      );
-      final bigFile = _MockFile();
-      when(bigFile.openRead).thenAnswer((_) => chunks.stream);
-
-      final hashing = const FileHasher().sha256Of(
-        bigFile,
-        cancellation: cancellation.token,
-      );
-      chunks.add(_payload);
-      await pumpEventQueue();
-      cancellation.cancel();
-      chunks.add(_payload);
-
-      expect(await hashing, isA<FileHashCancelled>());
-      expect(stoppedReading, isTrue);
-    });
   });
 }

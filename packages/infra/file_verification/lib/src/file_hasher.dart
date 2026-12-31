@@ -1,11 +1,8 @@
 import 'package:cancellation/cancellation.dart';
 import 'package:crypto/crypto.dart';
 import 'package:file/file.dart';
-import 'package:intentions/intentions.dart';
-import 'package:model_downloader/src/model_downloader.dart';
 
 /// Streams a file through sha256.
-@PartOf(ModelDownloader)
 class FileHasher {
   const FileHasher();
 
@@ -28,12 +25,10 @@ class FileHasher {
   }
 }
 
-@model
 sealed class FileHashResult {
   const FileHashResult();
 }
 
-@model
 final class FileHashed extends FileHashResult {
   const FileHashed(this.digest);
 
@@ -42,7 +37,6 @@ final class FileHashed extends FileHashResult {
 }
 
 /// Hashing stopped part way because the download was cancelled.
-@model
 final class FileHashCancelled extends FileHashResult {
   const FileHashCancelled();
 }

@@ -7,11 +7,11 @@ import 'dart:typed_data';
 
 import 'package:cancellation/cancellation.dart';
 import 'package:file/file.dart';
+import 'package:file_verification/file_verification.dart';
 import 'package:http/http.dart' as http;
 import 'package:intentions/intentions.dart';
 import 'package:model_downloader/src/download_failure.dart';
 import 'package:model_downloader/src/download_job.dart';
-import 'package:model_downloader/src/file_hasher.dart';
 import 'package:model_downloader/src/file_transfer.dart';
 import 'package:model_downloader/src/model_downloader.dart';
 
@@ -29,7 +29,7 @@ class ChunkedFileDownloader {
   ChunkedFileDownloader({
     required FileSystem fileSystem,
     required http.Client client,
-    FileHasher hasher = const FileHasher(),
+    required FileVerifier verifier,
     int chunkSizeBytes = defaultChunkSize,
     int manifestFlushBytes = 8 * 1024 * 1024,
     int writeBufferBytes = 4 * 1024 * 1024,
@@ -38,7 +38,7 @@ class ChunkedFileDownloader {
     Duration idleTimeout = const Duration(seconds: 30),
   }) : _fileSystem = fileSystem,
        _client = client,
-       _hasher = hasher,
+       _verifier = verifier,
        _chunkSizeBytes = chunkSizeBytes,
        _manifestFlushBytes = manifestFlushBytes,
        _writeBufferBytes = writeBufferBytes,
@@ -53,7 +53,7 @@ class ChunkedFileDownloader {
 
   final FileSystem _fileSystem;
   final http.Client _client;
-  final FileHasher _hasher;
+  final FileVerifier _verifier;
   final int _chunkSizeBytes;
   final int _manifestFlushBytes;
   final int _writeBufferBytes;
@@ -196,7 +196,7 @@ class ChunkedFileDownloader {
     if (!target.existsSync()) return false;
     final intact =
         target.lengthSync() == session.expectedBytes &&
-        await _checksumMismatchOf(session, target) == null;
+        await _verifyExisting(session, target);
     if (!intact) {
       target.deleteSync();
     } else {
@@ -464,16 +464,41 @@ class ChunkedFileDownloader {
     return _finalize(session);
   }
 
-  /// Verifies the sha256 when one is expected, then moves `.part` into
-  /// place.
+  Future<bool> _verifyExisting(_FileSession session, File file) async {
+    final expected = session.expectedSha256;
+    if (expected == null) return true;
+    session.throwIfCancelled();
+    final result = await _verifier.verify(
+      file,
+      bytes: session.expectedBytes,
+      sha256: expected,
+      cancellation: session.cancellation,
+      onHash: session.reportVerifying,
+    );
+    return _mismatch(result, expected) == null;
+  }
+
+  /// Only a completed, verified transfer can replace a target.
   Future<FileOutcome> _finalize(_FileSession session) async {
     final partFile = _fileSystem.file(session.tempPath);
-    if (await _checksumMismatchOf(session, partFile) case final mismatch?) {
-      _deleteIfExists(session.tempPath);
-      _deleteIfExists(session.metaPath);
-      return mismatch;
+    final expected = session.expectedSha256;
+    if (expected == null) {
+      await partFile.rename(session.targetPath);
+    } else {
+      session.reportVerifying();
+      final result = await _verifier.verifyAndPublish(
+        partFile,
+        destination: session.targetPath,
+        bytes: session.expectedBytes,
+        sha256: expected,
+        cancellation: session.cancellation,
+      );
+      if (_mismatch(result, expected) case final mismatch?) {
+        _deleteIfExists(session.tempPath);
+        _deleteIfExists(session.metaPath);
+        return mismatch;
+      }
     }
-    await partFile.rename(session.targetPath);
     _deleteIfExists(session.metaPath);
     session
       ..received = session.expectedBytes
@@ -481,24 +506,18 @@ class ChunkedFileDownloader {
     return const FileDownloaded();
   }
 
-  /// The mismatch between [file] and the expected sha256, or null when they
-  /// agree or no sha256 is expected.
-  Future<FileChecksumMismatch?> _checksumMismatchOf(
-    _FileSession session,
-    File file,
-  ) async {
-    final expected = session.expectedSha256?.toLowerCase();
-    if (expected == null) return null;
-    session.reportVerifying();
-    switch (await _hasher.sha256Of(file, cancellation: session.cancellation)) {
-      case FileHashCancelled():
-        throw const _Cancelled();
-      case FileHashed(digest: final actual):
-        return actual == expected
-            ? null
-            : FileChecksumMismatch(expected: expected, actual: actual);
-    }
-  }
+  FileChecksumMismatch? _mismatch(FileVerification result, String expected) =>
+      switch (result) {
+        FileVerified() => null,
+        ChecksumMismatch(:final actual) => FileChecksumMismatch(
+          expected: expected.toLowerCase(),
+          actual: actual,
+        ),
+        VerificationCancelled() => throw const _Cancelled(),
+        FileUnavailable() => throw const _Failure(
+          DownloadIoError('File changed during verification.'),
+        ),
+      };
 
   /// The manifest left by an earlier attempt at this exact request, or null
   /// after clearing away anything stale.

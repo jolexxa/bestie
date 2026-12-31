@@ -16,6 +16,8 @@ dependencies:
   clock: ^1.1.1
   crypto: ^3.0.6
   file: ^7.0.1
+  file_verification:
+    path: ../../infra/file_verification
   http: ^1.5.0
   intentions: ^0.1.0
   isolate_worker:

@@ -510,6 +510,7 @@ class DownloadQueue {
         error: error.message,
       );
     }
+    ModelDownloader.forgetVerification(_fileSystem, plan.job);
     await _removeEmptyFolders(plan);
     return FilesRemoved(freedBytes);
   }

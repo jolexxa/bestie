@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
 import 'package:file/file.dart';
+import 'package:file_verification/file_verification.dart';
 import 'package:intentions/intentions.dart';
 import 'package:isolate_worker/isolate_worker.dart';
 import 'package:meta/meta.dart';
@@ -43,9 +44,17 @@ class ModelDownloader {
   static int partialBytes(FileSystem fs, String target, DownloadFile file) =>
       ChunkedFileDownloader.partialBytes(fs, target, file);
 
+  static void forgetVerification(FileSystem fs, DownloadJob job) {
+    final verifier = FileVerifier(job.checksums);
+    for (final file in job.files) {
+      verifier.forget(fs.file(fs.path.join(job.directory, file.relativePath)));
+    }
+  }
+
   DownloadRun start(DownloadJob job) {
     final snapshot = DownloadJob(
       directory: job.directory,
+      verificationRoot: job.verificationRoot,
       files: job.files,
       access: job.access ?? _access,
     );

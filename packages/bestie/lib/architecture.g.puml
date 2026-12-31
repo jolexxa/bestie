@@ -205,13 +205,7 @@ package "bestie" {
   class McpRepository << repository >>
   class McpUseCase << useCase >>
   class MetasearchClient << dataSource >>
-  package "ModelDownloader" as _ModelDownloader {
-    class ModelDownloader << dataSource >>
-    class ChunkedFileDownloader << dataSource >>
-    ModelDownloader +-- ChunkedFileDownloader
-    class FileHasher << dataSource >>
-    ModelDownloader +-- FileHasher
-  }
+  class ModelDownloader << dataSource >>
   class ModelIndexStore << dataSource >>
   class OSPlatformRepository << repository >>
   class OpenAiEndpointClient << dataSource >>
@@ -395,7 +389,6 @@ package "bestie" {
   ChatLogic --> ProviderUseCase
   ChatLogic --> SandboxUseCase
   ChatLogic --> ToolsUseCase
-  ChunkedFileDownloader --> FileHasher
   CollectionLogic --> ConfigUseCase
   CommandsUseCase --> CommandSessionLogic
   ConfigCubit --> ConfigUseCase

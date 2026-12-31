@@ -118,11 +118,13 @@ void main() {
   test('anonymous downloads never inherit a configured hub token', () async {
     final headers = <String, String>{};
     final engine = downloader((job, context) async {
+      expect(job.checksums, p.join('/profile', '.checksums'));
       job.access!.authorize(Uri.parse(job.files.single.url), headers);
       return const DownloadCompleted();
     })..configureAccess(origin: 'https://huggingface.co', token: 'model-token');
     const public = DownloadJob(
       directory: '/speech',
+      verificationRoot: '/profile',
       files: [
         DownloadFile(
           url: 'https://huggingface.co/org/model/resolve/revision/config.json',
