@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:agents_use_case/agents_use_case.dart';
 import 'package:bestie_ui/bestie_ui.dart';
@@ -107,7 +108,7 @@ class _VoiceCallScopeState extends State<VoiceCallScope> {
   }
 }
 
-enum _Control { name, status, microphone, stop, hangUp }
+enum _Control { name, spinner, status, detail, stop, hangUp }
 
 /// The meter has its own subscription so level changes only redraw this row.
 @view
@@ -119,6 +120,8 @@ class VoiceCallBar extends StatefulComponent {
 }
 
 class _VoiceCallBarState extends State<VoiceCallBar> {
+  static const _tapHint = '  Tap once.';
+
   late final AgentsUseCase _agents;
   late final StreamSubscription<VoiceCallState> _subscription;
 
@@ -141,105 +144,92 @@ class _VoiceCallBarState extends State<VoiceCallBar> {
   Component build(BuildContext context) {
     final theme = AppTheme.of(context);
     final call = _agents.voiceState;
-    final status = switch (call.phase) {
-      VoicePhase.idle => '',
-      VoicePhase.connecting => 'Connecting…',
-      VoicePhase.textOnly => 'Text only',
-      VoicePhase.ending => 'Ending…',
-      VoicePhase.muted => '⊘ Muted',
-      VoicePhase.listening => '${_meter(call.level)} Listening',
-    };
-    final action = call.muted ? (call.handsFree ? 'Unmute' : 'Talk') : 'Mute';
-    final detail = call.message ?? (call.speaking ? 'Speaking' : call.partial);
+    if (!call.active) return const SizedBox.shrink();
+    final status = _CallStatus(call);
+    final details = _details(call);
     return Container(
       height: 1,
       color: theme.surfaceRaised,
       child: LayoutBuilder(
         builder: (context, constraints) {
+          final width = constraints.maxWidth.toInt();
           const name = ' ◉ VOICE  ';
-          const stop = ' Stop ';
-          const hangUp = ' F9 Hang up ';
-          final microphone = '  F8 $action';
-          final labels = {
-            _Control.name: name,
-            _Control.status: status,
-            if (call.canMute) _Control.microphone: microphone,
-            if (call.speaking) _Control.stop: stop,
-            _Control.hangUp: hangUp,
-          };
+          const stop = '[Stop]';
+          const hangUp = '[F9 Hang up]';
           final layout = DropOrder<_Control>(
             parts: [
-              for (final entry in labels.entries)
-                DropPart(
-                  entry.key,
-                  ideal: UnicodeWidth.stringWidth(entry.value),
-                ),
-            ],
-            steps: const [
-              DropStep.remove(_Control.name),
-              DropStep.shrink(_Control.microphone, to: 3),
-              DropStep.shrink(_Control.hangUp, to: 3),
-              DropStep.remove(_Control.stop),
-              DropStep.shrink(_Control.status, to: 1),
-              DropStep.remove(_Control.microphone),
-              DropStep.remove(_Control.hangUp),
-              DropStep.remove(_Control.status),
-            ],
-          ).fit(constraints.maxWidth.toInt());
-
-          Component button(
-            _Control key,
-            Color color,
-            VoidCallback tap, {
-            String? compact,
-          }) {
-            final width = layout.extentOf(key);
-            if (width == null) return const SizedBox.shrink();
-            final label = labels[key]!;
-            final short =
-                compact != null && width < UnicodeWidth.stringWidth(label);
-            return GestureDetector(
-              onTap: tap,
-              child: Text(
-                short ? compact : label,
-                style: TextStyle(color: color),
-                maxLines: 1,
+              DropPart(_Control.name, ideal: UnicodeWidth.stringWidth(name)),
+              if (call.phase == VoicePhase.connecting)
+                const DropPart(_Control.spinner, ideal: 2),
+              DropPart(_Control.status, ideal: status.fullWidth),
+              DropPart(
+                _Control.detail,
+                ideal: width,
+                min: details.isEmpty ? 0 : _tapHint.length,
               ),
-            );
-          }
-
+              if (call.speaking)
+                const DropPart(_Control.stop, ideal: stop.length + 1),
+              const DropPart(_Control.hangUp, ideal: hangUp.length + 1),
+            ],
+            steps: [
+              const DropStep.remove(_Control.name),
+              const DropStep.shrink(_Control.hangUp, to: 5),
+              const DropStep.shrink(_Control.detail, to: 0),
+              if (call.canMute)
+                DropStep.shrink(_Control.status, to: status.shortWidth + 2),
+              DropStep.shrink(_Control.status, to: status.shortWidth),
+              const DropStep.remove(_Control.stop),
+              const DropStep.shrink(_Control.hangUp, to: 3),
+              const DropStep.remove(_Control.spinner),
+              DropStep.shrink(_Control.status, to: status.tinyWidth),
+              const DropStep.shrink(_Control.status, to: 1),
+              const DropStep.remove(_Control.hangUp),
+              const DropStep.remove(_Control.status),
+            ],
+          ).fit(width);
+          final room = layout.extentOf(_Control.detail)!;
           return Row(
             children: [
-              button(_Control.name, theme.special.text, _agents.showVoice),
-              button(
-                _Control.status,
-                call.canMute && !call.muted
-                    ? theme.success.text
-                    : theme.warning.text,
-                call.canMute ? _agents.toggleMicrophone : _agents.showVoice,
-                compact: status.isEmpty ? '' : status[0],
-              ),
-              button(
-                _Control.microphone,
-                theme.accent.text,
-                _agents.toggleMicrophone,
-                compact: ' F8',
-              ),
+              if (layout.shows(_Control.name))
+                _CallButton(
+                  label: name,
+                  role: theme.special,
+                  onTap: _agents.showVoice,
+                ),
+              if (layout.shows(_Control.spinner)) ...[
+                const InlineSpinner(),
+                const SizedBox(width: 1),
+              ],
+              if (layout.extentOf(_Control.status) case final room?)
+                _indicator(theme, call, status.fit(room)),
               Expanded(
                 child: Text(
-                  detail.isEmpty ? '' : '  $detail',
+                  _fitDetail(details, room),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(color: theme.textSecondary),
                 ),
               ),
-              button(_Control.stop, theme.accent.text, _agents.stopVoiceReply),
-              button(
-                _Control.hangUp,
-                theme.danger.text,
-                _agents.closeVoice,
-                compact: ' F9',
-              ),
+              if (layout.shows(_Control.stop)) ...[
+                const SizedBox(width: 1),
+                _CallButton(
+                  label: stop,
+                  role: theme.accent,
+                  onTap: _agents.stopVoiceReply,
+                ),
+              ],
+              if (layout.extentOf(_Control.hangUp) case final room?) ...[
+                const SizedBox(width: 1),
+                _CallButton(
+                  label: switch (room) {
+                    3 => 'F9',
+                    5 => '[F9]',
+                    _ => hangUp,
+                  },
+                  role: theme.danger,
+                  onTap: _agents.closeVoice,
+                ),
+              ],
             ],
           );
         },
@@ -247,8 +237,155 @@ class _VoiceCallBarState extends State<VoiceCallBar> {
     );
   }
 
-  String _meter(double level) {
-    if (level <= 0.01 || !level.isFinite) return '•';
-    return '▂▃▄▅▆▇█'[(level.clamp(0, 1) * 6).round()];
+  Component _indicator(
+    AppThemeData theme,
+    VoiceCallState call,
+    String label,
+  ) => switch (call.phase) {
+    VoicePhase.muted || VoicePhase.listening => _CallButton(
+      label: label,
+      role: call.muted ? theme.warning : theme.success,
+      onTap: _agents.toggleMicrophone,
+      highlighted: true,
+    ),
+    VoicePhase.textOnly => _CallButton(
+      label: label,
+      role: theme.warning,
+      onTap: _agents.showVoice,
+    ),
+    _ => Text(label, style: TextStyle(color: theme.info.text)),
+  };
+
+  List<String> _details(VoiceCallState call) {
+    if (call.message case final message?) return ['  $message'];
+    if (call.speaking) return const ['  Speaking', ' Speaking'];
+    if (call.partial.isNotEmpty) return ['  ${call.partial}'];
+    if (call.handsFree || !call.canMute) return const [];
+    if (call.muted) {
+      return const [
+        '  Tap once. Mutes after you speak. Echo cancellation is off.',
+        '  Tap once. Mutes after you speak.',
+        '  Tap once. Auto-mutes.',
+        _tapHint,
+        ' Tap once',
+      ];
+    }
+    return const [
+      '  Mutes when you finish speaking.',
+      '  One message',
+      ' One turn',
+    ];
+  }
+
+  String _fitDetail(List<String> details, int room) {
+    if (room < 9 || details.isEmpty) return '';
+    if (details.length == 1) return details.single;
+    for (final detail in details) {
+      if (detail.length <= room) return detail;
+    }
+    return '';
+  }
+}
+
+@model
+final class _CallStatus {
+  factory _CallStatus(VoiceCallState call) => switch (call.phase) {
+    VoicePhase.idle => const _CallStatus._('', '', '', ''),
+    VoicePhase.connecting when call.id == null => const _CallStatus._(
+      'Starting call…',
+      'Starting…',
+      '◌',
+      '◌',
+    ),
+    VoicePhase.connecting => const _CallStatus._(
+      'Loading voice models…',
+      'Loading…',
+      '◌',
+      '◌',
+    ),
+    VoicePhase.textOnly => const _CallStatus._(
+      '[Text only]',
+      'Text only',
+      '!',
+      '!',
+    ),
+    VoicePhase.ending => const _CallStatus._('Ending…', 'Ending…', '…', '…'),
+    VoicePhase.muted => _CallStatus._(
+      call.handsFree ? '[⊘ Muted  F8 Unmute]' : '[⊘ Muted  F8 Talk]',
+      '⊘ Muted F8',
+      '⊘ F8',
+      '⊘',
+    ),
+    VoicePhase.listening => _CallStatus._listening(
+      _meter(call.previousLevel),
+      _meter(call.level),
+    ),
+  };
+
+  const _CallStatus._(this.full, this.short, this.tiny, this.icon);
+
+  _CallStatus._listening(String previous, String current)
+    : this._(
+        '[$previous$current Listening  F8 Mute]',
+        '$current Listening F8',
+        '$current F8',
+        current,
+      );
+
+  final String full;
+  final String short;
+  final String tiny;
+  final String icon;
+
+  int get fullWidth => UnicodeWidth.stringWidth(full);
+  int get shortWidth => UnicodeWidth.stringWidth(short);
+  int get tinyWidth => UnicodeWidth.stringWidth(tiny);
+
+  String fit(int room) {
+    if (fullWidth <= room) return full;
+    if (shortWidth + 2 <= room) return '[$short]';
+    if (shortWidth <= room) return short;
+    if (tinyWidth <= room) return tiny;
+    return icon;
+  }
+
+  static String _meter(double level) {
+    if (level < 0.001 || !level.isFinite) return '•';
+    const bars = '▂▃▄▅▆▇█';
+    final decibels = 20 * log(level) / ln10;
+    final fraction = ((decibels + 60) / 50).clamp(0.0, 1.0);
+    return bars[(fraction * (bars.length - 1)).round()];
+  }
+}
+
+@view
+class _CallButton extends StatelessComponent {
+  const _CallButton({
+    required this.label,
+    required this.role,
+    required this.onTap,
+    this.highlighted = false,
+  });
+
+  final String label;
+  final RoleColors role;
+  final VoidCallback onTap;
+  final bool highlighted;
+
+  @override
+  Component build(BuildContext context) {
+    final background = highlighted ? role.subtle : null;
+    return Hoverable(
+      onTap: onTap,
+      builder: (context, {required hovered}) => Text(
+        label,
+        maxLines: 1,
+        style: TextStyle(
+          color: hovered ? role.onSolid : role.text,
+          backgroundColor: hovered ? role.solid : background,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
   }
 }

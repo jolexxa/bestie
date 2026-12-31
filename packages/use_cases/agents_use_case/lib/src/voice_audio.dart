@@ -17,10 +17,22 @@ final class _Muted extends _MicrophoneState {
 
 @model
 final class _Listening extends _MicrophoneState {
-  const _Listening();
+  int _silentReadings = 0;
 
   @override
   bool get muted => false;
+
+  VoiceCallState measure(VoiceCallState state, double level) {
+    // Digital silence for three seconds can mean a hardware mute or
+    // missing permission. Quiet speech still has a nonzero level.
+    _silentReadings = level == 0 ? _silentReadings + 1 : 0;
+    return state.update(
+      level: level,
+      message: _silentReadings >= 30 && state.partial.isEmpty
+          ? 'No mic signal. Check terminal or editor mic access and mute.'
+          : null,
+    );
+  }
 }
 
 /// The intent changes immediately. Only a matching acknowledgement opens
@@ -47,7 +59,7 @@ final class _VoiceAudio {
     required bool muted,
   }) : _agents = agents,
        _participant = participant,
-       _microphone = muted ? const _Muted() : const _Listening(),
+       _microphone = muted ? const _Muted() : _Listening(),
        _replies = _VoiceReplies(participant.turnSequence),
        _speech = speech,
        _access = access,
@@ -139,12 +151,28 @@ final class _VoiceAudio {
   }
 
   void _onAudio(SpeechEvent event) {
-    if (event is CaptureEvent) {
-      if (_microphone is! _Listening || !state.canMute) return;
+    switch (event) {
+      case CaptureEvent():
+        final microphone = _microphone;
+        if (microphone is _Listening && state.canMute) {
+          _onCapture(microphone, event);
+        }
+      case PlaybackStarted(:final replyId):
+        if (_replies.isCurrent(replyId)) _publish(state.update(speaking: true));
+      case PlaybackFinished(:final replyId) ||
+          PlaybackInterrupted(:final replyId):
+        if (!_replies.finish(replyId)) return;
+        _publish(state.update(speaking: false));
+        _playNext();
+      case SpeechUnavailable(:final reason):
+        _degrade(reason);
     }
+  }
+
+  void _onCapture(_Listening microphone, CaptureEvent event) {
     switch (event) {
       case MicLevel(:final level):
-        _publish(state.update(level: level));
+        _publish(microphone.measure(state, level));
       case SpeechOnset():
         if (_silence == null) _agents.holdVoiceUpdates(_id, hold: true);
         _armSilence();
@@ -163,15 +191,6 @@ final class _VoiceAudio {
         _releaseUpdates();
         if (!state.handsFree && !state.muted) unawaited(toggleMicrophone());
         _playNext();
-      case PlaybackStarted(:final replyId):
-        if (_replies.isCurrent(replyId)) _publish(state.update(speaking: true));
-      case PlaybackFinished(:final replyId) ||
-          PlaybackInterrupted(:final replyId):
-        if (!_replies.finish(replyId)) return;
-        _publish(state.update(speaking: false));
-        _playNext();
-      case SpeechUnavailable(:final reason):
-        _degrade(reason);
     }
   }
 
@@ -226,7 +245,7 @@ final class _VoiceAudio {
           _microphone = const _Muted();
           _playNext();
         } else {
-          _microphone = const _Listening();
+          _microphone = _Listening();
           _publish(state.update(phase: VoicePhase.listening));
         }
     }

@@ -1705,12 +1705,13 @@ void main() {
         when(repository.acquire).thenReturn(SpeechAcquired(speech));
         final downloads = _Downloads();
         final participant = _MockAgentSession();
+        final access = Completer<SpeechPackAccess>();
         final closed = Completer<SpeechCloseResult>();
         final packs = BehaviorSubject<SpeechPackState>.seeded(pack);
         await packs.close();
         when(
           () => downloads.acquireSpeechPack(pack.pack!),
-        ).thenAnswer((_) async => SpeechPackInUse(() async {}));
+        ).thenAnswer((_) => access.future);
         when(downloads.refreshSpeechPack).thenAnswer((_) async => pack);
         when(() => downloads.speechPacks).thenAnswer((_) => packs.stream);
         when(
@@ -1756,6 +1757,9 @@ void main() {
           paths: linuxPlatform.paths,
         );
         addTearDown(() async {
+          if (!access.isCompleted) {
+            access.complete(const SpeechPackRefused('Cancelled'));
+          }
           if (!closed.isCompleted) closed.complete(const SpeechClosed());
           await interactive.dispose();
         });
@@ -1769,12 +1773,20 @@ void main() {
           await call.flow.invoke(const Answers.empty()),
           isA<CommandRan>(),
         );
-        expect(
-          (await interactive.voiceChanges.first).phase,
-          VoicePhase.listening,
+        final starting = await interactive.voiceChanges.firstWhere(
+          (state) => state.id == id,
         );
+        expect(starting.phase, VoicePhase.connecting);
+        verifyNever(() => speech.open(any()));
+        expect(interactive.viewedSessionId, id);
+        interactive.viewSession(primaryAgentSessionId);
+        expect(interactive.viewedSessionId, primaryAgentSessionId);
         interactive.showVoice();
         expect(interactive.viewedSessionId, id);
+        access.complete(SpeechPackInUse(() async {}));
+        await interactive.voiceChanges.firstWhere(
+          (state) => state.phase == VoicePhase.listening,
+        );
         await interactive.toggleMicrophone();
         expect(interactive.voiceState.muted, isTrue);
         await interactive.stopVoiceReply();

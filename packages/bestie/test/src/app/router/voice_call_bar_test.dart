@@ -16,6 +16,11 @@ class _Agents extends Mock implements AgentsUseCase {}
 class _Banners extends Mock implements BannerNotifier {}
 
 const _listening = VoiceCallState(id: 'call', phase: VoicePhase.listening);
+const _talk = VoiceCallState(
+  id: 'call',
+  phase: VoicePhase.muted,
+  handsFree: false,
+);
 const _size = Size(80, 5);
 
 void main() {
@@ -65,6 +70,154 @@ void main() {
     await tester.pump();
   }
 
+  String bar(NoctermTester tester) => screenText(tester).split('\n').last;
+
+  test(
+    'preparing the call and loading models are visible and cancellable',
+    () async {
+      calls.add(const VoiceCallState(phase: VoicePhase.connecting));
+      await testNocterm('opening audio', size: _size, (tester) async {
+        await tester.pumpComponent(mount());
+        await refresh(tester);
+        expect(bar(tester), contains('Starting call…'));
+        expect(bar(tester), isNot(contains('F8')));
+        calls.add(_listening.update(phase: VoicePhase.connecting));
+        await refresh(tester);
+        final loading = bar(tester);
+        expect(loading, contains('Loading voice models…'));
+        expect(loading, contains('[F9 Hang up]'));
+        expect(loading, isNot(contains('Listening')));
+        await tester.tap(loading.indexOf('Hang up'), 4);
+        verify(agents.closeVoice).called(1);
+        calls.add(const VoiceCallState());
+        await refresh(tester);
+        expect(screenText(tester), isNot(contains('Loading')));
+        await tester.pumpComponent(const SizedBox());
+      });
+    },
+  );
+
+  test('the live meter shows quiet speech and clears when muted', () async {
+    await testNocterm('mic level history', size: _size, (tester) async {
+      await tester.pumpComponent(mount());
+      await refresh(tester);
+      expect(bar(tester), contains('[•• Listening  F8 Mute]'));
+      calls.add(
+        const VoiceCallState(
+          phase: VoicePhase.listening,
+          previousLevel: 0.005,
+          level: 0.02,
+        ),
+      );
+      await refresh(tester);
+      expect(bar(tester), contains('[▄▅ Listening'));
+      calls.add(
+        const VoiceCallState(
+          phase: VoicePhase.listening,
+          previousLevel: 0.02,
+          level: 1,
+        ),
+      );
+      await refresh(tester);
+      expect(bar(tester), contains('[▅█ Listening'));
+      calls.add(_listening.update(level: double.nan));
+      await refresh(tester);
+      expect(bar(tester), contains('[•• Listening'));
+      calls.add(_listening.update(phase: VoicePhase.muted, level: 1));
+      await refresh(tester);
+      expect(bar(tester), contains('[⊘ Muted  F8 Unmute]'));
+      expect(bar(tester), isNot(contains('█')));
+      await tester.pumpComponent(const SizedBox());
+    });
+  });
+
+  test('the compact meter keeps the latest sample', () async {
+    await testNocterm('compact meter', size: const Size(17, 2), (tester) async {
+      calls.add(
+        const VoiceCallState(
+          phase: VoicePhase.listening,
+          previousLevel: 0.005,
+          level: 1,
+        ),
+      );
+      await tester.pumpComponent(mount());
+      await refresh(tester);
+      expect(bar(tester), '█ Listening F8 F9');
+      await tester.pumpComponent(const SizedBox());
+    });
+  });
+
+  test(
+    'the status and F8 action are one visible button with hover feedback',
+    () async {
+      calls.add(_talk);
+      await testNocterm('Talk button', size: _size, (tester) async {
+        await tester.pumpComponent(mount());
+        await refresh(tester);
+        final row = bar(tester);
+        expect(row, contains('[⊘ Muted  F8 Talk]'));
+        expect(row, contains('Tap once. Mutes after you speak.'));
+        final muted = row.indexOf('Muted');
+        final action = row.indexOf('F8 Talk');
+        final role = appThemeDefault.warning;
+        TextStyle style(int x) => tester.terminalState.getCellAt(x, 4)!.style;
+        expect(style(muted).backgroundColor, role.subtle);
+        expect(style(action).backgroundColor, role.subtle);
+        await tester.hover(muted, 4);
+        await tester.pump();
+        expect(style(action).backgroundColor, role.solid);
+        expect(style(action).color, role.onSolid);
+        expect(bar(tester), row);
+        await tester.tap(muted, 4);
+        verify(agents.toggleMicrophone).called(1);
+        calls.add(_talk.update(phase: VoicePhase.listening));
+        await refresh(tester);
+        expect(bar(tester), contains('F8 Mute]'));
+        expect(bar(tester), contains('Mutes when you finish speaking.'));
+        calls.add(_talk.update(phase: VoicePhase.listening, partial: 'can we'));
+        await refresh(tester);
+        expect(bar(tester), contains('can we'));
+        expect(bar(tester), isNot(contains('Mutes when')));
+        calls.add(_talk);
+        await refresh(tester);
+        await tester.tap(action, 4);
+        verify(agents.toggleMicrophone).called(1);
+        await tester.pumpComponent(const SizedBox());
+      });
+    },
+  );
+
+  test('Talk mode gives context and leaves room for device errors', () async {
+    calls.add(_talk);
+    await testNocterm('wide call', size: const Size(120, 2), (tester) async {
+      await tester.pumpComponent(mount());
+      await refresh(tester);
+      expect(bar(tester), contains('Echo cancellation is off.'));
+      calls.add(_talk.update(message: 'Microphone did not respond.'));
+      await refresh(tester);
+      expect(bar(tester), contains('Microphone did not respond.'));
+      expect(bar(tester), isNot(contains('Tap once')));
+      await tester.pumpComponent(const SizedBox());
+    });
+  });
+
+  test('a narrow terminal keeps the Talk hint and click target', () async {
+    calls.add(_talk);
+    await testNocterm('narrow Talk', size: const Size(32, 2), (tester) async {
+      await tester.pumpComponent(mount());
+      await refresh(tester);
+      expect(bar(tester), '[⊘ Muted  F8 Talk] Tap once [F9]');
+      await tester.tap(0, 1);
+      verify(agents.toggleMicrophone).called(1);
+      calls.add(_listening.update(speaking: true));
+      await refresh(tester);
+      expect(bar(tester), contains('[• Listening F8]'));
+      expect(bar(tester), endsWith('[Stop] [F9]'));
+      expect(bar(tester), isNot(contains('...')));
+      await tester.pumpComponent(const SizedBox());
+    });
+  });
+
   test('the live row handles clicks and lets the main view rest', () async {
     await testNocterm('call controls', size: _size, (tester) async {
       var builds = 0;
@@ -81,7 +234,7 @@ void main() {
       await refresh(tester);
       final initial = builds;
       Future<void> tap(String label) async {
-        final line = screenText(tester).split('\n').last;
+        final line = bar(tester);
         expect(line, contains(label));
         await tester.tap(line.indexOf(label), 4);
       }
@@ -97,7 +250,8 @@ void main() {
       calls.add(_listening.update(phase: VoicePhase.muted, speaking: true));
       await refresh(tester);
       expect(screenText(tester), contains('Muted'));
-      expect(screenText(tester), contains('Speaking'));
+      expect(bar(tester), contains('Speaking'));
+      expect(bar(tester), contains('[Stop] [F9 Hang up]'));
       await tap('Unmute');
       await tap('Stop');
       await tap('Hang up');

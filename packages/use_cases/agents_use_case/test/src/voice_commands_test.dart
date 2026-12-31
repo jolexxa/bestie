@@ -78,6 +78,8 @@ void main() {
   Future<CommandResult> run(String name) =>
       (command(name).body as CommandFlow).invoke(const Answers.empty());
   Future<PaneContent> content() => setup.content('').first;
+  Future<VoiceCallState> waitForPhase(VoicePhase phase) =>
+      call.changes.firstWhere((state) => state.phase == phase);
 
   setUpAll(() {
     registerFallbackValue(
@@ -138,6 +140,72 @@ void main() {
     await call.dispose();
     await packs.close();
     await providers.close();
+  });
+
+  test('Call VOICE shows live pack progress without opening setup', () async {
+    final call = command('call');
+    expect(call.tier, CommandTier.primary);
+    final live = StreamIterator(call.status);
+    addTearDown(live.cancel);
+    expect(await live.moveNext(), isTrue);
+    expect(live.current, isNull);
+
+    packs.add(const SpeechPackState(status: SpeechPackStatus.active));
+    expect(await live.moveNext(), isTrue);
+    expect(live.current!.spans.single.text, contains('Downloading'));
+    expect(live.current!.progress, isNull);
+
+    packs.add(
+      const SpeechPackState(
+        status: SpeechPackStatus.active,
+        transferredBytes: 700,
+        verifiedBytes: 400,
+        totalBytes: 1000,
+      ),
+    );
+    expect(await live.moveNext(), isTrue);
+    expect(live.current!.spans.single.text, contains('70%'));
+    expect(live.current!.progress, .7);
+    await live.cancel();
+
+    packs.add(
+      const SpeechPackState(
+        status: SpeechPackStatus.active,
+        transferredBytes: 1000,
+        totalBytes: 1000,
+      ),
+    );
+    final verifying = await call.status.first;
+    expect(verifying!.spans.single.text, contains('Verifying'));
+    expect(verifying.progress, 1);
+    packs.add(_ready);
+    expect(await call.status.first, isNull);
+    verifyNever(downloads.refreshSpeechPack);
+    verifyNever(downloads.downloadSpeechPack);
+    verifyNever(() => speech.open(any()));
+  });
+
+  test('the palette distinguishes saved, busy and failed downloads', () async {
+    final statuses = command('call').status;
+    packs.add(
+      const SpeechPackState(
+        status: SpeechPackStatus.paused,
+        transferredBytes: 10,
+        totalBytes: 40,
+      ),
+    );
+    final paused = await statuses.first;
+    expect(paused!.spans.single.text, contains('paused'));
+    expect(paused.progress, .25);
+    packs.add(const SpeechPackState(status: SpeechPackStatus.busy));
+    final busy = await statuses.first;
+    expect(busy!.spans.single.text, contains('another window'));
+    expect(busy.progress, isNull);
+    packs.add(const SpeechPackState(status: SpeechPackStatus.failed));
+    final failed = await statuses.first;
+    expect(failed!.spans.single.tone, PaneTone.warning);
+    expect(failed.progress, isNull);
+    verifyNever(downloads.downloadSpeechPack);
   });
 
   test(
@@ -285,6 +353,20 @@ void main() {
     },
   );
 
+  test('calling from setup closes the pane before acquiring models', () async {
+    packs.add(_ready);
+    final lease = Completer<SpeechPackAccess>();
+    when(
+      () => downloads.acquireSpeechPack(_ready.pack!),
+    ).thenAnswer((_) => lease.future);
+    expect(await (await content()).choose('Call VOICE'), isA<PaneClose>());
+    expect(call.state.phase, VoicePhase.connecting);
+    verifyNever(() => speech.open(any()));
+    lease.complete(const SpeechPackRefused('Voice files are busy.'));
+    final fallback = await waitForPhase(VoicePhase.textOnly);
+    expect(fallback.message, 'Voice files are busy.');
+  });
+
   test(
     'download completion offers audio retry without opening the mic',
     () async {
@@ -293,6 +375,7 @@ void main() {
         await (await content()).choose('Chat with VOICE by text'),
         isA<PaneClose>(),
       );
+      await waitForPhase(VoicePhase.textOnly);
       final notice = adapter.notices.first;
       await Future<void>.delayed(Duration.zero);
       packs.add(_ready);
@@ -302,19 +385,50 @@ void main() {
       expect(ready.labels, isNot(contains('Call VOICE')));
       expect(ready.labels, isNot(contains('Remove voice models')));
       verifyNever(() => speech.open(any()));
-      when(
-        () => speech.open(any()),
-      ).thenAnswer((_) async => const SpeechOpenFailed('Microphone denied'));
-      final failure = await ready.choose('Retry voice audio') as PaneRejected;
-      expect(failure.reason, contains('Microphone denied'));
-      when(
-        () => speech.open(any()),
-      ).thenAnswer((_) async => const SpeechOpened());
+      final denied = Completer<SpeechOpenResult>();
+      when(() => speech.open(any())).thenAnswer((_) => denied.future);
       expect(await ready.choose('Retry voice audio'), isA<PaneClose>());
-      expect(call.state.phase, VoicePhase.listening);
+      expect(call.state.phase, VoicePhase.connecting);
+      expect(await ready.choose('Retry voice audio'), isA<PaneRejected>());
+      denied.complete(const SpeechOpenFailed('Microphone denied'));
+      final failure = await waitForPhase(VoicePhase.textOnly);
+      expect(failure.message, contains('Microphone denied'));
+      final granted = Completer<SpeechOpenResult>();
+      when(() => speech.open(any())).thenAnswer((_) => granted.future);
+      expect(await run('retry'), isA<CommandRan>());
+      expect(call.state.phase, VoicePhase.connecting);
+      granted.complete(const SpeechOpened());
+      await waitForPhase(VoicePhase.listening);
       verify(() => speech.open(any())).called(2);
     },
   );
+
+  test('the microphone command names the action before each tap', () async {
+    packs.add(_ready);
+    final mute = command('mute');
+    expect(mute.tier, CommandTier.contextual);
+    expect(mute.shortcut, 'F8');
+    expect(mute.keywords, contains('talk'));
+    expect(await mute.status.first, isNull);
+    when(
+      () => speech.open(any()),
+    ).thenAnswer((_) async => const SpeechOpened());
+    when(
+      () => speech.setMuted(muted: true),
+    ).thenAnswer((_) async => const MuteApplied());
+    await run('call');
+    await waitForPhase(VoicePhase.listening);
+    expect((await mute.status.first)!.spans.single.text, 'Mute');
+    await run('mute');
+    expect((await mute.status.first)!.spans.single.text, 'Unmute');
+    await call.close();
+    when(
+      () => speech.open(any()),
+    ).thenAnswer((_) async => const SpeechOpened(handsFree: false));
+    await run('call');
+    await waitForPhase(VoicePhase.muted);
+    expect((await mute.status.first)!.spans.single.text, 'Talk once');
+  });
 
   test('microphone levels do not refresh palette commands', () async {
     packs.add(_ready);
@@ -325,6 +439,7 @@ void main() {
       () => speech.open(any()),
     ).thenAnswer((_) async => const SpeechOpened());
     expect(await run('call'), isA<CommandRan>());
+    await waitForPhase(VoicePhase.listening);
     final updates = <VoiceCallState>[];
     final subscription = adapter.changes.listen(updates.add);
     addTearDown(subscription.cancel);

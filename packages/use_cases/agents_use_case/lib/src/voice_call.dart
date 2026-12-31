@@ -9,6 +9,7 @@ final class VoiceCallState {
     this.phase = VoicePhase.idle,
     this.id,
     this.level = 0,
+    this.previousLevel = 0,
     this.partial = '',
     this.message,
     this.speaking = false,
@@ -18,6 +19,7 @@ final class VoiceCallState {
   final VoicePhase phase;
   final AgentSessionId? id;
   final double level;
+  final double previousLevel;
   final String partial;
   final String? message;
   final bool speaking;
@@ -38,11 +40,40 @@ final class VoiceCallState {
     id: id,
     phase: phase ?? this.phase,
     level: level ?? this.level,
+    previousLevel: switch (level) {
+      null => previousLevel,
+      _ when phase == VoicePhase.muted => 0,
+      _ => this.level,
+    },
     partial: partial ?? this.partial,
     speaking: speaking ?? this.speaking,
     message: message,
     handsFree: handsFree,
   );
+}
+
+/// A call has two milestones. Admission reserves the slot after preflight.
+/// Opening finishes once the participant and its audio or text mode settle.
+@model
+final class VoiceCallStart {
+  VoiceCallStart._();
+
+  VoiceCallStart._settled(VoiceOpenResult result) {
+    _settle(result);
+  }
+
+  final _admitted = Completer<VoiceOpenResult>();
+  final _opened = Completer<VoiceOpenResult>();
+
+  Future<VoiceOpenResult> get admitted => _admitted.future;
+  Future<VoiceOpenResult> get opened => _opened.future;
+
+  void _admit() => _admitted.complete(const VoiceOpened());
+
+  void _settle(VoiceOpenResult result) {
+    if (!_admitted.isCompleted) _admitted.complete(result);
+    _opened.complete(result);
+  }
 }
 
 /// Each transition owns its completion so concurrent callers join the same
@@ -59,7 +90,7 @@ final class _Idle extends _Call {
 
 @model
 final class _Checking extends _Call {
-  final result = Completer<VoiceOpenResult>();
+  final start = VoiceCallStart._();
 }
 
 @model
@@ -70,8 +101,8 @@ sealed class _Owned extends _Call {
 
 @model
 final class _Opening extends _Owned {
-  const _Opening(super.lease, this.result);
-  final Completer<VoiceOpenResult> result;
+  const _Opening(super.lease, this.start);
+  final VoiceCallStart start;
 }
 
 @model
@@ -114,26 +145,32 @@ final class VoiceCallCoordinator {
   }
 
   void show() {
-    if (_call case _Connected(:final id)) _navigation.add(ShowVoice(id));
+    if (_call is! _Owned) return;
+    if (state.id case final id?) _navigation.add(ShowVoice(id));
   }
 
-  Future<VoiceOpenResult> open([VoiceMode mode = VoiceMode.audio]) {
+  Future<VoiceOpenResult> open([VoiceMode mode = VoiceMode.audio]) =>
+      start(mode).opened;
+
+  VoiceCallStart start([VoiceMode mode = VoiceMode.audio]) {
     if (_availability != SessionAvailability.available) {
-      return Future.value(const VoiceRejected('The conversation is changing.'));
+      return VoiceCallStart._settled(
+        const VoiceRejected('The conversation is changing.'),
+      );
     }
     switch (_call) {
       case _Ending():
-        return Future.value(const VoiceBusy());
-      case _Checking(:final result) || _Opening(:final result):
-        return result.future;
+        return VoiceCallStart._settled(const VoiceBusy());
+      case _Checking(:final start) || _Opening(:final start):
+        return start;
       case _Connected():
         show();
-        return Future.value(const VoiceOpened());
+        return VoiceCallStart._settled(const VoiceOpened());
       case _Idle():
         final check = _Checking();
         _call = check;
-        check.result.complete(_prepare(check, mode));
-        return check.result.future;
+        unawaited(_prepare(check, mode).then(check.start._settle));
+        return check.start;
     }
   }
 
@@ -146,11 +183,17 @@ final class VoiceCallCoordinator {
       if (mode == VoiceMode.audio && pack == null) {
         return const VoiceSetupRequired();
       }
+      final ready = _providers.status;
+      if (ready is! ProviderStatusReady) {
+        return const VoiceRejected('Select a chat model first.');
+      }
       final lease = _support.slot.acquire();
       if (lease == null) return const VoiceBusy();
-      final opening = _Opening(lease, check.result);
+      final opening = _Opening(lease, check.start);
       _call = opening;
-      return await _start(opening, pack);
+      _state.add(const VoiceCallState(phase: VoicePhase.connecting));
+      opening.start._admit();
+      return await _start(opening, ready, pack);
     } on Object catch (error) {
       return VoiceRejected('Could not check voice models: $error');
     } finally {
@@ -160,27 +203,28 @@ final class VoiceCallCoordinator {
 
   Future<VoiceOpenResult> _start(
     _Opening opening,
+    ProviderStatusReady ready,
     VerifiedSpeechPack? pack,
   ) async {
     const ended = VoiceRejected('Call ended.');
     try {
-      final ready = _providers.status;
-      if (ready is! ProviderStatusReady) {
-        return const VoiceRejected('Select a chat model first.');
-      }
-      _state.add(const VoiceCallState(phase: VoicePhase.connecting));
       final started = await _agents.openVoice(
         systemPrompt: _support.prompt,
         tools: _support.tools,
         reasoningMode: ready.reasoningModes.contains('off') ? 'off' : 'auto',
       );
       if (_call != opening) return ended;
-      if (started is SubagentRejected) return VoiceRejected(started.reason);
+      if (started is SubagentRejected) {
+        return await _reject(opening, started.reason);
+      }
       final id = (started as SubagentStarted).id;
       final participant = _agents.sessionFor(id);
       if (participant == null) {
-        return const VoiceRejected('VOICE disconnected.');
+        return await _reject(opening, 'VOICE disconnected.');
       }
+      _state.add(VoiceCallState(phase: VoicePhase.connecting, id: id));
+      _navigation.add(ShowVoice(id));
+      if (_call != opening) return ended;
       if (pack == null) {
         _state.add(VoiceCallState(phase: VoicePhase.textOnly, id: id));
       } else {
@@ -188,13 +232,15 @@ final class VoiceCallCoordinator {
       }
       if (_call != opening) return ended;
       _call = _Connected(opening.lease, id);
-      if (pack == null) show();
       return const VoiceOpened();
     } on Object catch (error) {
-      return VoiceRejected('Could not start VOICE: $error');
-    } finally {
-      if (_call == opening) await _finish(opening);
+      return _reject(opening, 'Could not start VOICE: $error');
     }
+  }
+
+  Future<VoiceRejected> _reject(_Opening opening, String reason) async {
+    if (_call == opening) await _finish(opening, failure: reason);
+    return VoiceRejected(reason);
   }
 
   Future<void> _connect(
@@ -257,11 +303,13 @@ final class VoiceCallCoordinator {
   }
 
   Future<void> retryAudio() {
+    if (_retry case final pending?) return pending;
     final call = _call;
     if (call is! _Connected || state.phase != VoicePhase.textOnly) {
       return Future.value();
     }
-    return _retry ??= _retryAudio(call).whenComplete(() => _retry = null);
+    _state.add(VoiceCallState(phase: VoicePhase.connecting, id: call.id));
+    return _retry = _retryAudio(call).whenComplete(() => _retry = null);
   }
 
   Future<void> _retryAudio(_Connected call) async {
@@ -269,19 +317,19 @@ final class VoiceCallCoordinator {
       final pack = (await downloads.refreshSpeechPack()).pack;
       if (_call != call) return;
       if (pack == null) {
-        _state.add(state.update(message: 'Download voice models first.'));
+        _textOnly(call.id, 'Download voice models first.');
         return;
       }
       final previous = _audio;
       final stopped = await previous?.close();
       if (_call != call) return;
       if (stopped case SpeechCloseFailed(:final reason)) {
-        _state.add(state.update(message: reason));
+        _textOnly(call.id, reason);
         return;
       }
       final participant = _agents.sessionFor(call.id);
       if (participant == null) {
-        _state.add(state.update(message: 'VOICE disconnected.'));
+        _textOnly(call.id, 'VOICE disconnected.');
         return;
       }
       await _connect(
@@ -293,9 +341,7 @@ final class VoiceCallCoordinator {
       );
     } on Object catch (error) {
       if (_call == call) {
-        _state.add(
-          state.update(message: 'Could not retry voice audio: $error'),
-        );
+        _textOnly(call.id, 'Could not retry voice audio: $error');
       }
     }
   }
@@ -306,8 +352,8 @@ final class VoiceCallCoordinator {
   Future<void> close() => switch (_call) {
     _Idle() => Future.value(),
     _Ending(:final done) => done.future,
-    _Checking(:final result) => _cancelCheck(result.future),
-    final _Opening call => _finish(call, opening: call.result.future),
+    _Checking(:final start) => _cancelCheck(start.opened),
+    final _Opening call => _finish(call, opening: call.start.opened),
     final _Connected call => _finish(call),
   };
 
@@ -318,17 +364,25 @@ final class VoiceCallCoordinator {
     return ending.done.future;
   }
 
-  Future<void> _finish(_Owned owned, {Future<void>? opening}) {
+  Future<void> _finish(
+    _Owned owned, {
+    Future<void>? opening,
+    String? failure,
+  }) {
     final ending = _Ending();
     _call = ending;
     if (state.active) _state.add(state.update(phase: VoicePhase.ending));
     if (state.id case final id?) _navigation.add(VoiceEnding(id));
-    ending.done.complete(_release(owned.lease, opening));
+    ending.done.complete(_release(owned.lease, opening, failure));
     return ending.done.future;
   }
 
-  Future<void> _release(VoiceLease lease, Future<void>? opening) async {
-    String? failure;
+  Future<void> _release(
+    VoiceLease lease,
+    Future<void>? opening,
+    String? startupFailure,
+  ) async {
+    var failure = startupFailure;
     try {
       await Future.wait<void>([
         ?opening,

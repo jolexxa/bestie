@@ -99,6 +99,9 @@ void main() {
     final runtime = await boot();
     final library = _Library();
     final downloads = _Downloads();
+    when(() => downloads.speechPacks).thenAnswer(
+      (_) => runtime.downloads.speechPacks,
+    );
     when(downloads.restore).thenAnswer((_) async => const LedgerRestored());
     when(downloads.dispose).thenAnswer((_) => runtime.downloads.dispose());
     when(() => server.gpuBusy).thenReturn(false);

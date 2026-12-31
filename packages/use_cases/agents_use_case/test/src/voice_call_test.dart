@@ -230,6 +230,9 @@ void main() {
       });
       final opening = call.open();
       await starting.future;
+      expect(call.state.phase, VoicePhase.connecting);
+      expect(call.state.id, id);
+      expect(navigation.single, isA<ShowVoice>());
       final closing = call.close();
       expect(call.close(), same(closing));
       expect(call.state.phase, VoicePhase.ending);
@@ -256,23 +259,119 @@ void main() {
     expect(slot.acquire(), isNotNull);
   });
 
-  test('voice transcripts and updates never steal typing focus', () async {
+  test('an admitted command closes before the agent is created', () async {
+    final participant = Completer<SubagentStartResult>();
+    when(launch).thenAnswer((_) => participant.future);
+    final commands = VoiceCommands(call, providers);
+    final notice = commands.notices.first;
+    final command = commands.open();
+    final start = call.start();
+    expect(await command, isA<CommandRan>());
+    expect(call.state.phase, VoicePhase.connecting);
+    expect(call.state.id, isNull);
+    expect(call.start(), same(start));
+    expect(call.open(), same(start.opened));
+    expect(navigation, isEmpty);
+    verifyNever(() => downloads.acquireSpeechPack(pack.pack!));
+    participant.complete(const SubagentRejected('At capacity'));
+    expect((await start.opened as VoiceRejected).reason, 'At capacity');
+    expect(await notice, 'At capacity');
+    expect(call.state.active, isFalse);
+    expect(slot.acquire(), isNotNull);
+    verify(launch).called(1);
+  });
+
+  test('a lost participant is reported after the palette closes', () async {
+    when(() => agents.sessionFor(id)).thenReturn(null);
+    final opening = call.start();
+    expect(await opening.admitted, isA<VoiceOpened>());
+    expect(await opening.opened, isA<VoiceRejected>());
+    expect(call.state.message, contains('disconnected'));
+    expect(navigation, isEmpty);
+    verifyNever(repository.acquire);
+  });
+
+  test('hangup during admission cannot focus a late participant', () async {
+    final participant = Completer<SubagentStartResult>();
+    when(launch).thenAnswer((_) => participant.future);
+    final opening = call.start();
+    expect(await opening.admitted, isA<VoiceOpened>());
+    final closing = call.close();
+    expect(call.state.phase, VoicePhase.ending);
+    expect(slot.acquire(), isNull);
+    participant.complete(const SubagentStarted(id));
+    await closing;
+    expect(await opening.opened, isA<VoiceRejected>());
+    expect(navigation, isEmpty);
+    expect(call.state.active, isFalse);
+    expect(call.state.message, isNull);
+    verifyNever(() => downloads.acquireSpeechPack(pack.pack!));
+    verify(agents.closeVoice).called(1);
+    expect(slot.acquire(), isNotNull);
+  });
+
+  test(
+    'opening focuses VOICE once and transcripts leave focus alone',
+    () async {
+      await call.open();
+      expect(call.state.phase, VoicePhase.listening);
+      expect(navigation.single, isA<ShowVoice>());
+      expect(navigation.single.id, id);
+      audio
+        ..add(const SpeechOnset(1, 1, 1))
+        ..add(const SpeechPartial(1, 1, 1, 'Hi'));
+      expect(call.state.partial, 'Hi');
+      expect(navigation, hasLength(1));
+      audio.add(const SpeechFinal(1, 1, 1, ' Hi there '));
+      verifyInOrder([
+        () => agents.holdVoiceUpdates(id, hold: true),
+        () => agents.submitTo(id, 'Hi there'),
+        () => agents.holdVoiceUpdates(id, hold: false),
+      ]);
+      expect(call.state.partial, isEmpty);
+      await call.close();
+      expect(navigation, [isA<ShowVoice>(), isA<VoiceEnding>()]);
+    },
+  );
+
+  test('a call keeps listening after a short first transcript', () async {
     await call.open();
-    expect(call.state.phase, VoicePhase.listening);
     audio
       ..add(const SpeechOnset(1, 1, 1))
-      ..add(const SpeechPartial(1, 1, 1, 'Hi'));
-    expect(call.state.partial, 'Hi');
-    expect(navigation, isEmpty);
-    audio.add(const SpeechFinal(1, 1, 1, ' Hi there '));
+      ..add(const SpeechFinal(1, 1, 1, 'Hello'))
+      ..add(const SpeechOnset(1, 1, 2))
+      ..add(const SpeechFinal(1, 1, 2, 'Can you hear me?'));
     verifyInOrder([
-      () => agents.holdVoiceUpdates(id, hold: true),
-      () => agents.submitTo(id, 'Hi there'),
-      () => agents.holdVoiceUpdates(id, hold: false),
+      () => agents.submitTo(id, 'Hello'),
+      () => agents.submitTo(id, 'Can you hear me?'),
     ]);
-    expect(call.state.partial, isEmpty);
-    await call.close();
-    expect(navigation.single, isA<VoiceEnding>());
+    expect(call.state.phase, VoicePhase.listening);
+    verifyNever(() => speech.setMuted(muted: true));
+    expect(navigation, hasLength(1));
+  });
+
+  test('a silent microphone has a recoverable signal hint', () async {
+    await call.open();
+    for (var i = 0; i < 29; i++) {
+      audio.add(const MicLevel(1, 1, 0));
+    }
+    expect(call.state.message, isNull);
+    audio.add(const MicLevel(1, 1, 0));
+    expect(call.state.message, contains('No mic signal'));
+    expect(call.state.message, contains('terminal or editor'));
+    audio
+      ..add(const MicLevel(1, 1, .004))
+      ..add(const MicLevel(1, 1, .02));
+    expect(call.state.message, isNull);
+    expect(call.state.previousLevel, .004);
+    expect(call.state.level, .02);
+    await call.toggleMicrophone();
+    expect(call.state.previousLevel, 0);
+    expect(call.state.level, 0);
+    await call.toggleMicrophone();
+    audio.add(const MicLevel(1, 3, 0));
+    expect(call.state.message, isNull);
+    verifyNever(() => agents.submitTo(any(), any()));
   });
 
   test(
@@ -562,13 +661,16 @@ void main() {
       packs.add(const SpeechPackState(status: SpeechPackStatus.absent));
       await call.retryAudio();
       expect(call.state.message, contains('Download voice models'));
+      expect(call.state.phase, VoicePhase.textOnly);
       packs.add(pack);
       when(() => agents.sessionFor(id)).thenReturn(null);
       await call.retryAudio();
       expect(call.state.message, contains('disconnected'));
+      expect(call.state.phase, VoicePhase.textOnly);
       when(downloads.refreshSpeechPack).thenThrow(StateError('storage'));
       await call.retryAudio();
       expect(call.state.message, contains('storage'));
+      expect(call.state.phase, VoicePhase.textOnly);
       verifyNever(repository.acquire);
     },
   );

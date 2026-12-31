@@ -16,7 +16,7 @@ final class VoiceCommands {
   AssetDownloadRepository get downloads => call.downloads;
 
   Future<CommandResult> open([VoiceMode mode = VoiceMode.audio]) async =>
-      switch (await call.open(mode)) {
+      switch (await call.start(mode).admitted) {
         VoiceOpened() => const CommandRan(),
         VoiceSetupRequired() => CommandShowPane(_VoiceSetup(this)),
         VoiceBusy() => const CommandRejected(
@@ -57,7 +57,9 @@ final class VoiceCommands {
       title: 'Call VOICE',
       group: 'Voice',
       glyph: '◉',
+      tier: CommandTier.primary,
       description: 'Talk to VOICE using your default microphone and speakers',
+      status: downloads.speechPacks.map((pack) => pack.commandStatus),
       availability: gatedAvailability(
         () => state,
         changes,
@@ -74,18 +76,19 @@ final class VoiceCommands {
       id: 'voice.models',
       title: 'Download voice models',
       group: 'Voice',
+      glyph: '↓',
       description: 'Set up, pause, resume or remove local speech models',
       availability: alwaysAvailable(),
       body: CommandPane(_VoiceSetup(this)),
     ),
-    _control('show', 'Show VOICE', (call) => call.id != null, () async {
-      call.show();
-    }),
+    _control('show', 'Show VOICE', (call) => call.id != null, call.show),
     _control(
       'mute',
-      'Mute or unmute microphone',
+      'Microphone',
       (call) => call.canMute,
       call.toggleMicrophone,
+      keywords: 'mute unmute talk',
+      status: changes.map(_microphoneStatus),
       shortcut: 'F8',
     ),
     _control(
@@ -98,7 +101,7 @@ final class VoiceCommands {
       'retry',
       'Retry voice audio',
       (call) => call.phase == VoicePhase.textOnly,
-      call.retryAudio,
+      _retryAudio,
     ),
     _control(
       'end',
@@ -109,18 +112,32 @@ final class VoiceCommands {
     ),
   ];
 
+  void _retryAudio() => unawaited(call.retryAudio());
+
+  CommandStatus? _microphoneStatus(VoiceCallState call) {
+    if (!call.canMute) return null;
+    if (!call.muted) return const CommandStatus([PaneSpan('Mute')]);
+    if (call.handsFree) return const CommandStatus([PaneSpan('Unmute')]);
+    return const CommandStatus([PaneSpan('Talk once')]);
+  }
+
   Command _control(
     String name,
     String title,
     bool Function(VoiceCallState) canRun,
-    Future<void> Function() run, {
+    FutureOr<void> Function() run, {
     String? shortcut,
+    String keywords = '',
+    Stream<CommandStatus?> status = const Stream.empty(),
   }) => Command(
     id: 'voice.$name',
     title: title,
     description: title,
     group: 'Voice',
+    tier: CommandTier.contextual,
     shortcut: shortcut,
+    status: status,
+    keywords: keywords,
     availability: gatedAvailability(
       () => state,
       changes,
@@ -152,6 +169,35 @@ final class VoiceCommands {
       CommandShowPane() => const PaneStay(),
       _ => const PaneClose(),
     };
+  }
+}
+
+extension on SpeechPackState {
+  double? get progress =>
+      totalBytes > 0 ? (transferredBytes / totalBytes).clamp(0.0, 1.0) : null;
+
+  CommandStatus? get commandStatus => switch (status) {
+    SpeechPackStatus.active => _transferStatus(),
+    SpeechPackStatus.paused => CommandStatus(const [
+      PaneSpan('Download paused', PaneTone.warning),
+    ], progress: progress),
+    SpeechPackStatus.busy => const CommandStatus([
+      PaneSpan('In another window', PaneTone.info),
+    ]),
+    SpeechPackStatus.failed => const CommandStatus([
+      PaneSpan('⚠ Check setup', PaneTone.warning),
+    ]),
+    SpeechPackStatus.absent || SpeechPackStatus.ready => null,
+  };
+
+  CommandStatus _transferStatus() {
+    final fraction = progress;
+    final label = switch (fraction) {
+      null => '↓ Downloading models',
+      1 => 'Verifying models…',
+      _ => '↓ Models · ${(fraction * 100).round().clamp(0, 99)}%',
+    };
+    return CommandStatus([PaneSpan(label, PaneTone.info)], progress: fraction);
   }
 }
 
@@ -205,9 +251,7 @@ final class _VoiceSetup extends Pane {
     final downloadSize = (pack.totalBytes / 1e9).toStringAsFixed(2);
     final installedSize = (pack.installedBytes / 1e9).toStringAsFixed(2);
     final transferred = (pack.transferredBytes / 1e6).floor();
-    final progress = pack.totalBytes == 0
-        ? 0.0
-        : (pack.transferredBytes / pack.totalBytes).clamp(0.0, 1.0);
+    final verified = '${(pack.verifiedBytes / 1e6).floor()} MB verified';
     PaneRow row(String label, Future<PaneActionResult> Function() action) =>
         PaneRow(
           id: label,
@@ -244,21 +288,20 @@ final class _VoiceSetup extends Pane {
             row('Call VOICE', () => adapter._start(VoiceMode.audio)),
           if (ready && phase == VoicePhase.textOnly)
             row('Retry voice audio', () async {
-              await adapter.call.retryAudio();
-              final state = adapter.state;
-              if (state.phase == VoicePhase.textOnly) {
-                return PaneRejected(state.message ?? 'Audio unavailable.');
+              if (adapter.state.phase != VoicePhase.textOnly) {
+                return const PaneRejected('Voice state changed.');
               }
+              adapter._retryAudio();
               return const PaneClose();
             }),
           if (active || busy || status == SpeechPackStatus.paused)
             PaneRow(
               id: 'progress',
               label: 'Voice models · $transferred MB transferred',
-              progress: PaneFraction(
-                progress,
-                label: '${(pack.verifiedBytes / 1e6).floor()} MB verified',
-              ),
+              progress: switch (pack.progress) {
+                final fraction? => PaneFraction(fraction, label: verified),
+                null => PaneIndeterminate(label: verified),
+              },
             ),
           if (active)
             row('Pause', () async {
