@@ -31,6 +31,7 @@ const _shared = SharedAppAssets(
 );
 
 const _assets = WindowsAppAssets(
+  speech: _speech,
   curl: AppAsset(
     path: 'libcurl-impersonate.dll',
     packageOwner: 'packages/ffi/curl_impersonate_dart',
@@ -120,6 +121,14 @@ void _createAssets(MemoryFileSystem fs, AppAssetResolver resolver) {
     fs.file(resolver.pathFor(asset)).createSync(recursive: true);
   }
 }
+
+const _fixture = AppAsset(path: 'speech', missingMessage: 'missing');
+const _speech = SpeechAssets(
+  miniaudio: _fixture,
+  webrtc: _fixture,
+  nemo: _fixture,
+  pack: _fixture,
+);
 
 void main() {
   for (final bundled in [false, true]) {

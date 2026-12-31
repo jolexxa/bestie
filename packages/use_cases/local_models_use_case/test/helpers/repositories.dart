@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:agent_repository/agent_repository.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
+import 'package:asset_download_repository/asset_download_repository.dart';
 import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
 import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:config_protocol/config_protocol.dart';
@@ -16,6 +17,8 @@ import 'package:provider_repository/provider_repository.dart';
 import 'package:rxdart/rxdart.dart';
 
 import 'fixtures.dart';
+
+final class MockDownloads extends Mock implements AssetDownloadRepository {}
 
 final class MockLocalModelsRepository extends Mock
     implements LocalModelsRepository {}
@@ -51,6 +54,7 @@ final class Repositories {
     when(() => library.library).thenAnswer((_) => libraryChanges.stream);
     when(() => library.current).thenReturn(readyLibrary);
     when(() => library.setFolders(any())).thenAnswer((_) async {});
+    when(downloads.restore).thenAnswer((_) async => const LedgerRestored());
     when(library.start).thenAnswer((_) async => const LedgerRestored());
     when(() => server.status).thenAnswer((_) => serverStatus);
     when(
@@ -78,6 +82,7 @@ final class Repositories {
     );
   }
 
+  final downloads = MockDownloads();
   final library = MockLocalModelsRepository();
   final server = MockBuiltInServerRepository();
   final providers = MockProviderRepository();

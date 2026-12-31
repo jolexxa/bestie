@@ -246,3 +246,14 @@ final class DroppedDownload {
 
   final InvalidDownload reason;
 }
+
+@model
+final class DownloadOwnedElsewhere extends DownloadRequestResult {
+  const DownloadOwnedElsewhere(super.downloadId);
+}
+
+@model
+final class ResumeUnavailable extends ResumeDownloadResult {
+  const ResumeUnavailable(this.reason);
+  final String reason;
+}

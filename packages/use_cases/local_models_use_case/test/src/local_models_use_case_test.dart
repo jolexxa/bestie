@@ -19,6 +19,7 @@ void main() {
     repositories = Repositories();
     useCase = LocalModelsUseCase(
       library: repositories.library,
+      downloads: repositories.downloads,
       server: repositories.server,
       providers: repositories.providers,
       config: repositories.config,

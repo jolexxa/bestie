@@ -3,6 +3,7 @@ import 'dart:ffi';
 import 'package:acp_dart/acp_dart.dart' as acp;
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
 import 'package:app_terminal_environment_use_case/app_terminal_environment_use_case.dart';
+import 'package:asset_download_repository/asset_download_repository.dart';
 import 'package:bestie/src/app/acp_host.dart';
 import 'package:bestie/src/app/app_context.dart';
 import 'package:bestie/src/app/assets/credits_loader.dart';
@@ -33,11 +34,15 @@ class _Runtime extends Mock implements AgentRuntime {}
 
 class _Agent extends Mock implements Agent {}
 
+class _Downloads extends Mock implements AssetDownloadRepository {}
+
 class _Library extends Mock implements LocalModelsRepository {}
 
 class _Terminal extends Mock implements AppTerminalEnvironmentUseCase {}
 
 class _Server extends Mock implements BuiltInServerRepository {}
+
+class _DiskSpace extends Mock implements DiskSpaceDataSource {}
 
 class _Platform extends Mock implements OSPlatformRepository {}
 
@@ -55,6 +60,7 @@ void main() {
     files.directory('/app/lib/shell/bin').createSync(recursive: true);
     files.directory('/work').createSync();
     platform = _Platform();
+    when(() => platform.diskSpaceDataSource).thenReturn(_DiskSpace());
     when(() => platform.platform).thenReturn(
       LinuxPlatform(
         architecture: OSArchitecture.linuxX64,
@@ -91,6 +97,9 @@ void main() {
   }) async {
     final runtime = await boot();
     final library = _Library();
+    final downloads = _Downloads();
+    when(downloads.restore).thenAnswer((_) async => const LedgerRestored());
+    when(downloads.dispose).thenAnswer((_) => runtime.downloads.dispose());
     when(() => server.gpuBusy).thenReturn(false);
     when(library.start).thenAnswer((_) async => const LedgerRestored());
     when(
@@ -121,6 +130,9 @@ void main() {
       httpClient: runtime.httpClient,
       builtInServerRepository: server,
       localModelsRepository: library,
+      speech: runtime.speech,
+      speechPaths: runtime.speechPaths,
+      downloads: downloads,
       providerRepository: providers ?? runtime.providerRepository,
       userlandRepository: runtime.userlandRepository,
       configUseCase: runtime.configUseCase,

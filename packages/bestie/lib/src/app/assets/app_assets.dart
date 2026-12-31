@@ -57,8 +57,38 @@ const posixServer = AppAsset(
 
 const _serverScript = 'packages/bestie_server/bin/bestie_server.dart';
 
+const _speechPack = AppAsset(
+  path: 'speech',
+  packageOwner: '.',
+  isPlatformSpecific: false,
+  bundleSubdir: 'share',
+  missingMessage: 'Speech pack manifest and notices missing.',
+);
+const _missingAudio =
+    'Run `dart tool/build_speech_assets.dart` to enable audio.';
+
 /// The native assets bestie resolves and ships on macOS.
 const macOSAppAssets = PosixAppAssets(
+  speech: SpeechAssets(
+    pack: _speechPack,
+    miniaudio: AppAsset(
+      path: 'libbestie_miniaudio.dylib',
+      packageOwner: 'packages/ffi/miniaudio_dart',
+      missingMessage: _missingAudio,
+    ),
+    webrtc: AppAsset(
+      path: 'libbestie_webrtc_apm.dylib',
+      packageOwner: 'packages/ffi/webrtc_audio_processing_dart',
+      missingMessage: _missingAudio,
+    ),
+    nemo: AppAsset(
+      path: 'libnemo_speech_adapter.dylib',
+      packageOwner: 'packages/ffi/nemo_speech_dart',
+      missingMessage: _missingAudio,
+      bundleSubdir: 'lib/speech/nemo',
+      bundleUnit: AssetBundleUnit.ownerNativeDir,
+    ),
+  ),
   curl: AppAsset(
     path: 'libcurl-impersonate.dylib',
     packageOwner: 'packages/ffi/curl_impersonate_dart',
@@ -73,6 +103,26 @@ const macOSAppAssets = PosixAppAssets(
 
 /// The native assets bestie resolves and ships on Linux.
 const linuxAppAssets = PosixAppAssets(
+  speech: SpeechAssets(
+    pack: _speechPack,
+    miniaudio: AppAsset(
+      path: 'libbestie_miniaudio.so',
+      packageOwner: 'packages/ffi/miniaudio_dart',
+      missingMessage: _missingAudio,
+    ),
+    webrtc: AppAsset(
+      path: 'libbestie_webrtc_apm.so',
+      packageOwner: 'packages/ffi/webrtc_audio_processing_dart',
+      missingMessage: _missingAudio,
+    ),
+    nemo: AppAsset(
+      path: 'libnemo_speech_adapter.so',
+      packageOwner: 'packages/ffi/nemo_speech_dart',
+      missingMessage: _missingAudio,
+      bundleSubdir: 'lib/speech/nemo',
+      bundleUnit: AssetBundleUnit.ownerNativeDir,
+    ),
+  ),
   curl: AppAsset(
     path: 'libcurl-impersonate.so',
     packageOwner: 'packages/ffi/curl_impersonate_dart',
@@ -87,6 +137,26 @@ const linuxAppAssets = PosixAppAssets(
 
 /// The native assets bestie resolves and ships on Windows.
 const windowsAppAssets = WindowsAppAssets(
+  speech: SpeechAssets(
+    pack: _speechPack,
+    miniaudio: AppAsset(
+      path: 'bestie_miniaudio.dll',
+      packageOwner: 'packages/ffi/miniaudio_dart',
+      missingMessage: _missingAudio,
+    ),
+    webrtc: AppAsset(
+      path: 'bestie_webrtc_apm.dll',
+      packageOwner: 'packages/ffi/webrtc_audio_processing_dart',
+      missingMessage: _missingAudio,
+    ),
+    nemo: AppAsset(
+      path: 'nemo_speech_adapter.dll',
+      packageOwner: 'packages/ffi/nemo_speech_dart',
+      missingMessage: _missingAudio,
+      bundleSubdir: 'lib/speech/nemo',
+      bundleUnit: AssetBundleUnit.ownerNativeDir,
+    ),
+  ),
   curl: AppAsset(
     path: 'libcurl-impersonate.dll',
     packageOwner: 'packages/ffi/curl_impersonate_dart',

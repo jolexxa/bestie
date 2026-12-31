@@ -13,6 +13,14 @@ const _shared = SharedAppAssets(
   shellBin: _shellBin,
 );
 
+const _fixture = AppAsset(path: 'speech', missingMessage: 'missing');
+const _speech = SpeechAssets(
+  miniaudio: _fixture,
+  webrtc: _fixture,
+  nemo: _fixture,
+  pack: _fixture,
+);
+
 void main() {
   test('SharedAppAssets.all lists every shared asset', () {
     expect(_shared.all, [_caCert, _credits, _shellBin]);
@@ -24,6 +32,7 @@ void main() {
     const editor = AppAsset(path: 'bestie_edit', missingMessage: 'no editor');
 
     const assets = PosixAppAssets(
+      speech: _speech,
       curl: curl,
       spawner: spawner,
       editor: editor,
@@ -37,6 +46,7 @@ void main() {
       editor,
       _server,
       ..._shared.all,
+      ..._speech.all,
     ]);
     expect(assets.server, _server);
   });
@@ -55,6 +65,7 @@ void main() {
     );
 
     const assets = WindowsAppAssets(
+      speech: _speech,
       curl: curl,
       conptyLibrary: conpty,
       consoleHostExecutable: console,
@@ -71,6 +82,7 @@ void main() {
       editor,
       _server,
       ..._shared.all,
+      ..._speech.all,
     ]);
   });
 }

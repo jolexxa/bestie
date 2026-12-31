@@ -10,6 +10,7 @@ import 'package:file/memory.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:model_downloader/model_downloader.dart' show ModelDownloader;
 import 'package:model_downloader/src/chunked_file_downloader.dart';
 import 'package:model_downloader/src/download_failure.dart';
 import 'package:model_downloader/src/download_job.dart';
@@ -55,6 +56,7 @@ void main() {
     int writeBufferBytes = 4 * 1024 * 1024,
     int manifestFlushBytes = 64 * 1024 * 1024,
     int maxChunkRetries = 5,
+    Duration retryBaseDelay = Duration.zero,
     Duration idleTimeout = const Duration(seconds: 30),
     FileHasher hasher = const FileHasher(),
   }) => ChunkedFileDownloader(
@@ -65,7 +67,7 @@ void main() {
     writeBufferBytes: writeBufferBytes,
     manifestFlushBytes: manifestFlushBytes,
     maxChunkRetries: maxChunkRetries,
-    retryBaseDelay: Duration.zero,
+    retryBaseDelay: retryBaseDelay,
     idleTimeout: idleTimeout,
   );
 
@@ -126,6 +128,132 @@ void main() {
     ),
   );
 
+  test('saved bytes require matching durable range metadata', () {
+    const file = DownloadFile(
+      url: 'https://hf.test/name',
+      relativePath: 'name',
+      bytes: 40,
+    );
+    final path = target(file.relativePath);
+    int saved() => ModelDownloader.partialBytes(fileSystem, path, file);
+    expect(saved(), 0);
+    seedPart(path, _payload);
+    seedManifest(
+      path,
+      url: file.url,
+      chunks: [
+        [0, 39, 13],
+      ],
+    );
+    expect(saved(), 13);
+    seedManifest(
+      path,
+      url: 'https://hf.test/new',
+      chunks: [
+        [0, 39, 13],
+      ],
+    );
+    expect(saved(), 0);
+    seedManifest(
+      path,
+      url: file.url,
+      chunks: [
+        [0, 39, 41],
+      ],
+    );
+    expect(saved(), 0);
+  });
+
+  group('pinned slices', () {
+    Future<CollectedTransfer> slice(http.Client client, {int offset = 5}) =>
+        collect(
+          downloader(client, maxChunkRetries: 0).download(
+            url: 'https://hub.test/archive.nemo',
+            targetPath: target('tokenizer'),
+            slice: DownloadSlice(offset: offset, sourceBytes: 40),
+            expectedBytes: 20,
+          ),
+        );
+    test('addresses each chunk relative to the source archive', () async {
+      final ranges = <String>[];
+      final transfer = await slice(
+        MockClient.streaming((request, _) async {
+          final range = RequestedRange(request);
+          ranges.add(range.header);
+          return http.StreamedResponse(
+            Stream.value(_payload.sublist(range.start, range.end + 1)),
+            206,
+            headers: {'content-range': 'bytes ${range.start}-${range.end}/40'},
+            contentLength: 10,
+          );
+        }),
+      );
+      expect(transfer.outcome, isA<FileDownloaded>());
+      expect(ranges, ['bytes=5-14', 'bytes=15-24']);
+      expect(
+        file(target('tokenizer')).readAsBytesSync(),
+        _payload.sublist(5, 25),
+      );
+    });
+    test('rejects a full archive without writing it', () async {
+      final result = await slice(
+        MockClient((_) async => http.Response.bytes(_payload, 200)),
+      );
+      expect(result.outcome, isA<FileFailed>());
+      expect(file(target('tokenizer')).existsSync(), isFalse);
+      expect(result.bytes, everyElement(0));
+    });
+    test('rejects ranges with a different offset or total', () async {
+      for (final header in ['bytes 0-9/40', 'bytes 5-14/41', 'bytes 5-15/40']) {
+        final result = await slice(
+          MockClient(
+            (_) async => http.Response.bytes(
+              _payload.take(10).toList(),
+              206,
+              headers: {'content-range': header},
+            ),
+          ),
+        );
+        expect(result.outcome, isA<FileFailed>());
+        expect(file(target('tokenizer')).existsSync(), isFalse);
+      }
+    });
+    test('rejects impossible offsets before issuing any request', () async {
+      final result = await slice(
+        MockClient((_) async => fail('unexpected request')),
+        offset: 21,
+      );
+      expect(result.outcome, isA<FileFailed>());
+    });
+  });
+
+  test('pause cancels the retry timer and leaves saved data untouched', () {
+    fakeAsync((async) {
+      final token = CancellationTokenSource();
+      var count = 0;
+      final engine = downloader(
+        MockClient((_) async {
+          count++;
+          return http.Response('', 503);
+        }),
+        retryBaseDelay: const Duration(seconds: 10),
+      );
+      FileOutcome? outcome;
+      unawaited(
+        run(engine, 'pause.bin', cancellation: token.token).then((result) {
+          outcome = result.outcome;
+        }),
+      );
+      async.flushMicrotasks();
+      expect(count, 1);
+      token.cancel();
+      async.flushMicrotasks();
+      expect(outcome, isA<FileCancelled>());
+      expect(file(target('pause.bin.part.meta')).existsSync(), isTrue);
+      async.elapse(const Duration(minutes: 1));
+      expect(count, 1);
+    });
+  });
   test('each range authenticates only at the initial origin', () async {
     final requested = <String>[];
     final redirected = <String>[];

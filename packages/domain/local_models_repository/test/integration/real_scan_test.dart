@@ -7,7 +7,6 @@ import 'package:http/http.dart' as http;
 import 'package:hugging_face_client/hugging_face_client.dart';
 import 'package:local_models_repository/local_models_repository.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
-import 'package:model_downloader/model_downloader.dart';
 import 'package:model_index_store/model_index_store.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -30,12 +29,9 @@ void main() {
       final repository = LocalModelsRepository(
         modelsDir: modelsDir.path,
         hub: HubClient(client: client),
-        downloader: ModelDownloader(),
+        downloads: ModelDownloads()..initialized(const LedgerRestored()),
         indexStore: ModelIndexStore(
           path: p.join(modelsDir.path, ModelIndex.fileName),
-        ),
-        ledgerStore: DownloadLedgerStore(
-          path: p.join(modelsDir.path, DownloadLedger.fileName),
         ),
         folders: [folder],
       );

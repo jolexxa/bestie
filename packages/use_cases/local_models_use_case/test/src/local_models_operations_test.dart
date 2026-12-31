@@ -28,6 +28,7 @@ void main() {
   }) => LocalModelsOperations(
     environmentToken: environmentToken,
     library: repositories.library,
+    downloads: repositories.downloads,
     server: repositories.server,
     providers: repositories.providers,
     config: config ?? repositories.config,
@@ -319,7 +320,7 @@ void main() {
         DownloadAlreadyQueued(projector.downloadId),
       );
       when(
-        () => repositories.library.downloadBundle(model, projector),
+        () => repositories.downloads.downloadBundle(model, projector),
       ).thenAnswer((_) async => result);
       expect(await ops.downloadBundle(model, projector), same(result));
     },
@@ -615,7 +616,7 @@ void main() {
   });
 
   test(
-    'retrying the server takes the downloads over from a window that ran them',
+    'retrying the server refreshes a previously busy download ledger',
     () async {
       when(() => repositories.library.current).thenReturn(
         const ModelLibrary(
@@ -627,6 +628,7 @@ void main() {
       final operations = operationsWith()..retryServer();
 
       verify(() => repositories.server.start()).called(1);
+      verify(repositories.downloads.restore).called(1);
       verify(() => repositories.library.rescan()).called(1);
       await operations.dispose();
     },
@@ -640,25 +642,30 @@ void main() {
     when(() => library.searchRepos('gemma')).thenAnswer((_) async => searched);
     when(() => library.resolveRepo('a/b')).thenAnswer((_) async => resolved);
     when(
-      () => library.download(quant),
+      () => repositories.downloads.download(quant),
     ).thenAnswer((_) async => const DownloadAccepted('d'));
-    when(() => library.cancel('d')).thenReturn(const CancelRequested());
-    when(() => library.resume('d')).thenReturn(const ResumeQueued());
     when(
-      () => library.discardDownload('d'),
+      () => repositories.downloads.cancel('d'),
+    ).thenReturn(const CancelRequested());
+    when(
+      () => repositories.downloads.resume('d'),
+    ).thenAnswer((_) async => const ResumeQueued());
+    when(
+      () => repositories.downloads.discardDownload('d'),
     ).thenAnswer((_) async => const NothingToDiscard());
     when(
-      () => library.deleteModel('m'),
+      () => repositories.downloads.deleteModel(null),
     ).thenAnswer((_) async => const NothingToDelete());
     final operations = operationsWith();
 
     await operations.start();
     verify(library.start).called(1);
+    verify(repositories.downloads.restore).called(1);
     expect(await operations.search('gemma'), same(searched));
     expect(await operations.resolve('a/b'), same(resolved));
     expect(await operations.download(quant), isA<DownloadAccepted>());
     expect(operations.cancel('d'), isA<CancelRequested>());
-    expect(operations.resume('d'), isA<ResumeQueued>());
+    expect(await operations.resume('d'), isA<ResumeQueued>());
     expect(await operations.discard('d'), isA<NothingToDiscard>());
     expect(await operations.delete('m'), isA<NothingToDelete>());
     await operations.dispose();

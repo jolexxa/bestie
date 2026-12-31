@@ -1,8 +1,7 @@
 import 'dart:async';
 
-import 'package:local_models_repository/src/downloads/model_installer.dart';
-import 'package:local_models_repository/src/models/gguf_assembly.dart';
-import 'package:local_models_repository/src/support/gguf_file_name.dart';
+import 'package:asset_download_repository/src/downloads/model_installer.dart';
+import 'package:local_models_repository/local_models_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:model_downloader/model_downloader.dart';
 import 'package:model_index_store/model_index_store.dart';

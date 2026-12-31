@@ -377,6 +377,9 @@ PaneActionResult _feedback(
 }) => switch (result) {
   DownloadAccepted() ||
   DownloadAlreadyQueued() => pop ? const PanePop() : const PaneStay(),
+  DownloadOwnedElsewhere() => const PaneRejected(
+    'Another Bestie window is downloading this file.',
+  ),
   DownloadTargetOccupied(:final path) => PaneRejected(
     "A file bestie didn't download is already at "
     '${operations.shorten(path)}',

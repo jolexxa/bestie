@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:file/file.dart';
 import 'package:file/local.dart';
 import 'package:intentions/intentions.dart';
@@ -59,9 +62,11 @@ class DownloadLedgerStore {
     try {
       _lock = await file.lock();
       return const LedgerLockAcquired();
-    } on FileSystemException {
+    } on FileSystemException catch (error) {
       await file.close();
-      return const LedgerLockHeld();
+      return _contended(error)
+          ? const LedgerLockHeld()
+          : LedgerLockFailed('Cannot lock $lockPath: $error');
     }
   }
 
@@ -69,5 +74,58 @@ class DownloadLedgerStore {
     final lock = _lock;
     _lock = null;
     await lock?.close();
+  }
+
+  // POSIX EAGAIN / EACCES, Darwin EAGAIN and Windows ERROR_LOCK_VIOLATION.
+  static bool _contended(FileSystemException error) =>
+      const {11, 13, 35, 33}.contains(error.osError?.errorCode);
+
+  final _reserved = <String>{};
+
+  /// Reserve locally before opening any file. Closing another descriptor
+  /// for a locked file on POSIX would release this process's lock.
+  Future<AssetLockResult> claim(Set<String> keys) async {
+    if (keys.any(_reserved.contains)) return const AssetBusy();
+    final ordered = keys.toList()..sort();
+    _reserved.addAll(ordered);
+    final handles = <RandomAccessFile>[];
+    var released = false;
+    Future<void> release() async {
+      if (released) return;
+      released = true;
+      try {
+        await Future.wait(handles.reversed.map((handle) => handle.close()));
+      } finally {
+        _reserved.removeAll(ordered);
+      }
+    }
+
+    var acquired = false;
+    try {
+      final paths = _fileSystem.path;
+      final directory = _fileSystem.directory(
+        paths.join(paths.dirname(path), '.asset-locks'),
+      );
+      await directory.create(recursive: true);
+      for (final key in ordered) {
+        final name = sha256.convert(utf8.encode(key));
+        final handle = await directory
+            .childFile('$name.lock')
+            .open(mode: FileMode.append);
+        handles.add(handle);
+        try {
+          await handle.lock();
+        } on FileSystemException catch (error) {
+          if (_contended(error)) return const AssetBusy();
+          rethrow;
+        }
+      }
+      acquired = true;
+      return AssetClaimed(release);
+    } on FileSystemException catch (error) {
+      return AssetLockFailed('Cannot lock download files: $error');
+    } finally {
+      if (!acquired) await release();
+    }
   }
 }

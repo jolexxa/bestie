@@ -1,9 +1,6 @@
 import 'package:hugging_face_client/hugging_face_client.dart';
 import 'package:intentions/intentions.dart';
-import 'package:local_models_repository/src/models/gguf_assembly.dart';
-import 'package:local_models_repository/src/models/library_results.dart';
-import 'package:local_models_repository/src/models/model_source.dart';
-import 'package:local_models_repository/src/support/gguf_file_name.dart';
+import 'package:local_models_repository/local_models_repository.dart';
 import 'package:model_downloader/model_downloader.dart';
 import 'package:model_index_store/model_index_store.dart';
 import 'package:path/path.dart' as p;
@@ -29,7 +26,22 @@ final class DownloadPlan {
     final directory = paths.join(modelsDir, record.repo);
     final unsafe = record.files.where(
       (file) =>
+          file.bytes <= 0 ||
+          file.path.contains('\x00') ||
+          Uri.tryParse(file.url) == null ||
           !paths.isRelative(file.path) ||
+          file.path.contains(r'\') ||
+          file.path.contains(':') ||
+          file.path
+              .split('/')
+              .any(
+                (part) =>
+                    part.isEmpty ||
+                    part == '.' ||
+                    part == '..' ||
+                    part.endsWith('.') ||
+                    part.endsWith(' '),
+              ) ||
           !paths.isWithin(directory, paths.join(directory, file.path)),
     );
     return switch (RepoId.tryParse(record.repo)) {

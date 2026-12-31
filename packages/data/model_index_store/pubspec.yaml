@@ -11,6 +11,7 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
+  crypto: ^3.0.6
   dart_mappable: ^4.3.0
   file: ^7.0.1
   intentions: ^0.1.0

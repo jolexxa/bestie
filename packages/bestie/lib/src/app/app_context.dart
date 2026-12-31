@@ -7,6 +7,7 @@ import 'package:agentic_terminal/agentic_terminal.dart';
 import 'package:agents_use_case/agents_use_case.dart';
 import 'package:app_terminal_environment_use_case/app_terminal_environment_use_case.dart';
 import 'package:app_use_case/app_use_case.dart';
+import 'package:asset_download_repository/asset_download_repository.dart';
 import 'package:bestie/src/app/assets/app_assets.dart';
 import 'package:bestie/src/app/assets/credits_loader.dart';
 import 'package:bestie/src/app/models/agent_defaults.dart';
@@ -76,6 +77,9 @@ import 'package:sandbox_windows/sandbox_windows.dart';
 import 'package:shell_history_store/shell_history_store.dart';
 import 'package:shell_repository/shell_repository.dart';
 import 'package:shell_use_case/shell_use_case.dart';
+import 'package:speech_client/speech_client.dart';
+import 'package:speech_repository/speech_repository.dart';
+import 'package:speech_runtime/speech_runtime.dart';
 import 'package:tool_output_store/tool_output_store.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tool_record_repository/tool_record_repository.dart';
@@ -103,6 +107,9 @@ final class AppContext {
     required this.httpClient,
     required this.builtInServerRepository,
     required this.localModelsRepository,
+    required this.speech,
+    required this.speechPaths,
+    required this.downloads,
     required this.providerRepository,
     required this.userlandRepository,
     required this.configUseCase,
@@ -139,6 +146,9 @@ final class AppContext {
   final http.Client httpClient;
   final BuiltInServerRepository builtInServerRepository;
   final LocalModelsRepository localModelsRepository;
+  final SpeechRepository speech;
+  final SpeechPaths speechPaths;
+  final AssetDownloadRepository downloads;
   final ProviderRepository providerRepository;
   final ShellUserlandRepository userlandRepository;
   final ConfigUseCase configUseCase;
@@ -249,6 +259,8 @@ final class AppContext {
       leaveSharedModelRunning: leaveSharedModelRunning,
     );
     await localModelsRepository.dispose();
+    await downloads.dispose();
+    await speech.dispose();
     httpClient.close();
     await configUseCase.dispose();
   }
@@ -271,6 +283,7 @@ final class AppContext {
     final ProcessHostLocation processHostLocation;
     final ShellUserland shellUserland;
     final String editorPath;
+    final SpeechPaths speechPaths;
     final SandboxPlatformModel sandboxModel;
     final ExecutableLinkDataSource linkDataSource;
     if (hostPlatform.isMacOS) {
@@ -286,6 +299,7 @@ final class AppContext {
       );
       shellUserland = dataSource.resolveShellUserland();
       editorPath = dataSource.resolveEditorPath();
+      speechPaths = dataSource.resolveSpeechPaths();
       sandboxModel = SandboxPlatformModel.posix;
       linkDataSource = PosixExecutableLinkDataSource(fileSystem: fileSystem);
     } else if (hostPlatform.isLinux) {
@@ -301,6 +315,7 @@ final class AppContext {
       );
       shellUserland = dataSource.resolveShellUserland();
       editorPath = dataSource.resolveEditorPath();
+      speechPaths = dataSource.resolveSpeechPaths();
       sandboxModel = SandboxPlatformModel.linux;
       linkDataSource = PosixExecutableLinkDataSource(fileSystem: fileSystem);
     } else if (hostPlatform.isWindows) {
@@ -316,6 +331,7 @@ final class AppContext {
       );
       shellUserland = dataSource.resolveShellUserland();
       editorPath = dataSource.resolveEditorPath();
+      speechPaths = dataSource.resolveSpeechPaths();
 
       sandboxModel = SandboxPlatformModel.windows;
       linkDataSource = WindowsExecutableLinkDataSource();
@@ -373,16 +389,33 @@ final class AppContext {
     }
     final configUseCase = ConfigUseCase(configRepository);
 
+    final speech = SpeechRepository(
+      SpeechClient(
+        runtime: LocalSpeechRuntime(),
+        miniaudio: speechPaths.miniaudio,
+        webrtc: speechPaths.webrtc,
+        nemo: speechPaths.nemo,
+      ),
+    );
+    final downloads = AssetDownloadRepository(
+      modelsDir: platform.modelsDir,
+      speechDir: p.join(platform.bestieDir, 'speech'),
+      speechAssetsDir: speechPaths.pack,
+      diskSpace: platformRepository.diskSpaceDataSource,
+      downloader: ModelDownloader(clock: clock),
+      ledgerStore: DownloadLedgerStore(
+        path: p.join(platform.modelsDir, DownloadLedger.fileName),
+        fileSystem: fileSystem,
+      ),
+      fileSystem: fileSystem,
+      clock: clock,
+    );
     final localModelsRepository = LocalModelsRepository(
       modelsDir: platform.modelsDir,
       hub: HubClient(client: httpClient),
-      downloader: ModelDownloader(clock: clock),
+      downloads: downloads.models,
       indexStore: ModelIndexStore(
         path: p.join(platform.modelsDir, ModelIndex.fileName),
-        fileSystem: fileSystem,
-      ),
-      ledgerStore: DownloadLedgerStore(
-        path: p.join(platform.modelsDir, DownloadLedger.fileName),
         fileSystem: fileSystem,
       ),
       preferences: configRepository.resolve(
@@ -392,7 +425,6 @@ final class AppContext {
         parameters.localModels.paths.global,
       ),
       fileSystem: fileSystem,
-      clock: clock,
     );
     final clients = BestieProviderClients(
       builtInServer: BuiltInServerClient(
@@ -463,6 +495,9 @@ final class AppContext {
       httpClient: httpClient,
       builtInServerRepository: builtInServerRepository,
       localModelsRepository: localModelsRepository,
+      speech: speech,
+      speechPaths: speechPaths,
+      downloads: downloads,
       providerRepository: providerRepository,
       userlandRepository: userlandRepository,
       configUseCase: configUseCase,

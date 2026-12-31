@@ -86,6 +86,7 @@ class DownloadCommandHandler {
       access: job.access,
       targetPath: job.targetPathFor(file),
       expectedBytes: file.bytes,
+      slice: file.slice,
       expectedSha256: file.sha256,
       workers: workersPerFile,
       cancellation: context.cancellationToken,
@@ -137,6 +138,7 @@ class _JobTally {
   TransferProgress progress(DownloadPhase phase, {int? fileBytes}) =>
       TransferProgress(
         phase: phase,
+        verifiedBytes: _completedBytes,
         receivedBytes: _completedBytes + (fileBytes ?? _fileBytes),
         transferredBytes: _completedTransferredBytes + _fileTransferredBytes,
       );

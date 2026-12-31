@@ -20,6 +20,7 @@ final String _repoRoot = p.normalize(
 /// actual source-tree libraries. The composition root ships the canonical copy
 /// (`package:bestie`), which this data-layer package cannot import.
 const _hostAssets = WindowsAppAssets(
+  speech: _speech,
   curl: AppAsset(
     path: 'libcurl-impersonate.dll',
     packageOwner: 'packages/ffi/curl_impersonate_dart',
@@ -74,6 +75,14 @@ const _hostAssets = WindowsAppAssets(
 /// Every data source here is built with its host defaults, so this is what
 /// proves the wiring to `win32_dart` resolves on a real machine rather than
 /// only against doubles.
+const _fixture = AppAsset(path: 'speech', missingMessage: 'missing');
+const _speech = SpeechAssets(
+  miniaudio: _fixture,
+  webrtc: _fixture,
+  nemo: _fixture,
+  pack: _fixture,
+);
+
 void main() {
   test('the resolved curl library loads', () {
     const local = LocalPlatform();

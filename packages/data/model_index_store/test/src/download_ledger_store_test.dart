@@ -139,6 +139,8 @@ void main() {
         final folder = _MockDirectory();
         when(() => lockingSystem.path).thenReturn(fileSystem.path);
         when(() => lockingSystem.file(_lockPath)).thenReturn(lockFile);
+        when(() => lockingSystem.directory(any<String>())).thenReturn(folder);
+        when(() => folder.childFile(any())).thenReturn(lockFile);
         when(() => lockFile.parent).thenReturn(folder);
         when(
           () => folder.create(recursive: true),
@@ -149,6 +151,35 @@ void main() {
         when(handle.lock).thenAnswer((_) async => handle);
         when(handle.close).thenAnswer((_) async {});
         locking = DownloadLedgerStore(path: _path, fileSystem: lockingSystem);
+      });
+
+      test('overlapping claims never open a second handle', () async {
+        final first = locking.claim({'a'});
+        expect(await locking.claim({'a', 'b'}), isA<AssetBusy>());
+        final acquired = await first as AssetClaimed;
+        verify(handle.lock).called(1);
+        await acquired.release();
+        await acquired.release();
+        verify(handle.close).called(1);
+        final next = await locking.claim({'a'}) as AssetClaimed;
+        await next.release();
+        verify(handle.lock).called(1);
+      });
+
+      test('partial acquisition cleans up on contention and errors', () async {
+        var calls = 0;
+        when(handle.lock).thenAnswer((_) async {
+          if (++calls == 2) {
+            throw const FileSystemException('busy', '', OSError('busy', 33));
+          }
+          return handle;
+        });
+        expect(await locking.claim({'a', 'b'}), isA<AssetBusy>());
+        verify(handle.close).called(2);
+        when(handle.lock).thenThrow(const FileSystemException('bad disk'));
+        expect(await locking.claim({'a'}), isA<AssetLockFailed>());
+        expect(await locking.lock(), isA<LedgerLockFailed>());
+        verify(handle.close).called(2);
       });
 
       test('sits beside the ledger', () {
@@ -169,7 +200,9 @@ void main() {
       });
 
       test('is held by another process when it cannot be taken', () async {
-        when(handle.lock).thenThrow(const FileSystemException('busy'));
+        when(
+          handle.lock,
+        ).thenThrow(const FileSystemException('busy', '', OSError('busy', 11)));
 
         expect(await locking.lock(), isA<LedgerLockHeld>());
         verify(handle.close).called(1);

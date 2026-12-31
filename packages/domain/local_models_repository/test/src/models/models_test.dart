@@ -1,6 +1,7 @@
 import 'package:local_models_repository/local_models_repository.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:model_downloader/model_downloader.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import '../support/fixtures.dart';
@@ -311,6 +312,22 @@ void main() {
       ],
     );
 
+    test('reserves space once for all shards in a quant', () {
+      final offer = quant();
+      final assembly = GgufAssembly.fromSources([
+        for (final source in offer.files)
+          GgufFileName(source.path, paths: p.posix),
+      ]);
+      expect(assembly.companions, isEmpty);
+      expect(ModelLibrary.loading.additionalBytes([offer]), 7);
+      final library = ModelLibrary(
+        downloading: [
+          _download(offer.downloadId, const DownloadQueuedStatus()),
+        ],
+      );
+      expect(library.additionalBytes([offer]), 0);
+    });
+
     test('adds up its files and names its download by its first file', () {
       expect(
         quant().downloadId,
@@ -322,6 +339,38 @@ void main() {
   });
 
   group('results', () {
+    test('a companion refusal cannot obscure the model outcome', () {
+      const bundle = BundleDownloadResult(
+        DownloadAccepted('model'),
+        DownloadOwnedElsewhere('projector'),
+      );
+      expect(bundle.model.downloadId, 'model');
+      expect(bundle.projector?.downloadId, 'projector');
+      expect(const InvalidFilePath('../model').path, '../model');
+      expect(const ResumeUnavailable('in use').reason, 'in use');
+      expect(const LedgerUnreadable('denied').reason, 'denied');
+      expect(const LedgerSetAside('bad', movedTo: '/old').movedTo, '/old');
+    });
+    test('failure details explain the stage that stopped a transfer', () {
+      expect(const DownloadChecksumFailed('shard').detail, contains('shard'));
+      expect(
+        const DownloadInstallationFailed('bad output').detail,
+        'bad output',
+      );
+      const network = DownloadNetworkError('offline');
+      expect(const DownloadTransferFailed(network).detail, network.message);
+    });
+    test('a no-op is distinguishable from a scheduled change', () {
+      expect(const CancelRequested(), isNot(isA<NothingToCancel>()));
+      expect(const ResumeQueued(), isNot(isA<NothingToResume>()));
+      expect(const NothingToDelete(), isNot(isA<DeleteRefusedReadOnly>()));
+      expect(const NothingToDiscard(), isNot(isA<DownloadDiscarded>()));
+      expect(const LedgerManagedElsewhere(), isNot(isA<LedgerRestored>()));
+      expect(const NothingToCancel(), isA<CancelDownloadResult>());
+      expect(const NothingToResume(), isA<ResumeDownloadResult>());
+      expect(const DeleteRefusedReadOnly(), isA<DeleteModelResult>());
+    });
+
     test('carry what callers need', () {
       expect(const DownloadAccepted('a').downloadId, 'a');
       expect(const DownloadAlreadyQueued('b').downloadId, 'b');

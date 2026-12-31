@@ -6,3 +6,4 @@ export 'src/download_job.dart';
 export 'src/download_progress.dart';
 export 'src/download_result.dart';
 export 'src/model_downloader.dart';
+export 'src/speech_pack_store.dart';

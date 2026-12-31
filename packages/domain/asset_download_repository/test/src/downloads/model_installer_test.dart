@@ -1,8 +1,7 @@
+import 'package:asset_download_repository/src/downloads/download_plan.dart';
+import 'package:asset_download_repository/src/downloads/model_installer.dart';
 import 'package:gguf_io/gguf_io.dart';
-import 'package:local_models_repository/src/downloads/download_plan.dart';
-import 'package:local_models_repository/src/downloads/model_installer.dart';
-import 'package:local_models_repository/src/models/gguf_assembly.dart';
-import 'package:local_models_repository/src/support/gguf_file_name.dart';
+import 'package:local_models_repository/local_models_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:model_index_store/model_index_store.dart';
 import 'package:path/path.dart' as p;

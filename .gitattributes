@@ -11,3 +11,6 @@
 
 *.dylib filter=lfs diff=lfs merge=lfs -text
 packages/infra/best_text/fixtures/endings/* -text
+
+# The pinned speech manifest and notices have byte-level checksums.
+assets/speech/* text eol=lf

@@ -372,8 +372,7 @@ class InstalledPane extends Pane {
 
   PaneAction _cancel(ModelDownload download) => PaneAction(
     key: const CharKey('x'),
-    label: 'Cancel',
-    danger: true,
+    label: 'Pause',
     invoke: () async => switch (_operations.cancel(download.id)) {
       CancelRequested() => const PaneStay(),
       NothingToCancel() => const PaneRejected(
@@ -385,8 +384,9 @@ class InstalledPane extends Pane {
   PaneAction _resume(ModelDownload download, String label) => PaneAction(
     key: const CharKey('r'),
     label: label,
-    invoke: () async => switch (_operations.resume(download.id)) {
+    invoke: () async => switch (await _operations.resume(download.id)) {
       ResumeQueued() => const PaneStay(),
+      ResumeUnavailable(:final reason) => PaneRejected(reason),
       NothingToResume() => const PaneRejected(
         'That download is no longer waiting',
       ),

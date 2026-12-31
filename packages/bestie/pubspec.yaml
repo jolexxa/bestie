@@ -24,6 +24,8 @@ dependencies:
     path: ../data/arxiv_client
   arxiv_tools:
     path: ../domain/arxiv_tools
+  asset_download_repository:
+    path: ../domain/asset_download_repository
   bestie_chat_view:
     path: ../view/chat
   bestie_config:
@@ -182,6 +184,12 @@ dependencies:
     path: ../domain/shell_repository
   shell_use_case:
     path: ../use_cases/shell_use_case
+  speech_client:
+    path: ../data/speech_client
+  speech_repository:
+    path: ../domain/speech_repository
+  speech_runtime:
+    path: ../infra/speech_runtime
   terminal_screen:
     path: ../infra/terminal_screen
   tool_output_store:

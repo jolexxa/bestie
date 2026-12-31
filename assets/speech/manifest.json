@@ -1,0 +1,137 @@
+{
+  "version": 1,
+  "sdk": "0.4.0",
+  "artifacts": [
+    {
+      "repo": "nvidia/nemotron-speech-streaming-en-0.6b",
+      "revision": "ebe59e5a817142986528bbbee5dba8db7b38ed50",
+      "role": "asr",
+      "type": "file",
+      "filename": "nemotron-speech-streaming-en-0.6b.q8_0.gguf",
+      "size": 699872960,
+      "sha256": "d9a01898d2a611c8764e23a1c2f45e70bbd5a425dc4de93692ac951dd603812d"
+    },
+    {
+      "repo": "nvidia/magpie_tts_multilingual_357m",
+      "revision": "19806879b16d3f2ccf28fb112b1bcd16a3c7923e",
+      "role": "tts",
+      "type": "file",
+      "filename": "magpie_tts_multilingual_357m.v2607.f16.gguf",
+      "size": 568663328,
+      "sha256": "30d27551fc4a050e8095139f0185796024493373e83d49443c8ddba33c514e68"
+    },
+    {
+      "repo": "nvidia/magpie_tts_multilingual_357m",
+      "revision": "19806879b16d3f2ccf28fb112b1bcd16a3c7923e",
+      "role": "tokenizer",
+      "type": "tar-ranges",
+      "filename": "magpie_tts_multilingual_357m.nemo",
+      "directory": "tokenizer",
+      "size": 31076864,
+      "sha256": "169144a64f6d775178696914e5aad8282db44820e73341d5f9a4e7865fac1f26",
+      "ranges": [
+        {
+          "start": 0,
+          "end": 20619263,
+          "stop_before": "model_weights.ckpt",
+          "sha256": "782b3634523f84cceaf42f2219ea52912484aa7d5361bf433af31431069d9732"
+        },
+        {
+          "start": 1459750400,
+          "end": 1470207999,
+          "sha256": "9557f841e131b19bc5db3135a46a6184df3400d2318cf70f2de78221036976b9"
+        }
+      ],
+      "members": [
+        {
+          "name": "05adc40366e149b69319acd4b28a4919_pt_br_prondict-v1.0.dict",
+          "size": 3580284,
+          "sha256": "6492abc404db16bbad83dd9d7f9a60eb617699f0a3ff54b3be6184e14507b745",
+          "rangeIndex": 0,
+          "offset": 3072
+        },
+        {
+          "name": "339da71c54b046f98cbcf38ef6d4ff67_hindi_phoneme_merged_phoneme_dict.dict",
+          "size": 7319864,
+          "sha256": "3b50cc2c21cd8d34983d8492c91308e9db4a58c1194d6506fdbb2b97aead75fc",
+          "rangeIndex": 1,
+          "offset": 3125760
+        },
+        {
+          "name": "41913ebaa70342058574da74293b7630_magpie_tts_multilingual_357m.nemo.speakers.json",
+          "size": 68,
+          "sha256": "36cdcf01ebc0afb506660ac71f2d0a211236374ad5c872d7d8d985a3f9f6ccaf",
+          "rangeIndex": 0,
+          "offset": 10907136
+        },
+        {
+          "name": "61d57a4ccb064d1e8e3d9f871c571932_heteronyms-052722",
+          "size": 1606,
+          "sha256": "b701909aedf753172eff223950f8859cd4b9b4c80199cf0a6e9ac4a307c8f8ec",
+          "rangeIndex": 0,
+          "offset": 10909184
+        },
+        {
+          "name": "74b3e832fe914a569fcd42b51d06b2f1_ipa_dict_nv23.05.txt",
+          "size": 5419,
+          "sha256": "252e8eaf60dfd891520759913dc8534393eebfa8d57192365f76f9229f294e9e",
+          "rangeIndex": 0,
+          "offset": 10912768
+        },
+        {
+          "name": "7dbc31751f224f2486090d59dc95b9f7_es_ES_nv230301.dict",
+          "size": 2230910,
+          "sha256": "94c9a25bb359f733cd863c887d0112e7ae19a744b0333ef64b6a88e576428669",
+          "rangeIndex": 0,
+          "offset": 10919936
+        },
+        {
+          "name": "c5e4ec2af5a14ce294f4b9edcc936535_de_nv230119.heteronym",
+          "size": 44566,
+          "sha256": "771cc585a574fd35bd14f4ce6108edf1e0e512a8dbc810db7de4c1165ba9d0ef",
+          "rangeIndex": 0,
+          "offset": 13152768
+        },
+        {
+          "name": "cf01ab5c48c84f3282ef7888263361e5_de_nv230119.dict",
+          "size": 4313907,
+          "sha256": "5c7bbf3346ebd6dc57769b5cc805124215cb1bcc3b8174c4254e9e928c5d6094",
+          "rangeIndex": 0,
+          "offset": 13199360
+        },
+        {
+          "name": "dc7d60d6b15a4651b21c9ca2932b62c6_ipa_cmudict-0.7b_nv23.01.txt",
+          "size": 3093097,
+          "sha256": "7ea5c4c2c59cc780748b24d4ab60bd689779c4ac4ea7e27c0a8c3e20f300c0fa",
+          "rangeIndex": 1,
+          "offset": 30720
+        },
+        {
+          "name": "model_config.yaml",
+          "size": 8358,
+          "sha256": "9577bfa4769981849feccd6a54d38425d81fff41ac16c282f60be97faf46ebe4",
+          "rangeIndex": 1,
+          "offset": 10447360
+        }
+      ],
+      "archiveSize": 1470208000,
+      "archiveSha256": "ec675fa8c02b9c1d5382c5c2b5a6acec6492c1e8344866c07cf3892185d18953"
+    },
+    {
+      "repo": "nvidia/nemo-nano-codec-22khz-1.89kbps-21.5fps",
+      "revision": "fc00890b604aa2de298d2641ffc6c5f6caf8c4d7",
+      "role": "codec",
+      "type": "file",
+      "filename": "nemo_nano_codec_22khz_1.89kbps_21.5fps.decoder.f16.gguf",
+      "size": 78823104,
+      "sha256": "cc86d36d821a27cdc1d4ef600a3e2b0dabe76e88fcc2a8652d9543134c07ef2d"
+    }
+  ],
+  "notices": {
+    "NOTICE.txt": "b8aa517f878d767d0b90541f6c0195d5c1acae14775bfc34f25e13199edd7828",
+    "NVIDIA-Open-Model-2025.txt": "a7b95496c2c6c0c22895fb64e2f113c3b6196e0076c62f3f39208d2ec9cc09f2",
+    "NVIDIA-Open-Model-2024.txt": "bf3728b89aaecf2e964ac2509ec3073737db4a14879a5486f9f4d77ca71bcf39",
+    "NVIDIA-Trustworthy-AI.txt": "3ba42a789b6c3b50108d494d0d0dc0aa62d3feed670610c86a7f097a21e49512",
+    "Apache-2.0.txt": "50e6751797c50dedd75ef1b8a0d9e42f5f8472e9fbce91f34718e9f97b0c780a"
+  }
+}

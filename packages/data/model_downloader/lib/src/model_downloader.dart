@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
+import 'package:file/file.dart';
 import 'package:intentions/intentions.dart';
 import 'package:isolate_worker/isolate_worker.dart';
 import 'package:meta/meta.dart';
+import 'package:model_downloader/src/chunked_file_downloader.dart';
 import 'package:model_downloader/src/download_command_handler.dart';
 import 'package:model_downloader/src/download_failure.dart';
 import 'package:model_downloader/src/download_job.dart';
@@ -36,6 +38,10 @@ class ModelDownloader {
   void configureAccess({required String origin, String? token}) {
     _access = DownloadAccess(origin, token);
   }
+
+  /// Valid durable ranges only, excluding any unverified final files.
+  static int partialBytes(FileSystem fs, String target, DownloadFile file) =>
+      ChunkedFileDownloader.partialBytes(fs, target, file);
 
   DownloadRun start(DownloadJob job) {
     final snapshot = DownloadJob(
@@ -88,6 +94,7 @@ class ModelDownloader {
       (transfer) => progress.add(
         DownloadProgress(
           phase: transfer.phase,
+          verifiedBytes: transfer.verifiedBytes,
           receivedBytes: transfer.receivedBytes,
           totalBytes: job.totalBytes,
           speedBytesPerSecond: speed.measure(transfer.transferredBytes),

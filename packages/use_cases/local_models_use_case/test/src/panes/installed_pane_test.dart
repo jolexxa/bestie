@@ -442,7 +442,7 @@ void main() {
         '5.64 GB of 11.28 GB · 48.3 MB/s · about 1 min left',
       );
       expect((row.progress! as PaneFraction).value, 0.5);
-      expect(actionLabels(row), ['Cancel']);
+      expect(actionLabels(row), ['Pause']);
       expect(row.keywords, 'openai/gpt-oss-20b-GGUF MXFP4');
     });
 
@@ -489,7 +489,7 @@ void main() {
       );
       expect(row.glyph, '◉');
       expect(spansText(row.detail), 'Verifying checksum…');
-      expect(actionLabels(row), ['Cancel']);
+      expect(actionLabels(row), ['Pause']);
     });
 
     test('shows queued, with what it kept', () async {
@@ -500,7 +500,7 @@ void main() {
         const DownloadQueuedStatus(receivedBytes: 2820000000),
       );
       expect(spansText(kept.detail), 'Queued · 25% kept');
-      expect(actionLabels(kept), ['Cancel']);
+      expect(actionLabels(kept), ['Pause']);
     });
 
     test('shows installed while the library picks it up', () async {
@@ -565,12 +565,12 @@ void main() {
     group('actions', () {
       final id = modelDownload().id;
 
-      test('x cancels, or says it already stopped', () async {
+      test('x pauses, or says it already stopped', () async {
         final cancel = actionOf(
           await downloadRow(const DownloadQueuedStatus()),
           const CharKey('x'),
         );
-        expect(cancel.danger, isTrue);
+        expect(cancel.danger, isFalse);
         when(() => operations.cancel(id)).thenReturn(const CancelRequested());
         expect(await cancel.invoke(), isA<PaneStay>());
         when(() => operations.cancel(id)).thenReturn(const NothingToCancel());
@@ -585,9 +585,13 @@ void main() {
           await downloadRow(const DownloadPausedStatus(receivedBytes: 0)),
           const CharKey('r'),
         );
-        when(() => operations.resume(id)).thenReturn(const ResumeQueued());
+        when(
+          () => operations.resume(id),
+        ).thenAnswer((_) async => const ResumeQueued());
         expect(await resume.invoke(), isA<PaneStay>());
-        when(() => operations.resume(id)).thenReturn(const NothingToResume());
+        when(
+          () => operations.resume(id),
+        ).thenAnswer((_) async => const NothingToResume());
         expect(
           (await resume.invoke() as PaneRejected).reason,
           'That download is no longer waiting',

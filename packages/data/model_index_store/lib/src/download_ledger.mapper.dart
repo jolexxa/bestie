@@ -31,6 +31,8 @@ class DownloadKindMapper extends EnumMapper<DownloadKind> {
         return DownloadKind.model;
       case r'projector':
         return DownloadKind.projector;
+      case r'speech':
+        return DownloadKind.speech;
       default:
         throw MapperException.unknownEnumValue(value);
     }
@@ -43,6 +45,8 @@ class DownloadKindMapper extends EnumMapper<DownloadKind> {
         return r'model';
       case DownloadKind.projector:
         return r'projector';
+      case DownloadKind.speech:
+        return r'speech';
     }
   }
 }

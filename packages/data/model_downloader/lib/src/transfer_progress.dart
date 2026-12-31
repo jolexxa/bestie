@@ -10,6 +10,7 @@ final class TransferProgress {
     required this.phase,
     required this.receivedBytes,
     required this.transferredBytes,
+    this.verifiedBytes = 0,
   });
 
   final DownloadPhase phase;
@@ -17,6 +18,8 @@ final class TransferProgress {
   /// Bytes on disk across the job, including bytes kept from an earlier
   /// attempt.
   final int receivedBytes;
+
+  final int verifiedBytes;
 
   /// Bytes this attempt has fetched over the network.
   final int transferredBytes;

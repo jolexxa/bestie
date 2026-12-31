@@ -9,11 +9,15 @@ final class DownloadFile {
     required this.relativePath,
     required this.bytes,
     this.sha256,
+    this.slice,
   });
 
   final String url;
 
   final String relativePath;
+
+  /// A mandatory HTTP range of a larger pinned source.
+  final DownloadSlice? slice;
 
   final int bytes;
 
@@ -65,4 +69,11 @@ final class DownloadAccess {
       headers['Authorization'] = 'Bearer $_token';
     }
   }
+}
+
+@model
+final class DownloadSlice {
+  const DownloadSlice({required this.offset, required this.sourceBytes});
+  final int offset;
+  final int sourceBytes;
 }

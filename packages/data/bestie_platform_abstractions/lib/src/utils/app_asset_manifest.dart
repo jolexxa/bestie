@@ -35,6 +35,7 @@ final class PosixAppAssets {
     required this.editor,
     required this.server,
     required this.shared,
+    required this.speech,
   });
 
   final AppAsset curl;
@@ -49,6 +50,7 @@ final class PosixAppAssets {
   final AppAsset server;
 
   final SharedAppAssets shared;
+  final SpeechAssets speech;
 
   /// Every asset this platform ships — the single source of truth for both
   /// runtime resolution and release bundling.
@@ -58,6 +60,7 @@ final class PosixAppAssets {
     editor,
     server,
     ...shared.all,
+    ...speech.all,
   ];
 }
 
@@ -72,6 +75,7 @@ final class WindowsAppAssets {
     required this.editor,
     required this.server,
     required this.shared,
+    required this.speech,
   });
 
   final AppAsset curl;
@@ -89,6 +93,7 @@ final class WindowsAppAssets {
   final AppAsset server;
 
   final SharedAppAssets shared;
+  final SpeechAssets speech;
 
   /// Every asset this platform ships — the single source of truth for both
   /// runtime resolution and release bundling.
@@ -99,5 +104,45 @@ final class WindowsAppAssets {
     editor,
     server,
     ...shared.all,
+    ...speech.all,
   ];
+}
+
+/// Audio is optional at startup. Resolve paths without loading any libraries.
+@model
+final class SpeechAssets {
+  const SpeechAssets({
+    required this.miniaudio,
+    required this.webrtc,
+    required this.nemo,
+    required this.pack,
+  });
+
+  final AppAsset miniaudio;
+  final AppAsset webrtc;
+  final AppAsset nemo;
+  final AppAsset pack;
+
+  List<AppAsset> get all => [miniaudio, webrtc, nemo, pack];
+
+  SpeechPaths resolve(AppAssetResolver resolver) => SpeechPaths(
+    miniaudio: resolver.pathFor(miniaudio),
+    webrtc: resolver.pathFor(webrtc),
+    nemo: resolver.pathFor(nemo),
+    pack: resolver.pathFor(pack),
+  );
+}
+
+@model
+final class SpeechPaths {
+  const SpeechPaths({
+    required this.miniaudio,
+    required this.webrtc,
+    required this.nemo,
+    required this.pack,
+  });
+  final String miniaudio;
+  final String webrtc;
+  final String nemo;
+  final String pack;
 }

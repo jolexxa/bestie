@@ -1,9 +1,9 @@
 import 'dart:isolate';
 
+import 'package:asset_download_repository/src/asset_download_repository.dart';
 import 'package:gguf_io/gguf_io.dart';
 import 'package:intentions/intentions.dart';
-import 'package:local_models_repository/src/local_models_repository.dart';
-import 'package:local_models_repository/src/models/gguf_assembly.dart';
+import 'package:local_models_repository/local_models_repository.dart';
 
 @model
 sealed class InstallationResult {
@@ -23,7 +23,7 @@ final class InstallationFailed extends InstallationResult {
 }
 
 /// Checks verified components before publishing a model the engine can load.
-@PartOf(LocalModelsRepository)
+@PartOf(AssetDownloadRepository)
 class ModelInstaller {
   const ModelInstaller(this._reader, this._writer);
 

@@ -13,6 +13,8 @@ environment:
 dependencies:
   agent_repository:
     path: ../../domain/agent_repository
+  asset_download_repository:
+    path: ../../domain/asset_download_repository
   built_in_server_client:
     path: ../../data/built_in_server_client
   built_in_server_repository:

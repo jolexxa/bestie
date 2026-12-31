@@ -14,7 +14,7 @@ final class DownloadLedger with DownloadLedgerMappable {
   /// Beside the ledger; whoever holds its lock may change the ledger.
   static const lockFileName = '.downloads.lock';
 
-  static const currentVersion = 1;
+  static const currentVersion = 2;
 
   static const empty = DownloadLedger(version: currentVersion, downloads: []);
 
@@ -26,7 +26,7 @@ final class DownloadLedger with DownloadLedgerMappable {
 
 @model
 @MappableEnum()
-enum DownloadKind { model, projector }
+enum DownloadKind { model, projector, speech }
 
 /// One independent download from a Hugging Face repository.
 @model
@@ -73,7 +73,7 @@ final class DownloadRecord with DownloadRecordMappable {
 @model
 @MappableEnum()
 enum DownloadRecordStatus {
-  /// Queued or in flight; picked up again on the next start.
+  /// Unfinished. Restored for display until explicitly resumed.
   pending,
 
   /// Stopped on request; waits to be resumed.

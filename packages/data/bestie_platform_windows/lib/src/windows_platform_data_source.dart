@@ -57,6 +57,8 @@ class WindowsPlatformDataSource {
   /// Absolute path of the bundled `bestie_edit` program.
   String resolveEditorPath() => _resolver.resolve(assets.editor);
 
+  SpeechPaths resolveSpeechPaths() => assets.speech.resolve(_resolver);
+
   /// The resolved console host. Throws [StateError] if either half is
   /// missing — the library alone would fall back to the console that came
   /// with Windows, which is the behaviour shipping one is meant to replace.

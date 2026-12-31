@@ -1,6 +1,6 @@
+import 'package:asset_download_repository/src/downloads/model_installer.dart';
 import 'package:intentions/intentions.dart';
-import 'package:local_models_repository/src/downloads/model_installer.dart';
-import 'package:local_models_repository/src/models/model_download.dart';
+import 'package:local_models_repository/local_models_repository.dart';
 import 'package:model_downloader/model_downloader.dart';
 
 @model

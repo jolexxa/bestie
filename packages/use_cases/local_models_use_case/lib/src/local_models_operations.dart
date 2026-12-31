@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:agent_repository/agent_repository.dart';
+import 'package:asset_download_repository/asset_download_repository.dart';
 import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:clock/clock.dart';
 import 'package:collection/collection.dart';
@@ -23,6 +24,7 @@ import 'package:rxdart/rxdart.dart';
 class LocalModelsOperations {
   LocalModelsOperations({
     required LocalModelsRepository library,
+    required AssetDownloadRepository downloads,
     required BuiltInServerRepository server,
     required ProviderRepository providers,
     required ConfigRepository config,
@@ -34,6 +36,7 @@ class LocalModelsOperations {
     required Clock clock,
     String? environmentToken,
   }) : _library = library,
+       _downloads = downloads,
        _server = server,
        _providers = providers,
        _config = config,
@@ -48,8 +51,12 @@ class LocalModelsOperations {
       emit: _throttledLibrary.add,
       clock: clock,
     );
-    void configure(String saved) =>
-        library.setHubToken(configKeys.token(saved, environmentToken));
+    void configure(String saved) {
+      final token = configKeys.token(saved, environmentToken);
+      library.setHubToken(token);
+      downloads.setHubToken(token);
+    }
+
     final address = configKeys.huggingFaceToken.global;
     configure(config.resolve(address));
     _subscriptions = [
@@ -68,6 +75,7 @@ class LocalModelsOperations {
   static const libraryInterval = Duration(milliseconds: 250);
 
   final LocalModelsRepository _library;
+  final AssetDownloadRepository _downloads;
   final BuiltInServerRepository _server;
   final ProviderRepository _providers;
   final ConfigRepository _config;
@@ -143,6 +151,7 @@ class LocalModelsOperations {
 
   /// Picks the library up and scans every folder.
   Future<void> start() async {
+    await _downloads.restore();
     await _library.start();
   }
 
@@ -241,22 +250,29 @@ class LocalModelsOperations {
   Future<RepoResolution> resolve(String repo) => _library.resolveRepo(repo);
 
   Future<DownloadRequestResult> download(RepoDownload quant) =>
-      _library.download(quant);
+      _downloads.download(quant);
 
   Future<BundleDownloadResult> downloadBundle(
     RepoQuant model,
     RepoProjector projector,
-  ) => _library.downloadBundle(model, projector);
+  ) => _downloads.downloadBundle(model, projector);
 
-  CancelDownloadResult cancel(String downloadId) => _library.cancel(downloadId);
+  CancelDownloadResult cancel(String downloadId) =>
+      _downloads.cancel(downloadId);
 
-  ResumeDownloadResult resume(String downloadId) => _library.resume(downloadId);
+  Future<ResumeDownloadResult> resume(String downloadId) =>
+      _downloads.resume(downloadId);
 
   Future<DiscardDownloadResult> discard(String downloadId) =>
-      _library.discardDownload(downloadId);
+      _downloads.discardDownload(downloadId);
 
-  Future<DeleteModelResult> delete(String localId) =>
-      _library.deleteModel(localId);
+  Future<DeleteModelResult> delete(String localId) async {
+    final result = await _downloads.deleteModel(
+      _library.current.assetById(localId),
+    );
+    if (result is ModelDeleted) _library.deleted(localId);
+    return result;
+  }
 
   /// Runs the app on the local model [localId], unless a turn is running;
   /// starts it again when the app is already set to it.
@@ -297,12 +313,12 @@ class LocalModelsOperations {
   });
 
   /// Takes the server again and, when the app is set to one of its models,
-  /// loads that model again. Takes the downloads over too when another
-  /// window ran them, since that window has likely gone.
+  /// loads that model again. Refreshing records never resumes a transfer.
   void retryServer() {
     unawaited(_server.start());
     if (selectedId != null && _switchRefusal == null) _providers.reconnect();
     if (_library.current.downloadsStatus is DownloadsManagedElsewhere) {
+      unawaited(_downloads.restore());
       unawaited(_library.rescan());
     }
   }

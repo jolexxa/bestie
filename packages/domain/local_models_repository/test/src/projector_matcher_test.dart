@@ -46,6 +46,12 @@ void main() {
   );
   final q8 = projector('Q8_0');
   final f16 = projector('F16');
+  test('unknown architectures and unrelated checkpoints require review', () {
+    final unknown = supportedModel(
+      architecture: const AnyArchitecture('future'),
+    );
+    expect(matcher.evaluate(unknown, q8), isA<UnverifiedProjector>());
+  });
   test('honors the variant chosen at download and records its users', () {
     final chosen = model.withSource(
       const DownloadedSource(

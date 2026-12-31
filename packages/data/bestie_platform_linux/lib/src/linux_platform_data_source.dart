@@ -41,6 +41,8 @@ class LinuxPlatformDataSource {
   /// Absolute path of the bundled `bestie_edit` program.
   String resolveEditorPath() => _resolver.resolve(assets.editor);
 
+  SpeechPaths resolveSpeechPaths() => assets.speech.resolve(_resolver);
+
   /// The resolved shell userland (brush + the coreutils multicall). Throws
   /// [StateError] if it isn't bundled — the confined shell is required, like
   /// every other native asset.

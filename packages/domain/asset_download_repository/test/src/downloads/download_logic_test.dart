@@ -1,12 +1,12 @@
 import 'dart:async';
 
+import 'package:asset_download_repository/src/downloads/download_data.dart';
+import 'package:asset_download_repository/src/downloads/download_input.dart';
+import 'package:asset_download_repository/src/downloads/download_logic.dart';
+import 'package:asset_download_repository/src/downloads/download_output.dart';
+import 'package:asset_download_repository/src/downloads/download_plan.dart';
+import 'package:asset_download_repository/src/downloads/model_installer.dart';
 import 'package:local_models_repository/local_models_repository.dart';
-import 'package:local_models_repository/src/downloads/download_data.dart';
-import 'package:local_models_repository/src/downloads/download_input.dart';
-import 'package:local_models_repository/src/downloads/download_logic.dart';
-import 'package:local_models_repository/src/downloads/download_output.dart';
-import 'package:local_models_repository/src/downloads/download_plan.dart';
-import 'package:local_models_repository/src/downloads/model_installer.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:model_downloader/model_downloader.dart';
 import 'package:model_index_store/model_index_store.dart';
@@ -53,26 +53,31 @@ void main() {
     return logic;
   }
 
-  DownloadLogic started() =>
-      logicFor(downloadRecord())..input(const StartDownload());
+  DownloadLogic started() => logicFor(downloadRecord())
+    ..input(const ResumeDownload())
+    ..input(const StartDownload());
 
   ModelDownloadStatus statusOf(DownloadLogic logic) =>
       logic.value.snapshot.status;
 
   group('picks up where the ledger left it', () {
-    test('queued, keeping the bytes an earlier run left', () {
+    test('an interrupted transfer waits for explicit resume', () {
       final record = downloadRecord(receivedBytes: 41);
       final logic = logicFor(record);
+      expect(logic.value.active, isFalse);
 
       expect(
         statusOf(logic),
-        isA<DownloadQueuedStatus>().having(
+        isA<DownloadPausedStatus>().having(
           (status) => status.receivedBytes,
           'receivedBytes',
           41,
         ),
       );
-      expect(logic.value.record, record);
+      expect(
+        logic.value.record,
+        record.copyWith(status: DownloadRecordStatus.paused),
+      );
       verifyNever(() => downloader.start(any()));
     });
 
@@ -140,6 +145,8 @@ void main() {
 
   test('transfers every file into the repo folder once started', () {
     final logic = started();
+    expect(logic.value.resumable, isFalse);
+    expect(logic.value.active, isTrue);
 
     expect(statusOf(logic), isA<DownloadTransferringStatus>());
     expect(logic.value.record.status, DownloadRecordStatus.pending);
@@ -197,7 +204,9 @@ void main() {
   test('installs verified components before announcing completion', () async {
     final done = Completer<InstallationResult>();
     when(() => installer.install(any())).thenAnswer((_) => done.future);
-    final logic = logicFor(pairedRecord)..input(const StartDownload());
+    final logic = logicFor(pairedRecord)
+      ..input(const ResumeDownload())
+      ..input(const StartDownload());
     await transfer.settle(const DownloadCompleted());
     await pumpEventQueue();
     expect(statusOf(logic), isA<DownloadInstallingStatus>());
@@ -215,7 +224,9 @@ void main() {
       when(
         () => installer.install(any()),
       ).thenAnswer((_) async => const InstallationFailed('incompatible'));
-      final logic = logicFor(pairedRecord)..input(const StartDownload());
+      final logic = logicFor(pairedRecord)
+        ..input(const ResumeDownload())
+        ..input(const StartDownload());
       await transfer.settle(const DownloadCompleted());
       await pumpEventQueue();
       final status = statusOf(logic) as DownloadFailedStatus;
@@ -229,7 +240,9 @@ void main() {
     when(
       () => installer.install(any()),
     ).thenAnswer((_) async => throw StateError('disk'));
-    final logic = logicFor(pairedRecord)..input(const StartDownload());
+    final logic = logicFor(pairedRecord)
+      ..input(const ResumeDownload())
+      ..input(const StartDownload());
     await transfer.settle(const DownloadCompleted());
     await logic.task;
     final status = statusOf(logic) as DownloadFailedStatus;
@@ -237,7 +250,9 @@ void main() {
   });
 
   test('never installs unverified sources', () async {
-    final logic = logicFor(pairedRecord)..input(const StartDownload());
+    final logic = logicFor(pairedRecord)
+      ..input(const ResumeDownload())
+      ..input(const StartDownload());
     await transfer.settle(
       DownloadChecksumMismatch(
         file: jobs.single.files.last,
@@ -297,7 +312,9 @@ void main() {
   });
 
   test('pauses straight away when cancelled while queued', () {
-    final logic = logicFor(downloadRecord())..input(const CancelDownload());
+    final logic = logicFor(downloadRecord())
+      ..input(const ResumeDownload())
+      ..input(const CancelDownload());
 
     expect(statusOf(logic), isA<DownloadPausedStatus>());
     verifyNever(() => downloader.start(any()));

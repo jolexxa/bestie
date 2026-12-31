@@ -1,8 +1,8 @@
 import 'dart:async';
 
+import 'package:asset_download_repository/src/downloads/download_plan.dart';
 import 'package:intentions/intentions.dart';
-import 'package:local_models_repository/src/downloads/download_plan.dart';
-import 'package:local_models_repository/src/models/model_download.dart';
+import 'package:local_models_repository/local_models_repository.dart';
 import 'package:model_downloader/model_downloader.dart';
 
 /// Mutable state shared across one download's states.

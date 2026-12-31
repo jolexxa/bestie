@@ -63,6 +63,7 @@ final class TuiContext {
 
     final localModelsUseCase = LocalModelsUseCase(
       library: app.localModelsRepository,
+      downloads: app.downloads,
       server: builtInServerRepository,
       providers: providerRepository,
       config: configRepository,

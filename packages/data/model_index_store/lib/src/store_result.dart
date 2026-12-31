@@ -50,3 +50,25 @@ final class LedgerLockFailed extends LedgerLockResult {
 
   final String reason;
 }
+
+@model
+sealed class AssetLockResult {
+  const AssetLockResult();
+}
+
+@model
+final class AssetClaimed extends AssetLockResult {
+  const AssetClaimed(this.release);
+  final Future<void> Function() release;
+}
+
+@model
+final class AssetBusy extends AssetLockResult {
+  const AssetBusy();
+}
+
+@model
+final class AssetLockFailed extends AssetLockResult {
+  const AssetLockFailed(this.reason);
+  final String reason;
+}

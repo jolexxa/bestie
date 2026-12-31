@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:local_models_repository/local_models_repository.dart';
-import 'package:local_models_repository/src/support/gguf_file_name.dart';
 import 'package:local_models_repository/src/support/inferred_repo.dart';
 import 'package:local_models_repository/src/support/local_id.dart';
 import 'package:local_models_repository/src/support/model_family.dart';

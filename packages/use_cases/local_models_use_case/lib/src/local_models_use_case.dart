@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:agent_repository/agent_repository.dart';
+import 'package:asset_download_repository/asset_download_repository.dart';
 import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:clock/clock.dart';
 import 'package:command_protocol/command_protocol.dart';
@@ -21,6 +22,7 @@ import 'package:provider_repository/provider_repository.dart';
 class LocalModelsUseCase implements CommandContribution {
   LocalModelsUseCase({
     required LocalModelsRepository library,
+    required AssetDownloadRepository downloads,
     required BuiltInServerRepository server,
     required ProviderRepository providers,
     required ConfigRepository config,
@@ -33,6 +35,7 @@ class LocalModelsUseCase implements CommandContribution {
     Clock clock = const Clock(),
   }) : _operations = LocalModelsOperations(
          library: library,
+         downloads: downloads,
          server: server,
          providers: providers,
          config: config,

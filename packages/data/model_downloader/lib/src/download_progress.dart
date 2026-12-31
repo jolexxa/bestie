@@ -11,6 +11,7 @@ final class DownloadProgress {
     required this.receivedBytes,
     required this.totalBytes,
     this.speedBytesPerSecond,
+    this.verifiedBytes = 0,
   });
 
   final DownloadPhase phase;
@@ -18,6 +19,8 @@ final class DownloadProgress {
   /// Bytes received across every file in the job, including bytes kept from
   /// an earlier attempt.
   final int receivedBytes;
+
+  final int verifiedBytes;
 
   final int totalBytes;
 
