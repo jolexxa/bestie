@@ -1,5 +1,8 @@
 import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
+
+class _Resolver extends Mock implements AppAssetResolver {}
 
 const _caCert = AppAsset(path: 'cacert.pem', missingMessage: 'no cert');
 const _credits = AppAsset(path: 'CREDITS.md', missingMessage: 'no credits');
@@ -13,15 +16,28 @@ const _shared = SharedAppAssets(
   shellBin: _shellBin,
 );
 
-const _fixture = AppAsset(path: 'speech', missingMessage: 'missing');
 const _speech = SpeechAssets(
-  miniaudio: _fixture,
-  webrtc: _fixture,
-  nemo: _fixture,
-  pack: _fixture,
+  miniaudio: AppAsset(path: 'audio', missingMessage: 'no audio'),
+  webrtc: AppAsset(path: 'echo', missingMessage: 'no echo'),
+  nemo: AppAsset(path: 'recognition', missingMessage: 'no recognizer'),
+  ptts: AppAsset(path: 'synthesis', missingMessage: 'no synthesizer'),
+  pack: AppAsset(path: 'speech', missingMessage: 'no pack'),
 );
 
 void main() {
+  test('resolves independent speech assets without requiring installation', () {
+    final resolver = _Resolver();
+    for (final asset in _speech.all) {
+      when(() => resolver.pathFor(asset)).thenReturn('/bundle/${asset.path}');
+    }
+    final paths = _speech.resolve(resolver);
+    expect(paths.miniaudio, '/bundle/audio');
+    expect(paths.webrtc, '/bundle/echo');
+    expect(paths.nemo, '/bundle/recognition');
+    expect(paths.ptts, '/bundle/synthesis');
+    expect(paths.pack, '/bundle/speech');
+  });
+
   test('SharedAppAssets.all lists every shared asset', () {
     expect(_shared.all, [_caCert, _credits, _shellBin]);
   });

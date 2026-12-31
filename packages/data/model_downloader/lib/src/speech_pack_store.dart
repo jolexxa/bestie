@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:isolate';
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:file/file.dart';
@@ -16,70 +15,44 @@ final class SpeechPackDefinition {
   SpeechPackDefinition({
     required this.root,
     required this.id,
-    required this.job,
-    required this.paths,
-    required this.members,
-    required this.rangeDigest,
+    required DownloadFile recognizer,
+    required List<DownloadFile> checkpoint,
+    required List<DownloadFile> voices,
     required this.metadata,
-  });
+  }) : _recognizer = recognizer,
+       job = DownloadJob(
+         directory: p.join(root, '.$id.staging'),
+         access: const DownloadAccess('https://huggingface.co', null),
+         files: List.unmodifiable([recognizer, ...checkpoint, ...voices]),
+       );
 
   final String root;
   final String id;
   final DownloadJob job;
-  final Map<String, String> paths;
-  final List<SpeechMember> members;
-  final String rangeDigest;
+  final DownloadFile _recognizer;
   final Map<String, String> metadata;
 
   String get notices => metadata.values.skip(1).join('\n\n');
   String get directory => p.join(root, id);
   String get staging => job.directory;
-  String path(String role) => p.join(directory, paths[role]);
-  Iterable<DownloadFile> get weights => job.files.where((f) => f.slice == null);
-  Iterable<DownloadFile> get ranges => job.files.where((f) => f.slice != null);
-  int get extractedBytes => members.fold(0, (sum, file) => sum + file.bytes);
-  int get installedBytes =>
-      weights.fold(extractedBytes, (sum, file) => sum + file.bytes);
+  String get asr => p.join(directory, _recognizer.relativePath);
+  String get tts => p.join(directory, 'tts');
+  String get voices => p.join(directory, 'voices');
 
-  Iterable<String> get destinations sync* {
-    yield directory;
-    yield staging;
-    for (final file in job.files) {
-      yield job.targetPathFor(file);
-    }
-    for (final base in [staging, directory]) {
-      for (final file in weights) {
-        yield p.join(base, file.relativePath);
-      }
-      for (final file in members) {
-        yield p.join(base, 'tokenizer', file.name);
-      }
-      for (final file in metadata.keys) {
-        yield p.join(base, 'notices', file);
-      }
-    }
-  }
+  Set<String> _contents(String base) => {
+    p.join(base, 'tts'),
+    p.join(base, 'voices'),
+    p.join(base, 'notices'),
+    for (final file in job.files) p.join(base, file.relativePath),
+    for (final file in metadata.keys) p.join(base, 'notices', file),
+  };
+
+  List<String> get directories => [staging, directory];
+  Iterable<String> get contents => directories.expand(_contents);
 }
 
-@model
-final class SpeechMember {
-  const SpeechMember({
-    required this.name,
-    required this.bytes,
-    required this.digest,
-    required this.range,
-    required this.offset,
-  });
-
-  final String name;
-  final int bytes;
-  final String digest;
-  final int range;
-  final int offset;
-}
-
-/// Resolves only the release's pinned pack. The exact manifest digest
-/// also authenticates every allowed extraction name and byte offset.
+/// Resolves only the release's pinned pack. The manifest digest authenticates
+/// every source, destination, byte count, model checksum and notice.
 @dataSource
 class SpeechPackStore {
   SpeechPackStore({
@@ -92,7 +65,7 @@ class SpeechPackStore {
   final String root;
   final FileSystem _fs;
   static const manifestDigest =
-      '6e1b3ba4e0a0c9addf2f5406d2e4c8eab5e40284353c1ff12f57f1309375e58e';
+      '8c3891dd180ae9463555b7511cc521e7ccaff8662b066558ae82ef0ab433f75f';
 
   String _read(String name, String digest) {
     final text = _fs
@@ -114,70 +87,38 @@ class SpeechPackStore {
       for (final entry in (data['notices']! as _Json).entries)
         entry.key: _read(entry.key, entry.value! as String),
     };
-    final paths = <String, String>{};
-    final weights = <DownloadFile>[];
-    final ranges = <DownloadFile>[];
-    final members = <SpeechMember>[];
-    late String rangeDigest;
+    late DownloadFile recognizer;
+    final checkpoint = <DownloadFile>[];
+    final voices = <DownloadFile>[];
     for (final artifact in (data['artifacts']! as List).cast<_Json>()) {
       final filename = artifact['filename']! as String;
       final role = artifact['role']! as String;
-      final url =
-          'https://huggingface.co/${artifact['repo']}/resolve/'
-          '${artifact['revision']}/$filename';
-      final digest = artifact['sha256']! as String;
-      if (role != 'tokenizer') {
-        paths[role] = filename;
-        weights.add(
-          DownloadFile(
-            url: url,
-            relativePath: filename,
-            bytes: artifact['size']! as int,
-            sha256: digest,
-          ),
-        );
-        continue;
-      }
-      paths[role] = 'tokenizer';
-      rangeDigest = digest;
-      for (final range in (artifact['ranges']! as List).cast<_Json>()) {
-        final start = range['start']! as int;
-        ranges.add(
-          DownloadFile(
-            url: url,
-            relativePath: 'tokenizer-${ranges.length}.tar',
-            bytes: (range['end']! as int) - start + 1,
-            sha256: range['sha256']! as String,
-            slice: DownloadSlice(
-              offset: start,
-              sourceBytes: artifact['archiveSize']! as int,
-            ),
-          ),
-        );
-      }
-      for (final member in (artifact['members']! as List).cast<_Json>()) {
-        members.add(
-          SpeechMember(
-            name: member['name']! as String,
-            bytes: member['size']! as int,
-            digest: member['sha256']! as String,
-            range: member['rangeIndex']! as int,
-            offset: member['offset']! as int,
-          ),
-        );
+      final file = DownloadFile(
+        url:
+            'https://huggingface.co/${artifact['repo']}/resolve/'
+            '${artifact['revision']}/$filename',
+        relativePath: p.joinAll([
+          if (role == 'tts') 'tts',
+          ...p.posix.split(filename),
+        ]),
+        bytes: artifact['size']! as int,
+        sha256: artifact['sha256']! as String,
+      );
+      switch (role) {
+        case 'asr':
+          recognizer = file;
+        case 'tts':
+          checkpoint.add(file);
+        case 'voice':
+          voices.add(file);
       }
     }
-    final id = 'nemo-${data['sdk']}-v${data['version']}';
     return SpeechPackDefinition(
       root: root,
-      id: id,
-      job: DownloadJob(
-        directory: p.join(root, '.$id.staging'),
-        files: List.unmodifiable([...weights, ...ranges]),
-      ),
-      paths: Map.unmodifiable(paths),
-      members: List.unmodifiable(members),
-      rangeDigest: rangeDigest,
+      id: 'speech-v${data['version']}',
+      recognizer: recognizer,
+      checkpoint: checkpoint,
+      voices: voices,
       metadata: Map.unmodifiable(metadata),
     );
   }
@@ -195,6 +136,38 @@ class SpeechPackStore {
   bool installed(SpeechPackDefinition plan) =>
       _fs.directory(plan.directory).existsSync();
 
+  /// Only an explicitly requested installation may stage a reusable model.
+  /// Copying gives each version an independent lifetime. The copy must pass
+  /// the same checksum as a downloaded file before it can be used.
+  Future<void> stageRecognizer(SpeechPackDefinition plan) async {
+    final model = plan._recognizer;
+    final target = plan.job.targetPathFor(model);
+    if (_fs.file(target).existsSync() ||
+        _fs.file('$target.part').existsSync()) {
+      return;
+    }
+    for (final base in [plan.directory, p.join(root, 'nemo-0.4.0-v1')]) {
+      if (_fs.typeSync(base, followLinks: false) !=
+          FileSystemEntityType.directory) {
+        continue;
+      }
+      final path = p.join(base, model.relativePath);
+      if (_fs.typeSync(path, followLinks: false) != FileSystemEntityType.file) {
+        continue;
+      }
+      try {
+        final source = _fs.file(path);
+        if (source.lengthSync() != model.bytes) continue;
+        await _fs.directory(plan.staging).create(recursive: true);
+        await source.copy(target);
+        return;
+      } on FileSystemException {
+        // A previous version can disappear during the upgrade.
+        continue;
+      }
+    }
+  }
+
   String? _verifiedStamp;
 
   // Remember successful verification in this process only. Check the entire
@@ -204,14 +177,7 @@ class SpeechPackStore {
         FileSystemEntityType.directory) {
       return null;
     }
-    final expected = <String>{
-      p.join(directory, 'tokenizer'),
-      p.join(directory, 'notices'),
-      for (final key in plan.metadata.keys) p.join(directory, 'notices', key),
-      for (final file in plan.weights) p.join(directory, file.relativePath),
-      for (final member in plan.members)
-        p.join(directory, 'tokenizer', member.name),
-    };
+    final expected = plan._contents(directory);
     final files = _fs
         .directory(directory)
         .listSync(recursive: true, followLinks: false);
@@ -248,33 +214,19 @@ class SpeechPackStore {
         return false;
       }
     }
-    for (final file in plan.weights) {
-      if (!await _matches(
-        p.join(directory, file.relativePath),
-        file.bytes,
-        file.sha256!,
-      )) {
-        return false;
-      }
-    }
-    for (final file in plan.members) {
-      if (!await _matches(
-        p.join(directory, 'tokenizer', file.name),
-        file.bytes,
-        file.digest,
-      )) {
-        return false;
-      }
+    for (final file in plan.job.files) {
+      if (!await _matches(directory, file)) return false;
     }
     return true;
   }
 
-  Future<bool> _matches(String path, int size, String digest) async {
-    final file = _fs.file(path);
-    return _fs.typeSync(path, followLinks: false) ==
+  Future<bool> _matches(String directory, DownloadFile expected) async {
+    final file = _fs.file(p.join(directory, expected.relativePath));
+    return _fs.typeSync(file.path, followLinks: false) ==
             FileSystemEntityType.file &&
-        file.lengthSync() == size &&
-        (await sha256.bind(file.openRead()).single).toString() == digest;
+        file.lengthSync() == expected.bytes &&
+        (await sha256.bind(file.openRead()).single).toString() ==
+            expected.sha256;
   }
 
   Future<int> verifiedBytes(SpeechPackDefinition plan) {
@@ -285,13 +237,7 @@ class SpeechPackStore {
   Future<int> _verifiedBytes(SpeechPackDefinition plan) async {
     var total = 0;
     for (final file in plan.job.files) {
-      if (await _matches(
-        plan.job.targetPathFor(file),
-        file.bytes,
-        file.sha256!,
-      )) {
-        total += file.bytes;
-      }
+      if (await _matches(plan.staging, file)) total += file.bytes;
     }
     return total;
   }
@@ -307,49 +253,26 @@ class SpeechPackStore {
 
   Future<void> _publish(SpeechPackDefinition plan) async {
     final stage = _fs.directory(plan.staging);
-    final ranges = [
-      for (final range in plan.ranges)
-        stage.childFile(range.relativePath).readAsBytesSync(),
+    final notices = stage.childDirectory('notices');
+    final paths = [
+      stage.path,
+      notices.path,
+      for (final name in plan.metadata.keys) notices.childFile(name).path,
     ];
-    final digest = await sha256
-        .bind(Stream<List<int>>.fromIterable(ranges))
-        .single;
-    if (digest.toString() != plan.rangeDigest) {
-      throw const FormatException('Tokenizer archive checksum mismatch.');
-    }
-    // The archive repeats dictionary names and includes earlier configurations.
-    // Only the pinned regular member at each verified offset is eligible.
-    final output = stage.childDirectory('tokenizer')..createSync();
-    for (final member in plan.members) {
-      final range = ranges[member.range];
-      final header = member.offset - 512;
-      final name = utf8.decode(
-        range.skip(header).take(100).takeWhile((b) => b != 0).toList(),
-      );
-      final bytes = Uint8List.sublistView(
-        range,
-        member.offset,
-        member.offset + member.bytes,
-      );
-      if (name != './${member.name}' ||
-          range[header + 156] != 48 ||
-          sha256.convert(bytes).toString() != member.digest) {
-        throw FormatException('Invalid tokenizer member: ${member.name}');
+    for (final path in paths) {
+      if (_fs.typeSync(path, followLinks: false) == FileSystemEntityType.link) {
+        throw const FormatException('Speech pack metadata path is a link.');
       }
-      output.childFile(member.name).writeAsBytesSync(bytes, flush: true);
     }
-    final notices = stage.childDirectory('notices')..createSync();
+    notices.createSync();
     for (final entry in plan.metadata.entries) {
       notices.childFile(entry.key).writeAsStringSync(entry.value, flush: true);
     }
-    if (!await _verify(plan, plan.staging)) {
+    final stamp = _stamp(plan, plan.staging);
+    if (stamp == null ||
+        !await _verify(plan, plan.staging) ||
+        stamp != _stamp(plan, plan.staging)) {
       throw const FormatException('Speech pack verification failed.');
-    }
-    for (final range in plan.ranges) {
-      stage.childFile(range.relativePath).deleteSync();
-    }
-    if (_stamp(plan, plan.staging) == null) {
-      throw const FormatException('Unexpected files in speech pack.');
     }
     // A different version has a different directory. Only an invalid
     // installation of this exact version may need to be replaced.

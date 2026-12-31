@@ -3,10 +3,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:args/args.dart';
+import 'package:http/http.dart' as http;
+import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:path/path.dart' as p;
+import 'package:server_lifecycle/server_lifecycle.dart';
 
 import 'src/helpers.dart';
 import 'src/speech_build.dart';
+import 'src/speech_notices.dart';
 import 'src/voice_inventory.dart';
 
 /// Runs only locally built release archives, using a disposable home and no
@@ -35,7 +39,8 @@ Future<void> main(List<String> arguments) async {
       bundle.path,
     ]);
     if (extract != 0) throw StateError('Could not extract ${archive.path}');
-    verifyVoiceInventory(repoRoot().path, bundle.path, target);
+    final root = repoRoot().path;
+    verifyVoiceInventory(root, bundle.path, target);
     for (final doc in [
       'CREDITS.md',
       'LICENSE.md',
@@ -44,11 +49,7 @@ Future<void> main(List<String> arguments) async {
       final content = File(p.join(bundle.path, doc)).readAsStringSync();
       if (content.isEmpty) throw StateError('Empty $doc');
       if (doc == 'THIRD_PARTY_LICENSES.txt') {
-        for (final name in ['miniaudio', 'NeMo-Speech.cpp', 'Sonora']) {
-          if (!const LineSplitter().convert(content).contains(name)) {
-            throw StateError('Missing $name notice.');
-          }
-        }
+        verifySpeechLicenseBundle(root, content);
       }
     }
 
@@ -106,15 +107,16 @@ Future<void> main(List<String> arguments) async {
       environment: environment,
       includeParentEnvironment: false,
     );
-    final listening = Completer<void>();
+    final listening = Completer<int>();
+    final address = RegExp(r'Listening on 127\.0\.0\.1:(\d+)');
     final logs = server.stderr
         .transform(utf8.decoder)
         .transform(const LineSplitter())
         .listen((line) {
           stderr.writeln(line);
-          if (!listening.isCompleted &&
-              line.contains('Listening on 127.0.0.1:')) {
-            listening.complete();
+          if (!listening.isCompleted) {
+            final port = address.firstMatch(line)?.group(1);
+            if (port != null) listening.complete(int.parse(port));
           }
         });
     unawaited(server.stdout.drain<void>());
@@ -127,11 +129,31 @@ Future<void> main(List<String> arguments) async {
         }
       }),
     );
+    // Hold the normal owner session so a busy runner can exceed the
+    // startup grace while it processes speech.
+    final client = LoopbackClient();
     try {
-      await listening.future.timeout(const Duration(minutes: 1));
+      const timeout = Duration(minutes: 1);
+      final port = await listening.future.timeout(timeout);
+      final request = http.Request('GET', loopbackUri(port, bestieSessionPath))
+        ..headers[bestieOwnerPidHeader] = '$pid';
+      final response = await client.send(request).timeout(timeout);
+      if (response.statusCode != HttpStatus.ok) {
+        throw StateError(
+          'Local server refused the session (${response.statusCode}).',
+        );
+      }
       await check(models: args.flag('install-test-pack'));
-      if (stopped) throw StateError('Server exited during speech processing.');
+      final health = await ServerHealthProbe(
+        client: client,
+        healthPath: bestieHealthPath,
+        timeout: const Duration(seconds: 10),
+      ).health(port);
+      if (health?.pid != server.pid) {
+        throw StateError('Local server failed its check after speech.');
+      }
     } finally {
+      client.close();
       if (!stopped) server.kill();
       await server.exitCode;
       await logs.cancel();

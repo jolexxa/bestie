@@ -11,7 +11,7 @@ final class VoiceSelfTestCommand extends HeadlessCommand {
     argParser.addFlag(
       _install,
       negatable: false,
-      help: 'Download and install the voice models if absent (1.38 GB).',
+      help: 'Download and install missing voice models (up to 775 MB).',
     );
   }
 

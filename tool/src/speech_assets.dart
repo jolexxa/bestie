@@ -10,24 +10,12 @@ import 'speech_build.dart';
 
 const _audio = 'packages/ffi/miniaudio_dart';
 const _nemo = 'packages/ffi/nemo_speech_dart';
+const _ptts = 'packages/ffi/ptts_dart';
 const _build = 'build/speech';
 
 Map<String, dynamic> _release(String package) =>
     jsonDecode(File('$package/tool/release.json').readAsStringSync())
         as Map<String, dynamic>;
-
-Future<void> _cargo(String crate, Map<String, String> env) =>
-    runSpeechBuild('cargo', [
-      'build',
-      '--locked',
-      '--release',
-      '--features',
-      'native',
-      '--manifest-path',
-      '$crate/Cargo.toml',
-      '--target-dir',
-      cargoTargetDir(Directory.current.path),
-    ], env: env);
 
 void _copy(String source, String folder) {
   Directory(folder).createSync(recursive: true);
@@ -56,7 +44,7 @@ Future<void> stageSpeechAssets(String os, String arch, Set<String> hits) async {
   final sdk = nemo['targets'][target] as Map<String, dynamic>?;
   if (sdk == null) throw UnsupportedError('No NeMo CPU archive for $target.');
   stdout.writeln(
-    'Building miniaudio ${audio["version"]} and NeMo ${nemo["version"]} for $target.',
+    'Building miniaudio ${audio["version"]}, NeMo ${nemo["version"]} and ptts for $target.',
   );
   final header = await fetchSpeechInput(
     audio['url'] as String,
@@ -76,6 +64,7 @@ Future<void> stageSpeechAssets(String os, String arch, Set<String> hits) async {
       : 'so';
   final device = '${prefix}bestie_miniaudio.$extension';
   final adapter = '${prefix}nemo_speech_adapter.$extension';
+  final synthesis = '${prefix}ptts_adapter.$extension';
   final dir = Directory('$_build/sdk-${sdk["sha256"]}').absolute;
   if (!dir.existsSync()) {
     final temp = await dir.parent.createTemp('sdk-');
@@ -93,18 +82,17 @@ Future<void> stageSpeechAssets(String os, String arch, Set<String> hits) async {
     }
   }
   _copy(header.path, '$_audio/build/headers');
-  for (final name in ['asr.h', 'tts.h']) {
-    _copy('${dir.path}/include/nemo_speech/$name', '$_nemo/build/headers');
-  }
+  _copy('${dir.path}/include/nemo_speech/asr.h', '$_nemo/build/headers');
   final deviceDir = '$_audio/assets/native/$target';
   if (!reuseSpeechBinary(
     hits,
     'miniaudio',
     () => _check(_audio, '$deviceDir/$device'),
   )) {
-    await _cargo('$_audio/miniaudio_callback', {
-      'MINIAUDIO_HEADER': header.path,
-    });
+    await buildSpeechCrate(
+      '$_audio/miniaudio_callback',
+      nativeInputs: {'MINIAUDIO_HEADER': header.path},
+    );
     final rust = windows ? 'miniaudio_callback.lib' : 'libminiaudio_callback.a';
     const build = '$_build/device';
     await runSpeechBuild('cmake', [
@@ -129,9 +117,35 @@ Future<void> stageSpeechAssets(String os, String arch, Set<String> hits) async {
   for (final file in (sdk['libraries'] as List).cast<String>()) {
     _copy('${dir.path}/$libs/$file', stage);
   }
-  if (reuseSpeechBinary(hits, 'nemo', () => _check(_nemo, '$stage/$adapter')))
-    return;
-  await _cargo('$_nemo/nemo_speech_adapter', {'NEMO_SDK': dir.path});
-  _copy('$binaries/$adapter', stage);
-  _check(_nemo, '$stage/$adapter');
+  if (!reuseSpeechBinary(
+    hits,
+    'nemo',
+    () => _check(_nemo, '$stage/$adapter'),
+  )) {
+    await buildSpeechCrate(
+      '$_nemo/nemo_speech_adapter',
+      nativeInputs: {'NEMO_SDK': dir.path},
+    );
+    _copy('$binaries/$adapter', stage);
+    _check(_nemo, '$stage/$adapter');
+  }
+  // The entire SDK directory ships. Retire the old synthesizer on upgrades.
+  final obsolete = switch (os) {
+    'windows' => 'nemo_speech_tts.dll',
+    'macos' => 'libnemo_speech_tts.1.dylib',
+    _ => 'libnemo_speech_tts.so.1',
+  };
+  final legacy = File('$stage/$obsolete');
+  if (legacy.existsSync()) legacy.deleteSync();
+
+  final output = '$_ptts/assets/native/$target';
+  if (!reuseSpeechBinary(
+    hits,
+    'ptts',
+    () => _check(_ptts, '$output/$synthesis'),
+  )) {
+    await buildSpeechCrate('$_ptts/ptts_adapter');
+    _check(_ptts, '$binaries/$synthesis');
+    _copy('$binaries/$synthesis', output);
+  }
 }

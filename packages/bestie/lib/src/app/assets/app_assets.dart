@@ -81,6 +81,11 @@ const macOSAppAssets = PosixAppAssets(
       packageOwner: 'packages/ffi/webrtc_audio_processing_dart',
       missingMessage: _missingAudio,
     ),
+    ptts: AppAsset(
+      path: 'libptts_adapter.dylib',
+      packageOwner: 'packages/ffi/ptts_dart',
+      missingMessage: _missingAudio,
+    ),
     nemo: AppAsset(
       path: 'libnemo_speech_adapter.dylib',
       packageOwner: 'packages/ffi/nemo_speech_dart',
@@ -115,6 +120,11 @@ const linuxAppAssets = PosixAppAssets(
       packageOwner: 'packages/ffi/webrtc_audio_processing_dart',
       missingMessage: _missingAudio,
     ),
+    ptts: AppAsset(
+      path: 'libptts_adapter.so',
+      packageOwner: 'packages/ffi/ptts_dart',
+      missingMessage: _missingAudio,
+    ),
     nemo: AppAsset(
       path: 'libnemo_speech_adapter.so',
       packageOwner: 'packages/ffi/nemo_speech_dart',
@@ -147,6 +157,11 @@ const windowsAppAssets = WindowsAppAssets(
     webrtc: AppAsset(
       path: 'bestie_webrtc_apm.dll',
       packageOwner: 'packages/ffi/webrtc_audio_processing_dart',
+      missingMessage: _missingAudio,
+    ),
+    ptts: AppAsset(
+      path: 'ptts_adapter.dll',
+      packageOwner: 'packages/ffi/ptts_dart',
       missingMessage: _missingAudio,
     ),
     nemo: AppAsset(

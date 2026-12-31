@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:asset_download_repository/asset_download_repository.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:path/path.dart' as p;
 import 'package:rxdart/rxdart.dart';
 import 'package:speech_repository/speech_repository.dart';
 import 'package:test/test.dart';
@@ -19,8 +20,7 @@ void main() {
     directory: '/pack',
     asr: '/pack/recognizer',
     tts: '/pack/synthesizer',
-    codec: '/pack/decoder',
-    tokenizer: '/pack/tokenizer',
+    voices: '/pack/voices',
   );
   const ready = SpeechPackState(status: SpeechPackStatus.ready, pack: pack);
   const install = VoiceTestMode.installIfAbsent;
@@ -56,8 +56,7 @@ void main() {
             as SpeechModels;
     expect(models.asr, pack.asr);
     expect(models.tts, pack.tts);
-    expect(models.codec, pack.codec);
-    expect(models.tokenizer, pack.tokenizer);
+    expect(models.voice, p.join(pack.voices, SpeechVoice.tilly.filename));
   }
 
   Matcher failed(String reason) => isA<VoiceSelfTestFailed>().having(

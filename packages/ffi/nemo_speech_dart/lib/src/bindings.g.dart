@@ -23,67 +23,36 @@ class NemoSpeechBindings {
     ffi.Pointer<T> Function<T extends ffi.NativeType>(String symbolName) lookup,
   ) : _lookup = lookup;
 
-  ffi.Pointer<ffi.Void> nemo_adapter_open(
+  ffi.Pointer<ffi.Void> nemo_adapter_open_recognizer(
     ffi.Pointer<ffi.Char> asr,
-    ffi.Pointer<ffi.Char> tts,
-    ffi.Pointer<ffi.Char> codec,
-    ffi.Pointer<ffi.Char> tokenizer,
     ffi.Pointer<ffi.Char> error,
     int capacity,
-    int seed,
   ) {
-    return _nemo_adapter_open(
+    return _nemo_adapter_open_recognizer(
       asr,
-      tts,
-      codec,
-      tokenizer,
       error,
       capacity,
-      seed,
     );
   }
 
-  late final _nemo_adapter_openPtr =
+  late final _nemo_adapter_open_recognizerPtr =
       _lookup<
         ffi.NativeFunction<
           ffi.Pointer<ffi.Void> Function(
             ffi.Pointer<ffi.Char>,
             ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
             ffi.Size,
-            ffi.Int32,
           )
         >
-      >('nemo_adapter_open');
-  late final _nemo_adapter_open = _nemo_adapter_openPtr
+      >('nemo_adapter_open_recognizer');
+  late final _nemo_adapter_open_recognizer = _nemo_adapter_open_recognizerPtr
       .asFunction<
         ffi.Pointer<ffi.Void> Function(
           ffi.Pointer<ffi.Char>,
           ffi.Pointer<ffi.Char>,
-          ffi.Pointer<ffi.Char>,
-          ffi.Pointer<ffi.Char>,
-          ffi.Pointer<ffi.Char>,
-          int,
           int,
         )
       >();
-
-  int nemo_adapter_rate(
-    ffi.Pointer<ffi.Void> state,
-  ) {
-    return _nemo_adapter_rate(
-      state,
-    );
-  }
-
-  late final _nemo_adapter_ratePtr =
-      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<ffi.Void>)>>(
-        'nemo_adapter_rate',
-      );
-  late final _nemo_adapter_rate = _nemo_adapter_ratePtr
-      .asFunction<int Function(ffi.Pointer<ffi.Void>)>();
 
   bool nemo_adapter_feed(
     ffi.Pointer<ffi.Void> state,
@@ -159,69 +128,6 @@ class NemoSpeechBindings {
   late final _nemo_adapter_message = _nemo_adapter_messagePtr
       .asFunction<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Void>)>();
 
-  bool nemo_adapter_speak(
-    ffi.Pointer<ffi.Void> state,
-    ffi.Pointer<ffi.Char> text,
-  ) {
-    return _nemo_adapter_speak(
-      state,
-      text,
-    );
-  }
-
-  late final _nemo_adapter_speakPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Bool Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Char>)
-        >
-      >('nemo_adapter_speak');
-  late final _nemo_adapter_speak = _nemo_adapter_speakPtr
-      .asFunction<
-        bool Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Char>)
-      >();
-
-  void nemo_adapter_cancel(
-    ffi.Pointer<ffi.Void> state,
-  ) {
-    return _nemo_adapter_cancel(
-      state,
-    );
-  }
-
-  late final _nemo_adapter_cancelPtr =
-      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
-        'nemo_adapter_cancel',
-      );
-  late final _nemo_adapter_cancel = _nemo_adapter_cancelPtr
-      .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
-
-  int nemo_adapter_read(
-    ffi.Pointer<ffi.Void> state,
-    ffi.Pointer<ffi.Float> output,
-    int capacity,
-  ) {
-    return _nemo_adapter_read(
-      state,
-      output,
-      capacity,
-    );
-  }
-
-  late final _nemo_adapter_readPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Int32 Function(
-            ffi.Pointer<ffi.Void>,
-            ffi.Pointer<ffi.Float>,
-            ffi.Size,
-          )
-        >
-      >('nemo_adapter_read');
-  late final _nemo_adapter_read = _nemo_adapter_readPtr
-      .asFunction<
-        int Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Float>, int)
-      >();
-
   void nemo_adapter_close(
     ffi.Pointer<ffi.Void> state,
   ) {
@@ -261,16 +167,5 @@ class NemoSpeechBindings {
         'nemo_speech_asr_version',
       );
   late final _nemo_speech_asr_version = _nemo_speech_asr_versionPtr
-      .asFunction<ffi.Pointer<ffi.Char> Function()>();
-
-  ffi.Pointer<ffi.Char> nemo_speech_tts_version() {
-    return _nemo_speech_tts_version();
-  }
-
-  late final _nemo_speech_tts_versionPtr =
-      _lookup<ffi.NativeFunction<ffi.Pointer<ffi.Char> Function()>>(
-        'nemo_speech_tts_version',
-      );
-  late final _nemo_speech_tts_version = _nemo_speech_tts_versionPtr
       .asFunction<ffi.Pointer<ffi.Char> Function()>();
 }

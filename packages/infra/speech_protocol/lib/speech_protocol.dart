@@ -9,7 +9,7 @@ abstract interface class SpeechRuntime {
   );
   Future<SpeechOpenResult> open(SpeechConfiguration configuration);
   Future<MuteResult> setMuted({required bool muted, required int generation});
-  Future<SpeakResult> speak(int replyId, String text);
+  Future<SpeakResult> speak(int replyId, String text, {required String voice});
   Future<InterruptResult> interrupt(int replyId);
   Future<SpeechCloseResult> close();
 }
@@ -19,25 +19,25 @@ final class SpeechLibraries {
     required this.miniaudio,
     required this.webrtc,
     required this.nemo,
+    required this.ptts,
   });
 
   final String miniaudio;
   final String webrtc;
   final String nemo;
+  final String ptts;
 }
 
 final class SpeechModels {
   const SpeechModels({
     required this.asr,
     required this.tts,
-    required this.codec,
-    required this.tokenizer,
+    required this.voice,
   });
 
   final String asr;
   final String tts;
-  final String codec;
-  final String tokenizer;
+  final String voice;
 }
 
 final class SpeechConfiguration {

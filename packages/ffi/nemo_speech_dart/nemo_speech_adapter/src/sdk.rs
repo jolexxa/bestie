@@ -1,7 +1,5 @@
 //! A model and all its borrowed handles stay on their owning thread.
-use crate::pcm;
-use crate::synthesis::SynthesisThreads;
-use crate::worker::{Model, Output, Result};
+use speech_worker::{Model, Output, Result};
 use std::{
     ffi::{c_char, CStr, CString},
     mem::size_of,
@@ -40,6 +38,12 @@ pub struct Recognizer {
 
 impl Recognizer {
     pub fn load(path: CString) -> Result<(Self, i32)> {
+        let file = path
+            .to_str()
+            .map_err(|_| c"Invalid recognition model path".to_owned())?;
+        if !std::path::Path::new(file).is_file() {
+            return Err(c"Recognition model file not found".to_owned());
+        }
         let model = nemo_speech_asr_model_config {
             size: size_of::<nemo_speech_asr_model_config>(),
             path: path.as_ptr(),
@@ -109,12 +113,16 @@ impl Model<Vec<f32>, Text> for Recognizer {
             if status != 0 {
                 return Err(last_error(nemo_speech_asr_last_error()));
             }
-            loop {
+            while !output.is_cancelled() {
                 let mut result = null_mut();
                 if nemo_speech_asr_stream_next(self.stream, &mut result) != 0 {
                     return Err(last_error(nemo_speech_asr_last_error()));
                 }
                 if result.is_null() {
+                    break;
+                }
+                if output.is_cancelled() {
+                    nemo_speech_asr_result_destroy(result);
                     break;
                 }
                 let complete = nemo_speech_asr_result_is_final(result);
@@ -141,72 +149,5 @@ impl Drop for Recognizer {
             }
             nemo_speech_asr_destroy(self.model)
         }
-    }
-}
-
-pub struct Synthesizer(*mut nemo_speech_tts_synthesizer);
-impl Synthesizer {
-    pub fn load(
-        tts: CString,
-        codec: CString,
-        tokenizer: CString,
-        seed: i32,
-    ) -> Result<(Self, i32)> {
-        let model = nemo_speech_tts_model_config {
-            size: size_of::<nemo_speech_tts_model_config>(),
-            magpie_model: tts.as_ptr(),
-            codec_model: codec.as_ptr(),
-            tokenizer_model_dir: tokenizer.as_ptr(),
-            ..Default::default()
-        };
-        unsafe {
-            let mut runtime = nemo_speech_tts_runtime_config_default();
-            if seed >= 0 {
-                runtime.seed = seed;
-            }
-            let available = std::thread::available_parallelism().map_or(4, |count| count.get());
-            let threads = SynthesisThreads::new(available);
-            runtime.threads = threads.decoder;
-            runtime.codec_threads = threads.codec;
-            // Choose the most likely audio token at each step for faithful readback.
-            runtime.top_k = 1;
-            let config = nemo_speech_tts_synthesizer_config {
-                size: size_of::<nemo_speech_tts_synthesizer_config>(),
-                model: &model,
-                runtime: &runtime,
-                ..Default::default()
-            };
-            let mut speaker = null_mut();
-            if nemo_speech_tts_create(&config, &mut speaker) != 0 {
-                return Err(last_error(nemo_speech_tts_last_error()));
-            }
-            Ok((Self(speaker), nemo_speech_tts_sample_rate(speaker)))
-        }
-    }
-}
-impl Model<CString, Vec<f32>> for Synthesizer {
-    fn process(&mut self, text: CString, _reset: bool, output: &Output<Vec<f32>>) -> Result<()> {
-        unsafe {
-            let opts = nemo_speech_tts_synthesis_options_default();
-            let mut stats = nemo_speech_tts_synthesis_stats_default();
-            let status = nemo_speech_tts_synthesize_text(
-                self.0,
-                &opts,
-                text.as_ptr(),
-                Some(pcm::receive),
-                std::ptr::from_ref(output).cast_mut().cast(),
-                &mut stats,
-            );
-            if status != 0 {
-                return Err(last_error(nemo_speech_tts_last_error()));
-            }
-        }
-        output.push(Ok(Vec::new()));
-        Ok(())
-    }
-}
-impl Drop for Synthesizer {
-    fn drop(&mut self) {
-        unsafe { nemo_speech_tts_destroy(self.0) }
     }
 }

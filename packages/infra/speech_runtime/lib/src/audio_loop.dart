@@ -7,7 +7,8 @@ import 'package:ffi/ffi.dart';
 import 'package:isolate_worker/isolate_worker.dart';
 import 'package:miniaudio_dart/miniaudio_dart.dart';
 import 'package:nemo_speech_dart/nemo_speech_dart.dart';
-import 'package:speech_protocol/speech_protocol.dart' hide SpeechModels;
+import 'package:ptts_dart/ptts_dart.dart';
+import 'package:speech_protocol/speech_protocol.dart';
 import 'package:speech_runtime/src/requests.dart';
 import 'package:speech_runtime/src/synthesis_script.dart';
 
@@ -26,17 +27,24 @@ class AudioLoop {
     Arena arena,
     IsolateEventSink events,
     DuplexDevice device,
-    SpeechModels models,
+    SpeechRecognizer recognizer,
+    SpeechSynthesizer synthesizer,
     EchoPolicy echo, {
     required Stopwatch watchdog,
   }) : _monitor = _DeviceMonitor(device, watchdog),
-       _playback = _Playback(config.sessionId, arena, events, device, models) {
+       _playback = _Playback(
+         config.sessionId,
+         arena,
+         events,
+         device,
+         synthesizer,
+       ) {
     _capture = _Capture(
       config,
       arena,
       events,
       device,
-      models,
+      recognizer,
       echo,
       interrupt: _playback.stop,
     );

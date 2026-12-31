@@ -4,21 +4,16 @@ library;
 import 'package:intentions/intentions.dart';
 import 'package:speech_protocol/speech_protocol.dart';
 
-export 'package:speech_protocol/speech_protocol.dart' show SpeechModels;
+export 'package:speech_protocol/speech_protocol.dart'
+    show SpeechLibraries, SpeechModels;
 
 @dataSource
 class SpeechClient {
   SpeechClient({
     required SpeechRuntime runtime,
-    required String miniaudio,
-    required String webrtc,
-    required String nemo,
+    required SpeechLibraries libraries,
   }) : _runtime = runtime,
-       _libraries = SpeechLibraries(
-         miniaudio: miniaudio,
-         webrtc: webrtc,
-         nemo: nemo,
-       );
+       _libraries = libraries;
 
   final SpeechRuntime _runtime;
   final SpeechLibraries _libraries;
@@ -46,7 +41,8 @@ class SpeechClient {
   Future<MuteResult> setMuted({required bool muted, required int generation}) =>
       _runtime.setMuted(muted: muted, generation: generation);
 
-  Future<SpeakResult> speak(int id, String text) => _runtime.speak(id, text);
+  Future<SpeakResult> speak(int id, String text, {required String voice}) =>
+      _runtime.speak(id, text, voice: voice);
 
   Future<InterruptResult> interrupt(int id) => _runtime.interrupt(id);
 

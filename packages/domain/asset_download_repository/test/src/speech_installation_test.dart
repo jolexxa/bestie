@@ -24,37 +24,35 @@ void main() {
   final plan = SpeechPackDefinition(
     root: root,
     id: 'voice',
-    job: DownloadJob(
-      directory: p.join(root, '.voice.staging'),
-      files: const [
-        DownloadFile(
-          url: 'https://hf.test/asr',
-          relativePath: 'asr.gguf',
-          bytes: 20,
-          sha256: 'hash',
-        ),
-        DownloadFile(
-          url: 'https://hf.test/tts',
-          relativePath: 'tts.gguf',
-          bytes: 80,
-          sha256: 'second',
-        ),
-      ],
+    recognizer: const DownloadFile(
+      url: 'https://hf.test/asr',
+      relativePath: 'asr.gguf',
+      bytes: 20,
+      sha256: 'hash',
     ),
-    paths: const {
-      'asr': 'asr.gguf',
-      'tts': 'tts.gguf',
-      'codec': 'decoder',
-      'tokenizer': 'tokenizer',
-    },
-    metadata: const {'manifest': 'v1', 'notice': 'license'},
-    members: const [],
-    rangeDigest: 'hash',
+    checkpoint: [
+      DownloadFile(
+        url: 'https://hf.test/tts',
+        relativePath: p.join('tts', 'model.q8.gguf'),
+        bytes: 75,
+        sha256: 'second',
+      ),
+    ],
+    voices: [
+      DownloadFile(
+        url: 'https://hf.test/voices/tilly.safetensors',
+        relativePath: p.join('voices', 'tilly.safetensors'),
+        bytes: 5,
+        sha256: 'third',
+      ),
+    ],
+    metadata: const {'manifest': 'v2', 'notice': 'license'},
   );
   late _Downloader downloader;
   late _Store store;
   late _Ledger ledger;
   late _DiskSpace space;
+  late MemoryFileSystem fs;
   late AssetDownloadRepository downloads;
   late List<ScriptedRun> runs;
   late DownloadLedger disk;
@@ -74,6 +72,10 @@ void main() {
     ledger = _Ledger();
     space = _DiskSpace();
     when(store.read).thenReturn(plan);
+    when(() => store.stageRecognizer(plan)).thenAnswer((_) async {
+      expect(claimed, isTrue);
+      expect(disk.downloads.single.status, DownloadRecordStatus.pending);
+    });
     when(() => store.installed(plan)).thenAnswer((_) => ready);
     when(() => store.staged(plan)).thenReturn(false);
     when(() => store.ready(plan)).thenAnswer((_) async => ready);
@@ -102,6 +104,11 @@ void main() {
       runs.add(run);
       return run.run;
     });
+    fs = MemoryFileSystem.test(
+      style: p.style == p.Style.windows
+          ? FileSystemStyle.windows
+          : FileSystemStyle.posix,
+    );
     downloads = AssetDownloadRepository(
       modelsDir: p.join(p.dirname(root), 'models'),
       speechDir: root,
@@ -110,11 +117,7 @@ void main() {
       ledgerStore: ledger,
       diskSpace: space,
       speechStore: store,
-      fileSystem: MemoryFileSystem.test(
-        style: p.style == p.Style.windows
-            ? FileSystemStyle.windows
-            : FileSystemStyle.posix,
-      ),
+      fileSystem: fs,
     );
   });
   tearDown(() async {
@@ -141,6 +144,7 @@ void main() {
       expect(state.status, SpeechPackStatus.absent);
       expect(state.notices, 'license');
       expect(state.totalBytes, 100);
+      verifyNever(() => store.stageRecognizer(plan));
       expect(runs, isEmpty);
       verifyNever(() => ledger.write(any()));
     },
@@ -151,9 +155,42 @@ void main() {
     when(ledger.lock).thenAnswer((_) async => const LedgerLockFailed('denied'));
     final state = await downloads.refreshSpeechPack();
     expect(state.status, SpeechPackStatus.ready);
-    expect(state.pack?.asr, endsWith('asr.gguf'));
+    expect(state.pack?.asr, p.join(plan.directory, 'asr.gguf'));
+    expect(state.pack?.tts, p.join(plan.directory, 'tts'));
+    expect(state.pack?.voices, p.join(plan.directory, 'voices'));
     expect(runs, isEmpty);
     verifyNever(ledger.lock);
+  });
+
+  test('owns whole directories and every source and digest', () async {
+    await downloads.refreshSpeechPack();
+    final keys =
+        verify(() => ledger.claim(captureAny())).captured.single as Set<String>;
+    expect(
+      keys,
+      containsAll([
+        'target:${plan.directory.toLowerCase()}',
+        'target:${plan.staging.toLowerCase()}',
+        'source:hf.test/asr',
+        'source:hf.test/tts',
+        'source:hf.test/voices/tilly.safetensors',
+        'digest:hash',
+        'digest:second',
+        'digest:third',
+      ]),
+    );
+    expect(keys.where((key) => key.startsWith('target:')), hasLength(8));
+  });
+
+  test('rejects a linked voice download before taking any locks', () async {
+    final staged = p.join(plan.staging, 'voices', 'tilly.safetensors.part');
+    fs.link(staged).createSync(p.join(root, 'outside'), recursive: true);
+    final result = await downloads.downloadSpeechPack();
+    expect(result.status, SpeechPackStatus.failed);
+    expect(result.reason, contains('link'));
+    verifyNever(() => ledger.claim(any()));
+    verifyNever(() => store.stageRecognizer(plan));
+    expect(runs, isEmpty);
   });
 
   test('a read lease excludes removal from verification through use', () async {
@@ -205,8 +242,7 @@ void main() {
       directory: pack.directory,
       asr: pack.asr,
       tts: pack.tts,
-      codec: pack.codec,
-      tokenizer: 'different',
+      voices: p.join(pack.directory, 'other'),
     );
     expect(
       await downloads.acquireSpeechPack(changed),
@@ -274,6 +310,24 @@ void main() {
     verifyNever(() => store.publish(plan));
   });
 
+  test('pause during an upgrade never starts a transfer', () async {
+    final copying = Completer<void>();
+    when(() => store.stageRecognizer(plan)).thenAnswer((_) => copying.future);
+    await request();
+    final paused = downloads.pauseSpeechPack();
+    await pumpEventQueue();
+    expect(claimed, isTrue);
+    expect(runs, isEmpty);
+    copying.complete();
+    expect((await paused).status, SpeechPackStatus.paused);
+    expect(claimed, isFalse);
+    expect(runs, isEmpty);
+    expect(disk.downloads.single.status, DownloadRecordStatus.paused);
+    verifyNever(() => store.publish(plan));
+    await request();
+    expect(runs, hasLength(1));
+  });
+
   test('retains the claim until publication finishes', () async {
     final publication = Completer<void>();
     when(() => store.publish(plan)).thenAnswer((_) => publication.future);
@@ -291,7 +345,7 @@ void main() {
     expect(disk.downloads.single.status, DownloadRecordStatus.completed);
   });
 
-  test('failed checksum or incomplete extraction requires retry', () async {
+  test('failed checksum or missing voice requires retry', () async {
     await request();
     await runs.single.settle(
       DownloadChecksumMismatch(
@@ -307,11 +361,11 @@ void main() {
     expect(runs, hasLength(1));
     when(
       () => store.publish(plan),
-    ).thenThrow(const FormatException('missing member'));
+    ).thenThrow(const FormatException('missing voice'));
     await request();
     await runs.last.settle(const DownloadCompleted());
     await pumpEventQueue();
-    expect(downloads.speechPack.reason, contains('missing member'));
+    expect(downloads.speechPack.reason, contains('missing voice'));
     expect(downloads.speechPack.pack, isNull);
     expect(disk.downloads.single.status, DownloadRecordStatus.failed);
   });

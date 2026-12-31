@@ -119,11 +119,17 @@ final class _Ending extends _Call {
 
 @PartOf(AgentsUseCase)
 final class VoiceCallCoordinator {
-  VoiceCallCoordinator._(this._agents, this._providers, this._support);
+  VoiceCallCoordinator._(
+    this._agents,
+    this._providers,
+    this._support,
+    this._selection,
+  );
 
   final AgentRepository _agents;
   final ProviderRepository _providers;
   final _InteractiveVoice _support;
+  final VoiceSelection _selection;
   final _state = BehaviorSubject<VoiceCallState>.seeded(const VoiceCallState());
   final _navigation = StreamController<VoiceNavigation>.broadcast(sync: true);
 
@@ -269,12 +275,14 @@ final class VoiceCallCoordinator {
               agents: _agents,
               participant: participant,
               speech: session,
+              selection: _selection,
+              pack: pack,
               access: access,
               states: _state.sink,
               muted: muted,
             );
             _audio = audio;
-            await audio.connect(pack);
+            await audio.connect();
         }
     }
   }

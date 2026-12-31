@@ -86,7 +86,6 @@ class DownloadCommandHandler {
       access: job.access,
       targetPath: job.targetPathFor(file),
       expectedBytes: file.bytes,
-      slice: file.slice,
       expectedSha256: file.sha256,
       workers: workersPerFile,
       cancellation: context.cancellationToken,

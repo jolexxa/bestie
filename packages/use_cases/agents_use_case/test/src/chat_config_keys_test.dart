@@ -1,5 +1,6 @@
 import 'package:agents_use_case/agents_use_case.dart';
 import 'package:config_protocol/config_protocol.dart';
+import 'package:speech_repository/speech_repository.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
@@ -13,6 +14,18 @@ void main() {
       keys.maxToolCallCharacters.defaultValue(),
       defaultMaxToolCallCharacters,
     );
+  });
+
+  test('speech.voice saves a choice by name and defaults to Tilly', () {
+    final voice = keys.voice;
+    expect(voice.path, ['speech', 'voice']);
+    expect(voice.defaultValue(), SpeechVoice.tilly);
+    expect(voice.encode(SpeechVoice.grubTheOgre), 'grubTheOgre');
+    expect(voice.decode('grubTheOgre'), SpeechVoice.grubTheOgre);
+    expect(voice.decode('../elsewhere'), isNull);
+    final field = voice.field as EnumField<SpeechVoice>;
+    expect(field.options(), SpeechVoice.values);
+    expect(field.format(SpeechVoice.grubTheOgre), 'Grub the Ogre');
   });
 
   test('shows the prompt as text and the numbers held to their ranges', () {

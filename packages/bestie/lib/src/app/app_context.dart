@@ -391,9 +391,12 @@ final class AppContext {
     final speech = SpeechRepository(
       SpeechClient(
         runtime: LocalSpeechRuntime(),
-        miniaudio: speechPaths.miniaudio,
-        webrtc: speechPaths.webrtc,
-        nemo: speechPaths.nemo,
+        libraries: SpeechLibraries(
+          miniaudio: speechPaths.miniaudio,
+          webrtc: speechPaths.webrtc,
+          nemo: speechPaths.nemo,
+          ptts: speechPaths.ptts,
+        ),
       ),
     );
     final downloads = AssetDownloadRepository(

@@ -69,17 +69,12 @@ class ChunkedFileDownloader {
     required String targetPath,
     required int expectedBytes,
     DownloadAccess? access,
-    DownloadSlice? slice,
     String? expectedSha256,
     int workers = 8,
     CancellationToken cancellation = CancellationToken.none,
   }) {
     final uri = Uri.tryParse(url);
     if (uri == null ||
-        (slice != null &&
-            (slice.offset < 0 ||
-                expectedBytes < 1 ||
-                slice.offset + expectedBytes > slice.sourceBytes)) ||
         (access != null &&
             (!access.accepts(uri) || uri.hasQuery || uri.hasFragment))) {
       return FileTransfer(
@@ -93,7 +88,6 @@ class ChunkedFileDownloader {
     }
     final session = _FileSession(
       access: access,
-      slice: slice,
       uri: uri,
       targetPath: targetPath,
       expectedBytes: expectedBytes,
@@ -300,9 +294,6 @@ class ChunkedFileDownloader {
     int start,
     int end,
   ) async {
-    final slice = session.slice;
-    final first = start + (slice?.offset ?? 0);
-    final last = end + (slice?.offset ?? 0);
     var target = session.uri;
     var access = session.access;
     for (var hop = 0; hop <= 8; hop++) {
@@ -310,7 +301,7 @@ class ChunkedFileDownloader {
       final request =
           http.AbortableRequest('GET', target, abortTrigger: session.stopped)
             ..followRedirects = false
-            ..headers['Range'] = 'bytes=$first-$last';
+            ..headers['Range'] = 'bytes=$start-$end';
       access?.authorize(target, request.headers);
       final response = await Future.any([
         _client.send(request).timeout(_idleTimeout),
@@ -319,18 +310,6 @@ class ChunkedFileDownloader {
       final location = response.headers['location'];
       if (location == null ||
           !const {301, 302, 303, 307, 308}.contains(response.statusCode)) {
-        if (slice != null &&
-            response.statusCode < 300 &&
-            (response.statusCode != HttpStatus.partialContent ||
-                response.headers['content-range'] !=
-                    'bytes $first-$last/${slice.sourceBytes}' ||
-                (response.contentLength != null &&
-                    response.contentLength != last - first + 1))) {
-          await response.stream.listen(null).cancel();
-          throw const _Failure(
-            DownloadNetworkError('Invalid archive range response.'),
-          );
-        }
         return response;
       }
       session.redirected = true;
@@ -532,7 +511,6 @@ class ChunkedFileDownloader {
           session.uri,
           session.expectedBytes,
           session.expectedSha256,
-          session.slice,
           chunks,
         ) &&
         partFile.existsSync() &&
@@ -557,8 +535,6 @@ class ChunkedFileDownloader {
 
   _Manifest _start(_FileSession session, List<_Chunk> chunks) {
     final manifest = session.manifest = _Manifest(
-      offset: session.slice?.offset,
-      sourceBytes: session.slice?.sourceBytes,
       digest: session.expectedSha256,
       url: session.uri.toString(),
       totalBytes: session.expectedBytes,
@@ -606,7 +582,6 @@ class ChunkedFileDownloader {
             Uri.parse(file.url),
             file.bytes,
             file.sha256,
-            file.slice,
             _chunks(file.bytes, defaultChunkSize),
           )
           ? manifest.received
@@ -636,7 +611,6 @@ class _FileSession {
   _FileSession({
     required this.uri,
     required this.access,
-    required this.slice,
     required this.targetPath,
     required this.expectedBytes,
     required this.expectedSha256,
@@ -648,7 +622,6 @@ class _FileSession {
 
   final Uri uri;
   final DownloadAccess? access;
-  final DownloadSlice? slice;
   bool redirected = false;
   final String targetPath;
   final int expectedBytes;
@@ -740,21 +713,19 @@ class _Manifest {
     required this.url,
     required this.totalBytes,
     required this.chunks,
-    this.offset,
-    this.sourceBytes,
     this.digest,
   });
 
   factory _Manifest.fromJson(Map<String, Object?> json) {
     final version = json['version'];
-    if (version != currentVersion) {
-      throw FormatException('Unknown manifest version: $version');
+    if (version != currentVersion ||
+        json['offset'] != null ||
+        json['sourceBytes'] != null) {
+      throw const FormatException('Unsupported partial file manifest.');
     }
     final chunks = json['chunks']! as List<Object?>;
     return _Manifest(
       url: json['url']! as String,
-      offset: json['offset'] as int?,
-      sourceBytes: json['sourceBytes'] as int?,
       digest: json['digest'] as String?,
       totalBytes: json['totalBytes']! as int,
       chunks: [
@@ -769,8 +740,6 @@ class _Manifest {
   final String url;
   final int totalBytes;
   final List<_Chunk> chunks;
-  final int? offset;
-  final int? sourceBytes;
   final String? digest;
 
   int get received => chunks.fold(0, (sum, chunk) => sum + chunk.received);
@@ -779,13 +748,10 @@ class _Manifest {
     Uri uri,
     int expectedBytes,
     String? expectedSha256,
-    DownloadSlice? slice,
     List<_Chunk> expectedChunks,
   ) =>
       url == uri.toString() &&
       totalBytes == expectedBytes &&
-      offset == slice?.offset &&
-      sourceBytes == slice?.sourceBytes &&
       (digest == null || digest == expectedSha256) &&
       chunks.length == expectedChunks.length &&
       [
@@ -799,8 +765,6 @@ class _Manifest {
   Map<String, Object?> toJson() => {
     'version': currentVersion,
     'url': url,
-    if (offset != null) 'offset': offset,
-    if (sourceBytes != null) 'sourceBytes': sourceBytes,
     if (digest != null) 'digest': digest,
     'totalBytes': totalBytes,
     'chunks': [for (final chunk in chunks) chunk.toJson()],

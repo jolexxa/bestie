@@ -142,7 +142,8 @@ final class SpeechHandler {
     Arena arena,
     IsolateEventSink events,
   ) {
-    final models = _native.models(config, arena);
+    final recognizer = _native.recognizer(config, arena);
+    final synthesizer = _native.synthesizer(config, arena);
     final echo = _echoPolicy(config.libraries.webrtc, arena);
     final device = _native.device(
       config.libraries.miniaudio,
@@ -154,7 +155,8 @@ final class SpeechHandler {
       arena,
       events,
       device,
-      models,
+      recognizer,
+      synthesizer,
       echo,
       watchdog: Stopwatch(),
     );

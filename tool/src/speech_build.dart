@@ -5,6 +5,20 @@ import 'package:path/path.dart' as p;
 
 import 'helpers.dart';
 
+Future<void> buildSpeechCrate(
+  String crate, {
+  Map<String, String>? nativeInputs,
+}) => runSpeechBuild('cargo', [
+  'build',
+  '--locked',
+  '--release',
+  if (nativeInputs != null) ...['--features', 'native'],
+  '--manifest-path',
+  '$crate/Cargo.toml',
+  '--target-dir',
+  cargoTargetDir(Directory.current.path),
+], env: nativeInputs);
+
 Future<File> fetchSpeechInput(String url, String checksum) async {
   final file = File('build/speech/input/${p.url.basename(url)}').absolute;
   await file.parent.create(recursive: true);

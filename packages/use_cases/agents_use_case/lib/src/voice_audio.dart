@@ -68,6 +68,8 @@ final class _VoiceAudio {
     required AgentRepository agents,
     required AgentSession participant,
     required SpeechSession speech,
+    required VoiceSelection selection,
+    required VerifiedSpeechPack pack,
     required SpeechPackInUse access,
     required Sink<VoiceCallState> states,
     required bool muted,
@@ -76,6 +78,8 @@ final class _VoiceAudio {
        _microphone = muted ? const _Muted() : _Listening(),
        _replies = _VoiceReplies(participant.turnSequence),
        _speech = speech,
+       _selection = selection,
+       _pack = pack,
        _access = access,
        _states = states,
        _id = id,
@@ -84,17 +88,21 @@ final class _VoiceAudio {
   final AgentRepository _agents;
   final AgentSession _participant;
   final SpeechSession _speech;
+  final VoiceSelection _selection;
+  final VerifiedSpeechPack _pack;
   final SpeechPackInUse _access;
   final AgentSessionId _id;
   final Sink<VoiceCallState> _states;
   VoiceCallState state;
   _MicrophoneState _microphone;
-  bool get muted => _microphone.muted;
   StreamSubscription<SpeechEvent>? _audio;
   StreamSubscription<SessionTurnEvent>? _turn;
   Future<SpeechCloseResult>? _closing;
   final _VoiceReplies _replies;
   Timer? _silence;
+
+  bool get muted => _microphone.muted;
+  String get _voicePath => _selection.current.pathIn(_pack.voices);
 
   void _publish(VoiceCallState next) {
     if (_closing != null) return;
@@ -102,7 +110,7 @@ final class _VoiceAudio {
     _states.add(next);
   }
 
-  Future<void> connect(VerifiedSpeechPack pack) async {
+  Future<void> connect() async {
     _publish(state);
     try {
       _turn = _participant.sequencedEvents.listen((item) {
@@ -115,10 +123,9 @@ final class _VoiceAudio {
       });
       final result = await _speech.open(
         SpeechModels(
-          asr: pack.asr,
-          tts: pack.tts,
-          codec: pack.codec,
-          tokenizer: pack.tokenizer,
+          asr: _pack.asr,
+          tts: _pack.tts,
+          voice: _voicePath,
         ),
         muted: muted,
       );
@@ -159,7 +166,11 @@ final class _VoiceAudio {
   }
 
   Future<void> _speak(_SpokenReply reply) async {
-    final result = await _speech.speak(reply.id, reply.text);
+    final result = await _speech.speak(
+      reply.id,
+      reply.text,
+      voice: _voicePath,
+    );
     if (!_replies.isCurrent(reply.id)) return;
     if (result is SpeakFailed) _degrade(result.reason);
   }

@@ -80,6 +80,7 @@ const _speech = SpeechAssets(
   miniaudio: _fixture,
   webrtc: _fixture,
   nemo: _fixture,
+  ptts: _fixture,
   pack: _fixture,
 );
 

@@ -202,5 +202,5 @@ jobs:
           for file in "${artifacts[@]}"; do test -s "$file"; done
           gh release create "$tag" "${artifacts[@]}" \
             --repo "${{ github.repository }}" \
-            --notes 'Open Ctrl+P → Call VOICE to install the optional speech models. Recognition and synthesis run locally on your CPU. Choose Call VOICE again to start listening.' \
+            --notes 'Open Ctrl+P → Call VOICE to install the optional speech models. Recognition and synthesis run locally on your CPU. Choose Call VOICE again to start listening. Use Ctrl+P → Choose voice to switch from Tilly (UK) to another voice.' \
             --generate-notes

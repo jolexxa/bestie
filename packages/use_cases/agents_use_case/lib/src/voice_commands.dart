@@ -2,9 +2,10 @@ part of 'agents_use_case.dart';
 
 @PartOf(AgentsUseCase)
 final class VoiceCommands {
-  const VoiceCommands(this.call, this._providers);
+  const VoiceCommands(this.call, this._providers, this._selection);
   final VoiceCallCoordinator call;
   final ProviderRepository _providers;
+  final VoiceSelection _selection;
 
   VoiceCallState get state => call.state;
   Stream<VoiceCallState> get changes => call.changes.distinct(
@@ -71,6 +72,20 @@ final class VoiceCommands {
         running: 'Checking voice models…',
         invoke: (_) => open(),
       ),
+    ),
+    Command(
+      id: 'voice.choose',
+      title: 'Choose voice',
+      group: 'Voice',
+      glyph: '♪',
+      description: 'Choose the voice for the next spoken reply',
+      keywords: 'speaker narration accent character',
+      availability: alwaysAvailable(),
+      status: _selection.changes.map(
+        (voice) =>
+            CommandStatus([PaneSpan('${voice.label} · ${voice.region}')]),
+      ),
+      body: CommandPane(_VoicePicker(_selection)),
     ),
     Command(
       id: 'voice.models',
@@ -248,8 +263,7 @@ final class _VoiceSetup extends Pane {
     final busy = status == SpeechPackStatus.busy;
     final ready = status == SpeechPackStatus.ready;
     final idle = phase == VoicePhase.idle;
-    final downloadSize = (pack.totalBytes / 1e9).toStringAsFixed(2);
-    final installedSize = (pack.installedBytes / 1e9).toStringAsFixed(2);
+    final size = (pack.totalBytes / 1e6).round();
     final transferred = (pack.transferredBytes / 1e6).floor();
     final verified = '${(pack.verifiedBytes / 1e6).floor()} MB verified';
     PaneRow row(String label, Future<PaneActionResult> Function() action) =>
@@ -272,7 +286,9 @@ final class _VoiceSetup extends Pane {
           if (pack.totalBytes > 0)
             PaneNote([
               PaneSpan(
-                '$downloadSize GB to download • $installedSize GB installed',
+                ready
+                    ? '$size MB installed • ${SpeechVoice.values.length} voices'
+                    : 'Up to $size MB to download • $size MB on disk',
               ),
             ]),
           if (busy)

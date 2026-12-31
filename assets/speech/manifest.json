@@ -1,137 +1,379 @@
 {
-  "version": 1,
-  "sdk": "0.4.0",
+  "version": 2,
   "artifacts": [
     {
       "repo": "nvidia/nemotron-speech-streaming-en-0.6b",
       "revision": "ebe59e5a817142986528bbbee5dba8db7b38ed50",
       "role": "asr",
-      "type": "file",
       "filename": "nemotron-speech-streaming-en-0.6b.q8_0.gguf",
       "size": 699872960,
       "sha256": "d9a01898d2a611c8764e23a1c2f45e70bbd5a425dc4de93692ac951dd603812d"
     },
     {
-      "repo": "nvidia/magpie_tts_multilingual_357m",
-      "revision": "19806879b16d3f2ccf28fb112b1bcd16a3c7923e",
+      "repo": "gradium/phonon-31m-en",
+      "revision": "a924866d9e6e2ad91fc3c797d3ef28587f021026",
       "role": "tts",
-      "type": "file",
-      "filename": "magpie_tts_multilingual_357m.v2607.f16.gguf",
-      "size": 568663328,
-      "sha256": "30d27551fc4a050e8095139f0185796024493373e83d49443c8ddba33c514e68"
+      "filename": "config.json",
+      "size": 4634,
+      "sha256": "b5d0f88353638370d94035b7d73d7d6577c0554d78f8d7ecfd40490aae39ae85"
     },
     {
-      "repo": "nvidia/magpie_tts_multilingual_357m",
-      "revision": "19806879b16d3f2ccf28fb112b1bcd16a3c7923e",
-      "role": "tokenizer",
-      "type": "tar-ranges",
-      "filename": "magpie_tts_multilingual_357m.nemo",
-      "directory": "tokenizer",
-      "size": 31076864,
-      "sha256": "169144a64f6d775178696914e5aad8282db44820e73341d5f9a4e7865fac1f26",
-      "ranges": [
-        {
-          "start": 0,
-          "end": 20619263,
-          "stop_before": "model_weights.ckpt",
-          "sha256": "782b3634523f84cceaf42f2219ea52912484aa7d5361bf433af31431069d9732"
-        },
-        {
-          "start": 1459750400,
-          "end": 1470207999,
-          "sha256": "9557f841e131b19bc5db3135a46a6184df3400d2318cf70f2de78221036976b9"
-        }
-      ],
-      "members": [
-        {
-          "name": "05adc40366e149b69319acd4b28a4919_pt_br_prondict-v1.0.dict",
-          "size": 3580284,
-          "sha256": "6492abc404db16bbad83dd9d7f9a60eb617699f0a3ff54b3be6184e14507b745",
-          "rangeIndex": 0,
-          "offset": 3072
-        },
-        {
-          "name": "339da71c54b046f98cbcf38ef6d4ff67_hindi_phoneme_merged_phoneme_dict.dict",
-          "size": 7319864,
-          "sha256": "3b50cc2c21cd8d34983d8492c91308e9db4a58c1194d6506fdbb2b97aead75fc",
-          "rangeIndex": 1,
-          "offset": 3125760
-        },
-        {
-          "name": "41913ebaa70342058574da74293b7630_magpie_tts_multilingual_357m.nemo.speakers.json",
-          "size": 68,
-          "sha256": "36cdcf01ebc0afb506660ac71f2d0a211236374ad5c872d7d8d985a3f9f6ccaf",
-          "rangeIndex": 0,
-          "offset": 10907136
-        },
-        {
-          "name": "61d57a4ccb064d1e8e3d9f871c571932_heteronyms-052722",
-          "size": 1606,
-          "sha256": "b701909aedf753172eff223950f8859cd4b9b4c80199cf0a6e9ac4a307c8f8ec",
-          "rangeIndex": 0,
-          "offset": 10909184
-        },
-        {
-          "name": "74b3e832fe914a569fcd42b51d06b2f1_ipa_dict_nv23.05.txt",
-          "size": 5419,
-          "sha256": "252e8eaf60dfd891520759913dc8534393eebfa8d57192365f76f9229f294e9e",
-          "rangeIndex": 0,
-          "offset": 10912768
-        },
-        {
-          "name": "7dbc31751f224f2486090d59dc95b9f7_es_ES_nv230301.dict",
-          "size": 2230910,
-          "sha256": "94c9a25bb359f733cd863c887d0112e7ae19a744b0333ef64b6a88e576428669",
-          "rangeIndex": 0,
-          "offset": 10919936
-        },
-        {
-          "name": "c5e4ec2af5a14ce294f4b9edcc936535_de_nv230119.heteronym",
-          "size": 44566,
-          "sha256": "771cc585a574fd35bd14f4ce6108edf1e0e512a8dbc810db7de4c1165ba9d0ef",
-          "rangeIndex": 0,
-          "offset": 13152768
-        },
-        {
-          "name": "cf01ab5c48c84f3282ef7888263361e5_de_nv230119.dict",
-          "size": 4313907,
-          "sha256": "5c7bbf3346ebd6dc57769b5cc805124215cb1bcc3b8174c4254e9e928c5d6094",
-          "rangeIndex": 0,
-          "offset": 13199360
-        },
-        {
-          "name": "dc7d60d6b15a4651b21c9ca2932b62c6_ipa_cmudict-0.7b_nv23.01.txt",
-          "size": 3093097,
-          "sha256": "7ea5c4c2c59cc780748b24d4ab60bd689779c4ac4ea7e27c0a8c3e20f300c0fa",
-          "rangeIndex": 1,
-          "offset": 30720
-        },
-        {
-          "name": "model_config.yaml",
-          "size": 8358,
-          "sha256": "9577bfa4769981849feccd6a54d38425d81fff41ac16c282f60be97faf46ebe4",
-          "rangeIndex": 1,
-          "offset": 10447360
-        }
-      ],
-      "archiveSize": 1470208000,
-      "archiveSha256": "ec675fa8c02b9c1d5382c5c2b5a6acec6492c1e8344866c07cf3892185d18953"
+      "repo": "gradium/phonon-31m-en",
+      "revision": "a924866d9e6e2ad91fc3c797d3ef28587f021026",
+      "role": "tts",
+      "filename": "model.q8.gguf",
+      "size": 64512352,
+      "sha256": "a7d9aad2cd6dc66473f24a08bc6d2939030ef4d751ef82349361fbef3272dbae"
     },
     {
-      "repo": "nvidia/nemo-nano-codec-22khz-1.89kbps-21.5fps",
-      "revision": "fc00890b604aa2de298d2641ffc6c5f6caf8c4d7",
-      "role": "codec",
-      "type": "file",
-      "filename": "nemo_nano_codec_22khz_1.89kbps_21.5fps.decoder.f16.gguf",
-      "size": 78823104,
-      "sha256": "cc86d36d821a27cdc1d4ef600a3e2b0dabe76e88fcc2a8652d9543134c07ef2d"
+      "repo": "gradium/phonon-31m-en",
+      "revision": "a924866d9e6e2ad91fc3c797d3ef28587f021026",
+      "role": "tts",
+      "filename": "tokenizer.json",
+      "size": 277967,
+      "sha256": "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/NbpkqMVS3CJeq2j8.safetensors",
+      "size": 256136,
+      "sha256": "97c7f8c253413574406ab80dd23f49c3ebb2517163b00a9bf86b9c4cf43e7e23"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/NIWIOv5vTi5eRMj8.safetensors",
+      "size": 256136,
+      "sha256": "444378eb06b7c492b86e8fc7d13e4db1a3c0cf3e68891a960bf6f0a41a13ef35"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/vjFyp2BcCyTlUmYb.safetensors",
+      "size": 256136,
+      "sha256": "958ea94da14f46dd48c7f64adac11ed2ad2aa45f7ccd165dfebab5272664402e"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/4SZHfMpw-p46Ywgs.safetensors",
+      "size": 256136,
+      "sha256": "6b3da6e2d796a20c51af892c482bd6509fb88267a221aff83c870843dee2a123"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/bXwrkHhURL1VFJdG.safetensors",
+      "size": 256136,
+      "sha256": "a879938aa9a2df0a8220bdadef88137929f71e887bd91e7db205bd5fa11661d2"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/nGzMHMPAWGaJFHOo.safetensors",
+      "size": 256136,
+      "sha256": "a0c3dcb91b2247eca56536be9ae8e8becc1c807b1136c5fe101552d6a155b24a"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/LMDIYE0Oa377Qh6Z.safetensors",
+      "size": 256136,
+      "sha256": "45c582673cb20edb04ddcca2b5a8865ddfb0a82599efadb269021e87d20fbdd4"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/40QrMVgAxFiUnP9f.safetensors",
+      "size": 256136,
+      "sha256": "0de1098d1051686a138d068e83ff09deb5053328bc74ec9541a1fdb90bfc24da"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/0zLApsZfVLLNaEGl.safetensors",
+      "size": 256136,
+      "sha256": "dc1341c8937af5534e6bbcc5c0fc5e7c10312229b59061228074f93683fe2261"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/_6Aslh2DxfmnRLmP.safetensors",
+      "size": 256136,
+      "sha256": "beae9e4030efce0a935fcb0f807dc0784d598bcaa87ad4aacb047436b1eaa411"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/qIxlZ7Ei8KvWlyQH.safetensors",
+      "size": 256136,
+      "sha256": "6e04b84d3ae8751b22bca0a4f63936f9cb648f4f2182b2d0788071ea1c0b68a1"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/d9XCyhjo4JhkHF1d.safetensors",
+      "size": 256136,
+      "sha256": "eab20e4f159b48cfbc01b1885804e24f681f80e7a64f909182763a4e3361bee8"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/6MFfc37kq0sBjBjy.safetensors",
+      "size": 256136,
+      "sha256": "0447c106505097813fd0101518973934e288341b187adbfb2d0bf9b4c9a0c02e"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/Bla6SbVMczYnOhfK.safetensors",
+      "size": 256136,
+      "sha256": "f739e8c4c76ee7f92e7c94a82002748c8cd22e99582ac49f7b9b94cd63786e18"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/D6COLz20Hw7uh3UK.safetensors",
+      "size": 256136,
+      "sha256": "b7bf782fc1bc8b4f6200becee34d2b40f97a11bdcea0d0385e0880a3d70fda8f"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/6PWnV0Nq4wu7RVBT.safetensors",
+      "size": 256136,
+      "sha256": "56494ee67d533ad227ff0dfd0b1c13ff5aa91f1ad6e596e66c2986ba3005e844"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/GgfEkEJtxZR7gnpy.safetensors",
+      "size": 256136,
+      "sha256": "eb3cd47418349e618408c16bea7153988b3ad04b41a6033039dd474a9a4dcd23"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/uem82D50GRv2Dwma.safetensors",
+      "size": 256136,
+      "sha256": "d41a8f01d6e33450f1ce062d332914da10beee99e585dab531750706f187c48a"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/y9bQqIDnyxwqK01t.safetensors",
+      "size": 256136,
+      "sha256": "21eade9d83b2e66b9364e1b6cd999a3a6704c000a71f27f34e05ace5cdfd58bb"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/gDT1nz7Ie36ZhL-C.safetensors",
+      "size": 256136,
+      "sha256": "1980ab3c35fa98a25b5f3b5e643fd852e14ca8a12a4a26b06aaf1abf2a8c68b1"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/m9MxpY6IUGXtWp76.safetensors",
+      "size": 256136,
+      "sha256": "a906ebf17e43fded12b3d6bd077abb2df33bc86eff51c1beeb82e5d416527db3"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/X6NceqF285Gr04gb.safetensors",
+      "size": 256136,
+      "sha256": "4de75497fff3030168e8aa6dca23ffeb332b1bc8c25d0bf3507ceadac953ae9c"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/YyKcxPG7iIgS3jsK.safetensors",
+      "size": 256136,
+      "sha256": "3169d74b47a54d1eb15e4c243f56393abe9fe90c7e1c308ecf96ee67618b152a"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/zUCxzrOrugTSis03.safetensors",
+      "size": 256136,
+      "sha256": "ff1d0735b8b45710462b1d1f846da040f970c6eb62c7c2f36dbfb8e5bde74f1e"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/JOW0vchyswkQUMDS.safetensors",
+      "size": 256136,
+      "sha256": "cc9ac1107b0ffce282374a19beb7bfa95847724e6b7afbac991b4ae4277d5e6d"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/dME3IWyZBvmh1n1q.safetensors",
+      "size": 256136,
+      "sha256": "09ab315c7f4b72b4d71e66cb756184cedfb1f14d222d096e115bf95bfe7b29dc"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/Zn7g6NxLqXlJb7Qi.safetensors",
+      "size": 256136,
+      "sha256": "baea0ea9506f3237a5ebfc61afb7c72dbd189c5603b199ef42fbb00dbda379e0"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/gfP44RlHwr2kEwk7.safetensors",
+      "size": 256136,
+      "sha256": "bcc207a73b7885e45b49ab633d3377a10158292e3a7cef9cd6764ad107f1cb9b"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/CF0NgaMwHMMrHZn0.safetensors",
+      "size": 256136,
+      "sha256": "dc537478eaadc1a5257fcda2e3501ab81e14c111a5d95a5838f350db2afd0f1a"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/4rdlkbxRv4m3UQTW.safetensors",
+      "size": 256136,
+      "sha256": "1825368996affd46d115dc77a8e3b0b07dbc375e86109f8e3db44897d842c079"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/xPDpsV3F592srkjA.safetensors",
+      "size": 256136,
+      "sha256": "a09f615b0084980ebc4076d71550bf73ccd8d4df076bbbee4a9beb523a1379d9"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/nOykTmcH9ydsGGIc.safetensors",
+      "size": 256136,
+      "sha256": "2ff2db91e70648623df8d42c0dcd7c336b2f14cb4362d602a20f292a4d862154"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/lX3LavMNdlIbgEHH.safetensors",
+      "size": 256136,
+      "sha256": "d3f9429205e5906dcd3c78edaf7c9d5148c7e389e34c82c86f72f154adb5d923"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/dGyGDKo2osj7h3s7.safetensors",
+      "size": 256136,
+      "sha256": "83900e020c14946426614c6553c5a138ba6277e1aaa69832223bd0f0f8b73893"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/cXoIXJ2llS8S0WOW.safetensors",
+      "size": 256136,
+      "sha256": "a05944e4c69d61d10d66f689175ba0b081930df2d77b22f04d00ac40d3d69ecb"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/GXaSqMEmOg12OIYb.safetensors",
+      "size": 256136,
+      "sha256": "bfa37bac98aefbb9de80f792c47d01a0f9e3b94e73776169040c249c8b722759"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/xO8xQo3BrB8FuI6J.safetensors",
+      "size": 256136,
+      "sha256": "63ab4b15427844a804480a1603774262e8903dee33cb279e2749860dbfaedd10"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/cYtsRSxV5q9IMehn.safetensors",
+      "size": 256136,
+      "sha256": "b30fa847686ec1eb6be8c5bea4b6a5c5076ea66c3ff053cf98210a155d8aad1e"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/gSgG5Tor0GPEnqzC.safetensors",
+      "size": 256136,
+      "sha256": "a83430cc022b85c83753f859f9e44f406651646dab994fced8ef7a9a88005971"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/NIWoEurJHMJjyUTe.safetensors",
+      "size": 256136,
+      "sha256": "bc8a8fcb95bb4f32d2d4376aa69d81b186b3ba2f8e9b6cb6a403b2b194590e85"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/y2eiKxtQo2B67deU.safetensors",
+      "size": 256136,
+      "sha256": "b3cea6789aeb58822af16ba08c4e5105d7febb840dcb67b47f426c19d1a8f209"
+    },
+    {
+      "repo": "gradium/phonon-voices",
+      "revision": "6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+      "role": "voice",
+      "filename": "voices/QXNr0SvkukLB4wPq.safetensors",
+      "size": 256136,
+      "sha256": "f390c09f5e279c0f2171995a534b92f5ca5c83443906879da68fc27445f89d89"
     }
   ],
   "notices": {
-    "NOTICE.txt": "b8aa517f878d767d0b90541f6c0195d5c1acae14775bfc34f25e13199edd7828",
+    "NOTICE.txt": "9f1b7d0631a7c4e20f0d15c2d43b5ec0559a3834a7b3e0cd369e896de48328c6",
     "NVIDIA-Open-Model-2025.txt": "a7b95496c2c6c0c22895fb64e2f113c3b6196e0076c62f3f39208d2ec9cc09f2",
-    "NVIDIA-Open-Model-2024.txt": "bf3728b89aaecf2e964ac2509ec3073737db4a14879a5486f9f4d77ca71bcf39",
     "NVIDIA-Trustworthy-AI.txt": "3ba42a789b6c3b50108d494d0d0dc0aa62d3feed670610c86a7f097a21e49512",
-    "Apache-2.0.txt": "50e6751797c50dedd75ef1b8a0d9e42f5f8472e9fbce91f34718e9f97b0c780a"
+    "Apache-2.0.txt": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
   }
 }

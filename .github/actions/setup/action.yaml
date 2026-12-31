@@ -99,7 +99,9 @@ runs:
           packages/ffi/posix_spawner/bestie_guard -> ../../../../build/cargo-target
           packages/ffi/posix_spawner/spawner -> ../../../../build/cargo-target
           packages/ffi/miniaudio_dart/miniaudio_callback -> ../../../../build/cargo-target
+          packages/ffi/speech_worker -> ../../../build/cargo-target
           packages/ffi/nemo_speech_dart/nemo_speech_adapter -> ../../../../build/cargo-target
+          packages/ffi/ptts_dart/ptts_adapter -> ../../../../build/cargo-target
           packages/ffi/webrtc_audio_processing_dart/webrtc_apm_bridge -> ../../../../build/cargo-target
         cache-targets: true
 
@@ -167,7 +169,15 @@ runs:
       id: nemo-cache
       with:
         path: packages/ffi/nemo_speech_dart/assets/native/${{ inputs.os }}/*/*nemo_speech_adapter.*
-        key: test-nemo-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.audio-toolchain.outputs.digest }}-${{ hashFiles('packages/ffi/nemo_speech_dart/nemo_speech_adapter/**', 'packages/ffi/nemo_speech_dart/tool/*.json', 'tool/src/speech_build.dart', 'tool/src/speech_assets.dart', 'tool/build_speech_assets.dart') }}
+        key: test-nemo-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.audio-toolchain.outputs.digest }}-${{ hashFiles('packages/ffi/nemo_speech_dart/nemo_speech_adapter/**', 'packages/ffi/nemo_speech_dart/tool/*.json', 'packages/ffi/speech_worker/**', 'tool/src/speech_build.dart', 'tool/src/speech_assets.dart', 'tool/build_speech_assets.dart') }}
+
+    - name: Cache ptts test library
+      if: inputs.cache-test-binaries == 'true'
+      uses: actions/cache@v6
+      id: ptts-cache
+      with:
+        path: packages/ffi/ptts_dart/assets/native/${{ inputs.os }}/*/*ptts_adapter.*
+        key: test-ptts-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.audio-toolchain.outputs.digest }}-${{ hashFiles('packages/ffi/ptts_dart/ptts_adapter/**', 'packages/ffi/speech_worker/**', 'tool/src/speech_build.dart', 'tool/src/speech_assets.dart', 'tool/build_speech_assets.dart') }}
 
     - name: Cache webrtc test library
       if: inputs.cache-test-binaries == 'true'
@@ -182,6 +192,7 @@ runs:
       env:
         MINIAUDIO_HIT: ${{ steps.miniaudio-cache.outputs.cache-hit }}
         NEMO_HIT: ${{ steps.nemo-cache.outputs.cache-hit }}
+        PTTS_HIT: ${{ steps.ptts-cache.outputs.cache-hit }}
         WEBRTC_HIT: ${{ steps.webrtc-cache.outputs.cache-hit }}
         ASSET_OS: ${{ inputs.os }}
         ASSET_ARCH: ${{ inputs.arch }}
@@ -191,6 +202,7 @@ runs:
         if [[ -n "$ASSET_ARCH" ]]; then target+=(--arch "$ASSET_ARCH"); fi
         if [[ "$MINIAUDIO_HIT" == "true" ]]; then target+=(--reuse miniaudio); fi
         if [[ "$NEMO_HIT" == "true" ]]; then target+=(--reuse nemo); fi
+        if [[ "$PTTS_HIT" == "true" ]]; then target+=(--reuse ptts); fi
         if [[ "$WEBRTC_HIT" == "true" ]]; then target+=(--reuse webrtc); fi
         dart tool/build_speech_assets.dart "${target[@]}"
         dart tool/verify_speech_runtime.dart

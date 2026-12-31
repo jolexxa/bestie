@@ -43,6 +43,7 @@ part 'voice_audio.dart';
 part 'voice_call.dart';
 part 'voice_commands.dart';
 part 'voice_replies.dart';
+part 'voice_selection.dart';
 part 'voice_support.dart';
 
 /// Feature-aggregate use case for the chat surface.
@@ -69,11 +70,12 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
        _config = config,
        _configKeys = configKeys,
        _dynamicSystemPrompt = dynamicSystemPrompt,
-       _paths = paths,
-       _voice = voice.attach(agentRepository, providerRepository) {
+       _paths = paths {
+    final selection = VoiceSelection(config, configKeys.voice.global);
+    _voice = voice.attach(agentRepository, providerRepository, selection);
     _navigation = _voice?.navigation.listen(_onVoiceNavigation);
     _voiceCommands = switch (_voice) {
-      final call? => VoiceCommands(call, providerRepository),
+      final call? => VoiceCommands(call, providerRepository, selection),
       null => null,
     };
     _approvalSub = approvals?.listen((request) {
@@ -273,7 +275,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   /// The session driving turns and mutations — always the primary.
   AgentSession get _primary => _agents.primary;
 
-  final VoiceCallCoordinator? _voice;
+  late final VoiceCallCoordinator? _voice;
   late final VoiceCommands? _voiceCommands;
   late final StreamSubscription<VoiceNavigation>? _navigation;
 

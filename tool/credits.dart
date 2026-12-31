@@ -250,9 +250,20 @@ final _manualDeps = <Dep>[
     url: 'https://github.com/NVIDIA/NeMo-Speech.cpp/releases/tag/v0.4.0',
     note:
         'Bestie ships CPU libraries from the NeMo-Speech.cpp SDK for '
-        'recognition and synthesis. The SDK has its own build of llama.cpp '
+        'recognition. The SDK has its own build of llama.cpp '
         'and ggml. THIRD_PARTY_LICENSES.txt lists the libraries shipped '
         'on each platform and includes the SDK’s third-party notices.',
+  ),
+  Dep(
+    'ptts 0.10.2',
+    License.apache2,
+    'Gradium and contributors',
+    url:
+        'https://github.com/gradium-ai/xn-ptts/tree/17250de1522f56e047f6ea9517011ab74c2481f8/ptts',
+    note:
+        'Bestie uses Gradium’s Phonon runtime for CPU speech synthesis. '
+        'THIRD_PARTY_LICENSES.txt includes the notices for ptts, xn '
+        'and the other linked crates.',
   ),
   Dep(
     'GCC runtime libraries',
@@ -265,18 +276,14 @@ final _manualDeps = <Dep>[
         'Exception 3.1.',
   ),
   Dep(
-    'Optional voice models and dictionaries',
+    'Optional English speech pack',
     License.other,
-    'NVIDIA CORPORATION & AFFILIATES, Carnegie Mellon University '
-        'and contributors',
-    url: 'https://github.com/NVIDIA/NeMo-Speech.cpp/tree/v0.4.0',
+    'NVIDIA CORPORATION & AFFILIATES and Gradium',
     note:
-        'On request, Bestie downloads Nemotron Speech Streaming, Magpie '
-        'TTS and its tokenizer, speaker definitions and pronunciation '
-        'dictionaries, and the NanoCodec decoder. The NVIDIA Open Model '
-        'License applies to these models. The dictionaries include '
-        'Apache-2.0 and CMUdict material. See share/speech/NOTICE.txt '
-        'for pinned sources, attributions and the accompanying terms.',
+        'On request, Bestie downloads NVIDIA’s Nemotron Speech Streaming '
+        'model under the NVIDIA Open Model License and Gradium’s Phonon '
+        '31M English model, tokenizer and voices under Apache-2.0. '
+        'See share/speech/NOTICE.txt for pinned sources and terms.',
   ),
 
   // -- Native helper (spawner PTY helper, Rust) ----------------------------
@@ -461,9 +468,12 @@ String _render(List<Dep> deps) {
         ..writeln()
         ..writeln(dep.note)
         ..writeln();
-      if (dep.url != null) buf.writeln('Source: ${dep.url}');
+      if (dep.url != null) {
+        buf
+          ..writeln('Source: ${dep.url}')
+          ..writeln();
+      }
       buf
-        ..writeln()
         ..writeln('Copyright ${dep.copyright}.')
         ..writeln();
     }

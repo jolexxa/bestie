@@ -9,6 +9,7 @@ import 'package:speech_client/speech_client.dart';
 import 'package:speech_protocol/speech_protocol.dart';
 
 export 'package:speech_protocol/speech_protocol.dart';
+export 'src/speech_voice.dart';
 
 part 'src/session_logic.dart';
 part 'src/speech_session.dart';

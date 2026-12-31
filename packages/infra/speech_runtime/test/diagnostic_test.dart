@@ -7,7 +7,8 @@ import 'package:isolate_worker/isolate_worker.dart';
 import 'package:miniaudio_dart/miniaudio_dart.dart';
 import 'package:mocktail/mocktail.dart' hide Verify;
 import 'package:nemo_speech_dart/nemo_speech_dart.dart';
-import 'package:speech_protocol/speech_protocol.dart' hide SpeechModels;
+import 'package:ptts_dart/ptts_dart.dart';
+import 'package:speech_protocol/speech_protocol.dart';
 import 'package:speech_runtime/speech_runtime.dart';
 import 'package:speech_runtime/src/audio_loop.dart';
 import 'package:speech_runtime/src/native_speech.dart';
@@ -24,7 +25,9 @@ class _Native extends Mock implements NativeSpeech {}
 
 class _Events extends Mock implements IsolateEventSink {}
 
-class _Models extends Mock implements SpeechModels {}
+class _Recognizer extends Mock implements SpeechRecognizer {}
+
+class _Synthesizer extends Mock implements SpeechSynthesizer {}
 
 class _Device extends Mock implements DuplexDevice {}
 
@@ -36,6 +39,8 @@ enum _Fault {
   selfTrigger,
   lateOutput,
   shortTranscript,
+  missingWord,
+  silentAnswer,
   overflow,
   timeout,
 }
@@ -45,7 +50,8 @@ void main() {
   const context = IsolateRequestContext.none;
   late _Native native;
   late _Device device;
-  late _Models models;
+  late _Recognizer recognizer;
+  late _Synthesizer synthesizer;
   late SpeechHandler handler;
   late Arena arena;
 
@@ -57,15 +63,14 @@ void main() {
   });
   setUp(() {
     native = _Native();
-    models = _Models();
+    recognizer = _Recognizer();
+    synthesizer = _Synthesizer();
     device = _Device();
     when(() => device.microphoneBlocked).thenReturn(false);
     arena = Arena();
     handler = SpeechHandler(native: native);
-    when(() => native.models(any(), any())).thenReturn(models);
-    when(
-      () => native.models(any(), any(), synthesisSeed: 42),
-    ).thenReturn(models);
+    when(() => native.recognizer(any(), any())).thenReturn(recognizer);
+    when(() => native.synthesizer(any(), any())).thenReturn(synthesizer);
     when(
       () => native.device('', any(), muted: any(named: 'muted')),
     ).thenReturn(device);
@@ -170,8 +175,8 @@ void main() {
             verify(() => events.emit(captureAny())).captured.single
                 as SpeechUnavailable;
         expect(failure.reason, contains('Echo cancellation failed'));
-        verifyNever(() => models.feed(any(), any()));
-        verifyNever(models.next);
+        verifyNever(() => recognizer.feed(any(), any()));
+        verifyNever(recognizer.next);
         verify(() => native.echo('', any())).called(1);
         expect(
           handler.handle(const Mute(muted: false, generation: 4), request),
@@ -221,13 +226,8 @@ void main() {
     when(() => device.write(any(), 480)).thenReturn(0);
     await expectLater(handler.handle(request, context), throwsStateError);
     verifyNever(device.start);
-    verifyNever(
-      () => native.models(
-        any(),
-        any(),
-        synthesisSeed: any(named: 'synthesisSeed'),
-      ),
-    );
+    verifyNever(() => native.recognizer(any(), any()));
+    verifyNever(() => native.synthesizer(any(), any()));
   });
 
   group('synthetic duplex', () {
@@ -321,13 +321,8 @@ void main() {
         expect(await handler.handle(request, context), isA<SpeechVerified>());
         verifyNever(device.start);
         verifyNever(() => device.microphoneBlocked);
-        verifyNever(
-          () => native.models(
-            any(),
-            any(),
-            synthesisSeed: any(named: 'synthesisSeed'),
-          ),
-        );
+        verifyNever(() => native.recognizer(any(), any()));
+        verifyNever(() => native.synthesizer(any(), any()));
       },
     );
 
@@ -361,7 +356,9 @@ void main() {
         when(playback.refresh).thenReturn(true);
         when(() => playback.transfer(any(), any(), 480)).thenAnswer((call) {
           final out = call.positionalArguments[1] as Pointer<Float>;
-          out[0] = interrupted && fault == _Fault.lateOutput ? 0.1 : 0;
+          final audible = response == 4 && fault != _Fault.silentAnswer;
+          final leaked = interrupted && fault == _Fault.lateOutput;
+          out.asTypedList(480).fillRange(0, 480, audible || leaked ? 0.1 : 0);
           status.position += 480;
           transferred = true;
           return fault != _Fault.transfer;
@@ -371,24 +368,34 @@ void main() {
           transferred = false;
           final mic = call.positionalArguments.first as Pointer<Float>;
           final trigger = fault == _Fault.selfTrigger || written >= 152;
-          if (response == 2 && trigger) {
-            mic.asTypedList(480).fillRange(0, 480, 0.2);
-          }
+          mic
+              .asTypedList(480)
+              .fillRange(
+                0,
+                480,
+                response == 3 && trigger ? 0.2 : 0,
+              );
           return true;
         });
-        when(() => models.pending).thenReturn(fault == _Fault.timeout ? 65 : 0);
-        when(() => models.speak(any())).thenAnswer((_) {
+        when(
+          () => recognizer.pending,
+        ).thenReturn(fault == _Fault.timeout ? 65 : 0);
+        when(
+          () => synthesizer.speak(any(), voice: any(named: 'voice')),
+        ).thenAnswer((_) {
           response++;
           written = 0;
           return true;
         });
-        when(() => models.read(any())).thenAnswer((_) {
-          if (response == 1 && written >= 20 && fault != _Fault.overflow) {
+        var chunks = 0;
+        when(() => synthesizer.read(any())).thenAnswer((_) {
+          if (response != 3 && ++chunks >= 21 && fault != _Fault.overflow) {
+            chunks = 0;
             return -1;
           }
           return 480;
         });
-        when(() => models.rate).thenReturn(48000);
+        when(() => synthesizer.rate).thenReturn(48000);
         when(() => playback.converter(48000)).thenReturn(converter);
         when(() => converter.convert(any(), 480, any(), 8192)).thenReturn(480);
         var position = -1;
@@ -399,14 +406,21 @@ void main() {
           return 480;
         });
         when(playback.flush).thenAnswer((_) => interrupted = true);
-        when(() => models.feed(any(), 480)).thenReturn(true);
-        when(models.next).thenAnswer((_) {
+        when(() => recognizer.feed(any(), 480)).thenReturn(true);
+        when(recognizer.next).thenAnswer((_) {
           if (!interrupted || recognized) return null;
           recognized = true;
           return Recognition(
-            fault == _Fault.shortTranscript
-                ? 'brown fox jumps over the lazy dog'
-                : 'the quick brown fox jumps over the lazy dog',
+            switch (fault) {
+              _Fault.shortTranscript =>
+                'the quick brown fox jumps over the lazy dog',
+              _Fault.missingWord =>
+                'the brown fox jumps over the lazy dog '
+                    'what did the fox jump over',
+              _ =>
+                'The quick brown fox jumps over the lazy dog. '
+                    'What did the fox jump over?',
+            },
             complete: true,
           );
         });
@@ -430,12 +444,20 @@ void main() {
           if (fault == _Fault.none) {
             expect(outcome, isA<SpeechVerified>());
             expect(interrupted, isTrue);
+            verify(
+              () => synthesizer.speak(
+                'The fox jumped over the lazy dog.',
+                voice: modelPaths.voice,
+              ),
+            ).called(1);
           } else {
             const messages = {
               _Fault.transfer: 'Synthetic duplex transfer failed',
               _Fault.selfTrigger: 'self-interruption',
               _Fault.lateOutput: 'Late output',
               _Fault.shortTranscript: 'Unexpected round trip',
+              _Fault.missingWord: 'Unexpected round trip',
+              _Fault.silentAnswer: 'No audible answer',
               _Fault.overflow: 'Recording buffer full',
               _Fault.timeout: 'timed out',
             };

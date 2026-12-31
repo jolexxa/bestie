@@ -127,11 +127,24 @@ const _speech = SpeechAssets(
   miniaudio: _fixture,
   webrtc: _fixture,
   nemo: _fixture,
+  ptts: AppAsset(
+    path: 'ptts',
+    packageOwner: 'synth',
+    missingMessage: 'missing',
+  ),
   pack: _fixture,
 );
 
 void main() {
   for (final bundled in [false, true]) {
+    test('resolves optional voice paths before setup (bundled: $bundled)', () {
+      final fs = MemoryFileSystem.test();
+      final resolver = _mirror(fs, bundled: bundled);
+      final paths = _dataSource(fs, bundled: bundled).resolveSpeechPaths();
+      expect(paths.ptts, resolver.pathFor(_speech.ptts));
+      expect(paths.pack, resolver.pathFor(_speech.pack));
+    });
+
     test('describes how to start the server (bundled: $bundled)', () {
       final fs = MemoryFileSystem.test();
       final resolver = _mirror(fs, bundled: bundled);

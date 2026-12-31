@@ -7,7 +7,6 @@
       "sha256": "84ba541819788123f6950afa125d37c878c1ddb2e31b533aea66e2e045eb7934",
       "libraries": [
         "libnemo_speech_asr_c.3.dylib",
-        "libnemo_speech_tts.1.dylib",
         "libnemo_speech_asr.dylib",
         "libnemo_speech_speechlm.dylib",
         "libnemo_speech_text_normalization.dylib",
@@ -23,7 +22,6 @@
       "sha256": "1cb7836283671914dc3148dba30ddf56a213a02309db26441856643fa4e82739",
       "libraries": [
         "libnemo_speech_asr_c.so.3",
-        "libnemo_speech_tts.so.1",
         "libnemo_speech_asr.so",
         "libnemo_speech_speechlm.so",
         "libnemo_speech_text_normalization.so",
@@ -41,7 +39,6 @@
       "sha256": "4b63d229e79ac286db87f9363e319eba04054011c8b6b03db7efbfcaf2634918",
       "libraries": [
         "nemo_speech_asr_c-3.dll",
-        "nemo_speech_tts.dll",
         "nemo_speech_asr.dll",
         "nemo_speech_speechlm.dll",
         "llama.dll",

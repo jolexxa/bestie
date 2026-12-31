@@ -80,10 +80,11 @@ Visual Studio C++ build tools, Windows SDK and 7-Zip. Set `LIBCLANG_PATH`
 to the directory containing libclang if bindgen cannot find it.
 
 The release metadata in `tool/release.json` in the miniaudio and NeMo
-packages pins the downloads. Cargo.lock pins Sonora. The build verifies SHA-256 before extraction, reuses the shared
-Cargo target and compiles the miniaudio header with the Rust callback.
-It links one Rust adapter against NVIDIA's CPU SDK and builds a separate
-Rust library using Sonora's WebRTC AEC3 implementation. Each package
+packages pins the downloads. Cargo lockfiles pin Sonora and ptts. The
+build verifies SHA-256 before extraction, reuses the shared Cargo target
+and compiles the miniaudio header with the Rust callback. Separate Rust
+libraries provide Sonora's WebRTC AEC3 echo cancellation, recognition
+through NVIDIA's CPU SDK and Phonon synthesis through ptts. Each package
 exposes a small C ABI. Regenerate its Dart bindings with
 `dart run melos run ffigen` after staging the pinned headers.
 
@@ -91,7 +92,9 @@ Keep NeMo's libraries together under `lib/speech/nemo/`. The server and
 NeMo each ship a different ggml. The manifest copies the NeMo family as a
 directory, and the speech worker opens the adapter by absolute path.
 `tool/verify_speech_runtime.dart` runs synthetic device and echo checks
-without opening a microphone. The native hooks skip missing builds so
+without opening a microphone. Pass `--asr <recognizer.gguf>`, `--tts <tts-dir>`
+and `--voice <voice.safetensors>` to exercise the full speech round trip
+with a local pack. The native hooks skip missing builds so
 static checks work on a fresh checkout. The release bundler rejects
 missing libraries, unexpected SDK files and model weights.
 
@@ -207,6 +210,7 @@ bundle/
       (each also under its versioned names)
     libbestie_miniaudio.dylib
     libbestie_webrtc_apm.dylib
+    libptts_adapter.dylib
     speech/nemo/libnemo_speech_adapter.dylib
     speech/nemo/... (private NeMo CPU SDK libraries)
     cacert.pem

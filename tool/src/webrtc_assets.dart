@@ -21,15 +21,7 @@ Future<void> stageWebRtcAssets(String os, String arch, Set<String> hits) async {
   final library = File(p.join(dir.path, name));
   if (reuseSpeechBinary(hits, 'webrtc', () => _check(library))) return;
   final cargo = cargoTargetDir(Directory.current.path);
-  await runSpeechBuild('cargo', [
-    'build',
-    '--locked',
-    '--release',
-    '--manifest-path',
-    '$_bridge/Cargo.toml',
-    '--target-dir',
-    cargo,
-  ]);
+  await buildSpeechCrate(_bridge);
   final file = File(p.join(cargo, 'release', name));
   await dir.create(recursive: true);
   await file.copy(library.path);

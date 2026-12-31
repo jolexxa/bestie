@@ -1,5 +1,6 @@
 import 'package:config_protocol/config_protocol.dart';
 import 'package:intentions/intentions.dart';
+import 'package:speech_repository/speech_repository.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
 const double defaultCompactionRatio = 0.85;
@@ -8,6 +9,7 @@ const double defaultCompactionRatio = 0.85;
 final class ChatConfigKeys {
   const ChatConfigKeys({
     required this.systemPrompt,
+    required this.voice,
     required this.memoryCompactionRatio,
     required this.maxToolCallCharacters,
     required this.sampling,
@@ -24,6 +26,18 @@ final class ChatConfigKeys {
             label: 'System Prompt',
             description: 'System prompt.',
             maxLines: 8,
+          ),
+        ),
+        voice: ConfigKey<SpeechVoice>(
+          id: 'speech.voice',
+          path: const ['speech', 'voice'],
+          codec: ConfigCodecs.enums(SpeechVoice.values),
+          defaultValue: () => SpeechVoice.defaultVoice,
+          field: EnumField(
+            label: 'Voice',
+            description: 'The voice for the next spoken reply.',
+            options: () => SpeechVoice.values,
+            optionLabel: (voice) => voice.label,
           ),
         ),
         memoryCompactionRatio: ConfigKey<double>(
@@ -58,6 +72,7 @@ final class ChatConfigKeys {
       );
 
   final ConfigKey<String> systemPrompt;
+  final ConfigKey<SpeechVoice> voice;
   final ConfigKey<double> memoryCompactionRatio;
 
   /// Ceiling on what one tool result may put into the conversation.

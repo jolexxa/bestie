@@ -10,8 +10,8 @@ final class _Playback {
     Arena arena,
     this._events,
     this._device,
-    this._models,
-  ) : _source = arena<Float>(SpeechModels.samplesPerChunk),
+    this._synthesizer,
+  ) : _source = arena<Float>(SpeechSynthesizer.samplesPerChunk),
       _buffers = [
         arena<Float>(_sentenceCapacity + _outputCapacity),
         arena<Float>(_sentenceCapacity + _outputCapacity),
@@ -20,7 +20,7 @@ final class _Playback {
   final int _session;
   final IsolateEventSink _events;
   final DuplexDevice _device;
-  final SpeechModels _models;
+  final SpeechSynthesizer _synthesizer;
   final Pointer<Float> _source;
   final List<Pointer<Float>> _buffers;
   _PlaybackState _state = const _Idle();
@@ -33,9 +33,15 @@ final class _Playback {
       return const SpeakFailed('No speech to play.');
     }
     stop();
-    final converter = _device.converter(_models.rate);
-    final reply = _Reply(command.replyId, converter, script, _buffers);
-    if (!reply.submit(_models)) {
+    final converter = _device.converter(_synthesizer.rate);
+    final reply = _Reply(
+      command.replyId,
+      command.voice,
+      converter,
+      script,
+      _buffers,
+    );
+    if (!reply.submit(_synthesizer)) {
       converter.dispose();
       return const SpeakFailed('Speech synthesis queue full.');
     }
@@ -48,7 +54,7 @@ final class _Playback {
     if (reply is! _Reply || (id != null && id != reply.id)) return;
     _state = const _Idle();
     _device.flush();
-    _models.cancel();
+    _synthesizer.cancel();
     reply.converter.dispose();
     _events.emit(PlaybackInterrupted(_session, reply.id));
   }
@@ -70,13 +76,13 @@ final class _Playback {
 
     // Refill independently of speaker backpressure, one sentence ahead.
     for (var i = 0; i < 4; i++) {
-      if (reply.canSubmit && !reply.submit(_models)) {
+      if (reply.canSubmit && !reply.submit(_synthesizer)) {
         stop();
         return;
       }
       final sentence = reply.rendering;
       if (sentence == null) break;
-      final count = _models.read(_source);
+      final count = _synthesizer.read(_source);
       if (count == 0) break;
       if (count == -1) {
         sentence.finish();
@@ -99,11 +105,17 @@ final class _Idle extends _PlaybackState {
 enum _Delivery { waiting, audible }
 
 final class _Reply extends _PlaybackState {
-  _Reply(this.id, this.converter, this._script, List<Pointer<Float>> buffers)
-    : _free = Queue.of(buffers),
+  _Reply(
+    this.id,
+    this.voice,
+    this.converter,
+    this._script,
+    List<Pointer<Float>> buffers,
+  ) : _free = Queue.of(buffers),
       _next = _script.current;
 
   final int id;
+  final String voice;
   final Resampler converter;
   final Iterator<String> _script;
   final Queue<Pointer<Float>> _free;
@@ -119,8 +131,8 @@ final class _Reply extends _PlaybackState {
       _free.isNotEmpty &&
       (_sentences.isEmpty || _sentences.last.finished);
 
-  bool submit(SpeechModels models) {
-    if (!models.speak(_next!)) return false;
+  bool submit(SpeechSynthesizer synthesizer) {
+    if (!synthesizer.speak(_next!, voice: voice)) return false;
     _sentences.add(_Sentence(_free.removeFirst()));
     _next = _script.moveNext() ? _script.current : null;
     return true;
@@ -185,8 +197,8 @@ final class _Sentence {
     if (_end >= _sentenceCapacity) {
       _phase = _BufferPhase.streaming;
     } else if (_phase == _BufferPhase.buffering && _end >= _reserve) {
-      // The first two codec bursts cover about 370 ms. If the second took
-      // longer than half that, let the sentence finish before starting it.
+      // Start streaming when the reserve filled at twice playback speed.
+      // On slower machines, hold this sentence until it finishes rendering.
       final elapsed = position - _firstChunkAt!;
       _phase = elapsed * 2 <= _end
           ? _BufferPhase.streaming

@@ -31,15 +31,13 @@ final class VerifiedSpeechPack {
     required this.directory,
     required this.asr,
     required this.tts,
-    required this.codec,
-    required this.tokenizer,
+    required this.voices,
   });
 
   final String directory;
   final String asr;
   final String tts;
-  final String codec;
-  final String tokenizer;
+  final String voices;
 }
 
 @model
@@ -49,7 +47,6 @@ final class SpeechPackState {
     this.transferredBytes = 0,
     this.verifiedBytes = 0,
     this.totalBytes = 0,
-    this.installedBytes = 0,
     this.notices = '',
     this.reason,
     this.pack,
@@ -59,7 +56,6 @@ final class SpeechPackState {
   final int transferredBytes;
   final int verifiedBytes;
   final int totalBytes;
-  final int installedBytes;
   final String notices;
   final String? reason;
   final VerifiedSpeechPack? pack;

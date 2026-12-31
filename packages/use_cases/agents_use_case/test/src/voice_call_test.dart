@@ -6,9 +6,11 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
 import 'package:agents_use_case/agents_use_case.dart';
 import 'package:asset_download_repository/asset_download_repository.dart';
 import 'package:command_protocol/command_protocol.dart';
+import 'package:config_repository/testing.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:path/path.dart' as p;
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
 import 'package:rxdart/rxdart.dart';
@@ -36,14 +38,16 @@ const pack = SpeechPackState(
     directory: 'pack',
     asr: 'asr',
     tts: 'tts',
-    codec: 'codec',
-    tokenizer: 'tokens',
+    voices: 'voices',
   ),
 );
 
 void main() {
   late _Agents agents;
   late _Providers providers;
+  final voice = ChatConfigKeys.defaults(defaultSystemPrompt: '').voice.global;
+  late FakeConfigRepository config;
+  late VoiceSelection selection;
   late _Downloads downloads;
   late _Speech speech;
   late _SpeechRepository repository;
@@ -63,7 +67,7 @@ void main() {
       slot: slot,
       prompt: 'talk',
       tools: voiceAgentToolDefinitions,
-    ).attach(agents, providers)!;
+    ).attach(agents, providers, selection)!;
     call.navigation.listen(navigation.add);
     return call;
   }
@@ -101,13 +105,14 @@ void main() {
       const SpeechModels(
         asr: 'asr',
         tts: 'tts',
-        codec: 'codec',
-        tokenizer: 'tokens',
+        voice: 'voice',
       ),
     );
   });
 
   setUp(() {
+    config = FakeConfigRepository();
+    selection = VoiceSelection(config, voice);
     navigation = [];
     agents = _Agents();
     providers = _Providers();
@@ -163,7 +168,7 @@ void main() {
       () => speech.interrupt(any()),
     ).thenAnswer((_) async => const PlaybackStopped());
     when(
-      () => speech.speak(any(), any()),
+      () => speech.speak(any(), any(), voice: any(named: 'voice')),
     ).thenAnswer((_) async => const SpeechQueued());
     when(speech.close).thenAnswer((_) async => const SpeechClosed());
     call = coordinator();
@@ -171,6 +176,7 @@ void main() {
 
   tearDown(() async {
     await call.dispose();
+    await config.dispose();
     await audio.close();
     await turns.close();
     await packs.close();
@@ -179,7 +185,8 @@ void main() {
   test('first call offers setup without opening a session or device', () async {
     packs.add(const SpeechPackState(status: SpeechPackStatus.absent));
     final setup =
-        await VoiceCommands(call, providers).open() as CommandShowPane;
+        await VoiceCommands(call, providers, selection).open()
+            as CommandShowPane;
     final content = await setup.pane.content('').first;
     expect(content.rows.first.label, 'Download and install');
     expect(content.rows.map((r) => r.label), contains('Sources and terms'));
@@ -191,7 +198,7 @@ void main() {
 
   test('completion is a notification and never opens the microphone', () async {
     packs.add(const SpeechPackState(status: SpeechPackStatus.active));
-    final notice = VoiceCommands(call, providers).notices.first;
+    final notice = VoiceCommands(call, providers, selection).notices.first;
     await Future<void>.delayed(Duration.zero);
     packs.add(pack);
     expect(await notice, contains('Call VOICE'));
@@ -262,7 +269,7 @@ void main() {
   test('an admitted command closes before the agent is created', () async {
     final participant = Completer<SubagentStartResult>();
     when(launch).thenAnswer((_) => participant.future);
-    final commands = VoiceCommands(call, providers);
+    final commands = VoiceCommands(call, providers, selection);
     final notice = commands.notices.first;
     final command = commands.open();
     final start = call.start();
@@ -407,17 +414,47 @@ void main() {
       () => speech.speak(
         1,
         'P R number six passed ninety eight point five percent of the tests.',
+        voice: any(named: 'voice'),
       ),
     ).called(1);
     expect(answer.text, original);
   });
 
+  test(
+    'a voice change affects the next queued reply without reopening',
+    () async {
+      await call.open();
+      final tilly = p.join('voices', '4rdlkbxRv4m3UQTW.safetensors');
+      final grub = p.join('voices', 'cYtsRSxV5q9IMehn.safetensors');
+      final models =
+          verify(() => speech.open(captureAny())).captured.single
+              as SpeechModels;
+      expect(models.asr, 'asr');
+      expect(models.tts, 'tts');
+      expect(models.voice, tilly);
+      reply('First');
+      audio.add(const PlaybackStarted(1, 1));
+      reply('Second');
+      verify(() => speech.speak(1, 'First', voice: tilly)).called(1);
+      selection.choose(SpeechVoice.grubTheOgre);
+      expect(call.state.speaking, isTrue);
+      verifyNever(() => speech.interrupt(any()));
+      verifyNever(() => speech.speak(2, any(), voice: any(named: 'voice')));
+      audio.add(const PlaybackFinished(1, 1));
+      verify(() => speech.speak(2, 'Second', voice: grub)).called(1);
+      verifyNever(() => speech.open(any()));
+      verifyNever(speech.close);
+    },
+  );
+
   test('a code-only reply does not block the next spoken answer', () async {
     await call.open();
     reply('~~~dart\nprint(42);\n~~~');
-    verifyNever(() => speech.speak(any(), any()));
+    verifyNever(() => speech.speak(any(), any(), voice: any(named: 'voice')));
     reply('Finished.');
-    verify(() => speech.speak(1, 'Finished.')).called(1);
+    verify(
+      () => speech.speak(1, 'Finished.', voice: any(named: 'voice')),
+    ).called(1);
   });
 
   test('a silent microphone has a recoverable signal hint', () async {
@@ -452,12 +489,14 @@ void main() {
       audio.add(const PlaybackStarted(1, 1));
       expect(call.state.speaking, isTrue);
       reply('The tests passed');
-      verifyNever(() => speech.speak(2, any()));
+      verifyNever(() => speech.speak(2, any(), voice: any(named: 'voice')));
       await call.toggleMicrophone();
       expect(call.state.muted, isTrue);
       expect(call.state.speaking, isTrue);
       audio.add(const PlaybackFinished(1, 1));
-      verify(() => speech.speak(2, 'The tests passed')).called(1);
+      verify(
+        () => speech.speak(2, 'The tests passed', voice: any(named: 'voice')),
+      ).called(1);
       await call.toggleMicrophone();
       expect(call.state.muted, isFalse);
     },
@@ -475,11 +514,15 @@ void main() {
         ..add(const PlaybackFinished(1, 1))
         ..add(const SpeechFinal(1, 1, 1, 'Next'));
       verify(() => speech.interrupt(1)).called(1);
-      verifyNever(() => speech.speak(any(), 'Queued'));
+      verifyNever(
+        () => speech.speak(any(), 'Queued', voice: any(named: 'voice')),
+      );
       verifyNever(() => agents.cancelTurn(primaryAgentSessionId));
       expect(call.state.speaking, isFalse);
       reply('Next answer');
-      verify(() => speech.speak(2, 'Next answer')).called(1);
+      verify(
+        () => speech.speak(2, 'Next answer', voice: any(named: 'voice')),
+      ).called(1);
     },
   );
 
@@ -492,7 +535,7 @@ void main() {
       audio.add(const SpeechOnset(1, 1, 1));
       verify(() => agents.cancelTurn(id)).called(1);
       emit(const TurnStopped());
-      verifyNever(() => speech.speak(any(), any()));
+      verifyNever(() => speech.speak(any(), any(), voice: any(named: 'voice')));
     },
   );
 
@@ -524,11 +567,13 @@ void main() {
       expect(call.state.muted, isTrue);
       await call.toggleMicrophone();
       reply('News');
-      verifyNever(() => speech.speak(any(), any()));
+      verifyNever(() => speech.speak(any(), any(), voice: any(named: 'voice')));
       audio.add(const SpeechFinal(1, 1, 1, 'Hi'));
       await Future<void>.delayed(Duration.zero);
       expect(call.state.muted, isTrue);
-      verify(() => speech.speak(1, 'News')).called(1);
+      verify(
+        () => speech.speak(1, 'News', voice: any(named: 'voice')),
+      ).called(1);
     },
   );
 
@@ -665,9 +710,11 @@ void main() {
       emit(const TurnFinished());
       audio.add(const SpeechFinal(1, 1, 1, 'Next'));
       verifyNever(() => agents.cancelTurn(id));
-      verifyNever(() => speech.speak(2, any()));
+      verifyNever(() => speech.speak(2, any(), voice: any(named: 'voice')));
       reply('Fresh');
-      verify(() => speech.speak(2, 'Fresh')).called(1);
+      verify(
+        () => speech.speak(2, 'Fresh', voice: any(named: 'voice')),
+      ).called(1);
     },
   );
 
@@ -714,10 +761,14 @@ void main() {
         emit(const TurnText('Finished'));
         emit(const TurnFinished());
         clock.elapse(const Duration(seconds: 7));
-        verifyNever(() => speech.speak(any(), any()));
+        verifyNever(
+          () => speech.speak(any(), any(), voice: any(named: 'voice')),
+        );
         clock.elapse(const Duration(seconds: 1));
         verify(() => agents.holdVoiceUpdates(id, hold: false)).called(1);
-        verify(() => speech.speak(1, 'Finished')).called(1);
+        verify(
+          () => speech.speak(1, 'Finished', voice: any(named: 'voice')),
+        ).called(1);
       });
     },
   );
@@ -755,7 +806,7 @@ void main() {
       await call.retryAudio();
       expect(call.state.message, contains('cleanup'));
       verify(repository.acquire).called(1);
-      final notice = VoiceCommands(call, providers).notices.first;
+      final notice = VoiceCommands(call, providers, selection).notices.first;
       await call.close();
       expect(await notice, contains('cleanup'));
     },
@@ -785,9 +836,11 @@ void main() {
       audio.add(const SpeechFinal(1, 1, 1, 'next'));
       emit(const TurnText('late'));
       emit(const TurnFinished());
-      verifyNever(() => speech.speak(any(), any()));
+      verifyNever(() => speech.speak(any(), any(), voice: any(named: 'voice')));
       reply('new answer');
-      verify(() => speech.speak(1, 'new answer')).called(1);
+      verify(
+        () => speech.speak(1, 'new answer', voice: any(named: 'voice')),
+      ).called(1);
     },
   );
 
@@ -805,10 +858,12 @@ void main() {
       await call.toggleMicrophone();
       reply('news');
       audio.add(const SpeechFinal(1, 1, 1, 'next'));
-      verifyNever(() => speech.speak(any(), any()));
+      verifyNever(() => speech.speak(any(), any(), voice: any(named: 'voice')));
       pending.complete(const MuteApplied());
       await pumpEventQueue();
-      verify(() => speech.speak(1, 'news')).called(1);
+      verify(
+        () => speech.speak(1, 'news', voice: any(named: 'voice')),
+      ).called(1);
     },
   );
 

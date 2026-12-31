@@ -5,11 +5,10 @@ headers:
   entry-points:
     - ../nemo_speech_adapter/adapter.h
     - ../build/headers/asr.h
-    - ../build/headers/tts.h
 functions:
   include:
     - 'nemo_adapter_.*'
-    - 'nemo_speech_(asr|tts)_version'
+    - 'nemo_speech_asr_version'
 structs:
   include:
     - 'none'

@@ -37,11 +37,15 @@ class DownloadOwnership {
   Future<AssetLockResult> shareDirectory(SpeechPackDefinition plan) =>
       _store.share(_target(_canonicalRoot(plan.root), plan.id));
 
+  /// A versioned directory is installed as a unit. Its children still need
+  /// path checks, but opening four lock files per child can exhaust the
+  /// process's file descriptor limit.
   Future<AssetLockResult> claim(
     DownloadJob job, {
     required Iterable<String> destinations,
     required String root,
     required String id,
+    Iterable<String> contents = const [],
     Iterable<DownloadRecord> models = const [],
   }) async {
     final paths = _fs.path;
@@ -67,7 +71,8 @@ class DownloadOwnership {
     }
     try {
       final canonical = _canonicalRoot(root);
-      for (final destination in destinations) {
+      final targets = destinations.toSet();
+      for (final destination in {...targets, ...contents}) {
         if (!paths.isWithin(root, destination)) {
           return const AssetLockFailed('Unsafe download destination.');
         }
@@ -88,7 +93,7 @@ class DownloadOwnership {
               'Download path is a link: $destination$suffix',
             );
           }
-          keys.add('$target$suffix');
+          if (targets.contains(destination)) keys.add('$target$suffix');
         }
       }
       return await _store.claim(keys);

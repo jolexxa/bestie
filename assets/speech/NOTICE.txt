@@ -1,72 +1,26 @@
-Optional voice models for Bestie
+Optional English speech pack for Bestie
 
+Bestie downloads these files from Hugging Face when you request the
+speech pack. Recognition and speech synthesis run locally on your CPU.
+
+Speech recognition
+
+NVIDIA Nemotron Speech Streaming English 0.6B, Q8_0
 Licensed by NVIDIA Corporation under the NVIDIA Open Model License
-
-The CPU speech pack uses NVIDIA NeMo-Speech.cpp 0.4.0.
-https://github.com/NVIDIA/NeMo-Speech.cpp/tree/v0.4.0
-Bestie downloads these files from NVIDIA on Hugging Face on your request.
-The release contains the manifest and these notices. Model files remain
-on your device after installation. NVIDIA's model terms apply to their use.
-
-asr — nemotron-speech-streaming-en-0.6b.q8_0.gguf
 https://huggingface.co/nvidia/nemotron-speech-streaming-en-0.6b/tree/ebe59e5a817142986528bbbee5dba8db7b38ed50
 
-tts — magpie_tts_multilingual_357m.v2607.f16.gguf
-https://huggingface.co/nvidia/magpie_tts_multilingual_357m/tree/19806879b16d3f2ccf28fb112b1bcd16a3c7923e
-
-tokenizer — magpie_tts_multilingual_357m.nemo
-https://huggingface.co/nvidia/magpie_tts_multilingual_357m/tree/19806879b16d3f2ccf28fb112b1bcd16a3c7923e
-
-codec — nemo_nano_codec_22khz_1.89kbps_21.5fps.decoder.f16.gguf
-https://huggingface.co/nvidia/nemo-nano-codec-22khz-1.89kbps-21.5fps/tree/fc00890b604aa2de298d2641ffc6c5f6caf8c4d7
-
-The pinned Nemotron ASR and MagpieTTS cards link to the NVIDIA Open
-Model License (NVIDIA-Open-Model-2025.txt).
+See NVIDIA-Open-Model-2025.txt and NVIDIA-Trustworthy-AI.txt.
 https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/
+https://www.nvidia.com/en-us/agreements/trustworthy-ai/terms/
 
-NanoCodec uses the June 2024 agreement (NVIDIA-Open-Model-2024.txt).
-https://developer.download.nvidia.com/licenses/nvidia-open-model-license-agreement-june-2024.pdf
+Speech synthesis
 
-The extracted Magpie files include the matching v2607 configuration,
-speaker definitions, heteronyms and multilingual pronunciation dictionaries.
-They retain the exact bytes and notices from NVIDIA's checkpoint.
+Gradium Phonon 31M English, Q8, with its configuration and tokenizer
+https://huggingface.co/gradium/phonon-31m-en/tree/a924866d9e6e2ad91fc3c797d3ef28587f021026
 
-GermanDict — Copyright (c) 2023, NVIDIA CORPORATION. All rights reserved.
-IPA dictionary — Copyright (c) 2023, NVIDIA CORPORATION & AFFILIATES.
-All rights reserved. Both bear Apache License 2.0 notices.
+Gradium Phonon English voices
+15 British, 15 American and 12 character voices
+https://huggingface.co/gradium/phonon-voices/tree/6eb682034a8b7ddf8b0cc14664975b93f1bcb403
 
-CMUdict 0.07, as supplied in the Magpie checkpoint
-
-Copyright (C) 1993-2015 Carnegie Mellon University. All rights reserved.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions
-are met:
-
-1. Redistributions of source code must retain the above copyright
-notice, this list of conditions and the following disclaimer.
-The contents of this file are deemed to be source code.
-
-2. Redistributions in binary form must reproduce the above copyright
-notice, this list of conditions and the following disclaimer in
-the documentation and/or other materials provided with the
-distribution.
-
-This work was supported in part by funding from the Defense Advanced
-Research Projects Agency, the Office of Naval Research and the National
-Science Foundation of the United States of America, and by member
-companies of the Carnegie Mellon Sphinx Speech Consortium. We acknowledge
-the contributions of many volunteers to the expansion and improvement of
-this dictionary.
-
-THIS SOFTWARE IS PROVIDED BY CARNEGIE MELLON UNIVERSITY ``AS IS'' AND
-ANY EXPRESSED OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
-THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
-PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL CARNEGIE MELLON UNIVERSITY
-NOR ITS EMPLOYEES BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
-SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
-LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
-DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
-THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
-(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+Gradium distributes the Phonon 31M English checkpoint and these voices
+under the Apache License, Version 2.0. See Apache-2.0.txt.

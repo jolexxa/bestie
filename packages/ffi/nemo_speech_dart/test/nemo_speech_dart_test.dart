@@ -12,115 +12,84 @@ void main() {
   late _Nemo api;
   late Arena arena;
 
-  SpeechModels create() => SpeechModels(
-    api,
-    arena,
-    asr: 'asr',
-    tts: 'tts',
-    codec: 'codec',
-    tokenizer: 'tokenizer',
-  );
+  SpeechRecognizer create() => SpeechRecognizer(api, arena, asr: 'asr');
 
   setUpAll(() => registerFallbackValue(nullptr.cast<Char>()));
   setUp(() {
     api = _Nemo();
     arena = Arena();
     when(
-      () => api.nemo_adapter_open(any(), any(), any(), any(), any(), 2048, -1),
+      () => api.nemo_adapter_open_recognizer(any(), any(), 2048),
     ).thenAnswer((call) {
-      final paths = call.positionalArguments.take(4).cast<Pointer<Char>>();
-      expect(paths.map((s) => s.cast<Utf8>().toDartString()), [
-        'asr',
-        'tts',
-        'codec',
-        'tokenizer',
-      ]);
+      final path = call.positionalArguments.first as Pointer<Char>;
+      expect(path.cast<Utf8>().toDartString(), 'asr');
       return handle;
     });
   });
   tearDown(() => arena.releaseAll());
 
-  test('diagnostic sessions can pin the synthesizer seed', () {
-    when(
-      () => api.nemo_adapter_open(any(), any(), any(), any(), any(), 2048, 42),
-    ).thenReturn(handle);
-    SpeechModels(
-      api,
-      arena,
-      asr: 'asr',
-      tts: 'tts',
-      codec: 'codec',
-      tokenizer: 'tokenizer',
-      synthesisSeed: 42,
-    );
-    verify(
-      () => api.nemo_adapter_open(any(), any(), any(), any(), any(), 2048, 42),
-    ).called(1);
+  test('invalid model paths never cross the native boundary', () {
+    for (final asr in ['', 'asr\x00extra']) {
+      expect(() => SpeechRecognizer(api, arena, asr: asr), throwsArgumentError);
+    }
+    verifyNever(() => api.nemo_adapter_open_recognizer(any(), any(), any()));
   });
 
   test('initialization failure propagates without releasing a null handle', () {
     when(
-      () => api.nemo_adapter_open(any(), any(), any(), any(), any(), 2048, -1),
+      () => api.nemo_adapter_open_recognizer(any(), any(), 2048),
     ).thenAnswer((call) {
-      final error = call.positionalArguments[4] as Pointer<Char>;
+      final error = call.positionalArguments[1] as Pointer<Char>;
       error[0] = 65;
+      error[1] = 0;
       return nullptr;
     });
     expect(
       create,
       throwsA(isA<StateError>().having((e) => e.message, 'reason', 'A')),
     );
+    arena.releaseAll(reuse: true);
     verifyNever(() => api.nemo_adapter_close(nullptr));
   });
 
+  test('the owning arena closes the recognizer exactly once', () {
+    create();
+    arena
+      ..releaseAll(reuse: true)
+      ..releaseAll(reuse: true);
+    verify(() => api.nemo_adapter_close(handle)).called(1);
+  });
+
+  test('full queues reject a frame and empty frames request a flush', () {
+    final recognizer = create();
+    final samples = arena<Float>(480);
+    when(() => api.nemo_adapter_feed(handle, samples, 480)).thenReturn(false);
+    when(() => api.nemo_adapter_feed(handle, nullptr, 0)).thenReturn(true);
+    expect(recognizer.feed(samples, 480), isFalse);
+    expect(recognizer.feed(nullptr, 0), isTrue);
+  });
+
   test('recognition copies borrowed text and discards muted input', () {
-    final models = create();
+    final recognizer = create();
     final samples = arena<Float>(480);
     final text = 'hi'.toNativeUtf8(allocator: arena).cast<Char>();
     when(() => api.nemo_adapter_feed(handle, samples, 480)).thenReturn(true);
-    expect(models.feed(samples, 480), isTrue);
+    expect(recognizer.feed(samples, 480), isTrue);
     when(() => api.nemo_adapter_pending(handle)).thenReturn(1);
-    expect(models.pending, 1);
+    expect(recognizer.pending, 1);
     when(() => api.nemo_adapter_message(handle)).thenReturn(text);
     final statuses = [0, 1, 2, -1];
     when(
       () => api.nemo_adapter_next(handle),
     ).thenAnswer((_) => statuses.removeAt(0));
-    expect(models.next(), isNull);
-    final partial = models.next()!;
+    expect(recognizer.next(), isNull);
+    final partial = recognizer.next()!;
     expect(partial.complete, isFalse);
     text[0] = 66;
     expect(partial.text, 'hi');
-    expect(models.next()!.complete, isTrue);
-    expect(models.next, throwsStateError);
-    models.reset();
+    expect(recognizer.next()!.complete, isTrue);
+    expect(recognizer.next, throwsStateError);
+    recognizer.reset();
     verify(() => api.nemo_adapter_reset(handle)).called(1);
-  });
-
-  test('synthesis handles partial output, completion and failure', () {
-    final models = create();
-    final pcm = arena<Float>(1024);
-    when(() => api.nemo_adapter_rate(handle)).thenReturn(22050);
-    when(() => api.nemo_adapter_speak(handle, any())).thenAnswer((call) {
-      final text = call.positionalArguments.last as Pointer<Char>;
-      return text.cast<Utf8>().toDartString() == 'hello';
-    });
-    expect(models.rate, 22050);
-    expect(models.speak('hello'), isTrue);
-    final chunks = [0, 17, -1, -2];
-    when(
-      () => api.nemo_adapter_read(handle, pcm, 1024),
-    ).thenAnswer((_) => chunks.removeAt(0));
-    when(
-      () => api.nemo_adapter_message(handle),
-    ).thenReturn('failed'.toNativeUtf8(allocator: arena).cast());
-    expect(models.read(pcm), 0);
-    expect(models.read(pcm), 17);
-    expect(models.read(pcm), -1);
-    expect(() => models.read(pcm), throwsStateError);
-    models.cancel();
-    verify(() => api.nemo_adapter_cancel(handle)).called(1);
-    arena.releaseAll(reuse: true);
-    verify(() => api.nemo_adapter_close(handle)).called(1);
   });
 }

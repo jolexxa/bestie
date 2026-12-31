@@ -11,8 +11,15 @@ import 'src/helpers.dart';
 /// This verifier never requests a microphone or playback device.
 Future<void> main(List<String> arguments) async {
   final parser = ArgParser();
-  const models = ['asr', 'tts', 'codec', 'tokenizer'];
-  for (final path in ['release', 'miniaudio', 'webrtc', 'nemo', ...models]) {
+  const models = ['asr', 'tts', 'voice'];
+  for (final path in [
+    'release',
+    'miniaudio',
+    'webrtc',
+    'nemo',
+    'ptts',
+    ...models,
+  ]) {
     parser.addOption(path);
   }
   final args = parser.parse(arguments);
@@ -30,6 +37,7 @@ Future<void> main(List<String> arguments) async {
         'miniaudio' => 'miniaudio_dart',
         'webrtc' => 'webrtc_audio_processing_dart',
         'nemo' => 'nemo_speech_dart',
+        'ptts' => 'ptts_dart',
         _ => throw ArgumentError(option),
       };
       return p.join(
@@ -52,13 +60,13 @@ Future<void> main(List<String> arguments) async {
       miniaudio: resolve('miniaudio', 'bestie_miniaudio'),
       webrtc: resolve('webrtc', 'bestie_webrtc_apm'),
       nemo: resolve('nemo', 'nemo_speech_adapter'),
+      ptts: resolve('ptts', 'ptts_adapter'),
     ),
     models.any(args.wasParsed)
         ? SpeechModels(
             asr: args.option('asr') ?? '',
             tts: args.option('tts') ?? '',
-            codec: args.option('codec') ?? '',
-            tokenizer: args.option('tokenizer') ?? '',
+            voice: args.option('voice') ?? '',
           )
         : null,
   );
@@ -67,5 +75,7 @@ Future<void> main(List<String> arguments) async {
     exitCode = 1;
     return;
   }
-  stdout.writeln('Verified local duplex, AEC3 and NeMo speech runtime.');
+  stdout.writeln(
+    'Verified local duplex, AEC3, NeMo recognition and Phonon synthesis.',
+  );
 }

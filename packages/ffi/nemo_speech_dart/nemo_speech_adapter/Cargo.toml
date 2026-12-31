@@ -2,13 +2,17 @@
 name = "nemo_speech_adapter"
 version = "0.1.0"
 edition = "2021"
+license = "MPL-2.0"
 publish = false
 
 [lib]
 crate-type = ["cdylib"]
 
+[dependencies]
+speech_worker = { path = "../../speech_worker", optional = true }
+
 [features]
-native = ["dep:bindgen"]
+native = ["dep:bindgen", "dep:speech_worker"]
 
 [build-dependencies]
 bindgen = { version = "=0.72.1", default-features = false, features = ["runtime"], optional = true }

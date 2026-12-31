@@ -8,7 +8,7 @@ final class _Capture {
     Arena arena,
     this._events,
     this._device,
-    this._models,
+    this._recognizer,
     this.echo, {
     required void Function() interrupt,
   }) : _interrupt = interrupt,
@@ -24,7 +24,7 @@ final class _Capture {
   final int _session;
   final IsolateEventSink _events;
   final DuplexDevice _device;
-  final SpeechModels _models;
+  final SpeechRecognizer _recognizer;
   final void Function() _interrupt;
   final _RecognitionInput _input;
   final Pointer<Float> _render;
@@ -50,7 +50,7 @@ final class _Capture {
   void _setMuted({required bool muted}) {
     _device.setMuted(muted: muted);
     _input.clear();
-    _models.reset();
+    _recognizer.reset();
     _levels.reset();
     _phase = muted ? _CapturePhase.muted : _CapturePhase.listening;
   }
@@ -72,7 +72,7 @@ final class _Capture {
     }
     if (_phase == _CapturePhase.recovering) return;
     for (var i = 0; i < 16 && _phase != _CapturePhase.muted; i++) {
-      final result = _models.next();
+      final result = _recognizer.next();
       if (result == null) break;
       _transcribe(result);
     }
@@ -84,9 +84,8 @@ final class _Capture {
       _events.emit(MicLevel(_session, _generation, level));
     }
     if (_phase == _CapturePhase.recovering) {
-      // A reset invalidates queued inputs immediately. The recognizer still
-      // needs to drain them, and the speaker may be mid-sentence.
-      if (_levels.paused && _models.pending == 0) {
+      // Wait for a pause so the next phrase starts at a clean boundary.
+      if (_levels.paused && _recognizer.pending == 0) {
         _phase = _CapturePhase.listening;
         _events.emit(CaptureResumed(_session, _generation));
       }
@@ -98,7 +97,7 @@ final class _Capture {
       _ => _RecognitionMode.streaming,
     };
     if (!_levels.digitalSilence &&
-        !_input.send(_models, mode, speech: _levels.speech)) {
+        !_input.send(_recognizer, mode, speech: _levels.speech)) {
       _recover();
       return;
     }
@@ -117,7 +116,7 @@ final class _Capture {
     if (_phase == _CapturePhase.muted || _phase == _CapturePhase.recovering) {
       return;
     }
-    _models.reset();
+    _recognizer.reset();
     _phase = _CapturePhase.recovering;
     _events.emit(CaptureInterrupted(_session, _generation, _utterance));
   }

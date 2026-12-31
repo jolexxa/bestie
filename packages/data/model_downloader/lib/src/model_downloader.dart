@@ -47,7 +47,7 @@ class ModelDownloader {
     final snapshot = DownloadJob(
       directory: job.directory,
       files: job.files,
-      access: _access ?? job.access,
+      access: job.access ?? _access,
     );
     final progress = StreamController<DownloadProgress>();
     final cancelRequested = Completer<void>();

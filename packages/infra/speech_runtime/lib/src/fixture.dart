@@ -16,7 +16,7 @@ Future<SpeechVerificationResult> runFixture(
   Verify request,
   NativeSpeech native,
 ) async {
-  native.verifyAdapter(request.libraries.nemo);
+  native.verifyAdapters(request.libraries);
   _verifyEcho(request.libraries, native);
   if (request.models case final models?) {
     await _roundTrip(
@@ -140,35 +140,68 @@ void _verifyEcho(SpeechLibraries libraries, NativeSpeech native) {
   });
 }
 
+const _question =
+    'The quick brown fox jumps over the lazy dog. What did the fox jump over?';
+
+enum _Phase {
+  recording,
+  settling,
+  waiting,
+  playing,
+  overlapping,
+  interrupted,
+  answering,
+  complete,
+}
+
 final class _FixtureEvents implements IsolateEventSink {
-  bool recording = false;
-  bool finished = false;
-  bool responding = false;
-  bool interrupted = false;
-  bool onset = false;
+  _Phase phase = _Phase.recording;
   String transcript = '';
 
   @override
   void emit(Object? event) {
-    if (event is PlaybackStarted) {
-      if (event.replyId == 1) recording = true;
-      if (event.replyId == 2) responding = true;
-    }
-    if (event is PlaybackFinished) finished = true;
-    if (event is PlaybackInterrupted && event.replyId == 2) interrupted = true;
-    if (event is SpeechOnset) onset = true;
-    if (event is SpeechFinal) {
-      transcript = '$transcript ${event.text}'.toLowerCase().trim();
+    switch (event) {
+      case PlaybackFinished(replyId: 1):
+        phase = _Phase.settling;
+      case PlaybackStarted(replyId: 2):
+        phase = _Phase.playing;
+      case PlaybackInterrupted(replyId: 2) when phase == _Phase.overlapping:
+        phase = _Phase.interrupted;
+      case PlaybackFinished(replyId: 3):
+        phase = _Phase.complete;
+      case SpeechOnset()
+          when phase != _Phase.overlapping && phase != _Phase.interrupted:
+        throw StateError(
+          'Playback caused a self-interruption while '
+          '${phase.name}.',
+        );
+      case SpeechFinal(:final text):
+        transcript = '$transcript $text'.trim();
     }
   }
+}
+
+String _words(String text) =>
+    text.toLowerCase().replaceAll(RegExp('[^a-z0-9]+'), ' ').trim();
+
+/// A predictable answer keeps the audio check independent of model providers.
+String _answer(_FixtureEvents events) {
+  if (events.phase != _Phase.interrupted ||
+      _words(events.transcript) != _words(_question)) {
+    throw StateError(
+      'Unexpected round trip "${events.transcript}" '
+      'while ${events.phase.name}.',
+    );
+  }
+  return 'The fox jumped over the lazy dog.';
 }
 
 Future<void> _roundTrip(
   SpeechConfiguration config,
   NativeSpeech native,
 ) => using((arena) async {
-  // Keep the overlap between the two synthesized voices reproducible.
-  final models = native.models(config, arena, synthesisSeed: 42);
+  final recognizer = native.recognizer(config, arena);
+  final synthesizer = native.synthesizer(config, arena);
   final filter = native.echo(config.libraries.webrtc, arena);
   final echo = EchoPolicy.filteredHandsFree(
     EchoFilter(
@@ -188,7 +221,8 @@ Future<void> _roundTrip(
     arena,
     events,
     device,
-    models,
+    recognizer,
+    synthesizer,
     echo,
     watchdog: Stopwatch(),
   );
@@ -198,101 +232,90 @@ Future<void> _roundTrip(
   final input = arena<Float>(_frame);
   final output = arena<Float>(_frame);
   final room = _Room();
-  var samples = 0;
   var previousSilence = 0;
-  var tail = 0;
-  var offset = 0;
-  var replyFrames = 0;
-  var pause = 0;
-  var silentAfterInterrupt = false;
+  var elapsed = 0;
+
   void speak(int id, String text) {
-    final result = loop.speak(Speak(id, text));
+    final result = loop.speak(Speak(id, text, voice: config.models.voice));
     if (result is SpeakFailed) throw StateError(result.reason);
   }
 
-  speak(1, 'The quick brown fox jumps over the lazy dog.');
-  for (var i = 0; i < 12000; i++) {
+  Future<int> transfer([Pointer<Float>? near]) async {
     // Stretch only the synthetic clock under CPU contention. The live
     // callback never waits for the recognizer.
-    if (models.pending > 64) {
-      await Future<void>.delayed(const Duration(milliseconds: 10));
-      continue;
-    }
-    final recording = !events.finished;
-    final userTalking = replyFrames >= 150;
-    Pointer<Float>? near;
-    if (userTalking) {
-      if (offset < samples) {
-        near = recorded + offset;
-        offset += _frame;
-      } else {
-        tail++;
+    do {
+      if (++elapsed > 12000) {
+        throw StateError('Synthetic speech round trip timed out.');
       }
-    }
-    // A close talker at -20 dBFS with a -6 dB speaker gain. The
-    // playback-only stress case uses the full gain return path.
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    } while (recognizer.pending > 64);
     room.microphone(input, near: near, speakerGain: 0.5);
     if (!device.transfer(input, output, _frame)) {
       throw StateError('Synthetic duplex transfer failed.');
     }
-    if (events.interrupted) {
-      if (_energy(output) != 0) {
-        throw StateError('Late output after interruption.');
-      }
-      silentAfterInterrupt = true;
+    if (events.phase == _Phase.interrupted && _energy(output) != 0) {
+      throw StateError('Late output after interruption.');
     }
     room.speakers(output);
     loop.tick();
-    if (!userTalking && events.onset) {
-      throw StateError(
-        'Playback caused a self-interruption at frame $i.',
-      );
-    }
     final silence = device.status.silence_frames;
     final played = _frame - (silence - previousSilence);
     previousSilence = silence;
-    if (events.responding && played > 0) replyFrames++;
-    if (recording && events.recording) {
-      // Preserve the original utterance even when synthesis runs below
-      // real time and the output callback pads a partial frame with zeros.
-      if (samples + played + _frame > capacity * _frame) {
-        throw StateError('Recording buffer full.');
-      }
-      recorded
-          .asTypedList(_frame * capacity)
-          .setRange(samples, samples + played, output.asTypedList(_frame));
-      samples += played;
-    }
-    if (events.finished && ++pause == 60) {
-      // Normalize the close talker independently of the loudspeaker.
-      final voice = recorded.asTypedList(samples);
-      if (voice.isNotEmpty) {
-        final rms = sqrt(
-          voice.fold<double>(0, (sum, x) => sum + x * x) / samples,
-        );
-        final gain = (0.1 / rms).clamp(0.5, 3.0);
-        for (var k = 0; k < samples; k++) {
-          voice[k] = (voice[k] * gain).clamp(-0.9, 0.9);
-        }
-      }
-      loop.mute(const Mute(muted: false, generation: 2));
-      speak(
-        2,
-        'I will read a longer sentence while you start talking over me.',
-      );
-    }
-    if (tail >= 300 || (tail > 0 && events.transcript.contains('dog'))) {
-      if (!silentAfterInterrupt ||
-          !events.transcript.startsWith('the quick brown fox') ||
-          !events.transcript.contains('dog')) {
-        throw StateError(
-          'Unexpected round trip "${events.transcript}" '
-          '(interrupted: ${events.interrupted}).',
-        );
-      }
-      return;
-    }
-    await Future<void>.delayed(const Duration(milliseconds: 10));
+    return played;
   }
-  throw StateError('Synthetic speech round trip timed out.');
+
+  // Record through the real playback queue with the microphone muted.
+  speak(1, _question);
+  var samples = 0;
+  while (events.phase == _Phase.recording) {
+    final played = await transfer();
+    if (samples + played + _frame > capacity * _frame) {
+      throw StateError('Recording buffer full.');
+    }
+    // Discard only the callback's underrun padding.
+    recorded
+        .asTypedList(_frame * capacity)
+        .setRange(samples, samples + played, output.asTypedList(_frame));
+    samples += played;
+  }
+  final voice = recorded.asTypedList(samples);
+  if (voice.isNotEmpty) {
+    final rms = sqrt(voice.fold<double>(0, (sum, x) => sum + x * x) / samples);
+    final gain = (0.1 / rms).clamp(0.5, 3.0);
+    for (var i = 0; i < samples; i++) {
+      voice[i] = (voice[i] * gain).clamp(-0.9, 0.9);
+    }
+  }
+  for (var i = 0; i < 60; i++) {
+    await transfer();
+  }
+
+  // Interrupt 1.5 seconds into audible playback with a -20 dBFS talker.
+  loop.mute(const Mute(muted: false, generation: 2));
+  events.phase = _Phase.waiting;
+  speak(2, 'I will read a longer sentence while you start talking over me.');
+  var playback = 0;
+  while (playback < 150 * _frame) {
+    final played = await transfer();
+    if (events.phase == _Phase.playing) playback += played;
+  }
+  events.phase = _Phase.overlapping;
+  for (var offset = 0; offset < samples; offset += _frame) {
+    await transfer(recorded + offset);
+  }
+  for (var i = 0; i < 300; i++) {
+    await transfer();
+    if (_words(events.transcript) == _words(_question)) break;
+  }
+
+  final answer = _answer(events);
+  events.phase = _Phase.answering;
+  speak(3, answer);
+  var audible = 0;
+  while (events.phase != _Phase.complete) {
+    await transfer();
+    if (_energy(output) >= 0.0001 * _frame) audible++;
+  }
+  // Require 100 ms above -40 dBFS at the speaker, after resampling.
+  if (audible < 10) throw StateError('No audible answer to the question.');
 });

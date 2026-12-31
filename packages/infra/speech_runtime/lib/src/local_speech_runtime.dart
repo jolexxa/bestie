@@ -53,8 +53,7 @@ final class LocalSpeechRuntime implements SpeechRuntime {
         [
           models.asr,
           models.tts,
-          models.codec,
-          models.tokenizer,
+          models.voice,
         ].any((path) => path.trim().isEmpty)) {
       return const SpeechVerificationFailed(
         'A complete speech pack is required.',
@@ -94,8 +93,11 @@ final class LocalSpeechRuntime implements SpeechRuntime {
       _send(Mute(muted: muted, generation: generation));
 
   @override
-  Future<SpeakResult> speak(int replyId, String text) =>
-      _send(Speak(replyId, text));
+  Future<SpeakResult> speak(
+    int replyId,
+    String text, {
+    required String voice,
+  }) => _send(Speak(replyId, text, voice: voice));
 
   @override
   Future<InterruptResult> interrupt(int replyId) => _send(Interrupt(replyId));

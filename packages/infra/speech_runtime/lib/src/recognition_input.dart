@@ -22,7 +22,7 @@ final class _RecognitionInput {
   int _remaining = 0;
 
   bool send(
-    SpeechModels models,
+    SpeechRecognizer recognizer,
     _RecognitionMode mode, {
     required bool speech,
   }) {
@@ -39,10 +39,10 @@ final class _RecognitionInput {
     }
     while (_count > 0) {
       final oldest = (_next - _count) % _capacity;
-      if (!models.feed(_history + oldest * _frame, _frame)) return false;
+      if (!recognizer.feed(_history + oldest * _frame, _frame)) return false;
       _count--;
     }
-    return models.feed(frame, _frame);
+    return recognizer.feed(frame, _frame);
   }
 
   void _remember() {

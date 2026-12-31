@@ -115,20 +115,23 @@ final class SpeechAssets {
     required this.miniaudio,
     required this.webrtc,
     required this.nemo,
+    required this.ptts,
     required this.pack,
   });
 
   final AppAsset miniaudio;
   final AppAsset webrtc;
   final AppAsset nemo;
+  final AppAsset ptts;
   final AppAsset pack;
 
-  List<AppAsset> get all => [miniaudio, webrtc, nemo, pack];
+  List<AppAsset> get all => [miniaudio, webrtc, nemo, ptts, pack];
 
   SpeechPaths resolve(AppAssetResolver resolver) => SpeechPaths(
     miniaudio: resolver.pathFor(miniaudio),
     webrtc: resolver.pathFor(webrtc),
     nemo: resolver.pathFor(nemo),
+    ptts: resolver.pathFor(ptts),
     pack: resolver.pathFor(pack),
   );
 }
@@ -139,10 +142,12 @@ final class SpeechPaths {
     required this.miniaudio,
     required this.webrtc,
     required this.nemo,
+    required this.ptts,
     required this.pack,
   });
   final String miniaudio;
   final String webrtc;
   final String nemo;
+  final String ptts;
   final String pack;
 }

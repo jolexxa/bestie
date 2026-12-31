@@ -115,6 +115,27 @@ void main() {
     expect(_job.access, isNull);
   });
 
+  test('anonymous downloads never inherit a configured hub token', () async {
+    final headers = <String, String>{};
+    final engine = downloader((job, context) async {
+      job.access!.authorize(Uri.parse(job.files.single.url), headers);
+      return const DownloadCompleted();
+    })..configureAccess(origin: 'https://huggingface.co', token: 'model-token');
+    const public = DownloadJob(
+      directory: '/speech',
+      files: [
+        DownloadFile(
+          url: 'https://huggingface.co/org/model/resolve/revision/config.json',
+          relativePath: 'config.json',
+          bytes: 2,
+        ),
+      ],
+      access: DownloadAccess('https://huggingface.co', null),
+    );
+    expect(await engine.start(public).result, isA<DownloadCompleted>());
+    expect(headers, isEmpty);
+  });
+
   test('reports job progress with speed, then the result', () async {
     final run = downloader((job, context) async {
       now = now.add(const Duration(seconds: 1));

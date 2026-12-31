@@ -39,6 +39,7 @@ sealed class VoiceSupport {
   VoiceCallCoordinator? attach(
     AgentRepository agents,
     ProviderRepository providers,
+    VoiceSelection selection,
   );
 }
 
@@ -49,6 +50,7 @@ final class _Headless extends VoiceSupport {
   VoiceCallCoordinator? attach(
     AgentRepository agents,
     ProviderRepository providers,
+    VoiceSelection selection,
   ) => null;
 }
 
@@ -71,7 +73,8 @@ final class _InteractiveVoice extends VoiceSupport {
   VoiceCallCoordinator attach(
     AgentRepository agents,
     ProviderRepository providers,
-  ) => VoiceCallCoordinator._(agents, providers, this);
+    VoiceSelection selection,
+  ) => VoiceCallCoordinator._(agents, providers, this, selection);
 }
 
 @model

@@ -65,9 +65,17 @@ final _crates = [
     manifestPath: 'packages/ffi/miniaudio_dart/miniaudio_callback/Cargo.toml',
   ),
   const RustCrate(
+    name: 'speech_worker',
+    manifestPath: 'packages/ffi/speech_worker/Cargo.toml',
+  ),
+  const RustCrate(
     name: 'nemo',
     manifestPath:
         'packages/ffi/nemo_speech_dart/nemo_speech_adapter/Cargo.toml',
+  ),
+  const RustCrate(
+    name: 'ptts',
+    manifestPath: 'packages/ffi/ptts_dart/ptts_adapter/Cargo.toml',
   ),
   const RustCrate(
     name: 'webrtc',

@@ -6,8 +6,11 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
 import 'package:agents_use_case/agents_use_case.dart';
 import 'package:asset_download_repository/asset_download_repository.dart';
 import 'package:command_protocol/command_protocol.dart';
+import 'package:config_repository/config_repository.dart';
+import 'package:config_repository/testing.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:path/path.dart' as p;
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
 import 'package:rxdart/rxdart.dart';
@@ -34,8 +37,7 @@ const _ready = SpeechPackState(
     directory: 'pack',
     asr: 'asr',
     tts: 'tts',
-    codec: 'codec',
-    tokenizer: 'tokens',
+    voices: 'voices',
   ),
 );
 const _empty = SpeechPackState(status: SpeechPackStatus.absent);
@@ -64,6 +66,9 @@ extension on PaneContent {
 }
 
 void main() {
+  final voice = ChatConfigKeys.defaults(defaultSystemPrompt: '').voice.global;
+  late FakeConfigRepository config;
+  late VoiceSelection selection;
   late _Downloads downloads;
   late _Speech speech;
   late BehaviorSubject<SpeechPackState> packs;
@@ -86,13 +91,14 @@ void main() {
       const SpeechModels(
         asr: 'asr',
         tts: 'tts',
-        codec: 'codec',
-        tokenizer: 'tokens',
+        voice: 'voice',
       ),
     );
   });
 
   setUp(() {
+    config = FakeConfigRepository();
+    selection = VoiceSelection(config, voice);
     final agents = _Agents();
     final session = _Session();
     final provider = _Providers();
@@ -130,16 +136,81 @@ void main() {
       slot: slot,
       prompt: 'prompt',
       tools: voiceAgentToolDefinitions,
-    ).attach(agents, provider)!;
-    adapter = VoiceCommands(call, provider);
+    ).attach(agents, provider, selection)!;
+    adapter = VoiceCommands(call, provider, selection);
     commands = adapter.commands;
     setup = (command('models').body as CommandPane).pane;
   });
 
   tearDown(() async {
     await call.dispose();
+    await config.dispose();
     await packs.close();
     await providers.close();
+  });
+
+  test(
+    'Choose voice lists all English voices and follows the saved choice',
+    () async {
+      final choose = command('choose');
+      expect(choose.title, 'Choose voice');
+      final pane = (choose.body as CommandPane).pane;
+      expect(pane.title, choose.title);
+      expect(pane.filter, PaneFilter.fuzzy);
+      expect(pane.placeholder, contains('name or region'));
+      final live = StreamIterator(pane.content(''));
+      addTearDown(live.cancel);
+      expect(await live.moveNext(), isTrue);
+      final rows = live.current.rows;
+      expect(rows, hasLength(42));
+      expect(rows.map((row) => row.id).toSet(), hasLength(42));
+      expect(rows.first.label, 'Tilly');
+      expect(rows.first.glyph, '●');
+      expect(rows.first.trailing.single.text, 'UK');
+      expect(rows.first.keywords, contains('British'));
+      final us = rows.singleWhere((row) => row.label == 'Zoey');
+      expect(us.trailing.single.text, 'US');
+      expect(us.keywords, contains('American'));
+      final grub = rows.singleWhere((row) => row.label == 'Grub the Ogre');
+      expect(grub.trailing.single.text, 'Character');
+      expect(grub.keywords, contains('Grub the Ogre'));
+      expect(grub.glyph, '○');
+      expect((await choose.status.first)!.spans.single.text, 'Tilly · UK');
+      expect(await live.current.choose('Grub the Ogre'), isA<PaneClose>());
+      expect(config.resolve(voice), SpeechVoice.grubTheOgre);
+      expect(await live.moveNext(), isTrue);
+      expect(live.current.rows.first.label, 'Grub the Ogre');
+      expect(live.current.rows.where((row) => row.glyph == '●'), hasLength(1));
+      expect(
+        (await choose.status.first)!.spans.single.text,
+        'Grub the Ogre · Character',
+      );
+      verifyNever(downloads.refreshSpeechPack);
+      verifyNever(() => speech.open(any()));
+    },
+  );
+
+  test('the saved palette choice loads when a call first connects', () async {
+    final pane = (command('choose').body as CommandPane).pane;
+    final choices = await pane.content('').first;
+    expect(await choices.choose('Grub the Ogre'), isA<PaneClose>());
+    packs.add(_ready);
+    when(
+      () => speech.open(any()),
+    ).thenAnswer((_) async => const SpeechOpened());
+    await call.open();
+    final models =
+        verify(() => speech.open(captureAny())).captured.single as SpeechModels;
+    expect(models.voice, p.join('voices', 'cYtsRSxV5q9IMehn.safetensors'));
+  });
+
+  test('a rejected save leaves the previous voice selected', () async {
+    config.commitFailure = ConfigCommitFailed.readOnly;
+    final pane = (command('choose').body as CommandPane).pane;
+    final list = await pane.content('').first;
+    final result = await list.choose('Zoey') as PaneRejected;
+    expect(result.reason, ConfigCommitFailed.readOnly.message);
+    expect(selection.current, SpeechVoice.tilly);
   });
 
   test('Call VOICE shows live pack progress without opening setup', () async {
@@ -214,8 +285,7 @@ void main() {
       packs.add(
         const SpeechPackState(
           status: SpeechPackStatus.absent,
-          totalBytes: 1380000000,
-          installedBytes: 1370000000,
+          totalBytes: 775425625,
         ),
       );
       expect(setup.title, contains('voice'));
@@ -226,7 +296,7 @@ void main() {
       expect(live.current.notes, contains('Local model · Chat'));
       expect(
         live.current.notes,
-        contains('1.38 GB to download • 1.37 GB installed'),
+        contains('Up to 775 MB to download • 775 MB on disk'),
       );
       final name = 'long-model-' * 8;
       providers.add(_model('remote', name));
@@ -247,6 +317,16 @@ void main() {
       verifyNever(downloads.downloadSpeechPack);
     },
   );
+
+  test('the installed pack shows its size and voice count', () async {
+    packs.add(
+      const SpeechPackState(
+        status: SpeechPackStatus.ready,
+        totalBytes: 775425625,
+      ),
+    );
+    expect((await content()).notes, contains('775 MB installed • 42 voices'));
+  });
 
   test('source URLs and long license lines are readable across rows', () async {
     final url = 'https://example.com/${"x" * 120}';

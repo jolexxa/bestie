@@ -11,8 +11,7 @@ fn main() {
     println!("cargo:rerun-if-changed={}", headers.display());
     bindgen::Builder::default()
         .header(headers.join("asr.h").to_string_lossy())
-        .header(headers.join("tts.h").to_string_lossy())
-        .allowlist_function("nemo_speech_(asr|tts)_.*")
+        .allowlist_function("nemo_speech_asr_.*")
         .generate_comments(false)
         .derive_default(true)
         .derive_debug(false)
@@ -25,16 +24,15 @@ fn main() {
         "cargo:rustc-link-search=native={}",
         sdk.join("lib").display()
     );
-    for lib in ["nemo_speech_asr_c", "nemo_speech_tts"] {
-        println!("cargo:rustc-link-lib=dylib={lib}");
-    }
-    if cfg!(target_os = "macos") {
-        println!("cargo:rustc-cdylib-link-arg=-Wl,-rpath,@loader_path");
-        println!(
-            "cargo:rustc-cdylib-link-arg=-Wl,-install_name,@rpath/libnemo_speech_adapter.dylib"
-        );
-    }
-    if cfg!(target_os = "linux") {
-        println!("cargo:rustc-cdylib-link-arg=-Wl,-rpath,$ORIGIN");
+    println!("cargo:rustc-link-lib=dylib=nemo_speech_asr_c");
+    match env::var("CARGO_CFG_TARGET_OS").as_deref() {
+        Ok("macos") => {
+            println!("cargo:rustc-cdylib-link-arg=-Wl,-rpath,@loader_path");
+            println!(
+                "cargo:rustc-cdylib-link-arg=-Wl,-install_name,@rpath/libnemo_speech_adapter.dylib"
+            );
+        }
+        Ok("linux") => println!("cargo:rustc-cdylib-link-arg=-Wl,-rpath,$ORIGIN"),
+        _ => {}
     }
 }

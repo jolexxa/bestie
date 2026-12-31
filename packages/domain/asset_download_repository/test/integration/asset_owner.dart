@@ -40,33 +40,23 @@ class Probe {
     final speech = _Speech();
     final transport = _Transport();
     final speechDir = p.join(root, 'speech');
-    final job = DownloadJob(
-      directory: p.join(speechDir, '.staging'),
-      files: const [
-        DownloadFile(
-          url: 'https://huggingface.co/org/voice/resolve/first/speech.gguf',
-          relativePath: 'speech.gguf',
-          bytes: 3,
-        ),
-      ],
-    );
     final plan = SpeechPackDefinition(
       root: speechDir,
       id: 'voice',
-      job: job,
-      paths: const {
-        'asr': 'speech.gguf',
-        'tts': 'tts.gguf',
-        'codec': 'codec.gguf',
-        'tokenizer': 'tokenizer',
-      },
-      metadata: const {'manifest': 'v1'},
-      rangeDigest: 'hash',
-      members: const [],
+      recognizer: const DownloadFile(
+        url: 'https://huggingface.co/org/voice/resolve/first/speech.gguf',
+        relativePath: 'speech.gguf',
+        bytes: 3,
+      ),
+      checkpoint: const [],
+      voices: const [],
+      metadata: const {'manifest': 'v2'},
     );
+    final job = plan.job;
     registerFallbackValue(job);
     when(() => space.availableBytes(root)).thenReturn(4000000);
     when(speech.read).thenReturn(plan);
+    when(() => speech.stageRecognizer(plan)).thenAnswer((_) async {});
     when(() => speech.installed(plan)).thenAnswer((_) => installed);
     when(
       () => speech.staged(plan),

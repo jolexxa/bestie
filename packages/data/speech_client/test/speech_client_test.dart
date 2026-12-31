@@ -11,12 +11,16 @@ void main() {
   const models = SpeechModels(
     asr: 'recognizer',
     tts: 'speaker',
-    codec: 'codec',
-    tokenizer: 'tokens',
+    voice: 'tilly',
   );
 
   setUpAll(() {
-    const libraries = SpeechLibraries(miniaudio: '', nemo: '', webrtc: '');
+    const libraries = SpeechLibraries(
+      miniaudio: '',
+      nemo: '',
+      webrtc: '',
+      ptts: '',
+    );
     registerFallbackValue(libraries);
     registerFallbackValue(
       const SpeechConfiguration(
@@ -32,9 +36,12 @@ void main() {
     runtime = _Runtime();
     client = SpeechClient(
       runtime: runtime,
-      miniaudio: 'audio',
-      webrtc: 'echo',
-      nemo: 'adapter',
+      libraries: const SpeechLibraries(
+        miniaudio: 'audio',
+        webrtc: 'echo',
+        nemo: 'adapter',
+        ptts: 'synthesizer',
+      ),
     );
   });
 
@@ -56,6 +63,7 @@ void main() {
       expect(config.libraries.miniaudio, 'audio');
       expect(config.libraries.webrtc, 'echo');
       expect(config.libraries.nemo, 'adapter');
+      expect(config.libraries.ptts, 'synthesizer');
       expect(config.models, same(models));
     },
   );
@@ -73,6 +81,7 @@ void main() {
     expect(libraries.miniaudio, 'audio');
     expect(libraries.webrtc, 'echo');
     expect(libraries.nemo, 'adapter');
+    expect(libraries.ptts, 'synthesizer');
     verify(() => runtime.verify(libraries, models)).called(1);
     verifyNever(() => runtime.open(any()));
   });
@@ -87,12 +96,14 @@ void main() {
     when(
       () => runtime.setMuted(muted: false, generation: 8),
     ).thenAnswer((_) async => muted);
-    when(() => runtime.speak(13, 'hi')).thenAnswer((_) async => spoken);
+    when(
+      () => runtime.speak(13, 'hi', voice: 'grub'),
+    ).thenAnswer((_) async => spoken);
     when(() => runtime.interrupt(13)).thenAnswer((_) async => stopped);
     when(runtime.close).thenAnswer((_) async => closed);
     expect(client.events, same(events));
     expect(await client.setMuted(muted: false, generation: 8), same(muted));
-    expect(await client.speak(13, 'hi'), same(spoken));
+    expect(await client.speak(13, 'hi', voice: 'grub'), same(spoken));
     expect(await client.interrupt(13), same(stopped));
     expect(await client.close(), same(closed));
   });

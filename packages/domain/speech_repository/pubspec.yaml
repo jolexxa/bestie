@@ -8,6 +8,7 @@ environment:
 dependencies:
   intentions: ^0.1.0
   logic_blocks: ^1.0.0
+  path: ^1.9.1
   speech_client:
     path: ../../data/speech_client
   speech_protocol:

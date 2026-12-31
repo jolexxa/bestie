@@ -1,7 +1,10 @@
+import 'dart:ffi';
+
 import 'package:ffi/ffi.dart';
 import 'package:miniaudio_dart/miniaudio_dart.dart';
 import 'package:nemo_speech_dart/nemo_speech_dart.dart';
-import 'package:speech_protocol/speech_protocol.dart' hide SpeechModels;
+import 'package:ptts_dart/ptts_dart.dart';
+import 'package:speech_protocol/speech_protocol.dart';
 import 'package:speech_runtime/src/audio_loop.dart';
 import 'package:webrtc_audio_processing_dart/webrtc_audio_processing_dart.dart';
 
@@ -13,25 +16,33 @@ class NativeSpeech {
   // Real dynamic library loading is exercised in the packaged verifier.
   // coverage:ignore-start
 
-  /// Validate the speech adapter without acquiring model weights.
-  void verifyAdapter(String path) {
-    final library = openNemoLibrary(path);
+  /// Check both worker interfaces without loading model weights.
+  void verifyAdapters(SpeechLibraries libraries) {
+    _verify(openNemoLibrary(libraries.nemo), const [
+      'nemo_adapter_open_recognizer',
+      'nemo_adapter_feed',
+      'nemo_adapter_reset',
+      'nemo_adapter_next',
+      'nemo_adapter_message',
+      'nemo_adapter_close',
+      'nemo_adapter_pending',
+    ]);
+    _verify(DynamicLibrary.open(libraries.ptts), const [
+      'ptts_adapter_open',
+      'ptts_adapter_rate',
+      'ptts_adapter_speak',
+      'ptts_adapter_cancel',
+      'ptts_adapter_read',
+      'ptts_adapter_message',
+      'ptts_adapter_close',
+    ]);
+  }
+
+  void _verify(DynamicLibrary library, List<String> symbols) {
     try {
-      for (final symbol in const [
-        'nemo_adapter_open',
-        'nemo_adapter_rate',
-        'nemo_adapter_feed',
-        'nemo_adapter_reset',
-        'nemo_adapter_next',
-        'nemo_adapter_pending',
-        'nemo_adapter_message',
-        'nemo_adapter_speak',
-        'nemo_adapter_cancel',
-        'nemo_adapter_read',
-        'nemo_adapter_close',
-      ]) {
+      for (final symbol in symbols) {
         if (!library.providesSymbol(symbol)) {
-          throw StateError('Missing NeMo symbol $symbol.');
+          throw StateError('Missing speech symbol $symbol.');
         }
       }
     } finally {
@@ -54,19 +65,21 @@ class NativeSpeech {
     );
   }
 
-  /// Load the speech pack into the two inference threads.
-  SpeechModels models(
-    SpeechConfiguration config,
-    Arena arena, {
-    int? synthesisSeed,
-  }) => SpeechModels.open(
-    config.libraries.nemo,
-    arena,
-    asr: config.models.asr,
-    tts: config.models.tts,
-    codec: config.models.codec,
-    tokenizer: config.models.tokenizer,
-    synthesisSeed: synthesisSeed,
-  );
+  /// Start a recognizer independently of the selected speaking voice.
+  SpeechRecognizer recognizer(SpeechConfiguration config, Arena arena) =>
+      SpeechRecognizer.open(
+        config.libraries.nemo,
+        arena,
+        asr: config.models.asr,
+      );
+
+  /// Prime the synthesis worker with the initial voice.
+  SpeechSynthesizer synthesizer(SpeechConfiguration config, Arena arena) =>
+      SpeechSynthesizer.open(
+        config.libraries.ptts,
+        arena,
+        model: config.models.tts,
+        voice: config.models.voice,
+      );
   // coverage:ignore-end
 }

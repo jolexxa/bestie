@@ -1,11 +1,7 @@
-nemo_adapter_open
-nemo_adapter_rate
+nemo_adapter_open_recognizer
 nemo_adapter_feed
 nemo_adapter_reset
 nemo_adapter_next
 nemo_adapter_message
-nemo_adapter_speak
-nemo_adapter_cancel
-nemo_adapter_read
 nemo_adapter_close
 nemo_adapter_pending

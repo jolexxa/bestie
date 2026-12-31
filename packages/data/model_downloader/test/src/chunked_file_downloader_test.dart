@@ -164,67 +164,28 @@ void main() {
     expect(saved(), 0);
   });
 
-  group('pinned slices', () {
-    Future<CollectedTransfer> slice(http.Client client, {int offset = 5}) =>
-        collect(
-          downloader(client, maxChunkRetries: 0).download(
-            url: 'https://hub.test/archive.nemo',
-            targetPath: target('tokenizer'),
-            slice: DownloadSlice(offset: offset, sourceBytes: 40),
-            expectedBytes: 20,
-          ),
-        );
-    test('addresses each chunk relative to the source archive', () async {
-      final ranges = <String>[];
-      final transfer = await slice(
-        MockClient.streaming((request, _) async {
-          final range = RequestedRange(request);
-          ranges.add(range.header);
-          return http.StreamedResponse(
-            Stream.value(_payload.sublist(range.start, range.end + 1)),
-            206,
-            headers: {'content-range': 'bytes ${range.start}-${range.end}/40'},
-            contentLength: 10,
-          );
-        }),
-      );
-      expect(transfer.outcome, isA<FileDownloaded>());
-      expect(ranges, ['bytes=5-14', 'bytes=15-24']);
-      expect(
-        file(target('tokenizer')).readAsBytesSync(),
-        _payload.sublist(5, 25),
-      );
-    });
-    test('rejects a full archive without writing it', () async {
-      final result = await slice(
-        MockClient((_) async => http.Response.bytes(_payload, 200)),
-      );
-      expect(result.outcome, isA<FileFailed>());
-      expect(file(target('tokenizer')).existsSync(), isFalse);
-      expect(result.bytes, everyElement(0));
-    });
-    test('rejects ranges with a different offset or total', () async {
-      for (final header in ['bytes 0-9/40', 'bytes 5-14/41', 'bytes 5-15/40']) {
-        final result = await slice(
-          MockClient(
-            (_) async => http.Response.bytes(
-              _payload.take(10).toList(),
-              206,
-              headers: {'content-range': header},
-            ),
-          ),
-        );
-        expect(result.outcome, isA<FileFailed>());
-        expect(file(target('tokenizer')).existsSync(), isFalse);
-      }
-    });
-    test('rejects impossible offsets before issuing any request', () async {
-      final result = await slice(
-        MockClient((_) async => fail('unexpected request')),
-        offset: 21,
-      );
-      expect(result.outcome, isA<FileFailed>());
-    });
+  test('an old archive slice cannot resume as a complete file', () {
+    const source = DownloadFile(
+      url: 'https://hub.test/model',
+      relativePath: 'model',
+      bytes: 40,
+    );
+    final path = target(source.relativePath);
+    seedPart(path, _payload);
+    seedManifest(
+      path,
+      url: source.url,
+      chunks: [
+        [0, 39, 13],
+      ],
+    );
+    final manifest = file('$path.part.meta');
+    final data =
+        jsonDecode(manifest.readAsStringSync()) as Map<String, dynamic>;
+    manifest.writeAsStringSync(
+      jsonEncode({...data, 'offset': 5, 'sourceBytes': 60}),
+    );
+    expect(ModelDownloader.partialBytes(fileSystem, path, source), 0);
   });
 
   test('pause cancels the retry timer and leaves saved data untouched', () {

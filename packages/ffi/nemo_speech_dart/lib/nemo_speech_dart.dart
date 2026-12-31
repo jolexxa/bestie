@@ -1,4 +1,4 @@
-/// Streaming interfaces for a private NeMo Speech runtime.
+/// Streaming recognition with a private NeMo Speech runtime.
 library;
 
 import 'dart:ffi';
@@ -9,9 +9,16 @@ import 'package:nemo_speech_dart/src/bindings.g.dart';
 
 export 'src/bindings.g.dart';
 
+void _validatePath(String path) {
+  if (path.isEmpty || path.contains('\x00')) {
+    throw ArgumentError('Expected a non-empty path without null characters.');
+  }
+}
+
 /// Load NeMo and its adjacent dependencies without changing global DLL paths.
 // coverage:ignore-start
 DynamicLibrary openNemoLibrary(String path) {
+  _validatePath(path);
   if (!Platform.isWindows) return DynamicLibrary.open(path);
 
   final kernel = DynamicLibrary.open('kernel32.dll');
@@ -48,31 +55,18 @@ DynamicLibrary openNemoLibrary(String path) {
 
 // coverage:ignore-end
 
-/// Models and independent native inference queues owned by the caller's arena.
-class SpeechModels {
-  /// Load model files. No native argument borrows survive initialization.
-  SpeechModels(
-    this._api,
-    Arena arena, {
-    required String asr,
-    required String tts,
-    required String codec,
-    required String tokenizer,
-    int? synthesisSeed,
-  }) {
+/// A streaming recognizer owned by the caller's arena.
+class SpeechRecognizer {
+  /// Load a model with the supplied adapter bindings.
+  SpeechRecognizer(this._api, Arena arena, {required String asr}) {
+    _validatePath(asr);
     _state = using((args) {
       const capacity = 2048;
       final error = args<Char>(capacity);
-      Pointer<Char> path(String value) =>
-          value.toNativeUtf8(allocator: args).cast();
-      final state = _api.nemo_adapter_open(
-        path(asr),
-        path(tts),
-        path(codec),
-        path(tokenizer),
+      final state = _api.nemo_adapter_open_recognizer(
+        asr.toNativeUtf8(allocator: args).cast(),
         error,
         capacity,
-        synthesisSeed ?? -1,
       );
       if (state == nullptr) throw StateError(error.cast<Utf8>().toDartString());
       return state;
@@ -80,37 +74,22 @@ class SpeechModels {
     arena.onReleaseAll(() => _api.nemo_adapter_close(_state));
   }
 
-  /// Bind the adapter and start independent capture and synthesis workers.
+  /// Bind the adapter and start a dedicated recognition worker.
   // coverage:ignore-start
-  factory SpeechModels.open(
+  factory SpeechRecognizer.open(
     String path,
     Arena arena, {
     required String asr,
-    required String tts,
-    required String codec,
-    required String tokenizer,
-    int? synthesisSeed,
   }) {
     final library = openNemoLibrary(path);
     arena.onReleaseAll(library.close);
-    return SpeechModels(
-      NemoSpeechBindings(library),
-      arena,
-      asr: asr,
-      tts: tts,
-      codec: codec,
-      tokenizer: tokenizer,
-      synthesisSeed: synthesisSeed,
-    );
+    return SpeechRecognizer(NemoSpeechBindings(library), arena, asr: asr);
   }
 
   // coverage:ignore-end
 
   final NemoSpeechBindings _api;
   late final Pointer<Void> _state;
-
-  /// Synthesis sample rate in hertz.
-  int get rate => _api.nemo_adapter_rate(_state);
 
   /// Send 48 kHz mono audio. Send zero samples to finish the stream.
   bool feed(Pointer<Float> samples, int count) =>
@@ -133,28 +112,6 @@ class SpeechModels {
 
   String get _message =>
       _api.nemo_adapter_message(_state).cast<Utf8>().toDartString();
-
-  /// Enqueue a sentence for synthesis.
-  bool speak(String text) => using(
-    (arena) => _api.nemo_adapter_speak(
-      _state,
-      text.toNativeUtf8(allocator: arena).cast(),
-    ),
-  );
-
-  /// Invalidate all queued synthesis and stop pending callbacks.
-  void cancel() => _api.nemo_adapter_cancel(_state);
-
-  /// Fixed capacity of the synthesis transfer buffer.
-  static const samplesPerChunk = 1024;
-
-  /// Return the number of samples copied into a [samplesPerChunk] buffer,
-  /// zero while waiting and -1 after the final chunk.
-  int read(Pointer<Float> samples) {
-    final count = _api.nemo_adapter_read(_state, samples, samplesPerChunk);
-    if (count < -1) throw StateError(_message);
-    return count;
-  }
 }
 
 /// A recognition hypothesis or completed utterance.

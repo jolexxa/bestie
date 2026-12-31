@@ -12,7 +12,10 @@ Future<void> main(List<String> arguments) async {
   final host = hostAssetSubdir();
   final args =
       (ArgParser()
-            ..addMultiOption('reuse', allowed: ['miniaudio', 'webrtc', 'nemo'])
+            ..addMultiOption(
+              'reuse',
+              allowed: ['miniaudio', 'webrtc', 'nemo', 'ptts'],
+            )
             ..addOption('os', defaultsTo: host.split('/').first)
             ..addOption('arch', defaultsTo: host.split('/').last))
           .parse(arguments);

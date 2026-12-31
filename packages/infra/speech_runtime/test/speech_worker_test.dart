@@ -23,7 +23,7 @@ void main() {
   const open = Open(configuration);
   const close = Close();
   const mute = Mute(muted: true, generation: 3);
-  const speak = Speak(2, 'hello');
+  const speak = Speak(2, 'hello', voice: 'tilly');
   const interrupt = Interrupt(2);
   const context = IsolateRequestContext.none;
 
@@ -74,7 +74,10 @@ void main() {
           await runtime.setMuted(muted: true, generation: 3),
           isA<MuteApplied>(),
         );
-        expect(await runtime.speak(2, 'hello'), isA<SpeechQueued>());
+        expect(
+          await runtime.speak(2, 'hello', voice: 'tilly'),
+          isA<SpeechQueued>(),
+        );
         expect(await runtime.interrupt(2), isA<PlaybackStopped>());
         expect(await runtime.close(), isA<SpeechClosed>());
         expect(events.hasListener, isFalse);
@@ -114,7 +117,7 @@ void main() {
         await runtime.setMuted(muted: true, generation: 4),
         isA<MuteFailed>(),
       );
-      expect(await runtime.speak(1, 'hi'), isA<SpeakFailed>());
+      expect(await runtime.speak(1, 'hi', voice: 'tilly'), isA<SpeakFailed>());
       expect(await runtime.interrupt(1), isA<InterruptFailed>());
       await runtime.open(configuration);
       when(
@@ -132,7 +135,10 @@ void main() {
         await events.close();
         final unavailable = await lost as SpeechUnavailable;
         expect(unavailable.sessionId, configuration.sessionId);
-        expect(await runtime.speak(1, 'late'), isA<SpeakFailed>());
+        expect(
+          await runtime.speak(1, 'late', voice: 'tilly'),
+          isA<SpeakFailed>(),
+        );
         expect(await runtime.close(), isA<SpeechClosed>());
         verifyNever(() => worker.send(close));
         events = StreamController<SpeechEvent>.broadcast();
@@ -273,11 +279,10 @@ void main() {
         spawn: () => fail('incomplete models cannot reach a worker'),
       );
       for (final models in const [
-        SpeechModels(asr: '', tts: '', codec: '', tokenizer: ''),
-        SpeechModels(asr: ' ', tts: 'tts', codec: 'codec', tokenizer: 'tokens'),
-        SpeechModels(asr: 'asr', tts: '', codec: 'codec', tokenizer: 'tokens'),
-        SpeechModels(asr: 'asr', tts: 'tts', codec: '', tokenizer: 'tokens'),
-        SpeechModels(asr: 'asr', tts: 'tts', codec: 'codec', tokenizer: ''),
+        SpeechModels(asr: '', tts: '', voice: ''),
+        SpeechModels(asr: ' ', tts: 'tts', voice: 'tilly'),
+        SpeechModels(asr: 'asr', tts: '', voice: 'tilly'),
+        SpeechModels(asr: 'asr', tts: 'tts', voice: ''),
       ]) {
         expect(
           await runtime.verify(libraries, models),

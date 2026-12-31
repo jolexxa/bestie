@@ -15,6 +15,8 @@ dependencies:
     path: ../../ffi/miniaudio_dart
   nemo_speech_dart:
     path: ../../ffi/nemo_speech_dart
+  ptts_dart:
+    path: ../../ffi/ptts_dart
   speech_protocol:
     path: ../speech_protocol
   webrtc_audio_processing_dart:

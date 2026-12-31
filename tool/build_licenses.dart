@@ -79,7 +79,7 @@ String _render(List<_Section> sections) {
       'release archive — the Dart CLI binaries (bestie and bestie_server)\n'
       'and their transitive runtime packages, the bundled native libraries\n'
       '(curl-impersonate, llama.cpp, ggml, miniaudio, Sonora,\n'
-      'NeMo-Speech.cpp and platform-specific runtime libraries),\n'
+      'NeMo-Speech.cpp, ptts and platform-specific runtime libraries),\n'
       'the spawner PTY helper, the Windows console host (conpty.dll and\n'
       'OpenConsole.exe), and the statically linked Rust sidecars (brush,\n'
       'uutils coreutils, ripgrep, uutils findutils, uutils sed, and the\n'

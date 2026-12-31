@@ -39,13 +39,16 @@ final class Mute extends SpeechRequest<MuteResult> {
 /// Synthesize one reply.
 final class Speak extends SpeechRequest<SpeakResult> {
   /// Associate rendered audio with a reply identifier.
-  const Speak(this.replyId, this.text);
+  const Speak(this.replyId, this.text, {required this.voice});
 
   /// Identifier of the affected reply.
   final int replyId;
 
   /// Text ready for synthesis.
   final String text;
+
+  /// Voice file used throughout this reply, including prefetched sentences.
+  final String voice;
 
   @override
   SpeakFailed failed(String message) => SpeakFailed(message);

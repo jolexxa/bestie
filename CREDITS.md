@@ -215,11 +215,19 @@ Copyright The LLVM Project contributors.
 
 ### NeMo-Speech.cpp 0.4.0
 
-Bestie ships CPU libraries from the NeMo-Speech.cpp SDK for recognition and synthesis. The SDK has its own build of llama.cpp and ggml. THIRD_PARTY_LICENSES.txt lists the libraries shipped on each platform and includes the SDK’s third-party notices.
+Bestie ships CPU libraries from the NeMo-Speech.cpp SDK for recognition. The SDK has its own build of llama.cpp and ggml. THIRD_PARTY_LICENSES.txt lists the libraries shipped on each platform and includes the SDK’s third-party notices.
 
 Source: https://github.com/NVIDIA/NeMo-Speech.cpp/releases/tag/v0.4.0
 
 Copyright 2026 NVIDIA CORPORATION & AFFILIATES.
+
+### ptts 0.10.2
+
+Bestie uses Gradium’s Phonon runtime for CPU speech synthesis. THIRD_PARTY_LICENSES.txt includes the notices for ptts, xn and the other linked crates.
+
+Source: https://github.com/gradium-ai/xn-ptts/tree/17250de1522f56e047f6ea9517011ab74c2481f8/ptts
+
+Copyright Gradium and contributors.
 
 | Package | Copyright |
 |---------|-----------|
@@ -295,11 +303,9 @@ Source: https://github.com/mackron/miniaudio/tree/0.11.26
 
 Copyright 2026 David Reid.
 
-### Optional voice models and dictionaries
+### Optional English speech pack
 
-On request, Bestie downloads Nemotron Speech Streaming, Magpie TTS and its tokenizer, speaker definitions and pronunciation dictionaries, and the NanoCodec decoder. The NVIDIA Open Model License applies to these models. The dictionaries include Apache-2.0 and CMUdict material. See share/speech/NOTICE.txt for pinned sources, attributions and the accompanying terms.
+On request, Bestie downloads NVIDIA’s Nemotron Speech Streaming model under the NVIDIA Open Model License and Gradium’s Phonon 31M English model, tokenizer and voices under Apache-2.0. See share/speech/NOTICE.txt for pinned sources and terms.
 
-Source: https://github.com/NVIDIA/NeMo-Speech.cpp/tree/v0.4.0
-
-Copyright NVIDIA CORPORATION & AFFILIATES, Carnegie Mellon University and contributors.
+Copyright NVIDIA CORPORATION & AFFILIATES and Gradium.
 

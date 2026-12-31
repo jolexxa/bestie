@@ -87,8 +87,9 @@ commands and `bestie help acp` for ACP options.
 ## Voice calls
 
 Select a chat model, then open **Ctrl+P → Call VOICE**. The first call
-offers the English speech pack (1.38 GB to download, 1.37 GB installed)
-or a text-only conversation. **Download voice models** shows progress,
+offers the English speech pack (about 775 MB) or a text-only conversation.
+Bestie reuses a verified recognizer from an earlier install when available,
+reducing the download to about 76 MB. **Download voice models** shows progress,
 sources and terms. You can pause, resume or remove the pack there.
 Interrupted downloads wait for you to resume them. Each file has one
 download owner across Bestie windows, including GGUF downloads.
@@ -99,9 +100,14 @@ stays on this computer. The selected chat model receives transcribed text
 and any conversation excerpts VOICE reads. Hosted models receive that text
 over the network.
 
+Use **Ctrl+P → Choose voice** to search 42 English voices by name or
+region. Tilly (UK) is the default. Bestie saves your choice and uses it
+for the next spoken reply. All voices are included in the speech pack.
+
 VOICE has its own conversation. It can read the primary agent's progress,
 send it a request and watch for updates. Switch chats without ending the
-call. **F8** opens the mic for one utterance or mutes it early. The dot
+call. **F8** toggles the microphone. If echo cancellation is unavailable,
+**F8** opens the microphone for one utterance or mutes it early. The dot
 beside **Listening** becomes a level meter when you speak. **F9** hangs up.
 Stopping playback leaves the written reply in the conversation.
 

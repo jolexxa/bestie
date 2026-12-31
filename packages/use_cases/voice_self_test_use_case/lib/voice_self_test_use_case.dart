@@ -93,8 +93,7 @@ class VoiceSelfTestUseCase {
             SpeechModels(
               asr: pack.asr,
               tts: pack.tts,
-              codec: pack.codec,
-              tokenizer: pack.tokenizer,
+              voice: SpeechVoice.defaultVoice.pathIn(pack.voices),
             ),
           );
         } finally {

@@ -47,10 +47,9 @@ class SpeechInstallation {
     try {
       final plan = store.read();
       if (pack.directory != plan.directory ||
-          pack.asr != plan.path('asr') ||
-          pack.tts != plan.path('tts') ||
-          pack.codec != plan.path('codec') ||
-          pack.tokenizer != plan.path('tokenizer')) {
+          pack.asr != plan.asr ||
+          pack.tts != plan.tts ||
+          pack.voices != plan.voices) {
         return changed;
       }
       final claim = await ownership.shareDirectory(plan);
@@ -119,7 +118,8 @@ class SpeechInstallation {
     }
     final claim = await ownership.claim(
       plan.job,
-      destinations: plan.destinations,
+      destinations: plan.directories,
+      contents: plan.contents,
       root: plan.root,
       id: plan.id,
     );
@@ -181,8 +181,7 @@ class SpeechInstallation {
       }
 
       final space = diskSpace.availableBytes(store.volumePath);
-      final required =
-          plan.job.totalBytes - saved + plan.extractedBytes + 1024 * 1024;
+      final required = plan.job.totalBytes - saved + 1024 * 1024;
       if (space < required) {
         return plan.state(
           SpeechPackStatus.failed,
@@ -227,8 +226,8 @@ class SpeechInstallation {
     var verified = 0;
     try {
       try {
-        if (await operation.slot.started && !operation.cancelled) {
-          final run = operation.run = downloader.start(plan.job);
+        final run = await operation.start(store, downloader, plan);
+        if (run != null) {
           final progress = run.progress.listen((p) {
             if (!identical(_active, operation) || operation.cancelled) return;
             _emit(
@@ -302,6 +301,17 @@ class _Installation {
   DownloadRun? run;
   bool cancelled = false;
 
+  Future<DownloadRun?> start(
+    SpeechPackStore store,
+    ModelDownloader downloader,
+    SpeechPackDefinition plan,
+  ) async {
+    if (!await slot.started || cancelled) return null;
+    await store.stageRecognizer(plan);
+    if (cancelled) return null;
+    return run = downloader.start(plan.job);
+  }
+
   void cancel(DownloadSlots slots) {
     cancelled = true;
     if (slot.waiting) slots.finish(slot);
@@ -322,16 +332,14 @@ extension on SpeechPackDefinition {
       transferredBytes: ready ? job.totalBytes : saved,
       verifiedBytes: ready ? job.totalBytes : verified,
       totalBytes: job.totalBytes,
-      installedBytes: installedBytes,
       reason: reason,
       notices: notices,
       pack: ready
           ? VerifiedSpeechPack(
               directory: directory,
-              asr: path('asr'),
-              tts: path('tts'),
-              codec: path('codec'),
-              tokenizer: path('tokenizer'),
+              asr: asr,
+              tts: tts,
+              voices: voices,
             )
           : null,
     );
@@ -344,7 +352,7 @@ extension on SpeechPackDefinition {
   ]) => DownloadRecord(
     id: id,
     kind: DownloadKind.speech,
-    repo: 'nvidia/speech',
+    repo: 'bestie/speech',
     quant: id,
     revision: SpeechPackStore.manifestDigest,
     files: [

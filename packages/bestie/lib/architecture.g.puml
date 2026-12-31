@@ -33,6 +33,8 @@ package "bestie" {
     AgentsUseCase +-- VoiceCallCoordinator
     class VoiceCommands << useCase >>
     AgentsUseCase +-- VoiceCommands
+    class VoiceSelection << useCase >>
+    AgentsUseCase +-- VoiceSelection
     class VoiceSupport << useCase >>
     AgentsUseCase +-- VoiceSupport
     class _InteractiveVoice << useCase >>
@@ -577,11 +579,14 @@ package "bestie" {
   VoiceCallCoordinator --> AgentRepository
   VoiceCallCoordinator --> AssetDownloadRepository
   VoiceCallCoordinator --> ProviderRepository
+  VoiceCallCoordinator --> VoiceSelection
   VoiceCallCoordinator --> _InteractiveVoice
   VoiceCallCoordinator --> _VoiceAudio
   VoiceCommands --> AssetDownloadRepository
   VoiceCommands --> ProviderRepository
   VoiceCommands --> VoiceCallCoordinator
+  VoiceCommands --> VoiceSelection
+  VoiceSelection --> ConfigRepository
   VoiceSelfTestCommand --> CommandHost
   VoiceSelfTestHost --> VoiceSelfTestUseCase
   VoiceSelfTestUseCase --> AssetDownloadRepository
