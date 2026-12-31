@@ -24,6 +24,10 @@ ConfigLayout buildConfigLayout(BestieConfigKeys keys) {
             ],
           ),
           ConfigSection(
+            heading: 'Speech',
+            addresses: [keys.chat.voice.global],
+          ),
+          ConfigSection(
             heading: 'Terminal',
             addresses: [
               keys.shell.scrollbackMb.global,

@@ -279,14 +279,16 @@ void main() {
   });
 
   test(
-    'the app page keeps the terminal settings in a section of their own',
+    'the app page separates speech and terminal settings',
     () {
       final page = layout.pageById('app')! as ConfigParamPage;
 
       expect(page.sections.map((section) => section.heading), [
         'App',
+        'Speech',
         'Terminal',
       ]);
+      expect(page.sections[1].addresses, [keys.chat.voice.global]);
       expect(page.sections.last.addresses, [
         keys.shell.scrollbackMb.global,
         keys.tools.inspectorHistory.global,

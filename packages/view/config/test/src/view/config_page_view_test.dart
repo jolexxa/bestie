@@ -227,6 +227,58 @@ void main() {
   });
 
   group('browsing', () {
+    test(
+      'the App voice row stages, saves and resets the speech preference',
+      () async {
+        final schema = buildConfigSchema(
+          defaultSystemPrompt: '',
+          defaultTheme: 'Jelly Bean',
+          availableThemes: const ['Jelly Bean', 'Neo'],
+        );
+        final session = SessionConfigStub();
+        addTearDown(session.dispose);
+        final voice = schema.keys.chat.voice;
+        final cubit = ConfigCubit(
+          configUseCase: session.useCase,
+          layout: ConfigLayout(
+            initialPageId: 'app',
+            pages: [schema.layout.pageById('app')!],
+          ),
+          editors: const {},
+          toolCount: 0,
+        )..openSession(toolCount: 0);
+        addTearDown(cubit.close);
+
+        await testNocterm('speech preference', size: size, (tester) async {
+          await tester.pumpComponent(page(cubit));
+          for (var i = 0; i < 4; i++) {
+            await key(tester, LogicalKey.arrowDown);
+          }
+          expect(cubit.state.selectedAddress, voice.global);
+          expect(screenText(tester), contains('SPEECH'));
+          expect(screenText(tester), contains('Voice'));
+          expect(screenText(tester), contains('Tilly'));
+
+          await key(tester, LogicalKey.arrowLeft);
+          expect(screenText(tester), contains('The Thing Under the Stairs'));
+          expect(session.store.user.read(voice.path), isNull);
+          cubit.closeSession();
+          expect(
+            session.store.user.read(['speech', 'voice']),
+            'theThingUnderTheStairs',
+          );
+
+          cubit.openSession(toolCount: 0);
+          await settle(tester);
+          expect(screenText(tester), contains('The Thing Under the Stairs'));
+          await key(tester, LogicalKey.keyR);
+          expect(screenText(tester), contains('Tilly'));
+          cubit.closeSession();
+          expect(session.store.user.read(voice.path), isNull);
+        });
+      },
+    );
+
     test('arrows move the selection and adjust its value', () async {
       await testNocterm('config page nav', size: size, (tester) async {
         final cubit = cubitFor(_layout());

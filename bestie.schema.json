@@ -29,6 +29,9 @@
     "tools": {
       "$ref": "#/$defs/ToolsConfig"
     },
+    "speech": {
+      "$ref": "#/$defs/SpeechConfig"
+    },
     "app": {
       "$ref": "#/$defs/AppConfig"
     }
@@ -225,6 +228,62 @@
           "type": "integer",
           "minimum": 0,
           "description": "Characters of tool output handed back to the model per call."
+        }
+      }
+    },
+    "SpeechConfig": {
+      "type": "object",
+      "description": "Local speech preferences.",
+      "additionalProperties": false,
+      "properties": {
+        "voice": {
+          "type": "string",
+          "description": "Voice for the next spoken reply.",
+          "enum": [
+            "alfie",
+            "azgorath",
+            "brooklyn",
+            "bryony",
+            "captainSilasBlackwater",
+            "delia",
+            "easton",
+            "edwin",
+            "elodieRose",
+            "everly",
+            "fairyGodmother",
+            "fennickTheYoungElf",
+            "freya",
+            "grubTheOgre",
+            "hadley",
+            "harper",
+            "hugh",
+            "imogen",
+            "juniper",
+            "lottie",
+            "maeve",
+            "marlowe",
+            "masterAldric",
+            "micah",
+            "miles",
+            "morwennaOfTheDeep",
+            "oldMortlake",
+            "pippa",
+            "preston",
+            "reuben",
+            "russell",
+            "sirBramwell",
+            "spencer",
+            "sterling",
+            "teddy",
+            "theSnowQueen",
+            "theThingUnderTheStairs",
+            "tilly",
+            "toby",
+            "trevor",
+            "vyrmathraxTheAncient",
+            "zoey"
+          ],
+          "default": "tilly"
         }
       }
     },

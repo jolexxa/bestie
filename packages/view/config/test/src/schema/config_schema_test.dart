@@ -24,6 +24,21 @@ void main() {
     expect(field.optionLabel('Neo'), 'Neo');
   });
 
+  test('arrow adjustments reach all 42 voices and wrap in both directions', () {
+    final voice = schema.keys.chat.voice;
+    final field = voice.field;
+    final start = voice.defaultValue();
+    var value = start;
+    final labels = <String>{};
+    for (var i = 0; i < 42; i++) {
+      labels.add(field.format(value));
+      value = field.adjust(value, 1);
+    }
+    expect(labels, hasLength(42));
+    expect(value, start);
+    expect(field.adjust(start, -1), field.adjust(start, 41));
+  });
+
   group('the info page', () {
     final info = schema.layout.pageById('info')! as ConfigInfoPage;
 
