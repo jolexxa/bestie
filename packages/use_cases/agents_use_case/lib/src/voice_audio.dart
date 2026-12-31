@@ -110,7 +110,7 @@ final class _VoiceAudio {
     _states.add(next);
   }
 
-  Future<void> connect() async {
+  Future<void> connect(String title) async {
     _publish(state);
     try {
       _turn = _participant.sequencedEvents.listen((item) {
@@ -133,6 +133,15 @@ final class _VoiceAudio {
       switch (result) {
         case SpeechOpened(:final handsFree):
           if (!handsFree) _microphone = const _Muted();
+          final voice = _selection.current;
+          _participant.addNotice(
+            ChatStrings.audioConnected(
+              title,
+              result,
+              '${voice.label} (${voice.region})',
+              muted: muted,
+            ),
+          );
           _publish(
             VoiceCallState(
               id: _id,
@@ -151,6 +160,7 @@ final class _VoiceAudio {
   void _degrade(String reason) {
     if (_closing != null) return;
     _releaseUpdates();
+    _participant.addNotice(ChatStrings.audioUnavailable);
     _publish(
       VoiceCallState(phase: VoicePhase.textOnly, id: _id, message: reason),
     );

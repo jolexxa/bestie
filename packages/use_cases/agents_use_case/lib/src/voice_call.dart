@@ -232,6 +232,7 @@ final class VoiceCallCoordinator {
       _navigation.add(id);
       if (_call != opening) return ended;
       if (pack == null) {
+        participant.addNotice(ChatStrings.textCall);
         _state.add(VoiceCallState(phase: VoicePhase.textOnly, id: id));
       } else {
         await _connect(opening, id, participant, pack, muted: false);
@@ -282,12 +283,16 @@ final class VoiceCallCoordinator {
               muted: muted,
             );
             _audio = audio;
-            await audio.connect();
+            await audio.connect(switch (owner) {
+              _Opening() => 'Call started',
+              _Connected() => 'Audio connected',
+            });
         }
     }
   }
 
   void _textOnly(AgentSessionId id, String reason) {
+    _agents.sessionFor(id)?.addNotice(ChatStrings.audioUnavailable);
     _state.add(
       VoiceCallState(phase: VoicePhase.textOnly, id: id, message: reason),
     );

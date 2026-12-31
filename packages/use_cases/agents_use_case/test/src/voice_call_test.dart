@@ -208,6 +208,95 @@ void main() {
     verifyNever(launch);
   });
 
+  test(
+    'successful calls name the opened endpoints, models and voice locally',
+    () async {
+      when(() => speech.open(any())).thenAnswer(
+        (_) async => const SpeechOpened(
+          inputName: 'G735 [Headset]',
+          outputName: 'AirPods',
+        ),
+      );
+      await call.open();
+      final note =
+          verify(() => participant.addNotice(captureAny())).captured.single
+              as String;
+      expect(note, startsWith('**Call started**'));
+      expect(note, contains('Mic `G735 [Headset]`'));
+      expect(note, contains('Output `AirPods`'));
+      expect(note, contains('Nemotron 0.6B recognizes speech'));
+      expect(note, contains('Phonon 31M speaks as Tilly (UK)'));
+      expect(note, contains('on your CPU'));
+      expect(note, contains('Hands-free with Sonora AEC3 echo cancellation'));
+      verifyNever(() => agents.submitTo(id, any()));
+      verifyNever(() => speech.speak(any(), any(), voice: any(named: 'voice')));
+      await call.close();
+
+      selection.choose(SpeechVoice.grubTheOgre);
+      when(() => speech.open(any())).thenAnswer(
+        (_) async => const SpeechOpened(
+          inputName: 'Built-in Microphone',
+          handsFree: false,
+        ),
+      );
+      await call.open();
+      final second =
+          verify(() => participant.addNotice(captureAny())).captured.single
+              as String;
+      expect(second, contains('Built-in Microphone'));
+      expect(second, contains('Output system default'));
+      expect(second, contains('Grub the Ogre'));
+      expect(second, contains('Echo cancellation is unavailable. Press F8'));
+      expect(second, isNot(contains('Hands-free')));
+      expect(second, isNot(contains('AirPods')));
+    },
+  );
+
+  test(
+    'audio labels are bounded literal text, including backticks and emoji',
+    () async {
+      when(() => speech.open(any())).thenAnswer(
+        (_) async => SpeechOpened(
+          inputName: '`[headset](url)`',
+          outputName: '🎧' * 70,
+        ),
+      );
+      await call.open();
+      final note =
+          verify(() => participant.addNotice(captureAny())).captured.single
+              as String;
+      expect(note, contains('Mic `’[headset](url)’`'));
+      expect(note, contains('Output `${'🎧' * 47}…`'));
+      expect(note, isNot(contains('�')));
+    },
+  );
+
+  test('a text-only call identifies the route only once audio opens', () async {
+    await call.open(VoiceMode.text);
+    verify(
+      () => participant.addNotice(any(that: contains('Text-only'))),
+    ).called(1);
+    when(
+      () => speech.open(any()),
+    ).thenAnswer((_) async => const SpeechOpenFailed('private failure'));
+    await call.retryAudio();
+    final failure =
+        verify(() => participant.addNotice(captureAny())).captured.single
+            as String;
+    expect(failure, contains('Audio unavailable'));
+    expect(failure, isNot(contains('private failure')));
+    expect(failure, isNot(contains('Hands-free')));
+    when(
+      () => speech.open(any()),
+    ).thenAnswer((_) async => const SpeechOpened());
+    await call.retryAudio();
+    final connected =
+        verify(() => participant.addNotice(captureAny())).captured.single
+            as String;
+    expect(connected, startsWith('**Audio connected**'));
+    expect(connected, contains('Mic system default'));
+  });
+
   test('one voice participant across sessions, even in text mode', () async {
     final other = coordinator();
     final opening = call.open(VoiceMode.text);
@@ -251,6 +340,7 @@ void main() {
         () => agents.closeVoice(releasing: any(named: 'releasing')),
       ).called(1);
       verify(speech.close).called(1);
+      verifyNever(() => participant.addNotice(any()));
       expect(call.state.active, isFalse);
       await other.dispose();
     },
@@ -556,6 +646,12 @@ void main() {
     await call.retryAudio();
     expect(call.state.muted, isTrue);
     verify(() => speech.open(any(), muted: true)).called(1);
+    final notices = verify(() => participant.addNotice(captureAny())).captured;
+    expect(notices, [
+      contains('Call started'),
+      contains('Audio unavailable'),
+      contains('Press F8 to unmute'),
+    ]);
     verify(launch).called(1);
   });
 

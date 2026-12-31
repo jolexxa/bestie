@@ -516,6 +516,37 @@ void main() {
       },
     );
 
+    test(
+      'call notices are timeline-only and hangup closes the transcript once',
+      () async {
+        final id = await connect();
+        final session = repository.sessionFor(id)!
+          ..addNotice('Call started with a private microphone name.');
+        expect(session.journal.transcript.entries, isEmpty);
+        expect(session.state.timeline.items.single, isA<NoticeTimelineItem>());
+        repository.submitTo(id, 'question');
+        speech.add(text('partial reply'));
+        await pump();
+        final closed = repository.closeVoice();
+        await Future.wait([closed, repository.closeVoice()]);
+        final history = session.transcript.entries;
+        expect(history.whereType<NoticeEntry>().map((e) => e.text), [
+          'Call started with a private microphone name.',
+          'Call ended.',
+        ]);
+        expect(history.last, isA<NoticeEntry>());
+        expect(session.state.timeline.items.last, isA<NoticeTimelineItem>());
+        expect(session.journal.transcript.entries.map((e) => e.role), [
+          Role.user,
+          Role.assistant,
+        ]);
+        expect(
+          repository.primary.transcript.entries.whereType<NoticeEntry>(),
+          isEmpty,
+        );
+      },
+    );
+
     test('a late background event cannot change a saved call', () async {
       final id = await connect();
       final session = repository.sessionFor(id)!;

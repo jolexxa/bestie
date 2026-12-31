@@ -709,6 +709,8 @@ class AgentRepository implements ToolRequester {
     participant.session.followUps.clear();
     try {
       await Future.wait<void>([?releasing, _releaseParticipant(active)]);
+      participant.session.addNotice('Call ended.');
+      await participant.session.journal.flush();
     } finally {
       _roster.ended(participant);
     }
@@ -718,7 +720,6 @@ class AgentRepository implements ToolRequester {
     final session = active.participant.session;
     await session.detach(awaitCancellation: true);
     await active.runtime.disposeAgent(active.agent);
-    await session.journal.flush();
   }
 
   /// Remove a finished call from the current chat, keeping its saved journal.
