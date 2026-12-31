@@ -17,27 +17,20 @@ final class SpeechPackRefused extends SpeechPackAccess {
 /// Keeps verified model files in place until the last native use finishes.
 @model
 final class SpeechPackInUse extends SpeechPackAccess {
-  SpeechPackInUse(this._release);
+  SpeechPackInUse({
+    required this.asr,
+    required this.tts,
+    required this.voices,
+    required Future<void> Function() release,
+  }) : _release = release;
 
+  final String asr;
+  final String tts;
+  final String voices;
   final Future<void> Function() _release;
   Future<void>? _releasing;
 
   Future<void> release() => _releasing ??= Future.sync(_release);
-}
-
-@model
-final class VerifiedSpeechPack {
-  const VerifiedSpeechPack({
-    required this.directory,
-    required this.asr,
-    required this.tts,
-    required this.voices,
-  });
-
-  final String directory;
-  final String asr;
-  final String tts;
-  final String voices;
 }
 
 @model
@@ -49,7 +42,6 @@ final class SpeechPackState {
     this.totalBytes = 0,
     this.notices = '',
     this.reason,
-    this.pack,
   });
 
   final SpeechPackStatus status;
@@ -58,5 +50,4 @@ final class SpeechPackState {
   final int totalBytes;
   final String notices;
   final String? reason;
-  final VerifiedSpeechPack? pack;
 }

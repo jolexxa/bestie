@@ -40,36 +40,58 @@ class SpeechInstallation {
   Future<SpeechPackState> download() => _request(_Intent.download);
   Future<SpeechPackState> remove() => _request(_Intent.remove);
 
-  Future<SpeechPackAccess> acquire(VerifiedSpeechPack pack) async {
-    const changed = SpeechPackRefused(
-      'Voice models changed. Check the installation and try again.',
-    );
+  Future<bool> hasFiles() => _commands.run(() async {
+    if (_active != null || states.value.status == SpeechPackStatus.failed) {
+      return false;
+    }
+    try {
+      return store.hasFiles(store.read());
+    } on Object {
+      // Setup reports damaged or missing release metadata.
+      return false;
+    }
+  });
+
+  Future<SpeechPackAccess> acquire() async {
     try {
       final plan = store.read();
-      if (pack.directory != plan.directory ||
-          pack.asr != plan.asr ||
-          pack.tts != plan.tts ||
-          pack.voices != plan.voices) {
-        return changed;
-      }
       final claim = await ownership.shareDirectory(plan);
-      switch (claim) {
-        case AssetBusy():
-          return const SpeechPackRefused('Voice models are busy. Try again.');
-        case AssetLockFailed(:final reason):
-          return SpeechPackRefused(reason);
-        case AssetClaimed():
-          var retained = false;
-          try {
-            if (!await store.ready(plan)) return changed;
-            retained = true;
-            return SpeechPackInUse(claim.release);
-          } finally {
-            if (!retained) await claim.release();
-          }
-      }
+      return switch (claim) {
+        AssetBusy() => const SpeechPackRefused(
+          'Voice models are busy. Try again.',
+        ),
+        AssetLockFailed(:final reason) => SpeechPackRefused(reason),
+        AssetClaimed() => await _verify(plan, claim),
+      };
     } on Object catch (error) {
       return SpeechPackRefused('Could not open voice models. $error');
+    }
+  }
+
+  Future<SpeechPackAccess> _verify(
+    SpeechPackDefinition plan,
+    AssetClaimed claim,
+  ) async {
+    String reason;
+    try {
+      if (await store.ready(plan)) {
+        _emit(plan.state(SpeechPackStatus.ready));
+        return SpeechPackInUse(
+          asr: plan.asr,
+          tts: plan.tts,
+          voices: plan.voices,
+          release: claim.release,
+        );
+      }
+      reason = 'Voice models changed. Check the installation and try again.';
+    } on Object catch (error) {
+      reason = 'Could not open voice models. $error';
+    }
+    try {
+      _emit(plan.state(SpeechPackStatus.failed, reason: reason));
+      return SpeechPackRefused(reason);
+    } finally {
+      await claim.release();
     }
   }
 
@@ -334,14 +356,6 @@ extension on SpeechPackDefinition {
       totalBytes: job.totalBytes,
       reason: reason,
       notices: notices,
-      pack: ready
-          ? VerifiedSpeechPack(
-              directory: directory,
-              asr: asr,
-              tts: tts,
-              voices: voices,
-            )
-          : null,
     );
   }
 

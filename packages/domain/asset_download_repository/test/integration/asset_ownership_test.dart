@@ -120,8 +120,7 @@ void main() {
     await start('reader');
     observer.installed = true;
     final downloads = observer.downloads;
-    final pack = (await downloads.refreshSpeechPack()).pack!;
-    final lease = await downloads.acquireSpeechPack(pack) as SpeechPackInUse;
+    final lease = await downloads.acquireSpeechPack() as SpeechPackInUse;
     await lease.release();
     expect((await downloads.removeSpeechPack()).status, SpeechPackStatus.busy);
     expect(observer.installed, isTrue);
@@ -150,7 +149,6 @@ void main() {
     await stop();
     final status = await downloads.refreshSpeechPack();
     expect(status.status, SpeechPackStatus.paused);
-    expect(status.pack, isNull);
     expect(observer.runs, isEmpty);
     expect(
       (await downloads.downloadSpeechPack()).status,

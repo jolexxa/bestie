@@ -184,12 +184,10 @@ final class VoiceCallCoordinator {
 
   Future<VoiceOpenResult> _prepare(_Checking check, VoiceMode mode) async {
     try {
-      final pack = mode == VoiceMode.text
-          ? null
-          : (await downloads.refreshSpeechPack()).pack;
-      if (_call != check) return const VoiceRejected('Call ended.');
-      if (mode == VoiceMode.audio && pack == null) {
-        return const VoiceSetupRequired();
+      if (mode == VoiceMode.audio) {
+        final installed = await downloads.hasSpeechPackFiles();
+        if (_call != check) return const VoiceRejected('Call ended.');
+        if (!installed) return const VoiceSetupRequired();
       }
       final ready = _providers.status;
       if (ready is! ProviderStatusReady) {
@@ -201,8 +199,8 @@ final class VoiceCallCoordinator {
       _call = opening;
       _state.add(const VoiceCallState(phase: VoicePhase.connecting));
       opening.start._admit();
-      if (pack != null) _cues.start();
-      return await _start(opening, ready, pack);
+      if (mode == VoiceMode.audio) _cues.start();
+      return await _start(opening, ready, mode);
     } on Object catch (error) {
       return VoiceRejected('Could not check voice models: $error');
     } finally {
@@ -213,7 +211,7 @@ final class VoiceCallCoordinator {
   Future<VoiceOpenResult> _start(
     _Opening opening,
     ProviderStatusReady ready,
-    VerifiedSpeechPack? pack,
+    VoiceMode mode,
   ) async {
     const ended = VoiceRejected('Call ended.');
     try {
@@ -234,11 +232,11 @@ final class VoiceCallCoordinator {
       _state.add(VoiceCallState(phase: VoicePhase.connecting, id: id));
       _navigation.add(id);
       if (_call != opening) return ended;
-      if (pack == null) {
+      if (mode == VoiceMode.text) {
         participant.addNotice(ChatStrings.textCall);
         _state.add(VoiceCallState(phase: VoicePhase.textOnly, id: id));
       } else {
-        await _connect(opening, id, participant, pack, muted: false);
+        await _connect(opening, id, participant, muted: false);
       }
       if (_call != opening) return ended;
       _call = _Connected(opening.lease, id);
@@ -256,11 +254,10 @@ final class VoiceCallCoordinator {
   Future<void> _connect(
     _Owned owner,
     AgentSessionId id,
-    AgentSession participant,
-    VerifiedSpeechPack pack, {
+    AgentSession participant, {
     required bool muted,
   }) async {
-    final access = await downloads.acquireSpeechPack(pack);
+    final access = await downloads.acquireSpeechPack();
     switch (access) {
       case SpeechPackRefused(:final reason):
         if (_call == owner) _textOnly(id, reason);
@@ -281,7 +278,6 @@ final class VoiceCallCoordinator {
               speech: session,
               cues: _cues,
               selection: _selection,
-              pack: pack,
               access: access,
               states: _state.sink,
               muted: muted,
@@ -332,9 +328,9 @@ final class VoiceCallCoordinator {
 
   Future<void> _retryAudio(_Connected call) async {
     try {
-      final pack = (await downloads.refreshSpeechPack()).pack;
+      final installed = await downloads.hasSpeechPackFiles();
       if (_call != call) return;
-      if (pack == null) {
+      if (!installed) {
         _textOnly(call.id, 'Download voice models first.');
         return;
       }
@@ -355,7 +351,6 @@ final class VoiceCallCoordinator {
         call,
         call.id,
         participant,
-        pack,
         muted: previous?.muted ?? false,
       );
     } on Object catch (error) {

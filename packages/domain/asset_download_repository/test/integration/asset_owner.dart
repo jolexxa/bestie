@@ -111,8 +111,7 @@ Future<void> main(List<String> args) async {
   await downloads.restore();
   if (args.last == 'reader') {
     probe.installed = true;
-    final pack = (await downloads.refreshSpeechPack()).pack!;
-    final lease = await downloads.acquireSpeechPack(pack) as SpeechPackInUse;
+    final lease = await downloads.acquireSpeechPack() as SpeechPackInUse;
     stdout.writeln('reading');
     await stdin.drain<void>();
     await lease.release();

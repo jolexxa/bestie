@@ -35,12 +35,6 @@ class _Downloads extends Mock implements AssetDownloadRepository {}
 
 const _ready = SpeechPackState(
   status: SpeechPackStatus.ready,
-  pack: VerifiedSpeechPack(
-    directory: 'pack',
-    asr: 'asr',
-    tts: 'tts',
-    voices: 'voices',
-  ),
 );
 const _empty = SpeechPackState(status: SpeechPackStatus.absent);
 
@@ -115,8 +109,18 @@ void main() {
     when(() => provider.status).thenAnswer((_) => providers.value);
     when(() => downloads.speechPacks).thenAnswer((_) => packs.stream);
     when(
-      () => downloads.acquireSpeechPack(_ready.pack!),
-    ).thenAnswer((_) async => SpeechPackInUse(() async {}));
+      downloads.acquireSpeechPack,
+    ).thenAnswer(
+      (_) async => SpeechPackInUse(
+        asr: 'asr',
+        tts: 'tts',
+        voices: 'voices',
+        release: () async {},
+      ),
+    );
+    when(downloads.hasSpeechPackFiles).thenAnswer(
+      (_) async => packs.value.status == SpeechPackStatus.ready,
+    );
     when(downloads.refreshSpeechPack).thenAnswer((_) async => packs.value);
     when(
       () => agents.openVoice(
@@ -443,7 +447,7 @@ void main() {
     packs.add(_ready);
     final lease = Completer<SpeechPackAccess>();
     when(
-      () => downloads.acquireSpeechPack(_ready.pack!),
+      downloads.acquireSpeechPack,
     ).thenAnswer((_) => lease.future);
     expect(await (await content()).choose('Call VOICE'), isA<PaneClose>());
     expect(call.state.phase, VoicePhase.connecting);

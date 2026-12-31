@@ -170,6 +170,9 @@ class SpeechPackStore {
     }
   }
 
+  /// A fast preflight for setup. The contents still require verification.
+  bool hasFiles(SpeechPackDefinition plan) => _complete(plan, plan.directory);
+
   bool _complete(SpeechPackDefinition plan, String directory) {
     if (_fs.typeSync(directory, followLinks: false) !=
         FileSystemEntityType.directory) {

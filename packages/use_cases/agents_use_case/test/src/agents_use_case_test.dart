@@ -1750,12 +1750,6 @@ void main() {
         const id = 'call';
         const pack = SpeechPackState(
           status: SpeechPackStatus.ready,
-          pack: VerifiedSpeechPack(
-            directory: 'pack',
-            asr: 'asr',
-            tts: 'tts',
-            voices: 'voices',
-          ),
         );
         const models = SpeechModels(
           asr: 'asr',
@@ -1772,9 +1766,9 @@ void main() {
         final packs = BehaviorSubject<SpeechPackState>.seeded(pack);
         await packs.close();
         when(
-          () => downloads.acquireSpeechPack(pack.pack!),
+          downloads.acquireSpeechPack,
         ).thenAnswer((_) => access.future);
-        when(downloads.refreshSpeechPack).thenAnswer((_) async => pack);
+        when(downloads.hasSpeechPackFiles).thenAnswer((_) async => true);
         when(() => downloads.speechPacks).thenAnswer((_) => packs.stream);
         when(
           () => agents.openVoice(
@@ -1847,7 +1841,14 @@ void main() {
         expect(interactive.viewedSessionId, primaryAgentSessionId);
         interactive.showVoice();
         expect(interactive.viewedSessionId, id);
-        access.complete(SpeechPackInUse(() async {}));
+        access.complete(
+          SpeechPackInUse(
+            asr: 'asr',
+            tts: 'tts',
+            voices: 'voices',
+            release: () async {},
+          ),
+        );
         await interactive.voiceChanges.firstWhere(
           (state) => state.phase == VoicePhase.listening,
         );

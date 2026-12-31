@@ -115,6 +115,8 @@ void main() {
     await store.publish(plan);
     fs.directory(plan.job.checksums).deleteSync(recursive: true);
     opened.clear();
+    expect(restart().hasFiles(plan), isTrue);
+    expect(opened, isEmpty);
     expect(await restart().ready(plan), isTrue);
     expect(await restart().ready(plan), isTrue);
     expect(opened, [
@@ -188,6 +190,7 @@ void main() {
     expect(await restart().ready(plan), isFalse);
     terms.writeAsStringSync('terms of use');
     fs.file(plan.asr).deleteSync();
+    expect(restart().hasFiles(plan), isFalse);
     expect(await restart().ready(plan), isFalse);
     expect(opened, isEmpty);
   });

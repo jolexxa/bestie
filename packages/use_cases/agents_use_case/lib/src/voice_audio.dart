@@ -70,7 +70,6 @@ final class _VoiceAudio {
     required SpeechSession speech,
     required _VoiceCues cues,
     required VoiceSelection selection,
-    required VerifiedSpeechPack pack,
     required SpeechPackInUse access,
     required Sink<VoiceCallState> states,
     required bool muted,
@@ -81,7 +80,6 @@ final class _VoiceAudio {
        _speech = speech,
        _cues = cues,
        _selection = selection,
-       _pack = pack,
        _access = access,
        _states = states,
        _id = id,
@@ -92,7 +90,6 @@ final class _VoiceAudio {
   final SpeechSession _speech;
   final _VoiceCues _cues;
   final VoiceSelection _selection;
-  final VerifiedSpeechPack _pack;
   final SpeechPackInUse _access;
   final AgentSessionId _id;
   final Sink<VoiceCallState> _states;
@@ -105,7 +102,7 @@ final class _VoiceAudio {
   Timer? _silence;
 
   bool get muted => _microphone.muted;
-  String get _voicePath => _selection.current.pathIn(_pack.voices);
+  String get _voicePath => _selection.current.pathIn(_access.voices);
 
   void _publish(VoiceCallState next) {
     if (_closing != null) return;
@@ -126,8 +123,8 @@ final class _VoiceAudio {
       });
       final result = await _speech.open(
         SpeechModels(
-          asr: _pack.asr,
-          tts: _pack.tts,
+          asr: _access.asr,
+          tts: _access.tts,
           voice: _voicePath,
         ),
         muted: muted,

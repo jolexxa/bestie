@@ -76,6 +76,7 @@ void main() {
       expect(claimed, isTrue);
       expect(disk.downloads.single.status, DownloadRecordStatus.pending);
     });
+    when(() => store.hasFiles(plan)).thenAnswer((_) => ready);
     when(() => store.installed(plan)).thenAnswer((_) => ready);
     when(() => store.staged(plan)).thenReturn(false);
     when(() => store.ready(plan)).thenAnswer((_) async => ready);
@@ -155,9 +156,6 @@ void main() {
     when(ledger.lock).thenAnswer((_) async => const LedgerLockFailed('denied'));
     final state = await downloads.refreshSpeechPack();
     expect(state.status, SpeechPackStatus.ready);
-    expect(state.pack?.asr, p.join(plan.directory, 'asr.gguf'));
-    expect(state.pack?.tts, p.join(plan.directory, 'tts'));
-    expect(state.pack?.voices, p.join(plan.directory, 'voices'));
     expect(runs, isEmpty);
     verifyNever(ledger.lock);
   });
@@ -195,7 +193,7 @@ void main() {
 
   test('a read lease excludes removal from verification through use', () async {
     ready = true;
-    final pack = (await downloads.refreshSpeechPack()).pack!;
+    await downloads.refreshSpeechPack();
     final checked = Completer<bool>();
     final releasing = Completer<void>();
     var releases = 0;
@@ -216,12 +214,15 @@ void main() {
       expect(claimed, isTrue);
       return const AssetBusy();
     });
-    final opening = downloads.acquireSpeechPack(pack);
+    final opening = downloads.acquireSpeechPack();
     await pumpEventQueue();
     expect(claimed, isTrue);
     expect((await downloads.removeSpeechPack()).status, SpeechPackStatus.busy);
     checked.complete(true);
     final lease = await opening as SpeechPackInUse;
+    expect(lease.asr, p.join(plan.directory, 'asr.gguf'));
+    expect(lease.tts, p.join(plan.directory, 'tts'));
+    expect(lease.voices, p.join(plan.directory, 'voices'));
     expect((await downloads.removeSpeechPack()).status, SpeechPackStatus.busy);
     final closing = lease.release();
     expect(lease.release(), same(closing));
@@ -235,37 +236,47 @@ void main() {
     verifyNever(ledger.lock);
   });
 
-  test('refuses a path outside the verified pack without a lock', () async {
+  test('preflight leaves hashes and model access to the reader', () async {
+    expect(await downloads.hasSpeechPackFiles(), isFalse);
     ready = true;
-    final pack = (await downloads.refreshSpeechPack()).pack!;
-    final changed = VerifiedSpeechPack(
-      directory: pack.directory,
-      asr: pack.asr,
-      tts: pack.tts,
-      voices: p.join(pack.directory, 'other'),
-    );
-    expect(
-      await downloads.acquireSpeechPack(changed),
-      isA<SpeechPackRefused>(),
-    );
+    expect(await downloads.hasSpeechPackFiles(), isTrue);
+    verifyNever(() => store.ready(plan));
     verifyNever(() => ledger.share(any()));
+    verifyNever(() => ledger.claim(any()));
+    expect(runs, isEmpty);
+    when(store.read).thenThrow(const FormatException('damaged'));
+    expect(await downloads.hasSpeechPackFiles(), isFalse);
+    expect(await downloads.acquireSpeechPack(), isA<SpeechPackRefused>());
+  });
+
+  test('a failed check directs subsequent attempts to setup', () async {
+    when(() => store.hasFiles(plan)).thenReturn(true);
+    when(
+      () => ledger.share(any()),
+    ).thenAnswer((_) async => AssetClaimed(() async {}));
+    expect(await downloads.hasSpeechPackFiles(), isTrue);
+    expect(await downloads.acquireSpeechPack(), isA<SpeechPackRefused>());
+    expect(await downloads.hasSpeechPackFiles(), isFalse);
+    expect(downloads.speechPack.status, SpeechPackStatus.failed);
+    ready = true;
+    await downloads.refreshSpeechPack();
+    expect(await downloads.hasSpeechPackFiles(), isTrue);
   });
 
   test(
     'a missing or unreadable pack releases its reader immediately',
     () async {
       ready = true;
-      final pack = (await downloads.refreshSpeechPack()).pack!;
+      await downloads.refreshSpeechPack();
       when(() => ledger.share(any())).thenAnswer((_) async {
         claimed = true;
         return AssetClaimed(() async => claimed = false);
       });
       ready = false;
-      expect(await downloads.acquireSpeechPack(pack), isA<SpeechPackRefused>());
+      expect(await downloads.acquireSpeechPack(), isA<SpeechPackRefused>());
       expect(claimed, isFalse);
       when(() => store.ready(plan)).thenThrow(const FormatException('damaged'));
-      final failed =
-          await downloads.acquireSpeechPack(pack) as SpeechPackRefused;
+      final failed = await downloads.acquireSpeechPack() as SpeechPackRefused;
       expect(failed.reason, contains('damaged'));
       expect(claimed, isFalse);
     },
@@ -273,14 +284,14 @@ void main() {
 
   test('read contention and lock failure cannot grant stale access', () async {
     ready = true;
-    final pack = (await downloads.refreshSpeechPack()).pack!;
+    await downloads.refreshSpeechPack();
     when(() => ledger.share(any())).thenAnswer((_) async => const AssetBusy());
-    final busy = await downloads.acquireSpeechPack(pack) as SpeechPackRefused;
+    final busy = await downloads.acquireSpeechPack() as SpeechPackRefused;
     expect(busy.reason, contains('busy'));
     when(() => ledger.share(any())).thenAnswer(
       (_) async => const AssetLockFailed('denied'),
     );
-    final failed = await downloads.acquireSpeechPack(pack) as SpeechPackRefused;
+    final failed = await downloads.acquireSpeechPack() as SpeechPackRefused;
     expect(failed.reason, 'denied');
     verify(() => store.ready(plan)).called(1);
   });
@@ -366,7 +377,7 @@ void main() {
     await runs.last.settle(const DownloadCompleted());
     await pumpEventQueue();
     expect(downloads.speechPack.reason, contains('missing voice'));
-    expect(downloads.speechPack.pack, isNull);
+    expect(downloads.speechPack.status, SpeechPackStatus.failed);
     expect(disk.downloads.single.status, DownloadRecordStatus.failed);
   });
 

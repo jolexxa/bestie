@@ -16,13 +16,13 @@ class _Speech extends Mock implements SpeechRepository {}
 void main() {
   const absent = SpeechPackState(status: SpeechPackStatus.absent);
   const active = SpeechPackState(status: SpeechPackStatus.active);
-  const pack = VerifiedSpeechPack(
-    directory: '/pack',
+  const ready = SpeechPackState(status: SpeechPackStatus.ready);
+  SpeechPackInUse access(Future<void> Function() release) => SpeechPackInUse(
     asr: '/pack/recognizer',
     tts: '/pack/synthesizer',
     voices: '/pack/voices',
+    release: release,
   );
-  const ready = SpeechPackState(status: SpeechPackStatus.ready, pack: pack);
   const install = VoiceTestMode.installIfAbsent;
   late _Downloads downloads;
   late _Speech speech;
@@ -31,8 +31,8 @@ void main() {
   setUp(() {
     downloads = _Downloads();
     when(
-      () => downloads.acquireSpeechPack(pack),
-    ).thenAnswer((_) async => SpeechPackInUse(() async {}));
+      downloads.acquireSpeechPack,
+    ).thenAnswer((_) async => access(() async {}));
     speech = _Speech();
     useCase = VoiceSelfTestUseCase(downloads: downloads, speech: speech);
     when(downloads.refreshSpeechPack).thenAnswer((_) async => absent);
@@ -54,9 +54,9 @@ void main() {
     final models =
         verify(() => speech.verify(captureAny())).captured.single
             as SpeechModels;
-    expect(models.asr, pack.asr);
-    expect(models.tts, pack.tts);
-    expect(models.voice, p.join(pack.voices, SpeechVoice.tilly.filename));
+    expect(models.asr, '/pack/recognizer');
+    expect(models.tts, '/pack/synthesizer');
+    expect(models.voice, p.join('/pack/voices', SpeechVoice.tilly.filename));
   }
 
   Matcher failed(String reason) => isA<VoiceSelfTestFailed>().having(
@@ -96,7 +96,7 @@ void main() {
     'an incomplete or unavailable existing pack cannot pass offline',
     () async {
       for (final status in SpeechPackStatus.values.where(
-        (s) => s != SpeechPackStatus.absent,
+        (s) => s != SpeechPackStatus.absent && s != SpeechPackStatus.ready,
       )) {
         when(
           downloads.refreshSpeechPack,
@@ -265,7 +265,7 @@ void main() {
   test('diagnostics cannot run with stale model paths', () async {
     when(downloads.refreshSpeechPack).thenAnswer((_) async => ready);
     when(
-      () => downloads.acquireSpeechPack(pack),
+      downloads.acquireSpeechPack,
     ).thenAnswer((_) async => const SpeechPackRefused('changed'));
     expect(await useCase.begin(), failed('changed'));
     verifyZeroInteractions(speech);
@@ -277,8 +277,8 @@ void main() {
       final pending = Completer<SpeechVerificationResult>();
       final unlocked = Completer<void>();
       when(downloads.refreshSpeechPack).thenAnswer((_) async => ready);
-      when(() => downloads.acquireSpeechPack(pack)).thenAnswer(
-        (_) async => SpeechPackInUse(() async => unlocked.complete()),
+      when(downloads.acquireSpeechPack).thenAnswer(
+        (_) async => access(() async => unlocked.complete()),
       );
       when(() => speech.verify(any())).thenAnswer((_) => pending.future);
       final diagnostic = useCase.begin();

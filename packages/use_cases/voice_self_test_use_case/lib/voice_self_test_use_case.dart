@@ -77,13 +77,12 @@ class VoiceSelfTestUseCase {
   }
 
   Future<VoiceSelfTestResult> _verifyPack(SpeechPackState state) async {
-    final pack = state.pack;
-    if (state.status != SpeechPackStatus.ready || pack == null) {
+    if (state.status != SpeechPackStatus.ready) {
       return VoiceSelfTestFailed(
         state.reason ?? 'Speech pack status: ${state.status.name}',
       );
     }
-    final access = await _downloads.acquireSpeechPack(pack);
+    final access = await _downloads.acquireSpeechPack();
     switch (access) {
       case SpeechPackRefused(:final reason):
         return VoiceSelfTestFailed(reason);
@@ -91,9 +90,9 @@ class VoiceSelfTestUseCase {
         try {
           return await _verify(
             SpeechModels(
-              asr: pack.asr,
-              tts: pack.tts,
-              voice: SpeechVoice.defaultVoice.pathIn(pack.voices),
+              asr: access.asr,
+              tts: access.tts,
+              voice: SpeechVoice.defaultVoice.pathIn(access.voices),
             ),
           );
         } finally {

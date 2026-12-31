@@ -40,12 +40,6 @@ class _Downloads extends Mock implements AssetDownloadRepository {}
 
 const pack = SpeechPackState(
   status: SpeechPackStatus.ready,
-  pack: VerifiedSpeechPack(
-    directory: 'pack',
-    asr: 'asr',
-    tts: 'tts',
-    voices: 'voices',
-  ),
 );
 
 void main() {
@@ -159,10 +153,20 @@ void main() {
       ),
     );
     when(() => downloads.speechPacks).thenAnswer((_) => packs.stream);
-    when(
-      () => downloads.acquireSpeechPack(pack.pack!),
-    ).thenAnswer((_) async => SpeechPackInUse(() async {}));
     when(downloads.refreshSpeechPack).thenAnswer((_) async => packs.value);
+    when(
+      downloads.acquireSpeechPack,
+    ).thenAnswer(
+      (_) async => SpeechPackInUse(
+        asr: 'asr',
+        tts: 'tts',
+        voices: 'voices',
+        release: () async {},
+      ),
+    );
+    when(
+      downloads.hasSpeechPackFiles,
+    ).thenAnswer((_) async => packs.value.status == SpeechPackStatus.ready);
     when(launch).thenAnswer((_) async => const SubagentStarted(id));
     when(() => agents.sessionFor(id)).thenReturn(participant);
     when(() => participant.sequencedEvents).thenAnswer((_) => turns.stream);
@@ -208,6 +212,7 @@ void main() {
     expect(call.state.active, isFalse);
     verifyNever(launch);
     verifyNever(downloads.downloadSpeechPack);
+    verifyNever(downloads.acquireSpeechPack);
     verifyNever(() => speech.open(any()));
     verifyZeroInteractions(effects);
   });
@@ -254,6 +259,44 @@ void main() {
       );
       return playback;
     }
+
+    test(
+      'calls ring while first-use verification keeps the mic closed',
+      () async {
+        final checking = Completer<SpeechPackAccess>();
+        when(downloads.acquireSpeechPack).thenAnswer((_) => checking.future);
+        final finished = Completer<SoundCompletion>();
+        accept(callStartSound, done: finished.future);
+        final ring = accept(callRingSound, loop: true);
+        final opening = call.start();
+        expect(await opening.admitted, isA<VoiceOpened>());
+        await pumpEventQueue();
+        expect(call.state.phase, VoicePhase.connecting);
+        expect(call.state.id, id);
+        verifyInOrder([
+          downloads.hasSpeechPackFiles,
+          () => play(callStartSound),
+          downloads.acquireSpeechPack,
+        ]);
+        finished.complete(SoundCompletion.finished);
+        await pumpEventQueue();
+        verify(() => play(callRingSound, loop: true)).called(1);
+        verifyNever(repository.acquire);
+        verifyNever(() => speech.open(any()));
+
+        checking.complete(const SpeechPackRefused('Verification failed.'));
+        expect(await opening.opened, isA<VoiceOpened>());
+        expect(call.state.phase, VoicePhase.textOnly);
+        expect(call.state.message, 'Verification failed.');
+        verifyInOrder([
+          () => ring.stop(fade: fade),
+          () => play(callEndSound),
+        ]);
+        verifyNoMoreInteractions(effects);
+        verifyNever(repository.acquire);
+        verifyNever(() => speech.open(any()));
+      },
+    );
 
     test('ringing starts only after the opening sound finishes', () async {
       final device = Completer<SpeechOpenResult>();
@@ -606,7 +649,7 @@ void main() {
     expect(call.start(), same(start));
     expect(call.open(), same(start.opened));
     expect(navigation, isEmpty);
-    verifyNever(() => downloads.acquireSpeechPack(pack.pack!));
+    verifyNever(downloads.acquireSpeechPack);
     participant.complete(const SubagentRejected('At capacity'));
     expect((await start.opened as VoiceRejected).reason, 'At capacity');
     expect(await notice, 'At capacity');
@@ -639,7 +682,7 @@ void main() {
     expect(navigation, isEmpty);
     expect(call.state.active, isFalse);
     expect(call.state.message, isNull);
-    verifyNever(() => downloads.acquireSpeechPack(pack.pack!));
+    verifyNever(downloads.acquireSpeechPack);
     verify(
       () => agents.closeVoice(releasing: any(named: 'releasing')),
     ).called(1);
@@ -940,14 +983,14 @@ void main() {
   test(
     'inspection leaves the slot free and rechecks ownership before opening',
     () async {
-      final checking = Completer<SpeechPackState>();
-      when(downloads.refreshSpeechPack).thenAnswer((_) => checking.future);
+      final checking = Completer<bool>();
+      when(downloads.hasSpeechPackFiles).thenAnswer((_) => checking.future);
       final opening = call.open();
       expect(call.open(), same(opening));
       final other = coordinator();
       addTearDown(other.dispose);
       expect(await other.open(VoiceMode.text), isA<VoiceOpened>());
-      checking.complete(pack);
+      checking.complete(true);
       expect(await opening, isA<VoiceBusy>());
       verify(launch).called(1);
       verifyNever(repository.acquire);
@@ -957,13 +1000,13 @@ void main() {
   test(
     'cancelled checks cannot start calls and removal retains exclusive access',
     () async {
-      final checking = Completer<SpeechPackState>();
-      when(downloads.refreshSpeechPack).thenAnswer((_) => checking.future);
+      final checking = Completer<bool>();
+      when(downloads.hasSpeechPackFiles).thenAnswer((_) => checking.future);
       final opening = call.open();
       final closing = call.close();
       expect(await call.open(), isA<VoiceBusy>());
       expect((await call.removePack()).status, SpeechPackStatus.busy);
-      checking.complete(pack);
+      checking.complete(true);
       await closing;
       expect(await opening, isA<VoiceRejected>());
       verifyNever(launch);
@@ -1001,9 +1044,9 @@ void main() {
   );
 
   test('a failed start or close cannot strand the call slot', () async {
-    when(downloads.refreshSpeechPack).thenThrow(StateError('pack'));
+    when(downloads.hasSpeechPackFiles).thenThrow(StateError('pack'));
     expect(await call.open(), isA<VoiceRejected>());
-    when(downloads.refreshSpeechPack).thenAnswer((_) async => pack);
+    when(downloads.hasSpeechPackFiles).thenAnswer((_) async => true);
     when(
       speech.close,
     ).thenAnswer((_) async => const SpeechCloseFailed('device'));
@@ -1023,13 +1066,13 @@ void main() {
     'hanging up drains a shared retry before allowing another call',
     () async {
       await call.open(VoiceMode.text);
-      final checking = Completer<SpeechPackState>();
-      when(downloads.refreshSpeechPack).thenAnswer((_) => checking.future);
+      final checking = Completer<bool>();
+      when(downloads.hasSpeechPackFiles).thenAnswer((_) => checking.future);
       final retry = call.retryAudio();
       expect(call.retryAudio(), same(retry));
       final closing = call.close();
       expect(slot.acquire(), isNull);
-      checking.complete(pack);
+      checking.complete(true);
       await closing;
       verifyNever(() => speech.open(any()));
       expect(slot.acquire(), isNotNull);
@@ -1141,7 +1184,7 @@ void main() {
     'retry explains missing models, inspection failure and a departed agent',
     () async {
       await call.retryAudio();
-      verifyNever(downloads.refreshSpeechPack);
+      verifyNever(downloads.hasSpeechPackFiles);
       await call.open(VoiceMode.text);
       packs.add(const SpeechPackState(status: SpeechPackStatus.absent));
       await call.retryAudio();
@@ -1152,7 +1195,7 @@ void main() {
       await call.retryAudio();
       expect(call.state.message, contains('disconnected'));
       expect(call.state.phase, VoicePhase.textOnly);
-      when(downloads.refreshSpeechPack).thenThrow(StateError('storage'));
+      when(downloads.hasSpeechPackFiles).thenThrow(StateError('storage'));
       await call.retryAudio();
       expect(call.state.message, contains('storage'));
       expect(call.state.phase, VoicePhase.textOnly);
@@ -1237,11 +1280,16 @@ void main() {
       final device = Completer<SpeechCloseResult>();
       final unlocked = Completer<void>();
       when(speech.close).thenAnswer((_) => device.future);
-      when(() => downloads.acquireSpeechPack(pack.pack!)).thenAnswer(
-        (_) async => SpeechPackInUse(() async {
-          expect(slot.acquire(), isNull);
-          unlocked.complete();
-        }),
+      when(downloads.acquireSpeechPack).thenAnswer(
+        (_) async => SpeechPackInUse(
+          asr: 'asr',
+          tts: 'tts',
+          voices: 'voices',
+          release: () async {
+            expect(slot.acquire(), isNull);
+            unlocked.complete();
+          },
+        ),
       );
       await call.open();
       final closing = call.close();
@@ -1260,12 +1308,19 @@ void main() {
       final pending = Completer<SpeechPackAccess>();
       final unlocked = Completer<void>();
       when(
-        () => downloads.acquireSpeechPack(pack.pack!),
+        downloads.acquireSpeechPack,
       ).thenAnswer((_) => pending.future);
       final opening = call.open();
       await pumpEventQueue();
       final closing = call.close();
-      pending.complete(SpeechPackInUse(() async => unlocked.complete()));
+      pending.complete(
+        SpeechPackInUse(
+          asr: 'asr',
+          tts: 'tts',
+          voices: 'voices',
+          release: () async => unlocked.complete(),
+        ),
+      );
       await closing;
       expect(await opening, isA<VoiceRejected>());
       expect(unlocked.isCompleted, isTrue);
@@ -1275,15 +1330,22 @@ void main() {
 
   test('removal after inspection leaves a retryable text session', () async {
     when(
-      () => downloads.acquireSpeechPack(pack.pack!),
+      downloads.acquireSpeechPack,
     ).thenAnswer((_) async => const SpeechPackRefused('changed'));
     expect(await call.open(), isA<VoiceOpened>());
     expect(call.state.phase, VoicePhase.textOnly);
     expect(call.state.message, 'changed');
     verifyNever(repository.acquire);
     when(
-      () => downloads.acquireSpeechPack(pack.pack!),
-    ).thenAnswer((_) async => SpeechPackInUse(() async {}));
+      downloads.acquireSpeechPack,
+    ).thenAnswer(
+      (_) async => SpeechPackInUse(
+        asr: 'asr',
+        tts: 'tts',
+        voices: 'voices',
+        release: () async {},
+      ),
+    );
     await call.retryAudio();
     expect(call.state.phase, VoicePhase.listening);
   });
