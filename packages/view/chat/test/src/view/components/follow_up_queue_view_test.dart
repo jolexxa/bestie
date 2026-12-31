@@ -18,7 +18,15 @@ import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tools_use_case/tools_use_case.dart';
 
-class _MockAgentsUseCase extends Mock implements AgentsUseCase {}
+class _MockAgentsUseCase extends Mock implements AgentsUseCase {
+  _MockAgentsUseCase() {
+    when(() => capabilitiesOf(any())).thenReturn(SessionCapabilities.observer);
+    when(
+      () => capabilitiesOf(primaryAgentSessionId),
+    ).thenReturn(SessionCapabilities.primary);
+    when(() => voiceChanges).thenAnswer((_) => const Stream.empty());
+  }
+}
 
 class _MockProviderUseCase extends Mock implements ProviderUseCase {}
 

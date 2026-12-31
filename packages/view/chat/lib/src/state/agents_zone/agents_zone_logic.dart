@@ -21,6 +21,13 @@ sealed class AgentsZoneState extends StateLogic<AgentsZoneState> {
       data.jobs = input.jobs;
       return settle(agentMoved: false);
     });
+    on<ZoneShowSession>((input) {
+      if (!agents.any((agent) => agent.id == input.id)) return toSelf();
+      data.highlightedAgentId = input.id;
+      return highlightedAgent is PrimaryAgent || _persistent
+          ? to<ZoneIdle>()
+          : to<BrowsingAgents>();
+    });
     on<ZoneSelectAgent>((input) {
       highlightAgent(agents[input.index.clamp(0, agents.length - 1)].id);
       return to<BrowsingAgents>();
@@ -63,7 +70,10 @@ sealed class AgentsZoneState extends StateLogic<AgentsZoneState> {
 
   /// How many subagents are still at work.
   int get running => data.subagents
-      .where((subagent) => subagent.status == SubagentStatus.running)
+      .where(
+        (subagent) =>
+            !subagent.persistent && subagent.status == SubagentStatus.running,
+      )
       .length;
 
   /// What Escape stops right now.
@@ -93,24 +103,36 @@ sealed class AgentsZoneState extends StateLogic<AgentsZoneState> {
     return to<BrowsingJobs>();
   }
 
+  bool get _persistent => switch (highlightedAgent) {
+    SubagentAgent(:final summary) => summary.persistent,
+    PrimaryAgent() => false,
+  };
+
   /// Takes in [roster], moving the highlight to a neighbour when its agent
   /// left, and says whether it moved.
   bool _takeRoster(List<SubagentSummary> roster) {
     final before = agentIndex;
+    final participant = _persistent;
     data.subagents = roster;
     if (agentIndex >= 0) return false;
-    highlightAgent(agents[math.min(before, agents.length - 1)].id);
+    highlightAgent(
+      participant
+          ? primaryAgentSessionId
+          : agents[math.min(before, agents.length - 1)].id,
+    );
     return true;
   }
 }
 
 // ── States ──────────────────────────────────────────────────
 
-/// The text field has focus; the zone shows the primary.
+/// The text field has focus on a writable conversation.
 @model
 final class ZoneIdle extends AgentsZoneState {
   ZoneIdle() {
-    onEnter(() => highlightAgent(primaryAgentSessionId));
+    onEnter(() {
+      if (!_persistent) highlightAgent(primaryAgentSessionId);
+    });
     on<EnterZone>((_) => shown ? to<BrowsingAgents>() : toSelf());
     on<ZoneSelectJob>((input) => openJobsAt(input.index));
   }
@@ -147,7 +169,7 @@ final class BrowsingAgents extends ZoneFocused {
   @override
   ZoneEscape get escape => switch (highlightedAgent) {
     SubagentAgent(:final summary)
-        when summary.status == SubagentStatus.running =>
+        when !summary.persistent && summary.status == SubagentStatus.running =>
       StopsSubagent(summary.id),
     _ => const NothingToStop(),
   };

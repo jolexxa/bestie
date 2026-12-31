@@ -34,7 +34,15 @@ import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tools_use_case/tools_use_case.dart';
 
-class _MockAgentsUseCase extends Mock implements AgentsUseCase {}
+class _MockAgentsUseCase extends Mock implements AgentsUseCase {
+  _MockAgentsUseCase() {
+    when(() => capabilitiesOf(any())).thenReturn(SessionCapabilities.observer);
+    when(
+      () => capabilitiesOf(primaryAgentSessionId),
+    ).thenReturn(SessionCapabilities.primary);
+    when(() => voiceChanges).thenAnswer((_) => const Stream.empty());
+  }
+}
 
 class _MockProviderUseCase extends Mock implements ProviderUseCase {}
 
@@ -167,9 +175,25 @@ void main() {
       expect(state.rewinding, isFalse);
     });
 
-    test('offers rewind whenever the history may be swapped', () {
+    test('rewind and setup belong exclusively to the primary', () {
+      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
       when(() => useCase.canRewind).thenReturn(true);
       expect(state.canRewind, isTrue);
+      when(() => useCase.viewedSessionId).thenReturn('call');
+      when(
+        () => useCase.capabilitiesOf('call'),
+      ).thenReturn(SessionCapabilities.participant);
+      when(() => useCase.voiceState).thenReturn(
+        const VoiceCallState(
+          id: 'call',
+          phase: VoicePhase.listening,
+          partial: 'hello…',
+        ),
+      );
+      expect(state.canRewind, isFalse);
+      expect(state.sandboxSetup, isNull);
+      expect(state.readonly, isFalse);
+      expect(state.placeholder, 'hello…');
     });
 
     test('reflects an agent at hand that is still working', () {
@@ -252,7 +276,22 @@ void main() {
       expect(t.stateType, ConnectingState);
     });
 
+    test('Cancel targets an active participant when the primary is idle', () {
+      when(() => useCase.viewedSessionId).thenReturn('call');
+      when(
+        () => useCase.capabilitiesOf('call'),
+      ).thenReturn(SessionCapabilities.participant);
+      when(
+        () => useCase.conversationStateOf('call'),
+      ).thenReturn(_turnInProgress());
+      when(() => useCase.hasQueuedFollowUpsFor('call')).thenReturn(false);
+      state.handleInput(const Cancel());
+      verify(() => useCase.cancelTurn('call')).called(1);
+      verifyNever(() => useCase.cancelTurn(primaryAgentSessionId));
+    });
+
     test("Cancel stops the viewed agent's jobs instead of a turn", () {
+      when(() => useCase.conversationState).thenReturn(_idleState());
       final tools = _MockToolsUseCase();
       when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
       when(
@@ -505,8 +544,8 @@ void main() {
         state = RewindingState();
         ctx = contextFor(state);
         selectionLogic.input(const SelectItem(2));
-        when(() => useCase.rewindTo(any())).thenReturn(
-          const Rewound(message: 'again'),
+        when(() => useCase.rewindTo(any())).thenAnswer(
+          (_) async => const Rewound(message: 'again'),
         );
       });
 
@@ -836,13 +875,15 @@ void main() {
       expect(state.phase, ChatPhase.idle);
     });
 
-    for (final (activity, phase) in const [
-      (TurnActivity.thinking, ChatPhase.reasoning),
-      (TurnActivity.responding, ChatPhase.responding),
-      (TurnActivity.draftingToolCall, ChatPhase.draftingTool),
-      (TurnActivity.executingTools, ChatPhase.executingTool),
-      (TurnActivity.compacting, ChatPhase.compacting),
-    ]) {
+    for (final entry in const {
+      TurnActivity.thinking: ChatPhase.reasoning,
+      TurnActivity.responding: ChatPhase.responding,
+      TurnActivity.draftingToolCall: ChatPhase.draftingTool,
+      TurnActivity.executingTools: ChatPhase.executingTool,
+      TurnActivity.compacting: ChatPhase.compacting,
+    }.entries) {
+      final activity = entry.key;
+      final phase = entry.value;
       test('presents ${activity.name} as ${phase.name}', () {
         when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
         when(
@@ -981,9 +1022,9 @@ void main() {
       state.createFakeContext()
         ..set<ChatData>(data)
         ..set<AgentsUseCase>(useCase);
-      when(() => useCase.cancel()).thenReturn(null);
+      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
       when(
-        () => useCase.interrupt(),
+        () => useCase.interruptTurn(primaryAgentSessionId),
       ).thenAnswer((_) async => const InterruptionAccepted());
     });
 
@@ -993,52 +1034,62 @@ void main() {
     );
 
     test('with nothing queued, cancels the turn', () {
-      when(() => useCase.hasQueuedFollowUps).thenReturn(false);
+      when(
+        () => useCase.hasQueuedFollowUpsFor(primaryAgentSessionId),
+      ).thenReturn(false);
 
       final t = press(Duration.zero);
 
       expect(t.stateType, TurnActiveState);
-      verify(() => useCase.cancel()).called(1);
-      verifyNever(() => useCase.interrupt());
+      verify(() => useCase.cancelTurn(primaryAgentSessionId)).called(1);
+      verifyNever(() => useCase.interruptTurn(primaryAgentSessionId));
       expect(data.escapeArmedAt, isNull);
     });
 
     test('with follow-ups queued, interrupts and arms the chord', () {
-      when(() => useCase.hasQueuedFollowUps).thenReturn(true);
+      when(
+        () => useCase.hasQueuedFollowUpsFor(primaryAgentSessionId),
+      ).thenReturn(true);
 
       press(Duration.zero);
 
-      verify(() => useCase.interrupt()).called(1);
-      verifyNever(() => useCase.cancel());
+      verify(() => useCase.interruptTurn(primaryAgentSessionId)).called(1);
+      verifyNever(() => useCase.cancelTurn(primaryAgentSessionId));
       expect(data.escapeArmedAt, _epoch);
     });
 
     test('a second Escape inside the window cancels', () {
-      when(() => useCase.hasQueuedFollowUps).thenReturn(true);
+      when(
+        () => useCase.hasQueuedFollowUpsFor(primaryAgentSessionId),
+      ).thenReturn(true);
       press(Duration.zero);
 
       press(escapeChordWindow);
 
-      verify(() => useCase.interrupt()).called(1);
-      verify(() => useCase.cancel()).called(1);
+      verify(() => useCase.interruptTurn(primaryAgentSessionId)).called(1);
+      verify(() => useCase.cancelTurn(primaryAgentSessionId)).called(1);
       expect(data.escapeArmedAt, isNull);
     });
 
     test('a second Escape past the window interrupts again', () {
-      when(() => useCase.hasQueuedFollowUps).thenReturn(true);
+      when(
+        () => useCase.hasQueuedFollowUpsFor(primaryAgentSessionId),
+      ).thenReturn(true);
       press(Duration.zero);
       final late = escapeChordWindow + const Duration(milliseconds: 1);
 
       press(late);
 
-      verify(() => useCase.interrupt()).called(2);
-      verifyNever(() => useCase.cancel());
+      verify(() => useCase.interruptTurn(primaryAgentSessionId)).called(2);
+      verifyNever(() => useCase.cancelTurn(primaryAgentSessionId));
       expect(data.escapeArmedAt, _epoch.add(late));
     });
 
     test('a refused interrupt changes nothing', () {
-      when(() => useCase.hasQueuedFollowUps).thenReturn(true);
-      when(() => useCase.interrupt()).thenAnswer(
+      when(
+        () => useCase.hasQueuedFollowUpsFor(primaryAgentSessionId),
+      ).thenReturn(true);
+      when(() => useCase.interruptTurn(primaryAgentSessionId)).thenAnswer(
         (_) async => const InterruptionRejected(
           reason: AgentRuntimeRejectionReason.compacting,
         ),
@@ -1047,11 +1098,13 @@ void main() {
       final t = press(Duration.zero);
 
       expect(t.stateType, TurnActiveState);
-      verifyNever(() => useCase.cancel());
+      verifyNever(() => useCase.cancelTurn(primaryAgentSessionId));
     });
 
     test('leaving the state disarms the chord', () {
-      when(() => useCase.hasQueuedFollowUps).thenReturn(true);
+      when(
+        () => useCase.hasQueuedFollowUpsFor(primaryAgentSessionId),
+      ).thenReturn(true);
       press(Duration.zero);
 
       state.exit();
@@ -1084,13 +1137,41 @@ void main() {
       ).thenAnswer((_) async => true);
     });
 
-    test('queues the message and stays in the turn', () {
+    test('a primary turn does not prevent typing to a participant', () async {
+      when(() => useCase.viewedSessionId).thenReturn('call');
+      when(
+        () => useCase.capabilitiesOf('call'),
+      ).thenReturn(SessionCapabilities.participant);
+      state.handleInput(const Submit('new question', revision: 3));
+      verify(
+        () => useCase.submit(message: 'new question', to: 'call'),
+      ).called(1);
+      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
+      await ctx.task;
+      state.handleInput(ctx.inputs.whereType<SubmissionResolved>().single);
+      final accepted = ctx.outputs.single as MessageAccepted;
+      expect(accepted.id, 'call');
+      expect(accepted.revision, 3);
+    });
+
+    test('a read-only worker declines text and cancel', () {
+      when(() => useCase.viewedSessionId).thenReturn('worker');
+      state
+        ..handleInput(const Submit('secret'))
+        ..handleInput(const Cancel());
+      verifyNever(() => useCase.submit(message: 'secret', to: 'worker'));
+      verifyNever(() => useCase.cancelTurn(any()));
+    });
+
+    test('queues the message and stays in the turn', () async {
       final t = state.handleInput(const Submit('and also'));
 
       expect(t.stateType, TurnActiveState);
       verify(
         () => useCase.submit(message: 'and also', to: primaryAgentSessionId),
       ).called(1);
+      await ctx.task;
+      state.handleInput(ctx.inputs.whereType<SubmissionResolved>().single);
       expect(ctx.outputs.whereType<MessageAccepted>(), hasLength(1));
     });
 
@@ -1728,7 +1809,7 @@ void main() {
     });
 
     test('Clear asks the use case and waits for the replacement', () {
-      when(useCase.clear).thenReturn(null);
+      when(useCase.clear).thenAnswer((_) async {});
       selectionLogic.input(const MoveUp());
 
       final t = state.handleInput(const Clear());
@@ -1809,24 +1890,29 @@ void main() {
         ).thenAnswer((_) async => true);
       }
 
-      test('snaps a cursor anchored on an earlier message onto the tail', () {
-        stubSubmit();
-        state.handleInput(const SelectTimelineItem(0)); // read an old message
-        when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
-        when(() => useCase.conversationStateOf(any())).thenReturn(
-          _idleState(timelineItems: [_msg('m1'), _msg('m2'), _msg('m3')]),
-        );
+      test(
+        'snaps a cursor anchored on an earlier message onto the tail',
+        () async {
+          stubSubmit();
+          state.handleInput(const SelectTimelineItem(0)); // read an old message
+          when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
+          when(() => useCase.conversationStateOf(any())).thenReturn(
+            _idleState(timelineItems: [_msg('m1'), _msg('m2'), _msg('m3')]),
+          );
 
-        final t = state.handleInput(const Submit('hi'));
+          final t = state.handleInput(const Submit('hi'));
+          await ctx.task;
+          state.handleInput(ctx.inputs.whereType<SubmissionResolved>().single);
 
-        expect(t.stateType, TurnActiveState);
-        // Re-anchored onto the live tail so it follows the sent message.
-        expect(selectionLogic.value.position.itemIndex, 2);
-        expect(selectionLogic.value.followsTail, isTrue);
-        expect(ctx.outputs.whereType<CursorMoved>(), isNotEmpty);
-      });
+          expect(t.stateType, ReadyState);
+          // Re-anchored onto the live tail so it follows the sent message.
+          expect(selectionLogic.value.position.itemIndex, 2);
+          expect(selectionLogic.value.followsTail, isTrue);
+          expect(ctx.outputs.whereType<CursorMoved>(), isNotEmpty);
+        },
+      );
 
-      test('shows the turn the sent message opened', () {
+      test('shows the turn the sent message opened', () async {
         stubSubmit();
         state.handleInput(const SelectTimelineItem(0));
         when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
@@ -1835,13 +1921,15 @@ void main() {
         );
 
         state.handleInput(const Submit('hi'));
+        await ctx.task;
+        state.handleInput(ctx.inputs.whereType<SubmissionResolved>().single);
 
         final shown = inspectorLogic.value as TurnViewState;
         expect(shown.face, TurnFace.prompt);
         expect(shown.subjectItem.id, 'm3');
       });
 
-      test('advances a tail-following cursor onto the sent message', () {
+      test('advances a tail-following cursor onto the sent message', () async {
         stubSubmit();
         // No click — the cursor starts on the tail (1, 0), following.
         when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
@@ -1850,11 +1938,13 @@ void main() {
         );
 
         state.handleInput(const Submit('hi'));
+        await ctx.task;
+        state.handleInput(ctx.inputs.whereType<SubmissionResolved>().single);
 
         expect(selectionLogic.value.position.itemIndex, 2);
       });
 
-      test('reclaims the zone by clearing settled subagents on send', () {
+      test('reclaims the zone by clearing settled subagents on send', () async {
         stubSubmit();
         when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
         when(() => useCase.conversationStateOf(any())).thenReturn(
@@ -1862,6 +1952,8 @@ void main() {
         );
 
         state.handleInput(const Submit('hi'));
+        await ctx.task;
+        state.handleInput(ctx.inputs.whereType<SubmissionResolved>().single);
 
         verify(() => useCase.clearSettledSubagents()).called(1);
       });
@@ -2780,6 +2872,7 @@ void main() {
         expect(logic.value, isA<ReadyState>());
 
         logic.input(const Submit('hello again'));
+        await converse(_turnInProgress());
 
         expect(logic.value, isA<TurnActiveState>());
         verify(

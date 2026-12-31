@@ -43,7 +43,15 @@ import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tools_use_case/tools_use_case.dart';
 import 'package:vt_parser/vt_parser.dart';
 
-class _MockAgentsUseCase extends Mock implements AgentsUseCase {}
+class _MockAgentsUseCase extends Mock implements AgentsUseCase {
+  _MockAgentsUseCase() {
+    when(() => capabilitiesOf(any())).thenReturn(SessionCapabilities.observer);
+    when(
+      () => capabilitiesOf(primaryAgentSessionId),
+    ).thenReturn(SessionCapabilities.primary);
+    when(() => voiceChanges).thenAnswer((_) => const Stream.empty());
+  }
+}
 
 class _MockProviderUseCase extends Mock implements ProviderUseCase {}
 
@@ -340,6 +348,8 @@ class _Page {
     SandboxReadiness readiness = const SandboxReady(),
     Map<AgentSessionId, List<JobRunningInBackground>> backgroundJobs = const {},
     bool subagentsRunning = false,
+    BehaviorSubject<AgentSessionId>? focus,
+    BehaviorSubject<List<SubagentSummary>>? participants,
     AgentSessionId viewed = primaryAgentSessionId,
     AgentName viewedName = primaryAgentName,
   }) {
@@ -363,24 +373,30 @@ class _Page {
     ).thenAnswer((_) => _seeded<ApprovalRequest?>(writeAccess));
     when(() => chat.conversationState).thenReturn(conversation);
     when(() => chat.conversationStateOf(any())).thenReturn(conversation);
-    when(() => chat.viewedSessionId).thenReturn(viewed);
+    when(() => chat.viewedSessionId).thenAnswer((_) => focus?.value ?? viewed);
     when(() => chat.nameOf(viewed)).thenReturn(viewedName);
     when(
       () => chat.viewedSessionStream,
-    ).thenAnswer((_) => _seeded(viewed));
+    ).thenAnswer((_) => focus ?? _seeded(viewed));
     when(
       () => chat.conversationStreamOf(any()),
-    ).thenAnswer((_) => const Stream.empty());
+    ).thenAnswer(
+      (_) => participants == null
+          ? const Stream.empty()
+          : Stream.value(conversation),
+    );
     when(() => chat.canSubmit).thenReturn(true);
     when(() => chat.canRewind).thenReturn(canRewind);
     when(() => chat.failure).thenReturn(null);
-    when(() => chat.subagents).thenReturn(subagents);
+    when(
+      () => chat.subagents,
+    ).thenAnswer((_) => participants?.value ?? subagents);
     when(() => chat.conversationStream).thenAnswer(
       (_) => turnActive ? Stream.value(conversation) : const Stream.empty(),
     );
     when(
       () => chat.subagentSummariesStream,
-    ).thenAnswer((_) => _seeded(subagents));
+    ).thenAnswer((_) => participants ?? _seeded(subagents));
     when(
       () => chat.conversationReplacements,
     ).thenAnswer((_) => replacements.stream);
@@ -390,10 +406,10 @@ class _Page {
     when(() => chat.viewSession(any())).thenReturn(null);
     when(
       () => chat.rewindTo(any()),
-    ).thenReturn(const RewindTargetNotFound());
+    ).thenAnswer((_) async => const RewindTargetNotFound());
     when(chat.cycleReasoning).thenReturn(null);
     when(chat.toggleDebugView).thenReturn(null);
-    when(chat.clear).thenReturn(null);
+    when(chat.clear).thenAnswer((_) async {});
     when(
       () => chat.endSubagent(any()),
     ).thenReturn(const AgentStopping());
@@ -627,7 +643,8 @@ Future<void> _press(NoctermTester tester, int x, int y) async {
 /// Where [text] first shows in the chat pane, left of the split handle.
 Offset _inChat(NoctermTester tester, String text) {
   final rows = screenText(tester).split('\n');
-  for (final (row, line) in rows.indexed) {
+  for (var row = 0; row < rows.length; row++) {
+    final line = rows[row];
     final handle = line.indexOf('│');
     final chat = handle < 0 ? line : line.substring(0, handle);
     final column = chat.indexOf(text);
@@ -1734,10 +1751,12 @@ void main() {
           await _settle();
           expect(page.cubit.state.effectiveSelectedIndex, 0);
 
-          when(() => page.chat.hasQueuedFollowUps).thenReturn(false);
+          when(
+            () => page.chat.hasQueuedFollowUpsFor(primaryAgentSessionId),
+          ).thenReturn(false);
           await tester.tap(row.indexOf('Stop'), rowIndex);
           await _settle();
-          verify(page.chat.cancel).called(1);
+          verify(() => page.chat.cancelTurn(primaryAgentSessionId)).called(1);
           expect(page.cubit.state.effectiveSelectedIndex, 0);
           await tester.pumpComponent(const SizedBox());
         });
@@ -2487,6 +2506,88 @@ void main() {
   });
 
   group('the chat keys', () {
+    test(
+      'delayed and rejected submissions preserve per-session drafts',
+      () async {
+        await page.dispose();
+        const call = 'participant';
+        final focus = _seeded(primaryAgentSessionId);
+        addTearDown(focus.close);
+        final participants = _seeded(const [
+          SubagentSummary(
+            id: call,
+            name: voiceAgentName,
+            persistent: true,
+            status: SubagentStatus.running,
+          ),
+        ]);
+        addTearDown(participants.close);
+        page = _Page(
+          providerStatus: _ready,
+          focus: focus,
+          participants: participants,
+          readiness: const SandboxAwaitingInitialization(),
+        );
+        when(
+          () => page.chat.capabilitiesOf(call),
+        ).thenReturn(SessionCapabilities.participant);
+        when(() => page.chat.nameOf(call)).thenReturn(voiceAgentName);
+        when(() => page.chat.voiceState).thenReturn(
+          const VoiceCallState(id: call, phase: VoicePhase.textOnly),
+        );
+        final accepted = Completer<bool>();
+        when(
+          () => page.chat.submit(message: 'discuss', to: call),
+        ).thenAnswer((_) => accepted.future);
+        when(
+          () => page.chat.submit(message: 'discuss more', to: call),
+        ).thenAnswer((_) async => false);
+        await testNocterm('call drafts', size: _single, (tester) async {
+          Future<void> select(AgentSessionId id) async {
+            focus.add(id);
+            await _settle();
+            await tester.pump();
+            expect(page.cubit.state.zone.highlightedAgent.id, id);
+          }
+
+          await tester.pumpComponent(page.mounted(split: false));
+          await _settle();
+          await tester.pump();
+          await tester.paste('primary draft');
+          await select(call);
+          expect(screenText(tester), contains('Message VOICE'));
+          expect(screenText(tester), isNot(contains('set up the sandbox')));
+          await tester.paste('discuss');
+          await _key(tester, LogicalKey.enter);
+          verify(
+            () => page.chat.submit(message: 'discuss', to: call),
+          ).called(1);
+          await tester.paste(' more');
+          await select(primaryAgentSessionId);
+          accepted.complete(true);
+          await _settle();
+          await tester.pump();
+          expect(screenText(tester), contains('primary draft'));
+          await select(call);
+          expect(screenText(tester), contains('discuss more'));
+          await _key(tester, LogicalKey.enter);
+          verify(
+            () => page.chat.submit(message: 'discuss more', to: call),
+          ).called(1);
+          await _settle();
+          await tester.pump();
+          expect(screenText(tester), contains('discuss more'));
+          await select(primaryAgentSessionId);
+          participants.add(const []);
+          await _settle();
+          await tester.pump();
+          expect(screenText(tester), contains('primary draft'));
+          expect(screenText(tester), isNot(contains('VOICE')));
+          await tester.pumpComponent(const SizedBox());
+        });
+      },
+    );
+
     test('Enter submits the draft without consenting to setup', () async {
       await page.dispose();
       page = _Page(
@@ -2646,6 +2747,33 @@ void main() {
         for (final action in SandboxSetupAction.values) {
           verifyNever(() => page.sandbox.answerSetup(action));
         }
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('a visible command can be allowed by Y or by confirming', () async {
+      await page.dispose();
+      const request = CommandApproval(
+        id: 'command',
+        agentId: primaryAgentSessionId,
+        reason: 'run tests',
+        callId: 'call',
+        command: 'dart test',
+        directory: '/project',
+        exclusiveGpu: false,
+      );
+      page = _Page(writeAccess: request);
+      await testNocterm('command approval', size: _single, (tester) async {
+        await tester.pumpComponent(page.mounted(split: false));
+        await _settle();
+        await tester.pump();
+        expect(screenText(tester), contains(request.command));
+        await _key(tester, LogicalKey.keyY);
+        await _key(tester, LogicalKey.arrowLeft);
+        await _key(tester, LogicalKey.enter);
+        verify(
+          () => page.sandbox.answerApproval(request.id, allow: true),
+        ).called(2);
         await tester.pumpComponent(const SizedBox());
       });
     });

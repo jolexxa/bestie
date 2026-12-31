@@ -13,6 +13,7 @@ import 'package:bestie_chat_view/src/state/chat_output.dart'
         ConversationSwitched,
         CursorMoved,
         DraftRecalled,
+        DraftsRetained,
         ItemClicked,
         MessageAccepted,
         SelectionRepeated,
@@ -137,7 +138,12 @@ class _ChatPageState extends State<ChatPage> {
   final ViewportListScrollController _threadController =
       ViewportListScrollController();
   final AutoScrollController _detailsController = AutoScrollController();
-  final EditorController _textController = EditorController();
+  final _drafts = <AgentSessionId, EditorController>{};
+
+  EditorController get _textController => _drafts.putIfAbsent(
+    _chatCubit.state.viewedSessionId,
+    EditorController.new,
+  );
   final _approvalScroll = ScrollController();
   final ScrollController _inputScrollController = ScrollController();
   final LanguageRegistry _languages = allLanguagesRegistry();
@@ -251,12 +257,18 @@ class _ChatPageState extends State<ChatPage> {
   /// page is the thing that should act on it.
   void _onChatOutput(ChatOutput output) {
     switch (output) {
-      case MessageAccepted():
-        _textController.clear();
-      case DraftRecalled(:final text):
-        _textController
-          ..text = text
-          ..selection = Selection.cursor(text.length);
+      case MessageAccepted(:final id, :final revision):
+        final editor = _drafts[id];
+        if (editor != null && editor.version == revision) editor.clear();
+      case DraftRecalled(:final id, :final text):
+        final editor = _drafts[id];
+        if (editor != null && editor.text.isEmpty) editor.text = text;
+      case DraftsRetained(:final ids):
+        _drafts.removeWhere((id, editor) {
+          if (ids.contains(id)) return false;
+          editor.dispose();
+          return true;
+        });
       case ConversationSwitched(:final replacement):
         _onConversationSwitched(replacement);
         _syncPinnedTabs();
@@ -278,7 +290,9 @@ class _ChatPageState extends State<ChatPage> {
   void dispose() {
     unawaited(_chatOutputs.cancel());
     unawaited(_workspaceCubit.close());
-    _textController.dispose();
+    for (final editor in _drafts.values) {
+      editor.dispose();
+    }
     _inputScrollController.dispose();
     _approvalScroll.dispose();
     _scrollController.dispose();
@@ -343,7 +357,10 @@ class _ChatPageState extends State<ChatPage> {
     _chatCubit.selectTimelineItem(index);
   }
 
-  void _sendMessage() => _chatCubit.submit(_textController.text);
+  void _sendMessage() {
+    final editor = _textController;
+    _chatCubit.submit(editor.text, revision: editor.version);
+  }
 
   static const double _pageFraction = 0.25;
 
@@ -584,8 +601,7 @@ class _ChatPageState extends State<ChatPage> {
           visible: false,
         ),
       ..._pageActions(state, label: 'Page', move: _page),
-      // Esc stops something when there is something to stop: the primary
-      // turn, unless the zone holds something of its own to stop. A bare Esc
+      // The zone may own a stop action before the viewed turn. A bare Esc
       // past that goes to the chat, where it stops the viewed agent's jobs,
       // else the subagents it started, and, pressed twice, rewinds.
       if (_escStopsTurn(state, workspace))
@@ -699,10 +715,11 @@ class _ChatPageState extends State<ChatPage> {
     ];
   }
 
-  /// Whether Esc stops the primary turn: the keys in the chat and nothing
+  /// Whether Esc stops the viewed turn: the keys in the chat and nothing
   /// the zone would stop first.
   bool _escStopsTurn(ChatState state, ShellWorkspaceState workspace) =>
-      state.isPrimaryTurnActive &&
+      state.generating &&
+      state.capabilities.canInterrupt &&
       state.zone.escape is NothingToStop &&
       workspace.keysInChat;
 
@@ -1116,6 +1133,7 @@ class _ChatPageState extends State<ChatPage> {
           ),
         ),
         Composing() => ChatInputRow(
+          key: ValueKey(state.viewedSessionId),
           textController: _textController,
           state: state,
           column: column,

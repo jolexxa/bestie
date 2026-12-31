@@ -53,11 +53,11 @@ class AgentRow extends StatelessComponent {
         },
         glyph: switch (status) {
           null => heart,
-          SubagentStatus.running => '',
+          SubagentStatus.running => summary!.persistent ? '●' : '',
           SubagentStatus.completed => '✓',
           SubagentStatus.failed => '✗',
         },
-        spinning: status == SubagentStatus.running,
+        spinning: status == SubagentStatus.running && !summary!.persistent,
         label: Row(
           children: [
             Text('${agent.name}', style: nameStyle),

@@ -23,9 +23,31 @@ final class Start extends ChatInput {
 /// Submit a user message.
 @model
 final class Submit extends ChatInput {
-  const Submit(this.message);
+  const Submit(this.message, {this.revision = 0});
 
   final String message;
+  final int revision;
+}
+
+@model
+final class SubmissionResolved extends ChatInput {
+  const SubmissionResolved(this.id, this.revision, {required this.accepted});
+
+  final AgentSessionId id;
+  final int revision;
+  final bool accepted;
+}
+
+@model
+final class ViewedSessionChanged extends ChatInput {
+  const ViewedSessionChanged(this.id);
+  final AgentSessionId id;
+}
+
+@model
+final class ViewedConversationChanged extends ChatInput {
+  const ViewedConversationChanged(this.id);
+  final AgentSessionId id;
 }
 
 /// Cancel the current turn.

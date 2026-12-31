@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:app_terminal_environment_use_case/app_terminal_environment_use_case.dart';
 import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie/src/app/router/router.dart';
+import 'package:bestie/src/app/router/voice_call_bar.dart';
 import 'package:bestie/src/app/status_bar/status_bar.dart';
 import 'package:bestie/src/common/theme_effects/theme_effects_scope.dart';
 import 'package:bestie_chat_view/bestie_chat_view.dart';
@@ -122,7 +123,9 @@ class _RouterState extends State<Router> {
                             child: Stack(
                               children: [
                                 Positioned.fill(
-                                  child: _buildScreen(ctx, state, app),
+                                  child: VoiceCallScope(
+                                    child: _buildScreen(ctx, state, app),
+                                  ),
                                 ),
                                 if (ThemeEffectsScope.of(ctx)) ...[
                                   Positioned.fill(

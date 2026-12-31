@@ -1,6 +1,7 @@
 import 'package:agents_use_case/agents_use_case.dart'
     show ConversationReplacement;
 import 'package:bestie_chat_view/src/state/selection/selection_position.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 
 /// Outputs produced by the chat state machine.
@@ -51,15 +52,28 @@ final class SelectionRepeated extends ChatOutput {
 /// flight.
 @model
 final class MessageAccepted extends ChatOutput {
-  const MessageAccepted();
+  const MessageAccepted(this.id, this.revision);
+
+  final AgentSessionId id;
+  final int revision;
 }
 
 /// The queued draft came back for editing — carries its text.
 @model
 final class DraftRecalled extends ChatOutput {
-  const DraftRecalled(this.text);
+  const DraftRecalled(this.id, this.text);
+
+  final AgentSessionId id;
 
   final String text;
+}
+
+/// Only live participants can retain editor state.
+@model
+final class DraftsRetained extends ChatOutput {
+  const DraftsRetained(this.ids);
+
+  final Set<AgentSessionId> ids;
 }
 
 /// The whole conversation was swapped out, and why.

@@ -61,6 +61,14 @@ void main() {
       expect(logic.value.jobLook(0), ZoneRowLook.rest);
     });
 
+    test('an external worker selection browses without echoing the switch', () {
+      roster([_scout]);
+      logic.input(const ZoneShowSession('scout'));
+      expect(logic.value, isA<BrowsingAgents>());
+      expect(logic.value.highlightedAgent.id, 'scout');
+      expect(outputs, isEmpty);
+    });
+
     test('refuses focus with nothing to show', () {
       logic.input(const EnterZone());
 
@@ -97,6 +105,28 @@ void main() {
       expect(logic.value.rows, 3);
       expect(logic.value.jobsOf('scout'), hasLength(3));
       expect(logic.value.jobsOf(primaryAgentSessionId), isEmpty);
+    });
+
+    test('a call keeps its composer and never counts as delegated work', () {
+      roster([
+        const SubagentSummary(
+          id: 'call',
+          name: voiceAgentName,
+          persistent: true,
+          status: SubagentStatus.running,
+        ),
+        _scout,
+      ]);
+      logic.input(const ZoneShowSession('call'));
+      expect(logic.value, isA<ZoneIdle>());
+      expect(logic.value.highlightedAgent.id, 'call');
+      expect(logic.value.running, 1);
+      expect(outputs, isEmpty);
+      logic.input(const EnterZone());
+      expect(logic.value.escape, isA<NothingToStop>());
+      roster([_scout]);
+      expect(logic.value.highlightedAgent.id, primaryAgentSessionId);
+      expect((outputs.single as AgentHighlighted).id, primaryAgentSessionId);
     });
 
     test('counts the subagents still running', () {

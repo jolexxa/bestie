@@ -79,6 +79,27 @@ This downloads the latest release for your platform and installs it to `~/.local
 >
 > Lastly, Windows users will be subjected to a (typically shorter) additional sandbox setup per-directory the first time bestie runs in that directory, with wait time depending on the contents. If you don't like this, please use a better (unix) operating system. Our sandbox approach was chosen for its simplicity and compatibility with Windows 10, in addition to only requiring administrator elevation on the very first run of the app.
 
+## Voice calls
+
+Select a chat model, then open **Ctrl+P → Call VOICE**. The first call
+offers the English speech pack (1.38 GB to download, 1.37 GB installed)
+or a text-only conversation. **Download voice models** shows progress,
+sources and terms. You can pause, resume or remove the pack there.
+Interrupted downloads wait for you to resume them. Each file has one
+download owner across Bestie windows, including GGUF downloads.
+
+After installation, choose **Call VOICE** again. Recognition and synthesis
+run locally on the CPU using the default microphone and speakers. Audio
+stays on this computer. The selected chat model receives transcribed text
+and any conversation excerpts VOICE reads. Hosted models receive that text
+over the network.
+
+VOICE has its own conversation. It can read the primary agent's progress,
+send it a request and watch for updates. Switch chats without ending the
+call. **F8** opens the mic for one utterance or mutes it early. The dot
+beside **Listening** becomes a level meter when you speak. **F9** hangs up.
+Stopping playback leaves the written reply in the conversation.
+
 ## 🦙 Local Models
 
 Bestie can run GGUF models on your own machine. Bring your own, or download them from Hugging Face through the command palette.

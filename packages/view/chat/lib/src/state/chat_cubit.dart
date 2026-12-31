@@ -20,8 +20,8 @@ class ChatCubit extends LogicBloc<ChatState> {
     input(const Start());
   }
 
-  void submit(String message) {
-    input(Submit(message.trim()));
+  void submit(String message, {int revision = 0}) {
+    input(Submit(message.trim(), revision: revision));
   }
 
   void cancel() => input(const Cancel());

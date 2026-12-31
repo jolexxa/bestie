@@ -8,6 +8,13 @@ sealed class AgentsZoneInput {
   const AgentsZoneInput();
 }
 
+/// An explicit chat switch from outside the zone.
+@model
+final class ZoneShowSession extends AgentsZoneInput {
+  const ZoneShowSession(this.id);
+  final AgentSessionId id;
+}
+
 /// Give the zone focus, on the highlighted agent.
 @model
 final class EnterZone extends AgentsZoneInput {

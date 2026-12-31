@@ -219,7 +219,7 @@ class ChatInputRow extends StatelessComponent {
           languages: languages,
           detector: detector,
           theme: theme.editor,
-          placeholder: placeholder,
+          placeholder: state.placeholder,
           placeholderStyle: TextStyle(
             color: theme.textFaint,
             fontStyle: FontStyle.italic,
