@@ -64,8 +64,9 @@ final class WatchFollowUp extends AgentMessageFollowUp {
            from: 'watch-${ids.first}',
            name: sender,
            body: TextBody(
+             '$summary\n'
              'Watch ${ids.join(", ")} (${events.join(", ")}, target $target). '
-             '$summary Context only. No authorization is implied.',
+             'Context only. No authorization is implied.',
            ),
          ),
        );

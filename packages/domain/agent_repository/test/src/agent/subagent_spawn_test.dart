@@ -914,10 +914,43 @@ void main() {
             .messages
             .single;
         expect(notice.name, WatchFollowUp.sender);
-        expect(notice.body.text, contains('BESTIE turn succeeded'));
+        expect(notice.body.text.split('\n').first, 'BESTIE finished its turn.');
+        expect(notice.body.text, contains('turn_completed'));
+        expect(notice.body.text, contains('No authorization is implied.'));
         expect(notice.body.text, isNot(contains('The tests passed.')));
         expect((await page(id)).text, contains('The tests passed.'));
         expect(participant.turnSequence, 1);
+      },
+    );
+
+    test(
+      'a failed turn leaves a readable notice without private errors',
+      () async {
+        final id = await connect();
+        repository.holdVoiceUpdates(id, hold: true);
+        askBestie(id, 'please try that');
+        final turn = ref((await page(id)).activity!, 'BESTIE turn');
+        events.add(
+          AgentFailed(
+            timestamp: DateTime.utc(2026),
+            agent: agentHandle,
+            reason: AgentRunFailureReason.loopFailed,
+            message: 'private failure details',
+          ),
+        );
+        await pump();
+        final queued =
+            repository.sessionFor(id)!.followUps.state.waiting.single
+                as WatchFollowUp;
+        expect(queued.summary, 'BESTIE’s turn failed.');
+        expect(
+          queued.message.body.text,
+          isNot(contains('private failure details')),
+        );
+        final late =
+            repository.watch(from: id, target: turn, event: WatchEvent.turn)
+                as WatchSatisfied;
+        expect(late.summary, queued.summary);
       },
     );
 
@@ -1075,6 +1108,7 @@ void main() {
                 as WatchFollowUp;
         expect(queued.ids, [second.id]);
         expect(queued.outcome, 'cancelled');
+        expect(queued.summary, 'BESTIE’s turn was cancelled.');
         expect(watch(id), isA<WatchSatisfied>());
         expect(
           repository.sessionFor(id)!.followUps.state.waiting,

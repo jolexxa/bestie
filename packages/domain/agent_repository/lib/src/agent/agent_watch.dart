@@ -76,7 +76,17 @@ final class _Target {
   final String? callId;
   String? outcome;
 
-  String get reference => '$label [$ref]';
+  String get reference =>
+      events.contains(WatchEvent.turn) ? '$label turn [$ref]' : '$label [$ref]';
+
+  String summary(String result) {
+    if (!events.contains(WatchEvent.turn)) return '$label $result.';
+    return switch (result) {
+      'succeeded' => '$label finished its turn.',
+      'cancelled' => '$label’s turn was cancelled.',
+      _ => '$label’s turn $result.',
+    };
+  }
 
   String get workReference =>
       events.contains(WatchEvent.job) ? 'Job $reference' : 'Tool $reference';
@@ -179,7 +189,7 @@ final class WatchRegistry implements TurnObserver {
   void started(AgentSessionId id, Iterable<AgentSessionId> senders) {
     final agent = _agents[id];
     if (agent == null) return;
-    _turns[id] = _offer(id, agent.role, '${agent.label} turn', {
+    _turns[id] = _offer(id, agent.role, agent.label, {
       WatchEvent.turn,
     });
     received(id, senders);
@@ -330,7 +340,7 @@ final class WatchRegistry implements TurnObserver {
       }
     }
     if (target.outcome case final outcome?) {
-      return WatchSatisfied('${target.label} $outcome.');
+      return WatchSatisfied(target.summary(outcome));
     }
     for (final entry in _watches.entries) {
       final watch = entry.value;
@@ -400,7 +410,7 @@ final class WatchRegistry implements TurnObserver {
         agent: target.owner,
         events: kinds.map((e) => e.key).toList(),
         outcome: outcome,
-        summary: '${target.label} $outcome.',
+        summary: target.summary(outcome),
       );
       if (event == WatchEvent.approval) {
         _approval?.deliveries[notice.source] = entry.key;
