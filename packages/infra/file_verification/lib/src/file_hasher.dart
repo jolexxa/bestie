@@ -36,6 +36,11 @@ final class FileHashed extends FileHashResult {
   final String digest;
 }
 
+/// No digest was available for this file.
+final class FileHashFailed extends FileHashResult {
+  const FileHashFailed();
+}
+
 /// Hashing stopped part way because the download was cancelled.
 final class FileHashCancelled extends FileHashResult {
   const FileHashCancelled();

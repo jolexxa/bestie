@@ -124,6 +124,27 @@ void main() {
     },
   );
 
+  test(
+    'a failed hash neither publishes the file nor earns a receipt',
+    () async {
+      final hasher = _Hasher();
+      when(
+        () => hasher.sha256Of(file, cancellation: CancellationToken.none),
+      ).thenAnswer((_) async => const FileHashFailed());
+      final result = await FileVerifier(cache, hasher: hasher).verifyAndPublish(
+        file,
+        destination: '/final',
+        bytes: data.length,
+        sha256: digest,
+        cancellation: CancellationToken.none,
+      );
+      expect(result, isA<FileUnavailable>());
+      expect(file.existsSync(), isTrue);
+      expect(fs.file('/final').existsSync(), isFalse);
+      expect(fs.directory(cache).existsSync(), isFalse);
+    },
+  );
+
   test('a concurrent edit cannot earn a receipt', () async {
     final hasher = _Hasher();
     when(

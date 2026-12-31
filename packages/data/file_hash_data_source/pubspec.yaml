@@ -1,0 +1,24 @@
+name: file_hash_data_source
+description: Cancellable SHA-256 digests using bundled coreutils for large files.
+version: 0.0.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  cancellation:
+    path: ../../infra/cancellation
+  file: ^7.0.1
+  file_verification:
+    path: ../../infra/file_verification
+  intentions: ^0.1.0
+  process_host:
+    path: ../../infra/process_host
+
+dev_dependencies:
+  coverage: ^1.15.0
+  mocktail: ^1.0.4
+  test: ^1.26.3
+  very_good_analysis: ^10.0.0

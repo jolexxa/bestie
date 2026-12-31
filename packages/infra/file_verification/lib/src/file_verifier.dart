@@ -70,6 +70,8 @@ final class FileVerifier {
       expected._revision.file,
       cancellation: cancellation,
     )) {
+      case FileHashFailed():
+        return const FileUnavailable();
       case FileHashCancelled():
         return const VerificationCancelled();
       case FileHashed(:final digest):
