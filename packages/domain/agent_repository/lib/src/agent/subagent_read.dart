@@ -1,3 +1,4 @@
+import 'package:agent_repository/src/agent/agent_watch.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
@@ -8,6 +9,8 @@ import 'package:tool_protocol/tool_protocol.dart'
 /// naming it.
 @model
 final class SubagentReadBlock {
+  const SubagentReadBlock.visible(this.cursor, this.text) : tokens = 0;
+
   /// [block] read as [text], costed against the runtime's own count when it
   /// recorded one.
   SubagentReadBlock.fromTranscriptBlock(TranscriptBlock block, this.text)
@@ -36,6 +39,7 @@ final class SubagentReadPage extends SubagentRead {
     required this.text,
     required this.next,
     required this.remaining,
+    this.activity,
   });
 
   final String text;
@@ -45,12 +49,15 @@ final class SubagentReadPage extends SubagentRead {
 
   /// Blocks this page did not reach.
   final int remaining;
+
+  final String? activity;
 }
 
 /// The subagent is still working, so it has nothing settled to read.
 @model
 final class SubagentReadBusy extends SubagentRead {
-  const SubagentReadBusy();
+  const SubagentReadBusy({this.activity});
+  final String? activity;
 }
 
 /// No subagent by that name ran in this conversation.
@@ -83,7 +90,62 @@ final class SubagentReadBlockTooWide extends SubagentRead {
 /// where a page may stop.
 @model
 final class SubagentReadView {
-  const SubagentReadView(this.blocks);
+  const SubagentReadView(this.blocks, {this.origin});
+
+  /// A cursor counts immutable projected blocks from a specific history
+  /// generation. Appending a message leaves every earlier cursor valid.
+  factory SubagentReadView.visible(
+    List<ConversationEntry> entries, {
+    required String scope,
+  }) {
+    final blocks = <SubagentReadBlock>[];
+    void append(String label, String body) {
+      if (body.trim().isEmpty) return;
+      for (var offset = 0; offset < body.length; offset += 512) {
+        final end = (offset + 512).clamp(0, body.length);
+        blocks.add(
+          SubagentReadBlock.visible(
+            '$scope.${blocks.length + 1}',
+            '[$label] ${body.substring(offset, end)}',
+          ),
+        );
+      }
+    }
+
+    for (final row in entries) {
+      switch (row) {
+        case MessageEntry(:final entry):
+          for (final block in entry.blocks) {
+            switch (block) {
+              case TranscriptParagraphBlock(:final text)
+                  when entry.role == Role.user:
+                append('YOU', text);
+              case TranscriptParagraphBlock(:final text)
+                  when entry.role == Role.assistant:
+                append(primaryAgentName, text);
+              case TranscriptToolCallResponseBlock(:final response):
+                append(response.toolName, toolOutcome(response));
+              default:
+                break;
+            }
+          }
+        case AgentMessageEntry(:final messages):
+          for (final message in messages) {
+            append(message.name, switch (message.body) {
+              TextBody(:final text) => text,
+              SettledBody(:final outcome) => outcome.status,
+            });
+          }
+        case JobReportEntry(:final reports):
+          for (final report in reports) {
+            append(report.toolName, report.succeeded ? 'succeeded' : 'failed');
+          }
+        default:
+          break;
+      }
+    }
+    return SubagentReadView(blocks, origin: '$scope.0');
+  }
 
   /// The final assistant message of [entries], block by block.
   factory SubagentReadView.answer(List<ConversationEntry> entries) {
@@ -111,6 +173,41 @@ final class SubagentReadView {
 
   final List<SubagentReadBlock> blocks;
 
+  final String? origin;
+
+  SubagentRead recent({
+    required int maxChars,
+    required String activity,
+    String? after,
+  }) {
+    if (activity.length > maxChars) {
+      return SubagentReadBlockTooWide(activity.length);
+    }
+    final budget = maxChars - activity.length;
+    var start = blocks.length;
+    if (after == null) {
+      var used = 0;
+      while (start > 0) {
+        final previous = blocks[start - 1].text.length + (used == 0 ? 0 : 2);
+        if (used + previous > budget) break;
+        used += previous;
+        start--;
+      }
+      if (start == blocks.length && blocks.isNotEmpty) {
+        return SubagentReadBlockTooWide(
+          activity.length + blocks.last.text.length,
+        );
+      }
+    } else if (after == origin) {
+      start = 0;
+    } else {
+      final at = blocks.indexWhere((block) => block.cursor == after);
+      if (at < 0) return const SubagentReadCursorLost();
+      start = at + 1;
+    }
+    return _page(start, budget, activity: activity);
+  }
+
   /// What reading this view whole costs, in tokens.
   int get tokens => blocks.fold(0, (total, block) => total + block.tokens);
 
@@ -122,7 +219,19 @@ final class SubagentReadView {
       if (at < 0) return const SubagentReadCursorLost();
       start = at + 1;
     }
-    if (start >= blocks.length) return const SubagentReadEnd();
+    return _page(start, maxChars);
+  }
+
+  SubagentRead _page(int start, int maxChars, {String? activity}) {
+    if (start >= blocks.length) {
+      if (activity == null) return const SubagentReadEnd();
+      return SubagentReadPage(
+        text: '',
+        activity: activity,
+        next: blocks.lastOrNull?.cursor ?? origin,
+        remaining: 0,
+      );
+    }
 
     final buffer = StringBuffer();
     var used = 0;
@@ -144,27 +253,32 @@ final class SubagentReadView {
     final remaining = blocks.length - end;
     return SubagentReadPage(
       text: buffer.toString(),
-      next: remaining > 0 ? blocks[end - 1].cursor : null,
+      activity: activity,
+      next: remaining > 0 || activity != null ? blocks[end - 1].cursor : null,
       remaining: remaining,
     );
   }
 
   static SubagentReadBlock? _rendered(Role role, TranscriptBlock block) {
-    final (label, body) = switch (block) {
-      TranscriptParagraphBlock(:final text) => (role.name, text),
-      TranscriptReasoningBlock(:final text) => ('${role.name} thinking', text),
-      TranscriptSummaryBlock(:final text) => ('summary', text),
-      TranscriptToolOutputBlock(:final text) => ('tool output', text),
-      TranscriptToolCallBlock(:final toolCall) => (
+    SubagentReadBlock? render(String label, String text) => text.trim().isEmpty
+        ? null
+        : SubagentReadBlock.fromTranscriptBlock(block, '[$label] $text');
+    return switch (block) {
+      TranscriptParagraphBlock(:final text) => render(role.name, text),
+      TranscriptReasoningBlock(:final text) => render(
+        '${role.name} thinking',
+        text,
+      ),
+      TranscriptSummaryBlock(:final text) => render('summary', text),
+      TranscriptToolOutputBlock(:final text) => render('tool output', text),
+      TranscriptToolCallBlock(:final toolCall) => render(
         'tool call',
         '${toolCall.name} ${toolCall.arguments}',
       ),
-      TranscriptToolCallResponseBlock(:final response) => (
+      TranscriptToolCallResponseBlock(:final response) => render(
         'tool result',
         response.modelText,
       ),
     };
-    if (body.trim().isEmpty) return null;
-    return SubagentReadBlock.fromTranscriptBlock(block, '[$label] $body');
   }
 }

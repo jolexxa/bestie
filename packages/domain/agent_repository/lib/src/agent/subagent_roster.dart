@@ -25,6 +25,7 @@ class Subagent {
     required this.parent,
     required this.session,
     required this.name,
+    this.persistent = false,
   });
 
   final AgentSessionId id;
@@ -33,6 +34,7 @@ class Subagent {
   final AgentSessionId parent;
   final AgentSession session;
   final AgentName name;
+  final bool persistent;
   SubagentStatus status = SubagentStatus.running;
   bool stopped = false;
 
@@ -65,6 +67,15 @@ class Subagent {
 
   /// The detached run driving this subagent to settlement.
   late final Future<void> run;
+  late final _disconnected = Completer<void>();
+  Future<void> get disconnected => _disconnected.future;
+
+  void disconnect() {
+    leaving = true;
+    stopped = true;
+    session.followUps.clear();
+    _disconnected.complete();
+  }
 
   bool get isRunning => status == SubagentStatus.running;
 
@@ -73,6 +84,7 @@ class Subagent {
     name: name,
     status: status,
     headline: headline,
+    persistent: persistent,
   );
 }
 
@@ -92,7 +104,10 @@ class SubagentRoster {
     _subagents.values.map((subagent) => subagent.summary),
   );
 
-  bool get hasRunning => _subagents.values.any((agent) => agent.isRunning);
+  bool get hasRunning => _tasks.any((agent) => agent.isRunning);
+
+  Iterable<Subagent> get _tasks =>
+      _subagents.values.where((sub) => !sub.persistent);
 
   Iterable<AgentSessionId> get ids => _subagents.keys;
 
@@ -108,7 +123,7 @@ class SubagentRoster {
 
   /// The subagents [parent] started that are still at work, staying behind.
   List<RunningSubagent> runningOf(AgentSessionId parent) => [
-    for (final subagent in _subagents.values)
+    for (final subagent in _tasks)
       if (subagent.parent == parent && subagent.isRunning && !subagent.leaving)
         RunningSubagent(name: subagent.name, headline: subagent.headline),
   ];
@@ -139,7 +154,10 @@ class SubagentRoster {
   }
 
   AgentStopResult _stop(Subagent? subagent) {
-    if (subagent == null || !subagent.isRunning || subagent.stopped) {
+    if (subagent == null ||
+        subagent.persistent ||
+        !subagent.isRunning ||
+        subagent.stopped) {
       return const AgentNotRunning();
     }
     subagent.stopped = true;
@@ -152,25 +170,33 @@ class SubagentRoster {
   /// Each of [ids] on the roster leaves it once its run is over.
   void forgetWhenSettled(Iterable<AgentSessionId> ids) {
     for (final subagent in ids.map((id) => _subagents[id]).nonNulls) {
+      if (subagent.persistent) continue;
       subagent.leaving = true;
       unawaited(subagent.run.then((_) => _forget(subagent)));
     }
   }
 
   Future<void> _forget(Subagent subagent) async {
-    if (!identical(_subagents[subagent.id], subagent)) return;
-    _subagents.remove(subagent.id);
+    if (identical(_subagents[subagent.id], subagent)) {
+      _subagents.remove(subagent.id);
+      _emit();
+    }
     await subagent.dispose();
-    _emit();
   }
+
+  Future<void> removeParticipant(Subagent subagent) => _forget(subagent);
 
   /// Empties the roster once nothing on it is still running, so a live roster
   /// is never pulled out from under anyone.
   Future<void> clearSettled() async {
-    if (_subagents.isEmpty || _subagents.values.any((sub) => sub.isRunning)) {
-      return;
+    if (hasRunning) return;
+    final leaving = _tasks.toList();
+    if (leaving.isEmpty) return;
+    for (final sub in leaving) {
+      _subagents.remove(sub.id);
     }
-    await _clear();
+    _emit();
+    await _disposeSessions(leaving);
   }
 
   /// Stops every subagent, waits for each run to settle, then empties the

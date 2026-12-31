@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:agent_repository/src/agent/agent_repository.dart';
+import 'package:agent_repository/src/agent/agent_watch.dart';
 import 'package:agent_repository/src/agent/follow_up_queue.dart';
 import 'package:agent_repository/src/agent/model_notification_queue.dart';
 import 'package:agent_repository/src/conversation/agent_journal.dart';
@@ -34,6 +35,7 @@ class AgentSession {
     required AgentJournal journal,
     required PendingToolCalls tools,
     required Map<String, String Function()> notificationSources,
+    this.observer,
   }) : _notifications = ModelNotificationQueue(notificationSources),
        _journal = journal,
        _tools = tools {
@@ -43,6 +45,13 @@ class AgentSession {
 
   /// This session's id within the repository.
   final AgentSessionId id;
+  final TurnObserver? observer;
+
+  bool _holdingUpdates = false;
+  void holdUpdates({required bool hold}) {
+    _holdingUpdates = hold;
+    if (!hold) _startIfIdle();
+  }
 
   /// What is waiting for the model.
   final FollowUpQueue followUps = FollowUpQueue();
@@ -104,6 +113,9 @@ class AgentSession {
   // ── The agent ─────────────────────────────────────────
 
   /// Whether an agent is attached to run turns.
+  bool acceptsTool(String name) =>
+      _phase.driver?.toolDefinitions.definitionFor(name) != null;
+
   bool get canRunTurns => _phase is! _Detached;
 
   /// Whether no turn is running and nothing waits to start one.
@@ -335,7 +347,7 @@ class AgentSession {
 
   /// Commits what is queued and runs a turn answering it.
   void _startFromQueue(_AttachedAgent driver) {
-    if (followUps.isEmpty) return;
+    if (followUps.isEmpty || _holdingUpdates) return;
     final responseId = _nextResponseId();
     for (final followUp in _followUpsOf(followUps.drain(), responseId)) {
       _journal.append(followUp.entry);
@@ -421,6 +433,7 @@ class AgentSession {
       ),
     );
     _phase = phase;
+    observer?.started(id);
     emitState();
 
     final config = driver.options.toAgentConfig(
@@ -627,8 +640,10 @@ class AgentSession {
       switch (phase.turn.projector.apply(event)) {
         case TurnProgressed(:final output):
           if (output != null) _turnEvents.add(output);
+          if (output is TurnReply) observer?.replied(id, output.response);
           emitState();
         case TurnToolCallEmitted(:final toolCall):
+          observer?.invoked(id, toolCall);
           _turnEvents.add(TurnCall(toolCall));
           _tools.start(
             toolCall,
@@ -689,6 +704,7 @@ class AgentSession {
 
   /// Drains the queue into [turn], rendered for the runtime.
   List<TranscriptEntry> _deliverFollowUps(_OpenTurn turn) {
+    if (_holdingUpdates) return const [];
     final delivered = _followUpsOf(
       followUps.drain(),
       turn.projector.responseId,
@@ -726,6 +742,7 @@ class AgentSession {
   /// Frees whoever waits on [turn]'s cancellation and files the jobs its
   /// commit did not get to, so the turn can be let go of.
   void _closeTurn(_OpenTurn turn, TurnEnded result) {
+    observer?.ended(id, result);
     _turnEvents.add(result);
     if (!turn.cancelled.isCompleted) turn.cancelled.complete();
     for (final job in turn.jobs) {

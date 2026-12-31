@@ -23,9 +23,12 @@ extension type const AgentName(String value) implements String {
 /// The app's main agent.
 const AgentName primaryAgentName = AgentName('BESTIE');
 
+const AgentName voiceAgentName = AgentName('VOICE');
+
 /// Names the chat already speaks as, so no agent can take them.
 const Set<AgentName> reservedAgentNames = {
   primaryAgentName,
+  voiceAgentName,
   AgentName('YOU'),
   AgentName('SYSTEM'),
 };

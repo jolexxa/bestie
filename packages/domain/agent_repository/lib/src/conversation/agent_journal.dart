@@ -162,9 +162,10 @@ final class AgentJournal implements AgentTranscript, SnapshotReader {
             JobReportEntry(:final reports) => reports.map(
               JobReportFollowUp.new,
             ),
-            AgentMessageEntry(:final messages) => messages.map(
-              AgentMessageFollowUp.new,
-            ),
+            AgentMessageEntry(:final messages) =>
+              messages
+                  .where((message) => message.name != WatchFollowUp.sender)
+                  .map(AgentMessageFollowUp.new),
             _ => const <FollowUp>[],
           },
       ],

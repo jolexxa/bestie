@@ -1,0 +1,347 @@
+import 'package:agent_repository/src/agent/agent_repository.dart';
+import 'package:agent_repository/src/agent/agent_session.dart';
+import 'package:agent_repository/src/agent/follow_up_queue.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
+import 'package:intentions/intentions.dart';
+import 'package:tool_protocol/tool_protocol.dart';
+import 'package:uuid/uuid.dart';
+
+@model
+enum WatchEvent {
+  turn('turn_completed'),
+  tool('tool_completed'),
+  job('job_completed'),
+  agent('agent_completed'),
+  approval('approval_requested');
+
+  const WatchEvent(this.key);
+  final String key;
+}
+
+@model
+sealed class WatchResult {
+  const WatchResult();
+}
+
+@model
+final class WatchRegistered extends WatchResult {
+  const WatchRegistered(this.id);
+  final String id;
+}
+
+@model
+final class WatchSatisfied extends WatchResult {
+  const WatchSatisfied(this.summary);
+  final String summary;
+}
+
+@model
+final class WatchCancelled extends WatchResult {
+  const WatchCancelled();
+}
+
+@model
+final class WatchUnknown extends WatchResult {
+  const WatchUnknown();
+}
+
+@model
+final class WatchStale extends WatchResult {
+  const WatchStale();
+}
+
+@model
+final class WatchDenied extends WatchResult {
+  const WatchDenied();
+}
+
+/// Synchronous transitions let registration observe a consistent snapshot,
+/// even when a tool finishes before a transcript reader subscribes.
+abstract interface class TurnObserver {
+  void started(AgentSessionId id);
+  void invoked(AgentSessionId id, ToolCall call);
+  void replied(AgentSessionId id, ToolCallResponse response);
+  void ended(AgentSessionId id, TurnEnded outcome);
+}
+
+final class _Target {
+  _Target(this.owner, this.label, this.events, this.ref, {this.callId});
+
+  final AgentSessionId owner;
+  final String label;
+  final Set<WatchEvent> events;
+  final String ref;
+  final String? callId;
+  String? outcome;
+
+  String get description =>
+      '$label [$ref] ${events.map((e) => e.key).join(", ")}';
+}
+
+final class _Watch {
+  _Watch(this.watcher, this.target, this.event);
+  final AgentSession watcher;
+  final _Target target;
+  final WatchEvent event;
+}
+
+/// Holds visible work metadata only. A completed target remains addressable
+/// for a bounded time so a registration racing completion can answer inline.
+@PartOf(AgentRepository)
+final class WatchRegistry implements TurnObserver {
+  String generation = const Uuid().v7();
+  int _issued = 0;
+  final _targets = <String, _Target>{};
+  final _agents = <AgentSessionId, _Target>{};
+  final _turns = <AgentSessionId, _Target>{};
+  final _calls = <AgentSessionId, Map<String, _Target>>{};
+  final _watches = <String, _Watch>{};
+  final _recent = <String>[];
+  AgentSessionId? _approvalAgent;
+  String? _approvalId;
+  final _approvalDeliveries = <String, AgentSession>{};
+
+  String _issue() => '$generation.${++_issued}';
+
+  _Target _offer(
+    AgentSessionId owner,
+    String label,
+    Set<WatchEvent> events, {
+    String? callId,
+  }) {
+    final target = _Target(owner, label, events, _issue(), callId: callId);
+    _targets[target.ref] = target;
+    return target;
+  }
+
+  _Target _agent(AgentSessionId id) => _agents.putIfAbsent(
+    id,
+    () => _offer(id, primaryAgentName, {WatchEvent.approval}),
+  );
+
+  bool _tracked(AgentSessionId id) =>
+      id == primaryAgentSessionId || _agents.containsKey(id);
+
+  void workerStarted(AgentSessionId id, AgentName name) {
+    _agents[id] = _offer(id, name, {WatchEvent.agent, WatchEvent.approval});
+  }
+
+  void workerEnded(AgentSessionId id, RunOutcome outcome) {
+    final target = _agents.remove(id);
+    if (target == null) return;
+    // Worker settlement already delivers the result to its only watcher.
+    _finish(target, outcome.status, deliveredTo: primaryAgentSessionId);
+  }
+
+  @override
+  void started(AgentSessionId id) {
+    if (!_tracked(id)) return;
+    _turns[id] = _offer(id, '${_agent(id).label} turn', {WatchEvent.turn});
+  }
+
+  @override
+  void invoked(AgentSessionId id, ToolCall call) {
+    if (!_tracked(id)) return;
+    final calls = _calls.putIfAbsent(id, () => {});
+    calls[call.id] = _offer(id, '${_agent(id).label} ${call.name}', {
+      WatchEvent.tool,
+    }, callId: call.id);
+  }
+
+  @override
+  void replied(AgentSessionId id, ToolCallResponse response) {
+    final target = _calls[id]?[response.callId];
+    if (target == null) return;
+    if (response is ToolCallInBackground ||
+        target.events.contains(WatchEvent.job)) {
+      target.events.add(WatchEvent.job);
+      return;
+    }
+    _finish(target, toolOutcome(response));
+  }
+
+  @override
+  void ended(AgentSessionId id, TurnEnded outcome) {
+    final turn = _turns.remove(id);
+    if (turn == null) return;
+    final result = switch (outcome) {
+      TurnStopped() => 'cancelled',
+      TurnErrored() => 'failed',
+      TurnFinished() => 'succeeded',
+    };
+    for (final target in [...?_calls[id]?.values]) {
+      if (!target.events.contains(WatchEvent.job)) _finish(target, result);
+    }
+    _finish(turn, result);
+  }
+
+  void background(JobRunningInBackground job) {
+    if (!_tracked(job.agentId)) return;
+    final calls = _calls.putIfAbsent(job.agentId, () => {});
+    final target = calls.putIfAbsent(
+      job.callId,
+      () => _offer(
+        job.agentId,
+        '${_agent(job.agentId).label} ${job.toolName}',
+        {WatchEvent.tool},
+        callId: job.callId,
+      ),
+    );
+    target.events.add(WatchEvent.job);
+  }
+
+  void report(JobReport report) {
+    final target = _calls[report.agentId]?[report.callId];
+    if (target == null || !target.events.contains(WatchEvent.job)) return;
+    _finish(target, switch (report.outcome) {
+      JobSucceeded() => 'succeeded',
+      JobCanceled() => 'cancelled',
+      JobFailed() => 'failed',
+    }, deliveredTo: report.agentId);
+  }
+
+  void approvalChanged(AgentSessionId? agent, String? request) {
+    if (_approvalId == request && _approvalAgent == agent) return;
+    for (final entry in _approvalDeliveries.entries) {
+      entry.value.followUps.discard([entry.key]);
+    }
+    _approvalDeliveries.clear();
+    _approvalId = request;
+    _approvalAgent = agent;
+    if (agent == null || !_tracked(agent) || request == null) return;
+    _notify(
+      _agent(agent),
+      'approval pending in the user interface',
+      event: WatchEvent.approval,
+    );
+  }
+
+  String activity(AgentSessionId id, ConversationState state) {
+    final phase = switch (state) {
+      TurnInProgress(:final activity) => activity.name,
+      ConversationIdle() => 'idle',
+    };
+    return [
+      'Activity: $phase',
+      _agent(id).description,
+      if (id == primaryAgentSessionId)
+        for (final worker in _agents.values)
+          if (worker.owner != primaryAgentSessionId)
+            '${worker.label} [${worker.ref}] ${WatchEvent.agent.key}',
+      if (_turns[id] case final turn?) turn.description,
+      for (final call in _calls[id]?.values ?? const <_Target>[])
+        call.description,
+    ].join('\n');
+  }
+
+  WatchResult register(AgentSession watcher, String ref, WatchEvent event) {
+    final target = _targets[ref];
+    if (target == null) return _missing(ref);
+    final allowed = watcher.id == primaryAgentSessionId
+        ? target.owner != primaryAgentSessionId
+        : target.owner == primaryAgentSessionId || event == WatchEvent.agent;
+    if (!allowed || !target.events.contains(event)) {
+      return const WatchDenied();
+    }
+    if (event == WatchEvent.approval) {
+      if (target.outcome != null) return const WatchStale();
+      if (_approvalAgent == target.owner && _approvalId != null) {
+        return WatchSatisfied(
+          '${target.label} has a pending approval in the user interface.',
+        );
+      }
+    }
+    if (target.outcome case final outcome?) {
+      return WatchSatisfied('${target.label} $outcome.');
+    }
+    for (final entry in _watches.entries) {
+      final watch = entry.value;
+      if (watch.watcher == watcher &&
+          watch.target == target &&
+          watch.event == event) {
+        return WatchRegistered(entry.key);
+      }
+    }
+    final id = _issue();
+    _watches[id] = _Watch(watcher, target, event);
+    return WatchRegistered(id);
+  }
+
+  WatchResult _missing(String id) =>
+      id.contains('.') && !id.startsWith('$generation.')
+      ? const WatchStale()
+      : const WatchUnknown();
+
+  WatchResult cancel(AgentSessionId from, String id) {
+    final watch = _watches[id];
+    if (watch == null) return _missing(id);
+    if (watch.watcher.id != from) return const WatchDenied();
+    _watches.remove(id);
+    return const WatchCancelled();
+  }
+
+  void cancelAll(AgentSessionId id) {
+    _watches.removeWhere((_, watch) => watch.watcher.id == id);
+    _approvalDeliveries.removeWhere((_, watcher) => watcher.id == id);
+  }
+
+  void _finish(_Target target, String outcome, {AgentSessionId? deliveredTo}) {
+    target.outcome = outcome;
+    if (target.callId case final id?) _calls[target.owner]?.remove(id);
+    _recent.add(target.ref);
+    if (_recent.length > 256) _targets.remove(_recent.removeAt(0));
+    _notify(target, outcome, deliveredTo: deliveredTo);
+  }
+
+  void _notify(
+    _Target target,
+    String outcome, {
+    WatchEvent? event,
+    AgentSessionId? deliveredTo,
+  }) {
+    final deliveries = <AgentSession, List<String>>{};
+    final kinds = <WatchEvent>{};
+    _watches.removeWhere((id, watch) {
+      if (watch.target != target || event != null && event != watch.event) {
+        return false;
+      }
+      if (watch.watcher.id != deliveredTo) {
+        deliveries.putIfAbsent(watch.watcher, () => []).add(id);
+        kinds.add(watch.event);
+      }
+      return true;
+    });
+    for (final entry in deliveries.entries) {
+      final notice = WatchFollowUp(
+        ids: entry.value,
+        target: target.ref,
+        agent: target.owner,
+        events: kinds.map((e) => e.key).toList(),
+        outcome: outcome,
+        summary: '${target.label} $outcome.',
+      );
+      if (event == WatchEvent.approval) {
+        _approvalDeliveries[notice.source] = entry.key;
+      }
+      entry.key.deliver(notice);
+    }
+  }
+
+  void reset() {
+    generation = const Uuid().v7();
+    _targets.clear();
+    _agents.clear();
+    _calls.clear();
+    _turns.clear();
+    _recent.clear();
+    _watches.clear();
+    approvalChanged(null, null);
+  }
+}
+
+String toolOutcome(ToolCallResponse response) => switch (response) {
+  ToolCallInBackground() => 'running in background',
+  ToolCallSucceeded() => 'succeeded',
+  ToolCallCanceled() => 'cancelled',
+  ToolCallFailed() => 'failed',
+};

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
+    show AgentRuntime;
 import 'package:clock/clock.dart';
 import 'package:http/http.dart' as http;
 import 'package:intentions/intentions.dart';
@@ -41,13 +43,10 @@ class ProviderRepository {
     _binding = _logic.bind()
       ..onState<ProviderSessionState>((_) => _publish())
       ..onOutput<ProviderSessionChanged>((_) => _publish())
-      ..onOutput<RuntimeReleased>((released) {
-        _reloadsStartingController.add(null);
-        unawaited(released.runtime.dispose());
+      ..onOutput<RuntimeReleased>((released) => _release(released.runtime))
+      ..onOutput<ModelReleased>((released) {
+        _releasing = _releasing.then((_) => released.model.release());
       })
-      ..onOutput<ModelReleased>(
-        (released) => unawaited(released.model.release()),
-      )
       ..onOutput<LoadStarted>(_followLoad);
     clients.forEach(_subscribeToClient);
     _endpointRegistry = OpenAiEndpointRegistry(
@@ -77,7 +76,18 @@ class ProviderRepository {
   final _rosterController = BehaviorSubject<List<ProviderRosterEntry>>.seeded(
     const [],
   );
-  final _reloadsStartingController = StreamController<void>.broadcast(
+  Future<void> _releasing = Future.value();
+
+  void _release(AgentRuntime runtime) {
+    final release = RuntimeRelease();
+    _reloadsStartingController.add(release);
+    _releasing = Future.wait<void>([
+      _releasing,
+      ...release._pending,
+    ]).then((_) => runtime.dispose());
+  }
+
+  final _reloadsStartingController = StreamController<RuntimeRelease>.broadcast(
     sync: true,
   );
   StreamSubscription<ProviderModelLoadProgress>? _loadProgress;
@@ -131,7 +141,8 @@ class ProviderRepository {
 
   /// Emits immediately before a live agent runtime is torn down, so
   /// listeners can detach from it first.
-  Stream<void> get reloadsStarting => _reloadsStartingController.stream;
+  Stream<RuntimeRelease> get reloadsStarting =>
+      _reloadsStartingController.stream;
 
   /// Adopt [settings]; a no-op when nothing changed.
   void configure(ProviderSettings settings) {
@@ -213,7 +224,8 @@ class ProviderRepository {
     _logic
       ..stop()
       ..dispose();
-    await runtime?.dispose();
+    if (runtime != null) _release(runtime);
+    await _releasing;
     await loaded?.release();
     await _statusController.close();
     await _rosterController.close();
@@ -373,4 +385,13 @@ class ProviderRepository {
   ProviderStatus _project() => ProviderStatus.fromState(_logic.value, _data);
 
   void _publish() => _statusController.add(_project());
+}
+
+/// Session owners register their pending detachment during this notification.
+/// The runtime stays alive until every registered session has drained.
+@model
+final class RuntimeRelease {
+  final _pending = <Future<void>>[];
+
+  void waitFor(Future<void> detached) => _pending.add(detached);
 }

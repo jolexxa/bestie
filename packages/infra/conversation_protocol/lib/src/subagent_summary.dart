@@ -20,11 +20,13 @@ final class SubagentSummary {
     required this.name,
     required this.status,
     this.headline,
+    this.persistent = false,
   });
 
   final AgentSessionId id;
   final AgentName name;
   final SubagentStatus status;
+  final bool persistent;
 
   /// One line on what the subagent is up to, or null before it has anything
   /// to say.

@@ -435,6 +435,29 @@ void main() {
       expect(harness.requests, isEmpty);
     });
 
+    test('awaits every retained session before releasing a runtime', () async {
+      final harness = _Harness()..repository.configure(_settings);
+      await pumpEventQueue();
+      final first = Completer<void>();
+      final second = Completer<void>();
+      harness.repository.reloadsStarting.listen(
+        (release) => release.waitFor(first.future),
+      );
+      harness.repository.reloadsStarting.listen(
+        (release) => release.waitFor(second.future),
+      );
+      final model = harness.loaded.single;
+      final runtime = model.runtime;
+      harness.repository.configure(_settingsFor(model: null));
+      first.complete();
+      await pumpEventQueue();
+      verifyNever(runtime.dispose);
+      verifyNever(model.release);
+      second.complete();
+      await pumpEventQueue();
+      verifyInOrder([runtime.dispose, model.release]);
+    });
+
     test('lets go of the model when none is chosen any more', () async {
       final harness = _Harness()..repository.configure(_settings);
       await pumpEventQueue();

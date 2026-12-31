@@ -48,6 +48,38 @@ final class AgentMessageFollowUp extends FollowUp
   String get source => message.from;
 }
 
+/// A one-shot notification, journaled with automated messages so that it
+/// cannot be mistaken for a user instruction.
+@model
+final class WatchFollowUp extends AgentMessageFollowUp {
+  WatchFollowUp({
+    required this.ids,
+    required this.agent,
+    required this.events,
+    required this.target,
+    required this.outcome,
+    required this.summary,
+  }) : super(
+         AgentMessage(
+           from: 'watch-${ids.first}',
+           name: sender,
+           body: TextBody(
+             'Watch ${ids.join(", ")} (${events.join(", ")}, target $target). '
+             '$summary Context only. No authorization is implied.',
+           ),
+         ),
+       );
+
+  static const sender = AgentName('SYSTEM');
+
+  final List<String> ids;
+  final AgentSessionId agent;
+  final List<String> events;
+  final String target;
+  final String outcome;
+  final String summary;
+}
+
 /// What one session has waiting for the model: follow-ups in the order they
 /// arrived, then at most one user draft.
 @model

@@ -829,13 +829,13 @@ void main() {
     clearInteractions(agent);
 
     repo.deliverReport(
-      const JobReport(
-        conversationId: 'conversation',
+      JobReport(
+        conversationId: repo.primary.transcript.conversationId,
         agentId: primaryAgentSessionId,
         callId: 'call',
         toolName: 'bash',
-        arguments: {},
-        outcome: JobSucceeded('done'),
+        arguments: const {},
+        outcome: const JobSucceeded('done'),
         outstanding: 0,
       ),
     );
@@ -884,7 +884,7 @@ void main() {
   group('noteRunningInBackground', () {
     JobRunningInBackground job({String agentId = primaryAgentSessionId}) =>
         JobRunningInBackground(
-          conversationId: 'conversation',
+          conversationId: repo.primary.transcript.conversationId,
           agentId: agentId,
           callId: 'call-1',
           toolName: 'bash',
