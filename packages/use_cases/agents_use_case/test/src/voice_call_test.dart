@@ -882,6 +882,39 @@ void main() {
     },
   );
 
+  test(
+    'a delayed first word shows progress instead of a mic warning',
+    () async {
+      await call.open();
+      audio.add(const SpeechOnset(1, 1, 1));
+      for (var i = 0; i < 9; i++) {
+        audio.add(const MicLevel(1, 1, 0));
+      }
+      expect(call.state.message, isNull);
+      for (var i = 0; i < 30; i++) {
+        audio.add(const MicLevel(1, 1, 0));
+        expect(call.state.message, 'Transcribing…');
+      }
+      audio.add(const SpeechPartial(1, 1, 1, 'Please'));
+      expect(call.state.partial, 'Please');
+      expect(call.state.message, isNull);
+      audio.add(const MicLevel(1, 1, 0));
+      expect(call.state.message, isNull);
+      audio
+        ..add(const SpeechFinal(1, 1, 1, 'Please say hello'))
+        ..add(const MicLevel(1, 1, 0));
+      expect(call.state.partial, isEmpty);
+      expect(call.state.message, isNull);
+      verify(
+        () => agents.submitTo(
+          id,
+          'Please say hello',
+          origin: MessageOrigin.spoken,
+        ),
+      ).called(1);
+    },
+  );
+
   test('a silent microphone has a recoverable signal hint', () async {
     await call.open();
     for (var i = 0; i < 29; i++) {
@@ -1192,6 +1225,10 @@ void main() {
         unawaited(call.open());
         clock.flushMicrotasks();
         audio.add(const SpeechOnset(1, 1, 1));
+        for (var i = 0; i < 10; i++) {
+          audio.add(const MicLevel(1, 1, 0));
+        }
+        expect(call.state.message, 'Transcribing…');
         startReply();
         emit(const TurnText('Checking'));
         emit(
@@ -1207,6 +1244,9 @@ void main() {
         );
         clock.elapse(const Duration(seconds: 1));
         verify(() => agents.holdVoiceUpdates(id, hold: false)).called(1);
+        expect(call.state.message, isNull);
+        audio.add(const MicLevel(1, 1, 0));
+        expect(call.state.message, isNull);
         verify(
           () => speech.speak(1, 'Finished', output: any(named: 'output')),
         ).called(1);

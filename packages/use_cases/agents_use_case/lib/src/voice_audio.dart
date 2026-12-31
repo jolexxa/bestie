@@ -16,7 +16,7 @@ final class _Muted extends _MicrophoneState {
 }
 
 @model
-enum _Signal { live, recovering, resumed }
+enum _Signal { live, transcribing, recovering, resumed }
 
 @model
 final class _Listening extends _MicrophoneState {
@@ -31,6 +31,7 @@ final class _Listening extends _MicrophoneState {
 
   String? get hint => switch (signal) {
     _Signal.recovering => 'Missed audio. Pause to resume.',
+    _Signal.transcribing => _readings >= 10 ? 'Transcribing…' : null,
     _ when _silentReadings >= 30 =>
       'No mic signal. Check terminal or editor mic access and mute.',
     _Signal.resumed when _readings < 50 => 'Listening again. Please repeat.',
@@ -219,7 +220,7 @@ final class _VoiceAudio {
       case CaptureResumed():
         _signal(_Signal.resumed);
       case SpeechOnset():
-        _microphone = _Listening();
+        _microphone = _Listening(_Signal.transcribing);
         if (_silence == null) _agents.holdVoiceUpdates(_id, hold: true);
         _armSilence();
         unawaited(interrupt());
@@ -227,6 +228,7 @@ final class _VoiceAudio {
         if (_silence != null) _armSilence();
         _publish(state.update(partial: text));
       case SpeechFinal(:final text):
+        _microphone = _Listening();
         final accepted = _agents.submitTo(
           _id,
           text.trim(),
@@ -253,6 +255,7 @@ final class _VoiceAudio {
   void _armSilence() {
     _silence?.cancel();
     _silence = Timer(const Duration(seconds: 8), () {
+      _signal(_Signal.live);
       _releaseUpdates();
       _playNext();
     });
