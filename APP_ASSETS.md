@@ -16,9 +16,9 @@ current run. This is what the app uses to locate things: `DynamicLibrary.open`
 targets, the CA bundle, the shell userland.
 
 **2. Dart's native-assets machinery** — `hook/build.dart` + `package:code_assets`.
-Two packages participate: `curl_impersonate_dart`, which the app ships, and
-`llama_cpp_dart`, which ships with the `bestie_server` executable. Each hook
-copies every native library out of `assets/native/<os>/<arch>/` into
+Bestie ships the hooks from `curl_impersonate_dart`, `miniaudio_dart` and
+`webrtc_audio_processing_dart`. The `bestie_server` executable uses the
+`llama_cpp_dart` hook. Each hook copies its libraries out of `assets/native/<os>/<arch>/` into
 the hook's output directory and registers each as a
 `CodeAsset(linkMode: DynamicLoadingBundled())`. The Dart VM materializes those
 into `.dart_tool/lib/`.
@@ -54,6 +54,9 @@ directories, and `melos run setup` regenerates them.
 | `spawner` (PTY helper)                               | `packages/ffi/posix_spawner`         | `tool/build_spawner.dart` (Rust, POSIX only)            |
 | `shell/bin` (brush, coreutils, rg, find, xargs, sed) | `packages/infra/agent_shell`         | `tool/build_sidecar.dart --all` (or one name at a time) |
 | `bestie_edit` (the `create` and `edit` tools)        | `packages/infra/bestie_edit`         | `tool/build_sidecar.dart edit` (Rust, in-repo crate)    |
+| `bestie_miniaudio` and the device callback | `packages/ffi/miniaudio_dart` | `tool/build_speech_assets.dart` |
+| `bestie_webrtc_apm` and Sonora AEC3 | `packages/ffi/webrtc_audio_processing_dart` | `tool/build_speech_assets.dart` |
+| `nemo_speech_adapter` and NeMo CPU runtime | `packages/ffi/nemo_speech_dart` | `tool/build_speech_assets.dart` |
 
 The llama.cpp libraries come from the hobbyfarm-ai/llama.cpp release pinned in
 `packages/ffi/llama_cpp_dart/llama_release.txt`, alongside the header snapshot
@@ -68,6 +71,30 @@ libraries ship with the `bestie_server` executable rather than the app, so
 bestie's app-asset manifest does not declare them one by one: they reach the
 bundle through `bestie_server`'s own `dart build cli`.
 
+### Local speech engines
+
+Run `dart run melos run assets:speech` on the target machine. Setup, local
+builds and Actions all call the same script. It needs Rust, CMake 3.21 or
+later, libclang, a host C toolchain, curl and tar. Windows also needs the
+Visual Studio C++ build tools, Windows SDK and 7-Zip. Set `LIBCLANG_PATH`
+to the directory containing libclang if bindgen cannot find it.
+
+The release metadata in `tool/release.json` in the miniaudio and NeMo
+packages pins the downloads. Cargo.lock pins Sonora. The build verifies SHA-256 before extraction, reuses the shared
+Cargo target and compiles the miniaudio header with the Rust callback.
+It links one Rust adapter against NVIDIA's CPU SDK and builds a separate
+Rust library using Sonora's WebRTC AEC3 implementation. Each package
+exposes a small C ABI. Regenerate its Dart bindings with
+`dart run melos run ffigen` after staging the pinned headers.
+
+Keep NeMo's libraries together under `lib/speech/nemo/`. The server and
+NeMo each ship a different ggml. The manifest copies the NeMo family as a
+directory, and the speech worker opens the adapter by absolute path.
+`tool/verify_speech_runtime.dart` runs synthetic device and echo checks
+without opening a microphone. The native hooks skip missing builds so
+static checks work on a fresh checkout. The release bundler rejects
+missing libraries, unexpected SDK files and model weights.
+
 ### Vendored, repo root — `assets/`, committed
 
 Files the repo owns because no tool can reliably source them. `clean:assets`
@@ -75,6 +102,10 @@ never touches this directory, and nothing under `packages/**/assets/` should
 ever be committed — if you find yourself writing a `.gitignore` negation to keep
 a file there, it belongs here instead.
 
+- `assets/speech/` supplies the model manifest and notices for
+  `share/speech/`. Keep its reviewed hashes in sync with the installer and
+  `tool/src/speech_notices.dart`. The pinned pack is fetched only by an
+  explicit installation request and lives under `~/.bestie/speech/`.
 - `assets/third_party_licenses/` — licence texts for native dependencies that
   have no pub package to harvest from. `tool/build_licenses.dart` combines these
   with the Dart dependency licences into `build/THIRD_PARTY_LICENSES.txt`.
@@ -174,10 +205,16 @@ bundle/
     libcurl-impersonate.dylib
     libllama.dylib, libllama-common.dylib, libggml*.dylib, libmtmd.dylib
       (each also under its versioned names)
+    libbestie_miniaudio.dylib
+    libbestie_webrtc_apm.dylib
+    speech/nemo/libnemo_speech_adapter.dylib
+    speech/nemo/... (private NeMo CPU SDK libraries)
     cacert.pem
     spawner
     bestie_edit
     shell/bin/...
+  share/speech/manifest.json
+  share/speech/... (model terms and notices)
   CREDITS.md
   LICENSE.md
   THIRD_PARTY_LICENSES.txt
@@ -189,6 +226,26 @@ the bundle carries every name the libraries refer to each other by.
 
 Shipping targets are `macos-arm64`, `linux-x64`, and `windows-x64`. Windows
 arm64 is not supported.
+
+### Verify an archive
+
+Run the following on the matching host, using its platform and archive name.
+
+```bash
+dart tool/verify_voice_archive.dart --platform macos_arm64 --archive dist/bestie-macos_arm64.zip
+```
+
+The check extracts the archive into a temporary directory, starts the
+packaged CLI with a fresh profile, opens voice setup, exercises synthetic
+audio and repeats alongside the packaged local server. Add
+`--install-test-pack` to install the pinned models into that profile and
+run synthesis and recognition twice. Release jobs require this additional
+check. The profile is removed on exit. Normal CI tests use no model weights.
+
+Live hands-free delivery is gated during hardware qualification. To test continuous
+capture and barge-in from the repository root, run
+`dart run -DBESTIE_HANDS_FREE=true packages/bestie/bin/bestie.dart`. Check physical speakers, headphones and split devices under
+inference load on each release platform before enabling it by default.
 
 ## Adding a new asset
 

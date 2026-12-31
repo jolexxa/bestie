@@ -147,6 +147,10 @@ melos:
       description: Stage the pinned llama.cpp release libraries for this host.
       run: dart tool/download_llama_assets.dart
 
+    assets:speech:
+      description: Build local speech and audio libraries for this host.
+      run: dart tool/build_speech_assets.dart
+
     assets:openconsole:
       description: Download Microsoft's redistributable ConPTY (conpty.dll + OpenConsole.exe).
       run: dart tool/download_openconsole_assets.dart
@@ -156,10 +160,11 @@ melos:
       run: dart tool/clean_assets.dart
 
     assets:
-      description: Download all native assets (curl-impersonate, llama.cpp, CA certs, console host).
+      description: Stage native libraries, speech, CA certificates and console host.
       run: >
         dart tool/download_curl_assets.dart &&
         dart tool/download_llama_assets.dart &&
+        dart tool/build_speech_assets.dart &&
         dart tool/download_cert_assets.dart &&
         dart tool/download_openconsole_assets.dart
 
@@ -172,7 +177,7 @@ melos:
       run: dart tool/set_version.dart --check && dart run melos run format:check --no-select && dart run melos run analyze --no-select
 
     checks:rust:
-      description: Format, lint, and test bestie's Rust crates (bestie_edit, bestie_guard, spawner).
+      description: Format, lint, and test bestie's Rust crates.
       run: dart tool/check_crates.dart
 
     checks:test:

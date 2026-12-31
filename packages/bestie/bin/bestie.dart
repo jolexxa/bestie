@@ -10,6 +10,7 @@ import 'package:bestie/src/app/assets/app_assets.dart';
 import 'package:bestie/src/app/headless_launch.dart';
 import 'package:bestie/src/app/input_trace.dart';
 import 'package:bestie/src/app/models/app_metadata.dart';
+import 'package:bestie/src/app/voice_self_test.dart';
 import 'package:bestie_platform_linux/bestie_platform_linux.dart';
 import 'package:bestie_platform_macos/bestie_platform_macos.dart';
 import 'package:bestie_platform_windows/bestie_platform_windows.dart';
@@ -77,6 +78,29 @@ Future<void> main(List<String> args) async {
     abi: abi,
     bundled: kReleaseMode,
   );
+  if (args.firstOrNull == '--voice-self-test') {
+    final install = args.length == 2 && args.last == '--install-test-pack';
+    if (args.length != 1 && !install) {
+      exitCode = ExitCode.usage.code;
+      return;
+    }
+    final app = await AppContext.initialize(
+      hostPlatform: hostPlatform,
+      fileSystem: fileSystem,
+      abi: abi,
+      bundled: kReleaseMode,
+      platformRepository: platformRepository,
+      readOnly: true,
+    );
+    try {
+      await verifyVoice(app, install: install);
+      final hasPack = app.downloads.speechPack.pack != null;
+      stdout.writeln('Voice self-test passed (models: $hasPack)');
+    } finally {
+      await app.dispose(leaveSharedModelRunning: true);
+    }
+    return;
+  }
   if (args.firstOrNull == 'acp') {
     final launch = HeadlessLaunch.parse(args.skip(1).toList());
     if (launch is InvalidLaunch) {

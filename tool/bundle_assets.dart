@@ -21,6 +21,7 @@ import 'package:file/local.dart';
 import 'package:path/path.dart' as p;
 
 import 'src/llama_release.dart';
+import 'src/voice_inventory.dart';
 
 /// A release target: its manifest and the `native/<os>/<arch>` coordinates the
 /// resolver stamps into source paths.
@@ -118,6 +119,7 @@ Future<void> main(List<String> args) async {
 
   _verify(target.assets, destination);
   _verifyLlamaLibraries(os, bundleDir);
+  verifyVoiceInventory(repoRoot, bundleDir, '$os/${target.archDir}');
   stdout.writeln(
     'Bundled ${target.assets.length} declared assets and the llama.cpp '
     'libraries — verified.',

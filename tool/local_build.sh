@@ -84,6 +84,9 @@ if [ "$asset_os" = "windows" ]; then
   dart ./tool/download_openconsole_assets.dart
 fi
 
+echo "==> Building speech and audio libraries"
+dart tool/build_speech_assets.dart --os "$asset_os"
+
 # --- Sidecars ---------------------------------------------------------------
 if [ "$asset_os" != "windows" ]; then
   echo "==> Building spawner"
@@ -131,6 +134,9 @@ elif [ "$asset_os" = "windows" ]; then
 else
   (cd "$bundle_dir" && zip -r "$out" . > /dev/null)
 fi
+
+echo "==> Verifying packaged speech support"
+dart tool/verify_voice_archive.dart --platform "$platform" --archive "$out"
 
 echo ""
 echo "==> Done: $out"

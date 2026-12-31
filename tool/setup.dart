@@ -73,6 +73,11 @@ List<SetupStep> _setupSteps() {
       optionalReason: 'the llama.cpp FFI tests skip without these libraries',
     ),
     SetupStep(
+      name: 'Local speech and audio libraries',
+      executable: 'dart',
+      arguments: const ['tool/build_speech_assets.dart'],
+    ),
+    SetupStep(
       name: 'CA certificate bundle',
       executable: 'dart',
       arguments: const ['tool/download_cert_assets.dart'],
