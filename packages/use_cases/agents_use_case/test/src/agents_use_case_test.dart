@@ -9,6 +9,7 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
         InterruptionAccepted,
         SamplingOptions;
 import 'package:agents_use_case/agents_use_case.dart';
+import 'package:asset_download_repository/asset_download_repository.dart';
 import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
@@ -19,12 +20,18 @@ import 'package:mocktail/mocktail.dart';
 import 'package:process_host/process_host.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
+import 'package:rxdart/rxdart.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
+import 'package:speech_repository/speech_repository.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tool_worker_pool/tool_worker_pool.dart';
 
 import '../helpers/platform.dart';
+
+class _Speech extends Mock implements SpeechRepository {}
+
+class _Downloads extends Mock implements AssetDownloadRepository {}
 
 class _Workers extends Mock implements ToolWorkerPool {}
 
@@ -61,6 +68,17 @@ const _systemPrompt = 'prompt [dyn]$_identity';
 void main() {
   setUpAll(() {
     registerFallbackValue(_FakeAgentRuntime());
+    registerFallbackValue(
+      const ToolCallInvocation(
+        agentId: primaryAgentSessionId,
+        callId: 'c',
+        conversationId: 'c-1',
+        toolName: 'tool',
+        arguments: {},
+        outputPath: 'outputs/c',
+        maxOutputChars: 1000,
+      ),
+    );
     registerFallbackValue(const TextBody(''));
     registerFallbackValue(const SamplingOptions(seed: 0));
     registerFallbackValue(const TurnOptions.baseline(''));
@@ -97,11 +115,12 @@ void main() {
     late _MockAgentRepository agents;
     late _MockAgentSession session;
     late FollowUpQueue followUps;
+    late BehaviorSubject<ApprovalRequest?> approvals;
     late FakeConfigRepository config;
     late ChatConfigKeys configKeys;
     late AgentsUseCase useCase;
     late StreamController<ConversationState> convController;
-    late StreamController<void> reloadsStartingController;
+    late StreamController<RuntimeRelease> reloadsStartingController;
     late StreamController<ContextPoolSnapshot> poolController;
     late StreamController<List<SubagentSummary>> subagentsController;
     late StreamController<ModelResume> resumes;
@@ -124,15 +143,23 @@ void main() {
       agents = _MockAgentRepository();
       session = _MockAgentSession();
       followUps = FollowUpQueue();
+      approvals = BehaviorSubject.seeded(null);
       configKeys = _testConfigKeys();
       config = FakeConfigRepository();
       convController = StreamController<ConversationState>.broadcast();
-      reloadsStartingController = StreamController<void>.broadcast();
+      reloadsStartingController = StreamController<RuntimeRelease>.broadcast();
       poolController = StreamController<ContextPoolSnapshot>.broadcast();
       subagentsController = StreamController<List<SubagentSummary>>.broadcast();
       statusController = StreamController<ProviderStatus>.broadcast();
 
       when(() => agents.primary).thenReturn(session);
+      when(
+        () => agents.capabilitiesOf(primaryAgentSessionId),
+      ).thenReturn(SessionCapabilities.primary);
+      when(agents.closeVoice).thenAnswer((_) async {});
+      when(() => agents.allowsTool(any())).thenReturn(true);
+      when(() => agents.hasOutstandingWork).thenReturn(false);
+      when(() => agents.submitTo(any(), any())).thenReturn(false);
       when(() => agents.sessionFor(any())).thenReturn(null);
       when(() => agents.sessionFor(primaryAgentSessionId)).thenReturn(session);
       when(() => agents.workingDirectory).thenReturn('/work');
@@ -176,6 +203,7 @@ void main() {
 
       resumes = StreamController<ModelResume>.broadcast(sync: true);
       useCase = AgentsUseCase(
+        approvals: approvals.stream,
         resumes: resumes.stream,
         workers: workers,
         workspacePaths: paths,
@@ -192,6 +220,7 @@ void main() {
 
     tearDown(() async {
       await useCase.dispose();
+      await approvals.close();
       await followUps.dispose();
       await convController.close();
       await reloadsStartingController.close();
@@ -362,10 +391,11 @@ void main() {
     ToolCallInvocation invocation(
       String toolName, {
       Map<String, Object?> arguments = const {},
+      AgentSessionId caller = primaryAgentSessionId,
       int maxOutputChars = defaultMaxToolCallCharacters,
     }) => ToolCallInvocation(
       conversationId: 'conversation-1',
-      agentId: primaryAgentSessionId,
+      agentId: caller,
       callId: 'c',
       toolName: toolName,
       outputPath: 'outputs/c',
@@ -378,6 +408,74 @@ void main() {
           JobSucceeded(:final content) => content,
           JobFailed(:final message) => message,
         };
+
+    test('rejects unknown agent operations and non-text cursors', () async {
+      expect(
+        await answer(invocation('unrecognized')),
+        contains('Unknown agent tool'),
+      );
+      expect(
+        await answer(
+          invocation(
+            agentReadName,
+            arguments: const {'name': 'SUB1', 'after': 9},
+          ),
+        ),
+        contains('cursor string'),
+      );
+    });
+
+    test('a busy worker reveals only bounded activity', () async {
+      when(
+        () => agents.readSubagent(
+          id: 'sub-1',
+          wholeTranscript: false,
+          maxChars: any(named: 'maxChars'),
+        ),
+      ).thenAnswer(
+        (_) async => const SubagentReadBusy(activity: 'ready to watch'),
+      );
+      expect(
+        await answer(
+          invocation(agentReadName, arguments: const {'name': 'SUB1'}),
+        ),
+        'ready to watch',
+      );
+      expect(
+        await answer(
+          invocation(
+            agentReadName,
+            arguments: const {'name': 'SUB1'},
+            maxOutputChars: 4,
+          ),
+        ),
+        contains('Too much'),
+      );
+    });
+
+    test('interrupts only the participant with a queue', () async {
+      final participant = _MockAgentSession();
+      when(
+        () => agents.capabilitiesOf('call'),
+      ).thenReturn(SessionCapabilities.participant);
+      when(
+        () => agents.capabilitiesOf('worker'),
+      ).thenReturn(SessionCapabilities.observer);
+      when(() => agents.sessionFor('call')).thenReturn(participant);
+      when(() => participant.followUps).thenReturn(followUps);
+      when(
+        participant.interrupt,
+      ).thenAnswer((_) async => const InterruptionAccepted());
+      expect(useCase.hasQueuedFollowUpsFor('call'), isFalse);
+      followUps.appendDraft('voice draft');
+      expect(useCase.hasQueuedFollowUpsFor('call'), isTrue);
+      expect(await useCase.interruptTurn('call'), isA<InterruptionAccepted>());
+      expect(
+        await useCase.interruptTurn('worker'),
+        isNot(isA<InterruptionAccepted>()),
+      );
+      verifyNever(session.interrupt);
+    });
 
     test('refuses an absent local path', () async {
       expect(
@@ -473,8 +571,117 @@ void main() {
         agentEndName,
         agentReadName,
         agentMessageName,
+        agentWatchName,
         viewImageName,
       ]);
+    });
+
+    test('the call can request only read, message and watch', () {
+      expect(voiceAgentToolDefinitions.definitions.map((d) => d.name), [
+        agentReadName,
+        agentMessageName,
+        agentWatchName,
+      ]);
+    });
+
+    group(agentWatchName, () {
+      final request = invocation(
+        agentWatchName,
+        caller: 'call',
+        arguments: const {'event': 'job_completed', 'target': 'ref'},
+      );
+      WatchResult watch() => agents.watch(
+        from: 'call',
+        target: 'ref',
+        event: WatchEvent.job,
+      );
+
+      test(
+        'a caller without this capability cannot reach the registry',
+        () async {
+          when(() => agents.allowsTool(request)).thenReturn(false);
+          expect(await answer(request), contains('unavailable'));
+          verifyNever(watch);
+        },
+      );
+
+      test('identifies the watcher by authenticated caller', () async {
+        when(watch).thenReturn(const WatchRegistered('watch-1'));
+        expect(await answer(request), contains('watch-1'));
+        when(watch).thenReturn(const WatchSatisfied('job complete'));
+        expect(await answer(request), 'job complete');
+        for (final result in [
+          const WatchUnknown(),
+          const WatchStale(),
+          const WatchDenied(),
+        ]) {
+          when(watch).thenReturn(result);
+          expect(
+            await (await useCase.respond(request)).settled,
+            isA<JobFailed>(),
+          );
+        }
+      });
+
+      test('cancel is exclusive and tied to the caller', () async {
+        when(
+          () => agents.cancelWatch(from: 'call', id: 'a'),
+        ).thenReturn(const WatchCancelled());
+        expect(
+          await answer(
+            invocation(
+              agentWatchName,
+              caller: 'call',
+              arguments: const {'cancel': 'a'},
+            ),
+          ),
+          contains('work continues'),
+        );
+        for (final arguments in [
+          {'event': 'unknown', 'target': 'ref'},
+          {'event': 'job_completed', 'target': 'ref', 'cancel': 'a'},
+          {'event': 'tool_completed'},
+        ]) {
+          expect(
+            await answer(
+              invocation(agentWatchName, caller: 'call', arguments: arguments),
+            ),
+            contains('Supply event'),
+          );
+        }
+        verify(() => agents.cancelWatch(from: 'call', id: 'a')).called(1);
+        verifyNever(watch);
+      });
+    });
+
+    test('a live read exposes separate activity and tail cursor', () async {
+      when(
+        () => agents.readSubagent(
+          from: 'call',
+          id: primaryAgentSessionId,
+          wholeTranscript: false,
+          maxChars: any(named: 'maxChars'),
+        ),
+      ).thenAnswer(
+        (_) async => const SubagentReadPage(
+          text: 'message',
+          activity: 'Activity: executingTools',
+          next: 'cursor',
+          remaining: 0,
+        ),
+      );
+      expect(
+        await answer(
+          invocation(
+            agentReadName,
+            caller: 'call',
+            arguments: const {'name': 'BESTIE'},
+          ),
+        ),
+        contains(
+          'message\n\nActivity: executingTools\n[0 more. Cursor: cursor]',
+        ),
+      );
     });
 
     test('lets subagents message peers and inspect images', () {
@@ -1162,7 +1369,7 @@ void main() {
         final sub = useCase.conversationReplacements.listen(replacements.add);
         addTearDown(sub.cancel);
 
-        final result = useCase.rewindTo('entry');
+        final result = await useCase.rewindTo('entry');
 
         expect(result, isA<Rewound>());
         await Future<void>.delayed(Duration.zero);
@@ -1180,7 +1387,7 @@ void main() {
         final sub = useCase.conversationReplacements.listen(replacements.add);
         addTearDown(sub.cancel);
 
-        expect(useCase.rewindTo('entry'), isA<RewindTargetNotFound>());
+        expect(await useCase.rewindTo('entry'), isA<RewindTargetNotFound>());
 
         await Future<void>.delayed(Duration.zero);
         expect(replacements, isEmpty);
@@ -1209,6 +1416,7 @@ void main() {
       });
 
       test('is false while a subagent runs', () {
+        when(() => agents.hasOutstandingWork).thenReturn(true);
         when(() => agents.subagents).thenReturn(const [
           SubagentSummary(
             id: 'sub',
@@ -1221,8 +1429,153 @@ void main() {
       });
     });
 
+    test('approval notices only forward the pending identity', () async {
+      const request = FilesystemApproval(
+        id: 'ask',
+        agentId: primaryAgentSessionId,
+        path: '/private',
+        shownPath: '/private',
+        reason: 'run tests',
+      );
+      approvals.add(request);
+      await Future<void>.delayed(Duration.zero);
+      verify(
+        () => agents.approvalChanged(
+          agentId: primaryAgentSessionId,
+          requestId: 'ask',
+        ),
+      ).called(1);
+      clearInteractions(agents);
+      approvals.add(null);
+      await Future<void>.delayed(Duration.zero);
+      verify(() => agents.approvalChanged()).called(1);
+    });
+
+    test(
+      'a new provider waits for detachment and skips a stale ready event',
+      () async {
+        final pending = Completer<RuntimeBinding>();
+        when(() => agents.bindRuntime(null)).thenAnswer((_) => pending.future);
+        reloadsStartingController.add(RuntimeRelease());
+        await Future<void>.delayed(Duration.zero);
+        final stale = _ready(supportsReasoning: false);
+        statusController.add(stale);
+        await Future<void>.delayed(Duration.zero);
+        expect(useCase.canSubmit, isFalse);
+        pending.complete(const RuntimeDetached());
+        expect(await useCase.binding, isA<RuntimeDetached>());
+        verifyNever(() => agents.bindRuntime(stale.runtime));
+      },
+    );
+
+    test('headless sessions have no call or audio controls', () async {
+      expect(useCase.voiceState.active, isFalse);
+      expect(await useCase.voiceNotices.isEmpty, isTrue);
+      expect(await useCase.voiceChanges.isEmpty, isTrue);
+      await useCase.toggleMicrophone();
+      await useCase.stopVoiceReply();
+      useCase.showVoice();
+      expect(useCase.viewedSessionId, primaryAgentSessionId);
+    });
+
+    test(
+      'interactive sessions close their call before replacing history',
+      () async {
+        const id = 'call';
+        const pack = SpeechPackState(
+          status: SpeechPackStatus.ready,
+          pack: VerifiedSpeechPack(
+            directory: 'pack',
+            asr: 'asr',
+            tts: 'tts',
+            codec: 'codec',
+            tokenizer: 'tokens',
+          ),
+        );
+        const models = SpeechModels(
+          asr: 'asr',
+          tts: 'tts',
+          codec: 'codec',
+          tokenizer: 'tokens',
+        );
+        final speech = _Speech();
+        final downloads = _Downloads();
+        final participant = _MockAgentSession();
+        final closed = Completer<SpeechCloseResult>();
+        final packs = BehaviorSubject<SpeechPackState>.seeded(pack);
+        await packs.close();
+        when(downloads.refreshSpeechPack).thenAnswer((_) async => pack);
+        when(() => downloads.speechPacks).thenAnswer((_) => packs.stream);
+        when(
+          () => agents.openVoice(
+            systemPrompt: 'talk',
+            tools: voiceAgentToolDefinitions,
+            reasoningMode: 'auto',
+          ),
+        ).thenAnswer((_) async => const SubagentStarted(id));
+        when(() => agents.sessionFor(id)).thenReturn(participant);
+        when(
+          () => participant.turnEvents,
+        ).thenAnswer((_) => const Stream.empty());
+        when(() => speech.events).thenAnswer((_) => const Stream.empty());
+        registerFallbackValue(models);
+        when(
+          () => speech.open(any()),
+        ).thenAnswer((_) async => const SpeechOpened());
+        when(
+          () => speech.setMuted(muted: true),
+        ).thenAnswer((_) async => const MuteApplied());
+        when(speech.close).thenAnswer((_) => closed.future);
+        final interactive = AgentsUseCase(
+          speech: speech,
+          downloads: downloads,
+          voicePrompt: 'talk',
+          voiceTools: voiceAgentToolDefinitions,
+          voiceSlot: VoiceCallSlot(),
+          workers: workers,
+          workspacePaths: paths,
+          sandboxes: sandboxes,
+          providerRepository: providers,
+          agentRepository: agents,
+          config: config,
+          configKeys: configKeys,
+          dynamicSystemPrompt: '',
+          paths: linuxPlatform.paths,
+        );
+        addTearDown(() async {
+          if (!closed.isCompleted) closed.complete(const SpeechClosed());
+          await interactive.dispose();
+        });
+        expect(await interactive.voiceNotices.isEmpty, isTrue);
+        final call = interactive.commands.firstWhere(
+          (c) => c.id == 'voice.call',
+        );
+        expect(
+          await call.flow.invoke(const Answers.empty()),
+          isA<CommandRan>(),
+        );
+        expect(
+          (await interactive.voiceChanges.first).phase,
+          VoicePhase.listening,
+        );
+        interactive.showVoice();
+        expect(interactive.viewedSessionId, id);
+        await interactive.toggleMicrophone();
+        expect(interactive.voiceState.muted, isTrue);
+        await interactive.stopVoiceReply();
+        final clearing = interactive.clear();
+        await Future<void>.delayed(Duration.zero);
+        verifyNever(agents.clear);
+        closed.complete(const SpeechClosed());
+        await clearing;
+        verify(agents.clear).called(1);
+        expect(interactive.viewedSessionId, primaryAgentSessionId);
+        expect(interactive.voiceState.active, isFalse);
+      },
+    );
+
     test('reload-start always detaches the primary', () async {
-      reloadsStartingController.add(null);
+      reloadsStartingController.add(RuntimeRelease());
       await Future<void>.delayed(Duration.zero);
 
       verify(() => agents.bindRuntime(null)).called(1);
@@ -1295,19 +1648,19 @@ void main() {
       verifyNever(() => session.submit(any()));
     });
 
-    test("submit goes to the named subagent under the primary's "
-        'options', () async {
-      stubSubagent('subagent:x', _idle);
-      final subagent = subagents['subagent:x']!;
-      when(() => subagent.submit(any())).thenReturn(true);
+    test(
+      'submit preserves separate options for a persistent participant',
+      () async {
+        when(() => agents.submitTo('subagent:x', 'hi')).thenReturn(true);
 
-      final result = await useCase.submit(message: 'hi', to: 'subagent:x');
+        final result = await useCase.submit(message: 'hi', to: 'subagent:x');
 
-      expect(result, isTrue);
-      verify(() => subagent.submit('hi')).called(1);
-      verifyNever(() => session.submit(any()));
-      expect(_capturedOptions(session).systemPrompt, _systemPrompt);
-    });
+        expect(result, isTrue);
+        verify(() => agents.submitTo('subagent:x', 'hi')).called(1);
+        verifyNever(() => session.submit(any()));
+        verifyNever(() => session.options = any());
+      },
+    );
 
     test('submit to a settled or unknown subagent is refused', () async {
       stubSubagent('subagent:x', _idle);
@@ -1646,8 +1999,8 @@ void main() {
 
     // ── clear ───────────────────────────────────────────────
 
-    test('clear re-seeds only the loaded model card', () {
-      useCase.clear();
+    test('clear re-seeds only the loaded model card', () async {
+      await useCase.clear();
 
       final ordered = verifyInOrder([
         agents.clear,
@@ -1666,18 +2019,18 @@ void main() {
       final sub = useCase.conversationReplacements.listen(replacements.add);
       addTearDown(sub.cancel);
 
-      useCase.clear();
+      await useCase.clear();
 
       await Future<void>.delayed(Duration.zero);
       expect(replacements.single, isA<StartedFresh>());
     });
 
-    test('clear no-ops when the provider is not ready', () {
+    test('clear no-ops when the provider is not ready', () async {
       when(
         () => providers.status,
       ).thenReturn(const ProviderStatusUnconfigured());
 
-      useCase.clear();
+      await useCase.clear();
 
       verifyNever(agents.clear);
     });
@@ -2076,6 +2429,7 @@ void main() {
         test(
           'is unavailable while a subagent runs, until it settles',
           () async {
+            when(() => agents.hasOutstandingWork).thenReturn(true);
             when(() => agents.subagents).thenReturn(const [
               SubagentSummary(
                 id: 'sub',
@@ -2099,6 +2453,7 @@ void main() {
                 status: SubagentStatus.completed,
               ),
             ]);
+            when(() => agents.hasOutstandingWork).thenReturn(false);
             subagentsController.add(const []);
             await Future<void>.delayed(Duration.zero);
             expect(gates.last, isA<Available>());
@@ -2194,6 +2549,35 @@ void main() {
         });
       });
 
+      test('stop follows a participant while the primary stays idle', () async {
+        final command = commandById('chat.stop');
+        final participant = _MockAgentSession();
+        when(() => participant.state).thenReturn(turnInFlight);
+        when(() => participant.stream).thenAnswer((_) => const Stream.empty());
+        when(() => agents.sessionFor('call')).thenReturn(participant);
+        when(
+          () => agents.capabilitiesOf('call'),
+        ).thenReturn(SessionCapabilities.participant);
+        when(() => agents.submitTo('call', 'hello')).thenReturn(true);
+        useCase.viewSession('call');
+        expect(useCase.canCompose('call'), isTrue);
+        expect(useCase.canRewind, isFalse);
+        final rewind = commandById('chat.rewind');
+        expect(await firstGate(rewind), isA<Unavailable>());
+        expect(
+          await rewind.flow.invoke(const Answers.empty()),
+          isA<CommandRejected>(),
+        );
+        expect(await useCase.submit(message: 'hello', to: 'call'), isTrue);
+        expect(await firstGate(command), isA<Available>());
+        expect(
+          await command.flow.invoke(const Answers.empty()),
+          isA<CommandRan>(),
+        );
+        verify(() => agents.cancelTurn('call')).called(1);
+        verifyNever(() => agents.cancelTurn(primaryAgentSessionId));
+      });
+
       test('stop is gated on a turn being in flight', () async {
         final command = commandById('chat.stop');
         final idleGate = await firstGate(command);
@@ -2210,7 +2594,7 @@ void main() {
           await command.flow.invoke(const Answers.empty()),
           isA<CommandRan>(),
         );
-        verify(() => session.cancel()).called(1);
+        verify(() => agents.cancelTurn(primaryAgentSessionId)).called(1);
       });
 
       test('clear confirms then clears when ready', () async {

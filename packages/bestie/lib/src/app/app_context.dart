@@ -149,6 +149,7 @@ final class AppContext {
   final SpeechRepository speech;
   final SpeechPaths speechPaths;
   final AssetDownloadRepository downloads;
+  final voiceSlot = VoiceCallSlot();
   final ProviderRepository providerRepository;
   final ShellUserlandRepository userlandRepository;
   final ConfigUseCase configUseCase;

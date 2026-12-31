@@ -33,6 +33,7 @@ const String agentReadName = 'agent_read';
 
 /// The tool name an agent calls to tell another agent something.
 const String agentMessageName = 'agent_message';
+const String agentWatchName = 'agent_watch';
 
 /// The `include` argument selecting a subagent's working history.
 const String agentTranscriptView = 'transcript';
@@ -82,7 +83,10 @@ const ToolDefinition agentEndDefinition = ToolDefinition(
 /// Reads a finished subagent's output from the transcripts the domain keeps.
 const ToolDefinition agentReadDefinition = ToolDefinition(
   name: agentReadName,
-  description: "Read a finished subagent's output, after its message arrives.",
+  description:
+      'Read the answer or transcript of a finished worker, or '
+      'visible activity and watch references while it runs. VOICE may '
+      'read recent BESTIE messages and activity, then use after for updates.',
   parameters: <String, Object?>{
     'type': 'object',
     'properties': <String, Object?>{
@@ -121,12 +125,46 @@ const ToolDefinition agentMessageDefinition = ToolDefinition(
   onError: r'Could not message ${to}',
 );
 
+const ToolDefinition agentWatchDefinition = ToolDefinition(
+  name: agentWatchName,
+  description:
+      'Register one notification for a visible work reference from '
+      'agent_read. Use event and target together, or cancel by watch ID. '
+      'Returns immediately. Approvals always require the user.',
+  parameters: {
+    'type': 'object',
+    'properties': {
+      'event': {
+        'type': 'string',
+        'enum': [
+          'turn_completed',
+          'tool_completed',
+          'job_completed',
+          'agent_completed',
+          'approval_requested',
+        ],
+      },
+      'target': {'type': 'string'},
+      'cancel': {'type': 'string'},
+    },
+    'additionalProperties': false,
+  },
+  onProgress: 'Updating watch',
+  onSuccess: 'Updated watch',
+  onError: 'Could not update watch',
+);
+
+final ToolDefinitions voiceAgentToolDefinitions = ToolDefinitions([
+  agentReadDefinition,
+  agentMessageDefinition,
+  agentWatchDefinition,
+]);
+
 /// What the primary agent may call to run its subagents and talk to them.
 final ToolDefinitions primaryAgentToolDefinitions = ToolDefinitions([
   agentStartDefinition,
   agentEndDefinition,
-  agentReadDefinition,
-  agentMessageDefinition,
+  ...voiceAgentToolDefinitions.definitions,
   viewImageDefinition,
 ]);
 

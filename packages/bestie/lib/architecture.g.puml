@@ -7,16 +7,38 @@ package "bestie" {
     class AgentRepository << repository >>
     class AgentJournal << repository >>
     AgentRepository +-- AgentJournal
+    class WatchRegistry << repository >>
+    AgentRepository +-- WatchRegistry
   }
   package "AgentsUseCase" as _AgentsUseCase {
     class AgentsUseCase << useCase >>
     class ImageCommandHandler << useCase >>
     AgentsUseCase +-- ImageCommandHandler
+    class VoiceCallCoordinator << useCase >>
+    AgentsUseCase +-- VoiceCallCoordinator
   }
   class AppTerminalEnvironmentUseCase << useCase >>
   class AppUseCase << useCase >>
+  class ApprovalRepository << repository >>
   class ArxivSearchClient << dataSource >>
   class ArxivTools << repository >>
+  package "AssetDownloadRepository" as _AssetDownloadRepository {
+    class AssetDownloadRepository << repository >>
+    class DownloadLogic << repository >>
+    AssetDownloadRepository +-- DownloadLogic
+    class DownloadOwnership << repository >>
+    AssetDownloadRepository +-- DownloadOwnership
+    class DownloadQueue << repository >>
+    AssetDownloadRepository +-- DownloadQueue
+    class DownloadState << repository >>
+    AssetDownloadRepository +-- DownloadState
+    class LedgerWriter << repository >>
+    AssetDownloadRepository +-- LedgerWriter
+    class ModelInstaller << repository >>
+    AssetDownloadRepository +-- ModelInstaller
+    class SpeechInstallation << repository >>
+    AssetDownloadRepository +-- SpeechInstallation
+  }
   package "BestieMcpClient" as _BestieMcpClient {
     class BestieMcpClient << dataSource >>
     class _DirectClient << dataSource >>
@@ -24,14 +46,20 @@ package "bestie" {
   }
   package "BuiltInServerClient" as _BuiltInServerClient {
     class BuiltInServerClient << dataSource >>
+    class BestieServerDialect << dataSource >>
+    BuiltInServerClient +-- BestieServerDialect
     class BuiltInAgentSessions << dataSource >>
     BuiltInServerClient +-- BuiltInAgentSessions
+    class BuiltInPromptMeasurer << dataSource >>
+    BuiltInServerClient +-- BuiltInPromptMeasurer
     class BuiltInServerLink << dataSource >>
     BuiltInServerClient +-- BuiltInServerLink
     class BuiltInServerModel << dataSource >>
     BuiltInServerClient +-- BuiltInServerModel
     class DisconnectWording << dataSource >>
     BuiltInServerClient +-- DisconnectWording
+    class MeasurementEndpoint << dataSource >>
+    BuiltInServerClient +-- MeasurementEndpoint
     class ModelIndexFile << dataSource >>
     BuiltInServerClient +-- ModelIndexFile
     class ServerApi << dataSource >>
@@ -69,7 +97,11 @@ package "bestie" {
     ConfigCubit +-- ConfigLogic
   }
   class ConfigDataSource << dataSource >>
-  class ConfigRepository << repository >>
+  package "ConfigRepository" as _ConfigRepository {
+    class ConfigRepository << repository >>
+    class ConfigNotifications << repository >>
+    ConfigRepository +-- ConfigNotifications
+  }
   package "ConfigUseCase" as _ConfigUseCase {
     class ConfigUseCase << useCase >>
     class ConfigSession << useCase >>
@@ -92,18 +124,8 @@ package "bestie" {
   class InteractiveTerminalView << view >>
   package "LocalModelsRepository" as _LocalModelsRepository {
     class LocalModelsRepository << repository >>
-    class DownloadLogic << repository >>
-    LocalModelsRepository +-- DownloadLogic
-    class DownloadQueue << repository >>
-    LocalModelsRepository +-- DownloadQueue
-    class DownloadState << repository >>
-    LocalModelsRepository +-- DownloadState
     class IndexPublisher << repository >>
     LocalModelsRepository +-- IndexPublisher
-    class LedgerWriter << repository >>
-    LocalModelsRepository +-- LedgerWriter
-    class ModelInstaller << repository >>
-    LocalModelsRepository +-- ModelInstaller
     class ModelScanner << repository >>
     LocalModelsRepository +-- ModelScanner
     class RepoResolver << repository >>
@@ -179,17 +201,23 @@ package "bestie" {
     RouterCubit +-- RouterLogic
   }
   class SandboxGrantStore << dataSource >>
+  class SandboxLocks << dataSource >>
   package "SandboxRepository" as _SandboxRepository {
     class SandboxRepository << repository >>
+    class PolicyValidation << repository >>
+    SandboxRepository +-- PolicyValidation
     class SandboxReadinessLogic << repository >>
     SandboxRepository +-- SandboxReadinessLogic
   }
-  class SandboxRepositoryForWindows << repository >>
-  package "SandboxUseCase" as _SandboxUseCase {
-    class SandboxUseCase << useCase >>
-    class WriteAccessQueue << useCase >>
-    SandboxUseCase +-- WriteAccessQueue
+  package "SandboxRepositoryForWindows" as _SandboxRepositoryForWindows {
+    class SandboxRepositoryForWindows << repository >>
+    class WindowsGrantJournal << repository >>
+    SandboxRepositoryForWindows +-- WindowsGrantJournal
+    class WindowsSession << repository >>
+    SandboxRepositoryForWindows +-- WindowsSession
   }
+  class SandboxTargets << dataSource >>
+  class SandboxUseCase << useCase >>
   package "ShellCallCubit" as _ShellCallCubit {
     class ShellCallCubit << viewModel >>
     class ShellCallLogic << viewModel >>
@@ -218,6 +246,9 @@ package "bestie" {
     class ShellWorkspaceLogic << viewModel >>
     ShellWorkspaceCubit +-- ShellWorkspaceLogic
   }
+  class SpeechClient << dataSource >>
+  class SpeechPackStore << dataSource >>
+  class SpeechRepository << repository >>
   package "StatusBarCubit" as _StatusBarCubit {
     class StatusBarCubit << viewModel >>
     class StatusBarLogic << viewModel >>
@@ -270,17 +301,29 @@ package "bestie" {
   AcpConversation --> SandboxUseCase
   AgentJournal --> ConversationStore
   AgentRepository --> ConversationStore
+  AgentRepository --> WatchRegistry
   AgentsUseCase --> AgentRepository
+  AgentsUseCase --> AssetDownloadRepository
   AgentsUseCase --> ConfigRepository
   AgentsUseCase --> ProviderRepository
   AgentsUseCase --> SandboxRepository
+  AgentsUseCase --> SpeechRepository
+  AgentsUseCase --> VoiceCallCoordinator
   AgentsUseCase --> WorkspacePaths
   AppTerminalEnvironmentUseCase --> OSPlatformRepository
   AppUseCase --> UiStateRepository
   ArxivTools --> ArxivSearchClient
   ArxivTools --> FilesDataSource
+  AssetDownloadRepository --> DiskSpaceDataSource
+  AssetDownloadRepository --> DownloadLedgerStore
+  AssetDownloadRepository --> DownloadQueue
+  AssetDownloadRepository --> ModelDownloader
+  AssetDownloadRepository --> SpeechInstallation
+  AssetDownloadRepository --> SpeechPackStore
   BestieMcpClient --> _DirectClient
   BuiltInAgentSessions --> BuiltInServerLink
+  BuiltInPromptMeasurer --> BestieServerDialect
+  BuiltInPromptMeasurer --> MeasurementEndpoint
   BuiltInServerClient --> DisconnectWording
   BuiltInServerClient --> ModelIndexFile
   BuiltInServerClient --> ServerConnectionData
@@ -304,6 +347,7 @@ package "bestie" {
   ConfigCubit --> ConfigUseCase
   ConfigLogic --> ConfigUseCase
   ConfigRepository --> ConfigDataSource
+  ConfigRepository --> ConfigNotifications
   ConfigSession --> ConfigRepository
   ConfigUseCase --> ConfigRepository
   ConfigUseCase --> ConfigSession
@@ -311,9 +355,10 @@ package "bestie" {
   DownloadChoicePane --> LocalModelsOperations
   DownloadLogic --> ModelDownloader
   DownloadLogic --> ModelInstaller
+  DownloadOwnership --> DownloadLedgerStore
   DownloadPane --> LocalModelsOperations
-  DownloadQueue --> DownloadLedgerStore
   DownloadQueue --> DownloadLogic
+  DownloadQueue --> DownloadOwnership
   DownloadQueue --> DownloadState
   DownloadQueue --> LedgerWriter
   DownloadQueue --> ModelDownloader
@@ -333,22 +378,21 @@ package "bestie" {
   InteractiveTerminalView --> ShellPaneCubit
   LedgerWriter --> DownloadLedgerStore
   LocalModelsOperations --> AgentRepository
+  LocalModelsOperations --> AssetDownloadRepository
   LocalModelsOperations --> BuiltInServerRepository
   LocalModelsOperations --> ConfigRepository
   LocalModelsOperations --> LocalModelsRepository
   LocalModelsOperations --> OSPlatformRepository
   LocalModelsOperations --> ProviderRepository
-  LocalModelsRepository --> DownloadLedgerStore
-  LocalModelsRepository --> DownloadQueue
   LocalModelsRepository --> HubClient
   LocalModelsRepository --> IndexPublisher
-  LocalModelsRepository --> ModelDownloader
   LocalModelsRepository --> ModelIndexStore
   LocalModelsRepository --> RepoResolver
   LocalModelsRepository --> RepoSearcher
   LocalModelsRepository --> ScanLogic
   LocalModelsRepository --> ScanState
   LocalModelsUseCase --> AgentRepository
+  LocalModelsUseCase --> AssetDownloadRepository
   LocalModelsUseCase --> BuiltInServerRepository
   LocalModelsUseCase --> ConfigRepository
   LocalModelsUseCase --> DownloadPane
@@ -377,6 +421,7 @@ package "bestie" {
   OpenRouterUseCase --> OpenRouterRepository
   PaletteCubit --> CommandsUseCase
   PaletteLogic --> CommandsUseCase
+  PolicyValidation --> SandboxTargets
   ProfilePickerPane --> LocalModelsOperations
   ProjectorDetailsPane --> LocalModelsOperations
   ProjectorPickerPane --> LocalModelsOperations
@@ -396,13 +441,20 @@ package "bestie" {
   RepoSearcher --> HubClient
   RouterCubit --> AppUseCase
   RouterLogic --> AppUseCase
+  SandboxRepository --> PolicyValidation
   SandboxRepository --> SandboxReadinessLogic
+  SandboxRepository --> SandboxTargets
   SandboxRepositoryForWindows --> SandboxGrantStore
+  SandboxRepositoryForWindows --> SandboxLocks
+  SandboxRepositoryForWindows --> SandboxTargets
+  SandboxRepositoryForWindows --> WindowsGrantJournal
+  SandboxRepositoryForWindows --> WindowsSession
+  SandboxUseCase --> ApprovalRepository
   SandboxUseCase --> ConfigRepository
   SandboxUseCase --> SandboxRepository
-  SandboxUseCase --> WriteAccessQueue
   ScanLogic --> ModelScanner
   ScanState --> ModelScanner
+  ServerConnectionData --> MeasurementEndpoint
   ServerConnectionData --> SessionLeases
   ServerConnectionLogic --> ServerApi
   ServerConnectionLogic --> ServerAttacher
@@ -416,6 +468,7 @@ package "bestie" {
   ShellPaneCubit --> ShellPaneLogic
   ShellRepository --> ShellHistoryStore
   ShellRepository --> ShellSessionHistory
+  ShellUseCase --> ApprovalRepository
   ShellUseCase --> SandboxRepository
   ShellUseCase --> ShellCallIndex
   ShellUseCase --> ShellRepository
@@ -424,6 +477,12 @@ package "bestie" {
   ShellWorkspaceCubit --> ShellWorkspaceLogic
   ShellWorkspaceLogic --> AppUseCase
   ShellWorkspaceLogic --> ShellUseCase
+  SpeechInstallation --> DiskSpaceDataSource
+  SpeechInstallation --> DownloadOwnership
+  SpeechInstallation --> LedgerWriter
+  SpeechInstallation --> ModelDownloader
+  SpeechInstallation --> SpeechPackStore
+  SpeechRepository --> SpeechClient
   StatusBarCubit --> AgentsUseCase
   StatusBarCubit --> AppUseCase
   StatusBarCubit --> CommandsUseCase
@@ -463,12 +522,20 @@ package "bestie" {
   UiStateRepository --> UiStateStore
   UtilityToolsUseCase --> SandboxRepository
   UtilityToolsUseCase --> WorkspacePaths
+  VoiceCallCoordinator --> AgentRepository
+  VoiceCallCoordinator --> AssetDownloadRepository
+  VoiceCallCoordinator --> ProviderRepository
+  VoiceCallCoordinator --> SpeechRepository
   WebFetchTools --> FilesDataSource
   WebFetchTools --> WebPageClient
   WebSearchTools --> FilesDataSource
   WebSearchTools --> MetasearchClient
   WikipediaTools --> FilesDataSource
   WikipediaTools --> WikimediaClient
+  WindowsGrantJournal --> SandboxGrantStore
+  WindowsGrantJournal --> SandboxLocks
+  WindowsGrantJournal --> SandboxTargets
+  WindowsSession --> WindowsGrantJournal
   WorkspacePaths --> FilesDataSource
 }
 

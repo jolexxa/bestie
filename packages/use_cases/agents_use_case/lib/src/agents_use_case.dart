@@ -1,15 +1,23 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:agent_repository/agent_repository.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
-    show AgentRuntime, ContextPoolSnapshot, InterruptionResult, SamplingOptions;
+    show
+        AgentRuntime,
+        AgentRuntimeRejectionReason,
+        ContextPoolSnapshot,
+        InterruptionRejected,
+        InterruptionResult,
+        SamplingOptions;
 import 'package:agents_use_case/src/agent_tools.dart';
 import 'package:agents_use_case/src/chat_config_keys.dart';
 import 'package:agents_use_case/src/chat_strings.dart';
 import 'package:agents_use_case/src/conversation_picker.dart';
 import 'package:agents_use_case/src/conversation_replacement.dart';
 import 'package:agents_use_case/src/reasoning_change.dart';
+import 'package:asset_download_repository/asset_download_repository.dart';
 import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
@@ -22,9 +30,13 @@ import 'package:provider_protocol/provider_protocol.dart'
 import 'package:provider_repository/provider_repository.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
+import 'package:speech_repository/speech_repository.dart';
 import 'package:tool_protocol/tool_protocol.dart'
     show Job, ToolCallInvocation, ToolDefinitions, ToolResponder;
 import 'package:tool_worker_pool/tool_worker_pool.dart';
+
+part 'voice_call.dart';
+part 'voice_commands.dart';
 
 /// Feature-aggregate use case for the chat surface.
 @useCase
@@ -39,6 +51,12 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     required ChatConfigKeys configKeys,
     required String dynamicSystemPrompt,
     required UserPaths paths,
+    SpeechRepository? speech,
+    AssetDownloadRepository? downloads,
+    VoiceCallSlot? voiceSlot,
+    String? voicePrompt,
+    ToolDefinitions? voiceTools,
+    ValueStream<ApprovalRequest?>? approvals,
     Stream<ModelResume> resumes = const Stream.empty(),
   }) : _workers = workers,
        _workspacePaths = workspacePaths,
@@ -49,6 +67,31 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
        _configKeys = configKeys,
        _dynamicSystemPrompt = dynamicSystemPrompt,
        _paths = paths {
+    if (speech != null &&
+        voiceSlot != null &&
+        downloads != null &&
+        voiceTools != null &&
+        voicePrompt != null) {
+      _voice = VoiceCallCoordinator(
+        _agents,
+        _providers,
+        () => !_closing && !_changingHistory && _detaching == null,
+        viewSession,
+        () => viewedSessionId,
+        speech,
+        downloads,
+        voiceSlot,
+        voicePrompt,
+        voiceTools,
+      );
+    }
+    _approvalSub = approvals?.listen((request) {
+      if (approvals.value != request) return;
+      _agents.approvalChanged(
+        agentId: request?.agentId,
+        requestId: request?.id,
+      );
+    });
     _resumeSub = resumes.listen(_onResume);
     _reloadsStartingSub = _providers.reloadsStarting.listen(
       _prepareForReload,
@@ -76,6 +119,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
         .watch(_configKeys.maxToolCallCharacters.global)
         .listen((_) => _agents.configuration = _agentConfiguration);
     commands = List.unmodifiable([
+      if (_voice case final voice?) ...voice.commands,
       Command(
         id: 'chat.stop',
         title: 'Stop generation',
@@ -137,7 +181,9 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
         shortcut: 'Esc Esc',
         description: 'Pick an earlier message of yours to edit and resend',
         group: 'Chat',
-        availability: _historySwapAvailability(),
+        availability: viewedSessionStream.switchMap(
+          (_) => _historySwapAvailability(rewind: true),
+        ),
         body: CommandFlow(invoke: _rewindInvoke),
       ),
       Command(
@@ -194,7 +240,8 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   /// Shown as `~` when listing where conversations started.
   final UserPaths _paths;
   late final StreamSubscription<ModelResume> _resumeSub;
-  late final StreamSubscription<void> _reloadsStartingSub;
+  StreamSubscription<ApprovalRequest?>? _approvalSub;
+  late final StreamSubscription<RuntimeRelease> _reloadsStartingSub;
   late final StreamSubscription<ProviderStatus> _providerStatusSub;
   late final StreamSubscription<ContextPoolSnapshot> _poolSub;
   late final StreamSubscription<List<SubagentSummary>> _subagentsSub;
@@ -234,6 +281,19 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
 
   /// The session driving turns and mutations — always the primary.
   AgentSession get _primary => _agents.primary;
+
+  VoiceCallCoordinator? _voice;
+
+  VoiceCallState get voiceState => _voice?.state ?? const VoiceCallState();
+  Stream<String> get voiceNotices => _voice?.notices ?? const Stream.empty();
+  Stream<VoiceCallState> get voiceChanges =>
+      _voice?.changes ?? const Stream.empty();
+  Future<void> closeVoice() async => _voice?.close();
+  Future<void> toggleMicrophone() async => _voice?.toggleMicrophone();
+  Future<void> stopVoiceReply() async => _voice?.interrupt();
+  void showVoice() {
+    if (voiceState.id case final id?) viewSession(id);
+  }
 
   void _onResume(ModelResume event) {
     final status = _providers.status;
@@ -402,23 +462,41 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
       _primary.conversationPhase == ConversationPhase.idle &&
       _primary.transcript.hasFoldableHistory;
 
-  bool get _runnable => _modelReady && _primary.canRunTurns;
+  bool get _runnable =>
+      !_closing &&
+      !_changingHistory &&
+      _detaching == null &&
+      _modelReady &&
+      _primary.canRunTurns;
 
   /// True when the history may be cut back to an earlier user message right
   /// now.
-  bool get canRewind => _historySwapGate() is Available;
+  bool get canRewind => _historySwapGate(rewind: true) is Available;
 
   // ── Commands: lifecycle ──────────────────────────────────
 
   /// Every saved conversation, as the picker sees them.
   Future<List<ConversationSummary>> conversations() => _agents.conversations();
 
+  int _historyChanges = 0;
+  bool get _changingHistory => _historyChanges > 0;
+
+  Future<T> _replaceHistory<T>(FutureOr<T> Function() replace) async {
+    _historyChanges++;
+    try {
+      await closeVoice();
+      return await replace();
+    } finally {
+      _historyChanges--;
+    }
+  }
+
   /// Swap the saved conversation [id] in for the current one.
-  Future<LoadConversationResult> load(String id) async {
+  Future<LoadConversationResult> load(String id) => _replaceHistory(() async {
     final result = await _agents.load(id);
     if (result is ConversationLoaded) _announceLoaded();
     return result;
-  }
+  });
 
   /// Re-seeds the loaded model card, says what happened, and flags a change
   /// of working directory so the history and the tools are not silently at
@@ -436,13 +514,13 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   }
 
   /// Cut the history back to just before the user message [entryId].
-  RewindResult rewindTo(String entryId) {
+  Future<RewindResult> rewindTo(String entryId) => _replaceHistory(() {
     final result = _agents.rewindTo(entryId);
     if (result case Rewound(:final message)) {
       _replacementController.add(RewoundToMessage(message: message));
     }
     return result;
-  }
+  });
 
   Future<RuntimeBinding> _binding = Future.value(const RuntimeDetached());
   Future<RuntimeBinding> get binding => _binding;
@@ -455,6 +533,12 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   /// swaps in a live session. A runtime seen for the first time also stamps
   /// its model card into the conversation and resets the reasoning mode.
   Future<RuntimeBinding> _attach(ProviderStatusReady ready) async {
+    if (_detaching case final drain?) {
+      await drain;
+      if (_closing || _providers.status.runtime != ready.runtime) {
+        return const RuntimeDetached();
+      }
+    }
     final runtime = ready.runtime;
     final result = await _agents.bindRuntime(
       runtime,
@@ -486,14 +570,47 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   ToolDefinitions get definitions => primaryAgentToolDefinitions;
 
   @override
-  Future<Job> respond(ToolCallInvocation invocation) =>
-      switch (invocation.toolName) {
-        viewImageName => _viewImage(invocation),
-        agentEndName => _endAgent(invocation),
-        agentReadName => _readAgent(invocation),
-        agentMessageName => _messageAgent(invocation),
-        _ => _startAgent(invocation),
-      };
+  Future<Job> respond(ToolCallInvocation invocation) async {
+    if (!_agents.allowsTool(invocation)) {
+      return Job.failed('Agent tool unavailable.');
+    }
+    return switch (invocation.toolName) {
+      viewImageName => _viewImage(invocation),
+      agentEndName => _endAgent(invocation),
+      agentReadName => _readAgent(invocation),
+      agentMessageName => _messageAgent(invocation),
+      agentWatchName => _watch(invocation),
+      agentStartName => _startAgent(invocation),
+      _ => Job.failed('Unknown agent tool.'),
+    };
+  }
+
+  Job _watch(ToolCallInvocation invocation) {
+    final cancel = invocation.text('cancel');
+    final key = invocation.text('event');
+    final target = invocation.text('target');
+    final event = WatchEvent.values.where((e) => e.key == key).firstOrNull;
+    final WatchResult result;
+    if (cancel.isNotEmpty && key.isEmpty && target.isEmpty) {
+      result = _agents.cancelWatch(from: invocation.agentId, id: cancel);
+    } else if (cancel.isEmpty && target.isNotEmpty && event != null) {
+      result = _agents.watch(
+        from: invocation.agentId,
+        target: target,
+        event: event,
+      );
+    } else {
+      return Job.failed('Supply event and target, or cancel with a watch ID.');
+    }
+    return switch (result) {
+      WatchRegistered(:final id) => Job.done('Watching. ID $id'),
+      WatchSatisfied(:final summary) => Job.done(summary),
+      WatchCancelled() => Job.done('Watch cancelled. The work continues.'),
+      WatchUnknown() => Job.failed('Unknown or expired reference. Read again.'),
+      WatchStale() => Job.failed('Stale reference. Read again.'),
+      WatchDenied() => Job.failed('Watch unavailable for this agent or event.'),
+    };
+  }
 
   final ToolWorkerPool _workers;
   final _imageSlots = ResultSlots(2);
@@ -584,21 +701,36 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     invocation,
     'name',
     (name, id) async {
-      final after = invocation.arguments['after'] as String?;
+      final after = invocation.arguments['after'];
+      if (after != null && after is! String) {
+        return Job.failed('Expected a cursor string.');
+      }
       final read = await _agents.readSubagent(
+        from: invocation.agentId,
         id: id,
         wholeTranscript: invocation.arguments['include'] == agentTranscriptView,
         maxChars: invocation.maxOutputChars - _readTrailerChars,
-        after: after,
+        after: after as String?,
       );
 
       return switch (read) {
+        SubagentReadBusy(activity: final activity?) =>
+          activity.length <= invocation.maxOutputChars
+              ? Job.done(activity)
+              : Job.failed('Too much active work for this read.'),
         SubagentReadBusy() => Job.done(
           'Agent $name is still running; wait for its message.',
         ),
         SubagentReadUnknown() => Job.failed(
           'Agent $name left nothing to read.',
         ),
+        SubagentReadPage(
+          :final text,
+          :final next,
+          :final remaining,
+          activity: final activity?,
+        ) =>
+          Job.done('$text\n\n$activity\n[$remaining more. Cursor: $next]'),
         SubagentReadPage(:final text, :final next, :final remaining) =>
           Job.done(
             next == null
@@ -656,13 +788,13 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   void clearSettledSubagents() => unawaited(_agents.clearSettledSubagents());
 
   /// Wipe the conversation and re-seed with just the loaded model card.
-  void clear() {
+  Future<void> clear() => _replaceHistory(() {
     final card = _readyModelCard();
     if (card == null) return;
     _agents.clear();
     _primary.recordModelChange(card);
     _replacementController.add(const StartedFresh());
-  }
+  });
 
   ModelSnapshot? _readyModelCard() {
     final status = _providers.status;
@@ -697,11 +829,37 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     if (status is! ProviderStatusReady || !_runnable) {
       return Future.value(false);
     }
+    if (to != primaryAgentSessionId) {
+      return Future.value(_agents.submitTo(to, message));
+    }
     _primary.options = _turnOptions(
       status,
       reasoningMode: _reasoningMode.value,
     );
-    return Future.value(_agents.sessionFor(to)?.submit(message) ?? false);
+    return Future.value(_primary.submit(message));
+  }
+
+  SessionCapabilities capabilitiesOf(AgentSessionId id) =>
+      _agents.capabilitiesOf(id);
+
+  bool canCompose(AgentSessionId id) =>
+      _runnable && capabilitiesOf(id).canSubmit;
+
+  bool hasQueuedFollowUpsFor(AgentSessionId id) =>
+      !(followUpsStateOf(id)?.isEmpty ?? true);
+
+  void cancelTurn(AgentSessionId id) => _agents.cancelTurn(id);
+
+  Future<InterruptionResult> interruptTurn(AgentSessionId id) {
+    final session = _agents.sessionFor(id);
+    if (capabilitiesOf(id).canInterrupt && session != null) {
+      return session.interrupt();
+    }
+    return Future.value(
+      const InterruptionRejected(
+        reason: AgentRuntimeRejectionReason.agentNotRunning,
+      ),
+    );
   }
 
   /// Cut the primary's running step short so what is queued goes in now.
@@ -758,19 +916,25 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
 
   // ── Palette commands ─────────────────────────────────────
 
-  bool get _turnInFlight =>
-      conversationState.conversationPhase == ConversationPhase.turnInFlight;
+  bool get _turnInFlight {
+    final id = viewedSessionId;
+    return capabilitiesOf(id).canInterrupt &&
+        conversationStateOf(id)?.conversationPhase ==
+            ConversationPhase.turnInFlight;
+  }
 
   bool get _modelReady => _providers.status is ProviderStatusReady;
 
-  /// Available while the primary is mid-turn; re-checked on its every tick.
+  /// Follows the selected chat, including a participant running alone.
   Stream<Availability> _turnInFlightAvailability() =>
-      gatedAvailability<Object?>(
-        () => null,
-        conversationStream,
-        (_) => _turnInFlight
-            ? const Available()
-            : const Unavailable('no turn running'),
+      viewedSessionStream.switchMap(
+        (id) => gatedAvailability<Object?>(
+          () => null,
+          conversationStreamOf(id),
+          (_) => _turnInFlight
+              ? const Available()
+              : const Unavailable('no turn running'),
+        ),
       );
 
   /// Availability that follows the provider's readiness.
@@ -791,24 +955,26 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
 
   /// Follows the primary's every tick, which also covers the roster: a
   /// running subagent still belongs to the conversation being left.
-  Stream<Availability> _historySwapAvailability() => gatedAvailability<Object?>(
-    () => null,
-    conversationStream,
-    (_) => _historySwapGate(),
-  );
+  Stream<Availability> _historySwapAvailability({bool rewind = false}) =>
+      gatedAvailability<Object?>(
+        () => null,
+        conversationStream,
+        (_) => _historySwapGate(rewind: rewind),
+      );
 
   /// Whether the primary's history may be swapped out right now, for a saved
   /// conversation or for a prefix of itself.
-  Availability _historySwapGate() {
+  Availability _historySwapGate({bool rewind = false}) {
+    if (rewind && !capabilitiesOf(viewedSessionId).canRewind) {
+      return const Unavailable('select the primary conversation to rewind');
+    }
     if (!_modelReady || !_primary.canRunTurns) {
       return const Unavailable('no model loaded');
     }
     if (_primary.conversationPhase != ConversationPhase.idle) {
       return const Unavailable('turn in progress');
     }
-    if (_agents.subagents.any(
-      (subagent) => subagent.status == SubagentStatus.running,
-    )) {
+    if (_agents.hasOutstandingWork) {
       return const Unavailable('subagents still running');
     }
     return const Available();
@@ -829,7 +995,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
 
   Future<CommandResult> _stopInvoke(Answers answers) async {
     if (!_turnInFlight) return const CommandRejected('no turn running');
-    cancel();
+    cancelTurn(viewedSessionId);
     return const CommandRan();
   }
 
@@ -867,7 +1033,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
 
   Future<CommandResult> _clearInvoke(Answers answers) async {
     if (!_modelReady) return const CommandRejected('no model loaded');
-    clear();
+    await clear();
     return const CommandRan();
   }
 
@@ -950,7 +1116,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   }
 
   Future<CommandResult> _rewindInvoke(Answers answers) async {
-    if (_historySwapGate() case Unavailable(:final reason)) {
+    if (_historySwapGate(rewind: true) case Unavailable(:final reason)) {
       return CommandRejected(reason);
     }
     _rewindRequestController.add(null);
@@ -979,12 +1145,31 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
 
   /// Detaches the live runtime before a reconnect tears it down. The fresh
   /// runtime is rebound when the provider reaches ready.
-  void _prepareForReload(void _) => unawaited(_agents.bindRuntime(null));
+  Future<RuntimeBinding>? _detaching;
+  bool _closing = false;
+
+  void _prepareForReload(RuntimeRelease release) {
+    final drain = _detaching ??= _detach().whenComplete(
+      () => _detaching = null,
+    );
+    _binding = drain;
+    release.waitFor(drain);
+  }
+
+  Future<RuntimeBinding> _detach() async {
+    await closeVoice();
+    _attachedRuntime = null;
+    return _agents.bindRuntime(null);
+  }
 
   /// Releases resources owned by this use case. The upstream
   /// [ProviderRepository] and [AgentRepository] are owned by the
   /// bootstrap layer and are NOT disposed here.
   Future<void> dispose() async {
+    _closing = true;
+    await _voice?.dispose();
+    await _detaching;
+    await _approvalSub?.cancel();
     await _reloadsStartingSub.cancel();
     await _resumeSub.cancel();
     await _providerStatusSub.cancel();
@@ -1010,5 +1195,8 @@ const int _readTrailerChars = 128;
 
 extension on ToolCallInvocation {
   /// The string argument [name], trimmed, or empty when absent.
-  String text(String name) => (arguments[name] as String?)?.trim() ?? '';
+  String text(String name) => switch (arguments[name]) {
+    final String value => value.trim(),
+    _ => '',
+  };
 }

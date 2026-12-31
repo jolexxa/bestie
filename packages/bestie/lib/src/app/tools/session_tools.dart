@@ -29,6 +29,7 @@ final class SessionTools {
 
   final ToolDefinitions primary;
   final ToolDefinitions subagent;
+  ToolDefinitions get voice => voiceAgentToolDefinitions;
 
   ToolBindingFailed? get conflict {
     for (final catalog in [primary, subagent]) {

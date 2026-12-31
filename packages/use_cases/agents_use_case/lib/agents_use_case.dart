@@ -1,6 +1,9 @@
 /// Agents feature use case.
 library;
 
+export 'package:agent_repository/agent_repository.dart'
+    show SessionCapabilities;
+
 export 'src/agent_tools.dart';
 export 'src/agents_use_case.dart';
 export 'src/chat_config_keys.dart';
