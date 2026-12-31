@@ -122,15 +122,10 @@ final class SpeechHandler {
     return const SpeechClosed();
   }
 
-  static const EchoPolicy Function(ProcessEcho) _filtered =
-      bool.fromEnvironment('BESTIE_HANDS_FREE')
-      ? EchoPolicy.filteredHandsFree
-      : EchoPolicy.filteredTalk;
-
   EchoPolicy _echoPolicy(String path, Arena arena) {
     try {
       final filter = _native.echo(path, arena);
-      return _filtered(filter.process);
+      return EchoPolicy.filteredHandsFree(filter.process);
     } on Object {
       return const EchoPolicy.unfilteredTalk();
     }

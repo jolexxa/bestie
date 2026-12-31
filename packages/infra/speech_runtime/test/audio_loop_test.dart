@@ -131,6 +131,32 @@ void main() {
     expect(meter.generation, 4);
   });
 
+  test('the meter shows quiet syllables between display updates', () {
+    captureFrames(2, 0.005);
+    captureFrames(8, 0);
+    captureFrames(10, 0);
+    final levels = verify(
+      () => events.emit(captureAny(that: isA<MicLevel>())),
+    ).captured.cast<MicLevel>();
+    expect(levels.map((m) => m.level), [closeTo(.005, .00001), 0]);
+    verifyNever(() => events.emit(any(that: isA<SpeechOnset>())));
+  });
+
+  test('mute discards the meter window even before it is displayed', () {
+    captureFrames(2, .8);
+    loop
+      ..mute(const Mute(muted: true, generation: 3))
+      ..mute(const Mute(muted: false, generation: 4));
+    captureFrames(10, 0);
+    final level =
+        verify(
+              () => events.emit(captureAny(that: isA<MicLevel>())),
+            ).captured.single
+            as MicLevel;
+    expect(level.level, 0);
+    expect(level.generation, 4);
+  });
+
   test('onset stops current playback before recognition completes', () {
     expect(loop.speak(const Speak(5, 'hello')), isA<SpeechQueued>());
     available = 3;
@@ -476,7 +502,7 @@ void main() {
     verifyNever(() => models.feed(any(), any()));
   });
 
-  test('Talk mode runs echo cancellation but requires explicit capture', () {
+  test('Talk mode waits for a final before allowing playback', () {
     loop.dispose();
     loop = AudioLoop(
       configuration,
@@ -484,10 +510,7 @@ void main() {
       events,
       device,
       models,
-      EchoPolicy.filteredTalk((_, _, _) {
-        echoFrames++;
-        return true;
-      }),
+      const EchoPolicy.unfilteredTalk(),
       watchdog: watchdog,
     );
     expect(loop.handsFree, isFalse);
@@ -507,7 +530,6 @@ void main() {
     expect(loop.speak(const Speak(2, 'unsafe')), isA<SpeakFailed>());
     available = 1;
     loop.tick();
-    expect(echoFrames, 3);
     verify(() => device.setMuted(muted: true)).called(1);
     expect(loop.speak(const Speak(3, 'safe')), isA<SpeechQueued>());
   });

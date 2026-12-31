@@ -59,9 +59,9 @@ final class _Capture {
       // does not add to the acoustic delay between speaker and microphone.
       echo.process(_render, _capture, delayMs);
       if (_phase == _CapturePhase.muted) continue;
-      final rms = _levels.measure(_capture, _render);
-      if (_levels.meterDue) {
-        _events.emit(MicLevel(_session, _generation, rms.clamp(0, 1)));
+      final level = _levels.measure(_capture, _render);
+      if (level != null) {
+        _events.emit(MicLevel(_session, _generation, level));
       }
       if (_phase == _CapturePhase.speaking) {
         // Noise may never yield a transcript. Rearm acoustic interruption
@@ -110,16 +110,17 @@ final class _Capture {
 
 final class _Levels {
   int _meterFrames = 0;
+  double _peak = 0;
   int _loudFrames = 0;
   int _quietFrames = 0;
   double _renderEnvelope = 0;
 
-  bool get meterDue => _meterFrames == 0;
   bool get onset => _loudFrames >= (_renderEnvelope > 0.03 ? 5 : 3);
   // Two seconds of consecutive 10 ms frames allow for normal speech pauses.
   bool get quiet => _quietFrames >= 200;
 
-  double measure(Pointer<Float> capture, Pointer<Float> render) {
+  /// Report the loudest frame in each 100 ms window.
+  double? measure(Pointer<Float> capture, Pointer<Float> render) {
     var energy = 0.0;
     var renderEnergy = 0.0;
     for (var i = 0; i < _frame; i++) {
@@ -140,8 +141,12 @@ final class _Levels {
       _loudFrames = 0;
       _quietFrames++;
     }
-    if (++_meterFrames == 10) _meterFrames = 0;
-    return rms;
+    _peak = max(_peak, rms);
+    if (++_meterFrames < 10) return null;
+    final level = _peak.clamp(0.0, 1.0);
+    _peak = 0;
+    _meterFrames = 0;
+    return level;
   }
 
   void resetActivity() {
@@ -150,6 +155,7 @@ final class _Levels {
   }
 
   void reset() {
+    _peak = 0;
     _meterFrames = 0;
     resetActivity();
   }

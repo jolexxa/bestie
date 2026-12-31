@@ -73,14 +73,16 @@ void main() {
   });
   tearDown(() => arena.releaseAll());
 
-  test('real device setup is gated and startup error reports permission', () {
+  test('a working echo filter starts capture on an explicit call', () {
     when(device.start).thenReturn(0);
     final opened =
         handler.handle(const Open(configuration), context) as SpeechOpened;
-    const enabled = bool.fromEnvironment('BESTIE_HANDS_FREE');
-    expect(opened.handsFree, enabled);
-    verify(() => native.device('', any(), muted: !enabled)).called(1);
+    expect(opened.handsFree, isTrue);
+    verify(() => native.device('', any(), muted: false)).called(1);
     expect(handler.handle(const Close(), context), isA<SpeechClosed>());
+  });
+
+  test('a device startup failure suggests checking permission', () {
     when(() => native.echo('', any())).thenThrow(StateError('unavailable'));
     when(device.start).thenReturn(-1);
     final failure =
@@ -109,7 +111,7 @@ void main() {
     );
     when(device.start).thenReturn(0);
     final opened = handler.handle(const Open(muted), context) as SpeechOpened;
-    expect(opened.handsFree, const bool.fromEnvironment('BESTIE_HANDS_FREE'));
+    expect(opened.handsFree, isTrue);
     verify(() => native.device('', any(), muted: true)).called(1);
     expect(handler.handle(const Close(), context), isA<SpeechClosed>());
   });
