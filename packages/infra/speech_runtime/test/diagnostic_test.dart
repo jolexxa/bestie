@@ -71,7 +71,7 @@ void main() {
     ).thenReturn(device);
     when(
       () => native.echo('', any()),
-    ).thenReturn(EchoFilter((_, _, _) => true, () => true));
+    ).thenReturn(EchoFilter((_, _, _) => true, () => true, () => 0));
   });
   tearDown(() => arena.releaseAll());
 
@@ -149,7 +149,7 @@ void main() {
         events: events,
       );
       when(() => native.echo('', any())).thenReturn(
-        EchoFilter((_, _, _) => false, () => true),
+        EchoFilter((_, _, _) => false, () => true, () => 0),
       );
       when(device.start).thenReturn(0);
       when(device.refresh).thenReturn(true);
@@ -269,7 +269,7 @@ void main() {
     test('echo processing errors cannot pass verification', () async {
       when(
         () => native.echo('', any()),
-      ).thenReturn(EchoFilter((_, _, _) => false, () => true));
+      ).thenReturn(EchoFilter((_, _, _) => false, () => true, () => 0));
       await expectLater(handler.handle(request, context), throwsStateError);
     });
 
@@ -279,20 +279,28 @@ void main() {
 
     test('rejects suppression of near-end speech', () async {
       when(() => native.echo('', any())).thenReturn(
-        EchoFilter((_, capture, _) {
-          capture.asTypedList(480).fillRange(0, 480, 0);
-          return true;
-        }, () => true),
+        EchoFilter(
+          (_, capture, _) {
+            capture.asTypedList(480).fillRange(0, 480, 0);
+            return true;
+          },
+          () => true,
+          () => 0,
+        ),
       );
       await expectLater(handler.handle(request, context), throwsStateError);
     });
 
     test('rejects a failed processor reset', () async {
       when(() => native.echo('', any())).thenReturn(
-        EchoFilter((_, capture, _) {
-          capture.asTypedList(480).fillRange(0, 480, 0);
-          return true;
-        }, () => false),
+        EchoFilter(
+          (_, capture, _) {
+            capture.asTypedList(480).fillRange(0, 480, 0);
+            return true;
+          },
+          () => false,
+          () => 0,
+        ),
       );
       await expectLater(handler.handle(request, context), throwsStateError);
     });
@@ -301,10 +309,14 @@ void main() {
       'headless verification needs no models when no pack is supplied',
       () async {
         when(() => native.echo('', any())).thenReturn(
-          EchoFilter((_, capture, _) {
-            if (frame <= 500) capture.asTypedList(480).fillRange(0, 480, 0);
-            return true;
-          }, () => true),
+          EchoFilter(
+            (_, capture, _) {
+              if (frame <= 500) capture.asTypedList(480).fillRange(0, 480, 0);
+              return true;
+            },
+            () => true,
+            () => 0,
+          ),
         );
         expect(await handler.handle(request, context), isA<SpeechVerified>());
         verifyNever(device.start);
@@ -336,10 +348,14 @@ void main() {
           return device;
         });
         when(() => native.echo('', any())).thenReturn(
-          EchoFilter((_, capture, _) {
-            if (frame < 501) capture.asTypedList(480).fillRange(0, 480, 0);
-            return true;
-          }, () => true),
+          EchoFilter(
+            (_, capture, _) {
+              if (frame < 501) capture.asTypedList(480).fillRange(0, 480, 0);
+              return true;
+            },
+            () => true,
+            () => 0,
+          ),
         );
         when(() => playback.status).thenReturn(status);
         when(playback.refresh).thenReturn(true);

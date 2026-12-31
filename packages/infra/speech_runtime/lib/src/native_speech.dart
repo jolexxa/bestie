@@ -47,7 +47,11 @@ class NativeSpeech {
   EchoFilter echo(String path, Arena arena) {
     final processor = EchoProcessor.open(path);
     arena.onReleaseAll(processor.dispose);
-    return EchoFilter(processor.process, processor.reset);
+    return EchoFilter(
+      processor.process,
+      processor.reset,
+      () => processor.voiceProbability,
+    );
   }
 
   /// Load the speech pack into the two inference threads.

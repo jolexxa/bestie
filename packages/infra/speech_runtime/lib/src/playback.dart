@@ -20,6 +20,8 @@ final class _Playback {
   final Pointer<Float> _output;
   _PlaybackState _state = const _Idle();
 
+  bool get active => _state is _Reply;
+
   SpeakResult speak(Speak command) {
     if (command.text.trim().isEmpty) {
       return const SpeakFailed('No speech to play.');

@@ -17,7 +17,7 @@ final class _Capture {
        _phase = echo.startsMuted(config)
            ? _CapturePhase.muted
            : _CapturePhase.listening,
-       _capture = arena<Float>(_frame),
+       _input = _RecognitionInput(arena),
        _render = arena<Float>(_frame);
 
   final EchoPolicy echo;
@@ -26,7 +26,7 @@ final class _Capture {
   final DuplexDevice _device;
   final SpeechModels _models;
   final void Function() _interrupt;
-  final Pointer<Float> _capture;
+  final _RecognitionInput _input;
   final Pointer<Float> _render;
   final _levels = _Levels();
 
@@ -49,23 +49,26 @@ final class _Capture {
 
   void _setMuted({required bool muted}) {
     _device.setMuted(muted: muted);
+    _input.clear();
     _models.reset();
     _levels.reset();
     _phase = muted ? _CapturePhase.muted : _CapturePhase.listening;
   }
 
-  void tick(bestie_ma_levels status) {
+  void tick(bestie_ma_levels status, {required bool replying}) {
     if (status.lost_frames != _lostFrames) {
       _lostFrames = status.lost_frames;
       _device.discardCapture();
       echo.reset();
       _recover();
     }
-    for (var i = 0; i < 8 && _device.read(_capture, _render, _frame); i++) {
+    for (var i = 0; i < 8 && _device.read(_input.frame, _render, _frame); i++) {
       // The synchronized pair waited in the same queue. Their common wait
       // does not add to the acoustic delay between speaker and microphone.
-      echo.process(_render, _capture, status.delay_ms);
-      if (_phase != _CapturePhase.muted) _listen();
+      final probability = echo.process(_render, _input.frame, status.delay_ms);
+      if (_phase != _CapturePhase.muted) {
+        _listen(probability, replying: replying);
+      }
     }
     if (_phase == _CapturePhase.recovering) return;
     for (var i = 0; i < 16 && _phase != _CapturePhase.muted; i++) {
@@ -75,8 +78,8 @@ final class _Capture {
     }
   }
 
-  void _listen() {
-    final level = _levels.measure(_capture, _render);
+  void _listen(double probability, {required bool replying}) {
+    final level = _levels.measure(_input.frame, _render, probability);
     if (level != null) {
       _events.emit(MicLevel(_session, _generation, level));
     }
@@ -89,7 +92,13 @@ final class _Capture {
       }
       return;
     }
-    if (!_levels.digitalSilence && !_models.feed(_capture, _frame)) {
+    final mode = switch (_phase) {
+      _CapturePhase.listening when replying && !_levels.onset =>
+        _RecognitionMode.monitoring,
+      _ => _RecognitionMode.streaming,
+    };
+    if (!_levels.digitalSilence &&
+        !_input.send(_models, mode, speech: _levels.speech)) {
       _recover();
       return;
     }
@@ -103,6 +112,7 @@ final class _Capture {
   }
 
   void _recover() {
+    _input.clear();
     _levels.reset();
     if (_phase == _CapturePhase.muted || _phase == _CapturePhase.recovering) {
       return;
@@ -145,9 +155,11 @@ final class _Levels {
   int _loudFrames = 0;
   int _quietFrames = 0;
   int _silentFrames = 0;
+  int _voicedFrames = 0;
   double _renderEnvelope = 0;
 
   bool get onset => _loudFrames >= (_renderEnvelope > 0.03 ? 5 : 3);
+  bool get speech => _voicedFrames >= 3;
   // Match the recognizer's 560 ms end-of-utterance pause.
   bool get paused => _quietFrames >= 56;
   // Two seconds of consecutive 10 ms frames allow for normal speech pauses.
@@ -157,7 +169,11 @@ final class _Levels {
   bool get digitalSilence => _silentFrames > 200;
 
   /// Report the loudest frame in each 100 ms window.
-  double? measure(Pointer<Float> capture, Pointer<Float> render) {
+  double? measure(
+    Pointer<Float> capture,
+    Pointer<Float> render,
+    double probability,
+  ) {
     var energy = 0.0;
     var renderEnergy = 0.0;
     for (var i = 0; i < _frame; i++) {
@@ -170,6 +186,9 @@ final class _Levels {
     // echo filter adapts to a new device or a burst after an underrun.
     _renderEnvelope = max(sqrt(renderEnergy / _frame), _renderEnvelope * 0.95);
     final rms = sqrt(energy / _frame);
+    // Faint periodic interference can score highly on pitch alone. Require
+    // 30 ms above -66 dBFS before waking recognition during playback.
+    _voicedFrames = rms >= .0005 && probability >= .6 ? _voicedFrames + 1 : 0;
     _silentFrames = energy == 0 ? _silentFrames + 1 : 0;
     final threshold = max(0.012, _renderEnvelope * 0.35);
     if (rms >= threshold) {
@@ -190,6 +209,7 @@ final class _Levels {
   void resetActivity() {
     _loudFrames = 0;
     _quietFrames = 0;
+    _voicedFrames = 0;
   }
 
   void reset() {

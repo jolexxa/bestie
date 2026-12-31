@@ -34,6 +34,7 @@ void main() {
   var available = 0;
   var echoFrames = 0;
   var resets = 0;
+  var probability = 0.0;
   var resetSucceeds = true;
   var amplitude = 0.0;
   var speaker = 0.0;
@@ -53,6 +54,7 @@ void main() {
     speaker = 0.0;
     echoFrames = 0;
     resets = 0;
+    probability = 0;
     resetSucceeds = true;
     when(device.refresh).thenReturn(true);
     when(() => device.status).thenReturn(levels);
@@ -88,6 +90,7 @@ void main() {
             resets++;
             return resetSucceeds;
           },
+          () => probability,
         ),
       ),
       watchdog: watchdog,
@@ -153,6 +156,59 @@ void main() {
     ).captured.cast<MicLevel>();
     expect(levels.map((m) => m.level), [closeTo(.005, .00001), 0]);
     verifyNever(() => events.emit(any(that: isA<SpeechOnset>())));
+  });
+
+  test('monitoring keeps the most recent 400 ms in order for quiet speech', () {
+    final samples = <double>[];
+    when(() => models.feed(any(), 480)).thenAnswer((call) {
+      samples.add((call.positionalArguments.first as Pointer<Float>)[0]);
+      return true;
+    });
+    loop.speak(const Speak(1, 'reply'));
+    captureFrames(20, .0001);
+    captureFrames(38, .0002);
+    probability = .9;
+    captureFrames(2, .002);
+    expect(samples, isEmpty);
+    expect(echoFrames, 60);
+    verify(() => events.emit(any(that: isA<MicLevel>()))).called(6);
+    captureFrames(1, .003);
+    expect(samples, hasLength(41));
+    expect(samples.take(38), everyElement(closeTo(.0002, .00001)));
+    expect(samples.skip(38).take(2), everyElement(closeTo(.002, .00001)));
+    expect(samples.last, closeTo(.003, .00001));
+    probability = 0;
+    captureFrames(100, .0003);
+    expect(samples, hasLength(140));
+    verifyNever(models.cancel);
+    loop.interrupt(1);
+    captureFrames(1, .004);
+    expect(samples, hasLength(142));
+    expect(samples.last, closeTo(.004, .00001));
+  });
+
+  test(
+    'faint periodic noise cannot keep waking recognition during playback',
+    () {
+      probability = .99;
+      loop.speak(const Speak(1, 'reply'));
+      captureFrames(400, .0002);
+      verifyNever(() => models.feed(any(), 480));
+      verifyNever(models.cancel);
+      verifyNever(() => events.emit(any(that: isA<SpeechOnset>())));
+      expect(echoFrames, 400);
+    },
+  );
+
+  test('mute invalidates the rolling microphone history before a new turn', () {
+    loop.speak(const Speak(1, 'reply'));
+    captureFrames(30, .005);
+    loop
+      ..mute(const Mute(muted: true, generation: 3))
+      ..mute(const Mute(muted: false, generation: 4))
+      ..interrupt(1);
+    captureFrames(1, .004);
+    verify(() => models.feed(any(), 480)).called(1);
   });
 
   test('mute discards the meter window even before it is displayed', () {
@@ -554,9 +610,11 @@ void main() {
     'recognition backlog leaves playback and metering live while draining',
     () {
       loop.speak(const Speak(1, 'reply'));
+      probability = .9;
       when(() => models.pending).thenReturn(300);
       when(() => models.feed(any(), 480)).thenReturn(false);
-      captureFrames(70, 0);
+      captureFrames(3, .005);
+      captureFrames(67, 0);
       verify(() => models.feed(any(), 480)).called(1);
       verifyNever(models.next);
       verify(models.reset).called(1);
@@ -573,8 +631,8 @@ void main() {
       when(() => models.feed(any(), 480)).thenReturn(true);
       captureFrames(1, 0);
       verify(() => events.emit(any(that: isA<CaptureResumed>()))).called(1);
-      captureFrames(1, .005);
-      verify(() => models.feed(any(), 480)).called(1);
+      captureFrames(3, .005);
+      verify(() => models.feed(any(), 480)).called(3);
     },
   );
 
@@ -651,7 +709,9 @@ void main() {
       events,
       device,
       models,
-      EchoPolicy.filteredHandsFree(EchoFilter((_, _, _) => false, () => true)),
+      EchoPolicy.filteredHandsFree(
+        EchoFilter((_, _, _) => false, () => true, () => 0),
+      ),
       watchdog: watchdog,
     );
     available = 1;

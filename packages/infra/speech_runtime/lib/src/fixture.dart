@@ -174,6 +174,7 @@ Future<void> _roundTrip(
     EchoFilter(
       (render, capture, _) => filter.process(render, capture, 40),
       filter.reset,
+      filter.voiceProbability,
     ),
   );
   final device = native.device(

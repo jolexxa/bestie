@@ -1,5 +1,6 @@
 import 'dart:ffi';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 import 'package:isolate_worker/isolate_worker.dart';
@@ -11,6 +12,7 @@ import 'package:speech_runtime/src/requests.dart';
 part 'capture.dart';
 part 'echo_policy.dart';
 part 'playback.dart';
+part 'recognition_input.dart';
 
 const _frame = 480;
 
@@ -74,7 +76,7 @@ class AudioLoop {
   /// Drain bounded batches, leaving time for incoming worker commands.
   void tick() {
     final status = _monitor.refresh();
-    _capture.tick(status);
+    _capture.tick(status, replying: _playback.active);
     _playback.tick(status);
   }
 }

@@ -11,13 +11,16 @@ typedef ProcessEcho =
 /// An arena-owned echo filter that can be reset between acoustic paths.
 final class EchoFilter {
   /// Borrow the processor's operations for the life of the session.
-  const EchoFilter(this.process, this.reset);
+  const EchoFilter(this.process, this.reset, this.voiceProbability);
 
   /// Clean a frame using the corresponding speaker waveform.
   final ProcessEcho process;
 
   /// Forget the previous acoustic path.
   final bool Function() reset;
+
+  /// Speech probability of the most recent cleaned frame.
+  final double Function() voiceProbability;
 }
 
 /// An open microphone during playback requires active echo cancellation.
@@ -36,8 +39,8 @@ sealed class EchoPolicy {
   /// The device and the recognizer must start in the same capture state.
   bool startsMuted(SpeechConfiguration config) => config.muted || !handsFree;
 
-  /// Prepare the microphone frame before metering or recognition.
-  void process(Pointer<Float> render, Pointer<Float> capture, int delayMs);
+  /// Clean the microphone frame and return its speech probability.
+  double process(Pointer<Float> render, Pointer<Float> capture, int delayMs);
 
   /// Start with a fresh acoustic path after losing a render reference.
   void reset();
@@ -51,10 +54,11 @@ final class _HandsFree extends EchoPolicy {
   bool get handsFree => true;
 
   @override
-  void process(Pointer<Float> render, Pointer<Float> capture, int delayMs) {
+  double process(Pointer<Float> render, Pointer<Float> capture, int delayMs) {
     if (!_filter.process(render, capture, delayMs)) {
       throw StateError('Echo cancellation failed.');
     }
+    return _filter.voiceProbability();
   }
 
   @override
@@ -72,7 +76,8 @@ final class _UnfilteredTalk extends EchoPolicy {
   bool get handsFree => false;
 
   @override
-  void process(Pointer<Float> render, Pointer<Float> capture, int delayMs) {}
+  double process(Pointer<Float> render, Pointer<Float> capture, int delayMs) =>
+      1;
 
   @override
   void reset() {}
