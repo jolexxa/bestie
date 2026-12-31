@@ -224,6 +224,7 @@ void main() {
     ).captured.where((e) => e is! MicLevel);
     expect(emitted, [
       isA<SpeechOnset>(),
+      isA<SpeechConfirmed>(),
       isA<PlaybackInterrupted>().having((e) => e.replyId, 'reply', 4),
       isA<SpeechPartial>(),
       isA<SpeechFinal>().having((e) => e.text, 'text', 'check the report'),
@@ -276,23 +277,89 @@ void main() {
     expect(level.generation, 4);
   });
 
-  test('onset stops current playback before recognition completes', () {
-    expect(
-      loop.speak(const Speak(5, 'hello', output: tilly)),
-      isA<SpeechQueued>(),
-    );
-    available = 3;
-    amplitude = 0.1;
+  test('loud typing wakes recognition without interrupting the reply', () {
+    loop.speak(const Speak(5, 'hello', output: tilly));
+    for (var i = 0; i < 8; i++) {
+      captureFrames(4, .1);
+      captureFrames(6, 0);
+    }
+    verify(() => recognizer.feed(any(), 480)).called(80);
+    verifyNever(() => events.emit(any(that: isA<UtteranceEvent>())));
+    verifyNever(synthesizer.cancel);
+    verifyNever(device.flush);
+  });
+
+  test('voice-like noise and punctuation leave playback intact', () {
+    loop.speak(const Speak(5, 'hello', output: tilly));
+    probability = .98;
+    captureFrames(16, .1);
+    final words = <Recognition?>[
+      const Recognition('  ', complete: false),
+      const Recognition('...', complete: false),
+      const Recognition(' — ? ', complete: true),
+      null,
+    ];
+    when(recognizer.next).thenAnswer((_) => words.removeAt(0));
+    loop.tick();
+    final emitted = verify(
+      () => events.emit(captureAny()),
+    ).captured.where((event) => event is! MicLevel);
+    expect(emitted, [isA<SpeechOnset>()]);
+    verifyNever(device.flush);
+    verifyNever(synthesizer.cancel);
+    verifyNever(converter.dispose);
+  });
+
+  test('the first recognized word stops playback exactly once', () {
+    loop.speak(const Speak(5, 'hello', output: tilly));
+    probability = .95;
+    captureFrames(3, .1);
+    verifyNever(device.flush);
+    verifyNever(synthesizer.cancel);
+    final words = <Recognition?>[
+      const Recognition(' I', complete: false),
+      null,
+      const Recognition(' I think', complete: false),
+      const Recognition('I think so.', complete: true),
+      null,
+    ];
+    when(recognizer.next).thenAnswer((_) => words.removeAt(0));
     loop.tick();
     verify(device.flush).called(1);
     verify(synthesizer.cancel).called(1);
     verify(converter.dispose).called(1);
+    captureFrames(5, .1);
     final emitted = verify(() => events.emit(captureAny())).captured;
-    expect(emitted, [isA<SpeechOnset>(), isA<PlaybackInterrupted>()]);
-    expect((emitted.last as PlaybackInterrupted).replyId, 5);
+    expect(emitted, [
+      isA<SpeechOnset>(),
+      isA<SpeechConfirmed>(),
+      isA<PlaybackInterrupted>().having((e) => e.replyId, 'reply', 5),
+      isA<SpeechPartial>().having((e) => e.text, 'text', 'I'),
+      isA<SpeechPartial>(),
+      isA<SpeechFinal>(),
+    ]);
+    verifyNever(device.flush);
+  });
+
+  test('a single digit in a final is enough without a partial or onset', () {
+    loop.speak(const Speak(7, 'choose', output: tilly));
+    final words = <Recognition?>[
+      const Recognition(' 2. ', complete: true),
+      null,
+    ];
+    when(recognizer.next).thenAnswer((_) => words.removeAt(0));
+    loop.tick();
+    final emitted = verify(() => events.emit(captureAny())).captured;
+    expect(emitted, [
+      isA<SpeechOnset>(),
+      isA<SpeechConfirmed>(),
+      isA<PlaybackInterrupted>().having((e) => e.replyId, 'reply', 7),
+      isA<SpeechFinal>().having((e) => e.text, 'text', '2.'),
+    ]);
   });
 
   test('quiet after noise rearms interruption without resetting ASR', () {
+    probability = .9;
     captureFrames(3, 0.1);
     captureFrames(199, 0);
     captureFrames(3, 0.1);
@@ -314,6 +381,7 @@ void main() {
     expect(emitted, [
       isA<SpeechOnset>().having((e) => e.utteranceId, 'utterance', 1),
       isA<SpeechOnset>().having((e) => e.utteranceId, 'utterance', 2),
+      isA<SpeechConfirmed>().having((e) => e.utteranceId, 'utterance', 2),
       isA<PlaybackInterrupted>().having((e) => e.replyId, 'reply', 9),
       isA<SpeechFinal>().having((e) => e.utteranceId, 'utterance', 2),
     ]);
@@ -327,6 +395,7 @@ void main() {
   });
 
   test('only a draining speech backlog reports progress', () {
+    probability = .9;
     when(() => recognizer.pending).thenReturn(150);
     captureFrames(10, .1);
     captureFrames(200, 0);
@@ -351,6 +420,7 @@ void main() {
   });
 
   test('a new utterance never inherits progress from a muted one', () {
+    probability = .9;
     when(() => recognizer.pending).thenReturn(150);
     captureFrames(10, .1);
     loop
@@ -362,6 +432,7 @@ void main() {
   });
 
   test('a delayed transcript keeps its onset across extended quiet', () {
+    probability = .9;
     captureFrames(3, 0.1);
     captureFrames(240, 0);
     final words = <Recognition?>[
@@ -376,6 +447,7 @@ void main() {
     ).captured.whereType<UtteranceEvent>();
     expect(utterances, [
       isA<SpeechOnset>(),
+      isA<SpeechConfirmed>(),
       isA<SpeechPartial>(),
       isA<SpeechFinal>(),
     ]);
@@ -384,6 +456,7 @@ void main() {
   });
 
   test('capture starts a fresh onset window after each mute generation', () {
+    probability = .9;
     amplitude = 0.1;
     available = 2;
     loop
@@ -433,15 +506,13 @@ void main() {
       amplitude = 0.25;
       available = 4;
       loop.tick();
-      verifyNever(() => events.emit(any(that: isA<SpeechOnset>())));
+      verifyNever(() => recognizer.feed(any(), 480));
       verifyNever(synthesizer.cancel);
       available = 1;
       loop.tick();
-      verifyInOrder([
-        () => events.emit(any(that: isA<SpeechOnset>())),
-        synthesizer.cancel,
-        () => events.emit(any(that: isA<PlaybackInterrupted>())),
-      ]);
+      verify(() => recognizer.feed(any(), 480)).called(11);
+      verifyNever(synthesizer.cancel);
+      verifyNever(() => events.emit(any(that: isA<SpeechConfirmed>())));
     },
   );
 
@@ -458,7 +529,7 @@ void main() {
     final emitted = verify(
       () => events.emit(captureAny()),
     ).captured.cast<UtteranceEvent>();
-    expect(emitted.map((event) => event.utteranceId), [1, 1, 1, 2, 2]);
+    expect(emitted.map((event) => event.utteranceId), [1, 1, 1, 1, 2, 2, 2]);
     expect(emitted.whereType<SpeechFinal>().map((e) => e.text), ['one', 'two']);
   });
 
@@ -900,6 +971,7 @@ void main() {
   test(
     'a capture gap discards the interrupted phrase and waits for a pause',
     () {
+      probability = .9;
       captureFrames(3, .1);
       levels.lost_frames = 120;
       captureFrames(12, .1);
@@ -930,6 +1002,7 @@ void main() {
         ),
         isA<CaptureResumed>(),
         isA<SpeechOnset>().having((e) => e.utteranceId, 'utterance', 2),
+        isA<SpeechConfirmed>().having((e) => e.utteranceId, 'utterance', 2),
         isA<SpeechFinal>().having((e) => e.text, 'text', 'fresh'),
       ]);
       verify(() => recognizer.feed(any(), 480)).called(3);
@@ -1014,6 +1087,7 @@ void main() {
     verifyNever(() => events.emit(any(that: isA<CaptureResumed>())));
     verifyNever(() => recognizer.feed(any(), any()));
     loop.mute(const Mute(muted: false, generation: 4));
+    probability = .9;
     captureFrames(3, .1);
     verify(
       () => events.emit(

@@ -1,6 +1,20 @@
 part of 'audio_loop.dart';
 
-enum _CapturePhase { muted, listening, speaking, awaitingFinal, recovering }
+enum _CapturePhase {
+  muted,
+  listening,
+  pending,
+  awaitingResult,
+  confirmed,
+  recovering;
+
+  bool get canBegin => this == listening || this == awaitingResult;
+
+  bool get tracking => switch (this) {
+    pending || awaitingResult || confirmed => true,
+    muted || listening || recovering => false,
+  };
+}
 
 final class _Capture {
   _Capture(
@@ -19,6 +33,8 @@ final class _Capture {
            : _CapturePhase.listening,
        _input = _RecognitionInput(arena),
        _render = arena<Float>(_frame);
+
+  static final _word = RegExp(r'[\p{L}\p{N}]', unicode: true);
 
   final EchoPolicy echo;
   final int _session;
@@ -83,10 +99,7 @@ final class _Capture {
     final level = _levels.measure(_input.frame, _render, probability);
     if (level != null) {
       _events.emit(MicLevel(_session, _generation, level));
-      if (_phase == _CapturePhase.speaking ||
-          _phase == _CapturePhase.awaitingFinal) {
-        _reportProgress();
-      }
+      if (_phase.tracking) _reportProgress();
     }
     if (_phase == _CapturePhase.recovering) {
       // Wait for a pause so the next phrase starts at a clean boundary.
@@ -96,22 +109,18 @@ final class _Capture {
       }
       return;
     }
-    final mode = switch (_phase) {
-      _CapturePhase.listening
-          when (replying || _levels.audibleOutput) && !_levels.onset =>
-        _RecognitionMode.monitoring,
-      _ => _RecognitionMode.streaming,
-    };
+    final mode = replying || _levels.audibleOutput
+        ? _RecognitionMode.monitoring
+        : _RecognitionMode.streaming;
     if (!_levels.digitalSilence &&
-        !_input.send(_recognizer, mode, speech: _levels.speech)) {
+        !_input.send(_recognizer, mode, wake: _levels.wake)) {
       _recover();
       return;
     }
-    if (_phase == _CapturePhase.speaking) {
-      // Noise may never yield a transcript. Rearm acoustic interruption
-      // but retain the utterance id for a delayed recognition result.
-      if (_levels.quiet) _phase = _CapturePhase.awaitingFinal;
-    } else if (_levels.onset) {
+    if (_phase == _CapturePhase.pending && _levels.quiet) {
+      // Keep the id for a delayed word, but allow a fresh onset after noise.
+      _phase = _CapturePhase.awaitingResult;
+    } else if (_phase.canBegin && _levels.onset) {
       _beginUtterance();
     }
   }
@@ -138,17 +147,25 @@ final class _Capture {
   }
 
   void _beginUtterance() {
-    _phase = _CapturePhase.speaking;
+    _phase = _CapturePhase.pending;
     _previousPending = 0;
     _levels.resetActivity();
     _events.emit(SpeechOnset(_session, _generation, ++_utterance));
+  }
+
+  void _confirm() {
+    if (_phase == _CapturePhase.confirmed) return;
+    if (_phase == _CapturePhase.listening) _beginUtterance();
+    _phase = _CapturePhase.confirmed;
+    _events.emit(SpeechConfirmed(_session, _generation, _utterance));
     _interrupt();
   }
 
   void _transcribe(Recognition result) {
     final text = result.text.trim();
-    if (text.isNotEmpty) {
-      if (_phase == _CapturePhase.listening) _beginUtterance();
+    final hasWords = _word.hasMatch(text);
+    if (hasWords) {
+      _confirm();
       _events.emit(
         result.complete
             ? SpeechFinal(_session, _generation, _utterance, text)
@@ -156,7 +173,7 @@ final class _Capture {
       );
     }
     if (!result.complete) return;
-    if (!echo.handsFree && text.isNotEmpty) {
+    if (!echo.handsFree && hasWords) {
       _setMuted(muted: true);
     } else {
       _phase = _CapturePhase.listening;
@@ -175,8 +192,11 @@ final class _Levels {
   double _renderEnvelope = 0;
 
   bool get audibleOutput => _renderEnvelope > 0.03;
-  bool get onset => _loudFrames >= (audibleOutput ? 5 : 3);
-  bool get speech => _voicedFrames >= 3;
+  bool get _loud => _loudFrames >= (audibleOutput ? 5 : 3);
+  bool get _voiced => _voicedFrames >= 3;
+  // Either cue wakes recognition. Both are needed to signal possible speech.
+  bool get wake => _loud || _voiced;
+  bool get onset => _loud && _voiced;
   // After dropped audio, a short pause is enough to start a clean stream.
   bool get paused => _quietFrames >= 56;
   // Two seconds of consecutive 10 ms frames allow for normal speech pauses.

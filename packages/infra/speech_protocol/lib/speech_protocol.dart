@@ -112,8 +112,14 @@ sealed class UtteranceEvent extends CaptureEvent {
   final int utteranceId;
 }
 
+/// Possible speech. No word has been recognized yet.
 final class SpeechOnset extends UtteranceEvent {
   const SpeechOnset(super.sessionId, super.generation, super.utteranceId);
+}
+
+/// The first word of an utterance, immediately before its partial or final.
+final class SpeechConfirmed extends UtteranceEvent {
+  const SpeechConfirmed(super.sessionId, super.generation, super.utteranceId);
 }
 
 /// Buffered speech is being processed, but no new words are available yet.

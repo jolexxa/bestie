@@ -963,7 +963,25 @@ void main() {
   );
 
   test(
-    'speech onset stops only the matching reply and drops its backlog',
+    'unconfirmed activity cannot cancel inference or delay an answer',
+    () async {
+      await call.open();
+      startReply();
+      emit(const TurnText('Still '));
+      audio
+        ..add(const SpeechOnset(1, 1, 1))
+        ..add(const SpeechProgress(1, 1, 1));
+      emit(const TurnText('here.'));
+      emit(const TurnFinished());
+      verifyNever(() => agents.cancelTurn(any()));
+      verify(
+        () => speech.speak(1, 'Still here.', output: any(named: 'output')),
+      ).called(1);
+    },
+  );
+
+  test(
+    'unconfirmed noise keeps the current and queued replies audible',
     () async {
       await call.open();
       reply('First');
@@ -971,6 +989,28 @@ void main() {
       audio
         ..add(const PlaybackStarted(1, 1))
         ..add(const SpeechOnset(1, 1, 1))
+        ..add(const SpeechProgress(1, 1, 1));
+      expect(call.state.speaking, isTrue);
+      verifyNever(() => speech.interrupt(any()));
+      audio.add(const PlaybackFinished(1, 1));
+      verify(
+        () => speech.speak(2, 'Queued', output: any(named: 'output')),
+      ).called(1);
+    },
+  );
+
+  test(
+    'the first recognized word stops only the matching reply and its backlog',
+    () async {
+      await call.open();
+      reply('First');
+      reply('Queued');
+      audio
+        ..add(const PlaybackStarted(1, 1))
+        ..add(const SpeechOnset(1, 1, 1))
+        ..add(const SpeechConfirmed(1, 1, 1))
+        ..add(const PlaybackInterrupted(1, 1))
+        ..add(const SpeechPartial(1, 1, 1, 'Next'))
         ..add(const PlaybackFinished(1, 1))
         ..add(const SpeechFinal(1, 1, 1, 'Next'));
       verify(() => speech.interrupt(1)).called(1);
@@ -993,6 +1033,8 @@ void main() {
       startReply();
       emit(const TurnText('prefix'));
       audio.add(const SpeechOnset(1, 1, 1));
+      verifyNever(() => agents.cancelTurn(id));
+      audio.add(const SpeechConfirmed(1, 1, 1));
       verify(() => agents.cancelTurn(id)).called(1);
       emit(const TurnStopped());
       verifyNever(
@@ -1146,6 +1188,32 @@ void main() {
     },
   );
 
+  test(
+    'a late first word takes priority even after the activity timed out',
+    () {
+      fakeAsync((clock) {
+        unawaited(call.open());
+        clock.flushMicrotasks();
+        audio.add(const SpeechOnset(1, 1, 1));
+        clock.elapse(const Duration(seconds: 8));
+        reply('In progress');
+        audio
+          ..add(const PlaybackStarted(1, 1))
+          ..add(const SpeechConfirmed(1, 1, 1))
+          ..add(const SpeechFinal(1, 1, 1, 'No'));
+        expect(call.state.speaking, isFalse);
+        verifyInOrder([
+          () => agents.holdVoiceUpdates(id, hold: true),
+          () => agents.holdVoiceUpdates(id, hold: false),
+          () => agents.holdVoiceUpdates(id, hold: true),
+          () => speech.interrupt(1),
+          () => agents.submitTo(id, 'No', origin: MessageOrigin.spoken),
+          () => agents.holdVoiceUpdates(id, hold: false),
+        ]);
+      });
+    },
+  );
+
   test('hangup discards held watches without starting inference', () async {
     await call.open();
     audio.add(const SpeechOnset(1, 1, 1));
@@ -1163,6 +1231,7 @@ void main() {
       reply('First');
       audio
         ..add(const SpeechOnset(1, 1, 1))
+        ..add(const SpeechConfirmed(1, 1, 1))
         ..add(const SpeechUnavailable(1, 'device'));
       verify(() => agents.holdVoiceUpdates(id, hold: false)).called(1);
       await call.retryAudio();
@@ -1179,7 +1248,9 @@ void main() {
       reply('First');
       startReply();
       emit(const TurnText('Meanwhile'));
-      audio.add(const SpeechOnset(1, 1, 1));
+      audio
+        ..add(const SpeechOnset(1, 1, 1))
+        ..add(const SpeechConfirmed(1, 1, 1));
       emit(const TurnText(' a job finished.'));
       emit(const TurnFinished());
       audio.add(const SpeechFinal(1, 1, 1, 'Next'));
@@ -1227,7 +1298,9 @@ void main() {
       audio.add(const SpeechProgress(1, 1, 1));
       clock.elapse(const Duration(seconds: 4));
       verifyNever(() => agents.holdVoiceUpdates(id, hold: false));
-      audio.add(const SpeechFinal(1, 1, 1, 'Please say hello'));
+      audio
+        ..add(const SpeechConfirmed(1, 1, 1))
+        ..add(const SpeechFinal(1, 1, 1, 'Please say hello'));
       verifyInOrder([
         () => agents.holdVoiceUpdates(id, hold: true),
         () => agents.submitTo(
@@ -1253,6 +1326,9 @@ void main() {
           audio.add(const MicLevel(1, 1, 0));
         }
         expect(call.state.message, 'Transcribing…');
+        audio
+          ..add(const SpeechConfirmed(1, 1, 1))
+          ..add(const SpeechPartial(1, 1, 1, 'Wait'));
         startReply();
         emit(const TurnText('Checking'));
         emit(
@@ -1337,6 +1413,8 @@ void main() {
       await call.open();
       startReply();
       audio.add(const SpeechOnset(1, 1, 1));
+      verifyNever(() => agents.cancelTurn(id));
+      audio.add(const SpeechConfirmed(1, 1, 1));
       verify(() => agents.cancelTurn(id)).called(1);
       audio.add(const SpeechFinal(1, 1, 1, 'next'));
       emit(const TurnText('late'));

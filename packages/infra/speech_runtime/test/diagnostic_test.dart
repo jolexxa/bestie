@@ -423,6 +423,7 @@ void main() {
         var response = 0;
         var written = 0;
         var interrupted = false;
+        var voicedFrames = 0;
         var recognized = false;
         var transferred = false;
         var opened = false;
@@ -528,9 +529,13 @@ void main() {
           return 480;
         });
         when(playback.flush).thenAnswer((_) => interrupted = true);
-        when(() => recognizer.feed(any(), 480)).thenReturn(true);
+        when(() => recognizer.feed(any(), 480)).thenAnswer((call) {
+          final mic = call.positionalArguments.first as Pointer<Float>;
+          if (mic[0] > 0) voicedFrames++;
+          return true;
+        });
         when(recognizer.next).thenAnswer((_) {
-          if (!interrupted || recognized) return null;
+          if (voicedFrames < 3 || recognized) return null;
           recognized = true;
           return Recognition(
             switch (scenario) {

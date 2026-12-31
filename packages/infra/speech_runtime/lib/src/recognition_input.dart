@@ -22,13 +22,13 @@ final class _RecognitionInput {
   bool send(
     SpeechRecognizer recognizer,
     _RecognitionMode mode, {
-    required bool speech,
+    required bool wake,
   }) {
     switch (mode) {
       case _RecognitionMode.streaming:
         _remaining = 0;
       case _RecognitionMode.monitoring:
-        if (speech) {
+        if (wake) {
           _remaining = _endpointTailFrames;
         } else if (_remaining > 0) {
           _remaining--;

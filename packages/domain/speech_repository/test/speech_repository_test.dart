@@ -109,19 +109,22 @@ void main() {
     () async {
       await session.open(models);
       const onset = SpeechOnset(1, 1, 1);
+      const confirmed = SpeechConfirmed(1, 1, 1);
       const partial = SpeechPartial(1, 1, 1, 'h');
       const first = SpeechFinal(1, 1, 1, 'hi');
       const last = SpeechFinal(1, 1, 3, 'again');
       input
         ..add(onset)
+        ..add(confirmed)
         ..add(partial)
         ..add(first)
+        ..add(confirmed)
         ..add(partial)
         ..add(first)
         ..add(const SpeechFinal(1, 1, 2, '  '))
         ..add(last)
         ..add(first);
-      expect(received, [onset, partial, first, last]);
+      expect(received, [onset, confirmed, partial, first, last]);
     },
   );
 
@@ -136,6 +139,7 @@ void main() {
         ..add(gap)
         ..add(const SpeechPartial(1, 1, 2, 'old'))
         ..add(resumed)
+        ..add(const SpeechConfirmed(1, 1, 2))
         ..add(const SpeechFinal(1, 1, 2, 'old'))
         ..add(next)
         ..add(gap)

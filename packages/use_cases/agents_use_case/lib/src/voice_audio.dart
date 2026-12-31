@@ -16,7 +16,7 @@ final class _Muted extends _MicrophoneState {
 }
 
 @model
-enum _Signal { live, transcribing, recovering, resumed }
+enum _Signal { live, transcribing, confirmed, recovering, resumed }
 
 @model
 final class _Listening extends _MicrophoneState {
@@ -174,7 +174,7 @@ final class _VoiceAudio {
 
   void _playNext() {
     if (_closing != null || !state.canMute) return;
-    if (_silence != null) return;
+    if (_microphone case _Listening(signal: _Signal.confirmed)) return;
     if (!state.handsFree && _microphone is! _Muted) return;
     final reply = _replies.startNext();
     if (reply != null) unawaited(_speak(reply));
@@ -220,9 +220,11 @@ final class _VoiceAudio {
       case CaptureResumed():
         _signal(_Signal.resumed);
       case SpeechOnset():
-        _microphone = _Listening(_Signal.transcribing);
-        if (_silence == null) _agents.holdVoiceUpdates(_id, hold: true);
-        _armSilence();
+        _signal(_Signal.transcribing);
+        _holdUpdates();
+      case SpeechConfirmed():
+        _microphone = _Listening(_Signal.confirmed);
+        _holdUpdates();
         unawaited(interrupt());
       case SpeechProgress():
         if (_silence != null) _armSilence();
@@ -252,6 +254,11 @@ final class _VoiceAudio {
     final microphone = _Listening(signal);
     _microphone = microphone;
     _publish(state.update(partial: '', message: microphone.hint));
+  }
+
+  void _holdUpdates() {
+    if (_silence == null) _agents.holdVoiceUpdates(_id, hold: true);
+    _armSilence();
   }
 
   void _armSilence() {

@@ -200,7 +200,7 @@ final class _FixtureEvents implements IsolateEventSink {
         phase = _Phase.interrupted;
       case PlaybackFinished(replyId: 3):
         phase = _Phase.complete;
-      case SpeechOnset()
+      case SpeechConfirmed()
           when phase != _Phase.overlapping && phase != _Phase.interrupted:
         throw StateError(
           'Playback caused a self-interruption while '
