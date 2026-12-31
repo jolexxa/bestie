@@ -2507,6 +2507,59 @@ void main() {
 
   group('the chat keys', () {
     test(
+      'showing VOICE returns focus to the composer on a narrow screen',
+      () async {
+        await page.dispose();
+        const call = 'call';
+        final focus = _seeded(primaryAgentSessionId);
+        final roster = _seeded(const [
+          SubagentSummary(
+            id: call,
+            name: voiceAgentName,
+            persistent: true,
+            status: SubagentStatus.running,
+          ),
+        ]);
+        addTearDown(focus.close);
+        addTearDown(roster.close);
+        page = _Page(
+          providerStatus: _ready,
+          focus: focus,
+          participants: roster,
+        );
+        when(
+          () => page.chat.capabilitiesOf(call),
+        ).thenReturn(SessionCapabilities.participant);
+        when(() => page.chat.nameOf(call)).thenReturn(voiceAgentName);
+        when(() => page.chat.voiceState).thenReturn(
+          const VoiceCallState(id: call, phase: VoicePhase.textOnly),
+        );
+        await testNocterm('show voice', size: _single, (tester) async {
+          await tester.pumpComponent(page.mounted(split: false));
+          await _settle();
+          await tester.pump();
+          await _key(tester, LogicalKey.tab);
+          expect(screenText(tester), isNot(contains('Message bestie')));
+          focus.add(call);
+          await _settle();
+          await tester.pump();
+          expect(screenText(tester), contains('Message VOICE'));
+          await _key(tester, LogicalKey.tab);
+          roster.add([...roster.value]);
+          await _settle();
+          await tester.pump();
+          expect(screenText(tester), isNot(contains('Message VOICE')));
+          focus.add(call);
+          await _settle();
+          await tester.pump();
+          await tester.paste('still here');
+          expect(screenText(tester), contains('still here'));
+          await tester.pumpComponent(const SizedBox());
+        });
+      },
+    );
+
+    test(
       'delayed and rejected submissions preserve per-session drafts',
       () async {
         await page.dispose();

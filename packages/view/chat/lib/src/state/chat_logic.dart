@@ -61,7 +61,7 @@ sealed class ChatState extends StateLogic<ChatState> {
             if (participant.persistent) participant.id,
         }),
       );
-      return _onViewedSessionChanged(ViewedSessionChanged(viewedSessionId));
+      return _syncViewedSession();
     });
     on<ViewedSessionChanged>(_onViewedSessionChanged);
     on<ViewedConversationChanged>((input) {
@@ -408,13 +408,22 @@ sealed class ChatState extends StateLogic<ChatState> {
   }
 
   Transition _onViewedSessionChanged(ViewedSessionChanged input) {
-    if (input.id == viewedSessionId &&
-        zone.highlightedAgent.id != input.id &&
-        zone.agents.any((agent) => agent.id == input.id)) {
-      _zone.input(ZoneShowSession(input.id));
+    if (input.id != viewedSessionId) return toSelf();
+    if (capabilities == SessionCapabilities.participant) {
+      output(const ComposerFocusRequested());
+    }
+    return _syncViewedSession();
+  }
+
+  Transition _syncViewedSession() {
+    final id = viewedSessionId;
+    if (zone.highlightedAgent.id != id &&
+        zone.agents.any((agent) => agent.id == id)) {
+      _zone.input(ZoneShowSession(id));
       _resetSelection();
     }
     output(const StateUpdated());
+    if (rewinding && !capabilities.canRewind) return to<ReadyState>();
     return toSelf();
   }
 
@@ -702,6 +711,7 @@ final class RewindingState extends InitializedChatState
   }
 
   Transition _confirm(int index) {
+    if (!capabilities.canRewind) return to<ReadyState>();
     final timeline = this.timeline;
     if (index < 0 || index >= timeline.length) return toSelf();
     if (!timeline.opensTurn(index)) return toSelf();

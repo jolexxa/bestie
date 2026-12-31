@@ -16,6 +16,12 @@ final class StateUpdated extends ChatOutput {
   const StateUpdated();
 }
 
+/// The user chose a participant to chat with.
+@model
+final class ComposerFocusRequested extends ChatOutput {
+  const ComposerFocusRequested();
+}
+
 /// The selection cursor moved (or zone entered). The view subscribes
 /// to this signal to ensure the cursor is visible — calls
 /// `ensureIndexVisible(position.itemIndex)` on its scroll controller.

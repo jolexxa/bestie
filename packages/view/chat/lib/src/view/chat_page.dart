@@ -10,6 +10,7 @@ import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/state/chat_output.dart'
     show
         ChatOutput,
+        ComposerFocusRequested,
         ConversationSwitched,
         CursorMoved,
         DraftRecalled,
@@ -257,6 +258,9 @@ class _ChatPageState extends State<ChatPage> {
   /// page is the thing that should act on it.
   void _onChatOutput(ChatOutput output) {
     switch (output) {
+      case ComposerFocusRequested():
+        _workspaceCubit.focusChat();
+        _syncPinnedTabs();
       case MessageAccepted(:final id, :final revision):
         final editor = _drafts[id];
         if (editor != null && editor.version == revision) editor.clear();

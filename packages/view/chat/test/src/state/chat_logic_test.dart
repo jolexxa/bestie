@@ -607,6 +607,38 @@ void main() {
         verify(() => useCase.rewindTo('m2')).called(1);
       });
 
+      test('a participant selection exits rewind before the next key', () {
+        when(() => useCase.viewedSessionId).thenReturn('call');
+        when(
+          () => useCase.capabilitiesOf('call'),
+        ).thenReturn(SessionCapabilities.participant);
+        final transition = state.handleInput(
+          const ViewedSessionChanged('call'),
+        );
+
+        expect(transition.stateType, ReadyState);
+        expect(ctx.outputs.whereType<ComposerFocusRequested>(), hasLength(1));
+        verifyNever(() => useCase.rewindTo(any()));
+      });
+
+      test('a stale selection cannot move focus or end rewind', () {
+        when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
+        final transition = state.handleInput(
+          const ViewedSessionChanged('call'),
+        );
+
+        expect(transition.stateType, RewindingState);
+        expect(ctx.outputs, isEmpty);
+      });
+
+      test('confirming during a session switch cannot cut primary history', () {
+        when(() => useCase.viewedSessionId).thenReturn('call');
+        final transition = state.handleInput(const ConfirmRewind());
+
+        expect(transition.stateType, ReadyState);
+        verifyNever(() => useCase.rewindTo(any()));
+      });
+
       test('ConfirmRewind ignores a cursor off the user messages', () {
         selectionLogic.input(const SelectItem(1));
 
