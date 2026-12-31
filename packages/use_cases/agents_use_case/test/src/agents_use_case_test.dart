@@ -1691,6 +1691,9 @@ void main() {
         final closed = Completer<SpeechCloseResult>();
         final packs = BehaviorSubject<SpeechPackState>.seeded(pack);
         await packs.close();
+        when(
+          () => downloads.acquireSpeechPack(pack.pack!),
+        ).thenAnswer((_) async => SpeechPackInUse(() async {}));
         when(downloads.refreshSpeechPack).thenAnswer((_) async => pack);
         when(() => downloads.speechPacks).thenAnswer((_) => packs.stream);
         when(

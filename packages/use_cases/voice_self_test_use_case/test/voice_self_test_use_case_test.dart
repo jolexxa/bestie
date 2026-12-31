@@ -30,6 +30,9 @@ void main() {
 
   setUp(() {
     downloads = _Downloads();
+    when(
+      () => downloads.acquireSpeechPack(pack),
+    ).thenAnswer((_) async => SpeechPackInUse(() async {}));
     speech = _Speech();
     useCase = VoiceSelfTestUseCase(downloads: downloads, speech: speech);
     when(downloads.refreshSpeechPack).thenAnswer((_) async => absent);
@@ -259,4 +262,32 @@ void main() {
       });
     });
   });
+
+  test('diagnostics cannot run with stale model paths', () async {
+    when(downloads.refreshSpeechPack).thenAnswer((_) async => ready);
+    when(
+      () => downloads.acquireSpeechPack(pack),
+    ).thenAnswer((_) async => const SpeechPackRefused('changed'));
+    expect(await useCase.begin(), failed('changed'));
+    verifyZeroInteractions(speech);
+  });
+
+  test(
+    'diagnostics retain access until native verification finishes',
+    () async {
+      final pending = Completer<SpeechVerificationResult>();
+      final unlocked = Completer<void>();
+      when(downloads.refreshSpeechPack).thenAnswer((_) async => ready);
+      when(() => downloads.acquireSpeechPack(pack)).thenAnswer(
+        (_) async => SpeechPackInUse(() async => unlocked.complete()),
+      );
+      when(() => speech.verify(any())).thenAnswer((_) => pending.future);
+      final diagnostic = useCase.begin();
+      await pumpEventQueue();
+      expect(unlocked.isCompleted, isFalse);
+      pending.complete(const SpeechVerificationFailed('inference'));
+      expect(await diagnostic, failed('inference'));
+      expect(unlocked.isCompleted, isTrue);
+    },
+  );
 }

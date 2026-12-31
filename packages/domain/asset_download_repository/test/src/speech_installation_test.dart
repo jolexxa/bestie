@@ -156,6 +156,99 @@ void main() {
     verifyNever(ledger.lock);
   });
 
+  test('a read lease excludes removal from verification through use', () async {
+    ready = true;
+    final pack = (await downloads.refreshSpeechPack()).pack!;
+    final checked = Completer<bool>();
+    final releasing = Completer<void>();
+    var releases = 0;
+    final key = 'target:${plan.directory.toLowerCase()}';
+    when(() => ledger.share(key)).thenAnswer((_) async {
+      claimed = true;
+      return AssetClaimed(() async {
+        releases++;
+        await releasing.future;
+        claimed = false;
+      });
+    });
+    when(() => store.ready(plan)).thenAnswer((_) {
+      expect(claimed, isTrue);
+      return checked.future;
+    });
+    when(() => ledger.claim(any(that: contains(key)))).thenAnswer((_) async {
+      expect(claimed, isTrue);
+      return const AssetBusy();
+    });
+    final opening = downloads.acquireSpeechPack(pack);
+    await pumpEventQueue();
+    expect(claimed, isTrue);
+    expect((await downloads.removeSpeechPack()).status, SpeechPackStatus.busy);
+    checked.complete(true);
+    final lease = await opening as SpeechPackInUse;
+    expect((await downloads.removeSpeechPack()).status, SpeechPackStatus.busy);
+    final closing = lease.release();
+    expect(lease.release(), same(closing));
+    expect(claimed, isTrue);
+    releasing.complete();
+    await closing;
+    await lease.release();
+    expect(releases, 1);
+    expect(claimed, isFalse);
+    verifyNever(() => store.remove(plan, installed: true));
+    verifyNever(ledger.lock);
+  });
+
+  test('refuses a path outside the verified pack without a lock', () async {
+    ready = true;
+    final pack = (await downloads.refreshSpeechPack()).pack!;
+    final changed = VerifiedSpeechPack(
+      directory: pack.directory,
+      asr: pack.asr,
+      tts: pack.tts,
+      codec: pack.codec,
+      tokenizer: 'different',
+    );
+    expect(
+      await downloads.acquireSpeechPack(changed),
+      isA<SpeechPackRefused>(),
+    );
+    verifyNever(() => ledger.share(any()));
+  });
+
+  test(
+    'a missing or unreadable pack releases its reader immediately',
+    () async {
+      ready = true;
+      final pack = (await downloads.refreshSpeechPack()).pack!;
+      when(() => ledger.share(any())).thenAnswer((_) async {
+        claimed = true;
+        return AssetClaimed(() async => claimed = false);
+      });
+      ready = false;
+      expect(await downloads.acquireSpeechPack(pack), isA<SpeechPackRefused>());
+      expect(claimed, isFalse);
+      when(() => store.ready(plan)).thenThrow(const FormatException('damaged'));
+      final failed =
+          await downloads.acquireSpeechPack(pack) as SpeechPackRefused;
+      expect(failed.reason, contains('damaged'));
+      expect(claimed, isFalse);
+    },
+  );
+
+  test('read contention and lock failure cannot grant stale access', () async {
+    ready = true;
+    final pack = (await downloads.refreshSpeechPack()).pack!;
+    when(() => ledger.share(any())).thenAnswer((_) async => const AssetBusy());
+    final busy = await downloads.acquireSpeechPack(pack) as SpeechPackRefused;
+    expect(busy.reason, contains('busy'));
+    when(() => ledger.share(any())).thenAnswer(
+      (_) async => const AssetLockFailed('denied'),
+    );
+    final failed = await downloads.acquireSpeechPack(pack) as SpeechPackRefused;
+    expect(failed.reason, 'denied');
+    verify(() => store.ready(plan)).called(1);
+  });
+
   test('requires explicit resume if staging appeared since setup', () async {
     await downloads.refreshSpeechPack();
     when(() => store.staged(plan)).thenReturn(true);

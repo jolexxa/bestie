@@ -42,6 +42,7 @@ final class _VoiceAudio {
     required AgentRepository agents,
     required AgentSession participant,
     required SpeechSession speech,
+    required SpeechPackInUse access,
     required Sink<VoiceCallState> states,
     required bool muted,
   }) : _agents = agents,
@@ -49,6 +50,7 @@ final class _VoiceAudio {
        _microphone = muted ? const _Muted() : const _Listening(),
        _replies = _VoiceReplies(participant.turnSequence),
        _speech = speech,
+       _access = access,
        _states = states,
        _id = id,
        state = VoiceCallState(phase: VoicePhase.connecting, id: id);
@@ -56,6 +58,7 @@ final class _VoiceAudio {
   final AgentRepository _agents;
   final AgentSession _participant;
   final SpeechSession _speech;
+  final SpeechPackInUse _access;
   final AgentSessionId _id;
   final Sink<VoiceCallState> _states;
   VoiceCallState state;
@@ -231,6 +234,14 @@ final class _VoiceAudio {
 
   Future<SpeechCloseResult> close() => _closing ??= _stop();
 
+  Future<SpeechCloseResult> _closeDevice() async {
+    try {
+      return await _speech.close();
+    } finally {
+      await _access.release();
+    }
+  }
+
   Future<SpeechCloseResult> _stop() async {
     _silence?.cancel();
     _silence = null;
@@ -240,7 +251,7 @@ final class _VoiceAudio {
       await Future.wait<void>([
         Future.sync(() => _audio?.cancel()),
         Future.sync(() => _turn?.cancel()),
-        Future.sync(_speech.close).then<void>((result) => stopped = result),
+        _closeDevice().then<void>((result) => stopped = result),
       ]);
       return stopped;
     } on Object catch (error) {

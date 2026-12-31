@@ -143,6 +143,9 @@ void main() {
       ),
     );
     when(() => downloads.speechPacks).thenAnswer((_) => packs.stream);
+    when(
+      () => downloads.acquireSpeechPack(pack.pack!),
+    ).thenAnswer((_) async => SpeechPackInUse(() async {}));
     when(downloads.refreshSpeechPack).thenAnswer((_) async => packs.value);
     when(launch).thenAnswer((_) async => const SubagentStarted(id));
     when(() => agents.sessionFor(id)).thenReturn(participant);
@@ -636,4 +639,61 @@ void main() {
       verify(() => speech.speak(1, 'news')).called(1);
     },
   );
+
+  test(
+    'the model lease outlives the device and ends before the call slot',
+    () async {
+      final device = Completer<SpeechCloseResult>();
+      final unlocked = Completer<void>();
+      when(speech.close).thenAnswer((_) => device.future);
+      when(() => downloads.acquireSpeechPack(pack.pack!)).thenAnswer(
+        (_) async => SpeechPackInUse(() async {
+          expect(slot.acquire(), isNull);
+          unlocked.complete();
+        }),
+      );
+      await call.open();
+      final closing = call.close();
+      await pumpEventQueue();
+      expect(unlocked.isCompleted, isFalse);
+      device.complete(const SpeechClosed());
+      await closing;
+      expect(unlocked.isCompleted, isTrue);
+      expect(slot.acquire(), isNotNull);
+    },
+  );
+
+  test(
+    'closing while awaiting a pack lease releases it without opening a device',
+    () async {
+      final pending = Completer<SpeechPackAccess>();
+      final unlocked = Completer<void>();
+      when(
+        () => downloads.acquireSpeechPack(pack.pack!),
+      ).thenAnswer((_) => pending.future);
+      final opening = call.open();
+      await pumpEventQueue();
+      final closing = call.close();
+      pending.complete(SpeechPackInUse(() async => unlocked.complete()));
+      await closing;
+      expect(await opening, isA<VoiceRejected>());
+      expect(unlocked.isCompleted, isTrue);
+      verifyNever(repository.acquire);
+    },
+  );
+
+  test('removal after inspection leaves a retryable text session', () async {
+    when(
+      () => downloads.acquireSpeechPack(pack.pack!),
+    ).thenAnswer((_) async => const SpeechPackRefused('changed'));
+    expect(await call.open(), isA<VoiceOpened>());
+    expect(call.state.phase, VoicePhase.textOnly);
+    expect(call.state.message, 'changed');
+    verifyNever(repository.acquire);
+    when(
+      () => downloads.acquireSpeechPack(pack.pack!),
+    ).thenAnswer((_) async => SpeechPackInUse(() async {}));
+    await call.retryAudio();
+    expect(call.state.phase, VoicePhase.listening);
+  });
 }

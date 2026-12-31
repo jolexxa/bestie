@@ -82,9 +82,16 @@ class DownloadLedgerStore {
 
   final _reserved = <String>{};
 
+  /// Reserve all destinations exclusively until publication or removal ends.
+  Future<AssetLockResult> claim(Set<String> keys) =>
+      _claim(keys, FileLock.exclusive);
+
+  /// Other processes may read this asset but cannot replace it.
+  Future<AssetLockResult> share(String key) => _claim({key}, FileLock.shared);
+
   /// Reserve locally before opening any file. Closing another descriptor
   /// for a locked file on POSIX would release this process's lock.
-  Future<AssetLockResult> claim(Set<String> keys) async {
+  Future<AssetLockResult> _claim(Set<String> keys, FileLock mode) async {
     if (keys.any(_reserved.contains)) return const AssetBusy();
     final ordered = keys.toList()..sort();
     _reserved.addAll(ordered);
@@ -114,7 +121,7 @@ class DownloadLedgerStore {
             .open(mode: FileMode.append);
         handles.add(handle);
         try {
-          await handle.lock();
+          await handle.lock(mode);
         } on FileSystemException catch (error) {
           if (_contended(error)) return const AssetBusy();
           rethrow;

@@ -103,6 +103,8 @@ class AssetDownloadRepository {
   SpeechPackState get speechPack => _speech.states.value;
   ValueStream<SpeechPackState> get speechPacks => _speech.states;
   Future<SpeechPackState> refreshSpeechPack() => _speech.refresh();
+  Future<SpeechPackAccess> acquireSpeechPack(VerifiedSpeechPack pack) =>
+      _speech.acquire(pack);
   Future<SpeechPackState> downloadSpeechPack() => _speech.download();
   Future<SpeechPackState> pauseSpeechPack() => _speech.pause();
   Future<SpeechPackState> removeSpeechPack() => _speech.remove();

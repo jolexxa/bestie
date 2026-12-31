@@ -40,6 +40,40 @@ class SpeechInstallation {
   Future<SpeechPackState> download() => _request(_Intent.download);
   Future<SpeechPackState> remove() => _request(_Intent.remove);
 
+  Future<SpeechPackAccess> acquire(VerifiedSpeechPack pack) async {
+    const changed = SpeechPackRefused(
+      'Voice models changed. Check the installation and try again.',
+    );
+    try {
+      final plan = store.read();
+      if (pack.directory != plan.directory ||
+          pack.asr != plan.path('asr') ||
+          pack.tts != plan.path('tts') ||
+          pack.codec != plan.path('codec') ||
+          pack.tokenizer != plan.path('tokenizer')) {
+        return changed;
+      }
+      final claim = await ownership.shareDirectory(plan);
+      switch (claim) {
+        case AssetBusy():
+          return const SpeechPackRefused('Voice models are busy. Try again.');
+        case AssetLockFailed(:final reason):
+          return SpeechPackRefused(reason);
+        case AssetClaimed():
+          var retained = false;
+          try {
+            if (!await store.ready(plan)) return changed;
+            retained = true;
+            return SpeechPackInUse(claim.release);
+          } finally {
+            if (!retained) await claim.release();
+          }
+      }
+    } on Object catch (error) {
+      return SpeechPackRefused('Could not open voice models. $error');
+    }
+  }
+
   Future<SpeechPackState> pause() => _commands.run(() async {
     final active = _active;
     if (active != null) {

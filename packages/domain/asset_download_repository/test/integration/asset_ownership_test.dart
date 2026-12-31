@@ -58,7 +58,11 @@ void main() {
         .take(1)
         .toList();
     if (ready.isEmpty) fail(await errors);
-    expect(ready.single, mode == 'bundle' ? 'owned 2' : 'owned 1');
+    expect(ready.single, switch (mode) {
+      'reader' => 'reading',
+      'bundle' => 'owned 2',
+      _ => 'owned 1',
+    });
     await observer.downloads.restore();
   }
 
@@ -111,6 +115,28 @@ void main() {
       expect(observer.runs, hasLength(2));
     },
   );
+
+  test('two windows can read until the last reader exits', () async {
+    await start('reader');
+    observer.installed = true;
+    final downloads = observer.downloads;
+    final pack = (await downloads.refreshSpeechPack()).pack!;
+    final lease = await downloads.acquireSpeechPack(pack) as SpeechPackInUse;
+    await lease.release();
+    expect((await downloads.removeSpeechPack()).status, SpeechPackStatus.busy);
+    expect(observer.installed, isTrue);
+    await stop();
+    expect(
+      (await downloads.refreshSpeechPack()).status,
+      SpeechPackStatus.ready,
+    );
+    expect(
+      (await downloads.removeSpeechPack()).status,
+      SpeechPackStatus.absent,
+    );
+    expect(observer.installed, isFalse);
+    expect(observer.runs, isEmpty);
+  });
 
   test('a crash during speech installation leaves a resumable pack', () async {
     await start('speech');

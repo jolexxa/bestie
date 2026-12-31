@@ -54,7 +54,12 @@ class Probe {
       root: speechDir,
       id: 'voice',
       job: job,
-      paths: const {},
+      paths: const {
+        'asr': 'speech.gguf',
+        'tts': 'tts.gguf',
+        'codec': 'codec.gguf',
+        'tokenizer': 'tokenizer',
+      },
       metadata: const {'manifest': 'v1'},
       rangeDigest: 'hash',
       members: const [],
@@ -62,11 +67,14 @@ class Probe {
     registerFallbackValue(job);
     when(() => space.availableBytes(root)).thenReturn(4000000);
     when(speech.read).thenReturn(plan);
-    when(() => speech.installed(plan)).thenReturn(false);
+    when(() => speech.installed(plan)).thenAnswer((_) => installed);
     when(
       () => speech.staged(plan),
     ).thenAnswer((_) => Directory(job.directory).existsSync());
-    when(() => speech.ready(plan)).thenAnswer((_) async => false);
+    when(() => speech.ready(plan)).thenAnswer((_) async => installed);
+    when(() => speech.remove(plan, installed: true)).thenAnswer((_) async {
+      installed = false;
+    });
     when(() => speech.verifiedBytes(plan)).thenAnswer((_) async => 0);
     when(() => speech.volumePath).thenReturn(root);
     when(() => speech.publish(plan)).thenAnswer((_) async {
@@ -97,6 +105,7 @@ class Probe {
     );
   }
   final String root;
+  bool installed = false;
   late final ledger = DownloadLedgerStore(
     path: p.join(root, 'models', 'downloads.json'),
   );
@@ -110,6 +119,15 @@ Future<void> main(List<String> args) async {
   final probe = Probe(args.first);
   final downloads = probe.downloads;
   await downloads.restore();
+  if (args.last == 'reader') {
+    probe.installed = true;
+    final pack = (await downloads.refreshSpeechPack()).pack!;
+    final lease = await downloads.acquireSpeechPack(pack) as SpeechPackInUse;
+    stdout.writeln('reading');
+    await stdin.drain<void>();
+    await lease.release();
+    return;
+  }
   if (args.last == 'bundle') {
     final result = await downloads.downloadBundle(quant('model'), projector);
     if (result.model is! DownloadAccepted) throw StateError('${result.model}');

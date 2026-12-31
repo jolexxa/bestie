@@ -103,6 +103,9 @@ void main() {
     when(() => provider.statusStream).thenAnswer((_) => providers.stream);
     when(() => provider.status).thenAnswer((_) => providers.value);
     when(() => downloads.speechPacks).thenAnswer((_) => packs.stream);
+    when(
+      () => downloads.acquireSpeechPack(_ready.pack!),
+    ).thenAnswer((_) async => SpeechPackInUse(() async {}));
     when(downloads.refreshSpeechPack).thenAnswer((_) async => packs.value);
     when(
       () => agents.openVoice(

@@ -130,7 +130,10 @@ void main() {
       late _MockRandomAccessFile handle;
       late DownloadLedgerStore locking;
 
-      setUpAll(() => registerFallbackValue(FileMode.append));
+      setUpAll(() {
+        registerFallbackValue(FileMode.append);
+        registerFallbackValue(FileLock.exclusive);
+      });
 
       setUp(() {
         lockingSystem = _MockFileSystem();
@@ -149,6 +152,7 @@ void main() {
           () => lockFile.open(mode: any(named: 'mode')),
         ).thenAnswer((_) async => handle);
         when(handle.lock).thenAnswer((_) async => handle);
+        when(() => handle.lock(any())).thenAnswer((_) async => handle);
         when(handle.close).thenAnswer((_) async {});
         locking = DownloadLedgerStore(path: _path, fileSystem: lockingSystem);
       });
@@ -157,18 +161,53 @@ void main() {
         final first = locking.claim({'a'});
         expect(await locking.claim({'a', 'b'}), isA<AssetBusy>());
         final acquired = await first as AssetClaimed;
-        verify(handle.lock).called(1);
+        expect(verify(() => handle.lock(captureAny())).captured, [
+          FileLock.exclusive,
+        ]);
         await acquired.release();
         await acquired.release();
         verify(handle.close).called(1);
         final next = await locking.claim({'a'}) as AssetClaimed;
         await next.release();
-        verify(handle.lock).called(1);
+        expect(verify(() => handle.lock(captureAny())).captured, [
+          FileLock.exclusive,
+        ]);
+      });
+
+      test('a reader uses a shared lock and excludes local writers', () async {
+        final read = locking.share('pack');
+        expect(await locking.claim({'pack', 'staging'}), isA<AssetBusy>());
+        final lease = await read as AssetClaimed;
+        verify(() => handle.lock(FileLock.shared)).called(1);
+        expect(await locking.share('pack'), isA<AssetBusy>());
+        verify(() => lockFile.open(mode: FileMode.append)).called(1);
+        await lease.release();
+        final write = await locking.claim({'pack'}) as AssetClaimed;
+        expect(verify(() => handle.lock(captureAny())).captured, [
+          FileLock.exclusive,
+        ]);
+        expect(await locking.share('pack'), isA<AssetBusy>());
+        await write.release();
+        verify(handle.close).called(2);
+      });
+
+      test('a remote writer refuses a reader only until release', () async {
+        when(() => handle.lock(FileLock.shared)).thenThrow(
+          const FileSystemException('busy', '', OSError('busy', 11)),
+        );
+        expect(await locking.share('pack'), isA<AssetBusy>());
+        verify(handle.close).called(1);
+        when(
+          () => handle.lock(FileLock.shared),
+        ).thenAnswer((_) async => handle);
+        final lease = await locking.share('pack') as AssetClaimed;
+        await lease.release();
+        verify(handle.close).called(1);
       });
 
       test('partial acquisition cleans up on contention and errors', () async {
         var calls = 0;
-        when(handle.lock).thenAnswer((_) async {
+        when(() => handle.lock(any())).thenAnswer((_) async {
           if (++calls == 2) {
             throw const FileSystemException('busy', '', OSError('busy', 33));
           }
@@ -176,6 +215,9 @@ void main() {
         });
         expect(await locking.claim({'a', 'b'}), isA<AssetBusy>());
         verify(handle.close).called(2);
+        when(
+          () => handle.lock(any()),
+        ).thenThrow(const FileSystemException('bad disk'));
         when(handle.lock).thenThrow(const FileSystemException('bad disk'));
         expect(await locking.claim({'a'}), isA<AssetLockFailed>());
         expect(await locking.lock(), isA<LedgerLockFailed>());

@@ -184,7 +184,7 @@ final class VoiceCallCoordinator {
       if (pack == null) {
         _state.add(VoiceCallState(phase: VoicePhase.textOnly, id: id));
       } else {
-        await _connect(id, participant, pack, muted: false);
+        await _connect(opening, id, participant, pack, muted: false);
       }
       if (_call != opening) return ended;
       _call = _Connected(opening.lease, id);
@@ -198,27 +198,45 @@ final class VoiceCallCoordinator {
   }
 
   Future<void> _connect(
+    _Owned owner,
     AgentSessionId id,
     AgentSession participant,
     VerifiedSpeechPack pack, {
     required bool muted,
   }) async {
-    final acquired = _support.speech.acquire();
-    if (acquired case SpeechRefused(:final reason)) {
-      _state.add(
-        VoiceCallState(phase: VoicePhase.textOnly, id: id, message: reason),
-      );
-      return;
+    final access = await downloads.acquireSpeechPack(pack);
+    switch (access) {
+      case SpeechPackRefused(:final reason):
+        if (_call == owner) _textOnly(id, reason);
+      case SpeechPackInUse():
+        if (_call != owner) {
+          await access.release();
+          return;
+        }
+        switch (_support.speech.acquire()) {
+          case SpeechRefused(:final reason):
+            _textOnly(id, reason);
+            await access.release();
+          case SpeechAcquired(:final session):
+            final audio = _VoiceAudio(
+              id: id,
+              agents: _agents,
+              participant: participant,
+              speech: session,
+              access: access,
+              states: _state.sink,
+              muted: muted,
+            );
+            _audio = audio;
+            await audio.connect(pack);
+        }
     }
-    final audio = _audio = _VoiceAudio(
-      id: id,
-      agents: _agents,
-      participant: participant,
-      speech: (acquired as SpeechAcquired).session,
-      states: _state.sink,
-      muted: muted,
+  }
+
+  void _textOnly(AgentSessionId id, String reason) {
+    _state.add(
+      VoiceCallState(phase: VoicePhase.textOnly, id: id, message: reason),
     );
-    await audio.connect(pack);
   }
 
   Future<SpeechPackState> removePack() async {
@@ -267,6 +285,7 @@ final class VoiceCallCoordinator {
         return;
       }
       await _connect(
+        call,
         call.id,
         participant,
         pack,

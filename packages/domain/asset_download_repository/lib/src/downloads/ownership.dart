@@ -15,6 +15,28 @@ class DownloadOwnership {
 
   static const leftovers = ['', '.part', '.part.meta', '.part.meta.tmp'];
 
+  String _canonicalRoot(String root) {
+    final paths = _fs.path;
+    final base = _fs.directory(paths.normalize(root)).absolute;
+    var ancestor = base;
+    while (!ancestor.existsSync() && ancestor.parent.path != ancestor.path) {
+      ancestor = ancestor.parent;
+    }
+    return paths.join(
+      ancestor.resolveSymbolicLinksSync(),
+      paths.relative(base.path, from: ancestor.path),
+    );
+  }
+
+  String _target(String canonicalRoot, String relative) {
+    final paths = _fs.path;
+    final path = paths.normalize(paths.join(canonicalRoot, relative));
+    return 'target:${path.toLowerCase()}';
+  }
+
+  Future<AssetLockResult> shareDirectory(SpeechPackDefinition plan) =>
+      _store.share(_target(_canonicalRoot(plan.root), plan.id));
+
   Future<AssetLockResult> claim(
     DownloadJob job, {
     required Iterable<String> destinations,
@@ -44,15 +66,7 @@ class DownloadOwnership {
       }
     }
     try {
-      final base = _fs.directory(paths.normalize(root)).absolute;
-      var ancestor = base;
-      while (!ancestor.existsSync() && ancestor.parent.path != ancestor.path) {
-        ancestor = ancestor.parent;
-      }
-      final canonical = paths.join(
-        ancestor.resolveSymbolicLinksSync(),
-        paths.relative(base.path, from: ancestor.path),
-      );
+      final canonical = _canonicalRoot(root);
       for (final destination in destinations) {
         if (!paths.isWithin(root, destination)) {
           return const AssetLockFailed('Unsafe download destination.');
@@ -66,7 +80,7 @@ class DownloadOwnership {
             return AssetLockFailed('Download path is a link: $part');
           }
         }
-        final path = paths.normalize(paths.join(canonical, relative));
+        final target = _target(canonical, relative);
         for (final suffix in leftovers) {
           if (_fs.typeSync('$destination$suffix', followLinks: false) ==
               FileSystemEntityType.link) {
@@ -74,7 +88,7 @@ class DownloadOwnership {
               'Download path is a link: $destination$suffix',
             );
           }
-          keys.add('target:${path.toLowerCase()}$suffix');
+          keys.add('$target$suffix');
         }
       }
       return await _store.claim(keys);
