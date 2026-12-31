@@ -9,6 +9,21 @@ import '../helpers.dart';
 
 void main() {
   group('CommandsUseCase session', () {
+    test('an async preflight can open and follow a setup pane', () async {
+      final setup = PaneHarness();
+      final command = simpleCommand(
+        'demo.call',
+        invoke: (_) async => CommandShowPane(setup.pane),
+      );
+      final useCase = sessionOf([command])..activate(command);
+      await settle();
+      expect(useCase.session, isA<CommandSessionPane>());
+      expect(setup.watched, isTrue);
+      await useCase.dispose();
+      expect(setup.watched, isFalse);
+      await setup.close();
+    });
+
     test('starts closed and opens into browsing with the catalog', () async {
       final useCase = sessionOf([
         simpleCommand('a.one'),

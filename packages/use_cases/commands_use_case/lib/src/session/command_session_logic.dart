@@ -435,6 +435,13 @@ final class InvokingState extends OpenState {
     });
     on<InvokeSettled>((input) {
       switch (input.result) {
+        case CommandShowPane(:final pane):
+          if (data.hasPanes) {
+            data.pushPane(pane);
+          } else {
+            data.openPane(data.active!, pane);
+          }
+          return leaveFlow();
         case CommandRan():
           return data.hasPanes ? leaveFlow() : _end();
         case CommandRejected(:final reason):

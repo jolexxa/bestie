@@ -60,6 +60,7 @@ void main() {
       const rejected = CommandRejected('stale');
       final label = switch (rejected as CommandResult) {
         CommandRan() => 'ran',
+        CommandShowPane(:final pane) => pane.title,
         CommandRejected(:final reason) => reason,
       };
       expect(label, 'stale');
