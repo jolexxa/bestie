@@ -412,7 +412,7 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
       return CommandRejected(reason);
     }
     return switch (readiness.value) {
-      SandboxReady() => const CommandRan(),
+      SandboxReady() || SandboxAwaitingInitialization() => const CommandRan(),
       SandboxInitializationFailed(:final reason) => CommandRejected(reason),
       _ => const CommandRejected('Sandbox initialization is required.'),
     };

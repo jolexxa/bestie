@@ -949,7 +949,7 @@ void main() {
         ..add(const SandboxInitializationFailed('no'));
     });
 
-    test('reset resets when invoked while available', () async {
+    test('reset succeeds when the sandbox is ready again', () async {
       final useCase = useCaseWith();
       setup(useCase);
 
@@ -959,6 +959,21 @@ void main() {
 
       expect(result, isA<CommandRan>());
       verify(() => sandboxes.reset()).called(1);
+    });
+
+    test('reset succeeds when Windows asks for setup again', () async {
+      final useCase = useCaseWith(sandboxModel: SandboxPlatformModel.windows);
+      addTearDown(useCase.dispose);
+      setup(useCase);
+      when(sandboxes.reset).thenAnswer((_) async {
+        readiness.add(const SandboxAwaitingInitialization());
+        return const PolicyApplied();
+      });
+
+      final reset = resetCommand(useCase);
+      expect(await reset.flow.invoke(const Answers.empty()), isA<CommandRan>());
+      expect(await reset.availability.first, isA<Unavailable>());
+      verifyNever(() => sandboxes.initialize());
     });
 
     test('reset is rejected when invoked mid-initialization', () async {

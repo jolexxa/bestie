@@ -11,6 +11,7 @@ import 'package:agentic_terminal/agentic_terminal.dart';
 import 'package:bestie/src/app/assets/app_assets.dart';
 import 'package:bestie/src/app/prompts/sandbox_notification.dart';
 import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
+import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/testing.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:file/local.dart';
@@ -292,14 +293,18 @@ void main() {
   );
 
   test(
-    'a prepared home reopens without consent and reset asks again',
+    'a prepared home reopens and palette reset succeeds before new consent',
     () async {
       session.answerSetup(SandboxSetupAction.initialize);
       expect(await session.startup, isA<SandboxReady>());
       await close();
       session = await open();
       expect(await session.startup, isA<SandboxReady>());
-      expect(await session.reset(), isA<PolicyApplied>());
+      final reset = session.commands.singleWhere(
+        (c) => c.id == 'sandbox.reset',
+      );
+      final flow = reset.body as CommandFlow;
+      expect(await flow.invoke(const Answers.empty()), isA<CommandRan>());
       expect(await session.startup, isA<SandboxAwaitingInitialization>());
       expect(await session.sandboxes.confine(), isA<ConfinementRefused>());
     },
