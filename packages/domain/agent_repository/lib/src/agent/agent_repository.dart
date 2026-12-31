@@ -166,6 +166,7 @@ class AgentRepository implements ToolRequester {
   bool allowsTool(ToolCallInvocation invocation) {
     final id = invocation.agentId;
     if (invocation.conversationId != primary.transcript.conversationId ||
+        _roster[id]?.acceptsMessages == false ||
         id.startsWith(_voicePrefix) && id != voiceSessionId) {
       return false;
     }
@@ -202,6 +203,7 @@ class AgentRepository implements ToolRequester {
   void noteRunningInBackground(JobRunningInBackground job) {
     final session = sessionFor(job.agentId);
     if (session == null ||
+        primary.transcript.conversationId != job.conversationId ||
         session.transcript.conversationId != job.conversationId) {
       return;
     }
@@ -216,18 +218,26 @@ class AgentRepository implements ToolRequester {
     final session = sessionFor(report.agentId);
     if (primary.transcript.conversationId != report.conversationId) return;
     _watches.report(report);
-    if (session == null) return;
+    if (session == null ||
+        session.transcript.conversationId != report.conversationId) {
+      return;
+    }
     final definitions = report.agentId == primaryAgentSessionId
         ? _toolDefinitions
         : _subagentToolDefinitions;
-    session.deliver(
-      JobReportFollowUp(
-        DeliveredJobReport.fromJobReport(
-          report,
-          definition: definitions.definitionFor(report.toolName),
-        ),
+    final delivery = JobReportFollowUp(
+      DeliveredJobReport.fromJobReport(
+        report,
+        definition: definitions.definitionFor(report.toolName),
       ),
     );
+    final worker = _roster[report.agentId];
+    if (worker != null && !worker.acceptsMessages) {
+      // The report still belongs to this worker, but cannot restart it.
+      session.followUps.add(delivery);
+      return;
+    }
+    session.deliver(delivery);
   }
 
   /// Hands [body] from the agent [from] to the agent [to], which reads it at
@@ -240,6 +250,7 @@ class AgentRepository implements ToolRequester {
     final name = nameOf(from);
     if (name == null ||
         from == to ||
+        _roster[from]?.acceptsMessages == false ||
         from.startsWith(_voicePrefix) &&
             (from != voiceSessionId || to != primaryAgentSessionId) ||
         to.startsWith(_voicePrefix) &&
@@ -255,9 +266,8 @@ class AgentRepository implements ToolRequester {
   SendResult _send(AgentMessage message, {required AgentSessionId to}) {
     if (to == primaryAgentSessionId) return _deliver(message, to: primary);
     return switch (_roster[to]) {
-      null => const NoSuchAgent(),
-      Subagent(isRunning: false) ||
-      Subagent(stopped: true) => const AgentSettled(),
+      null || Subagent(leaving: true) => const NoSuchAgent(),
+      Subagent(acceptsMessages: false) => const AgentSettled(),
       Subagent(:final session) => _deliver(message, to: session),
     };
   }
@@ -366,6 +376,11 @@ class AgentRepository implements ToolRequester {
     if (runtime == null) return const RuntimeDetached();
     _runtime = null;
     _watches.reset();
+    final queue = primary.followUps;
+    final notices = queue.state.waiting.whereType<WatchFollowUp>();
+    if (notices.isNotEmpty) {
+      queue.discard(notices.map((notice) => notice.source));
+    }
     await closeVoice();
     _setCapabilities(false);
     _runtimeContextSize = null;
@@ -538,6 +553,11 @@ class AgentRepository implements ToolRequester {
     _watches.reset();
     unawaited(closeVoice());
     final previous = primary.journal;
+    if (!identical(previous, journal) && _roster.hasRunning) {
+      _roster
+        ..stopStartedBy(primaryAgentSessionId)
+        ..forgetWhenSettled(_roster.ids);
+    }
     primary.loadJournal(
       journal,
       _pendingToolCallsFor(journal),
@@ -659,7 +679,9 @@ class AgentRepository implements ToolRequester {
 
   String? visibleActivity(AgentSessionId id) {
     final sub = _roster[id];
-    if (sub == null || sub.persistent || !sub.isRunning) return null;
+    if (sub == null) return _watches.workerJobs(id);
+    if (sub.persistent || sub.leaving) return null;
+    if (!sub.isRunning) return _watches.workerJobs(id);
     return _watches.activity(id, sub.session.state);
   }
 
@@ -699,7 +721,8 @@ class AgentRepository implements ToolRequester {
     if (id == primaryAgentSessionId ||
         id.startsWith(_voicePrefix) ||
         _startingSubagents.containsKey(id) ||
-        _roster[id]?.leaving == false) {
+        _roster[id]?.leaving == false ||
+        _watches.workerJobs(id) != null) {
       return const SubagentRejected('Agent ID is reserved or already in use.');
     }
     if (agentNamed(name) != null || _startingSubagents.containsValue(name)) {
@@ -810,24 +833,44 @@ class AgentRepository implements ToolRequester {
       return const SubagentReadUnknown();
     }
     final subagent = _roster[id];
+    if (subagent?.leaving ?? false) return const SubagentReadUnknown();
     if (subagent?.isRunning ?? false) {
       return SubagentReadBusy(activity: visibleActivity(id));
     }
 
     // A subagent still on the roster is read from what it holds; only one from
     // an earlier run has to come off disk.
-    final entries =
-        subagent?.session.transcript.entries ??
-        (await _conversationStore.load(
-          primary.transcript.conversationId,
-          agentId: id,
-        ))?.entries;
-    if (entries == null) return const SubagentReadUnknown();
+    final List<ConversationEntry> entries;
+    if (subagent != null) {
+      entries = subagent.session.transcript.entries;
+    } else {
+      final conversation = primary.transcript.conversationId;
+      final generation = _watches.generation;
+      final history = await _conversationStore.load(conversation, agentId: id);
+      if (_disposed ||
+          generation != _watches.generation ||
+          _roster[id] != null) {
+        return const SubagentReadCursorLost();
+      }
+      if (history == null) {
+        if (_watches.workerJobs(id) == null) return const SubagentReadUnknown();
+        entries = const [];
+      } else if (history.conversationId != conversation ||
+          history.agentId != id) {
+        return const SubagentReadUnknown();
+      } else {
+        entries = history.entries;
+      }
+    }
 
     final view = wholeTranscript
         ? SubagentReadView.transcript(entries)
         : SubagentReadView.answer(entries);
-    return view.page(maxChars: maxChars, after: after);
+    return view.page(
+      maxChars: maxChars,
+      after: after,
+      activity: _watches.workerJobs(id),
+    );
   }
 
   /// Drives a started subagent to settlement off its parent's turn, then
@@ -839,21 +882,16 @@ class AgentRepository implements ToolRequester {
     required String prompt,
   }) async {
     final generation = _watches.generation;
-    await _driveToSettle(
-      sub.session,
+    final outcome = await _driveToSettle(
+      sub,
       AgentMessage(
         from: sub.parent,
         name: primaryAgentName,
         body: TextBody(prompt),
       ),
     );
-    final outcome = _outcomeOf(sub);
-    _roster.settle(sub, outcome.subagentStatus);
-    if (identical(_roster[sub.id], sub) && !sub.leaving) {
-      _watches.workerEnded(sub.id, outcome);
-    }
+    await sub.session.detach(awaitCancellation: true);
     await runtime.disposeAgent(agent);
-    await sub.session.detach();
     if (_disposed || sub.leaving || generation != _watches.generation) return;
     _send(
       AgentMessage(from: sub.id, name: sub.name, body: SettledBody(outcome)),
@@ -877,30 +915,38 @@ class AgentRepository implements ToolRequester {
   /// no-op while any subagent is in flight.
   Future<void> clearSettledSubagents() => _roster.clearSettled();
 
-  /// Drives [session] from its [opening] message, under the options it was
+  /// Drives [worker] from its [opening] message, under the options it was
   /// attached with, and completes when it settles back to rest.
-  Future<void> _driveToSettle(
-    AgentSession session,
+  Future<RunOutcome> _driveToSettle(
+    Subagent worker,
     AgentMessage opening,
   ) async {
-    final settled = Completer<void>();
+    final session = worker.session;
+    final settled = Completer<RunOutcome>();
     var sawActive = false;
-    final sub = session.stream.listen(
+    final subscription = session.stream.listen(
       (state) {
         switch (state.conversationPhase) {
           case ConversationPhase.turnInFlight:
             sawActive = true;
           case ConversationPhase.idle:
-            if (sawActive && session.isAtRest && !settled.isCompleted) {
-              settled.complete();
+            if (!sawActive || settled.isCompleted) return;
+            if (!session.isAtRest && !worker.stopped) return;
+            // Close admission before another listener can enqueue a new turn.
+            final outcome = _outcomeOf(worker);
+            _roster.settle(worker, outcome.subagentStatus);
+            if (identical(_roster[worker.id], worker) && !worker.leaving) {
+              _watches.workerEnded(worker.id, outcome);
             }
+            settled.complete(outcome);
         }
       },
     );
 
     session.deliver(AgentMessageFollowUp(opening));
-    await settled.future;
-    await sub.cancel();
+    final result = await settled.future;
+    await subscription.cancel();
+    return result;
   }
 
   RunOutcome _outcomeOf(Subagent sub) => switch (sub) {

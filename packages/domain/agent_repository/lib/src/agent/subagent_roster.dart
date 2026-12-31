@@ -79,6 +79,8 @@ class Subagent {
 
   bool get isRunning => status == SubagentStatus.running;
 
+  bool get acceptsMessages => isRunning && !stopped && !leaving;
+
   SubagentSummary get summary => SubagentSummary(
     id: id,
     name: name,
@@ -162,6 +164,7 @@ class SubagentRoster {
     }
     subagent.stopped = true;
     subagent.session
+      ..holdUpdates(hold: true)
       ..followUps.clear()
       ..cancel();
     return const AgentStopping();
@@ -170,7 +173,7 @@ class SubagentRoster {
   /// Each of [ids] on the roster leaves it once its run is over.
   void forgetWhenSettled(Iterable<AgentSessionId> ids) {
     for (final subagent in ids.map((id) => _subagents[id]).nonNulls) {
-      if (subagent.persistent) continue;
+      if (subagent.persistent || subagent.leaving) continue;
       subagent.leaving = true;
       unawaited(subagent.run.then((_) => _forget(subagent)));
     }
@@ -196,6 +199,7 @@ class SubagentRoster {
       _subagents.remove(sub.id);
     }
     _emit();
+    await Future.wait(leaving.map((sub) => sub.run));
     await _disposeSessions(leaving);
   }
 

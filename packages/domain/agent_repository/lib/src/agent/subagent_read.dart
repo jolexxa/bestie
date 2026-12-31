@@ -101,14 +101,20 @@ final class SubagentReadView {
     final blocks = <SubagentReadBlock>[];
     void append(String label, String body) {
       if (body.trim().isEmpty) return;
-      for (var offset = 0; offset < body.length; offset += 512) {
-        final end = (offset + 512).clamp(0, body.length);
+      var offset = 0;
+      while (offset < body.length) {
+        var end = (offset + 512).clamp(0, body.length);
+        // Keep both halves of a UTF-16 surrogate pair in the same page.
+        if (end < body.length && body.codeUnitAt(end - 1) & 0xfc00 == 0xd800) {
+          end--;
+        }
         blocks.add(
           SubagentReadBlock.visible(
             '$scope.${blocks.length + 1}',
             '[$label] ${body.substring(offset, end)}',
           ),
         );
+        offset = end;
       }
     }
 
@@ -212,14 +218,18 @@ final class SubagentReadView {
   int get tokens => blocks.fold(0, (total, block) => total + block.tokens);
 
   /// Takes whole blocks after the [after] cursor, up to [maxChars].
-  SubagentRead page({required int maxChars, String? after}) {
+  SubagentRead page({required int maxChars, String? after, String? activity}) {
     var start = 0;
     if (after != null) {
       final at = blocks.indexWhere((block) => block.cursor == after);
       if (at < 0) return const SubagentReadCursorLost();
       start = at + 1;
     }
-    return _page(start, maxChars);
+    final overhead = activity?.length ?? 0;
+    if (activity != null && overhead > maxChars) {
+      return SubagentReadBlockTooWide(overhead);
+    }
+    return _page(start, maxChars - overhead, activity: activity);
   }
 
   SubagentRead _page(int start, int maxChars, {String? activity}) {
@@ -228,7 +238,7 @@ final class SubagentReadView {
       return SubagentReadPage(
         text: '',
         activity: activity,
-        next: blocks.lastOrNull?.cursor ?? origin,
+        next: origin == null ? null : blocks.lastOrNull?.cursor ?? origin,
         remaining: 0,
       );
     }
@@ -247,14 +257,16 @@ final class SubagentReadView {
     }
 
     if (end == start) {
-      return SubagentReadBlockTooWide(blocks[start].text.length);
+      return SubagentReadBlockTooWide(
+        (activity?.length ?? 0) + blocks[start].text.length,
+      );
     }
 
     final remaining = blocks.length - end;
     return SubagentReadPage(
       text: buffer.toString(),
       activity: activity,
-      next: remaining > 0 || activity != null ? blocks[end - 1].cursor : null,
+      next: remaining > 0 || origin != null ? blocks[end - 1].cursor : null,
       remaining: remaining,
     );
   }

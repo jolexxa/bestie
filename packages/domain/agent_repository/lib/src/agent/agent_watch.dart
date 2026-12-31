@@ -129,7 +129,8 @@ final class WatchRegistry implements TurnObserver {
   void workerEnded(AgentSessionId id, RunOutcome outcome) {
     final target = _agents.remove(id);
     if (target == null) return;
-    // Worker settlement already delivers the result to its only watcher.
+    if (_approvalAgent == id) approvalChanged(null, null);
+    // The primary receives the worker's ordinary settlement message.
     _finish(target, outcome.status, deliveredTo: primaryAgentSessionId);
   }
 
@@ -234,6 +235,18 @@ final class WatchRegistry implements TurnObserver {
     ].join('\n');
   }
 
+  /// A worker may finish its answer while its tools still have work to do.
+  String? workerJobs(AgentSessionId id) {
+    if (id == primaryAgentSessionId) return null;
+    final calls = _calls[id]?.values;
+    if (calls == null) return null;
+    final jobs = [
+      for (final call in calls)
+        if (call.events.contains(WatchEvent.job)) call.description,
+    ];
+    return jobs.isEmpty ? null : 'Background work:\n${jobs.join('\n')}';
+  }
+
   WatchResult register(AgentSession watcher, String ref, WatchEvent event) {
     final target = _targets[ref];
     if (target == null) return _missing(ref);
@@ -287,7 +300,10 @@ final class WatchRegistry implements TurnObserver {
 
   void _finish(_Target target, String outcome, {AgentSessionId? deliveredTo}) {
     target.outcome = outcome;
-    if (target.callId case final id?) _calls[target.owner]?.remove(id);
+    if (target.callId case final id?) {
+      final calls = _calls[target.owner]!..remove(id);
+      if (calls.isEmpty) _calls.remove(target.owner);
+    }
     _recent.add(target.ref);
     if (_recent.length > 256) _targets.remove(_recent.removeAt(0));
     _notify(target, outcome, deliveredTo: deliveredTo);

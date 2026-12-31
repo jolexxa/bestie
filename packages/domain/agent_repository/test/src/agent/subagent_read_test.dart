@@ -164,6 +164,61 @@ void main() {
     verifyNever(() => store.load(any(), agentId: 'call'));
   });
 
+  test(
+    'rejects an archived journal for a different agent or conversation',
+    () async {
+      final current = repository.primary.transcript.conversationId;
+      for (final agent in ['call', 'voice-archived']) {
+        when(() => store.load(current, agentId: 'call')).thenAnswer(
+          (_) async => AgentSessionData(
+            conversationId: agent == 'call' ? 'other' : current,
+            agentId: agent,
+            workingDirectory: '/work',
+            createdAt: DateTime.utc(2025),
+            updatedAt: DateTime.utc(2025),
+            entries: [msgUser('private')],
+          ),
+        );
+        expect(await read(wholeTranscript: true), isA<SubagentReadUnknown>());
+      }
+    },
+  );
+
+  test(
+    'a read cannot disclose archived content after history changes',
+    () async {
+      storeAnswer(['from old conversation']);
+      final pending = read();
+      repository.clear();
+      expect(await pending, isA<SubagentReadCursorLost>());
+    },
+  );
+
+  test('incremental visible reads keep supplementary characters intact', () {
+    final prefix = 'a' * 511;
+    final view = SubagentReadView.visible([
+      msgUser('$prefix🌲tail'),
+    ], scope: 'scope');
+    final first = pageOf(
+      view.recent(maxChars: 521, activity: 'work', after: view.origin),
+    );
+    expect(first.text, '[YOU] $prefix');
+    expect(first.remaining, 1);
+    final next = pageOf(
+      view.recent(maxChars: 30, activity: 'work', after: first.next),
+    );
+    expect(next.text, '[YOU] 🌲tail');
+    expect(next.remaining, 0);
+    expect(
+      view.recent(maxChars: 5, activity: 'work', after: first.next),
+      isA<SubagentReadBlockTooWide>().having(
+        (result) => result.chars,
+        'total required characters',
+        'work'.length + next.text.length,
+      ),
+    );
+  });
+
   test('reads the stored answer once the roster has been cleared', () async {
     storeAnswer(['The answer.']);
     await repository.clearSettledSubagents();
@@ -210,6 +265,28 @@ void main() {
     expect(pages.map((page) => page.text), texts);
     expect(pages.map((page) => page.next), [cursors[0], cursors[1], null]);
     expect(pages.map((page) => page.remaining), [2, 1, 0]);
+  });
+
+  test('job activity shares the budget of every answer page', () {
+    const view = SubagentReadView([
+      SubagentReadBlock.visible('first-id', 'first'),
+      SubagentReadBlock.visible('later-id', 'later'),
+    ]);
+    const activity = 'running';
+    final first = pageOf(view.page(maxChars: 12, activity: activity));
+    expect(first.text, 'first');
+    expect(first.remaining, 1);
+    expect(first.activity, activity);
+    expect(
+      view.page(maxChars: 11, after: first.next, activity: activity),
+      isA<SubagentReadBlockTooWide>().having((r) => r.chars, 'chars', 12),
+    );
+    final last = pageOf(
+      view.page(maxChars: 12, after: first.next, activity: activity),
+    );
+    expect(last.text, 'later');
+    expect(last.next, isNull);
+    expect(last.activity, activity);
   });
 
   test('reports the end once a cursor has reached it', () async {
