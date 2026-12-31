@@ -87,6 +87,7 @@ class _FakeConfinedSandbox implements ConfinedSandbox {
     network: NetworkConfined(NetworkTier.all),
     backend: 'test',
     writableRoots: ['/work'],
+    deniedReads: ['/work/secret'],
   );
 }
 
@@ -291,6 +292,7 @@ void main() {
   }
 
   ShellUseCase useCaseWith({
+    bool allowOutside = true,
     int scrollbackMbValue = 32,
     int inspectorHistoryValue = 8,
   }) => ShellUseCase(
@@ -303,7 +305,7 @@ void main() {
     configKeys: shellConfigKeys,
     sandboxes: sandboxes,
     approvals: approvals,
-    allowUnsandboxedRequests: true,
+    allowUnsandboxedRequests: allowOutside,
     primary: primary,
     layout: _layout,
   );
@@ -326,7 +328,11 @@ void main() {
   /// A real single-use shell over a mocked host. Completing [exiting] ends it;
   /// [stored] settles its history page on exit or close, as the repository
   /// would, handing [handover] over with it as the screen it ended on.
-  _LiveShell liveShell({String id = 'shell:0', RecordedShell? handover}) {
+  _LiveShell liveShell({
+    String id = 'shell:0',
+    RecordedShell? handover,
+    bool released = true,
+  }) {
     final exiting = Completer<ProcessExit>();
     final ending = Completer<SingleUseShellEnd>();
     final terminal = _MockAgentTerminal();
@@ -350,7 +356,9 @@ void main() {
       if (ending.isCompleted) return;
       final path = recordingAt;
       if (path != null) onDisk.add(path);
-      ending.complete(SingleUseShellEnd(page: stored, replay: handover));
+      ending.complete(
+        SingleUseShellEnd(page: stored, replay: handover, released: released),
+      );
     }
 
     unawaited(session.settled.then((_) => reap()));
@@ -634,6 +642,34 @@ void main() {
         expect(approvals.head.value, isNull);
       }
     });
+
+    test('cancellation closes a recording prepared after permission', () async {
+      final plan = prepare();
+      final decision = plan.authorize();
+      approvals.answer(approvals.head.value!.id, allow: true);
+      expect(await decision, isNull);
+      final recording = _Recording();
+      when(recording.close).thenAnswer((_) async {});
+      when(() => repository.prepareRecording(any())).thenAnswer((_) async {
+        plan.cancel();
+        return recording;
+      });
+      expect(await (await plan.launch()).settled, isA<JobFailed>());
+      verify(recording.close).called(1);
+    });
+
+    test(
+      'cancellation while waiting for confinement releases the recording',
+      () async {
+        final plan = useCaseWith().prepare(_invocation())!;
+        expect(await plan.authorize(), isNull);
+        when(sandboxes.confine).thenAnswer((_) async {
+          plan.cancel();
+          return const Unconfined();
+        });
+        expect(await (await plan.launch()).settled, isA<JobFailed>());
+      },
+    );
 
     test('labels background launches only when requested', () {
       final label = bashDefinition.onRunningInBackground;
@@ -1115,6 +1151,37 @@ void main() {
         });
       }
 
+      test('protected targets cannot trigger a grant suggestion', () async {
+        when(
+          sandboxes.confine,
+        ).thenAnswer((_) async => Confined(_FakeConfinedSandbox()));
+        stubHistory(_stored('touch: /work/secret/key: Permission denied'));
+        final shell = liveShell();
+        final job = await useCaseWith().respond(_invocation());
+        shell.exiting.complete(const ProcessExited(1));
+        expect(await job.settled, _failed(message: contains('protected')));
+      });
+
+      test(
+        'untrusted clients get runtime advice without an escape suggestion',
+        () async {
+          final sandbox = _MockDiagnostics();
+          when(
+            () => sandbox.runtimeHint(any()),
+          ).thenReturn('Unsupported runtime.');
+          when(sandboxes.confine).thenAnswer((_) async => Confined(sandbox));
+          final shell = liveShell();
+          final job = await useCaseWith(
+            allowOutside: false,
+          ).respond(_invocation());
+          shell.exiting.complete(const ProcessExited(1));
+          expect(
+            await job.settled,
+            _failed(message: isNot(contains('unsandboxed'))),
+          );
+        },
+      );
+
       test('points a blocked write at the write-access tool', () async {
         when(
           () => sandboxes.confine(),
@@ -1218,6 +1285,23 @@ void main() {
         expect(held.last, _recorded, reason: 'the call let its shell go');
         unawaited(watching.cancel());
       });
+    });
+
+    test('unverified teardown never reports a successful release', () async {
+      final shell = liveShell(released: false);
+      final job = await useCaseWith().respond(_invocation(exclusive: true));
+      shell.exiting.complete(const ProcessExited(0));
+      expect(await job.settled, isA<JobReleaseUnknown>());
+    });
+
+    test('a rejected termination leaves the GPU release unknown', () async {
+      final shell = liveShell();
+      final job = await useCaseWith().respond(_invocation(exclusive: true));
+      await pumpEventQueue();
+      when(shell.session.state.terminal!.kill).thenAnswer((_) async => false);
+      job.stop();
+      expect(await job.settled, isA<JobReleaseUnknown>());
+      shell.exiting.complete(const ProcessExited(1));
     });
 
     test('lost supervision does not release an exclusive GPU', () async {

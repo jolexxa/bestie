@@ -298,6 +298,8 @@ void main() {
             mode: AccessMode.read,
           ),
         );
+        const previous = ReadGrant('/other', TargetKind.directory);
+        config.set(useCase.configKeys.sandboxReadGrants.global, [previous]);
         final job = await useCase.respond(
           invocation(path, tool: requestReadAccessName, agentId: 'child'),
         );
@@ -309,6 +311,7 @@ void main() {
         useCase.answerApproval(ask.id, allow: true);
         expect(await job.settled, isA<JobSucceeded>());
         expect(config.resolve(useCase.configKeys.sandboxReadGrants.global), [
+          previous,
           const ReadGrant(path, TargetKind.file),
         ]);
         expect(
@@ -318,6 +321,50 @@ void main() {
         await useCase.dispose();
       },
     );
+
+    test('invalid access requests never reach the queue', () async {
+      final useCase = useCaseWith();
+      addTearDown(useCase.dispose);
+      setup(useCase);
+      for (final call in [
+        invocation('/one', reason: ' '),
+        invocation('/one', tool: 'unknown'),
+      ]) {
+        expect(await (await useCase.respond(call)).settled, isA<JobFailed>());
+      }
+      expect(useCase.pendingApproval.value, isNull);
+    });
+
+    test(
+      'unavailable and withdrawn requests never become remembered denials',
+      () async {
+        final useCase = useCaseWith();
+        addTearDown(useCase.dispose);
+        setup(useCase);
+        for (final end in [
+          useCase.approvalUnavailable,
+          useCase.withdrawApproval,
+        ]) {
+          final job = await useCase.respond(invocation('/outside'));
+          end(useCase.pendingApproval.value!.id);
+          expect(await job.settled, isA<JobFailed>());
+        }
+      },
+    );
+
+    test('a write grant also covers a read without a second prompt', () async {
+      final useCase = useCaseWith();
+      addTearDown(useCase.dispose);
+      setup(useCase);
+      when(
+        () => sandboxes.evaluate('/one', mode: AccessMode.read),
+      ).thenReturn(const AlreadyAllowed('/one'));
+      final job = await useCase.respond(
+        invocation('/one', tool: requestReadAccessName),
+      );
+      expect(await job.settled, isA<JobSucceeded>());
+      expect(useCase.pendingApproval.value, isNull);
+    });
 
     test('disposal withdraws every unanswered job', () async {
       final useCase = useCaseWith(scope: GrantScope.session);
@@ -746,6 +793,28 @@ void main() {
         () => sandboxes.initialize(SandboxSetup.withParentAccess),
       ).called(1);
       verifyNever(sandboxes.initialize);
+    });
+
+    test('adding parents rechecks eligibility before requesting UAC', () async {
+      final useCase = useCaseWith(sandboxModel: SandboxPlatformModel.windows);
+      addTearDown(useCase.dispose);
+      setup(useCase);
+      when(sandboxes.canAddParentAccess).thenAnswer((_) async => true);
+      when(
+        () => sandboxes.initialize(SandboxSetup.withParentAccess),
+      ).thenAnswer((_) async {});
+      final add = command(useCase, 'sandbox.addParentAccess');
+      expect(await add.availability.first, isA<Available>());
+      expect(await add.flow.invoke(const Answers.empty()), isA<CommandRan>());
+      when(sandboxes.canAddParentAccess).thenAnswer((_) async => false);
+      expect(await add.availability.first, isA<Unavailable>());
+      expect(
+        await add.flow.invoke(const Answers.empty()),
+        isA<CommandRejected>(),
+      );
+      verify(
+        () => sandboxes.initialize(SandboxSetup.withParentAccess),
+      ).called(1);
     });
 
     test('skip leaves setup available later and stops offering skip', () async {
