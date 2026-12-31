@@ -25,8 +25,30 @@ enum ShellSessionKind {
   singleUse,
 }
 
+/// Detached from the running terminal so teardown cannot invalidate a result.
+@model
+sealed class ShellCompletion {
+  const ShellCompletion();
+  ProcessExit? get exitStatus => null;
+  SpawnFailure? get failure => null;
+  bool get exited => exitStatus != null;
+}
+
+@model
+final class ShellFinished extends ShellCompletion {
+  const ShellFinished(this.exitStatus);
+  @override
+  final ProcessExit exitStatus;
+}
+
+@model
+final class ShellRefused extends ShellCompletion {
+  const ShellRefused(this.failure);
+  @override
+  final SpawnFailure failure;
+}
+
 /// A stateful owner of one running shell.
-/// stream.
 @model
 sealed class ShellSession implements TerminalSurface {
   /// Brings up a shell described by [request], spawning through [host].
@@ -113,28 +135,12 @@ sealed class ShellSession implements TerminalSurface {
 
   /// Whether this session has come to rest: its shell exited, or a spawn was
   /// refused and left it not started with a failure to say why.
-  bool get atRest => _atRest(_lastState);
+  bool get atRest => _completion.isCompleted;
 
-  /// The state this session came to rest in, or null if it was released
-  /// before it got there.
-  Future<ShellSessionState?> get settled {
-    if (atRest) return Future.value(_lastState);
+  Completer<ShellCompletion?> _completion = Completer<ShellCompletion?>();
 
-    final rested = Completer<ShellSessionState?>();
-    late final StreamSubscription<ShellSessionState> states;
-    states = _controller.stream.listen(
-      (state) {
-        if (!_atRest(state)) return;
-        unawaited(states.cancel());
-        rested.complete(state);
-      },
-      onDone: rested.complete,
-    );
-    return rested.future;
-  }
-
-  static bool _atRest(ShellSessionState state) =>
-      state.exited || (state.notStarted && state.failure != null);
+  /// The exit or spawn refusal, or null if released before either occurred.
+  Future<ShellCompletion?> get settled => _completion.future;
 
   /// Emits the new [title] each time screen output retitles the session —
   /// an OSC title arrives as output, so it never surfaces on [stream].
@@ -188,6 +194,7 @@ sealed class ShellSession implements TerminalSurface {
     _screenSub = null;
     _boundTerminal = null;
     _binding.dispose();
+    if (!_completion.isCompleted) _completion.complete();
     // stop() runs onStop synchronously, which kicks off the terminal
     // teardown. Await it so the read-loop / waitpid isolates actually shut
     // down before this future resolves.
@@ -205,6 +212,16 @@ sealed class ShellSession implements TerminalSurface {
   void _emit() {
     if (_disposed) return;
     _lastState = _logic.value;
+    if (_lastState.starting && _completion.isCompleted) {
+      _completion = Completer<ShellCompletion?>();
+    }
+    if (!_completion.isCompleted) {
+      if (_lastState.failure case final failure?) {
+        _completion.complete(ShellRefused(failure));
+      } else if (_lastState.exitStatus case final exit?) {
+        _completion.complete(ShellFinished(exit));
+      }
+    }
     _bindScreen(_lastState.terminal);
     _controller.add(_lastState);
   }

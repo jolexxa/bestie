@@ -348,7 +348,7 @@ class ShellUseCase implements PreparingResponder, CommandContribution {
   /// The outcome [state] came to under [confinement], carrying [stored] told
   /// as [reply] within what [invocation] allowed its answer.
   JobOutcome _outcomeFor(
-    ShellSessionState? state,
+    ShellCompletion? state,
     ShellHistoryPage stored,
     ShellReply reply,
     ToolCallInvocation invocation,

@@ -629,9 +629,8 @@ void main() {
       await settle();
       expect(session.atRest, isTrue);
 
-      expect((await session.settled)?.exitStatus, const ProcessExited(3));
-
       await session.dispose();
+      expect((await session.settled)?.exitStatus, const ProcessExited(3));
     });
 
     test('counts a refused spawn as at rest, rather than waiting', () async {
@@ -646,10 +645,9 @@ void main() {
 
       final state = await session.settled;
 
-      expect(state?.failure, same(failure));
       expect(session.atRest, isTrue);
-
       await session.dispose();
+      expect(state?.failure, same(failure));
     });
 
     test('a session not started yet is not at rest', () async {
