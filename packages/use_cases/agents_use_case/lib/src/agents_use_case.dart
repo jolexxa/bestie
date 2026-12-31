@@ -1060,6 +1060,9 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     }
     return switch (await load(answers.get(_conversationKey))) {
       ConversationLoaded() => const CommandRan(),
+      ConversationSuperseded() => const CommandRejected(
+        'the session changed before the conversation could load',
+      ),
       InvalidConversationId() || ConversationUnreadable() =>
         const CommandRejected('conversation could not be read'),
       ConversationNotFound() => const CommandRejected(

@@ -1,8 +1,10 @@
 import 'package:agent_repository/src/agent/agent_repository.dart';
 import 'package:agent_repository/src/agent/follow_up_queue.dart';
+import 'package:agent_repository/src/conversation/conversation_id.dart';
 import 'package:agent_repository/src/conversation/conversation_store.dart';
 import 'package:agent_repository/src/conversation/rewind_result.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
+import 'package:clock/clock.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:diagnostics/diagnostics.dart';
 import 'package:intentions/intentions.dart';
@@ -29,16 +31,16 @@ final class AgentJournal implements AgentTranscript, SnapshotReader {
        _store = store;
 
   /// A fresh journal for [agentId]. Without [conversationId] it starts a new
-  /// conversation, named for the moment it began.
+  /// conversation with an independent identity.
   factory AgentJournal.fresh({
     required String agentId,
     required String workingDirectory,
     required ConversationStore store,
     String? conversationId,
   }) {
-    final now = DateTime.now();
+    final now = clock.now();
     return AgentJournal._(
-      conversationId: conversationId ?? now.millisecondsSinceEpoch.toString(),
+      conversationId: conversationId ?? ConversationId.create(),
       agentId: agentId,
       workingDirectory: workingDirectory,
       createdAt: now,

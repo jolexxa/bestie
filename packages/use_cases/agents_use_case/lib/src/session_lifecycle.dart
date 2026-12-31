@@ -92,11 +92,11 @@ final class _SessionLifecycle {
   }
 
   Future<void> dispose() async {
-    await _releases.cancel();
     await Future.wait<void>([
       _binding,
       for (final barrier in _barriers) barrier.future,
     ]);
+    await _releases.cancel();
     _events.dispose();
     _logic.dispose();
   }

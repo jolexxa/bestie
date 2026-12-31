@@ -13,6 +13,7 @@ import 'package:agent_repository/src/agent/subagent_roster.dart';
 import 'package:agent_repository/src/agent/subagent_start_result.dart';
 import 'package:agent_repository/src/conversation/agent_journal.dart';
 import 'package:agent_repository/src/conversation/clear_conversations_result.dart';
+import 'package:agent_repository/src/conversation/conversation_id.dart';
 import 'package:agent_repository/src/conversation/conversation_store.dart';
 import 'package:agent_repository/src/conversation/load_conversation_result.dart';
 import 'package:agent_repository/src/conversation/rewind_result.dart';
@@ -381,13 +382,8 @@ class AgentRepository implements ToolRequester {
     if (notices.isNotEmpty) {
       queue.discard(notices.map((notice) => notice.source));
     }
-    await closeVoice();
-    _setCapabilities(false);
-    _runtimeContextSize = null;
-    _bindPool(null);
-    _bindSpend(null);
-    await primary.detach(awaitCancellation: true);
-    await _roster.drain();
+    // Revoke worker access before any device or primary cancellation can wait.
+    await Future.wait([_roster.drain(), _detachPrimary()]);
     final agent = _primaryLease;
     if (agent != null) {
       final result = await runtime.disposeAgent(agent);
@@ -402,6 +398,15 @@ class AgentRepository implements ToolRequester {
     return const RuntimeDetached();
   }
 
+  Future<void> _detachPrimary() async {
+    await closeVoice();
+    _setCapabilities(false);
+    _runtimeContextSize = null;
+    _bindPool(null);
+    _bindSpend(null);
+    await primary.detach(awaitCancellation: true);
+  }
+
   /// Every saved conversation, in no particular order.
   Future<List<ConversationSummary>> conversations() =>
       _conversationStore.summaries();
@@ -412,7 +417,7 @@ class AgentRepository implements ToolRequester {
     String id, {
     AgentRepository? active,
   }) async {
-    if (!RegExp(r'^[0-9]{1,20}$').hasMatch(id)) {
+    if (!ConversationId.isValid(id)) {
       return const InvalidConversationId();
     }
     try {
@@ -431,6 +436,10 @@ class AgentRepository implements ToolRequester {
   }
 
   Future<void> _history = Future.value();
+
+  /// Loads run in request order. An immediate clear or rewind supersedes
+  /// every load already queued, including one still reading from disk.
+  int _historyRevision = 0;
 
   Future<T> _withHistory<T>(Future<T> Function() operation) {
     final result = _history.then((_) => operation());
@@ -469,11 +478,20 @@ class AgentRepository implements ToolRequester {
   }
 
   /// Swaps the saved conversation [id] into the primary session.
-  Future<LoadConversationResult> load(String id) =>
-      _withHistory(() => _load(id));
+  Future<LoadConversationResult> load(String id) {
+    final revision = _historyRevision;
+    return _withHistory(() => _load(id, revision));
+  }
 
-  Future<LoadConversationResult> _load(String id) async {
-    switch (await restore(_conversationStore, id, active: this)) {
+  Future<LoadConversationResult> _load(String id, int revision) async {
+    if (_disposed || revision != _historyRevision) {
+      return const ConversationSuperseded();
+    }
+    final restored = await restore(_conversationStore, id, active: this);
+    if (_disposed || revision != _historyRevision) {
+      return const ConversationSuperseded();
+    }
+    switch (restored) {
       case final ConversationLoadFailure failure:
         return failure;
       case ConversationRestored(:final history):
@@ -485,7 +503,10 @@ class AgentRepository implements ToolRequester {
   }
 
   /// Reset the current session to a fresh, empty conversation.
-  void clear() => _loadIntoPrimary(_freshPrimaryJournal());
+  void clear() {
+    _historyRevision++;
+    _loadIntoPrimary(_freshPrimaryJournal());
+  }
 
   /// What cutting the primary's history back to just before the user message
   /// [entryId] would take with it right now; null unless it opened a turn.
@@ -498,6 +519,7 @@ class AgentRepository implements ToolRequester {
     final journal = primary.journal;
     final cut = journal.previewRewind(entryId);
     if (cut == null) return const RewindTargetNotFound();
+    _historyRevision++;
     journal.truncateBefore(entryId);
     // A conversation rewound past its first message has no history left to
     // name, so it gives way to a fresh one and its file goes.

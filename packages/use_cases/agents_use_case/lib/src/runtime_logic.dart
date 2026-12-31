@@ -161,14 +161,17 @@ final class _Releasing extends _Live {
 final class _ShutDown extends _Connection {
   _ShutDown() {
     onEnterWithPrevious((previous) {
-      if (previous is _Releasing) _drain = previous.drain;
+      if (previous is _Releasing) {
+        _drain = previous.drain;
+      } else {
+        _drain = startDrain();
+      }
     });
     on<RuntimeRelease>((release) {
-      final drain = _drain ??= startDrain();
-      release.waitFor(drain.done.future);
+      release.waitFor(_drain.done.future);
       return toSelf();
     });
   }
 
-  _Drain? _drain;
+  late final _Drain _drain;
 }

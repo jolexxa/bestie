@@ -37,7 +37,8 @@ abstract interface class Agent {
 
   String? get label;
 
-  /// This agent's events only.
+  /// Broadcast events for this agent. Each run can subscribe independently.
+  /// New subscribers receive no events queued for a previous subscription.
   Stream<AgentRuntimeEvent> get events;
 
   /// Runs another turn. A [TurnGoal.compact] turn folds the transcript into a

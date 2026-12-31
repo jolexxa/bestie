@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:agent_repository/agent_repository.dart';
 import 'package:agent_repository/src/conversation/agent_journal.dart';
+import 'package:agent_repository/src/conversation/conversation_id.dart';
+import 'package:clock/clock.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
@@ -51,6 +53,19 @@ void main() {
   setUp(() {
     _store = _MockConversationStore();
     when(() => _store.save(any())).thenAnswer((_) async {});
+  });
+
+  test('conversations created in the same millisecond have distinct IDs', () {
+    withClock(Clock.fixed(_time), () {
+      final first = _journal();
+      final second = _journal();
+      expect(first.createdAt, second.createdAt);
+      expect(first.conversationId, isNot(second.conversationId));
+      expect(ConversationId.isValid(first.conversationId), isTrue);
+      expect(ConversationId.isValid('1798771200000'), isTrue);
+      expect(ConversationId.isValid('../${first.conversationId}'), isFalse);
+      expect(ConversationId.isValid('${first.conversationId}/other'), isFalse);
+    });
   });
 
   test(

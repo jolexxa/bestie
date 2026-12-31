@@ -63,7 +63,16 @@ void main() {
       workingDirectory: '/work',
       configuration: testAgentConfiguration,
       toolDefinitions: offering(),
-      subagentToolDefinitions: offering(),
+      subagentToolDefinitions: offering(const [
+        ToolDefinition(
+          name: 'agent_message',
+          description: 'message a teammate',
+          parameters: {},
+          onProgress: 'sending',
+          onSuccess: 'sent',
+          onError: 'failed',
+        ),
+      ]),
       conversationStore: store,
       layout: testLayout,
       subagentSystemPromptBuilder: const FixedSubagentSystemPromptBuilder(
@@ -451,6 +460,57 @@ void main() {
       workerEvents.add(_completed());
       await pump();
     });
+
+    test(
+      'workers lose tool and message access while VOICE is stopping',
+      () async {
+        final id = await connect();
+        final workerEvents = StreamController<AgentRuntimeEvent>.broadcast();
+        addTearDown(workerEvents.close);
+        final worker = _subagentMock(runtime, workerEvents);
+        await _spawn(repository);
+        final tool = invocation('call', 'agent_message');
+        expect(repository.allowsTool(tool), isTrue);
+        expect(repository.submitTo(id, 'talk'), isTrue);
+
+        final stopping = Completer<void>();
+        final stopped = Completer<CancelResult>();
+        when(voice.cancel).thenAnswer((_) {
+          stopping.complete();
+          return stopped.future;
+        });
+        when(worker.cancel).thenAnswer((_) => stopped.future);
+        final releasing = repository.bindRuntime(null);
+        await stopping.future;
+        try {
+          expect(repository.sessionFor('call'), isNotNull);
+          expect(repository.allowsTool(tool), isFalse);
+          expect(
+            repository.send(
+              from: 'call',
+              to: primaryAgentSessionId,
+              body: const TextBody('late'),
+            ),
+            isA<NoSuchAgent>(),
+          );
+          expect(
+            repository.send(
+              from: primaryAgentSessionId,
+              to: 'call',
+              body: const TextBody('late'),
+            ),
+            isA<NoSuchAgent>(),
+          );
+          verifyNever(() => runtime.disposeAgent(primary));
+        } finally {
+          stopped.complete(const CancelAccepted());
+        }
+        expect(await releasing, isA<RuntimeDetached>());
+        expect(repository.primary.followUps.isEmpty, isTrue);
+        verify(() => runtime.disposeAgent(worker)).called(1);
+        verify(() => runtime.disposeAgent(voice)).called(1);
+      },
+    );
 
     test(
       'pending worker reservations are exclusive and expire with history',

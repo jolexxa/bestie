@@ -13,6 +13,12 @@ final class ConversationLoaded extends LoadConversationResult {
   const ConversationLoaded();
 }
 
+/// The session ended or a later history edit replaced this request.
+@model
+final class ConversationSuperseded extends LoadConversationResult {
+  const ConversationSuperseded();
+}
+
 @model
 sealed class RestoreConversationResult {
   const RestoreConversationResult();

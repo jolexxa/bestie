@@ -1627,17 +1627,34 @@ void main() {
         },
       );
 
-      test('a shutdown during attachment discards a late success', () async {
-        final ready = stubReadyPrimary();
-        final pending = Completer<RuntimeBinding>();
-        when(() => bind(ready)).thenAnswer((_) => pending.future);
-        statusController.add(ready);
-        await pumpEventQueue();
-        await useCase.beginShutdown();
-        pending.complete(const RuntimeBound());
-        expect(await useCase.binding, isA<RuntimeDetached>());
-        verifyNever(() => session.recordModelChange(any()));
-      });
+      test(
+        'shutdown keeps the provider release listener until detachment',
+        () async {
+          final ready = stubReadyPrimary();
+          final attaching = Completer<RuntimeBinding>();
+          final detaching = Completer<RuntimeBinding>();
+          when(() => bind(ready)).thenAnswer((_) => attaching.future);
+          when(
+            () => agents.bindRuntime(null),
+          ).thenAnswer((_) => detaching.future);
+          statusController.add(ready);
+          await pumpEventQueue();
+          final stale = useCase.binding;
+          await useCase.beginShutdown();
+          await pumpEventQueue();
+          final drain = useCase.binding;
+          reloadsStartingController.add(RuntimeRelease());
+          await pumpEventQueue();
+          expect(useCase.binding, same(drain));
+          expect(reloadsStartingController.hasListener, isTrue);
+          verify(() => agents.bindRuntime(null)).called(1);
+          attaching.complete(const RuntimeBound());
+          expect(await stale, isA<RuntimeDetached>());
+          detaching.complete(const RuntimeDetached());
+          expect(await drain, isA<RuntimeDetached>());
+          verifyNever(() => session.recordModelChange(any()));
+        },
+      );
 
       test('history and reload each keep submissions suspended', () async {
         final history = Completer<LoadConversationResult>();
@@ -2607,6 +2624,19 @@ void main() {
           expect(
             (result as CommandRejected).reason,
             'conversation no longer exists',
+          );
+        });
+
+        test('explains why a superseded load was skipped', () async {
+          when(
+            () => agents.load('then'),
+          ).thenAnswer((_) async => const ConversationSuperseded());
+          final answers = const Answers.empty().put(conversationKey, 'then');
+
+          final result = await commandById('chat.load').flow.invoke(answers);
+          expect(
+            (result as CommandRejected).reason,
+            'the session changed before the conversation could load',
           );
         });
 

@@ -3,6 +3,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:agent_repository/src/conversation/clear_conversations_result.dart';
+import 'package:agent_repository/src/conversation/conversation_id.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
     show ImageRead, ImageUnavailable, ReadImageResult;
 import 'package:conversation_protocol/conversation_protocol.dart';
@@ -105,7 +106,7 @@ class ConversationStore {
   }
 
   Future<Directory?> _imageFolder(String id, {required bool create}) async {
-    if (!RegExp(r'^[0-9]{1,20}$').hasMatch(id)) return null;
+    if (!ConversationId.isValid(id)) return null;
     for (final path in [
       layout.conversationsDir,
       layout.conversationDir(id),

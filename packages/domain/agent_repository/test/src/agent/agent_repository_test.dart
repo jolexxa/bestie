@@ -494,6 +494,70 @@ void main() {
   });
 
   group('load', () {
+    test('a clear supersedes both reading and queued loads', () async {
+      final reading = Completer<void>();
+      final pending = Completer<AgentSessionData?>();
+      when(() => store.load('101', agentId: primaryAgentSessionId)).thenAnswer(
+        (_) {
+          reading.complete();
+          return pending.future;
+        },
+      );
+      final loading = repo.load('101');
+      final queued = repo.load('102');
+      await reading.future;
+
+      repo.clear();
+      final fresh = repo.primary.transcript.conversationId;
+      repo.primary.addNotice('new history');
+      pending.complete(data([msgUser('stale')]));
+
+      expect(await loading, isA<ConversationSuperseded>());
+      expect(await queued, isA<ConversationSuperseded>());
+      verifyNever(() => store.load('102', agentId: primaryAgentSessionId));
+      expect(repo.primary.transcript.conversationId, fresh);
+      expect(repo.primary.transcript.entries.single, isA<NoticeEntry>());
+    });
+
+    test('a refused rewind leaves successive loads in request order', () async {
+      final pending = Completer<AgentSessionData?>();
+      when(
+        () => store.load('101', agentId: primaryAgentSessionId),
+      ).thenAnswer((_) => pending.future);
+      when(
+        () => store.load('102', agentId: primaryAgentSessionId),
+      ).thenAnswer((_) async => data([msgUser('second')], id: '102'));
+
+      final first = repo.load('101');
+      final second = repo.load('102');
+      await pump();
+      verifyNever(() => store.load('102', agentId: primaryAgentSessionId));
+      expect(repo.rewindTo('missing'), isA<RewindTargetNotFound>());
+      pending.complete(data([msgUser('first')]));
+
+      expect(await first, isA<ConversationLoaded>());
+      expect(await second, isA<ConversationLoaded>());
+      expect(repo.primary.transcript.conversationId, '102');
+    });
+
+    test(
+      'disposal waits for a pending read without adopting its result',
+      () async {
+        final pending = Completer<AgentSessionData?>();
+        when(
+          () => store.load('101', agentId: primaryAgentSessionId),
+        ).thenAnswer((_) => pending.future);
+        final current = repo.primary.journal;
+        final loading = repo.load('101');
+        await pump();
+        final closing = repo.dispose();
+        pending.complete(data([msgUser('stale')]));
+        expect(await loading, isA<ConversationSuperseded>());
+        await closing;
+        expect(repo.primary.journal, same(current));
+      },
+    );
+
     test('rejects invalid IDs before accessing storage', () async {
       expect(await repo.load('../101'), isA<InvalidConversationId>());
       verifyNever(() => store.load(any(), agentId: any(named: 'agentId')));
@@ -571,6 +635,33 @@ void main() {
       await repo.load('101');
       clearInteractions(store);
     });
+
+    test(
+      'a late reload cannot undo a rewind within the same journal',
+      () async {
+        final reading = Completer<void>();
+        final pending = Completer<AgentSessionData?>();
+        when(
+          () => store.load('101', agentId: primaryAgentSessionId),
+        ).thenAnswer(
+          (_) {
+            reading.complete();
+            return pending.future;
+          },
+        );
+        final loading = repo.load('101');
+        await reading.future;
+        expect(repo.rewindTo(second.id), isA<Rewound>());
+        pending.complete(data([first, msgAsst('reply'), second]));
+
+        expect(await loading, isA<ConversationSuperseded>());
+        expect(repo.primary.transcript.conversationId, '101');
+        expect(rowsOf(repo.primary.timeline.items).map((row) => row.text), [
+          'first',
+          'reply',
+        ]);
+      },
+    );
 
     test('cuts the history before the message and hands its text back', () {
       final result = repo.rewindTo(second.id);
