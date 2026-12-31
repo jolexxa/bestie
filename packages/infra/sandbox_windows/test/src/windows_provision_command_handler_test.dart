@@ -334,6 +334,78 @@ void main() {
     );
 
     test(
+      'a deleted object does not prevent cleanup of other owned entries',
+      () async {
+        final worker = WindowsProvisionCommandHandler(
+          provisioner: provisioner,
+          fileSystem: fs,
+          identity: (path) => path == '/gone' ? null : 'id',
+        );
+        final held = <String>{'/opt/bin'};
+        when(
+          () => provisioner.holdsCapability(
+            capabilitySid: _cap,
+            path: any(named: 'path'),
+            rights: any(named: 'rights'),
+            inheritance: any(named: 'inheritance'),
+            exact: true,
+          ),
+        ).thenAnswer(
+          (call) => held.contains(call.namedArguments[#path])
+              ? const GrantHeld()
+              : const GrantMissing(),
+        );
+        when(
+          () => provisioner.grantCapability(
+            capabilitySid: _cap,
+            path: any(named: 'path'),
+            rights: any(named: 'rights'),
+            inheritance: any(named: 'inheritance'),
+          ),
+        ).thenAnswer((call) {
+          held.add(call.namedArguments[#path] as String);
+          return null;
+        });
+        when(
+          () => provisioner.revokeCapability(
+            capabilitySid: _cap,
+            path: any(named: 'path'),
+          ),
+        ).thenAnswer((call) {
+          held.remove(call.namedArguments[#path]);
+          return null;
+        });
+        final proposal =
+            await worker.call(
+                  const GrantSharedRead(
+                    capabilitySid: _cap,
+                    readRoots: ['/home', '/opt/bin'],
+                    holes: ['/home/.ssh'],
+                    inspect: true,
+                  ),
+                )
+                as SharedReadApplied;
+        expect(proposal.entries.map((e) => e.owned), [true, false]);
+        expect(proposal.entries.map((e) => e.recursive), [false, true]);
+        expect(held, {'/opt/bin'});
+        expect(
+          await worker.call(
+            ChangeShared(_cap, proposal.entries, remove: false),
+          ),
+          isA<SharedReadApplied>(),
+        );
+        expect(held, {'/home', '/opt/bin'});
+        final removal = ChangeShared(_cap, [
+          const SharedPermission('/gone', 'id', recursive: false, owned: true),
+          ...proposal.entries,
+        ], remove: true);
+        expect(await worker.call(removal), isA<SharedReadApplied>());
+        expect(await worker.call(removal), isA<SharedReadApplied>());
+        expect(held, {'/opt/bin'});
+      },
+    );
+
+    test(
       'cleanup leaves pre-existing access intact and refuses substitutions',
       () async {
         final worker = WindowsProvisionCommandHandler(

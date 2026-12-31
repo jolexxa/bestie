@@ -145,6 +145,7 @@ void main() {
   });
 
   SandboxRepositoryForWindows repository({
+    SandboxReadPolicy reads = policy,
     Duration staleAfter = const Duration(days: 30),
   }) => SandboxRepositoryForWindows(
     sandboxBackend: guard,
@@ -152,7 +153,7 @@ void main() {
     targets: targets,
     store: store,
     bestieReadCapabilitySid: 'S-cap',
-    readPolicy: policy,
+    readPolicy: reads,
     clock: Clock.fixed(_now),
     staleAfter: staleAfter,
   );
@@ -211,6 +212,55 @@ void main() {
       verifyNever(() => guard.openJob(any()));
       verifyNever(() => guard.acquire(any(), plan: any(named: 'plan')));
       expect(load().sessions, isEmpty);
+      await repo.dispose();
+    },
+  );
+
+  test(
+    'an interrupted shared setup is journaled before apply and retryable',
+    () async {
+      const reads = SandboxReadPolicy(
+        readRoots: [_home],
+        holes: [],
+        policyVersion: 2,
+      );
+      final repo = repository(reads: reads)..adopt(_planned(_ws));
+      await pumpEventQueue();
+      when(() => guard.inspectShared('S-cap', any(), any())).thenAnswer(
+        (_) async => const [
+          SharedPermission(_home, 'home', recursive: false, owned: false),
+          SharedPermission(_cargo, 'cache', recursive: true, owned: true),
+        ],
+      );
+      final removals = <List<SharedPermission>>[];
+      var failOnce = true;
+      when(
+        () => guard.changeShared('S-cap', any(), remove: any(named: 'remove')),
+      ).thenAnswer((call) async {
+        final entries = call.positionalArguments[1] as List<SharedPermission>;
+        if (call.namedArguments[#remove] == true) {
+          removals.add(entries);
+          return null;
+        }
+        expect(load().pendingRead, isNotNull);
+        expect(load().shared.map((g) => g.owned), [false, true]);
+        if (failOnce) {
+          failOnce = false;
+          return 'interrupted';
+        }
+        return null;
+      });
+      await repo.initialize();
+      expect(repo.readiness.value, isA<SandboxInitializationFailed>());
+      expect(load().pendingRead, isNotNull);
+      await repo.initialize();
+      expect(repo.readiness.value, isA<SandboxReady>());
+      expect(load().pendingRead, isNull);
+      expect(removals.single.first.path, _cargo);
+      expect(removals.single.last.owned, isFalse);
+      expect(await repo.reset(), isA<PolicyApplied>());
+      expect(removals, hasLength(2));
+      expect(load().shared, isEmpty);
       await repo.dispose();
     },
   );

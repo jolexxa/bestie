@@ -242,7 +242,14 @@ class WindowsProvisionCommandHandler {
         reason: reason,
       );
       if (!entry.owned && request.remove) continue;
-      if (_identity(path) != entry.identity) return failed('object changed');
+      final identity = _identity(path);
+      if (request.remove &&
+          identity == null &&
+          _fs.typeSync(path, followLinks: false) ==
+              FileSystemEntityType.notFound) {
+        continue;
+      }
+      if (identity != entry.identity) return failed('object changed');
       GrantInspection inspect() =>
           _inspect(request.sid, path, recursive: entry.recursive);
       final seen = inspect();
