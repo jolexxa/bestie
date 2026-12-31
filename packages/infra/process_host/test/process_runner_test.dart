@@ -235,6 +235,53 @@ void main() {
       );
     });
 
+    test(
+      'stopping awaits exit and both pipes before releasing the child',
+      () async {
+        whenPipedReturns(ProcessSpawnSucceeded(process));
+        final stop = Completer<void>();
+        final exit = Completer<ProcessExit>();
+        final stdout = StreamController<List<int>>();
+        final stderr = StreamController<List<int>>();
+        when(() => process.stdout).thenAnswer((_) => stdout.stream);
+        when(() => process.stderr).thenAnswer((_) => stderr.stream);
+        when(() => process.exit).thenAnswer((_) => exit.future);
+        when(() => process.kill(force: true)).thenAnswer((_) async => true);
+
+        final pending = runner.runCaptured('command', stop: stop.future);
+        stop.complete();
+        await pumpEventQueue();
+        verify(() => process.kill(force: true)).called(1);
+        verifyNever(process.close);
+        exit.complete(const ProcessSignaled(9));
+        stdout.add(const [33]);
+        await stdout.close();
+        await pumpEventQueue();
+        verifyNever(process.close);
+        await stderr.close();
+
+        expect(
+          await pending,
+          isA<ProcessCaptureCompleted>()
+              .having((r) => r.exit, 'exit', const ProcessSignaled(9))
+              .having((r) => r.stdout, 'stdout', const [33]),
+        );
+        verify(process.close).called(1);
+      },
+    );
+
+    test('a late stop cannot signal an exited child', () async {
+      whenPipedReturns(ProcessSpawnSucceeded(process));
+      final stop = Completer<void>();
+      await runner.runCaptured('command', stop: stop.future);
+
+      stop.complete();
+      await pumpEventQueue();
+
+      verifyNever(() => process.kill(force: true));
+      verify(process.close).called(1);
+    });
+
     test('reports the failure when the child never starts', () async {
       whenPipedReturns(const ProcessSpawnFailed(_failure));
 

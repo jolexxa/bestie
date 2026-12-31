@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:process_host/src/process_capture_result.dart';
+import 'package:process_host/src/process_exit.dart';
 import 'package:process_host/src/process_host.dart';
 import 'package:process_host/src/process_run_result.dart';
 import 'package:process_host/src/process_spawn_result.dart';
+import 'package:process_host/src/running_process.dart';
 import 'package:process_host/src/sandbox.dart';
 
 /// Runs a short-lived child through a pipe, feeds it stdin, and
@@ -57,9 +59,11 @@ class ProcessRunner {
   /// Runs [executable] (piped) under [sandbox], writes [stdin] to it, and
   /// completes once it has finished — collecting everything it wrote so the
   /// caller can read `stdout` / `stderr`. Like [run] but keeps the output
-  /// instead of draining it.
+  /// instead of draining it. When [stop] completes, terminate the child and
+  /// still wait for its exit and both pipes before returning.
   Future<ProcessCaptureResult> runCaptured(
     String executable, {
+    Future<void>? stop,
     List<String> arguments = const [],
     List<int> stdin = const [],
     Sandbox? sandbox,
@@ -78,23 +82,40 @@ class ProcessRunner {
       case ProcessSpawnSucceeded(:final process):
         // Start collecting before touching stdin/exit so a child that fills a
         // pipe cannot wedge.
-        final stdout = _collect(process.stdout);
-        final stderr = _collect(process.stderr);
-        if (stdin.isNotEmpty) {
-          process.writeBytes(stdin);
+        try {
+          final stdout = _collect(process.stdout);
+          final stderr = _collect(process.stderr);
+          if (stdin.isNotEmpty) {
+            process.writeBytes(stdin);
+          }
+          await process.closeStdin();
+          final exit = await _waitForExit(process, stop);
+          return ProcessCaptureCompleted(
+            exit: exit,
+            stdout: await stdout,
+            stderr: await stderr,
+            sandbox: process.sandbox,
+          );
+        } finally {
+          await process.close();
         }
-        await process.closeStdin();
-        final exit = await process.exit;
-        final result = ProcessCaptureCompleted(
-          exit: exit,
-          stdout: await stdout,
-          stderr: await stderr,
-          sandbox: process.sandbox,
-        );
-        await process.close();
-        return result;
     }
   }
+}
+
+Future<ProcessExit> _waitForExit(
+  RunningProcess process,
+  Future<void>? stop,
+) async {
+  final exit = process.exit;
+  if (stop == null) return exit;
+  final result = await Future.any<ProcessExit?>([
+    exit,
+    stop.then((_) => null),
+  ]);
+  if (result != null) return result;
+  await process.kill(force: true);
+  return exit;
 }
 
 Future<List<int>> _collect(Stream<List<int>> stream) async {
