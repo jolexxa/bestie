@@ -41,8 +41,10 @@ void _check(File library) {
   try {
     using((arena) {
       if (!echo.process(arena<Float>(480), arena<Float>(480), 10) ||
-          !echo.reset()) {
-        throw StateError('AEC3 frame validation failed.');
+          echo.voiceProbability != 0 ||
+          !echo.reset() ||
+          echo.voiceProbability != 0) {
+        throw StateError('AEC3 and voice detection failed on a silent frame.');
       }
     });
   } finally {

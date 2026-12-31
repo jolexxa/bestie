@@ -11,3 +11,5 @@ path = "apm.rs"
 
 [dependencies]
 sonora = "=0.3.0"
+sonora-agc2 = "=0.3.0"
+sonora-simd = "=0.3.0"

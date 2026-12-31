@@ -20,9 +20,9 @@ const _reviewed = {
   'packages/ffi/nemo_speech_dart/nemo_speech_adapter/Cargo.lock':
       'ea01f7a6460da4bce21e46d15c70f21c53e10836150c061878cd8900dc369957',
   'packages/ffi/webrtc_audio_processing_dart/webrtc_apm_bridge/Cargo.toml':
-      '928a8d1649422cbccf43fe6ae5beb5ea2c91e1832cc3d4dd8d7f083aa8e3860c',
+      '28c844266a83b2f296f8faf189751e19f49f0ca287b661c9867ec808c241e67f',
   'packages/ffi/webrtc_audio_processing_dart/webrtc_apm_bridge/Cargo.lock':
-      '514d57dd7c3e11f3d5da386aee0fba485ced911fcafc277525d79010fc1dbb06',
+      '463a16774ffd7ac3084482e1db554837a87f476563812593543663f15667fd63',
   'assets/third_party_licenses/miniaudio.txt':
       'c13503b7309aa2a0c419ebdc90416a9f79aa268f25aae937ecf7a3c6aaf01bc8',
   'assets/third_party_licenses/NeMo-Speech.cpp.txt':

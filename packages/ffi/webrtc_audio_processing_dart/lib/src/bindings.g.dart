@@ -80,6 +80,21 @@ class EchoBindings {
         )
       >();
 
+  double bestie_apm_voice_probability(
+    ffi.Pointer<BestieApm> apm,
+  ) {
+    return _bestie_apm_voice_probability(
+      apm,
+    );
+  }
+
+  late final _bestie_apm_voice_probabilityPtr =
+      _lookup<ffi.NativeFunction<ffi.Float Function(ffi.Pointer<BestieApm>)>>(
+        'bestie_apm_voice_probability',
+      );
+  late final _bestie_apm_voice_probability = _bestie_apm_voice_probabilityPtr
+      .asFunction<double Function(ffi.Pointer<BestieApm>)>();
+
   void bestie_apm_destroy(
     ffi.Pointer<BestieApm> apm,
   ) {

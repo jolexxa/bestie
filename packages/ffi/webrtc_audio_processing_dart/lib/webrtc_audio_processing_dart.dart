@@ -6,10 +6,12 @@ import 'dart:ffi';
 import 'package:webrtc_audio_processing_dart/src/bindings.g.dart';
 
 final class EchoProcessor {
+  // coverage:ignore-start
   factory EchoProcessor.open(String path) {
     final library = DynamicLibrary.open(path);
     return EchoProcessor.bind(EchoBindings(library), library.close);
   }
+  // coverage:ignore-end
 
   /// Takes ownership of a loaded module, including on initialization failure.
   factory EchoProcessor.bind(EchoBindings api, void Function() unload) {
@@ -33,6 +35,11 @@ final class EchoProcessor {
   bool process(Pointer<Float> render, Pointer<Float> capture, int delayMs) =>
       _handle != nullptr &&
       _api.bestie_apm_process(_handle, render, capture, delayMs) == 0;
+
+  /// Speech probability (0–1) in the most recent echo-cleaned capture frame.
+  /// Zero before processing, after a failure, after reset or after disposal.
+  double get voiceProbability =>
+      _handle == nullptr ? 0 : _api.bestie_apm_voice_probability(_handle);
 
   bool reset() => _handle != nullptr && _api.bestie_apm_reset(_handle) == 0;
 

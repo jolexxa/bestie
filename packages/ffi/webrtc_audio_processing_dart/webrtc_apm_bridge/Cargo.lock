@@ -7,6 +7,8 @@ name = "bestie_webrtc_apm"
 version = "0.1.0"
 dependencies = [
  "sonora",
+ "sonora-agc2",
+ "sonora-simd",
 ]
 
 [[package]]

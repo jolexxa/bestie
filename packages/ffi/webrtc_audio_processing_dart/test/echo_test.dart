@@ -19,6 +19,20 @@ void main() {
     expect(released, isTrue);
   });
 
+  test('reads the latest speech probability only while attached', () {
+    final api = _Api();
+    final processor = Pointer<BestieApm>.fromAddress(1);
+    when(api.bestie_apm_create).thenReturn(processor);
+    when(() => api.bestie_apm_voice_probability(processor)).thenReturn(0.75);
+    final echo = EchoProcessor.bind(api, () {});
+    expect(echo.voiceProbability, 0.75);
+    when(() => api.bestie_apm_voice_probability(processor)).thenReturn(0.25);
+    expect(echo.voiceProbability, 0.25);
+    echo.dispose();
+    expect(echo.voiceProbability, 0);
+    verify(() => api.bestie_apm_voice_probability(processor)).called(2);
+  });
+
   test('forwards render, capture and delay, then releases in order once', () {
     final api = _Api();
     final processor = Pointer<BestieApm>.fromAddress(1);
