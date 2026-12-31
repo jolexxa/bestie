@@ -1,4 +1,4 @@
-use sonora::config::{EchoCanceller, TransparentModeType};
+use sonora::config::{EchoCanceller, EchoCanceller3Config, TransparentModeType};
 use sonora::{AudioProcessing, Config, StreamConfig};
 use sonora_agc2::vad_wrapper::VoiceActivityDetectorWrapper;
 use sonora_simd::detect_backend;
@@ -31,11 +31,16 @@ impl BestieApm {
             noise_suppression: None,
             ..Default::default()
         };
+        // After full suppression the gain limit doubles every 4 ms. Let it
+        // recover in time to pass short syllables during an interruption.
+        let mut aec = EchoCanceller3Config::default();
+        aec.suppressor.floor_first_increase = 0.005;
         Self {
             processor: AudioProcessing::builder()
                 .capture_config(MONO)
                 .render_config(MONO)
                 .config(config)
+                .echo_canceller3_config(aec)
                 .build(),
             detector: new_detector(),
             voice_probability: 0.0,
@@ -202,6 +207,48 @@ mod tests {
             apm.process(&render, &mut capture, 30).unwrap();
             if frame >= INTERRUPTION {
                 received += capture.iter().map(|x| x * x).sum::<f32>();
+            }
+        }
+        assert!(received > sent * 0.2, "received {received} of {sent}");
+    }
+
+    #[test]
+    fn keeps_a_short_syllable_over_a_changing_speaker_echo() {
+        const START: usize = 200;
+        const VOICED: usize = 4;
+        const TAIL: usize = 2;
+        // A rising pitch returns through a 40 ms path and two later reflections.
+        let phase = std::f64::consts::TAU / 48_000.;
+        let speaker = |sample: usize| {
+            let seconds = sample as f64 / 48_000.;
+            let pitch = phase * sample as f64 * (168. + 40. * seconds);
+            0.14 * (pitch.sin() + 0.4 * (6. * pitch).sin())
+        };
+        let mut apm = BestieApm::new();
+        let mut render = [0.; SAMPLES];
+        let mut capture = [0.; SAMPLES];
+        let mut sent = 0.;
+        let mut received = 0.;
+        for frame in 0..START + VOICED + TAIL {
+            for i in 0..SAMPLES {
+                let sample = frame * SAMPLES + i;
+                render[i] = speaker(sample) as f32;
+                let mut mic = 0.;
+                if sample >= 4512 {
+                    mic = 0.21 * speaker(sample - 1920) + 0.075 * speaker(sample - 3216)
+                        - 0.03 * speaker(sample - 4512);
+                }
+                if (START..START + VOICED).contains(&frame) {
+                    let t = phase * sample as f64;
+                    let voice = 0.1 * ((183. * t).sin() + 0.5 * (732. * t).sin());
+                    sent += voice * voice;
+                    mic += voice;
+                }
+                capture[i] = mic as f32;
+            }
+            apm.process(&render, &mut capture, 40).unwrap();
+            if frame >= START {
+                received += capture.iter().map(|&x| f64::from(x).powi(2)).sum::<f64>();
             }
         }
         assert!(received > sent * 0.2, "received {received} of {sent}");
