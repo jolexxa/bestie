@@ -6,7 +6,7 @@ import 'package:speech_runtime/src/speech_worker.dart';
 
 /// Owns one worker for the duration of a call. Subscriptions survive hangup.
 final class LocalSpeechRuntime implements SpeechRuntime {
-  /// The factory is invoked once for every new session.
+  /// Creates an independent worker for each session or verification.
   LocalSpeechRuntime({
     Future<SpeechWorker> Function() spawn = spawnSpeechWorker,
   }) : _spawn = spawn;
@@ -51,6 +51,34 @@ final class LocalSpeechRuntime implements SpeechRuntime {
     await _subscription?.cancel();
     _subscription = null;
     await worker?.close();
+  }
+
+  @override
+  Future<SpeechVerificationResult> verify(
+    SpeechLibraries libraries,
+    SpeechModels? models,
+  ) async {
+    if (models != null &&
+        [
+          models.asr,
+          models.tts,
+          models.codec,
+          models.tokenizer,
+        ].any((path) => path.trim().isEmpty)) {
+      return const SpeechVerificationFailed(
+        'A complete speech pack is required.',
+      );
+    }
+    try {
+      final worker = await _spawn();
+      try {
+        return await worker.send(Verify(libraries, models));
+      } finally {
+        await worker.close();
+      }
+    } on Object catch (error) {
+      return SpeechVerificationFailed(error.toString());
+    }
   }
 
   @override

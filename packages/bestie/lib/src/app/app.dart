@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:app_terminal_environment_use_case/app_terminal_environment_use_case.dart';
 import 'package:bestie/src/app/app_context.dart';
 import 'package:bestie/src/app/app_theme_provider.dart';
-import 'package:bestie/src/app/input_trace.dart';
 import 'package:bestie/src/app/router/router_component.dart';
 import 'package:bestie/src/common/theme_effects/theme_effects_scope.dart';
 import 'package:bestie_ui/bestie_ui.dart';
@@ -16,7 +15,6 @@ import 'package:nocterm/nocterm.dart';
 Future<void> runBestieApp(
   TuiContext deps, {
   TerminalBackend? backend,
-  InputCounts? inputCounts,
 }) {
   return runApp(
     MultiRepositoryProvider(
@@ -47,17 +45,7 @@ Future<void> runBestieApp(
         RepositoryProvider.value(value: deps.session.toolsUseCase),
         RepositoryProvider.value(value: deps.commandsUseCase),
       ],
-      child: inputCounts == null
-          ? const BestieApp()
-          : Builder(
-              builder: (_) => InputTrace(
-                counts: inputCounts,
-                binding: TerminalBinding.instance,
-                overlay: deps.appUseCase.overlayStream,
-                focus: deps.appUseCase.keyFocusStream,
-                child: const BestieApp(),
-              ),
-            ),
+      child: const BestieApp(),
     ),
     backend: backend,
   );

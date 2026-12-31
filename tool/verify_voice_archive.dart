@@ -78,7 +78,7 @@ Future<void> main(List<String> arguments) async {
     Future<void> check({bool install = false, bool models = false}) async {
       final result = await Process.run(
         p.join(bundle.path, 'bin', 'bestie$suffix'),
-        ['--voice-self-test', if (install) '--install-test-pack'],
+        ['voice-self-test', if (install) '--install-test-pack'],
         workingDirectory: work.path,
         environment: environment,
         includeParentEnvironment: false,

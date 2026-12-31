@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:args/args.dart';
 import 'package:path/path.dart' as p;
+import 'package:speech_protocol/speech_protocol.dart';
 import 'package:speech_runtime/speech_runtime.dart';
 
 import 'src/helpers.dart';
@@ -46,14 +47,25 @@ Future<void> main(List<String> arguments) async {
     return p.absolute(release, directory, name);
   }
 
-  await verifySpeechRuntime(
-    miniaudio: resolve('miniaudio', 'bestie_miniaudio'),
-    webrtc: resolve('webrtc', 'bestie_webrtc_apm'),
-    nemo: resolve('nemo', 'nemo_speech_adapter'),
-    asr: args.option('asr'),
-    tts: args.option('tts'),
-    codec: args.option('codec'),
-    tokenizer: args.option('tokenizer'),
+  final result = await LocalSpeechRuntime().verify(
+    SpeechLibraries(
+      miniaudio: resolve('miniaudio', 'bestie_miniaudio'),
+      webrtc: resolve('webrtc', 'bestie_webrtc_apm'),
+      nemo: resolve('nemo', 'nemo_speech_adapter'),
+    ),
+    models.any(args.wasParsed)
+        ? SpeechModels(
+            asr: args.option('asr') ?? '',
+            tts: args.option('tts') ?? '',
+            codec: args.option('codec') ?? '',
+            tokenizer: args.option('tokenizer') ?? '',
+          )
+        : null,
   );
+  if (result case SpeechVerificationFailed(:final reason)) {
+    stderr.writeln(reason);
+    exitCode = 1;
+    return;
+  }
   stdout.writeln('Verified local duplex, AEC3 and NeMo speech runtime.');
 }

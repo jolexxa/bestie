@@ -5,7 +5,7 @@ import 'package:isolate_worker/isolate_worker.dart';
 import 'package:miniaudio_dart/miniaudio_dart.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:nemo_speech_dart/nemo_speech_dart.dart';
-import 'package:speech_protocol/speech_protocol.dart';
+import 'package:speech_protocol/speech_protocol.dart' hide SpeechModels;
 import 'package:speech_runtime/src/audio_loop.dart';
 import 'package:speech_runtime/src/requests.dart';
 import 'package:test/test.dart';

@@ -73,13 +73,17 @@ final class Close extends SpeechRequest<SpeechCloseResult> {
 }
 
 /// Exercise the same queues and models without any hardware I/O.
-final class Verify extends SpeechRequest<SpeechOpenResult> {
+final class Verify extends SpeechRequest<SpeechVerificationResult> {
   /// Run a synthetic duplex call and optionally a model round trip.
-  const Verify(this.configuration);
+  const Verify(this.libraries, this.models);
 
-  /// Absolute library paths and optional model pack.
-  final SpeechConfiguration configuration;
+  /// Absolute library paths used for both tests.
+  final SpeechLibraries libraries;
+
+  /// A complete pack enables the speech round trip.
+  final SpeechModels? models;
 
   @override
-  SpeechOpenFailed failed(String message) => SpeechOpenFailed(message);
+  SpeechVerificationFailed failed(String message) =>
+      SpeechVerificationFailed(message);
 }

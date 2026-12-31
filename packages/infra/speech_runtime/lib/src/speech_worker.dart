@@ -84,7 +84,7 @@ final class SpeechHandler {
     IsolateRequestContext context,
   ) {
     return switch (request) {
-      Verify() => runFixture(request.configuration, _native),
+      Verify() => runFixture(request, _native),
       Open() => _start(request, context),
       Close() => _close(),
       Mute() =>
@@ -137,13 +137,13 @@ final class SpeechHandler {
     final models = _native.models(config, arena);
     EchoFilter? echo;
     try {
-      echo = _native.echo(config.webrtc, arena);
+      echo = _native.echo(config.libraries.webrtc, arena);
     } on Object {
       echo = null;
     }
     const allowHandsFree = bool.fromEnvironment('BESTIE_HANDS_FREE');
     final device = _native.device(
-      config.miniaudio,
+      config.libraries.miniaudio,
       arena,
       muted: config.muted || !allowHandsFree || echo == null,
     );
@@ -164,45 +164,5 @@ final class SpeechHandler {
       );
     }
     return loop;
-  }
-}
-
-/// Exercise local speech on a worker with synthetic microphone and speaker
-/// buffers. Supplying all four model paths also verifies a spoken round trip.
-/// Throws on a failed diagnostic. No hardware device is opened.
-Future<void> verifySpeechRuntime({
-  required String miniaudio,
-  required String webrtc,
-  required String nemo,
-  String? asr,
-  String? tts,
-  String? codec,
-  String? tokenizer,
-  Future<SpeechWorker> Function() spawn = spawnSpeechWorker,
-}) async {
-  final paths = [asr, tts, codec, tokenizer].nonNulls.toList();
-  if (paths.isNotEmpty && (paths.length != 4 || paths.any((s) => s.isEmpty))) {
-    throw ArgumentError('A complete speech pack is required.');
-  }
-  final request = Verify(
-    SpeechConfiguration(
-      sessionId: 1,
-      generation: 1,
-      muted: true,
-      miniaudio: miniaudio,
-      webrtc: webrtc,
-      nemo: nemo,
-      asr: asr ?? '',
-      tts: tts ?? '',
-      codec: codec ?? '',
-      tokenizer: tokenizer ?? '',
-    ),
-  );
-  final worker = await spawn();
-  try {
-    final result = await worker.send(request);
-    if (result case SpeechOpenFailed(:final reason)) throw StateError(reason);
-  } finally {
-    await worker.close();
   }
 }

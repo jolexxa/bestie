@@ -20,6 +20,7 @@ dependencies:
     path: ../use_cases/app_terminal_environment_use_case
   app_use_case:
     path: ../use_cases/app_use_case
+  args: ^2.7.0
   arxiv_client:
     path: ../data/arxiv_client
   arxiv_tools:
@@ -206,6 +207,8 @@ dependencies:
     path: ../domain/ui_state_repository
   ui_state_store:
     path: ../data/ui_state_store
+  voice_self_test_use_case:
+    path: ../use_cases/voice_self_test_use_case
   web_fetch_tools:
     path: ../domain/web_fetch_tools
   web_page_client:

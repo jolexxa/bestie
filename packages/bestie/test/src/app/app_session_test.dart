@@ -4,10 +4,10 @@ import 'package:acp_dart/acp_dart.dart' as acp;
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
 import 'package:app_terminal_environment_use_case/app_terminal_environment_use_case.dart';
 import 'package:asset_download_repository/asset_download_repository.dart';
-import 'package:bestie/src/app/acp_host.dart';
 import 'package:bestie/src/app/app_context.dart';
 import 'package:bestie/src/app/assets/credits_loader.dart';
 import 'package:bestie/src/app/prompts/subagent_system_prompt_builder.dart';
+import 'package:bestie/src/commands/acp/acp_host.dart';
 import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
 import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:config_repository/config_repository.dart';
@@ -131,7 +131,6 @@ void main() {
       builtInServerRepository: server,
       localModelsRepository: library,
       speech: runtime.speech,
-      speechPaths: runtime.speechPaths,
       downloads: downloads,
       providerRepository: providers ?? runtime.providerRepository,
       userlandRepository: runtime.userlandRepository,

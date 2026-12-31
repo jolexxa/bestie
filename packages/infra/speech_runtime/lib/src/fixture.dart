@@ -12,14 +12,25 @@ import 'package:speech_runtime/src/requests.dart';
 const _frame = 480;
 
 /// Exercise the native queues without opening a hardware device.
-Future<SpeechOpenResult> runFixture(
-  SpeechConfiguration config,
+Future<SpeechVerificationResult> runFixture(
+  Verify request,
   NativeSpeech native,
 ) async {
-  native.verifyAdapter(config.nemo);
-  _verifyEcho(config, native);
-  if (config.asr.isNotEmpty) await _roundTrip(config, native);
-  return const SpeechOpened();
+  native.verifyAdapter(request.libraries.nemo);
+  _verifyEcho(request.libraries, native);
+  if (request.models case final models?) {
+    await _roundTrip(
+      SpeechConfiguration(
+        sessionId: 1,
+        generation: 1,
+        muted: true,
+        libraries: request.libraries,
+        models: models,
+      ),
+      native,
+    );
+  }
+  return const SpeechVerified();
 }
 
 /// A 40 ms return path, two later reflections and ~21 ppm clock drift.
@@ -70,10 +81,10 @@ double _energy(Pointer<Float> samples) {
   return power;
 }
 
-void _verifyEcho(SpeechConfiguration config, NativeSpeech native) {
+void _verifyEcho(SpeechLibraries libraries, NativeSpeech native) {
   using((arena) {
-    final device = native.device(config.miniaudio, arena, muted: true);
-    final processor = native.echo(config.webrtc, arena);
+    final device = native.device(libraries.miniaudio, arena, muted: true);
+    final processor = native.echo(libraries.webrtc, arena);
     final random = Random(53);
     final room = _Room();
     final source = arena<Float>(_frame);
@@ -157,8 +168,8 @@ Future<void> _roundTrip(
   NativeSpeech native,
 ) => using((arena) async {
   final models = native.models(config, arena);
-  final device = native.device(config.miniaudio, arena, muted: true);
-  final echo = native.echo(config.webrtc, arena);
+  final device = native.device(config.libraries.miniaudio, arena, muted: true);
+  final echo = native.echo(config.libraries.webrtc, arena);
   final events = _FixtureEvents();
   final loop = AudioLoop(
     config,

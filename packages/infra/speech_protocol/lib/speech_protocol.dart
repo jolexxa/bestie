@@ -3,6 +3,10 @@ library;
 
 abstract interface class SpeechRuntime {
   Stream<SpeechEvent> get events;
+  Future<SpeechVerificationResult> verify(
+    SpeechLibraries libraries,
+    SpeechModels? models,
+  );
   Future<SpeechOpenResult> open(SpeechConfiguration configuration);
   Future<MuteResult> setMuted({required bool muted, required int generation});
   Future<SpeakResult> speak(int replyId, String text);
@@ -10,30 +14,46 @@ abstract interface class SpeechRuntime {
   Future<SpeechCloseResult> close();
 }
 
-final class SpeechConfiguration {
-  const SpeechConfiguration({
-    required this.sessionId,
-    required this.generation,
-    required this.muted,
+final class SpeechLibraries {
+  const SpeechLibraries({
     required this.miniaudio,
     required this.webrtc,
     required this.nemo,
+  });
+
+  final String miniaudio;
+  final String webrtc;
+  final String nemo;
+}
+
+final class SpeechModels {
+  const SpeechModels({
     required this.asr,
     required this.tts,
     required this.codec,
     required this.tokenizer,
   });
 
-  final int sessionId;
-  final int generation;
-  final bool muted;
-  final String miniaudio;
-  final String webrtc;
-  final String nemo;
   final String asr;
   final String tts;
   final String codec;
   final String tokenizer;
+}
+
+final class SpeechConfiguration {
+  const SpeechConfiguration({
+    required this.sessionId,
+    required this.generation,
+    required this.muted,
+    required this.libraries,
+    required this.models,
+  });
+
+  final int sessionId;
+  final int generation;
+  final bool muted;
+  final SpeechLibraries libraries;
+  final SpeechModels models;
 }
 
 sealed class SpeechEvent {
@@ -103,6 +123,19 @@ final class PlaybackInterrupted extends PlaybackEvent {
 
 final class SpeechUnavailable extends SpeechEvent {
   const SpeechUnavailable(super.sessionId, this.reason);
+  final String reason;
+}
+
+sealed class SpeechVerificationResult {
+  const SpeechVerificationResult();
+}
+
+final class SpeechVerified extends SpeechVerificationResult {
+  const SpeechVerified();
+}
+
+final class SpeechVerificationFailed extends SpeechVerificationResult {
+  const SpeechVerificationFailed(this.reason);
   final String reason;
 }
 

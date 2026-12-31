@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:acp_dart/acp_dart.dart' as acp;
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
 import 'package:agents_use_case/agents_use_case.dart';
-import 'package:bestie/src/acp/acp_agent.dart';
+import 'package:bestie/src/commands/acp/acp_agent.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mcp_client/mcp_client.dart';
 import 'package:mocktail/mocktail.dart';

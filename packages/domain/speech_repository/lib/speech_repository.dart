@@ -7,7 +7,6 @@ import 'package:intentions/intentions.dart';
 import 'package:speech_client/speech_client.dart';
 import 'package:speech_protocol/speech_protocol.dart';
 
-export 'package:speech_client/speech_client.dart' show SpeechModels;
 export 'package:speech_protocol/speech_protocol.dart';
 
 @repository
@@ -26,6 +25,9 @@ class SpeechRepository {
   Future<SpeechOpenResult>? _starting;
   Future<SpeechCloseResult>? _stopping;
   Future<void> _controls = Future.value();
+
+  Future<SpeechVerificationResult> verify(SpeechModels? models) =>
+      _client.verify(models);
 
   Future<SpeechOpenResult> open(SpeechModels models, {bool muted = false}) {
     if (_subscription != null || _stopping != null || _events.isClosed) {

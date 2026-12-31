@@ -2,6 +2,7 @@
 
 package "bestie" {
   class AcpAgent << view >>
+  class AcpCommand << view >>
   class AcpConversation << viewModel >>
   package "AgentRepository" as _AgentRepository {
     class AgentRepository << repository >>
@@ -39,6 +40,7 @@ package "bestie" {
     class SpeechInstallation << repository >>
     AssetDownloadRepository +-- SpeechInstallation
   }
+  class BestieCommandRunner << view >>
   package "BestieMcpClient" as _BestieMcpClient {
     class BestieMcpClient << dataSource >>
     class _DirectClient << dataSource >>
@@ -78,12 +80,18 @@ package "bestie" {
   class BuiltInServerRepository << repository >>
   class BuiltInServerUseCase << useCase >>
   class Calculator << repository >>
+  class ChatCommand << view >>
   package "ChatCubit" as _ChatCubit {
     class ChatCubit << viewModel >>
     class ChatLogic << viewModel >>
     ChatCubit +-- ChatLogic
   }
   class ClipboardDataSource << dataSource >>
+  package "CommandHost" as _CommandHost {
+    class CommandHost << viewModel >>
+    class VoiceSelfTestHost << viewModel >>
+    CommandHost +-- VoiceSelfTestHost
+  }
   package "CommandsUseCase" as _CommandsUseCase {
     class CommandsUseCase << useCase >>
     class CommandSessionLogic << useCase >>
@@ -200,6 +208,7 @@ package "bestie" {
     class RouterLogic << viewModel >>
     RouterCubit +-- RouterLogic
   }
+  class SandboxGrantCommand << view >>
   class SandboxGrantStore << dataSource >>
   class SandboxLocks << dataSource >>
   package "SandboxRepository" as _SandboxRepository {
@@ -289,6 +298,8 @@ package "bestie" {
     class Toolbox << useCase >>
     UtilityToolsUseCase +-- Toolbox
   }
+  class VoiceSelfTestCommand << view >>
+  class VoiceSelfTestUseCase << useCase >>
   class WebFetchTools << repository >>
   class WebPageClient << dataSource >>
   class WebSearchTools << repository >>
@@ -297,6 +308,7 @@ package "bestie" {
   class WorkspacePaths << repository >>
 
   AcpAgent --> AcpConversation
+  AcpCommand --> CommandHost
   AcpConversation --> AgentsUseCase
   AcpConversation --> SandboxUseCase
   AgentJournal --> ConversationStore
@@ -320,6 +332,7 @@ package "bestie" {
   AssetDownloadRepository --> ModelDownloader
   AssetDownloadRepository --> SpeechInstallation
   AssetDownloadRepository --> SpeechPackStore
+  BestieCommandRunner --> CommandHost
   BestieMcpClient --> _DirectClient
   BuiltInAgentSessions --> BuiltInServerLink
   BuiltInPromptMeasurer --> BestieServerDialect
@@ -336,6 +349,7 @@ package "bestie" {
   BuiltInServerUseCase --> BuiltInServerRepository
   BuiltInServerUseCase --> ConfigRepository
   BuiltInServerUseCase --> ProviderRepository
+  ChatCommand --> CommandHost
   ChatCubit --> ChatLogic
   ChatLogic --> AgentsUseCase
   ChatLogic --> ProviderUseCase
@@ -441,6 +455,7 @@ package "bestie" {
   RepoSearcher --> HubClient
   RouterCubit --> AppUseCase
   RouterLogic --> AppUseCase
+  SandboxGrantCommand --> CommandHost
   SandboxRepository --> PolicyValidation
   SandboxRepository --> SandboxReadinessLogic
   SandboxRepository --> SandboxTargets
@@ -526,6 +541,10 @@ package "bestie" {
   VoiceCallCoordinator --> AssetDownloadRepository
   VoiceCallCoordinator --> ProviderRepository
   VoiceCallCoordinator --> SpeechRepository
+  VoiceSelfTestCommand --> CommandHost
+  VoiceSelfTestHost --> VoiceSelfTestUseCase
+  VoiceSelfTestUseCase --> AssetDownloadRepository
+  VoiceSelfTestUseCase --> SpeechRepository
   WebFetchTools --> FilesDataSource
   WebFetchTools --> WebPageClient
   WebSearchTools --> FilesDataSource

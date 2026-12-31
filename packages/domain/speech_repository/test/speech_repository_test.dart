@@ -52,6 +52,20 @@ void main() {
     await input.close();
   });
 
+  test('verification preserves the active capture session', () async {
+    const passed = SpeechVerified();
+    const failed = SpeechVerificationFailed('cannot load models');
+    when(() => client.verify(null)).thenAnswer((_) async => passed);
+    when(() => client.verify(models)).thenAnswer((_) async => failed);
+    await repository.open(models);
+    expect(await repository.verify(null), same(passed));
+    expect(await repository.verify(models), same(failed));
+    const heard = SpeechFinal(1, 1, 1, 'still listening');
+    input.add(heard);
+    expect(received, [heard]);
+    verifyNever(client.close);
+  });
+
   test(
     'one owner, session invalidation, and listeners survive reopening',
     () async {

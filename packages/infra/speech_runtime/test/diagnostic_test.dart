@@ -7,7 +7,8 @@ import 'package:isolate_worker/isolate_worker.dart';
 import 'package:miniaudio_dart/miniaudio_dart.dart';
 import 'package:mocktail/mocktail.dart' hide Verify;
 import 'package:nemo_speech_dart/nemo_speech_dart.dart';
-import 'package:speech_protocol/speech_protocol.dart';
+import 'package:speech_protocol/speech_protocol.dart' hide SpeechModels;
+import 'package:speech_runtime/speech_runtime.dart';
 import 'package:speech_runtime/src/native_speech.dart';
 import 'package:speech_runtime/src/requests.dart';
 import 'package:speech_runtime/src/speech_worker.dart';
@@ -37,7 +38,7 @@ enum _Fault {
 }
 
 void main() {
-  const request = Verify(configuration);
+  const request = Verify(libraries, null);
   const context = IsolateRequestContext.none;
   late _Native native;
   late _Device device;
@@ -91,25 +92,30 @@ void main() {
       when(
         () => worker.send(any()),
       ).thenAnswer((_) async => const IsolateWorkerClosed());
-      await expectLater(
-        verifySpeechRuntime(
-          miniaudio: '',
-          webrtc: '',
-          nemo: '',
-          spawn: () => spawnSpeechWorker(
-            spawn: ({required commandHandler, debugName}) async =>
-                IsolateSpawnSucceeded(worker),
-          ),
+      final runtime = LocalSpeechRuntime(
+        spawn: () => spawnSpeechWorker(
+          spawn: ({required commandHandler, debugName}) async =>
+              IsolateSpawnSucceeded(worker),
         ),
-        throwsStateError,
+      );
+      expect(
+        await runtime.verify(libraries, null),
+        isA<SpeechVerificationFailed>(),
       );
       verify(worker.close).called(1);
-      await expectLater(
-        spawnSpeechWorker(
+      final unavailable = LocalSpeechRuntime(
+        spawn: () => spawnSpeechWorker(
           spawn: ({required commandHandler, debugName}) async =>
               const IsolateSpawnFailed(message: 'failed', stackTrace: ''),
         ),
-        throwsStateError,
+      );
+      expect(
+        await unavailable.verify(libraries, null),
+        isA<SpeechVerificationFailed>().having(
+          (e) => e.reason,
+          'reason',
+          contains('failed'),
+        ),
       );
     },
   );
@@ -197,7 +203,7 @@ void main() {
             return true;
           }, () => true),
         );
-        expect(await handler.handle(request, context), isA<SpeechOpened>());
+        expect(await handler.handle(request, context), isA<SpeechVerified>());
         verifyNever(device.start);
         verifyNever(() => native.models(any(), any()));
       },
@@ -205,18 +211,6 @@ void main() {
 
     for (final fault in _Fault.values) {
       test('headless duplex with model pack, ${fault.name}', () {
-        const config = SpeechConfiguration(
-          sessionId: 1,
-          generation: 1,
-          muted: true,
-          miniaudio: '',
-          webrtc: '',
-          nemo: '',
-          asr: 'asr',
-          tts: 'tts',
-          codec: 'codec',
-          tokenizer: 'tokens',
-        );
         final playback = _Device();
         final converter = _Converter();
         final status = arena<bestie_ma_levels>().ref;
@@ -290,7 +284,10 @@ void main() {
         });
         fakeAsync((time) {
           Object? outcome;
-          final operation = handler.handle(const Verify(config), context);
+          final operation = handler.handle(
+            const Verify(libraries, modelPaths),
+            context,
+          );
           unawaited(
             Future<Object>.value(operation).then<void>(
               (result) {
@@ -303,7 +300,7 @@ void main() {
           );
           time.elapse(const Duration(minutes: 3));
           if (fault == _Fault.none) {
-            expect(outcome, isA<SpeechOpened>());
+            expect(outcome, isA<SpeechVerified>());
             expect(interrupted, isTrue);
           } else {
             const messages = {

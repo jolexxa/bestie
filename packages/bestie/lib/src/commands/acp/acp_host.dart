@@ -3,8 +3,8 @@ import 'dart:io';
 
 import 'package:acp_dart/acp_dart.dart' as acp;
 import 'package:agent_repository/agent_repository.dart';
-import 'package:bestie/src/acp/acp_agent.dart';
 import 'package:bestie/src/app/app_context.dart';
+import 'package:bestie/src/commands/acp/acp_agent.dart';
 import 'package:intentions/intentions.dart';
 import 'package:mcp_client/mcp_client.dart';
 import 'package:mcp_use_case/mcp_use_case.dart';

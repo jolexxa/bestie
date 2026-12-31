@@ -108,7 +108,6 @@ final class AppContext {
     required this.builtInServerRepository,
     required this.localModelsRepository,
     required this.speech,
-    required this.speechPaths,
     required this.downloads,
     required this.providerRepository,
     required this.userlandRepository,
@@ -147,7 +146,6 @@ final class AppContext {
   final BuiltInServerRepository builtInServerRepository;
   final LocalModelsRepository localModelsRepository;
   final SpeechRepository speech;
-  final SpeechPaths speechPaths;
   final AssetDownloadRepository downloads;
   final voiceSlot = VoiceCallSlot();
   final ProviderRepository providerRepository;
@@ -497,7 +495,6 @@ final class AppContext {
       builtInServerRepository: builtInServerRepository,
       localModelsRepository: localModelsRepository,
       speech: speech,
-      speechPaths: speechPaths,
       downloads: downloads,
       providerRepository: providerRepository,
       userlandRepository: userlandRepository,

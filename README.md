@@ -79,6 +79,11 @@ This downloads the latest release for your platform and installs it to `~/.local
 >
 > Lastly, Windows users will be subjected to a (typically shorter) additional sandbox setup per-directory the first time bestie runs in that directory, with wait time depending on the contents. If you don't like this, please use a better (unix) operating system. Our sandbox approach was chosen for its simplicity and compatibility with Windows 10, in addition to only requiring administrator elevation on the very first run of the app.
 
+## Command line
+
+Run `bestie` or `bestie chat` to open chat. Use `bestie --help` to list
+commands and `bestie help acp` for ACP options.
+
 ## Voice calls
 
 Select a chat model, then open **Ctrl+P → Call VOICE**. The first call
@@ -99,6 +104,12 @@ send it a request and watch for updates. Switch chats without ending the
 call. **F8** opens the mic for one utterance or mutes it early. The dot
 beside **Listening** becomes a level meter when you speak. **F9** hangs up.
 Stopping playback leaves the written reply in the conversation.
+
+Run `bestie voice-self-test` to check the voice libraries without opening
+the microphone or speakers. If the speech pack is installed, the check also
+synthesizes and transcribes speech. On a clean install, the check verifies
+the setup screen and leaves the models uninstalled. Use
+`bestie voice-self-test --install-test-pack` to download them explicitly.
 
 ## 🦙 Local Models
 

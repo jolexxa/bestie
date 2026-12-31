@@ -1,7 +1,7 @@
 import 'package:ffi/ffi.dart';
 import 'package:miniaudio_dart/miniaudio_dart.dart';
 import 'package:nemo_speech_dart/nemo_speech_dart.dart';
-import 'package:speech_protocol/speech_protocol.dart';
+import 'package:speech_protocol/speech_protocol.dart' hide SpeechModels;
 import 'package:speech_runtime/src/audio_loop.dart';
 import 'package:webrtc_audio_processing_dart/webrtc_audio_processing_dart.dart';
 
@@ -65,12 +65,12 @@ class NativeSpeech {
   /// Load the speech pack into the two inference threads.
   SpeechModels models(SpeechConfiguration config, Arena arena) =>
       SpeechModels.open(
-        config.nemo,
+        config.libraries.nemo,
         arena,
-        asr: config.asr,
-        tts: config.tts,
-        codec: config.codec,
-        tokenizer: config.tokenizer,
+        asr: config.models.asr,
+        tts: config.models.tts,
+        codec: config.models.codec,
+        tokenizer: config.models.tokenizer,
       );
   // coverage:ignore-end
 }

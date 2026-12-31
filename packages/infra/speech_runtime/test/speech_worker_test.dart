@@ -48,7 +48,7 @@ void main() {
           Mute() => const MuteApplied(),
           Speak() => const SpeechQueued(),
           Interrupt() => const PlaybackStopped(),
-          Verify() => const SpeechOpened(),
+          Verify() => const SpeechVerified(),
         };
         return IsolateSucceeded(value);
       });
@@ -209,10 +209,108 @@ void main() {
     });
   });
 
-  test('an incomplete diagnostic pack never opens a worker', () async {
-    await expectLater(
-      verifySpeechRuntime(miniaudio: '', webrtc: '', nemo: '', asr: 'missing'),
-      throwsArgumentError,
+  group('verification', () {
+    test('a partial or empty pack fails before worker startup', () async {
+      final runtime = LocalSpeechRuntime(
+        spawn: () => fail('incomplete models cannot reach a worker'),
+      );
+      for (final models in const [
+        SpeechModels(asr: '', tts: '', codec: '', tokenizer: ''),
+        SpeechModels(asr: ' ', tts: 'tts', codec: 'codec', tokenizer: 'tokens'),
+        SpeechModels(asr: 'asr', tts: '', codec: 'codec', tokenizer: 'tokens'),
+        SpeechModels(asr: 'asr', tts: 'tts', codec: '', tokenizer: 'tokens'),
+        SpeechModels(asr: 'asr', tts: 'tts', codec: 'codec', tokenizer: ''),
+      ]) {
+        expect(
+          await runtime.verify(libraries, models),
+          isA<SpeechVerificationFailed>().having(
+            (e) => e.reason,
+            'reason',
+            contains('complete speech pack'),
+          ),
+        );
+      }
+    });
+
+    test(
+      'each verification closes its own worker and leaves live calls active',
+      () async {
+        final live = _Worker();
+        final synthetic = _Worker();
+        final roundTrip = _Worker();
+        final workers = [live, synthetic, roundTrip];
+        final runtime = LocalSpeechRuntime(
+          spawn: () async => IsolateSpeechWorker(workers.removeAt(0)),
+        );
+        when(() => live.events).thenAnswer((_) => const Stream.empty());
+        when(live.close).thenAnswer((_) async {});
+        when(() => live.send(any(that: isA<Open>()))).thenAnswer(
+          (_) async => const IsolateSucceeded(SpeechOpened()),
+        );
+        when(() => live.send(close)).thenAnswer(
+          (_) async => const IsolateSucceeded(SpeechClosed()),
+        );
+        when(synthetic.close).thenAnswer((_) async {});
+        when(roundTrip.close).thenAnswer((_) async {});
+        when(() => synthetic.send(any())).thenAnswer(
+          (_) async => const IsolateSucceeded(SpeechVerified()),
+        );
+        const failed = SpeechVerificationFailed('invalid audio');
+        when(() => roundTrip.send(any())).thenAnswer(
+          (_) async => const IsolateSucceeded(failed),
+        );
+        expect(await runtime.open(configuration), isA<SpeechOpened>());
+        expect(await runtime.verify(libraries, null), isA<SpeechVerified>());
+        expect(await runtime.verify(libraries, modelPaths), same(failed));
+        final basic =
+            verify(() => synthetic.send(captureAny())).captured.single
+                as Verify;
+        expect(basic.libraries, same(libraries));
+        expect(basic.models, isNull);
+        final full =
+            verify(() => roundTrip.send(captureAny())).captured.single
+                as Verify;
+        expect(full.libraries, same(libraries));
+        expect(full.models, same(modelPaths));
+        verify(synthetic.close).called(1);
+        verify(roundTrip.close).called(1);
+        verifyNever(live.close);
+        expect(await runtime.close(), isA<SpeechClosed>());
+        verify(live.close).called(1);
+      },
+    );
+
+    test(
+      'transport and cleanup exceptions are verification failures',
+      () async {
+        final worker = _Worker();
+        final runtime = LocalSpeechRuntime(
+          spawn: () async => IsolateSpeechWorker(worker),
+        );
+        when(worker.close).thenAnswer((_) async {});
+        when(() => worker.send(any())).thenThrow(StateError('send failed'));
+        expect(
+          await runtime.verify(libraries, null),
+          isA<SpeechVerificationFailed>().having(
+            (e) => e.reason,
+            'reason',
+            contains('send failed'),
+          ),
+        );
+        verify(worker.close).called(1);
+        when(() => worker.send(any())).thenAnswer(
+          (_) async => const IsolateSucceeded(SpeechVerified()),
+        );
+        when(worker.close).thenThrow(StateError('cleanup failed'));
+        expect(
+          await runtime.verify(libraries, null),
+          isA<SpeechVerificationFailed>().having(
+            (e) => e.reason,
+            'reason',
+            contains('cleanup failed'),
+          ),
+        );
+      },
     );
   });
 }

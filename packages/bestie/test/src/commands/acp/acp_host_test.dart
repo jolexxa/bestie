@@ -1,5 +1,5 @@
 import 'package:acp_dart/acp_dart.dart' as acp;
-import 'package:bestie/src/app/acp_host.dart';
+import 'package:bestie/src/commands/acp/acp_host.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:sandbox_use_case/sandbox_use_case.dart';

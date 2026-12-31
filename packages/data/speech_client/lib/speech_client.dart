@@ -4,34 +4,27 @@ library;
 import 'package:intentions/intentions.dart';
 import 'package:speech_protocol/speech_protocol.dart';
 
-@model
-final class SpeechModels {
-  const SpeechModels({
-    required this.asr,
-    required this.tts,
-    required this.codec,
-    required this.tokenizer,
-  });
-
-  final String asr;
-  final String tts;
-  final String codec;
-  final String tokenizer;
-}
+export 'package:speech_protocol/speech_protocol.dart' show SpeechModels;
 
 @dataSource
 class SpeechClient {
-  const SpeechClient({
+  SpeechClient({
     required SpeechRuntime runtime,
-    required this.miniaudio,
-    required this.webrtc,
-    required this.nemo,
-  }) : _runtime = runtime;
+    required String miniaudio,
+    required String webrtc,
+    required String nemo,
+  }) : _runtime = runtime,
+       _libraries = SpeechLibraries(
+         miniaudio: miniaudio,
+         webrtc: webrtc,
+         nemo: nemo,
+       );
 
   final SpeechRuntime _runtime;
-  final String miniaudio;
-  final String webrtc;
-  final String nemo;
+  final SpeechLibraries _libraries;
+
+  Future<SpeechVerificationResult> verify(SpeechModels? models) =>
+      _runtime.verify(_libraries, models);
 
   Stream<SpeechEvent> get events => _runtime.events;
 
@@ -45,13 +38,8 @@ class SpeechClient {
       sessionId: sessionId,
       generation: generation,
       muted: muted,
-      miniaudio: miniaudio,
-      webrtc: webrtc,
-      nemo: nemo,
-      asr: models.asr,
-      tts: models.tts,
-      codec: models.codec,
-      tokenizer: models.tokenizer,
+      libraries: _libraries,
+      models: models,
     ),
   );
 

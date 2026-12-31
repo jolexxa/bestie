@@ -15,22 +15,19 @@ void main() {
     tokenizer: 'tokens',
   );
 
-  setUpAll(
-    () => registerFallbackValue(
+  setUpAll(() {
+    const libraries = SpeechLibraries(miniaudio: '', nemo: '', webrtc: '');
+    registerFallbackValue(libraries);
+    registerFallbackValue(
       const SpeechConfiguration(
-        asr: '',
-        tts: '',
-        tokenizer: '',
-        codec: '',
-        miniaudio: '',
-        nemo: '',
-        webrtc: '',
+        libraries: libraries,
+        models: models,
         sessionId: 0,
         generation: 0,
         muted: false,
       ),
-    ),
-  );
+    );
+  });
   setUp(() {
     runtime = _Runtime();
     client = SpeechClient(
@@ -56,15 +53,29 @@ void main() {
       expect(config.sessionId, 7);
       expect(config.generation, 3);
       expect(config.muted, isTrue);
-      expect(config.miniaudio, 'audio');
-      expect(config.webrtc, 'echo');
-      expect(config.nemo, 'adapter');
-      expect(config.asr, 'recognizer');
-      expect(config.tts, 'speaker');
-      expect(config.codec, 'codec');
-      expect(config.tokenizer, 'tokens');
+      expect(config.libraries.miniaudio, 'audio');
+      expect(config.libraries.webrtc, 'echo');
+      expect(config.libraries.nemo, 'adapter');
+      expect(config.models, same(models));
     },
   );
+
+  test('checks the selected libraries with and without a pack', () async {
+    const verified = SpeechVerified();
+    const failure = SpeechVerificationFailed('unavailable');
+    when(() => runtime.verify(any(), null)).thenAnswer((_) async => verified);
+    when(() => runtime.verify(any(), models)).thenAnswer((_) async => failure);
+    expect(await client.verify(null), same(verified));
+    expect(await client.verify(models), same(failure));
+    final libraries =
+        verify(() => runtime.verify(captureAny(), null)).captured.single
+            as SpeechLibraries;
+    expect(libraries.miniaudio, 'audio');
+    expect(libraries.webrtc, 'echo');
+    expect(libraries.nemo, 'adapter');
+    verify(() => runtime.verify(libraries, models)).called(1);
+    verifyNever(() => runtime.open(any()));
+  });
 
   test('keeps the runtime event stream and control results intact', () async {
     const muted = MuteFailed('device lost');
