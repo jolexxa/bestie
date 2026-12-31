@@ -239,6 +239,38 @@ void main() {
       await palette.dispose();
     });
 
+    test(
+      'contextual actions appear without moving the selected command',
+      () async {
+        final extra = simpleCommand(
+          'a.stop',
+          group: 'Alpha',
+          tier: CommandTier.contextual,
+        );
+        final commands = [_one, extra, _three];
+        final hidden = browsing(
+          commands,
+          unavailable: const {'a.stop': 'idle'},
+        );
+        final palette = Palette(SessionHarness());
+        await palette.publish(hidden);
+        expect(hidden.entries.rows(matching: 'stop'), isEmpty);
+        palette.logic.input(const MoveSelection(1));
+        await palette.publish(browsing(commands));
+        final state = palette.state as BrowsingState;
+        expect(state.rows.map((row) => row.command), [_one, extra, _three]);
+        expect(state.rows[state.selectedIndex].command, _three);
+        await palette.publish(hidden);
+        expect(state.selectedIndex, 1);
+        await palette.publish(browsing(commands));
+        palette.logic.input(const MoveSelection(-1));
+        expect(state.rows[state.selectedIndex].command, extra);
+        await palette.publish(hidden);
+        expect(state.selectedIndex, 0);
+        await palette.dispose();
+      },
+    );
+
     test('activate ignores empty lists and unavailable commands', () async {
       final palette = Palette(SessionHarness());
       await palette.publish(

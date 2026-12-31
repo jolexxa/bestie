@@ -16,6 +16,15 @@ Future<PaneActionResult> _stay() async => const PaneStay();
 
 void main() {
   group('Pane', () {
+    test('a command can open a pane after checking prerequisites', () async {
+      const pane = _PlainPane();
+      final flow = CommandFlow(
+        invoke: (_) async => const CommandShowPane(pane),
+      );
+      final result = await flow.invoke(const Answers.empty());
+      expect((result as CommandShowPane).pane, same(pane));
+    });
+
     test('defaults to a fuzzy filter, palette wording and no status', () async {
       const pane = _PlainPane();
       expect(pane.title, 'Plain');

@@ -36,7 +36,9 @@ extension PaletteRowsOf on List<CommandEntry> {
     ];
     final available = matched.where((row) => row.availability is Available);
     final unavailable = matched.where(
-      (row) => row.availability is Unavailable,
+      (row) =>
+          row.availability is Unavailable &&
+          row.command.tier != CommandTier.contextual,
     );
     final groups = <String>{for (final row in matched) row.command.group};
     return [
@@ -49,7 +51,7 @@ extension PaletteRowsOf on List<CommandEntry> {
         ...available.where(
           (row) =>
               row.command.group == group &&
-              row.command.tier == CommandTier.normal,
+              row.command.tier != CommandTier.primary,
         ),
         ...unavailable.where((row) => row.command.group == group),
       ],

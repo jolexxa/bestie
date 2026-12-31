@@ -5,4 +5,7 @@ enum CommandTier {
 
   /// An ordinary command listed in contribution order.
   normal,
+
+  /// An action that only belongs in the list while it can run.
+  contextual,
 }

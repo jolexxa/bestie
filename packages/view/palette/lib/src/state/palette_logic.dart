@@ -95,6 +95,12 @@ sealed class PaletteState extends StateLogic<PaletteState> {
           data
             ..resetBrowse()
             ..selectedIndex = entries.rows().firstAvailable;
+        } else if (previous is CommandSessionBrowsing) {
+          final before = previous.entries.rows(matching: query);
+          final after = entries.rows(matching: query);
+          final selected = before.elementAtOrNull(selectedIndex)?.command.id;
+          final index = after.indexWhere((row) => row.command.id == selected);
+          data.selectedIndex = index < 0 ? after.firstAvailable : index;
         }
         return _land<BrowsingState>();
       case CommandSessionCollecting(:final param, :final options):
