@@ -127,6 +127,44 @@ void main() {
     },
   );
 
+  test('read grants distinguish a file from a tree at the same path', () {
+    const file = ReadGrant('/item', TargetKind.file);
+    final grants = {
+      file,
+      ReadGrant(file.path, file.kind),
+      const ReadGrant('/item', TargetKind.directory),
+    };
+    expect(grants, hasLength(2));
+  });
+
+  test('unexpected errors while approving block future launches', () async {
+    await start();
+    expect(await repository.canAddParentAccess(), isFalse);
+    final request = ask('/extra');
+    when(
+      () => targets.approve(request.target),
+    ).thenThrow(StateError('identity lost'));
+    expect(await grant(request), isA<PolicyRejected>());
+    expect(await repository.confine(), isA<ConfinementRefused>());
+  });
+
+  test('reset cannot proceed with an unverifiable workspace', () async {
+    await start();
+    paths['/ws'] = const TargetUnavailable('gone');
+    expect(await repository.reset(), isA<PolicyRejected>());
+    expect(await repository.confine(), isA<ConfinementRefused>());
+  });
+
+  test(
+    'a workspace replaced during dispatch invalidates the command',
+    () async {
+      await start();
+      final decision = repository.confine();
+      paths['/ws'] = const TargetUnavailable('gone');
+      expect(await decision, isA<ConfinementRefused>());
+    },
+  );
+
   group('read policy', () {
     AccessTarget file(String identity) => AccessTarget(
       '/one',

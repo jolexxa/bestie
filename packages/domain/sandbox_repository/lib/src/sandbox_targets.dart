@@ -42,18 +42,22 @@ final class AccessTarget extends TargetLookup {
 
 @dataSource
 class SandboxTargets {
-  const SandboxTargets(this._identity);
+  const SandboxTargets(this._identity, {p.Context? paths}) : _paths = paths;
+
+  final p.Context? _paths;
+  p.Context get _path => _paths ?? p.context;
+  bool get _windows => _path.style == p.Style.windows;
 
   final String? Function(String path) _identity;
 
   TargetLookup resolve(String source) {
-    if (!p.isAbsolute(source) || source.contains('\x00')) {
+    if (!_path.isAbsolute(source) || source.contains('\x00')) {
       return const TargetUnavailable('invalid absolute path');
     }
-    if (Platform.isWindows &&
+    if (_windows &&
         (!RegExp(r'^[a-zA-Z]:[\\/]').hasMatch(source) ||
             source.substring(2).contains(':') ||
-            p
+            _path
                 .split(source)
                 .any(
                   (part) =>
@@ -74,7 +78,7 @@ class SandboxTargets {
           }
           final identity = _identity(anchor);
           if (identity == null) {
-            return const TargetUnavailable('cannot verify directory identity');
+            return const TargetUnavailable('cannot verify target identity');
           }
           final kind = missing.isNotEmpty || directory(anchor)
               ? TargetKind.directory
@@ -87,24 +91,24 @@ class SandboxTargets {
           }
           return AccessTarget(
             source,
-            p.joinAll([anchor, ...missing]),
+            _path.joinAll([anchor, ...missing]),
             anchor,
             identity,
             kind: kind,
           );
         } on FileSystemException catch (e) {
           final code = e.osError?.errorCode;
-          final name = p.basename(candidate);
-          if ((code != 2 && !(Platform.isWindows && code == 3)) ||
+          final name = _path.basename(candidate);
+          if ((code != 2 && !(_windows && code == 3)) ||
               FileSystemEntity.typeSync(candidate, followLinks: false) !=
                   FileSystemEntityType.notFound ||
               name == '..' ||
               name == '.' ||
-              p.dirname(candidate) == candidate) {
+              _path.dirname(candidate) == candidate) {
             return TargetUnavailable(e.message);
           }
           missing.insert(0, name);
-          candidate = p.dirname(candidate);
+          candidate = _path.dirname(candidate);
         }
       }
     } on Object catch (e) {
@@ -113,16 +117,16 @@ class SandboxTargets {
   }
 
   TargetLookup approve(AccessTarget target) {
-    const changed = TargetUnavailable('directory changed since approval');
+    const changed = TargetUnavailable('target changed since approval');
     if (!target.matches(resolve(target.source))) return changed;
     if (!target.needsCreation) return target;
     var parent = target.anchor;
     var identity = target.identity;
     try {
-      for (final name in p.split(
-        p.relative(target.path, from: target.anchor),
+      for (final name in _path.split(
+        _path.relative(target.path, from: target.anchor),
       )) {
-        final next = p.join(parent, name);
+        final next = _path.join(parent, name);
         if (Directory(parent).resolveSymbolicLinksSync() != parent ||
             _identity(parent) != identity ||
             FileSystemEntity.typeSync(next, followLinks: false) !=

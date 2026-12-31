@@ -12,6 +12,8 @@ import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:sandbox_windows/sandbox_windows.dart';
 import 'package:test/test.dart';
 
+class _Store extends Mock implements SandboxGrantStore {}
+
 class _Locks extends Mock implements SandboxLocks {}
 
 class _Lease extends Mock implements SandboxLease {}
@@ -57,6 +59,7 @@ SandboxSpec _spec(String workspace) => SandboxSpec(workspaceRoot: workspace);
 
 void main() {
   setUpAll(() {
+    registerFallbackValue(const SandboxGrants());
     registerFallbackValue(_spec(r'C:\'));
     registerFallbackValue(_FakeWindowsSandbox());
     registerFallbackValue(<String>[]);
@@ -258,6 +261,17 @@ void main() {
       expect(load().pendingRead, isNull);
       expect(removals.single.first.path, _cargo);
       expect(removals.single.last.owned, isFalse);
+      when(
+        () => guard.changeShared('S-cap', any(), remove: true),
+      ).thenAnswer((_) async => 'denied');
+      expect(await repo.reset(), isA<PolicyRejected>());
+      expect(load().shared, isNotEmpty);
+      when(() => guard.changeShared('S-cap', any(), remove: true)).thenAnswer((
+        call,
+      ) async {
+        removals.add(call.positionalArguments[1] as List<SharedPermission>);
+        return null;
+      });
       expect(await repo.reset(), isA<PolicyApplied>());
       expect(removals, hasLength(2));
       expect(load().shared, isEmpty);
@@ -590,6 +604,58 @@ void main() {
       },
     );
 
+    test('unverified parents never reach the elevation helper', () async {
+      when(
+        () => targets.resolve(missing.single),
+      ).thenReturn(const TargetUnavailable('denied'));
+      final repo = await start(const AncestorAttributesMissing(missing));
+      expect(repo.readiness.value, isA<SandboxInitializationFailed>());
+      verifyNever(
+        () => guard.grantAncestorAttributes(
+          any(),
+          identities: any(named: 'identities'),
+        ),
+      );
+    });
+
+    test('reset rejects a changed parent before ordinary cleanup', () async {
+      final repo = await start(
+        const AncestorAttributesMissing(missing),
+        outcome: const AncestorsGranted(),
+      );
+      final before = load();
+      when(
+        () => targets.resolve(missing.single),
+      ).thenReturn(const TargetUnavailable('gone'));
+      expect(await repo.reset(), isA<PolicyRejected>());
+      expect(load(), before);
+    });
+
+    test(
+      'failed parent cleanup survives restart and blocks launches',
+      () async {
+        final repo = await start(
+          const AncestorAttributesMissing(missing),
+          outcome: const AncestorsGranted(),
+        );
+        when(
+          () => guard.grantAncestorAttributes(
+            missing,
+            identities: any(named: 'identities'),
+            remove: true,
+          ),
+        ).thenAnswer((_) async => const AncestorGrantFailed('partial'));
+        expect(await repo.reset(), isA<PolicyRejected>());
+        expect(load().resetting, isTrue);
+        expect(load().parents, isNotEmpty);
+        final next = repository()..adopt(_planned(_ws));
+        addTearDown(next.dispose);
+        await pumpEventQueue();
+        expect(next.readiness.value, isA<SandboxInitializationFailed>());
+        expect(await next.confine(), isA<ConfinementRefused>());
+      },
+    );
+
     test('standard setup remains usable after a declined upgrade', () async {
       final repo = await readied();
       addTearDown(repo.dispose);
@@ -781,6 +847,105 @@ void main() {
   });
 
   group('session permissions', () {
+    test('a failed journal write prevents native changes', () async {
+      final broken = _Store();
+      when(broken.read).thenReturn(const StoreAbsent<SandboxGrants>());
+      when(
+        () => broken.save(any()),
+      ).thenReturn(const StoreWriteFailed('disk full'));
+      store = broken;
+      final repo = await readied();
+      expect(repo.readiness.value, isA<SandboxInitializationFailed>());
+      verifyNever(() => guard.openJob(any()));
+      verifyNever(
+        () => guard.grantSharedRead(
+          capabilitySid: any(named: 'capabilitySid'),
+          readRoots: any(named: 'readRoots'),
+          holes: any(named: 'holes'),
+        ),
+      );
+      await repo.dispose();
+    });
+
+    test('a stale workspace remains available to a live peer', () async {
+      final first = await readied();
+      final owner = load().sessions.single;
+      when(() => locks.trySession(owner.id)).thenReturn(null);
+      final cached = load().cache.single.copyWith(
+        lastSeen: _now.subtract(const Duration(days: 40)),
+      );
+      store.save(load().copyWith(cache: [cached]));
+      final second = await readied(_cargo);
+      expect(load().cache, contains(cached));
+      verifyNever(() => guard.releaseGrant(owner.workspaceSid, _ws));
+      await second.dispose();
+      await first.dispose();
+    });
+
+    test(
+      'file permissions never transfer to a replacement on cleanup',
+      () async {
+        const file = r'D:\notes';
+        const original = AccessTarget(
+          file,
+          file,
+          file,
+          'id',
+          kind: TargetKind.file,
+        );
+        when(() => targets.resolve(file)).thenReturn(original);
+        final repo = await readied();
+        final allowed = _spec(
+          _ws,
+        ).withReads(files: {file: 'id'}, directories: {});
+        expect(await repo.acquire(allowed), isA<SandboxAcquired>());
+        expect(
+          load().sessions.single.grants.single.access,
+          StoredAccess.readObject,
+        );
+        when(() => targets.resolve(file)).thenReturn(
+          const AccessTarget(
+            file,
+            file,
+            file,
+            'replacement',
+            kind: TargetKind.file,
+          ),
+        );
+        expect(await repo.dispose(), isA<PolicyApplied>());
+        verifyNever(() => guard.releaseGrant(any(), file));
+      },
+    );
+
+    test('a file approval does not follow a directory substitution', () async {
+      final repo = await readied();
+      final stale = _spec(
+        _ws,
+      ).withReads(files: {_cargo: 'id'}, directories: {});
+      expect(await repo.acquire(stale), isA<SandboxRefused>());
+      expect(load().sessions.single.grants, isEmpty);
+      await repo.dispose();
+    });
+
+    test(
+      'a target swapped inside the journal lock fails revalidation',
+      () async {
+        store.save(const SandboxGrants(read: desiredRead));
+        final repo = repository()..configure(settings([], GrantScope.session));
+        await repo.readiness.firstWhere((s) => s is SandboxReady);
+        when(locks.transaction).thenAnswer((_) async {
+          when(
+            () => targets.resolve(_ws),
+          ).thenReturn(const TargetUnavailable('gone'));
+          return _Lease();
+        });
+        final result = await repo.acquire(_spec(_ws).withWriteGrants([_cargo]));
+        expect(result, isA<SandboxRefused>());
+        expect(load().sessions.single.grants, isEmpty);
+        await repo.dispose();
+      },
+    );
+
     test('same workspace shares only baseline access', () async {
       final first = await readied();
       final owner = load().sessions.single;

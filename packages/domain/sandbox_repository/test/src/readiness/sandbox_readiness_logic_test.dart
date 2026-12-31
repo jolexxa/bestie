@@ -141,7 +141,14 @@ void main() {
       expect(machine.value.acceptsAcquire, isTrue);
       verifyNever(() => host.reclaimHost());
 
+      final cleanup = Completer<PolicyChange>();
+      when(host.reclaimHost).thenAnswer((_) => cleanup.future);
       provisioned.complete();
+      await pumpEventQueue();
+      expect(machine.value, isA<SandboxReclaimingState>());
+      expect(machine.value.readiness, const SandboxProvisioning());
+      expect(machine.value.acceptsAcquire, isTrue);
+      cleanup.complete(const PolicyApplied());
       await machine.task;
       expect(machine.value, isA<SandboxReadyState>());
       expect(machine.value.readiness, const SandboxReady());
