@@ -5,6 +5,7 @@ bestie_ma_status
 bestie_ma_close
 bestie_ma_mute
 bestie_ma_flush
+bestie_ma_discard_capture
 bestie_ma_process
 bestie_ma_read
 bestie_ma_write

@@ -124,6 +124,21 @@ class MiniaudioBindings {
   late final _bestie_ma_flush = _bestie_ma_flushPtr
       .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 
+  void bestie_ma_discard_capture(
+    ffi.Pointer<ffi.Void> handle,
+  ) {
+    return _bestie_ma_discard_capture(
+      handle,
+    );
+  }
+
+  late final _bestie_ma_discard_capturePtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'bestie_ma_discard_capture',
+      );
+  late final _bestie_ma_discard_capture = _bestie_ma_discard_capturePtr
+      .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
   bool bestie_ma_process(
     ffi.Pointer<ffi.Void> handle,
     ffi.Pointer<ffi.Float> input,

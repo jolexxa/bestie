@@ -12,6 +12,10 @@ mod audio {
     };
     use std::time::Instant;
 
+    // Absorb up to 1.36 seconds of scheduler delay at 48 kHz without
+    // increasing playback latency or delaying the first capture read.
+    const CAPTURE_CAPACITY: usize = 65_536;
+
     #[derive(Default)]
     struct Sample {
         pcm: AtomicU64,
@@ -72,7 +76,7 @@ mod audio {
     impl Duplex {
         pub fn new(muted: bool) -> Self {
             Self {
-                input: Ring::new(16384),
+                input: Ring::new(CAPTURE_CAPACITY),
                 output: Ring::new(4096),
                 capture_epoch: AtomicU64::new(muted as u64),
                 discard_until: AtomicUsize::new(0),
@@ -94,6 +98,13 @@ mod audio {
         pub fn flush(&self) {
             self.discard_until
                 .store(self.output.head.load(Acquire), Release);
+        }
+
+        /// The capture consumer skips through the last published pair,
+        /// including any partial frame immediately before a gap.
+        pub fn discard_capture(&self) {
+            let head = self.input.head.load(Acquire);
+            self.input.tail.store(head, Release);
         }
 
         pub fn write(&self, samples: &[f32]) -> usize {
@@ -179,11 +190,11 @@ mod audio {
             }
             self.output.tail.store(tail.wrapping_add(play), Release);
             self.silence.fetch_add((out.len() - play) as u64, Relaxed);
+            self.input.head.store(head.wrapping_add(save), Release);
             self.dropped.fetch_add((out.len() - save) as u64, Release);
             self.timestamp
                 .store(self.elapsed.elapsed().as_nanos() as u64, Release);
             self.position.fetch_add(out.len() as u64, Release);
-            self.input.head.store(head.wrapping_add(save), Release);
         }
     }
 
@@ -262,15 +273,38 @@ mod audio {
         fn overflow_drops_whole_pairs_and_recovers_after_wraparound() {
             let d = Duplex::new(false);
             assert_eq!(d.write(&[0.1; 5000]), 4096);
-            for _ in 0..35 {
+            let frames = CAPTURE_CAPACITY / 480 + 1;
+            for _ in 0..frames {
                 d.process(&[0.2; 480], &mut [0.; 480]);
             }
-            assert_eq!(d.levels().lost_frames, 35 * 480 - 16384);
-            assert!(d.read(&mut [0.; 16384], &mut [0.; 16384]));
+            let lost = (frames * 480 - CAPTURE_CAPACITY) as u64;
+            assert_eq!(d.levels().lost_frames, lost);
             assert_eq!(d.write(&[0.8; 257]), 257);
+            d.discard_capture();
+            assert!(!d.read(&mut [0.; 1], &mut [0.; 1]));
             let mut out = [0.; 257];
-            d.process(&[0.; 257], &mut out);
+            d.process(&[0.4; 257], &mut out);
             assert_eq!(out, [0.8; 257]);
+            let mut mic = [0.; 257];
+            let mut reference = [0.; 257];
+            assert!(d.read(&mut mic, &mut reference));
+            assert_eq!(mic, [0.4; 257]);
+            assert_eq!(reference, out);
+            assert_eq!(d.levels().lost_frames, lost);
+        }
+
+        #[test]
+        fn a_one_second_stall_preserves_all_capture_pairs() {
+            let d = Duplex::new(false);
+            for i in 0..100 {
+                d.process(&[i as f32; 480], &mut [0.; 480]);
+            }
+            assert_eq!(d.levels().lost_frames, 0);
+            for i in 0..100 {
+                let mut mic = [0.; 480];
+                assert!(d.read(&mut mic, &mut [0.; 480]));
+                assert_eq!(mic, [i as f32; 480]);
+            }
         }
     }
 }

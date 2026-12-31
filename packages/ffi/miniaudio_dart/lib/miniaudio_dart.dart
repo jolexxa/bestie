@@ -46,6 +46,9 @@ class DuplexDevice {
   /// Discard previously submitted output on the next callback.
   void flush() => _api.bestie_ma_flush(_state);
 
+  /// Discard buffered capture and its paired reference after a discontinuity.
+  void discardCapture() => _api.bestie_ma_discard_capture(_state);
+
   /// Simulate one callback without a hardware device.
   bool transfer(Pointer<Float> input, Pointer<Float> output, int count) =>
       _api.bestie_ma_process(_state, input, output, count);

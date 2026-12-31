@@ -17,6 +17,7 @@ bool bestie_ma_status(const void* handle, bestie_ma_levels* levels);
 void bestie_ma_close(void* handle);
 void bestie_ma_mute(const void* handle, bool muted);
 void bestie_ma_flush(const void* handle);
+void bestie_ma_discard_capture(const void* handle);
 bool bestie_ma_process(const void* handle, const float* input, float* output, uint32_t frames);
 bool bestie_ma_read(const void* handle, float* capture, float* reference, uint32_t frames);
 uint32_t bestie_ma_write(const void* handle, const float* pcm, uint32_t frames);

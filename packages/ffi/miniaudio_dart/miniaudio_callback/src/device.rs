@@ -160,6 +160,12 @@ pub unsafe extern "C" fn bestie_ma_flush(handle: *const Device) {
     }
 }
 #[no_mangle]
+pub unsafe extern "C" fn bestie_ma_discard_capture(handle: *const Device) {
+    if let Some(state) = handle.as_ref() {
+        state.queues.discard_capture()
+    }
+}
+#[no_mangle]
 pub unsafe extern "C" fn bestie_ma_status(handle: *const Device, levels: *mut Levels) -> bool {
     let Some(state) = handle.as_ref() else {
         return false;

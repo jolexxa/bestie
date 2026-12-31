@@ -26,8 +26,10 @@ void main() {
       expect(session.start(), -7);
       session
         ..setMuted(muted: false)
+        ..discardCapture()
         ..flush();
       verify(() => api.bestie_ma_mute(device, false)).called(1);
+      verify(() => api.bestie_ma_discard_capture(device)).called(1);
       verify(() => api.bestie_ma_flush(device)).called(1);
     });
     verify(() => api.bestie_ma_close(device)).called(1);
