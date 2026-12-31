@@ -98,6 +98,9 @@ abstract interface class SoundPlayback {
 
 /// Reserve a single-use connection before asynchronous preparation.
 abstract interface class DuplexPort {
+  /// The adapter used for device-free queue diagnostics.
+  String get adapterPath;
+
   /// A reservation does not start a device or access the microphone.
   DuplexLease reserve();
 }
@@ -125,7 +128,15 @@ sealed class DuplexOpenResult {
 /// A one-use token for attaching the producer in its own worker.
 final class DuplexOpened extends DuplexOpenResult {
   /// Route labels are optional when the host does not supply them.
-  const DuplexOpened(this.token, {this.inputName, this.outputName});
+  const DuplexOpened(
+    this.token, {
+    required this.adapterPath,
+    this.inputName,
+    this.outputName,
+  });
+
+  /// Tokens can only be claimed in the library instance that issued them.
+  final String adapterPath;
 
   /// Opaque endpoint identifier scoped to the lifetime of the lease.
   final int token;

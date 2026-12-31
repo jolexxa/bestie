@@ -1,0 +1,27 @@
+name: audio_runtime
+description: Shared audio device and mixer worker.
+version: 0.0.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  audio_protocol:
+    path: ../audio_protocol
+  cancellation:
+    path: ../cancellation
+  clock: ^1.1.2
+  ffi: ^2.1.0
+  file: ^7.0.1
+  isolate_worker:
+    path: ../isolate_worker
+  miniaudio_dart:
+    path: ../../ffi/miniaudio_dart
+
+dev_dependencies:
+  fake_async: ^1.3.2
+  mocktail: ^1.0.4
+  test: ^1.26.3
+  very_good_analysis: ^10.0.0
