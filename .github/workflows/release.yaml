@@ -202,5 +202,5 @@ jobs:
           for file in "${artifacts[@]}"; do test -s "$file"; done
           gh release create "$tag" "${artifacts[@]}" \
             --repo "${{ github.repository }}" \
-            --notes 'Open Ctrl+P → Call VOICE to install the optional speech models. Recognition and synthesis run locally on your CPU. Choose Call VOICE again to start listening. Use Ctrl+P → Choose voice to switch from Tilly (UK) to another voice.' \
+            --notes 'Open **Ctrl+P → Call VOICE** to install the optional English speech pack (about 775 MB, or 76 MB if Bestie can reuse your recognizer). Recognition and synthesis run locally on your CPU. Choose **Call VOICE** again to start listening. **F8** toggles the microphone and **F9** hangs up. Use **Ctrl+P → Choose voice** to switch from Tilly (UK) to another voice.' \
             --generate-notes
