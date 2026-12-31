@@ -12,6 +12,12 @@ import 'package:model_downloader/src/file_transfer.dart';
 import 'package:model_downloader/src/model_downloader.dart';
 import 'package:model_downloader/src/transfer_progress.dart';
 
+typedef DownloadEngineFactory =
+    ChunkedFileDownloader Function(
+      DownloadJob job,
+      FileHasher hasher,
+    );
+
 /// Runs a [DownloadJob] on the download isolate, one file after another,
 /// sending [TransferProgress] back through the request's event sink.
 ///
@@ -20,21 +26,25 @@ import 'package:model_downloader/src/transfer_progress.dart';
 @PartOf(ModelDownloader)
 class DownloadCommandHandler {
   const DownloadCommandHandler({
-    ChunkedFileDownloader Function(DownloadJob job) engineFactory = localEngine,
+    required this.hasher,
+    DownloadEngineFactory engineFactory = localEngine,
     this.progressStepBytes = 512 * 1024,
     this.workersPerFile = 24,
   }) : _engineFactory = engineFactory;
 
   /// Builds the engine against the real file system and network. Called
   /// inside the download isolate.
-  static ChunkedFileDownloader localEngine(DownloadJob job) =>
-      ChunkedFileDownloader(
-        verifier: FileVerifier(job.checksums),
-        fileSystem: const LocalFileSystem(),
-        client: http.Client(),
-      );
+  static ChunkedFileDownloader localEngine(
+    DownloadJob job,
+    FileHasher hasher,
+  ) => ChunkedFileDownloader(
+    verifier: FileVerifier(job.checksums, hasher: hasher),
+    fileSystem: const LocalFileSystem(),
+    client: http.Client(),
+  );
 
-  final ChunkedFileDownloader Function(DownloadJob job) _engineFactory;
+  final FileHasher hasher;
+  final DownloadEngineFactory _engineFactory;
   final int progressStepBytes;
   final int workersPerFile;
 
@@ -51,7 +61,7 @@ class DownloadCommandHandler {
         file: escaping,
       );
     }
-    final engine = _engineFactory(job);
+    final engine = _engineFactory(job, hasher);
     final tally = _JobTally();
     try {
       for (final file in job.files) {

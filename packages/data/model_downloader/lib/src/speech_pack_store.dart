@@ -61,11 +61,14 @@ class SpeechPackStore {
     required this.assets,
     required this.root,
     FileSystem fileSystem = const LocalFileSystem(),
-  }) : _fs = fileSystem;
+    FileHasher hasher = const FileHasher(),
+  }) : _fs = fileSystem,
+       _hasher = hasher;
 
   final String? assets;
   final String root;
   final FileSystem _fs;
+  final FileHasher _hasher;
   static const manifestDigest =
       '8c3891dd180ae9463555b7511cc521e7ccaff8662b066558ae82ef0ab433f75f';
 
@@ -214,7 +217,7 @@ class SpeechPackStore {
     String directory,
   ) async {
     if (!_complete(plan, directory)) return null;
-    final verifier = FileVerifier(plan.job.checksums);
+    final verifier = FileVerifier(plan.job.checksums, hasher: _hasher);
     final verified = <String, FileVerified>{};
     for (final file in plan.job.files) {
       final result = await _check(verifier, directory, file);
@@ -252,7 +255,7 @@ class SpeechPackStore {
   }
 
   Future<int> _verifiedBytes(SpeechPackDefinition plan) async {
-    final verifier = FileVerifier(plan.job.checksums);
+    final verifier = FileVerifier(plan.job.checksums, hasher: _hasher);
     var total = 0;
     for (final file in plan.job.files) {
       final result = await _check(verifier, plan.staging, file);
@@ -298,7 +301,7 @@ class SpeechPackStore {
       current.deleteSync(recursive: true);
     }
     stage.renameSync(plan.directory);
-    final verifier = FileVerifier(plan.job.checksums);
+    final verifier = FileVerifier(plan.job.checksums, hasher: _hasher);
     for (final entry in verified.entries) {
       verifier.relocated(entry.value, current.childFile(entry.key));
     }
@@ -308,7 +311,7 @@ class SpeechPackStore {
     SpeechPackDefinition plan, {
     required bool installed,
   }) async {
-    final verifier = FileVerifier(plan.job.checksums);
+    final verifier = FileVerifier(plan.job.checksums, hasher: _hasher);
     for (final path in [plan.staging, if (installed) plan.directory]) {
       final folder = _fs.directory(path);
       if (folder.existsSync()) await folder.delete(recursive: true);

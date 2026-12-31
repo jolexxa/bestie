@@ -1,4 +1,5 @@
 import 'package:cancellation/cancellation.dart';
+import 'package:file_verification/file_verification.dart';
 import 'package:isolate_worker/isolate_worker.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:model_downloader/model_downloader.dart';
@@ -66,7 +67,8 @@ void main() {
   ).thenAnswer((_) => transfer);
 
   DownloadCommandHandler handler() => DownloadCommandHandler(
-    engineFactory: (_) => engine,
+    hasher: const FileHasher(),
+    engineFactory: (_, _) => engine,
     progressStepBytes: 40,
     workersPerFile: 3,
   );
@@ -234,7 +236,7 @@ void main() {
 
   test('builds a real engine by default', () {
     expect(
-      DownloadCommandHandler.localEngine(_job),
+      DownloadCommandHandler.localEngine(_job, const FileHasher()),
       isA<ChunkedFileDownloader>(),
     );
   });

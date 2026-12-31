@@ -506,18 +506,22 @@ class ChunkedFileDownloader {
     return const FileDownloaded();
   }
 
-  FileChecksumMismatch? _mismatch(FileVerification result, String expected) =>
-      switch (result) {
-        FileVerified() => null,
-        ChecksumMismatch(:final actual) => FileChecksumMismatch(
-          expected: expected.toLowerCase(),
-          actual: actual,
-        ),
-        VerificationCancelled() => throw const _Cancelled(),
-        FileUnavailable() => throw const _Failure(
-          DownloadIoError('File changed during verification.'),
-        ),
-      };
+  FileChecksumMismatch? _mismatch(
+    FileVerification result,
+    String expected,
+  ) => switch (result) {
+    FileVerified() => null,
+    ChecksumMismatch(:final actual) => FileChecksumMismatch(
+      expected: expected.toLowerCase(),
+      actual: actual,
+    ),
+    VerificationCancelled() => throw const _Cancelled(),
+    FileUnavailable() => throw const _Failure(
+      DownloadIoError(
+        'Could not verify the file. Check that it is readable and unchanged.',
+      ),
+    ),
+  };
 
   /// The manifest left by an earlier attempt at this exact request, or null
   /// after clearing away anything stale.

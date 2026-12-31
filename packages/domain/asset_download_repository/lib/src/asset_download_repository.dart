@@ -1,3 +1,4 @@
+import 'package:asset_download_repository/src/downloads/asset_transfers.dart';
 import 'package:asset_download_repository/src/downloads/download_queue.dart';
 import 'package:asset_download_repository/src/downloads/ledger_writer.dart';
 import 'package:asset_download_repository/src/downloads/model_installer.dart';
@@ -8,6 +9,7 @@ import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
 import 'package:clock/clock.dart';
 import 'package:file/file.dart';
 import 'package:file/local.dart';
+import 'package:file_hash_data_source/file_hash_data_source.dart';
 import 'package:gguf_io/gguf_io.dart';
 import 'package:hugging_face_client/hugging_face_client.dart';
 import 'package:intentions/intentions.dart';
@@ -24,18 +26,20 @@ class AssetDownloadRepository {
     required String speechDir,
     required String? speechAssetsDir,
     required ModelDownloader downloader,
+    required FileHashDataSource hashes,
     required DownloadLedgerStore ledgerStore,
     required DiskSpaceDataSource diskSpace,
     FileSystem fileSystem = const LocalFileSystem(),
     Clock clock = const Clock(),
     SpeechPackStore? speechStore,
-  }) : _downloader = downloader {
+  }) : _downloader = downloader,
+       _transfers = AssetTransfers(downloader, hashes) {
     final ledger = LedgerWriter(ledgerStore, clock);
     final ownership = DownloadOwnership(ledgerStore, fileSystem);
     final slots = DownloadSlots();
     _queue = DownloadQueue(
       modelsDir: fileSystem.path.normalize(modelsDir),
-      downloader: downloader,
+      downloader: _transfers,
       installer: ModelInstaller(
         GgufReader(fileSystem: fileSystem),
         GgufWriter(fileSystem: fileSystem),
@@ -50,10 +54,11 @@ class AssetDownloadRepository {
           speechStore ??
           SpeechPackStore(
             assets: speechAssetsDir,
+            hasher: _transfers.inspectionHasher,
             root: fileSystem.path.normalize(speechDir),
             fileSystem: fileSystem,
           ),
-      downloader: downloader,
+      downloader: _transfers,
       ledger: ledger,
       ownership: ownership,
       slots: slots,
@@ -62,6 +67,7 @@ class AssetDownloadRepository {
   }
 
   final ModelDownloader _downloader;
+  final AssetTransfers _transfers;
   late final DownloadQueue _queue;
   late final SpeechInstallation _speech;
 
@@ -110,7 +116,11 @@ class AssetDownloadRepository {
   Future<SpeechPackState> removeSpeechPack() => _speech.remove();
 
   Future<void> dispose() async {
-    await Future.wait([_queue.dispose(), _speech.dispose()]);
+    try {
+      await Future.wait([_queue.dispose(), _speech.dispose()]);
+    } finally {
+      _transfers.dispose();
+    }
   }
 
   static DownloadRecord _recordOf(RepoDownload quant, {String? companionId}) =>

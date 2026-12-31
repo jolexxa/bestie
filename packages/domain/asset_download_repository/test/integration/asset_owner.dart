@@ -85,6 +85,7 @@ class Probe {
       return pending.run;
     });
     downloads = AssetDownloadRepository(
+      hashes: MockHashes(),
       modelsDir: p.join(root, 'models'),
       speechDir: speechDir,
       speechAssetsDir: null,

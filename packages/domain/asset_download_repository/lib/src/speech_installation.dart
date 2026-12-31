@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:asset_download_repository/src/asset_download_repository.dart';
+import 'package:asset_download_repository/src/downloads/asset_transfers.dart';
 import 'package:asset_download_repository/src/downloads/ledger_writer.dart';
 import 'package:asset_download_repository/src/downloads/ownership.dart';
 import 'package:asset_download_repository/src/speech_pack.dart';
@@ -24,7 +25,7 @@ class SpeechInstallation {
   });
 
   final SpeechPackStore store;
-  final ModelDownloader downloader;
+  final AssetTransfers downloader;
   final LedgerWriter ledger;
   final DownloadOwnership ownership;
   final DownloadSlots slots;
@@ -325,7 +326,7 @@ class _Installation {
 
   Future<DownloadRun?> start(
     SpeechPackStore store,
-    ModelDownloader downloader,
+    AssetTransfers downloader,
     SpeechPackDefinition plan,
   ) async {
     if (!await slot.started || cancelled) return null;

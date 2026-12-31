@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:asset_download_repository/src/downloads/model_installer.dart';
+import 'package:file_hash_data_source/file_hash_data_source.dart';
+import 'package:file_verification/file_verification.dart';
 import 'package:local_models_repository/local_models_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:model_downloader/model_downloader.dart';
@@ -36,11 +38,14 @@ DownloadRecord downloadRecord({
   failure: failure,
 );
 
+class MockHashes extends Mock implements FileHashDataSource {}
+
 class MockDownloadRun extends Mock implements DownloadRun {}
 
 /// One transfer the test drives by hand.
 class ScriptedRun {
   ScriptedRun() {
+    when(() => run.hashRequests).thenAnswer((_) => hashes.stream);
     when(() => run.progress).thenAnswer((_) => progress.stream);
     when(() => run.result).thenAnswer((_) => result.future);
     when(run.cancel).thenAnswer((_) {
@@ -49,6 +54,7 @@ class ScriptedRun {
   }
 
   final run = MockDownloadRun();
+  final hashes = StreamController<FileHashRequest>();
   final progress = StreamController<DownloadProgress>();
   final result = Completer<DownloadResult>();
   final cancelRequested = Completer<void>();
@@ -73,12 +79,14 @@ class ScriptedRun {
 
   Future<void> settle(DownloadResult outcome) async {
     result.complete(outcome);
+    unawaited(hashes.close());
     await progress.close();
   }
 
   /// The run's future throws instead of settling.
   Future<void> crash(Object error) async {
     result.completeError(error);
+    unawaited(hashes.close());
     await progress.close();
   }
 }

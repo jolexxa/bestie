@@ -111,6 +111,7 @@ void main() {
           : FileSystemStyle.posix,
     );
     downloads = AssetDownloadRepository(
+      hashes: MockHashes(),
       modelsDir: p.join(p.dirname(root), 'models'),
       speechDir: root,
       speechAssetsDir: null,

@@ -14,6 +14,10 @@ dependencies:
   collection: ^1.19.0
   crypto: ^3.0.6
   file: ^7.0.1
+  file_hash_data_source:
+    path: ../../data/file_hash_data_source
+  file_verification:
+    path: ../../infra/file_verification
   gguf_io:
     path: ../../data/gguf_io
   hugging_face_client:
@@ -30,6 +34,8 @@ dependencies:
   rxdart: ^0.28.0
 
 dev_dependencies:
+  cancellation:
+    path: ../../infra/cancellation
   coverage: ^1.15.0
   fake_async: ^1.3.2
   local_server_protocol:

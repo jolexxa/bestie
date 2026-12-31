@@ -88,6 +88,8 @@ dependencies:
   edit_data_source:
     path: ../data/edit_data_source
   file: ^7.0.1
+  file_hash_data_source:
+    path: ../data/file_hash_data_source
   files_data_source:
     path: ../data/files_data_source
   fireworks_client:

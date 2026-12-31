@@ -1,4 +1,5 @@
 import 'package:asset_download_repository/src/asset_download_repository.dart';
+import 'package:asset_download_repository/src/downloads/asset_transfers.dart';
 import 'package:asset_download_repository/src/downloads/download_data.dart';
 import 'package:asset_download_repository/src/downloads/download_input.dart';
 import 'package:asset_download_repository/src/downloads/download_output.dart';
@@ -17,7 +18,7 @@ import 'package:model_index_store/model_index_store.dart';
 sealed class DownloadState extends StateLogic<DownloadState> {
   DownloadData get data => get<DownloadData>();
 
-  ModelDownloader get downloader => get<ModelDownloader>();
+  AssetTransfers get downloader => get<AssetTransfers>();
 
   Transition fail(DownloadFailureReason reason) {
     data.failure = reason;
@@ -311,7 +312,7 @@ final class DownloadFailedState extends DownloadStoppedState {
 final class DownloadLogic extends LogicBlock<DownloadState> {
   DownloadLogic({
     required DownloadData data,
-    required ModelDownloader downloader,
+    required AssetTransfers downloader,
     required ModelInstaller installer,
   }) {
     set(data);

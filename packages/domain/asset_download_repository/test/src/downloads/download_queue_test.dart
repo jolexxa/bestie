@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:asset_download_repository/src/downloads/asset_transfers.dart';
 import 'package:asset_download_repository/src/downloads/download_queue.dart';
 import 'package:asset_download_repository/src/downloads/ledger_writer.dart';
 import 'package:asset_download_repository/src/downloads/model_installer.dart';
@@ -15,7 +16,7 @@ import 'package:test/test.dart';
 
 import '../support/download_fixtures.dart';
 
-class _MockDownloader extends Mock implements ModelDownloader {}
+class _MockDownloader extends Mock implements AssetTransfers {}
 
 class _MockLedgerStore extends Mock implements DownloadLedgerStore {}
 

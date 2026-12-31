@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:asset_download_repository/src/asset_download_repository.dart';
+import 'package:asset_download_repository/src/downloads/asset_transfers.dart';
 import 'package:asset_download_repository/src/downloads/download_data.dart';
 import 'package:asset_download_repository/src/downloads/download_input.dart';
 import 'package:asset_download_repository/src/downloads/download_logic.dart';
@@ -22,7 +23,7 @@ import 'package:model_index_store/model_index_store.dart';
 class DownloadQueue {
   DownloadQueue({
     required String modelsDir,
-    required ModelDownloader downloader,
+    required AssetTransfers downloader,
     required ModelInstaller installer,
     required LedgerWriter ledger,
     required FileSystem fileSystem,
@@ -41,7 +42,7 @@ class DownloadQueue {
 
   static const List<String> _leftovers = DownloadOwnership.leftovers;
   final String _modelsDir;
-  final ModelDownloader _downloader;
+  final AssetTransfers _downloader;
   final ModelInstaller _installer;
   final LedgerWriter _ledger;
   final FileSystem _fileSystem;

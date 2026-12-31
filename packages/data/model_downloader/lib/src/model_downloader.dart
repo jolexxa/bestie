@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:cancellation/cancellation.dart';
 import 'package:clock/clock.dart';
 import 'package:file/file.dart';
 import 'package:file_verification/file_verification.dart';
@@ -29,11 +30,11 @@ class ModelDownloader {
     IsolateCommandHandler<DownloadJob, DownloadResult>? commandHandler,
   }) : _isolateSpawner = isolateSpawner,
        _clock = clock,
-       _commandHandler = commandHandler ?? const DownloadCommandHandler().call;
+       _commandHandler = commandHandler;
 
   final IsolateSpawner _isolateSpawner;
   final Clock _clock;
-  final IsolateCommandHandler<DownloadJob, DownloadResult> _commandHandler;
+  final IsolateCommandHandler<DownloadJob, DownloadResult>? _commandHandler;
 
   DownloadAccess? _access;
   void configureAccess({required String origin, String? token}) {
@@ -59,25 +60,34 @@ class ModelDownloader {
       access: job.access ?? _access,
     );
     final progress = StreamController<DownloadProgress>();
-    final cancelRequested = Completer<void>();
+    final cancel = CancellationTokenSource();
+    final hashes = FileHashRequests(cancellation: cancel.token);
     return DownloadRun._(
       progress: progress.stream,
-      result: _run(snapshot, progress, cancelRequested.future),
-      cancelRequested: cancelRequested,
+      result: _run(snapshot, progress, hashes.client, cancel.token)
+          .whenComplete(() {
+            cancel.cancel();
+            hashes.close();
+            unawaited(progress.close());
+          }),
+      hashRequests: hashes.events,
+      cancel: cancel,
     );
   }
 
   Future<DownloadResult> _run(
     DownloadJob job,
     StreamController<DownloadProgress> progress,
-    Future<void> cancelRequested,
+    FileHasher hasher,
+    CancellationToken cancellation,
   ) async {
     final spawn = await IsolateWorker.spawn<DownloadJob, DownloadResult>(
-      commandHandler: _commandHandler,
+      commandHandler:
+          _commandHandler ?? DownloadCommandHandler(hasher: hasher).call,
       isolateSpawner: _isolateSpawner,
       debugName: 'model-download',
     );
-    final result = switch (spawn) {
+    return switch (spawn) {
       IsolateSpawnFailed(:final message) => DownloadFailed(
         DownloadWorkerError(message),
       ),
@@ -85,11 +95,9 @@ class ModelDownloader {
         worker,
         job,
         progress,
-        cancelRequested,
+        cancellation.cancelled,
       ),
     };
-    unawaited(progress.close());
-    return result;
   }
 
   Future<DownloadResult> _transfer(
@@ -130,21 +138,23 @@ interface class DownloadRun {
   DownloadRun._({
     required this.progress,
     required this.result,
-    required Completer<void> cancelRequested,
-  }) : _cancelRequested = cancelRequested;
+    required this.hashRequests,
+    required CancellationTokenSource cancel,
+  }) : _cancel = cancel;
 
   /// Job-wide progress. Closes when [result] completes.
   final Stream<DownloadProgress> progress;
 
   final Future<DownloadResult> result;
 
-  final Completer<void> _cancelRequested;
+  final CancellationTokenSource _cancel;
+
+  /// The owner must answer each verification request once.
+  final Stream<FileHashRequest> hashRequests;
 
   /// Asks the download to stop. It settles as [DownloadCancelled] unless it
   /// finishes first.
-  void cancel() {
-    if (!_cancelRequested.isCompleted) _cancelRequested.complete();
-  }
+  void cancel() => _cancel.cancel();
 }
 
 /// Average speed of the bytes this attempt transferred since it started.

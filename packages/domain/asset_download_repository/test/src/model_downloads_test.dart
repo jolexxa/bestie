@@ -129,6 +129,7 @@ void main() {
     );
 
     downloads = AssetDownloadRepository(
+      hashes: MockHashes(),
       downloader: downloader,
       ledgerStore: ledgerStore,
       diskSpace: _Space(),

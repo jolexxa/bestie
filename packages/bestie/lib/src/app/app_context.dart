@@ -41,6 +41,7 @@ import 'package:config_repository/config_repository.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:diagnostics/diagnostics.dart';
 import 'package:file/file.dart' show FileSystem;
+import 'package:file_hash_data_source/file_hash_data_source.dart';
 import 'package:files_data_source/files_data_source.dart';
 import 'package:fireworks_repository/fireworks_repository.dart';
 import 'package:fireworks_use_case/fireworks_use_case.dart';
@@ -375,13 +376,14 @@ final class AppContext {
 
     final processHost = buildProcessHost(processHostLocation);
     final terminalHost = ProcessHostTerminalHost(processHost);
+    final processRunner = ProcessRunner(
+      host: processHost,
+      environment: hostEnvironment,
+    );
     final userlandRepository = ShellUserlandRepository(
       linkDataSource: linkDataSource,
       fileSystem: fileSystem,
-      processRunner: ProcessRunner(
-        host: processHost,
-        environment: hostEnvironment,
-      ),
+      processRunner: processRunner,
     );
 
     final configDataSource = ConfigDataSource(
@@ -444,6 +446,14 @@ final class AppContext {
       speechAssetsDir: speechPaths.pack,
       diskSpace: platformRepository.diskSpaceDataSource,
       downloader: ModelDownloader(clock: clock),
+      hashes: FileHashDataSource(
+        coreutils: fileSystem.path.join(
+          shellUserland.binDir,
+          shellUserland.executables.multicallName,
+        ),
+        fileSystem: fileSystem,
+        runner: processRunner,
+      ),
       ledgerStore: DownloadLedgerStore(
         path: p.join(platform.modelsDir, DownloadLedger.fileName),
         fileSystem: fileSystem,
