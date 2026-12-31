@@ -7,21 +7,12 @@ import 'package:bestie/src/app/app.dart';
 import 'package:bestie/src/app/app_context.dart';
 import 'package:bestie/src/app/models/app_metadata.dart';
 import 'package:bestie/src/app/platform_composition.dart';
+import 'package:bestie/src/commands/chat/chat_terminal.dart';
 import 'package:diagnostics/diagnostics.dart';
 import 'package:file/file.dart' show FileSystem;
 import 'package:io/io.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:platform/platform.dart';
-
-/// Return control to the application so it can close sessions before exit.
-final class _BestieTerminal extends StdioBackend {
-  int status = 0;
-
-  @override
-  void requestExit([int exitCode = 0]) {
-    status = exitCode;
-  }
-}
 
 Future<void> runChat({
   required FileSystem fileSystem,
@@ -98,7 +89,7 @@ Future<void> runChat({
   }
   if (context == null) return;
   final activeContext = context;
-  _BestieTerminal? terminal;
+  ChatTerminal? terminal;
 
   final crashLog = File(platform.crashLogFile);
   Object? fatalError;
@@ -108,7 +99,7 @@ Future<void> runChat({
     final shellMode =
         shellHandle.existsSync() &&
         fileSystem.file(shellHandle.readAsStringSync().trim()).existsSync();
-    terminal = shellMode ? null : _BestieTerminal();
+    terminal = shellMode ? null : ChatTerminal(StdioBackend());
 
     code = await runZonedGuarded<Future<int>>(
       () async {
