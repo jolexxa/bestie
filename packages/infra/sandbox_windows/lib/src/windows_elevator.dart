@@ -41,18 +41,20 @@ final class ElevatedRunFailed extends ElevatedRunOutcome {
 
 /// The real [WindowsElevator], over win32_dart.
 class Win32Elevator implements WindowsElevator {
-  /// Calls through [bindings] (the real host by default).
-  Win32Elevator({WindowsBindings? bindings}) : _bindings = bindings ?? win32;
+  /// Uses Windows to run the helper.
+  Win32Elevator({WindowsBindings? bindings})
+    : this.withBroker(Elevations(bindings ?? win32));
 
-  final WindowsBindings _bindings;
+  /// Runs through the supplied elevation broker.
+  Win32Elevator.withBroker(this._elevations);
+
+  final Elevations _elevations;
 
   @override
   ElevatedRunOutcome run({
     required String executable,
     required List<String> arguments,
-  }) => switch (Elevations(
-    _bindings,
-  ).run(executable: executable, arguments: arguments)) {
+  }) => switch (_elevations.run(executable: executable, arguments: arguments)) {
     ElevationCompleted(:final exitCode) => ElevatedRunCompleted(exitCode),
     ElevationDeclined() => const ElevatedRunDeclined(),
     ElevationFailed(:final failure) => ElevatedRunFailed(failure.toString()),

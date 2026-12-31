@@ -336,6 +336,12 @@ class WindowsProvisionCommandHandler {
         inheritance: inheritance,
       );
       if (held is GrantMissing) continue;
+      if (held case GrantInspectionFailed(:final reason)) {
+        return ProvisionFailedResponse(
+          operation: 'inspect $root',
+          reason: reason,
+        );
+      }
       final reason = provisioner.revokeCapability(
         capabilitySid: request.capabilitySid,
         path: root,

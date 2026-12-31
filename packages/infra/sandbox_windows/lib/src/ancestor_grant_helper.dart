@@ -1,4 +1,7 @@
-import 'dart:io';
+import 'dart:io' show stderr;
+
+import 'package:file/file.dart';
+import 'package:file/local.dart';
 
 import 'package:sandbox_windows/src/win32_provisioner.dart';
 import 'package:sandbox_windows/src/windows_provisioner.dart';
@@ -18,10 +21,16 @@ class SandboxAncestorGrant {
     required String? capabilitySid,
     WindowsProvisioner? provisioner,
     StringSink? stderr,
-  }) : _provisioner = provisioner,
+    FileSystem fileSystem = const LocalFileSystem(),
+    String? Function(String) identity = windowsFileIdentity,
+  }) : _fs = fileSystem,
+       _identity = identity,
+       _provisioner = provisioner,
        _capabilitySid = capabilitySid,
        _stderr = stderr;
 
+  final FileSystem _fs;
+  final String? Function(String) _identity;
   final WindowsProvisioner? _provisioner;
   final String? _capabilitySid;
   final StringSink? _stderr;
@@ -47,11 +56,11 @@ class SandboxAncestorGrant {
       final path = arguments[i];
       if (!RegExp(r'^[a-zA-Z]:\\').hasMatch(path) ||
           path.substring(2).contains(':') ||
-          FileSystemEntity.typeSync(path, followLinks: false) !=
+          _fs.typeSync(path, followLinks: false) !=
               FileSystemEntityType.directory ||
-          Directory(path).resolveSymbolicLinksSync().toLowerCase() !=
+          _fs.directory(path).resolveSymbolicLinksSync().toLowerCase() !=
               path.toLowerCase() ||
-          windowsFileIdentity(path) != arguments[i + 1]) {
+          _identity(path) != arguments[i + 1]) {
         return failed;
       }
       final held = native.holdsCapability(
@@ -99,11 +108,11 @@ class SandboxAncestorGrant {
     return applied;
   }
 
-  // coverage:ignore-start
-  /// The bestie-read capability SID on this host, or null if it cannot be
-  /// derived.
-  static String? derivedCapabilitySid() {
-    final derived = Capabilities(win32).sidFor(parentCapabilityName);
+  /// The optional parent capability on this host.
+  static String? derivedCapabilitySid({Capabilities? capabilities}) {
+    final derived = (capabilities ?? Capabilities(win32)).sidFor(
+      parentCapabilityName,
+    );
     if (derived is! SidSucceeded) return null;
     try {
       return derived.sid.asString();
@@ -111,6 +120,4 @@ class SandboxAncestorGrant {
       derived.sid.close();
     }
   }
-
-  // coverage:ignore-end
 }

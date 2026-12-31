@@ -6,7 +6,19 @@ import 'package:sandbox/sandbox.dart';
 import 'package:sandbox_windows/sandbox_windows.dart';
 import 'package:sandbox_windows/src/provision_protocol.dart';
 import 'package:test/test.dart';
-import 'package:win32_dart/win32_dart.dart' show capabilityInternetClientSid;
+import 'package:win32_dart/win32_dart.dart'
+    show
+        Capabilities,
+        ProcessJob,
+        Sid,
+        SidSucceeded,
+        capabilityInternetClientSid;
+
+class _Job extends Mock implements ProcessJob {}
+
+class _Sid extends Mock implements Sid {}
+
+class _Capabilities extends Mock implements Capabilities {}
 
 class _MockWorker extends Mock implements SandboxWorker {}
 
@@ -90,11 +102,114 @@ void main() {
       (verify(() => worker.send(captureAny())).captured.single as ApplyPlan)
           .plan;
 
+  test('derives the requested trustee and closes its native SID', () {
+    final capabilities = _Capabilities();
+    final sid = _Sid();
+    when(() => capabilities.sidFor('scope')).thenReturn(SidSucceeded(sid));
+    when(sid.asString).thenReturn(_cap);
+    final backend = SandboxWindows(worker, capabilities: capabilities);
+    expect(backend.capabilitySid('scope'), _cap);
+    verify(sid.close).called(1);
+  });
+
+  test('keeps busy jobs until forced retirement or shutdown', () async {
+    final job = _Job();
+    final next = _Job();
+    when(() => job.idle).thenReturn(false);
+    when(job.close).thenReturn(true);
+    when(next.close).thenReturn(true);
+    final backend = SandboxWindows(
+      worker,
+      createJob: (name) => switch (name) {
+        'one' => job,
+        'two' => next,
+        _ => null,
+      },
+    );
+    expect(backend.openJob('bad'), isFalse);
+    expect(backend.openJob('one'), isTrue);
+    expect(backend.openJob('one'), isFalse);
+    expect(backend.retireJob('one', force: false), isFalse);
+    verifyNever(job.close);
+    expect(backend.retireJob('one', force: true), isTrue);
+    expect(backend.retireJob('one', force: true), isTrue);
+    expect(backend.openJob('two'), isTrue);
+    await backend.dispose();
+    verify(job.close).called(1);
+    verify(next.close).called(1);
+  });
+
+  test(
+    'preserves shared permission ownership and reports worker failures',
+    () async {
+      final backend = adapter();
+      const entries = [
+        SharedPermission('/ws', 'id', recursive: true, owned: false),
+      ];
+      Future<List<SharedPermission>> inspect() =>
+          backend.inspectShared(_sid, ['/ws'], []);
+      Future<String?> change() =>
+          backend.changeShared(_sid, entries, remove: true);
+      when(
+        () => worker.send(any()),
+      ).thenAnswer((_) async => const SharedReadApplied(entries));
+      expect(await inspect(), entries);
+      expect(await change(), isNull);
+      when(() => worker.send(any())).thenAnswer(
+        (_) async => const ProvisionFailedResponse(
+          operation: 'inspect',
+          reason: 'denied',
+        ),
+      );
+      await expectLater(inspect(), throwsStateError);
+      expect(await change(), 'inspect: denied');
+      when(() => worker.send(any())).thenAnswer((_) async => const Reversed());
+      await expectLater(inspect(), throwsStateError);
+      expect(await change(), contains('unexpected'));
+    },
+  );
+
+  test('only reports a path resolution hint for a matching denial', () async {
+    final result = await acquire(adapter(), spec());
+    final runtime = result.sandbox as SandboxRuntimeDiagnostics;
+    expect(
+      runtime.runtimeHint('GetFinalPathNameByHandle: error 5'),
+      contains('AppContainer'),
+    );
+    expect(runtime.runtimeHint('Access is denied'), isNull);
+  });
+
+  test('refuses a missing workspace alias', () async {
+    expect(
+      await adapter().acquire(
+        const SandboxSpec(workspaceRoot: '/gone', network: NetworkTier.none),
+        plan: const ProvisionPlan(
+          profileName: 'app',
+          jobName: 'j',
+          grants: [],
+          network: NetworkTier.none,
+        ),
+      ),
+      isA<SandboxRefused>(),
+    );
+  });
+
   test('reports the system roots it was given', () {
     expect(adapter(systemRoots: const ['/system']).systemRoots, ['/system']);
   });
 
   group('acquire', () {
+    test('ancestor replies cannot authorize a launch', () async {
+      for (final response in const <ProvisionResponse>[
+        AncestorsInspected([]),
+        AncestorGrantApplied(),
+        AncestorGrantRefused(),
+      ]) {
+        when(() => worker.send(any())).thenAnswer((_) async => response);
+        expect(await launch(adapter(), spec()), isA<SandboxRefused>());
+      }
+    });
+
     test('a response meant for another request fails the apply', () async {
       when(() => worker.send(any())).thenAnswer((_) async => const Reversed());
 

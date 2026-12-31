@@ -30,7 +30,11 @@ class SandboxWindows implements SandboxBackend {
     List<String> helperArguments = const [],
     FileSystem fileSystem = const LocalFileSystem(),
     List<String>? systemRoots,
-  }) : _worker = worker,
+    Capabilities? capabilities,
+    ProcessJob? Function(String) createJob = ProcessJob.create,
+  }) : _capabilities = capabilities,
+       _createJob = createJob,
+       _worker = worker,
        _bestieReadCapabilitySid = bestieReadCapabilitySid,
        _helperExecutable = helperExecutable,
        _helperArguments = helperArguments,
@@ -38,6 +42,8 @@ class SandboxWindows implements SandboxBackend {
        _systemRoots = systemRoots ?? _defaultSystemRoots(),
        _compiler = LoweringCompiler(const NativeDenyLowering(), fileSystem);
 
+  final Capabilities? _capabilities;
+  final ProcessJob? Function(String) _createJob;
   final FileSystem _fs;
   final String? _bestieReadCapabilitySid;
 
@@ -58,7 +64,7 @@ class SandboxWindows implements SandboxBackend {
 
   /// Derives an opaque trustee before recording any persistent changes.
   String? capabilitySid(String name) {
-    final result = Capabilities(win32).sidFor(name);
+    final result = (_capabilities ?? Capabilities(win32)).sidFor(name);
     if (result is! SidSucceeded) return null;
     try {
       return result.sid.asString();
@@ -69,7 +75,8 @@ class SandboxWindows implements SandboxBackend {
 
   /// Creates a process tree owner for a new immutable launch policy.
   bool openJob(String name) {
-    final job = ProcessJob.create(name);
+    if (_jobs.containsKey(name)) return false;
+    final job = _createJob(name);
     if (job == null) return false;
     _jobs[name] = job;
     return true;
@@ -91,11 +98,14 @@ class SandboxWindows implements SandboxBackend {
     ProvisionPlan? plan,
   }) async {
     if (plan == null) return const SandboxRefused('missing Windows session');
-    final outcome = _compiler.compile(spec);
-    if (outcome is! LoweringSucceeded) {
-      return SandboxUnavailable(outcome.toString());
+    for (final root in spec.writableRoots) {
+      if (!_present(root) || _coveredBySystem(root)) {
+        return SandboxRefused('Cannot grant writes under $root');
+      }
     }
-    final report = outcome.report;
+    final report = switch (_compiler.compile(spec)) {
+      LoweringSucceeded(:final report) => report,
+    };
 
     final writes = plan.grants
         .where((g) => g.access == WindowsAccess.modifyTree)
@@ -126,11 +136,6 @@ class SandboxWindows implements SandboxBackend {
                       : FileSystemEntityType.directory),
         )) {
       return const SandboxRefused('invalid Windows grant');
-    }
-    for (final root in spec.writableRoots) {
-      if (!_present(root) || _coveredBySystem(root)) {
-        return SandboxRefused('Cannot grant writes under $root');
-      }
     }
     final response = await _worker.send(ApplyPlan(plan));
     switch (response) {

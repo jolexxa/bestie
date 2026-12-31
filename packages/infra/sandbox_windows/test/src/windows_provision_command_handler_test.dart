@@ -333,6 +333,119 @@ void main() {
       holes: holes,
     );
 
+    test('inspection requires both identity and a readable DACL', () async {
+      const inspect = GrantSharedRead(
+        capabilitySid: _cap,
+        readRoots: ['/home'],
+        holes: [],
+        inspect: true,
+      );
+      Future<ProvisionResponse> read(String? id) async =>
+          WindowsProvisionCommandHandler(
+            provisioner: provisioner,
+            fileSystem: fs,
+            identity: (_) => id,
+          ).call(inspect);
+      expect(await read(null), isA<ProvisionFailedResponse>());
+      when(
+        () => provisioner.holdsCapability(
+          capabilitySid: _cap,
+          path: '/home',
+          exact: true,
+          rights: any(named: 'rights'),
+          inheritance: any(named: 'inheritance'),
+        ),
+      ).thenReturn(const GrantInspectionFailed('denied'));
+      expect(await read('id'), isA<ProvisionFailedResponse>());
+    });
+
+    test(
+      'a failed or ineffective change cannot finalize the journal',
+      () async {
+        const change = ChangeShared(_cap, [
+          SharedPermission('/home', 'id', recursive: true, owned: true),
+        ], remove: false);
+        final worker = WindowsProvisionCommandHandler(
+          provisioner: provisioner,
+          fileSystem: fs,
+          identity: (_) => 'id',
+        );
+        when(
+          () => provisioner.holdsCapability(
+            capabilitySid: _cap,
+            path: '/home',
+            exact: true,
+            rights: any(named: 'rights'),
+            inheritance: any(named: 'inheritance'),
+          ),
+        ).thenReturn(const GrantMissing());
+        String? add() => provisioner.grantCapability(
+          capabilitySid: _cap,
+          path: '/home',
+          rights: any(named: 'rights'),
+          inheritance: any(named: 'inheritance'),
+        );
+        when(add).thenReturn('denied');
+        expect(
+          await worker.call(change),
+          isA<ProvisionFailedResponse>().having(
+            (r) => r.reason,
+            'reason',
+            'denied',
+          ),
+        );
+        when(add).thenReturn(null);
+        expect(
+          await worker.call(change),
+          isA<ProvisionFailedResponse>().having(
+            (r) => r.reason,
+            'reason',
+            contains('verify'),
+          ),
+        );
+      },
+    );
+
+    test('cleanup stops on an unreadable ACL or a refused revoke', () async {
+      const shared = ReverseSharedRead(
+        capabilitySid: _cap,
+        readRoots: ['/home'],
+        holes: [],
+      );
+      const grant = ReleaseGrant(_cap, '/home');
+      GrantInspection inspect() => provisioner.holdsCapability(
+        capabilitySid: _cap,
+        path: '/home',
+        inheritance: any(named: 'inheritance'),
+      );
+      when(inspect).thenReturn(const GrantInspectionFailed('unreadable'));
+      for (final request in [shared, grant]) {
+        expect(await handler().call(request), isA<ProvisionFailedResponse>());
+      }
+      verifyNever(
+        () => provisioner.revokeCapability(capabilitySid: _cap, path: '/home'),
+      );
+      when(inspect).thenReturn(const GrantHeld());
+      when(
+        () => provisioner.revokeCapability(capabilitySid: _cap, path: '/home'),
+      ).thenReturn('denied');
+      expect(await handler().call(shared), isA<ProvisionFailedResponse>());
+      when(
+        () => provisioner.revoke(containerSid: _sid, path: '/ws'),
+      ).thenReturn('denied');
+      expect(
+        await handler().call(
+          const ReverseWorkspace(
+            profileName: 'app',
+            workspaceRoot: '/ws',
+            widenedRoots: [],
+          ),
+        ),
+        isA<ProvisionFailedResponse>(),
+      );
+      verifyNever(() => provisioner.dispose(_sid));
+    });
+
     test(
       'a deleted object does not prevent cleanup of other owned entries',
       () async {

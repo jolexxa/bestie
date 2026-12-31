@@ -6,7 +6,7 @@ import 'package:win32_dart/src/text.dart';
 import 'package:win32_dart/src/win32_handle.dart';
 
 /// Owns one generation of confined processes, including their descendants.
-final class ProcessJob {
+interface class ProcessJob {
   ProcessJob._(this._handle);
   final Win32Handle _handle;
 
