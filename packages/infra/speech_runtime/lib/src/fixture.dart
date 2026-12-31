@@ -31,7 +31,11 @@ final class _Room {
     return _history[index % _history.length];
   }
 
-  void microphone(Pointer<Float> input, {Pointer<Float>? near}) {
+  void microphone(
+    Pointer<Float> input, {
+    Pointer<Float>? near,
+    double speakerGain = 1,
+  }) {
     for (var i = 0; i < _frame; i++) {
       final position = _position + i;
       final drift = position / 48000;
@@ -40,9 +44,10 @@ final class _Room {
       double delayed(int delay) =>
           (1 - mix) * _tap(offset, delay) + mix * _tap(offset - 1, delay);
       input[i] =
-          0.42 * delayed(1920) +
-          0.15 * delayed(3216) -
-          0.06 * delayed(4512) +
+          speakerGain *
+              (0.42 * delayed(1920) +
+                  0.15 * delayed(3216) -
+                  0.06 * delayed(4512)) +
           (near?[i] ?? 0);
     }
   }
@@ -201,7 +206,9 @@ Future<void> _roundTrip(
         tail++;
       }
     }
-    room.microphone(input, near: near);
+    // A close talker at -20 dBFS with a -6 dB speaker gain. The
+    // playback-only stress case uses the full gain return path.
+    room.microphone(input, near: near, speakerGain: 0.5);
     if (!device.transfer(input, output, _frame)) {
       throw StateError('Synthetic duplex transfer failed.');
     }
