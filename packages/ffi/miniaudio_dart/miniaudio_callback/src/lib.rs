@@ -18,6 +18,7 @@ mod audio {
     // Absorb up to 1.36 seconds of scheduler delay at 48 kHz without
     // increasing playback latency or delaying the first capture read.
     const CAPTURE_CAPACITY: usize = 65_536;
+    const PLAYBACK_CAPACITY: usize = 16_384;
 
     #[derive(Default)]
     struct Sample {
@@ -80,7 +81,7 @@ mod audio {
         pub fn new(muted: bool) -> Self {
             Self {
                 input: Ring::new(CAPTURE_CAPACITY),
-                output: Ring::new(4096),
+                output: Ring::new(PLAYBACK_CAPACITY),
                 capture_epoch: AtomicU64::new(muted as u64),
                 discard_until: AtomicUsize::new(0),
                 elapsed: Instant::now(),
@@ -275,7 +276,7 @@ mod audio {
         #[test]
         fn overflow_drops_whole_pairs_and_recovers_after_wraparound() {
             let d = Duplex::new(false);
-            assert_eq!(d.write(&[0.1; 5000]), 4096);
+            assert_eq!(d.write(&[0.1; PLAYBACK_CAPACITY + 1]), PLAYBACK_CAPACITY);
             let frames = CAPTURE_CAPACITY / 480 + 1;
             for _ in 0..frames {
                 d.process(&[0.2; 480], &mut [0.; 480]);
@@ -294,6 +295,19 @@ mod audio {
             assert_eq!(mic, [0.4; 257]);
             assert_eq!(reference, out);
             assert_eq!(d.levels().lost_frames, lost);
+        }
+
+        #[test]
+        fn queued_playback_survives_a_quarter_second_without_refilling() {
+            let d = Duplex::new(false);
+            assert_eq!(d.write(&[0.4; 12_000]), 12_000);
+            for _ in 0..25 {
+                let mut out = [0.; 480];
+                d.process(&[], &mut out);
+                assert_eq!(out, [0.4; 480]);
+            }
+            assert_eq!(d.levels().silence_frames, 0);
+            assert_eq!(d.levels().queued, 0);
         }
 
         #[test]

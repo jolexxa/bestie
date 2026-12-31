@@ -43,6 +43,10 @@ pub unsafe extern "C" fn bestie_ma_start(handle: *mut Device) -> i32 {
         return -1;
     }
     let mut device = Box::new_uninit();
+    // Applies only to the device worker on backends that create one.
+    // Native audio services schedule their own callbacks.
+    let mut context = ma_context_config_init();
+    context.threadPriority = ma_thread_priority_ma_thread_priority_realtime;
     let mut config = ma_device_config_init(ma_device_type_ma_device_type_duplex);
     config.sampleRate = 48000;
     config.periodSizeInFrames = 480;
@@ -52,7 +56,7 @@ pub unsafe extern "C" fn bestie_ma_start(handle: *mut Device) -> i32 {
     config.playback.format = ma_format_ma_format_f32;
     config.pUserData = std::ptr::from_ref(&*state.queues).cast_mut().cast();
     config.dataCallback = Some(bestie_ma_data_callback);
-    let status = ma_device_init(null_mut(), &config, device.as_mut_ptr());
+    let status = ma_device_init_ex(null(), 0, &context, &config, device.as_mut_ptr());
     if status != 0 {
         return status;
     }

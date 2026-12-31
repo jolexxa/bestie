@@ -17,7 +17,8 @@ fn main() {
             "-DMA_NO_DECODING",
             "-DMA_NO_NULL",
         ])
-        .allowlist_function("ma_device_(config_init|init|start|is_started|uninit)")
+        .allowlist_function("ma_context_config_init")
+        .allowlist_function("ma_device_(config_init|init_ex|start|is_started|uninit)")
         .allowlist_function("ma_resampler_(config_init|init|process_pcm_frames|uninit)")
         .generate_comments(false)
         .derive_debug(false)
