@@ -1,6 +1,16 @@
 /// Envelopes exchanged between the host and a remote isolate worker.
 library;
 
+import 'dart:isolate';
+
+/// The command handler and reply channel transferred at startup.
+final class IsolateStartMessage<Handler> {
+  const IsolateStartMessage(this.responses, this.handler);
+
+  final SendPort responses;
+  final Handler handler;
+}
+
 sealed class IsolateCommand {
   const IsolateCommand();
 }

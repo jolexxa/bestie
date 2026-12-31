@@ -19,14 +19,16 @@ class _InProcessSpawner implements IsolateSpawner {
     Message message, {
     String? debugName,
   }) async {
-    entryPoint(message);
-    return _ExitedIsolate();
+    final start = entryPoint as Future<void> Function(Message);
+    return _InProcessIsolate(start(message));
   }
 }
 
-class _ExitedIsolate implements SpawnedIsolate {
+class _InProcessIsolate implements SpawnedIsolate {
+  _InProcessIsolate(this.onExit);
+
   @override
-  Future<void> get onExit => Future.value();
+  final Future<void> onExit;
 
   @override
   void kill() {}

@@ -7,6 +7,7 @@ import 'dart:isolate';
 import 'package:cancellation/cancellation.dart';
 import 'package:isolate_worker/isolate_worker.dart';
 import 'package:isolate_worker/src/isolate/isolate_protocol.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -147,6 +148,117 @@ void main() {
       final response = await worker.send('cow');
 
       expect(response, isA<IsolateWorkerClosed<String>>());
+    });
+
+    test('the default spawner observes an immediate exit', () async {
+      final isolate = await const DartIsolateSpawner().spawn<void>(
+        (_) => Isolate.exit(),
+        null,
+      );
+      addTearDown(isolate.cleanup);
+      await isolate.onExit;
+    });
+
+    test('an exit before the handshake reports a startup failure', () async {
+      final isolate = _MockSpawnedIsolate();
+      when(() => isolate.onExit).thenAnswer((_) => Future.value());
+      final result = await IsolateWorker.spawn<String, String>(
+        commandHandler: (request, _) => request,
+        isolateSpawner: _TestSpawner((_) => isolate),
+      );
+      expect(
+        result,
+        isA<IsolateSpawnFailed<String, String>>().having(
+          (failure) => failure.message,
+          'reason',
+          contains('handshake'),
+        ),
+      );
+      verify(isolate.cleanup).called(1);
+      verifyNever(isolate.kill);
+    });
+
+    test(
+      'a real isolate exiting inside a handler settles its request',
+      () async {
+        final result = await IsolateWorker.spawn<String, String>(
+          commandHandler: (_, _) => Isolate.exit(),
+        );
+        final worker = (result as IsolateSpawnSucceeded<String, String>).worker;
+        addTearDown(worker.close);
+        final done = worker.events.drain<void>();
+        expect(await worker.send('exit'), isA<IsolateRemoteFailed<String>>());
+        await done;
+        expect(await worker.send('late'), isA<IsolateWorkerClosed<String>>());
+      },
+    );
+
+    test(
+      'an unexpected exit resolves every request and cleans up once',
+      () async {
+        final exited = Completer<void>();
+        final isolate = _MockSpawnedIsolate();
+        when(() => isolate.onExit).thenAnswer((_) => exited.future);
+        final commands = ReceivePort();
+        addTearDown(commands.close);
+        final result = await IsolateWorker.spawn<int, int>(
+          commandHandler: (request, _) => request,
+          isolateSpawner: _TestSpawner((responses) {
+            responses.send(commands.sendPort);
+            return isolate;
+          }),
+        );
+        final worker = (result as IsolateSpawnSucceeded<int, int>).worker;
+        final done = worker.events.drain<void>();
+        final first = worker.sendCancellable(1);
+        final second = worker.send(2);
+        exited.complete();
+        final failure = isA<IsolateRemoteFailed<int>>().having(
+          (result) => result.message,
+          'reason',
+          contains('exited'),
+        );
+        expect(await first.result, failure);
+        expect(await second, failure);
+        first.cancel();
+        expect(await worker.send(3), isA<IsolateWorkerClosed<int>>());
+        await done;
+        await worker.close();
+        await worker.close();
+        verify(isolate.cleanup).called(1);
+        verifyNever(isolate.kill);
+      },
+    );
+
+    test('idle exit closes events and refuses new requests', () async {
+      final exited = Completer<void>();
+      final isolate = _MockSpawnedIsolate();
+      when(() => isolate.onExit).thenAnswer((_) => exited.future);
+      final commands = ReceivePort();
+      addTearDown(commands.close);
+      final result = await IsolateWorker.spawn<int, int>(
+        commandHandler: (request, _) => request,
+        isolateSpawner: _TestSpawner((responses) {
+          responses.send(commands.sendPort);
+          return isolate;
+        }),
+      );
+      final worker = (result as IsolateSpawnSucceeded<int, int>).worker;
+      final done = worker.events.drain<void>();
+      exited.complete();
+      await done;
+      expect(await worker.send(1), isA<IsolateWorkerClosed<int>>());
+      await worker.close();
+      verify(isolate.cleanup).called(1);
+    });
+
+    test('a non-sendable handler fails without leaving an exit port', () async {
+      final local = ReceivePort();
+      addTearDown(local.close);
+      final result = await IsolateWorker.spawn<int, SendPort>(
+        commandHandler: (_, _) => local.sendPort,
+      );
+      expect(result, isA<IsolateSpawnFailed<int, SendPort>>());
     });
 
     test('reports spawn failures', () async {
@@ -294,19 +406,18 @@ final class UnmatchedResponseIsolateSpawner implements IsolateSpawner {
     Message message, {
     String? debugName,
   }) async {
-    final responses = (message as dynamic).$1 as SendPort;
+    final responses = (message as IsolateStartMessage<Object>).responses;
     final commands = ReceivePort();
 
-    commands.listen((_) {
-      commands.close();
-    });
+    final isolate = _FakeSpawnedIsolate(commands);
+    commands.listen((_) => isolate.exit());
     responses.send(commands.sendPort);
     scheduleMicrotask(() {
       // A response correlated to an id the host never issued must be dropped.
       responses.send(IsolateResponseSuccess(id: 7, payload: 'ignored'));
     });
 
-    return _FakeSpawnedIsolate();
+    return isolate;
   }
 }
 
@@ -336,17 +447,18 @@ final class WedgedIsolateSpawner implements IsolateSpawner {
     Message message, {
     String? debugName,
   }) async {
-    final responses = (message as dynamic).$1 as SendPort;
+    final responses = (message as IsolateStartMessage<Object>).responses;
     final commands = ReceivePort()..listen((_) {});
     responses.send(commands.sendPort);
-    return _isolate = _FakeSpawnedIsolate(autoExit: false);
+    return _isolate = _FakeSpawnedIsolate(commands);
   }
 }
 
 final class _FakeSpawnedIsolate implements SpawnedIsolate {
-  _FakeSpawnedIsolate({bool autoExit = true}) {
-    if (autoExit) _exit.complete();
-  }
+  _FakeSpawnedIsolate(this.commands);
+
+  final ReceivePort commands;
+  void exit() => _exit.complete();
 
   final Completer<void> _exit = Completer<void>();
   bool killed = false;
@@ -361,5 +473,21 @@ final class _FakeSpawnedIsolate implements SpawnedIsolate {
   }
 
   @override
-  void cleanup() {}
+  void cleanup() => commands.close();
+}
+
+class _MockSpawnedIsolate extends Mock implements SpawnedIsolate {}
+
+/// The generic entry point must receive the caller's exact message type.
+final class _TestSpawner implements IsolateSpawner {
+  const _TestSpawner(this.start);
+
+  final SpawnedIsolate Function(SendPort responses) start;
+
+  @override
+  Future<SpawnedIsolate> spawn<Message>(
+    void Function(Message message) entryPoint,
+    Message message, {
+    String? debugName,
+  }) async => start((message as IsolateStartMessage<Object>).responses);
 }

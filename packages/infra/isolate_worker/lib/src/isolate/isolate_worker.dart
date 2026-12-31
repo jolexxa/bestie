@@ -47,30 +47,32 @@ final class DartIsolateSpawner implements IsolateSpawner {
     Message message, {
     String? debugName,
   }) async {
-    final isolate = await Isolate.spawn(
-      entryPoint,
-      message,
-      debugName: debugName,
-    );
-    return _DartSpawnedIsolate(isolate);
+    final exit = Completer<void>();
+    final port = RawReceivePort((_) => exit.complete());
+    try {
+      final isolate = await Isolate.spawn(
+        entryPoint,
+        message,
+        debugName: debugName,
+        onExit: port.sendPort,
+      );
+      return _DartSpawnedIsolate(isolate, port, exit.future);
+    } on Object {
+      port.close();
+      rethrow;
+    }
   }
 }
 
 /// [SpawnedIsolate] backed by a real [Isolate].
 final class _DartSpawnedIsolate implements SpawnedIsolate {
-  _DartSpawnedIsolate(this._isolate) {
-    _exitPort = RawReceivePort((_) {
-      if (!_exit.isCompleted) _exit.complete();
-    });
-    _isolate.addOnExitListener(_exitPort.sendPort);
-  }
+  const _DartSpawnedIsolate(this._isolate, this._exitPort, this.onExit);
 
   final Isolate _isolate;
-  final Completer<void> _exit = Completer<void>();
-  late final RawReceivePort _exitPort;
+  final RawReceivePort _exitPort;
 
   @override
-  Future<void> get onExit => _exit.future;
+  final Future<void> onExit;
 
   @override
   void kill() => _isolate.kill(priority: Isolate.immediate);
@@ -111,27 +113,41 @@ final class IsolateSpawnFailed<Request, Response>
   final String stackTrace;
 }
 
+sealed class _WorkerState {
+  const _WorkerState();
+}
+
+final class _Starting extends _WorkerState {
+  final ready = Completer<void>();
+}
+
+final class _Running extends _WorkerState {
+  const _Running(this.commands);
+  final SendPort commands;
+}
+
+final class _Closing extends _WorkerState {
+  const _Closing();
+}
+
+final class _Exited extends _WorkerState {
+  const _Exited();
+}
+
 /// Sends typed requests to a remote isolate and receives typed responses.
 class IsolateWorker<Request, Response> {
-  IsolateWorker._({
-    required ReceivePort responses,
-    required SendPort commands,
-    required SpawnedIsolate isolate,
-  }) : _responses = responses,
-       _commands = commands,
-       _isolate = isolate {
+  IsolateWorker._(this._responses, this._isolate, this._state) {
     _responses.listen(_handleResponse);
+    unawaited(_isolate.onExit.then((_) => _exited()));
   }
 
   final ReceivePort _responses;
-  final SendPort _commands;
   final SpawnedIsolate _isolate;
   final Map<int, Completer<IsolateResult<Response>>> _activeRequests = {};
   final _events = StreamController<Object?>.broadcast();
-
+  final _closed = Completer<void>();
+  _WorkerState _state;
   var _idCounter = 0;
-  var _closed = false;
-  Future<void>? _closeFuture;
 
   /// Unsolicited events pushed by the remote isolate's command handlers.
   ///
@@ -149,41 +165,36 @@ class IsolateWorker<Request, Response> {
     IsolateSpawner isolateSpawner = const DartIsolateSpawner(),
     String? debugName,
   }) async {
-    final initPort = RawReceivePort();
-    final connection = Completer<(ReceivePort, SendPort)>.sync();
-
-    void handleInitialMessage(Object? initialMessage) {
-      connection.complete((
-        ReceivePort.fromRawReceivePort(initPort),
-        initialMessage! as SendPort,
-      ));
-    }
-
-    initPort.handler = handleInitialMessage;
-
+    final responses = ReceivePort();
     final SpawnedIsolate isolate;
     try {
       isolate = await isolateSpawner.spawn(
         _startRemoteIsolate<Request, Response>,
-        (initPort.sendPort, commandHandler),
+        IsolateStartMessage(responses.sendPort, commandHandler),
         debugName: debugName,
       );
     } on Object catch (error, stackTrace) {
-      initPort.close();
+      responses.close();
       return IsolateSpawnFailed(
         message: error.toString(),
         stackTrace: stackTrace.toString(),
       );
     }
 
-    final (responses, commands) = await connection.future;
-    return IsolateSpawnSucceeded(
-      IsolateWorker._(
-        responses: responses,
-        commands: commands,
-        isolate: isolate,
-      ),
+    final starting = _Starting();
+    final worker = IsolateWorker<Request, Response>._(
+      responses,
+      isolate,
+      starting,
     );
+    await starting.ready.future;
+    if (worker._state is _Exited) {
+      return const IsolateSpawnFailed(
+        message: 'Worker isolate exited before the handshake completed.',
+        stackTrace: '',
+      );
+    }
+    return IsolateSpawnSucceeded(worker);
   }
 
   /// Sends [request] to the remote isolate.
@@ -193,15 +204,15 @@ class IsolateWorker<Request, Response> {
 
   /// Sends [request] to the remote isolate and returns a cancellable run.
   IsolateRequestRun<Response> sendCancellable(Request request) {
-    if (_closed) {
-      return IsolateRequestRun._closed();
-    }
+    final state = _state;
+    if (state is! _Running) return IsolateRequestRun._closed();
+    final commands = state.commands;
 
     final id = _idCounter++;
     final completer = Completer<IsolateResult<Response>>.sync();
 
     _activeRequests[id] = completer;
-    _commands.send(
+    commands.send(
       IsolateCommandRequest(
         id: id,
         payload: request,
@@ -212,7 +223,7 @@ class IsolateWorker<Request, Response> {
       result: completer.future,
       cancel: () {
         if (_activeRequests.containsKey(id)) {
-          _commands.send(IsolateCommandCancelRequest(id: id));
+          commands.send(IsolateCommandCancelRequest(id: id));
         }
       },
     );
@@ -221,37 +232,44 @@ class IsolateWorker<Request, Response> {
   /// Cooperatively shuts down, then force-kills the isolate if it has not
   /// exited within [timeout]. Idempotent.
   Future<void> close({Duration timeout = const Duration(seconds: 5)}) {
-    return _closeFuture ??= _close(timeout);
-  }
-
-  Future<void> _close(Duration timeout) async {
-    _closed = true;
-    _commands.send(const IsolateCommandShutdown());
-    try {
-      await _isolate.onExit.timeout(timeout);
-    } on TimeoutException {
-      _isolate.kill();
-      await _isolate.onExit;
+    if (_state case _Running(:final commands)) {
+      _state = const _Closing();
+      commands.send(const IsolateCommandShutdown());
+      unawaited(_closed.future.timeout(timeout, onTimeout: _isolate.kill));
     }
-    _isolate.cleanup();
-    _failPendingRequests();
-    _responses.close();
-    if (!_events.isClosed) unawaited(_events.close());
+    return _closed.future;
   }
 
-  void _failPendingRequests() {
+  void _exited() {
+    final previous = _state;
+    _state = const _Exited();
+    _responses.close();
+    _isolate.cleanup();
+    unawaited(_events.close());
+
+    if (previous case _Starting(:final ready)) ready.complete();
+    final failure = previous is _Closing
+        ? IsolateWorkerClosed<Response>()
+        : IsolateRemoteFailed<Response>(
+            message: 'Worker isolate exited before replying.',
+            stackTrace: '',
+          );
     final pending = _activeRequests.values.toList();
     _activeRequests.clear();
     for (final completer in pending) {
-      if (!completer.isCompleted) {
-        completer.complete(IsolateWorkerClosed<Response>());
-      }
+      completer.complete(failure);
     }
+    _closed.complete();
   }
 
   void _handleResponse(Object? message) {
+    if (_state case _Starting(:final ready)) {
+      _state = _Running(message! as SendPort);
+      ready.complete();
+      return;
+    }
     if (message is _IsolateEvent) {
-      if (!_events.isClosed) _events.add(message.payload);
+      _events.add(message.payload);
       return;
     }
 
@@ -313,20 +331,17 @@ final class _PortEventSink implements IsolateEventSink {
   void emit(Object? event) => _responses.send(_IsolateEvent(event));
 }
 
-void _startRemoteIsolate<Request, Response>(
-  (
-    SendPort,
-    IsolateCommandHandler<Request, Response>,
-  )
-  startMessage,
+Future<void> _startRemoteIsolate<Request, Response>(
+  IsolateStartMessage<IsolateCommandHandler<Request, Response>> start,
 ) {
-  final (responses, handleCommand) = startMessage;
+  final responses = start.responses;
+  final handleCommand = start.handler;
   final commands = ReceivePort();
   final cancellationTokens = <int, CancellationTokenSource>{};
   final eventSink = _PortEventSink(responses);
 
   responses.send(commands.sendPort);
-  commands.listen((message) async {
+  return commands.listen((message) async {
     final command = message! as IsolateCommand;
 
     switch (command) {
@@ -366,5 +381,5 @@ void _startRemoteIsolate<Request, Response>(
           cancellationTokens.remove(id);
         }
     }
-  });
+  }).asFuture<void>();
 }
