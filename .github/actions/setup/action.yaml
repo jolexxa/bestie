@@ -161,7 +161,7 @@ runs:
       id: miniaudio-cache
       with:
         path: packages/ffi/miniaudio_dart/assets/native/${{ inputs.os }}/*/*bestie_miniaudio.*
-        key: test-miniaudio-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.audio-toolchain.outputs.digest }}-${{ hashFiles('packages/ffi/miniaudio_dart/miniaudio_callback/**', 'packages/ffi/miniaudio_dart/tool/*.json', 'packages/ffi/miniaudio_dart/CMakeLists.txt', 'tool/src/speech_build.dart', 'tool/src/speech_assets.dart', 'tool/build_speech_assets.dart') }}
+        key: test-miniaudio-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.audio-toolchain.outputs.digest }}-${{ hashFiles('packages/ffi/miniaudio_dart/miniaudio_callback/**', 'packages/ffi/miniaudio_dart/tool/*.json', 'packages/ffi/miniaudio_dart/CMakeLists.txt', 'packages/ffi/miniaudio_dart/exports.txt', 'tool/src/speech_build.dart', 'tool/src/speech_assets.dart', 'tool/build_speech_assets.dart') }}
 
     - name: Cache nemo test library
       if: inputs.cache-test-binaries == 'true'

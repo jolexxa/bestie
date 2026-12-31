@@ -2,20 +2,69 @@
 library;
 
 import 'dart:ffi';
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 import 'package:miniaudio_dart/src/bindings.g.dart';
 
 export 'src/bindings.g.dart';
 
+part 'src/mixer.dart';
+
+/// Stream access for one producer. Hardware lifetime stays with the mixer.
+abstract interface class DuplexEndpoint {
+  /// Refresh device status and report whether the stream is still live.
+  bool refresh();
+
+  /// Latest counters, read after [refresh].
+  bestie_ma_levels get status;
+
+  /// Disable or enable capture on the next callback boundary.
+  void setMuted({required bool muted});
+
+  /// Discard previously submitted stream output on the next callback.
+  void flush();
+
+  /// Discard buffered capture and its paired reference after a discontinuity.
+  void discardCapture();
+
+  /// Read a synchronized pair of buffers when a complete frame is available.
+  bool read(Pointer<Float> capture, Pointer<Float> reference, int count);
+
+  /// Return the number of frames accepted into the bounded queue.
+  int write(Pointer<Float> samples, int count);
+
+  /// Convert mono audio to the device rate.
+  Resampler converter(int inputRate);
+}
+
 /// A mono 48 kHz duplex device owned by its caller's arena.
-class DuplexDevice {
+class DuplexDevice implements DuplexEndpoint {
   /// Allocate the callback queues without opening a microphone.
   DuplexDevice(this._api, Arena arena, {required bool muted})
     : _state = _api.bestie_ma_create(muted),
       _levels = arena<bestie_ma_levels>() {
+    if (_state == nullptr) throw StateError('Audio mixer unavailable.');
     arena.onReleaseAll(() => _api.bestie_ma_close(_state));
   }
+
+  /// Claim the stream endpoint in its producer isolate. The owner retains
+  /// sole control of the hardware and can revoke the endpoint at any time.
+  DuplexDevice.claim(this._api, Arena arena, {required int token})
+    : _state = _api.bestie_ma_attach(token),
+      _levels = arena<bestie_ma_levels>() {
+    if (_state == nullptr) throw StateError('Audio connection expired.');
+    arena.onReleaseAll(() => _api.bestie_ma_close(_state));
+  }
+
+  /// Open the same pinned library and attach to a reserved endpoint.
+  // coverage:ignore-start
+  factory DuplexDevice.attach(String path, Arena arena, {required int token}) {
+    final library = DynamicLibrary.open(path);
+    arena.onReleaseAll(library.close);
+    return DuplexDevice.claim(MiniaudioBindings(library), arena, token: token);
+  }
+  // coverage:ignore-end
 
   /// Load the device library into the caller's arena.
   // coverage:ignore-start
@@ -75,18 +124,23 @@ class DuplexDevice {
   }
 
   /// Refresh device status and report whether the stream is still live.
+  @override
   bool refresh() => _api.bestie_ma_status(_state, _levels);
 
   /// Latest counters, read after [refresh].
+  @override
   bestie_ma_levels get status => _levels.ref;
 
   /// Disable or enable capture on the next callback boundary.
+  @override
   void setMuted({required bool muted}) => _api.bestie_ma_mute(_state, muted);
 
   /// Discard previously submitted output on the next callback.
+  @override
   void flush() => _api.bestie_ma_flush(_state);
 
   /// Discard buffered capture and its paired reference after a discontinuity.
+  @override
   void discardCapture() => _api.bestie_ma_discard_capture(_state);
 
   /// Simulate one callback without a hardware device.
@@ -94,14 +148,17 @@ class DuplexDevice {
       _api.bestie_ma_process(_state, input, output, count);
 
   /// Read a synchronized pair of buffers when a complete frame is available.
+  @override
   bool read(Pointer<Float> capture, Pointer<Float> reference, int count) =>
       _api.bestie_ma_read(_state, capture, reference, count);
 
   /// Return the number of frames accepted into the bounded queue.
+  @override
   int write(Pointer<Float> samples, int count) =>
       _api.bestie_ma_write(_state, samples, count);
 
   /// Convert mono audio to the device rate.
+  @override
   Resampler converter(int inputRate) => Resampler._(_api, inputRate);
 }
 

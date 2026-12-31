@@ -12,6 +12,7 @@ functions:
 structs:
   include:
     - 'bestie_ma_levels'
+    - 'bestie_ma_track_info'
 unions:
   exclude:
     - '.*'

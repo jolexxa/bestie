@@ -350,6 +350,301 @@ class MiniaudioBindings {
   late final _bestie_ma_free_resampler = _bestie_ma_free_resamplerPtr
       .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 
+  int bestie_ma_output_only(
+    ffi.Pointer<ffi.Void> handle,
+  ) {
+    return _bestie_ma_output_only(
+      handle,
+    );
+  }
+
+  late final _bestie_ma_output_onlyPtr =
+      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<ffi.Void>)>>(
+        'bestie_ma_output_only',
+      );
+  late final _bestie_ma_output_only = _bestie_ma_output_onlyPtr
+      .asFunction<int Function(ffi.Pointer<ffi.Void>)>();
+
+  void bestie_ma_idle(
+    ffi.Pointer<ffi.Void> handle,
+  ) {
+    return _bestie_ma_idle(
+      handle,
+    );
+  }
+
+  late final _bestie_ma_idlePtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'bestie_ma_idle',
+      );
+  late final _bestie_ma_idle = _bestie_ma_idlePtr
+      .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  int bestie_ma_share(
+    ffi.Pointer<ffi.Void> handle,
+    bool hands_free,
+  ) {
+    return _bestie_ma_share(
+      handle,
+      hands_free,
+    );
+  }
+
+  late final _bestie_ma_sharePtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Uint64 Function(ffi.Pointer<ffi.Void>, ffi.Bool)>
+      >('bestie_ma_share');
+  late final _bestie_ma_share = _bestie_ma_sharePtr
+      .asFunction<int Function(ffi.Pointer<ffi.Void>, bool)>();
+
+  ffi.Pointer<ffi.Void> bestie_ma_attach(
+    int token,
+  ) {
+    return _bestie_ma_attach(
+      token,
+    );
+  }
+
+  late final _bestie_ma_attachPtr =
+      _lookup<ffi.NativeFunction<ffi.Pointer<ffi.Void> Function(ffi.Uint64)>>(
+        'bestie_ma_attach',
+      );
+  late final _bestie_ma_attach = _bestie_ma_attachPtr
+      .asFunction<ffi.Pointer<ffi.Void> Function(int)>();
+
+  bool bestie_ma_suppressed(
+    ffi.Pointer<ffi.Void> handle,
+  ) {
+    return _bestie_ma_suppressed(
+      handle,
+    );
+  }
+
+  late final _bestie_ma_suppressedPtr =
+      _lookup<ffi.NativeFunction<ffi.Bool Function(ffi.Pointer<ffi.Void>)>>(
+        'bestie_ma_suppressed',
+      );
+  late final _bestie_ma_suppressed = _bestie_ma_suppressedPtr
+      .asFunction<bool Function(ffi.Pointer<ffi.Void>)>();
+
+  ffi.Pointer<ffi.Void> bestie_ma_clip(
+    ffi.Pointer<ffi.Uint8> wav,
+    int size,
+  ) {
+    return _bestie_ma_clip(
+      wav,
+      size,
+    );
+  }
+
+  late final _bestie_ma_clipPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Void> Function(ffi.Pointer<ffi.Uint8>, ffi.Uint32)
+        >
+      >('bestie_ma_clip');
+  late final _bestie_ma_clip = _bestie_ma_clipPtr
+      .asFunction<
+        ffi.Pointer<ffi.Void> Function(ffi.Pointer<ffi.Uint8>, int)
+      >();
+
+  void bestie_ma_free_clip(
+    ffi.Pointer<ffi.Void> clip,
+  ) {
+    return _bestie_ma_free_clip(
+      clip,
+    );
+  }
+
+  late final _bestie_ma_free_clipPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'bestie_ma_free_clip',
+      );
+  late final _bestie_ma_free_clip = _bestie_ma_free_clipPtr
+      .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  int bestie_ma_play(
+    ffi.Pointer<ffi.Void> handle,
+    ffi.Pointer<ffi.Void> clip,
+    double volume,
+    bool looping,
+  ) {
+    return _bestie_ma_play(
+      handle,
+      clip,
+      volume,
+      looping,
+    );
+  }
+
+  late final _bestie_ma_playPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Uint64 Function(
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Void>,
+            ffi.Float,
+            ffi.Bool,
+          )
+        >
+      >('bestie_ma_play');
+  late final _bestie_ma_play = _bestie_ma_playPtr
+      .asFunction<
+        int Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Void>, double, bool)
+      >();
+
+  bool bestie_ma_track(
+    ffi.Pointer<ffi.Void> handle,
+    int id,
+    ffi.Pointer<bestie_ma_track_info> info,
+  ) {
+    return _bestie_ma_track(
+      handle,
+      id,
+      info,
+    );
+  }
+
+  late final _bestie_ma_trackPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Bool Function(
+            ffi.Pointer<ffi.Void>,
+            ffi.Uint64,
+            ffi.Pointer<bestie_ma_track_info>,
+          )
+        >
+      >('bestie_ma_track');
+  late final _bestie_ma_track = _bestie_ma_trackPtr
+      .asFunction<
+        bool Function(
+          ffi.Pointer<ffi.Void>,
+          int,
+          ffi.Pointer<bestie_ma_track_info>,
+        )
+      >();
+
+  bool bestie_ma_pause(
+    ffi.Pointer<ffi.Void> handle,
+    int id,
+  ) {
+    return _bestie_ma_pause(
+      handle,
+      id,
+    );
+  }
+
+  late final _bestie_ma_pausePtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Bool Function(ffi.Pointer<ffi.Void>, ffi.Uint64)>
+      >('bestie_ma_pause');
+  late final _bestie_ma_pause = _bestie_ma_pausePtr
+      .asFunction<bool Function(ffi.Pointer<ffi.Void>, int)>();
+
+  bool bestie_ma_resume(
+    ffi.Pointer<ffi.Void> handle,
+    int id,
+  ) {
+    return _bestie_ma_resume(
+      handle,
+      id,
+    );
+  }
+
+  late final _bestie_ma_resumePtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Bool Function(ffi.Pointer<ffi.Void>, ffi.Uint64)>
+      >('bestie_ma_resume');
+  late final _bestie_ma_resume = _bestie_ma_resumePtr
+      .asFunction<bool Function(ffi.Pointer<ffi.Void>, int)>();
+
+  bool bestie_ma_seek(
+    ffi.Pointer<ffi.Void> handle,
+    int id,
+    int position,
+  ) {
+    return _bestie_ma_seek(
+      handle,
+      id,
+      position,
+    );
+  }
+
+  late final _bestie_ma_seekPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Bool Function(ffi.Pointer<ffi.Void>, ffi.Uint64, ffi.Uint64)
+        >
+      >('bestie_ma_seek');
+  late final _bestie_ma_seek = _bestie_ma_seekPtr
+      .asFunction<bool Function(ffi.Pointer<ffi.Void>, int, int)>();
+
+  bool bestie_ma_gain(
+    ffi.Pointer<ffi.Void> handle,
+    int id,
+    double volume,
+    int frames,
+  ) {
+    return _bestie_ma_gain(
+      handle,
+      id,
+      volume,
+      frames,
+    );
+  }
+
+  late final _bestie_ma_gainPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Bool Function(
+            ffi.Pointer<ffi.Void>,
+            ffi.Uint64,
+            ffi.Float,
+            ffi.Uint64,
+          )
+        >
+      >('bestie_ma_gain');
+  late final _bestie_ma_gain = _bestie_ma_gainPtr
+      .asFunction<bool Function(ffi.Pointer<ffi.Void>, int, double, int)>();
+
+  bool bestie_ma_stop(
+    ffi.Pointer<ffi.Void> handle,
+    int id,
+    int frames,
+  ) {
+    return _bestie_ma_stop(
+      handle,
+      id,
+      frames,
+    );
+  }
+
+  late final _bestie_ma_stopPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Bool Function(ffi.Pointer<ffi.Void>, ffi.Uint64, ffi.Uint64)
+        >
+      >('bestie_ma_stop');
+  late final _bestie_ma_stop = _bestie_ma_stopPtr
+      .asFunction<bool Function(ffi.Pointer<ffi.Void>, int, int)>();
+
+  void bestie_ma_retire(
+    ffi.Pointer<ffi.Void> handle,
+    int id,
+  ) {
+    return _bestie_ma_retire(
+      handle,
+      id,
+    );
+  }
+
+  late final _bestie_ma_retirePtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>, ffi.Uint64)>
+      >('bestie_ma_retire');
+  late final _bestie_ma_retire = _bestie_ma_retirePtr
+      .asFunction<void Function(ffi.Pointer<ffi.Void>, int)>();
+
   ffi.Pointer<ffi.Char> ma_version_string() {
     return _ma_version_string();
   }
@@ -380,4 +675,15 @@ final class bestie_ma_levels extends ffi.Struct {
 
   @ffi.Uint32()
   external int delay_ms;
+}
+
+final class bestie_ma_track_info extends ffi.Struct {
+  @ffi.Uint64()
+  external int length;
+
+  @ffi.Uint64()
+  external int position;
+
+  @ffi.Uint32()
+  external int state;
 }

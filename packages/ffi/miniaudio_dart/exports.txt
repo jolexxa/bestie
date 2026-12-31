@@ -1,4 +1,3 @@
-bestie_ma_data_callback
 bestie_ma_create
 bestie_ma_microphone_blocked
 bestie_ma_start
@@ -15,3 +14,18 @@ bestie_ma_write
 bestie_ma_resampler
 bestie_ma_convert
 bestie_ma_free_resampler
+bestie_ma_output_only
+bestie_ma_idle
+bestie_ma_share
+bestie_ma_attach
+bestie_ma_suppressed
+bestie_ma_clip
+bestie_ma_free_clip
+bestie_ma_play
+bestie_ma_track
+bestie_ma_pause
+bestie_ma_resume
+bestie_ma_seek
+bestie_ma_gain
+bestie_ma_stop
+bestie_ma_retire

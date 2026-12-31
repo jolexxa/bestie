@@ -1,8 +1,22 @@
 //! One native producer and one Dart consumer share capture and render
 //! samples. Playback travels in the opposite direction.
 
+// The engine and hardware need the same block size so a transport
+// change cannot replay a partial block from the previous position.
+#[cfg(feature = "native")]
+const PERIOD_FRAMES: u32 = 480;
+
 #[cfg(feature = "native")]
 mod device;
+
+#[cfg(feature = "native")]
+mod mixer;
+
+#[cfg(any(test, feature = "native"))]
+mod clip;
+
+#[cfg(any(test, feature = "native"))]
+mod endpoints;
 
 #[cfg(any(test, feature = "native"))]
 mod permission;
@@ -157,8 +171,24 @@ mod audio {
             }
         }
 
+        #[cfg(test)]
         pub fn process(&self, mic: &[f32], out: &mut [f32]) {
+            out.fill(0.);
+            self.mix(mic, out, true);
+        }
+
+        pub fn suppressed(&self, hands_free: bool) -> bool {
+            !hands_free && self.capture_epoch.load(Acquire) & 1 == 0
+        }
+
+        /// The same capture generation gates the speaker and the microphone.
+        pub fn mix(&self, mic: &[f32], out: &mut [f32], hands_free: bool) {
             let epoch = self.capture_epoch.load(Acquire);
+            if !hands_free && epoch & 1 == 0 {
+                out.fill(0.);
+                self.render(mic, out, epoch, 0);
+                return;
+            }
             // Acquiring a replacement reply also acquires the flush that
             // preceded it. A later flush can only shrink this batch.
             let end = self.output.head.load(Acquire);
@@ -173,12 +203,12 @@ mod audio {
             let head = self.input.head.load(Relaxed);
             let save = out.len().min(self.input.space());
             for (i, output) in out.iter_mut().enumerate() {
-                let bits = if i < play {
-                    self.output.at(tail.wrapping_add(i)).pcm.load(Relaxed)
-                } else {
-                    0
-                };
-                *output = f32::from_bits(bits as u32);
+                if i < play {
+                    let bits = self.output.at(tail.wrapping_add(i)).pcm.load(Relaxed);
+                    *output += f32::from_bits(bits as u32);
+                }
+                *output = output.clamp(-1., 1.);
+                let bits = output.to_bits() as u64;
                 if i < save {
                     let input = if epoch & 1 == 0 {
                         mic.get(i).copied().unwrap_or(0.)
@@ -205,6 +235,38 @@ mod audio {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn reference_includes_all_tracks_after_clipping() {
+            let d = Duplex::new(false);
+            d.write(&[0.6, -0.7, 0.25]);
+            let mut out = [0.7, -0.8, 0.25, 0.1];
+            d.mix(&[0.2; 4], &mut out, true);
+            assert_eq!(out, [1., -1., 0.5, 0.1]);
+            let mut reference = [0.; 4];
+            assert!(d.read(&mut [0.; 4], &mut reference));
+            assert_eq!(reference, out);
+            assert_eq!(d.levels().silence_frames, 1);
+        }
+
+        #[test]
+        fn talk_mutes_every_track_until_capture_is_closed() {
+            let d = Duplex::new(false);
+            assert!(d.suppressed(false));
+            d.write(&[0.5]);
+            let mut out = [0.7; 4];
+            d.mix(&[0.8; 4], &mut out, false);
+            assert_eq!(out, [0.; 4]);
+            let mut mic = [0.; 4];
+            let mut reference = [1.; 4];
+            assert!(d.read(&mut mic, &mut reference));
+            assert_eq!(mic, [0.8; 4]);
+            assert_eq!(reference, out);
+            d.mute(true);
+            assert!(!d.suppressed(false));
+            d.mix(&[], &mut out, false);
+            assert_eq!(out, [0.5, 0., 0., 0.]);
+        }
 
         #[test]
         fn reference_contains_only_submitted_frames_and_silence() {
@@ -261,7 +323,7 @@ mod audio {
             d.flush();
             d.write(&[0.1; 3]);
 
-            let mut out = [1.; 4];
+            let mut out = [0.; 4];
             d.render(&[], &mut out, 0, end);
             assert_eq!(out, [0.; 4]);
             assert_eq!(d.levels().queued, 3);

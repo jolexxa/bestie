@@ -4,8 +4,8 @@ project(bestie_miniaudio LANGUAGES C)
 configure_file("${MINIAUDIO_HEADER}" "${CMAKE_CURRENT_BINARY_DIR}/miniaudio.c" COPYONLY)
 add_library(bestie_miniaudio SHARED "${CMAKE_CURRENT_BINARY_DIR}/miniaudio.c")
 target_compile_definitions(bestie_miniaudio PRIVATE
-    MINIAUDIO_IMPLEMENTATION MA_DLL MA_NO_ENGINE MA_NO_RESOURCE_MANAGER
-    MA_NO_NODE_GRAPH MA_NO_ENCODING MA_NO_DECODING MA_NO_NULL)
+    MINIAUDIO_IMPLEMENTATION MA_DLL MA_NO_RESOURCE_MANAGER
+    MA_NO_ENCODING MA_NO_DECODING MA_NO_NULL)
 target_link_libraries(bestie_miniaudio PRIVATE "${CALLBACK_ARCHIVE}")
 file(STRINGS "exports.txt" EXPORTS)
 foreach(symbol IN LISTS EXPORTS)

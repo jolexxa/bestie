@@ -18,6 +18,26 @@ void main() {
     when(() => api.bestie_ma_create(true)).thenReturn(device);
   });
 
+  test('claiming a stream never opens a second device', () {
+    when(() => api.bestie_ma_attach(7)).thenReturn(device);
+    using((arena) {
+      DuplexDevice.claim(api, arena, token: 7).flush();
+      verify(() => api.bestie_ma_flush(device)).called(1);
+      verifyNever(() => api.bestie_ma_start(device));
+    });
+    verify(() => api.bestie_ma_close(device)).called(1);
+  });
+
+  test('rejected endpoint claims and failed mixers release no handles', () {
+    when(() => api.bestie_ma_attach(7)).thenReturn(nullptr);
+    when(() => api.bestie_ma_create(true)).thenReturn(nullptr);
+    using((arena) {
+      expect(() => DuplexDevice.claim(api, arena, token: 7), throwsStateError);
+      expect(() => DuplexDevice(api, arena, muted: true), throwsStateError);
+    });
+    verifyNever(() => api.bestie_ma_close(nullptr));
+  });
+
   test('authorization checks do not start the microphone', () {
     using((arena) {
       final session = DuplexDevice(api, arena, muted: true);
