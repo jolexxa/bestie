@@ -75,6 +75,12 @@ void main() {
       expect(field.parse('not'), isNull);
     });
 
+    test('rejects non-finite numbers before saving', () {
+      for (final text in ['NaN', 'Infinity', '-Infinity']) {
+        expect(field.validate(field.parse(text)!), isA<Invalid>());
+      }
+    });
+
     test('validate flags out-of-range', () {
       expect(field.validate(1), isA<Valid>());
       expect(field.validate(-1), isA<Invalid>());

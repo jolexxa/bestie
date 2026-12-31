@@ -105,7 +105,7 @@ final class NumericField<T extends num> extends ConfigField<T> {
 
   @override
   Validation validate(T value) {
-    if (value < min || value > max) {
+    if (!value.isFinite || value < min || value > max) {
       return Invalid('Must be between ${format(min)} and ${format(max)}');
     }
     return const Valid();
