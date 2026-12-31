@@ -501,6 +501,127 @@ void main() {
     expect(messages, [isA<PlaybackStarted>(), isA<PlaybackFinished>()]);
   });
 
+  test('renders one sentence ahead without reordering or restarting', () {
+    final chunks = [1, -1, 2, -1, 3, -1];
+    when(() => models.read(any())).thenAnswer((_) => chunks.removeAt(0));
+    when(() => converter.convert(any(), any(), any(), 8192)).thenAnswer((call) {
+      final output = call.positionalArguments[2] as Pointer<Float>;
+      output[0] = (call.positionalArguments[1] as int).toDouble();
+      return 1;
+    });
+    final samples = <double>[];
+    when(() => device.write(any(), 1)).thenReturn(0);
+    loop
+      ..speak(const Speak(7, 'First. Second. Third.'))
+      ..tick()
+      ..tick();
+    verifyInOrder([
+      () => models.speak('First.'),
+      () => models.speak('Second.'),
+    ]);
+    verifyNever(() => models.speak('Third.'));
+    verifyNever(() => events.emit(any()));
+    when(() => device.write(any(), 1)).thenAnswer((call) {
+      samples.add((call.positionalArguments.first as Pointer<Float>)[0]);
+      return 1;
+    });
+    loop.tick();
+    expect(samples, [1, 2]);
+    levels.queued = 1;
+    loop.tick();
+    verify(() => models.speak('Third.')).called(1);
+    expect(samples, [1, 2, 3]);
+    loop.tick();
+    verifyNever(converter.dispose);
+    levels.queued = 0;
+    loop.tick();
+    expect(verify(() => events.emit(captureAny())).captured, [
+      isA<PlaybackStarted>().having((event) => event.replyId, 'reply', 7),
+      isA<PlaybackFinished>().having((event) => event.replyId, 'reply', 7),
+    ]);
+    verify(converter.dispose).called(1);
+  });
+
+  test('an interruption discards the prefetched sentence and the script', () {
+    final chunks = [1, -1, 2, -1];
+    when(() => models.read(any())).thenAnswer((_) => chunks.removeAt(0));
+    when(() => converter.convert(any(), any(), any(), 8192)).thenReturn(80);
+    when(() => device.write(any(), 80)).thenReturn(40);
+    loop
+      ..speak(const Speak(2, 'First. Second. Third.'))
+      ..tick()
+      ..interrupt(2)
+      ..tick();
+    verify(() => models.speak('Second.')).called(1);
+    verifyNever(() => models.speak('Third.'));
+    verify(() => device.write(any(), any())).called(1);
+    verify(models.cancel).called(1);
+    verify(device.flush).called(1);
+    expect(verify(() => events.emit(captureAny())).captured, [
+      isA<PlaybackInterrupted>(),
+    ]);
+  });
+
+  test(
+    'a rejected continuation interrupts the reply instead of skipping it',
+    () {
+      when(() => models.speak('Second.')).thenReturn(false);
+      when(() => models.read(any())).thenReturn(-1);
+      loop
+        ..speak(const Speak(6, 'First. Second. Third.'))
+        ..tick()
+        ..tick();
+      verifyNever(() => models.speak('Third.'));
+      verify(converter.dispose).called(1);
+      verify(models.cancel).called(1);
+      expect(verify(() => events.emit(captureAny())).captured, [
+        isA<PlaybackInterrupted>(),
+      ]);
+    },
+  );
+
+  test('a slow producer can finish the sentence before its first sound', () {
+    final chunks = [100, 0, 100, 0, 100, -1];
+    when(() => models.read(any())).thenAnswer((_) => chunks.removeAt(0));
+    when(() => converter.convert(any(), 100, any(), 8192)).thenReturn(7680);
+    when(() => device.write(any(), 23040)).thenReturn(23040);
+    loop
+      ..speak(const Speak(8, 'reply'))
+      ..tick();
+    levels.position = 24000;
+    loop.tick();
+    verifyNever(() => device.write(any(), any()));
+    levels.position = 48000;
+    loop
+      ..tick()
+      ..tick();
+    verify(() => device.write(any(), 23040)).called(1);
+    expect(verify(() => events.emit(captureAny())).captured, [
+      isA<PlaybackStarted>(),
+      isA<PlaybackFinished>(),
+    ]);
+  });
+
+  test('a full sentence buffer stops reading until the device catches up', () {
+    when(() => models.read(any())).thenReturn(100);
+    when(() => converter.convert(any(), 100, any(), 8192)).thenReturn(8000);
+    when(() => device.write(any(), any())).thenReturn(0);
+    loop.speak(const Speak(3, 'reply'));
+    for (var i = 0; i < 20; i++) {
+      loop.tick();
+    }
+    verify(() => models.read(any())).called(60);
+    when(() => device.write(any(), 480000)).thenReturn(480000);
+    loop.tick();
+    verifyNever(() => models.read(any()));
+    when(() => models.read(any())).thenReturn(-1);
+    loop
+      ..tick()
+      ..tick();
+    verify(() => models.read(any())).called(1);
+    verify(() => events.emit(any(that: isA<PlaybackFinished>()))).called(1);
+  });
+
   test('interrupting before the first sound discards all prepared samples', () {
     final chunks = [100, 0, 100, -1];
     when(() => models.read(any())).thenAnswer((_) => chunks.removeAt(0));

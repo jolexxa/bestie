@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:ffi';
 import 'dart:math';
 import 'dart:typed_data';
@@ -8,6 +9,7 @@ import 'package:miniaudio_dart/miniaudio_dart.dart';
 import 'package:nemo_speech_dart/nemo_speech_dart.dart';
 import 'package:speech_protocol/speech_protocol.dart' hide SpeechModels;
 import 'package:speech_runtime/src/requests.dart';
+import 'package:speech_runtime/src/synthesis_script.dart';
 
 part 'capture.dart';
 part 'echo_policy.dart';
