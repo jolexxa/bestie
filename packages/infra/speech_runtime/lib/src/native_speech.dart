@@ -5,18 +5,6 @@ import 'package:speech_protocol/speech_protocol.dart' hide SpeechModels;
 import 'package:speech_runtime/src/audio_loop.dart';
 import 'package:webrtc_audio_processing_dart/webrtc_audio_processing_dart.dart';
 
-/// An arena-owned echo filter that can be reset between acoustic paths.
-final class EchoFilter {
-  /// Borrow the processor's operations for the life of the session.
-  const EchoFilter(this.process, this.reset);
-
-  /// Clean a frame using the corresponding speaker waveform.
-  final ProcessEcho process;
-
-  /// Forget the previous acoustic path.
-  final bool Function() reset;
-}
-
 /// The dynamic-library boundary, shared by live calls and headless diagnostics.
 class NativeSpeech {
   /// Construct without loading any native library in the application isolate.

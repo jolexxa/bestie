@@ -188,7 +188,7 @@ void main() {
     test('native resources survive turns but close exactly once', () {
       fakeAsync((time) {
         final loop = _Loop();
-        when(() => loop.handsFree).thenReturn(false);
+        when(loop.start).thenReturn(const SpeechOpened(handsFree: false));
         when(() => loop.mute(mute)).thenReturn(const MuteApplied());
         when(() => loop.speak(speak)).thenReturn(const SpeechQueued());
         when(() => loop.interrupt(2)).thenReturn(const PlaybackStopped());
@@ -220,7 +220,7 @@ void main() {
     test('a duplicate open never replaces the running device pump', () {
       fakeAsync((time) {
         final loop = _Loop();
-        when(() => loop.handsFree).thenReturn(true);
+        when(loop.start).thenReturn(const SpeechOpened());
         final handler = SpeechHandler(open: (_, _, _) => loop);
         expect(handler.handle(open, context), isA<SpeechOpened>());
         expect(handler.handle(open, context), isA<SpeechOpenFailed>());
@@ -246,8 +246,8 @@ void main() {
       fakeAsync((time) {
         final loop = _Loop();
         final events = _Events();
-        when(() => loop.handsFree).thenReturn(true);
-        when(loop.tick).thenThrow(StateError('overrun'));
+        when(loop.start).thenReturn(const SpeechOpened());
+        when(loop.tick).thenThrow(StateError('Audio device disconnected.'));
         final handler = SpeechHandler(open: (_, _, _) => loop);
         final request = IsolateRequestContext(
           cancellationToken: context.cancellationToken,
@@ -261,7 +261,7 @@ void main() {
             verify(() => events.emit(captureAny())).captured.single
                 as SpeechUnavailable;
         expect(failure.sessionId, configuration.sessionId);
-        expect(failure.reason, contains('overrun'));
+        expect(failure.reason, 'Audio device disconnected.');
         expect(time.periodicTimerCount, 0);
       });
     });

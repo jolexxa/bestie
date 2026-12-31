@@ -73,6 +73,23 @@ final class MicLevel extends CaptureEvent {
   final double level;
 }
 
+/// A gap invalidated the unfinished utterance. The connection remains open.
+final class CaptureInterrupted extends CaptureEvent {
+  const CaptureInterrupted(
+    super.sessionId,
+    super.generation,
+    this.throughUtterance,
+  );
+
+  /// Ignore any delayed transcript at or before this utterance.
+  final int throughUtterance;
+}
+
+/// Capture has caught up and a fresh utterance can begin.
+final class CaptureResumed extends CaptureEvent {
+  const CaptureResumed(super.sessionId, super.generation);
+}
+
 sealed class UtteranceEvent extends CaptureEvent {
   const UtteranceEvent(super.sessionId, super.generation, this.utteranceId);
 

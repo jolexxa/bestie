@@ -171,7 +171,10 @@ Future<void> _roundTrip(
   final models = native.models(config, arena, synthesisSeed: 42);
   final filter = native.echo(config.libraries.webrtc, arena);
   final echo = EchoPolicy.filteredHandsFree(
-    (render, capture, _) => filter.process(render, capture, 40),
+    EchoFilter(
+      (render, capture, _) => filter.process(render, capture, 40),
+      filter.reset,
+    ),
   );
   final device = native.device(
     config.libraries.miniaudio,

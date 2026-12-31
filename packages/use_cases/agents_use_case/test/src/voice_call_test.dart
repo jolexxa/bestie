@@ -350,6 +350,52 @@ void main() {
     expect(navigation, hasLength(1));
   });
 
+  test(
+    'an audio gap clears the draft, releases updates and keeps the call',
+    () async {
+      await call.open();
+      audio
+        ..add(const SpeechOnset(1, 1, 1))
+        ..add(const SpeechPartial(1, 1, 1, 'delete'))
+        ..add(const CaptureInterrupted(1, 1, 1))
+        ..add(const MicLevel(1, 1, .004));
+      expect(call.state.phase, VoicePhase.listening);
+      expect(call.state.message, contains('Missed audio'));
+      expect(call.state.partial, isEmpty);
+      expect(call.state.level, .004);
+      verifyInOrder([
+        () => agents.holdVoiceUpdates(id, hold: true),
+        () => agents.holdVoiceUpdates(id, hold: false),
+      ]);
+      verifyNever(() => agents.submitTo(any(), any()));
+      verifyNever(speech.close);
+      audio
+        ..add(const CaptureResumed(1, 1))
+        ..add(const MicLevel(1, 1, .01));
+      expect(call.state.message, contains('Please repeat'));
+      audio.add(const SpeechOnset(1, 1, 2));
+      expect(call.state.message, isNull);
+      audio.add(const SpeechFinal(1, 1, 2, 'fresh request'));
+      verify(() => agents.submitTo(id, 'fresh request')).called(1);
+    },
+  );
+
+  test('recovery hints expire and cannot reopen a muted microphone', () async {
+    await call.open();
+    audio
+      ..add(const CaptureInterrupted(1, 1, 0))
+      ..add(const CaptureResumed(1, 1));
+    for (var i = 0; i < 50; i++) {
+      audio.add(const MicLevel(1, 1, .004));
+    }
+    expect(call.state.message, isNull);
+    audio.add(const CaptureInterrupted(1, 1, 0));
+    await call.toggleMicrophone();
+    audio.add(const CaptureResumed(1, 1));
+    expect(call.state.phase, VoicePhase.muted);
+    expect(call.state.message, isNull);
+  });
+
   test('a silent microphone has a recoverable signal hint', () async {
     await call.open();
     for (var i = 0; i < 29; i++) {

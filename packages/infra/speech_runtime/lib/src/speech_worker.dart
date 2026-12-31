@@ -101,6 +101,12 @@ final class SpeechHandler {
     try {
       final config = request.configuration;
       final loop = (_create ?? _open)(config, arena, context.events);
+      final result = loop.start();
+      if (result is SpeechOpenFailed) {
+        loop.dispose();
+        arena.releaseAll();
+        return result;
+      }
       _audio = _RunningAudio(
         arena,
         loop,
@@ -108,10 +114,10 @@ final class SpeechHandler {
         context.events,
         _close,
       );
-      return SpeechOpened(handsFree: loop.handsFree);
+      return result;
     } on Object catch (error) {
       arena.releaseAll();
-      return request.failed(error.toString());
+      return request.failed(_failureMessage(error));
     }
   }
 
@@ -125,7 +131,7 @@ final class SpeechHandler {
   EchoPolicy _echoPolicy(String path, Arena arena) {
     try {
       final filter = _native.echo(path, arena);
-      return EchoPolicy.filteredHandsFree(filter.process);
+      return EchoPolicy.filteredHandsFree(filter);
     } on Object {
       return const EchoPolicy.unfilteredTalk();
     }
@@ -143,7 +149,7 @@ final class SpeechHandler {
       arena,
       muted: echo.startsMuted(config),
     );
-    final loop = AudioLoop(
+    return AudioLoop(
       config,
       arena,
       events,
@@ -152,17 +158,11 @@ final class SpeechHandler {
       echo,
       watchdog: Stopwatch(),
     );
-    final error = device.start();
-    if (error != 0) {
-      loop.dispose();
-      throw StateError(
-        'Could not start audio ($error). '
-        'Check your microphone permission and devices.',
-      );
-    }
-    return loop;
   }
 }
+
+String _failureMessage(Object error) =>
+    error is StateError ? error.message : error.toString();
 
 /// A session owns the device pump and the native allocations as a unit.
 final class _RunningAudio {
@@ -187,7 +187,7 @@ final class _RunningAudio {
     try {
       loop.tick();
     } on Object catch (error) {
-      _events.emit(SpeechUnavailable(_session, error.toString()));
+      _events.emit(SpeechUnavailable(_session, _failureMessage(error)));
       _stop();
     }
   }

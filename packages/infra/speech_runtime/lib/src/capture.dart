@@ -1,6 +1,6 @@
 part of 'audio_loop.dart';
 
-enum _CapturePhase { muted, listening, speaking, awaitingFinal }
+enum _CapturePhase { muted, listening, speaking, awaitingFinal, recovering }
 
 final class _Capture {
   _Capture(
@@ -33,6 +33,7 @@ final class _Capture {
   _CapturePhase _phase;
   int _generation;
   int _utterance = 0;
+  int _lostFrames = 0;
 
   bool get allowsPlayback => echo.handsFree || _phase == _CapturePhase.muted;
 
@@ -53,32 +54,62 @@ final class _Capture {
     _phase = muted ? _CapturePhase.muted : _CapturePhase.listening;
   }
 
-  void tick(int delayMs) {
+  void tick(bestie_ma_levels status) {
+    if (status.lost_frames != _lostFrames) {
+      _lostFrames = status.lost_frames;
+      _device.discardCapture();
+      echo.reset();
+      _recover();
+    }
     for (var i = 0; i < 8 && _device.read(_capture, _render, _frame); i++) {
       // The synchronized pair waited in the same queue. Their common wait
       // does not add to the acoustic delay between speaker and microphone.
-      echo.process(_render, _capture, delayMs);
-      if (_phase == _CapturePhase.muted) continue;
-      final level = _levels.measure(_capture, _render);
-      if (level != null) {
-        _events.emit(MicLevel(_session, _generation, level));
-      }
-      if (_phase == _CapturePhase.speaking) {
-        // Noise may never yield a transcript. Rearm acoustic interruption
-        // but retain the utterance id for a delayed recognition result.
-        if (_levels.quiet) _phase = _CapturePhase.awaitingFinal;
-      } else if (_levels.onset) {
-        _beginUtterance();
-      }
-      if (!_models.feed(_capture, _frame)) {
-        throw StateError('Speech recognition could not keep up.');
-      }
+      echo.process(_render, _capture, status.delay_ms);
+      if (_phase != _CapturePhase.muted) _listen();
     }
+    if (_phase == _CapturePhase.recovering) return;
     for (var i = 0; i < 16 && _phase != _CapturePhase.muted; i++) {
       final result = _models.next();
       if (result == null) break;
       _transcribe(result);
     }
+  }
+
+  void _listen() {
+    final level = _levels.measure(_capture, _render);
+    if (level != null) {
+      _events.emit(MicLevel(_session, _generation, level));
+    }
+    if (_phase == _CapturePhase.recovering) {
+      // A reset invalidates queued inputs immediately. The recognizer still
+      // needs to drain them, and the speaker may be mid-sentence.
+      if (_levels.paused && _models.pending == 0) {
+        _phase = _CapturePhase.listening;
+        _events.emit(CaptureResumed(_session, _generation));
+      }
+      return;
+    }
+    if (!_levels.digitalSilence && !_models.feed(_capture, _frame)) {
+      _recover();
+      return;
+    }
+    if (_phase == _CapturePhase.speaking) {
+      // Noise may never yield a transcript. Rearm acoustic interruption
+      // but retain the utterance id for a delayed recognition result.
+      if (_levels.quiet) _phase = _CapturePhase.awaitingFinal;
+    } else if (_levels.onset) {
+      _beginUtterance();
+    }
+  }
+
+  void _recover() {
+    _levels.reset();
+    if (_phase == _CapturePhase.muted || _phase == _CapturePhase.recovering) {
+      return;
+    }
+    _models.reset();
+    _phase = _CapturePhase.recovering;
+    _events.emit(CaptureInterrupted(_session, _generation, _utterance));
   }
 
   void _beginUtterance() {
@@ -113,11 +144,17 @@ final class _Levels {
   double _peak = 0;
   int _loudFrames = 0;
   int _quietFrames = 0;
+  int _silentFrames = 0;
   double _renderEnvelope = 0;
 
   bool get onset => _loudFrames >= (_renderEnvelope > 0.03 ? 5 : 3);
+  // Match the recognizer's 560 ms end-of-utterance pause.
+  bool get paused => _quietFrames >= 56;
   // Two seconds of consecutive 10 ms frames allow for normal speech pauses.
   bool get quiet => _quietFrames >= 200;
+  // Feed trailing silence for endpointing. Even the quietest nonzero
+  // sample resumes recognition immediately.
+  bool get digitalSilence => _silentFrames > 200;
 
   /// Report the loudest frame in each 100 ms window.
   double? measure(Pointer<Float> capture, Pointer<Float> render) {
@@ -133,6 +170,7 @@ final class _Levels {
     // echo filter adapts to a new device or a burst after an underrun.
     _renderEnvelope = max(sqrt(renderEnergy / _frame), _renderEnvelope * 0.95);
     final rms = sqrt(energy / _frame);
+    _silentFrames = energy == 0 ? _silentFrames + 1 : 0;
     final threshold = max(0.012, _renderEnvelope * 0.35);
     if (rms >= threshold) {
       _loudFrames++;
@@ -157,6 +195,7 @@ final class _Levels {
   void reset() {
     _peak = 0;
     _meterFrames = 0;
+    _silentFrames = 0;
     resetActivity();
   }
 }

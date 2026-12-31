@@ -33,6 +33,8 @@ void main() {
   late _Watchdog watchdog;
   var available = 0;
   var echoFrames = 0;
+  var resets = 0;
+  var resetSucceeds = true;
   var amplitude = 0.0;
   var speaker = 0.0;
 
@@ -50,6 +52,8 @@ void main() {
     amplitude = 0.0;
     speaker = 0.0;
     echoFrames = 0;
+    resets = 0;
+    resetSucceeds = true;
     when(device.refresh).thenReturn(true);
     when(() => device.status).thenReturn(levels);
     when(() => device.converter(22050)).thenReturn(converter);
@@ -57,6 +61,7 @@ void main() {
     when(() => models.speak(any())).thenReturn(true);
     when(() => models.read(any())).thenReturn(0);
     when(() => models.feed(any(), 480)).thenReturn(true);
+    when(() => models.pending).thenReturn(0);
     when(() => device.read(any(), any(), 480)).thenAnswer((invocation) {
       if (available <= 0) return false;
       available--;
@@ -72,11 +77,19 @@ void main() {
       events,
       device,
       models,
-      EchoPolicy.filteredHandsFree((render, capture, delay) {
-        expect(delay, 30);
-        echoFrames++;
-        return true;
-      }),
+      EchoPolicy.filteredHandsFree(
+        EchoFilter(
+          (render, capture, delay) {
+            expect(delay, 30);
+            echoFrames++;
+            return true;
+          },
+          () {
+            resets++;
+            return resetSucceeds;
+          },
+        ),
+      ),
       watchdog: watchdog,
     );
   });
@@ -459,18 +472,162 @@ void main() {
     verify(converter.dispose).called(1);
   });
 
-  test('reference loss halts delivery before a pending final can escape', () {
+  test(
+    'a capture gap discards the interrupted phrase and waits for a pause',
+    () {
+      captureFrames(3, .1);
+      levels.lost_frames = 120;
+      captureFrames(12, .1);
+      captureFrames(55, 0);
+      verify(device.discardCapture).called(1);
+      expect(resets, 1);
+      verify(models.reset).called(1);
+      verify(() => models.feed(any(), 480)).called(3);
+      verify(models.next).called(1);
+      verifyNever(() => events.emit(any(that: isA<CaptureResumed>())));
+      captureFrames(1, 0);
+      captureFrames(3, .2);
+      final words = <Recognition?>[
+        const Recognition('fresh', complete: true),
+        null,
+      ];
+      when(models.next).thenAnswer((_) => words.removeAt(0));
+      loop.tick();
+      final eventsAfterGap = verify(
+        () => events.emit(captureAny()),
+      ).captured.where((event) => event is! MicLevel);
+      expect(eventsAfterGap, [
+        isA<SpeechOnset>(),
+        isA<CaptureInterrupted>().having(
+          (e) => e.throughUtterance,
+          'closed through',
+          1,
+        ),
+        isA<CaptureResumed>(),
+        isA<SpeechOnset>().having((e) => e.utteranceId, 'utterance', 2),
+        isA<SpeechFinal>().having((e) => e.text, 'text', 'fresh'),
+      ]);
+      verify(() => models.feed(any(), 480)).called(3);
+      expect(resets, 1);
+    },
+  );
+
+  test('consecutive gaps reset alignment but announce one interruption', () {
     levels.lost_frames = 1;
-    expect(loop.tick, throwsStateError);
+    captureFrames(35, 0);
+    levels.lost_frames = 2;
+    captureFrames(35, 0);
+    expect(resets, 2);
+    verify(device.discardCapture).called(2);
+    verify(models.reset).called(1);
+    verify(() => events.emit(any(that: isA<CaptureInterrupted>()))).called(1);
     verifyNever(models.next);
+    captureFrames(21, 0);
+    verify(() => events.emit(any(that: isA<CaptureResumed>()))).called(1);
+  });
+
+  test('muted capture stays muted when its reference is lost', () {
+    loop.mute(const Mute(muted: true, generation: 3));
+    levels.lost_frames = 480;
+    captureFrames(80, .1);
+    verifyNever(() => device.setMuted(muted: false));
+    verifyNever(() => models.feed(any(), any()));
+    verifyNever(() => events.emit(any()));
+    expect(resets, 1);
+  });
+
+  test('a failed echo reset prevents raw audio delivery', () {
+    resetSucceeds = false;
+    levels.lost_frames = 1;
+    available = 1;
+    expect(loop.tick, throwsStateError);
+    verifyNever(() => models.feed(any(), any()));
+    verifyNever(models.next);
+  });
+
+  test('a disconnected device still reports a terminal error', () {
     when(device.refresh).thenReturn(false);
     expect(loop.tick, throwsStateError);
   });
 
-  test('recognition backpressure fails closed', () {
-    available = 1;
-    when(() => models.feed(any(), 480)).thenReturn(false);
-    expect(loop.tick, throwsStateError);
+  test(
+    'recognition backlog leaves playback and metering live while draining',
+    () {
+      loop.speak(const Speak(1, 'reply'));
+      when(() => models.pending).thenReturn(300);
+      when(() => models.feed(any(), 480)).thenReturn(false);
+      captureFrames(70, 0);
+      verify(() => models.feed(any(), 480)).called(1);
+      verifyNever(models.next);
+      verify(models.reset).called(1);
+      verifyNever(device.discardCapture);
+      verifyNever(models.cancel);
+      verify(() => models.read(any())).called(greaterThan(1));
+      expect(resets, 0);
+      expect(echoFrames, 70);
+      final updates = verify(() => events.emit(captureAny())).captured;
+      expect(updates.first, isA<CaptureInterrupted>());
+      expect(updates.skip(1), everyElement(isA<MicLevel>()));
+      expect(updates.whereType<MicLevel>(), hasLength(6));
+      when(() => models.pending).thenReturn(0);
+      when(() => models.feed(any(), 480)).thenReturn(true);
+      captureFrames(1, 0);
+      verify(() => events.emit(any(that: isA<CaptureResumed>()))).called(1);
+      captureFrames(1, .005);
+      verify(() => models.feed(any(), 480)).called(1);
+    },
+  );
+
+  test('muting during recovery cancels automatic resumption', () {
+    levels.lost_frames = 42;
+    loop
+      ..tick()
+      ..mute(const Mute(muted: true, generation: 3));
+    captureFrames(80, 0);
+    verifyNever(() => events.emit(any(that: isA<CaptureResumed>())));
+    verifyNever(() => models.feed(any(), any()));
+    loop.mute(const Mute(muted: false, generation: 4));
+    captureFrames(3, .1);
+    verify(
+      () => events.emit(
+        any(
+          that: isA<SpeechOnset>().having((e) => e.generation, 'generation', 4),
+        ),
+      ),
+    ).called(1);
+  });
+
+  test(
+    'digital silence retains an endpointing tail and skips idle inference',
+    () {
+      captureFrames(300, 0);
+      verify(() => models.feed(any(), 480)).called(200);
+      verify(() => events.emit(any(that: isA<MicLevel>()))).called(30);
+      captureFrames(1, .000001);
+      verify(() => models.feed(any(), 480)).called(1);
+    },
+  );
+
+  test('manual Talk recovers without enabling hands-free capture', () {
+    loop.dispose();
+    loop = AudioLoop(
+      configuration,
+      arena,
+      events,
+      device,
+      models,
+      const EchoPolicy.unfilteredTalk(),
+      watchdog: watchdog,
+    );
+    levels.lost_frames = 1;
+    loop.tick();
+    verifyNever(() => events.emit(any()));
+    loop.mute(const Mute(muted: false, generation: 3));
+    levels.lost_frames = 2;
+    captureFrames(56, 0);
+    expect(loop.speak(const Speak(2, 'unsafe')), isA<SpeakFailed>());
+    verify(() => events.emit(any(that: isA<CaptureResumed>()))).called(1);
+    verifyNever(() => device.setMuted(muted: true));
   });
 
   test('stalled callbacks fail even if the device reports started', () {
@@ -494,7 +651,7 @@ void main() {
       events,
       device,
       models,
-      EchoPolicy.filteredHandsFree((_, _, _) => false),
+      EchoPolicy.filteredHandsFree(EchoFilter((_, _, _) => false, () => true)),
       watchdog: watchdog,
     );
     available = 1;

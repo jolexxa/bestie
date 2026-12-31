@@ -9,6 +9,7 @@ import 'package:mocktail/mocktail.dart' hide Verify;
 import 'package:nemo_speech_dart/nemo_speech_dart.dart';
 import 'package:speech_protocol/speech_protocol.dart' hide SpeechModels;
 import 'package:speech_runtime/speech_runtime.dart';
+import 'package:speech_runtime/src/audio_loop.dart';
 import 'package:speech_runtime/src/native_speech.dart';
 import 'package:speech_runtime/src/requests.dart';
 import 'package:speech_runtime/src/speech_worker.dart';
@@ -58,6 +59,7 @@ void main() {
     native = _Native();
     models = _Models();
     device = _Device();
+    when(() => device.microphoneBlocked).thenReturn(false);
     arena = Arena();
     handler = SpeechHandler(native: native);
     when(() => native.models(any(), any())).thenReturn(models);
@@ -80,6 +82,28 @@ void main() {
     expect(opened.handsFree, isTrue);
     verify(() => native.device('', any(), muted: false)).called(1);
     expect(handler.handle(const Close(), context), isA<SpeechClosed>());
+  });
+
+  test('permission denial keeps the device closed and names the host app', () {
+    when(() => device.microphoneBlocked).thenReturn(true);
+    final failure =
+        handler.handle(const Open(configuration), context) as SpeechOpenFailed;
+    expect(failure.reason, contains('terminal or editor'));
+    verifyNever(device.start);
+    when(() => device.microphoneBlocked).thenReturn(false);
+    when(device.start).thenReturn(0);
+    expect(
+      handler.handle(const Open(configuration), context),
+      isA<SpeechOpened>(),
+    );
+    expect(handler.handle(const Close(), context), isA<SpeechClosed>());
+  });
+
+  test('permission denial during device startup gives the same guidance', () {
+    when(device.start).thenReturn(DuplexDevice.accessDenied);
+    final failure =
+        handler.handle(const Open(configuration), context) as SpeechOpenFailed;
+    expect(failure.reason, contains('terminal or editor'));
   });
 
   test('a device startup failure suggests checking permission', () {
@@ -284,6 +308,7 @@ void main() {
         );
         expect(await handler.handle(request, context), isA<SpeechVerified>());
         verifyNever(device.start);
+        verifyNever(() => device.microphoneBlocked);
         verifyNever(
           () => native.models(
             any(),

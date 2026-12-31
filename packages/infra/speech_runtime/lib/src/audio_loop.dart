@@ -45,6 +45,9 @@ class AudioLoop {
   /// Automatic capture is safe only with a working echo filter.
   bool get handsFree => _capture.echo.handsFree;
 
+  /// Request the default device only for a live call.
+  SpeechOpenResult start() => _monitor.start(handsFree: handsFree);
+
   /// Invalidate prior capture, including pending recognizer results.
   MuteResult mute(Mute command) => _capture.mute(command);
 
@@ -71,7 +74,7 @@ class AudioLoop {
   /// Drain bounded batches, leaving time for incoming worker commands.
   void tick() {
     final status = _monitor.refresh();
-    _capture.tick(status.delay_ms);
+    _capture.tick(status);
     _playback.tick(status);
   }
 }
@@ -85,12 +88,25 @@ final class _DeviceMonitor {
   final Stopwatch _watchdog;
   int? _lastTimestamp;
 
+  SpeechOpenResult start({required bool handsFree}) {
+    const denied = SpeechOpenFailed(
+      'Mic blocked. Allow microphone access for your terminal or editor.',
+    );
+    if (_device.microphoneBlocked) return denied;
+    final error = _device.start();
+    return switch (error) {
+      0 => SpeechOpened(handsFree: handsFree),
+      DuplexDevice.accessDenied => denied,
+      _ => SpeechOpenFailed(
+        'Could not start audio ($error). '
+        'Check your microphone permission and devices.',
+      ),
+    };
+  }
+
   bestie_ma_levels refresh() {
     if (!_device.refresh()) throw StateError('Audio device disconnected.');
     final status = _device.status;
-    if (status.lost_frames != 0) {
-      throw StateError('Audio overrun. Reconnect to restore synchronization.');
-    }
     if (_lastTimestamp != status.timestamp_ns) {
       _lastTimestamp = status.timestamp_ns;
       _watchdog.reset();

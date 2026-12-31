@@ -104,16 +104,21 @@ final class _Muted extends _Online {
 @model
 final class _Listening extends _Online {
   _Listening() : super(SpeechSessionState.listening) {
-    onEnter(() => _lastFinal = -1);
+    onEnter(() => _closedThrough = -1);
   }
 
-  int _lastFinal = -1;
+  int _closedThrough = -1;
 
   bool accepts(CaptureEvent event) {
+    if (event is CaptureInterrupted) {
+      if (event.throughUtterance < _closedThrough) return false;
+      _closedThrough = event.throughUtterance;
+      return true;
+    }
     if (event is! UtteranceEvent) return true;
-    if (event.utteranceId <= _lastFinal) return false;
+    if (event.utteranceId <= _closedThrough) return false;
     if (event is! SpeechFinal) return true;
-    _lastFinal = event.utteranceId;
+    _closedThrough = event.utteranceId;
     return event.text.trim().isNotEmpty;
   }
 }

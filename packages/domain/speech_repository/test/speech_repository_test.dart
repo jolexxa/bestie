@@ -125,6 +125,26 @@ void main() {
     },
   );
 
+  test(
+    'a capture gap closes the old utterance without ending the session',
+    () async {
+      await session.open(models);
+      const gap = CaptureInterrupted(1, 1, 2);
+      const resumed = CaptureResumed(1, 1);
+      const next = SpeechFinal(1, 1, 3, 'fresh');
+      input
+        ..add(gap)
+        ..add(const SpeechPartial(1, 1, 2, 'old'))
+        ..add(resumed)
+        ..add(const SpeechFinal(1, 1, 2, 'old'))
+        ..add(next)
+        ..add(gap)
+        ..add(next);
+      expect(received, [gap, resumed, next]);
+      expect(session.state, SpeechSessionState.listening);
+    },
+  );
+
   test('invalidates immediately and serializes rapid mute changes', () async {
     final gate = Completer<MuteResult>();
     when(

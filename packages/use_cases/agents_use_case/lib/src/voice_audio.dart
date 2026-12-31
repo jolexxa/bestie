@@ -16,21 +16,35 @@ final class _Muted extends _MicrophoneState {
 }
 
 @model
+enum _Signal { live, recovering, resumed }
+
+@model
 final class _Listening extends _MicrophoneState {
+  _Listening([this.signal = _Signal.live]);
+
+  final _Signal signal;
   int _silentReadings = 0;
+  int _readings = 0;
 
   @override
   bool get muted => false;
+
+  String? get hint => switch (signal) {
+    _Signal.recovering => 'Missed audio. Pause to resume.',
+    _ when _silentReadings >= 30 =>
+      'No mic signal. Check terminal or editor mic access and mute.',
+    _Signal.resumed when _readings < 50 => 'Listening again. Please repeat.',
+    _ => null,
+  };
 
   VoiceCallState measure(VoiceCallState state, double level) {
     // Digital silence for three seconds can mean a hardware mute or
     // missing permission. Quiet speech still has a nonzero level.
     _silentReadings = level == 0 ? _silentReadings + 1 : 0;
+    _readings++;
     return state.update(
       level: level,
-      message: _silentReadings >= 30 && state.partial.isEmpty
-          ? 'No mic signal. Check terminal or editor mic access and mute.'
-          : null,
+      message: state.partial.isEmpty ? hint : null,
     );
   }
 }
@@ -173,7 +187,14 @@ final class _VoiceAudio {
     switch (event) {
       case MicLevel(:final level):
         _publish(microphone.measure(state, level));
+      case CaptureInterrupted():
+        _releaseUpdates();
+        _signal(_Signal.recovering);
+        _playNext();
+      case CaptureResumed():
+        _signal(_Signal.resumed);
       case SpeechOnset():
+        _microphone = _Listening();
         if (_silence == null) _agents.holdVoiceUpdates(_id, hold: true);
         _armSilence();
         unawaited(interrupt());
@@ -192,6 +213,12 @@ final class _VoiceAudio {
         if (!state.handsFree && !state.muted) unawaited(toggleMicrophone());
         _playNext();
     }
+  }
+
+  void _signal(_Signal signal) {
+    final microphone = _Listening(signal);
+    _microphone = microphone;
+    _publish(state.update(partial: '', message: microphone.hint));
   }
 
   void _armSilence() {
