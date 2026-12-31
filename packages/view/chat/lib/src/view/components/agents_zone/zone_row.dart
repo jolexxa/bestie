@@ -11,16 +11,27 @@ class ZoneRow extends StatelessComponent {
     required this.look,
     required this.onTap,
     required this.child,
+    this.onDismiss,
     super.key,
   });
 
   final ZoneRowLook look;
   final VoidCallback onTap;
+  final VoidCallback? onDismiss;
   final Component child;
 
   @override
   Component build(BuildContext context) {
     final theme = AppTheme.of(context);
+    final content = Guttered(
+      glyph: look == ZoneRowLook.focused ? '┃' : ' ',
+      color: theme.borderFocus,
+      bold: true,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: barInset.toDouble()),
+        child: child,
+      ),
+    );
     return Hoverable(
       onTap: onTap,
       builder: (context, {required hovered}) => Container(
@@ -29,15 +40,24 @@ class ZoneRow extends StatelessComponent {
           ZoneRowLook.highlighted ||
           ZoneRowLook.focused => theme.surfaceSelected,
         },
-        child: Guttered(
-          glyph: look == ZoneRowLook.focused ? '┃' : ' ',
-          color: theme.borderFocus,
-          bold: true,
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: barInset.toDouble()),
-            child: child,
+        child: switch (onDismiss) {
+          final dismiss? when hovered => Row(
+            children: [
+              Expanded(child: content),
+              Hoverable(
+                onTap: dismiss,
+                builder: (context, {required hovered}) => Text(
+                  ' × ',
+                  style: TextStyle(
+                    color: hovered ? theme.text : theme.textSecondary,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
           ),
-        ),
+          _ => content,
+        },
       ),
     );
   }

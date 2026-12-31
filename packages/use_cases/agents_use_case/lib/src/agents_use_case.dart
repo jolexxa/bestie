@@ -73,7 +73,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
        _paths = paths {
     final selection = VoiceSelection(config, configKeys.voice.global);
     _voice = voice.attach(agentRepository, providerRepository, selection);
-    _navigation = _voice?.navigation.listen(_onVoiceNavigation);
+    _navigation = _voice?.navigation.listen(_viewedSession.add);
     _voiceCommands = switch (_voice) {
       final call? => VoiceCommands(call, providerRepository, selection),
       null => null,
@@ -277,16 +277,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
 
   late final VoiceCallCoordinator? _voice;
   late final VoiceCommands? _voiceCommands;
-  late final StreamSubscription<VoiceNavigation>? _navigation;
-
-  void _onVoiceNavigation(VoiceNavigation event) {
-    switch (event) {
-      case ShowVoice(:final id):
-        _viewedSession.add(id);
-      case VoiceEnding(:final id):
-        if (viewedSessionId == id) viewSession(primaryAgentSessionId);
-    }
-  }
+  late final StreamSubscription<AgentSessionId>? _navigation;
 
   VoiceCallState get voiceState => _voice?.state ?? const VoiceCallState();
   Stream<String> get voiceNotices =>
@@ -294,6 +285,13 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   Stream<VoiceCallState> get voiceChanges =>
       _voice?.changes ?? const Stream.empty();
   Future<void> closeVoice() async => _voice?.close();
+
+  Future<void> dismissVoice(AgentSessionId id) async {
+    final result = await _agents.dismissVoice(id);
+    if (result == VoiceDismissal.unavailable || _viewedSession.isClosed) return;
+    if (viewedSessionId == id) viewSession(primaryAgentSessionId);
+  }
+
   Future<void> toggleMicrophone() async => _voice?.toggleMicrophone();
   Future<void> stopVoiceReply() async => _voice?.interrupt();
   void showVoice() => _voice?.show();
@@ -499,14 +497,19 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     if (from != to) {
       _primary.addNotice(ChatStrings.workingDirectoryChanged(from, to));
     }
-    _replacementController.add(const LoadedFromDisk());
+    _replaced(const LoadedFromDisk());
+  }
+
+  void _replaced(ConversationReplacement change) {
+    viewSession(primaryAgentSessionId);
+    _replacementController.add(change);
   }
 
   /// Cut the history back to just before the user message [entryId].
   Future<RewindResult> rewindTo(String entryId) => _lifecycle.suspend(() {
     final result = _agents.rewindTo(entryId);
     if (result case Rewound(:final message)) {
-      _replacementController.add(RewoundToMessage(message: message));
+      _replaced(RewoundToMessage(message: message));
     }
     return result;
   });
@@ -755,7 +758,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     if (card == null) return;
     _agents.clear();
     _primary.recordModelChange(card);
-    _replacementController.add(const StartedFresh());
+    _replaced(const StartedFresh());
   });
 
   ModelSnapshot? _readyModelCard() {

@@ -58,7 +58,7 @@ void main() {
   late BehaviorSubject<SpeechPackState> packs;
   late VoiceCallCoordinator call;
   late VoiceCallSlot slot;
-  late List<VoiceNavigation> navigation;
+  late List<AgentSessionId> navigation;
   const id = 'voice1';
   VoiceCallCoordinator coordinator() {
     final call = VoiceSupport.interactive(
@@ -155,7 +155,9 @@ void main() {
     when(launch).thenAnswer((_) async => const SubagentStarted(id));
     when(() => agents.sessionFor(id)).thenReturn(participant);
     when(() => participant.sequencedEvents).thenAnswer((_) => turns.stream);
-    when(agents.closeVoice).thenAnswer((_) async {});
+    when(
+      () => agents.closeVoice(releasing: any(named: 'releasing')),
+    ).thenAnswer((_) async {});
     when(() => agents.submitTo(id, any())).thenReturn(true);
     when(() => speech.events).thenAnswer((_) => audio.stream);
     when(
@@ -211,17 +213,14 @@ void main() {
     final opening = call.open(VoiceMode.text);
     expect(call.open(), same(opening));
     expect(await opening, isA<VoiceOpened>());
-    expect(navigation.single, isA<ShowVoice>());
+    expect(navigation.single, id);
     expect(await call.open(), isA<VoiceOpened>());
-    expect(navigation.whereType<ShowVoice>().map((event) => event.id), [
-      id,
-      id,
-    ]);
+    expect(navigation, [id, id]);
     verify(launch).called(1);
     expect(await other.open(), isA<VoiceBusy>());
     verifyNever(() => speech.open(any()));
     await call.close();
-    expect(navigation.last, isA<VoiceEnding>());
+    expect(navigation, [id, id]);
     expect(await other.open(), isA<VoiceOpened>());
     await other.dispose();
   });
@@ -239,7 +238,7 @@ void main() {
       await starting.future;
       expect(call.state.phase, VoicePhase.connecting);
       expect(call.state.id, id);
-      expect(navigation.single, isA<ShowVoice>());
+      expect(navigation.single, id);
       final closing = call.close();
       expect(call.close(), same(closing));
       expect(call.state.phase, VoicePhase.ending);
@@ -248,7 +247,9 @@ void main() {
       device.complete(const SpeechOpened());
       await closing;
       expect(await opening, isA<VoiceRejected>());
-      verify(agents.closeVoice).called(1);
+      verify(
+        () => agents.closeVoice(releasing: any(named: 'releasing')),
+      ).called(1);
       verify(speech.close).called(1);
       expect(call.state.active, isFalse);
       await other.dispose();
@@ -313,7 +314,9 @@ void main() {
     expect(call.state.active, isFalse);
     expect(call.state.message, isNull);
     verifyNever(() => downloads.acquireSpeechPack(pack.pack!));
-    verify(agents.closeVoice).called(1);
+    verify(
+      () => agents.closeVoice(releasing: any(named: 'releasing')),
+    ).called(1);
     expect(slot.acquire(), isNotNull);
   });
 
@@ -322,8 +325,7 @@ void main() {
     () async {
       await call.open();
       expect(call.state.phase, VoicePhase.listening);
-      expect(navigation.single, isA<ShowVoice>());
-      expect(navigation.single.id, id);
+      expect(navigation.single, id);
       audio
         ..add(const SpeechOnset(1, 1, 1))
         ..add(const SpeechPartial(1, 1, 1, 'Hi'));
@@ -337,7 +339,7 @@ void main() {
       ]);
       expect(call.state.partial, isEmpty);
       await call.close();
-      expect(navigation, [isA<ShowVoice>(), isA<VoiceEnding>()]);
+      expect(navigation, [id]);
     },
   );
 
@@ -607,7 +609,7 @@ void main() {
       await closing;
       expect(await opening, isA<VoiceRejected>());
       verifyNever(launch);
-      verifyNever(agents.closeVoice);
+      verifyNever(() => agents.closeVoice(releasing: any(named: 'releasing')));
       final removing = Completer<SpeechPackState>();
       when(downloads.removeSpeechPack).thenAnswer((_) => removing.future);
       final removed = call.removePack();
@@ -632,7 +634,9 @@ void main() {
       when(launch).thenThrow(StateError('runtime unavailable'));
       final result = await call.open(VoiceMode.text);
       expect((result as VoiceRejected).reason, contains('runtime unavailable'));
-      verify(agents.closeVoice).called(1);
+      verify(
+        () => agents.closeVoice(releasing: any(named: 'releasing')),
+      ).called(1);
       verifyNever(repository.acquire);
       expect(slot.acquire(), isNotNull);
     },
@@ -648,7 +652,9 @@ void main() {
     expect(await call.open(), isA<VoiceOpened>());
     await call.close();
     expect(call.state.message, 'device');
-    when(agents.closeVoice).thenThrow(StateError('agent'));
+    when(
+      () => agents.closeVoice(releasing: any(named: 'releasing')),
+    ).thenThrow(StateError('agent'));
     expect(await call.open(VoiceMode.text), isA<VoiceOpened>());
     await call.close();
     expect(call.state.message, contains('agent'));
@@ -822,7 +828,7 @@ void main() {
       await call.toggleMicrophone();
       expect(call.state.phase, VoicePhase.textOnly);
       expect(call.state.message, 'device');
-      verifyNever(agents.closeVoice);
+      verifyNever(() => agents.closeVoice(releasing: any(named: 'releasing')));
     },
   );
 

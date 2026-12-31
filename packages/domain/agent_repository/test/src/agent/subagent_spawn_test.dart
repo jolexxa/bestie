@@ -356,7 +356,11 @@ void main() {
         final id = (await first as SubagentStarted).id;
         expect(await connect(), id);
         expect(repository.voiceSessionId, id);
-        expect(repository.subagents.single.persistent, isTrue);
+        expect(repository.subagents.single.status, VoiceStatus.active);
+        expect(
+          repository.subagents.whereType<VoiceSummary>().single.callNumber,
+          1,
+        );
         expect(repository.hasOutstandingWork, isFalse);
         expect(repository.canSwitchModels, isTrue);
         expect(repository.hasRunningSubagents(primaryAgentSessionId), isFalse);
@@ -399,8 +403,166 @@ void main() {
         verifyNever(primary.cancel);
         expect(repository.primary.followUps.isEmpty, isTrue);
         expect(repository.primary.isAtRest, isFalse);
+        expect(repository.sessionFor(id), same(session));
+        expect(session.canRunTurns, isFalse);
+        expect(repository.subagents.single.status, VoiceStatus.ended);
+        expect(repository.voiceSessionId, isNull);
+        final next = await connect();
+        expect(next, isNot(id));
+        expect(
+          repository.subagents.whereType<VoiceSummary>().map(
+            (row) => row.callNumber,
+          ),
+          [1, 2],
+        );
+        expect(repository.sessionFor(next)!.transcript.isEmpty, isTrue);
+      },
+    );
+
+    test(
+      'only a finished call can be dismissed, even with another live',
+      () async {
+        final id = await connect();
+        final session = repository.sessionFor(id)!;
+        expect(await repository.dismissVoice(id), VoiceDismissal.unavailable);
+        expect(
+          await repository.dismissVoice('missing'),
+          VoiceDismissal.unavailable,
+        );
+        final saved = Completer<void>();
+        when(() => store.save(any())).thenAnswer((_) => saved.future);
+        repository.submitTo(id, 'repeat after me');
+        speech.add(
+          AgentCompleted(
+            timestamp: DateTime.utc(2025),
+            agent: subagentHandle,
+            transcript: ts([
+              session.transcript.entries.whereType<MessageEntry>().single.entry,
+              asstTE('a final answer'),
+            ]),
+          ),
+        );
+        await pump();
+        final closing = repository.closeVoice();
+        try {
+          await pump();
+          expect(
+            repository.subagents.single.status,
+            VoiceStatus.ending,
+          );
+          expect(await repository.dismissVoice(id), VoiceDismissal.unavailable);
+        } finally {
+          saved.complete();
+        }
+        await closing;
+        await repository.clearSettledSubagents();
+        expect(repository.sessionFor(id), same(session));
+        expect(
+          session.transcript.entries
+              .whereType<MessageEntry>()
+              .last
+              .entry
+              .blocks,
+          contains(
+            isA<TranscriptParagraphBlock>().having(
+              (b) => b.text,
+              'text',
+              'a final answer',
+            ),
+          ),
+        );
+        expect(repository.capabilitiesOf(id), SessionCapabilities.observer);
+        expect(repository.submitTo(id, 'too late'), isFalse);
+        expect(
+          repository.send(
+            from: primaryAgentSessionId,
+            to: id,
+            body: const TextBody('too late'),
+          ),
+          isA<AgentSettled>(),
+        );
+        final next = await connect();
+        expect(repository.agentNamed(voiceAgentName), next);
+        expect(await repository.dismissVoice(id), VoiceDismissal.dismissed);
+        expect(await repository.dismissVoice(id), VoiceDismissal.unavailable);
         expect(repository.sessionFor(id), isNull);
-        expect(await connect(), isNot(id));
+        expect(repository.voiceSessionId, next);
+        expect(
+          repository.subagents.whereType<VoiceSummary>().single.callNumber,
+          2,
+        );
+        expect(repository.submitTo(next, 'new call'), isTrue);
+      },
+    );
+
+    test(
+      'the row waits for all call resources before offering dismissal',
+      () async {
+        final id = await connect();
+        final released = Completer<void>();
+        final closing = repository.closeVoice(releasing: released.future);
+        try {
+          await pump();
+          verify(() => runtime.disposeAgent(voice)).called(1);
+          expect(repository.subagents.single.status, VoiceStatus.ending);
+          expect(await repository.dismissVoice(id), VoiceDismissal.unavailable);
+          expect(repository.submitTo(id, 'late'), isFalse);
+        } finally {
+          released.complete();
+        }
+        await closing;
+        expect(repository.subagents.single.status, VoiceStatus.ended);
+        expect(await repository.dismissVoice(id), VoiceDismissal.dismissed);
+      },
+    );
+
+    test('a late background event cannot change a saved call', () async {
+      final id = await connect();
+      final session = repository.sessionFor(id)!;
+      await repository.closeVoice();
+      final before = session.transcript.entries.toList();
+      final conversationId = repository.primary.transcript.conversationId;
+      repository
+        ..noteRunningInBackground(
+          JobRunningInBackground(
+            conversationId: conversationId,
+            agentId: id,
+            callId: 'old',
+            toolName: 'test',
+          ),
+        )
+        ..deliverReport(
+          JobReport(
+            conversationId: conversationId,
+            agentId: id,
+            callId: 'old',
+            toolName: 'test',
+            arguments: const {},
+            outcome: const JobSucceeded('outdated'),
+            outstanding: 0,
+          ),
+        );
+      expect(session.followUps.isEmpty, isTrue);
+      expect(session.transcript.entries, before);
+    });
+
+    test(
+      'new history forgets calls even during hangup and restarts numbering',
+      () async {
+        final first = await connect();
+        await repository.closeVoice();
+        final second = await connect();
+        final closing = repository.closeVoice();
+        repository.clear();
+        expect(repository.sessionFor(first), isNull);
+        expect(repository.sessionFor(second), isNull);
+        await closing;
+        expect(repository.subagents, isEmpty);
+        await connect();
+        expect(
+          repository.subagents.whereType<VoiceSummary>().single.callNumber,
+          1,
+        );
       },
     );
 
@@ -410,6 +572,7 @@ void main() {
       addTearDown(workerEvents.close);
       _subagentMock(runtime, workerEvents);
       await _spawn(repository);
+      expect(await repository.dismissVoice('call'), VoiceDismissal.unavailable);
       expect(repository.visibleActivity(id), isNull);
       expect(repository.visibleActivity(primaryAgentSessionId), isNull);
       expect(repository.capabilitiesOf('call'), SessionCapabilities.observer);
@@ -1495,7 +1658,7 @@ void main() {
       final summary = repository.subagents.single;
       expect(summary.id, 'call');
       expect(summary.name, 'SCOUT');
-      expect(summary.status, SubagentStatus.running);
+      expect(summary.status, WorkerStatus.running);
       final handed =
           verify(
                 () => subagent.run(
@@ -1581,7 +1744,7 @@ void main() {
         ),
       );
       expect(message.body.text, isNot(contains('Confidential findings.')));
-      expect(repository.subagents.single.status, SubagentStatus.completed);
+      expect(repository.subagents.single.status, WorkerStatus.completed);
       verify(() => runtime.disposeAgent(subagent)).called(1);
 
       final saved = verify(
@@ -1643,7 +1806,7 @@ void main() {
           ),
         ),
       );
-      expect(repository.subagents.single.status, SubagentStatus.failed);
+      expect(repository.subagents.single.status, WorkerStatus.failed);
     });
 
     test('tells the parent a run the runtime failed failed', () async {
@@ -1743,7 +1906,7 @@ void main() {
       );
       await pump();
 
-      expect(repository.subagents.single.status, SubagentStatus.running);
+      expect(repository.subagents.single.status, WorkerStatus.running);
       verify(
         () => subagent.run(
           any(),
@@ -1784,7 +1947,7 @@ void main() {
           isA<RunStopped>(),
         ),
       );
-      expect(repository.subagents.single.status, SubagentStatus.failed);
+      expect(repository.subagents.single.status, WorkerStatus.failed);
     });
 
     test('says when there is nothing running to end', () async {
@@ -2113,7 +2276,7 @@ void main() {
       send();
       await pump();
 
-      expect(repository.subagents.single.status, SubagentStatus.running);
+      expect(repository.subagents.single.status, WorkerStatus.running);
       verify(
         () => subagent.run(
           any(),
@@ -2129,7 +2292,7 @@ void main() {
         ..add(_completed());
       await pump();
 
-      expect(repository.subagents.single.status, SubagentStatus.completed);
+      expect(repository.subagents.single.status, WorkerStatus.completed);
     });
   });
 
@@ -2320,7 +2483,7 @@ void main() {
         ..add(started(agent: subagentHandle))
         ..add(_completed());
       await heard;
-      expect(repository.subagents.single.status, SubagentStatus.completed);
+      expect(repository.subagents.single.status, WorkerStatus.completed);
 
       expect(repository.rewindTo(opener), isA<Rewound>());
       await pump();
@@ -2361,7 +2524,7 @@ void main() {
       subagentEvents.add(_completed());
       await pump();
 
-      expect(repository.subagents.single.status, SubagentStatus.running);
+      expect(repository.subagents.single.status, WorkerStatus.running);
     });
   });
 }

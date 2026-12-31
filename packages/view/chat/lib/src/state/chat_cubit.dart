@@ -2,6 +2,7 @@ import 'package:agents_use_case/agents_use_case.dart';
 import 'package:bestie_chat_view/src/state/chat_input.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/state/chat_output.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart' hide useCase;
 import 'package:logic_bloc_adapter/logic_bloc_adapter.dart';
 import 'package:sandbox_use_case/sandbox_use_case.dart';
@@ -79,6 +80,8 @@ class ChatCubit extends LogicBloc<ChatState> {
   void zoneBackToAgents() => input(const ZoneBackToAgents());
 
   void zoneStop() => input(const ZoneStop());
+
+  void dismissVoice(AgentSessionId id) => input(DismissVoice(id));
 
   void selectZoneAgent(int index) => input(SelectZoneAgent(index));
 

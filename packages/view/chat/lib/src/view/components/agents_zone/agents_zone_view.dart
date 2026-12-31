@@ -75,7 +75,7 @@ class _AgentsZoneViewState extends State<AgentsZoneView> {
               final TwoTrays trays => _twoTrays(AppTheme.of(context), trays),
               OneTray() when zone is BrowsingJobs => _jobsTray(
                 ZoneTrayHeader(
-                  title: '${zone.highlightedAgent.name} › Jobs',
+                  title: '${zone.highlightedAgent.label} › Jobs',
                   hints: zone.hints,
                 ),
               ),
@@ -102,6 +102,12 @@ class _AgentsZoneViewState extends State<AgentsZoneView> {
       key: LogicalKey.arrowLeft,
       onActivate: cubit.zoneBackToAgents,
     ),
+    if (zone.dismissibleVoice case final id?)
+      KeyAction(
+        label: 'Dismiss',
+        key: LogicalKey.delete,
+        onActivate: () => cubit.dismissVoice(id),
+      ),
     KeyAction(
       label: 'Stop',
       key: LogicalKey.escape,
@@ -133,7 +139,7 @@ class _AgentsZoneViewState extends State<AgentsZoneView> {
         bottom: 0,
         width: trays.jobsWidth.toDouble(),
         child: _jobsTray(
-          ZoneTrayHeader(title: 'Jobs', subtitle: zone.highlightedAgent.name),
+          ZoneTrayHeader(title: 'Jobs', subtitle: zone.highlightedAgent.label),
         ),
       ),
     ],

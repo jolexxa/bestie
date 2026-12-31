@@ -15,10 +15,11 @@ class ZoneSummary extends StatelessComponent {
   @override
   Component build(BuildContext context) {
     final theme = AppTheme.of(context);
+    final agent = zone.highlightedAgent;
     return Container(
       color: theme.surfaceRaised,
       child: ZoneTrayHeader(
-        title: 'Agents',
+        title: agent.isVoice ? agent.label : 'Agents',
         reading: zone.running == 0
             ? null
             : Row(

@@ -17,6 +17,7 @@ class AgentRow extends StatelessComponent {
     required this.look,
     required this.jobs,
     required this.onTap,
+    this.onDismiss,
     super.key,
   });
 
@@ -27,6 +28,7 @@ class AgentRow extends StatelessComponent {
   final ZoneRowLook look;
   final int jobs;
   final VoidCallback onTap;
+  final VoidCallback? onDismiss;
 
   @override
   Component build(BuildContext context) {
@@ -35,32 +37,41 @@ class AgentRow extends StatelessComponent {
       color: look.lit ? theme.text : theme.textSecondary,
       fontWeight: FontWeight.bold,
     );
-    final summary = switch (agent) {
-      PrimaryAgent() => null,
-      SubagentAgent(:final summary) => summary,
-    };
+    final summary = agent.summary;
     final status = summary?.status;
     final headline = summary?.headline;
+    final callState = switch (status) {
+      VoiceStatus.ending => ' · Ending',
+      VoiceStatus.ended => ' · Ended',
+      _ => null,
+    };
     return ZoneRow(
       look: look,
       onTap: onTap,
+      onDismiss: onDismiss,
       child: ActivityStubRow(
         accent: switch (status) {
           null => theme.accent.text,
-          SubagentStatus.running => theme.info.text,
-          SubagentStatus.completed => theme.success.text,
-          SubagentStatus.failed => theme.danger.text,
+          WorkerStatus.running || VoiceStatus.active => theme.info.text,
+          VoiceStatus.ending || VoiceStatus.ended => theme.textMuted,
+          WorkerStatus.completed => theme.success.text,
+          WorkerStatus.failed => theme.danger.text,
         },
         glyph: switch (status) {
           null => heart,
-          SubagentStatus.running => summary!.persistent ? '●' : '',
-          SubagentStatus.completed => '✓',
-          SubagentStatus.failed => '✗',
+          VoiceStatus.active => '●',
+          VoiceStatus.ending => '…',
+          VoiceStatus.ended => '○',
+          WorkerStatus.running => '',
+          WorkerStatus.completed => '✓',
+          WorkerStatus.failed => '✗',
         },
-        spinning: status == SubagentStatus.running && !summary!.persistent,
+        spinning: status == WorkerStatus.running,
         label: Row(
           children: [
-            Text('${agent.name}', style: nameStyle),
+            Text(agent.label, style: nameStyle),
+            if (callState != null)
+              Text(callState, style: TextStyle(color: theme.textMuted)),
             if (headline != null) ...[
               const SizedBox(width: 1),
               Expanded(

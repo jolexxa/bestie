@@ -30,6 +30,9 @@ import 'package:tool_protocol/tool_protocol.dart';
 export 'package:agent_repository/src/agent/session_role.dart'
     show SessionCapabilities;
 
+@model
+enum VoiceDismissal { dismissed, unavailable }
+
 /// Domain-layer repository that owns the lifecycle of [AgentSession]s.
 @repository
 class AgentRepository implements ToolRequester {
@@ -212,10 +215,16 @@ class AgentRepository implements ToolRequester {
   /// The session registered under [id] — the primary or any subagent.
   AgentSession? sessionFor(AgentSessionId id) => _member(id)?.session;
 
+  /// Only the primary and task workers own background jobs.
+  AgentSession? _jobOwner(AgentSessionId id) => switch (_member(id)) {
+    VoiceParticipant() || null => null,
+    final member => member.session,
+  };
+
   /// Accepts word that a call's work carried on past its answer.
   @override
   void noteRunningInBackground(JobRunningInBackground job) {
-    final session = sessionFor(job.agentId);
+    final session = _jobOwner(job.agentId);
     if (session == null ||
         primary.transcript.conversationId != job.conversationId ||
         session.transcript.conversationId != job.conversationId) {
@@ -229,7 +238,7 @@ class AgentRepository implements ToolRequester {
   /// with the label its tool gives a settled job.
   @override
   void deliverReport(JobReport report) {
-    final session = sessionFor(report.agentId);
+    final session = _jobOwner(report.agentId);
     if (primary.transcript.conversationId != report.conversationId) return;
     _watches.report(report);
     if (session == null ||
@@ -572,7 +581,7 @@ class AgentRepository implements ToolRequester {
 
   void _loadIntoPrimary(AgentJournal journal) {
     _watches.reset();
-    unawaited(closeVoice());
+    final calls = _roster.clearCalls(closeVoice());
     _roster.cancelStarts();
     final previous = primary.journal;
     final settled = identical(previous, journal)
@@ -582,7 +591,12 @@ class AgentRepository implements ToolRequester {
       journal,
       _pendingToolCallsFor(journal),
     );
-    _history = Future.wait([_history, previous.flush(), settled]).then((_) {});
+    _history = Future.wait([
+      _history,
+      previous.flush(),
+      settled,
+      calls,
+    ]).then((_) {});
   }
 
   // ── Persistent participant ─────────────────────────────
@@ -652,7 +666,7 @@ class AgentRepository implements ToolRequester {
           return _discardLateStart(runtime, agent);
         }
         final id = VoiceParticipant.newId();
-        final participant = VoiceParticipant(
+        final participant = _roster.joinVoice(
           _subagentSession(
             id,
             agent,
@@ -661,19 +675,22 @@ class AgentRepository implements ToolRequester {
             notifications: const {},
           ),
         );
-        _roster.add(participant);
         _call = _Connected(participant, runtime, agent);
         return SubagentStarted(id);
     }
   }
 
-  Future<void> closeVoice() => switch (_call) {
+  /// Revoke access immediately. A call becomes dismissible when both the
+  /// participant and any resources its owner is releasing have drained.
+  Future<void> closeVoice({Future<void>? releasing}) => switch (_call) {
     _Disconnected() => Future.value(),
     _Closing(:final done) => done.future,
     _Opening(:final result) => _beginClose(() async {
       await result.future;
     }),
-    final _Connected active => _beginClose(() => _disconnect(active)),
+    final _Connected active => _beginClose(
+      () => _disconnect(active, releasing),
+    ),
   };
 
   Future<void> _beginClose(Future<void> Function() drain) {
@@ -685,15 +702,28 @@ class AgentRepository implements ToolRequester {
     return closing.done.future;
   }
 
-  Future<void> _disconnect(_Connected active) async {
+  Future<void> _disconnect(_Connected active, Future<void>? releasing) async {
     final participant = active.participant;
-    _roster.withdraw(participant);
+    _roster.ending(participant);
     _watches.cancelAll(participant.id);
     participant.session.followUps.clear();
-    await participant.session.detach(awaitCancellation: true);
-    await active.runtime.disposeAgent(active.agent);
-    await participant.dispose();
+    try {
+      await Future.wait<void>([?releasing, _releaseParticipant(active)]);
+    } finally {
+      _roster.ended(participant);
+    }
   }
+
+  Future<void> _releaseParticipant(_Connected active) async {
+    final session = active.participant.session;
+    await session.detach(awaitCancellation: true);
+    await active.runtime.disposeAgent(active.agent);
+    await session.journal.flush();
+  }
+
+  /// Remove a finished call from the current chat, keeping its saved journal.
+  Future<VoiceDismissal> dismissVoice(AgentSessionId id) =>
+      _roster.dismissVoice(id);
 
   String? visibleActivity(AgentSessionId id) =>
       switch (_roster.workerView(id)) {

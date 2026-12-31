@@ -33,10 +33,14 @@ class AgentsTray extends StatelessComponent {
       rows: [
         for (var index = 0; index < agents.length; index++)
           AgentRow(
+            key: ValueKey(agents[index].id),
             agent: agents[index],
             look: zone.agentLook(index),
             jobs: zone.jobsOf(agents[index].id).length,
             onTap: () => cubit.selectZoneAgent(index),
+            onDismiss: agents[index].dismissible
+                ? () => cubit.dismissVoice(agents[index].id)
+                : null,
           ),
       ],
     );

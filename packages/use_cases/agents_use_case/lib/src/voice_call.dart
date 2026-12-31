@@ -131,11 +131,11 @@ final class VoiceCallCoordinator {
   final _InteractiveVoice _support;
   final VoiceSelection _selection;
   final _state = BehaviorSubject<VoiceCallState>.seeded(const VoiceCallState());
-  final _navigation = StreamController<VoiceNavigation>.broadcast(sync: true);
+  final _navigation = StreamController<AgentSessionId>.broadcast(sync: true);
 
   VoiceCallState get state => _state.value;
   Stream<VoiceCallState> get changes => _state.stream;
-  Stream<VoiceNavigation> get navigation => _navigation.stream;
+  Stream<AgentSessionId> get navigation => _navigation.stream;
   AssetDownloadRepository get downloads => _support.downloads;
 
   _Call _call = const _Idle();
@@ -152,7 +152,7 @@ final class VoiceCallCoordinator {
 
   void show() {
     if (_call is! _Owned) return;
-    if (state.id case final id?) _navigation.add(ShowVoice(id));
+    if (state.id case final id?) _navigation.add(id);
   }
 
   Future<VoiceOpenResult> open([VoiceMode mode = VoiceMode.audio]) =>
@@ -229,7 +229,7 @@ final class VoiceCallCoordinator {
         return await _reject(opening, 'VOICE disconnected.');
       }
       _state.add(VoiceCallState(phase: VoicePhase.connecting, id: id));
-      _navigation.add(ShowVoice(id));
+      _navigation.add(id);
       if (_call != opening) return ended;
       if (pack == null) {
         _state.add(VoiceCallState(phase: VoicePhase.textOnly, id: id));
@@ -380,7 +380,6 @@ final class VoiceCallCoordinator {
     final ending = _Ending();
     _call = ending;
     if (state.active) _state.add(state.update(phase: VoicePhase.ending));
-    if (state.id case final id?) _navigation.add(VoiceEnding(id));
     ending.done.complete(_release(owned.lease, opening, failure));
     return ending.done.future;
   }
@@ -392,14 +391,15 @@ final class VoiceCallCoordinator {
   ) async {
     var failure = startupFailure;
     try {
+      final releasing = _audio?.close().then<void>((result) {
+        if (result case SpeechCloseFailed(:final reason)) failure = reason;
+      });
       await Future.wait<void>([
         ?opening,
         ?_retry,
-        if (state.active) Future.sync(_agents.closeVoice),
-        if (_audio case final audio?)
-          audio.close().then((result) {
-            if (result case SpeechCloseFailed(:final reason)) failure = reason;
-          }),
+        ?releasing,
+        if (state.active)
+          Future.sync(() => _agents.closeVoice(releasing: releasing)),
       ]);
     } on Object catch (error) {
       failure = 'Could not close VOICE: $error';

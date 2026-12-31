@@ -33,7 +33,7 @@ final class PrimaryMember extends SessionMember {
 sealed class Subagent extends SessionMember {
   Subagent(super.session, super.name, super.role);
 
-  SubagentStatus get status;
+  SubagentSummary get summary;
 
   /// What [summary] says it is up to.
   String? headline;
@@ -57,14 +57,6 @@ sealed class Subagent extends SessionMember {
     await _watching?.cancel();
     await session.dispose();
   }
-
-  SubagentSummary get summary => SubagentSummary(
-    id: id,
-    name: name,
-    status: status,
-    headline: headline,
-    persistent: this is VoiceParticipant,
-  );
 }
 
 /// A running worker offers activity only. A finished worker offers committed
@@ -137,16 +129,23 @@ final class TaskWorker extends Subagent {
   _WorkerPhase _phase = _WorkerPhase.starting;
 
   @override
-  SubagentStatus get status => switch (_phase) {
+  WorkerSummary get summary => WorkerSummary(
+    id: id,
+    name: name,
+    headline: headline,
+    status: status,
+  );
+
+  WorkerStatus get status => switch (_phase) {
     _WorkerPhase.starting ||
     _WorkerPhase.running ||
     _WorkerPhase.stopping ||
-    _WorkerPhase.abandoning => SubagentStatus.running,
-    _WorkerPhase.completed => SubagentStatus.completed,
-    _WorkerPhase.failed || _WorkerPhase.abandoned => SubagentStatus.failed,
+    _WorkerPhase.abandoning => WorkerStatus.running,
+    _WorkerPhase.completed => WorkerStatus.completed,
+    _WorkerPhase.failed || _WorkerPhase.abandoned => WorkerStatus.failed,
   };
 
-  bool get isRunning => status == SubagentStatus.running;
+  bool get isRunning => status == WorkerStatus.running;
 
   bool get leaving =>
       _phase == _WorkerPhase.abandoning || _phase == _WorkerPhase.abandoned;
@@ -216,14 +215,25 @@ final class TaskWorker extends Subagent {
 
 @PartOf(AgentRepository)
 final class VoiceParticipant extends Subagent {
-  VoiceParticipant(AgentSession session)
+  VoiceParticipant(AgentSession session, this.number)
     : super(session, voiceAgentName, SessionRole.voice);
 
   static const _prefix = 'voice-';
   static AgentSessionId newId() => '$_prefix${const Uuid().v7()}';
 
+  final int number;
+  VoiceStatus _status = VoiceStatus.active;
+
   @override
-  SubagentStatus get status => SubagentStatus.running;
+  bool get acceptsMessages => _status == VoiceStatus.active;
+
+  @override
+  VoiceSummary get summary => VoiceSummary(
+    id: id,
+    callNumber: number,
+    headline: headline,
+    status: _status,
+  );
 }
 
 /// The subagents alive in this app, keyed by id, and their lifecycle from
@@ -234,6 +244,7 @@ final class SubagentRoster {
   final _starting = <AgentSessionId, WorkerReservation>{};
   final _retiring = <TaskWorker, Future<void>>{};
   final _controller = StreamController<List<SubagentSummary>>.broadcast();
+  int _callCount = 0;
 
   /// Emits the roster each time it changes.
   Stream<List<SubagentSummary>> get stream => _controller.stream;
@@ -386,9 +397,43 @@ final class SubagentRoster {
     await subagent.dispose();
   }
 
-  void withdraw(VoiceParticipant participant) {
-    _subagents.remove(participant.id);
+  VoiceParticipant joinVoice(AgentSession session) {
+    final participant = VoiceParticipant(session, ++_callCount);
+    add(participant);
+    return participant;
+  }
+
+  void ending(VoiceParticipant participant) {
+    participant._status = VoiceStatus.ending;
     _emit();
+  }
+
+  void ended(VoiceParticipant participant) {
+    participant._status = VoiceStatus.ended;
+    if (_subagents.containsKey(participant.id)) _emit();
+  }
+
+  Future<VoiceDismissal> dismissVoice(AgentSessionId id) async {
+    final row = _subagents[id];
+    if (row is! VoiceParticipant || row._status != VoiceStatus.ended) {
+      return VoiceDismissal.unavailable;
+    }
+    _subagents.remove(id);
+    _emit();
+    await row.dispose();
+    return VoiceDismissal.dismissed;
+  }
+
+  /// Unpublish the old conversation's calls before waiting for their writes.
+  Future<void> clearCalls(Future<void> closing) async {
+    final calls = _subagents.values.whereType<VoiceParticipant>().toList();
+    _callCount = 0;
+    for (final participant in calls) {
+      _subagents.remove(participant.id);
+    }
+    if (calls.isNotEmpty) _emit();
+    await closing;
+    await _disposeSessions(calls);
   }
 
   /// Empties the roster once nothing on it is still running, so a live roster

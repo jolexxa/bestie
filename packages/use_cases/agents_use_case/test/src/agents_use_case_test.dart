@@ -159,7 +159,9 @@ void main() {
       when(
         () => agents.capabilitiesOf(primaryAgentSessionId),
       ).thenReturn(SessionCapabilities.primary);
-      when(agents.closeVoice).thenAnswer((_) async {});
+      when(
+        () => agents.closeVoice(releasing: any(named: 'releasing')),
+      ).thenAnswer((_) async {});
       when(() => agents.allowsTool(any())).thenReturn(true);
       when(() => agents.hasOutstandingWork).thenReturn(false);
       when(() => agents.submitTo(any(), any())).thenReturn(false);
@@ -367,15 +369,15 @@ void main() {
     });
 
     test('subagent summaries replay the roster before live updates', () async {
-      const seeded = SubagentSummary(
+      const seeded = WorkerSummary(
         id: 'subagent:a',
         name: AgentName('A'),
-        status: SubagentStatus.running,
+        status: WorkerStatus.running,
       );
-      const later = SubagentSummary(
+      const later = WorkerSummary(
         id: 'subagent:b',
         name: AgentName('B'),
-        status: SubagentStatus.completed,
+        status: WorkerStatus.completed,
       );
       when(() => agents.subagents).thenReturn([seeded]);
       when(
@@ -1192,6 +1194,34 @@ void main() {
       expect(useCase.viewedSessionStream.value, primaryAgentSessionId);
     });
 
+    test('only dismissing the viewed call returns to BESTIE', () async {
+      when(
+        () => agents.dismissVoice('old'),
+      ).thenAnswer((_) async => VoiceDismissal.dismissed);
+      when(
+        () => agents.dismissVoice('live'),
+      ).thenAnswer((_) async => VoiceDismissal.unavailable);
+      useCase.viewSession('live');
+      await useCase.dismissVoice('live');
+      expect(useCase.viewedSessionId, 'live');
+      await useCase.dismissVoice('old');
+      expect(useCase.viewedSessionId, 'live');
+      useCase.viewSession('old');
+      await useCase.dismissVoice('old');
+      expect(useCase.viewedSessionId, primaryAgentSessionId);
+    });
+
+    test('dismissal finishing late respects a new selection', () async {
+      final gate = Completer<VoiceDismissal>();
+      when(() => agents.dismissVoice('old')).thenAnswer((_) => gate.future);
+      useCase.viewSession('old');
+      final dismissing = useCase.dismissVoice('old');
+      useCase.viewSession('new');
+      gate.complete(VoiceDismissal.dismissed);
+      await dismissing;
+      expect(useCase.viewedSessionId, 'new');
+    });
+
     test('viewSession records the session shown, once per change', () async {
       final seen = <AgentSessionId>[];
       final listener = useCase.viewedSessionStream.listen(seen.add);
@@ -1449,10 +1479,10 @@ void main() {
       test('is false while a subagent runs', () {
         when(() => agents.hasOutstandingWork).thenReturn(true);
         when(() => agents.subagents).thenReturn(const [
-          SubagentSummary(
+          WorkerSummary(
             id: 'sub',
             name: AgentName('SUB'),
-            status: SubagentStatus.running,
+            status: WorkerStatus.running,
           ),
         ]);
 
@@ -1797,7 +1827,7 @@ void main() {
         await Future<void>.delayed(Duration.zero);
         verifyNever(agents.clear);
         expect(interactive.canSubmit, isFalse);
-        expect(interactive.viewedSessionId, primaryAgentSessionId);
+        expect(interactive.viewedSessionId, id);
         expect(
           await call.flow.invoke(const Answers.empty()),
           isNot(isA<CommandRan>()),
@@ -2683,10 +2713,10 @@ void main() {
           () async {
             when(() => agents.hasOutstandingWork).thenReturn(true);
             when(() => agents.subagents).thenReturn(const [
-              SubagentSummary(
+              WorkerSummary(
                 id: 'sub',
                 name: AgentName('SUB'),
-                status: SubagentStatus.running,
+                status: WorkerStatus.running,
               ),
             ]);
             final gates = <Availability>[];
@@ -2699,10 +2729,10 @@ void main() {
             );
 
             when(() => agents.subagents).thenReturn(const [
-              SubagentSummary(
+              WorkerSummary(
                 id: 'sub',
                 name: AgentName('SUB'),
-                status: SubagentStatus.completed,
+                status: WorkerStatus.completed,
               ),
             ]);
             when(() => agents.hasOutstandingWork).thenReturn(false);

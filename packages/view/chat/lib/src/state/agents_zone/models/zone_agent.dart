@@ -9,6 +9,15 @@ sealed class ZoneAgent {
   AgentSessionId get id;
 
   AgentName get name;
+
+  SubagentSummary? get summary => null;
+
+  bool get isVoice => summary is VoiceSummary;
+
+  bool get canCompose =>
+      this is PrimaryAgent || summary?.status == VoiceStatus.active;
+
+  bool get dismissible => summary?.status == VoiceStatus.ended;
 }
 
 /// The primary agent, always the first row.
@@ -28,6 +37,7 @@ final class PrimaryAgent extends ZoneAgent {
 final class SubagentAgent extends ZoneAgent {
   const SubagentAgent(this.summary);
 
+  @override
   final SubagentSummary summary;
 
   @override

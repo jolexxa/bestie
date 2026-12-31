@@ -6,8 +6,8 @@ import 'package:tool_protocol/tool_protocol.dart';
 
 SubagentSummary _subagent(
   String id, {
-  SubagentStatus status = SubagentStatus.running,
-}) => SubagentSummary(
+  WorkerStatus status = WorkerStatus.running,
+}) => WorkerSummary(
   id: id,
   name: AgentName(id.toUpperCase()),
   status: status,
@@ -109,11 +109,10 @@ void main() {
 
     test('a call keeps its composer and never counts as delegated work', () {
       roster([
-        const SubagentSummary(
+        const VoiceSummary(
           id: 'call',
-          name: voiceAgentName,
-          persistent: true,
-          status: SubagentStatus.running,
+          callNumber: 1,
+          status: VoiceStatus.active,
         ),
         _scout,
       ]);
@@ -129,10 +128,50 @@ void main() {
       expect((outputs.single as AgentHighlighted).id, primaryAgentSessionId);
     });
 
+    test('hangup keeps the transcript selected and transfers the keys', () {
+      VoiceSummary call(VoiceStatus status) => VoiceSummary(
+        id: 'first',
+        callNumber: 1,
+        status: status,
+      );
+      roster([call(VoiceStatus.active)]);
+      logic.input(const ZoneShowSession('first'));
+      expect(logic.value, isA<ZoneIdle>());
+      expect(logic.value.dismissibleVoice, isNull);
+
+      roster([call(VoiceStatus.ending)]);
+      expect(logic.value, isA<BrowsingAgents>());
+      expect(logic.value.highlightedAgent.id, 'first');
+      expect(logic.value.dismissibleVoice, isNull);
+      final ended = call(VoiceStatus.ended);
+      roster([ended]);
+      expect(logic.value.highlightedAgent.id, 'first');
+      expect(logic.value.dismissibleVoice, 'first');
+      expect(logic.value.escape, isA<NothingToStop>());
+      expect(logic.value.running, 0);
+      expect(outputs, isEmpty);
+
+      const next = VoiceSummary(
+        id: 'next',
+        callNumber: 2,
+        status: VoiceStatus.active,
+      );
+      roster([ended, next]);
+      logic.input(const ZoneShowSession('next'));
+      expect(logic.value, isA<ZoneIdle>());
+      expect(logic.value.highlightedAgent.id, 'next');
+      logic.input(const ZoneShowSession('first'));
+      expect(logic.value, isA<BrowsingAgents>());
+      expect(logic.value.dismissibleVoice, 'first');
+      roster([next]);
+      expect(logic.value.highlightedAgent.id, primaryAgentSessionId);
+      expect((outputs.single as AgentHighlighted).id, primaryAgentSessionId);
+    });
+
     test('counts the subagents still running', () {
       roster([
         _scout,
-        _subagent('done', status: SubagentStatus.completed),
+        _subagent('done', status: WorkerStatus.completed),
         _tester,
       ]);
 
@@ -248,7 +287,7 @@ void main() {
         isA<StopsSubagent>().having((stop) => stop.id, 'id', 'scout'),
       );
 
-      roster([_subagent('scout', status: SubagentStatus.completed), _tester]);
+      roster([_subagent('scout', status: WorkerStatus.completed), _tester]);
       expect(logic.value.escape, isA<NothingToStop>());
     });
 

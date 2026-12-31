@@ -2,33 +2,52 @@ import 'package:conversation_protocol/src/agent_name.dart';
 import 'package:conversation_protocol/src/agent_session_id.dart';
 import 'package:intentions/intentions.dart';
 
-/// Lifecycle outcome of a subagent, surfaced on its [SubagentSummary].
-///
-/// Distinct from `ConversationPhase` — this answers "how did this subagent's
-/// work end", not "is a turn in flight". In Phase 1 `running` derives from the
-/// session's live phase and only the terminal outcome is stored.
+/// Public lifecycle states, independent of activity within a turn.
 @model
-enum SubagentStatus { running, completed, failed }
+sealed class SubagentStatus {}
 
-/// A lightweight, read-only projection of a subagent session — the row shown
-/// in the subagent zone bar. The full renderable session lives in
-/// `AgentRepository`'s session registry and is fetched via `sessionFor(id)`.
 @model
-final class SubagentSummary {
-  const SubagentSummary({
-    required this.id,
-    required this.name,
-    required this.status,
-    this.headline,
-    this.persistent = false,
-  });
+enum WorkerStatus implements SubagentStatus { running, completed, failed }
+
+@model
+enum VoiceStatus implements SubagentStatus { active, ending, ended }
+
+/// A roster row. Each kind of participant owns its lifecycle.
+@model
+sealed class SubagentSummary {
+  const SubagentSummary({required this.id, required this.name, this.headline});
 
   final AgentSessionId id;
   final AgentName name;
-  final SubagentStatus status;
-  final bool persistent;
-
-  /// One line on what the subagent is up to, or null before it has anything
-  /// to say.
   final String? headline;
+  SubagentStatus get status;
+}
+
+@model
+final class WorkerSummary extends SubagentSummary {
+  const WorkerSummary({
+    required super.id,
+    required super.name,
+    required this.status,
+    super.headline,
+  });
+
+  @override
+  final WorkerStatus status;
+}
+
+@model
+final class VoiceSummary extends SubagentSummary {
+  const VoiceSummary({
+    required super.id,
+    required this.callNumber,
+    required this.status,
+    super.headline,
+  }) : super(name: voiceAgentName);
+
+  /// Stable within the conversation, even after earlier calls are dismissed.
+  final int callNumber;
+
+  @override
+  final VoiceStatus status;
 }

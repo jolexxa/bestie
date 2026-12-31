@@ -78,22 +78,6 @@ final class _InteractiveVoice extends VoiceSupport {
 }
 
 @model
-sealed class VoiceNavigation {
-  const VoiceNavigation(this.id);
-  final AgentSessionId id;
-}
-
-@model
-final class ShowVoice extends VoiceNavigation {
-  const ShowVoice(super.id);
-}
-
-@model
-final class VoiceEnding extends VoiceNavigation {
-  const VoiceEnding(super.id);
-}
-
-@model
 enum VoiceMode { audio, text }
 
 @model

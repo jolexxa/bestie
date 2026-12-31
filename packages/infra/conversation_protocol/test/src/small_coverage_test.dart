@@ -133,17 +133,17 @@ void main() {
   });
 
   test('keeps subagent and turn failure summaries explicit', () {
-    const subagent = SubagentSummary(
+    const subagent = WorkerSummary(
       id: 'agent',
       name: AgentName('RSRCH'),
-      status: SubagentStatus.completed,
+      status: WorkerStatus.completed,
     );
     const failure = TurnFailure(
       reason: AgentRunFailureReason.loopFailed,
       message: 'offline',
     );
 
-    expect(subagent.status, SubagentStatus.completed);
+    expect(subagent.status, WorkerStatus.completed);
     expect(failure.summary, 'loopFailed: offline');
   });
 }

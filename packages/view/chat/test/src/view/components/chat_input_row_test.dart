@@ -353,10 +353,10 @@ void main() {
 
   group('entering the zone', () {
     const roster = [
-      SubagentSummary(
+      WorkerSummary(
         id: 'sub-1',
         name: AgentName('RSRCH'),
-        status: SubagentStatus.running,
+        status: WorkerStatus.running,
       ),
     ];
 

@@ -227,6 +227,14 @@ final class ZoneStop extends ChatInput {
   const ZoneStop();
 }
 
+/// Remove an ended call from the roster by its stable identity.
+@model
+final class DismissVoice extends ChatInput {
+  const DismissVoice(this.id);
+
+  final AgentSessionId id;
+}
+
 /// Focus the zone's agent at [index] (a click).
 @model
 final class SelectZoneAgent extends ChatInput {

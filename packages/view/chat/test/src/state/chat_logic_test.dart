@@ -479,10 +479,10 @@ void main() {
         zoneLogic
           ..input(
             const ZoneRosterChanged([
-              SubagentSummary(
+              WorkerSummary(
                 id: 'sub',
                 name: AgentName('SUB'),
-                status: SubagentStatus.running,
+                status: WorkerStatus.running,
               ),
             ]),
           )
@@ -1858,10 +1858,10 @@ void main() {
         ..start()
         ..input(
           const ZoneRosterChanged([
-            SubagentSummary(
+            WorkerSummary(
               id: 'subagent:a',
               name: AgentName('A'),
-              status: SubagentStatus.running,
+              status: WorkerStatus.running,
             ),
           ]),
         )
@@ -2128,10 +2128,10 @@ void main() {
     });
 
     group('the agents zone', () {
-      const scout = SubagentSummary(
+      const scout = WorkerSummary(
         id: 'scout',
         name: AgentName('SCOUT'),
-        status: SubagentStatus.running,
+        status: WorkerStatus.running,
       );
       const job = JobRunningInBackground(
         conversationId: 'conversation',
@@ -2214,10 +2214,10 @@ void main() {
         clearInteractions(useCase);
 
         roster.add(const [
-          SubagentSummary(
+          WorkerSummary(
             id: 'scout',
             name: AgentName('SCOUT'),
-            status: SubagentStatus.running,
+            status: WorkerStatus.running,
             headline: 'Looking around',
           ),
         ]);
@@ -2236,6 +2236,33 @@ void main() {
         await pumpEventQueue();
 
         verify(() => useCase.viewSession(primaryAgentSessionId)).called(1);
+      });
+
+      test('removing a past call respects a newer selection even before '
+          'its focus event arrives', () async {
+        const past = VoiceSummary(
+          id: 'past',
+          callNumber: 1,
+          status: VoiceStatus.ended,
+        );
+        const live = VoiceSummary(
+          id: 'live',
+          callNumber: 2,
+          status: VoiceStatus.active,
+        );
+        roster.add(const [past, live]);
+        await pumpEventQueue();
+        logic.input(const SelectZoneAgent(1));
+        expect(viewed, past.id);
+        clearInteractions(useCase);
+
+        viewed = live.id;
+        roster.add(const [live]);
+        await pumpEventQueue();
+
+        verifyNever(() => useCase.viewSession(any()));
+        expect(logic.value.zone.highlightedAgent.id, live.id);
+        expect(logic.value.zone, isA<ZoneIdle>());
       });
 
       test('shows the highlighted job in the details, and hands them back '

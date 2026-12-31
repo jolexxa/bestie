@@ -37,23 +37,43 @@ class _MockToolsUseCase extends Mock implements ToolsUseCase {}
 
 class _MockSandboxUseCase extends Mock implements SandboxUseCase {}
 
+const _calls = [
+  VoiceSummary(
+    id: 'older',
+    callNumber: 1,
+    status: VoiceStatus.ended,
+    headline: 'First transcript',
+  ),
+  VoiceSummary(
+    id: 'recent',
+    callNumber: 2,
+    status: VoiceStatus.ended,
+    headline: 'Second transcript',
+  ),
+  VoiceSummary(
+    id: 'live',
+    callNumber: 3,
+    status: VoiceStatus.active,
+  ),
+];
+
 const _roster = [
-  SubagentSummary(
+  WorkerSummary(
     id: 'sub-1',
     name: AgentName('SCOUT'),
-    status: SubagentStatus.running,
+    status: WorkerStatus.running,
     headline: 'Audit palette_list_parts.dart for the fuzzy ranking',
   ),
-  SubagentSummary(
+  WorkerSummary(
     id: 'sub-2',
     name: AgentName('COUNT'),
-    status: SubagentStatus.completed,
+    status: WorkerStatus.completed,
     headline: 'Find other fuzzyRank callers',
   ),
-  SubagentSummary(
+  WorkerSummary(
     id: 'sub-3',
     name: AgentName('LINT'),
-    status: SubagentStatus.failed,
+    status: WorkerStatus.failed,
   ),
 ];
 
@@ -431,10 +451,10 @@ void main() {
   test('sums up without a count once nothing runs', () async {
     logic.input(
       const SubagentsChanged([
-        SubagentSummary(
+        WorkerSummary(
           id: 'sub-2',
           name: AgentName('COUNT'),
-          status: SubagentStatus.completed,
+          status: WorkerStatus.completed,
         ),
       ]),
     );
@@ -448,6 +468,49 @@ void main() {
   });
 
   group('keys', () {
+    test('one row identifies the call that Delete would dismiss', () async {
+      await testNocterm('past call summary', size: const Size(30, 1), (
+        tester,
+      ) async {
+        await pumpZone(tester, width: 30, rows: 1);
+        logic
+          ..input(const SubagentsChanged(_calls))
+          ..input(const EnterAgentsZone());
+        await tester.pump();
+        await tester.pump();
+        await press(tester, LogicalKey.arrowDown);
+        expect(screenText(tester), contains('VOICE #1'));
+        expect(screenText(tester), contains('Del Dismiss'));
+        await press(tester, LogicalKey.arrowDown);
+        expect(screenText(tester), contains('VOICE #2'));
+      });
+    });
+
+    test('Delete dismisses only the focused ended call', () async {
+      when(() => useCase.dismissVoice(any())).thenAnswer((_) async {});
+      await testNocterm('zone dismiss key', size: const Size(60, 5), (
+        tester,
+      ) async {
+        await pumpZone(tester, width: _oneTray);
+        logic
+          ..input(const SubagentsChanged(_calls))
+          ..input(const EnterAgentsZone());
+        await tester.pump();
+        await tester.pump();
+        await press(tester, LogicalKey.delete);
+        await press(tester, LogicalKey.arrowDown);
+        await press(tester, LogicalKey.arrowDown);
+        expect(drawn(tester).first, contains('Dismiss'));
+        await press(tester, LogicalKey.delete);
+        await press(tester, LogicalKey.arrowDown);
+        expect(drawn(tester).first, isNot(contains('Dismiss')));
+        await press(tester, LogicalKey.delete);
+        verify(() => useCase.dismissVoice('recent')).called(1);
+        verifyNever(() => useCase.dismissVoice(any()));
+        verifyNever(() => useCase.endSubagent(any()));
+      });
+    });
+
     test('browse, preview and stop a subagent', () async {
       await testNocterm('zone keys', size: Size(_twoTrays.toDouble(), 5), (
         tester,
@@ -510,6 +573,69 @@ void main() {
   });
 
   group('the mouse', () {
+    test('hovering an ended call offers a separate dismiss target', () async {
+      when(() => useCase.dismissVoice(any())).thenAnswer((_) async {});
+      await testNocterm('dismiss voice', size: const Size(90, 5), (
+        tester,
+      ) async {
+        await pumpZone(tester);
+        logic.input(const SubagentsChanged(_calls));
+        await tester.pump();
+        await tester.pump();
+        expect(drawn(tester)[2], contains('VOICE #1 · Ended'));
+        expect(drawn(tester)[3], contains('VOICE #2 · Ended'));
+        expect(drawn(tester)[4], contains('VOICE #3'));
+        expect(screenText(tester), isNot(contains('×')));
+        await tester.hover(8, 4);
+        expect(screenText(tester), isNot(contains('×')));
+        await tester.hover(8, 3);
+        final x = drawn(tester)[3].indexOf('×');
+        expect(x, greaterThan(0));
+        await tester.hover(x, 3);
+        expect(cell(tester, x, 3).char, '×', reason: drawn(tester)[3]);
+        await click(tester, x, 3);
+        verify(() => useCase.dismissVoice('recent')).called(1);
+        verifyNever(() => useCase.viewSession(any()));
+        await tester.hover(8, 2);
+        expect(drawn(tester)[3], isNot(contains('×')));
+        await click(tester, 8, 2);
+        verify(() => useCase.viewSession('older')).called(1);
+        verifyNever(() => useCase.dismissVoice(any()));
+      });
+    });
+
+    test('the closing row and worker rows cannot be dismissed', () async {
+      await testNocterm('zone closed gate', size: const Size(60, 5), (
+        tester,
+      ) async {
+        await pumpZone(tester, width: _oneTray);
+        logic.input(
+          const SubagentsChanged([
+            VoiceSummary(
+              id: 'closing',
+              callNumber: 4,
+              status: VoiceStatus.ending,
+            ),
+            ..._roster,
+          ]),
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(drawn(tester)[2], contains('VOICE #4 · Ending'));
+        for (var y = 1; y <= 4; y++) {
+          await tester.hover(8, y);
+          expect(screenText(tester), isNot(contains('×')));
+        }
+        [
+          primaryAgentSessionId,
+          'closing',
+          'sub-2',
+          'gone',
+        ].forEach(cubit.dismissVoice);
+        verifyNever(() => useCase.dismissVoice(any()));
+      });
+    });
+
     test('a click on an agent views it', () async {
       await testNocterm(
         'zone agent click',

@@ -58,7 +58,7 @@ sealed class ChatState extends StateLogic<ChatState> {
         DraftsRetained({
           primaryAgentSessionId,
           for (final participant in input.subagents)
-            if (participant.persistent) participant.id,
+            if (participant.status == VoiceStatus.active) participant.id,
         }),
       );
       return _syncViewedSession();
@@ -76,6 +76,14 @@ sealed class ChatState extends StateLogic<ChatState> {
     on<SubmissionResolved>(_onSubmissionResolved);
     on<ZoneJobsUpdated>((input) => _driveZone(ZoneJobsChanged(input.jobs)));
     on<ZoneStop>(_onZoneStop);
+    on<DismissVoice>((input) {
+      if (zone.agents.any(
+        (agent) => agent.id == input.id && agent.dismissible,
+      )) {
+        async(useCase.dismissVoice(input.id));
+      }
+      return toSelf();
+    });
     on<ZoneAgentHighlighted>((input) => _switchViewTo(input.id));
     on<ZoneJobHighlighted>((input) => _drive(ShowJob(input.job.callId)));
     on<ZoneJobReleased>(_onZoneJobReleased);
@@ -434,13 +442,12 @@ sealed class ChatState extends StateLogic<ChatState> {
     _observeTimelineShape();
   }
 
-  /// Point the render surface at [id], re-clamp the timeline cursor to the new
-  /// shape, and repaint. Already showing [id], it only repaints.
+  /// A roster update can queue a fallback highlight before a newer selection
+  /// takes effect. Only the current highlight may move the view.
   Transition _switchViewTo(AgentSessionId id) {
-    if (id != viewedSessionId) {
-      useCase.viewSession(id);
-      _resetSelection();
-    }
+    if (id != zone.highlightedAgent.id) return toSelf();
+    if (id != viewedSessionId) useCase.viewSession(id);
+    _resetSelection();
     output(const StateUpdated());
     return toSelf();
   }

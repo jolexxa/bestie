@@ -122,7 +122,9 @@ void main() {
         reasoningMode: 'auto',
       ),
     ).thenAnswer((_) async => const SubagentStarted('voice'));
-    when(agents.closeVoice).thenAnswer((_) async {});
+    when(
+      () => agents.closeVoice(releasing: any(named: 'releasing')),
+    ).thenAnswer((_) async {});
     when(() => agents.sessionFor('voice')).thenReturn(session);
     when(() => session.turnSequence).thenReturn(0);
     when(() => session.conversationPhase).thenReturn(ConversationPhase.idle);

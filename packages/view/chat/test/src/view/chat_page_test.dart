@@ -79,15 +79,15 @@ const _tinyPage = Size(40, 11);
 const _single = Size(100, 30);
 
 const _subagents = [
-  SubagentSummary(
+  WorkerSummary(
     id: 'sub-1',
     name: AgentName('RSRCH'),
-    status: SubagentStatus.running,
+    status: WorkerStatus.running,
   ),
-  SubagentSummary(
+  WorkerSummary(
     id: 'sub-2',
     name: AgentName('COUNT'),
-    status: SubagentStatus.completed,
+    status: WorkerStatus.completed,
   ),
 ];
 
@@ -2513,11 +2513,10 @@ void main() {
         const call = 'call';
         final focus = _seeded(primaryAgentSessionId);
         final roster = _seeded(const [
-          SubagentSummary(
+          VoiceSummary(
             id: call,
-            name: voiceAgentName,
-            persistent: true,
-            status: SubagentStatus.running,
+            callNumber: 1,
+            status: VoiceStatus.active,
           ),
         ]);
         addTearDown(focus.close);
@@ -2559,6 +2558,101 @@ void main() {
       },
     );
 
+    test('hangup keeps the transcript readable beside a fresh call', () async {
+      await page.dispose();
+      const first = 'first';
+      const second = 'second';
+      const ended = VoiceSummary(
+        id: first,
+        callNumber: 1,
+        status: VoiceStatus.ended,
+      );
+      const fresh = VoiceSummary(
+        id: second,
+        callNumber: 2,
+        status: VoiceStatus.active,
+      );
+      final focus = _seeded(primaryAgentSessionId);
+      final roster = _seeded(const [
+        VoiceSummary(
+          id: first,
+          callNumber: 1,
+          status: VoiceStatus.active,
+        ),
+      ]);
+      addTearDown(focus.close);
+      addTearDown(roster.close);
+      page = _Page(providerStatus: _ready, focus: focus, participants: roster);
+      for (final id in [first, second]) {
+        when(() => page.chat.nameOf(id)).thenReturn(voiceAgentName);
+        when(
+          () => page.chat.capabilitiesOf(id),
+        ).thenReturn(SessionCapabilities.participant);
+      }
+      when(() => page.chat.voiceState).thenReturn(const VoiceCallState());
+      when(() => page.chat.conversationStateOf(first)).thenReturn(
+        ConversationIdle(
+          conversationPhase: ConversationPhase.idle,
+          timeline: ConversationTimeline.of([
+            _message('first-answer', Role.assistant, 'The saved answer'),
+          ]),
+        ),
+      );
+      when(() => page.chat.dismissVoice(first)).thenAnswer((_) async {
+        roster.add(const [fresh]);
+      });
+      await testNocterm('past calls', size: _single, (tester) async {
+        Future<void> refresh() async {
+          await _settle();
+          await tester.pump();
+        }
+
+        await tester.pumpComponent(page.mounted(split: false));
+        await refresh();
+        await tester.paste('primary draft');
+        focus.add(first);
+        await refresh();
+        await tester.paste('unfinished');
+        when(
+          () => page.chat.capabilitiesOf(first),
+        ).thenReturn(SessionCapabilities.observer);
+        roster.add(const [ended]);
+        await refresh();
+        expect(page.cubit.state.viewedSessionId, first);
+        expect(page.cubit.state.zone, isA<BrowsingAgents>());
+        expect(page.cubit.state.readonly, isTrue);
+        expect(screenText(tester), contains('The saved answer'));
+        expect(screenText(tester), isNot(contains('unfinished')));
+        await _key(tester, LogicalKey.enter);
+        verifyNever(
+          () => page.chat.submit(
+            message: any(named: 'message'),
+            to: first,
+          ),
+        );
+
+        roster.add(const [ended, fresh]);
+        focus.add(second);
+        await refresh();
+        expect(page.cubit.state.zone, isA<ZoneIdle>());
+        await tester.paste('second draft');
+        final row = _inChat(tester, 'VOICE #1');
+        await tester.hover(row.dx.toInt(), row.dy.toInt());
+        final dismiss = _inChat(tester, '×');
+        await _press(tester, dismiss.dx.toInt(), dismiss.dy.toInt());
+        verify(() => page.chat.dismissVoice(first)).called(1);
+        verifyNever(() => page.chat.viewSession(first));
+        expect(page.cubit.state.zone.highlightedAgent.id, second);
+        expect(screenText(tester), contains('VOICE #2'));
+        expect(screenText(tester), isNot(contains('VOICE #1')));
+        expect(screenText(tester), contains('second draft'));
+        focus.add(primaryAgentSessionId);
+        await refresh();
+        expect(screenText(tester), contains('primary draft'));
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
     test(
       'delayed and rejected submissions preserve per-session drafts',
       () async {
@@ -2567,11 +2661,10 @@ void main() {
         final focus = _seeded(primaryAgentSessionId);
         addTearDown(focus.close);
         final participants = _seeded(const [
-          SubagentSummary(
+          VoiceSummary(
             id: call,
-            name: voiceAgentName,
-            persistent: true,
-            status: SubagentStatus.running,
+            callNumber: 1,
+            status: VoiceStatus.active,
           ),
         ]);
         addTearDown(participants.close);
