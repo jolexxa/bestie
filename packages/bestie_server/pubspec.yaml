@@ -39,9 +39,9 @@ dependencies:
     path: ../infra/server_lifecycle
 
 dev_dependencies:
+  cancellation:
+    path: ../infra/cancellation
   coverage: ^1.15.0
-  isolate_worker:
-    path: ../infra/isolate_worker
   llama_cpp_dart:
     path: ../ffi/llama_cpp_dart
   mocktail: ^1.0.5

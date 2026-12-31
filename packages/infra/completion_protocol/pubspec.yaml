@@ -11,6 +11,8 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
+  cancellation:
+    path: ../cancellation
   meta: ^1.15.0
   prompt_content_protocol:
     path: ../prompt_content_protocol

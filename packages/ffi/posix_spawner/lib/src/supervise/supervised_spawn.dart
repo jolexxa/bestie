@@ -40,6 +40,7 @@ abstract final class PosixSupervisedSpawn {
     List<String> arguments = const [],
     Map<String, String>? environment,
     Uint8List? confineProgram,
+    String? workingDirectory,
   }) {
     final openpty = posixOpenpty.open();
     final OpenptySucceeded pty;
@@ -106,6 +107,7 @@ abstract final class PosixSupervisedSpawn {
     );
     final argv = <String>[
       spawnerBinaryPath,
+      if (workingDirectory != null) ...['--cwd', workingDirectory],
       'terminal',
       '${dest[0]}',
       pty.slavePath,
@@ -177,6 +179,7 @@ abstract final class PosixSupervisedSpawn {
     List<String> arguments = const [],
     Map<String, String>? environment,
     Uint8List? confineProgram,
+    String? workingDirectory,
   }) {
     final status = _cloexecPipe();
     final stdin = _cloexecPipe();
@@ -222,6 +225,7 @@ abstract final class PosixSupervisedSpawn {
     );
     final argv = <String>[
       spawnerBinaryPath,
+      if (workingDirectory != null) ...['--cwd', workingDirectory],
       'piped',
       '${dest[0]}',
       '${dest[1]}',

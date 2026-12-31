@@ -25,6 +25,7 @@ export 'src/bestie_routes.dart'
         bestieHealthPath,
         bestieImageIndexField,
         bestieImageIssueField,
+        bestieMeasurePath,
         bestieModelPath,
         bestieOwnerHeader,
         bestieOwnerPidHeader,

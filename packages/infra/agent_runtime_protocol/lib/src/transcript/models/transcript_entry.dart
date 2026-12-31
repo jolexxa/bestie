@@ -12,12 +12,16 @@ final class TranscriptEntry with TranscriptEntryMappable {
     required this.role,
     required this.blocks,
     this.name,
+    this.includeInSummary = true,
   });
 
   final TranscriptEntryId id;
   final Role role;
   final List<TranscriptBlock> blocks;
   final String? name;
+
+  /// Transient context stays in the live exchange but expires when folded.
+  final bool includeInSummary;
 
   Iterable<TranscriptReasoningBlock> get reasoningBlocks =>
       blocks.whereType<TranscriptReasoningBlock>();

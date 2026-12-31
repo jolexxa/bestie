@@ -31,38 +31,38 @@ void main() {
     ],
   );
 
-  test('missing file loads as empty', () {
-    final loaded = store.load();
-    expect(loaded.read, isNull);
-    expect(loaded.workspaces, isEmpty);
+  SandboxGrants load() => (store.read() as StoreLoaded<SandboxGrants>).value;
+
+  test('only a missing file is absent', () {
+    expect(store.read(), isA<StoreAbsent<SandboxGrants>>());
+    for (final invalid in ['   ', '{ bad', '{"read":{"capabilitySid":42}}']) {
+      fs.file(path)
+        ..createSync(recursive: true)
+        ..writeAsStringSync(invalid);
+      expect(store.read(), isA<StoreCorrupt<SandboxGrants>>());
+    }
   });
 
-  test('empty file loads as empty', () {
-    fs.file(path)
-      ..createSync(recursive: true)
-      ..writeAsStringSync('   ');
-    final loaded = store.load();
-    expect(loaded.read, isNull);
-    expect(loaded.workspaces, isEmpty);
-  });
-
-  test('unparseable file loads as empty', () {
-    fs.file(path)
-      ..createSync(recursive: true)
-      ..writeAsStringSync('{ not json');
-    expect(store.load().workspaces, isEmpty);
-  });
-
-  test('a document that is not the expected shape loads as empty', () {
-    fs.file(path)
-      ..createSync(recursive: true)
-      ..writeAsStringSync('{"read": {"capabilitySid": 42}}');
-    expect(store.load().read, isNull);
+  test('an interrupted session can be reconstructed for cleanup', () {
+    const state = SandboxGrants(
+      sessions: [
+        WindowsSessionEntry(
+          id: 82,
+          workspaceSid: 'ws',
+          profiles: ['offline'],
+          grants: [
+            StoredCapability(path: 'cache', identity: 'id', sid: 'cap'),
+          ],
+        ),
+      ],
+    );
+    expect(store.save(state), isA<StoreWritten>());
+    expect(load(), state);
   });
 
   test('saved grants round-trip', () {
     store.save(grants);
-    final loaded = store.load();
+    final loaded = load();
 
     expect(loaded.read?.capabilitySid, 'S-1-15-3-1024-cow');
     expect(loaded.read?.readRoots, ['/home', '/opt/bin']);
@@ -96,27 +96,11 @@ void main() {
 }
 ''');
 
-    final loaded = store.load();
+    final loaded = load();
 
     expect(loaded.workspaces.single.workspaceRoot, '/home/work/repo');
     expect(loaded.workspaces.single.lastSeen, DateTime.utc(2026, 8, 15));
     expect(loaded.workspaces.single.widenedRoots, isEmpty);
-  });
-
-  test('clear forgets the document, and a fresh load is empty', () {
-    store
-      ..save(grants)
-      ..clear();
-
-    expect(fs.file(path).existsSync(), isFalse);
-    expect(store.load().read, isNull);
-    expect(store.load().workspaces, isEmpty);
-  });
-
-  test('clear with nothing saved is a no-op', () {
-    store.clear();
-
-    expect(fs.file(path).existsSync(), isFalse);
   });
 
   test('save creates the parent directory', () {
@@ -134,7 +118,7 @@ void main() {
     store
       ..save(grants)
       ..save(const SandboxGrants());
-    expect(store.load().read, isNull);
-    expect(store.load().workspaces, isEmpty);
+    expect(load().read, isNull);
+    expect(load().workspaces, isEmpty);
   });
 }

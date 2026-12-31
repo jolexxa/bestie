@@ -65,7 +65,7 @@ Future<void> main(List<String> args) async {
     exit(
       SandboxAncestorGrant(
         capabilitySid: SandboxAncestorGrant.derivedCapabilitySid(),
-      ).run(args.skip(1).toList()),
+      ).runVerified(args.skip(1).toList()),
     );
   }
 
@@ -97,7 +97,12 @@ Future<void> main(List<String> args) async {
           );
           try {
             await app.start();
-            await serveAcp(app, (launch as LaunchAgent).model);
+            final agent = launch as LaunchAgent;
+            await serveAcp(
+              app,
+              agent.model,
+              allowUnsandboxedRequests: agent.allowUnsandboxedRequests,
+            );
           } finally {
             await app.dispose(leaveSharedModelRunning: true);
           }

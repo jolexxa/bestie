@@ -9,9 +9,11 @@ final class SummaryPromptBuilder {
     required CompactionPromptContent content,
   }) {
     final buffer = StringBuffer()..writeln('<conversation>');
-    for (var index = 0; index < entries.length; index++) {
+    final latest = entries.lastIndexWhere((entry) => entry.includeInSummary);
+    for (var index = 0; index <= latest; index++) {
       final entry = entries[index];
-      final isLatestTurn = index == entries.length - 1;
+      if (!entry.includeInSummary) continue;
+      final isLatestTurn = index == latest;
       buffer.writeln(
         '${entry.role.name}: '
         '${_entryText(entry, keepReasoning: isLatestTurn)}',

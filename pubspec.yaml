@@ -77,15 +77,23 @@ melos:
 
     ffigen_posix_macos:
       description: Regenerate macOS POSIX bindings.
-      run: dart run melos exec --scope=posix_dart -- dart run ffigen --config tool/ffigen_macos.yaml
+      run: >-
+        dart run melos exec --scope=posix_dart -- dart run ffigen --config tool/ffigen_macos.yaml &&
+        dart run melos exec --scope=posix_dart -- dart run ffigen --config tool/ffigen_macos_stat.yaml
 
     ffigen_posix_linux:
       description: Regenerate Linux POSIX bindings on a Linux host.
-      run: dart run melos exec --scope=posix_dart -- dart run ffigen --config tool/ffigen_linux.yaml
+      run: >-
+        dart run melos exec --scope=posix_dart -- dart run ffigen --config tool/ffigen_linux.yaml &&
+        dart run melos exec --scope=posix_dart -- dart run ffigen --config tool/ffigen_linux_stat.yaml
 
     ffigen_windows:
       description: Regenerate Win32/UCRT bindings on a Windows host with the VS Build Tools C++ workload and Windows SDK.
-      run: dart run melos exec --scope=win32_dart -- dart run ffigen --config tool/ffigen_windows.yaml
+      run: >-
+        dart run melos exec --scope=win32_dart -- dart run ffigen --config tool/ffigen_windows.yaml &&
+        dart run melos exec --scope=win32_dart -- dart run ffigen --config tool/ffigen_file_identity.yaml &&
+        dart run melos exec --scope=win32_dart -- dart run ffigen --config tool/ffigen_jobs.yaml &&
+        dart run melos exec --scope=win32_dart -- dart run ffigen --config tool/ffigen_firewall.yaml
 
     coverage:
       description: Run 100% coverage checks for packages with tests.

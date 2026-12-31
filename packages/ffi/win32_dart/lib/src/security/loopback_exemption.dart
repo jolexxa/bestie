@@ -1,7 +1,9 @@
 import 'dart:ffi';
 
 import 'package:ffi/ffi.dart';
-import 'package:win32_dart/src/bindings/windows_bindings.dart';
+import 'package:win32_dart/src/bindings/firewall.dart';
+import 'package:win32_dart/src/bindings/windows_bindings.dart'
+    hide SID_AND_ATTRIBUTES;
 import 'package:win32_dart/src/win32_failure.dart';
 
 // NetworkIsolationSetAppContainerConfig returns ERROR_ACCESS_DENIED when
@@ -25,19 +27,6 @@ class LoopbackExemptions {
   LoopbackExemptions(this._bindings);
 
   final WindowsBindings _bindings;
-
-  late final DynamicLibrary _firewall = DynamicLibrary.open('FirewallAPI.dll');
-  late final int Function(int, Pointer<SID_AND_ATTRIBUTES>) _set = _firewall
-      .lookupFunction<
-        Uint32 Function(Uint32, Pointer<SID_AND_ATTRIBUTES>),
-        int Function(int, Pointer<SID_AND_ATTRIBUTES>)
-      >('NetworkIsolationSetAppContainerConfig');
-  late final int Function(Pointer<Uint32>, Pointer<Pointer<SID_AND_ATTRIBUTES>>)
-  _get = _firewall
-      .lookupFunction<
-        Uint32 Function(Pointer<Uint32>, Pointer<Pointer<SID_AND_ATTRIBUTES>>),
-        int Function(Pointer<Uint32>, Pointer<Pointer<SID_AND_ATTRIBUTES>>)
-      >('NetworkIsolationGetAppContainerConfig');
 
   /// Replaces the entire live exemption set with [containerSids] (each an SDDL
   /// string). Pass the complete desired list — merge against [list] yourself.
@@ -69,7 +58,10 @@ class LoopbackExemptions {
         }
       }
 
-      final rc = _set(containerSids.length, array);
+      final rc = NetworkIsolationSetAppContainerConfig(
+        containerSids.length,
+        array,
+      );
       if (rc == 0) return const LoopbackExemptionSet();
       if (rc == _errorAccessDenied) return const LoopbackExemptionDenied();
       return LoopbackExemptionSetFailed(
@@ -88,10 +80,10 @@ class LoopbackExemptions {
   /// The SDDL strings currently exempted. Used to merge on acquire and to sweep
   /// orphans (entries whose profile is gone) on teardown.
   LoopbackExemptionListResult list() {
-    final countOut = calloc<Uint32>();
+    final countOut = calloc<UnsignedLong>();
     final arrayOut = calloc<Pointer<SID_AND_ATTRIBUTES>>();
     try {
-      final rc = _get(countOut, arrayOut);
+      final rc = NetworkIsolationGetAppContainerConfig(countOut, arrayOut);
       if (rc != 0) {
         return LoopbackExemptionListFailed(
           Win32Failure.fromCode(
@@ -110,6 +102,10 @@ class LoopbackExemptions {
           if (_bindings.ConvertSidToStringSidW(array[i].Sid, printed) != 0) {
             sids.add(printed.value.cast<Utf16>().toDartString());
             _bindings.LocalFree(printed.value.cast());
+          } else {
+            return LoopbackExemptionListFailed(
+              Win32Failure.fromLastError(_bindings, 'ConvertSidToStringSidW'),
+            );
           }
         } finally {
           calloc.free(printed);
@@ -119,9 +115,10 @@ class LoopbackExemptions {
       // `NetworkIsolationFreeAppContainers`, which is for the unrelated
       // `INET_FIREWALL_APP_CONTAINER` array of the Enum API; passing this
       // SID_AND_ATTRIBUTES buffer to it corrupts the heap.)
-      if (array != nullptr) _bindings.LocalFree(array.cast());
+
       return LoopbackExemptionListed(sids);
     } finally {
+      if (arrayOut.value != nullptr) _bindings.LocalFree(arrayOut.value.cast());
       calloc
         ..free(countOut)
         ..free(arrayOut);

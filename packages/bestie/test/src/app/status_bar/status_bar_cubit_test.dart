@@ -111,7 +111,7 @@ CommandSessionPane _paneSession(int id, {PaneStatus? status}) =>
       ],
     );
 
-const _ask = WriteAccessRequest(
+const _ask = FilesystemApproval(
   id: 'write-access-1',
   path: '/home/cow/.pub-cache',
   shownPath: '~/.pub-cache',
@@ -129,7 +129,7 @@ void main() {
     late _MockCommandsUseCase commands;
     late BehaviorSubject<AppOverlay> overlays;
     late BehaviorSubject<KeyFocus> focuses;
-    late BehaviorSubject<WriteAccessRequest?> asks;
+    late BehaviorSubject<ApprovalRequest?> asks;
     late BehaviorSubject<ConfigAddressBase?> editing;
     late BehaviorSubject<CommandSession> sessions;
     late StreamController<ProviderStatus> statuses;
@@ -137,7 +137,7 @@ void main() {
     late StreamController<ConversationState> conversations;
     late BehaviorSubject<AgentSessionId> viewedSession;
     late BehaviorSubject<SandboxReadiness> readiness;
-    late StreamController<WriteGrantsForgotten> forgotten;
+    late StreamController<GrantsForgotten> forgotten;
     late ConversationState primary;
     late ChatContextStats? stats;
     late BehaviorSubject<String> reasoning;
@@ -165,16 +165,16 @@ void main() {
       conversations = StreamController<ConversationState>.broadcast();
       viewedSession = BehaviorSubject.seeded(primaryAgentSessionId);
       readiness = BehaviorSubject.seeded(const SandboxReady());
-      forgotten = StreamController<WriteGrantsForgotten>.broadcast();
+      forgotten = StreamController<GrantsForgotten>.broadcast();
       primary = _idle;
       stats = null;
       reasoning = BehaviorSubject.seeded(ProviderStatusReady.reasoningAuto);
       when(
-        () => sandboxes.writeGrantsForgotten,
+        () => sandboxes.grantsForgotten,
       ).thenAnswer((_) => forgotten.stream);
       when(() => sandboxes.readiness).thenAnswer((_) => readiness);
       asks = BehaviorSubject.seeded(null);
-      when(() => sandboxes.pendingWriteAccess).thenAnswer((_) => asks);
+      when(() => sandboxes.pendingApproval).thenAnswer((_) => asks);
       when(() => providers.statusStream).thenAnswer((_) => statuses.stream);
       when(() => providers.creditsStream).thenAnswer((_) => credits.stream);
       when(
@@ -343,13 +343,13 @@ void main() {
       final cubit = build();
       final announcements = <int>[];
       final sub = cubit
-          .outputsOf<SandboxForgotWriteGrants>()
+          .outputsOf<SandboxForgotGrants>()
           .map((output) => output.count)
           .listen(announcements.add);
 
       forgotten
-        ..add(const WriteGrantsForgotten(directories: ['/a', '/b']))
-        ..add(const WriteGrantsForgotten(directories: []));
+        ..add(const GrantsForgotten(paths: ['/a', '/b']))
+        ..add(const GrantsForgotten(paths: []));
       await _settle();
 
       expect(announcements, [2, 0]);
@@ -597,15 +597,15 @@ void main() {
 
     test('forgetting write grants reads by how many there were', () {
       expect(
-        writeGrantsForgottenReading(0),
+        grantsForgottenReading(0),
         'No granted write directories to forget',
       );
       expect(
-        writeGrantsForgottenReading(1),
+        grantsForgottenReading(1),
         'Forgot 1 granted write directory',
       );
       expect(
-        writeGrantsForgottenReading(3),
+        grantsForgottenReading(3),
         'Forgot 3 granted write directories',
       );
     });

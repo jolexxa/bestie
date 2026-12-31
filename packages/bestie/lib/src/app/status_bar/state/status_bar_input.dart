@@ -23,10 +23,10 @@ final class SandboxReadinessChanged extends StatusBarInput {
 
 /// The user took back their write grants and the sandbox was rebuilt.
 @model
-final class WriteGrantsForgottenReported extends StatusBarInput {
-  const WriteGrantsForgottenReported(this.forgotten);
+final class GrantsForgottenReported extends StatusBarInput {
+  const GrantsForgottenReported(this.forgotten);
 
-  final WriteGrantsForgotten forgotten;
+  final GrantsForgotten forgotten;
 }
 
 /// The provider reported a new connection status.
@@ -79,10 +79,10 @@ final class KeyFocusChanged extends StatusBarInput {
   final KeyFocus focus;
 }
 
-/// An agent's ask for write access came up or was answered.
+/// An agent's permission request came up or was answered.
 @model
-final class WriteAccessAskChanged extends StatusBarInput {
-  const WriteAccessAskChanged({required this.asked});
+final class ApprovalAskChanged extends StatusBarInput {
+  const ApprovalAskChanged({required this.asked});
 
   final bool asked;
 }

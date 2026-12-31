@@ -50,6 +50,7 @@ void main() {
     }, 'bad image')!;
     expect(invalid.image, const ImageRejection(1, ImageRejectionKind.invalid));
     expect(invalid.promptTokens, isNull);
+    expect(error.kind, CompletionFailureKind.contextLengthExceeded);
     expect(error.promptTokens, 80);
     expect(error.effectiveLimit, 100);
   });

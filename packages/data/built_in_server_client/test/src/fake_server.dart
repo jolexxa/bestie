@@ -59,6 +59,10 @@ final class FakeServer {
   final fileSystem = MemoryFileSystem.test();
   final spawner = MockServerSpawner();
   final requests = <http.Request>[];
+  http.Response measurement = http.Response(
+    '{"error":{"code":"not_found"}}',
+    404,
+  );
   final sessions = <StreamController<List<int>>>[];
   int port = 4100;
   int protocolVersion = bestieProtocolVersion;
@@ -108,6 +112,7 @@ final class FakeServer {
     publications: publications,
     client: ownsTransport ? null : MockClient(_answer),
     sessionClientFactory: _sessionClient,
+    inferenceClientFactory: () => MockClient(_answer),
     fileSystem: fileSystem,
     lockFile: lockFile,
     indexFile: indexFile,
@@ -156,6 +161,7 @@ final class FakeServer {
   Future<http.Response> _answer(http.Request request) async {
     requests.add(request);
     final path = request.url.path;
+    if (path == bestieMeasurePath) return measurement;
     if (path == bestieHealthPath) {
       return http.Response(
         HealthResponse(

@@ -4,6 +4,8 @@ import 'package:sandbox/sandbox.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:test/test.dart';
 
+class _MockTargets extends Mock implements SandboxTargets {}
+
 class _MockSandboxBackend extends Mock implements SandboxBackend {}
 
 class _FakeSandbox implements Sandbox {}
@@ -27,7 +29,7 @@ void main() {
 
   setUp(() {
     guard = _MockSandboxBackend();
-    repository = SandboxRepository(guard);
+    repository = SandboxRepository(guard, targets: _MockTargets());
     when(() => guard.release(any())).thenAnswer((_) async {});
     when(() => guard.dispose()).thenAnswer((_) async {});
   });
@@ -35,8 +37,8 @@ void main() {
   void whenAcquires(SandboxAcquisition acquisition) =>
       when(() => guard.acquire(any())).thenAnswer((_) async => acquisition);
 
-  Future<ConfinementDecision> confine({bool failClosed = true}) {
-    repository.adopt(SandboxPlanned(spec: _spec, failClosed: failClosed));
+  Future<ConfinementDecision> confine() {
+    repository.adopt(const SandboxPlanned(spec: _spec));
     return repository.confine();
   }
 
@@ -74,12 +76,6 @@ void main() {
       );
     });
 
-    test('runs unconfined on a soft failure when fail-closed is off', () async {
-      whenAcquires(const SandboxUnavailable('no seatbelt here'));
-
-      expect(await confine(failClosed: false), isA<Unconfined>());
-    });
-
     test('asks the user to wait while the sandbox initializes', () async {
       whenAcquires(const SandboxInitializing());
 
@@ -93,12 +89,6 @@ void main() {
           contains('still being initialized'),
         ),
       );
-    });
-
-    test('refuses while initializing even with fail-closed off', () async {
-      whenAcquires(const SandboxInitializing());
-
-      expect(await confine(failClosed: false), isA<ConfinementRefused>());
     });
 
     test('names the path consent was declined for', () async {

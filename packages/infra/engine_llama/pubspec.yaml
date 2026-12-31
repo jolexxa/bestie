@@ -9,6 +9,8 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
+  cancellation:
+    path: ../cancellation
   dart_mappable: ^4.3.0
   engine_protocol:
     path: ../engine_protocol

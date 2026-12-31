@@ -18,6 +18,8 @@ const _modelsPath = '/v1/models';
 const _chatPath = '/v1/chat/completions';
 const _agentsPrefix = '/bestie/v1/agents/';
 
+enum _ChatOperation { complete, measure }
+
 typedef _Handler = Future<void> Function(HttpRequest request);
 
 /// Answers the OpenAI routes and bestie's session, lease, and model routes.
@@ -119,7 +121,14 @@ final class LocalServer {
     final handler = switch (path) {
       bestieHealthPath => _byMethod(method, get: _health),
       _modelsPath => _byMethod(method, get: _models),
-      _chatPath => _byMethod(method, post: _chat),
+      _chatPath => _byMethod(
+        method,
+        post: (r) => _chat(r, _ChatOperation.complete),
+      ),
+      bestieMeasurePath => _byMethod(
+        method,
+        post: (r) => _chat(r, _ChatOperation.measure),
+      ),
       bestieSessionPath => _byMethod(method, get: _session),
       bestieGpuPath => _byMethod(method, post: _owned(_control(_gpu))),
       bestieModelPath => _byMethod(
@@ -138,7 +147,9 @@ final class LocalServer {
     try {
       await handler(request);
     } on Object catch (error) {
-      final reason = path == _chatPath ? 'Chat request failed.' : '$error';
+      final reason = path == _chatPath || path == bestieMeasurePath
+          ? 'Chat request failed.'
+          : '$error';
       _log.error('${request.method} $path failed: $reason');
       await Future.sync(
         () => replyError(
@@ -481,13 +492,15 @@ final class LocalServer {
   static String _agentIdOf(HttpRequest request) =>
       Uri.decodeComponent(request.uri.path.substring(_agentsPrefix.length));
 
-  Future<void> _chat(HttpRequest request) async {
+  Future<void> _chat(HttpRequest request, _ChatOperation operation) async {
     final agentId = request.headers.value(bestieAgentHeader);
     final tag = request.headers.value(bestieImageHeader);
     final token = request.headers.value(bestieOwnerHeader);
     final owner = _owners.owner;
     final hosted = _host.hosted;
-    if ((agentId != null && !_owners.authorizes(token)) ||
+    final requiresOwner =
+        operation == _ChatOperation.measure || agentId != null;
+    if ((requiresOwner && !_owners.authorizes(token)) ||
         (tag != null && agentId == null)) {
       return _ownerRequired(request);
     }
@@ -510,23 +523,27 @@ final class LocalServer {
       if (hosted == null) {
         return _modelNotLoaded(request);
       }
-      await _completeChat(
+      await _serveChat(
+        operation,
         request,
         (parsed as ChatRequestParsed).request,
         hosted,
         agentId,
-        owner,
+        isCurrent: () =>
+            identical(hosted, _host.hosted) &&
+            (!requiresOwner || identical(owner, _owners.owner)),
       );
     });
   }
 
-  Future<void> _completeChat(
+  Future<void> _serveChat(
+    _ChatOperation operation,
     HttpRequest request,
     ChatRequest chat,
     HostedModel hosted,
-    String? agentId,
-    Owner? owner,
-  ) async {
+    String? agentId, {
+    required bool Function() isCurrent,
+  }) async {
     final entry = hosted.entry;
     final model = chat.model;
     if (model != null && model != entry.localId) {
@@ -555,31 +572,37 @@ final class LocalServer {
           );
         }
       }
-      if (!identical(hosted, _host.hosted) ||
-          agentId != null && !identical(owner, _owners.owner)) {
-        return connection.reply(
-          jsonEncode(
-            openAiError(
-              code: 'session_changed',
-              type: 'invalid_request_error',
-              message: 'The model or owner changed during the request.',
-            ),
-          ),
-          status: HttpStatus.conflict,
-        );
-      }
-      final started = await hosted.model.runtime.complete(
-        EngineCompletionRequest(
-          agentId: agentId,
-          messages: chat.messages,
-          compactionRatio: chat.compactionRatio,
-          tools: chat.tools,
-          reasoningMode: chat.reasoningModeFor(entry.reasoning),
-          sampling: chat.samplingOver(entry.defaultSampling),
-          maxTokens: chat.maxTokens,
-          stopSequences: chat.stopSequences,
-        ),
+      if (!isCurrent()) return _sessionChanged(connection);
+      final prompt = EngineCompletionRequest(
+        agentId: agentId,
+        messages: chat.messages,
+        compactionRatio: chat.compactionRatio,
+        tools: chat.tools,
+        reasoningMode: chat.reasoningModeFor(entry.reasoning),
+        sampling: chat.samplingOver(entry.defaultSampling),
+        maxTokens: chat.maxTokens,
+        stopSequences: chat.stopSequences,
       );
+      final runtime = hosted.model.runtime;
+      if (operation == _ChatOperation.measure) {
+        final result = await Future.any([
+          runtime.measure(prompt),
+          connection.closed.then<EnginePromptMeasurement?>((_) => null),
+        ]);
+        if (result == null) return;
+        if (!isCurrent()) return _sessionChanged(connection);
+        return switch (result) {
+          EngineCompletionRejected() => _rejectCompletion(connection, result),
+          EnginePromptMeasured(:final promptTokens, :final effectiveLimit) =>
+            connection.reply(
+              jsonEncode({
+                bestiePromptTokensField: promptTokens,
+                bestieEffectiveLimitField: effectiveLimit,
+              }),
+            ),
+        };
+      }
+      final started = await runtime.complete(prompt);
       final response = ChatResponse(
         id: 'chatcmpl-${_mintCompletionId()}',
         model: entry.localId,
@@ -606,6 +629,17 @@ final class LocalServer {
       }
     });
   }
+
+  Future<void> _sessionChanged(ClientConnection connection) => connection.reply(
+    jsonEncode(
+      openAiError(
+        code: 'session_changed',
+        type: 'invalid_request_error',
+        message: 'The model or owner changed during the request.',
+      ),
+    ),
+    status: HttpStatus.conflict,
+  );
 
   Stream<EngineCompletionEvent> _logged(
     Stream<EngineCompletionEvent> events,

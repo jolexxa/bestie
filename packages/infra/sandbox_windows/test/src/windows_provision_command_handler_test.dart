@@ -8,7 +8,8 @@ import 'package:sandbox_windows/src/windows_elevator.dart';
 import 'package:sandbox_windows/src/windows_provision_command_handler.dart';
 import 'package:sandbox_windows/src/windows_provisioner.dart';
 import 'package:test/test.dart';
-import 'package:win32_dart/win32_dart.dart' show NO_INHERITANCE;
+import 'package:win32_dart/win32_dart.dart'
+    show NO_INHERITANCE, fileReadAttributes;
 
 class _MockProvisioner extends Mock implements WindowsProvisioner {}
 
@@ -25,34 +26,34 @@ void main() {
   late _MockElevator elevator;
   late FileSystem fs;
 
+  const workspace = PlanGrant('/ws', _cap, WindowsAccess.modifyTree);
+  setUpAll(() => registerFallbackValue(workspace));
   setUp(() {
     provisioner = _MockProvisioner();
     elevator = _MockElevator();
     fs = MemoryFileSystem(style: FileSystemStyle.windows);
     when(
       () => provisioner.provision(any()),
-    ).thenReturn(const ProvisionSucceeded(_sid, folder: _folder));
-    when(
-      () => provisioner.grant(
-        containerSid: any(named: 'containerSid'),
-        path: any(named: 'path'),
-        write: any(named: 'write'),
-      ),
-    ).thenReturn(null);
-    when(
-      () => provisioner.holds(
-        containerSid: any(named: 'containerSid'),
-        path: any(named: 'path'),
-        write: any(named: 'write'),
-      ),
-    ).thenReturn(const GrantMissing());
+    ).thenReturn(
+      const ProvisionSucceeded(_sid, folder: _folder, created: true),
+    );
+    final granted = <PlanGrant>{};
+    when(() => provisioner.grant(any())).thenAnswer((c) {
+      granted.add(c.positionalArguments.first as PlanGrant);
+      return null;
+    });
+    when(() => provisioner.holds(any())).thenAnswer(
+      (c) => granted.contains(c.positionalArguments.first)
+          ? const GrantHeld()
+          : const GrantMissing(),
+    );
     when(
       () => provisioner.grantCapability(
         capabilitySid: any(named: 'capabilitySid'),
         path: any(named: 'path'),
       ),
     ).thenReturn(null);
-    when(() => provisioner.protect(any())).thenReturn(null);
+
     when(
       () => provisioner.holdsCapability(
         capabilitySid: any(named: 'capabilitySid'),
@@ -72,11 +73,12 @@ void main() {
   );
 
   ProvisionPlan plan({
-    List<PlanGrant> grants = const [PlanGrant('/ws', write: true)],
+    List<PlanGrant> grants = const [workspace],
     NetworkTier network = NetworkTier.none,
   }) => ProvisionPlan(
     profileName: 'bestie.sandbox.test',
     grants: grants,
+    jobName: 'job',
     network: network,
   );
 
@@ -95,7 +97,7 @@ void main() {
       );
       verify(() => provisioner.provision('bestie.sandbox.test')).called(1);
       verify(
-        () => provisioner.grant(containerSid: _sid, path: '/ws', write: true),
+        () => provisioner.grant(workspace),
       ).called(1);
     });
 
@@ -106,11 +108,7 @@ void main() {
 
         expect(response, isA<ProvisionApplied>());
         verifyNever(
-          () => provisioner.grant(
-            containerSid: any(named: 'containerSid'),
-            path: any(named: 'path'),
-            write: any(named: 'write'),
-          ),
+          () => provisioner.grant(any()),
         );
       },
     );
@@ -144,11 +142,7 @@ void main() {
       );
       verify(() => provisioner.dispose(_sid)).called(1);
       verifyNever(
-        () => provisioner.grant(
-          containerSid: any(named: 'containerSid'),
-          path: any(named: 'path'),
-          write: any(named: 'write'),
-        ),
+        () => provisioner.grant(any()),
       );
     });
 
@@ -161,21 +155,13 @@ void main() {
 
       expect(response, isA<ProvisionFailedResponse>());
       verifyNever(
-        () => provisioner.grant(
-          containerSid: any(named: 'containerSid'),
-          path: any(named: 'path'),
-          write: any(named: 'write'),
-        ),
+        () => provisioner.grant(any()),
       );
     });
 
     test('a grant failure tears down what was provisioned', () async {
       when(
-        () => provisioner.grant(
-          containerSid: any(named: 'containerSid'),
-          path: any(named: 'path'),
-          write: any(named: 'write'),
-        ),
+        () => provisioner.grant(any()),
       ).thenReturn('access denied');
 
       final response = await apply(handler(), plan());
@@ -186,22 +172,14 @@ void main() {
 
     test('skips a grant the DACL already holds', () async {
       when(
-        () => provisioner.holds(
-          containerSid: any(named: 'containerSid'),
-          path: any(named: 'path'),
-          write: any(named: 'write'),
-        ),
+        () => provisioner.holds(any()),
       ).thenReturn(const GrantHeld());
 
       final response = await apply(handler(), plan());
 
       expect(response, isA<ProvisionApplied>());
       verifyNever(
-        () => provisioner.grant(
-          containerSid: any(named: 'containerSid'),
-          path: any(named: 'path'),
-          write: any(named: 'write'),
-        ),
+        () => provisioner.grant(any()),
       );
     });
 
@@ -209,21 +187,15 @@ void main() {
       final response = await apply(handler(), plan());
 
       expect(response, isA<ProvisionApplied>());
+      verify(() => provisioner.holds(workspace)).called(2);
       verify(
-        () => provisioner.holds(containerSid: _sid, path: '/ws', write: true),
-      ).called(1);
-      verify(
-        () => provisioner.grant(containerSid: _sid, path: '/ws', write: true),
+        () => provisioner.grant(workspace),
       ).called(1);
     });
 
     test('an inspection failure tears down what was provisioned', () async {
       when(
-        () => provisioner.holds(
-          containerSid: any(named: 'containerSid'),
-          path: any(named: 'path'),
-          write: any(named: 'write'),
-        ),
+        () => provisioner.holds(any()),
       ).thenReturn(const GrantInspectionFailed('unreadable'));
 
       final response = await apply(handler(), plan());
@@ -236,46 +208,38 @@ void main() {
       );
       verify(() => provisioner.dispose(_sid)).called(1);
       verifyNever(
-        () => provisioner.grant(
-          containerSid: any(named: 'containerSid'),
-          path: any(named: 'path'),
-          write: any(named: 'write'),
-        ),
+        () => provisioner.grant(any()),
       );
     });
 
-    test('a later failure revokes only what this call granted', () async {
+    test('never deletes an existing profile on rollback', () async {
       when(
-        () => provisioner.holds(
-          containerSid: any(named: 'containerSid'),
-          path: '/held',
-          write: any(named: 'write'),
-        ),
-      ).thenReturn(const GrantHeld());
+        () => provisioner.provision(any()),
+      ).thenReturn(const ProvisionSucceeded(_sid, folder: _folder));
       when(
-        () => provisioner.grant(
-          containerSid: any(named: 'containerSid'),
-          path: '/broken',
-          write: any(named: 'write'),
-        ),
-      ).thenReturn('access denied');
+        () => provisioner.grant(workspace),
+      ).thenReturn('denied');
+      expect(await apply(handler(), plan()), isA<ProvisionFailedResponse>());
+      verifyNever(() => provisioner.dispose(any()));
+    });
 
+    test('a later failure revokes only what this call granted', () async {
+      const held = PlanGrant('/held', 'held', WindowsAccess.readTree);
+      const broken = PlanGrant('/broken', 'broken', WindowsAccess.readFile);
+      when(() => provisioner.holds(held)).thenReturn(const GrantHeld());
+      when(() => provisioner.grant(broken)).thenReturn('denied');
       final response = await apply(
         handler(),
-        plan(
-          grants: const [
-            PlanGrant('/held', write: true),
-            PlanGrant('/ws', write: true),
-            PlanGrant('/broken', write: true),
-          ],
-        ),
+        plan(grants: const [held, workspace, broken]),
       );
-
       expect(response, isA<ProvisionFailedResponse>());
       verify(
-        () => provisioner.revoke(containerSid: _sid, path: '/ws'),
+        () => provisioner.revokeCapability(capabilitySid: _cap, path: '/ws'),
       ).called(1);
-      verifyNever(() => provisioner.revoke(containerSid: _sid, path: '/held'));
+      verifyNever(
+        () =>
+            provisioner.revokeCapability(capabilitySid: 'held', path: '/held'),
+      );
     });
   });
 
@@ -355,6 +319,11 @@ void main() {
   });
 
   group('shared read', () {
+    setUp(() {
+      fs = MemoryFileSystem();
+      fs.directory('/home').createSync();
+      fs.directory('/opt/bin').createSync(recursive: true);
+    });
     GrantSharedRead grant({
       List<String> readRoots = const ['/home'],
       List<String> holes = const [],
@@ -362,6 +331,228 @@ void main() {
       capabilitySid: _cap,
       readRoots: readRoots,
       holes: holes,
+    );
+
+    test('inspection requires both identity and a readable DACL', () async {
+      const inspect = GrantSharedRead(
+        capabilitySid: _cap,
+        readRoots: ['/home'],
+        holes: [],
+        inspect: true,
+      );
+      Future<ProvisionResponse> read(String? id) async =>
+          WindowsProvisionCommandHandler(
+            provisioner: provisioner,
+            fileSystem: fs,
+            identity: (_) => id,
+          ).call(inspect);
+      expect(await read(null), isA<ProvisionFailedResponse>());
+      when(
+        () => provisioner.holdsCapability(
+          capabilitySid: _cap,
+          path: '/home',
+          exact: true,
+          rights: any(named: 'rights'),
+          inheritance: any(named: 'inheritance'),
+        ),
+      ).thenReturn(const GrantInspectionFailed('denied'));
+      expect(await read('id'), isA<ProvisionFailedResponse>());
+    });
+
+    test(
+      'a failed or ineffective change cannot finalize the journal',
+      () async {
+        const change = ChangeShared(_cap, [
+          SharedPermission('/home', 'id', recursive: true, owned: true),
+        ], remove: false);
+        final worker = WindowsProvisionCommandHandler(
+          provisioner: provisioner,
+          fileSystem: fs,
+          identity: (_) => 'id',
+        );
+        when(
+          () => provisioner.holdsCapability(
+            capabilitySid: _cap,
+            path: '/home',
+            exact: true,
+            rights: any(named: 'rights'),
+            inheritance: any(named: 'inheritance'),
+          ),
+        ).thenReturn(const GrantMissing());
+        String? add() => provisioner.grantCapability(
+          capabilitySid: _cap,
+          path: '/home',
+          rights: any(named: 'rights'),
+          inheritance: any(named: 'inheritance'),
+        );
+        when(add).thenReturn('denied');
+        expect(
+          await worker.call(change),
+          isA<ProvisionFailedResponse>().having(
+            (r) => r.reason,
+            'reason',
+            'denied',
+          ),
+        );
+        when(add).thenReturn(null);
+        expect(
+          await worker.call(change),
+          isA<ProvisionFailedResponse>().having(
+            (r) => r.reason,
+            'reason',
+            contains('verify'),
+          ),
+        );
+      },
+    );
+
+    test('cleanup stops on an unreadable ACL or a refused revoke', () async {
+      const shared = ReverseSharedRead(
+        capabilitySid: _cap,
+        readRoots: ['/home'],
+        holes: [],
+      );
+      const grant = ReleaseGrant(_cap, '/home');
+      GrantInspection inspect() => provisioner.holdsCapability(
+        capabilitySid: _cap,
+        path: '/home',
+        inheritance: any(named: 'inheritance'),
+      );
+      when(inspect).thenReturn(const GrantInspectionFailed('unreadable'));
+      for (final request in [shared, grant]) {
+        expect(await handler().call(request), isA<ProvisionFailedResponse>());
+      }
+      verifyNever(
+        () => provisioner.revokeCapability(capabilitySid: _cap, path: '/home'),
+      );
+      when(inspect).thenReturn(const GrantHeld());
+      when(
+        () => provisioner.revokeCapability(capabilitySid: _cap, path: '/home'),
+      ).thenReturn('denied');
+      expect(await handler().call(shared), isA<ProvisionFailedResponse>());
+      when(
+        () => provisioner.revoke(containerSid: _sid, path: '/ws'),
+      ).thenReturn('denied');
+      expect(
+        await handler().call(
+          const ReverseWorkspace(
+            profileName: 'app',
+            workspaceRoot: '/ws',
+            widenedRoots: [],
+          ),
+        ),
+        isA<ProvisionFailedResponse>(),
+      );
+      verifyNever(() => provisioner.dispose(_sid));
+    });
+
+    test(
+      'a deleted object does not prevent cleanup of other owned entries',
+      () async {
+        final worker = WindowsProvisionCommandHandler(
+          provisioner: provisioner,
+          fileSystem: fs,
+          identity: (path) => path == '/gone' ? null : 'id',
+        );
+        final held = <String>{'/opt/bin'};
+        when(
+          () => provisioner.holdsCapability(
+            capabilitySid: _cap,
+            path: any(named: 'path'),
+            rights: any(named: 'rights'),
+            inheritance: any(named: 'inheritance'),
+            exact: true,
+          ),
+        ).thenAnswer(
+          (call) => held.contains(call.namedArguments[#path])
+              ? const GrantHeld()
+              : const GrantMissing(),
+        );
+        when(
+          () => provisioner.grantCapability(
+            capabilitySid: _cap,
+            path: any(named: 'path'),
+            rights: any(named: 'rights'),
+            inheritance: any(named: 'inheritance'),
+          ),
+        ).thenAnswer((call) {
+          held.add(call.namedArguments[#path] as String);
+          return null;
+        });
+        when(
+          () => provisioner.revokeCapability(
+            capabilitySid: _cap,
+            path: any(named: 'path'),
+          ),
+        ).thenAnswer((call) {
+          held.remove(call.namedArguments[#path]);
+          return null;
+        });
+        final proposal =
+            await worker.call(
+                  const GrantSharedRead(
+                    capabilitySid: _cap,
+                    readRoots: ['/home', '/opt/bin'],
+                    holes: ['/home/.ssh'],
+                    inspect: true,
+                  ),
+                )
+                as SharedReadApplied;
+        expect(proposal.entries.map((e) => e.owned), [true, false]);
+        expect(proposal.entries.map((e) => e.recursive), [false, true]);
+        expect(held, {'/opt/bin'});
+        expect(
+          await worker.call(
+            ChangeShared(_cap, proposal.entries, remove: false),
+          ),
+          isA<SharedReadApplied>(),
+        );
+        expect(held, {'/home', '/opt/bin'});
+        final removal = ChangeShared(_cap, [
+          const SharedPermission('/gone', 'id', recursive: false, owned: true),
+          ...proposal.entries,
+        ], remove: true);
+        expect(await worker.call(removal), isA<SharedReadApplied>());
+        expect(await worker.call(removal), isA<SharedReadApplied>());
+        expect(held, {'/opt/bin'});
+      },
+    );
+
+    test(
+      'cleanup leaves pre-existing access intact and refuses substitutions',
+      () async {
+        final worker = WindowsProvisionCommandHandler(
+          provisioner: provisioner,
+          fileSystem: fs,
+          identity: (_) => 'new',
+        );
+        const existing = SharedPermission(
+          '/home',
+          'old',
+          recursive: false,
+          owned: false,
+        );
+        const replaced = SharedPermission(
+          '/home/notes',
+          'old',
+          recursive: false,
+          owned: true,
+        );
+        expect(
+          await worker.call(const ChangeShared(_cap, [existing], remove: true)),
+          isA<SharedReadApplied>(),
+        );
+        expect(
+          await worker.call(const ChangeShared(_cap, [replaced], remove: true)),
+          isA<ProvisionFailedResponse>(),
+        );
+        verifyNever(
+          () => provisioner.revokeCapability(
+            capabilitySid: _cap,
+            path: any(named: 'path'),
+          ),
+        );
+      },
     );
 
     test('grants each root to the capability and returns applied', () async {
@@ -379,11 +570,44 @@ void main() {
       ).called(1);
     });
 
-    test('carves each hole', () async {
-      await handler().call(grant(holes: const ['/home/.ssh']));
-
-      verify(() => provisioner.protect('/home/.ssh')).called(1);
-    });
+    test(
+      'protects present and future secrets without replacing ACLs',
+      () async {
+        fs.directory('/home/.ssh').createSync();
+        fs.directory('/home/.config').createSync();
+        fs.directory('/home/projects').createSync();
+        fs.file('/home/.config/visible').createSync();
+        await handler().call(
+          grant(holes: const ['/home/.ssh', '/home/.config/gh']),
+        );
+        for (final path in [
+          '/home',
+          '/home/.config',
+          '/home/.config/visible',
+        ]) {
+          verify(
+            () => provisioner.grantCapability(
+              capabilitySid: _cap,
+              path: path,
+              inheritance: NO_INHERITANCE,
+            ),
+          ).called(1);
+        }
+        verify(
+          () => provisioner.grantCapability(
+            capabilitySid: _cap,
+            path: '/home/projects',
+          ),
+        ).called(1);
+        verifyNever(
+          () => provisioner.grantCapability(
+            capabilitySid: _cap,
+            path: '/home/.ssh',
+            inheritance: any(named: 'inheritance'),
+          ),
+        );
+      },
+    );
 
     test('a capability grant failure reverses what was granted', () async {
       when(
@@ -428,7 +652,7 @@ void main() {
       );
     });
 
-    test('reverse undoes holes then revokes each root', () async {
+    test('reverse never modifies a protected object', () async {
       final response = await handler().call(
         const ReverseSharedRead(
           capabilitySid: _cap,
@@ -438,7 +662,12 @@ void main() {
       );
 
       expect(response, isA<Reversed>());
-      verify(() => provisioner.unprotect('/home/.ssh')).called(1);
+      verifyNever(
+        () => provisioner.revokeCapability(
+          capabilitySid: _cap,
+          path: '/home/.ssh',
+        ),
+      );
       verify(
         () => provisioner.revokeCapability(capabilitySid: _cap, path: '/home'),
       ).called(1);
@@ -452,6 +681,8 @@ void main() {
           () => provisioner.holdsCapability(
             capabilitySid: any(named: 'capabilitySid'),
             path: entry.key,
+            exact: true,
+            rights: fileReadAttributes,
             inheritance: any(named: 'inheritance'),
           ),
         ).thenReturn(entry.value);
@@ -489,12 +720,14 @@ void main() {
         () => provisioner.holdsCapability(
           capabilitySid: _cap,
           path: r'C:\',
+          exact: true,
+          rights: fileReadAttributes,
           inheritance: NO_INHERITANCE,
         ),
       ).called(1);
     });
 
-    test('inspect counts an unreadable DACL as missing', () async {
+    test('inspection fails for an unreadable DACL', () async {
       holding({
         r'C:\': const GrantInspectionFailed('unreadable'),
         r'C:\Users': const GrantHeld(),
@@ -502,7 +735,7 @@ void main() {
 
       final response = await handler().call(inspect);
 
-      expect((response as AncestorsInspected).missing, [r'C:\']);
+      expect(response, isA<ProvisionFailedResponse>());
     });
 
     test(
@@ -526,13 +759,52 @@ void main() {
               'run',
               r'C:\bestie.dart',
               grantSandboxAncestorsFlag,
+              'add',
               r'C:\',
+              '',
               r'C:\Users',
+              '',
             ],
           ),
         ).called(1);
       },
     );
+
+    test('reset reports only the folders that still have access', () async {
+      const reset = GrantAncestors(
+        capabilitySid: _cap,
+        paths: [r'C:\', r'C:\Users'],
+        executable: r'C:\bestie.exe',
+        identities: {r'C:\': 'root', r'C:\Users': 'users'},
+        remove: true,
+      );
+      when(
+        () => elevator.run(
+          executable: reset.executable,
+          arguments: [
+            grantSandboxAncestorsFlag,
+            'remove',
+            r'C:\',
+            'root',
+            r'C:\Users',
+            'users',
+          ],
+        ),
+      ).thenReturn(const ElevatedRunCompleted(2));
+      holding({r'C:\': const GrantHeld(), r'C:\Users': const GrantMissing()});
+
+      final response = await handler().call(reset);
+
+      expect(
+        response,
+        isA<ProvisionFailedResponse>()
+            .having((r) => r.operation, 'operation', 'remove ancestors')
+            .having((r) => r.reason, 'reason', endsWith(r'on C:\')),
+      );
+
+      holding({r'C:\': const GrantMissing()});
+      expect(await handler().call(reset), isA<AncestorGrantApplied>());
+    });
 
     test('grant is refused when the user declines the prompt', () async {
       when(
@@ -549,6 +821,8 @@ void main() {
         () => provisioner.holdsCapability(
           capabilitySid: any(named: 'capabilitySid'),
           path: any(named: 'path'),
+          exact: true,
+          rights: fileReadAttributes,
           inheritance: any(named: 'inheritance'),
         ),
       );
@@ -572,7 +846,7 @@ void main() {
       );
     });
 
-    test('grant fails, naming what stayed unlisted, when the DACLs say '
+    test('grant fails, naming the missing grants, when the DACLs say '
         'so after the helper', () async {
       holding({r'C:\': const GrantHeld(), r'C:\Users': const GrantMissing()});
       when(
@@ -594,47 +868,45 @@ void main() {
     });
   });
 
-  group('narrow workspace', () {
-    test('derives and revokes each root, keeping the profile', () async {
-      final response = await handler().call(
-        const NarrowWorkspace(
-          profileName: 'bestie.sandbox.test',
-          roots: ['/home/.pub-cache', '/home/.cargo'],
-        ),
-      );
+  test('an unapplied journal entry leaves the ACL untouched', () async {
+    when(
+      () => provisioner.holdsCapability(
+        capabilitySid: _cap,
+        path: '/cache',
+        inheritance: NO_INHERITANCE,
+      ),
+    ).thenReturn(const GrantMissing());
+    expect(
+      await handler().call(const ReleaseGrant(_cap, '/cache')),
+      isA<Reversed>(),
+    );
+    verifyNever(
+      () => provisioner.revokeCapability(capabilitySid: _cap, path: '/cache'),
+    );
+  });
 
-      expect(response, isA<Reversed>());
-      verify(() => provisioner.provision('bestie.sandbox.test')).called(1);
-      verify(
-        () => provisioner.revoke(containerSid: _sid, path: '/home/.pub-cache'),
-      ).called(1);
-      verify(
-        () => provisioner.revoke(containerSid: _sid, path: '/home/.cargo'),
-      ).called(1);
-      verifyNever(() => provisioner.removeLoopback(any()));
-      verifyNever(() => provisioner.dispose(any()));
-    });
+  test('an unverified grant rolls back', () async {
+    when(() => provisioner.holds(any())).thenReturn(const GrantMissing());
+    expect(await apply(handler(), plan()), isA<ProvisionFailedResponse>());
+    verify(
+      () => provisioner.revokeCapability(capabilitySid: _cap, path: '/ws'),
+    ).called(1);
+  });
 
-    test('a profile that cannot be derived is a no-op', () async {
-      when(
-        () => provisioner.provision(any()),
-      ).thenReturn(const ProvisionFailed('gone'));
-
-      final response = await handler().call(
-        const NarrowWorkspace(
-          profileName: 'bestie.sandbox.gone',
-          roots: ['/home/.pub-cache'],
-        ),
-      );
-
-      expect(response, isA<Reversed>());
-      verifyNever(
-        () => provisioner.revoke(
-          containerSid: any(named: 'containerSid'),
-          path: any(named: 'path'),
-        ),
-      );
-    });
+  test('failed cleanup stays visible', () async {
+    when(() => provisioner.removeLoopback(_sid)).thenReturn('denied');
+    expect(
+      await handler().call(const ReleaseProfile('session')),
+      isA<ProvisionFailedResponse>(),
+    );
+    verifyNever(() => provisioner.dispose(any()));
+    when(
+      () => provisioner.revokeCapability(capabilitySid: _cap, path: '/cache'),
+    ).thenReturn('denied');
+    expect(
+      await handler().call(const ReleaseGrant(_cap, '/cache')),
+      isA<ProvisionFailedResponse>(),
+    );
   });
 
   group('reverse workspace', () {
@@ -663,7 +935,7 @@ void main() {
       },
     );
 
-    test('a profile that cannot be derived is a no-op reversal', () async {
+    test('a profile that cannot be derived fails reversal', () async {
       when(
         () => provisioner.provision(any()),
       ).thenReturn(const ProvisionFailed('gone'));
@@ -676,7 +948,7 @@ void main() {
         ),
       );
 
-      expect(response, isA<Reversed>());
+      expect(response, isA<ProvisionFailedResponse>());
       verifyNever(() => provisioner.dispose(any()));
     });
   });

@@ -1,12 +1,12 @@
 import 'dart:typed_data';
 
+import 'package:cancellation/cancellation.dart';
 import 'package:engine_llama/src/context/llama_context_results.dart';
 import 'package:engine_llama/src/native/llama_client.dart';
 import 'package:engine_llama/src/native/llama_projector.dart';
 import 'package:engine_llama/src/native/llama_sampler_chain.dart';
 import 'package:engine_llama/src/native/models/models.dart';
 import 'package:engine_protocol/engine_protocol.dart';
-import 'package:isolate_worker/isolate_worker.dart';
 
 part 'llama_snapshot.dart';
 
@@ -216,8 +216,7 @@ final class LlamaContextEngine {
 
   StepLlamaBatchResponse stepBatch(
     StepRequest request, {
-    IsolateCancellationToken cancellationToken =
-        const NeverCancelledIsolateCancellationToken(),
+    CancellationToken cancellationToken = CancellationToken.none,
   }) {
     if (_disposed) {
       return _stepFailedMessage('LlamaContext is disposed.');
@@ -408,7 +407,7 @@ final class LlamaContextEngine {
 
   StepLlamaBatchResponse _decodeImage(
     PrefillRequest request,
-    IsolateCancellationToken token,
+    CancellationToken token,
   ) {
     if (token.isCancellationRequested) return _stepCancelledBeforeMutation();
     // Even a failed decode can have replaced logits after its first batch.

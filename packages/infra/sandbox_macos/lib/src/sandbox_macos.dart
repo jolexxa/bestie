@@ -48,6 +48,7 @@ class SandboxMacos implements SandboxBackend {
       SandboxCapability.filesystemWrite,
     },
     readableRoots: report.readableRoots,
+    readableFiles: report.readableFiles,
     writableRoots: report.writableRoots,
     deniedReads: report.deniedReads,
     network: _networkEnforcement(network),

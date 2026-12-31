@@ -1,10 +1,10 @@
 import 'dart:typed_data';
 
+import 'package:cancellation/cancellation.dart';
 import 'package:engine_llama/src/context/llama_context_engine.dart';
 import 'package:engine_llama/src/context/llama_context_results.dart';
 import 'package:engine_llama/src/native/llama_projector.dart';
 import 'package:engine_protocol/engine_protocol.dart';
-import 'package:isolate_worker/isolate_worker.dart';
 import 'package:test/test.dart';
 
 import '../../fixtures/image_bindings.dart';
@@ -13,12 +13,12 @@ import '../../fixtures/mocks.dart';
 void main() {
   late ImageBindings api;
   late LlamaContextEngine engine;
-  late IsolateCancellationTokenSource source;
+  late CancellationTokenSource source;
   late PromptPrepared prepared;
   late PrefillRequest input;
   setUp(() {
     api = ImageBindings();
-    source = IsolateCancellationTokenSource();
+    source = CancellationTokenSource();
     final projector = api.open();
     engine = LlamaContextEngine(
       client: stubbedLlamaClient(bindings: api),

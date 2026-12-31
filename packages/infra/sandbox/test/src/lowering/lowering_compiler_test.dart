@@ -23,6 +23,29 @@ void main() {
       );
     });
 
+    test('does not promote an individual read to its parent', () {
+      final compiler = LoweringCompiler(const NativeDenyLowering(), memFs());
+      final outcome =
+          compiler.compile(
+                const SandboxSpec(
+                  workspaceRoot: '/w',
+                  fileGrants: {'/outside/one': 'file'},
+                  directoryGrants: {'/tree': 'directory'},
+                ),
+              )
+              as LoweringSucceeded;
+      expect(outcome.report.readableFiles, ['/outside/one']);
+      expect(outcome.report.readableRoots, ['/tree']);
+      expect(
+        (outcome.policy as MaskedProgram).grants,
+        unorderedEquals([
+          const Grant('/outside/one', GrantAccess.readFile),
+          const Grant('/tree', GrantAccess.read),
+          const Grant('/w', GrantAccess.readWrite),
+        ]),
+      );
+    });
+
     test('keeps a deny on a missing path rather than failing', () {
       final compiler = LoweringCompiler(const NativeDenyLowering(), memFs());
       final outcome = compiler.compile(

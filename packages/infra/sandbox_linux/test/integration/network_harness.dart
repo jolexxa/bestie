@@ -11,22 +11,6 @@ import 'package:sandbox/sandbox.dart';
 import 'package:sandbox/test_support.dart';
 import 'package:sandbox_linux/sandbox_linux.dart';
 
-/// Broad system read roots so `curl`/`python3` can exec and load libc.
-const _systemReadRoots = <String>[
-  '/usr',
-  '/bin',
-  '/sbin',
-  '/lib',
-  '/lib64',
-  '/etc',
-  '/opt',
-  '/dev',
-  '/proc',
-  '/sys',
-  '/var',
-  '/run',
-];
-
 /// TEST-NET-1 (RFC 5737): guaranteed-unrouted, so a connect that leaves this
 /// box blackholes and curl times out (exit 28), whereas a sandbox-denied
 /// connect fails immediately (exit 7).
@@ -60,11 +44,17 @@ Future<void> main(List<String> args) async {
     environment: Platform.environment,
   );
   final probe = await ConfinedProbe.tryAcquire(
-    SandboxLinux(fileSystem: const LocalFileSystem()),
+    SandboxLinux(
+      fileSystem: const LocalFileSystem(),
+      kernelProbe: RealKernelProbe(
+        fileSystem: const LocalFileSystem(),
+        spawnerBinaryPath: spawner,
+      ),
+    ),
     runner,
     SandboxSpec(
       workspaceRoot: workspace,
-      readableRoots: _systemReadRoots,
+      readableRoots: linuxSystemReadRoots,
       writableRoots: [workspace],
       network: tier,
     ),

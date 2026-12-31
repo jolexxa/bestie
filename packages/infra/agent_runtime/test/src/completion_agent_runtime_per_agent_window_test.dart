@@ -8,6 +8,8 @@ import '../helpers.dart';
 
 final class _MockCompletionClient extends Mock implements CompletionClient {}
 
+final class _MockPlanner extends Mock implements SubmissionPlanner {}
+
 void main() {
   group('CompletionAgentRuntime.perAgentWindow', () {
     const options = AgentRuntimeOptions(
@@ -18,13 +20,16 @@ void main() {
 
     test('serves on the client with the options it was given', () async {
       final client = _MockCompletionClient();
+      final planner = _MockPlanner();
       final runtime = CompletionAgentRuntime.perAgentWindow(
         client: client,
         options: options,
+        planner: planner,
       );
       addTearDown(runtime.dispose);
 
       expect(runtime.client, same(client));
+      expect(runtime.planner, same(planner));
       expect(runtime.options, same(options));
       expect(runtime.maxAgents, 3);
     });
@@ -32,6 +37,7 @@ void main() {
     test('gives every subagent a whole window of its own', () async {
       final runtime = CompletionAgentRuntime.perAgentWindow(
         client: _MockCompletionClient(),
+        planner: _MockPlanner(),
         options: options,
       );
       addTearDown(runtime.dispose);

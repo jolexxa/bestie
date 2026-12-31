@@ -18,6 +18,7 @@ void main() {
   late MockAgent primary;
   late StreamController<AgentRuntimeEvent> events;
   late AgentRepository repository;
+  late String status;
   late MockCompactionPromptContentBuilder compactionPromptContentBuilder;
 
   setUp(() {
@@ -46,6 +47,7 @@ void main() {
         any(),
         config: any(named: 'config'),
         snapshots: any(named: 'snapshots'),
+        context: any(named: 'context'),
         goal: any(named: 'goal'),
       ),
     ).thenAnswer((_) async => const RunAccepted());
@@ -55,7 +57,9 @@ void main() {
     when(
       () => runtime.startPrimary(config: any(named: 'config')),
     ).thenAnswer((_) async => StartPrimaryStarted(primary));
+    status = 'preparing';
     repository = AgentRepository(
+      notificationSources: {'sandbox': () => status},
       workingDirectory: '/work',
       configuration: testAgentConfiguration,
       toolDefinitions: offering(),
@@ -75,6 +79,52 @@ void main() {
   });
 
   group('starting', () {
+    test('each agent receives live status independently', () async {
+      final subagentEvents = StreamController<AgentRuntimeEvent>.broadcast();
+      addTearDown(subagentEvents.close);
+      final subagent = _subagentMock(runtime, subagentEvents);
+      await repository.bindRuntime(runtime, contextSize: 1024);
+
+      SubmissionContext contextOf(MockAgent agent) =>
+          verify(
+                () => agent.run(
+                  any(),
+                  config: any(named: 'config'),
+                  snapshots: any(named: 'snapshots'),
+                  context: captureAny(named: 'context'),
+                  goal: any(named: 'goal'),
+                ),
+              ).captured.single
+              as SubmissionContext;
+
+      repository.primary.submit('go');
+      await pump();
+      final parent = contextOf(primary);
+      final first = parent.pending(const []);
+      parent.accept(first);
+      await _spawn(repository);
+      await pump();
+      final child = contextOf(subagent);
+      final initialChild = child.pending(const []);
+      child.accept(initialChild);
+      expect(initialChild.single.id, isNot(first.single.id));
+      expect(parent.pending([first.single.id]), isEmpty);
+      status = 'ready';
+      final histories = {
+        parent: first.single.id,
+        child: initialChild.single.id,
+      };
+      for (final MapEntry(key: context, value: id) in histories.entries) {
+        final entry = context.pending([id]).single;
+        expect(
+          (entry.blocks.single as TranscriptParagraphBlock).text,
+          contains('ready'),
+        );
+        context.accept([entry]);
+        expect(context.pending([entry.id]), isEmpty);
+      }
+    });
+
     test(
       'shares the active identity but keeps the worker prompt separate',
       () async {
@@ -227,6 +277,7 @@ void main() {
                   captureAny(),
                   config: any(named: 'config'),
                   snapshots: any(named: 'snapshots'),
+                  context: any(named: 'context'),
                   goal: any(named: 'goal'),
                 ),
               ).captured.single
@@ -270,6 +321,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       ).thenAnswer((invocation) async {
@@ -344,6 +396,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       ).thenAnswer(
@@ -404,6 +457,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       ).thenAnswer((invocation) async {
@@ -470,6 +524,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       ).called(1);
@@ -661,6 +716,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       ).called(1);
@@ -737,6 +793,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       ).called(2);
@@ -806,6 +863,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       ).thenAnswer((invocation) async {
@@ -996,6 +1054,7 @@ MockAgent _subagentMock(
       any(),
       config: any(named: 'config'),
       snapshots: any(named: 'snapshots'),
+      context: any(named: 'context'),
       goal: any(named: 'goal'),
     ),
   ).thenAnswer((_) async => const RunAccepted());

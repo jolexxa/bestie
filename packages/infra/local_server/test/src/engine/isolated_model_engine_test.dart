@@ -300,10 +300,25 @@ void main() {
       verify(innerRuntime.closeAll).called(1);
     });
 
+    test('measures in the engine without opening a completion', () async {
+      const count = EnginePromptMeasured(promptTokens: 91, effectiveLimit: 80);
+      when(
+        () => innerRuntime.measure(_completion),
+      ).thenAnswer((_) async => count);
+
+      final result = await runtime.measure(_completion) as EnginePromptMeasured;
+      expect(result.promptTokens, 91);
+      expect(result.effectiveLimit, 80);
+      expect(sent.whereType<MeasurePromptCall>(), hasLength(1));
+      expect(sent.whereType<CompleteCall>(), isEmpty);
+      verifyNever(() => innerRuntime.complete(any()));
+    });
+
     test('answers calls the engine broke on with typed failures', () async {
       when(() => innerRuntime.openPrimary(any())).thenThrow(StateError('a'));
       when(() => innerRuntime.openSubagent(any())).thenThrow(StateError('b'));
       when(() => innerRuntime.close(any())).thenThrow(StateError('c'));
+      when(() => innerRuntime.measure(any())).thenThrow(StateError('measure'));
       when(() => innerRuntime.complete(any())).thenThrow(StateError('d'));
       when(innerRuntime.closeAll).thenThrow(StateError('e'));
 
@@ -324,6 +339,10 @@ void main() {
           contains('c'),
         ),
       );
+      final failed =
+          await runtime.measure(_completion) as EngineCompletionRejected;
+      expect(failed.reason, EngineCompletionRejection.engineFailed);
+      expect(failed.message, contains('measure'));
       expect(
         await runtime.complete(_completion),
         isA<EngineCompletionRejected>().having(

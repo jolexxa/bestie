@@ -29,45 +29,75 @@ abstract interface class AcpSessions {
 
 @viewModel
 class AcpConversation {
-  AcpConversation(this.agents, this.sandbox);
+  AcpConversation(
+    this.agents,
+    this.sandbox, {
+    this.allowUnsandboxedRequests = false,
+  });
+  final bool allowUnsandboxedRequests;
 
   final AgentsUseCase agents;
   final SandboxUseCase sandbox;
 
   String get id => agents.conversationId;
   Completer<void>? _permission;
+  String? _pendingId;
 
-  void _withdraw() {
+  void _withdraw({bool cancel = false}) {
+    final requestId = _pendingId;
+    _pendingId = null;
+    if (cancel && requestId != null) sandbox.withdrawApproval(requestId);
     if (_permission case final pending? when !pending.isCompleted) {
       pending.complete();
     }
     _permission = null;
   }
 
-  Future<void> _ask(acp.AppContext client, WriteAccessRequest ask) async {
+  Future<void> _ask(acp.AppContext client, ApprovalRequest ask) async {
+    if (ask is CommandApproval && !allowUnsandboxedRequests) {
+      sandbox.approvalUnavailable(ask.id);
+      return;
+    }
+    _pendingId = ask.id;
     final cancelled = _permission = Completer<void>();
     final timer = Timer(const Duration(minutes: 2), () {
       if (!cancelled.isCompleted) cancelled.complete();
     });
-    var allow = false;
+    bool? allow;
     try {
+      final allowId = ask is CommandApproval ? 'once-${ask.id}' : 'session';
+      final title = switch (ask) {
+        CommandApproval() =>
+          '${ask.prompt}\nRequested by ${ask.agentId}\nReason: ${ask.reason}',
+        FilesystemApproval() =>
+          '${ask.create ? "Create directory and " : ""}Allow agents to '
+              '${ask.rights} ${ask.path}\nRequested by ${ask.agentId}\n'
+              'Reason: ${ask.reason}',
+      };
       final params = acp.RequestPermissionRequest(
         sessionId: id,
         toolCall: acp.ToolCallUpdate(
           toolCallId: ask.callId ?? ask.id,
-          title: 'Write under ${ask.path}: ${ask.reason}',
+          title: approvalText(title),
           status: acp.ToolCallStatus.pending,
         ),
         options: [
           acp.PermissionOption(
-            optionId: 'session',
-            name: 'Allow writes under ${ask.path} for this session',
-            kind: acp.PermissionOptionKind.allowAlways,
+            optionId: allowId,
+            name: switch (ask) {
+              CommandApproval() => 'Allow once outside the sandbox',
+              FilesystemApproval() =>
+                'Allow all agents to ${ask.rights} '
+                    '${approvalText(ask.path)} for this session',
+            },
+            kind: ask is CommandApproval
+                ? acp.PermissionOptionKind.allowOnce
+                : acp.PermissionOptionKind.allowAlways,
           ),
           acp.PermissionOption(
             optionId: 'deny',
-            name: 'Deny writes under ${ask.path} for this session',
-            kind: acp.PermissionOptionKind.rejectAlways,
+            name: 'Deny this request',
+            kind: acp.PermissionOptionKind.rejectOnce,
           ),
         ],
       );
@@ -80,25 +110,28 @@ class AcpConversation {
       allow = switch (acp.RequestPermissionResponse.fromJson(
         response,
       ).outcome) {
-        acp.SelectedOutcome(optionId: 'session') => true,
-        _ => false,
+        acp.SelectedOutcome(:final optionId) when optionId == allowId => true,
+        acp.SelectedOutcome(optionId: 'deny') => false,
+        _ => null,
       };
     } on Object {
-      allow = false;
+      allow = null;
     } finally {
       timer.cancel();
       if (identical(_permission, cancelled)) {
         _permission = null;
-        sandbox.answerWriteAccess(
-          ask.id,
-          allow: allow && !cancelled.isCompleted,
-        );
+        _pendingId = null;
+        if (cancelled.isCompleted || allow == null) {
+          sandbox.approvalUnavailable(ask.id);
+        } else {
+          sandbox.answerApproval(ask.id, allow: allow);
+        }
       }
     }
   }
 
   late final StreamSubscription<TurnEvent> _events;
-  late final StreamSubscription<WriteAccessRequest?> _permissions;
+  late final StreamSubscription<ApprovalRequest?> _permissions;
   Future<void> _writes = Future.value();
 
   void listen(acp.AppContext client) {
@@ -110,14 +143,14 @@ class AcpConversation {
             (Object error) => client.close(error),
           );
     });
-    _permissions = sandbox.pendingWriteAccess.listen((ask) {
+    _permissions = sandbox.pendingApproval.listen((ask) {
       _withdraw();
       if (ask != null) unawaited(_ask(client, ask));
     });
   }
 
   Future<void> dispose() async {
-    _withdraw();
+    _withdraw(cancel: true);
     await _permissions.cancel();
     await _events.cancel();
     await _writes;
@@ -226,7 +259,7 @@ class AcpConversation {
   }
 
   void cancel() {
-    _withdraw();
+    _withdraw(cancel: true);
     agents.cancel();
   }
 }

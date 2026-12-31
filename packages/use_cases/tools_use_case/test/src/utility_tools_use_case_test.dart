@@ -33,7 +33,9 @@ ToolCallInvocation _invocation(
 /// What the pool was handed for the one call it queued.
 final class _Queued {
   _Queued(List<dynamic> captured)
-    : start = captured[0] as Future<ToolWorkStart>,
+    : start =
+          (captured[2] as Future<ToolWorkStart> Function()?)?.call() ??
+          captured[0] as Future<ToolWorkStart>,
       lane = captured[1] as String?;
 
   final Future<ToolWorkStart> start;
@@ -46,7 +48,11 @@ final class _Queued {
 
 _Queued _queued(_MockToolWorkerPool pool) => _Queued(
   verify(
-    () => pool.run(captureAny(), lane: captureAny(named: 'lane')),
+    () => pool.run(
+      captureAny(),
+      lane: captureAny(named: 'lane'),
+      beforeRun: captureAny(named: 'beforeRun'),
+    ),
   ).captured,
 );
 
@@ -75,7 +81,11 @@ void main() {
     workspacePaths = _MockWorkspacePaths();
     when(() => workspacePaths.targetOf(any())).thenReturn('/work/a.md');
     when(
-      () => pool.run(any(), lane: any(named: 'lane')),
+      () => pool.run(
+        any(),
+        lane: any(named: 'lane'),
+        beforeRun: any(named: 'beforeRun'),
+      ),
     ).thenReturn(Job.done('done'));
     when(
       () => sandboxes.confine(),
@@ -128,6 +138,7 @@ void main() {
         _invocation('edit', arguments: {'path': 'a.md'}),
       );
 
+      verifyNever(() => sandboxes.confine());
       final queued = _queued(pool);
       confining.complete(Confined(sandbox));
       expect((await queued.request).sandbox, sandbox);
@@ -240,7 +251,13 @@ void main() {
         (await job.settled as JobFailed).message,
         contains('No such tool: missing'),
       );
-      verifyNever(() => pool.run(any(), lane: any(named: 'lane')));
+      verifyNever(
+        () => pool.run(
+          any(),
+          lane: any(named: 'lane'),
+          beforeRun: any(named: 'beforeRun'),
+        ),
+      );
     });
   });
 }

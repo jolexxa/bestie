@@ -6,6 +6,8 @@
 pub enum Access {
     /// Read (and execute).
     Read,
+    /// Read and execute exactly one regular file.
+    ReadFile,
     /// Read, execute, and write.
     ReadWrite,
     /// List the directory only — its entries are visible but contents are

@@ -5,6 +5,7 @@ import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:provider_repository/provider_repository.dart'
     show ProviderStatus;
+import 'package:sandbox_use_case/sandbox_use_case.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
 /// Inputs to the chat state machine.
@@ -298,23 +299,19 @@ final class ConversationStateChanged extends ChatInput {
   final ConversationState conversationState;
 }
 
-/// The user answered the sandbox gate.
-@model
-final class InitializeSandbox extends ChatInput {
-  const InitializeSandbox();
-}
-
-/// The ask for write access in front of the user changed, so keyboard focus
+/// The permission request in front of the user changed, so keyboard focus
 /// starts over on deny.
 @model
-final class WriteAccessRequestChanged extends ChatInput {
-  const WriteAccessRequestChanged();
+final class ApprovalRequestChanged extends ChatInput {
+  const ApprovalRequestChanged(this.request);
+  final ApprovalRequest? request;
 }
 
-/// The user answered the ask for write access in front of them.
+/// The user answered the permission request in front of them.
 @model
-final class AnswerWriteAccess extends ChatInput {
-  const AnswerWriteAccess({required this.allow});
+final class AnswerApproval extends ChatInput {
+  const AnswerApproval(this.id, {required this.allow});
+  final String id;
 
   final bool allow;
 }
@@ -322,12 +319,13 @@ final class AnswerWriteAccess extends ChatInput {
 /// The user moved keyboard focus to the other answer to the ask for write
 /// access.
 @model
-final class ToggleWriteAccessChoice extends ChatInput {
-  const ToggleWriteAccessChoice();
+final class ToggleApprovalChoice extends ChatInput {
+  const ToggleApprovalChoice();
 }
 
 /// The user confirmed the answer keyboard focus rests on.
 @model
-final class ConfirmWriteAccess extends ChatInput {
-  const ConfirmWriteAccess();
+final class ConfirmApproval extends ChatInput {
+  const ConfirmApproval(this.id);
+  final String id;
 }

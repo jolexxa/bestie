@@ -15,11 +15,23 @@ sealed class SandboxSettled extends SandboxReadiness {
   const SandboxSettled();
 }
 
+/// Confinement is switched off. Programs may run unconfined.
+@model
+final class SandboxDisabled extends SandboxSettled {
+  const SandboxDisabled();
+}
+
 /// The host needs one-time grants the user has to approve; nothing happens
 /// until initialized.
 @model
 final class SandboxAwaitingInitialization extends SandboxSettled {
   const SandboxAwaitingInitialization();
+}
+
+/// The user deferred setup. Confinement is still required.
+@model
+final class SandboxInitializationSkipped extends SandboxSettled {
+  const SandboxInitializationSkipped();
 }
 
 /// The host's one-time grants are being put in place.
@@ -29,7 +41,6 @@ final class SandboxPreparingHost extends SandboxReadiness {
 }
 
 /// The host is prepared and the session's confinement is being provisioned.
-/// Acquiring joins the work in flight.
 @model
 final class SandboxProvisioning extends SandboxReadiness {
   const SandboxProvisioning();
@@ -38,7 +49,8 @@ final class SandboxProvisioning extends SandboxReadiness {
 /// Startup work has settled: acquiring answers without waiting on it.
 @model
 final class SandboxReady extends SandboxSettled {
-  const SandboxReady();
+  const SandboxReady({this.notice});
+  final String? notice;
 }
 
 /// Preparing the host failed for [reason]; the user may try again.
@@ -46,7 +58,11 @@ final class SandboxReady extends SandboxSettled {
 @MappableClass()
 final class SandboxInitializationFailed extends SandboxSettled
     with SandboxInitializationFailedMappable {
-  const SandboxInitializationFailed(this.reason);
+  const SandboxInitializationFailed(
+    this.reason, {
+    this.canRequestParentAccess = false,
+  });
 
   final String reason;
+  final bool canRequestParentAccess;
 }

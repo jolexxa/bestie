@@ -402,7 +402,7 @@ void main() {
         ]) {
           final pending = Completer<ConfinementDecision>();
           when(
-            () => sandboxes.confine(requirePlannedSandbox: true),
+            sandboxes.confine,
           ).thenAnswer((_) => pending.future);
           late Future<ToolWorkStart> start;
           when(
@@ -410,9 +410,12 @@ void main() {
               any(),
               lane: target,
               staging: any(named: 'staging'),
+              beforeRun: any(named: 'beforeRun'),
             ),
           ).thenAnswer((call) {
-            start = call.positionalArguments.single as Future<ToolWorkStart>;
+            start =
+                (call.namedArguments[#beforeRun]
+                    as Future<ToolWorkStart> Function())();
             return Job.done('done');
           });
           await useCase.respond(
@@ -423,6 +426,7 @@ void main() {
               any(),
               lane: target,
               staging: any(named: 'staging'),
+              beforeRun: any(named: 'beforeRun'),
             ),
           ).called(1);
           pending.complete(decision);

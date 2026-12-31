@@ -93,9 +93,9 @@ class _Bar {
     when(() => chat.statsFor(any())).thenReturn(null);
     when(() => chat.reasoningMode).thenAnswer((_) => reasoning);
     when(() => sandboxes.readiness).thenAnswer((_) => readiness);
-    when(() => sandboxes.pendingWriteAccess).thenAnswer((_) => asks);
+    when(() => sandboxes.pendingApproval).thenAnswer((_) => asks);
     when(
-      () => sandboxes.writeGrantsForgotten,
+      () => sandboxes.grantsForgotten,
     ).thenAnswer((_) => forgotten.stream);
     when(() => app.overlay).thenAnswer((_) => overlays.value);
     when(() => app.overlayStream).thenAnswer((_) => overlays);
@@ -115,7 +115,7 @@ class _Bar {
   final statuses = StreamController<ProviderStatus>.broadcast();
   final credits = StreamController<CreditsResult>.broadcast();
   final conversations = StreamController<ConversationState>.broadcast();
-  final forgotten = StreamController<WriteGrantsForgotten>.broadcast();
+  final forgotten = StreamController<GrantsForgotten>.broadcast();
   final readiness = BehaviorSubject<SandboxReadiness>.seeded(
     const SandboxReady(),
   );
@@ -124,7 +124,7 @@ class _Bar {
   );
   final overlays = BehaviorSubject<AppOverlay>.seeded(AppOverlay.none);
   final focuses = BehaviorSubject<KeyFocus>.seeded(KeyFocus.chat);
-  final asks = BehaviorSubject<WriteAccessRequest?>.seeded(null);
+  final asks = BehaviorSubject<ApprovalRequest?>.seeded(null);
   final editing = BehaviorSubject<ConfigAddressBase?>.seeded(null);
   final sessions = BehaviorSubject<CommandSession>.seeded(
     const CommandSessionClosed(),
@@ -182,7 +182,7 @@ class _Bar {
       );
 }
 
-const _ask = WriteAccessRequest(
+const _ask = FilesystemApproval(
   id: 'write-access-1',
   path: '/home/cow/.pub-cache',
   shownPath: '~/.pub-cache',
@@ -340,7 +340,7 @@ void main() {
       await pump(tester);
 
       bar.readiness.add(const SandboxReady());
-      bar.forgotten.add(const WriteGrantsForgotten(directories: ['/a']));
+      bar.forgotten.add(const GrantsForgotten(paths: ['/a']));
       await _settle();
       await _settle();
 

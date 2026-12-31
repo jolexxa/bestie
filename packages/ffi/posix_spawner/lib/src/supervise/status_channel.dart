@@ -54,28 +54,18 @@ class PosixStatusChannel {
     final receivePort = ReceivePort();
     final isolateCompleter = Completer<Isolate>();
 
-    var targetPid = 0;
+    // Most callers only await the outcome. Early setup failure also
+    // completes the optional PID future with an error.
+    pidCompleter.future.ignore();
     receivePort.listen((msg) {
-      if (msg is! (String, int)) return;
-      final (tag, value) = msg;
-      switch (tag) {
-        case 'pid':
-          targetPid = value;
-          if (!pidCompleter.isCompleted) pidCompleter.complete(value);
-        case 'exited':
-          if (!outcomeCompleter.isCompleted) {
-            outcomeCompleter.complete(
-              PosixSupervisorExited(targetPid: targetPid, rawStatus: value),
-            );
-          }
-          receivePort.close();
-        case 'lost':
+      switch (msg) {
+        case final int pid:
+          if (!pidCompleter.isCompleted) pidCompleter.complete(pid);
+        case final PosixSupervisorOutcome outcome:
           if (!pidCompleter.isCompleted) {
             pidCompleter.completeError(const PosixSupervisorLost());
           }
-          if (!outcomeCompleter.isCompleted) {
-            outcomeCompleter.complete(const PosixSupervisorLost());
-          }
+          if (!outcomeCompleter.isCompleted) outcomeCompleter.complete(outcome);
           receivePort.close();
       }
     });
@@ -141,8 +131,7 @@ class _StatusArgs {
 }
 
 /// Blocking-reads the two 4-byte frames off the status pipe,
-/// forwarding `('pid', n)` after the first and `('exited', status)`
-/// after the second. Any early EOF/error sends `('lost', 0)`.
+/// forwarding the PID first and a terminal outcome last.
 void _statusEntry(_StatusArgs args) {
   final buffer = SupervisorFrameBuffer();
   var pidSent = false;
@@ -152,18 +141,23 @@ void _statusEntry(_StatusArgs args) {
       case FdReadSucceeded(:final bytes):
         if (bytes.isEmpty) {
           // EOF before a full pair of frames → supervisor lost.
-          args.sendPort.send(('lost', 0));
+          args.sendPort.send(const PosixSupervisorLost());
           return;
         }
         buffer.add(bytes);
         if (!pidSent && buffer.hasPid) {
-          args.sendPort.send(('pid', buffer.targetPid));
+          args.sendPort.send(buffer.targetPid);
           pidSent = true;
         }
       case FdReadFailed():
-        args.sendPort.send(('lost', 0));
+        args.sendPort.send(const PosixSupervisorLost());
         return;
     }
   }
-  args.sendPort.send(('exited', buffer.rawStatus));
+  args.sendPort.send(
+    PosixSupervisorExited(
+      targetPid: buffer.targetPid,
+      rawStatus: buffer.rawStatus,
+    ),
+  );
 }

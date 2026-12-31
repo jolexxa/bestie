@@ -41,7 +41,11 @@ class UtilityToolsUseCase implements ToolResponder {
     }
     final lane = _laneFor(invocation);
     final resolved = lane == null ? invocation : invocation.withPath(lane);
-    return _pool.run(_confine(resolved), lane: lane);
+    return _pool.run(
+      Future.value(ToolWorkReady(ToolWorkRequest(resolved))),
+      lane: lane,
+      beforeRun: () => _confine(resolved),
+    );
   }
 
   /// The file the call's `path` really reaches, so the lane and the file the

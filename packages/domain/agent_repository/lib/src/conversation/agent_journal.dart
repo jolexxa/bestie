@@ -113,7 +113,8 @@ final class AgentJournal implements AgentTranscript, SnapshotReader {
               () => _summaryCheckpoint(summary, retainedEntries),
             ),
           JobReportEntry(:final transcriptEntry) ||
-          AgentMessageEntry(:final transcriptEntry) => transcriptEntry,
+          AgentMessageEntry(:final transcriptEntry) ||
+          ModelNotificationEntry(:final transcriptEntry) => transcriptEntry,
           ModelChangeEntry() ||
           NoticeEntry() ||
           JobRunningInBackgroundEntry() => null, // UI-only.

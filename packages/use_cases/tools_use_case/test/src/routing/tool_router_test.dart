@@ -26,6 +26,10 @@ const _definition = ToolDefinition(
 
 final _frozen = Clock.fixed(DateTime.utc(2026, 1, 2));
 
+class _Preparing extends Mock implements PreparingResponder {}
+
+class _Plan extends Mock implements PreparedInvocation {}
+
 class _Progress extends Mock implements ProgressJob, StagedJob {}
 
 class _Server extends Mock implements BuiltInServerRepository {}
@@ -284,6 +288,42 @@ void main() {
       ),
     ),
   );
+
+  test('router cancellation withdraws a pending approval', () async {
+    final requests = StreamController<ToolCallRequest>();
+    final responder = _Preparing();
+    final plan = _Plan();
+    registerFallbackValue(
+      const ToolCallInvocation(
+        agentId: 'a',
+        callId: 'c',
+        conversationId: 'chat',
+        toolName: 'search',
+        arguments: {},
+        maxOutputChars: 1,
+        outputPath: 'out',
+      ),
+    );
+    final decision = Completer<JobFailed?>();
+    when(() => responder.prepare(any())).thenReturn(plan);
+    when(() => responder.requiresGpu(any())).thenReturn(false);
+    when(plan.authorize).thenAnswer((_) => decision.future);
+    final router = ToolRouter(
+      requester: _requesterFor(requests),
+      records: _MockToolRecordIndex(),
+      responders: {'search': responder},
+    );
+    final request = _request();
+    requests.add(request);
+    await _pump();
+    verify(plan.authorize).called(1);
+    await requests.close();
+    await router.dispose();
+    decision.complete(null);
+    await _pump();
+    verify(plan.cancel).called(1);
+    verifyNever(plan.launch);
+  });
 
   test('settles a completed job as a terminal success response', () async {
     await withClock(_frozen, () async {

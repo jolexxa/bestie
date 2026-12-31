@@ -4,18 +4,14 @@ import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:intentions/intentions.dart';
-import 'package:path_plus/path_plus.dart';
 import 'package:rxdart/rxdart.dart';
-import 'package:sandbox/sandbox.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
+import 'package:sandbox_use_case/src/filesystem_access_job.dart';
+import 'package:sandbox_use_case/src/filesystem_access_outcome.dart';
+import 'package:sandbox_use_case/src/grants_forgotten.dart';
 import 'package:sandbox_use_case/src/sandbox_config_keys.dart';
-import 'package:sandbox_use_case/src/sandbox_platform_model.dart';
+import 'package:sandbox_use_case/src/sandbox_setup_action.dart';
 import 'package:sandbox_use_case/src/sandbox_tools.dart';
-import 'package:sandbox_use_case/src/write_access_job.dart';
-import 'package:sandbox_use_case/src/write_access_outcome.dart';
-import 'package:sandbox_use_case/src/write_access_queue.dart';
-import 'package:sandbox_use_case/src/write_access_request.dart';
-import 'package:sandbox_use_case/src/write_grants_forgotten.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
 /// Plans the session's confinement: the one [SandboxPlan] every feature that
@@ -25,11 +21,12 @@ import 'package:tool_protocol/tool_protocol.dart';
 class SandboxUseCase implements CommandContribution, ToolResponder {
   SandboxUseCase({
     required this.sandboxes,
+    required ApprovalRepository approvals,
     required this.config,
     required this.configKeys,
     required this.sandboxModel,
-    this.grantScope = WriteGrantScope.persistent,
-  }) : commands = [];
+    this.grantScope = GrantScope.persistent,
+  }) : _queue = approvals;
 
   /// Provisions and reuses this session's confinement.
   final SandboxRepository sandboxes;
@@ -44,229 +41,325 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   /// program may read, and which temp trees it may write. Selected by OS at
   /// the composition root.
   final SandboxPlatformModel sandboxModel;
-  final WriteGrantScope grantScope;
+  final GrantScope grantScope;
 
-  /// The palette commands, filled in once a sandbox is planned.
+  /// The palette registers once and follows each command's availability.
   @override
-  final List<Command> commands;
+  late final List<Command> commands = [
+    for (final action in SandboxSetupAction.values) _setupCommand(action),
+    if (sandboxModel == SandboxPlatformModel.windows) _addParents,
+    _resetCommand,
+    for (final mode in AccessMode.values) _forgetCommand(mode),
+  ];
 
   @override
   ToolDefinitions get definitions => sandboxToolDefinitions;
 
-  final WriteAccessQueue _queue = WriteAccessQueue();
-  final StreamController<WriteGrantsForgotten> _forgotten =
-      StreamController<WriteGrantsForgotten>.broadcast();
-  final Set<String> _declined = {};
-  _Session? _session;
-  int _asked = 0;
+  final ApprovalRepository _queue;
+  final StreamController<GrantsForgotten> _forgotten =
+      StreamController<GrantsForgotten>.broadcast();
+  final _declined = <AccessMode, Set<String>>{};
+  StreamSubscription<ConfigChange>? _configSub;
+  late OSPlatform _platform;
+  late String _workspace;
+  late List<String> _programRoots;
 
   /// Where the session's sandbox stands since startup, as it moves.
   ValueStream<SandboxReadiness> get readiness => sandboxes.readiness;
 
   /// The ask in front of the user, or null when there is none, as it moves.
-  ValueStream<WriteAccessRequest?> get pendingWriteAccess => _queue.head;
+  ValueStream<ApprovalRequest?> get pendingApproval => _queue.head;
 
-  /// Each time the user takes back their write grants, once the sandbox has
+  /// Each time the user takes back their grants, once the sandbox has
   /// been rebuilt without them.
-  Stream<WriteGrantsForgotten> get writeGrantsForgotten => _forgotten.stream;
+  Stream<GrantsForgotten> get grantsForgotten => _forgotten.stream;
 
   /// Plans confinement for a session on [platform]: working in its working
   /// directory, as the user whose home it names, with programs staging files
   /// in its temp directory, where the agent's programs live under
   /// [programRoots]. Provisioning starts at once on a prepared host;
-  /// otherwise it waits at the gate for [initialize].
+  /// otherwise it waits for permission.
   SandboxPlan setupSandbox({
     required OSPlatform platform,
     required List<String> programRoots,
     String? workingDirectory,
   }) {
+    _platform = platform;
+    _workspace = workingDirectory ?? platform.workingDirectory;
+    _programRoots = List.unmodifiable(programRoots);
+    _configSub ??= config.immediateChanges
+        .where(configKeys.affectedBy)
+        .listen((_) => _refresh());
+    return _refresh();
+  }
+
+  SandboxPlan _refresh() {
+    _queue.withdrawCommands();
     if (!config.resolve(configKeys.sandboxAgentShell.global)) {
-      return const SandboxOff();
+      _queue.withdrawAll();
+      return sandboxes.configure(null);
     }
-    final workspaceRoot = workingDirectory ?? platform.workingDirectory;
-    final base = SandboxSpec(
-      workspaceRoot: workspaceRoot,
-      writableRoots: [
-        workspaceRoot,
-        ...sandboxModel.systemWriteRoots,
-        ...sandboxModel.tempWriteRoots(platform.tempDir),
-      ],
-      readableRoots: [
-        ...sandboxModel.systemReadRoots,
-        ...sandboxModel.homeReadRoots(platform.paths),
-        ...programRoots,
-        workspaceRoot,
-      ],
-      deniedReads: sandboxModel.deniedReadsFor(platform.paths),
-      network: config.resolve(configKeys.sandboxNetworkTier.global),
+    return sandboxes.configure(
+      SandboxPolicy(
+        platform: _platform,
+        model: sandboxModel,
+        workspace: _workspace,
+        programRoots: _programRoots,
+        saved: _grants,
+        reads: _reads,
+        network: config.resolve(configKeys.sandboxNetworkTier.global),
+        scope: grantScope,
+      ),
     );
-    _session = _Session(platform: platform, base: base);
-    final plan = SandboxPlanned(
-      spec: _widened(base, _grants),
-      failClosed: config.resolve(configKeys.sandboxFailClosed.global),
-    );
-    sandboxes.adopt(plan, grantScope: grantScope);
-    commands
-      ..add(_resetCommand)
-      ..add(_forgetWriteGrantsCommand);
-    return plan;
   }
 
   /// Waits for startup to finish or require a decision, without initiating
   /// any interactive host preparation.
-  Future<SandboxSettled> get startup {
-    if (_session == null) return Future.value(const SandboxReady());
-    return readiness.whereType<SandboxSettled>().first;
+  Future<SandboxSettled> get startup =>
+      readiness.whereType<SandboxSettled>().first;
+
+  /// Setup continues in the background. Readiness reports the outcome.
+  void answerSetup(SandboxSetupAction action) {
+    _queue.withdrawCommands();
+    switch (action) {
+      case SandboxSetupAction.initialize:
+        unawaited(sandboxes.initialize());
+      case SandboxSetupAction.initializeWithParentAccess:
+        unawaited(sandboxes.initialize(SandboxSetup.withParentAccess));
+      case SandboxSetupAction.skip:
+        sandboxes.skipInitialization();
+    }
   }
 
-  /// The user's answer to the sandbox gate.
-  Future<void> initialize() => sandboxes.initialize();
-
   /// Reverses every grant and starts over.
-  Future<void> reset() => sandboxes.reset();
+  Future<PolicyChange> reset() {
+    _queue.withdrawCommands();
+    return sandboxes.reset();
+  }
 
   /// The user's answer to the ask [id]; ignored for an ask no longer waiting.
-  void answerWriteAccess(String id, {required bool allow}) =>
+  void withdrawApproval(String id) => _queue.withdraw(id);
+  void approvalUnavailable(String id) => _queue.unavailable(id);
+  void answerApproval(String id, {required bool allow}) =>
       _queue.answer(id, allow: allow);
 
   @override
   Future<Job> respond(ToolCallInvocation invocation) async {
-    final path = (invocation.arguments['path'] as String?)?.trim() ?? '';
-    final reason = (invocation.arguments['reason'] as String?)?.trim() ?? '';
-    if (path.isEmpty) {
-      return Job.failed('$requestWriteAccessName requires a non-empty "path".');
+    final tool = invocation.toolName;
+    final mode = switch (tool) {
+      requestReadAccessName => AccessMode.read,
+      requestWriteAccessName => AccessMode.write,
+      _ => null,
+    };
+    if (mode == null) return Job.failed('Unknown access request.');
+    final path = invocation.arguments['path'];
+    final reason = invocation.arguments['reason'];
+    if (path is! String || path.trim().isEmpty) {
+      return Job.failed('$tool requires a non-empty "path".');
     }
-    final id = 'write-access-${++_asked}';
-    final job = WriteAccessJob(onStop: () => _queue.withdraw(id));
-    final asked = WriteAccessRequest(
+    if (reason is! String || reason.trim().isEmpty) {
+      return Job.failed('$tool requires a non-empty "reason".');
+    }
+    final id = _queue.nextId();
+    final job = FilesystemAccessJob(onStop: () => _queue.withdraw(id));
+    final asked = FilesystemApproval(
       id: id,
       path: path,
       shownPath: path,
+      mode: mode,
       reason: reason,
       agentId: invocation.agentId,
       callId: invocation.callId,
     );
     unawaited(
-      _requestWriteAccess(
+      _requestAccess(
         asked,
-      ).then((outcome) => job.complete(_told(outcome))),
+        job,
+      ).then((outcome) => job.complete(_told(outcome, mode))),
     );
     return job;
   }
 
   Future<void> dispose() async {
-    await _queue.dispose();
+    await _configSub?.cancel();
+    _queue.withdrawAll();
     await _forgotten.close();
   }
+
+  List<ReadGrant> get _reads =>
+      config.resolve(configKeys.sandboxReadGrants.global);
 
   List<String> get _grants =>
       config.resolve(configKeys.sandboxWriteGrants.global);
 
-  /// [base] with [directories] granted for write, and so for read.
-  SandboxSpec _widened(SandboxSpec base, List<String> directories) =>
-      base.copyWith(
-        writableRoots: [...base.writableRoots, ...directories],
-        readableRoots: [...base.readableRoots, ...directories],
-      );
-
-  Future<WriteAccessOutcome> _requestWriteAccess(
-    WriteAccessRequest asked,
+  Future<FilesystemAccessOutcome> _requestAccess(
+    FilesystemApproval asked,
+    FilesystemAccessJob job,
   ) async {
-    final session = _session;
-    final plan = sandboxes.plan;
-    if (session == null || plan is! SandboxPlanned) {
-      return WriteAccessAlreadyAllowed(asked.path);
+    final evaluation = asked.mode == AccessMode.write
+        ? sandboxes.evaluate(asked.path)
+        : sandboxes.evaluate(asked.path, mode: asked.mode);
+    switch (evaluation) {
+      case AlreadyAllowed(:final path):
+        return FilesystemAccessAlreadyAllowed(path);
+      case AccessDenied(:final path, :final reason):
+        return FilesystemAccessRefused(path, reason);
+      case NeedsConsent(:final target, :final shownPath, :final mode):
+        final declines = _declined.putIfAbsent(mode, () => <String>{});
+        if (declines.contains(target.path)) {
+          return FilesystemAccessDeclined(target.path);
+        }
+        final request = FilesystemApproval(
+          id: asked.id,
+          callId: asked.callId,
+          agentId: asked.agentId,
+          reason: asked.reason,
+          scope: grantScope,
+          mode: mode,
+          kind: target.kind,
+          path: target.path,
+          shownPath: shownPath,
+          create: target.needsCreation,
+        );
+        final generation = _queue.generation;
+        switch (await _queue.enqueue(request)) {
+          case ApprovalAnswer.declined:
+            declines.add(target.path);
+            return FilesystemAccessDeclined(target.path);
+          case ApprovalAnswer.unavailable:
+            return FilesystemAccessFailed(target.path, 'Approval unavailable.');
+          case ApprovalAnswer.withdrawn:
+            return FilesystemAccessDeclined(target.path);
+          case ApprovalAnswer.allowed:
+            bool cancelled() =>
+                job.outcome != null || generation != _queue.generation;
+            if (cancelled() || sandboxes.plan is SandboxOff) {
+              return FilesystemAccessDeclined(target.path);
+            }
+            final outcome = await sandboxes.grant(
+              evaluation,
+              persist: (path) => _persist(path, mode, target.kind),
+              cancelled: cancelled,
+            );
+            return switch (outcome) {
+              PolicyApplied() => FilesystemAccessGranted(target.path),
+              PolicyRejected(:final reason) => FilesystemAccessFailed(
+                target.path,
+                reason,
+              ),
+            };
+        }
     }
-    final directory = session.normalize(asked.path);
-    if (session.writable(plan.spec, directory)) {
-      return WriteAccessAlreadyAllowed(directory);
-    }
-    final refusal = session.refusalFor(directory, plan.spec.deniedReads);
-    if (refusal != null) return WriteAccessRefused(directory, refusal);
-    if (_declined.contains(directory)) return WriteAccessDeclined(directory);
-
-    final request = WriteAccessRequest(
-      id: asked.id,
-      path: directory,
-      shownPath: session.shorten(directory),
-      reason: asked.reason,
-      agentId: asked.agentId,
-      callId: asked.callId,
-    );
-    return switch (await _queue.enqueue(request)) {
-      WriteAccessAnswer.allowed => _grant(directory),
-      WriteAccessAnswer.declined => _decline(directory),
-      WriteAccessAnswer.withdrawn => Future.value(
-        WriteAccessDeclined(directory),
-      ),
-    };
   }
 
-  Future<WriteAccessOutcome> _decline(String directory) async {
-    _declined.add(directory);
-    return WriteAccessDeclined(directory);
-  }
-
-  Future<WriteAccessOutcome> _grant(
-    String directory,
-  ) async {
-    if (grantScope == WriteGrantScope.persistent) {
-      config.commit({
+  PolicyChange _persist(String path, AccessMode mode, TargetKind kind) {
+    final saved = config.commit({
+      if (mode == AccessMode.write)
         configKeys.sandboxWriteGrants.global: ConfigEdit.set(
-          {..._grants, directory}.toList(),
-        ),
-      });
-    }
-    final current = sandboxes.plan;
-    if (current is! SandboxPlanned) return WriteAccessDeclined(directory);
-    return switch (await sandboxes.replan(
-      _widened(current.spec, [directory]),
-    )) {
-      SandboxAcquired() => WriteAccessGranted(directory),
-      SandboxInitializing() => WriteAccessFailed(
-        directory,
-        'the sandbox is still initializing',
-      ),
-      SandboxUnavailable(:final reason) => WriteAccessFailed(directory, reason),
-      SandboxConsentDeclined(:final path) => WriteAccessFailed(
-        directory,
-        'consent declined for $path',
-      ),
-      SandboxProvisioningFailed(:final operation, :final reason) =>
-        WriteAccessFailed(directory, '$operation: $reason'),
+          {..._grants, path}.toList(),
+        )
+      else
+        configKeys.sandboxReadGrants.global: ConfigEdit.set([
+          for (final read in _reads)
+            if (read.path != path) read,
+          ReadGrant(path, kind),
+        ]),
+    });
+    return switch (saved) {
+      ConfigCommitted() => const PolicyApplied(),
+      ConfigCommitFailed(:final message) => PolicyRejected(message),
     };
   }
 
   /// [outcome] as the model is told it.
-  JobOutcome _told(WriteAccessOutcome outcome) => switch (outcome) {
-    WriteAccessGranted(:final path) => JobSucceeded(
-      'You may now write under $path. Retry the command.',
+  JobOutcome _told(FilesystemAccessOutcome outcome, AccessMode mode) {
+    final read = mode == AccessMode.read;
+    final access = read ? 'Read' : 'Write';
+    return switch (outcome) {
+      FilesystemAccessGranted(:final path) => JobSucceeded(
+        read
+            ? 'You may now read and execute $path. Retry the command.'
+            : 'You may now write under $path. Retry the command.',
+      ),
+      FilesystemAccessAlreadyAllowed(:final path) => JobSucceeded(
+        read
+            ? 'Read access to $path is already allowed.'
+            : 'Writes under $path are already allowed; nothing to ask.',
+      ),
+      FilesystemAccessDeclined(:final path) => JobFailed(
+        'The user declined ${mode.name} access to $path. Do not ask again '
+        'unless the user tells you to.',
+      ),
+      FilesystemAccessRefused(:final path, :final reason) => JobFailed(
+        '$access access to $path cannot be requested: $reason.',
+      ),
+      FilesystemAccessFailed(:final path, :final reason) => JobFailed(
+        grantScope == GrantScope.session
+            ? 'Unable to grant ${mode.name}s under $path '
+                  'for this session: $reason.'
+            : '$access access to $path failed: $reason. '
+                  'Fresh approval is required.',
+      ),
+    };
+  }
+
+  Command _setupCommand(SandboxSetupAction action) => Command(
+    id: 'sandbox.${action.name}',
+    title: action.title,
+    glyph: '⛨',
+    description: action.description,
+    group: 'Sandbox',
+    availability: readiness.map(
+      (state) => state.setupActions.contains(action)
+          ? const Available()
+          : const Unavailable('no setup decision is pending'),
     ),
-    WriteAccessAlreadyAllowed(:final path) => JobSucceeded(
-      'Writes under $path are already allowed; nothing to ask.',
+    body: CommandFlow(
+      invoke: (_) async {
+        if (!readiness.value.setupActions.contains(action)) {
+          return const CommandRejected('Sandbox setup has changed.');
+        }
+        answerSetup(action);
+        return const CommandRan();
+      },
     ),
-    WriteAccessDeclined(:final path) => JobFailed(
-      'The user declined write access to $path. Do not ask again for this '
-      'directory unless the user tells you to.',
+  );
+
+  Command get _addParents => Command(
+    id: 'sandbox.addParentAccess',
+    title: 'Add Windows parent-folder access (UAC)',
+    glyph: '⛨',
+    group: 'Sandbox',
+    description:
+        'Allow reading parent folder attributes across sessions. '
+        'Some commands and runtimes require this access.',
+    availability: readiness.asyncMap(
+      (state) async =>
+          state is SandboxReady && await sandboxes.canAddParentAccess()
+          ? const Available()
+          : const Unavailable(
+              'Parent access is not needed or setup is pending.',
+            ),
     ),
-    WriteAccessRefused(:final path, :final reason) => JobFailed(
-      'Write access to $path cannot be requested: $reason.',
+    body: CommandFlow(
+      invoke: (_) async {
+        if (!await sandboxes.canAddParentAccess() ||
+            readiness.value is! SandboxReady) {
+          return const CommandRejected('Sandbox setup has changed.');
+        }
+        answerSetup(SandboxSetupAction.initializeWithParentAccess);
+        return const CommandRan();
+      },
     ),
-    WriteAccessFailed(:final path, :final reason) => JobFailed(
-      grantScope == WriteGrantScope.session
-          ? 'Unable to grant writes under $path for this session: $reason.'
-          : 'The user allowed writes under $path and it is saved for the next '
-                'launch, but the sandbox could not be rebuilt now: $reason.',
-    ),
-  };
+  );
 
   Command get _resetCommand => Command(
     id: 'sandbox.reset',
     title: 'Reset sandbox',
     glyph: '⟲',
-    description: 'Reverse every sandbox grant on this machine and rebuild',
+    description: 'Remove permissions added by Bestie and restart setup',
     group: 'Sandbox',
-    availability: readiness.map(_restingGate),
+    availability: _availability,
     body: CommandFlow(
       invoke: _resetInvoke,
       running: sandboxModel == SandboxPlatformModel.windows
@@ -276,90 +369,79 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
     ),
   );
 
-  Command get _forgetWriteGrantsCommand => Command(
-    id: 'sandbox.forgetWriteGrants',
-    title: 'Forget granted write directories',
+  Command _forgetCommand(AccessMode mode) => Command(
+    id: mode == AccessMode.read
+        ? 'sandbox.forgetReadGrants'
+        : 'sandbox.forgetWriteGrants',
+    title: mode == AccessMode.read
+        ? 'Forget granted read access'
+        : 'Forget granted write directories',
     glyph: '⛨',
-    description:
-        'Take back every directory beyond the workspace the agent was '
-        'allowed to write to',
+    description: mode == AccessMode.read
+        ? 'Remove read grants. Writable folders remain readable.'
+        : 'Remove write grants. Separate read grants remain.',
     group: 'Sandbox',
-    availability: readiness.map(_restingGate),
+    availability: _availability,
     body: CommandFlow(
-      invoke: _forgetWriteGrantsInvoke,
+      invoke: (_) => _forget(mode),
       running: 'Rebuilding the sandbox…',
     ),
   );
 
-  Availability _restingGate(SandboxReadiness readiness) => switch (readiness) {
-    SandboxReady() || SandboxInitializationFailed() => const Available(),
-    SandboxAwaitingInitialization() => const Unavailable(
-      'the sandbox has not been initialized yet',
-    ),
-    SandboxPreparingHost() || SandboxProvisioning() => const Unavailable(
-      'the sandbox is still initializing',
-    ),
-  };
+  Stream<Availability> get _availability => readiness.map(_restingGate);
+
+  Availability _restingGate(SandboxReadiness readiness) {
+    return switch (readiness) {
+      SandboxDisabled() => const Unavailable('the sandbox is off'),
+      SandboxReady() || SandboxInitializationFailed() => const Available(),
+      SandboxAwaitingInitialization() ||
+      SandboxInitializationSkipped() => const Unavailable(
+        'the sandbox has not been initialized yet',
+      ),
+      SandboxPreparingHost() || SandboxProvisioning() => const Unavailable(
+        'the sandbox is still initializing',
+      ),
+    };
+  }
 
   Future<CommandResult> _resetInvoke(Answers answers) async {
     if (_restingGate(readiness.value) case Unavailable(:final reason)) {
       return CommandRejected(reason);
     }
-    await reset();
-    return const CommandRan();
+    if (await reset() case PolicyRejected(:final reason)) {
+      return CommandRejected(reason);
+    }
+    return switch (readiness.value) {
+      SandboxReady() || SandboxAwaitingInitialization() => const CommandRan(),
+      SandboxInitializationFailed(:final reason) => CommandRejected(reason),
+      _ => const CommandRejected('Sandbox initialization is required.'),
+    };
   }
 
-  Future<CommandResult> _forgetWriteGrantsInvoke(Answers answers) async {
+  Future<CommandResult> _forget(AccessMode mode) async {
     if (_restingGate(readiness.value) case Unavailable(:final reason)) {
       return CommandRejected(reason);
     }
-    final forgotten = _grants;
-    config.commit({
-      configKeys.sandboxWriteGrants.global:
-          const ConfigEdit<List<String>>.clear(),
+    final read = mode == AccessMode.read;
+    final forgotten = read ? _reads.map((g) => g.path).toList() : _grants;
+    final saved = config.commit({
+      if (read)
+        configKeys.sandboxReadGrants.global:
+            const ConfigEdit<List<ReadGrant>>.clear()
+      else
+        configKeys.sandboxWriteGrants.global:
+            const ConfigEdit<List<String>>.clear(),
     });
-    _declined.clear();
-    await sandboxes.replan(_session!.base);
-    _forgotten.add(WriteGrantsForgotten(directories: forgotten));
+    if (saved case ConfigCommitFailed(:final message)) {
+      return CommandRejected(message);
+    }
+    _queue.withdrawAll();
+    final result = await sandboxes.forget(mode: mode);
+    if (result case PolicyRejected(:final reason)) {
+      return CommandRejected(reason);
+    }
+    _declined.remove(mode);
+    _forgotten.add(GrantsForgotten(paths: forgotten, mode: mode));
     return const CommandRan();
-  }
-}
-
-/// What a session was planned around, for reading the paths the agent asks
-/// about against it.
-final class _Session {
-  const _Session({required this.platform, required this.base});
-
-  final OSPlatform platform;
-
-  /// The policy before any of the user's write grants.
-  final SandboxSpec base;
-
-  UserPaths get paths => platform.paths;
-
-  /// [raw] as an absolute, normalized directory: `~` is the home directory
-  /// and a relative path is taken from the workspace.
-  String normalize(String raw) => paths.resolve(raw, from: base.workspaceRoot);
-
-  /// [directory] as the user knows it: their home shortened to `~`.
-  String shorten(String directory) => paths.shortenHome(directory);
-
-  /// Whether [spec] already lets programs write under [directory].
-  bool writable(SandboxSpec spec, String directory) =>
-      spec.writableRoots.any((root) => paths.covers(root, directory));
-
-  /// Why [directory] is not one the sandbox will open, or null when it may be
-  /// put to the user.
-  String? refusalFor(String directory, List<String> deniedReads) {
-    if (paths.isFilesystemRoot(directory)) {
-      return 'it is the whole filesystem';
-    }
-    if (paths.isHome(directory)) {
-      return 'it is the whole home directory';
-    }
-    if (deniedReads.any((secret) => paths.covers(secret, directory))) {
-      return 'it holds secrets the sandbox keeps from the agent';
-    }
-    return null;
   }
 }

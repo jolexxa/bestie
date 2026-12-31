@@ -50,12 +50,26 @@ final class ShellSessionRequest {
     cols: cols,
     scrollbackBytes: scrollbackBytes,
     executable: environment.shellPath,
-    environment: environment.forAgentShell(),
+    environment: Map.unmodifiable(environment.forAgentShell()),
     workingDirectory: environment.workingDirectory,
-    arguments: ['-c', command],
+    arguments: List.unmodifiable(['-c', command]),
     launchMode: ShellLaunchMode.raw,
     forwardHostResize: false,
     sandbox: sandbox,
+  );
+
+  /// Attach the policy valid at dispatch without rebuilding the command.
+  ShellSessionRequest confinedBy(Sandbox? confinement) => ShellSessionRequest(
+    rows: rows,
+    cols: cols,
+    scrollbackBytes: scrollbackBytes,
+    environment: environment,
+    workingDirectory: workingDirectory,
+    executable: executable,
+    arguments: arguments,
+    launchMode: launchMode,
+    forwardHostResize: forwardHostResize,
+    sandbox: confinement,
   );
 
   /// Executable to run. Null asks the platform for its own default, which

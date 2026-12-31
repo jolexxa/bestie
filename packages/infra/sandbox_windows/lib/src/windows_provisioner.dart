@@ -1,5 +1,6 @@
+import 'package:sandbox_windows/src/provision_protocol.dart';
 import 'package:win32_dart/win32_dart.dart'
-    show SUB_CONTAINERS_AND_OBJECTS_INHERIT;
+    show SUB_CONTAINERS_AND_OBJECTS_INHERIT, fileReadExecuteRights;
 
 /// The native AppContainer operations `SandboxWindows` orchestrates, behind
 /// an interface so the adapter's logic — which paths to ACL, how the network
@@ -10,62 +11,49 @@ abstract interface class WindowsProvisioner {
   /// returning its container SID and the folder Windows keeps for it.
   ProvisionOutcome provision(String name);
 
-  /// Grants the container [containerSid] read (+execute), or read-write when
-  /// [write], on [path], inherited. Returns a failure reason, null on success.
-  String? grant({
-    required String containerSid,
-    required String path,
-    required bool write,
-  });
+  /// Applies a private capability with the requested access and inheritance.
+  String? grant(PlanGrant grant);
 
-  /// Whether [path]'s own DACL already carries what [grant] would set.
-  GrantInspection holds({
-    required String containerSid,
-    required String path,
-    required bool write,
-  });
+  /// Inspects the exact trustee and rights on the target.
+  GrantInspection holds(PlanGrant grant);
 
   /// Whether [path]'s own DACL already carries what [grantCapability] would
   /// set for [capabilitySid], at [inheritance].
   GrantInspection holdsCapability({
     required String capabilitySid,
     required String path,
+    bool exact = false,
+    int rights = fileReadExecuteRights,
     int inheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT,
   });
 
-  /// Grants the capability [capabilitySid] read (+execute) on [path] with
+  /// Grants the capability [capabilitySid] [rights] on [path] with
   /// [inheritance]. Returns a failure reason, or null on success.
   String? grantCapability({
     required String capabilitySid,
     required String path,
+    int rights = fileReadExecuteRights,
     int inheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT,
   });
 
   /// Removes the capability [capabilitySid]'s ACEs from [path] (undo
   /// [grantCapability]).
-  void revokeCapability({
+  String? revokeCapability({
     required String capabilitySid,
     required String path,
   });
 
-  /// Carves a hole at [path] by breaking DACL inheritance and leaving it
-  /// ungranted. Returns a failure reason, or null on success.
-  String? protect(String path);
-
   /// Removes the container [containerSid]'s ACEs from [path] (undo [grant]).
-  void revoke({required String containerSid, required String path});
-
-  /// Restores inheritance at [path] (undo [protect]).
-  void unprotect(String path);
+  String? revoke({required String containerSid, required String path});
 
   /// Merges [containerSid] into the live loopback-exemption set.
   LoopbackOutcome addLoopback(String containerSid);
 
   /// Removes [containerSid] from the live loopback-exemption set.
-  void removeLoopback(String containerSid);
+  String? removeLoopback(String containerSid);
 
   /// Deletes the profile for [containerSid] and frees its resources.
-  void dispose(String containerSid);
+  String? dispose(String containerSid);
 }
 
 /// What a DACL inspection found.
@@ -102,7 +90,14 @@ sealed class ProvisionOutcome {
 /// Provisioned; the child runs as [containerSid] and owns [folder].
 final class ProvisionSucceeded extends ProvisionOutcome {
   /// Wraps the container SID string and the profile's [folder].
-  const ProvisionSucceeded(this.containerSid, {required this.folder});
+  const ProvisionSucceeded(
+    this.containerSid, {
+    required this.folder,
+    this.created = false,
+  });
+
+  /// A new profile can be removed on rollback.
+  final bool created;
 
   /// The AppContainer package SID (SDDL).
   final String containerSid;

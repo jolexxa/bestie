@@ -1,5 +1,8 @@
 import 'package:intentions/intentions.dart';
 
+/// Parent attributes require explicit consent for this setup attempt.
+enum SandboxSetup { standard, withParentAccess }
+
 /// Whether the host's one-time grants were put in place.
 @model
 sealed class HostPreparation {
@@ -10,12 +13,6 @@ sealed class HostPreparation {
 @model
 final class HostPrepared extends HostPreparation {
   const HostPrepared();
-}
-
-/// The user declined the approval; nothing changed.
-@model
-final class HostPreparationDeclined extends HostPreparation {
-  const HostPreparationDeclined();
 }
 
 /// A grant could not be put in place, for [reason].

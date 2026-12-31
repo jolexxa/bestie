@@ -1,7 +1,7 @@
 // Prove a real process is confined by Linux' Landlock LSM.
 @Tags(['integration'])
 @TestOn('linux')
-@Timeout(Duration(seconds: 30))
+@Timeout(Duration(minutes: 2))
 library;
 
 import 'dart:io';
@@ -41,6 +41,30 @@ void main() {
       workspace.deleteSync(recursive: true);
       outside.deleteSync(recursive: true);
     });
+
+    for (final scenario in ['scoped', 'restricted']) {
+      test(
+        '$scenario reads a file and tree without siblings or writes',
+        () async {
+          final ws = workspace.resolveSymbolicLinksSync();
+          final out = outside.resolveSymbolicLinksSync();
+          Directory('$out/tree/nested').createSync(recursive: true);
+          File('$out/tree/nested/two').writeAsStringSync('TREE');
+          File('$out/one').writeAsStringSync('FILE');
+          File('$out/sibling').writeAsStringSync('PRIVATE');
+          final result = await _probe([scenario, ws, out]);
+          if (_skippedIfUnconfined(result)) return;
+          expect(result.exitCode, 0, reason: '${result.stderr}');
+          if (scenario == 'restricted') {
+            expect(result.stdout, isNot(contains('HAS_PROC')));
+          }
+          expect(result.stdout, contains('FILETREE'));
+          expect(result.stdout, isNot(contains('PRIVATE')));
+          expect(File('$out/one').readAsStringSync(), 'FILE');
+          expect(File('$out/tree/new').existsSync(), isFalse);
+        },
+      );
+    }
 
     test('write lands inside the jail and is denied outside', () async {
       final ws = workspace.resolveSymbolicLinksSync();

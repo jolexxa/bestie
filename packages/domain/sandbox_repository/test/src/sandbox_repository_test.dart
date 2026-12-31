@@ -6,6 +6,8 @@ import 'package:sandbox/sandbox.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:test/test.dart';
 
+class _MockTargets extends Mock implements SandboxTargets {}
+
 class _MockSandboxBackend extends Mock implements SandboxBackend {}
 
 class _FakeSandbox implements Sandbox {}
@@ -17,7 +19,7 @@ class _HostPreparingRepository extends SandboxRepository {
     super.guard, {
     required this.prepared,
     required this.preparation,
-  }) : super(preparesHost: true);
+  }) : super(preparesHost: true, targets: _MockTargets());
 
   bool prepared;
   Future<HostPreparation> preparation;
@@ -26,31 +28,37 @@ class _HostPreparingRepository extends SandboxRepository {
   int resets = 0;
 
   @override
-  Future<bool> hostPrepared(SandboxSpec spec) async {
+  Future<bool> hostPrepared() async {
     await checking;
     return prepared;
   }
 
   @override
-  Future<HostPreparation> prepareHost(SandboxSpec spec) => preparation;
+  Future<HostPreparation> prepareHost(SandboxSpec spec, SandboxSetup setup) =>
+      preparation;
 
   @override
-  Future<void> reclaimHost() async => reclaimed = true;
+  Future<PolicyChange> reclaimHost() async {
+    reclaimed = true;
+    return const PolicyApplied();
+  }
 
   @override
-  Future<void> resetHost() async {
+  Future<PolicyChange> resetHost() async {
     resets++;
     prepared = false;
+    return const PolicyApplied();
   }
 }
 
 /// A host whose grants are never found in place, though there is nothing to
 /// put there: it gates, and initializing walks straight through.
 class _GatedRepository extends SandboxRepository {
-  _GatedRepository(super.guard) : super(preparesHost: true);
+  _GatedRepository(super.guard)
+    : super(preparesHost: true, targets: _MockTargets());
 
   @override
-  Future<bool> hostPrepared(SandboxSpec spec) async => false;
+  Future<bool> hostPrepared() async => false;
 }
 
 const _enforcement = SandboxEnforcement(
@@ -62,7 +70,7 @@ const _enforcement = SandboxEnforcement(
 SandboxSpec _spec(String workspace) => SandboxSpec(workspaceRoot: workspace);
 
 SandboxPlanned _planned(String workspace) =>
-    SandboxPlanned(spec: _spec(workspace), failClosed: true);
+    SandboxPlanned(spec: _spec(workspace));
 
 void main() {
   setUpAll(() {
@@ -75,7 +83,7 @@ void main() {
 
   setUp(() {
     guard = _MockSandboxBackend();
-    repository = SandboxRepository(guard);
+    repository = SandboxRepository(guard, targets: _MockTargets());
     when(() => guard.release(any())).thenAnswer((_) async {
       return;
     });
@@ -191,7 +199,7 @@ void main() {
     );
 
     test(
-      'reads ready throughout, since nothing on the way needs the user',
+      'moves from disabled to ready without asking the user',
       () async {
         whenAcquire([acquired()]);
         final seen = <SandboxReadiness>[];
@@ -200,18 +208,18 @@ void main() {
         repository.adopt(_planned('/ws'));
         await pumpEventQueue();
 
-        expect(seen, [const SandboxReady()]);
+        expect(seen, [const SandboxDisabled(), const SandboxReady()]);
         await sub.cancel();
       },
     );
 
-    test('settles ready even when provisioning fails', () async {
+    test('reports failed provisioning', () async {
       whenAcquire([const SandboxUnavailable('off')]);
 
       repository.adopt(_planned('/ws'));
       await pumpEventQueue();
 
-      expect(repository.readiness.value, isA<SandboxReady>());
+      expect(repository.readiness.value, isA<SandboxInitializationFailed>());
     });
 
     test('refuses to acquire while the host is being checked', () async {
@@ -258,12 +266,12 @@ void main() {
     test('strict reads honor off but refuse an unavailable sandbox', () async {
       final repository = unprepared();
       expect(
-        await repository.confine(requirePlannedSandbox: true),
+        await repository.confine(),
         isA<Unconfined>(),
       );
-      repository.adopt(SandboxPlanned(spec: _spec('/ws'), failClosed: false));
+      repository.adopt(SandboxPlanned(spec: _spec('/ws')));
       expect(
-        await repository.confine(requirePlannedSandbox: true),
+        await repository.confine(),
         isA<ConfinementRefused>(),
       );
     });
@@ -306,26 +314,6 @@ void main() {
       verify(() => guard.acquire(any())).called(1);
     });
 
-    test('a declined preparation fails without provisioning', () async {
-      final repository = unprepared(
-        preparation: Future.value(const HostPreparationDeclined()),
-      )..adopt(_planned('/ws'));
-      await pumpEventQueue();
-
-      await repository.initialize();
-
-      expect(
-        repository.readiness.value,
-        isA<SandboxInitializationFailed>().having(
-          (r) => r.reason,
-          'reason',
-          contains('declined'),
-        ),
-      );
-      verifyNever(() => guard.acquire(any()));
-      expect(repository.reclaimed, isFalse);
-    });
-
     test('a failed preparation carries its reason to the gate', () async {
       final repository = unprepared(
         preparation: Future.value(const HostPreparationFailed('no acl')),
@@ -336,7 +324,10 @@ void main() {
 
       expect(
         repository.readiness.value,
-        const SandboxInitializationFailed('no acl'),
+        const SandboxInitializationFailed(
+          'no acl',
+          canRequestParentAccess: true,
+        ),
       );
       final decision = await repository.confine();
       expect(
@@ -387,7 +378,7 @@ void main() {
 
       await repository.initialize();
 
-      expect(repository.readiness.value, isA<SandboxPreparingHost>());
+      expect(repository.readiness.value, isA<SandboxDisabled>());
       verifyNever(() => guard.acquire(any()));
     });
 
@@ -457,18 +448,160 @@ void main() {
   });
 
   group('plan', () {
+    test('skipping survives edits and retry uses the latest policy', () async {
+      final host = unprepared()..adopt(_planned('/ws'));
+      await pumpEventQueue();
+      final next = SandboxPlanned(spec: _spec('/other'));
+      host
+        ..skipInitialization()
+        ..adopt(next);
+      await pumpEventQueue();
+      expect(host.readiness.value, isA<SandboxInitializationSkipped>());
+      expect(await host.confine(), isA<ConfinementRefused>());
+      verifyNever(() => guard.acquire(any()));
+      whenAcquire([acquired()]);
+      await host.initialize();
+      expect(await host.confine(), isA<Confined>());
+      verify(() => guard.acquire(next.spec)).called(1);
+      await host.dispose();
+    });
+
+    test('turning off and back on allows a fresh setup decision', () async {
+      final host = unprepared()..adopt(_planned('/ws'));
+      await pumpEventQueue();
+      host
+        ..skipInitialization()
+        ..adopt(const SandboxOff());
+      expect(host.readiness.value, isA<SandboxDisabled>());
+      expect(await host.confine(), isA<Unconfined>());
+      host.adopt(_planned('/ws'));
+      await pumpEventQueue();
+      expect(host.readiness.value, isA<SandboxAwaitingInitialization>());
+      await host.dispose();
+    });
+
     test(
-      'refuses failed provisioning even with shell fallback enabled',
+      'a launch waiting on provisioning uses the replacement sandbox',
+      () async {
+        final starting = Completer<SandboxAcquisition>();
+        final fresh = _FakeSandbox();
+        final first = _planned('/ws');
+        final restricted = first.spec.copyWith(network: NetworkTier.none);
+        when(
+          () => guard.acquire(first.spec),
+        ).thenAnswer((_) => starting.future);
+        when(
+          () => guard.acquire(restricted),
+        ).thenAnswer((_) async => acquired(fresh));
+        repository.adopt(first);
+        await pumpEventQueue();
+        final pending = repository.confine();
+        repository.adopt(SandboxPlanned(spec: restricted));
+        starting.complete(acquired());
+        expect((await pending as Confined).sandbox, same(fresh));
+        expect((await repository.confine() as Confined).sandbox, same(fresh));
+        verify(() => guard.acquire(restricted)).called(1);
+      },
+    );
+
+    test(
+      'a pending failure cannot open the sandbox',
+      () async {
+        final starting = Completer<SandboxAcquisition>();
+        when(() => guard.acquire(any())).thenAnswer((_) => starting.future);
+        repository.adopt(SandboxPlanned(spec: _spec('/ws')));
+        await pumpEventQueue();
+        final pending = repository.confine();
+        repository.adopt(_planned('/ws'));
+        starting.complete(const SandboxUnavailable('no sandbox'));
+        expect(await pending, isA<ConfinementRefused>());
+      },
+    );
+
+    test(
+      'coalesces changes while checking the host and skips stale work',
+      () async {
+        final checking = Completer<void>();
+        final host = unprepared()
+          ..prepared = true
+          ..checking = checking.future;
+        whenAcquire([acquired()]);
+        final latest = _planned('/latest');
+        host
+          ..adopt(_planned('/old'))
+          ..adopt(_planned('/intermediate'))
+          ..adopt(latest);
+        checking.complete();
+        await pumpEventQueue();
+        verify(() => guard.acquire(latest.spec)).called(1);
+        verifyNever(() => guard.acquire(any()));
+        expect(await host.confine(), isA<Confined>());
+        host.adopt(const SandboxOff());
+        expect(await host.confine(), isA<Unconfined>());
+        expect(host.readiness.value, isA<SandboxDisabled>());
+        await host.dispose();
+      },
+    );
+
+    test(
+      're-enabling during host preparation waits for the latest policy',
+      () async {
+        final preparing = Completer<HostPreparation>();
+        final host = unprepared(preparation: preparing.future)
+          ..adopt(_planned('/old'));
+        await pumpEventQueue();
+        final setup = host.initialize();
+        host.adopt(const SandboxOff());
+        expect(host.readiness.value, isA<SandboxDisabled>());
+        expect(await host.confine(), isA<Unconfined>());
+        final latest = _planned('/latest');
+        host.adopt(latest);
+        expect(host.readiness.value, isA<SandboxPreparingHost>());
+        expect(await host.confine(), isA<ConfinementRefused>());
+        host.prepared = true;
+        whenAcquire([acquired()]);
+        preparing.complete(const HostPrepared());
+        await setup;
+        expect(host.readiness.value, isA<SandboxReady>());
+        verify(() => guard.acquire(latest.spec)).called(1);
+        verifyNever(() => guard.acquire(any()));
+        await host.dispose();
+      },
+    );
+
+    test(
+      'disabling during startup keeps the gate open and skips provisioning',
+      () async {
+        final host = unprepared()
+          ..adopt(_planned('/ws'))
+          ..adopt(const SandboxOff());
+        await pumpEventQueue();
+        expect(host.readiness.value, isA<SandboxDisabled>());
+        expect(await host.confine(), isA<Unconfined>());
+        verifyNever(() => guard.acquire(any()));
+        await host.dispose();
+      },
+    );
+
+    test('a failed safety check always refuses execution', () async {
+      when(
+        () => guard.acquire(any()),
+      ).thenAnswer((_) async => const SandboxRefused('probe failed'));
+      repository.adopt(SandboxPlanned(spec: _spec('/ws')));
+      expect(await repository.confine(), isA<ConfinementRefused>());
+    });
+    test(
+      'refuses failed provisioning',
       () async {
         when(
           () => guard.acquire(any()),
         ).thenAnswer((_) async => const SandboxUnavailable('no sandbox'));
-        repository.adopt(SandboxPlanned(spec: _spec('/ws'), failClosed: false));
+        repository.adopt(SandboxPlanned(spec: _spec('/ws')));
         expect(
-          await repository.confine(requirePlannedSandbox: true),
+          await repository.confine(),
           isA<ConfinementRefused>(),
         );
-        expect(await repository.confine(), isA<Unconfined>());
+        expect(await repository.confine(), isA<ConfinementRefused>());
       },
     );
     test('is off until one is adopted, and warms nothing up', () async {
@@ -483,95 +616,12 @@ void main() {
 
     test('holds the adopted plan', () async {
       whenAcquire([acquired()]);
-      final planned = SandboxPlanned(spec: _spec('/ws'), failClosed: false);
+      final planned = SandboxPlanned(spec: _spec('/ws'));
 
       repository.adopt(planned);
       await pumpEventQueue();
 
       expect(repository.plan, same(planned));
-    });
-  });
-
-  group('replan', () {
-    test(
-      'ends a temporary write grant on hosts without persistent ACLs',
-      () async {
-        whenAcquire([acquired(), acquired()]);
-        repository.adopt(_planned('/ws'), grantScope: WriteGrantScope.session);
-        await pumpEventQueue();
-        await repository.replan(
-          const SandboxSpec(workspaceRoot: '/ws', writableRoots: ['/tmp/work']),
-        );
-        await repository.dispose();
-        verify(() => guard.dispose()).called(1);
-      },
-    );
-    test(
-      'widens the plan, releases the old confinement, and provisions the '
-      'new one before answering',
-      () async {
-        final old = _FakeSandbox();
-        final fresh = _FakeSandbox();
-        whenAcquire([acquired(old), acquired(fresh)]);
-        repository.adopt(_planned('/ws'));
-        await pumpEventQueue();
-        const wider = SandboxSpec(
-          workspaceRoot: '/ws',
-          writableRoots: ['/home/me/.pub-cache'],
-        );
-
-        final acquisition = await repository.replan(wider);
-
-        expect(
-          acquisition,
-          isA<SandboxAcquired>().having(
-            (a) => a.sandbox,
-            'sandbox',
-            same(fresh),
-          ),
-        );
-        expect(
-          repository.plan,
-          isA<SandboxPlanned>()
-              .having((p) => p.spec, 'spec', wider)
-              .having((p) => p.failClosed, 'failClosed', isTrue),
-        );
-        verify(() => guard.release(old)).called(1);
-        expect(
-          await repository.confine(),
-          isA<Confined>().having((d) => d.sandbox, 'sandbox', same(fresh)),
-        );
-      },
-    );
-
-    test('keeps confining while the host is re-checked', () async {
-      whenAcquire([acquired(), acquired()]);
-      repository.adopt(_planned('/ws'));
-      await pumpEventQueue();
-
-      final replanned = repository.replan(_spec('/other'));
-      final decision = await repository.confine();
-
-      expect(decision, isA<Confined>());
-      await replanned;
-    });
-
-    test('stops at the gate on a host awaiting its grants', () async {
-      final repository = unprepared()..adopt(_planned('/ws'));
-      await pumpEventQueue();
-
-      final acquisition = await repository.replan(_spec('/other'));
-
-      expect(acquisition, isA<SandboxInitializing>());
-      expect(repository.readiness.value, isA<SandboxAwaitingInitialization>());
-      verifyNever(() => guard.acquire(any()));
-    });
-
-    test('is unavailable while the sandbox is off', () async {
-      final acquisition = await repository.replan(_spec('/ws'));
-
-      expect(acquisition, isA<SandboxUnavailable>());
-      verifyNever(() => guard.acquire(any()));
     });
   });
 

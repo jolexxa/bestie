@@ -35,6 +35,8 @@ _MockTerminalHost _hostAnswering(
   final host = _MockTerminalHost();
   when(
     () => host.spawn(
+      superviseTree: true,
+      workingDirectory: spawned.workingDirectory,
       executable: spawned.executable,
       arguments: spawned.arguments,
       environment: spawned.environment,
@@ -98,7 +100,12 @@ void main() {
 
   InteractiveShell pendingSession() => InteractiveShell(
     id: 'test',
-    host: _hostAnswering(() => Completer<TerminalSpawnResult>().future),
+    host: _hostAnswering(
+      () => Future.delayed(
+        Duration.zero,
+        () => TerminalSpawnSucceeded(_liveTerminal()),
+      ),
+    ),
     request: _loginShell,
   );
 
@@ -115,7 +122,7 @@ void main() {
   test('termination during startup waits for the spawned child', () async {
     final spawn = Completer<TerminalSpawnResult>();
     final terminal = _liveTerminal();
-    when(terminal.kill).thenAnswer((_) async {});
+    when(terminal.kill).thenAnswer((_) async => true);
     final shell = SingleUseShell(
       id: 'pending',
       host: _hostAnswering(() => spawn.future),
@@ -153,7 +160,10 @@ void main() {
         forwardHostResize: false,
       );
       final host = _hostAnswering(
-        () => Completer<TerminalSpawnResult>().future,
+        () => Future.delayed(
+          Duration.zero,
+          () => TerminalSpawnSucceeded(_liveTerminal()),
+        ),
         request: request,
       );
 
@@ -165,6 +175,8 @@ void main() {
 
       verify(
         () => host.spawn(
+          superviseTree: true,
+          workingDirectory: request.workingDirectory,
           executable: 'brush',
           arguments: ['-l', '-c', 'echo hi'],
           environment: {'TERM': 'xterm-256color'},
@@ -199,7 +211,10 @@ void main() {
         sandbox: sandbox,
       );
       final host = _hostAnswering(
-        () => Completer<TerminalSpawnResult>().future,
+        () => Future.delayed(
+          Duration.zero,
+          () => TerminalSpawnSucceeded(_liveTerminal()),
+        ),
         request: request,
       );
 
@@ -211,6 +226,8 @@ void main() {
 
       verify(
         () => host.spawn(
+          superviseTree: true,
+          workingDirectory: any(named: 'workingDirectory'),
           executable: any(named: 'executable'),
           arguments: any(named: 'arguments'),
           environment: any(named: 'environment'),
@@ -612,9 +629,8 @@ void main() {
       await settle();
       expect(session.atRest, isTrue);
 
-      expect((await session.settled)?.exitStatus, const ProcessExited(3));
-
       await session.dispose();
+      expect((await session.settled)?.exitStatus, const ProcessExited(3));
     });
 
     test('counts a refused spawn as at rest, rather than waiting', () async {
@@ -629,10 +645,9 @@ void main() {
 
       final state = await session.settled;
 
-      expect(state?.failure, same(failure));
       expect(session.atRest, isTrue);
-
       await session.dispose();
+      expect(state?.failure, same(failure));
     });
 
     test('a session not started yet is not at rest', () async {

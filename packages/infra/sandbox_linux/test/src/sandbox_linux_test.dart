@@ -26,7 +26,12 @@ void main() {
     kernel = _MockKernelProbe();
     fs = MemoryFileSystem();
     when(() => kernel.landlockAvailable()).thenAnswer((_) async => true);
-    when(() => kernel.netnsAvailable()).thenAnswer((_) async => true);
+    when(
+      () => kernel.check(ProcfsMode.private, NetworkTier.local),
+    ).thenAnswer((_) async => const Supported());
+    when(
+      () => kernel.check(ProcfsMode.private, NetworkTier.all),
+    ).thenAnswer((_) async => const Supported());
   });
 
   SandboxLinux guard() => SandboxLinux(fileSystem: fs, kernelProbe: kernel);
@@ -51,6 +56,8 @@ void main() {
 
     final acquired = acquisition as SandboxAcquired;
     expect(acquired.enforcement.backend, 'landlock');
+    final diagnostics = acquired.sandbox as SandboxRuntimeDiagnostics;
+    expect(diagnostics.runtimeHint('Failed to retrieve stack bounds'), isNull);
     expect(acquired.enforcement.enforced, {
       SandboxCapability.filesystemRead,
       SandboxCapability.filesystemWrite,
@@ -59,7 +66,11 @@ void main() {
     expect(acquired.enforcement.writableRoots, contains('/work'));
     // The sandbox carries the lowered grant program.
     final sandbox = acquired.sandbox as PosixSandbox;
-    expect(wireFields(sandbox.confineProgram).first, 'sandbox/1');
+    expect(wireFields(sandbox.confineProgram).take(3), [
+      'sandbox/2',
+      'private',
+      'all',
+    ]);
   });
 
   test('the requested network tier is enforced when eligible', () async {
@@ -77,11 +88,13 @@ void main() {
       ),
     );
     final sandbox = acquired.sandbox as PosixSandbox;
-    expect(wireFields(sandbox.confineProgram)[1], 'local');
+    expect(wireFields(sandbox.confineProgram)[2], 'local');
   });
 
   test('local degrades to none when netns is unavailable', () async {
-    when(() => kernel.netnsAvailable()).thenAnswer((_) async => false);
+    when(
+      () => kernel.check(ProcfsMode.private, NetworkTier.local),
+    ).thenAnswer((_) async => const Unsupported());
 
     final acquisition = await guard().acquire(
       const SandboxSpec(workspaceRoot: '/work', network: NetworkTier.local),
@@ -99,8 +112,56 @@ void main() {
     );
     // ...and the wire fails closed to the more restrictive `none`, never `all`.
     final sandbox = acquired.sandbox as PosixSandbox;
-    expect(wireFields(sandbox.confineProgram)[1], 'none');
+    expect(wireFields(sandbox.confineProgram)[2], 'none');
   });
+
+  test('restricted hosts keep Landlock and never open host procfs', () async {
+    when(
+      () => kernel.check(ProcfsMode.private, NetworkTier.all),
+    ).thenAnswer((_) async => const Unsupported());
+    final backend = guard();
+    const spec = SandboxSpec(workspaceRoot: '/work');
+    final results = await Future.wait([
+      backend.acquire(spec),
+      backend.acquire(spec),
+    ]);
+    verify(() => kernel.check(ProcfsMode.private, NetworkTier.all)).called(1);
+    for (final result in results.cast<SandboxAcquired>()) {
+      expect(result.enforcement.procfs, ProcfsMode.closed);
+      final diagnostics = result.sandbox as SandboxRuntimeDiagnostics;
+      for (final message in [
+        'Failed to retrieve stack bounds',
+        'open /proc/self/maps: Permission denied',
+        'cat: /proc/self/status: Operation not permitted',
+        'EACCES /proc/self/maps',
+      ]) {
+        expect(diagnostics.runtimeHint(message), contains('private /proc'));
+      }
+      expect(diagnostics.runtimeHint('mkdir: Permission denied'), isNull);
+      expect(diagnostics.runtimeHint('reading /proc/self/status'), isNull);
+      final fields = wireFields(
+        (result.sandbox as PosixSandbox).confineProgram,
+      );
+      expect(fields.take(3), ['sandbox/2', 'closed', 'all']);
+      expect(fields, isNot(contains('/proc')));
+      await backend.release(result.sandbox);
+    }
+    await backend.dispose();
+  });
+
+  for (final tier in [NetworkTier.all, NetworkTier.local]) {
+    test('unexpected $tier probe failure refuses execution', () async {
+      when(
+        () => kernel.check(ProcfsMode.private, tier),
+      ).thenAnswer((_) async => const ProbeFailed('broken helper'));
+      expect(
+        await guard().acquire(
+          SandboxSpec(workspaceRoot: '/work', network: tier),
+        ),
+        isA<SandboxRefused>(),
+      );
+    });
+  }
 
   test('a denied read is enumerated away and reported', () async {
     fs.directory('/home/joanna').createSync(recursive: true);

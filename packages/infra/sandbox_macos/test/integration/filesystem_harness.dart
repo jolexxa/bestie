@@ -36,6 +36,14 @@ Future<void> main(List<String> args) async {
   }
 
   final spec = switch (scenario) {
+    'scoped' => SandboxSpec(
+      workspaceRoot: workspace,
+      readableRoots: _systemReadRoots
+          .where((p) => p != '/private' && p != '/var')
+          .toList(),
+      fileGrants: {'${args[2]}/one': 'file'},
+      directoryGrants: {'${args[2]}/tree': 'tree'},
+    ),
     'write' || 'devnull' => SandboxSpec(
       workspaceRoot: workspace,
       readableRoots: _systemReadRoots,
@@ -65,6 +73,12 @@ Future<void> main(List<String> args) async {
   }
 
   final script = switch (scenario) {
+    'scoped' =>
+      'cat "${args[2]}/one" "${args[2]}/tree/nested/two" '
+          '"${args[2]}/sibling" 2>/dev/null; '
+          'echo changed >> "${args[2]}/one"; '
+          'echo changed > "${args[2]}/tree/new"; true',
+
     'write' =>
       'printf inside > "$workspace/inside.txt"; '
           'printf outside > "$outside/outside.txt"; true',

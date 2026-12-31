@@ -46,12 +46,12 @@ final class ImagePlan {
 
   Future<StepImages> resolve(
     SnapshotReader reader,
-    bool Function() cancelled,
+    CancellationToken cancellationToken,
   ) async {
     final result = StepImages();
     final budget = PromptImageBudget();
     for (final item in items) {
-      if (cancelled()) break;
+      if (cancellationToken.isCancellationRequested) break;
       final prior = excluded[item.key];
       if (prior != null) {
         result.omit(item, prior);

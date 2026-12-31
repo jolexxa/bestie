@@ -2,7 +2,7 @@ part of 'vision_probe.dart';
 
 /// Permit both checks around encoding, then interrupt in the first native
 /// post-decode callback. No event-loop scheduling is involved.
-final class _Interrupt implements IsolateCancellationToken {
+final class _Interrupt implements CancellationToken {
   final _done = Completer<void>();
   int polls = 0;
 

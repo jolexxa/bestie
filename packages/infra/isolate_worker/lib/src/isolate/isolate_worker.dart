@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:isolate';
 
+import 'package:cancellation/cancellation.dart';
 import 'package:isolate_worker/src/isolate/isolate_protocol.dart';
 import 'package:isolate_worker/src/isolate/isolate_request_context.dart';
 import 'package:isolate_worker/src/isolate/isolate_result.dart';
@@ -321,7 +322,7 @@ void _startRemoteIsolate<Request, Response>(
 ) {
   final (responses, handleCommand) = startMessage;
   final commands = ReceivePort();
-  final cancellationTokens = <int, IsolateCancellationTokenSource>{};
+  final cancellationTokens = <int, CancellationTokenSource>{};
   final eventSink = _PortEventSink(responses);
 
   responses.send(commands.sendPort);
@@ -337,7 +338,7 @@ void _startRemoteIsolate<Request, Response>(
       case IsolateCommandCancelRequest(:final id):
         cancellationTokens[id]?.cancel();
       case IsolateCommandRequest(:final id, :final payload):
-        final cancellation = IsolateCancellationTokenSource();
+        final cancellation = CancellationTokenSource();
         cancellationTokens[id] = cancellation;
         try {
           final value = await handleCommand(

@@ -13,6 +13,22 @@ const _enforcement = SandboxEnforcement(
 );
 
 void main() {
+  test('read grants preserve existing scopes and never add writes', () {
+    const spec = SandboxSpec(
+      workspaceRoot: '/work',
+      fileGrants: {'/notes': 'old', '/keep': 'keep'},
+      directoryGrants: {'/docs': 'docs'},
+    );
+    final updated = spec.withReads(
+      files: {'/notes': 'replacement'},
+      directories: {'/src': 'src'},
+    );
+    expect(updated.fileGrants, {'/notes': 'replacement', '/keep': 'keep'});
+    expect(updated.directoryGrants, {'/docs': 'docs', '/src': 'src'});
+    expect(updated.writableRoots, spec.writableRoots);
+    expect(spec.fileGrants['/notes'], 'old');
+  });
+
   group('value types compare by value', () {
     test('a spec equals one built the same way', () {
       expect(
@@ -33,6 +49,21 @@ void main() {
         const SandboxSpec(workspaceRoot: '/work').network,
         NetworkTier.all,
       );
+    });
+
+    test('write grants extend both root lists without changing the base', () {
+      const base = SandboxSpec(
+        workspaceRoot: '/work',
+        readableRoots: ['/etc'],
+        writableRoots: ['/work'],
+        network: NetworkTier.none,
+      );
+      expect(base.withWriteGrants([]), same(base));
+      final widened = base.withWriteGrants(['/extra']);
+      expect(widened.readableRoots, ['/etc', '/extra']);
+      expect(widened.writableRoots, ['/work', '/extra']);
+      expect(widened.network, NetworkTier.none);
+      expect(base.writableRoots, ['/work']);
     });
 
     test('enforcement equals one reporting the same restrictions', () {
@@ -87,6 +118,9 @@ void main() {
   });
 
   group('acquisition outcomes', () {
+    test('a safety refusal explains why execution is blocked', () {
+      expect(const SandboxRefused('unsafe').reason, 'unsafe');
+    });
     test('an acquired sandbox carries what it enforces', () {
       final sandbox = _MockSandbox();
 

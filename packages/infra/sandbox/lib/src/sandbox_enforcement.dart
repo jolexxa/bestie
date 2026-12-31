@@ -69,6 +69,16 @@ final class NetworkPartiallyConfined extends NetworkEnforcement
   final String reason;
 }
 
+/// Visibility of process information inside a Linux sandbox.
+@MappableEnum()
+enum ProcfsMode {
+  /// Only processes in this launch's PID namespace are visible.
+  private,
+
+  /// The host cannot provide an isolated view.
+  closed,
+}
+
 /// What a sandbox actually enforces, capability-shaped rather than
 /// backend-shaped.
 @MappableClass()
@@ -78,7 +88,9 @@ class SandboxEnforcement with SandboxEnforcementMappable {
     required this.enforced,
     required this.network,
     required this.backend,
+    this.procfs,
     this.readableRoots = const [],
+    this.readableFiles = const [],
     this.deniedReads = const [],
     this.writableRoots = const [],
   });
@@ -89,6 +101,9 @@ class SandboxEnforcement with SandboxEnforcementMappable {
   /// Trees the process may read.
   final List<String> readableRoots;
 
+  /// Individual files, never subtrees.
+  final List<String> readableFiles;
+
   /// Carve-outs it may not, after glob expansion.
   final List<String> deniedReads;
 
@@ -97,6 +112,9 @@ class SandboxEnforcement with SandboxEnforcementMappable {
 
   /// What became of the requested network tier.
   final NetworkEnforcement network;
+
+  /// Process visibility, where the backend manages procfs.
+  final ProcfsMode? procfs;
 
   /// The mechanism behind this, for display only.
   final String backend;

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:agent_repository/src/agent/agent_repository.dart';
 import 'package:agent_repository/src/agent/follow_up_queue.dart';
+import 'package:agent_repository/src/agent/model_notification_queue.dart';
 import 'package:agent_repository/src/conversation/agent_journal.dart';
 import 'package:agent_repository/src/turn/interrupted_tool_reconciler.dart';
 import 'package:agent_repository/src/turn/pending_tool_calls.dart';
@@ -32,7 +33,9 @@ class AgentSession {
     required this.maxOutputChars,
     required AgentJournal journal,
     required PendingToolCalls tools,
-  }) : _journal = journal,
+    required Map<String, String Function()> notificationSources,
+  }) : _notifications = ModelNotificationQueue(notificationSources),
+       _journal = journal,
        _tools = tools {
     _refreshCommitted();
     _lastState = _buildIdleState();
@@ -43,6 +46,7 @@ class AgentSession {
 
   /// What is waiting for the model.
   final FollowUpQueue followUps = FollowUpQueue();
+  final ModelNotificationQueue _notifications;
 
   /// Holds this session's outstanding tool calls, filing spilled output under
   /// the conversation currently loaded.
@@ -265,6 +269,13 @@ class AgentSession {
     _startIfIdle();
   }
 
+  /// Offers a Bestie update on the next ordinary submission without starting
+  /// or interrupting a turn. Replaces any pending update for [key].
+  void notifyModel({required String key, required String text}) {
+    if (_disposed) return;
+    _notifications.post(key: key, text: text);
+  }
+
   /// Cuts the running step short so what is queued goes in now.
   Future<InterruptionResult> interrupt() => switch (_phase) {
     _InTurn(:final driver) => driver.agent.interrupt(),
@@ -422,6 +433,12 @@ class AgentSession {
       config: config,
       goal: goal,
       snapshots: _journal,
+      context: goal == TurnGoal.respond
+          ? _notifications.openTurn(
+              isCurrent: () => identical(_phase, phase),
+              onAccepted: (entry) => phase.turn.deliveries[entry.id] = entry,
+            )
+          : null,
     );
     if (_disposed || !identical(_phase, phase)) return false;
     if (result is RunRejected) {
@@ -530,12 +547,14 @@ class AgentSession {
     AgentJournal journal,
     PendingToolCalls tools,
   ) {
+    followUps.clear();
+    _notifications.clear();
+    cancel();
     _journal = journal;
     _liveModelStatus = null;
     _tools.dispose();
     _tools = tools;
     _failure = null;
-    followUps.clear();
     _refreshCommitted();
     emitState();
   }
@@ -547,6 +566,7 @@ class AgentSession {
     _disposed = true;
     await detach();
     _tools.dispose();
+    _notifications.clear();
     await followUps.dispose();
     await _turnEvents.close();
     await _stateController.close();
@@ -674,7 +694,7 @@ class AgentSession {
       turn.projector.responseId,
     );
     for (final followUp in delivered) {
-      turn.followUps[followUp.entry.id] = followUp.entry;
+      turn.deliveries[followUp.entry.id] = followUp.entry;
     }
     return [for (final followUp in delivered) followUp.transcriptEntry];
   }
@@ -834,7 +854,7 @@ class AgentSession {
     final turn = phase.turn;
     final slots = <_TurnSlot>[];
     final pending = [...turn.jobs];
-    final undelivered = {...turn.followUps};
+    final undelivered = {...turn.deliveries};
     final labelled = labelTurnEntries(
       entries,
       phase.driver.toolDefinitions.definitionFor,
@@ -874,8 +894,8 @@ class AgentSession {
         }
         continue;
       }
-      if (undelivered.remove(entry.id.value.uuid) case final followUp?) {
-        slots.add(_EntrySlot(followUp));
+      if (undelivered.remove(entry.id.value.uuid) case final delivery?) {
+        slots.add(_EntrySlot(delivery));
         continue;
       }
       slots.add(_MessageSlot(entry));
@@ -898,8 +918,8 @@ class AgentSession {
       slots.add(_JobSlot(job));
     }
 
-    for (final followUp in undelivered.values) {
-      slots.add(_EntrySlot(followUp));
+    for (final delivery in undelivered.values) {
+      slots.add(_EntrySlot(delivery));
     }
     return slots;
   }
@@ -1114,8 +1134,8 @@ final class _OpenTurn {
   final jobs = <JobRunningInBackground>[];
   final resumes = <_ResumeMarker>[];
 
-  /// Follow-ups delivered at this turn's breakpoints, by transcript entry id.
-  final followUps = <String, ConversationEntry>{};
+  /// Original journal entries for follow-ups and accepted model updates.
+  final deliveries = <String, ConversationEntry>{};
 }
 
 /// A follow-up as the conversation keeps it and as the model reads it.

@@ -20,6 +20,7 @@ void main() {
   /// The history the agent was last told to run over. The runtime mirrors it
   /// back when it announces the turn.
   Transcript? handedToRun;
+  SubmissionContext? context;
   late MockAgent agent;
   late MockPendingToolCalls toolOrchestrator;
   late ToolDefinitions toolDefinitions;
@@ -34,10 +35,12 @@ void main() {
         any(),
         config: any(named: 'config'),
         snapshots: any(named: 'snapshots'),
+        context: any(named: 'context'),
         goal: any(named: 'goal'),
       ),
     ).thenAnswer((invocation) async {
       handedToRun = invocation.positionalArguments.first as Transcript;
+      context = invocation.namedArguments[#context] as SubmissionContext?;
       return const RunAccepted();
     });
     when(
@@ -55,6 +58,7 @@ void main() {
   setUp(() {
     events = StreamController<AgentRuntimeEvent>.broadcast();
     handedToRun = null;
+    context = null;
     agent = MockAgent();
     wireAgent();
 
@@ -81,8 +85,12 @@ void main() {
         store: store,
       );
 
-  AgentSession detached({AgentJournal? history}) => AgentSession(
+  AgentSession detached({
+    AgentJournal? history,
+    Map<String, String Function()> notificationSources = const {},
+  }) => AgentSession(
     id: primaryAgentSessionId,
+    notificationSources: notificationSources,
     compactionRatio: testCompactionRatio,
     maxOutputChars: testMaxToolCallCharacters,
     journal: history ?? journal(),
@@ -190,12 +198,206 @@ void main() {
       .map((block) => block.text)
       .join();
 
+  group('passive model notifications', () {
+    test('a journal swap starts a fresh live status history', () async {
+      final session = detached(
+        notificationSources: {'sandbox': () => 'ready'},
+      );
+      addTearDown(session.dispose);
+      attach(session);
+      await begin(session);
+      final old = context!.pending(const []);
+      context!.accept(old);
+      expect(context!.pending([old.single.id]), isEmpty);
+      session.loadJournal(journal(), MockPendingToolCalls());
+      await begin(session, message: 'new conversation');
+      final current = context!.pending([old.single.id]).single;
+      expect(textOf(current), contains('ready'));
+      expect(current.id, isNot(old.single.id));
+    });
+
+    test(
+      'stay silent while detached or idle and leave the draft alone',
+      () async {
+        final session = detached()
+          ..notifyModel(key: 'sandbox', text: 'preparing');
+        attach(session);
+        session.notifyModel(key: 'sandbox', text: 'ready');
+        await pump();
+        expect(session.isAtRest, isTrue);
+        expect(handedToRun, isNull);
+        expect(session.followUps.isEmpty, isTrue);
+        expect(session.timeline.items, isEmpty);
+        expect(session.transcript.entries, isEmpty);
+
+        await begin(session);
+        expect(textOf(handedToRun!.entries.single), 'hello');
+        expect(textOf(context!.pending(const []).single), contains('ready'));
+        expect(session.transcript.entries.single, isA<MessageEntry>());
+        verifyNever(agent.interrupt);
+        await session.dispose();
+        session.notifyModel(key: 'sandbox', text: 'late');
+        expect(context!.pending(const []), isEmpty);
+      },
+    );
+
+    test(
+      'accepted updates survive resume without becoming user rows',
+      () async {
+        final session = live()..notifyModel(key: 'sandbox', text: 'ready');
+        addTearDown(session.dispose);
+        await begin(session);
+        final offered = context!.pending(const []);
+        context!.accept(offered);
+        final mirrored = ts([...handedToRun!.entries, ...offered]);
+        events.add(
+          AgentUpdated(
+            timestamp: DateTime.utc(2026),
+            agent: agentHandle,
+            transcript: mirrored,
+          ),
+        );
+        await pump();
+        expect(rowsOf(session.timeline.items).single.text, 'hello');
+        expect(context!.pending(const []), isEmpty);
+        events.add(
+          AgentCompleted(
+            timestamp: DateTime.utc(2026),
+            agent: agentHandle,
+            transcript: ts([...mirrored.entries, asstTE('done')]),
+          ),
+        );
+        await pump();
+        expect(session.isAtRest, isTrue);
+        expect(session.transcript.entries.map((e) => e.runtimeType), [
+          MessageEntry,
+          ModelNotificationEntry,
+          MessageEntry,
+        ]);
+        expect(rowsOf(session.timeline.items).map((row) => row.text), [
+          'hello',
+          'done',
+        ]);
+        final restored = journal(entries: session.transcript.entries);
+        expect(restored.transcript.entries[1], offered.single);
+        expect(
+          restored.previewRewind(restored.entries.first.id)!.followUps,
+          isEmpty,
+        );
+        await begin(session, message: 'again');
+        expect(context!.pending(const []), isEmpty);
+        expect(handedToRun!.entries[1], offered.single);
+      },
+    );
+
+    test('a tool continuation sees new updates without a follow-up', () async {
+      final session = live();
+      addTearDown(session.dispose);
+      await begin(session);
+      expect(context!.pending(const []), isEmpty);
+      session.notifyModel(key: 'status', text: 'ready now');
+      events.add(breakpoint());
+      await pump();
+      expect(followUpMessages(), isEmpty);
+      expect(textOf(context!.pending(const []).single), contains('ready now'));
+      expect(session.followUps.isEmpty, isTrue);
+    });
+
+    for (final trigger in [
+      const AgentMessageFollowUp(
+        AgentMessage(
+          from: 'sub',
+          name: AgentName('SUB'),
+          body: TextBody('done'),
+        ),
+      ),
+      JobReportFollowUp(deliveredReport('call')),
+    ]) {
+      test('can accompany a ${trigger.runtimeType} turn', () async {
+        final session = live()
+          ..notifyModel(key: 'status', text: 'ready')
+          ..deliver(trigger);
+        addTearDown(session.dispose);
+        await pump();
+        expect(handedToRun!.entries, hasLength(1));
+        expect(textOf(context!.pending(const []).single), contains('ready'));
+      });
+    }
+
+    test('deferred updates survive cancellation and a driver change', () async {
+      final session = live()..notifyModel(key: 'status', text: 'ready');
+      addTearDown(session.dispose);
+      await begin(session);
+      final stale = context!;
+      final offered = stale.pending(const []);
+      await session.detach();
+      attach(session);
+      await begin(session);
+      stale.accept(offered);
+      expect(stale.pending(const []), isEmpty);
+      expect(context!.pending(const []), offered);
+      expect(
+        session.transcript.entries.whereType<ModelNotificationEntry>(),
+        isEmpty,
+      );
+    });
+
+    test(
+      'an immediate cancel still files a previously admitted update',
+      () async {
+        final session = live()..notifyModel(key: 'status', text: 'ready');
+        addTearDown(session.dispose);
+        await begin(session);
+        final offered = context!.pending(const []);
+        context!.accept(offered);
+        session.cancel();
+        await pump();
+        expect(session.transcript.transcript.entries.last, offered.single);
+        await begin(session);
+        expect(context!.pending(const []), isEmpty);
+      },
+    );
+
+    test(
+      'changing journals retires pending and in-flight deliveries',
+      () async {
+        final session = live()..notifyModel(key: 'status', text: 'old');
+        addTearDown(session.dispose);
+        await begin(session);
+        final stale = context!;
+        final old = stale.pending(const []);
+        session
+          ..loadJournal(journal(), MockPendingToolCalls())
+          ..notifyModel(key: 'status', text: 'new');
+        stale.accept(old);
+        expect(stale.pending(const []), isEmpty);
+        await begin(session, message: 'next');
+        expect(textOf(context!.pending(const []).single), contains('new'));
+        expect(textOf(handedToRun!.entries.single), 'next');
+        expect(session.transcript.entries.single, isA<MessageEntry>());
+      },
+    );
+
+    test('manual compaction cannot consume a pending update', () async {
+      final session = live(
+        history: journal(entries: [msgUser('u'), msgAsst('a')]),
+      )..notifyModel(key: 'status', text: 'ready');
+      addTearDown(session.dispose);
+      expect(await session.beginCompactionTurn(options), isTrue);
+      expect(context, isNull);
+      session.cancel();
+      await begin(session);
+      expect(textOf(context!.pending(const []).single), contains('ready'));
+    });
+  });
+
   AgentConfig capturedConfig() =>
       verify(
             () => agent.run(
               any(),
               config: captureAny(named: 'config'),
               snapshots: any(named: 'snapshots'),
+              context: any(named: 'context'),
               goal: any(named: 'goal'),
             ),
           ).captured.single
@@ -265,6 +467,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       ).called(1);
@@ -367,6 +570,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       ).thenAnswer((_) => run.future);
@@ -396,6 +600,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       ).thenAnswer((_) async => const RunAccepted());
@@ -418,6 +623,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       );
@@ -437,6 +643,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       ).called(1);
@@ -460,6 +667,7 @@ void main() {
             any(),
             config: any(named: 'config'),
             snapshots: any(named: 'snapshots'),
+            context: any(named: 'context'),
             goal: any(named: 'goal'),
           ),
         ).thenAnswer((_) => gate.future);
@@ -540,6 +748,7 @@ void main() {
                     captureAny(),
                     config: any(named: 'config'),
                     snapshots: any(named: 'snapshots'),
+                    context: any(named: 'context'),
                     goal: any(named: 'goal'),
                   ),
                 ).captured.single
@@ -560,6 +769,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       ).thenAnswer(
@@ -607,6 +817,7 @@ void main() {
                   captureAny(),
                   config: any(named: 'config'),
                   snapshots: any(named: 'snapshots'),
+                  context: any(named: 'context'),
                   goal: any(named: 'goal'),
                 ),
               ).captured.single
@@ -747,6 +958,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       ).called(1);
@@ -859,6 +1071,7 @@ void main() {
           captureAny(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       ).captured.cast<Transcript>();
@@ -885,6 +1098,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       ).called(1);
@@ -897,6 +1111,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       ).called(1);
@@ -951,6 +1166,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       );
@@ -969,6 +1185,7 @@ void main() {
                   captureAny(),
                   config: captureAny(named: 'config'),
                   snapshots: any(named: 'snapshots'),
+                  context: any(named: 'context'),
                   goal: TurnGoal.compact,
                 ),
               ).captured
@@ -996,6 +1213,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       );
@@ -1007,6 +1225,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: TurnGoal.compact,
         ),
       ).called(1);
@@ -1080,6 +1299,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       ).thenAnswer(
@@ -1654,6 +1874,7 @@ void main() {
             any(),
             config: any(named: 'config'),
             snapshots: any(named: 'snapshots'),
+            context: any(named: 'context'),
             goal: any(named: 'goal'),
           ),
         ).thenAnswer((
@@ -2321,6 +2542,7 @@ void main() {
           captureAny(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       ).captured.cast<Transcript>();
@@ -2570,6 +2792,7 @@ void main() {
                   captureAny(),
                   config: any(named: 'config'),
                   snapshots: any(named: 'snapshots'),
+                  context: any(named: 'context'),
                   goal: any(named: 'goal'),
                 ),
               ).captured.last
@@ -2604,6 +2827,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       ).called(1);
@@ -2616,6 +2840,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       );
@@ -2627,6 +2852,7 @@ void main() {
           any(),
           config: any(named: 'config'),
           snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
           goal: any(named: 'goal'),
         ),
       ).called(1);

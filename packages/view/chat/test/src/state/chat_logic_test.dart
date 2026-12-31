@@ -16,9 +16,9 @@ import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/state/chat_output.dart';
 import 'package:bestie_chat_view/src/state/composer_mode.dart';
 import 'package:bestie_chat_view/src/state/inspector/inspector.dart';
+import 'package:bestie_chat_view/src/state/models/approval_choice.dart';
 import 'package:bestie_chat_view/src/state/models/chat_phase.dart';
 import 'package:bestie_chat_view/src/state/models/escape_stop.dart';
-import 'package:bestie_chat_view/src/state/models/write_access_choice.dart';
 import 'package:bestie_chat_view/src/state/selection/selection.dart';
 import 'package:clock/clock.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
@@ -46,7 +46,7 @@ class _MockAgentRuntime extends Mock implements AgentRuntime {}
 
 class _FakeAgentRuntime extends Fake implements AgentRuntime {}
 
-const _writeAsk = WriteAccessRequest(
+const _writeAsk = FilesystemApproval(
   id: 'write-access-1',
   path: '/home/cow/.pub-cache',
   shownPath: '~/.pub-cache',
@@ -308,8 +308,8 @@ void main() {
         () => sandbox.readiness,
       ).thenAnswer((_) => _seeded(const SandboxReady()));
       when(
-        () => sandbox.pendingWriteAccess,
-      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(null));
+        () => sandbox.pendingApproval,
+      ).thenAnswer((_) => _seeded<ApprovalRequest?>(null));
       data = ChatData();
       selectionLogic = SelectionLogic()
         ..start()
@@ -1312,7 +1312,7 @@ void main() {
     });
   });
 
-  group('sandbox gate', () {
+  group('sandbox setup', () {
     late ReadyState state;
     late _MockAgentsUseCase useCase;
     late _MockSandboxUseCase sandbox;
@@ -1333,51 +1333,27 @@ void main() {
         () => sandbox.readiness,
       ).thenAnswer((_) => _seeded(const SandboxReady()));
       when(
-        () => sandbox.pendingWriteAccess,
-      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(null));
-      when(() => sandbox.initialize()).thenAnswer((_) async {});
+        () => sandbox.pendingApproval,
+      ).thenAnswer((_) => _seeded<ApprovalRequest?>(null));
       when(
-        () => sandbox.answerWriteAccess(any(), allow: any(named: 'allow')),
+        () => sandbox.answerApproval(any(), allow: any(named: 'allow')),
       ).thenReturn(null);
     });
 
-    test('composes once the sandbox is ready', () {
-      expect(state.composer, isA<Composing>());
-    });
-
-    test('gates the composer while the sandbox is not ready', () {
-      for (final readiness in const [
-        SandboxAwaitingInitialization(),
-        SandboxPreparingHost(),
-        SandboxProvisioning(),
-        SandboxInitializationFailed('no'),
-      ]) {
+    for (final readiness in const [
+      SandboxReady(),
+      SandboxDisabled(),
+      SandboxInitializationSkipped(),
+      SandboxAwaitingInitialization(),
+      SandboxPreparingHost(),
+      SandboxProvisioning(),
+      SandboxInitializationFailed('no'),
+    ]) {
+      test('allows composing with ${readiness.runtimeType}', () {
         when(() => sandbox.readiness).thenAnswer((_) => _seeded(readiness));
-        expect(
-          state.composer,
-          isA<SandboxGate>().having((g) => g.readiness, 'readiness', readiness),
-        );
-      }
-    });
-
-    test('offers Enter at the gate only when there is something to do', () {
-      when(
-        () => sandbox.readiness,
-      ).thenAnswer((_) => _seeded(const SandboxAwaitingInitialization()));
-      expect((state.composer as SandboxGate).acceptsEnter, isTrue);
-      when(
-        () => sandbox.readiness,
-      ).thenAnswer((_) => _seeded(const SandboxInitializationFailed('no')));
-      expect((state.composer as SandboxGate).acceptsEnter, isTrue);
-      when(
-        () => sandbox.readiness,
-      ).thenAnswer((_) => _seeded(const SandboxPreparingHost()));
-      expect((state.composer as SandboxGate).acceptsEnter, isFalse);
-      when(
-        () => sandbox.readiness,
-      ).thenAnswer((_) => _seeded(const SandboxProvisioning()));
-      expect((state.composer as SandboxGate).acceptsEnter, isFalse);
-    });
+        expect(state.composer, isA<Composing>());
+      });
+    }
 
     test('names the viewed agent, or the primary when no agent has its '
         'id', () {
@@ -1391,13 +1367,14 @@ void main() {
       expect(state.viewedName, primaryAgentName);
     });
 
-    test('a read-only agent leaves the composer empty, gate or not', () {
+    test('a read-only agent hides setup and the composer', () {
       when(() => useCase.viewedSessionId).thenReturn('subagent:x');
       when(
         () => sandbox.readiness,
       ).thenAnswer((_) => _seeded(const SandboxAwaitingInitialization()));
 
       expect(state.composer, isA<ReadOnlyComposer>());
+      expect(state.sandboxSetup, isNull);
     });
 
     test('rewinding takes the composer over everything else', () {
@@ -1411,6 +1388,7 @@ void main() {
       ).thenAnswer((_) => _seeded(const SandboxAwaitingInitialization()));
 
       expect(rewinding.composer, isA<RewindingComposer>());
+      expect(rewinding.sandboxSetup, isNull);
     });
 
     test('a change at a source is shown', () {
@@ -1419,24 +1397,15 @@ void main() {
       expect(ctx.outputs.whereType<StateUpdated>(), hasLength(1));
     });
 
-    test('answering the gate asks the sandbox to initialize', () {
-      state.handleInput(const InitializeSandbox());
-
-      verify(() => sandbox.initialize()).called(1);
-      expect(ctx.outputs, isEmpty);
-    });
-
-    test('an ask for write access takes the composer over the gate', () {
+    test('write approval keeps priority during setup', () {
       when(
         () => sandbox.readiness,
       ).thenAnswer((_) => _seeded(const SandboxProvisioning()));
-      when(
-        () => sandbox.pendingWriteAccess,
-      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(_writeAsk));
+      data.pendingApproval = _writeAsk;
 
       expect(
         state.composer,
-        isA<WriteAccessPrompt>().having(
+        isA<ApprovalPrompt>().having(
           (prompt) => prompt.request,
           'request',
           _writeAsk,
@@ -1444,108 +1413,109 @@ void main() {
       );
     });
 
-    test('an ask for write access is put even while viewing a subagent', () {
+    test('an permission request is put even while viewing a subagent', () {
       when(() => useCase.viewedSessionId).thenReturn('subagent:x');
-      when(
-        () => sandbox.pendingWriteAccess,
-      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(_writeAsk));
+      data.pendingApproval = _writeAsk;
 
-      expect(state.composer, isA<WriteAccessPrompt>());
+      expect(state.composer, isA<ApprovalPrompt>());
     });
 
-    test('rewinding takes the composer over an ask for write access', () {
+    test('rewinding takes the composer over an permission request', () {
       final rewinding = RewindingState();
       rewinding.createFakeContext()
         ..set<ChatData>(data)
         ..set<AgentsUseCase>(useCase)
         ..set<SandboxUseCase>(sandbox);
-      when(
-        () => sandbox.pendingWriteAccess,
-      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(_writeAsk));
+      data.pendingApproval = _writeAsk;
 
       expect(rewinding.composer, isA<RewindingComposer>());
+      expect(rewinding.sandboxSetup, isNull);
     });
 
     test('a change in the ask is shown', () {
-      when(
-        () => sandbox.pendingWriteAccess,
-      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(_writeAsk));
-      state.handleInput(const WriteAccessRequestChanged());
-      expect(state.pendingWriteAccess, _writeAsk);
+      data.pendingApproval = _writeAsk;
+      state.handleInput(const ApprovalRequestChanged(_writeAsk));
+      expect(state.pendingApproval, _writeAsk);
       expect(ctx.outputs.whereType<StateUpdated>(), hasLength(1));
 
       when(
-        () => sandbox.pendingWriteAccess,
-      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(null));
-      state.handleInput(const WriteAccessRequestChanged());
-      expect(state.pendingWriteAccess, isNull);
+        () => sandbox.pendingApproval,
+      ).thenAnswer((_) => _seeded<ApprovalRequest?>(null));
+      state.handleInput(const ApprovalRequestChanged(null));
+      expect(state.pendingApproval, isNull);
       expect(state.composer, isA<Composing>());
     });
 
     test('answering the ask passes the answer to the sandbox', () {
-      when(
-        () => sandbox.pendingWriteAccess,
-      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(_writeAsk));
+      data.pendingApproval = _writeAsk;
 
-      state.handleInput(const AnswerWriteAccess(allow: true));
+      state.handleInput(const AnswerApproval('write-access-1', allow: true));
       verify(
-        () => sandbox.answerWriteAccess(_writeAsk.id, allow: true),
+        () => sandbox.answerApproval(_writeAsk.id, allow: true),
       ).called(1);
 
-      state.handleInput(const AnswerWriteAccess(allow: false));
+      state.handleInput(
+        const AnswerApproval('write-access-1', allow: false),
+      );
       verify(
-        () => sandbox.answerWriteAccess(_writeAsk.id, allow: false),
+        () => sandbox.answerApproval(_writeAsk.id, allow: false),
       ).called(1);
       expect(ctx.outputs, isEmpty);
     });
 
+    test('an answer tied to the previous prompt cannot approve the next', () {
+      data.pendingApproval = _writeAsk;
+      state.handleInput(const AnswerApproval('previous', allow: true));
+      verifyNever(
+        () => sandbox.answerApproval(any(), allow: any(named: 'allow')),
+      );
+    });
+
     test('an answer with no ask in front of the user goes nowhere', () {
-      state.handleInput(const AnswerWriteAccess(allow: true));
+      state.handleInput(const AnswerApproval('write-access-1', allow: true));
 
       verifyNever(
-        () => sandbox.answerWriteAccess(any(), allow: any(named: 'allow')),
+        () => sandbox.answerApproval(any(), allow: any(named: 'allow')),
       );
     });
 
     test('focus opens on deny and a new ask puts it back there', () {
-      expect(state.writeAccessChoice, WriteAccessChoice.deny);
+      expect(state.approvalChoice, ApprovalChoice.deny);
 
-      state.handleInput(const ToggleWriteAccessChoice());
-      expect(state.writeAccessChoice, WriteAccessChoice.allow);
+      state.handleInput(const ToggleApprovalChoice());
+      expect(state.approvalChoice, ApprovalChoice.allow);
       expect(ctx.outputs.whereType<StateUpdated>(), hasLength(1));
 
-      state.handleInput(const ToggleWriteAccessChoice());
-      expect(state.writeAccessChoice, WriteAccessChoice.deny);
+      state.handleInput(const ToggleApprovalChoice());
+      expect(state.approvalChoice, ApprovalChoice.deny);
 
       state
-        ..handleInput(const ToggleWriteAccessChoice())
-        ..handleInput(const WriteAccessRequestChanged());
-      expect(state.writeAccessChoice, WriteAccessChoice.deny);
+        ..handleInput(const ToggleApprovalChoice())
+        ..handleInput(const ApprovalRequestChanged(null));
+      expect(state.approvalChoice, ApprovalChoice.deny);
     });
 
     test('confirming answers with whichever the focus rests on', () {
-      when(
-        () => sandbox.pendingWriteAccess,
-      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(_writeAsk));
+      data.pendingApproval = _writeAsk;
 
-      state.handleInput(const ConfirmWriteAccess());
+      state.handleInput(const ConfirmApproval('write-access-1'));
       verify(
-        () => sandbox.answerWriteAccess(_writeAsk.id, allow: false),
+        () => sandbox.answerApproval(_writeAsk.id, allow: false),
       ).called(1);
 
       state
-        ..handleInput(const ToggleWriteAccessChoice())
-        ..handleInput(const ConfirmWriteAccess());
+        ..handleInput(const ToggleApprovalChoice())
+        ..handleInput(const ConfirmApproval('write-access-1'));
       verify(
-        () => sandbox.answerWriteAccess(_writeAsk.id, allow: true),
+        () => sandbox.answerApproval(_writeAsk.id, allow: true),
       ).called(1);
     });
 
     test('confirming with no ask in front of the user goes nowhere', () {
-      state.handleInput(const ConfirmWriteAccess());
+      state.handleInput(const ConfirmApproval('write-access-1'));
 
       verifyNever(
-        () => sandbox.answerWriteAccess(any(), allow: any(named: 'allow')),
+        () => sandbox.answerApproval(any(), allow: any(named: 'allow')),
       );
     });
   });
@@ -1941,8 +1911,8 @@ void main() {
         () => sandbox.readiness,
       ).thenAnswer((_) => _seeded(const SandboxReady()));
       when(
-        () => sandbox.pendingWriteAccess,
-      ).thenAnswer((_) => _seeded<WriteAccessRequest?>(null));
+        () => sandbox.pendingApproval,
+      ).thenAnswer((_) => _seeded<ApprovalRequest?>(null));
       when(() => provider.statusStream).thenAnswer((_) => const Stream.empty());
       when(
         () => useCase.conversationStream,
@@ -2439,14 +2409,14 @@ void main() {
         final binding = logic.bind()..onOutput<StateUpdated>(repaints.add);
         addTearDown(binding.dispose);
         expect(
-          logic.value.sandboxReadiness,
+          logic.value.sandboxSetup,
           isA<SandboxAwaitingInitialization>(),
         );
 
         readiness.add(const SandboxReady());
         await pumpEventQueue();
 
-        expect(logic.value.sandboxReadiness, isA<SandboxReady>());
+        expect(logic.value.sandboxSetup, isA<SandboxReady>());
         expect(repaints, isNotEmpty);
         logic
           ..stop()
@@ -2455,11 +2425,11 @@ void main() {
     );
 
     test(
-      'reads the ask for write access live and repaints when it moves',
+      'reads the permission request live and repaints when it moves',
       () async {
-        final asks = _seeded<WriteAccessRequest?>(_writeAsk);
+        final asks = _seeded<ApprovalRequest?>(_writeAsk);
         when(() => provider.status).thenReturn(_unconfigured);
-        when(() => sandbox.pendingWriteAccess).thenAnswer((_) => asks);
+        when(() => sandbox.pendingApproval).thenAnswer((_) => asks);
 
         final logic =
             ChatLogic(
@@ -2473,12 +2443,12 @@ void main() {
         final repaints = <ChatOutput>[];
         final binding = logic.bind()..onOutput<StateUpdated>(repaints.add);
         addTearDown(binding.dispose);
-        expect(logic.value.pendingWriteAccess, _writeAsk);
+        expect(logic.value.pendingApproval, _writeAsk);
 
         asks.add(null);
         await pumpEventQueue();
 
-        expect(logic.value.pendingWriteAccess, isNull);
+        expect(logic.value.pendingApproval, isNull);
         expect(repaints, isNotEmpty);
         logic
           ..stop()

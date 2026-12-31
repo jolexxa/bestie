@@ -126,9 +126,7 @@ class AgentTerminal {
   Future<int> get pid => _process.pid;
 
   /// Stop the child immediately.
-  Future<void> kill() async {
-    await _process.kill(force: true);
-  }
+  Future<bool> kill() => _process.kill(force: true);
 
   /// Tear down: stop painting, close the screen's reply channel, kill
   /// the child, and release the process so its resources don't leak
@@ -137,8 +135,11 @@ class AgentTerminal {
     await _outputSub.cancel();
     await _screenChanges.close();
     _outbound.close();
-    await _process.kill(force: true);
-    await _process.close();
+    try {
+      await kill();
+    } finally {
+      await _process.close();
+    }
   }
 }
 

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:file/local.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:posix_spawner/test_support.dart';
 import 'package:process_host/process_host.dart';
 import 'package:process_host_posix/process_host_posix.dart';
@@ -10,21 +11,7 @@ import 'package:sandbox/sandbox.dart';
 import 'package:sandbox/test_support.dart';
 import 'package:sandbox_linux/sandbox_linux.dart';
 
-/// Broad system read roots so `/bin/sh` and coreutils can exec and load libc.
-const _systemReadRoots = <String>[
-  '/usr',
-  '/bin',
-  '/sbin',
-  '/lib',
-  '/lib64',
-  '/etc',
-  '/opt',
-  '/dev',
-  '/proc',
-  '/sys',
-  '/var',
-  '/run',
-];
+class _Restricted extends Mock implements KernelProbe {}
 
 /// Args:
 ///   write      workspace outside
@@ -47,14 +34,20 @@ Future<void> main(List<String> args) async {
   }
 
   final spec = switch (scenario) {
+    'scoped' || 'restricted' => SandboxSpec(
+      workspaceRoot: workspace,
+      readableRoots: linuxSystemReadRoots,
+      fileGrants: {'${args[2]}/one': 'file'},
+      directoryGrants: {'${args[2]}/tree': 'tree'},
+    ),
     'write' || 'devnull' => SandboxSpec(
       workspaceRoot: workspace,
-      readableRoots: _systemReadRoots,
+      readableRoots: linuxSystemReadRoots,
       writableRoots: [workspace],
     ),
     'read_deny' || 'glob_deny' || 'list_hide' => SandboxSpec(
       workspaceRoot: workspace,
-      readableRoots: [..._systemReadRoots, args[2]],
+      readableRoots: [...linuxSystemReadRoots, args[2]],
       writableRoots: [workspace],
       deniedReads: [args[3]],
     ),
@@ -65,8 +58,26 @@ Future<void> main(List<String> args) async {
     host: PosixProcessHost(spawnerBinaryPath: spawner),
     environment: Platform.environment,
   );
+  final kernel = RealKernelProbe(
+    fileSystem: const LocalFileSystem(),
+    spawnerBinaryPath: spawner,
+  );
+  KernelProbe capabilities = kernel;
+  if (scenario == 'restricted') {
+    final restricted = _Restricted();
+    when(
+      restricted.landlockAvailable,
+    ).thenAnswer((_) => kernel.landlockAvailable());
+    when(
+      () => restricted.check(ProcfsMode.private, NetworkTier.all),
+    ).thenAnswer((_) async => const Unsupported());
+    capabilities = restricted;
+  }
   final probe = await ConfinedProbe.tryAcquire(
-    SandboxLinux(fileSystem: const LocalFileSystem()),
+    SandboxLinux(
+      fileSystem: const LocalFileSystem(),
+      kernelProbe: capabilities,
+    ),
     runner,
     spec,
   );
@@ -76,6 +87,13 @@ Future<void> main(List<String> args) async {
   }
 
   final script = switch (scenario) {
+    'scoped' || 'restricted' =>
+      'if cat /proc/self/status >/dev/null 2>&1; then echo HAS_PROC; fi; '
+          'cat "${args[2]}/one" "${args[2]}/tree/nested/two" '
+          '"${args[2]}/sibling" 2>/dev/null; '
+          'echo changed >> "${args[2]}/one"; '
+          'echo changed > "${args[2]}/tree/new"; true',
+
     'write' =>
       'printf inside > "$workspace/inside.txt"; '
           'printf outside > "${args[2]}/outside.txt"; true',

@@ -84,6 +84,7 @@ class OpenRouterClient implements ProviderClient {
             ? ProviderModelLoaded(
                 HostedProviderModel(
                   runtime: CompletionAgentRuntime.perAgentWindow(
+                    planner: const SubmissionPlanner.unmeasured(),
                     client: OpenAiCompletionClient(
                       baseUrl: _baseUrl,
                       apiKey: _settings.apiKey,

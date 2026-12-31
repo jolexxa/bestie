@@ -114,6 +114,7 @@ class FireworksClient implements ProviderClient {
             ? ProviderModelLoaded(
                 HostedProviderModel(
                   runtime: CompletionAgentRuntime.perAgentWindow(
+                    planner: const SubmissionPlanner.unmeasured(),
                     client: OpenAiCompletionClient(
                       baseUrl: inferenceUrl,
                       apiKey: _settings.apiKey,

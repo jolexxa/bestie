@@ -38,6 +38,7 @@ class _ConfinedFakeSandbox implements ConfinedSandbox {
   SandboxEnforcement get enforcement => const SandboxEnforcement(
     enforced: {SandboxCapability.filesystemWrite},
     writableRoots: ['/work'],
+    deniedReads: ['/work/.ssh'],
     network: NetworkConfined(NetworkTier.none),
     backend: 'fake',
   );
@@ -346,6 +347,14 @@ void main() {
       );
     });
 
+    test('never recommends a grant over a protected target', () async {
+      answerWith(const CreateFileDenied('/work/.ssh/id'));
+      expect(
+        await _message(call(sandbox: _ConfinedFakeSandbox())),
+        contains('protected'),
+      );
+    });
+
     test('blames the path when a confinement refuses outside it', () async {
       answerWith(const CreateFileDenied('/etc/hosts'));
 
@@ -356,16 +365,16 @@ void main() {
     });
 
     test(
-      'blames the missing grant when a confinement refuses inside it',
+      'does not infer a missing grant inside a writable root',
       () async {
         answerWith(const CreateFileDenied('/work/lib/a.dart'));
 
         expect(
           await _message(call(sandbox: _ConfinedFakeSandbox())),
           allOf(
-            contains('refused to create /work/lib/a.dart'),
-            contains('write grant is missing'),
-            contains('Sandbox: reset'),
+            contains('create /work/lib/a.dart'),
+            contains('Check file permissions'),
+            isNot(contains('request_write_access')),
           ),
         );
       },

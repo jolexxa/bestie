@@ -32,6 +32,7 @@ class ShellRepository {
   final Map<ShellSessionId, ShellTrackedSession> _sessions = {};
   final Map<ShellSessionId, ShellSessionHistory> _histories = {};
   final Map<ShellSessionId, Completer<SingleUseShellEnd>> _endings = {};
+  final _closing = <ShellSessionId, Future<ShellHistoryPage>>{};
   final _summariesController =
       StreamController<List<ShellSessionSummary>>.broadcast();
 
@@ -148,14 +149,16 @@ class ShellRepository {
     return session;
   }
 
-  /// Brings up a single-use shell recording to [path], and reaps it once it
-  /// settles.
+  Future<ShellRecording> prepareRecording(String path) async =>
+      ShellRecording._(await _store.create(path));
+
+  /// Takes ownership of the prepared recording at launch.
   Future<SingleUseShell> openSingleUse(
     ShellSessionRequest request, {
-    required String path,
+    required ShellRecording recording,
     required int endingChars,
   }) async {
-    final record = await _store.create(path);
+    final record = recording._record;
     final id = 'shell:${_counter++}';
     final ending = Completer<SingleUseShellEnd>();
     final session = SingleUseShell(
@@ -184,21 +187,42 @@ class ShellRepository {
 
   /// Closes the session under [id], keeping whatever it recorded and answering
   /// with the end of that record.
-  Future<ShellHistoryPage> close(ShellSessionId id) async {
+  Future<ShellHistoryPage> close(ShellSessionId id) => _closing.putIfAbsent(
+    id,
+    () => _close(id).whenComplete(() {
+      unawaited(_closing.remove(id));
+    }),
+  );
+
+  Future<ShellHistoryPage> _close(ShellSessionId id) async {
     final tracked = _sessions.remove(id);
     if (tracked == null) return _nothingCaptured;
-    final page =
-        await (_histories.remove(id)?.finish() ??
-            Future.value(_nothingCaptured));
-    _endings
-        .remove(id)
-        ?.complete(
-          SingleUseShellEnd(
-            page: page,
-            replay: _handover(tracked.session, page),
-          ),
+    final ending = _endings.remove(id);
+    final history = _histories.remove(id);
+    var page = _nothingCaptured;
+    RecordedShell? replay;
+    var released = false;
+    try {
+      if (history != null) {
+        if (_disposed) {
+          await history.abandon();
+        } else {
+          page = await history.finish();
+          replay = _handover(tracked.session, page);
+        }
+      }
+    } finally {
+      try {
+        await tracked.release();
+        released = true;
+      } on Object {
+        if (ending == null) rethrow;
+      } finally {
+        ending?.complete(
+          SingleUseShellEnd(page: page, replay: replay, released: released),
         );
-    await tracked.release();
+      }
+    }
     _emit();
     return page;
   }
@@ -224,19 +248,10 @@ class ShellRepository {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
-    for (final history in _histories.values) {
-      await history.abandon();
-    }
-    _histories.clear();
-    for (final ending in _endings.values) {
-      if (ending.isCompleted) continue;
-      ending.complete(SingleUseShellEnd(page: _nothingCaptured));
-    }
-    _endings.clear();
-    for (final tracked in _sessions.values) {
-      await tracked.release();
-    }
-    _sessions.clear();
+    await Future.wait([
+      ..._closing.values,
+      ..._sessions.keys.toList().map(close),
+    ]);
     await _summariesController.close();
   }
 
@@ -244,4 +259,12 @@ class ShellRepository {
     if (_disposed || _summariesController.isClosed) return;
     _summariesController.add(sessions);
   }
+}
+
+@model
+class ShellRecording {
+  ShellRecording._(this._record);
+  final RecordFile _record;
+  String get path => _record.path;
+  Future<void> close() => _record.close();
 }

@@ -13,7 +13,9 @@ class NativeDenyLowering implements Lowering {
   @override
   LoweringOutcome lower(ResolvedSpec spec, GlobExpander globs) {
     final writable = spec.writableRoots.toSet();
+    final files = spec.readableFiles;
     final grants = <Grant>[
+      for (final path in files) Grant(path, GrantAccess.readFile),
       for (final path in spec.writableRoots) Grant(path, GrantAccess.readWrite),
       for (final path in spec.readableRoots)
         if (!writable.contains(path)) Grant(path, GrantAccess.read),
@@ -24,6 +26,7 @@ class NativeDenyLowering implements Lowering {
       MaskedProgram(grants, [for (final path in deniedPaths) Deny(path)]),
       EffectivePolicy(
         readableRoots: spec.readableRoots,
+        readableFiles: files,
         writableRoots: spec.writableRoots,
         deniedReads: deniedPaths,
       ),

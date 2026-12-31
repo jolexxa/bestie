@@ -1,10 +1,10 @@
 import 'dart:typed_data';
 
+import 'package:cancellation/cancellation.dart';
 import 'package:engine_llama/src/context/llama_context_engine.dart';
 import 'package:engine_llama/src/context/llama_context_results.dart';
 import 'package:engine_llama/src/native/llama_client.dart';
 import 'package:engine_protocol/engine_protocol.dart';
-import 'package:isolate_worker/isolate_worker.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -384,7 +384,7 @@ void main() {
     });
 
     test('cancels prefill before mutation', () {
-      final cancellation = IsolateCancellationTokenSource()..cancel();
+      final cancellation = CancellationTokenSource()..cancel();
       final client = stubbedLlamaClient();
       final engine = _engine(client: client);
       final id =
@@ -408,7 +408,7 @@ void main() {
     });
 
     test('rejects prefill batches larger than nBatch before mutation', () {
-      final cancellation = IsolateCancellationTokenSource();
+      final cancellation = CancellationTokenSource();
       final client = stubbedLlamaClient();
       when(() => client.sequencePositionMax(any(), any())).thenReturn(-1);
       final engine = _engine(client: client, nBatch: 2);
@@ -441,7 +441,7 @@ void main() {
     test(
       'finishes one prefill batch when cancellation is requested in decode',
       () {
-        final cancellation = IsolateCancellationTokenSource();
+        final cancellation = CancellationTokenSource();
         final positionMax = <SequenceId, int>{};
         final client = stubbedLlamaClient();
         when(() => client.sequencePositionMax(any(), any())).thenAnswer(
@@ -540,7 +540,7 @@ void main() {
     });
 
     test('cancels sample before mutation', () {
-      final cancellation = IsolateCancellationTokenSource()..cancel();
+      final cancellation = CancellationTokenSource()..cancel();
       final client = stubbedLlamaClient();
       final engine = _engine(client: client);
 
@@ -657,7 +657,7 @@ void main() {
     });
 
     test('finishes sample critical section when cancellation is requested', () {
-      final cancellation = IsolateCancellationTokenSource();
+      final cancellation = CancellationTokenSource();
       final client = stubbedLlamaClient();
       when(() => client.sampleAt(any(), any(), any())).thenAnswer((_) {
         cancellation.cancel();

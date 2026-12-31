@@ -9,6 +9,7 @@ import 'package:bestie/src/app/assets/credits_loader.dart';
 import 'package:bestie/src/app/prompts/subagent_system_prompt_builder.dart';
 import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
 import 'package:built_in_server_repository/built_in_server_repository.dart';
+import 'package:config_repository/config_repository.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:file/memory.dart';
 import 'package:http/http.dart' as http;
@@ -23,6 +24,7 @@ import 'package:platform/platform.dart';
 import 'package:platform_repository/platform_repository.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
+import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:test/test.dart';
 
 class _Providers extends Mock implements ProviderRepository {}
@@ -142,7 +144,7 @@ void main() {
     return app;
   }
 
-  test('ACP exposes vision tools only on the bound vision runtime', () async {
+  test('ACP binds tools and session-only permissions to its runtime', () async {
     registerFallbackValue(
       const AgentConfig(
         systemPrompt: '',
@@ -187,6 +189,11 @@ void main() {
     ).thenAnswer((_) async => const DisposeAgentDisposed());
     final app = await withServer(_Server(), providers: providers);
     addTearDown(app.dispose);
+    app.configRepository.applyLive({
+      app.configKeys.sandbox.sandboxAgentShell.global: const ConfigEdit.set(
+        false,
+      ),
+    });
     final host = AcpHost(app, model.qualified);
     final plan = await host.prepare('/work', null);
     final denied = MockClient((_) async => http.Response('', 403));
@@ -207,6 +214,7 @@ void main() {
     );
     final conversation = await host.open(plan, []);
     expect(conversation.id, isNotEmpty);
+    expect(conversation.sandbox.grantScope, GrantScope.session);
     final config =
         verify(
               () => runtime.startPrimary(config: captureAny(named: 'config')),
@@ -214,7 +222,38 @@ void main() {
             as AgentConfig;
     expect(config.tools.map((t) => t.name), contains('view_image'));
     expect(config.systemPrompt, contains(model.qualified));
+    registerFallbackValue(
+      Transcript(id: TranscriptId.v7(), revision: 0, entries: const []),
+    );
+    when(agent.cancel).thenAnswer((_) async => const CancelAccepted());
+    late SubmissionContext context;
+    when(
+      () => agent.run(
+        any(),
+        config: any(named: 'config'),
+        snapshots: any(named: 'snapshots'),
+        context: any(named: 'context'),
+      ),
+    ).thenAnswer((invocation) async {
+      context = invocation.namedArguments[#context] as SubmissionContext;
+      return const RunAccepted();
+    });
+    expect(
+      await conversation.agents.submit(
+        message: 'hello',
+        to: primaryAgentSessionId,
+      ),
+      isTrue,
+    );
+    final pending = context.pending(const []);
+    expect(
+      (pending.single.blocks.single as TranscriptParagraphBlock).text,
+      contains('sandbox is disabled'),
+    );
+    context.accept(pending);
+    expect(context.pending([pending.single.id]), isEmpty);
     await host.close();
+    expect(context.pending(const []), isEmpty);
     verify(() => runtime.disposeAgent(agent)).called(1);
     when(
       () => runtime.startPrimary(config: any(named: 'config')),

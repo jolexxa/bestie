@@ -54,6 +54,52 @@ extension SandboxCapabilityMapperExtension on SandboxCapability {
   }
 }
 
+class ProcfsModeMapper extends EnumMapper<ProcfsMode> {
+  ProcfsModeMapper._();
+
+  static ProcfsModeMapper? _instance;
+  static ProcfsModeMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = ProcfsModeMapper._());
+    }
+    return _instance!;
+  }
+
+  static ProcfsMode fromValue(dynamic value) {
+    ensureInitialized();
+    return MapperContainer.globals.fromValue(value);
+  }
+
+  @override
+  ProcfsMode decode(dynamic value) {
+    switch (value) {
+      case r'private':
+        return ProcfsMode.private;
+      case r'closed':
+        return ProcfsMode.closed;
+      default:
+        throw MapperException.unknownEnumValue(value);
+    }
+  }
+
+  @override
+  dynamic encode(ProcfsMode self) {
+    switch (self) {
+      case ProcfsMode.private:
+        return r'private';
+      case ProcfsMode.closed:
+        return r'closed';
+    }
+  }
+}
+
+extension ProcfsModeMapperExtension on ProcfsMode {
+  String toValue() {
+    ProcfsModeMapper.ensureInitialized();
+    return MapperContainer.globals.toValue<ProcfsMode>(this) as String;
+  }
+}
+
 class NetworkEnforcementMapper extends ClassMapperBase<NetworkEnforcement> {
   NetworkEnforcementMapper._();
 
@@ -597,6 +643,7 @@ class SandboxEnforcementMapper extends ClassMapperBase<SandboxEnforcement> {
       MapperContainer.globals.use(_instance = SandboxEnforcementMapper._());
       SandboxCapabilityMapper.ensureInitialized();
       NetworkEnforcementMapper.ensureInitialized();
+      ProcfsModeMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -617,10 +664,23 @@ class SandboxEnforcementMapper extends ClassMapperBase<SandboxEnforcement> {
     'backend',
     _$backend,
   );
+  static ProcfsMode? _$procfs(SandboxEnforcement v) => v.procfs;
+  static const Field<SandboxEnforcement, ProcfsMode> _f$procfs = Field(
+    'procfs',
+    _$procfs,
+    opt: true,
+  );
   static List<String> _$readableRoots(SandboxEnforcement v) => v.readableRoots;
   static const Field<SandboxEnforcement, List<String>> _f$readableRoots = Field(
     'readableRoots',
     _$readableRoots,
+    opt: true,
+    def: const [],
+  );
+  static List<String> _$readableFiles(SandboxEnforcement v) => v.readableFiles;
+  static const Field<SandboxEnforcement, List<String>> _f$readableFiles = Field(
+    'readableFiles',
+    _$readableFiles,
     opt: true,
     def: const [],
   );
@@ -644,7 +704,9 @@ class SandboxEnforcementMapper extends ClassMapperBase<SandboxEnforcement> {
     #enforced: _f$enforced,
     #network: _f$network,
     #backend: _f$backend,
+    #procfs: _f$procfs,
     #readableRoots: _f$readableRoots,
+    #readableFiles: _f$readableFiles,
     #deniedReads: _f$deniedReads,
     #writableRoots: _f$writableRoots,
   };
@@ -654,7 +716,9 @@ class SandboxEnforcementMapper extends ClassMapperBase<SandboxEnforcement> {
       enforced: data.dec(_f$enforced),
       network: data.dec(_f$network),
       backend: data.dec(_f$backend),
+      procfs: data.dec(_f$procfs),
       readableRoots: data.dec(_f$readableRoots),
+      readableFiles: data.dec(_f$readableFiles),
       deniedReads: data.dec(_f$deniedReads),
       writableRoots: data.dec(_f$writableRoots),
     );
@@ -735,6 +799,8 @@ abstract class SandboxEnforcementCopyWith<
   get network;
   ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>>
   get readableRoots;
+  ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>>
+  get readableFiles;
   ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>> get deniedReads;
   ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>>
   get writableRoots;
@@ -742,7 +808,9 @@ abstract class SandboxEnforcementCopyWith<
     Set<SandboxCapability>? enforced,
     NetworkEnforcement? network,
     String? backend,
+    ProcfsMode? procfs,
     List<String>? readableRoots,
+    List<String>? readableFiles,
     List<String>? deniedReads,
     List<String>? writableRoots,
   });
@@ -771,6 +839,13 @@ class _SandboxEnforcementCopyWithImpl<$R, $Out>
   );
   @override
   ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>>
+  get readableFiles => ListCopyWith(
+    $value.readableFiles,
+    (v, t) => ObjectCopyWith(v, $identity, t),
+    (v) => call(readableFiles: v),
+  );
+  @override
+  ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>>
   get deniedReads => ListCopyWith(
     $value.deniedReads,
     (v, t) => ObjectCopyWith(v, $identity, t),
@@ -788,7 +863,9 @@ class _SandboxEnforcementCopyWithImpl<$R, $Out>
     Set<SandboxCapability>? enforced,
     NetworkEnforcement? network,
     String? backend,
+    Object? procfs = $none,
     List<String>? readableRoots,
+    List<String>? readableFiles,
     List<String>? deniedReads,
     List<String>? writableRoots,
   }) => $apply(
@@ -796,7 +873,9 @@ class _SandboxEnforcementCopyWithImpl<$R, $Out>
       if (enforced != null) #enforced: enforced,
       if (network != null) #network: network,
       if (backend != null) #backend: backend,
+      if (procfs != $none) #procfs: procfs,
       if (readableRoots != null) #readableRoots: readableRoots,
+      if (readableFiles != null) #readableFiles: readableFiles,
       if (deniedReads != null) #deniedReads: deniedReads,
       if (writableRoots != null) #writableRoots: writableRoots,
     }),
@@ -806,7 +885,9 @@ class _SandboxEnforcementCopyWithImpl<$R, $Out>
     enforced: data.get(#enforced, or: $value.enforced),
     network: data.get(#network, or: $value.network),
     backend: data.get(#backend, or: $value.backend),
+    procfs: data.get(#procfs, or: $value.procfs),
     readableRoots: data.get(#readableRoots, or: $value.readableRoots),
+    readableFiles: data.get(#readableFiles, or: $value.readableFiles),
     deniedReads: data.get(#deniedReads, or: $value.deniedReads),
     writableRoots: data.get(#writableRoots, or: $value.writableRoots),
   );

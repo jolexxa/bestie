@@ -16,6 +16,7 @@ final class ShellSessionData {
 
   /// The live terminal. Non-null once the spawn has succeeded.
   AgentTerminal? terminal;
+  Future<TerminalSpawnResult>? pending;
 
   /// The child's process id, once the platform has reported it.
   int? pid;

@@ -30,13 +30,15 @@ const int _agentShellCols = 40;
 /// Opens and closes the shell sessions bestie runs, and answers the shell tools
 /// an agent calls.
 @useCase
-class ShellUseCase implements GpuToolResponder, CommandContribution {
+class ShellUseCase implements PreparingResponder, CommandContribution {
   ShellUseCase({
     required this.repository,
     required this.environment,
     required this.config,
     required this.configKeys,
     required this.sandboxes,
+    required this.approvals,
+    required this.allowUnsandboxedRequests,
     required this.primary,
     required this.layout,
   }) {
@@ -81,6 +83,8 @@ class ShellUseCase implements GpuToolResponder, CommandContribution {
 
   /// Provisions the confinement each agent command runs under.
   final SandboxRepository sandboxes;
+  final ApprovalRepository approvals;
+  final bool allowUnsandboxedRequests;
 
   /// The session whose conversation's shell calls stay warm.
   final AgentSession primary;
@@ -171,10 +175,16 @@ class ShellUseCase implements GpuToolResponder, CommandContribution {
       invocation.arguments['gpu'] == 'exclusive';
 
   @override
-  Future<Job> respond(ToolCallInvocation invocation) =>
-      invocation.toolName == bashReadName
-      ? _readBack(invocation)
-      : _run(invocation);
+  PreparedInvocation? prepare(ToolCallInvocation invocation) =>
+      invocation.toolName == bashName ? _ShellLaunch(this, invocation) : null;
+
+  @override
+  Future<Job> respond(ToolCallInvocation invocation) async {
+    if (invocation.toolName == bashReadName) return _readBack(invocation);
+    final plan = _ShellLaunch(this, invocation);
+    final error = await plan.authorize();
+    return error == null ? plan.launch() : Job.failed(error.message);
+  }
 
   /// Answers a `bash_read` call with a page of what a command printed.
   Future<Job> _readBack(ToolCallInvocation invocation) async {
@@ -207,11 +217,9 @@ class ShellUseCase implements GpuToolResponder, CommandContribution {
     _ => null,
   };
 
-  Future<Job> _run(ToolCallInvocation invocation) async {
-    final command = (invocation.arguments['command'] as String?)?.trim() ?? '';
-    if (command.isEmpty) {
-      return Job.failed('$bashName requires a non-empty "command".');
-    }
+  Future<Job> _run(_ShellLaunch plan) async {
+    final invocation = plan.invocation;
+    if (plan.cancelled) return Job.failed('Launch cancelled.');
     if (repository.runningSingleUseShells >= concurrentAgentShells) {
       return Job.failed(
         'Already running $concurrentAgentShells shells, which is as many as '
@@ -219,8 +227,28 @@ class ShellUseCase implements GpuToolResponder, CommandContribution {
       );
     }
 
-    final decision = await sandboxes.confine();
+    final recording = await repository.prepareRecording(invocation.outputPath);
+    if (plan.cancelled) {
+      await recording.close();
+      return Job.failed('Launch cancelled.');
+    }
+    final context = plan.context;
+    final decision = context == null
+        ? await sandboxes.confine()
+        : context.matches(
+            sandboxes.commandContext(plan.request.workingDirectory),
+          )
+        ? const Unconfined()
+        : const ConfinementRefused('The approved launch context changed.');
+    if (plan.cancelled ||
+        repository.runningSingleUseShells >= concurrentAgentShells) {
+      await recording.close();
+      return Job.failed(
+        plan.cancelled ? 'Launch cancelled.' : 'No free shell slot.',
+      );
+    }
     if (decision is ConfinementRefused) {
+      await recording.close();
       return Job.failed('Could not confine the shell: ${decision.reason}');
     }
     final confinement = decision is Confined ? decision.sandbox : null;
@@ -228,15 +256,8 @@ class ShellUseCase implements GpuToolResponder, CommandContribution {
     // The repository records from open and reaps on settle, so the record is
     // complete once the shell is gone.
     final session = await repository.openSingleUse(
-      ShellSessionRequest.agentShell(
-        environment: environment,
-        command: command,
-        rows: _agentShellRows,
-        cols: _agentShellCols,
-        scrollbackBytes: _scrollbackBytes,
-        sandbox: confinement,
-      ),
-      path: invocation.outputPath,
+      plan.request.confinedBy(confinement),
+      recording: recording,
       endingChars: invocation.maxOutputChars,
     );
     _calls.attach(invocation, session);
@@ -267,14 +288,19 @@ class ShellUseCase implements GpuToolResponder, CommandContribution {
       await ended;
       if (job.wasStopped) {
         try {
-          await session.terminate();
+          if (!await session.terminate()) {
+            job.complete(const JobReleaseUnknown('Shell termination failed.'));
+            return;
+          }
         } on Object catch (error) {
           job.complete(JobReleaseUnknown('Could not stop shell: $error'));
           return;
         }
       }
     } else if (await _outlived(ended)) {
+      final outside = invocation.arguments['unsandboxed'] == true;
       job.goToBackground(
+        '${outside ? "Outside sandbox. " : ""}'
         'Still running as ${invocation.callId}. You will be told how it '
         'finished.',
       );
@@ -283,7 +309,14 @@ class ShellUseCase implements GpuToolResponder, CommandContribution {
     }
 
     if (job.wasStopped && !exclusive) await repository.close(session.id);
-    final stored = await session.historyPage;
+    final end = await session.ended;
+    if (!end.released) {
+      job.complete(
+        const JobReleaseUnknown('Shell cleanup could not be confirmed.'),
+      );
+      return;
+    }
+    final stored = end.page;
     final state = exclusive || !job.wasStopped ? await session.settled : null;
     if (exclusive &&
         state?.failure == null &&
@@ -315,7 +348,7 @@ class ShellUseCase implements GpuToolResponder, CommandContribution {
   /// The outcome [state] came to under [confinement], carrying [stored] told
   /// as [reply] within what [invocation] allowed its answer.
   JobOutcome _outcomeFor(
-    ShellSessionState? state,
+    ShellCompletion? state,
     ShellHistoryPage stored,
     ShellReply reply,
     ToolCallInvocation invocation,
@@ -341,8 +374,10 @@ class ShellUseCase implements GpuToolResponder, CommandContribution {
       ProcessExited(code: 0) => null,
       ProcessExited(:final code) =>
         'Exited with code $code.'
-            '${_blockedWriteHint(exit, confinement, stored)}',
-      ProcessSignaled(:final signal) => 'Killed by signal $signal.',
+            '${_sandboxHint(exit, confinement, stored)}',
+      ProcessSignaled(:final signal) =>
+        'Killed by signal $signal.'
+            '${_sandboxHint(exit, confinement, stored)}',
       ProcessUnknown() ||
       ProcessSupervisorLost() ||
       null => 'The shell ended without reporting how.',
@@ -369,30 +404,48 @@ class ShellUseCase implements GpuToolResponder, CommandContribution {
   }
 
   /// What the sandbox may have had to do with [exit], read from what the
-  /// command printed under [confinement]: empty unless a write looks blocked.
-  String _blockedWriteHint(
+  /// command printed under [confinement].
+  String _sandboxHint(
     ProcessExit exit,
     Sandbox? confinement,
     ShellHistoryPage stored,
   ) {
     if (confinement is! ConfinedSandbox) return '';
-    final evidence = const SandboxSuspector()
-        .suspect(
-          exit: exit,
-          sandbox: confinement,
-          output: stored.body.text.split('\n'),
-        )
-        .where(
-          (suspicion) =>
-              suspicion.dimension == SandboxDimension.filesystemWrite,
-        )
-        .expand((suspicion) => suspicion.evidence)
-        .firstOrNull;
-    if (evidence == null) return '';
-    final writable = confinement.enforcement.writableRoots.join(', ');
-    return ' The sandbox may have blocked a write: ${evidence.trim()} '
-        'Writable: $writable. To write elsewhere, call request_write_access '
-        'with the directory and why.';
+    final diagnosis = const SandboxSuspector().diagnose(
+      exit: exit,
+      sandbox: confinement,
+      output: stored.body.text,
+    );
+    if (diagnosis == null) return '';
+    final evidence = diagnosis.evidence.trim();
+    if (diagnosis.cause == SandboxCause.runtime) {
+      return allowUnsandboxedRequests
+          ? ' $evidence If a scoped grant cannot help, request one launch '
+                'with unsandboxed: true and a reason.'
+          : ' $evidence';
+    }
+    final enforcement = confinement.enforcement;
+    if (enforcement.deniedReads.any(
+      (path) => path.isNotEmpty && evidence.contains(path),
+    )) {
+      return ' This path is protected. Additional grants cannot cover it.';
+    }
+    return switch (diagnosis.cause) {
+      SandboxCause.runtime => ' $evidence',
+      SandboxCause.read =>
+        ' The sandbox may have blocked a read: $evidence '
+            'If needed, use request_read_access for the narrowest target.',
+      SandboxCause.ambiguous =>
+        ' Permission denied. Check the operation and '
+            'target before requesting additional access.',
+      SandboxCause.network =>
+        ' Network access is restricted in this sandbox. '
+            'Check the destination and network policy.',
+      SandboxCause.write =>
+        ' The sandbox may have blocked a write: $evidence '
+            'Writable: ${enforcement.writableRoots.join(', ')}. '
+            'If needed, call request_write_access for the narrowest directory.',
+    };
   }
 
   /// What the command printed, told as [reply] to go under [message].
@@ -407,6 +460,100 @@ class ShellUseCase implements GpuToolResponder, CommandContribution {
     maxChars: roomUnderMessage(message, maxChars: invocation.maxOutputChars),
   );
 }
+
+@PartOf(ShellUseCase)
+final class _ShellLaunch implements PreparedInvocation {
+  _ShellLaunch(this.owner, this.invocation);
+  final ShellUseCase owner;
+  final ToolCallInvocation invocation;
+  late final ShellSessionRequest request;
+  _LaunchPhase phase = _LaunchPhase.created;
+  CommandContext? context;
+  String? pendingId;
+  bool get cancelled => phase == _LaunchPhase.cancelled;
+
+  @override
+  Future<JobFailed?> authorize() async {
+    if (phase != _LaunchPhase.created) {
+      return const JobFailed('Invalid launch.');
+    }
+    phase = _LaunchPhase.authorizing;
+    final command = invocation.arguments['command'];
+    if (command is! String ||
+        command.trim().isEmpty ||
+        command.contains('\x00')) {
+      return const JobFailed('$bashName requires a non-empty "command".');
+    }
+    request = ShellSessionRequest.agentShell(
+      environment: owner.environment,
+      command: command,
+      rows: _agentShellRows,
+      cols: _agentShellCols,
+      scrollbackBytes: owner._scrollbackBytes,
+    );
+    final arguments = invocation.arguments;
+    final outside = arguments['unsandboxed'];
+    if (arguments.containsKey('unsandboxed') && outside is! bool) {
+      return const JobFailed('unsandboxed must be a boolean.');
+    }
+    if (outside == true) {
+      if (!owner.allowUnsandboxedRequests) {
+        return const JobFailed('Command approval is unavailable.');
+      }
+      final reason = arguments['reason'];
+      if (reason is! String || reason.trim().isEmpty) {
+        return const JobFailed('Provide a reason to run outside the sandbox.');
+      }
+      final snapshot = owner.sandboxes.commandContext(request.workingDirectory);
+      if (snapshot == null) {
+        return const JobFailed(
+          'A ready sandbox and verified workspace are required.',
+        );
+      }
+      final queue = owner.approvals;
+      final id = pendingId = queue.nextId();
+      final answer = await queue.enqueue(
+        CommandApproval(
+          id: id,
+          command: command,
+          directory: snapshot.directory.path,
+          agentId: invocation.agentId,
+          callId: invocation.callId,
+          reason: reason,
+          exclusiveGpu: owner.requiresGpu(invocation),
+        ),
+      );
+      pendingId = null;
+      if (cancelled || answer != ApprovalAnswer.allowed) {
+        return JobFailed(switch (answer) {
+          ApprovalAnswer.declined => 'The user denied this command.',
+          ApprovalAnswer.unavailable => 'Command approval is unavailable.',
+          _ => 'Command approval cancelled.',
+        });
+      }
+      context = snapshot;
+    }
+    phase = _LaunchPhase.authorized;
+    return null;
+  }
+
+  @override
+  void cancel() {
+    phase = _LaunchPhase.cancelled;
+    if (pendingId case final id?) owner.approvals.withdraw(id);
+  }
+
+  @override
+  Future<Job> launch() async {
+    if (phase != _LaunchPhase.authorized) {
+      return Job.failed('Launch not authorized.');
+    }
+    phase = _LaunchPhase.consumed;
+    return owner._run(this);
+  }
+}
+
+enum _LaunchPhase { created, authorizing, authorized, consumed, cancelled }
 
 /// A [Job] whose work is a shell session.
 final class _ShellJob implements Job {

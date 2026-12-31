@@ -6,7 +6,19 @@ import 'package:sandbox/sandbox.dart';
 import 'package:sandbox_windows/sandbox_windows.dart';
 import 'package:sandbox_windows/src/provision_protocol.dart';
 import 'package:test/test.dart';
-import 'package:win32_dart/win32_dart.dart' show capabilityInternetClientSid;
+import 'package:win32_dart/win32_dart.dart'
+    show
+        Capabilities,
+        ProcessJob,
+        Sid,
+        SidSucceeded,
+        capabilityInternetClientSid;
+
+class _Job extends Mock implements ProcessJob {}
+
+class _Sid extends Mock implements Sid {}
+
+class _Capabilities extends Mock implements Capabilities {}
 
 class _MockWorker extends Mock implements SandboxWorker {}
 
@@ -22,7 +34,12 @@ void main() {
   setUpAll(() {
     registerFallbackValue(
       const ApplyPlan(
-        ProvisionPlan(profileName: '', grants: [], network: NetworkTier.none),
+        ProvisionPlan(
+          profileName: '',
+          jobName: 'job',
+          grants: [],
+          network: NetworkTier.none,
+        ),
       ),
     );
   });
@@ -64,27 +81,144 @@ void main() {
     network: network,
   );
 
+  Future<SandboxAcquisition> launch(SandboxWindows backend, SandboxSpec spec) =>
+      backend.acquire(
+        spec,
+        plan: ProvisionPlan(
+          jobName: 'job',
+          profileName: 'profile',
+          network: spec.network,
+          grants: [
+            for (final root in spec.writableRoots)
+              PlanGrant(root, 'workspace', WindowsAccess.modifyTree),
+          ],
+        ),
+      );
+
   Future<SandboxAcquired> acquire(SandboxWindows cg, SandboxSpec s) async =>
-      await cg.acquire(s) as SandboxAcquired;
+      await launch(cg, s) as SandboxAcquired;
 
   ProvisionPlan sentPlan() =>
       (verify(() => worker.send(captureAny())).captured.single as ApplyPlan)
           .plan;
+
+  test('derives the requested trustee and closes its native SID', () {
+    final capabilities = _Capabilities();
+    final sid = _Sid();
+    when(() => capabilities.sidFor('scope')).thenReturn(SidSucceeded(sid));
+    when(sid.asString).thenReturn(_cap);
+    final backend = SandboxWindows(worker, capabilities: capabilities);
+    expect(backend.capabilitySid('scope'), _cap);
+    verify(sid.close).called(1);
+  });
+
+  test('keeps busy jobs until forced retirement or shutdown', () async {
+    final job = _Job();
+    final next = _Job();
+    when(() => job.idle).thenReturn(false);
+    when(job.close).thenReturn(true);
+    when(next.close).thenReturn(true);
+    final backend = SandboxWindows(
+      worker,
+      createJob: (name) => switch (name) {
+        'one' => job,
+        'two' => next,
+        _ => null,
+      },
+    );
+    expect(backend.openJob('bad'), isFalse);
+    expect(backend.openJob('one'), isTrue);
+    expect(backend.openJob('one'), isFalse);
+    expect(backend.retireJob('one', force: false), isFalse);
+    verifyNever(job.close);
+    expect(backend.retireJob('one', force: true), isTrue);
+    expect(backend.retireJob('one', force: true), isTrue);
+    expect(backend.openJob('two'), isTrue);
+    await backend.dispose();
+    verify(job.close).called(1);
+    verify(next.close).called(1);
+  });
+
+  test(
+    'preserves shared permission ownership and reports worker failures',
+    () async {
+      final backend = adapter();
+      const entries = [
+        SharedPermission('/ws', 'id', recursive: true, owned: false),
+      ];
+      Future<List<SharedPermission>> inspect() =>
+          backend.inspectShared(_sid, ['/ws'], []);
+      Future<String?> change() =>
+          backend.changeShared(_sid, entries, remove: true);
+      when(
+        () => worker.send(any()),
+      ).thenAnswer((_) async => const SharedReadApplied(entries));
+      expect(await inspect(), entries);
+      expect(await change(), isNull);
+      when(() => worker.send(any())).thenAnswer(
+        (_) async => const ProvisionFailedResponse(
+          operation: 'inspect',
+          reason: 'denied',
+        ),
+      );
+      await expectLater(inspect(), throwsStateError);
+      expect(await change(), 'inspect: denied');
+      when(() => worker.send(any())).thenAnswer((_) async => const Reversed());
+      await expectLater(inspect(), throwsStateError);
+      expect(await change(), contains('unexpected'));
+    },
+  );
+
+  test('only reports a path resolution hint for a matching denial', () async {
+    final result = await acquire(adapter(), spec());
+    final runtime = result.sandbox as SandboxRuntimeDiagnostics;
+    expect(
+      runtime.runtimeHint('GetFinalPathNameByHandle: error 5'),
+      contains('AppContainer'),
+    );
+    expect(runtime.runtimeHint('Access is denied'), isNull);
+  });
+
+  test('refuses a missing workspace alias', () async {
+    expect(
+      await adapter().acquire(
+        const SandboxSpec(workspaceRoot: '/gone', network: NetworkTier.none),
+        plan: const ProvisionPlan(
+          profileName: 'app',
+          jobName: 'j',
+          grants: [],
+          network: NetworkTier.none,
+        ),
+      ),
+      isA<SandboxRefused>(),
+    );
+  });
 
   test('reports the system roots it was given', () {
     expect(adapter(systemRoots: const ['/system']).systemRoots, ['/system']);
   });
 
   group('acquire', () {
+    test('ancestor replies cannot authorize a launch', () async {
+      for (final response in const <ProvisionResponse>[
+        AncestorsInspected([]),
+        AncestorGrantApplied(),
+        AncestorGrantRefused(),
+      ]) {
+        when(() => worker.send(any())).thenAnswer((_) async => response);
+        expect(await launch(adapter(), spec()), isA<SandboxRefused>());
+      }
+    });
+
     test('a response meant for another request fails the apply', () async {
       when(() => worker.send(any())).thenAnswer((_) async => const Reversed());
 
       expect(
-        await adapter().acquire(spec()),
-        isA<SandboxProvisioningFailed>().having(
-          (f) => f.operation,
-          'operation',
-          'apply',
+        await launch(adapter(), spec()),
+        isA<SandboxRefused>().having(
+          (f) => f.reason,
+          'reason',
+          contains('unexpected'),
         ),
       );
     });
@@ -100,11 +234,37 @@ void main() {
       expect((result.sandbox as WindowsSandbox).containerSid, _sid);
     });
 
+    test('does not apply missing or unapproved capabilities', () async {
+      fs.directory('/other').createSync();
+      for (final grants in [
+        const <PlanGrant>[],
+        for (final mode in WindowsAccess.values)
+          [
+            const PlanGrant('/ws', _sid, WindowsAccess.modifyTree),
+            PlanGrant('/other', _cap, mode),
+          ],
+      ]) {
+        expect(
+          await adapter().acquire(
+            spec(),
+            plan: ProvisionPlan(
+              profileName: 'test',
+              jobName: 'job',
+              network: NetworkTier.none,
+              grants: grants,
+            ),
+          ),
+          isA<SandboxRefused>(),
+        );
+      }
+      verifyNever(() => worker.send(any()));
+    });
+
     test('plans a write grant for the workspace', () async {
       await acquire(adapter(), spec());
 
       final grant = sentPlan().grants.singleWhere((g) => g.path == '/ws');
-      expect(grant.write, isTrue);
+      expect(grant.access, WindowsAccess.modifyTree);
     });
 
     test('plans no read grants — reads are the shared grant', () async {
@@ -115,24 +275,27 @@ void main() {
       expect(sentPlan().grants.map((g) => g.path), ['/ws']);
     });
 
-    test('omits a write grant covered by system roots', () async {
+    test('refuses a write grant that cannot be applied', () async {
       fs.directory('/system/out').createSync(recursive: true);
-
-      await acquire(
-        adapter(systemRoots: const ['/system']),
-        spec(writableRoots: const ['/ws', '/system/out']),
-      );
-
-      expect(
-        sentPlan().grants.map((g) => g.path),
-        isNot(contains('/system/out')),
-      );
+      for (final root in ['/system/out', '/gone']) {
+        final result = await launch(
+          adapter(
+            systemRoots: const ['/system'],
+          ),
+          spec(writableRoots: ['/ws', root]),
+        );
+        expect(result, isA<SandboxRefused>());
+      }
+      verifyNever(() => worker.send(any()));
     });
 
-    test('omits a write grant for a path absent on disk', () async {
-      await acquire(adapter(), spec(writableRoots: const ['/ws', '/gone']));
-
-      expect(sentPlan().grants.map((g) => g.path), isNot(contains('/gone')));
+    test('a sibling with a common prefix is outside system roots', () async {
+      fs.directory('/system-cache').createSync();
+      await acquire(
+        adapter(systemRoots: const ['/system']),
+        spec(writableRoots: const ['/ws', '/system-cache']),
+      );
+      expect(sentPlan().grants.map((g) => g.path), contains('/system-cache'));
     });
 
     test('carries the requested network tier into the plan', () async {
@@ -174,16 +337,17 @@ void main() {
       final result = await acquire(adapter(), spec(network: NetworkTier.all));
 
       expect((result.sandbox as WindowsSandbox).capabilitySids, [
+        'workspace',
         capabilityInternetClientSid,
       ]);
     });
 
     test(
-      'without a bestie-read capability, none and local carry none',
+      'without a bestie-read capability, none still carries its workspace',
       () async {
         final none = await acquire(adapter(), spec());
 
-        expect((none.sandbox as WindowsSandbox).capabilitySids, isEmpty);
+        expect((none.sandbox as WindowsSandbox).capabilitySids, ['workspace']);
       },
     );
 
@@ -191,17 +355,21 @@ void main() {
       final cg = adapter(bestieReadCapabilitySid: _cap);
 
       final none = await acquire(cg, spec());
-      expect((none.sandbox as WindowsSandbox).capabilitySids, [_cap]);
+      expect((none.sandbox as WindowsSandbox).capabilitySids, [
+        _cap,
+        'workspace',
+      ]);
 
-      final all = await cg.acquire(spec(network: NetworkTier.all));
+      final all = await launch(cg, spec(network: NetworkTier.all));
       expect((all as SandboxAcquired).sandbox, isA<WindowsSandbox>());
       expect((all.sandbox as WindowsSandbox).capabilitySids, [
         _cap,
+        'workspace',
         capabilityInternetClientSid,
       ]);
     });
 
-    test('a worker failure returns SandboxProvisioningFailed', () async {
+    test('a worker failure refuses even with fallback', () async {
       when(() => worker.send(any())).thenAnswer(
         (_) async => const ProvisionFailedResponse(
           operation: 'grant /ws',
@@ -209,7 +377,7 @@ void main() {
         ),
       );
 
-      expect(await adapter().acquire(spec()), isA<SandboxProvisioningFailed>());
+      expect(await launch(adapter(), spec()), isA<SandboxRefused>());
     });
   });
 
@@ -256,7 +424,7 @@ void main() {
       },
     );
 
-    test('skips holes and roots that do not exist on disk', () async {
+    test('retains future holes and skips absent roots', () async {
       fs.directory('/home').createSync();
       when(
         () => worker.send(any()),
@@ -272,7 +440,7 @@ void main() {
           verify(() => worker.send(captureAny())).captured.single
               as GrantSharedRead;
       expect(sent.readRoots, ['/home']);
-      expect(sent.holes, isEmpty);
+      expect(sent.holes, ['/home/.ssh']);
     });
 
     test('maps a failure response to its reason', () async {
@@ -317,6 +485,7 @@ void main() {
 
     SandboxWindows withHelper() => SandboxWindows(
       worker,
+      parentSid: _cap,
       bestieReadCapabilitySid: _cap,
       helperExecutable: r'C:\dart.exe',
       helperArguments: const ['run', r'C:\bestie.dart'],
@@ -324,32 +493,34 @@ void main() {
       systemRoots: const [],
     );
 
-    test('are all listable without a capability, asking nothing', () async {
+    test('need no inspection without a capability', () async {
       expect(
-        await adapter().unlistedAncestors(ancestors),
-        isA<AncestorsListable>(),
+        await adapter().inspectAncestorAttributes(ancestors),
+        isA<AncestorAttributesGranted>(),
       );
       verifyNever(() => worker.send(any()));
     });
 
-    test('an empty set is listable, asking nothing', () async {
+    test('an empty set needs no inspection', () async {
       expect(
-        await withHelper().unlistedAncestors(const []),
-        isA<AncestorsListable>(),
+        await withHelper().inspectAncestorAttributes(const []),
+        isA<AncestorAttributesGranted>(),
       );
       verifyNever(() => worker.send(any()));
     });
 
-    test('inspection reports the unlisted ones', () async {
+    test('inspection reports missing attribute access', () async {
       when(
         () => worker.send(any()),
       ).thenAnswer((_) async => const AncestorsInspected([r'C:\Users']));
 
-      final inspection = await withHelper().unlistedAncestors(ancestors);
+      final inspection = await withHelper().inspectAncestorAttributes(
+        ancestors,
+      );
 
       expect(
         inspection,
-        isA<AncestorsUnlisted>().having(
+        isA<AncestorAttributesMissing>().having(
           (i) => i.missing,
           'missing',
           [r'C:\Users'],
@@ -363,14 +534,14 @@ void main() {
       );
     });
 
-    test('inspection with nothing missing is listable', () async {
+    test('inspection confirms all attribute grants', () async {
       when(
         () => worker.send(any()),
       ).thenAnswer((_) async => const AncestorsInspected([]));
 
       expect(
-        await withHelper().unlistedAncestors(ancestors),
-        isA<AncestorsListable>(),
+        await withHelper().inspectAncestorAttributes(ancestors),
+        isA<AncestorAttributesGranted>(),
       );
     });
 
@@ -382,7 +553,9 @@ void main() {
         ),
       );
 
-      final inspection = await withHelper().unlistedAncestors(ancestors);
+      final inspection = await withHelper().inspectAncestorAttributes(
+        ancestors,
+      );
 
       expect(
         inspection,
@@ -399,7 +572,7 @@ void main() {
         () => worker.send(any()),
       ).thenAnswer((_) async => const AncestorGrantApplied());
 
-      final outcome = await withHelper().grantAncestorListing(ancestors);
+      final outcome = await withHelper().grantAncestorAttributes(ancestors);
 
       expect(outcome, isA<AncestorsGranted>());
       expect(
@@ -420,7 +593,7 @@ void main() {
       ).thenAnswer((_) async => const AncestorGrantRefused());
 
       expect(
-        await withHelper().grantAncestorListing(ancestors),
+        await withHelper().grantAncestorAttributes(ancestors),
         isA<AncestorGrantDeclined>(),
       );
     });
@@ -433,7 +606,7 @@ void main() {
         ),
       );
 
-      final outcome = await withHelper().grantAncestorListing(ancestors);
+      final outcome = await withHelper().grantAncestorAttributes(ancestors);
 
       expect(
         outcome,
@@ -449,7 +622,7 @@ void main() {
       expect(
         await adapter(
           bestieReadCapabilitySid: _cap,
-        ).grantAncestorListing(ancestors),
+        ).grantAncestorAttributes(ancestors),
         isA<AncestorGrantFailed>(),
       );
       verifyNever(() => worker.send(any()));
@@ -478,22 +651,22 @@ void main() {
     });
   });
 
-  group('narrow workspace', () {
-    test('sends a NarrowWorkspace for the profile and roots', () async {
-      when(() => worker.send(any())).thenAnswer((_) async => const Reversed());
-
-      await adapter().narrowWorkspace(
-        profileName: 'bestie.sandbox.abc',
-        roots: const ['/home/.pub-cache'],
-      );
-
+  test('a missing session refuses without a worker call', () async {
+    expect(await adapter().acquire(spec()), isA<SandboxRefused>());
+    verifyNever(() => worker.send(any()));
+  });
+  test('cleanup treats failures and unexpected replies as errors', () async {
+    for (final response in [
+      const ProvisionFailedResponse(operation: 'cleanup', reason: 'busy'),
+      const SharedReadApplied(),
+    ]) {
+      when(() => worker.send(any())).thenAnswer((_) async => response);
+      expect(await adapter().releaseProfile('test'), isA<ReversalFailed>());
       expect(
-        verify(() => worker.send(captureAny())).captured.single,
-        isA<NarrowWorkspace>()
-            .having((r) => r.profileName, 'profileName', 'bestie.sandbox.abc')
-            .having((r) => r.roots, 'roots', ['/home/.pub-cache']),
+        await adapter().releaseGrant('sid', '/file'),
+        isA<ReversalFailed>(),
       );
-    });
+    }
   });
 
   group('dispose', () {

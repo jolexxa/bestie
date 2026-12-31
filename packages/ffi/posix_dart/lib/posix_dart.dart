@@ -27,6 +27,7 @@ export 'src/pty/termios_helpers.dart';
 export 'src/pty/winsize.dart';
 export 'src/sizes.dart' show PosixSizes;
 export 'src/system/env.dart';
+export 'src/system/file_identity.dart';
 export 'src/system/mach.dart';
 export 'src/system/statvfs.dart';
 export 'src/system/sysctl.dart';

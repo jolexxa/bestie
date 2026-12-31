@@ -37,6 +37,23 @@ final class EngineCompletionRequest {
   final List<String> stopSequences;
 }
 
+/// The result of preparing a prompt without admitting a completion.
+sealed class EnginePromptMeasurement {
+  const EnginePromptMeasurement();
+}
+
+/// The exact prompt size and context available at the time of measurement.
+/// An oversized prompt still has a count.
+final class EnginePromptMeasured extends EnginePromptMeasurement {
+  const EnginePromptMeasured({
+    required this.promptTokens,
+    required this.effectiveLimit,
+  });
+
+  final int promptTokens;
+  final int effectiveLimit;
+}
+
 /// Whether a completion could start.
 sealed class EngineCompletionStart {
   const EngineCompletionStart();
@@ -50,7 +67,8 @@ final class EngineCompletionStarted extends EngineCompletionStart {
   final Stream<EngineCompletionEvent> events;
 }
 
-final class EngineCompletionRejected extends EngineCompletionStart {
+final class EngineCompletionRejected extends EngineCompletionStart
+    implements EnginePromptMeasurement {
   const EngineCompletionRejected({
     required this.reason,
     required this.message,

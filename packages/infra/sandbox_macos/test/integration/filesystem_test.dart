@@ -44,6 +44,22 @@ void main() {
       outside.deleteSync(recursive: true);
     });
 
+    test('reads one file and a tree without siblings or writes', () async {
+      final ws = workspace.resolveSymbolicLinksSync();
+      final out = outside.resolveSymbolicLinksSync();
+      Directory('$out/tree/nested').createSync(recursive: true);
+      File('$out/tree/nested/two').writeAsStringSync('TREE');
+      File('$out/one').writeAsStringSync('FILE');
+      File('$out/sibling').writeAsStringSync('PRIVATE');
+      final result = await _probe(['scoped', ws, out]);
+      if (_skippedIfUnconfined(result)) return;
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, contains('FILETREE'));
+      expect(result.stdout, isNot(contains('PRIVATE')));
+      expect(File('$out/one').readAsStringSync(), 'FILE');
+      expect(File('$out/tree/new').existsSync(), isFalse);
+    });
+
     test('write lands inside the jail and is denied outside', () async {
       final ws = workspace.resolveSymbolicLinksSync();
       final out = outside.resolveSymbolicLinksSync();

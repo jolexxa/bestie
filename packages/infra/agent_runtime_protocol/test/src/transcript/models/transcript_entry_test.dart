@@ -4,6 +4,17 @@ import 'package:uuid/uuid.dart';
 
 void main() {
   group('TranscriptEntry', () {
+    test('existing history stays eligible for compaction', () {
+      final existing = TranscriptEntryMapper.fromMap({
+        'id': '0192f6e4-0000-7000-8000-000000000501',
+        'role': 'user',
+        'blocks': <Object>[],
+      });
+      expect(existing.includeInSummary, isTrue);
+      final transient = existing.copyWith(includeInSummary: false);
+      expect(TranscriptEntryMapper.fromJson(transient.toJson()), transient);
+    });
+
     test('exposes typed block views', () {
       final reasoning = TranscriptReasoningBlock(
         id: _blockId('0192f6e4-0000-7000-8000-000000000401'),

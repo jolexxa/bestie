@@ -89,7 +89,7 @@ final class BestieServerDialect
     final encoded = <Map<String, Object?>>[];
     for (final message in messages) {
       if (message is! CompletionContentMessage || !message.hasImages) {
-        encoded.add(OpenAiCompletionClient.textMessage(message));
+        encoded.add(OpenAiChatBody.textMessage(message));
         continue;
       }
       final parts = <Map<String, String>>[];
@@ -147,7 +147,7 @@ final class BestieServerDialect
           bestieEffectiveLimitField: final int limit,
         } =>
           CompletionFailure(
-            kind: CompletionFailureKind.badRequest,
+            kind: CompletionFailureKind.contextLengthExceeded,
             message: message,
             promptTokens: tokens,
             effectiveLimit: limit,

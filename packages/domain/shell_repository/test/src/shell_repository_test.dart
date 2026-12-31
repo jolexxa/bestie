@@ -163,6 +163,8 @@ _MockTerminalHost _hostAnswering(
   final host = _MockTerminalHost();
   when(
     () => host.spawn(
+      superviseTree: true,
+      workingDirectory: any(named: 'workingDirectory'),
       executable: any(named: 'executable'),
       arguments: any(named: 'arguments'),
       environment: any(named: 'environment'),
@@ -235,7 +237,12 @@ void main() {
     test('tracks the session under a fresh id', () async {
       final repository = ShellRepository(
         history: _store(),
-        host: _hostAnswering(() => Completer<TerminalSpawnResult>().future),
+        host: _hostAnswering(
+          () => Future.delayed(
+            Duration.zero,
+            () => TerminalSpawnSucceeded(_liveTerminal()),
+          ),
+        ),
       );
 
       final first = repository.open(_loginShell);
@@ -252,7 +259,12 @@ void main() {
     test('an unknown id resolves to nothing', () async {
       final repository = ShellRepository(
         history: _store(),
-        host: _hostAnswering(() => Completer<TerminalSpawnResult>().future),
+        host: _hostAnswering(
+          () => Future.delayed(
+            Duration.zero,
+            () => TerminalSpawnSucceeded(_liveTerminal()),
+          ),
+        ),
       );
 
       expect(repository.sessionFor('nope'), isNull);
@@ -323,13 +335,18 @@ void main() {
     test('carries which lifecycle each session follows', () async {
       final repository = ShellRepository(
         history: _store(),
-        host: _hostAnswering(() => Completer<TerminalSpawnResult>().future),
+        host: _hostAnswering(
+          () => Future.delayed(
+            Duration.zero,
+            () => TerminalSpawnSucceeded(_liveTerminal()),
+          ),
+        ),
       );
 
       repository.open(_loginShell);
       await repository.openSingleUse(
         _agentShell,
-        path: '/work/out/call-1',
+        recording: await repository.prepareRecording('/work/out/call-1'),
         endingChars: 100,
       );
 
@@ -405,7 +422,12 @@ void main() {
     test('names the binary, not the path it was found at', () async {
       final repository = ShellRepository(
         history: _store(),
-        host: _hostAnswering(() => Completer<TerminalSpawnResult>().future),
+        host: _hostAnswering(
+          () => Future.delayed(
+            Duration.zero,
+            () => TerminalSpawnSucceeded(_liveTerminal()),
+          ),
+        ),
       );
 
       repository.open(_loginShell);
@@ -418,7 +440,12 @@ void main() {
     test('names a session with nothing launched yet', () async {
       final repository = ShellRepository(
         history: _store(),
-        host: _hostAnswering(() => Completer<TerminalSpawnResult>().future),
+        host: _hostAnswering(
+          () => Future.delayed(
+            Duration.zero,
+            () => TerminalSpawnSucceeded(_liveTerminal()),
+          ),
+        ),
       );
 
       repository.open(
@@ -459,7 +486,12 @@ void main() {
     test('an unknown id is a no-op', () async {
       final repository = ShellRepository(
         history: _store(),
-        host: _hostAnswering(() => Completer<TerminalSpawnResult>().future),
+        host: _hostAnswering(
+          () => Future.delayed(
+            Duration.zero,
+            () => TerminalSpawnSucceeded(_liveTerminal()),
+          ),
+        ),
       );
 
       await expectLater(repository.close('nope'), completes);
@@ -481,7 +513,7 @@ void main() {
         );
         final session = await repository.openSingleUse(
           _agentShell,
-          path: path,
+          recording: await repository.prepareRecording(path),
           endingChars: 100,
         );
         await settle();
@@ -508,6 +540,39 @@ void main() {
         expect(screen.onEvicted, isNull, reason: 'it records nowhere now');
 
         await repository.dispose();
+      });
+
+      test('waits for the terminal before reporting release', () async {
+        final _Recording(:repository, :session) = await recording(
+          _FakeScreen(lines: []),
+        );
+        final release = Completer<void>();
+        final started = Completer<void>();
+        when(session.state.terminal!.close).thenAnswer((_) {
+          started.complete();
+          return release.future;
+        });
+        final closing = repository.close(session.id);
+        var finished = false;
+        unawaited(
+          session.ended.then((_) {
+            finished = true;
+          }),
+        );
+        await started.future;
+        final closingAgain = repository.close(session.id);
+        expect(closingAgain, same(closing));
+        var disposed = false;
+        final disposing = repository.dispose().then((_) {
+          disposed = true;
+        });
+        await settle();
+        expect(disposed, isFalse);
+        expect(finished, isFalse);
+        release.completeError(StateError('lost'));
+        await closing;
+        expect((await session.ended).released, isFalse);
+        await disposing;
       });
 
       test('whole when nothing left the screen', () async {
@@ -563,7 +628,7 @@ void main() {
         );
         final session = await repository.openSingleUse(
           _agentShell,
-          path: path,
+          recording: await repository.prepareRecording(path),
           endingChars: 100,
         );
         await settle();
@@ -606,7 +671,12 @@ void main() {
     test('is idempotent', () async {
       final repository = ShellRepository(
         history: _store(),
-        host: _hostAnswering(() => Completer<TerminalSpawnResult>().future),
+        host: _hostAnswering(
+          () => Future.delayed(
+            Duration.zero,
+            () => TerminalSpawnSucceeded(_liveTerminal()),
+          ),
+        ),
       );
       repository.open(_loginShell);
 
@@ -634,7 +704,7 @@ void main() {
       );
       final session = await repository.openSingleUse(
         _agentShell,
-        path: path,
+        recording: await repository.prepareRecording(path),
         endingChars: maxChars,
       );
       await settle();
@@ -886,7 +956,12 @@ void main() {
     test('has no replay where the store has nothing', () async {
       final repository = ShellRepository(
         history: _store(),
-        host: _hostAnswering(() => Completer<TerminalSpawnResult>().future),
+        host: _hostAnswering(
+          () => Future.delayed(
+            Duration.zero,
+            () => TerminalSpawnSucceeded(_liveTerminal()),
+          ),
+        ),
       );
 
       expect(
@@ -906,7 +981,12 @@ void main() {
       when(() => store.sizeOf('/work/out/never')).thenAnswer((_) async => null);
       final repository = ShellRepository(
         history: store,
-        host: _hostAnswering(() => Completer<TerminalSpawnResult>().future),
+        host: _hostAnswering(
+          () => Future.delayed(
+            Duration.zero,
+            () => TerminalSpawnSucceeded(_liveTerminal()),
+          ),
+        ),
       );
 
       expect(await repository.historyExtent('/work/out/call-1'), 42);
@@ -1037,7 +1117,12 @@ void main() {
         ..writeAsStringSync('one\ntwo');
       final repository = ShellRepository(
         history: _store(fileSystem),
-        host: _hostAnswering(() => Completer<TerminalSpawnResult>().future),
+        host: _hostAnswering(
+          () => Future.delayed(
+            Duration.zero,
+            () => TerminalSpawnSucceeded(_liveTerminal()),
+          ),
+        ),
       );
 
       final page = await repository.readHistory(
@@ -1063,11 +1148,16 @@ void main() {
       final fileSystem = MemoryFileSystem.test();
       final repository = ShellRepository(
         history: _store(fileSystem),
-        host: _hostAnswering(() => Completer<TerminalSpawnResult>().future),
+        host: _hostAnswering(
+          () => Future.delayed(
+            Duration.zero,
+            () => TerminalSpawnSucceeded(_liveTerminal()),
+          ),
+        ),
       );
       final session = await repository.openSingleUse(
         _agentShell,
-        path: path,
+        recording: await repository.prepareRecording(path),
         endingChars: 100,
       );
 
@@ -1125,7 +1215,7 @@ void main() {
       );
       final session = await repository.openSingleUse(
         _agentShell,
-        path: path,
+        recording: await repository.prepareRecording(path),
         endingChars: 100,
       );
       await settle();
@@ -1151,7 +1241,7 @@ void main() {
       );
       final session = await repository.openSingleUse(
         _agentShell,
-        path: path,
+        recording: await repository.prepareRecording(path),
         endingChars: 100,
       );
       await settle();
@@ -1169,17 +1259,22 @@ void main() {
     test('counts only live single-use shells', () async {
       final repository = ShellRepository(
         history: _store(),
-        host: _hostAnswering(() => Completer<TerminalSpawnResult>().future),
+        host: _hostAnswering(
+          () => Future.delayed(
+            Duration.zero,
+            () => TerminalSpawnSucceeded(_liveTerminal()),
+          ),
+        ),
       );
       repository.open(_loginShell);
       await repository.openSingleUse(
         _agentShell,
-        path: '/work/out/a',
+        recording: await repository.prepareRecording('/work/out/a'),
         endingChars: 100,
       );
       await repository.openSingleUse(
         _agentShell,
-        path: '/work/out/b',
+        recording: await repository.prepareRecording('/work/out/b'),
         endingChars: 100,
       );
 

@@ -8,7 +8,7 @@
 //
 // Usage:
 //   dart tool/build_sidecar.dart <name>     # brush, coreutils, ripgrep, ...
-//   dart tool/build_sidecar.dart --all
+//   dart tool/build_sidecar.dart --all [--reuse-shell]
 //
 // Run once per platform/arch you intend to ship from. `cargo` must be on PATH.
 //
@@ -22,10 +22,12 @@ import 'src/helpers.dart';
 import 'src/shell_sidecars.dart';
 
 Future<void> main(List<String> args) async {
-  final selected = _select(args);
+  final reuseShell =
+      args.length == 2 && args.first == '--all' && args.last == '--reuse-shell';
+  final selected = _select(reuseShell ? const ['--all'] : args);
   if (selected == null) {
     stderr.writeln(
-      'Usage: dart tool/build_sidecar.dart <name> | --all\n'
+      'Usage: dart tool/build_sidecar.dart <name> | --all [--reuse-shell]\n'
       'Names: ${[for (final sidecar in sidecars) sidecar.name].join(', ')}',
     );
     exitCode = 64;
@@ -33,7 +35,15 @@ Future<void> main(List<String> args) async {
   }
 
   final root = repoRoot().path;
+  final shellBin = '${shellStageRoot(root)}/bin';
+  final restored =
+      reuseShell &&
+      selected.whereType<CratesIOSidecar>().every(
+        (sidecar) => _verify(sidecar, shellBin),
+      );
+  if (restored) stdout.writeln('Restored all shell executables.');
   for (final sidecar in selected) {
+    if (restored && sidecar is CratesIOSidecar) continue;
     final built = await _build(sidecar, root);
     if (!built) {
       exitCode = 1;
@@ -91,9 +101,13 @@ Future<bool> _build(Sidecar sidecar, String root) async {
 bool _verify(Sidecar sidecar, String binDir) {
   for (final binary in sidecar.binaries) {
     final installed = File('$binDir/${_exeName(binary)}');
-    if (!installed.existsSync()) {
+    final stat = installed.statSync();
+    if (FileSystemEntity.isLinkSync(installed.path) ||
+        stat.type != FileSystemEntityType.file ||
+        stat.size == 0 ||
+        (!Platform.isWindows && stat.mode & 0x49 == 0)) {
       stderr.writeln(
-        '${sidecar.name}: cargo did not produce ${installed.path}',
+        '${sidecar.name}: missing or invalid executable ${installed.path}',
       );
       return false;
     }

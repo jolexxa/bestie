@@ -6,10 +6,18 @@ import 'package:isolate_worker/isolate_worker.dart';
 import 'package:sandbox/sandbox.dart';
 import 'package:sandbox_windows/src/ancestor_grant_helper.dart';
 import 'package:sandbox_windows/src/provision_protocol.dart';
+import 'package:sandbox_windows/src/shared_reads.dart';
 import 'package:sandbox_windows/src/win32_provisioner.dart';
 import 'package:sandbox_windows/src/windows_elevator.dart';
 import 'package:sandbox_windows/src/windows_provisioner.dart';
-import 'package:win32_dart/win32_dart.dart' show NO_INHERITANCE;
+import 'package:win32_dart/win32_dart.dart'
+    show
+        NO_INHERITANCE,
+        SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+        fileGenericExecute,
+        fileGenericRead,
+        fileReadAttributes,
+        windowsFileIdentity;
 
 /// Runs the blocking AppContainer provisioning on the worker isolate.
 class WindowsProvisionCommandHandler {
@@ -19,14 +27,17 @@ class WindowsProvisionCommandHandler {
   WindowsProvisionCommandHandler({
     WindowsProvisioner? provisioner,
     WindowsElevator? elevator,
+    String? Function(String) identity = windowsFileIdentity,
     FileSystem fileSystem = const LocalFileSystem(),
-  }) : _provided = provisioner,
+  }) : _identity = identity,
+       _provided = provisioner,
        _providedElevator = elevator,
        _fs = fileSystem;
 
   final WindowsProvisioner? _provided;
   final WindowsElevator? _providedElevator;
   final FileSystem _fs;
+  final String? Function(String) _identity;
 
   WindowsProvisioner? _instance;
   WindowsProvisioner get _provisioner =>
@@ -42,10 +53,13 @@ class WindowsProvisionCommandHandler {
     IsolateRequestContext context = IsolateRequestContext.none,
   ]) => switch (request) {
     ApplyPlan(:final plan) => _apply(plan),
+    ChangeShared() => _changeShared(request),
+    GrantSharedRead(inspect: true) => _inspectShared(request),
     GrantSharedRead() => _grantSharedRead(request),
     ReverseSharedRead() => _reverseSharedRead(request),
     ReverseWorkspace() => _reverseWorkspace(request),
-    NarrowWorkspace() => _narrowWorkspace(request),
+    ReleaseProfile(:final name) => _reverseProfile(name, const []),
+    ReleaseGrant(:final sid, :final path) => _releaseGrant(sid, path),
     InspectAncestors(:final capabilitySid, :final paths) => _inspectAncestors(
       capabilitySid,
       paths,
@@ -53,22 +67,30 @@ class WindowsProvisionCommandHandler {
     GrantAncestors() => _grantAncestors(request),
   };
 
-  /// Which of [paths] lack a this-folder-only list grant for [capabilitySid];
-  /// an unreadable DACL counts as missing.
   ProvisionResponse _inspectAncestors(
     String capabilitySid,
     List<String> paths,
   ) {
-    final missing = <String>[
-      for (final path in paths)
-        if (_provisioner.holdsCapability(
-              capabilitySid: capabilitySid,
-              path: path,
-              inheritance: NO_INHERITANCE,
-            )
-            is! GrantHeld)
-          path,
-    ];
+    final missing = <String>[];
+    for (final path in paths) {
+      switch (_provisioner.holdsCapability(
+        capabilitySid: capabilitySid,
+        path: path,
+        rights: fileReadAttributes,
+        inheritance: NO_INHERITANCE,
+        exact: true,
+      )) {
+        case GrantHeld():
+          break;
+        case GrantMissing():
+          missing.add(path);
+        case GrantInspectionFailed(:final reason):
+          return ProvisionFailedResponse(
+            operation: 'inspect $path',
+            reason: reason,
+          );
+      }
+    }
     return AncestorsInspected(missing);
   }
 
@@ -80,7 +102,11 @@ class WindowsProvisionCommandHandler {
       arguments: [
         ...request.leadingArguments,
         grantSandboxAncestorsFlag,
-        ...request.paths,
+        if (request.remove) 'remove' else 'add',
+        for (final path in request.paths) ...[
+          path,
+          request.identities[path] ?? '',
+        ],
       ],
     );
     switch (ran) {
@@ -89,15 +115,21 @@ class WindowsProvisionCommandHandler {
       case ElevatedRunFailed(:final reason):
         return ProvisionFailedResponse(operation: 'elevate', reason: reason);
       case ElevatedRunCompleted():
-        final inspected =
-            _inspectAncestors(request.capabilitySid, request.paths)
-                as AncestorsInspected;
-        if (inspected.missing.isEmpty) return const AncestorGrantApplied();
+        final inspected = _inspectAncestors(
+          request.capabilitySid,
+          request.paths,
+        );
+        if (inspected is! AncestorsInspected) return inspected;
+        final outstanding = request.remove
+            ? request.paths.toSet().difference(inspected.missing.toSet())
+            : inspected.missing;
+        if (outstanding.isEmpty) return const AncestorGrantApplied();
+        final action = request.remove ? 'remove' : 'grant';
         return ProvisionFailedResponse(
-          operation: 'grant ancestors',
+          operation: '$action ancestors',
           reason:
-              'the helper ended with ${ran.exitCode} and left '
-              '${inspected.missing.join(', ')} unlisted',
+              'the helper ended with ${ran.exitCode} but could not $action '
+              'attribute access on ${outstanding.join(', ')}',
         );
     }
   }
@@ -118,53 +150,150 @@ class WindowsProvisionCommandHandler {
     try {
       _fs.directory(tempDir).createSync(recursive: true);
     } on FileSystemException catch (error) {
-      _provisioner.dispose(sid);
+      if (provisioned.created) _provisioner.dispose(sid);
       return ProvisionFailedResponse(
         operation: 'temp $tempDir',
         reason: error.message,
       );
     }
 
-    // Only grants this call applied are rolled back on failure.
-    final granted = <String>[];
+    final granted = <PlanGrant>[];
     ProvisionFailedResponse fail(String operation, String reason) {
-      for (final path in granted) {
-        _provisioner.revoke(containerSid: sid, path: path);
+      for (final grant in granted.reversed) {
+        final result = _releaseGrant(grant.capabilitySid, grant.path);
+        if (result is ProvisionFailedResponse) return result;
       }
-      _provisioner.dispose(sid);
+      if (provisioned.created) _provisioner.dispose(sid);
       return ProvisionFailedResponse(operation: operation, reason: reason);
     }
 
     for (final grant in plan.grants) {
-      switch (_provisioner.holds(
-        containerSid: sid,
-        path: grant.path,
-        write: grant.write,
-      )) {
+      switch (_provisioner.holds(grant)) {
         case GrantHeld():
           continue;
         case GrantInspectionFailed(:final reason):
           return fail('inspect ${grant.path}', reason);
         case GrantMissing():
-          final reason = _provisioner.grant(
-            containerSid: sid,
-            path: grant.path,
-            write: grant.write,
-          );
+          final reason = _provisioner.grant(grant);
           if (reason != null) return fail('grant ${grant.path}', reason);
-          granted.add(grant.path);
+          granted.add(grant);
+          if (_provisioner.holds(grant) is! GrantHeld) {
+            return fail('verify ${grant.path}', 'cannot confirm permission');
+          }
       }
     }
 
     return _applied(sid, tempDir, plan.network);
   }
 
+  GrantInspection _inspect(
+    String sid,
+    String path, {
+    required bool recursive,
+  }) => _provisioner.holdsCapability(
+    capabilitySid: sid,
+    path: path,
+    rights: fileGenericRead | fileGenericExecute,
+    exact: true,
+    inheritance: recursive
+        ? SUB_CONTAINERS_AND_OBJECTS_INHERIT
+        : NO_INHERITANCE,
+  );
+
+  ProvisionResponse _inspectShared(GrantSharedRead request) {
+    final entries = <SharedPermission>[];
+    for (final target in sharedReads(_fs, request.readRoots, request.holes)) {
+      final path = target.path;
+      final id = _identity(path);
+      if (id == null) {
+        return ProvisionFailedResponse(
+          operation: 'inspect $path',
+          reason: 'unverified identity',
+        );
+      }
+      final seen = _inspect(
+        request.capabilitySid,
+        path,
+        recursive: target.recursive,
+      );
+      if (seen case GrantInspectionFailed(:final reason)) {
+        return ProvisionFailedResponse(
+          operation: 'inspect $path',
+          reason: reason,
+        );
+      }
+      entries.add(
+        SharedPermission(
+          path,
+          id,
+          recursive: target.recursive,
+          owned: seen is GrantMissing,
+        ),
+      );
+    }
+    return SharedReadApplied(entries);
+  }
+
+  ProvisionResponse _changeShared(ChangeShared request) {
+    for (final entry in request.entries) {
+      final path = entry.path;
+      ProvisionFailedResponse failed(String reason) => ProvisionFailedResponse(
+        operation: 'shared access $path',
+        reason: reason,
+      );
+      if (!entry.owned && request.remove) continue;
+      final identity = _identity(path);
+      if (request.remove &&
+          identity == null &&
+          _fs.typeSync(path, followLinks: false) ==
+              FileSystemEntityType.notFound) {
+        continue;
+      }
+      if (identity != entry.identity) return failed('object changed');
+      GrantInspection inspect() =>
+          _inspect(request.sid, path, recursive: entry.recursive);
+      final seen = inspect();
+      if (seen case GrantInspectionFailed(:final reason)) return failed(reason);
+      if ((seen is GrantMissing) == request.remove) continue;
+      if (!entry.owned) return failed('pre-existing permission changed');
+      final reason = request.remove
+          ? _provisioner.revokeCapability(
+              capabilitySid: request.sid,
+              path: path,
+            )
+          : _provisioner.grantCapability(
+              capabilitySid: request.sid,
+              path: path,
+              rights: fileGenericRead | fileGenericExecute,
+              inheritance: entry.recursive
+                  ? SUB_CONTAINERS_AND_OBJECTS_INHERIT
+                  : NO_INHERITANCE,
+            );
+      if (reason != null) return failed(reason);
+      final after = inspect();
+      if (_identity(path) != entry.identity ||
+          (request.remove ? after is! GrantMissing : after is! GrantHeld)) {
+        return failed('could not verify change');
+      }
+    }
+    return const SharedReadApplied();
+  }
+
   ProvisionResponse _grantSharedRead(GrantSharedRead request) {
     final granted = <String>[];
-    for (final root in request.readRoots) {
+    for (final target in sharedReads(
+      _fs,
+      request.readRoots,
+      request.holes,
+    ).toList()) {
+      final root = target.path;
+      final inheritance = target.recursive
+          ? SUB_CONTAINERS_AND_OBJECTS_INHERIT
+          : NO_INHERITANCE;
       final reason = _provisioner.grantCapability(
         capabilitySid: request.capabilitySid,
         path: root,
+        inheritance: inheritance,
       );
       if (reason != null) {
         for (final path in granted) {
@@ -180,15 +309,6 @@ class WindowsProvisionCommandHandler {
       }
       granted.add(root);
     }
-    for (final hole in request.holes) {
-      final reason = _provisioner.protect(hole);
-      if (reason != null) {
-        return ProvisionFailedResponse(
-          operation: 'protect $hole',
-          reason: reason,
-        );
-      }
-    }
     return const SharedReadApplied();
   }
 
@@ -200,44 +320,103 @@ class WindowsProvisionCommandHandler {
       return const Reversed();
     }
     final provisioner = _provisioner;
-    request.holes.forEach(provisioner.unprotect);
-    for (final root in request.readRoots) {
+    for (final target in sharedReads(
+      _fs,
+      request.readRoots,
+      request.holes,
+    ).toList()) {
+      final root = target.path;
+      final inheritance = target.recursive
+          ? SUB_CONTAINERS_AND_OBJECTS_INHERIT
+          : NO_INHERITANCE;
       // A revoke walks the whole tree, so a root never granted is skipped.
       final held = provisioner.holdsCapability(
         capabilitySid: request.capabilitySid,
         path: root,
+        inheritance: inheritance,
       );
       if (held is GrantMissing) continue;
-      provisioner.revokeCapability(
+      if (held case GrantInspectionFailed(:final reason)) {
+        return ProvisionFailedResponse(
+          operation: 'inspect $root',
+          reason: reason,
+        );
+      }
+      final reason = provisioner.revokeCapability(
         capabilitySid: request.capabilitySid,
         path: root,
       );
+      if (reason != null) {
+        return ProvisionFailedResponse(
+          operation: 'revoke $root',
+          reason: reason,
+        );
+      }
     }
     return const Reversed();
   }
 
-  ProvisionResponse _reverseWorkspace(ReverseWorkspace request) {
-    final provisioned = _provisioner.provision(request.profileName);
-    if (provisioned is! ProvisionSucceeded) return const Reversed();
-    final sid = provisioned.containerSid;
-    _revoke(sid, [request.workspaceRoot, ...request.widenedRoots]);
-    _provisioner
-      ..removeLoopback(sid)
-      ..dispose(sid);
-    return const Reversed();
+  ProvisionResponse _reverseWorkspace(ReverseWorkspace request) =>
+      _reverseProfile(request.profileName, [
+        request.workspaceRoot,
+        ...request.widenedRoots,
+      ]);
+
+  ProvisionResponse _releaseGrant(String sid, String path) {
+    // A journal entry can precede a denied or interrupted grant.
+    switch (_provisioner.holdsCapability(
+      capabilitySid: sid,
+      path: path,
+      inheritance: NO_INHERITANCE,
+    )) {
+      case GrantMissing():
+        return const Reversed();
+      case GrantInspectionFailed(:final reason):
+        return ProvisionFailedResponse(
+          operation: 'inspect $path',
+          reason: reason,
+        );
+      case GrantHeld():
+        break;
+    }
+    final reason = _provisioner.revokeCapability(
+      capabilitySid: sid,
+      path: path,
+    );
+    return reason == null
+        ? const Reversed()
+        : ProvisionFailedResponse(operation: 'revoke $path', reason: reason);
   }
 
-  ProvisionResponse _narrowWorkspace(NarrowWorkspace request) {
-    final provisioned = _provisioner.provision(request.profileName);
-    if (provisioned is! ProvisionSucceeded) return const Reversed();
-    _revoke(provisioned.containerSid, request.roots);
-    return const Reversed();
+  ProvisionResponse _reverseProfile(String name, List<String> paths) {
+    final provisioned = _provisioner.provision(name);
+    if (provisioned is ProvisionFailed) {
+      return ProvisionFailedResponse(
+        operation: 'derive profile',
+        reason: provisioned.reason,
+      );
+    }
+    final sid = (provisioned as ProvisionSucceeded).containerSid;
+    final failure = _revoke(sid, paths);
+    if (failure != null) return failure;
+    final reason =
+        _provisioner.removeLoopback(sid) ?? _provisioner.dispose(sid);
+    return reason == null
+        ? const Reversed()
+        : ProvisionFailedResponse(operation: 'release $name', reason: reason);
   }
 
-  void _revoke(String sid, List<String> paths) {
+  ProvisionFailedResponse? _revoke(String sid, List<String> paths) {
     for (final path in paths) {
-      _provisioner.revoke(containerSid: sid, path: path);
+      final reason = _provisioner.revoke(containerSid: sid, path: path);
+      if (reason != null) {
+        return ProvisionFailedResponse(
+          operation: 'revoke $path',
+          reason: reason,
+        );
+      }
     }
+    return null;
   }
 
   /// The applied response for [sid], with the loopback exemption programmed

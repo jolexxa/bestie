@@ -25,6 +25,8 @@ class PosixProcessHost implements ProcessHost {
   ProcessSpawnResult terminal({
     required Map<String, String> environment,
     String? executable,
+    String? workingDirectory,
+    bool superviseTree = false,
     List<String> arguments = const [],
     int? initialRows,
     int? initialCols,
@@ -38,6 +40,7 @@ class PosixProcessHost implements ProcessHost {
     final result = PosixSupervisedSpawn.terminal(
       spawnerBinaryPath: spawnerBinaryPath,
       executable: executable,
+      workingDirectory: workingDirectory,
       arguments: [...launchMode.flags, ...arguments],
       environment: environment,
       rows: initialRows ?? host.rows,
@@ -62,6 +65,8 @@ class PosixProcessHost implements ProcessHost {
   ProcessSpawnResult piped({
     required Map<String, String> environment,
     String? executable,
+    String? workingDirectory,
+    bool superviseTree = false,
     List<String> arguments = const [],
     ShellLaunchMode launchMode = ShellLaunchMode.raw,
     covariant PosixSandbox? sandbox,
@@ -71,6 +76,7 @@ class PosixProcessHost implements ProcessHost {
     final result = PosixSupervisedSpawn.piped(
       spawnerBinaryPath: spawnerBinaryPath,
       executable: executable,
+      workingDirectory: workingDirectory,
       arguments: [...launchMode.flags, ...arguments],
       environment: environment,
       confineProgram: sandbox?.confineProgram,

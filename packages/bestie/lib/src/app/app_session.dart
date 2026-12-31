@@ -65,7 +65,8 @@ final class AppSession extends AppSessionResult {
     AgentSessionData? history,
     Future<void>? cancelled,
     McpStartupMode mode = McpStartupMode.strict,
-    WriteGrantScope grantScope = WriteGrantScope.persistent,
+    bool allowUnsandboxedRequests = true,
+    GrantScope grantScope = GrantScope.persistent,
   }) async {
     final platform = app.platform;
     final fileSystem = app.fileSystem;
@@ -140,9 +141,18 @@ final class AppSession extends AppSessionResult {
       );
 
       final sandboxRepository = await app.createSandbox();
-      release.add(sandboxRepository.dispose);
+      release.add(() async {
+        if (await sandboxRepository.dispose() case PolicyRejected(
+          :final reason,
+        )) {
+          Diagnostics.log('sandbox', reason);
+        }
+      });
       if (connections.cancelled) return const AppSessionCancelled();
+      final approvals = ApprovalRepository();
+      release.add(approvals.dispose);
       final sandboxUseCase = SandboxUseCase(
+        approvals: approvals,
         sandboxes: sandboxRepository,
         config: configRepository,
         configKeys: parameters.sandbox,
@@ -150,18 +160,16 @@ final class AppSession extends AppSessionResult {
         grantScope: grantScope,
       );
       release.add(sandboxUseCase.dispose);
-      final sandboxPlan = sandboxUseCase.setupSandbox(
+      sandboxUseCase.setupSandbox(
         workingDirectory: workingDirectory,
         platform: platform,
-        programRoots: [shellUserland.binDir, p.dirname(editorPath)],
+        programRoots: app._programRoots,
       );
 
       final dynamicSystemPrompt = buildDynamicSystemPrompt(
         now: clock.now(),
         cwd: workingDirectory,
-        platformNote: hostPlatform.isWindows && sandboxPlan is SandboxPlanned
-            ? windowsSandboxNote
-            : null,
+        platformNote: hostPlatform.isWindows ? windowsSandboxNote : null,
       );
 
       final workers = buildToolWorkers(
@@ -190,6 +198,9 @@ final class AppSession extends AppSessionResult {
       );
 
       final agentRepository = AgentRepository(
+        notificationSources: {
+          'sandbox': () => sandboxNotification(sandboxUseCase.readiness.value),
+        },
         configuration: AgentConfiguration(
           compactionRatio: configRepository.resolve(
             parameters.chat.memoryCompactionRatio.global,
@@ -243,6 +254,8 @@ final class AppSession extends AppSessionResult {
       );
 
       final shellUseCase = ShellUseCase(
+        allowUnsandboxedRequests: allowUnsandboxedRequests,
+        approvals: approvals,
         repository: shellRepository,
         environment: shellEnvironment,
         config: configUseCase,

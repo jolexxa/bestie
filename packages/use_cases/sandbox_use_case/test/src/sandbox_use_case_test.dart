@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
 import 'package:command_protocol/command_protocol.dart';
+import 'package:config_repository/config_repository.dart';
 import 'package:config_repository/testing.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:process_host/process_host.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:sandbox/sandbox.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
@@ -13,14 +13,6 @@ import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
 class _MockSandboxRepository extends Mock implements SandboxRepository {}
-
-class _FakeSandbox implements Sandbox {}
-
-const _enforcement = SandboxEnforcement(
-  enforced: {},
-  network: NetworkConfined(NetworkTier.none),
-  backend: 'test',
-);
 
 const _grantsKey = 'app.sandbox_write_grants';
 
@@ -32,36 +24,79 @@ void main() {
   setUpAll(() {
     registerFallbackValue(const SandboxSpec(workspaceRoot: '/'));
     registerFallbackValue(const SandboxOff());
+    registerFallbackValue(AccessMode.read);
+    registerFallbackValue(
+      const NeedsConsent(AccessTarget('/a', '/a', '/a', 'id'), '/a'),
+    );
+    registerFallbackValue((String path) => const PolicyApplied());
+    registerFallbackValue(() => false);
   });
 
   late _MockSandboxRepository sandboxes;
   late FakeConfigRepository config;
+  late BehaviorSubject<SandboxReadiness> readiness;
+  late SandboxReadiness enabledState;
 
   setUp(() {
     sandboxes = _MockSandboxRepository();
     config = FakeConfigRepository();
-    when(() => sandboxes.adopt(any())).thenReturn(null);
-    when(() => sandboxes.plan).thenReturn(const SandboxOff());
+    readiness = _seeded<SandboxReadiness>(const SandboxDisabled());
+    enabledState = const SandboxReady();
+    SandboxPlan active = const SandboxOff();
+    when(() => sandboxes.plan).thenAnswer((_) => active);
+    when(() => sandboxes.configure(any())).thenAnswer((call) {
+      final policy = call.positionalArguments.single as SandboxPolicy?;
+      readiness.add(policy == null ? const SandboxDisabled() : enabledState);
+      return active = policy == null
+          ? const SandboxOff()
+          : SandboxPlanned(
+              spec: policy.baseline.withWriteGrants(policy.saved),
+            );
+    });
+    when(() => sandboxes.evaluate(any())).thenAnswer((
+      call,
+    ) {
+      final raw = call.positionalArguments.single as String;
+      final shown = raw == '../shared/cache'
+          ? '/shared/cache'
+          : raw.replaceFirst(RegExp(r'/$'), '');
+      final path = shown.replaceFirst('~', '/home/cow');
+      return NeedsConsent(AccessTarget(path, path, path, 'id'), shown);
+    });
     when(
-      () => sandboxes.readiness,
-    ).thenAnswer((_) => _seeded(const SandboxReady()));
+      () => sandboxes.forget(mode: any(named: 'mode')),
+    ).thenAnswer((_) async => const PolicyApplied());
+    when(
+      () => sandboxes.grant(
+        any(),
+        persist: any(named: 'persist'),
+        cancelled: any(named: 'cancelled'),
+      ),
+    ).thenAnswer((call) async {
+      final ask = call.positionalArguments.single as NeedsConsent;
+      final save =
+          call.namedArguments[#persist] as PolicyChange Function(String);
+      return save(ask.target.path);
+    });
+    when(() => sandboxes.readiness).thenAnswer((_) => readiness);
   });
 
   SandboxUseCase useCaseWith({
-    WriteGrantScope scope = WriteGrantScope.persistent,
+    GrantScope scope = GrantScope.persistent,
     bool enabled = true,
-    bool failClosed = true,
     NetworkTier networkTier = NetworkTier.all,
     SandboxPlatformModel sandboxModel = SandboxPlatformModel.posix,
     List<String> grants = const [],
   }) {
     config.setAll({
       'app.sandbox_agent_shell': enabled,
-      'app.sandbox_fail_closed': failClosed,
       'app.sandbox_network_tier': networkTier,
       _grantsKey: grants,
     });
+    final approvals = ApprovalRepository();
+    addTearDown(approvals.dispose);
     return SandboxUseCase(
+      approvals: approvals,
       sandboxes: sandboxes,
       config: config,
       configKeys: SandboxConfigKeys.defaults(),
@@ -70,65 +105,94 @@ void main() {
     );
   }
 
-  SandboxPlan setup(SandboxUseCase useCase, {String? cwd}) {
-    final plan = useCase.setupSandbox(
-      workingDirectory: cwd,
-      platform: LinuxPlatform(
-        architecture: OSArchitecture.linuxX64,
-        homeDir: '/home/cow',
-        tempDir: '/var/folders/cow/T',
-        workingDirectory: '/work',
-        bestieDir: '/home/cow/.bestie',
-        configFile: '/home/cow/.bestie/bestie.json',
-        conversationsDir: '/home/cow/.bestie/conversations',
-        curlLibraryPath: '/opt/libcurl.so',
-        caCertPath: '/opt/cacert.pem',
-        creditsPath: '/opt/CREDITS.md',
-        serverExecutable: const ProgramCommand(executable: '/opt/server'),
-      ),
-      programRoots: const ['/opt/bestie/bin', '/opt/bestie/editor'],
-    );
-    when(() => sandboxes.plan).thenReturn(plan);
-    return plan;
-  }
+  SandboxPlan setup(SandboxUseCase useCase, {String? cwd}) =>
+      useCase.setupSandbox(
+        workingDirectory: cwd,
+        platform: LinuxPlatform(
+          architecture: OSArchitecture.linuxX64,
+          homeDir: '/home/cow',
+          tempDir: '/var/folders/cow/T',
+          workingDirectory: '/work',
+          bestieDir: '/home/cow/.bestie',
+          configFile: '/home/cow/.bestie/bestie.json',
+          conversationsDir: '/home/cow/.bestie/conversations',
+          curlLibraryPath: '/opt/libcurl.so',
+          caCertPath: '/opt/cacert.pem',
+          creditsPath: '/opt/CREDITS.md',
+          serverExecutable: const ProgramCommand(executable: '/opt/server'),
+        ),
+        programRoots: const ['/opt/bestie/bin', '/opt/bestie/editor'],
+      );
 
-  test('plans no sandbox when the toggle is off, adopting nothing', () {
+  test('explicitly releases the startup gate when disabled', () {
     final plan = setup(useCaseWith(enabled: false));
 
     expect(plan, isA<SandboxOff>());
-    verifyNever(() => sandboxes.adopt(any()));
+    verify(() => sandboxes.configure(null)).called(1);
+  });
+
+  test(
+    'applies a config batch to the original workspace and drops revoked grants',
+    () async {
+      final useCase = useCaseWith(grants: const ['/old']);
+      setup(useCase, cwd: '/project');
+      clearInteractions(sandboxes);
+      config
+        ..announce({'unrelated'})
+        ..setAll({
+          'app.sandbox_network_tier': NetworkTier.none,
+          _grantsKey: ['/new'],
+        });
+      final next = sandboxes.plan as SandboxPlanned;
+      verify(() => sandboxes.configure(any())).called(1);
+      expect(next.spec.network, NetworkTier.none);
+      expect(next.spec.workspaceRoot, '/project');
+      expect(next.spec.readableRoots, containsAll(['/opt/bestie/bin', '/new']));
+      expect(next.spec.writableRoots, contains('/new'));
+      expect(next.spec.writableRoots, isNot(contains('/old')));
+      expect(next.spec.readableRoots, isNot(contains('/old')));
+      expect(next.spec.deniedReads, contains('/home/cow/.ssh'));
+      await useCase.dispose();
+      config['app.sandbox_network_tier'] = NetworkTier.all;
+      await pumpEventQueue();
+      verifyNever(() => sandboxes.configure(any()));
+    },
+  );
+
+  test('startup before setup needs no host decision', () async {
+    final useCase = useCaseWith();
+    expect(await useCase.startup, isA<SandboxDisabled>());
+    await useCase.dispose();
   });
 
   test('startup does not wait for a disabled sandbox', () async {
     final useCase = useCaseWith(enabled: false);
     setup(useCase);
-    expect(await useCase.startup, isA<SandboxReady>());
-    verifyNever(() => sandboxes.readiness);
+    expect(await useCase.startup, isA<SandboxDisabled>());
+  });
+
+  test('startup follows the adopted plan across live toggles', () async {
+    enabledState = const SandboxAwaitingInitialization();
+    final useCase = useCaseWith(enabled: false);
+    setup(useCase);
+    config['app.sandbox_agent_shell'] = true;
+    expect(await useCase.startup, isA<SandboxAwaitingInitialization>());
+    config['app.sandbox_agent_shell'] = false;
+    expect(await useCase.startup, isA<SandboxDisabled>());
+    config['app.sandbox_agent_shell'] = true;
+    expect(await useCase.startup, isA<SandboxAwaitingInitialization>());
+    verifyNever(sandboxes.initialize);
+    await useCase.dispose();
   });
 
   test('startup waits for a decision without initiating setup', () async {
-    final progress = BehaviorSubject<SandboxReadiness>.seeded(
-      const SandboxPreparingHost(),
-    );
-    addTearDown(progress.close);
-    when(() => sandboxes.readiness).thenAnswer((_) => progress);
+    enabledState = const SandboxPreparingHost();
     final useCase = useCaseWith();
     setup(useCase);
     final result = useCase.startup;
-    progress.add(const SandboxAwaitingInitialization());
+    readiness.add(const SandboxAwaitingInitialization());
     expect(await result, isA<SandboxAwaitingInitialization>());
     verifyNever(sandboxes.initialize);
-  });
-
-  test('carries the fail-closed toggle on the plan', () {
-    expect(
-      (setup(useCaseWith()) as SandboxPlanned).failClosed,
-      isTrue,
-    );
-    expect(
-      (setup(useCaseWith(failClosed: false)) as SandboxPlanned).failClosed,
-      isFalse,
-    );
   });
 
   test('a host-supplied workspace replaces the process directory', () {
@@ -142,9 +206,8 @@ void main() {
     final useCase = useCaseWith();
     final plan = setup(useCase);
 
-    verify(
-      () => sandboxes.adopt(plan, grantScope: useCase.grantScope),
-    ).called(1);
+    expect(sandboxes.plan, same(plan));
+    verify(() => sandboxes.configure(any())).called(1);
   });
 
   test('grants the saved directories for write, and so for read', () {
@@ -154,18 +217,6 @@ void main() {
 
     expect(plan.spec.writableRoots, contains('/home/cow/.pub-cache'));
     expect(plan.spec.readableRoots, contains('/home/cow/.pub-cache'));
-  });
-
-  test("initialize and reset are the repository's", () async {
-    when(() => sandboxes.initialize()).thenAnswer((_) async {});
-    when(() => sandboxes.reset()).thenAnswer((_) async {});
-    final useCase = useCaseWith();
-
-    await useCase.initialize();
-    await useCase.reset();
-
-    verify(() => sandboxes.initialize()).called(1);
-    verify(() => sandboxes.reset()).called(1);
   });
 
   test('offers the write-access tool', () {
@@ -178,13 +229,14 @@ void main() {
   group('requesting write access', () {
     ToolCallInvocation invocation(
       String path, {
+      String tool = requestWriteAccessName,
       String reason = 'dart pub get keeps packages there',
       String agentId = 'primary',
     }) => ToolCallInvocation(
       conversationId: 'c',
       agentId: agentId,
       callId: 'call-1',
-      toolName: requestWriteAccessName,
+      toolName: tool,
       outputPath: '/tmp/out',
       maxOutputChars: 4000,
       arguments: {'path': path, 'reason': reason},
@@ -199,46 +251,192 @@ void main() {
     }) async {
       final pending = useCase.respond(invocation(path));
       await pumpEventQueue();
-      final request = useCase.pendingWriteAccess.value!;
+      final request = useCase.pendingApproval.value!;
       expect(request.reason, 'dart pub get keeps packages there');
-      useCase.answerWriteAccess(request.id, allow: allow);
+      useCase.answerApproval(request.id, allow: allow);
       return (await pending).settled;
     }
 
-    void whenReplan(SandboxAcquisition acquisition) => when(
-      () => sandboxes.replan(any()),
-    ).thenAnswer((_) async => acquisition);
+    void onGrant(PolicyChange result) => when(
+      () => sandboxes.grant(
+        any(),
+        persist: any(named: 'persist'),
+        cancelled: any(named: 'cancelled'),
+      ),
+    ).thenAnswer((_) async => result);
 
     test(
       'a session grant carries the tool ID and leaves settings alone',
       () async {
-        final useCase = useCaseWith(scope: WriteGrantScope.session);
-        final plan = setup(useCase);
-        verify(
-          () => sandboxes.adopt(plan, grantScope: WriteGrantScope.session),
-        ).called(1);
-        whenReplan(SandboxAcquired(_FakeSandbox(), _enforcement));
+        final useCase = useCaseWith(scope: GrantScope.session);
+        setup(useCase);
+        final policy =
+            verify(() => sandboxes.configure(captureAny())).captured.single
+                as SandboxPolicy;
+        expect(policy.scope, GrantScope.session);
+        onGrant(const PolicyApplied());
         final job = await useCase.respond(invocation('/shared'));
-        final request = useCase.pendingWriteAccess.value!;
+        final request = useCase.pendingApproval.value!;
         expect(request.callId, 'call-1');
-        useCase.answerWriteAccess(request.id, allow: true);
+        useCase.answerApproval(request.id, allow: true);
         expect(await job.settled, isA<JobSucceeded>());
         expect(config[_grantsKey], isEmpty);
         await useCase.dispose();
       },
     );
 
+    test(
+      'subagent file access persists kind without granting writes',
+      () async {
+        final useCase = useCaseWith();
+        setup(useCase);
+        const path = '/one';
+        when(() => sandboxes.evaluate(path, mode: AccessMode.read)).thenReturn(
+          const NeedsConsent(
+            AccessTarget(path, path, path, 'id', kind: TargetKind.file),
+            path,
+            mode: AccessMode.read,
+          ),
+        );
+        const previous = ReadGrant('/other', TargetKind.directory);
+        config.set(useCase.configKeys.sandboxReadGrants.global, [previous]);
+        final job = await useCase.respond(
+          invocation(path, tool: requestReadAccessName, agentId: 'child'),
+        );
+        final ask = useCase.pendingApproval.value! as FilesystemApproval;
+        expect(ask.agentId, 'child');
+        expect(ask.kind, TargetKind.file);
+        expect(ask.create, isFalse);
+        expect(ask.rights, contains('only the file'));
+        useCase.answerApproval(ask.id, allow: true);
+        expect(await job.settled, isA<JobSucceeded>());
+        expect(config.resolve(useCase.configKeys.sandboxReadGrants.global), [
+          previous,
+          const ReadGrant(path, TargetKind.file),
+        ]);
+        expect(
+          config.resolve(useCase.configKeys.sandboxWriteGrants.global),
+          isEmpty,
+        );
+        await useCase.dispose();
+      },
+    );
+
+    test('invalid access requests never reach the queue', () async {
+      final useCase = useCaseWith();
+      addTearDown(useCase.dispose);
+      setup(useCase);
+      for (final call in [
+        invocation('/one', reason: ' '),
+        invocation('/one', tool: 'unknown'),
+      ]) {
+        expect(await (await useCase.respond(call)).settled, isA<JobFailed>());
+      }
+      expect(useCase.pendingApproval.value, isNull);
+    });
+
+    test(
+      'unavailable and withdrawn requests never become remembered denials',
+      () async {
+        final useCase = useCaseWith();
+        addTearDown(useCase.dispose);
+        setup(useCase);
+        for (final end in [
+          useCase.approvalUnavailable,
+          useCase.withdrawApproval,
+        ]) {
+          final job = await useCase.respond(invocation('/outside'));
+          end(useCase.pendingApproval.value!.id);
+          expect(await job.settled, isA<JobFailed>());
+        }
+      },
+    );
+
+    test('a write grant also covers a read without a second prompt', () async {
+      final useCase = useCaseWith();
+      addTearDown(useCase.dispose);
+      setup(useCase);
+      when(
+        () => sandboxes.evaluate('/one', mode: AccessMode.read),
+      ).thenReturn(const AlreadyAllowed('/one'));
+      final job = await useCase.respond(
+        invocation('/one', tool: requestReadAccessName),
+      );
+      expect(await job.settled, isA<JobSucceeded>());
+      expect(useCase.pendingApproval.value, isNull);
+    });
+
     test('disposal withdraws every unanswered job', () async {
-      final useCase = useCaseWith(scope: WriteGrantScope.session);
+      final useCase = useCaseWith(scope: GrantScope.session);
       setup(useCase);
       final first = await useCase.respond(invocation('/shared'));
       final second = await useCase.respond(invocation('/other'));
-      final id = useCase.pendingWriteAccess.value!.id;
+      final id = useCase.pendingApproval.value!.id;
       await useCase.dispose();
-      useCase.answerWriteAccess(id, allow: true);
+      useCase.answerApproval(id, allow: true);
       expect(await first.settled, isA<JobFailed>());
       expect(await second.settled, isA<JobFailed>());
-      verifyNever(() => sandboxes.replan(any()));
+      verifyNever(
+        () => sandboxes.grant(
+          any(),
+          persist: any(named: 'persist'),
+          cancelled: any(named: 'cancelled'),
+        ),
+      );
+    });
+
+    test('turning confinement off withdraws outstanding requests', () async {
+      final useCase = useCaseWith();
+      setup(useCase);
+      final job = await useCase.respond(invocation('/shared'));
+      config['app.sandbox_agent_shell'] = false;
+      expect(await job.settled, isA<JobFailed>());
+      expect(useCase.pendingApproval.value, isNull);
+      verify(() => sandboxes.configure(null)).called(1);
+      verifyNever(
+        () => sandboxes.grant(
+          any(),
+          persist: any(named: 'persist'),
+          cancelled: any(named: 'cancelled'),
+        ),
+      );
+      await useCase.dispose();
+    });
+
+    test('an approval racing with disable cannot persist a grant', () async {
+      final useCase = useCaseWith();
+      setup(useCase);
+      final job = await useCase.respond(invocation('/shared'));
+      useCase.answerApproval(
+        useCase.pendingApproval.value!.id,
+        allow: true,
+      );
+      config['app.sandbox_agent_shell'] = false;
+      expect(await job.settled, isA<JobFailed>());
+      expect(config[_grantsKey], isEmpty);
+      verifyNever(
+        () => sandboxes.grant(
+          any(),
+          persist: any(named: 'persist'),
+          cancelled: any(named: 'cancelled'),
+        ),
+      );
+      await useCase.dispose();
+    });
+
+    test('a rapid disable and re-enable invalidates pending consent', () async {
+      final useCase = useCaseWith();
+      setup(useCase);
+      final job = await useCase.respond(invocation('/cache'));
+      useCase.answerApproval(
+        useCase.pendingApproval.value!.id,
+        allow: true,
+      );
+      config['app.sandbox_agent_shell'] = false;
+      config['app.sandbox_agent_shell'] = true;
+      expect(await job.settled, isA<JobFailed>());
+      expect(config[_grantsKey], isEmpty);
+      await useCase.dispose();
     });
 
     test('fails a call with no path', () async {
@@ -264,6 +462,9 @@ void main() {
       final useCase = useCaseWith(enabled: false);
       setup(useCase);
 
+      when(
+        () => sandboxes.evaluate(any()),
+      ).thenReturn(const AlreadyAllowed('~/.pub-cache'));
       final job = await useCase.respond(invocation('~/.pub-cache'));
 
       expect(
@@ -274,17 +475,20 @@ void main() {
           contains('already allowed'),
         ),
       );
-      expect(useCase.pendingWriteAccess.value, isNull);
+      expect(useCase.pendingApproval.value, isNull);
     });
 
     test('has nothing to ask for a directory already writable', () async {
       final useCase = useCaseWith();
       setup(useCase);
 
+      when(
+        () => sandboxes.evaluate(any()),
+      ).thenReturn(const AlreadyAllowed('/work/build'));
       final job = await useCase.respond(invocation('/work/build'));
 
       expect(await job.settled, isA<JobSucceeded>());
-      expect(useCase.pendingWriteAccess.value, isNull);
+      expect(useCase.pendingApproval.value, isNull);
     });
 
     test('puts the normalized directory to the user', () async {
@@ -294,11 +498,17 @@ void main() {
       final pending = useCase.respond(invocation('~/.pub-cache/'));
       await pumpEventQueue();
 
-      expect(useCase.pendingWriteAccess.value?.path, '/home/cow/.pub-cache');
-      expect(useCase.pendingWriteAccess.value?.shownPath, '~/.pub-cache');
-      expect(useCase.pendingWriteAccess.value?.agentId, 'primary');
-      useCase.answerWriteAccess(
-        useCase.pendingWriteAccess.value!.id,
+      expect(
+        (useCase.pendingApproval.value! as FilesystemApproval).path,
+        '/home/cow/.pub-cache',
+      );
+      expect(
+        (useCase.pendingApproval.value! as FilesystemApproval).shownPath,
+        '~/.pub-cache',
+      );
+      expect(useCase.pendingApproval.value?.agentId, 'primary');
+      useCase.answerApproval(
+        useCase.pendingApproval.value!.id,
         allow: false,
       );
       await pending;
@@ -311,10 +521,16 @@ void main() {
       final pending = useCase.respond(invocation('../shared/cache'));
       await pumpEventQueue();
 
-      expect(useCase.pendingWriteAccess.value?.path, '/shared/cache');
-      expect(useCase.pendingWriteAccess.value?.shownPath, '/shared/cache');
-      useCase.answerWriteAccess(
-        useCase.pendingWriteAccess.value!.id,
+      expect(
+        (useCase.pendingApproval.value! as FilesystemApproval).path,
+        '/shared/cache',
+      );
+      expect(
+        (useCase.pendingApproval.value! as FilesystemApproval).shownPath,
+        '/shared/cache',
+      );
+      useCase.answerApproval(
+        useCase.pendingApproval.value!.id,
         allow: false,
       );
       await pending;
@@ -325,6 +541,9 @@ void main() {
       setup(useCase);
 
       for (final path in ['/', '~', '~/.ssh', '/home/cow/.aws/cli']) {
+        when(
+          () => sandboxes.evaluate(path),
+        ).thenReturn(AccessDenied(path, 'protected'));
         final job = await useCase.respond(invocation(path));
         expect(
           await job.settled,
@@ -336,7 +555,7 @@ void main() {
           reason: path,
         );
       }
-      expect(useCase.pendingWriteAccess.value, isNull);
+      expect(useCase.pendingApproval.value, isNull);
     });
 
     test(
@@ -344,14 +563,11 @@ void main() {
       () async {
         final useCase = useCaseWith();
         final plan = setup(useCase) as SandboxPlanned;
-        whenReplan(SandboxAcquired(_FakeSandbox(), _enforcement));
 
         final outcome = await ask(useCase, '~/.pub-cache', allow: true);
 
         expect(config[_grantsKey], ['/home/cow/.pub-cache']);
-        final widened =
-            verify(() => sandboxes.replan(captureAny())).captured.single
-                as SandboxSpec;
+        final widened = (sandboxes.plan as SandboxPlanned).spec;
         expect(widened.writableRoots, [
           ...plan.spec.writableRoots,
           '/home/cow/.pub-cache',
@@ -365,24 +581,39 @@ void main() {
             contains('/home/cow/.pub-cache'),
           ),
         );
-        expect(useCase.pendingWriteAccess.value, isNull);
+        expect(useCase.pendingApproval.value, isNull);
       },
     );
 
     test('a yes adds to the directories already saved', () async {
       final useCase = useCaseWith(grants: const ['/home/cow/.cargo']);
       setup(useCase);
-      whenReplan(SandboxAcquired(_FakeSandbox(), _enforcement));
 
       await ask(useCase, '~/.pub-cache', allow: true);
 
       expect(config[_grantsKey], ['/home/cow/.cargo', '/home/cow/.pub-cache']);
     });
 
+    test('failed persistence never widens the active sandbox', () async {
+      final useCase = useCaseWith();
+      setup(useCase);
+      config.commitFailure = ConfigCommitFailed.readOnly;
+      final outcome = await ask(useCase, '/shared', allow: true);
+      expect(outcome, isA<JobFailed>());
+      expect(config[_grantsKey], isEmpty);
+      expect(
+        (sandboxes.plan as SandboxPlanned).spec.writableRoots,
+        isNot(contains('/shared')),
+      );
+      await useCase.dispose();
+    });
+
     test('a yes the host would not consent to reads as declined', () async {
       final useCase = useCaseWith();
       setup(useCase);
-      whenReplan(const SandboxConsentDeclined('/home/cow/.pub-cache'));
+      onGrant(
+        const PolicyRejected('consent declined for /home/cow/.pub-cache'),
+      );
 
       final outcome = await ask(useCase, '~/.pub-cache', allow: true);
 
@@ -397,11 +628,9 @@ void main() {
     });
 
     test('failed session grants never promise a saved permission', () async {
-      final useCase = useCaseWith(scope: WriteGrantScope.session);
+      final useCase = useCaseWith(scope: GrantScope.session);
       setup(useCase);
-      whenReplan(
-        const SandboxProvisioningFailed(operation: 'acl', reason: 'denied'),
-      );
+      onGrant(const PolicyRejected('acl: denied'));
       final outcome = await ask(useCase, '~/.pub-cache', allow: true);
       expect(config[_grantsKey], isEmpty);
       expect(
@@ -415,22 +644,20 @@ void main() {
       await useCase.dispose();
     });
 
-    test('a yes the sandbox cannot be rebuilt around is still saved', () async {
+    test('a failed grant requires fresh consent', () async {
       final useCase = useCaseWith();
       setup(useCase);
-      whenReplan(
-        const SandboxProvisioningFailed(operation: 'acl', reason: 'denied'),
-      );
+      onGrant(const PolicyRejected('acl: denied'));
 
       final outcome = await ask(useCase, '~/.pub-cache', allow: true);
 
-      expect(config[_grantsKey], ['/home/cow/.pub-cache']);
+      expect(config[_grantsKey], isEmpty);
       expect(
         outcome,
         isA<JobFailed>().having(
           (o) => o.message,
           'message',
-          allOf(contains('next launch'), contains('acl: denied')),
+          allOf(contains('Fresh approval'), contains('acl: denied')),
         ),
       );
     });
@@ -451,9 +678,15 @@ void main() {
         ),
       );
       expect(await again.settled, isA<JobFailed>());
-      expect(useCase.pendingWriteAccess.value, isNull);
+      expect(useCase.pendingApproval.value, isNull);
       expect(config[_grantsKey], isEmpty);
-      verifyNever(() => sandboxes.replan(any()));
+      verifyNever(
+        () => sandboxes.grant(
+          any(),
+          persist: any(named: 'persist'),
+          cancelled: any(named: 'cancelled'),
+        ),
+      );
     });
 
     test('stopping the call withdraws the ask without a no', () async {
@@ -465,13 +698,13 @@ void main() {
       await pumpEventQueue();
 
       expect(job.outcome, isA<JobCanceled>());
-      expect(useCase.pendingWriteAccess.value, isNull);
+      expect(useCase.pendingApproval.value, isNull);
 
       final again = useCase.respond(invocation('~/.pub-cache'));
       await pumpEventQueue();
-      expect(useCase.pendingWriteAccess.value, isNotNull);
-      useCase.answerWriteAccess(
-        useCase.pendingWriteAccess.value!.id,
+      expect(useCase.pendingApproval.value, isNotNull);
+      useCase.answerApproval(
+        useCase.pendingApproval.value!.id,
         allow: false,
       );
       await again;
@@ -480,22 +713,21 @@ void main() {
     test('puts asks to the user one at a time, in order', () async {
       final useCase = useCaseWith();
       setup(useCase);
-      whenReplan(SandboxAcquired(_FakeSandbox(), _enforcement));
       final seen = <String?>[];
-      final sub = useCase.pendingWriteAccess
-          .map((request) => request?.path)
+      final sub = useCase.pendingApproval
+          .map((request) => (request as FilesystemApproval?)?.path)
           .listen(seen.add);
 
       final first = useCase.respond(invocation('~/.pub-cache'));
       final second = useCase.respond(invocation('~/.cargo'));
       await pumpEventQueue();
-      useCase.answerWriteAccess(
-        useCase.pendingWriteAccess.value!.id,
+      useCase.answerApproval(
+        useCase.pendingApproval.value!.id,
         allow: true,
       );
       await pumpEventQueue();
-      useCase.answerWriteAccess(
-        useCase.pendingWriteAccess.value!.id,
+      useCase.answerApproval(
+        useCase.pendingApproval.value!.id,
         allow: true,
       );
       await Future.wait([first, second]);
@@ -511,23 +743,16 @@ void main() {
 
     await useCase.dispose();
 
-    expect(await useCase.pendingWriteAccess.toList(), [null]);
-    expect(await useCase.writeGrantsForgotten.toList(), isEmpty);
+    expect(useCase.pendingApproval.value, isNull);
+    expect(await useCase.grantsForgotten.toList(), isEmpty);
   });
 
   group('the sandbox commands', () {
-    late BehaviorSubject<SandboxReadiness> readiness;
-
     setUp(() {
-      readiness = BehaviorSubject.seeded(const SandboxReady());
-      when(() => sandboxes.readiness).thenAnswer((_) => readiness);
-      when(() => sandboxes.reset()).thenAnswer((_) async {});
       when(
-        () => sandboxes.replan(any()),
-      ).thenAnswer((_) async => SandboxAcquired(_FakeSandbox(), _enforcement));
+        () => sandboxes.reset(),
+      ).thenAnswer((_) async => const PolicyApplied());
     });
-
-    tearDown(() => readiness.close());
 
     Command command(SandboxUseCase useCase, String id) =>
         useCase.commands.singleWhere((c) => c.id == id);
@@ -538,16 +763,151 @@ void main() {
     Command forgetCommand(SandboxUseCase useCase) =>
         command(useCase, 'sandbox.forgetWriteGrants');
 
-    test('are offered only once a sandbox is planned', () {
-      final off = useCaseWith(enabled: false);
-      setup(off);
-      expect(off.commands, isEmpty);
-
-      final on = useCaseWith();
-      setup(on);
-      expect(resetCommand(on).group, 'Sandbox');
-      expect(forgetCommand(on).group, 'Sandbox');
+    test('only the admin command requests parent access', () async {
+      when(
+        () => sandboxes.initialize(SandboxSetup.withParentAccess),
+      ).thenAnswer((_) async {});
+      enabledState = const SandboxAwaitingInitialization();
+      final useCase = useCaseWith();
+      addTearDown(useCase.dispose);
+      setup(useCase);
+      final admin = command(useCase, 'sandbox.initializeWithParentAccess');
+      expect(await admin.availability.first, isA<Available>());
+      expect(await admin.flow.invoke(const Answers.empty()), isA<CommandRan>());
+      readiness.add(
+        const SandboxInitializationFailed(
+          'administrator approval declined',
+          canRequestParentAccess: true,
+        ),
+      );
+      expect(await admin.availability.first, isA<Available>());
+      readiness.add(const SandboxInitializationFailed('invalid policy'));
+      expect(await admin.availability.first, isA<Unavailable>());
+      readiness.add(const SandboxReady());
+      expect(await admin.availability.first, isA<Unavailable>());
+      expect(
+        await admin.flow.invoke(const Answers.empty()),
+        isA<CommandRejected>(),
+      );
+      verify(
+        () => sandboxes.initialize(SandboxSetup.withParentAccess),
+      ).called(1);
+      verifyNever(sandboxes.initialize);
     });
+
+    test('adding parents rechecks eligibility before requesting UAC', () async {
+      final useCase = useCaseWith(sandboxModel: SandboxPlatformModel.windows);
+      addTearDown(useCase.dispose);
+      setup(useCase);
+      when(sandboxes.canAddParentAccess).thenAnswer((_) async => true);
+      when(
+        () => sandboxes.initialize(SandboxSetup.withParentAccess),
+      ).thenAnswer((_) async {});
+      final add = command(useCase, 'sandbox.addParentAccess');
+      expect(await add.availability.first, isA<Available>());
+      expect(await add.flow.invoke(const Answers.empty()), isA<CommandRan>());
+      when(sandboxes.canAddParentAccess).thenAnswer((_) async => false);
+      expect(await add.availability.first, isA<Unavailable>());
+      expect(
+        await add.flow.invoke(const Answers.empty()),
+        isA<CommandRejected>(),
+      );
+      verify(
+        () => sandboxes.initialize(SandboxSetup.withParentAccess),
+      ).called(1);
+    });
+
+    test('skip leaves setup available later and stops offering skip', () async {
+      enabledState = const SandboxAwaitingInitialization();
+      final useCase = useCaseWith();
+      setup(useCase);
+      final skip = command(useCase, 'sandbox.skip');
+      final initialize = command(useCase, 'sandbox.initialize');
+      expect(await skip.availability.first, isA<Available>());
+      expect(await initialize.availability.first, isA<Available>());
+      expect(await skip.flow.invoke(const Answers.empty()), isA<CommandRan>());
+      verify(sandboxes.skipInitialization).called(1);
+      verifyNever(sandboxes.initialize);
+      readiness.add(const SandboxInitializationSkipped());
+      expect(await skip.availability.first, isA<Unavailable>());
+      expect(await initialize.availability.first, isA<Available>());
+      await useCase.dispose();
+    });
+
+    test(
+      'the palette closes while setup continues and allows retry on failure',
+      () async {
+        final preparing = Completer<void>();
+        when(sandboxes.initialize).thenAnswer((_) => preparing.future);
+        enabledState = const SandboxAwaitingInitialization();
+        final useCase = useCaseWith();
+        setup(useCase);
+        final initialize = command(useCase, 'sandbox.initialize');
+        expect(
+          await initialize.flow.invoke(const Answers.empty()),
+          isA<CommandRan>(),
+        );
+        verify(sandboxes.initialize).called(1);
+        for (final state in const [
+          SandboxPreparingHost(),
+          SandboxProvisioning(),
+          SandboxReady(),
+          SandboxDisabled(),
+        ]) {
+          readiness.add(state);
+          expect(await initialize.availability.first, isA<Unavailable>());
+          expect(
+            await initialize.flow.invoke(const Answers.empty()),
+            isA<CommandRejected>(),
+          );
+        }
+        verifyNever(sandboxes.initialize);
+        preparing.complete();
+        readiness.add(const SandboxInitializationFailed('denied'));
+        expect(await initialize.availability.first, isA<Available>());
+        expect(
+          await command(useCase, 'sandbox.skip').availability.first,
+          isA<Unavailable>(),
+        );
+        await useCase.dispose();
+      },
+    );
+
+    test(
+      'stay registered and follow the toggle from a disabled start',
+      () async {
+        final useCase = useCaseWith(enabled: false);
+        setup(useCase);
+        final reset = resetCommand(useCase);
+        final forget = forgetCommand(useCase);
+        final changes = expectLater(
+          reset.availability,
+          emitsInOrder([
+            isA<Unavailable>(),
+            isA<Available>(),
+            isA<Unavailable>(),
+          ]),
+        );
+        expect(await forget.availability.first, isA<Unavailable>());
+        clearInteractions(sandboxes);
+        config.setAll({
+          'app.sandbox_agent_shell': true,
+          'app.sandbox_network_tier': NetworkTier.local,
+        });
+        await pumpEventQueue();
+        final next = sandboxes.plan as SandboxPlanned;
+        expect(next.spec.network, NetworkTier.local);
+        expect(await forget.availability.first, isA<Available>());
+        config['app.sandbox_agent_shell'] = false;
+        await changes;
+        expect(
+          await reset.flow.invoke(const Answers.empty()),
+          isA<CommandRejected>(),
+        );
+        verify(() => sandboxes.configure(null)).called(1);
+        await useCase.dispose();
+      },
+    );
 
     test('reset warns about the wait on Windows, where the walk is long', () {
       final windows = useCaseWith(sandboxModel: SandboxPlatformModel.windows);
@@ -575,6 +935,7 @@ void main() {
             isA<Unavailable>(),
             isA<Unavailable>(),
             isA<Unavailable>(),
+            isA<Unavailable>(),
             isA<Available>(),
           ]),
         );
@@ -582,12 +943,13 @@ void main() {
 
       readiness
         ..add(const SandboxAwaitingInitialization())
+        ..add(const SandboxInitializationSkipped())
         ..add(const SandboxPreparingHost())
         ..add(const SandboxProvisioning())
         ..add(const SandboxInitializationFailed('no'));
     });
 
-    test('reset resets when invoked while available', () async {
+    test('reset succeeds when the sandbox is ready again', () async {
       final useCase = useCaseWith();
       setup(useCase);
 
@@ -599,10 +961,23 @@ void main() {
       verify(() => sandboxes.reset()).called(1);
     });
 
+    test('reset succeeds when Windows asks for setup again', () async {
+      final useCase = useCaseWith(sandboxModel: SandboxPlatformModel.windows);
+      addTearDown(useCase.dispose);
+      setup(useCase);
+      when(sandboxes.reset).thenAnswer((_) async {
+        readiness.add(const SandboxAwaitingInitialization());
+        return const PolicyApplied();
+      });
+
+      final reset = resetCommand(useCase);
+      expect(await reset.flow.invoke(const Answers.empty()), isA<CommandRan>());
+      expect(await reset.availability.first, isA<Unavailable>());
+      verifyNever(() => sandboxes.initialize());
+    });
+
     test('reset is rejected when invoked mid-initialization', () async {
-      when(
-        () => sandboxes.readiness,
-      ).thenAnswer((_) => _seeded(const SandboxProvisioning()));
+      enabledState = const SandboxProvisioning();
       final useCase = useCaseWith();
       setup(useCase);
 
@@ -623,12 +998,14 @@ void main() {
 
     test(
       'forget clears the saved directories, forgets the noes, and rebuilds '
-      'the sandbox on the startup policy',
+      'the sandbox with the current network tier',
       () async {
         final useCase = useCaseWith(grants: const ['/home/cow/.pub-cache']);
         final plan = setup(useCase) as SandboxPlanned;
-        final told = <WriteGrantsForgotten>[];
-        final sub = useCase.writeGrantsForgotten.listen(told.add);
+        config['app.sandbox_network_tier'] = NetworkTier.none;
+        await pumpEventQueue();
+        final told = <GrantsForgotten>[];
+        final sub = useCase.grantsForgotten.listen(told.add);
 
         final result = await forgetCommand(
           useCase,
@@ -638,21 +1015,87 @@ void main() {
         expect(config[_grantsKey], isNull);
         await pumpEventQueue();
         expect(told, [
-          const WriteGrantsForgotten(directories: ['/home/cow/.pub-cache']),
+          const GrantsForgotten(paths: ['/home/cow/.pub-cache']),
         ]);
         await sub.cancel();
-        final base =
-            verify(() => sandboxes.replan(captureAny())).captured.single
-                as SandboxSpec;
+        final base = (sandboxes.plan as SandboxPlanned).spec;
         expect(base.writableRoots, isNot(contains('/home/cow/.pub-cache')));
         expect(base.workspaceRoot, plan.spec.workspaceRoot);
+        expect(base.network, NetworkTier.none);
       },
     );
 
-    test('forget is rejected when invoked mid-initialization', () async {
+    test(
+      'forget reads preserves writes and reports the selected access',
+      () async {
+        final useCase = useCaseWith(grants: const ['/write']);
+        addTearDown(useCase.dispose);
+        setup(useCase);
+        const read = ReadGrant('/file', TargetKind.file);
+        config.set(useCase.configKeys.sandboxReadGrants.global, [read]);
+        final notice = useCase.grantsForgotten.first;
+        final result = await command(
+          useCase,
+          'sandbox.forgetReadGrants',
+        ).flow.invoke(const Answers.empty());
+        expect(result, isA<CommandRan>());
+        expect(
+          config.resolve(useCase.configKeys.sandboxReadGrants.global),
+          isEmpty,
+        );
+        expect(config[_grantsKey], ['/write']);
+        expect((await notice).mode, AccessMode.read);
+        verify(() => sandboxes.forget(mode: AccessMode.read)).called(1);
+      },
+    );
+
+    test('a failed revocation never reports forgotten grants', () async {
+      final useCase = useCaseWith(grants: const ['/old']);
+      setup(useCase);
       when(
-        () => sandboxes.readiness,
-      ).thenAnswer((_) => _seeded(const SandboxProvisioning()));
+        () => sandboxes.forget(mode: any(named: 'mode')),
+      ).thenAnswer((_) async => const PolicyRejected('denied'));
+      final forgotten = useCase.grantsForgotten.toList();
+      expect(
+        await forgetCommand(useCase).flow.invoke(const Answers.empty()),
+        isA<CommandRejected>(),
+      );
+      await useCase.dispose();
+      expect(await forgotten, isEmpty);
+    });
+
+    test('a reset that cannot start preserves readiness', () async {
+      final useCase = useCaseWith();
+      setup(useCase);
+      when(sandboxes.reset).thenAnswer((_) async => const ResetBlocked('busy'));
+      final result = await resetCommand(
+        useCase,
+      ).flow.invoke(const Answers.empty());
+      expect(
+        result,
+        isA<CommandRejected>().having((r) => r.reason, 'reason', 'busy'),
+      );
+      expect(readiness.value, isA<SandboxReady>());
+    });
+
+    test('failed reset reports the host failure', () async {
+      final useCase = useCaseWith();
+      setup(useCase);
+      when(sandboxes.reset).thenAnswer(
+        (_) async {
+          readiness.add(const SandboxInitializationFailed('denied'));
+          return const PolicyApplied();
+        },
+      );
+      expect(
+        await resetCommand(useCase).flow.invoke(const Answers.empty()),
+        isA<CommandRejected>(),
+      );
+      await useCase.dispose();
+    });
+
+    test('forget is rejected when invoked mid-initialization', () async {
+      enabledState = const SandboxProvisioning();
       final useCase = useCaseWith();
       setup(useCase);
 
@@ -661,8 +1104,24 @@ void main() {
       ).flow.invoke(const Answers.empty());
 
       expect(result, isA<CommandRejected>());
-      verifyNever(() => sandboxes.replan(any()));
+      verifyNever(() => sandboxes.forget());
     });
+
+    test(
+      'failed persistence leaves the saved and active writes intact',
+      () async {
+        final useCase = useCaseWith(grants: const ['/shared']);
+        setup(useCase);
+        config.commitFailure = ConfigCommitFailed.write;
+        final result = await forgetCommand(
+          useCase,
+        ).flow.invoke(const Answers.empty());
+        expect(result, isA<CommandRejected>());
+        expect(config[_grantsKey], ['/shared']);
+        verifyNever(() => sandboxes.forget());
+        await useCase.dispose();
+      },
+    );
   });
 }
 

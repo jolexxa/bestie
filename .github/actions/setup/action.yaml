@@ -7,6 +7,9 @@ inputs:
   os:
     description: "Asset OS for tool/ scripts (macos, linux, windows)"
     required: true
+  cache-shell:
+    description: Reuse pinned shell executables in test jobs
+    default: 'false'
 
 runs:
   using: composite
@@ -99,6 +102,27 @@ runs:
       shell: bash
       run: dart tool/build_spawner.dart
 
+    - name: Identify the shell toolchain
+      if: inputs.cache-shell == 'true'
+      id: shell-toolchain
+      shell: bash
+      run: echo "rust=$(rustc -Vv | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore shell executables
+      if: inputs.cache-shell == 'true'
+      id: shell-cache
+      uses: actions/cache/restore@v6
+      with:
+        path: packages/infra/agent_shell/assets/native/${{ inputs.os }}/*/shell/bin
+        key: test-shell-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.shell-toolchain.outputs.rust }}-${{ hashFiles('tool/src/shell_sidecars.dart', 'tool/src/helpers.dart', 'tool/build_sidecar.dart') }}
+
     - name: 🔨 Build Rust sidecars
       shell: bash
-      run: dart tool/build_sidecar.dart --all
+      run: dart tool/build_sidecar.dart --all ${{ steps.shell-cache.outputs.cache-hit == 'true' && '--reuse-shell' || '' }}
+
+    - name: Save shell executables before tests create utility links
+      if: inputs.cache-shell == 'true' && steps.shell-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: packages/infra/agent_shell/assets/native/${{ inputs.os }}/*/shell/bin
+        key: ${{ steps.shell-cache.outputs.cache-primary-key }}

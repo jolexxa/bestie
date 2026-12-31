@@ -1,3 +1,4 @@
+import 'package:agent_runtime/src/submission/submission_plan.dart';
 import 'package:agent_runtime/src/turn/step_images.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
 import 'package:completion_protocol/completion_protocol.dart';
@@ -9,6 +10,16 @@ sealed class AgentTurnInput {
 /// Begin the first step of the turn.
 final class StepRequested extends AgentTurnInput {
   const StepRequested();
+}
+
+final class SubmissionPreparationFailed extends AgentTurnInput {
+  const SubmissionPreparationFailed();
+}
+
+final class SubmissionPlanned extends AgentTurnInput {
+  const SubmissionPlanned(this.result);
+
+  final SubmissionPlanningResult result;
 }
 
 /// One event from the completion stream tagged [completionId].

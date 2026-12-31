@@ -8,6 +8,10 @@ resolution: workspace
 environment:
   sdk: ^3.11.0
 
+dependencies:
+  cancellation:
+    path: ../cancellation
+
 dev_dependencies:
   mocktail: ^1.0.5
   test: ^1.31.1

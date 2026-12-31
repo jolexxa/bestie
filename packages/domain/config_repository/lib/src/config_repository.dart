@@ -3,19 +3,27 @@ import 'dart:async';
 import 'package:bestie_config/bestie_config.dart';
 import 'package:config_protocol/config_protocol.dart';
 import 'package:config_repository/src/config_key_resolver.dart';
+import 'package:config_repository/src/config_notifications.dart';
 import 'package:intentions/intentions.dart';
 
 @repository
 class ConfigRepository implements ConfigView {
-  ConfigRepository({required ConfigDataSource dataSource})
-    : _dataSource = dataSource;
+  ConfigRepository({
+    required ConfigDataSource dataSource,
+    List<List<String>> retiredPaths = const [],
+  }) : _retiredPaths = retiredPaths,
+       _dataSource = dataSource;
 
+  final List<List<String>> _retiredPaths;
   final ConfigDataSource _dataSource;
   final ConfigEdits _liveEdits = {};
   Map<ConfigAddressBase, Object?> _scopeDefaults = const {};
-  final _changeController = StreamController<ConfigChange>.broadcast();
+  final _notifications = ConfigNotifications();
 
-  Stream<ConfigChange> get changes => _changeController.stream;
+  Stream<ConfigChange> get changes => _notifications.queued;
+
+  /// Updates invariants before an edit returns. Listeners must not edit config.
+  Stream<ConfigChange> get immediateChanges => _notifications.immediate;
 
   @override
   Object? resolveBase(ConfigAddressBase address) => inspectBase(address).value;
@@ -108,6 +116,9 @@ class ConfigRepository implements ConfigView {
     for (final entry in edits.entries) {
       _applyPersistedEdit(candidate, entry.key, entry.value);
     }
+    for (final path in _retiredPaths) {
+      candidate.write(path, null);
+    }
     final result = _dataSource.persist(candidate);
     if (result is ConfigCommitted) {
       edits.keys.forEach(_liveEdits.remove);
@@ -136,7 +147,7 @@ class ConfigRepository implements ConfigView {
     listener.onCancel = sub.cancel;
   });
 
-  Future<void> dispose() => _changeController.close();
+  Future<void> dispose() => _notifications.close();
 
   Resolved<T> _inspect<T>(
     ConfigAddress<T> address, {
@@ -248,7 +259,7 @@ class ConfigRepository implements ConfigView {
         changed.add(entry.key);
       }
     }
-    if (changed.isNotEmpty) _changeController.add(ConfigChange(changed));
+    if (changed.isNotEmpty) _notifications.add(ConfigChange(changed));
   }
 }
 

@@ -85,6 +85,17 @@ class SandboxSpecMapper extends ClassMapperBase<SandboxSpec> {
     opt: true,
     def: const [],
   );
+  static Map<String, String> _$fileGrants(SandboxSpec v) => v.fileGrants;
+  static const Field<SandboxSpec, Map<String, String>> _f$fileGrants = Field(
+    'fileGrants',
+    _$fileGrants,
+    opt: true,
+    def: const {},
+  );
+  static Map<String, String> _$directoryGrants(SandboxSpec v) =>
+      v.directoryGrants;
+  static const Field<SandboxSpec, Map<String, String>> _f$directoryGrants =
+      Field('directoryGrants', _$directoryGrants, opt: true, def: const {});
   static List<String> _$deniedReads(SandboxSpec v) => v.deniedReads;
   static const Field<SandboxSpec, List<String>> _f$deniedReads = Field(
     'deniedReads',
@@ -111,6 +122,8 @@ class SandboxSpecMapper extends ClassMapperBase<SandboxSpec> {
   final MappableFields<SandboxSpec> fields = const {
     #workspaceRoot: _f$workspaceRoot,
     #readableRoots: _f$readableRoots,
+    #fileGrants: _f$fileGrants,
+    #directoryGrants: _f$directoryGrants,
     #deniedReads: _f$deniedReads,
     #writableRoots: _f$writableRoots,
     #network: _f$network,
@@ -120,6 +133,8 @@ class SandboxSpecMapper extends ClassMapperBase<SandboxSpec> {
     return SandboxSpec(
       workspaceRoot: data.dec(_f$workspaceRoot),
       readableRoots: data.dec(_f$readableRoots),
+      fileGrants: data.dec(_f$fileGrants),
+      directoryGrants: data.dec(_f$directoryGrants),
       deniedReads: data.dec(_f$deniedReads),
       writableRoots: data.dec(_f$writableRoots),
       network: data.dec(_f$network),
@@ -188,12 +203,18 @@ abstract class SandboxSpecCopyWith<$R, $In extends SandboxSpec, $Out>
     implements ClassCopyWith<$R, $In, $Out> {
   ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>>
   get readableRoots;
+  MapCopyWith<$R, String, String, ObjectCopyWith<$R, String, String>>
+  get fileGrants;
+  MapCopyWith<$R, String, String, ObjectCopyWith<$R, String, String>>
+  get directoryGrants;
   ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>> get deniedReads;
   ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>>
   get writableRoots;
   $R call({
     String? workspaceRoot,
     List<String>? readableRoots,
+    Map<String, String>? fileGrants,
+    Map<String, String>? directoryGrants,
     List<String>? deniedReads,
     List<String>? writableRoots,
     NetworkTier? network,
@@ -217,6 +238,20 @@ class _SandboxSpecCopyWithImpl<$R, $Out>
     (v) => call(readableRoots: v),
   );
   @override
+  MapCopyWith<$R, String, String, ObjectCopyWith<$R, String, String>>
+  get fileGrants => MapCopyWith(
+    $value.fileGrants,
+    (v, t) => ObjectCopyWith(v, $identity, t),
+    (v) => call(fileGrants: v),
+  );
+  @override
+  MapCopyWith<$R, String, String, ObjectCopyWith<$R, String, String>>
+  get directoryGrants => MapCopyWith(
+    $value.directoryGrants,
+    (v, t) => ObjectCopyWith(v, $identity, t),
+    (v) => call(directoryGrants: v),
+  );
+  @override
   ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>>
   get deniedReads => ListCopyWith(
     $value.deniedReads,
@@ -234,6 +269,8 @@ class _SandboxSpecCopyWithImpl<$R, $Out>
   $R call({
     String? workspaceRoot,
     List<String>? readableRoots,
+    Map<String, String>? fileGrants,
+    Map<String, String>? directoryGrants,
     List<String>? deniedReads,
     List<String>? writableRoots,
     NetworkTier? network,
@@ -241,6 +278,8 @@ class _SandboxSpecCopyWithImpl<$R, $Out>
     FieldCopyWithData({
       if (workspaceRoot != null) #workspaceRoot: workspaceRoot,
       if (readableRoots != null) #readableRoots: readableRoots,
+      if (fileGrants != null) #fileGrants: fileGrants,
+      if (directoryGrants != null) #directoryGrants: directoryGrants,
       if (deniedReads != null) #deniedReads: deniedReads,
       if (writableRoots != null) #writableRoots: writableRoots,
       if (network != null) #network: network,
@@ -250,6 +289,8 @@ class _SandboxSpecCopyWithImpl<$R, $Out>
   SandboxSpec $make(CopyWithData data) => SandboxSpec(
     workspaceRoot: data.get(#workspaceRoot, or: $value.workspaceRoot),
     readableRoots: data.get(#readableRoots, or: $value.readableRoots),
+    fileGrants: data.get(#fileGrants, or: $value.fileGrants),
+    directoryGrants: data.get(#directoryGrants, or: $value.directoryGrants),
     deniedReads: data.get(#deniedReads, or: $value.deniedReads),
     writableRoots: data.get(#writableRoots, or: $value.writableRoots),
     network: data.get(#network, or: $value.network),

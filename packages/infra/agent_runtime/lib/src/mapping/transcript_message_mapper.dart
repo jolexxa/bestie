@@ -39,9 +39,7 @@ final class TranscriptMessageMapper {
             );
           }
         case Role.user:
-          messages.add(
-            CompletionUserMessage(_joinText(entry.blocks.map(_plainText))),
-          );
+          messages.add(userMessage(entry));
         case Role.assistant:
           messages.add(_assistantMessage(entry));
         case Role.tool:
@@ -50,6 +48,9 @@ final class TranscriptMessageMapper {
     }
     return messages;
   }
+
+  CompletionUserMessage userMessage(TranscriptEntry entry) =>
+      CompletionUserMessage(_joinText(entry.blocks.map(_plainText)));
 
   CompletionAssistantMessage _assistantMessage(TranscriptEntry entry) =>
       CompletionAssistantMessage(

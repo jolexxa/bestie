@@ -1,9 +1,9 @@
 import 'package:sandbox_use_case/sandbox_use_case.dart';
-import 'package:sandbox_use_case/src/write_access_job.dart';
+import 'package:sandbox_use_case/src/filesystem_access_job.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
-const _ask = WriteAccessRequest(
+const _ask = FilesystemApproval(
   id: 'a',
   path: '/home/cow/.pub-cache',
   shownPath: '~/.pub-cache',
@@ -12,9 +12,9 @@ const _ask = WriteAccessRequest(
 );
 
 void main() {
-  group('WriteAccessRequest', () {
+  group('ApprovalRequest', () {
     test('is equal to an ask with the same every field', () {
-      const same = WriteAccessRequest(
+      const same = FilesystemApproval(
         id: 'a',
         path: '/home/cow/.pub-cache',
         shownPath: '~/.pub-cache',
@@ -28,7 +28,7 @@ void main() {
 
     test('differs when any field does', () {
       expect(
-        const WriteAccessRequest(
+        const FilesystemApproval(
           id: 'a',
           path: '/home/cow/.pub-cache',
           shownPath: '~/.pub-cache',
@@ -38,7 +38,7 @@ void main() {
         isNot(_ask),
       );
       expect(
-        const WriteAccessRequest(
+        const FilesystemApproval(
           id: 'a',
           path: '/home/cow/.pub-cache',
           shownPath: '~/.pub-cache',
@@ -50,23 +50,23 @@ void main() {
     });
   });
 
-  group('WriteGrantsForgotten', () {
+  group('GrantsForgotten', () {
     test('is equal when the same directories went, in order', () {
-      const forgotten = WriteGrantsForgotten(directories: ['/a', '/b']);
-      const same = WriteGrantsForgotten(directories: ['/a', '/b']);
+      const forgotten = GrantsForgotten(paths: ['/a', '/b']);
+      const same = GrantsForgotten(paths: ['/a', '/b']);
 
       expect(same, forgotten);
       expect(same.hashCode, forgotten.hashCode);
       expect(
-        const WriteGrantsForgotten(directories: ['/b', '/a']),
+        const GrantsForgotten(paths: ['/b', '/a']),
         isNot(forgotten),
       );
     });
   });
 
-  group('WriteAccessJob', () {
+  group('FilesystemAccessJob', () {
     test('never goes to the background', () async {
-      final job = WriteAccessJob(onStop: () {});
+      final job = FilesystemAccessJob(onStop: () {});
       const stillWaiting = 'still waiting';
 
       expect(

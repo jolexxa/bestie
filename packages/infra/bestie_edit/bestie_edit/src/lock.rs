@@ -42,20 +42,57 @@ pub fn hold(target: &Path) -> io::Result<PathLock> {
 
 impl Drop for PathLock {
     fn drop(&mut self) {
+        #[cfg(not(windows))]
         let _ = fs::remove_file(&self.path);
+        #[cfg(windows)]
+        retire(&self.path);
         let _ = self.file.unlock();
+    }
+}
+
+// Windows can deny opens while a name is pending deletion. Move the lock
+// aside while we still own it so the next writer can open the original name.
+#[cfg(windows)]
+fn retire(path: &Path) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    let retired = path.with_file_name(format!(".bestie-edit-{}-{id}.retired", std::process::id()));
+    retire_to(path, &retired);
+}
+
+#[cfg(windows)]
+fn retire_to(path: &Path, retired: &Path) {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::MoveFileW;
+
+    let wide = |value: &Path| {
+        value
+            .as_os_str()
+            .encode_wide()
+            .chain([0])
+            .collect::<Vec<_>>()
+    };
+    let from = wide(path);
+    let to = wide(retired);
+    // MoveFileW refuses to overwrite an existing file. On failure leave
+    // the lock in place for the next writer to reuse.
+    // SAFETY: Both paths are NUL-terminated and live through the call.
+    if unsafe { MoveFileW(from.as_ptr(), to.as_ptr()) } != 0 {
+        let _ = fs::remove_file(retired);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc;
-    use std::sync::{Arc, Mutex};
+    use std::sync::{Arc, Barrier, Mutex};
     use std::thread;
     use std::time::Duration;
 
     use super::*;
-    use crate::scratch::ScratchFile;
+    use crate::scratch::{ScratchDir, ScratchFile};
 
     fn lock_path(file: &ScratchFile) -> PathBuf {
         sibling(&file.0, SUFFIX)
@@ -68,6 +105,52 @@ mod tests {
         assert!(lock_path(&file).exists());
         drop(lock);
         assert!(!lock_path(&file).exists());
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn retiring_a_lock_never_overwrites_an_existing_file() {
+        let dir = ScratchDir::new();
+        let lock = dir.0.join("editor.lock");
+        let existing = dir.0.join("existing.txt");
+        fs::write(&lock, b"lock").unwrap();
+        fs::write(&existing, b"keep").unwrap();
+        retire_to(&lock, &existing);
+        assert_eq!(fs::read(existing).unwrap(), b"keep");
+        assert_eq!(fs::read(lock).unwrap(), b"lock");
+    }
+
+    #[test]
+    fn different_files_in_one_directory_can_be_locked_together() {
+        let dir = ScratchDir::new();
+        let a = dir.0.join("a.txt");
+        let b = dir.0.join("b.txt");
+        let _first = hold(&a).unwrap();
+        let _second = hold(&b).unwrap();
+        assert!(sibling(&a, SUFFIX).exists());
+        assert!(sibling(&b, SUFFIX).exists());
+    }
+
+    #[test]
+    fn competing_writers_can_repeatedly_take_turns_without_a_denial() {
+        let dir = ScratchDir::new();
+        let target = dir.0.join("shared.txt");
+        const WRITERS: usize = 4;
+        let start = Barrier::new(WRITERS);
+        let writer = Mutex::new(());
+        thread::scope(|scope| {
+            for _ in 0..WRITERS {
+                scope.spawn(|| {
+                    start.wait();
+                    for _ in 0..32 {
+                        let _lock = hold(&target).unwrap();
+                        let _exclusive = writer.try_lock().expect("two writers held the lock");
+                        thread::yield_now();
+                    }
+                });
+            }
+        });
+        assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 0);
     }
 
     #[test]

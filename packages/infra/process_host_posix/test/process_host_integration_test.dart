@@ -16,6 +16,7 @@ import 'package:test/test.dart';
 
 const _scenarios = <String>[
   'exit_code',
+  'working_directory',
   'term_passthrough',
   'home_matches_host',
   'resize_propagates',

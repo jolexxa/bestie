@@ -210,7 +210,7 @@ void main() {
         ),
       );
       expect(failure.toString(), 'CompletionFailure(auth): nope');
-      expect(CompletionFailureKind.values, hasLength(7));
+      expect(CompletionFailureKind.values, hasLength(8));
     });
   });
 

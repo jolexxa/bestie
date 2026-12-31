@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:agent_runtime/agent_runtime.dart';
+import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
 import 'package:built_in_server_client/src/bestie_server_dialect.dart';
 import 'package:built_in_server_client/src/built_in_server_client.dart';
 import 'package:built_in_server_client/src/models/built_in_server_connection.dart';
@@ -87,6 +88,60 @@ void main() {
   });
 
   tearDown(() => connection.close());
+
+  test('remembers a missing measure route only until reconnection', () async {
+    Future<SubmissionPlan> plan() async {
+      final model = await loaded();
+      final runtime = model.runtime as CompletionAgentRuntime;
+      final result = await runtime.planner.plan(
+        const CompletionRequest(
+          model: 'qwen',
+          agent: primary,
+          messages: [CompletionUserMessage('hello')],
+        ),
+        contextWindow: model.contextWindow,
+        cancellationToken: CancellationToken.none,
+        optionalEntries: [
+          TranscriptEntry(
+            id: TranscriptEntryId.v7(),
+            role: Role.user,
+            blocks: [
+              TranscriptParagraphBlock(
+                id: TranscriptBlockId.v7(),
+                text: 'ready',
+              ),
+            ],
+          ),
+        ],
+      );
+      await model.release();
+      return result as SubmissionPlan;
+    }
+
+    expect((await plan()).candidateMeasurement, isA<MeasurementUnavailable>());
+    server.measurement = http.Response(
+      jsonEncode({
+        bestiePromptTokensField: 80,
+        bestieEffectiveLimitField: 64,
+      }),
+      200,
+    );
+    expect((await plan()).candidateMeasurement, isA<MeasurementUnavailable>());
+    expect(server.callsTo(bestieMeasurePath), hasLength(1));
+    await connection.release();
+    final measured = await plan();
+    expect(measured.candidateMeasurement, isA<ExactTokenCount>());
+    expect(measured.includedEntries, isEmpty);
+    expect(measured.request.messages, hasLength(1));
+    final requests = server.requests.where(
+      (r) => r.url.path == bestieMeasurePath,
+    );
+    expect(requests.map((r) => r.headers[bestieOwnerHeader]), [
+      'token-1',
+      'token-2',
+    ]);
+    expect(server.callsTo('/v1/chat/completions'), isEmpty);
+  });
 
   test('GPU commands only run while attached', () async {
     const command = ReturnGpu(id: 42);

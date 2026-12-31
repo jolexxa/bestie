@@ -61,8 +61,10 @@ final class ShellSessionStarting extends ShellSessionState {
       output(const ShellSessionChanged());
       final request = data.request;
       async(
-        data.host.spawn(
+        data.pending = data.host.spawn(
           executable: request.executable,
+          workingDirectory: request.workingDirectory,
+          superviseTree: true,
           arguments: request.arguments,
           environment: request.environment,
           launchMode: request.launchMode,
@@ -84,11 +86,13 @@ final class ShellSessionStarting extends ShellSessionState {
   }
 
   Transition _started(AgentTerminal terminal) {
+    data.pending = null;
     data.terminal = terminal;
     return to<ShellSessionRunning>();
   }
 
   Transition _refused(SpawnFailure failure) {
+    data.pending = null;
     data.failure = failure;
     return to<ShellSessionNotStarted>();
   }
@@ -190,6 +194,12 @@ final class ShellSessionLogic extends LogicBlock<ShellSessionState> {
     data.terminal = null;
     if (terminal != null) {
       terminalCloseFuture = terminal.close();
+    } else if (data.pending case final pending?) {
+      terminalCloseFuture = pending.then<void>((result) async {
+        if (result case TerminalSpawnSucceeded(:final terminal)) {
+          await terminal.close();
+        }
+      }, onError: (Object _) {});
     }
   }
 }

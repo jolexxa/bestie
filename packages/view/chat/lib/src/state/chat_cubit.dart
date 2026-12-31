@@ -4,6 +4,7 @@ import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/state/chat_output.dart';
 import 'package:intentions/intentions.dart' hide useCase;
 import 'package:logic_bloc_adapter/logic_bloc_adapter.dart';
+import 'package:sandbox_use_case/sandbox_use_case.dart';
 
 @viewModel
 class ChatCubit extends LogicBloc<ChatState> {
@@ -83,15 +84,16 @@ class ChatCubit extends LogicBloc<ChatState> {
 
   void selectZoneJob(int index) => input(SelectZoneJob(index));
 
-  void initializeSandbox() => input(const InitializeSandbox());
+  void answerSandboxSetup(SandboxSetupAction action) =>
+      get<SandboxUseCase>().answerSetup(action);
 
-  void allowWriteAccess() => input(const AnswerWriteAccess(allow: true));
+  void allowApproval(String id) => input(AnswerApproval(id, allow: true));
 
-  void denyWriteAccess() => input(const AnswerWriteAccess(allow: false));
+  void denyApproval(String id) => input(AnswerApproval(id, allow: false));
 
-  void toggleWriteAccessChoice() => input(const ToggleWriteAccessChoice());
+  void toggleApprovalChoice() => input(const ToggleApprovalChoice());
 
-  void confirmWriteAccess() => input(const ConfirmWriteAccess());
+  void confirmApproval(String id) => input(ConfirmApproval(id));
 
   @override
   Future<void> close() async {

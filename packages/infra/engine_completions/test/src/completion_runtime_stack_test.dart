@@ -263,6 +263,32 @@ void main() {
       );
     }
 
+    test('counts image rows and releases inputs without encoding', () async {
+      prepare(126, encode: () => fail('Measurement encoded an image'));
+      final count =
+          await stack.runtime.measure(request) as EnginePromptMeasured;
+      expect(count.promptTokens, 128);
+      expect(count.effectiveLimit, 128);
+      expect(stack.backend.inputs, isEmpty);
+      expect(stack.runtime.pool.agents.single.pendingTokens, 0);
+      verify(inputs.dispose).called(1);
+      verifyNoMoreInteractions(inputs);
+    });
+
+    test('preserves the image issue when preparation fails', () async {
+      const issue = ImageRejection(0, ImageRejectionKind.invalid);
+      when(
+        () => preparer.prepare(any(), addBos: any(named: 'addBos')),
+      ).thenReturn(
+        const PromptPreparationFailed('invalid image', image: issue),
+      );
+      final failure =
+          await stack.runtime.measure(request) as EngineCompletionRejected;
+      expect(failure.reason, EngineCompletionRejection.promptUnreadable);
+      expect(failure.image, issue);
+      expect(stack.backend.inputs, isEmpty);
+    });
+
     test('a text peer completes while the admitted image waits', () async {
       final peerStack = _Stack(
         replies: {
@@ -394,6 +420,63 @@ void main() {
   });
 
   group('ScheduledEngineCompletionRuntime over the batching scheduler', () {
+    test('measurement observes changes in the space leased to peers', () async {
+      final stack = _Stack(replies: {});
+      final runtime = stack.runtime;
+      addTearDown(runtime.dispose);
+      Future<int> limit(String id) async {
+        final result = await runtime.measure(
+          EngineCompletionRequest(
+            agentId: id,
+            messages: [_system],
+            reasoningMode: 'off',
+            sampling: _sampling,
+          ),
+        );
+        return (result as EnginePromptMeasured).effectiveLimit;
+      }
+
+      await runtime.openPrimary('primary');
+      expect(await limit('primary'), 2048);
+      await runtime.openSubagent('peer');
+      expect(await limit('peer'), 512);
+      expect(await limit('primary'), 1536);
+      await runtime.close('peer');
+      expect(await limit('primary'), 2048);
+    });
+
+    test(
+      'template, tools and reasoning count exactly as in generation',
+      () async {
+        const request = EngineCompletionRequest(
+          agentId: 'primary',
+          messages: [_system, PromptUserMessage('Inspect the workspace')],
+          tools: [
+            PromptTool(name: 'list', description: 'List files', parameters: {}),
+          ],
+          reasoningMode: 'on',
+          sampling: _sampling,
+        );
+        for (final profile in [ModelProfiles.qwen3, ModelProfiles.qwen35]) {
+          final stack = _Stack(
+            replies: {
+              1: ['ok'],
+            },
+            profile: profile,
+          );
+          final runtime = stack.runtime;
+          addTearDown(runtime.dispose);
+          await runtime.openPrimary('primary');
+          final measured =
+              await runtime.measure(request) as EnginePromptMeasured;
+          final started =
+              await runtime.complete(request) as EngineCompletionStarted;
+          final usage = _finished(await started.events.toList()).usage;
+          expect(measured.promptTokens, usage.promptTokens);
+        }
+      },
+    );
+
     test(
       'exact soft threshold rejects before changing the existing cache',
       () async {
@@ -410,17 +493,19 @@ void main() {
         final before = stack.backend.log.length;
         const messages = [PromptUserMessage('inspect')];
         final tokens = stack.prompt(messages).length;
+        final request = EngineCompletionRequest(
+          agentId: 'primary:1',
+          messages: messages,
+          reasoningMode: 'off',
+          sampling: const EngineSampling(seed: 3),
+          compactionRatio: tokens / 256,
+        );
+        final measured =
+            await stack.runtime.measure(request) as EnginePromptMeasured;
+        expect(measured.promptTokens, tokens);
+        expect(measured.effectiveLimit, 256);
         final rejected =
-            await stack.runtime.complete(
-                  EngineCompletionRequest(
-                    agentId: 'primary:1',
-                    messages: messages,
-                    reasoningMode: 'off',
-                    sampling: const EngineSampling(seed: 3),
-                    compactionRatio: tokens / 256,
-                  ),
-                )
-                as EngineCompletionRejected;
+            await stack.runtime.complete(request) as EngineCompletionRejected;
         expect(rejected.promptTokens, tokens);
         expect(rejected.effectiveLimit, 256);
         expect(stack.backend.log, hasLength(before));
@@ -495,7 +580,7 @@ void main() {
       await stack.runtime.dispose();
     });
 
-    test('a follow-up turn reuses the prefix the first turn left', () async {
+    test('measuring another prompt preserves the cached prefix', () async {
       final stack = _Stack(
         replies: {
           1: ['Hello there.', 'Fine.'],
@@ -523,6 +608,15 @@ void main() {
       );
       expect(_finished(first).reason, EngineCompletionStopReason.stop);
       final stepsAfterFirst = stack.backend.steps.length;
+
+      await stack.runtime.measure(
+        const EngineCompletionRequest(
+          agentId: 'primary:1',
+          messages: [PromptUserMessage('An unrelated prompt')],
+          reasoningMode: 'on',
+          sampling: EngineSampling(seed: 7),
+        ),
+      );
 
       final secondTurn = [
         ...firstTurn,

@@ -37,7 +37,11 @@ List<LabelSpan> interpolateLabel(String template, Map<String, Object?> args) {
         LabelSpan(template.substring(cursor, match.start), SpanRole.literal),
       );
     }
-    final value = resolveLabelArgument(args[match.group(1)], match.group(2));
+    final value = resolveLabelArgument(
+      args[match.group(1)],
+      match.group(2),
+      name: match.group(1),
+    );
     if (value.isNotEmpty) spans.add(LabelSpan(value, SpanRole.value));
     cursor = match.end;
   }

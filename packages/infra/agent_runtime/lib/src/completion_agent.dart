@@ -8,6 +8,7 @@ abstract interface class AgentRuntimeHost {
     AgentConfig? config,
     TurnGoal goal, {
     SnapshotReader? snapshots,
+    SubmissionContext? context,
   });
 
   Future<SubmitToolResultsResult> submitToolResults(
@@ -54,7 +55,15 @@ final class CompletionAgent implements Agent {
     AgentConfig? config,
     TurnGoal goal = TurnGoal.respond,
     SnapshotReader? snapshots,
-  }) => _host.run(handle, transcript, config, goal, snapshots: snapshots);
+    SubmissionContext? context,
+  }) => _host.run(
+    handle,
+    transcript,
+    config,
+    goal,
+    snapshots: snapshots,
+    context: context,
+  );
 
   @override
   Future<SubmitToolResultsResult> submitToolResults(

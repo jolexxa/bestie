@@ -9,6 +9,9 @@ enum GrantAccess {
   /// Read (and execute) the subtree.
   read,
 
+  /// Read and execute one regular file.
+  readFile,
+
   /// Read, execute, and write the subtree.
   readWrite,
 

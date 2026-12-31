@@ -57,6 +57,8 @@ class WindowsProcessHost implements ProcessHost {
   ProcessSpawnResult terminal({
     required Map<String, String> environment,
     String? executable,
+    String? workingDirectory,
+    bool superviseTree = false,
     List<String> arguments = const [],
     int? initialRows,
     int? initialCols,
@@ -117,11 +119,22 @@ class WindowsProcessHost implements ProcessHost {
       return _capabilitiesFailure(sandbox);
     }
 
+    final tree = superviseTree ? ProcessJob.create() : null;
+    if (superviseTree && tree == null) {
+      capabilities?.close();
+      console.close();
+      input.close();
+      output.close();
+      return _treeFailure;
+    }
     final attributeResult = _attributeLists.build([
       ProcThreadAttribute.pseudoConsole(console),
-      if (capabilities != null) capabilities.attribute,
+      if (capabilities != null) ...capabilities.attributes,
+      if (capabilities?._job != null || tree != null)
+        ProcThreadAttribute.jobs([?capabilities?._job, ?tree?.handle]),
     ]);
     if (attributeResult case AttributeListFailed(:final failure)) {
+      tree?.close();
       capabilities?.close();
       console.close();
       input.close();
@@ -135,7 +148,7 @@ class WindowsProcessHost implements ProcessHost {
       commandLine: command,
       attributeList: attributeList,
       environment: sandbox?.environmentFor(environment) ?? environment,
-      workingDirectory: sandbox?.workingDirectory,
+      workingDirectory: workingDirectory ?? sandbox?.workingDirectory,
     );
     // The attribute list and its capabilities can be released once
     // CreateProcessW has consumed them.
@@ -143,6 +156,7 @@ class WindowsProcessHost implements ProcessHost {
     capabilities?.close();
 
     if (childResult case ChildProcessStartFailed(:final failure)) {
+      tree?.close();
       console.close();
       input.close();
       output.close();
@@ -158,6 +172,7 @@ class WindowsProcessHost implements ProcessHost {
     return ProcessSpawnSucceeded(
       WindowsRunningProcess.terminal(
         child: child,
+        tree: tree,
         console: console,
         inputPipe: input,
         outputPipe: output,
@@ -173,6 +188,8 @@ class WindowsProcessHost implements ProcessHost {
   ProcessSpawnResult piped({
     required Map<String, String> environment,
     String? executable,
+    String? workingDirectory,
+    bool superviseTree = false,
     List<String> arguments = const [],
     ShellLaunchMode launchMode = ShellLaunchMode.raw,
     covariant WindowsSandbox? sandbox,
@@ -210,15 +227,26 @@ class WindowsProcessHost implements ProcessHost {
     }
 
     // The child inherits exactly its three stdio ends and nothing else.
+    final tree = superviseTree ? ProcessJob.create() : null;
+    if (superviseTree && tree == null) {
+      capabilities?.close();
+      for (final pipe in pipes) {
+        pipe.close();
+      }
+      return _treeFailure;
+    }
     final attributeResult = _attributeLists.build([
       ProcThreadAttribute.handleList([
         stdinPipe.readEnd,
         stdoutPipe.writeEnd,
         stderrPipe.writeEnd,
       ]),
-      if (capabilities != null) capabilities.attribute,
+      if (capabilities != null) ...capabilities.attributes,
+      if (capabilities?._job != null || tree != null)
+        ProcThreadAttribute.jobs([?capabilities?._job, ?tree?.handle]),
     ]);
     if (attributeResult case AttributeListFailed(:final failure)) {
+      tree?.close();
       capabilities?.close();
       for (final pipe in pipes) {
         pipe.close();
@@ -232,7 +260,7 @@ class WindowsProcessHost implements ProcessHost {
       commandLine: command,
       attributeList: attributeList,
       environment: sandbox?.environmentFor(environment) ?? environment,
-      workingDirectory: sandbox?.workingDirectory,
+      workingDirectory: workingDirectory ?? sandbox?.workingDirectory,
       inheritHandles: true,
       stdInput: stdinPipe.readEnd,
       stdOutput: stdoutPipe.writeEnd,
@@ -242,6 +270,7 @@ class WindowsProcessHost implements ProcessHost {
     capabilities?.close();
 
     if (childResult case ChildProcessStartFailed(:final failure)) {
+      tree?.close();
       for (final pipe in pipes) {
         pipe.close();
       }
@@ -258,6 +287,7 @@ class WindowsProcessHost implements ProcessHost {
     return ProcessSpawnSucceeded(
       WindowsRunningProcess.piped(
         child: child,
+        tree: tree,
         stdinPipe: stdinPipe,
         stdoutPipe: stdoutPipe,
         stderrPipe: stderrPipe,
@@ -277,6 +307,13 @@ class WindowsProcessHost implements ProcessHost {
       sandbox == null
       ? null
       : _AppliedCapabilities.build(_bindings ?? win32, sandbox);
+
+  static const _treeFailure = ProcessSpawnFailed(
+    SpawnFailure(
+      function: 'CreateJobObjectW',
+      message: 'Could not supervise the command tree.',
+    ),
+  );
 
   static ProcessSpawnFailed _capabilitiesFailure(WindowsSandbox sandbox) =>
       ProcessSpawnFailed(
@@ -347,7 +384,13 @@ class WindowsProcessHost implements ProcessHost {
 /// A `SECURITY_CAPABILITIES` attribute and the native memory behind it, freed
 /// once `CreateProcessW` has consumed the attribute list.
 class _AppliedCapabilities {
-  _AppliedCapabilities._(this.attribute, this._capabilities, this._sids);
+  _AppliedCapabilities._(
+    this.attributes,
+    this._capabilities,
+    this._sids,
+    this._job,
+    this._bindings,
+  );
 
   /// Parses [sandbox]'s container and capability SIDs and packs them into a
   /// `SECURITY_CAPABILITIES` attribute. Null if any SID fails to parse.
@@ -373,25 +416,39 @@ class _AppliedCapabilities {
       capabilities.add(parsed.sid);
     }
 
+    final job = sandbox is JobSandbox
+        ? ProcessJob.openForSpawn(sandbox.jobName)
+        : null;
+    if (job != null && !job.isValid) {
+      for (final sid in owned) {
+        sid.close();
+      }
+      return null;
+    }
     final caps = SecurityCapabilities.forContainer(
       container.sid,
       capabilities: capabilities,
     );
     return _AppliedCapabilities._(
-      ProcThreadAttribute.securityCapabilities(caps),
+      [ProcThreadAttribute.securityCapabilities(caps)],
       caps,
       owned,
+      job,
+      bindings,
     );
   }
 
   /// The attribute to hand `AttributeLists.build`.
-  final ProcThreadAttribute attribute;
+  final List<ProcThreadAttribute> attributes;
+  final Win32Handle? _job;
+  final WindowsBindings _bindings;
 
   final SecurityCapabilities _capabilities;
   final List<Sid> _sids;
 
   /// Frees the `SECURITY_CAPABILITIES` struct and the SIDs it named.
   void close() {
+    if (_job case final handle?) _bindings.CloseHandle(handle);
     _capabilities.close();
     for (final sid in _sids) {
       sid.close();

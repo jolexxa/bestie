@@ -401,7 +401,7 @@ Future<void> _vision(
     Agent agent,
     List<cp.CompletionMessage> messages, {
     double? ratio,
-    Future<void>? abort,
+    cp.CancellationToken cancellationToken = cp.CancellationToken.none,
   }) => agents.client.complete(
     cp.CompletionRequest(
       model: entry.localId,
@@ -422,7 +422,7 @@ Future<void> _vision(
         seed: 7,
       ),
     ),
-    abortTrigger: abort,
+    cancellationToken: cancellationToken,
   );
 
   Future<int> answer(
@@ -564,22 +564,22 @@ Future<void> _vision(
     expect(resumed, isNotNull);
     expect(peerToken, lessThan(resumed!));
   }
-  final cancel = Completer<void>();
+  final cancel = cp.CancellationTokenSource();
   final cpu = placement == ProjectorPlacement.cpu;
   final interrupted =
       await ask(
         primary,
         cpu ? red : direct('hd.png'),
-        abort: cancel.future,
+        cancellationToken: cancel.token,
       ).map((event) {
         if (event is cp.CompletionPrefillProgressed &&
             (!cpu || event.imageStage == cp.ImageStage.encoding) &&
-            !cancel.isCompleted) {
-          cancel.complete();
+            !cancel.token.isCancellationRequested) {
+          cancel.cancel();
         }
         return event;
       }).toList();
-  expect(cancel.isCompleted, isTrue);
+  expect(cancel.token.isCancellationRequested, isTrue);
   expect(
     (interrupted.last as cp.CompletionFailed).failure.kind,
     cp.CompletionFailureKind.cancelled,

@@ -85,13 +85,13 @@ final class StatusBarLogic extends LogicBlock<StatusBarState> {
         ),
       )
       ..add(
-        _sandboxes.pendingWriteAccess.listen(
-          (request) => input(WriteAccessAskChanged(asked: request != null)),
+        _sandboxes.pendingApproval.listen(
+          (request) => input(ApprovalAskChanged(asked: request != null)),
         ),
       )
       ..add(
-        _sandboxes.writeGrantsForgotten.listen(
-          (forgotten) => input(WriteGrantsForgottenReported(forgotten)),
+        _sandboxes.grantsForgotten.listen(
+          (forgotten) => input(GrantsForgottenReported(forgotten)),
         ),
       )
       ..add(
@@ -166,7 +166,7 @@ sealed class StatusBarState extends StateLogic<StatusBarState> {
   /// Where Tab moves the keys from, or null while an overlay or an ask for
   /// write access has Tab.
   KeyFocus? get tabFocus =>
-      data.overlay == AppOverlay.none && !data.writeAccessAsked
+      data.overlay == AppOverlay.none && !data.approvalPending
       ? data.keyFocus
       : null;
 
@@ -223,9 +223,9 @@ final class WatchingState extends StatusBarState {
       output(const StatusBarStateUpdated());
       return toSelf();
     });
-    on<WriteAccessAskChanged>((input) {
-      if (input.asked == data.writeAccessAsked) return toSelf();
-      data.writeAccessAsked = input.asked;
+    on<ApprovalAskChanged>((input) {
+      if (input.asked == data.approvalPending) return toSelf();
+      data.approvalPending = input.asked;
       output(const StatusBarStateUpdated());
       return toSelf();
     });
@@ -247,12 +247,14 @@ final class WatchingState extends StatusBarState {
       final cameUp =
           input.readiness is SandboxReady && data.sandbox is! SandboxReady;
       data.sandbox = input.readiness;
-      if (cameUp) output(const SandboxBecameReady());
+      if (input.readiness case SandboxReady(:final notice)) {
+        if (cameUp || notice != null) output(SandboxBecameReady(notice));
+      }
       output(const StatusBarStateUpdated());
       return toSelf();
     });
-    on<WriteGrantsForgottenReported>((input) {
-      output(SandboxForgotWriteGrants(input.forgotten.directories.length));
+    on<GrantsForgottenReported>((input) {
+      output(SandboxForgotGrants(input.forgotten));
       return toSelf();
     });
   }

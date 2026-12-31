@@ -53,14 +53,60 @@ void main() {
     );
   });
 
-  Future<EngineCompletionStart> complete() => runtime.complete(
-    const EngineCompletionRequest(
-      agentId: 'primary:1',
-      messages: [PromptUserMessage('hi')],
-      reasoningMode: 'off',
-      sampling: _sampling,
-    ),
+  const request = EngineCompletionRequest(
+    agentId: 'primary:1',
+    messages: [PromptUserMessage('hi')],
+    reasoningMode: 'off',
+    sampling: _sampling,
   );
+
+  Future<EngineCompletionStart> complete() => runtime.complete(request);
+
+  group('prompt measurement', () {
+    test('only reads the limit, even for an oversized prompt', () async {
+      await runtime.openPrimary('primary:1');
+      clearInteractions(allocator);
+      when(() => allocator.effectiveLimitFor(_lease)).thenReturn(4);
+      final changes = <PoolSnapshot>[];
+      final subscription = runtime.poolChanges.listen(changes.add);
+      addTearDown(subscription.cancel);
+
+      final count = await runtime.measure(request) as EnginePromptMeasured;
+      expect(count.promptTokens, 8);
+      expect(count.effectiveLimit, 4);
+      await pumpEventQueue();
+      expect(changes, isEmpty);
+      verify(() => allocator.effectiveLimitFor(_lease)).called(1);
+      verifyNoMoreInteractions(allocator);
+      verifyZeroInteractions(scheduler);
+    });
+
+    test('anonymous measurement leaves all sequences available', () async {
+      const anonymous = EngineCompletionRequest(
+        messages: [PromptUserMessage('hi')],
+        reasoningMode: 'off',
+        sampling: _sampling,
+      );
+      final count = await runtime.measure(anonymous) as EnginePromptMeasured;
+      expect(count.effectiveLimit, 128);
+      verify(() => allocator.contextSize).called(1);
+      verify(() => allocator.maxSequences).called(1);
+      verifyNoMoreInteractions(allocator);
+      verifyZeroInteractions(scheduler);
+    });
+
+    test('refuses unusable sessions before preparing the prompt', () async {
+      Future<EngineCompletionRejection> reason() async =>
+          (await runtime.measure(request) as EngineCompletionRejected).reason;
+
+      expect(await reason(), EngineCompletionRejection.unknownAgent);
+      await runtime.pause();
+      expect(await reason(), EngineCompletionRejection.suspended);
+      await runtime.dispose();
+      expect(await reason(), EngineCompletionRejection.disposed);
+      verifyZeroInteractions(tokenizer);
+    });
+  });
 
   test('applies local context once before measuring leased prompts', () async {
     runtime = ScheduledEngineCompletionRuntime(
@@ -73,6 +119,7 @@ void main() {
     );
     await runtime.openPrimary('primary:1');
     when(() => allocator.reservePrompt(_lease, 8)).thenReturn(false);
+    await runtime.measure(request);
     await complete();
     await runtime.complete(
       const EngineCompletionRequest(
@@ -85,6 +132,9 @@ void main() {
     final requests = verify(
       () => tokenizer.tokenize(captureAny()),
     ).captured.cast<TokenizeRequest>();
+    expect(requests, hasLength(3));
+    expect(requests.first.text, requests[1].text);
+    expect(requests.first.addSpecial, requests[1].addSpecial);
     expect(requests.first.text, contains('local facts'));
     expect(requests.last.text, contains('existing\n\nlocal facts'));
     expect('local facts'.allMatches(requests.last.text), hasLength(1));
@@ -170,16 +220,15 @@ void main() {
     ).thenReturn(const TokenizeFailed(message: 'no vocab', stackTrace: ''));
     await runtime.openPrimary('primary:1');
 
-    expect(
-      await complete(),
-      isA<EngineCompletionRejected>()
-          .having(
-            (rejected) => rejected.reason,
-            'reason',
-            EngineCompletionRejection.promptUnreadable,
-          )
-          .having((rejected) => rejected.message, 'message', 'no vocab'),
-    );
+    final rejection = isA<EngineCompletionRejected>()
+        .having(
+          (rejected) => rejected.reason,
+          'reason',
+          EngineCompletionRejection.promptUnreadable,
+        )
+        .having((rejected) => rejected.message, 'message', 'no vocab');
+    expect(await runtime.measure(request), rejection);
+    expect(await complete(), rejection);
   });
 
   test('a step that drops the completion fails it', () async {

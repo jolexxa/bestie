@@ -12,8 +12,8 @@ import 'package:bestie_chat_view/src/state/agents_zone/agents_zone.dart';
 import 'package:bestie_chat_view/src/state/chat_cubit.dart';
 import 'package:bestie_chat_view/src/state/chat_logic.dart';
 import 'package:bestie_chat_view/src/state/inspector/inspector_logic.dart';
+import 'package:bestie_chat_view/src/state/models/approval_choice.dart';
 import 'package:bestie_chat_view/src/state/models/escape_stop.dart';
-import 'package:bestie_chat_view/src/state/models/write_access_choice.dart';
 import 'package:bestie_chat_view/src/view/chat_page.dart';
 import 'package:bestie_chat_view/src/view/components/mascot_icon.dart';
 import 'package:bestie_chat_view/src/view/components/message_item.dart';
@@ -96,7 +96,7 @@ const _shellRequest = ShellSessionRequest(
   forwardHostResize: false,
 );
 
-const _writeAccess = WriteAccessRequest(
+const _writeAccess = FilesystemApproval(
   id: 'write-access-1',
   path: '/home/cow/.pub-cache',
   shownPath: '~/.pub-cache',
@@ -333,8 +333,9 @@ class _Page {
     List<TimelineItem>? timeline,
     bool canRewind = false,
     bool turnActive = false,
+    ProviderStatus? providerStatus,
     FollowUpQueueState followUps = FollowUpQueueState.empty,
-    WriteAccessRequest? writeAccess,
+    ApprovalRequest? writeAccess,
     TurnActivity activity = TurnActivity.executingTools,
     SandboxReadiness readiness = const SandboxReady(),
     Map<AgentSessionId, List<JobRunningInBackground>> backgroundJobs = const {},
@@ -352,14 +353,14 @@ class _Page {
             timeline: ConversationTimeline.of(timeline ?? _exchange),
             conversationPhase: ConversationPhase.idle,
           );
-    when(() => sandbox.readiness).thenAnswer((_) => _seeded(readiness));
-    when(sandbox.initialize).thenAnswer((_) async {});
+    setup = _seeded(readiness);
+    when(() => sandbox.readiness).thenAnswer((_) => setup);
     when(
-      () => sandbox.answerWriteAccess(any(), allow: any(named: 'allow')),
+      () => sandbox.answerApproval(any(), allow: any(named: 'allow')),
     ).thenReturn(null);
     when(
-      () => sandbox.pendingWriteAccess,
-    ).thenAnswer((_) => _seeded<WriteAccessRequest?>(writeAccess));
+      () => sandbox.pendingApproval,
+    ).thenAnswer((_) => _seeded<ApprovalRequest?>(writeAccess));
     when(() => chat.conversationState).thenReturn(conversation);
     when(() => chat.conversationStateOf(any())).thenReturn(conversation);
     when(() => chat.viewedSessionId).thenReturn(viewed);
@@ -407,7 +408,8 @@ class _Page {
       () => chat.followUpsOf(any()),
     ).thenAnswer((_) => const Stream.empty());
     when(() => provider.status).thenReturn(
-      turnActive ? _ready : const ProviderStatusUnconfigured(),
+      providerStatus ??
+          (turnActive ? _ready : const ProviderStatusUnconfigured()),
     );
     when(() => provider.statusStream).thenAnswer((_) => const Stream.empty());
     when(() => tools.stopJobsOf(any())).thenReturn(const JobsStopping());
@@ -442,6 +444,8 @@ class _Page {
     });
     when(
       () => host.spawn(
+        superviseTree: true,
+        workingDirectory: _shellRequest.workingDirectory,
         executable: _shellRequest.executable,
         arguments: _shellRequest.arguments,
         environment: _shellRequest.environment,
@@ -471,6 +475,7 @@ class _Page {
   final provider = _MockProviderUseCase();
   final tools = _MockToolsUseCase();
   final sandbox = _MockSandboxUseCase();
+  late final BehaviorSubject<SandboxReadiness> setup;
   final shell = _MockShellUseCase();
   final app = _MockAppUseCase();
   final workspaceToggles = StreamController<void>.broadcast();
@@ -501,6 +506,7 @@ class _Page {
 
   Future<void> dispose() async {
     await cubit.close();
+    await setup.close();
     await roster.close();
     await replacements.close();
     await mascots.close();
@@ -1144,17 +1150,17 @@ void main() {
       });
     });
 
-    test('the write-access prompt keeps Tab for its choice', () async {
+    test('the approval prompt keeps Tab for its choice', () async {
       await page.dispose();
       page = _Page(writeAccess: _writeAccess);
       await testNocterm('write access tab', size: _split, (tester) async {
         await tester.pumpComponent(page.mounted(split: true));
         await _settle();
         await tester.pump();
-        expect(page.cubit.state.writeAccessChoice, WriteAccessChoice.deny);
+        expect(page.cubit.state.approvalChoice, ApprovalChoice.deny);
 
         await _key(tester, LogicalKey.tab);
-        expect(page.cubit.state.writeAccessChoice, WriteAccessChoice.allow);
+        expect(page.cubit.state.approvalChoice, ApprovalChoice.allow);
         expect(_chatCell(tester).style.color, _chatInk);
         await tester.pumpComponent(const SizedBox());
       });
@@ -2481,23 +2487,171 @@ void main() {
   });
 
   group('the chat keys', () {
-    test('Enter sets up a sandbox that waits for it', () async {
+    test('Enter submits the draft without consenting to setup', () async {
       await page.dispose();
-      page = _Page(readiness: const SandboxAwaitingInitialization());
-      await testNocterm('sandbox enter', size: _single, (tester) async {
+      page = _Page(
+        providerStatus: _ready,
+        readiness: const SandboxAwaitingInitialization(),
+      );
+      when(
+        () => page.chat.submit(
+          message: any(named: 'message'),
+          to: any(named: 'to'),
+        ),
+      ).thenAnswer((_) async => true);
+      await testNocterm('chat before setup', size: _single, (tester) async {
         await tester.pumpComponent(page.mounted(split: false));
         await _settle();
         await tester.pump();
-        expect(screenText(tester), contains('Press Enter to initialize'));
-
+        final screen = screenText(tester);
+        expect(screen, contains('Allow Bestie to set up the sandbox?'));
+        expect(screen, contains('Ctrl+P'));
+        expect(screen, contains('Skip'));
+        expect(screen, contains(_placeholderMark));
+        await tester.paste('start a conversation');
         await _key(tester, LogicalKey.enter);
-        verify(page.sandbox.initialize).called(1);
+        verify(
+          () => page.chat.submit(
+            message: 'start a conversation',
+            to: primaryAgentSessionId,
+          ),
+        ).called(1);
+        verifyNever(
+          () => page.sandbox.answerSetup(SandboxSetupAction.initialize),
+        );
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('admin setup is a separate explicit choice', () async {
+      page.setup.add(const SandboxAwaitingInitialization());
+      await testNocterm('admin setup', size: const Size(50, 20), (
+        tester,
+      ) async {
+        await tester.pumpComponent(page.mounted(split: false));
+        await _settle();
+        await tester.pump();
+        final admin = _inChat(tester, 'Admin (UAC)');
+        await _press(tester, admin.dx.toInt(), admin.dy.toInt());
+        verify(
+          () => page.sandbox.answerSetup(
+            SandboxSetupAction.initializeWithParentAccess,
+          ),
+        ).called(1);
+        verifyNever(
+          () => page.sandbox.answerSetup(SandboxSetupAction.initialize),
+        );
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('setup and retry leave the draft and selection intact', () async {
+      page.setup.add(const SandboxAwaitingInitialization());
+      await testNocterm('sandbox progress', size: _split, (tester) async {
+        await tester.pumpComponent(page.mounted(split: true));
+        await _settle();
+        await tester.pump();
+        await tester.paste('work in progress');
+        final selected = page.cubit.state.selectedTimelineItem;
+        final setup = _inChat(tester, 'Standard');
+        await _press(tester, setup.dx.toInt(), setup.dy.toInt());
+        verify(
+          () => page.sandbox.answerSetup(SandboxSetupAction.initialize),
+        ).called(1);
+
+        Future<void> show(SandboxReadiness readiness) async {
+          page.setup.add(readiness);
+          await _settle();
+          await tester.pump();
+          expect(screenText(tester), contains('work in progress'));
+          expect(page.cubit.state.selectedTimelineItem, same(selected));
+          expect(page.cubit.state.timelineItems, _exchange);
+        }
+
+        await show(const SandboxPreparingHost());
+        expect(screenText(tester), contains('Preparing the sandbox'));
+        expect(screenText(tester), isNot(contains('Skip')));
+        await show(const SandboxProvisioning());
+        expect(screenText(tester), contains('Starting the sandbox'));
+        await show(const SandboxInitializationFailed('permission denied'));
+        expect(screenText(tester), contains('permission denied'));
+        final retry = _inChat(tester, 'Retry');
+        await _press(tester, retry.dx.toInt(), retry.dy.toInt());
+        verify(
+          () => page.sandbox.answerSetup(SandboxSetupAction.initialize),
+        ).called(1);
+        await show(const SandboxReady());
+        expect(screenText(tester), isNot(contains('Retry')));
+        await show(const SandboxProvisioning());
+        await show(const SandboxDisabled());
+        expect(screenText(tester), isNot(contains('Starting the sandbox')));
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('skip dismisses the setup question on an empty timeline', () async {
+      await page.dispose();
+      page = _Page(
+        timeline: [],
+        readiness: const SandboxAwaitingInitialization(),
+      );
+      await testNocterm('defer setup', size: const Size(50, 20), (
+        tester,
+      ) async {
+        await tester.pumpComponent(page.mounted(split: false));
+        await _settle();
+        await tester.pump();
+        expect(screenText(tester), contains('unavailable'));
+        expect(screenText(tester), contains('Ctrl+P'));
+        final message = screenText(
+          tester,
+        ).replaceAll(RegExp('[^A-Za-z]+'), ' ');
+        expect(message, contains('Without admin setup'));
+        expect(message, contains('common commands and runtimes may fail'));
+        expect(message, contains('parent folder attributes'));
+        final skip = _inChat(tester, 'Skip');
+        await _press(tester, skip.dx.toInt(), skip.dy.toInt());
+        verify(
+          () => page.sandbox.answerSetup(SandboxSetupAction.skip),
+        ).called(1);
+        page.setup.add(const SandboxInitializationSkipped());
+        await _settle();
+        await tester.pump();
+        expect(screenText(tester), isNot(contains('Skip')));
+        expect(page.cubit.state.timelineItems, hasLength(0));
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('write decisions never approve sandbox setup', () async {
+      await page.dispose();
+      page = _Page(
+        writeAccess: _writeAccess,
+        readiness: const SandboxAwaitingInitialization(),
+      );
+      await testNocterm('separate permissions', size: _single, (tester) async {
+        await tester.pumpComponent(page.mounted(split: false));
+        await _settle();
+        await tester.pump();
+        expect(screenText(tester), contains('Standard'));
+        expect(screenText(tester), contains('Admin (UAC)'));
+        final allow = _inChat(tester, 'y Allow');
+        await _press(tester, allow.dx.toInt(), allow.dy.toInt());
+        final deny = _inChat(tester, 'n Deny');
+        await _press(tester, deny.dx.toInt(), deny.dy.toInt());
+        verifyInOrder([
+          () => page.sandbox.answerApproval(_writeAccess.id, allow: true),
+          () => page.sandbox.answerApproval(_writeAccess.id, allow: false),
+        ]);
+        for (final action in SandboxSetupAction.values) {
+          verifyNever(() => page.sandbox.answerSetup(action));
+        }
         await tester.pumpComponent(const SizedBox());
       });
     });
 
     test(
-      'Y allows, N denies and Enter confirms the ask for write access',
+      'Y allows, N denies and Enter confirms the permission request',
       () async {
         await page.dispose();
         page = _Page(writeAccess: _writeAccess);
@@ -2507,7 +2661,7 @@ void main() {
           await tester.pump();
           final answers = <bool>[];
           when(
-            () => page.sandbox.answerWriteAccess(
+            () => page.sandbox.answerApproval(
               _writeAccess.id,
               allow: any(named: 'allow'),
             ),

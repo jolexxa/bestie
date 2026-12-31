@@ -19,6 +19,9 @@
 //! inherited across `exec`, so every descendant stays jailed. Absent the flag,
 //! the child behaves exactly as before.
 
+#[cfg(target_os = "linux")]
+mod linux;
+
 use std::env;
 use std::ffi::CString;
 use std::os::raw::{c_char, c_int};
@@ -63,7 +66,21 @@ struct Invocation {
 }
 
 fn main() {
-    let args: Vec<String> = env::args().collect();
+    let mut args: Vec<String> = env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--cwd") {
+        let Some(directory) = args.get(2) else {
+            std::process::exit(EXIT_BAD_ARGS);
+        };
+        if let Err(error) = env::set_current_dir(directory) {
+            eprintln!("spawner: working directory: {error}");
+            std::process::exit(EXIT_BAD_ARGS);
+        }
+        args.drain(1..3);
+    }
+    #[cfg(target_os = "linux")]
+    if args.get(1).map(String::as_str) == Some("probe-linux") {
+        linux::probe(&args[2..]);
+    }
     match parse(&args) {
         Some(inv) => run(inv),
         None => {
@@ -130,6 +147,11 @@ fn extract_confine_fd(head: &[String]) -> Option<(Option<c_int>, Vec<String>)> {
 }
 
 fn run(inv: Invocation) {
+    #[cfg(target_os = "linux")]
+    if let Some(fd) = inv.confine_fd {
+        linux::launch(inv, fd);
+    }
+
     let Invocation {
         status_fd,
         mode,
@@ -171,14 +193,7 @@ fn child(status_fd: c_int, confine_fd: Option<c_int>, mode: &Mode, target: &[Str
         unsafe { libc::_exit(EXIT_SETSID) };
     }
 
-    match mode {
-        Mode::Terminal { slave_path } => setup_terminal(slave_path),
-        Mode::Piped {
-            stdin_read_fd,
-            stdout_write_fd,
-            stderr_write_fd,
-        } => setup_piped(*stdin_read_fd, *stdout_write_fd, *stderr_write_fd),
-    }
+    setup_stdio(mode);
 
     // Confine last: stdio is already wired, so the jail cannot deny opening the
     // pty slave, and it is inherited across the `exec` below.
@@ -187,6 +202,17 @@ fn child(status_fd: c_int, confine_fd: Option<c_int>, mode: &Mode, target: &[Str
     }
 
     exec(target)
+}
+
+fn setup_stdio(mode: &Mode) {
+    match mode {
+        Mode::Terminal { slave_path } => setup_terminal(slave_path),
+        Mode::Piped {
+            stdin_read_fd,
+            stdout_write_fd,
+            stderr_write_fd,
+        } => setup_piped(*stdin_read_fd, *stdout_write_fd, *stderr_write_fd),
+    }
 }
 
 /// Read the grant program off [confine_fd] and confine the current process.
@@ -312,6 +338,16 @@ fn exec(target: &[String]) -> ! {
 /// Runs in the parent after `fork`: reaps the target and reports its
 /// raw wait-status down the status pipe. Never returns.
 fn supervise(status_fd: c_int, child_pid: i32, mode: &Mode) -> ! {
+    close_child_pipes(mode);
+    let status = wait_for(child_pid).unwrap_or_else(|_| unsafe { libc::_exit(EXIT_FORK) });
+    write_frame(status_fd, status);
+    unsafe {
+        libc::close(status_fd);
+        libc::_exit(0);
+    }
+}
+
+fn close_child_pipes(mode: &Mode) {
     // Drop our copies of the child-only pipe ends. Critically, closing
     // the stdout/stderr write ends here means that when the target
     // exits, those pipes see *all* write ends gone → Dart's read loop
@@ -329,22 +365,18 @@ fn supervise(status_fd: c_int, child_pid: i32, mode: &Mode) -> ! {
             }
         }
     }
+}
 
-    let mut status: c_int = 0;
+fn wait_for(child_pid: i32) -> std::io::Result<i32> {
+    let mut status = 0;
     loop {
-        let r = unsafe { libc::waitpid(child_pid, &mut status, 0) };
-        if r >= 0 {
-            break;
+        if unsafe { libc::waitpid(child_pid, &mut status, 0) } >= 0 {
+            return Ok(status);
         }
-        if std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
-            break;
+        let error = std::io::Error::last_os_error();
+        if error.kind() != std::io::ErrorKind::Interrupted {
+            return Err(error);
         }
-    }
-
-    write_frame(status_fd, status);
-    unsafe {
-        libc::close(status_fd);
-        libc::_exit(0);
     }
 }
 

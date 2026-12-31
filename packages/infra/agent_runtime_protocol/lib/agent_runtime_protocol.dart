@@ -19,7 +19,7 @@ export 'package:tool_protocol/tool_protocol.dart'
         ToolDefinition;
 
 export 'src/snapshot_reader.dart';
-export 'src/agent.dart' show Agent;
+export 'src/agent.dart' show Agent, SubmissionContext;
 export 'src/agent_runtime.dart' show AgentRuntime;
 export 'src/models/role.dart' show Role;
 export 'src/runtime/agent_config.dart' show AgentConfig;

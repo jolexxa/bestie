@@ -32,6 +32,9 @@ abstract interface class EngineCompletionRuntime {
   /// Closes every agent's lease, subagents first.
   Future<void> closeAll();
 
+  /// Counts the formatted prompt without claiming space or starting a turn.
+  Future<EnginePromptMeasurement> measure(EngineCompletionRequest request);
+
   Future<EngineCompletionStart> complete(EngineCompletionRequest request);
 
   /// The pool now, or for a runtime running elsewhere, as of the last
@@ -243,10 +246,7 @@ final class ScheduledEngineCompletionRuntime
     return const AgentLeaseClosed();
   }
 
-  @override
-  Future<EngineCompletionStart> complete(
-    EngineCompletionRequest request,
-  ) async {
+  EngineCompletionRejected? _checkRequest(String? agentId) {
     if (_disposed) {
       return const EngineCompletionRejected(
         reason: EngineCompletionRejection.disposed,
@@ -259,14 +259,54 @@ final class ScheduledEngineCompletionRuntime
         message: 'Inference paused.',
       );
     }
-    final agentId = request.agentId;
-    final session = agentId == null ? null : _sessions[agentId];
-    if (agentId != null && session == null) {
+    if (agentId != null && !_sessions.containsKey(agentId)) {
       return EngineCompletionRejected(
         reason: EngineCompletionRejection.unknownAgent,
         message: 'No lease is open for agent $agentId.',
       );
     }
+    return null;
+  }
+
+  static EngineCompletionRejected _unreadable(
+    PromptPreparationFailed failure,
+  ) => EngineCompletionRejected(
+    reason: EngineCompletionRejection.promptUnreadable,
+    message: failure.message,
+    image: failure.image,
+  );
+
+  int _effectiveLimit(AgentSequenceSession? session) => session == null
+      ? _claimSize
+      : _allocator.effectiveLimitFor(session.lease);
+
+  @override
+  Future<EnginePromptMeasurement> measure(
+    EngineCompletionRequest request,
+  ) async {
+    if (_checkRequest(request.agentId) case final rejection?) return rejection;
+    switch (_prepare(request)) {
+      case final PromptPreparationFailed failure:
+        return _unreadable(failure);
+      case PromptPrepared(:final prompt, :final resources):
+        try {
+          return EnginePromptMeasured(
+            promptTokens: prompt.length,
+            effectiveLimit: _effectiveLimit(_sessions[request.agentId]),
+          );
+        } finally {
+          resources?.dispose();
+        }
+    }
+  }
+
+  @override
+  Future<EngineCompletionStart> complete(
+    EngineCompletionRequest request,
+  ) async {
+    final agentId = request.agentId;
+    if (_checkRequest(agentId) case final rejection?) return rejection;
+    final session = _sessions[agentId];
     // A client can cancel and resubmit between scheduler steps.
     if (session?.turn?.phase == EngineCompletionTurnPhase.settled) {
       _sweepSettled();
@@ -278,22 +318,18 @@ final class ScheduledEngineCompletionRuntime
       );
     }
 
-    final prepared = _prepare(request);
-    if (prepared is PromptPreparationFailed) {
-      return EngineCompletionRejected(
-        reason: EngineCompletionRejection.promptUnreadable,
-        message: prepared.message,
-        image: prepared.image,
-      );
-    }
-    final input = prepared as PromptPrepared;
-    var transferred = false;
-    try {
-      final result = _admitPrompt(request, session, input);
-      transferred = result is EngineCompletionStarted;
-      return result;
-    } finally {
-      if (!transferred) input.resources?.dispose();
+    switch (_prepare(request)) {
+      case final PromptPreparationFailed failure:
+        return _unreadable(failure);
+      case final PromptPrepared input:
+        var transferred = false;
+        try {
+          final result = _admitPrompt(request, session, input);
+          transferred = result is EngineCompletionStarted;
+          return result;
+        } finally {
+          if (!transferred) input.resources?.dispose();
+        }
     }
   }
 
@@ -377,9 +413,7 @@ final class ScheduledEngineCompletionRuntime
   ) {
     final formatter = _profile.formatter;
     final prompt = input.prompt;
-    final limit = session == null
-        ? _claimSize
-        : _allocator.effectiveLimitFor(session.lease);
+    final limit = _effectiveLimit(session);
     final ratio = request.compactionRatio;
     final threshold = ratio == null ? limit : (limit * ratio).floor();
     if (prompt.length >= threshold) {

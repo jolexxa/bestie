@@ -15,15 +15,17 @@ class SandboxLinux implements SandboxBackend {
   /// acquisition is testable without a real kernel.
   SandboxLinux({
     required FileSystem fileSystem,
-    KernelProbe? kernelProbe,
+    required KernelProbe kernelProbe,
   }) : _compiler = LoweringCompiler(
          const EnumeratedDenyLowering(),
          fileSystem,
        ),
-       _kernel = kernelProbe ?? RealKernelProbe(fileSystem: fileSystem);
+       _kernel = kernelProbe;
 
   final LoweringCompiler _compiler;
   final KernelProbe _kernel;
+  Future<ProbeResult>? _private;
+  Future<ProbeResult>? _local;
 
   @override
   Future<SandboxAcquisition> acquire(SandboxSpec spec) async {
@@ -33,12 +35,51 @@ class SandboxLinux implements SandboxBackend {
       );
     }
 
+    final runtime = await (_private ??= _kernel.check(
+      ProcfsMode.private,
+      NetworkTier.all,
+    ));
+    if (runtime case ProbeFailed(:final reason)) return SandboxRefused(reason);
+    final mode = runtime is Supported ? ProcfsMode.private : ProcfsMode.closed;
+
+    NetworkEnforcement network = NetworkConfined(spec.network);
+    if (spec.network == NetworkTier.local) {
+      final loopback = await (_local ??= _kernel.check(
+        mode,
+        NetworkTier.local,
+      ));
+      if (loopback case ProbeFailed(:final reason)) {
+        return SandboxRefused(reason);
+      }
+      if (loopback is Unsupported) {
+        network = const NetworkIneligibleForConfinement(
+          NetworkTier.local,
+          'unprivileged user+network namespaces are unavailable on this host',
+        );
+      }
+    }
+
     switch (_compiler.compile(spec)) {
       case LoweringSucceeded(:final policy, :final report):
-        final enforcement = await _enforcementFrom(report, spec.network);
+        final enforcement = SandboxEnforcement(
+          enforced: const {
+            SandboxCapability.filesystemRead,
+            SandboxCapability.filesystemWrite,
+          },
+          readableRoots: report.readableRoots,
+          readableFiles: report.readableFiles,
+          writableRoots: report.writableRoots,
+          deniedReads: report.deniedReads,
+          network: network,
+          procfs: mode,
+          backend: 'landlock',
+        );
+        final tier = network is NetworkIneligibleForConfinement
+            ? NetworkTier.none
+            : spec.network;
         return SandboxAcquired(
           _ConfinedLinuxSandbox(
-            confineProgram: encodeWire(policy, _wireTier(enforcement, spec)),
+            confineProgram: encodeWire(policy, tier, procfs: mode),
             enforcement: enforcement,
           ),
           enforcement,
@@ -53,44 +94,10 @@ class SandboxLinux implements SandboxBackend {
   /// Nothing backend-wide is held, so there is nothing to dispose.
   @override
   Future<void> dispose() async {}
-
-  Future<SandboxEnforcement> _enforcementFrom(
-    EffectivePolicy report,
-    NetworkTier requested,
-  ) async => SandboxEnforcement(
-    enforced: const {
-      SandboxCapability.filesystemRead,
-      SandboxCapability.filesystemWrite,
-    },
-    readableRoots: report.readableRoots,
-    writableRoots: report.writableRoots,
-    deniedReads: report.deniedReads,
-    network: await _networkEnforcement(requested),
-    backend: 'landlock',
-  );
-
-  /// Only `local` depends on unprivileged netns. Where it is unavailable the
-  /// tier is reported ineligible; `none` and `all` are always enforceable.
-  Future<NetworkEnforcement> _networkEnforcement(NetworkTier requested) async {
-    if (requested == NetworkTier.local && !await _kernel.netnsAvailable()) {
-      return const NetworkIneligibleForConfinement(
-        NetworkTier.local,
-        'unprivileged user+network namespaces are unavailable on this host',
-      );
-    }
-    return NetworkConfined(requested);
-  }
-
-  /// The tier actually sent to the child. An ineligible `local` fails closed to
-  /// the more restrictive `none` — never a silent widen to `all`.
-  NetworkTier _wireTier(SandboxEnforcement enforcement, SandboxSpec spec) =>
-      enforcement.network is NetworkIneligibleForConfinement
-      ? NetworkTier.none
-      : spec.network;
 }
 
 /// A Linux [Sandbox] carrying its lowered grant program and what it enforces.
-class _ConfinedLinuxSandbox implements PosixSandbox, ConfinedSandbox {
+class _ConfinedLinuxSandbox implements PosixSandbox, SandboxRuntimeDiagnostics {
   const _ConfinedLinuxSandbox({
     required this.confineProgram,
     required this.enforcement,
@@ -101,4 +108,20 @@ class _ConfinedLinuxSandbox implements PosixSandbox, ConfinedSandbox {
 
   @override
   final SandboxEnforcement enforcement;
+
+  @override
+  String? runtimeHint(String output) {
+    if (enforcement.procfs != ProcfsMode.closed) return null;
+    final text = output.toLowerCase();
+    if (text.contains('failed to retrieve stack bounds') ||
+        (text.contains('/proc/') &&
+            (text.contains('permission denied') ||
+                text.contains('operation not permitted') ||
+                text.contains('eacces')))) {
+      return 'This runtime may need process information. This Linux host '
+          'cannot provide a private /proc, so the sandbox keeps host /proc '
+          'closed. Use a host that permits unprivileged namespaces.';
+    }
+    return null;
+  }
 }

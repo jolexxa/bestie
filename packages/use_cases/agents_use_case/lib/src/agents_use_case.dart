@@ -506,15 +506,17 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
       return Job.failed('Expected a local image path.');
     }
     final target = _workspacePaths.targetOf(path);
+    final call = invocation.withPath(target);
     return _workers.run(
-      _prepareRead(invocation.withPath(target)),
+      Future.value(ToolWorkReady(ToolWorkRequest(call))),
+      beforeRun: () => _prepareRead(call),
       lane: target,
       staging: _imageSlots,
     );
   }
 
   Future<ToolWorkStart> _prepareRead(ToolCallInvocation call) async =>
-      switch (await _sandboxes.confine(requirePlannedSandbox: true)) {
+      switch (await _sandboxes.confine()) {
         Confined(:final sandbox) => ToolWorkReady(
           ToolWorkRequest(call, sandbox: sandbox),
         ),

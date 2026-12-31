@@ -1,8 +1,9 @@
 /// bestie's cross-platform sandbox contract.
 library;
 
-export 'src/confined_sandbox.dart' show ConfinedSandbox;
-export 'src/lowering/ancestors.dart' show unlistedAncestorsOf;
+export 'src/confined_sandbox.dart'
+    show ConfinedSandbox, SandboxRuntimeDiagnostics;
+export 'src/lowering/ancestors.dart' show uncoveredAncestorsOf;
 export 'src/lowering/effective_policy.dart' show EffectivePolicy;
 export 'src/lowering/enumerated_deny_lowering.dart' show EnumeratedDenyLowering;
 export 'src/lowering/glob.dart' show GlobExpander;
@@ -22,6 +23,7 @@ export 'src/sandbox_acquisition.dart'
         SandboxConsentDeclined,
         SandboxInitializing,
         SandboxProvisioningFailed,
+        SandboxRefused,
         SandboxUnavailable;
 export 'src/sandbox_backend.dart' show SandboxBackend;
 export 'src/sandbox_enforcement.dart'
@@ -30,8 +32,11 @@ export 'src/sandbox_enforcement.dart'
         NetworkEnforcement,
         NetworkIneligibleForConfinement,
         NetworkPartiallyConfined,
+        ProcfsMode,
         SandboxCapability,
         SandboxEnforcement;
-export 'src/sandbox_spec.dart' show NetworkTier, SandboxSpec;
-export 'src/suspect.dart' show SandboxSuspector;
+export 'src/sandbox_spec.dart'
+    show NetworkTier, SandboxSpec, linuxSystemReadRoots, macOSSystemReadRoots;
+export 'src/suspect.dart'
+    show SandboxCause, SandboxDiagnostic, SandboxSuspector;
 export 'src/suspicion.dart' show SandboxDimension, SandboxSuspicion;

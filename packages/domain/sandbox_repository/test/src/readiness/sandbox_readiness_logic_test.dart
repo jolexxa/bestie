@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:mocktail/mocktail.dart';
+import 'package:process_host/process_host.dart';
 import 'package:sandbox/sandbox.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:sandbox_repository/src/readiness/sandbox_readiness_host.dart';
@@ -8,6 +9,8 @@ import 'package:sandbox_repository/src/readiness/sandbox_readiness_input.dart';
 import 'package:sandbox_repository/src/readiness/sandbox_readiness_logic.dart';
 import 'package:sandbox_repository/src/readiness/sandbox_readiness_output.dart';
 import 'package:test/test.dart';
+
+class _Sandbox extends Fake implements Sandbox {}
 
 class _MockHost extends Mock implements SandboxReadinessHost {}
 
@@ -17,23 +20,35 @@ void main() {
   setUpAll(() => registerFallbackValue(_spec));
 
   late _MockHost host;
+  final acquired = SandboxAcquired(
+    _Sandbox(),
+    const SandboxEnforcement(
+      backend: 'test',
+      network: NetworkConfined(NetworkTier.none),
+      enforced: {},
+    ),
+  );
 
   setUp(() {
     host = _MockHost();
-    when(() => host.hostPrepared(any())).thenAnswer((_) async => true);
+    when(host.hostPrepared).thenAnswer((_) async => true);
     when(
-      () => host.prepareHost(any()),
+      () => host.prepareHost(any(), SandboxSetup.standard),
     ).thenAnswer((_) async => const HostPrepared());
-    when(() => host.provisionSession(any())).thenAnswer((_) async {});
-    when(() => host.reclaimHost()).thenAnswer((_) async {});
-    when(() => host.resetSession()).thenAnswer((_) async {});
+    when(() => host.provisionSession(any())).thenAnswer((_) async => acquired);
+    when(
+      () => host.reclaimHost(),
+    ).thenAnswer((_) async => const PolicyApplied());
+    when(
+      () => host.resetSession(),
+    ).thenAnswer((_) async => const PolicyApplied());
   });
 
   SandboxReadinessLogic logic({bool preparesHost = false}) =>
       SandboxReadinessLogic(host: host, preparesHost: preparesHost)..start();
 
   Future<SandboxReadinessLogic> awaiting() async {
-    when(() => host.hostPrepared(any())).thenAnswer((_) async => false);
+    when(host.hostPrepared).thenAnswer((_) async => false);
     final machine = logic(preparesHost: true)..input(const WarmUp(_spec));
     await machine.task;
     expect(machine.value, isA<SandboxAwaitingState>());
@@ -62,7 +77,7 @@ void main() {
       await machine.task;
 
       expect(machine.value, isA<SandboxDormantState>());
-      verifyNever(() => host.prepareHost(any()));
+      verifyNever(() => host.prepareHost(any(), SandboxSetup.standard));
     });
 
     test('a reset before warming up leaves it dormant', () async {
@@ -82,14 +97,17 @@ void main() {
       expect(machine.value, isA<SandboxCheckingHostState>());
       expect(machine.value.readiness, const SandboxPreparingHost());
       expect(machine.value.acceptsAcquire, isFalse);
-      verify(() => host.hostPrepared(_spec)).called(1);
+      verify(host.hostPrepared).called(1);
     });
 
     test('a host with nothing to prepare reads ready throughout', () async {
       final provisioned = Completer<void>();
       when(
         () => host.provisionSession(any()),
-      ).thenAnswer((_) => provisioned.future);
+      ).thenAnswer((_) async {
+        await provisioned.future;
+        return acquired;
+      });
       final machine = logic()..input(const WarmUp(_spec));
 
       expect(machine.value, isA<SandboxCheckingHostState>());
@@ -111,7 +129,10 @@ void main() {
       final provisioned = Completer<void>();
       when(
         () => host.provisionSession(any()),
-      ).thenAnswer((_) => provisioned.future);
+      ).thenAnswer((_) async {
+        await provisioned.future;
+        return acquired;
+      });
 
       machine.input(const WarmUp(_spec));
       await pumpEventQueue();
@@ -120,7 +141,14 @@ void main() {
       expect(machine.value.acceptsAcquire, isTrue);
       verifyNever(() => host.reclaimHost());
 
+      final cleanup = Completer<PolicyChange>();
+      when(host.reclaimHost).thenAnswer((_) => cleanup.future);
       provisioned.complete();
+      await pumpEventQueue();
+      expect(machine.value, isA<SandboxReclaimingState>());
+      expect(machine.value.readiness, const SandboxProvisioning());
+      expect(machine.value.acceptsAcquire, isTrue);
+      cleanup.complete(const PolicyApplied());
       await machine.task;
       expect(machine.value, isA<SandboxReadyState>());
       expect(machine.value.readiness, const SandboxReady());
@@ -139,13 +167,13 @@ void main() {
         machine.value.refusal,
         contains('requires one-time initialization'),
       );
-      verifyNever(() => host.prepareHost(any()));
+      verifyNever(() => host.prepareHost(any(), SandboxSetup.standard));
       verifyNever(() => host.provisionSession(any()));
     });
 
     test('a host that throws while checking fails with the error', () async {
       when(
-        () => host.hostPrepared(any()),
+        host.hostPrepared,
       ).thenAnswer((_) async => throw StateError('acl'));
 
       final machine = logic()..input(const WarmUp(_spec));
@@ -162,7 +190,7 @@ void main() {
       );
     });
 
-    test('provisioning that throws still ends ready', () async {
+    test('provisioning that throws fails without reclaiming', () async {
       when(
         () => host.provisionSession(any()),
       ).thenAnswer((_) async => throw StateError('boom'));
@@ -170,14 +198,17 @@ void main() {
       final machine = logic()..input(const WarmUp(_spec));
       await machine.task;
 
-      expect(machine.value, isA<SandboxReadyState>());
+      expect(machine.value, isA<SandboxFailedState>());
+      verifyNever(host.reclaimHost);
     });
   });
 
   group('initializing from the gate', () {
     test('prepares the host, refusing meanwhile, then provisions', () async {
       final prepared = Completer<HostPreparation>();
-      when(() => host.prepareHost(any())).thenAnswer((_) => prepared.future);
+      when(
+        () => host.prepareHost(any(), SandboxSetup.standard),
+      ).thenAnswer((_) => prepared.future);
       final machine = await awaiting()
         ..input(const Initialize());
 
@@ -188,13 +219,15 @@ void main() {
       prepared.complete(const HostPrepared());
       await machine.task;
       expect(machine.value, isA<SandboxReadyState>());
-      verify(() => host.prepareHost(_spec)).called(1);
+      verify(() => host.prepareHost(any(), SandboxSetup.standard)).called(1);
       verify(() => host.provisionSession(_spec)).called(1);
     });
 
     test('a second initialize while preparing is ignored', () async {
       final prepared = Completer<HostPreparation>();
-      when(() => host.prepareHost(any())).thenAnswer((_) => prepared.future);
+      when(
+        () => host.prepareHost(any(), SandboxSetup.standard),
+      ).thenAnswer((_) => prepared.future);
       final machine = await awaiting()
         ..input(const Initialize())
         ..input(const Initialize());
@@ -202,34 +235,12 @@ void main() {
       prepared.complete(const HostPrepared());
       await machine.task;
 
-      verify(() => host.prepareHost(any())).called(1);
-    });
-
-    test('a declined preparation fails, naming the decline', () async {
-      when(
-        () => host.prepareHost(any()),
-      ).thenAnswer((_) async => const HostPreparationDeclined());
-      final machine = await awaiting()
-        ..input(const Initialize());
-      await machine.task;
-
-      expect(machine.value, isA<SandboxFailedState>());
-      expect(
-        machine.value.readiness,
-        const SandboxInitializationFailed(
-          'administrator approval was declined',
-        ),
-      );
-      expect(
-        machine.value.refusal,
-        allOf(contains('declined'), contains('try again')),
-      );
-      verifyNever(() => host.provisionSession(any()));
+      verify(() => host.prepareHost(any(), SandboxSetup.standard)).called(1);
     });
 
     test('a failed preparation carries its reason', () async {
       when(
-        () => host.prepareHost(any()),
+        () => host.prepareHost(any(), SandboxSetup.standard),
       ).thenAnswer((_) async => const HostPreparationFailed('no acl'));
       final machine = await awaiting()
         ..input(const Initialize());
@@ -237,13 +248,16 @@ void main() {
 
       expect(
         machine.value.readiness,
-        const SandboxInitializationFailed('no acl'),
+        const SandboxInitializationFailed(
+          'no acl',
+          canRequestParentAccess: true,
+        ),
       );
     });
 
     test('a preparation that throws fails with the error', () async {
       when(
-        () => host.prepareHost(any()),
+        () => host.prepareHost(any(), SandboxSetup.standard),
       ).thenAnswer((_) async => throw StateError('uac'));
       final machine = await awaiting()
         ..input(const Initialize());
@@ -261,13 +275,13 @@ void main() {
 
     test('initialize after a failure tries again', () async {
       when(
-        () => host.prepareHost(any()),
+        () => host.prepareHost(any(), SandboxSetup.standard),
       ).thenAnswer((_) async => const HostPreparationFailed('no acl'));
       final machine = await awaiting()
         ..input(const Initialize());
       await machine.task;
       when(
-        () => host.prepareHost(any()),
+        () => host.prepareHost(any(), SandboxSetup.standard),
       ).thenAnswer((_) async => const HostPrepared());
 
       machine.input(const Initialize());
@@ -284,15 +298,46 @@ void main() {
       await machine.task;
 
       expect(machine.value, isA<SandboxReadyState>());
-      verifyNever(() => host.prepareHost(any()));
+      verifyNever(() => host.prepareHost(any(), SandboxSetup.standard));
     });
   });
 
   group('resetting', () {
+    test(
+      'changes during reset check only the latest policy after cleanup',
+      () async {
+        final reset = Completer<void>();
+        when(host.resetSession).thenAnswer((_) async {
+          await reset.future;
+          return const PolicyApplied();
+        });
+        final machine = logic(preparesHost: true)..input(const WarmUp(_spec));
+        await machine.task;
+        clearInteractions(host);
+        const latest = SandboxSpec(
+          workspaceRoot: '/ws',
+          network: NetworkTier.none,
+        );
+        machine
+          ..input(const Reset())
+          ..input(const WarmUp(_spec))
+          ..input(const WarmUp(latest));
+        verifyNever(host.hostPrepared);
+        reset.complete();
+        await machine.task;
+        verify(host.hostPrepared).called(1);
+        verify(() => host.provisionSession(latest)).called(1);
+        verifyNever(() => host.provisionSession(_spec));
+        expect(machine.value, isA<SandboxReadyState>());
+      },
+    );
+
     test('from ready resets the host and checks it again', () async {
-      when(() => host.hostPrepared(any())).thenAnswer((_) async => false);
       final machine = logic(preparesHost: true)..input(const WarmUp(_spec));
       await machine.task;
+      expect(machine.value, isA<SandboxReadyState>());
+      expect(machine.value.data.verified, _spec);
+      when(host.hostPrepared).thenAnswer((_) async => false);
       machine.input(const Reset());
       expect(machine.value, isA<SandboxResettingState>());
       expect(machine.value.readiness, const SandboxPreparingHost());
@@ -301,8 +346,9 @@ void main() {
       await machine.task;
 
       expect(machine.value, isA<SandboxAwaitingState>());
+      expect(machine.value.data.verified, isNull);
       verify(() => host.resetSession()).called(1);
-      verify(() => host.hostPrepared(_spec)).called(2);
+      verify(host.hostPrepared).called(2);
     });
 
     test('from the gate resets the host too', () async {
@@ -315,7 +361,9 @@ void main() {
 
     test('while preparing is ignored', () async {
       final prepared = Completer<HostPreparation>();
-      when(() => host.prepareHost(any())).thenAnswer((_) => prepared.future);
+      when(
+        () => host.prepareHost(any(), SandboxSetup.standard),
+      ).thenAnswer((_) => prepared.future);
       final machine = await awaiting()
         ..input(const Initialize())
         ..input(const Reset());
@@ -347,6 +395,29 @@ void main() {
     });
   });
 
+  test('a rejected cleanup prevents readiness', () async {
+    when(
+      host.reclaimHost,
+    ).thenAnswer((_) async => const PolicyRejected('reversal failed'));
+    final machine = logic()..input(const WarmUp(_spec));
+    await machine.task;
+    expect(machine.value, isA<SandboxFailedState>());
+    expect(machine.value.refusal, contains('reversal failed'));
+  });
+
+  test('a rejected reset never provisions again', () async {
+    when(
+      host.resetSession,
+    ).thenAnswer((_) async => const PolicyRejected('reset failed'));
+    final machine = logic()..input(const WarmUp(_spec));
+    await machine.task;
+    machine.input(const Reset());
+    await machine.task;
+    expect(machine.value, isA<SandboxFailedState>());
+    expect(machine.value.refusal, contains('reset failed'));
+    verify(() => host.provisionSession(_spec)).called(1);
+  });
+
   test('warming up again from rest takes the new spec', () async {
     const other = SandboxSpec(workspaceRoot: '/other');
     final machine = logic()..input(const WarmUp(_spec));
@@ -355,7 +426,8 @@ void main() {
     machine.input(const WarmUp(other));
     await machine.task;
 
-    verify(() => host.hostPrepared(other)).called(1);
+    verify(host.hostPrepared).called(2);
+    verify(() => host.provisionSession(_spec)).called(1);
     verify(() => host.provisionSession(other)).called(1);
   });
 }

@@ -22,10 +22,12 @@ class WindowsRunningProcess implements RunningProcess {
     required Pipe outputPipe,
     required WindowsReadLoop outputLoop,
     required ProcessExitWaiter exitWaiter,
+    ProcessJob? tree,
     Sandbox? sandbox,
     Stream<Winsize>? hostResizeStream,
   }) : this._(
          child: child,
+         tree: tree,
          console: console,
          stdinPipe: inputPipe,
          stdoutLoop: outputLoop,
@@ -46,9 +48,11 @@ class WindowsRunningProcess implements RunningProcess {
     required WindowsReadLoop stdoutLoop,
     required WindowsReadLoop stderrLoop,
     required ProcessExitWaiter exitWaiter,
+    ProcessJob? tree,
     Sandbox? sandbox,
   }) : this._(
          child: child,
+         tree: tree,
          console: null,
          stdinPipe: stdinPipe,
          stdoutLoop: stdoutLoop,
@@ -68,8 +72,10 @@ class WindowsRunningProcess implements RunningProcess {
     required ProcessExitWaiter exitWaiter,
     required List<Pipe> pipes,
     required this.sandbox,
+    required ProcessJob? tree,
     required Stream<Winsize>? hostResizeStream,
-  }) : _child = child,
+  }) : _tree = tree,
+       _child = child,
        _console = console,
        _stdinPipe = stdinPipe,
        _stdoutLoop = stdoutLoop,
@@ -77,8 +83,9 @@ class WindowsRunningProcess implements RunningProcess {
        _pipes = pipes,
        _waiter = exitWaiter {
     _exit = _waiter.exitCode.then(
-      (code) =>
-          code == null ? const ProcessSupervisorLost() : ProcessExited(code),
+      (code) => !_releaseTree() || code == null
+          ? const ProcessSupervisorLost()
+          : ProcessExited(code),
     );
     if (hostResizeStream != null) {
       _hostResizeSub = hostResizeStream.listen(
@@ -89,6 +96,15 @@ class WindowsRunningProcess implements RunningProcess {
 
   @override
   final Sandbox? sandbox;
+
+  ProcessJob? _tree;
+  bool _released = true;
+  bool _releaseTree() {
+    final tree = _tree;
+    _tree = null;
+    if (tree != null) _released = tree.close();
+    return _released;
+  }
 
   final ChildProcess _child;
   final PseudoConsole? _console;
@@ -144,13 +160,15 @@ class WindowsRunningProcess implements RunningProcess {
   bool get childRepaintsOnResize => _console != null;
 
   @override
-  Future<bool> kill({bool force = false}) async =>
-      _child.terminate() is ChildTerminateSucceeded;
+  Future<bool> kill({bool force = false}) async => _tree != null
+      ? _releaseTree()
+      : _child.terminate() is ChildTerminateSucceeded;
 
   @override
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
+    _releaseTree();
 
     await _hostResizeSub?.cancel();
     _hostResizeSub = null;

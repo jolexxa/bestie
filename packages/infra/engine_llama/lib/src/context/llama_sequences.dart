@@ -1,9 +1,9 @@
 import 'dart:typed_data';
 
+import 'package:cancellation/cancellation.dart';
 import 'package:engine_llama/src/context/llama_context_engine.dart';
 import 'package:engine_llama/src/context/llama_context_results.dart';
 import 'package:engine_protocol/engine_protocol.dart';
-import 'package:isolate_worker/isolate_worker.dart';
 
 final class LlamaSequences implements Sequences {
   LlamaSequences({
@@ -155,12 +155,11 @@ final class LlamaSequences implements Sequences {
   @override
   StepBatchResult stepBatch(
     StepRequest request, {
-    IsolateCancellationToken? cancellationToken,
+    CancellationToken? cancellationToken,
   }) {
     final response = _engine.stepBatch(
       request,
-      cancellationToken:
-          cancellationToken ?? const NeverCancelledIsolateCancellationToken(),
+      cancellationToken: cancellationToken ?? CancellationToken.none,
     );
     return switch (response) {
       StepLlamaBatchSucceeded(:final samples, :final prefills) =>

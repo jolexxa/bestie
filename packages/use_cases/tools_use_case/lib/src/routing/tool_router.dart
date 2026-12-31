@@ -8,6 +8,7 @@ import 'package:tools_use_case/src/routing/gpu_queue.dart';
 import 'package:tools_use_case/src/routing/job_manager.dart';
 import 'package:tools_use_case/src/routing/job_reporter.dart';
 import 'package:tools_use_case/src/routing/job_stop_result.dart';
+import 'package:tools_use_case/src/routing/launch_job.dart';
 import 'package:tools_use_case/src/routing/settlement.dart';
 import 'package:tools_use_case/src/tools_use_case.dart';
 
@@ -90,7 +91,13 @@ final class ToolRouter {
         ),
       );
       final Job job;
-      if (responder is GpuToolResponder && responder.requiresGpu(invocation)) {
+      final prepared = responder is PreparingResponder
+          ? responder.prepare(invocation)
+          : null;
+      if (prepared != null) {
+        job = LaunchJob(prepared);
+      } else if (responder is GpuToolResponder &&
+          responder.requiresGpu(invocation)) {
         await request.generationEnded;
         if (request.isSettled) return;
         job =
@@ -112,6 +119,17 @@ final class ToolRouter {
         job: job,
       );
       if (job.outcome == null) _jobs.add(entry);
+      if (job is LaunchJob) {
+        unawaited(
+          job.start(
+            exclusive:
+                responder is GpuToolResponder &&
+                responder.requiresGpu(invocation),
+            generation: request.generationEnded,
+            gpu: gpu,
+          ),
+        );
+      }
       final progress = job is ProgressJob
           ? job.progress.listen(request.report)
           : null;

@@ -13,6 +13,7 @@ import 'package:bestie/src/app/models/agent_defaults.dart';
 import 'package:bestie/src/app/models/app_metadata.dart';
 import 'package:bestie/src/app/prompts/compaction_prompt_content_builder.dart';
 import 'package:bestie/src/app/prompts/dynamic_system_prompt.dart';
+import 'package:bestie/src/app/prompts/sandbox_notification.dart';
 import 'package:bestie/src/app/prompts/subagent_system_prompt_builder.dart';
 import 'package:bestie/src/app/provider_session_use_case.dart';
 import 'package:bestie/src/app/providers.dart';
@@ -61,6 +62,7 @@ import 'package:openrouter_use_case/openrouter_use_case.dart';
 import 'package:path/path.dart' as p;
 import 'package:platform/platform.dart';
 import 'package:platform_repository/platform_repository.dart';
+import 'package:posix_dart/posix_dart.dart' show posixFileIdentity;
 import 'package:process_host/process_host.dart';
 import 'package:provider_models_store/provider_models_store.dart';
 import 'package:provider_repository/provider_repository.dart';
@@ -81,7 +83,12 @@ import 'package:tools_use_case/tools_use_case.dart';
 import 'package:ui_state_repository/ui_state_repository.dart';
 import 'package:ui_state_store/ui_state_store.dart';
 import 'package:win32_dart/win32_dart.dart'
-    show Capabilities, SidSucceeded, bestieReadCapabilityName, win32;
+    show
+        Capabilities,
+        SidSucceeded,
+        bestieReadCapabilityName,
+        win32,
+        windowsFileIdentity;
 
 part 'app_session.dart';
 part 'tui_context.dart';
@@ -146,6 +153,10 @@ final class AppContext {
   final ProcessHostLocation processHostLocation;
   final String editorPath;
   final SandboxPlatformModel sandboxModel;
+  List<String> get _programRoots => [
+    shellUserland.binDir,
+    p.dirname(editorPath),
+  ];
   final bool bundled;
   final Clock clock;
   final BestieProviderClients clients;
@@ -172,10 +183,23 @@ final class AppContext {
 
   Future<SandboxRepository> createSandbox() async {
     if (hostPlatform.isLinux) {
-      return SandboxRepository(SandboxLinux(fileSystem: fileSystem));
+      final location = processHostLocation as PosixProcessHostLocation;
+      return SandboxRepository(
+        SandboxLinux(
+          fileSystem: fileSystem,
+          kernelProbe: RealKernelProbe(
+            fileSystem: fileSystem,
+            spawnerBinaryPath: location.spawnerBinaryPath,
+          ),
+        ),
+        targets: const SandboxTargets(posixFileIdentity),
+      );
     }
     if (hostPlatform.isMacOS) {
-      return SandboxRepository(SandboxMacos(fileSystem: fileSystem));
+      return SandboxRepository(
+        SandboxMacos(fileSystem: fileSystem),
+        targets: const SandboxTargets(posixFileIdentity),
+      );
     }
     // The confined shell reads through a broad-access capability SID; without
     // it the sandbox could confine but never grant reads, so fail fast rather
@@ -188,16 +212,7 @@ final class AppContext {
       );
     }
 
-    final readPolicy = SandboxReadPolicy(
-      readRoots: [
-        ...sandboxModel.systemReadRoots,
-        ...sandboxModel.homeReadRoots(platform.paths),
-        shellUserland.binDir,
-        p.dirname(editorPath),
-      ],
-      holes: sandboxModel.deniedReadsFor(platform.paths),
-      policyVersion: 1,
-    );
+    final readPolicy = sandboxModel.sharedReads(platform.paths, _programRoots);
     final worker = switch (await Win32SandboxWorker.spawn()) {
       SandboxWorkerCreateSucceeded(:final worker) => worker,
       SandboxWorkerCreateFailed(:final message) => throw StateError(
@@ -205,15 +220,18 @@ final class AppContext {
       ),
     };
     return SandboxRepositoryForWindows(
+      targets: const SandboxTargets(windowsFileIdentity),
       sandboxBackend: SandboxWindows(
         worker,
         bestieReadCapabilitySid: capabilitySid,
+        parentSid: _capabilitySidOf(parentCapabilityName),
         // From source, the helper is the Dart VM re-running this script.
         helperExecutable: hostPlatform.resolvedExecutable,
         helperArguments: bundled
             ? const []
             : ['run', hostPlatform.script.toFilePath()],
       ),
+      locks: SandboxLocks(fileSystem.file('${platform.sandboxesFile}.lock')),
       store: SandboxGrantStore(
         file: platform.sandboxesFile,
         fileSystem: fileSystem,
@@ -283,7 +301,7 @@ final class AppContext {
       );
       shellUserland = dataSource.resolveShellUserland();
       editorPath = dataSource.resolveEditorPath();
-      sandboxModel = SandboxPlatformModel.posix;
+      sandboxModel = SandboxPlatformModel.linux;
       linkDataSource = PosixExecutableLinkDataSource(fileSystem: fileSystem);
     } else if (hostPlatform.isWindows) {
       final dataSource = WindowsPlatformDataSource(
@@ -339,7 +357,12 @@ final class AppContext {
     );
     final parameters = configSchema.keys;
     final configLayout = configSchema.layout;
-    final configRepository = ConfigRepository(dataSource: configDataSource);
+    final configRepository = ConfigRepository(
+      dataSource: configDataSource,
+      retiredPaths: const [
+        ['app', 'sandboxFailClosed'],
+      ],
+    );
     if (!readOnly) {
       configRepository.commit(
         openAiEndpointMigration(

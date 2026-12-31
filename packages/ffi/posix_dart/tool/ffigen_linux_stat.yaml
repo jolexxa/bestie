@@ -1,0 +1,16 @@
+name: StatBindings
+output: '../lib/src/bindings/linux_stat.dart'
+ffi-native:
+headers:
+  entry-points:
+    - '/usr/include/sys/stat.h'
+exclude-all-by-default: true
+functions:
+  include:
+    - stat
+structs:
+  rename:
+    'stat': 'Stat'
+compiler-opts:
+  - '-I/usr/lib/clang/21/include'
+  - '-D_DEFAULT_SOURCE'

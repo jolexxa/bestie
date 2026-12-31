@@ -10,7 +10,6 @@ import 'package:process_host/process_host.dart';
 import 'package:process_host_windows/process_host_windows.dart';
 import 'package:sandbox/sandbox.dart';
 import 'package:sandbox/test_support.dart';
-import 'package:sandbox_windows/sandbox_windows.dart';
 import 'package:win32_dart/test_support.dart';
 
 import 'harness_support.dart';
@@ -62,7 +61,7 @@ Future<void> main(List<String> args) async {
     // referenced by absolute path so no PATH split has to find it.
     environment: {...Platform.environment, 'PATH': File(brush).parent.path},
   );
-  final guard = SandboxWindows(await spawnWorker());
+  final guard = HarnessWindows(await spawnWorker());
   final probe = await ConfinedProbe.tryAcquire(
     guard,
     runner,
@@ -127,12 +126,8 @@ Future<void> main(List<String> args) async {
 
 /// Reverses the workspace profile, ACLs, and loopback exemption so nothing
 /// persists, then closes the worker isolate so this process can exit.
-Future<void> _cleanup(SandboxWindows guard, String workspace) async {
-  await guard.reverseWorkspace(
-    profileName: guard.profileNameFor(workspace),
-    workspaceRoot: workspace,
-    widenedRoots: const [],
-  );
+Future<void> _cleanup(HarnessWindows guard, String workspace) async {
+  await guard.cleanup();
   await guard.dispose();
 }
 

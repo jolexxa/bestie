@@ -17,7 +17,11 @@ class SpecResolver {
   /// rejected by the kernel at apply time if bogus, and a deny on a missing
   /// path is a subpath rule that costs nothing until something appears there.
   ResolvedSpec resolve(SandboxSpec spec) => ResolvedSpec(
-    readableRoots: _canonicalizeAll(spec.readableRoots),
+    readableRoots: {
+      ..._canonicalizeAll(spec.readableRoots),
+      ...spec.directoryGrants.keys,
+    }.toList(),
+    readableFiles: spec.fileGrants.keys.toList(),
     writableRoots: _canonicalizeAll([
       spec.workspaceRoot,
       ...spec.writableRoots,

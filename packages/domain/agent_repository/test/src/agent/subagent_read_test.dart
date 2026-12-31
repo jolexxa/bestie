@@ -39,6 +39,7 @@ void main() {
         any(),
         config: any(named: 'config'),
         snapshots: any(named: 'snapshots'),
+        context: any(named: 'context'),
         goal: any(named: 'goal'),
       ),
     ).thenAnswer((_) async => const RunAccepted());
@@ -47,6 +48,7 @@ void main() {
       () => runtime.startPrimary(config: any(named: 'config')),
     ).thenAnswer((_) async => StartPrimaryStarted(primary));
     repository = AgentRepository(
+      notificationSources: const {},
       workingDirectory: '/work',
       configuration: testAgentConfiguration,
       toolDefinitions: offering(),
@@ -134,6 +136,7 @@ void main() {
         any(),
         config: any(named: 'config'),
         snapshots: any(named: 'snapshots'),
+        context: any(named: 'context'),
         goal: any(named: 'goal'),
       ),
     ).thenAnswer((_) async => const RunAccepted());

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:built_in_server_client/src/built_in_prompt_measurer.dart';
 import 'package:built_in_server_client/src/built_in_server_client.dart';
 import 'package:built_in_server_client/src/models/built_in_server_connection.dart';
 import 'package:built_in_server_client/src/models/disconnect_cause.dart';
@@ -29,6 +30,8 @@ final class ServerConnectionData {
 
   /// The session held while attached.
   late AttachHeld holding;
+
+  late MeasurementEndpoint measurements;
 
   /// The leases held over [holding] while attached.
   late SessionLeases leases;

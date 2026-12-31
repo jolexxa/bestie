@@ -1,18 +1,30 @@
 import 'package:sandbox/sandbox.dart';
 
-/// The wire protocol between `SandboxWindows` on the main isolate and the
-/// `WindowsProvisionCommandHandler` on the worker isolate.
+/// The rights and inheritance on a single approved object.
+enum WindowsAccess {
+  /// Read and execute only this file.
+  readFile,
 
-/// One grant to apply: read (+execute) on [path], or read-write when [write].
-class PlanGrant {
-  /// A grant of [path], read-write when [write].
-  const PlanGrant(this.path, {required this.write});
+  /// Read and execute this directory and its descendants.
+  readTree,
 
-  /// The path to grant the container.
+  /// Modify files and subdirectories without granting ACL management.
+  modifyTree,
+}
+
+/// A capability bound to exactly one filesystem target.
+final class PlanGrant {
+  /// Associates the target with its dedicated trustee.
+  const PlanGrant(this.path, this.capabilitySid, this.access);
+
+  /// Canonical target.
   final String path;
 
-  /// Whether the grant includes write.
-  final bool write;
+  /// Trustee attached only to approved launches.
+  final String capabilitySid;
+
+  /// Rights and inheritance on the target.
+  final WindowsAccess access;
 }
 
 /// The fully-resolved per-workspace provisioning to apply.
@@ -20,15 +32,19 @@ class ProvisionPlan {
   /// Provisions [profileName], applying [grants] and the [network] tier.
   const ProvisionPlan({
     required this.profileName,
+    required this.jobName,
     required this.grants,
     required this.network,
   });
 
-  /// The deterministic AppContainer profile name for this workspace.
+  /// The session profile for this network policy.
   final String profileName;
 
   /// The grants to apply, already filtered of system-covered and absent paths.
   final List<PlanGrant> grants;
+
+  /// Process tree owner for this generation.
+  final String jobName;
 
   /// The requested network tier.
   final NetworkTier network;
@@ -56,7 +72,11 @@ final class GrantSharedRead extends ProvisionRequest {
     required this.capabilitySid,
     required this.readRoots,
     required this.holes,
+    this.inspect = false,
   });
+
+  /// Only collect the proposed changes.
+  final bool inspect;
 
   /// The bestie-read capability SID (SDDL) the roots are ACL'd to.
   final String capabilitySid;
@@ -66,6 +86,44 @@ final class GrantSharedRead extends ProvisionRequest {
 
   /// The secret subpaths carved out of the granted roots.
   final List<String> holes;
+}
+
+/// A verified shared access-control entry.
+final class SharedPermission {
+  /// Captures the object and ownership before changing it.
+  const SharedPermission(
+    this.path,
+    this.identity, {
+    required this.recursive,
+    required this.owned,
+  });
+
+  /// Canonical object.
+  final String path;
+
+  /// Volume and file index.
+  final String identity;
+
+  /// Inheritance into descendants.
+  final bool recursive;
+
+  /// True only for missing entries at inspection.
+  final bool owned;
+}
+
+/// Applies or releases exactly the recorded objects.
+final class ChangeShared extends ProvisionRequest {
+  /// Selected entries in journal order.
+  const ChangeShared(this.sid, this.entries, {required this.remove});
+
+  /// Shared capability.
+  final String sid;
+
+  /// Changes verified before mutation.
+  final List<SharedPermission> entries;
+
+  /// Whether this is cleanup.
+  final bool remove;
 }
 
 /// Reverse a prior [GrantSharedRead] — undo the holes and revoke the capability
@@ -88,7 +146,7 @@ final class ReverseSharedRead extends ProvisionRequest {
   final List<String> holes;
 }
 
-/// Which of [paths] the capability [capabilitySid] cannot yet list.
+/// Checks which parent folders still need read access to their attributes.
 final class InspectAncestors extends ProvisionRequest {
   /// Inspects [paths] for [capabilitySid].
   const InspectAncestors({required this.capabilitySid, required this.paths});
@@ -100,7 +158,7 @@ final class InspectAncestors extends ProvisionRequest {
   final List<String> paths;
 }
 
-/// Grant [capabilitySid] list access on [paths] through the elevated helper.
+/// Grant [capabilitySid] attribute access on [paths] with elevation.
 final class GrantAncestors extends ProvisionRequest {
   /// Grants [paths] to [capabilitySid] through an elevated [executable].
   const GrantAncestors({
@@ -108,6 +166,8 @@ final class GrantAncestors extends ProvisionRequest {
     required this.paths,
     required this.executable,
     this.leadingArguments = const [],
+    this.remove = false,
+    this.identities = const {},
   });
 
   /// The bestie-read capability SID (SDDL).
@@ -115,6 +175,12 @@ final class GrantAncestors extends ProvisionRequest {
 
   /// The ancestor directories to grant.
   final List<String> paths;
+
+  /// Expected volume and file index of each folder.
+  final Map<String, String> identities;
+
+  /// Remove tracked access.
+  final bool remove;
 
   /// The program to run elevated.
   final String executable;
@@ -144,17 +210,25 @@ final class ReverseWorkspace extends ProvisionRequest {
   final List<String> widenedRoots;
 }
 
-/// Take write on [roots] back from a live workspace's container. The profile
-/// stays: the workspace goes on under it, narrower.
-final class NarrowWorkspace extends ProvisionRequest {
-  /// Revokes [roots] from the container of [profileName].
-  const NarrowWorkspace({required this.profileName, required this.roots});
+/// Releases a session profile without touching workspace permissions.
+final class ReleaseProfile extends ProvisionRequest {
+  /// Identifies the profile to retire.
+  const ReleaseProfile(this.name);
 
-  /// The profile to derive and narrow.
-  final String profileName;
+  /// The session profile name.
+  final String name;
+}
 
-  /// The directories whose write grants to revoke.
-  final List<String> roots;
+/// Removes one independently owned capability.
+final class ReleaseGrant extends ProvisionRequest {
+  /// Identifies a single ACL change.
+  const ReleaseGrant(this.sid, this.path);
+
+  /// The trustee to remove.
+  final String sid;
+
+  /// The target whose permissions must be restored.
+  final String path;
 }
 
 /// A response the worker isolate returns.
@@ -190,7 +264,10 @@ final class ProvisionApplied extends ProvisionResponse {
 /// The shared read capability's roots and holes were applied.
 final class SharedReadApplied extends ProvisionResponse {
   /// Applied.
-  const SharedReadApplied();
+  const SharedReadApplied([this.entries = const []]);
+
+  /// Snapshot before applying changes.
+  final List<SharedPermission> entries;
 }
 
 /// A prior shared-read grant, or a stale workspace, was reversed.
@@ -199,12 +276,12 @@ final class Reversed extends ProvisionResponse {
   const Reversed();
 }
 
-/// The ancestors were inspected; [missing] cannot be listed yet.
+/// The ancestors were inspected; [missing] lack attribute access.
 final class AncestorsInspected extends ProvisionResponse {
   /// Wraps the [missing] directories.
   const AncestorsInspected(this.missing);
 
-  /// The directories still lacking a list grant.
+  /// The directories still lacking an attribute grant.
   final List<String> missing;
 }
 

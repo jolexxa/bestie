@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:built_in_server_client/src/bestie_server_dialect.dart';
+import 'package:built_in_server_client/src/built_in_prompt_measurer.dart';
 import 'package:built_in_server_client/src/built_in_server_link.dart';
 import 'package:built_in_server_client/src/built_in_server_model.dart';
 import 'package:built_in_server_client/src/connection/server_connection_data.dart';
@@ -17,6 +19,7 @@ import 'package:built_in_server_client/src/owner_session.dart';
 import 'package:built_in_server_client/src/server_api.dart';
 import 'package:built_in_server_client/src/server_attacher.dart';
 import 'package:clock/clock.dart';
+import 'package:completion_openai/completion_openai.dart';
 import 'package:completion_protocol/completion_protocol.dart';
 import 'package:file/file.dart';
 import 'package:http/http.dart' as http;
@@ -41,12 +44,14 @@ class BuiltInServerClient implements ProviderClient, BuiltInServerLink {
     required ServerSpawner spawner,
     http.Client? client,
     http.Client Function() sessionClientFactory = LoopbackClient.new,
+    http.Client Function() inferenceClientFactory = LoopbackClient.new,
     Stream<IndexPublicationResult>? publications,
     Clock clock = const Clock(),
     Duration startTimeout = const Duration(seconds: 90),
     Duration healthTimeout = const Duration(seconds: 5),
     Duration lossGrace = const Duration(seconds: 1),
-  }) : _index = ModelIndexFile(
+  }) : _inferenceClientFactory = inferenceClientFactory,
+       _index = ModelIndexFile(
          fileSystem: fileSystem,
          path: indexFile,
          publications: publications,
@@ -88,6 +93,7 @@ class BuiltInServerClient implements ProviderClient, BuiltInServerLink {
       ..onOutput<SessionStarted>((started) => _follow(started.session));
   }
 
+  final http.Client Function() _inferenceClientFactory;
   late final http.Client? _ownedClient;
   final ModelIndexFile _index;
   final DisconnectWording _wording;
@@ -224,6 +230,7 @@ class BuiltInServerClient implements ProviderClient, BuiltInServerLink {
       return ProviderModelLoadFailed(failureFor(attached));
     }
     final detached = _data.detached;
+    final measurements = _data.measurements;
     final index = await _index.read();
     if (index case IndexPublicationFailed(:final reason)) {
       unawaited(progress.close());
@@ -276,11 +283,23 @@ class BuiltInServerClient implements ProviderClient, BuiltInServerLink {
     unawaited(progress.close());
     switch (loaded) {
       case ModelLoaded(:final ready):
+        final dialect = BestieServerDialect(ready: ready);
         return ProviderModelLoaded(
           BuiltInServerModel(
             link: this,
             generation: generation,
-            attached: attached,
+            client: OpenAiCompletionClient(
+              baseUrl: loopbackUri(attached.port, '/v1'),
+              headers: {bestieOwnerHeader: attached.ownerToken},
+              dialect: dialect,
+              clientFactory: _inferenceClientFactory,
+            ),
+            measurer: BuiltInPromptMeasurer(
+              endpoint: measurements,
+              dialect: dialect,
+              clientFactory: _inferenceClientFactory,
+              timeout: const Duration(seconds: 3),
+            ),
             ready: ready,
             modelId: request.modelId,
             wording: _wording,

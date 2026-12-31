@@ -19,11 +19,13 @@ class _Agents extends Mock implements AgentsUseCase {}
 
 class _Sandbox extends Mock implements SandboxUseCase {}
 
+class _Client extends Mock implements acp.AppContext {}
+
 void main() {
   late _Sessions sessions;
   late _Agents agents;
   late _Sandbox sandbox;
-  late BehaviorSubject<WriteAccessRequest?> asks;
+  late BehaviorSubject<ApprovalRequest?> asks;
   late StreamController<TurnEvent> events;
   late StreamController<List<int>> input;
   late StreamIterator<Map<String, dynamic>> output;
@@ -96,7 +98,7 @@ void main() {
     agents = _Agents();
     sandbox = _Sandbox();
     asks = BehaviorSubject.seeded(null);
-    when(() => sandbox.pendingWriteAccess).thenAnswer((_) => asks.stream);
+    when(() => sandbox.pendingApproval).thenAnswer((_) => asks.stream);
     events = StreamController<TurnEvent>.broadcast();
     when(() => agents.conversationId).thenReturn('chat');
     when(() => agents.turnEvents).thenAnswer((_) => events.stream);
@@ -383,13 +385,196 @@ void main() {
     expect((await read())['id'], 4);
   });
 
-  const ask = WriteAccessRequest(
+  const ask = FilesystemApproval(
     id: 'q',
     callId: 'call1',
     path: '/tmp/notes',
     shownPath: '/tmp/notes',
     reason: 'rename',
     agentId: 'primary',
+  );
+
+  void selectPermission(Map<String, dynamic> request, String optionId) {
+    input.add(
+      utf8.encode(
+        '${jsonEncode({
+          'jsonrpc': '2.0',
+          'id': request['id'],
+          'result': {
+            'outcome': {'outcome': 'selected', 'optionId': optionId},
+          },
+        })}\n',
+      ),
+    );
+  }
+
+  const command = CommandApproval(
+    id: 'c',
+    agentId: 'child',
+    callId: 'tool',
+    reason: 'runtime',
+    command: 'dart run',
+    directory: '/work',
+    exclusiveGpu: false,
+  );
+
+  test('does not send commands to a client without explicit opt-in', () async {
+    await start();
+    asks.add(command);
+    await pumpEventQueue();
+    verify(() => sandbox.approvalUnavailable('c')).called(1);
+    verifyNever(() => sandbox.answerApproval(any(), allow: true));
+  });
+
+  for (final option in ['once-c', 'session', 'once-stale']) {
+    test(
+      'trusted client selecting $option is limited to this command',
+      () async {
+        when(() => sessions.open(any(), any())).thenAnswer(
+          (_) async =>
+              AcpConversation(agents, sandbox, allowUnsandboxedRequests: true),
+        );
+        await start();
+        asks.add(command);
+        final request = await read();
+        final params = request['params'] as Map<String, dynamic>;
+        expect(params['toolCall'].toString(), contains('dart run'));
+        final options = (params['options'] as List)
+            .cast<Map<String, dynamic>>();
+        expect(options.map((item) => item['kind']), [
+          'allow_once',
+          'reject_once',
+        ]);
+        selectPermission(request, option);
+        await pumpEventQueue();
+        if (option == 'once-c') {
+          verify(() => sandbox.answerApproval('c', allow: true)).called(1);
+        } else {
+          verify(() => sandbox.approvalUnavailable('c')).called(1);
+          verifyNever(() => sandbox.answerApproval(any(), allow: true));
+        }
+      },
+    );
+  }
+
+  test('an exact read describes scope and lasts a session', () async {
+    await start();
+    asks.add(
+      const FilesystemApproval(
+        id: 'read',
+        agentId: 'child',
+        path: '/one',
+        shownPath: '/one',
+        reason: 'load',
+        mode: AccessMode.read,
+        kind: TargetKind.file,
+        scope: GrantScope.session,
+      ),
+    );
+    final request = await read();
+    final text = request['params'].toString();
+    expect(text, contains('read and execute only the file /one'));
+    expect(text, contains('for this session'));
+    expect(text, isNot(contains('write')));
+    selectPermission(request, 'session');
+    await pumpEventQueue();
+    verify(() => sandbox.answerApproval('read', allow: true)).called(1);
+  });
+
+  test('the client can only select a session grant or denial', () async {
+    await start();
+    asks.add(ask);
+    final request = await read();
+    expect(request['method'], 'session/request_permission');
+    final params = request['params'] as Map<String, dynamic>;
+    expect(params['sessionId'], 'chat');
+    final options = (params['options'] as List).cast<Map<String, dynamic>>();
+    expect(
+      options.map((option) => option['optionId']),
+      unorderedEquals(['session', 'deny']),
+    );
+    selectPermission(request, 'persistent');
+    await pumpEventQueue();
+    verify(() => sandbox.approvalUnavailable(ask.id)).called(1);
+    verifyNever(() => sandbox.answerApproval(any(), allow: true));
+  });
+
+  test(
+    'an approving client cannot answer another connection’s identical ask',
+    () async {
+      await start();
+      asks.add(ask);
+      final outer = await read();
+      expect(outer['method'], 'session/request_permission');
+
+      final inner = _Sandbox();
+      final pending = BehaviorSubject<ApprovalRequest?>.seeded(ask);
+      when(() => inner.pendingApproval).thenAnswer((_) => pending.stream);
+      final client = _Client();
+      when(
+        () => client.request<Map<String, dynamic>>(
+          'session/request_permission',
+          params: any<Object?>(named: 'params'),
+          cancellation: any(named: 'cancellation'),
+          stopWaitingOnCancel: true,
+        ),
+      ).thenAnswer(
+        (_) async => {
+          'outcome': {'outcome': 'selected', 'optionId': 'session'},
+        },
+      );
+      final nested = AcpConversation(agents, inner)..listen(client);
+      addTearDown(pending.close);
+      addTearDown(nested.dispose);
+      await pumpEventQueue();
+      verify(() => inner.answerApproval(ask.id, allow: true)).called(1);
+      verifyNever(
+        () => sandbox.answerApproval(any(), allow: any(named: 'allow')),
+      );
+      selectPermission(outer, 'deny');
+      await pumpEventQueue();
+      verify(() => sandbox.answerApproval(ask.id, allow: false)).called(1);
+      verifyNever(() => sandbox.answerApproval(any(), allow: true));
+      verifyNever(() => inner.answerApproval(any(), allow: false));
+    },
+  );
+
+  test(
+    'a late answer cannot approve the same tool call in a new session',
+    () async {
+      await start();
+      asks.add(ask);
+      final previous = await read();
+      expect(previous['method'], 'session/request_permission');
+
+      final next = _Sandbox();
+      final pending = BehaviorSubject<ApprovalRequest?>.seeded(null);
+      addTearDown(pending.close);
+      when(() => next.pendingApproval).thenAnswer((_) => pending.stream);
+      when(
+        () => sessions.open(any(), any()),
+      ).thenAnswer((_) async => AcpConversation(agents, next));
+      send(3, 'session/new', {'cwd': cwd, 'mcpServers': <Object>[]});
+      var opened = await read();
+      if (opened['method'] == r'$/cancel_request') opened = await read();
+      expect(opened['id'], 3);
+      expect(opened['result'], containsPair('sessionId', 'chat'));
+
+      pending.add(ask);
+      final current = await read();
+      expect(current['method'], 'session/request_permission');
+      expect(current['id'], isNot(previous['id']));
+      selectPermission(previous, 'session');
+      await pumpEventQueue();
+      verifyNever(() => sandbox.answerApproval(any(), allow: true));
+      verifyNever(
+        () => next.answerApproval(any(), allow: any(named: 'allow')),
+      );
+      selectPermission(current, 'session');
+      await pumpEventQueue();
+      verify(() => next.answerApproval(ask.id, allow: true)).called(1);
+      verifyNever(() => sandbox.answerApproval(any(), allow: true));
+    },
   );
 
   test(
@@ -412,19 +597,9 @@ void main() {
       final request = await read();
       expect(request['method'], 'session/request_permission');
       expect(jsonEncode(request), contains('call1'));
-      input.add(
-        utf8.encode(
-          '${jsonEncode({
-            'jsonrpc': '2.0',
-            'id': request['id'],
-            'result': {
-              'outcome': {'outcome': 'selected', 'optionId': 'session'},
-            },
-          })}\n',
-        ),
-      );
+      selectPermission(request, 'session');
       await pumpEventQueue();
-      verify(() => sandbox.answerWriteAccess('q', allow: true)).called(1);
+      verify(() => sandbox.answerApproval('q', allow: true)).called(1);
       events
         ..add(
           const TurnReply(
@@ -451,19 +626,10 @@ void main() {
     var result = await read();
     if (result['method'] != null) result = await read();
     expect(result['result'], containsPair('stopReason', 'cancelled'));
-    input.add(
-      utf8.encode(
-        '${jsonEncode({
-          'jsonrpc': '2.0',
-          'id': request['id'],
-          'result': {
-            'outcome': {'outcome': 'selected', 'optionId': 'session'},
-          },
-        })}\n',
-      ),
-    );
+    verify(() => sandbox.withdrawApproval(ask.id)).called(1);
+    selectPermission(request, 'session');
     await pumpEventQueue();
-    verifyNever(() => sandbox.answerWriteAccess('q', allow: true));
+    verifyNever(() => sandbox.answerApproval('q', allow: true));
     prompt(4);
     await pumpEventQueue();
     events.add(const TurnFinished());
@@ -481,19 +647,9 @@ void main() {
     asks.add(ask);
     final request = await read();
     expect(request['method'], 'session/request_permission');
-    input.add(
-      utf8.encode(
-        '${jsonEncode({
-          'jsonrpc': '2.0',
-          'id': request['id'],
-          'result': {
-            'outcome': {'outcome': 'selected', 'optionId': 'deny'},
-          },
-        })}\n',
-      ),
-    );
+    selectPermission(request, 'deny');
     await pumpEventQueue();
-    verify(() => sandbox.answerWriteAccess(ask.id, allow: false)).called(1);
+    verify(() => sandbox.answerApproval(ask.id, allow: false)).called(1);
     events.add(const TurnFinished());
     prompt(4);
     await pumpEventQueue();
@@ -519,7 +675,7 @@ void main() {
       ),
     );
     await pumpEventQueue();
-    verify(() => sandbox.answerWriteAccess('q', allow: false)).called(1);
+    verify(() => sandbox.approvalUnavailable('q')).called(1);
     events.add(const TurnFinished());
     expect((await read())['id'], 3);
   });

@@ -37,6 +37,9 @@ const int fileAllAccess = 0x1F01FF;
 /// program that may read a path may run it (read implies execute below the IR).
 const int fileReadExecuteRights = GENERIC_READ | GENERIC_EXECUTE;
 
+/// `FILE_READ_ATTRIBUTES` permits metadata queries without listing children.
+const int fileReadAttributes = 0x80;
+
 /// `FILE_GENERIC_READ`: what `GENERIC_READ` becomes in a file object's ACE.
 const int fileGenericRead = 0x120089;
 
@@ -77,3 +80,7 @@ const String capabilityInternetClientServerSid = 'S-1-15-3-2';
 
 /// AppContainer `privateNetworkClientServer` capability SID (local subnet).
 const String capabilityPrivateNetworkClientServerSid = 'S-1-15-3-3';
+
+/// Modify includes deletion, without changing ACLs or ownership.
+const int fileModifyRights =
+    fileGenericRead | fileGenericExecute | fileGenericWrite | 0x10000;

@@ -16,15 +16,12 @@ final class SandboxOff extends SandboxPlan {
   const SandboxOff();
 }
 
-/// Programs run inside a confinement provisioned for [spec]. When it cannot
-/// be provisioned, [failClosed] says whether to refuse the program or run it
-/// unconfined.
+/// Programs require the confinement described by [spec].
 @model
 final class SandboxPlanned extends SandboxPlan {
-  const SandboxPlanned({required this.spec, required this.failClosed});
+  const SandboxPlanned({required this.spec});
 
   final SandboxSpec spec;
-  final bool failClosed;
 }
 
 /// What confinement one program should run under, decided from a
@@ -34,8 +31,7 @@ sealed class ConfinementDecision {
   const ConfinementDecision();
 }
 
-/// Run unconfined: the sandbox is off, or a soft failure the plan chose to
-/// run through.
+/// The user has disabled confinement.
 @model
 final class Unconfined extends ConfinementDecision {
   const Unconfined();

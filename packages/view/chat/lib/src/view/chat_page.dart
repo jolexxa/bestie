@@ -138,6 +138,7 @@ class _ChatPageState extends State<ChatPage> {
       ViewportListScrollController();
   final AutoScrollController _detailsController = AutoScrollController();
   final EditorController _textController = EditorController();
+  final _approvalScroll = ScrollController();
   final ScrollController _inputScrollController = ScrollController();
   final LanguageRegistry _languages = allLanguagesRegistry();
   final Detector _detector = Detector(detectableLanguages);
@@ -279,6 +280,7 @@ class _ChatPageState extends State<ChatPage> {
     unawaited(_workspaceCubit.close());
     _textController.dispose();
     _inputScrollController.dispose();
+    _approvalScroll.dispose();
     _scrollController.dispose();
     _threadController.dispose();
     _detailsController.dispose();
@@ -436,51 +438,74 @@ class _ChatPageState extends State<ChatPage> {
     if (state.rewinding) return _buildRewindActions(state);
     final composer = state.composer;
     return [
-      // ── The write-access prompt, wherever the keys are ──
-      if (composer is WriteAccessPrompt) ...[
+      // ── The approval prompt, wherever the keys are ──
+      if (composer is ApprovalPrompt) ...[
         KeyAction(
-          label: 'Allow',
+          label: composer.request is CommandApproval ? 'Allow once' : 'Allow',
           key: LogicalKey.keyY,
           index: 0,
-          onActivate: _chatCubit.allowWriteAccess,
+          onActivate: () {
+            if (composer.request is! CommandApproval ||
+                _approvalScroll.viewportDimension > 0) {
+              _chatCubit.allowApproval(composer.request.id);
+            }
+          },
         ),
         KeyAction(
           label: 'Deny',
           key: LogicalKey.keyN,
           index: 1,
-          onActivate: _chatCubit.denyWriteAccess,
+          onActivate: () => _chatCubit.denyApproval(composer.request.id),
         ),
         KeyAction(
           label: 'Switch',
           key: LogicalKey.tab,
           index: 2,
-          onActivate: _chatCubit.toggleWriteAccessChoice,
+          onActivate: _chatCubit.toggleApprovalChoice,
         ),
         KeyAction(
           label: 'Switch',
           key: LogicalKey.arrowLeft,
           visible: false,
-          onActivate: _chatCubit.toggleWriteAccessChoice,
+          onActivate: _chatCubit.toggleApprovalChoice,
         ),
         KeyAction(
           label: 'Switch',
           key: LogicalKey.arrowRight,
           visible: false,
-          onActivate: _chatCubit.toggleWriteAccessChoice,
+          onActivate: _chatCubit.toggleApprovalChoice,
         ),
         KeyAction(
           label: 'Confirm',
           key: LogicalKey.enter,
           index: 3,
-          onActivate: _chatCubit.confirmWriteAccess,
+          onActivate: () {
+            if (!state.approvalChoice.allows ||
+                composer.request is! CommandApproval ||
+                _approvalScroll.viewportDimension > 0) {
+              _chatCubit.confirmApproval(composer.request.id);
+            }
+          },
+        ),
+        KeyAction(
+          label: 'Review',
+          key: LogicalKey.arrowUp,
+          visible: false,
+          onActivate: _approvalScroll.scrollUp,
+        ),
+        KeyAction(
+          label: 'Review',
+          key: LogicalKey.arrowDown,
+          visible: false,
+          onActivate: _approvalScroll.scrollDown,
         ),
       ],
       if (workspace.keysInWorkspace)
         ..._workspaceActions(state, workspace, split: split)
       else
         ..._chatActions(state, workspace),
-      // The write-access prompt's Tab wins while it is up.
-      if (composer is! WriteAccessPrompt)
+      // The approval prompt's Tab wins while it is up.
+      if (composer is! ApprovalPrompt)
         for (final shift in [false, true])
           KeyAction(
             label: 'Focus',
@@ -550,13 +575,6 @@ class _ChatPageState extends State<ChatPage> {
   ) {
     final composer = state.composer;
     return [
-      if (composer is SandboxGate && composer.acceptsEnter)
-        KeyAction(
-          label: 'Initialize sandbox',
-          key: LogicalKey.enter,
-          index: 0,
-          onActivate: _chatCubit.initializeSandbox,
-        ),
       if (!state.loading && composer is Composing)
         KeyAction(
           label: 'Send',
@@ -1059,10 +1077,25 @@ class _ChatPageState extends State<ChatPage> {
     );
     final pane = ChatPane(
       rows: rows,
-      timeline: (column) => _buildChatList(
-        state,
-        column: column,
-        onStop: _escStopsTurn(state, workspace) ? _chatCubit.cancel : null,
+      timeline: (column) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: _buildChatList(
+              state,
+              column: column,
+              onStop: _escStopsTurn(state, workspace)
+                  ? _chatCubit.cancel
+                  : null,
+            ),
+          ),
+          if (state.sandboxSetup case final setup?)
+            SandboxSetupRow(
+              column: column,
+              readiness: setup,
+              onAnswer: _chatCubit.answerSandboxSetup,
+            ),
+        ],
       ),
       queue: (column) => FollowUpQueueView(
         state: state,
@@ -1072,16 +1105,15 @@ class _ChatPageState extends State<ChatPage> {
       composer: (column, fit) => switch (state.composer) {
         RewindingComposer() => padded(const RewindHintRow()),
         ReadOnlyComposer() => const SizedBox.shrink(),
-        WriteAccessPrompt(:final request) => padded(
-          WriteAccessPromptRow(
+        ApprovalPrompt(:final request) => padded(
+          ApprovalPromptRow(
+            key: ValueKey(request.id),
+            controller: _approvalScroll,
             request: request,
-            choice: state.writeAccessChoice,
-            onAllow: _chatCubit.allowWriteAccess,
-            onDeny: _chatCubit.denyWriteAccess,
+            choice: state.approvalChoice,
+            onAllow: () => _chatCubit.allowApproval(request.id),
+            onDeny: () => _chatCubit.denyApproval(request.id),
           ),
-        ),
-        SandboxGate(:final readiness) => padded(
-          SandboxGateRow(readiness: readiness),
         ),
         Composing() => ChatInputRow(
           textController: _textController,

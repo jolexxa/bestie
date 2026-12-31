@@ -1,9 +1,9 @@
 import 'dart:typed_data';
 
+import 'package:cancellation/cancellation.dart';
 import 'package:engine_protocol/src/models/engine_sampling.dart';
 import 'package:engine_protocol/src/models/prompt_part.dart';
 import 'package:engine_protocol/src/runtime/tokenized_string.dart';
-import 'package:isolate_worker/isolate_worker.dart';
 
 /// Backend code for a decode batch that could not be admitted because no KV
 /// slot was available.
@@ -101,7 +101,7 @@ abstract interface class Sequences {
 
   StepBatchResult stepBatch(
     StepRequest request, {
-    IsolateCancellationToken? cancellationToken,
+    CancellationToken? cancellationToken,
   });
 }
 
