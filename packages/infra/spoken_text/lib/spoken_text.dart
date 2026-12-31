@@ -3,6 +3,7 @@ library;
 
 import 'package:markdown/markdown.dart' as md;
 import 'package:spoken_text/src/numbers.dart';
+import 'package:spoken_text/src/paths.dart';
 
 /// Reads prose, link captions and inline code. A fenced code block alone
 /// produces an empty string so the caller can skip synthesis.
@@ -24,7 +25,10 @@ String spokenText(String markdown) {
       ..write(line);
     separator = _punctuated.hasMatch(line) ? ' ' : '. ';
   }
-  return speakNumbers(speech.toString()).replaceAll(_spaces, ' ').trim();
+  final paths = speakPaths(
+    speech.toString(),
+  ).replaceAll('/', ' slash ').replaceAll(r'\', ' backslash ');
+  return speakNumbers(paths).replaceAll(_spaces, ' ').trim();
 }
 
 final _numericAnswer = RegExp(r'^\s*\d+\.\s*$');
@@ -65,11 +69,9 @@ final _lineNumber = RegExp(r':(?=\d)');
 
 String _word(String text, {bool code = false}) {
   if (_url.hasMatch(text)) return 'link';
-  if (!code && !text.contains('/') && !text.contains(r'\')) return text;
+  if (!code || text.contains('/') || text.contains(r'\')) return text;
   return text
-      .replaceAll('/', ' slash ')
-      .replaceAll(r'\', ' backslash ')
-      .replaceAll('_', ' underscore ')
-      .replaceAll(_extension, ' dot ')
-      .replaceAll(_lineNumber, ' line ');
+      .replaceAll('_', ' ')
+      .replaceAll(_extension, ' ')
+      .replaceAll(_lineNumber, ', line ');
 }

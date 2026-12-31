@@ -44,8 +44,13 @@ void main() {
       () {
         expect(
           spokenText('Use `v1.10.2`, 1.2.3 or v1.20. Cost is 1.20.'),
-          'Use version one dot ten dot two, one dot two dot three '
-          'or version one dot twenty. Cost is one point two zero.',
+          'Use version one, ten, two, one, two, three '
+          'or version one, twenty. Cost is one point two zero.',
+        );
+        expect(
+          spokenText('Compare version 3.10 to version v3.01.2 on 127.0.0.1.'),
+          'Compare version three, ten to version three, zero one, two '
+          'on one hundred and twenty seven dot zero dot zero dot one.',
         );
       },
     );
@@ -107,18 +112,62 @@ void main() {
     test('reads paths and simple inline code, skips fenced code blocks', () {
       expect(
         spokenText('Fix `lib/some_file.dart:42` and run `dart test`.'),
-        'Fix lib slash some underscore file dot dart line forty two '
-        'and run dart test.',
+        'Fix some file dart, line forty two and run dart test.',
       );
       expect(
         spokenText(r'Open `src\data\x.dart`.'),
-        'Open src backslash data backslash x dot dart.',
+        'Open x dart.',
       );
       expect(
         spokenText('Before.\n\n```dart\nprint(42);\n```\n\nAfter.'),
         'Before. After.',
       );
       expect(spokenText('~~~dart\nprint(42);\n~~~'), isEmpty);
+    });
+
+    test('shortens POSIX and Windows paths while keeping source locations', () {
+      expect(
+        spokenText(
+          'Open (packages/bestie/lib/main.dart:42:7) and '
+          r'compare `C:\code\lib\other_file.dart:8`.',
+        ),
+        'Open (main dart, line forty two, column seven) and '
+        'compare other file dart, line eight.',
+      );
+      expect(
+        spokenText('Try `src/tool/main.dart` and `main.dart:8`.'),
+        'Try main dart and main dart, line eight.',
+      );
+    });
+
+    test('retains enough of each path to distinguish identical names', () {
+      expect(
+        spokenText(
+          'Use lib/a/index.ts:3 or lib/b/index.ts:4. See lib/a/index.ts:10.',
+        ),
+        'Use index ts in a, line three or index ts in b, line four. '
+        'See index ts in a, line ten.',
+      );
+      expect(
+        spokenText('Compare a/src/index.ts and b/src/index.ts.'),
+        'Compare index ts in a src and index ts in b src.',
+      );
+    });
+
+    test('keeps ordinary slashes and paths with different depths', () {
+      expect(
+        spokenText('Read 3/4 or A/B.'),
+        'Read three slash four or A slash B.',
+      );
+      expect(
+        spokenText('Compare src/util.rs to dev/src/util.rs.'),
+        'Compare util rs in src to util rs in dev src.',
+      );
+      expect(
+        spokenText('On 12/31/2026 run /usr/local/bin/tool.'),
+        'On twelve slash thirty one slash two thousand and twenty six '
+        'run tool.',
+      );
     });
   });
 }

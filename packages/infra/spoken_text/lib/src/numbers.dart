@@ -3,7 +3,7 @@ import 'package:humanizer/humanizer.dart';
 final _reference = RegExp(r'\b([A-Z]{2,4})\s*(?=#\d)');
 final _number = RegExp(
   r'(?<sign>(?<!\w)[+−-])?'
-  r'(?<prefix>[$£€#]|\bv)?'
+  r'(?<prefix>[$£€#]|\bversion\s+v?|\bv)?'
   r'(?<value>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)*|(?<!\w)\.\d+)'
   r'(?<suffix>\s*%|(?:st|nd|rd|th)\b)?',
   caseSensitive: false,
@@ -24,11 +24,14 @@ String _expand(RegExpMatch match) {
   final value = match.namedGroup('value')!.replaceAll(',', '');
   final parts = value.split('.');
   final suffix = match.namedGroup('suffix')?.trim();
+  final version = prefix?.startsWith('v') ?? false;
   final words = <String>[
     if (sign == '+') 'plus' else if (sign != null) 'negative',
     if (prefix == '#') 'number',
-    if (prefix == 'v') 'version',
-    if (prefix == 'v' || parts.length > 2)
+    if (version) 'version',
+    if (version || parts.length == 3)
+      parts.map(_integer).join(', ')
+    else if (parts.length > 3)
       parts.map(_integer).join(' dot ')
     else if (_currencies[prefix] case final currency?)
       currency.read(parts)
