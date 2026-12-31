@@ -87,8 +87,6 @@ final class _VoicePicker extends Pane {
 }
 
 extension on double {
-  String get speedNumber => this == round() ? round().toString() : toString();
-  String get speedLabel => '$speedNumber×';
   String get speedKeywords => this == SpeechOutput.normalSpeed
       ? '${speedNumber}x normal'
       : '${speedNumber}x';
@@ -99,16 +97,6 @@ final class _SpeedPicker extends Pane {
   const _SpeedPicker(this._selection);
 
   final VoiceSelection _selection;
-  static const _presets = <double>[
-    SpeechOutput.minimumSpeed,
-    0.9,
-    SpeechOutput.normalSpeed,
-    1.1,
-    1.25,
-    1.5,
-    1.75,
-    SpeechOutput.maximumSpeed,
-  ];
 
   @override
   String get title => 'Speaking speed';
@@ -125,7 +113,7 @@ final class _SpeedPicker extends Pane {
         ],
         rows: [
           _row(current, selected: true),
-          for (final speed in _presets)
+          for (final speed in ChatConfigKeys.speakingSpeeds)
             if (speed != current) _row(speed, selected: false),
         ],
       ),

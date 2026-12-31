@@ -218,8 +218,6 @@ void main() {
     expect(live.current.labels, [
       '1×',
       '0.75×',
-      '0.9×',
-      '1.1×',
       '1.25×',
       '1.5×',
       '1.75×',
@@ -236,29 +234,38 @@ void main() {
     expect(await live.moveNext(), isTrue);
     expect(live.current.rows.first.label, '2×');
     expect(live.current.rows.where((row) => row.glyph == '●'), hasLength(1));
-    expect(live.current.rows.map((row) => row.id).toSet(), hasLength(8));
+    expect(live.current.rows.map((row) => row.id).toSet(), hasLength(6));
     expect((await speed.status.first)!.spans.single.text, '2×');
     verifyNever(downloads.refreshSpeechPack);
     verifyNever(() => speech.open(any()));
   });
 
-  test('a custom config speed stays visible alongside the presets', () async {
-    final speed = command('speed');
-    final pane = (speed.body as CommandPane).pane;
-    final current = StreamIterator(pane.content(''));
-    addTearDown(current.cancel);
-    expect(await current.moveNext(), isTrue);
-    config.commit({keys.speechSpeed.global: const ConfigEdit.set(1.15)});
-    expect(await current.moveNext(), isTrue);
-    expect(current.current.rows.first.label, '1.15×');
-    expect(current.current.rows.first.glyph, '●');
-    expect(current.current.rows, hasLength(9));
-    expect((await speed.status.first)!.spans.single.text, '1.15×');
-    expect(await current.current.choose('1×'), isA<PaneClose>());
-    expect(selection.speed, 1);
-    expect(await current.moveNext(), isTrue);
-    expect(current.current.rows, hasLength(8));
-  });
+  test(
+    'a speed selected in config moves to the top with no duplicates',
+    () async {
+      final speed = command('speed');
+      final pane = (speed.body as CommandPane).pane;
+      final current = StreamIterator(pane.content(''));
+      addTearDown(current.cancel);
+      expect(await current.moveNext(), isTrue);
+      config.commit({keys.speechSpeed.global: const ConfigEdit.set(1.25)});
+      expect(await current.moveNext(), isTrue);
+      expect(current.current.labels, [
+        '1.25×',
+        '0.75×',
+        '1×',
+        '1.5×',
+        '1.75×',
+        '2×',
+      ]);
+      expect(current.current.rows.first.glyph, '●');
+      expect((await speed.status.first)!.spans.single.text, '1.25×');
+      expect(await current.current.choose('1×'), isA<PaneClose>());
+      expect(selection.speed, 1);
+      expect(await current.moveNext(), isTrue);
+      expect(current.current.rows, hasLength(6));
+    },
+  );
 
   test('a rejected speed change keeps the previous speed', () async {
     config.commitFailure = ConfigCommitFailed.readOnly;

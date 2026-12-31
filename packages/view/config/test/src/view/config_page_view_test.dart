@@ -266,11 +266,15 @@ void main() {
           await key(tester, LogicalKey.arrowDown);
           expect(cubit.state.selectedAddress, speed.global);
           expect(screenText(tester), contains('Speaking speed'));
+          expect(screenText(tester), contains('1×'));
+          await key(tester, LogicalKey.arrowLeft);
+          expect(screenText(tester), contains('0.75×'));
           await key(tester, LogicalKey.arrowRight);
-          expect(screenText(tester), contains('1.05'));
+          await key(tester, LogicalKey.arrowRight);
+          expect(screenText(tester), contains('1.25×'));
           expect(session.store.user.read(speed.path), isNull);
           cubit.closeSession();
-          expect(session.store.user.read(['speech', 'speed']), 1.05);
+          expect(session.store.user.read(['speech', 'speed']), 1.25);
           expect(
             session.store.user.read(['speech', 'voice']),
             'theThingUnderTheStairs',
@@ -279,9 +283,9 @@ void main() {
           cubit.openSession(toolCount: 0);
           await settle(tester);
           expect(screenText(tester), contains('The Thing Under the Stairs'));
-          expect(screenText(tester), contains('1.05'));
+          expect(screenText(tester), contains('1.25×'));
           await key(tester, LogicalKey.keyR);
-          expect(screenText(tester), contains('1.00'));
+          expect(screenText(tester), contains('1×'));
           expect(screenText(tester), contains('The Thing Under the Stairs'));
           cubit.closeSession();
           expect(session.store.user.read(speed.path), isNull);

@@ -5,13 +5,23 @@ import 'package:tool_protocol/tool_protocol.dart';
 
 const double defaultCompactionRatio = 0.85;
 
-double? _decodeSpeechSpeed(Object? raw) => switch (raw) {
-  final num speed
-      when speed >= SpeechOutput.minimumSpeed &&
-          speed <= SpeechOutput.maximumSpeed =>
-    speed.toDouble(),
-  _ => null,
-};
+extension SpeechSpeedText on double {
+  String get speedNumber => this == round() ? round().toString() : toString();
+  String get speedLabel => '$speedNumber×';
+}
+
+double? _decodeSpeechSpeed(Object? raw) {
+  if (raw is! num ||
+      !raw.isFinite ||
+      raw < SpeechOutput.minimumSpeed ||
+      raw > SpeechOutput.maximumSpeed) {
+    return null;
+  }
+  // Older settings allowed custom speeds. Use the closest available choice.
+  return ChatConfigKeys.speakingSpeeds.reduce(
+    (a, b) => (raw - a).abs() < (raw - b).abs() ? a : b,
+  );
+}
 
 @model
 final class ChatConfigKeys {
@@ -57,13 +67,11 @@ final class ChatConfigKeys {
             encode: ConfigCodecs.doubles.encode,
           ),
           defaultValue: () => SpeechOutput.normalSpeed,
-          field: const NumericField(
-            label: 'Speaking speed (×)',
-            description:
-                'How fast the next reply is spoken. 1 is normal speed.',
-            min: SpeechOutput.minimumSpeed,
-            max: SpeechOutput.maximumSpeed,
-            step: 0.05,
+          field: EnumField(
+            label: 'Speaking speed',
+            description: 'How fast the next reply is spoken. 1× is normal.',
+            options: () => speakingSpeeds,
+            optionLabel: (speed) => speed.speedLabel,
           ),
         ),
         memoryCompactionRatio: ConfigKey<double>(
@@ -96,6 +104,15 @@ final class ChatConfigKeys {
         ),
         sampling: ChatSamplingConfigKeys.defaults(),
       );
+
+  static const speakingSpeeds = <double>[
+    SpeechOutput.minimumSpeed,
+    SpeechOutput.normalSpeed,
+    1.25,
+    1.5,
+    1.75,
+    SpeechOutput.maximumSpeed,
+  ];
 
   final ConfigKey<String> systemPrompt;
   final ConfigKey<SpeechVoice> voice;

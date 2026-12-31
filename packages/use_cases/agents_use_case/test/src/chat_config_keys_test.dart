@@ -28,16 +28,40 @@ void main() {
     expect(field.format(SpeechVoice.grubTheOgre), 'Grub the Ogre');
   });
 
-  test('speech.speed supports normal, slower and faster replies', () {
+  test('speech.speed offers quarter steps from 0.75× to 2×', () {
     final speed = keys.speechSpeed;
     expect(speed.id, 'speech.speed');
     expect(speed.path, ['speech', 'speed']);
     expect(speed.defaultValue(), 1);
-    expect(speed.encode(1.25), 1.25);
-    expect(speed.decode(0.75), 0.75);
+    final field = speed.field as EnumField<double>;
+    expect(field.options(), [0.75, 1, 1.25, 1.5, 1.75, 2]);
+    expect(field.customEditable, isFalse);
+    expect(field.format(1), '1×');
+    expect(field.format(1.25), '1.25×');
+    expect(field.adjust(1, 1), 1.25);
+    expect(field.adjust(1, -1), 0.75);
+    expect(field.adjust(0.75, -1), 2);
+    expect(field.adjust(2, 1), 0.75);
+    expect(field.validate(1.1), isA<Invalid>());
+    for (final option in field.options()) {
+      expect(speed.encode(option), option);
+      expect(speed.decode(option), option);
+    }
     expect(speed.decode(1), 1.0);
     expect(speed.decode(2), 2.0);
-    expect(speed.decode(1.15), 1.15);
+  });
+
+  test('legacy speeds resolve to the nearest supported choice', () {
+    final speed = keys.speechSpeed;
+    expect(speed.decode(0.8), 0.75);
+    expect(speed.decode(0.9), 1);
+    expect(speed.decode(1.1), 1);
+    expect(speed.decode(1.15), 1.25);
+    expect(speed.decode(1.9), 2);
+  });
+
+  test('invalid speeds remain unset', () {
+    final speed = keys.speechSpeed;
     for (final invalid in [
       0.74,
       2.01,
@@ -49,11 +73,6 @@ void main() {
     ]) {
       expect(speed.decode(invalid), isNull);
     }
-    final field = speed.field as NumericField<double>;
-    expect(field.adjust(1, 1), 1.05);
-    expect(field.adjust(1, -1), 0.95);
-    expect(field.adjust(0.75, -1), 0.75);
-    expect(field.adjust(2, 1), 2);
   });
 
   test('shows the prompt as text and the numbers held to their ranges', () {
