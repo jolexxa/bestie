@@ -9,6 +9,7 @@ license = "MPL-2.0"
 crate-type = ["cdylib"]
 
 [dependencies]
+libsonic = "=0.1.1"
 ptts = { version = "=0.10.2", default-features = false, features = ["hf"] }
 speech_worker = { path = "../../speech_worker" }
 tokenizers = { version = "=0.23.2", default-features = false }

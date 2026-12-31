@@ -20,9 +20,9 @@ const _reviewed = {
   'packages/ffi/nemo_speech_dart/nemo_speech_adapter/Cargo.lock':
       '8b5ee18378274bd9f2778d0bad6587aa28b8cabe1eafdfe50d2f2633b3dc72c7',
   'packages/ffi/ptts_dart/ptts_adapter/Cargo.toml':
-      '4a837ee98e31eb0a7476c4292f8f87cd32b6326eb8c5a7d0ab958729114c329d',
+      'f0251681b26c24a15dde32905bf25f424481e00ce3782fe596350583d13c8a64',
   'packages/ffi/ptts_dart/ptts_adapter/Cargo.lock':
-      '49be499713e1361f855b12165906e925405884ca132557d171ebf4f3cf498926',
+      'd6f80ba79c23b652152a49c92b36d06882b3d8302e3ff046b1f91c4b4420fd50',
   'packages/ffi/speech_worker/Cargo.toml':
       'e45c90d502b0601b8c794d2089d83c81619a0274435e9abd4dfa20144a58cb29',
   'packages/ffi/speech_worker/Cargo.lock':
@@ -36,7 +36,7 @@ const _reviewed = {
   'assets/third_party_licenses/NeMo-Speech.cpp.txt':
       '1985d908b3c6fa9453bcf339eafc05b719130004b75116179e72f0d8073069ef',
   'assets/third_party_licenses/ptts.txt':
-      '87b8028a843ff6b277ec1e27bc9e74eb283749eeab80260955d3ea7b0aa5fcd7',
+      '75c9e32bc90cf08c25cc5812e5385115b92c47f94e35655466fbf416929e5d28',
   'assets/third_party_licenses/Sonora.txt':
       '111e70c330430fbc2742bf2659736045f1aefa3eb708c2f1c1c0b550174c013d',
   'assets/third_party_licenses/GPL-3.0.txt':

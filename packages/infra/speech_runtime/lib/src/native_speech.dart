@@ -30,7 +30,7 @@ class NativeSpeech {
     _verify(DynamicLibrary.open(libraries.ptts), const [
       'ptts_adapter_open',
       'ptts_adapter_rate',
-      'ptts_adapter_speak',
+      'ptts_adapter_speak_at_speed',
       'ptts_adapter_cancel',
       'ptts_adapter_read',
       'ptts_adapter_message',

@@ -9,12 +9,21 @@ This inventory covers all release targets. It was generated with cargo-about
 build and development dependencies. The libm and ident_case texts come from
 their published crates. The pulp-wasm-simd-flag crate shares the licence
 of pulp at the same revision. Model and voice notices ship in share/speech.
+The libsonic inventory and notice below are from its published Rust crate.
+
+libsonic 0.1.1 NOTICE
+
+libsonic is a Rust port of Sonic (https://github.com/waywardgeek/sonic),
+Copyright 2010 Bill Cox, licensed under the Apache License 2.0.
+
+The port follows ZirekHQ/dengjen-sonic, the maintained fork of Sonic.
 
 ================================================================================
 Apache License 2.0
 ================================================================================
 
 Applies to:
+  - libsonic 0.1.1  https://github.com/ZirekHQ/libsonic-rs
   - static_assertions 1.1.0  https://github.com/nvzqz/static-assertions-rs
 
 

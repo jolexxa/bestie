@@ -1,6 +1,7 @@
 //! Bounded CPU speech synthesis. Every handle has a single owner. All UTF-8
 //! inputs are borrowed for the duration of one call and copied before queuing.
 mod synthesis;
+mod tempo;
 
 use speech_worker::{Result, Worker};
 use std::ffi::{CStr, CString, c_char};
@@ -86,11 +87,15 @@ pub unsafe extern "C" fn ptts_adapter_rate(state: *const Adapter) -> i32 {
 /// # Safety
 /// State is a live handle. Text and voice must be terminated strings.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ptts_adapter_speak(
+pub unsafe extern "C" fn ptts_adapter_speak_at_speed(
     state: *const Adapter,
     text: *const c_char,
     voice: *const c_char,
+    speed: f32,
 ) -> bool {
+    if !(0.75..=2.5).contains(&speed) {
+        return false;
+    }
     let Some(adapter) = (unsafe { state.as_ref() }) else {
         return false;
     };
@@ -103,6 +108,7 @@ pub unsafe extern "C" fn ptts_adapter_speak(
     adapter.worker.submit(Utterance {
         text,
         voice: voice.into(),
+        speed,
     })
 }
 

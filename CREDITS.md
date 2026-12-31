@@ -205,6 +205,14 @@ Copyright 2011 The WebRTC Project Authors, 2016 Arun Raghavan and contributors, 
 
 The following components are licensed under the [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0).
 
+### libsonic 0.1.1
+
+Bestie uses this Rust port of Sonic to change speaking speed while preserving pitch.
+
+Source: https://github.com/ZirekHQ/libsonic-rs/tree/c0416682ef271531b321cb241ec318645757545a
+
+Copyright Bill Cox and libsonic contributors.
+
 ### LLVM OpenMP
 
 On Windows, Bestie ships the LLVM OpenMP runtime (`libomp.dll`) that ggml's CPU backends use for threading. It is licensed under the Apache License v2.0 with LLVM Exceptions.

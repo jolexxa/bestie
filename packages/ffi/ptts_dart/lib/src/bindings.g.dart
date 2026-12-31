@@ -73,34 +73,38 @@ class PttsBindings {
   late final _ptts_adapter_rate = _ptts_adapter_ratePtr
       .asFunction<int Function(ffi.Pointer<ffi.Void>)>();
 
-  bool ptts_adapter_speak(
+  bool ptts_adapter_speak_at_speed(
     ffi.Pointer<ffi.Void> state,
     ffi.Pointer<ffi.Char> text,
     ffi.Pointer<ffi.Char> voice,
+    double speed,
   ) {
-    return _ptts_adapter_speak(
+    return _ptts_adapter_speak_at_speed(
       state,
       text,
       voice,
+      speed,
     );
   }
 
-  late final _ptts_adapter_speakPtr =
+  late final _ptts_adapter_speak_at_speedPtr =
       _lookup<
         ffi.NativeFunction<
           ffi.Bool Function(
             ffi.Pointer<ffi.Void>,
             ffi.Pointer<ffi.Char>,
             ffi.Pointer<ffi.Char>,
+            ffi.Float,
           )
         >
-      >('ptts_adapter_speak');
-  late final _ptts_adapter_speak = _ptts_adapter_speakPtr
+      >('ptts_adapter_speak_at_speed');
+  late final _ptts_adapter_speak_at_speed = _ptts_adapter_speak_at_speedPtr
       .asFunction<
         bool Function(
           ffi.Pointer<ffi.Void>,
           ffi.Pointer<ffi.Char>,
           ffi.Pointer<ffi.Char>,
+          double,
         )
       >();
 

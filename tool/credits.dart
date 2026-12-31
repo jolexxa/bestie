@@ -266,6 +266,16 @@ final _manualDeps = <Dep>[
         'and the other linked crates.',
   ),
   Dep(
+    'libsonic 0.1.1',
+    License.apache2,
+    'Bill Cox and libsonic contributors',
+    url:
+        'https://github.com/ZirekHQ/libsonic-rs/tree/c0416682ef271531b321cb241ec318645757545a',
+    note:
+        'Bestie uses this Rust port of Sonic to change speaking speed '
+        'while preserving pitch.',
+  ),
+  Dep(
     'GCC runtime libraries',
     License.other,
     'Free Software Foundation, Inc',

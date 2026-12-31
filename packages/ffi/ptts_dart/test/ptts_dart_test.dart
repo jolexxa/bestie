@@ -73,14 +73,21 @@ void main() {
       expect(synth.speak(invalid, voice: 'test'), isFalse);
       expect(synth.speak('hello', voice: invalid), isFalse);
     }
-    verifyNever(() => api.ptts_adapter_speak(handle, any(), any()));
-    when(() => api.ptts_adapter_speak(handle, any(), any())).thenAnswer((call) {
+    verifyNever(
+      () => api.ptts_adapter_speak_at_speed(handle, any(), any(), any()),
+    );
+    when(
+      () => api.ptts_adapter_speak_at_speed(handle, any(), any(), any()),
+    ).thenAnswer((call) {
       expect(decode(call.positionalArguments[1]), 'Café');
       expect(decode(call.positionalArguments[2]), 'Grub');
+      expect(call.positionalArguments[3], 2.5);
       return true;
     });
-    expect(synth.speak('Café', voice: 'Grub'), isTrue);
-    when(() => api.ptts_adapter_speak(handle, any(), any())).thenReturn(false);
+    expect(synth.speak('Café', voice: 'Grub', speed: 2.5), isTrue);
+    when(
+      () => api.ptts_adapter_speak_at_speed(handle, any(), any(), any()),
+    ).thenReturn(false);
     expect(synth.speak('full', voice: 'Tilly'), isFalse);
     synth.cancel();
     verify(() => api.ptts_adapter_cancel(handle)).called(1);

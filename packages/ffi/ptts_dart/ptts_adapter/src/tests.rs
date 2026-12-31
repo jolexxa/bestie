@@ -9,6 +9,19 @@ impl Model<Utterance, Audio> for TestVoice {
         if input.text == "fail" {
             return Err(c"Cannot synthesize".to_owned());
         }
+        let mut tempo = tempo::Tempo::new(24000, input.speed)?;
+        if input.text == "tone" {
+            let samples: Vec<_> = (0..24000)
+                .map(|i| (std::f32::consts::TAU * (i % 120) as f32 / 120.).sin() * 0.5)
+                .collect();
+            for part in samples.chunks(473) {
+                if !tempo.write(part, output) {
+                    return Ok(());
+                }
+            }
+            tempo.finish(output);
+            return Ok(());
+        }
         let sample = if input.voice == std::path::Path::new("Tilly") {
             0.5
         } else {
@@ -16,11 +29,11 @@ impl Model<Utterance, Audio> for TestVoice {
         };
         let count = if input.text == "long" { 1024 } else { 1 };
         for _ in 0..count {
-            if !output.push(Ok(Audio::Samples(Box::new([sample; CHUNK])))) {
+            if !tempo.write(&[sample; CHUNK], output) {
                 return Ok(());
             }
         }
-        output.push(Ok(Audio::Finished));
+        tempo.finish(output);
         Ok(())
     }
 }
@@ -53,11 +66,17 @@ fn utterances_keep_their_own_voice_and_end_marker() {
     unsafe {
         assert_eq!(ptts_adapter_rate(state), 24000);
         assert_eq!(ptts_adapter_read(state, samples.as_mut_ptr(), CHUNK), 0);
-        assert!(ptts_adapter_speak(state, c"hi".as_ptr(), c"Tilly".as_ptr()));
-        assert!(ptts_adapter_speak(
+        assert!(ptts_adapter_speak_at_speed(
+            state,
+            c"hi".as_ptr(),
+            c"Tilly".as_ptr(),
+            1.0
+        ));
+        assert!(ptts_adapter_speak_at_speed(
             state,
             c"hello".as_ptr(),
-            c"Grub".as_ptr()
+            c"Grub".as_ptr(),
+            1.0
         ));
         for sample in [0.5, -0.5] {
             assert_eq!(read(state, &mut samples), CHUNK as i32);
@@ -73,14 +92,22 @@ fn cancellation_drops_unread_audio_before_the_next_voice() {
     let state = create();
     let mut samples = [0.; CHUNK];
     unsafe {
-        assert!(ptts_adapter_speak(
+        assert!(ptts_adapter_speak_at_speed(
             state,
             c"long".as_ptr(),
-            c"Tilly".as_ptr()
+            c"Tilly".as_ptr(),
+            0.75,
         ));
-        assert_eq!(read(state, &mut samples), CHUNK as i32);
+        let first = read(state, &mut samples);
+        assert!((1..=CHUNK as i32).contains(&first));
+        assert!(samples[..first as usize].iter().all(|sample| *sample > 0.));
         ptts_adapter_cancel(state);
-        assert!(ptts_adapter_speak(state, c"hi".as_ptr(), c"Grub".as_ptr()));
+        assert!(ptts_adapter_speak_at_speed(
+            state,
+            c"hi".as_ptr(),
+            c"Grub".as_ptr(),
+            1.0
+        ));
         assert_eq!(read(state, &mut samples), CHUNK as i32);
         assert_eq!(samples, [-0.5; CHUNK]);
         assert_eq!(read(state, &mut samples), -1);
@@ -102,10 +129,11 @@ fn invalid_buffers_and_synthesis_failures_leave_a_message() {
             CStr::from_ptr(ptts_adapter_message(state)),
             c"Invalid output buffer"
         );
-        assert!(ptts_adapter_speak(
+        assert!(ptts_adapter_speak_at_speed(
             state,
             c"fail".as_ptr(),
-            c"Tilly".as_ptr()
+            c"Tilly".as_ptr(),
+            1.0
         ));
         assert_eq!(read(state, &mut samples), -2);
         assert_eq!(
@@ -127,11 +155,69 @@ fn invalid_text_never_reaches_the_worker() {
                     .is_null()
             );
             assert_eq!(CStr::from_ptr(error.as_ptr()), c"Expected nonempty UTF-8");
-            assert!(!ptts_adapter_speak(state, value, c"Tilly".as_ptr()));
-            assert!(!ptts_adapter_speak(state, c"hi".as_ptr(), value));
+            assert!(!ptts_adapter_speak_at_speed(
+                state,
+                value,
+                c"Tilly".as_ptr(),
+                1.0
+            ));
+            assert!(!ptts_adapter_speak_at_speed(
+                state,
+                c"hi".as_ptr(),
+                value,
+                1.0
+            ));
         }
         ptts_adapter_close(state);
         ptts_adapter_close(ptr::null_mut());
+    }
+}
+
+#[test]
+fn speed_changes_duration_without_shifting_pitch() {
+    let state = create();
+    let mut samples = [0.; CHUNK];
+    unsafe {
+        for speed in [0.75, 1.0, 1.25, 1.5, 2.0, 2.5] {
+            assert!(ptts_adapter_speak_at_speed(
+                state,
+                c"tone".as_ptr(),
+                c"Tilly".as_ptr(),
+                speed
+            ));
+            let mut audio = Vec::new();
+            loop {
+                let count = read(state, &mut samples);
+                if count == -1 {
+                    break;
+                }
+                assert!((1..=CHUNK as i32).contains(&count));
+                audio.extend_from_slice(&samples[..count as usize]);
+            }
+            let frames = audio.len() as f32;
+            let expected = 24000. / speed;
+            assert!((frames - expected).abs() < 240., "{speed}: {frames} frames");
+            let crossings = audio.windows(2).filter(|w| w[0] < 0. && w[1] >= 0.).count();
+            let hz = crossings as f32 * 24000. / frames;
+            assert!((hz - 200.).abs() < 5., "{speed}: {hz} Hz");
+        }
+        ptts_adapter_close(state);
+    }
+}
+
+#[test]
+fn invalid_speed_never_reaches_the_worker() {
+    let state = create();
+    unsafe {
+        for speed in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 0.74, 2.51] {
+            assert!(!ptts_adapter_speak_at_speed(
+                state,
+                c"test".as_ptr(),
+                c"Tilly".as_ptr(),
+                speed
+            ));
+        }
+        ptts_adapter_close(state);
     }
 }
 

@@ -1,3 +1,4 @@
+use crate::tempo::Tempo;
 use ptts::checkpoint::{Checkpoint, ResolveOptions};
 use ptts::preprocess::Lang;
 use ptts::synth::{DeviceKind, Quant, Synth};
@@ -12,6 +13,7 @@ const VOICE: &str = "selected";
 pub struct Utterance {
     pub text: String,
     pub voice: PathBuf,
+    pub speed: f32,
 }
 
 pub enum Audio {
@@ -70,16 +72,14 @@ impl Model<Utterance, Audio> for Synthesizer {
                 .map_err(failure)?;
             self.voice = input.voice;
         }
+        let mut tempo = Tempo::new(self.engine.sample_rate(), input.speed)?;
         let stream = self.engine.stream(&input.text).map_err(failure)?;
         for samples in stream {
-            let samples = samples.map_err(failure)?;
-            for chunk in samples.chunks(CHUNK) {
-                if output.is_cancelled() || !output.push(Ok(Audio::Samples(chunk.into()))) {
-                    return Ok(());
-                }
+            if !tempo.write(&samples.map_err(failure)?, output) {
+                return Ok(());
             }
         }
-        output.push(Ok(Audio::Finished));
+        tempo.finish(output);
         Ok(())
     }
 }

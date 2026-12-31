@@ -61,14 +61,15 @@ class SpeechSynthesizer {
 
   int get rate => _api.ptts_adapter_rate(_state);
 
-  /// Queue one sentence with its voice, returning false if rejected.
-  bool speak(String text, {required String voice}) {
+  /// Queue a sentence at its own voice and pitch-preserving speed.
+  bool speak(String text, {required String voice, double speed = 1}) {
     if (!_valid(text) || !_valid(voice)) return false;
     return using(
-      (args) => _api.ptts_adapter_speak(
+      (args) => _api.ptts_adapter_speak_at_speed(
         _state,
         text.toNativeUtf8(allocator: args).cast(),
         voice.toNativeUtf8(allocator: args).cast(),
+        speed,
       ),
     );
   }
