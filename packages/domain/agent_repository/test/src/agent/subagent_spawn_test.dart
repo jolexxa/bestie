@@ -597,6 +597,23 @@ void main() {
       },
     );
 
+    test('speech is delivered only to its live call', () async {
+      final id = await connect();
+      bool speak(String to) =>
+          repository.submitTo(to, 'hey', origin: MessageOrigin.spoken);
+      expect(speak(primaryAgentSessionId), isFalse);
+      expect(speak(id), isTrue);
+      final session = repository.sessionFor(id)!;
+      expect(
+        session.transcript.entries.whereType<MessageEntry>().single.origin,
+        MessageOrigin.spoken,
+      );
+      await repository.closeVoice();
+      await connect();
+      expect(speak(id), isFalse);
+      expect(repository.primary.transcript.isEmpty, isTrue);
+    });
+
     test('only authenticated live roles can interact with a call', () async {
       final id = await connect();
       final workerEvents = StreamController<AgentRuntimeEvent>.broadcast();

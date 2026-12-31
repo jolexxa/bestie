@@ -293,9 +293,9 @@ class AgentSession {
   }
 
   /// Queues the user's [text] for the model.
-  bool submit(String text) {
+  bool submit(String text, {MessageOrigin origin = MessageOrigin.written}) {
     if (_phase.driver == null) return false;
-    followUps.appendDraft(text);
+    followUps.appendDraft(text, origin: origin);
     _admitTurn();
     return true;
   }
@@ -367,7 +367,7 @@ class AgentSession {
   }
 
   /// The rows a drained [batch] becomes under [responseId]: one per run of
-  /// follow-ups of a kind, then the draft.
+  /// follow-ups of a kind, then each run of user input.
   List<_Delivery> _followUpsOf(FollowUpQueueState batch, int responseId) {
     final now = DateTime.now();
     return [
@@ -396,24 +396,26 @@ class AgentSession {
             ),
           ),
         },
-      if (batch.draft case final draft?)
-        _Delivery.message(
-          _lexer.lexEntry(
-            TranscriptEntry(
-              id: TranscriptEntryId.v7(),
-              role: Role.user,
-              blocks: [
-                TranscriptParagraphBlock(
-                  id: TranscriptBlockId.v7(),
-                  text: draft,
-                ),
-              ],
-            ),
-          ),
-          timestamp: now,
-          responseId: responseId,
-        ),
+      for (final draft in batch.drafts)
+        _Delivery.message(_userMessage(draft, now, responseId)),
     ];
+  }
+
+  MessageEntry _userMessage(UserDraft draft, DateTime now, int responseId) {
+    final entry = TranscriptEntry(
+      id: TranscriptEntryId.v7(),
+      role: Role.user,
+      blocks: [
+        TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: draft.text),
+      ],
+    );
+    return MessageEntry(
+      id: entry.id.value.uuid,
+      timestamp: now,
+      entry: _lexer.lexEntry(entry),
+      origin: draft.origin,
+      responseId: responseId,
+    );
   }
 
   /// The shared turn body: opens a turn over [base] and runs the agent
@@ -1222,16 +1224,9 @@ final class _Delivery {
     : entry = messages,
       transcriptEntry = messages.transcriptEntry;
 
-  _Delivery.message(
-    this.transcriptEntry, {
-    required DateTime timestamp,
-    required int responseId,
-  }) : entry = MessageEntry(
-         id: transcriptEntry.id.value.uuid,
-         timestamp: timestamp,
-         entry: transcriptEntry,
-         responseId: responseId,
-       );
+  _Delivery.message(MessageEntry message)
+    : entry = message,
+      transcriptEntry = message.transcriptEntry;
 
   final ConversationEntry entry;
   final TranscriptEntry transcriptEntry;

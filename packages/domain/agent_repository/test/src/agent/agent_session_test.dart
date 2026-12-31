@@ -227,6 +227,69 @@ void main() {
       .map((block) => block.text)
       .join();
 
+  test(
+    'a spoken message is tagged for inference while the journal stays readable',
+    () async {
+      final session = live();
+      addTearDown(session.dispose);
+      session.submit('uh check, check the tests', origin: MessageOrigin.spoken);
+      await pump();
+      expect(
+        textOf(handedToRun!.entries.single),
+        '[spoken] uh check, check the tests',
+      );
+      final row = session.transcript.entries.whereType<MessageEntry>().single;
+      expect(textOf(row.entry), 'uh check, check the tests');
+      expect(row.origin, MessageOrigin.spoken);
+    },
+  );
+
+  test(
+    'typed and spoken follow-ups stay distinct at a tool breakpoint',
+    () async {
+      final session = live();
+      addTearDown(session.dispose);
+      await begin(session, message: 'first');
+      events.add(started(transcript: handedToRun));
+      await pump();
+      session
+        ..submit('run it', origin: MessageOrigin.spoken)
+        ..submit('only on macOS')
+        ..submit('thanks', origin: MessageOrigin.spoken);
+      events.add(breakpoint());
+      await pump();
+      final inputs = followUpMessages();
+      expect(inputs.map(textOf), [
+        '[spoken] run it',
+        'only on macOS',
+        '[spoken] thanks',
+      ]);
+      events.add(
+        AgentCompleted(
+          agent: agentHandle,
+          timestamp: DateTime.utc(2026),
+          transcript: ts([...handedToRun!.entries, ...inputs, asstTE('sure')]),
+        ),
+      );
+      await pump();
+      final rows = session.transcript.entries.whereType<MessageEntry>();
+      expect(rows.map((row) => textOf(row.entry)), [
+        'first',
+        'run it',
+        'only on macOS',
+        'thanks',
+        'sure',
+      ]);
+      expect(session.journal.transcript.entries.map(textOf), [
+        'first',
+        '[spoken] run it',
+        'only on macOS',
+        '[spoken] thanks',
+        'sure',
+      ]);
+    },
+  );
+
   group('passive model notifications', () {
     test('a journal swap starts a fresh live status history', () async {
       final session = detached(

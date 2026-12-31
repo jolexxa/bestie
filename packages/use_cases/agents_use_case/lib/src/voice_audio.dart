@@ -225,7 +225,11 @@ final class _VoiceAudio {
         if (_silence != null) _armSilence();
         _publish(state.update(partial: text));
       case SpeechFinal(:final text):
-        final accepted = _agents.submitTo(_id, text.trim());
+        final accepted = _agents.submitTo(
+          _id,
+          text.trim(),
+          origin: MessageOrigin.spoken,
+        );
         _publish(
           state.update(
             partial: accepted ? '' : text,

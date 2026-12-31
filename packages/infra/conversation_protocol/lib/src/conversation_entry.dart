@@ -18,6 +18,10 @@ sealed class ConversationEntry with ConversationEntryMappable {
   final DateTime timestamp;
 }
 
+@model
+@MappableEnum()
+enum MessageOrigin { written, spoken }
+
 /// A user / assistant / tool turn-entry.
 @model
 @MappableClass(discriminatorValue: 'message')
@@ -27,11 +31,31 @@ final class MessageEntry extends ConversationEntry with MessageEntryMappable {
     required super.timestamp,
     required this.entry,
     required this.responseId,
+    this.origin = MessageOrigin.written,
   });
 
   /// The authoritative transcript entry; `entry.role` drives whether this is
   /// a user, assistant, or tool row.
   final TranscriptEntry entry;
+  final MessageOrigin origin;
+
+  /// Speech provenance belongs in the model input. The journal and chat
+  /// retain the user's original words and block identities.
+  TranscriptEntry get transcriptEntry {
+    if (origin != MessageOrigin.spoken || entry.role != Role.user) return entry;
+    if (entry.blocks case [
+      final TranscriptParagraphBlock words,
+      ...final rest,
+    ]) {
+      return entry.copyWith(
+        blocks: [
+          words.copyWith(text: '[spoken] ${words.text}'),
+          ...rest,
+        ],
+      );
+    }
+    return entry;
+  }
 
   /// Groups the entries of a single logical turn into one chat row.
   final int responseId;

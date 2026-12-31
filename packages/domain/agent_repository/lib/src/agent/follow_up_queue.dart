@@ -80,25 +80,40 @@ final class WatchFollowUp extends AgentMessageFollowUp {
   final String summary;
 }
 
-/// What one session has waiting for the model: follow-ups in the order they
-/// arrived, then at most one user draft.
+/// Adjacent submissions from one input source form a single message.
+@model
+@MappableClass(
+  generateMethods: GenerateMethods.equals | GenerateMethods.stringify,
+)
+final class UserDraft with UserDraftMappable {
+  const UserDraft(this.text, {this.origin = MessageOrigin.written});
+
+  final String text;
+  final MessageOrigin origin;
+}
+
+/// Automated follow-ups arrive first. User input stays in submission order.
 @model
 @MappableClass(
   generateMethods: GenerateMethods.equals | GenerateMethods.stringify,
 )
 final class FollowUpQueueState with FollowUpQueueStateMappable {
-  const FollowUpQueueState({required this.waiting, this.draft});
+  const FollowUpQueueState({required this.waiting, this.drafts = const []});
 
   static const empty = FollowUpQueueState(waiting: []);
 
   final List<FollowUp> waiting;
-  final String? draft;
+  final List<UserDraft> drafts;
+
+  /// Text ready to display or return to the composer for editing.
+  String? get draft =>
+      drafts.isEmpty ? null : drafts.map((item) => item.text).join('\n');
 
   Iterable<AgentSessionId> get senders => waiting
       .whereType<AgentMessageFollowUp>()
       .map((input) => input.message.from);
 
-  bool get isEmpty => waiting.isEmpty && draft == null;
+  bool get isEmpty => waiting.isEmpty && drafts.isEmpty;
 }
 
 /// Follow-ups waiting for a session's next breakpoint, or for it to come to
@@ -122,7 +137,7 @@ class FollowUpQueue {
     _set(
       FollowUpQueueState(
         waiting: [..._state.waiting, followUp],
-        draft: _state.draft,
+        drafts: _state.drafts,
       ),
     );
   }
@@ -136,20 +151,23 @@ class FollowUpQueue {
           for (final followUp in _state.waiting)
             if (!_discarded.contains(followUp.source)) followUp,
         ],
-        draft: _state.draft,
+        drafts: _state.drafts,
       ),
     );
   }
 
-  /// Joins [text] onto the draft already waiting, on its own line.
-  void appendDraft(String text) {
-    final draft = _state.draft;
-    _set(
-      FollowUpQueueState(
-        waiting: _state.waiting,
-        draft: draft == null ? text : '$draft\n$text',
-      ),
-    );
+  void appendDraft(
+    String text, {
+    MessageOrigin origin = MessageOrigin.written,
+  }) {
+    final drafts = [..._state.drafts];
+    var combined = text;
+    if (drafts.lastOrNull?.origin == origin) {
+      final previous = drafts.removeLast();
+      combined = '${previous.text}\n$text';
+    }
+    drafts.add(UserDraft(combined, origin: origin));
+    _set(FollowUpQueueState(waiting: _state.waiting, drafts: drafts));
   }
 
   /// Hands the draft back for editing, leaving the follow-ups waiting.

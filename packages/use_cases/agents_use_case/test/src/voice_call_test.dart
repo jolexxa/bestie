@@ -158,7 +158,9 @@ void main() {
     when(
       () => agents.closeVoice(releasing: any(named: 'releasing')),
     ).thenAnswer((_) async {});
-    when(() => agents.submitTo(id, any())).thenReturn(true);
+    when(
+      () => agents.submitTo(id, any(), origin: MessageOrigin.spoken),
+    ).thenReturn(true);
     when(() => speech.events).thenAnswer((_) => audio.stream);
     when(
       () => speech.open(any(), muted: any(named: 'muted')),
@@ -228,7 +230,9 @@ void main() {
       expect(note, contains('Phonon 31M speaks as Tilly (UK)'));
       expect(note, contains('on your CPU'));
       expect(note, contains('Hands-free with Sonora AEC3 echo cancellation'));
-      verifyNever(() => agents.submitTo(id, any()));
+      verifyNever(
+        () => agents.submitTo(id, any(), origin: MessageOrigin.spoken),
+      );
       verifyNever(() => speech.speak(any(), any(), voice: any(named: 'voice')));
       await call.close();
 
@@ -424,7 +428,7 @@ void main() {
       audio.add(const SpeechFinal(1, 1, 1, ' Hi there '));
       verifyInOrder([
         () => agents.holdVoiceUpdates(id, hold: true),
-        () => agents.submitTo(id, 'Hi there'),
+        () => agents.submitTo(id, 'Hi there', origin: MessageOrigin.spoken),
         () => agents.holdVoiceUpdates(id, hold: false),
       ]);
       expect(call.state.partial, isEmpty);
@@ -441,8 +445,9 @@ void main() {
       ..add(const SpeechOnset(1, 1, 2))
       ..add(const SpeechFinal(1, 1, 2, 'Can you hear me?'));
     verifyInOrder([
-      () => agents.submitTo(id, 'Hello'),
-      () => agents.submitTo(id, 'Can you hear me?'),
+      () => agents.submitTo(id, 'Hello', origin: MessageOrigin.spoken),
+      () =>
+          agents.submitTo(id, 'Can you hear me?', origin: MessageOrigin.spoken),
     ]);
     expect(call.state.phase, VoicePhase.listening);
     verifyNever(() => speech.setMuted(muted: true));
@@ -466,7 +471,9 @@ void main() {
         () => agents.holdVoiceUpdates(id, hold: true),
         () => agents.holdVoiceUpdates(id, hold: false),
       ]);
-      verifyNever(() => agents.submitTo(any(), any()));
+      verifyNever(
+        () => agents.submitTo(any(), any(), origin: MessageOrigin.spoken),
+      );
       verifyNever(speech.close);
       audio
         ..add(const CaptureResumed(1, 1))
@@ -475,7 +482,10 @@ void main() {
       audio.add(const SpeechOnset(1, 1, 2));
       expect(call.state.message, isNull);
       audio.add(const SpeechFinal(1, 1, 2, 'fresh request'));
-      verify(() => agents.submitTo(id, 'fresh request')).called(1);
+      verify(
+        () =>
+            agents.submitTo(id, 'fresh request', origin: MessageOrigin.spoken),
+      ).called(1);
     },
   );
 
@@ -588,7 +598,9 @@ void main() {
     await call.toggleMicrophone();
     audio.add(const MicLevel(1, 3, 0));
     expect(call.state.message, isNull);
-    verifyNever(() => agents.submitTo(any(), any()));
+    verifyNever(
+      () => agents.submitTo(any(), any(), origin: MessageOrigin.spoken),
+    );
   });
 
   test(

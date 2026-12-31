@@ -108,12 +108,12 @@ final class AgentJournal implements AgentTranscript, SnapshotReader {
     final entries = [
       for (final entry in _entries)
         switch (entry) {
-          MessageEntry(:final entry) => entry,
           CompactionEntry(:final id, :final summary, :final retainedEntries) =>
             _checkpoints.putIfAbsent(
               id,
               () => _summaryCheckpoint(summary, retainedEntries),
             ),
+          MessageEntry(:final transcriptEntry) ||
           JobReportEntry(:final transcriptEntry) ||
           AgentMessageEntry(:final transcriptEntry) ||
           ModelNotificationEntry(:final transcriptEntry) => transcriptEntry,

@@ -8,6 +8,52 @@
 
 part of 'conversation_entry.dart';
 
+class MessageOriginMapper extends EnumMapper<MessageOrigin> {
+  MessageOriginMapper._();
+
+  static MessageOriginMapper? _instance;
+  static MessageOriginMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = MessageOriginMapper._());
+    }
+    return _instance!;
+  }
+
+  static MessageOrigin fromValue(dynamic value) {
+    ensureInitialized();
+    return MapperContainer.globals.fromValue(value);
+  }
+
+  @override
+  MessageOrigin decode(dynamic value) {
+    switch (value) {
+      case r'written':
+        return MessageOrigin.written;
+      case r'spoken':
+        return MessageOrigin.spoken;
+      default:
+        throw MapperException.unknownEnumValue(value);
+    }
+  }
+
+  @override
+  dynamic encode(MessageOrigin self) {
+    switch (self) {
+      case MessageOrigin.written:
+        return r'written';
+      case MessageOrigin.spoken:
+        return r'spoken';
+    }
+  }
+}
+
+extension MessageOriginMapperExtension on MessageOrigin {
+  String toValue() {
+    MessageOriginMapper.ensureInitialized();
+    return MapperContainer.globals.toValue<MessageOrigin>(this) as String;
+  }
+}
+
 class ConversationEntryMapper extends ClassMapperBase<ConversationEntry> {
   ConversationEntryMapper._();
 
@@ -96,6 +142,7 @@ class MessageEntryMapper extends SubClassMapperBase<MessageEntry> {
       MapperContainer.globals.use(_instance = MessageEntryMapper._());
       ConversationEntryMapper.ensureInitialized().addSubMapper(_instance!);
       TranscriptEntryMapper.ensureInitialized();
+      MessageOriginMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -120,6 +167,13 @@ class MessageEntryMapper extends SubClassMapperBase<MessageEntry> {
     'responseId',
     _$responseId,
   );
+  static MessageOrigin _$origin(MessageEntry v) => v.origin;
+  static const Field<MessageEntry, MessageOrigin> _f$origin = Field(
+    'origin',
+    _$origin,
+    opt: true,
+    def: MessageOrigin.written,
+  );
 
   @override
   final MappableFields<MessageEntry> fields = const {
@@ -127,6 +181,7 @@ class MessageEntryMapper extends SubClassMapperBase<MessageEntry> {
     #timestamp: _f$timestamp,
     #entry: _f$entry,
     #responseId: _f$responseId,
+    #origin: _f$origin,
   };
 
   @override
@@ -143,6 +198,7 @@ class MessageEntryMapper extends SubClassMapperBase<MessageEntry> {
       timestamp: data.dec(_f$timestamp),
       entry: data.dec(_f$entry),
       responseId: data.dec(_f$responseId),
+      origin: data.dec(_f$origin),
     );
   }
 
@@ -215,6 +271,7 @@ abstract class MessageEntryCopyWith<$R, $In extends MessageEntry, $Out>
     DateTime? timestamp,
     TranscriptEntry? entry,
     int? responseId,
+    MessageOrigin? origin,
   });
   MessageEntryCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
@@ -236,12 +293,14 @@ class _MessageEntryCopyWithImpl<$R, $Out>
     DateTime? timestamp,
     TranscriptEntry? entry,
     int? responseId,
+    MessageOrigin? origin,
   }) => $apply(
     FieldCopyWithData({
       if (id != null) #id: id,
       if (timestamp != null) #timestamp: timestamp,
       if (entry != null) #entry: entry,
       if (responseId != null) #responseId: responseId,
+      if (origin != null) #origin: origin,
     }),
   );
   @override
@@ -250,6 +309,7 @@ class _MessageEntryCopyWithImpl<$R, $Out>
     timestamp: data.get(#timestamp, or: $value.timestamp),
     entry: data.get(#entry, or: $value.entry),
     responseId: data.get(#responseId, or: $value.responseId),
+    origin: data.get(#origin, or: $value.origin),
   );
 
   @override

@@ -170,17 +170,20 @@ void main() {
     test('counts a row per follow-up and per draft line, up to two', () {
       const queue = FollowUpQueueState(
         waiting: [],
-        draft: 'one\ntwo\nthree',
+        drafts: [UserDraft('one\ntwo\nthree')],
       );
       expect(queue.draftRows, draftRowsMax);
       expect(
-        const FollowUpQueueState(waiting: [], draft: 'one').draftRows,
+        const FollowUpQueueState(
+          waiting: [],
+          drafts: [UserDraft('one')],
+        ).draftRows,
         1,
       );
       expect(FollowUpQueueState.empty.draftRows, 0);
       final full = FollowUpQueueState(
         waiting: [_report(1), _report(2), _report(3)],
-        draft: 'one\ntwo',
+        drafts: const [UserDraft('one\ntwo')],
       );
       expect(full.rowCount(HeightClass.regular), 5);
     });
@@ -189,7 +192,7 @@ void main() {
         'one', () {
       final withDraft = FollowUpQueueState(
         waiting: [_report(1)],
-        draft: 'one',
+        drafts: const [UserDraft('one')],
       );
       expect(withDraft.waitingShown(HeightClass.short), isEmpty);
       expect(withDraft.rowCount(HeightClass.short), 1);
@@ -250,7 +253,7 @@ void main() {
               _message(const SettledBody(RunFinished(tokens: 3))),
               _report(2, succeeded: false),
             ],
-            draft: 'and then\ncheck the tests',
+            drafts: const [UserDraft('and then\ncheck the tests')],
           ),
           size: _regular,
           rows: 5,
@@ -263,7 +266,7 @@ void main() {
         'follow_up_queue_run_in',
         queue: FollowUpQueueState(
           waiting: [_report(1)],
-          draft: 'and then check the tests',
+          drafts: const [UserDraft('and then check the tests')],
         ),
         size: _regular,
         column: _runIn,
@@ -276,7 +279,7 @@ void main() {
         'follow_up_queue_short_draft',
         queue: FollowUpQueueState(
           waiting: [_report(1), _report(2)],
-          draft: 'and then check the tests',
+          drafts: const [UserDraft('and then check the tests')],
         ),
         size: _short,
         rows: 1,
@@ -291,7 +294,7 @@ void main() {
           waiting: [
             for (var number = 1; number <= 5; number++) _report(number),
           ],
-          draft: 'and then check the tests',
+          drafts: const [UserDraft('and then check the tests')],
         ),
         size: _regular,
       );
@@ -302,9 +305,12 @@ void main() {
         'follow_up_queue_long_draft',
         queue: const FollowUpQueueState(
           waiting: [],
-          draft:
+          drafts: [
+            UserDraft(
               'first line runs on and on, well past the edge of the room '
               'it has\nsecond line\nthird line never shows',
+            ),
+          ],
         ),
         size: _regular,
         rows: 2,

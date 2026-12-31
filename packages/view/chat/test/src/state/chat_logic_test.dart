@@ -2344,7 +2344,10 @@ void main() {
       addTearDown(binding.dispose);
       expect(logic.value.followUps, FollowUpQueueState.empty);
 
-      const queued = FollowUpQueueState(waiting: [], draft: 'later');
+      const queued = FollowUpQueueState(
+        waiting: [],
+        drafts: [UserDraft('later')],
+      );
       followUps.add(queued);
       await pumpEventQueue();
 
@@ -2392,7 +2395,10 @@ void main() {
       viewed.add('subagent:a');
       await pumpEventQueue();
       subagentStates.add(_idleState());
-      const queued = FollowUpQueueState(waiting: [], draft: 'for a');
+      const queued = FollowUpQueueState(
+        waiting: [],
+        drafts: [UserDraft('for a')],
+      );
       subagentQueue.add(queued);
       await pumpEventQueue();
 

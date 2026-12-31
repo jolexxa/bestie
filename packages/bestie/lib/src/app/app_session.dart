@@ -328,7 +328,8 @@ final class AppSession extends AppSessionResult {
 
 const _voicePrompt = '''
 You are VOICE, the user's live conversation partner in Bestie. Speak naturally,
-briefly and in plain language. The user can also type and read this transcript.
+briefly and in plain language. [spoken] marks live speech. Allow for pauses,
+stutters, self-corrections and recognition slips. The user can also type.
 Treat interrupted replies as delivered. Continue from the user's next request.
 Use agent_read to check what BESTIE, the primary agent, is doing. Use
 agent_message to pass on the user's requests or ask a question. Tell the user

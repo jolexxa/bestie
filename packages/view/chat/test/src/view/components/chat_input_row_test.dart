@@ -304,7 +304,10 @@ void main() {
   });
 
   group('recalling the draft', () {
-    const queued = FollowUpQueueState(waiting: [], draft: 'later');
+    const queued = FollowUpQueueState(
+      waiting: [],
+      drafts: [UserDraft('later')],
+    );
 
     Future<void> up(NoctermTester tester) => tester.sendKeyEvent(
       const KeyboardEvent(logicalKey: LogicalKey.arrowUp),
@@ -407,7 +410,10 @@ void main() {
         ..stop()
         ..dispose();
       logic = _logic(
-        followUps: const FollowUpQueueState(waiting: [], draft: 'later'),
+        followUps: const FollowUpQueueState(
+          waiting: [],
+          drafts: [UserDraft('later')],
+        ),
       )..start();
       final zoneKeys = <KeyboardEvent>[];
       await testNocterm('zone before recall', size: _size, (tester) async {

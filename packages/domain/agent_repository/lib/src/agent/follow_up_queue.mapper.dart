@@ -153,6 +153,67 @@ mixin AgentMessageFollowUpMappable {
   }
 }
 
+class UserDraftMapper extends ClassMapperBase<UserDraft> {
+  UserDraftMapper._();
+
+  static UserDraftMapper? _instance;
+  static UserDraftMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = UserDraftMapper._());
+      MessageOriginMapper.ensureInitialized();
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'UserDraft';
+
+  static String _$text(UserDraft v) => v.text;
+  static const Field<UserDraft, String> _f$text = Field('text', _$text);
+  static MessageOrigin _$origin(UserDraft v) => v.origin;
+  static const Field<UserDraft, MessageOrigin> _f$origin = Field(
+    'origin',
+    _$origin,
+    opt: true,
+    def: MessageOrigin.written,
+  );
+
+  @override
+  final MappableFields<UserDraft> fields = const {
+    #text: _f$text,
+    #origin: _f$origin,
+  };
+
+  static UserDraft _instantiate(DecodingData data) {
+    return UserDraft(data.dec(_f$text), origin: data.dec(_f$origin));
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+}
+
+mixin UserDraftMappable {
+  @override
+  String toString() {
+    return UserDraftMapper.ensureInitialized().stringifyValue(
+      this as UserDraft,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return UserDraftMapper.ensureInitialized().equalsValue(
+      this as UserDraft,
+      other,
+    );
+  }
+
+  @override
+  int get hashCode {
+    return UserDraftMapper.ensureInitialized().hashValue(this as UserDraft);
+  }
+}
+
 class FollowUpQueueStateMapper extends ClassMapperBase<FollowUpQueueState> {
   FollowUpQueueStateMapper._();
 
@@ -161,6 +222,7 @@ class FollowUpQueueStateMapper extends ClassMapperBase<FollowUpQueueState> {
     if (_instance == null) {
       MapperContainer.globals.use(_instance = FollowUpQueueStateMapper._());
       FollowUpMapper.ensureInitialized();
+      UserDraftMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -173,23 +235,24 @@ class FollowUpQueueStateMapper extends ClassMapperBase<FollowUpQueueState> {
     'waiting',
     _$waiting,
   );
-  static String? _$draft(FollowUpQueueState v) => v.draft;
-  static const Field<FollowUpQueueState, String> _f$draft = Field(
-    'draft',
-    _$draft,
+  static List<UserDraft> _$drafts(FollowUpQueueState v) => v.drafts;
+  static const Field<FollowUpQueueState, List<UserDraft>> _f$drafts = Field(
+    'drafts',
+    _$drafts,
     opt: true,
+    def: const [],
   );
 
   @override
   final MappableFields<FollowUpQueueState> fields = const {
     #waiting: _f$waiting,
-    #draft: _f$draft,
+    #drafts: _f$drafts,
   };
 
   static FollowUpQueueState _instantiate(DecodingData data) {
     return FollowUpQueueState(
       waiting: data.dec(_f$waiting),
-      draft: data.dec(_f$draft),
+      drafts: data.dec(_f$drafts),
     );
   }
 

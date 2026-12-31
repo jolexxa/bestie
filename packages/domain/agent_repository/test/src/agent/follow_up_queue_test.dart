@@ -43,7 +43,7 @@ void main() {
       queue.state,
       FollowUpQueueState(
         waiting: [report('a'), message('m'), report('b')],
-        draft: 'hey',
+        drafts: const [UserDraft('hey')],
       ),
     );
     expect(queue.isEmpty, isFalse);
@@ -55,6 +55,24 @@ void main() {
       ..appendDraft('two');
 
     expect(queue.state.draft, 'one\ntwo');
+  });
+
+  test('mixed drafts preserve their origin and edit as plain text', () {
+    queue
+      ..appendDraft('typed')
+      ..appendDraft('a pause', origin: MessageOrigin.spoken)
+      ..appendDraft('then more', origin: MessageOrigin.spoken)
+      ..appendDraft('a correction')
+      ..add(message('m'))
+      ..discard(['unrelated']);
+    expect(queue.state.drafts, const [
+      UserDraft('typed'),
+      UserDraft('a pause\nthen more', origin: MessageOrigin.spoken),
+      UserDraft('a correction'),
+    ]);
+    expect(queue.takeDraft(), 'typed\na pause\nthen more\na correction');
+    expect(queue.state.drafts, isEmpty);
+    expect(queue.state.senders, ['m']);
   });
 
   test('hands the draft back and keeps the follow-ups', () {
@@ -74,7 +92,13 @@ void main() {
 
     final batch = queue.drain();
 
-    expect(batch, FollowUpQueueState(waiting: [report('a')], draft: 'go'));
+    expect(
+      batch,
+      FollowUpQueueState(
+        waiting: [report('a')],
+        drafts: const [UserDraft('go')],
+      ),
+    );
     expect(queue.isEmpty, isTrue);
     expect(queue.drain(), FollowUpQueueState.empty);
   });
@@ -123,7 +147,7 @@ void main() {
     await subscription.cancel();
 
     expect(states, [
-      const FollowUpQueueState(waiting: [], draft: 'a'),
+      const FollowUpQueueState(waiting: [], drafts: [UserDraft('a')]),
       FollowUpQueueState.empty,
     ]);
     expect(states.first.toString(), contains('a'));

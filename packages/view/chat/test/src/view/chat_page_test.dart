@@ -1586,7 +1586,7 @@ void main() {
           ),
         ),
       ],
-      draft: 'and then check the tests',
+      drafts: [UserDraft('and then check the tests')],
     );
 
     test('Enter sends while a turn runs', () async {

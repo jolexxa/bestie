@@ -183,12 +183,19 @@ class AgentRepository implements ToolRequester {
         session.acceptsTool(invocation.toolName);
   }
 
-  bool submitTo(AgentSessionId id, String message) {
+  bool submitTo(
+    AgentSessionId id,
+    String message, {
+    MessageOrigin origin = MessageOrigin.written,
+  }) {
     final member = _live(id);
+    if (origin == MessageOrigin.spoken && member is! VoiceParticipant) {
+      return false;
+    }
     return member != null &&
         member.role.capabilities.canSubmit &&
         message.trim().isNotEmpty &&
-        member.session.submit(message);
+        member.session.submit(message, origin: origin);
   }
 
   void cancelTurn(AgentSessionId id) {
