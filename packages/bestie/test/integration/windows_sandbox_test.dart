@@ -108,7 +108,10 @@ void main() {
   }
 
   setUp(() async {
-    root = Directory.systemTemp.createTempSync('bestie_');
+    // Windows can expose the temporary directory through an 8.3 alias.
+    root = Directory(
+      Directory.systemTemp.createTempSync('bestie_').resolveSymbolicLinksSync(),
+    );
     addTearDown(() => root.deleteSync(recursive: true));
     home = root.createTempSync('home_');
     tools = root.createTempSync('shell bin ');
@@ -391,9 +394,18 @@ void main() {
       expect(protected.stdout, isEmpty);
 
       Future<void> write(String name, {required bool allowed}) async {
+        final plan = session.sandboxes.plan as SandboxPlanned;
+        expect(
+          plan.spec.writableRoots,
+          allowed ? contains(extra.path) : isNot(contains(extra.path)),
+        );
         final file = File(p.join(extra.path, name));
         final result = await run('echo ok>"${file.path}"');
-        expect(result.exit, ProcessExited(allowed ? 0 : 1));
+        expect(
+          result.exit,
+          ProcessExited(allowed ? 0 : 1),
+          reason: String.fromCharCodes(result.stderr),
+        );
         expect(file.existsSync(), allowed);
       }
 

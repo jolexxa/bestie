@@ -25,7 +25,11 @@ Future<void> main(List<String> args) async {
   final orphan = args.length == 4;
   final root = orphan
       ? Directory(args[1])
-      : Directory.systemTemp.createTempSync('bestie_sandbox_');
+      : Directory(
+          Directory.systemTemp
+              .createTempSync('bestie_sandbox_')
+              .resolveSymbolicLinksSync(),
+        );
   final ws = orphan ? args[2] : root.createTempSync('workspace').path;
   final extra = orphan ? args[3] : root.createTempSync('extra').path;
   final store = SandboxGrantStore(
