@@ -7,8 +7,11 @@ inputs:
   os:
     description: "Asset OS for tool/ scripts (macos, linux, windows)"
     required: true
-  cache-shell:
-    description: Reuse pinned shell executables in test jobs
+  arch:
+    description: Native speech target architecture. Defaults to the host.
+    default: ''
+  cache-test-binaries:
+    description: Reuse pinned shell and speech binaries in test jobs
     default: 'false'
 
 runs:
@@ -95,6 +98,9 @@ runs:
           packages/infra/bestie_edit/bestie_edit -> ../../../../build/cargo-target
           packages/ffi/posix_spawner/bestie_guard -> ../../../../build/cargo-target
           packages/ffi/posix_spawner/spawner -> ../../../../build/cargo-target
+          packages/ffi/miniaudio_dart/miniaudio_callback -> ../../../../build/cargo-target
+          packages/ffi/nemo_speech_dart/nemo_speech_adapter -> ../../../../build/cargo-target
+          packages/ffi/webrtc_audio_processing_dart/webrtc_apm_bridge -> ../../../../build/cargo-target
         cache-targets: true
 
     - name: 🔨 Build spawner
@@ -103,13 +109,13 @@ runs:
       run: dart tool/build_spawner.dart
 
     - name: Identify the shell toolchain
-      if: inputs.cache-shell == 'true'
+      if: inputs.cache-test-binaries == 'true'
       id: shell-toolchain
       shell: bash
       run: echo "rust=$(rustc -Vv | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
 
     - name: Restore shell executables
-      if: inputs.cache-shell == 'true'
+      if: inputs.cache-test-binaries == 'true'
       id: shell-cache
       uses: actions/cache/restore@v6
       with:
@@ -121,8 +127,70 @@ runs:
       run: dart tool/build_sidecar.dart --all ${{ steps.shell-cache.outputs.cache-hit == 'true' && '--reuse-shell' || '' }}
 
     - name: Save shell executables before tests create utility links
-      if: inputs.cache-shell == 'true' && steps.shell-cache.outputs.cache-hit != 'true'
+      if: inputs.cache-test-binaries == 'true' && steps.shell-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v6
       with:
         path: packages/infra/agent_shell/assets/native/${{ inputs.os }}/*/shell/bin
         key: ${{ steps.shell-cache.outputs.cache-primary-key }}
+
+    - name: Restore NeMo CPU archive
+      uses: actions/cache@v6
+      with:
+        path: build/speech/input/nemo-speech-*
+        key: speech-nemo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/ffi/nemo_speech_dart/tool/release.json') }}
+
+    - name: Restore miniaudio header
+      uses: actions/cache@v6
+      with:
+        path: build/speech/input/miniaudio.h
+        key: speech-miniaudio-${{ hashFiles('packages/ffi/miniaudio_dart/tool/release.json') }}
+
+    - name: Identify the native audio toolchain
+      id: audio-toolchain
+      if: inputs.cache-test-binaries == 'true'
+      shell: bash
+      run: |
+        digest=$( { rustc -Vv; clang --version; cmake --version; echo "${ImageVersion:-unknown}"; } | git hash-object --stdin)
+        echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+    - name: Cache miniaudio test library
+      if: inputs.cache-test-binaries == 'true'
+      uses: actions/cache@v6
+      id: miniaudio-cache
+      with:
+        path: packages/ffi/miniaudio_dart/assets/native/${{ inputs.os }}/*/*bestie_miniaudio.*
+        key: test-miniaudio-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.audio-toolchain.outputs.digest }}-${{ hashFiles('packages/ffi/miniaudio_dart/miniaudio_callback/**', 'packages/ffi/miniaudio_dart/tool/*.json', 'packages/ffi/miniaudio_dart/CMakeLists.txt', 'tool/src/speech_build.dart', 'tool/src/speech_assets.dart', 'tool/build_speech_assets.dart') }}
+
+    - name: Cache nemo test library
+      if: inputs.cache-test-binaries == 'true'
+      uses: actions/cache@v6
+      id: nemo-cache
+      with:
+        path: packages/ffi/nemo_speech_dart/assets/native/${{ inputs.os }}/*/*nemo_speech_adapter.*
+        key: test-nemo-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.audio-toolchain.outputs.digest }}-${{ hashFiles('packages/ffi/nemo_speech_dart/nemo_speech_adapter/**', 'packages/ffi/nemo_speech_dart/tool/*.json', 'tool/src/speech_build.dart', 'tool/src/speech_assets.dart', 'tool/build_speech_assets.dart') }}
+
+    - name: Cache webrtc test library
+      if: inputs.cache-test-binaries == 'true'
+      uses: actions/cache@v6
+      id: webrtc-cache
+      with:
+        path: packages/ffi/webrtc_audio_processing_dart/assets/native/${{ inputs.os }}/*/*bestie_webrtc_apm.*
+        key: test-webrtc-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.audio-toolchain.outputs.digest }}-${{ hashFiles('packages/ffi/webrtc_audio_processing_dart/webrtc_apm_bridge/**', 'tool/src/speech_build.dart', 'tool/src/webrtc_assets.dart', 'tool/build_speech_assets.dart') }}
+
+    - name: Build and validate local speech engines
+      shell: bash
+      env:
+        MINIAUDIO_HIT: ${{ steps.miniaudio-cache.outputs.cache-hit }}
+        NEMO_HIT: ${{ steps.nemo-cache.outputs.cache-hit }}
+        WEBRTC_HIT: ${{ steps.webrtc-cache.outputs.cache-hit }}
+        ASSET_OS: ${{ inputs.os }}
+        ASSET_ARCH: ${{ inputs.arch }}
+      run: |
+        set -euo pipefail
+        target=(--os "$ASSET_OS")
+        if [[ -n "$ASSET_ARCH" ]]; then target+=(--arch "$ASSET_ARCH"); fi
+        if [[ "$MINIAUDIO_HIT" == "true" ]]; then target+=(--reuse miniaudio); fi
+        if [[ "$NEMO_HIT" == "true" ]]; then target+=(--reuse nemo); fi
+        if [[ "$WEBRTC_HIT" == "true" ]]; then target+=(--reuse webrtc); fi
+        dart tool/build_speech_assets.dart "${target[@]}"
+        dart tool/verify_speech_runtime.dart

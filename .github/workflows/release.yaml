@@ -97,9 +97,16 @@ jobs:
         uses: ./.github/actions/setup
         with:
           os: ${{ matrix.asset_os }}
+          arch: ${{ matrix.asset_arch }}
 
       - name: Check Rust crates
         run: dart run melos run checks:rust
+
+      - name: Check reviewed third-party notices
+        shell: bash
+        run: |
+          dart run melos run credits
+          git diff --exit-code -- CREDITS.md
 
       - name: Build bundle
         shell: bash
@@ -152,6 +159,15 @@ jobs:
             (cd "$bundle" && zip -r "$out" .)
           fi
 
+      - name: Verify voice in the packaged CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          dart tool/verify_voice_archive.dart \
+            --platform "${{ matrix.platform }}" \
+            --archive "dist/bestie-${{ matrix.platform }}.${{ matrix.archive }}" \
+            --install-test-pack
+
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
@@ -169,6 +185,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           path: dist
+          merge-multiple: true
 
       - name: Create GitHub Release
         env:
@@ -176,6 +193,14 @@ jobs:
         run: |
           set -euo pipefail
           tag="${{ needs.version.outputs.tag || github.ref_name }}"
-          gh release create "$tag" dist/**/bestie-*.* \
+          artifacts=(
+            dist/bestie-macos_arm64.zip
+            dist/bestie-linux_x64.tar.gz
+            dist/bestie-windows_x64.zip
+          )
+          test "$(find dist -type f | wc -l)" -eq 3
+          for file in "${artifacts[@]}"; do test -s "$file"; done
+          gh release create "$tag" "${artifacts[@]}" \
             --repo "${{ github.repository }}" \
+            --notes 'Open Ctrl+P → Call VOICE to install the optional speech models. Recognition and synthesis run locally on your CPU. Choose Call VOICE again to start listening.' \
             --generate-notes

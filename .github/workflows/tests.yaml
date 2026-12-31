@@ -67,7 +67,7 @@ jobs:
         uses: ./.github/actions/setup
         with:
           os: ${{ matrix.asset_os }}
-          cache-shell: 'true'
+          cache-test-binaries: 'true'
 
       - name: 🧪 Run tests
         run: dart run melos run checks:test
