@@ -1,4 +1,6 @@
 // Shared plumbing for the standalone integration harnesses.
+import 'dart:io';
+
 import 'package:sandbox/sandbox.dart';
 import 'package:sandbox_windows/sandbox_windows.dart';
 
@@ -23,8 +25,13 @@ final class HarnessWindows extends SandboxWindows {
     SandboxSpec spec, {
     ProvisionPlan? plan,
   }) async {
+    // Grant the canonical directory even when TEMP uses an 8.3 alias.
+    final roots = {
+      for (final path in spec.writableRoots)
+        Directory(path).resolveSymbolicLinksSync(),
+    };
     for (final path in _grants.keys.toList()) {
-      if (!spec.writableRoots.contains(path)) {
+      if (!roots.contains(path)) {
         if (await releaseGrant(_grants[path]!, path) is ReversalFailed) {
           throw StateError('cannot release $path');
         }
@@ -34,7 +41,7 @@ final class HarnessWindows extends SandboxWindows {
     final job = '$_profile.${++_generation}';
     if (!openJob(job)) throw StateError('job creation failed');
     final grants = <PlanGrant>[];
-    for (final root in spec.writableRoots) {
+    for (final root in roots) {
       final sid = _grants.putIfAbsent(
         root,
         () => capabilitySid('$job.${grants.length}')!,
