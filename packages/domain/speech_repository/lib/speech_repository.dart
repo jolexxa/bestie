@@ -101,9 +101,12 @@ class SpeechRepository {
     if (_subscription == null || _stopping != null) {
       return const SpeakFailed('Speech session closed.');
     }
+    final session = _session;
     _reply = id;
     final result = await _client.speak(id, text);
-    if (result is SpeakFailed && _reply == id) _reply = null;
+    if (session == _session && result is SpeakFailed && _reply == id) {
+      _reply = null;
+    }
     return result;
   }
 
@@ -124,11 +127,17 @@ class SpeechRepository {
     _generation++;
     _muted = true;
     _reply = null;
-    await subscription;
-    await _starting;
+    final starting = _starting;
     _starting = null;
-    await _controls;
-    return _client.close();
+    Object? failure;
+    try {
+      await Future.wait<void>([subscription, ?starting, _controls]);
+    } on Object catch (error) {
+      failure = error;
+    }
+    final result = await _client.close();
+    if (failure == null || result is SpeechCloseFailed) return result;
+    return SpeechCloseFailed(failure.toString());
   }
 
   Future<void> dispose() async {

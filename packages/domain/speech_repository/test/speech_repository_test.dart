@@ -209,6 +209,43 @@ void main() {
     expect(received, isEmpty);
   });
 
+  test(
+    'late playback failure cannot clear a retry with the same reply id',
+    () async {
+      final pending = Completer<SpeakResult>();
+      when(() => client.speak(1, 'old')).thenAnswer((_) => pending.future);
+      await repository.open(models);
+      final old = repository.speak(1, 'old');
+      await repository.close();
+      await repository.open(models);
+      await repository.speak(1, 'new');
+      pending.complete(const SpeakFailed('lost device'));
+      expect(await old, isA<SpeakFailed>());
+      const fresh = PlaybackStarted(3, 1);
+      input
+        ..add(const PlaybackFinished(1, 1))
+        ..add(fresh);
+      expect(received, [fresh]);
+    },
+  );
+
+  test(
+    'an opening error still closes the client and permits recovery',
+    () async {
+      final pending = Completer<SpeechOpenResult>();
+      when(
+        () => client.open(models, sessionId: 1, generation: 1, muted: false),
+      ).thenAnswer((_) => pending.future);
+      final opening = expectLater(repository.open(models), throwsStateError);
+      final closing = repository.close();
+      pending.completeError(StateError('transport closed'));
+      await opening;
+      expect(await closing, isA<SpeechCloseFailed>());
+      verify(client.close).called(1);
+      expect(await repository.open(models), isA<SpeechOpened>());
+    },
+  );
+
   test('hangup waits for pending open and rejects queued controls', () async {
     final gate = Completer<SpeechOpenResult>();
     when(
