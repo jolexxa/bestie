@@ -337,7 +337,24 @@ void main() {
   );
 
   test(
-    'pack checks and removals retain exclusive access until settled',
+    'inspection leaves the slot free and rechecks ownership before opening',
+    () async {
+      final checking = Completer<SpeechPackState>();
+      when(downloads.refreshSpeechPack).thenAnswer((_) => checking.future);
+      final opening = call.open();
+      expect(call.open(), same(opening));
+      final other = coordinator();
+      addTearDown(other.dispose);
+      expect(await other.open(VoiceMode.text), isA<VoiceOpened>());
+      checking.complete(pack);
+      expect(await opening, isA<VoiceBusy>());
+      verify(launch).called(1);
+      verifyNever(repository.acquire);
+    },
+  );
+
+  test(
+    'cancelled checks cannot start calls and removal retains exclusive access',
     () async {
       final checking = Completer<SpeechPackState>();
       when(downloads.refreshSpeechPack).thenAnswer((_) => checking.future);
@@ -365,6 +382,18 @@ void main() {
       await call.sessionChanged(SessionAvailability.available);
       expect(await call.open(), isA<VoiceRejected>());
       expect((await call.removePack()).status, SpeechPackStatus.busy);
+    },
+  );
+
+  test(
+    'a failed participant launch drains before releasing its lease',
+    () async {
+      when(launch).thenThrow(StateError('runtime unavailable'));
+      final result = await call.open(VoiceMode.text);
+      expect((result as VoiceRejected).reason, contains('runtime unavailable'));
+      verify(agents.closeVoice).called(1);
+      verifyNever(repository.acquire);
+      expect(slot.acquire(), isNotNull);
     },
   );
 

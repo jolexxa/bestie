@@ -58,6 +58,11 @@ final class _Idle extends _Call {
 }
 
 @model
+final class _Checking extends _Call {
+  final result = Completer<VoiceOpenResult>();
+}
+
+@model
 sealed class _Owned extends _Call {
   const _Owned(this.lease);
   final VoiceLease lease;
@@ -65,8 +70,8 @@ sealed class _Owned extends _Call {
 
 @model
 final class _Opening extends _Owned {
-  _Opening(super.lease);
-  final result = Completer<VoiceOpenResult>();
+  const _Opening(super.lease, this.result);
+  final Completer<VoiceOpenResult> result;
 }
 
 @model
@@ -119,31 +124,46 @@ final class VoiceCallCoordinator {
     switch (_call) {
       case _Ending():
         return Future.value(const VoiceBusy());
-      case _Opening(:final result):
+      case _Checking(:final result) || _Opening(:final result):
         return result.future;
       case _Connected():
         show();
         return Future.value(const VoiceOpened());
       case _Idle():
-        final lease = _support.slot.acquire();
-        if (lease == null) return Future.value(const VoiceBusy());
-        final opening = _Opening(lease);
-        _call = opening;
-        opening.result.complete(_start(opening, mode));
-        return opening.result.future;
+        final check = _Checking();
+        _call = check;
+        check.result.complete(_prepare(check, mode));
+        return check.result.future;
     }
   }
 
-  Future<VoiceOpenResult> _start(_Opening opening, VoiceMode mode) async {
-    const ended = VoiceRejected('Call ended.');
+  Future<VoiceOpenResult> _prepare(_Checking check, VoiceMode mode) async {
     try {
       final pack = mode == VoiceMode.text
           ? null
           : (await downloads.refreshSpeechPack()).pack;
-      if (_call != opening) return ended;
+      if (_call != check) return const VoiceRejected('Call ended.');
       if (mode == VoiceMode.audio && pack == null) {
         return const VoiceSetupRequired();
       }
+      final lease = _support.slot.acquire();
+      if (lease == null) return const VoiceBusy();
+      final opening = _Opening(lease, check.result);
+      _call = opening;
+      return await _start(opening, pack);
+    } on Object catch (error) {
+      return VoiceRejected('Could not check voice models: $error');
+    } finally {
+      if (_call == check) _call = const _Idle();
+    }
+  }
+
+  Future<VoiceOpenResult> _start(
+    _Opening opening,
+    VerifiedSpeechPack? pack,
+  ) async {
+    const ended = VoiceRejected('Call ended.');
+    try {
       final ready = _providers.status;
       if (ready is! ProviderStatusReady) {
         return const VoiceRejected('Select a chat model first.');
@@ -168,7 +188,7 @@ final class VoiceCallCoordinator {
       }
       if (_call != opening) return ended;
       _call = _Connected(opening.lease, id);
-      if (mode == VoiceMode.text) show();
+      if (pack == null) show();
       return const VoiceOpened();
     } on Object catch (error) {
       return VoiceRejected('Could not start VOICE: $error');
@@ -205,7 +225,9 @@ final class VoiceCallCoordinator {
       status: SpeechPackStatus.busy,
       reason: 'Hang up first.',
     );
-    if (_availability != SessionAvailability.available) return busy;
+    if (_availability != SessionAvailability.available || _call is! _Idle) {
+      return busy;
+    }
     final lease = _support.slot.acquire();
     if (lease == null) return busy;
     try {
@@ -264,9 +286,17 @@ final class VoiceCallCoordinator {
   Future<void> close() => switch (_call) {
     _Idle() => Future.value(),
     _Ending(:final done) => done.future,
+    _Checking(:final result) => _cancelCheck(result.future),
     final _Opening call => _finish(call, opening: call.result.future),
     final _Connected call => _finish(call),
   };
+
+  Future<void> _cancelCheck(Future<VoiceOpenResult> pending) {
+    final ending = _Ending();
+    _call = ending;
+    ending.done.complete(pending.then<void>((_) => _call = const _Idle()));
+    return ending.done.future;
+  }
 
   Future<void> _finish(_Owned owned, {Future<void>? opening}) {
     final ending = _Ending();
