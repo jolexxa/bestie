@@ -23,6 +23,9 @@ abstract final class ChatStrings {
 
   static const textCall =
       '**Text-only call started.** No audio devices are in use.';
+  static const microphoneBlocked =
+      '**Mic blocked.** Allow microphone access for your terminal or editor, '
+      'then choose **Retry voice audio** in the command palette.';
   static const audioUnavailable =
       '**Audio unavailable.** You can still type or retry voice audio.';
 

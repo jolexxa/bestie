@@ -549,6 +549,24 @@ void main() {
     ).called(1);
   });
 
+  test(
+    'explicit mic denial leaves actionable guidance in the transcript',
+    () async {
+      when(
+        () => speech.open(any()),
+      ).thenAnswer((_) async => const MicrophoneBlocked());
+      await call.open();
+      expect(call.state.phase, VoicePhase.textOnly);
+      expect(call.state.message, contains('Mic blocked'));
+      final notice =
+          verify(() => participant.addNotice(captureAny())).captured.single
+              as String;
+      expect(notice, contains('terminal or editor'));
+      expect(notice, contains('Retry voice audio'));
+      expect(notice, isNot(contains('Hands-free')));
+    },
+  );
+
   test('a silent microphone has a recoverable signal hint', () async {
     await call.open();
     for (var i = 0; i < 29; i++) {

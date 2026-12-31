@@ -149,6 +149,8 @@ final class _VoiceAudio {
               phase: muted ? VoicePhase.muted : VoicePhase.listening,
             ),
           );
+        case MicrophoneBlocked(:final reason):
+          _degrade(reason, notice: ChatStrings.microphoneBlocked);
         case SpeechOpenFailed(:final reason):
           _degrade(reason);
       }
@@ -157,10 +159,10 @@ final class _VoiceAudio {
     }
   }
 
-  void _degrade(String reason) {
+  void _degrade(String reason, {String notice = ChatStrings.audioUnavailable}) {
     if (_closing != null) return;
     _releaseUpdates();
-    _participant.addNotice(ChatStrings.audioUnavailable);
+    _participant.addNotice(notice);
     _publish(
       VoiceCallState(phase: VoicePhase.textOnly, id: _id, message: reason),
     );

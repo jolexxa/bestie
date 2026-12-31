@@ -202,7 +202,7 @@ void main() {
         final handler = SpeechHandler(
           open: (_, arena, _) {
             arena.onReleaseAll(() => freed = true);
-            return loop;
+            return AudioPreparation.ready(loop);
           },
         );
         final opened = handler.handle(open, context) as SpeechOpened;
@@ -227,7 +227,9 @@ void main() {
       fakeAsync((time) {
         final loop = _Loop();
         when(loop.start).thenReturn(const SpeechOpened());
-        final handler = SpeechHandler(open: (_, _, _) => loop);
+        final handler = SpeechHandler(
+          open: (_, _, _) => AudioPreparation.ready(loop),
+        );
         expect(handler.handle(open, context), isA<SpeechOpened>());
         expect(handler.handle(open, context), isA<SpeechOpenFailed>());
         expect(time.periodicTimerCount, 1);
@@ -254,7 +256,9 @@ void main() {
         final events = _Events();
         when(loop.start).thenReturn(const SpeechOpened());
         when(loop.tick).thenThrow(StateError('Audio device disconnected.'));
-        final handler = SpeechHandler(open: (_, _, _) => loop);
+        final handler = SpeechHandler(
+          open: (_, _, _) => AudioPreparation.ready(loop),
+        );
         final request = IsolateRequestContext(
           cancellationToken: context.cancellationToken,
           events: events,

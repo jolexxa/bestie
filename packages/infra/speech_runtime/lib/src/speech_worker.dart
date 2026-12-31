@@ -62,9 +62,29 @@ class IsolateSpeechWorker implements SpeechWorker {
   Future<void> close() => _worker.close();
 }
 
-/// Create a live session inside the owning isolate.
+/// Preparing the native resources does not start capture.
+sealed class AudioPreparation {
+  const AudioPreparation();
+
+  /// An initialized loop, ready to open the hardware.
+  const factory AudioPreparation.ready(AudioLoop loop) = _AudioPrepared;
+}
+
+final class _AudioPrepared extends AudioPreparation {
+  const _AudioPrepared(this.loop);
+
+  final AudioLoop loop;
+}
+
+final class _AudioRefused extends AudioPreparation {
+  const _AudioRefused(this.failure);
+
+  final SpeechOpenFailed failure;
+}
+
+/// Allocate one call in its owning isolate.
 typedef OpenAudio =
-    AudioLoop Function(SpeechConfiguration, Arena, IsolateEventSink);
+    AudioPreparation Function(SpeechConfiguration, Arena, IsolateEventSink);
 
 /// All native state, including the arena, must originate in the worker.
 final class SpeechHandler {
@@ -100,24 +120,29 @@ final class SpeechHandler {
     final arena = Arena();
     try {
       final config = request.configuration;
-      final loop = (_create ?? _open)(config, arena, context.events);
-      final result = loop.start();
-      if (result is SpeechOpenFailed) {
-        loop.dispose();
-        arena.releaseAll();
-        return result;
+      final prepare = _create ?? _open;
+      switch (prepare(config, arena, context.events)) {
+        case _AudioRefused(:final failure):
+          return failure;
+        case _AudioPrepared(:final loop):
+          final result = loop.start();
+          if (result is SpeechOpenFailed) {
+            loop.dispose();
+            return result;
+          }
+          _audio = _RunningAudio(
+            arena,
+            loop,
+            config.sessionId,
+            context.events,
+            _close,
+          );
+          return result;
       }
-      _audio = _RunningAudio(
-        arena,
-        loop,
-        config.sessionId,
-        context.events,
-        _close,
-      );
-      return result;
     } on Object catch (error) {
-      arena.releaseAll();
       return request.failed(_failureMessage(error));
+    } finally {
+      if (_audio == null) arena.releaseAll();
     }
   }
 
@@ -137,28 +162,31 @@ final class SpeechHandler {
     }
   }
 
-  AudioLoop _open(
+  AudioPreparation _open(
     SpeechConfiguration config,
     Arena arena,
     IsolateEventSink events,
   ) {
-    final recognizer = _native.recognizer(config, arena);
-    final synthesizer = _native.synthesizer(config, arena);
     final echo = _echoPolicy(config.libraries.webrtc, arena);
     final device = _native.device(
       config.libraries.miniaudio,
       arena,
       muted: echo.startsMuted(config),
     );
-    return AudioLoop(
-      config,
-      arena,
-      events,
-      device,
-      recognizer,
-      synthesizer,
-      echo,
-      watchdog: Stopwatch(),
+    if (device.microphoneBlocked) {
+      return const _AudioRefused(MicrophoneBlocked());
+    }
+    return AudioPreparation.ready(
+      AudioLoop(
+        config,
+        arena,
+        events,
+        device,
+        _native.recognizer(config, arena),
+        _native.synthesizer(config, arena),
+        echo,
+        watchdog: Stopwatch(),
+      ),
     );
   }
 }

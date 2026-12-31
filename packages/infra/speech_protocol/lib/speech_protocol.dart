@@ -178,6 +178,14 @@ final class SpeechOpenFailed extends SpeechOpenResult {
   final String reason;
 }
 
+/// The host explicitly restricted or refused microphone access.
+final class MicrophoneBlocked extends SpeechOpenFailed {
+  const MicrophoneBlocked()
+    : super(
+        'Mic blocked. Allow microphone access for your terminal or editor.',
+      );
+}
+
 sealed class MuteResult {
   const MuteResult();
 }

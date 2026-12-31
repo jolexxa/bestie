@@ -109,7 +109,10 @@ void main() {
     when(() => device.microphoneBlocked).thenReturn(true);
     final failure =
         handler.handle(const Open(configuration), context) as SpeechOpenFailed;
+    expect(failure, isA<MicrophoneBlocked>());
     expect(failure.reason, contains('terminal or editor'));
+    verifyNever(() => native.recognizer(any(), any()));
+    verifyNever(() => native.synthesizer(any(), any()));
     verifyNever(device.start);
     verifyNever(() => device.inputName);
     verifyNever(() => device.outputName);
@@ -126,9 +129,22 @@ void main() {
     when(device.start).thenReturn(DuplexDevice.accessDenied);
     final failure =
         handler.handle(const Open(configuration), context) as SpeechOpenFailed;
+    expect(failure, isA<MicrophoneBlocked>());
     expect(failure.reason, contains('terminal or editor'));
     verifyNever(() => device.inputName);
     verifyNever(() => device.outputName);
+  });
+
+  test('a permission change during model loading prevents capture', () {
+    final answers = [false, true].iterator;
+    when(() => device.microphoneBlocked).thenAnswer((_) {
+      answers.moveNext();
+      return answers.current;
+    });
+    final failure = handler.handle(const Open(configuration), context);
+    expect(failure, isA<MicrophoneBlocked>());
+    verify(() => native.recognizer(any(), any())).called(1);
+    verifyNever(device.start);
   });
 
   test('a device startup failure suggests checking permission', () {

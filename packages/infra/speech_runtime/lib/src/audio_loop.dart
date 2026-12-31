@@ -101,10 +101,7 @@ final class _DeviceMonitor {
   int? _lastTimestamp;
 
   SpeechOpenResult start({required bool handsFree}) {
-    const denied = SpeechOpenFailed(
-      'Mic blocked. Allow microphone access for your terminal or editor.',
-    );
-    if (_device.microphoneBlocked) return denied;
+    if (_device.microphoneBlocked) return const MicrophoneBlocked();
     final error = _device.start();
     return switch (error) {
       0 => SpeechOpened(
@@ -112,7 +109,7 @@ final class _DeviceMonitor {
         inputName: _device.inputName,
         outputName: _device.outputName,
       ),
-      DuplexDevice.accessDenied => denied,
+      DuplexDevice.accessDenied => const MicrophoneBlocked(),
       _ => SpeechOpenFailed(
         'Could not start audio ($error). '
         'Check your microphone permission and devices.',
