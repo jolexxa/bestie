@@ -392,7 +392,7 @@ void main() {
         when(() => playback.converter(48000)).thenReturn(converter);
         when(() => converter.convert(any(), 480, any(), 8192)).thenReturn(480);
         var position = -1;
-        when(() => playback.write(any(), 480)).thenAnswer((_) {
+        when(() => playback.write(any(), any())).thenAnswer((_) {
           if (position == status.position) return 0;
           position = status.position;
           written++;

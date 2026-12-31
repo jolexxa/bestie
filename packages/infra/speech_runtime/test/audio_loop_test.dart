@@ -440,6 +440,7 @@ void main() {
     when(() => models.read(any())).thenAnswer((_) => chunks.removeAt(0));
     when(() => converter.convert(any(), 100, any(), 8192)).thenReturn(200);
     when(() => device.write(any(), 200)).thenReturn(200);
+    when(() => device.write(any(), 400)).thenReturn(400);
     loop
       ..speak(const Speak(4, 'old'))
       ..tick()
@@ -476,6 +477,49 @@ void main() {
       isA<PlaybackFinished>(),
     ]);
     verify(converter.dispose).called(1);
+  });
+
+  test('buffers before playback and rebuilds the reserve after a gap', () {
+    final chunks = [100, 0, 100, 0, 100, 0, 100, -1];
+    when(() => models.read(any())).thenAnswer((_) => chunks.removeAt(0));
+    when(() => converter.convert(any(), 100, any(), 8192)).thenReturn(7680);
+    when(() => device.write(any(), 15360)).thenReturn(15360);
+    loop
+      ..speak(const Speak(1, 'reply'))
+      ..tick();
+    verifyNever(() => device.write(any(), any()));
+    loop.tick();
+    verify(() => device.write(any(), 15360)).called(1);
+    verifyNever(() => events.emit(any()));
+    loop.tick();
+    verifyNever(() => device.write(any(), any()));
+    loop
+      ..tick()
+      ..tick();
+    verify(() => device.write(any(), 15360)).called(1);
+    final messages = verify(() => events.emit(captureAny())).captured;
+    expect(messages, [isA<PlaybackStarted>(), isA<PlaybackFinished>()]);
+  });
+
+  test('interrupting before the first sound discards all prepared samples', () {
+    final chunks = [100, 0, 100, -1];
+    when(() => models.read(any())).thenAnswer((_) => chunks.removeAt(0));
+    when(() => converter.convert(any(), 100, any(), 8192)).thenReturn(200);
+    when(() => device.write(any(), 200)).thenReturn(200);
+    loop
+      ..speak(const Speak(1, 'old'))
+      ..tick()
+      ..interrupt(1)
+      ..speak(const Speak(2, 'new'))
+      ..tick()
+      ..tick();
+    verify(() => device.write(any(), 200)).called(1);
+    verify(models.cancel).called(1);
+    expect(verify(() => events.emit(captureAny())).captured, [
+      isA<PlaybackInterrupted>().having((e) => e.replyId, 'reply', 1),
+      isA<PlaybackStarted>().having((e) => e.replyId, 'reply', 2),
+      isA<PlaybackFinished>().having((e) => e.replyId, 'reply', 2),
+    ]);
   });
 
   test('interruption during drain cannot finish or restart the old reply', () {

@@ -1,6 +1,9 @@
 part of 'audio_loop.dart';
 
 const _outputCapacity = 8192;
+// 320 ms, enough to bridge a burst between codec chunks and still fit
+// in the device queue. A short answer is released as soon as it is complete.
+const int _reserve = 32 * _frame;
 
 final class _Playback {
   _Playback(
@@ -10,7 +13,7 @@ final class _Playback {
     this._device,
     this._models,
   ) : _source = arena<Float>(SpeechModels.samplesPerChunk),
-      _output = arena<Float>(_outputCapacity);
+      _output = arena<Float>(_reserve + _outputCapacity);
 
   final int _session;
   final IsolateEventSink _events;
@@ -61,26 +64,28 @@ final class _Playback {
       return;
     }
     for (var i = 0; i < 4; i++) {
-      if (reply.remaining == 0) {
+      if (!reply.ready) {
         final n = _models.read(_source);
         if (n == 0) return;
         if (n == -1) {
           reply.endInput();
-          return;
+          if (reply.draining) return;
+        } else {
+          reply.append(
+            reply.converter.convert(
+              _source,
+              n,
+              _output + reply.remaining,
+              _outputCapacity,
+            ),
+          );
+          if (!reply.ready) continue;
         }
-        reply.offset = 0;
-        reply.remaining = reply.converter.convert(
-          _source,
-          n,
-          _output,
-          _outputCapacity,
-        );
-        if (reply.remaining < 0) throw StateError('Speech conversion failed.');
       }
       final written = _device.write(_output + reply.offset, reply.remaining);
       if (written == 0) return;
       reply.wrote(written);
-      if (reply.remaining > 0) return;
+      if (reply.remaining > 0 || reply.draining) return;
     }
   }
 }
@@ -93,8 +98,9 @@ final class _Idle extends _PlaybackState {
   const _Idle();
 }
 
-// A short reply can finish synthesis before the first device callback.
-enum _ReplyPhase { synthesizing, queued, playing, queuedTail, draining }
+enum _BufferPhase { buffering, streaming, finished }
+
+enum _Delivery { waiting, audible }
 
 final class _Reply extends _PlaybackState {
   _Reply(this.id, this.converter);
@@ -102,37 +108,35 @@ final class _Reply extends _PlaybackState {
   final Resampler converter;
   int offset = 0;
   int remaining = 0;
-  _ReplyPhase _phase = _ReplyPhase.synthesizing;
+  _BufferPhase _phase = _BufferPhase.buffering;
+  _Delivery _delivery = _Delivery.waiting;
   int _written = 0;
 
-  bool get draining =>
-      _phase == _ReplyPhase.draining || _phase == _ReplyPhase.queuedTail;
+  bool get ready => _phase != _BufferPhase.buffering && remaining > 0;
+  bool get draining => _phase == _BufferPhase.finished && remaining == 0;
+
+  void append(int count) {
+    if (count < 0) throw StateError('Speech conversion failed.');
+    remaining += count;
+    if (remaining >= _reserve) _phase = _BufferPhase.streaming;
+  }
+
+  void endInput() => _phase = _BufferPhase.finished;
 
   void wrote(int count) {
-    if (_phase == _ReplyPhase.synthesizing) {
-      _phase = _ReplyPhase.queued;
-    }
     _written += count;
-    offset += count;
     remaining -= count;
+    offset = remaining == 0 ? 0 : offset + count;
   }
 
   bool advance(int queued) {
-    if (_phase != _ReplyPhase.queued && _phase != _ReplyPhase.queuedTail) {
-      return false;
+    if (_phase == _BufferPhase.streaming && remaining == 0 && queued == 0) {
+      _phase = _BufferPhase.buffering;
     }
     // This reply occupies the end of the queue. Silence and discarded
     // frames from an interrupted reply never count as progress.
-    if (queued >= _written) return false;
-    _phase = _phase == _ReplyPhase.queuedTail
-        ? _ReplyPhase.draining
-        : _ReplyPhase.playing;
+    if (_delivery == _Delivery.audible || queued >= _written) return false;
+    _delivery = _Delivery.audible;
     return true;
-  }
-
-  void endInput() {
-    _phase = _phase == _ReplyPhase.queued
-        ? _ReplyPhase.queuedTail
-        : _ReplyPhase.draining;
   }
 }
