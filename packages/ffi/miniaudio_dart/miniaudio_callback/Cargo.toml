@@ -1,0 +1,14 @@
+[package]
+name = "miniaudio_callback"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[features]
+native = ["dep:bindgen"]
+
+[build-dependencies]
+bindgen = { version = "=0.72.1", default-features = false, features = ["runtime"], optional = true }

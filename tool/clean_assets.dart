@@ -19,6 +19,9 @@ import 'src/helpers.dart';
 const _assetDirs = <String>[
   'packages/ffi/curl_impersonate_dart/assets',
   'packages/ffi/llama_cpp_dart/assets',
+  'packages/ffi/miniaudio_dart/assets',
+  'packages/ffi/nemo_speech_dart/assets',
+  'packages/ffi/webrtc_audio_processing_dart/assets',
   'packages/ffi/posix_spawner/assets',
   'packages/infra/agent_shell/assets',
   'packages/infra/bestie_edit/assets',

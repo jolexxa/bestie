@@ -1,0 +1,13 @@
+bestie_ma_data_callback
+bestie_ma_create
+bestie_ma_start
+bestie_ma_status
+bestie_ma_close
+bestie_ma_mute
+bestie_ma_flush
+bestie_ma_process
+bestie_ma_read
+bestie_ma_write
+bestie_ma_resampler
+bestie_ma_convert
+bestie_ma_free_resampler

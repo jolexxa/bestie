@@ -1,0 +1,37 @@
+name: MiniaudioBindings
+description: Bindings to the duplex audio adapter.
+output: ../lib/src/bindings.g.dart
+headers:
+  entry-points:
+    - ../miniaudio_callback/callback.h
+    - ../build/headers/miniaudio.h
+functions:
+  include:
+    - 'bestie_ma_.*'
+    - 'ma_version_string'
+structs:
+  include:
+    - 'bestie_ma_levels'
+unions:
+  exclude:
+    - '.*'
+macros:
+  exclude:
+    - '.*'
+typedefs:
+  exclude:
+    - '.*'
+enums:
+  exclude:
+    - '.*'
+unnamed-enums:
+  exclude:
+    - '.*'
+globals:
+  exclude:
+    - '.*'
+comments: false
+preamble: |
+  // ignore_for_file: non_constant_identifier_names, camel_case_types
+  // ignore_for_file: public_member_api_docs, constant_identifier_names
+  // ignore_for_file: unused_element, unused_field, unused_import

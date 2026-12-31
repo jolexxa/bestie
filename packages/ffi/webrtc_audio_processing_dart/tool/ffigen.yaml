@@ -1,0 +1,10 @@
+name: EchoBindings
+description: WebRTC AEC3 processing bridge.
+output: ../lib/src/bindings.g.dart
+headers:
+  entry-points:
+    - ../webrtc_apm_bridge/bridge.h
+functions:
+  include:
+    - 'bestie_apm_.*'
+comments: false

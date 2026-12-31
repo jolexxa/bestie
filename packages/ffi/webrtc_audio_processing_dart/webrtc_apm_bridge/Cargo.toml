@@ -1,0 +1,13 @@
+[package]
+name = "bestie_webrtc_apm"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MPL-2.0"
+
+[lib]
+crate-type = ["cdylib"]
+path = "apm.rs"
+
+[dependencies]
+sonora = "=0.3.0"

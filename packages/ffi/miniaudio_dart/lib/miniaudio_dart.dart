@@ -1,0 +1,84 @@
+/// Miniaudio's duplex callback queues and rate converter.
+library;
+
+import 'dart:ffi';
+
+import 'package:ffi/ffi.dart';
+import 'package:miniaudio_dart/src/bindings.g.dart';
+
+export 'src/bindings.g.dart';
+
+/// A mono 48 kHz duplex device owned by its caller's arena.
+class DuplexDevice {
+  /// Allocate the callback queues without opening a microphone.
+  DuplexDevice(this._api, Arena arena, {required bool muted})
+    : _state = _api.bestie_ma_create(muted),
+      _levels = arena<bestie_ma_levels>() {
+    arena.onReleaseAll(() => _api.bestie_ma_close(_state));
+  }
+
+  /// Load the device library into the caller's arena.
+  // coverage:ignore-start
+  factory DuplexDevice.open(String path, Arena arena, {required bool muted}) {
+    final library = DynamicLibrary.open(path);
+    arena.onReleaseAll(library.close);
+    return DuplexDevice(MiniaudioBindings(library), arena, muted: muted);
+  }
+
+  // coverage:ignore-end
+
+  final MiniaudioBindings _api;
+  final Pointer<Void> _state;
+  final Pointer<bestie_ma_levels> _levels;
+
+  /// Start hardware I/O. Zero indicates success.
+  int start() => _api.bestie_ma_start(_state);
+
+  /// Refresh device status and report whether the stream is still live.
+  bool refresh() => _api.bestie_ma_status(_state, _levels);
+
+  /// Latest counters, read after [refresh].
+  bestie_ma_levels get status => _levels.ref;
+
+  /// Disable or enable capture on the next callback boundary.
+  void setMuted({required bool muted}) => _api.bestie_ma_mute(_state, muted);
+
+  /// Discard previously submitted output on the next callback.
+  void flush() => _api.bestie_ma_flush(_state);
+
+  /// Simulate one callback without a hardware device.
+  bool transfer(Pointer<Float> input, Pointer<Float> output, int count) =>
+      _api.bestie_ma_process(_state, input, output, count);
+
+  /// Read a synchronized pair of buffers when a complete frame is available.
+  bool read(Pointer<Float> capture, Pointer<Float> reference, int count) =>
+      _api.bestie_ma_read(_state, capture, reference, count);
+
+  /// Return the number of frames accepted into the bounded queue.
+  int write(Pointer<Float> samples, int count) =>
+      _api.bestie_ma_write(_state, samples, count);
+
+  /// Convert mono audio to the device rate.
+  Resampler converter(int inputRate) => Resampler._(_api, inputRate);
+}
+
+/// A stateful converter for one uninterrupted stream of speech.
+class Resampler {
+  Resampler._(this._api, int rate) : _handle = _api.bestie_ma_resampler(rate) {
+    if (_handle == nullptr) throw StateError('Unsupported sample rate $rate');
+  }
+
+  final MiniaudioBindings _api;
+  final Pointer<Void> _handle;
+
+  /// Produce at most [capacity] samples. Negative indicates conversion failed.
+  int convert(
+    Pointer<Float> input,
+    int count,
+    Pointer<Float> output,
+    int capacity,
+  ) => _api.bestie_ma_convert(_handle, input, count, output, capacity);
+
+  /// Release the resampler after the last frame.
+  void dispose() => _api.bestie_ma_free_resampler(_handle);
+}

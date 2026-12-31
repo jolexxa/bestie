@@ -1,0 +1,58 @@
+{
+  "version": "0.4.0",
+  "url": "https://github.com/NVIDIA/NeMo-Speech.cpp/releases/download/v0.4.0/",
+  "targets": {
+    "macos/arm64": {
+      "archive": "nemo-speech-0.4.0-macos-aarch64-cpu.tar.gz",
+      "sha256": "84ba541819788123f6950afa125d37c878c1ddb2e31b533aea66e2e045eb7934",
+      "libraries": [
+        "libnemo_speech_asr_c.3.dylib",
+        "libnemo_speech_tts.1.dylib",
+        "libnemo_speech_asr.dylib",
+        "libnemo_speech_speechlm.dylib",
+        "libnemo_speech_text_normalization.dylib",
+        "libllama.1.dylib",
+        "libggml.1.dylib",
+        "libggml-base.1.dylib",
+        "libggml-cpu.1.dylib",
+        "libggml-blas.1.dylib"
+      ]
+    },
+    "linux/x64": {
+      "archive": "nemo-speech-0.4.0-linux-x86_64-cpu.tar.gz",
+      "sha256": "1cb7836283671914dc3148dba30ddf56a213a02309db26441856643fa4e82739",
+      "libraries": [
+        "libnemo_speech_asr_c.so.3",
+        "libnemo_speech_tts.so.1",
+        "libnemo_speech_asr.so",
+        "libnemo_speech_speechlm.so",
+        "libnemo_speech_text_normalization.so",
+        "libllama.so.1",
+        "libggml.so.1",
+        "libggml-base.so.1",
+        "libggml-cpu.so.1",
+        "libgcc_s.so.1",
+        "libgomp.so.1",
+        "libstdc++.so.6"
+      ]
+    },
+    "windows/x64": {
+      "archive": "nemo-speech-0.4.0-windows-x86_64-cpu.zip",
+      "sha256": "4b63d229e79ac286db87f9363e319eba04054011c8b6b03db7efbfcaf2634918",
+      "libraries": [
+        "nemo_speech_asr_c-3.dll",
+        "nemo_speech_tts.dll",
+        "nemo_speech_asr.dll",
+        "nemo_speech_speechlm.dll",
+        "llama.dll",
+        "ggml.dll",
+        "ggml-base.dll",
+        "ggml-cpu.dll",
+        "msvcp140.dll",
+        "vcomp140.dll",
+        "vcruntime140.dll",
+        "vcruntime140_1.dll"
+      ]
+    }
+  }
+}

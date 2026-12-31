@@ -60,6 +60,20 @@ final _crates = [
     name: 'guard',
     manifestPath: 'packages/ffi/posix_spawner/bestie_guard/Cargo.toml',
   ),
+  const RustCrate(
+    name: 'miniaudio',
+    manifestPath: 'packages/ffi/miniaudio_dart/miniaudio_callback/Cargo.toml',
+  ),
+  const RustCrate(
+    name: 'nemo',
+    manifestPath:
+        'packages/ffi/nemo_speech_dart/nemo_speech_adapter/Cargo.toml',
+  ),
+  const RustCrate(
+    name: 'webrtc',
+    manifestPath:
+        'packages/ffi/webrtc_audio_processing_dart/webrtc_apm_bridge/Cargo.toml',
+  ),
   RustCrate(
     name: 'spawner',
     manifestPath: 'packages/ffi/posix_spawner/spawner/Cargo.toml',

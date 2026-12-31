@@ -1,0 +1,38 @@
+name: NemoSpeechBindings
+description: Bindings to the NeMo speech adapter.
+output: ../lib/src/bindings.g.dart
+headers:
+  entry-points:
+    - ../nemo_speech_adapter/adapter.h
+    - ../build/headers/asr.h
+    - ../build/headers/tts.h
+functions:
+  include:
+    - 'nemo_adapter_.*'
+    - 'nemo_speech_(asr|tts)_version'
+structs:
+  include:
+    - 'none'
+unions:
+  exclude:
+    - '.*'
+macros:
+  exclude:
+    - '.*'
+typedefs:
+  exclude:
+    - '.*'
+enums:
+  exclude:
+    - '.*'
+unnamed-enums:
+  exclude:
+    - '.*'
+globals:
+  exclude:
+    - '.*'
+comments: false
+preamble: |
+  // ignore_for_file: non_constant_identifier_names, camel_case_types
+  // ignore_for_file: public_member_api_docs, constant_identifier_names
+  // ignore_for_file: unused_element, unused_field, unused_import

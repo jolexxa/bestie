@@ -1,0 +1,17 @@
+name: nemo_speech_dart
+description: Dart bindings for NeMo-Speech.cpp and its streaming adapter.
+version: 0.0.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  ffi: ^2.1.0
+
+dev_dependencies:
+  ffigen: ^18.0.0
+  mocktail: ^1.0.4
+  test: ^1.26.3
+  very_good_analysis: ^10.0.0
