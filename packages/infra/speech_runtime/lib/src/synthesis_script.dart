@@ -6,10 +6,10 @@ final _abbreviation = RegExp(
   caseSensitive: false,
 );
 
-/// Feed complete sentences to the synthesizer. Prefer a clause boundary in
-/// longer passages and limit runs of unpunctuated text to 24 words.
+/// Keep ordinary sentences together so the voice carries through a list.
+/// Break longer runs at a clause boundary when possible.
 Iterable<String> synthesisScript(String text) sync* {
-  const limit = 24;
+  const limit = 40;
   final words = <String>[];
   for (final match in _word.allMatches(text)) {
     if (words.length == limit) {
