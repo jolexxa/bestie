@@ -85,6 +85,14 @@ void main() {
     arena.releaseAll();
   });
 
+  void captureFrames(int count, double level) {
+    amplitude = level;
+    available = count;
+    while (available > 0) {
+      loop.tick();
+    }
+  }
+
   test('bounded batches still feed echo while muted', () {
     expect(
       loop.mute(const Mute(muted: true, generation: 3)),
@@ -134,6 +142,62 @@ void main() {
     final emitted = verify(() => events.emit(captureAny())).captured;
     expect(emitted, [isA<SpeechOnset>(), isA<PlaybackInterrupted>()]);
     expect((emitted.last as PlaybackInterrupted).replyId, 5);
+  });
+
+  test('quiet after noise rearms interruption without resetting ASR', () {
+    captureFrames(3, 0.1);
+    captureFrames(199, 0);
+    captureFrames(3, 0.1);
+    captureFrames(199, 0);
+    loop.speak(const Speak(9, 'reply'));
+    captureFrames(1, 0);
+    captureFrames(2, 0.1);
+    verifyNever(models.cancel);
+    captureFrames(1, 0.1);
+    final words = <Recognition?>[
+      const Recognition('hi', complete: true),
+      null,
+    ];
+    when(models.next).thenAnswer((_) => words.removeAt(0));
+    loop.tick();
+    final emitted = verify(
+      () => events.emit(captureAny()),
+    ).captured.where((e) => e is! MicLevel);
+    expect(emitted, [
+      isA<SpeechOnset>().having((e) => e.utteranceId, 'utterance', 1),
+      isA<SpeechOnset>().having((e) => e.utteranceId, 'utterance', 2),
+      isA<PlaybackInterrupted>().having((e) => e.replyId, 'reply', 9),
+      isA<SpeechFinal>().having((e) => e.utteranceId, 'utterance', 2),
+    ]);
+    expect(
+      emitted.whereType<CaptureEvent>().map((e) => e.generation),
+      everyElement(configuration.generation),
+    );
+    verify(models.cancel).called(1);
+    verifyNever(models.reset);
+    verify(() => models.feed(any(), 480)).called(408);
+  });
+
+  test('a delayed transcript keeps its onset across extended quiet', () {
+    captureFrames(3, 0.1);
+    captureFrames(240, 0);
+    final words = <Recognition?>[
+      const Recognition('hello', complete: false),
+      const Recognition('hello there', complete: true),
+      null,
+    ];
+    when(models.next).thenAnswer((_) => words.removeAt(0));
+    loop.tick();
+    final utterances = verify(
+      () => events.emit(captureAny()),
+    ).captured.whereType<UtteranceEvent>();
+    expect(utterances, [
+      isA<SpeechOnset>(),
+      isA<SpeechPartial>(),
+      isA<SpeechFinal>(),
+    ]);
+    expect(utterances.map((e) => e.utteranceId), everyElement(1));
+    verifyNever(models.reset);
   });
 
   test('capture starts a fresh onset window after each mute generation', () {

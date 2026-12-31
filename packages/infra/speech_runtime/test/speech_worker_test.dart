@@ -124,6 +124,51 @@ void main() {
       verify(worker.close).called(1);
     });
 
+    test(
+      'worker loss during idle reports the active session and allows retry',
+      () async {
+        await runtime.open(configuration);
+        final lost = runtime.events.first;
+        await events.close();
+        final unavailable = await lost as SpeechUnavailable;
+        expect(unavailable.sessionId, configuration.sessionId);
+        expect(await runtime.speak(1, 'late'), isA<SpeakFailed>());
+        expect(await runtime.close(), isA<SpeechClosed>());
+        verifyNever(() => worker.send(close));
+        events = StreamController<SpeechEvent>.broadcast();
+        expect(await runtime.open(configuration), isA<SpeechOpened>());
+      },
+    );
+
+    test(
+      'exit during startup overrides a late successful acknowledgement',
+      () async {
+        final pending = Completer<IsolateResult<Object>>();
+        when(
+          () => worker.send(any(that: isA<Open>())),
+        ).thenAnswer((_) => pending.future);
+        final starting = runtime.open(configuration);
+        await pumpEventQueue();
+        await events.close();
+        pending.complete(const IsolateSucceeded(SpeechOpened()));
+        expect(await starting, isA<SpeechOpenFailed>());
+        verify(worker.close).called(1);
+      },
+    );
+
+    test('normal shutdown does not signal unexpected loss', () async {
+      final received = <SpeechEvent>[];
+      final sub = runtime.events.listen(received.add);
+      addTearDown(sub.cancel);
+      await runtime.open(configuration);
+      when(() => worker.send(close)).thenAnswer((_) async {
+        await events.close();
+        return const IsolateSucceeded(SpeechClosed());
+      });
+      await runtime.close();
+      expect(received, isEmpty);
+    });
+
     test('failed open detaches and permits a new session', () async {
       when(() => worker.send(any(that: isA<Open>()))).thenAnswer(
         (_) async => const IsolateSucceeded(SpeechOpenFailed('offline')),
@@ -169,6 +214,19 @@ void main() {
         expect(handler.handle(interrupt, context), isA<InterruptFailed>());
         verify(loop.dispose).called(1);
         expect(time.periodicTimerCount, 0);
+      });
+    });
+
+    test('a duplicate open never replaces the running device pump', () {
+      fakeAsync((time) {
+        final loop = _Loop();
+        when(() => loop.handsFree).thenReturn(true);
+        final handler = SpeechHandler(open: (_, _, _) => loop);
+        expect(handler.handle(open, context), isA<SpeechOpened>());
+        expect(handler.handle(open, context), isA<SpeechOpenFailed>());
+        expect(time.periodicTimerCount, 1);
+        expect(handler.handle(close, context), isA<SpeechClosed>());
+        verify(loop.dispose).called(1);
       });
     });
 
@@ -242,7 +300,9 @@ void main() {
         final runtime = LocalSpeechRuntime(
           spawn: () async => IsolateSpeechWorker(workers.removeAt(0)),
         );
-        when(() => live.events).thenAnswer((_) => const Stream.empty());
+        final liveEvents = StreamController<SpeechEvent>.broadcast();
+        addTearDown(liveEvents.close);
+        when(() => live.events).thenAnswer((_) => liveEvents.stream);
         when(live.close).thenAnswer((_) async {});
         when(() => live.send(any(that: isA<Open>()))).thenAnswer(
           (_) async => const IsolateSucceeded(SpeechOpened()),

@@ -74,9 +74,7 @@ final class SpeechHandler {
       _native = native;
   final OpenAudio? _create;
   final NativeSpeech _native;
-  Timer? _timer;
-  Arena? _arena;
-  AudioLoop? _loop;
+  _RunningAudio? _audio;
 
   /// Process one command between bounded batches of audio frames.
   FutureOr<Object> handle(
@@ -88,44 +86,39 @@ final class SpeechHandler {
       Open() => _start(request, context),
       Close() => _close(),
       Mute() =>
-        _loop?.mute(request) ?? request.failed('Speech session closed.'),
+        _audio?.loop.mute(request) ?? request.failed('Speech session closed.'),
       Speak() =>
-        _loop?.speak(request) ?? request.failed('Speech session closed.'),
+        _audio?.loop.speak(request) ?? request.failed('Speech session closed.'),
       Interrupt() =>
-        _loop?.interrupt(request.replyId) ??
+        _audio?.loop.interrupt(request.replyId) ??
             request.failed('Speech session closed.'),
     };
   }
 
   SpeechOpenResult _start(Open request, IsolateRequestContext context) {
+    if (_audio != null) return request.failed('Speech is already open.');
+    final arena = Arena();
     try {
-      final arena = _arena = Arena();
       final config = request.configuration;
-      final loop = _loop = (_create ?? _open)(config, arena, context.events);
-      _timer = Timer.periodic(const Duration(milliseconds: 5), (_) {
-        try {
-          loop.tick();
-        } on Object catch (error) {
-          context.events.emit(
-            SpeechUnavailable(config.sessionId, error.toString()),
-          );
-          _close();
-        }
-      });
+      final loop = (_create ?? _open)(config, arena, context.events);
+      _audio = _RunningAudio(
+        arena,
+        loop,
+        config.sessionId,
+        context.events,
+        _close,
+      );
       return SpeechOpened(handsFree: loop.handsFree);
     } on Object catch (error) {
-      _close();
+      arena.releaseAll();
       return request.failed(error.toString());
     }
   }
 
   SpeechCloseResult _close() {
-    _timer?.cancel();
-    _timer = null;
-    _loop?.dispose();
-    _loop = null;
-    _arena?.releaseAll();
-    _arena = null;
+    final audio = _audio;
+    _audio = null;
+    audio?.dispose();
     return const SpeechClosed();
   }
 
@@ -173,5 +166,43 @@ final class SpeechHandler {
       );
     }
     return loop;
+  }
+}
+
+/// A session owns the device pump and the native allocations as a unit.
+final class _RunningAudio {
+  _RunningAudio(
+    this._arena,
+    this.loop,
+    this._session,
+    this._events,
+    this._stop,
+  ) {
+    _timer = Timer.periodic(const Duration(milliseconds: 5), _tick);
+  }
+
+  final Arena _arena;
+  final AudioLoop loop;
+  final int _session;
+  final IsolateEventSink _events;
+  final void Function() _stop;
+  late final Timer _timer;
+
+  void _tick(Timer timer) {
+    try {
+      loop.tick();
+    } on Object catch (error) {
+      _events.emit(SpeechUnavailable(_session, error.toString()));
+      _stop();
+    }
+  }
+
+  void dispose() {
+    _timer.cancel();
+    try {
+      loop.dispose();
+    } finally {
+      _arena.releaseAll();
+    }
   }
 }

@@ -1,6 +1,6 @@
 part of 'audio_loop.dart';
 
-enum _CapturePhase { muted, listening, speaking }
+enum _CapturePhase { muted, listening, speaking, awaitingFinal }
 
 final class _Capture {
   _Capture(
@@ -63,7 +63,13 @@ final class _Capture {
       if (_levels.meterDue) {
         _events.emit(MicLevel(_session, _generation, rms.clamp(0, 1)));
       }
-      if (_levels.onset) _beginUtterance();
+      if (_phase == _CapturePhase.speaking) {
+        // Noise may never yield a transcript. Rearm acoustic interruption
+        // but retain the utterance id for a delayed recognition result.
+        if (_levels.quiet) _phase = _CapturePhase.awaitingFinal;
+      } else if (_levels.onset) {
+        _beginUtterance();
+      }
       if (!_models.feed(_capture, _frame)) {
         throw StateError('Speech recognition could not keep up.');
       }
@@ -76,8 +82,8 @@ final class _Capture {
   }
 
   void _beginUtterance() {
-    if (_phase == _CapturePhase.speaking) return;
     _phase = _CapturePhase.speaking;
+    _levels.resetActivity();
     _events.emit(SpeechOnset(_session, _generation, ++_utterance));
     _interrupt();
   }
@@ -85,7 +91,7 @@ final class _Capture {
   void _transcribe(Recognition result) {
     final text = result.text.trim();
     if (text.isNotEmpty) {
-      _beginUtterance();
+      if (_phase == _CapturePhase.listening) _beginUtterance();
       _events.emit(
         result.complete
             ? SpeechFinal(_session, _generation, _utterance, text)
@@ -97,7 +103,7 @@ final class _Capture {
       _setMuted(muted: true);
     } else {
       _phase = _CapturePhase.listening;
-      _levels.endUtterance();
+      _levels.resetActivity();
     }
   }
 }
@@ -105,10 +111,13 @@ final class _Capture {
 final class _Levels {
   int _meterFrames = 0;
   int _loudFrames = 0;
+  int _quietFrames = 0;
   double _renderEnvelope = 0;
 
   bool get meterDue => _meterFrames == 0;
   bool get onset => _loudFrames >= (_renderEnvelope > 0.03 ? 5 : 3);
+  // Two seconds of consecutive 10 ms frames allow for normal speech pauses.
+  bool get quiet => _quietFrames >= 200;
 
   double measure(Pointer<Float> capture, Pointer<Float> render) {
     var energy = 0.0;
@@ -124,15 +133,24 @@ final class _Levels {
     _renderEnvelope = max(sqrt(renderEnergy / _frame), _renderEnvelope * 0.95);
     final rms = sqrt(energy / _frame);
     final threshold = max(0.012, _renderEnvelope * 0.35);
-    _loudFrames = rms >= threshold ? _loudFrames + 1 : 0;
+    if (rms >= threshold) {
+      _loudFrames++;
+      _quietFrames = 0;
+    } else {
+      _loudFrames = 0;
+      _quietFrames++;
+    }
     if (++_meterFrames == 10) _meterFrames = 0;
     return rms;
   }
 
-  void endUtterance() => _loudFrames = 0;
+  void resetActivity() {
+    _loudFrames = 0;
+    _quietFrames = 0;
+  }
 
   void reset() {
     _meterFrames = 0;
-    endUtterance();
+    resetActivity();
   }
 }
