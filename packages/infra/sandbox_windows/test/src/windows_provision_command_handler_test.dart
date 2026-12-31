@@ -657,6 +657,42 @@ void main() {
       },
     );
 
+    test('reset reports only the folders that still have access', () async {
+      const reset = GrantAncestors(
+        capabilitySid: _cap,
+        paths: [r'C:\', r'C:\Users'],
+        executable: r'C:\bestie.exe',
+        identities: {r'C:\': 'root', r'C:\Users': 'users'},
+        remove: true,
+      );
+      when(
+        () => elevator.run(
+          executable: reset.executable,
+          arguments: [
+            grantSandboxAncestorsFlag,
+            'remove',
+            r'C:\',
+            'root',
+            r'C:\Users',
+            'users',
+          ],
+        ),
+      ).thenReturn(const ElevatedRunCompleted(2));
+      holding({r'C:\': const GrantHeld(), r'C:\Users': const GrantMissing()});
+
+      final response = await handler().call(reset);
+
+      expect(
+        response,
+        isA<ProvisionFailedResponse>()
+            .having((r) => r.operation, 'operation', 'remove ancestors')
+            .having((r) => r.reason, 'reason', endsWith(r'on C:\')),
+      );
+
+      holding({r'C:\': const GrantMissing()});
+      expect(await handler().call(reset), isA<AncestorGrantApplied>());
+    });
+
     test('grant is refused when the user declines the prompt', () async {
       when(
         () => elevator.run(

@@ -120,16 +120,16 @@ class WindowsProvisionCommandHandler {
           request.paths,
         );
         if (inspected is! AncestorsInspected) return inspected;
-        if (request.remove
-            ? inspected.missing.length == request.paths.length
-            : inspected.missing.isEmpty) {
-          return const AncestorGrantApplied();
-        }
+        final outstanding = request.remove
+            ? request.paths.toSet().difference(inspected.missing.toSet())
+            : inspected.missing;
+        if (outstanding.isEmpty) return const AncestorGrantApplied();
+        final action = request.remove ? 'remove' : 'grant';
         return ProvisionFailedResponse(
-          operation: 'grant ancestors',
+          operation: '$action ancestors',
           reason:
-              'the helper ended with ${ran.exitCode} but could not grant '
-              'attribute access on ${inspected.missing.join(', ')}',
+              'the helper ended with ${ran.exitCode} but could not $action '
+              'attribute access on ${outstanding.join(', ')}',
         );
     }
   }
