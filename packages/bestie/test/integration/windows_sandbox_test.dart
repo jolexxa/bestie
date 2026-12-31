@@ -4,9 +4,11 @@
 library;
 
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:agent_repository/agent_repository.dart';
 import 'package:agentic_terminal/agentic_terminal.dart';
+import 'package:bestie/src/app/assets/app_assets.dart';
 import 'package:bestie/src/app/prompts/sandbox_notification.dart';
 import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
 import 'package:config_repository/testing.dart';
@@ -34,11 +36,17 @@ class _Primary extends Mock implements AgentSession {}
 
 class _Transcript extends Mock implements AgentTranscript {}
 
+String describe(JobOutcome outcome) => switch (outcome) {
+  JobSucceeded(:final content) => content,
+  JobFailed(:final message, :final content) => '$message\n$content',
+};
+
 void main() {
   late ApprovalRepository approvals;
   late Directory root;
   late Directory home;
   late Directory workspace;
+  late Directory tools;
   late FakeConfigRepository config;
   late SandboxUseCase session;
   final keys = SandboxConfigKeys.defaults();
@@ -81,7 +89,7 @@ void main() {
       store: store,
       locks: SandboxLocks(fs.file('${store.file}.lock')),
       bestieReadCapabilitySid: sid,
-      readPolicy: model.sharedReads(platform.paths, const []),
+      readPolicy: model.sharedReads(platform.paths, [tools.path]),
       targets: const SandboxTargets(windowsFileIdentity),
     );
     return SandboxUseCase(
@@ -90,7 +98,7 @@ void main() {
       config: config,
       configKeys: keys,
       sandboxModel: model,
-    )..setupSandbox(platform: platform, programRoots: const []);
+    )..setupSandbox(platform: platform, programRoots: [tools.path]);
   }
 
   Future<void> close() async {
@@ -102,6 +110,7 @@ void main() {
     root = Directory.systemTemp.createTempSync('bestie_');
     addTearDown(() => root.deleteSync(recursive: true));
     home = root.createTempSync('home_');
+    tools = root.createTempSync('shell bin ');
     workspace = home.createTempSync('work space_');
     config = FakeConfigRepository()
       ..set(keys.sandboxNetworkTier.global, NetworkTier.none);
@@ -133,8 +142,22 @@ void main() {
   }
 
   test(
-    'one approved Dart script leaves concurrent commands confined',
+    'Brush confines peers while running one approved Dart script',
     () async {
+      final lib = await Isolate.resolvePackageUri(Uri.parse('package:bestie/'));
+      final bin = AppAssetResolver(
+        bundled: false,
+        fileSystem: const LocalFileSystem(),
+        executableDir: '',
+        repoRoot: lib!.resolve('../../../').toFilePath(),
+        platformDir: 'windows',
+        archDir: 'x64',
+      ).resolve(windowsAppAssets.shared.shellBin);
+      const executables = ShellExecutables.windows;
+      final brush = File(p.join(bin, executables.brushName));
+      expect(brush.existsSync(), isTrue, reason: 'Run melos run build:brush');
+      final program = brush.copySync(p.join(tools.path, executables.brushName));
+
       session.answerSetup(SandboxSetupAction.initialize);
       expect(await session.startup, isA<SandboxReady>());
       final console = await const RepoConsoleHostLocator().locate();
@@ -176,11 +199,10 @@ void main() {
           workingDirectory: workspace.path,
           homeDir: home.path,
           hostEnvironment: Platform.environment,
-          userland: const ShellUserland(
-            binDir: r'C:\Windows\System32',
-            shellPath:
-                r'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe',
-            executables: ShellExecutables.windows,
+          userland: ShellUserland(
+            binDir: tools.path,
+            shellPath: program.path,
+            executables: executables,
           ),
         ),
       );
@@ -190,7 +212,8 @@ void main() {
         "import 'dart:io'; void main() { "
         "File(r'${marker.path}').writeAsStringSync('ok'); }",
       );
-      final command = "& '${Platform.resolvedExecutable}' 'one.dart'";
+      final dart = Platform.resolvedExecutable.replaceAll(r'\', '/');
+      final command = "'$dart' one.dart";
       final launch = shell.prepare(
         ToolCallInvocation(
           conversationId: 'chat',
@@ -214,9 +237,31 @@ void main() {
       expect(await pending, isNull);
       final job = await launch.launch();
       final other = File(p.join(root.path, 'denied.txt'));
-      await run('echo bad > "${other.path}"');
+      final peer = await shell.respond(
+        ToolCallInvocation(
+          conversationId: 'chat',
+          agentId: primaryAgentSessionId,
+          callId: 'peer',
+          toolName: bashName,
+          outputPath: p.join(root.path, 'peer-history'),
+          maxOutputChars: 2048,
+          arguments: {
+            'command':
+                "pwd; echo ok > inside.txt && echo bad > '${other.path}'",
+          },
+        ),
+      );
+      final approved = await job.settled;
+      expect(approved, isA<JobSucceeded>(), reason: describe(approved));
+      final confined = await peer.settled;
+      expect(confined, isA<JobFailed>(), reason: describe(confined));
+      final inside = File(p.join(workspace.path, 'inside.txt'));
+      expect(inside.existsSync(), isTrue, reason: describe(confined));
+      expect(
+        inside.readAsStringSync().trim(),
+        'ok',
+      );
       expect(other.existsSync(), isFalse);
-      expect(await job.settled, isA<JobSucceeded>());
       expect(marker.readAsStringSync(), 'ok');
       expect(await (await launch.launch()).settled, isA<JobFailed>());
       expect(await session.sandboxes.confine(), isA<Confined>());

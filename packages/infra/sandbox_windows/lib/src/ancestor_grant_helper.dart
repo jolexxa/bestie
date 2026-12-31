@@ -2,7 +2,6 @@ import 'dart:io' show stderr;
 
 import 'package:file/file.dart';
 import 'package:file/local.dart';
-
 import 'package:sandbox_windows/src/win32_provisioner.dart';
 import 'package:sandbox_windows/src/windows_provisioner.dart';
 import 'package:win32_dart/win32_dart.dart';
