@@ -62,7 +62,7 @@ extension on PaneContent {
 }
 
 void main() {
-  final voice = ChatConfigKeys.defaults(defaultSystemPrompt: '').voice.global;
+  final keys = ChatConfigKeys.defaults(defaultSystemPrompt: '');
   late FakeConfigRepository config;
   late VoiceSelection selection;
   late _Downloads downloads;
@@ -95,7 +95,11 @@ void main() {
 
   setUp(() {
     config = FakeConfigRepository();
-    selection = VoiceSelection(config, voice);
+    selection = VoiceSelection(
+      config,
+      voice: keys.voice.global,
+      speed: keys.speechSpeed.global,
+    );
     final agents = _Agents();
     final session = _Session();
     final provider = _Providers();
@@ -187,7 +191,7 @@ void main() {
       expect(grub.glyph, '○');
       expect((await choose.status.first)!.spans.single.text, 'Tilly · UK');
       expect(await live.current.choose('Grub the Ogre'), isA<PaneClose>());
-      expect(config.resolve(voice), SpeechVoice.grubTheOgre);
+      expect(config.resolve(keys.voice.global), SpeechVoice.grubTheOgre);
       expect(await live.moveNext(), isTrue);
       expect(live.current.rows.first.label, 'Grub the Ogre');
       expect(live.current.rows.where((row) => row.glyph == '●'), hasLength(1));
@@ -199,6 +203,71 @@ void main() {
       verifyNever(() => speech.open(any()));
     },
   );
+
+  test('Speaking speed selects a preset without starting a call', () async {
+    final speed = command('speed');
+    final pane = (speed.body as CommandPane).pane;
+    expect(speed.title, 'Speaking speed');
+    expect(pane.title, speed.title);
+    expect(pane.placeholder, contains('speed'));
+    expect((await speed.status.first)!.spans.single.text, '1×');
+    final live = StreamIterator(pane.content(''));
+    addTearDown(live.cancel);
+    expect(await live.moveNext(), isTrue);
+    expect(live.current.notes.single, contains('next spoken reply'));
+    expect(live.current.labels, [
+      '1×',
+      '0.75×',
+      '0.9×',
+      '1.1×',
+      '1.25×',
+      '1.5×',
+      '1.75×',
+      '2×',
+    ]);
+    final rows = live.current.rows;
+    expect(rows.first.glyph, '●');
+    expect(rows.first.trailing.single.text, 'Normal');
+    expect(rows.last.glyph, '○');
+    expect(rows.last.keywords, contains('2x'));
+    expect(await live.current.choose('2×'), isA<PaneClose>());
+    expect(config.resolve(keys.speechSpeed.global), 2);
+    expect(selection.current, SpeechVoice.tilly);
+    expect(await live.moveNext(), isTrue);
+    expect(live.current.rows.first.label, '2×');
+    expect(live.current.rows.where((row) => row.glyph == '●'), hasLength(1));
+    expect(live.current.rows.map((row) => row.id).toSet(), hasLength(8));
+    expect((await speed.status.first)!.spans.single.text, '2×');
+    verifyNever(downloads.refreshSpeechPack);
+    verifyNever(() => speech.open(any()));
+  });
+
+  test('a custom config speed stays visible alongside the presets', () async {
+    final speed = command('speed');
+    final pane = (speed.body as CommandPane).pane;
+    final current = StreamIterator(pane.content(''));
+    addTearDown(current.cancel);
+    expect(await current.moveNext(), isTrue);
+    config.commit({keys.speechSpeed.global: const ConfigEdit.set(1.15)});
+    expect(await current.moveNext(), isTrue);
+    expect(current.current.rows.first.label, '1.15×');
+    expect(current.current.rows.first.glyph, '●');
+    expect(current.current.rows, hasLength(9));
+    expect((await speed.status.first)!.spans.single.text, '1.15×');
+    expect(await current.current.choose('1×'), isA<PaneClose>());
+    expect(selection.speed, 1);
+    expect(await current.moveNext(), isTrue);
+    expect(current.current.rows, hasLength(8));
+  });
+
+  test('a rejected speed change keeps the previous speed', () async {
+    config.commitFailure = ConfigCommitFailed.readOnly;
+    final pane = (command('speed').body as CommandPane).pane;
+    final list = await pane.content('').first;
+    final result = await list.choose('0.75×') as PaneRejected;
+    expect(result.reason, ConfigCommitFailed.readOnly.message);
+    expect(selection.speed, 1);
+  });
 
   test('the saved palette choice loads when a call first connects', () async {
     final pane = (command('choose').body as CommandPane).pane;

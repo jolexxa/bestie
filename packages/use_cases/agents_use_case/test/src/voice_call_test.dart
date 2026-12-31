@@ -45,7 +45,7 @@ const pack = SpeechPackState(
 void main() {
   late _Agents agents;
   late _Providers providers;
-  final voice = ChatConfigKeys.defaults(defaultSystemPrompt: '').voice.global;
+  final keys = ChatConfigKeys.defaults(defaultSystemPrompt: '');
   late FakeConfigRepository config;
   late VoiceSelection selection;
   late _Downloads downloads;
@@ -103,6 +103,7 @@ void main() {
   }
 
   setUpAll(() {
+    registerFallbackValue(const SpeechOutput(voice: 'voice'));
     registerSoundFallbacks();
     registerFallbackValue(Duration.zero);
     registerFallbackValue(
@@ -116,7 +117,11 @@ void main() {
 
   setUp(() {
     config = FakeConfigRepository();
-    selection = VoiceSelection(config, voice);
+    selection = VoiceSelection(
+      config,
+      voice: keys.voice.global,
+      speed: keys.speechSpeed.global,
+    );
     navigation = [];
     agents = _Agents();
     providers = _Providers();
@@ -187,7 +192,7 @@ void main() {
       () => speech.interrupt(any()),
     ).thenAnswer((_) async => const PlaybackStopped());
     when(
-      () => speech.speak(any(), any(), voice: any(named: 'voice')),
+      () => speech.speak(any(), any(), output: any(named: 'output')),
     ).thenAnswer((_) async => const SpeechQueued());
     when(speech.close).thenAnswer((_) async => const SpeechClosed());
     call = coordinator();
@@ -508,7 +513,9 @@ void main() {
       verifyNever(
         () => agents.submitTo(id, any(), origin: MessageOrigin.spoken),
       );
-      verifyNever(() => speech.speak(any(), any(), voice: any(named: 'voice')));
+      verifyNever(
+        () => speech.speak(any(), any(), output: any(named: 'output')),
+      );
       await call.close();
 
       selection.choose(SpeechVoice.grubTheOgre);
@@ -791,14 +798,14 @@ void main() {
       () => speech.speak(
         1,
         'P R number six passed ninety eight point five percent of the tests.',
-        voice: any(named: 'voice'),
+        output: any(named: 'output'),
       ),
     ).called(1);
     expect(answer.text, original);
   });
 
   test(
-    'a voice change affects the next queued reply without reopening',
+    'voice and speed apply to the next queued reply without reopening',
     () async {
       await call.open();
       final tilly = p.join('voices', '4rdlkbxRv4m3UQTW.safetensors');
@@ -812,13 +819,36 @@ void main() {
       reply('First');
       audio.add(const PlaybackStarted(1, 1));
       reply('Second');
-      verify(() => speech.speak(1, 'First', voice: tilly)).called(1);
-      selection.choose(SpeechVoice.grubTheOgre);
+      final first =
+          verify(
+                () => speech.speak(
+                  1,
+                  'First',
+                  output: captureAny(named: 'output'),
+                ),
+              ).captured.single
+              as SpeechOutput;
+      expect(first.voice, tilly);
+      expect(first.speed, 1);
+      selection
+        ..choose(SpeechVoice.grubTheOgre)
+        ..setSpeed(2);
       expect(call.state.speaking, isTrue);
       verifyNever(() => speech.interrupt(any()));
-      verifyNever(() => speech.speak(2, any(), voice: any(named: 'voice')));
+      verifyNever(() => speech.speak(2, any(), output: any(named: 'output')));
       audio.add(const PlaybackFinished(1, 1));
-      verify(() => speech.speak(2, 'Second', voice: grub)).called(1);
+      final second =
+          verify(
+                () => speech.speak(
+                  2,
+                  'Second',
+                  output: captureAny(named: 'output'),
+                ),
+              ).captured.single
+              as SpeechOutput;
+      expect(second.voice, grub);
+      expect(second.speed, 2);
+      expect(first.speed, 1);
       verifyNever(() => speech.open(any()));
       verifyNever(speech.close);
     },
@@ -827,10 +857,10 @@ void main() {
   test('a code-only reply does not block the next spoken answer', () async {
     await call.open();
     reply('~~~dart\nprint(42);\n~~~');
-    verifyNever(() => speech.speak(any(), any(), voice: any(named: 'voice')));
+    verifyNever(() => speech.speak(any(), any(), output: any(named: 'output')));
     reply('Finished.');
     verify(
-      () => speech.speak(1, 'Finished.', voice: any(named: 'voice')),
+      () => speech.speak(1, 'Finished.', output: any(named: 'output')),
     ).called(1);
   });
 
@@ -886,13 +916,13 @@ void main() {
       audio.add(const PlaybackStarted(1, 1));
       expect(call.state.speaking, isTrue);
       reply('The tests passed');
-      verifyNever(() => speech.speak(2, any(), voice: any(named: 'voice')));
+      verifyNever(() => speech.speak(2, any(), output: any(named: 'output')));
       await call.toggleMicrophone();
       expect(call.state.muted, isTrue);
       expect(call.state.speaking, isTrue);
       audio.add(const PlaybackFinished(1, 1));
       verify(
-        () => speech.speak(2, 'The tests passed', voice: any(named: 'voice')),
+        () => speech.speak(2, 'The tests passed', output: any(named: 'output')),
       ).called(1);
       await call.toggleMicrophone();
       expect(call.state.muted, isFalse);
@@ -912,13 +942,13 @@ void main() {
         ..add(const SpeechFinal(1, 1, 1, 'Next'));
       verify(() => speech.interrupt(1)).called(1);
       verifyNever(
-        () => speech.speak(any(), 'Queued', voice: any(named: 'voice')),
+        () => speech.speak(any(), 'Queued', output: any(named: 'output')),
       );
       verifyNever(() => agents.cancelTurn(primaryAgentSessionId));
       expect(call.state.speaking, isFalse);
       reply('Next answer');
       verify(
-        () => speech.speak(2, 'Next answer', voice: any(named: 'voice')),
+        () => speech.speak(2, 'Next answer', output: any(named: 'output')),
       ).called(1);
     },
   );
@@ -932,7 +962,9 @@ void main() {
       audio.add(const SpeechOnset(1, 1, 1));
       verify(() => agents.cancelTurn(id)).called(1);
       emit(const TurnStopped());
-      verifyNever(() => speech.speak(any(), any(), voice: any(named: 'voice')));
+      verifyNever(
+        () => speech.speak(any(), any(), output: any(named: 'output')),
+      );
     },
   );
 
@@ -970,12 +1002,14 @@ void main() {
       expect(call.state.muted, isTrue);
       await call.toggleMicrophone();
       reply('News');
-      verifyNever(() => speech.speak(any(), any(), voice: any(named: 'voice')));
+      verifyNever(
+        () => speech.speak(any(), any(), output: any(named: 'output')),
+      );
       audio.add(const SpeechFinal(1, 1, 1, 'Hi'));
       await Future<void>.delayed(Duration.zero);
       expect(call.state.muted, isTrue);
       verify(
-        () => speech.speak(1, 'News', voice: any(named: 'voice')),
+        () => speech.speak(1, 'News', output: any(named: 'output')),
       ).called(1);
     },
   );
@@ -1117,10 +1151,10 @@ void main() {
       emit(const TurnFinished());
       audio.add(const SpeechFinal(1, 1, 1, 'Next'));
       verifyNever(() => agents.cancelTurn(id));
-      verifyNever(() => speech.speak(2, any(), voice: any(named: 'voice')));
+      verifyNever(() => speech.speak(2, any(), output: any(named: 'output')));
       reply('Fresh');
       verify(
-        () => speech.speak(2, 'Fresh', voice: any(named: 'voice')),
+        () => speech.speak(2, 'Fresh', output: any(named: 'output')),
       ).called(1);
     },
   );
@@ -1169,12 +1203,12 @@ void main() {
         emit(const TurnFinished());
         clock.elapse(const Duration(seconds: 7));
         verifyNever(
-          () => speech.speak(any(), any(), voice: any(named: 'voice')),
+          () => speech.speak(any(), any(), output: any(named: 'output')),
         );
         clock.elapse(const Duration(seconds: 1));
         verify(() => agents.holdVoiceUpdates(id, hold: false)).called(1);
         verify(
-          () => speech.speak(1, 'Finished', voice: any(named: 'voice')),
+          () => speech.speak(1, 'Finished', output: any(named: 'output')),
         ).called(1);
       });
     },
@@ -1243,10 +1277,12 @@ void main() {
       audio.add(const SpeechFinal(1, 1, 1, 'next'));
       emit(const TurnText('late'));
       emit(const TurnFinished());
-      verifyNever(() => speech.speak(any(), any(), voice: any(named: 'voice')));
+      verifyNever(
+        () => speech.speak(any(), any(), output: any(named: 'output')),
+      );
       reply('new answer');
       verify(
-        () => speech.speak(1, 'new answer', voice: any(named: 'voice')),
+        () => speech.speak(1, 'new answer', output: any(named: 'output')),
       ).called(1);
     },
   );
@@ -1265,11 +1301,13 @@ void main() {
       await call.toggleMicrophone();
       reply('news');
       audio.add(const SpeechFinal(1, 1, 1, 'next'));
-      verifyNever(() => speech.speak(any(), any(), voice: any(named: 'voice')));
+      verifyNever(
+        () => speech.speak(any(), any(), output: any(named: 'output')),
+      );
       pending.complete(const MuteApplied());
       await pumpEventQueue();
       verify(
-        () => speech.speak(1, 'news', voice: any(named: 'voice')),
+        () => speech.speak(1, 'news', output: any(named: 'output')),
       ).called(1);
     },
   );

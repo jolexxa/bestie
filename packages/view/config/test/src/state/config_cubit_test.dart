@@ -317,7 +317,10 @@ void main() {
         'Speech',
         'Terminal',
       ]);
-      expect(page.sections[1].addresses, [keys.chat.voice.global]);
+      expect(page.sections[1].addresses, [
+        keys.chat.voice.global,
+        keys.chat.speechSpeed.global,
+      ]);
       expect(page.sections.last.addresses, [
         keys.shell.scrollbackMb.global,
         keys.tools.inspectorHistory.global,

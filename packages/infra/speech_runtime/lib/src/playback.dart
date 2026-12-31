@@ -36,7 +36,7 @@ final class _Playback {
     final converter = _device.converter(_synthesizer.rate);
     final reply = _Reply(
       command.replyId,
-      command.voice,
+      command.output,
       converter,
       script,
       _buffers,
@@ -107,7 +107,7 @@ enum _Delivery { waiting, audible }
 final class _Reply extends _PlaybackState {
   _Reply(
     this.id,
-    this.voice,
+    this.output,
     this.converter,
     this._script,
     List<Pointer<Float>> buffers,
@@ -115,7 +115,7 @@ final class _Reply extends _PlaybackState {
       _next = _script.current;
 
   final int id;
-  final String voice;
+  final SpeechOutput output;
   final Resampler converter;
   final Iterator<String> _script;
   final Queue<Pointer<Float>> _free;
@@ -132,7 +132,12 @@ final class _Reply extends _PlaybackState {
       (_sentences.isEmpty || _sentences.last.finished);
 
   bool submit(SpeechSynthesizer synthesizer) {
-    if (!synthesizer.speak(_next!, voice: voice)) return false;
+    final accepted = synthesizer.speak(
+      _next!,
+      voice: output.voice,
+      speed: output.speed,
+    );
+    if (!accepted) return false;
     _sentences.add(_Sentence(_free.removeFirst()));
     _next = _script.moveNext() ? _script.current : null;
     return true;

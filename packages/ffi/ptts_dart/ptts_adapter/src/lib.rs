@@ -93,7 +93,7 @@ pub unsafe extern "C" fn ptts_adapter_speak_at_speed(
     voice: *const c_char,
     speed: f32,
 ) -> bool {
-    if !(0.75..=2.5).contains(&speed) {
+    if !(0.75..=2.0).contains(&speed) {
         return false;
     }
     let Some(adapter) = (unsafe { state.as_ref() }) else {

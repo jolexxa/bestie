@@ -66,7 +66,11 @@ void main() {
     when(() => device.converter(22050)).thenReturn(converter);
     when(() => synthesizer.rate).thenReturn(22050);
     when(
-      () => synthesizer.speak(any(), voice: any(named: 'voice')),
+      () => synthesizer.speak(
+        any(),
+        voice: any(named: 'voice'),
+        speed: any(named: 'speed'),
+      ),
     ).thenReturn(true);
     when(() => synthesizer.read(any())).thenReturn(0);
     when(() => recognizer.feed(any(), 480)).thenReturn(true);
@@ -172,7 +176,7 @@ void main() {
       samples.add((call.positionalArguments.first as Pointer<Float>)[0]);
       return true;
     });
-    loop.speak(const Speak(1, 'reply', voice: 'tilly'));
+    loop.speak(const Speak(1, 'reply', output: tilly));
     captureFrames(20, .0001);
     captureFrames(38, .0002);
     probability = .9;
@@ -196,7 +200,7 @@ void main() {
   });
 
   test('quiet interruption spans a breath and yields one final', () {
-    loop.speak(const Speak(4, 'reply', voice: 'tilly'));
+    loop.speak(const Speak(4, 'reply', output: tilly));
     probability = .9;
     captureFrames(8, .002);
     probability = 0;
@@ -238,7 +242,7 @@ void main() {
     'faint periodic noise cannot keep waking recognition during playback',
     () {
       probability = .99;
-      loop.speak(const Speak(1, 'reply', voice: 'tilly'));
+      loop.speak(const Speak(1, 'reply', output: tilly));
       captureFrames(400, .0002);
       verifyNever(() => recognizer.feed(any(), 480));
       verifyNever(synthesizer.cancel);
@@ -248,7 +252,7 @@ void main() {
   );
 
   test('mute invalidates the rolling microphone history before a new turn', () {
-    loop.speak(const Speak(1, 'reply', voice: 'tilly'));
+    loop.speak(const Speak(1, 'reply', output: tilly));
     captureFrames(30, .005);
     loop
       ..mute(const Mute(muted: true, generation: 3))
@@ -275,7 +279,7 @@ void main() {
 
   test('onset stops current playback before recognition completes', () {
     expect(
-      loop.speak(const Speak(5, 'hello', voice: 'tilly')),
+      loop.speak(const Speak(5, 'hello', output: tilly)),
       isA<SpeechQueued>(),
     );
     available = 3;
@@ -294,7 +298,7 @@ void main() {
     captureFrames(199, 0);
     captureFrames(3, 0.1);
     captureFrames(199, 0);
-    loop.speak(const Speak(9, 'reply', voice: 'tilly'));
+    loop.speak(const Speak(9, 'reply', output: tilly));
     captureFrames(1, 0);
     captureFrames(2, 0.1);
     verifyNever(synthesizer.cancel);
@@ -390,7 +394,7 @@ void main() {
       amplitude = 0.1;
       available = 6;
       loop
-        ..speak(const Speak(4, 'playing', voice: 'tilly'))
+        ..speak(const Speak(4, 'playing', output: tilly))
         ..tick();
       amplitude = 0.25;
       available = 4;
@@ -441,11 +445,11 @@ void main() {
     loop.tick();
     verifyNever(recognizer.next);
     loop
-      ..speak(const Speak(4, 'hi', voice: 'tilly'))
+      ..speak(const Speak(4, 'hi', output: tilly))
       ..mute(const Mute(muted: false, generation: 3));
     verify(synthesizer.cancel).called(1);
     expect(
-      loop.speak(const Speak(5, 'hi', voice: 'tilly')),
+      loop.speak(const Speak(5, 'hi', output: tilly)),
       isA<SpeakFailed>(),
     );
     available = 1;
@@ -465,7 +469,7 @@ void main() {
     when(() => device.write(any(), 200)).thenReturn(120);
     when(() => device.write(any(), 80)).thenReturn(80);
     loop
-      ..speak(const Speak(4, 'hi', voice: 'tilly'))
+      ..speak(const Speak(4, 'hi', output: tilly))
       ..interrupt(3)
       ..tick();
     verifyNever(() => events.emit(any()));
@@ -489,7 +493,7 @@ void main() {
     when(() => converter.convert(any(), 100, any(), 8192)).thenReturn(200);
     when(() => device.write(any(), 200)).thenReturn(200);
     loop
-      ..speak(const Speak(9, 'hi', voice: 'tilly'))
+      ..speak(const Speak(9, 'hi', output: tilly))
       ..tick();
     levels.queued = 200;
     loop.tick();
@@ -513,9 +517,9 @@ void main() {
     when(() => device.write(any(), 200)).thenReturn(200);
     when(() => device.write(any(), 400)).thenReturn(400);
     loop
-      ..speak(const Speak(4, 'old', voice: 'tilly'))
+      ..speak(const Speak(4, 'old', output: tilly))
       ..tick()
-      ..speak(const Speak(5, 'new', voice: 'tilly'))
+      ..speak(const Speak(5, 'new', output: tilly))
       ..tick();
     levels
       ..position = 480
@@ -541,7 +545,7 @@ void main() {
   test('empty synthesis finishes without reporting audible playback', () {
     when(() => synthesizer.read(any())).thenReturn(-1);
     loop
-      ..speak(const Speak(4, 'hi', voice: 'tilly'))
+      ..speak(const Speak(4, 'hi', output: tilly))
       ..tick()
       ..tick();
     expect(verify(() => events.emit(captureAny())).captured, [
@@ -556,7 +560,7 @@ void main() {
     when(() => converter.convert(any(), 100, any(), 8192)).thenReturn(7680);
     when(() => device.write(any(), 15360)).thenReturn(15360);
     loop
-      ..speak(const Speak(1, 'reply', voice: 'tilly'))
+      ..speak(const Speak(1, 'reply', output: tilly))
       ..tick();
     verifyNever(() => device.write(any(), any()));
     loop.tick();
@@ -583,14 +587,20 @@ void main() {
     final samples = <double>[];
     when(() => device.write(any(), 1)).thenReturn(0);
     loop
-      ..speak(const Speak(7, 'First. Second. Third.', voice: 'tilly'))
+      ..speak(
+        const Speak(
+          7,
+          'First. Second. Third.',
+          output: SpeechOutput(voice: 'tilly', speed: 2),
+        ),
+      )
       ..tick()
       ..tick();
     verifyInOrder([
-      () => synthesizer.speak('First.', voice: 'tilly'),
-      () => synthesizer.speak('Second.', voice: 'tilly'),
+      () => synthesizer.speak('First.', voice: 'tilly', speed: 2),
+      () => synthesizer.speak('Second.', voice: 'tilly', speed: 2),
     ]);
-    verifyNever(() => synthesizer.speak('Third.', voice: 'tilly'));
+    verifyNever(() => synthesizer.speak('Third.', voice: 'tilly', speed: 2));
     verifyNever(() => events.emit(any()));
     when(() => device.write(any(), 1)).thenAnswer((call) {
       samples.add((call.positionalArguments.first as Pointer<Float>)[0]);
@@ -600,7 +610,9 @@ void main() {
     expect(samples, [1, 2]);
     levels.queued = 1;
     loop.tick();
-    verify(() => synthesizer.speak('Third.', voice: 'tilly')).called(1);
+    verify(
+      () => synthesizer.speak('Third.', voice: 'tilly', speed: 2),
+    ).called(1);
     expect(samples, [1, 2, 3]);
     loop.tick();
     verifyNever(converter.dispose);
@@ -619,12 +631,14 @@ void main() {
     when(() => converter.convert(any(), any(), any(), 8192)).thenReturn(80);
     when(() => device.write(any(), 80)).thenReturn(40);
     loop
-      ..speak(const Speak(2, 'First. Second. Third.', voice: 'tilly'))
+      ..speak(const Speak(2, 'First. Second. Third.', output: tilly))
       ..tick()
       ..interrupt(2)
       ..tick();
-    verify(() => synthesizer.speak('Second.', voice: 'tilly')).called(1);
-    verifyNever(() => synthesizer.speak('Third.', voice: 'tilly'));
+    verify(
+      () => synthesizer.speak('Second.', voice: 'tilly', speed: 1),
+    ).called(1);
+    verifyNever(() => synthesizer.speak('Third.', voice: 'tilly', speed: 1));
     verify(() => device.write(any(), any())).called(1);
     verify(synthesizer.cancel).called(1);
     verify(device.flush).called(1);
@@ -637,14 +651,14 @@ void main() {
     'a rejected continuation interrupts the reply instead of skipping it',
     () {
       when(
-        () => synthesizer.speak('Second.', voice: 'tilly'),
+        () => synthesizer.speak('Second.', voice: 'tilly', speed: 1),
       ).thenReturn(false);
       when(() => synthesizer.read(any())).thenReturn(-1);
       loop
-        ..speak(const Speak(6, 'First. Second. Third.', voice: 'tilly'))
+        ..speak(const Speak(6, 'First. Second. Third.', output: tilly))
         ..tick()
         ..tick();
-      verifyNever(() => synthesizer.speak('Third.', voice: 'tilly'));
+      verifyNever(() => synthesizer.speak('Third.', voice: 'tilly', speed: 1));
       verify(converter.dispose).called(1);
       verify(synthesizer.cancel).called(1);
       expect(verify(() => events.emit(captureAny())).captured, [
@@ -659,7 +673,7 @@ void main() {
     when(() => converter.convert(any(), 100, any(), 8192)).thenReturn(7680);
     when(() => device.write(any(), 23040)).thenReturn(23040);
     loop
-      ..speak(const Speak(8, 'reply', voice: 'tilly'))
+      ..speak(const Speak(8, 'reply', output: tilly))
       ..tick();
     levels.position = 24000;
     loop.tick();
@@ -679,7 +693,7 @@ void main() {
     when(() => synthesizer.read(any())).thenReturn(100);
     when(() => converter.convert(any(), 100, any(), 8192)).thenReturn(8000);
     when(() => device.write(any(), any())).thenReturn(0);
-    loop.speak(const Speak(3, 'reply', voice: 'tilly'));
+    loop.speak(const Speak(3, 'reply', output: tilly));
     for (var i = 0; i < 20; i++) {
       loop.tick();
     }
@@ -701,10 +715,10 @@ void main() {
     when(() => converter.convert(any(), 100, any(), 8192)).thenReturn(200);
     when(() => device.write(any(), 200)).thenReturn(200);
     loop
-      ..speak(const Speak(1, 'old', voice: 'tilly'))
+      ..speak(const Speak(1, 'old', output: tilly))
       ..tick()
       ..interrupt(1)
-      ..speak(const Speak(2, 'new', voice: 'tilly'))
+      ..speak(const Speak(2, 'new', output: tilly))
       ..tick()
       ..tick();
     verify(() => device.write(any(), 200)).called(1);
@@ -722,7 +736,7 @@ void main() {
     when(() => converter.convert(any(), 100, any(), 8192)).thenReturn(200);
     when(() => device.write(any(), 200)).thenReturn(200);
     loop
-      ..speak(const Speak(4, 'old', voice: 'tilly'))
+      ..speak(const Speak(4, 'old', output: tilly))
       ..tick();
     levels.queued = 200;
     loop
@@ -742,7 +756,7 @@ void main() {
   test('a failed resampler is released on shutdown', () {
     when(() => synthesizer.read(any())).thenReturn(100);
     when(() => converter.convert(any(), 100, any(), 8192)).thenReturn(-1);
-    loop.speak(const Speak(4, 'hi', voice: 'tilly'));
+    loop.speak(const Speak(4, 'hi', output: tilly));
     expect(loop.tick, throwsStateError);
     loop.dispose();
     verify(converter.dispose).called(1);
@@ -752,7 +766,7 @@ void main() {
 
   test('cancel flushes the matching output once', () {
     loop
-      ..speak(const Speak(5, 'hi', voice: 'tilly'))
+      ..speak(const Speak(5, 'hi', output: tilly))
       ..interrupt(5)
       ..interrupt(5);
     verify(synthesizer.cancel).called(1);
@@ -760,10 +774,12 @@ void main() {
   });
 
   test('rejects empty and backpressured requests without leaking', () {
-    expect(loop.speak(const Speak(2, ' ', voice: 'tilly')), isA<SpeakFailed>());
-    when(() => synthesizer.speak('hi', voice: 'tilly')).thenReturn(false);
+    expect(loop.speak(const Speak(2, ' ', output: tilly)), isA<SpeakFailed>());
+    when(
+      () => synthesizer.speak('hi', voice: 'tilly', speed: 1),
+    ).thenReturn(false);
     expect(
-      loop.speak(const Speak(3, 'hi', voice: 'tilly')),
+      loop.speak(const Speak(3, 'hi', output: tilly)),
       isA<SpeakFailed>(),
     );
     verify(converter.dispose).called(1);
@@ -850,7 +866,7 @@ void main() {
   test(
     'recognition backlog leaves playback and metering live while draining',
     () {
-      loop.speak(const Speak(1, 'reply', voice: 'tilly'));
+      loop.speak(const Speak(1, 'reply', output: tilly));
       probability = .9;
       when(() => recognizer.pending).thenReturn(300);
       when(() => recognizer.feed(any(), 480)).thenReturn(false);
@@ -926,7 +942,7 @@ void main() {
     levels.lost_frames = 2;
     captureFrames(56, 0);
     expect(
-      loop.speak(const Speak(2, 'unsafe', voice: 'tilly')),
+      loop.speak(const Speak(2, 'unsafe', output: tilly)),
       isA<SpeakFailed>(),
     );
     verify(() => events.emit(any(that: isA<CaptureResumed>()))).called(1);
@@ -992,14 +1008,14 @@ void main() {
     loop.tick();
     verifyNever(() => device.setMuted(muted: true));
     expect(
-      loop.speak(const Speak(2, 'unsafe', voice: 'tilly')),
+      loop.speak(const Speak(2, 'unsafe', output: tilly)),
       isA<SpeakFailed>(),
     );
     available = 1;
     loop.tick();
     verify(() => device.setMuted(muted: true)).called(1);
     expect(
-      loop.speak(const Speak(3, 'safe', voice: 'tilly')),
+      loop.speak(const Speak(3, 'safe', output: tilly)),
       isA<SpeechQueued>(),
     );
   });

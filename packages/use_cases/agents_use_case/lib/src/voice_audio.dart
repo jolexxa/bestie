@@ -183,7 +183,7 @@ final class _VoiceAudio {
     final result = await _speech.speak(
       reply.id,
       reply.text,
-      voice: _voicePath,
+      output: SpeechOutput(voice: _voicePath, speed: _selection.speed),
     );
     if (!_replies.isCurrent(reply.id)) return;
     if (result is SpeakFailed) _degrade(result.reason);

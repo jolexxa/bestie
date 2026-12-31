@@ -8,6 +8,7 @@ class _Runtime extends Mock implements SpeechRuntime {}
 void main() {
   late _Runtime runtime;
   late SpeechClient client;
+  const grub = SpeechOutput(voice: 'grub', speed: 1.5);
   const models = SpeechModels(
     asr: 'recognizer',
     tts: 'speaker',
@@ -93,13 +94,13 @@ void main() {
       () => runtime.setMuted(muted: false, generation: 8),
     ).thenAnswer((_) async => muted);
     when(
-      () => runtime.speak(13, 'hi', voice: 'grub'),
+      () => runtime.speak(13, 'hi', output: grub),
     ).thenAnswer((_) async => spoken);
     when(() => runtime.interrupt(13)).thenAnswer((_) async => stopped);
     when(runtime.close).thenAnswer((_) async => closed);
     expect(client.events, same(events));
     expect(await client.setMuted(muted: false, generation: 8), same(muted));
-    expect(await client.speak(13, 'hi', voice: 'grub'), same(spoken));
+    expect(await client.speak(13, 'hi', output: grub), same(spoken));
     expect(await client.interrupt(13), same(stopped));
     expect(await client.close(), same(closed));
   });

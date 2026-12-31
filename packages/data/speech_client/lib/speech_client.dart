@@ -41,8 +41,11 @@ class SpeechClient {
   Future<MuteResult> setMuted({required bool muted, required int generation}) =>
       _runtime.setMuted(muted: muted, generation: generation);
 
-  Future<SpeakResult> speak(int id, String text, {required String voice}) =>
-      _runtime.speak(id, text, voice: voice);
+  Future<SpeakResult> speak(
+    int id,
+    String text, {
+    required SpeechOutput output,
+  }) => _runtime.speak(id, text, output: output);
 
   Future<InterruptResult> interrupt(int id) => _runtime.interrupt(id);
 

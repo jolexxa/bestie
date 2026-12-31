@@ -26,7 +26,7 @@ ConfigLayout buildConfigLayout(BestieConfigKeys keys) {
           ),
           ConfigSection(
             heading: 'Speech',
-            addresses: [keys.chat.voice.global],
+            addresses: [keys.chat.voice.global, keys.chat.speechSpeed.global],
           ),
           ConfigSection(
             heading: 'Terminal',

@@ -9,7 +9,11 @@ abstract interface class SpeechRuntime {
   );
   Future<SpeechOpenResult> open(SpeechConfiguration configuration);
   Future<MuteResult> setMuted({required bool muted, required int generation});
-  Future<SpeakResult> speak(int replyId, String text, {required String voice});
+  Future<SpeakResult> speak(
+    int replyId,
+    String text, {
+    required SpeechOutput output,
+  });
   Future<InterruptResult> interrupt(int replyId);
   Future<SpeechCloseResult> close();
 }
@@ -24,6 +28,19 @@ final class SpeechLibraries {
   final String webrtc;
   final String nemo;
   final String ptts;
+}
+
+/// Settings captured once when a reply starts rendering, shared by all its
+/// sentences including any rendered ahead of playback.
+final class SpeechOutput {
+  const SpeechOutput({required this.voice, this.speed = normalSpeed});
+
+  static const double minimumSpeed = 0.75;
+  static const double normalSpeed = 1;
+  static const double maximumSpeed = 2;
+
+  final String voice;
+  final double speed;
 }
 
 final class SpeechModels {

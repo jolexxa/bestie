@@ -98,8 +98,8 @@ final class LocalSpeechRuntime extends SpeechVerifier implements SpeechRuntime {
   Future<SpeakResult> speak(
     int replyId,
     String text, {
-    required String voice,
-  }) => _send(Speak(replyId, text, voice: voice));
+    required SpeechOutput output,
+  }) => _send(Speak(replyId, text, output: output));
 
   @override
   Future<InterruptResult> interrupt(int replyId) => _send(Interrupt(replyId));

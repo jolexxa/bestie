@@ -28,6 +28,34 @@ void main() {
     expect(field.format(SpeechVoice.grubTheOgre), 'Grub the Ogre');
   });
 
+  test('speech.speed supports normal, slower and faster replies', () {
+    final speed = keys.speechSpeed;
+    expect(speed.id, 'speech.speed');
+    expect(speed.path, ['speech', 'speed']);
+    expect(speed.defaultValue(), 1);
+    expect(speed.encode(1.25), 1.25);
+    expect(speed.decode(0.75), 0.75);
+    expect(speed.decode(1), 1.0);
+    expect(speed.decode(2), 2.0);
+    expect(speed.decode(1.15), 1.15);
+    for (final invalid in [
+      0.74,
+      2.01,
+      2.5,
+      double.nan,
+      double.infinity,
+      '1.5',
+      null,
+    ]) {
+      expect(speed.decode(invalid), isNull);
+    }
+    final field = speed.field as NumericField<double>;
+    expect(field.adjust(1, 1), 1.05);
+    expect(field.adjust(1, -1), 0.95);
+    expect(field.adjust(0.75, -1), 0.75);
+    expect(field.adjust(2, 1), 2);
+  });
+
   test('shows the prompt as text and the numbers held to their ranges', () {
     expect(keys.systemPrompt.field, isA<OpaqueField<String>>());
     expect(keys.systemPrompt.field.maxLines, 8);

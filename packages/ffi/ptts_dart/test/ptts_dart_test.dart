@@ -70,8 +70,8 @@ void main() {
   test('each sentence carries its own voice and UTF-8 text', () {
     final synth = create();
     for (final invalid in ['', 'start\x00end']) {
-      expect(synth.speak(invalid, voice: 'test'), isFalse);
-      expect(synth.speak('hello', voice: invalid), isFalse);
+      expect(synth.speak(invalid, voice: 'test', speed: 1), isFalse);
+      expect(synth.speak('hello', voice: invalid, speed: 1), isFalse);
     }
     verifyNever(
       () => api.ptts_adapter_speak_at_speed(handle, any(), any(), any()),
@@ -81,14 +81,14 @@ void main() {
     ).thenAnswer((call) {
       expect(decode(call.positionalArguments[1]), 'Café');
       expect(decode(call.positionalArguments[2]), 'Grub');
-      expect(call.positionalArguments[3], 2.5);
+      expect(call.positionalArguments[3], 2);
       return true;
     });
-    expect(synth.speak('Café', voice: 'Grub', speed: 2.5), isTrue);
+    expect(synth.speak('Café', voice: 'Grub', speed: 2), isTrue);
     when(
       () => api.ptts_adapter_speak_at_speed(handle, any(), any(), any()),
     ).thenReturn(false);
-    expect(synth.speak('full', voice: 'Tilly'), isFalse);
+    expect(synth.speak('full', voice: 'Tilly', speed: 1), isFalse);
     synth.cancel();
     verify(() => api.ptts_adapter_cancel(handle)).called(1);
   });

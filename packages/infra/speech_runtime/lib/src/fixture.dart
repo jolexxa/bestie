@@ -268,7 +268,9 @@ Future<void> _roundTrip(
   var previousSilence = 0;
 
   void speak(int id, String text) {
-    final result = loop.speak(Speak(id, text, voice: config.models.voice));
+    final result = loop.speak(
+      Speak(id, text, output: SpeechOutput(voice: config.models.voice)),
+    );
     if (result is SpeakFailed) throw StateError(result.reason);
   }
 

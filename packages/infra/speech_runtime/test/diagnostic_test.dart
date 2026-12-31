@@ -186,12 +186,14 @@ void main() {
 
     test('controls address only an attached session', () {
       const mute = Mute(muted: true, generation: 3);
-      const speak = Speak(2, 'hello', voice: 'tilly');
+      const speak = Speak(2, 'hello', output: tilly);
       const interrupt = Interrupt(2);
       final converter = _Converter();
       when(() => device.converter(24000)).thenReturn(converter);
       when(() => synthesizer.rate).thenReturn(24000);
-      when(() => synthesizer.speak('hello', voice: 'tilly')).thenReturn(true);
+      when(
+        () => synthesizer.speak('hello', voice: 'tilly', speed: 1),
+      ).thenReturn(true);
       expect(handler.handle(prepare, context), isA<Prepared>());
       expect(handler.handle(speak, context), isA<SpeakFailed>());
       expect(handler.handle(attach, context), isA<SpeechOpened>());
@@ -485,7 +487,11 @@ void main() {
           };
         });
         when(
-          () => synthesizer.speak(any(), voice: any(named: 'voice')),
+          () => synthesizer.speak(
+            any(),
+            voice: any(named: 'voice'),
+            speed: any(named: 'speed'),
+          ),
         ).thenAnswer((_) {
           response++;
           written = 0;
@@ -573,6 +579,7 @@ void main() {
               () => synthesizer.speak(
                 'The fox jumped over the lazy dog.',
                 voice: modelPaths.voice,
+                speed: 1,
               ),
             ).called(1);
           }

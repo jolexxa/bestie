@@ -178,7 +178,7 @@ fn speed_changes_duration_without_shifting_pitch() {
     let state = create();
     let mut samples = [0.; CHUNK];
     unsafe {
-        for speed in [0.75, 1.0, 1.25, 1.5, 2.0, 2.5] {
+        for speed in [0.75, 1.0, 1.25, 1.5, 1.75, 2.0] {
             assert!(ptts_adapter_speak_at_speed(
                 state,
                 c"tone".as_ptr(),
@@ -209,7 +209,7 @@ fn speed_changes_duration_without_shifting_pitch() {
 fn invalid_speed_never_reaches_the_worker() {
     let state = create();
     unsafe {
-        for speed in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 0.74, 2.51] {
+        for speed in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 0.74, 2.01] {
             assert!(!ptts_adapter_speak_at_speed(
                 state,
                 c"test".as_ptr(),

@@ -26,7 +26,11 @@ abstract interface class SpeechSession {
 
   Future<SpeechOpenResult> open(SpeechModels models, {bool muted = false});
   Future<MuteResult> setMuted({required bool muted});
-  Future<SpeakResult> speak(int id, String text, {required String voice});
+  Future<SpeakResult> speak(
+    int id,
+    String text, {
+    required SpeechOutput output,
+  });
   Future<InterruptResult> interrupt(int id);
   Future<SpeechCloseResult> close();
 }
@@ -148,11 +152,11 @@ final class _DeviceSession implements SpeechSession {
   Future<SpeakResult> speak(
     int id,
     String text, {
-    required String voice,
+    required SpeechOutput output,
   }) async {
     if (_current is! _Online) return const SpeakFailed('Speech unavailable.');
     final reply = _playback = _Queued(id);
-    final result = await _client.speak(id, text, voice: voice);
+    final result = await _client.speak(id, text, output: output);
     if (result is SpeakFailed && _playback == reply) {
       _playback = const _Silent();
     }

@@ -74,7 +74,11 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
        _configKeys = configKeys,
        _dynamicSystemPrompt = dynamicSystemPrompt,
        _paths = paths {
-    final selection = VoiceSelection(config, configKeys.voice.global);
+    final selection = VoiceSelection(
+      config,
+      voice: configKeys.voice.global,
+      speed: configKeys.speechSpeed.global,
+    );
     _voice = voice.attach(agentRepository, providerRepository, selection);
     _navigation = _voice?.navigation.listen(_viewedSession.add);
     _voiceCommands = switch (_voice) {

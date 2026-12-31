@@ -5,11 +5,20 @@ import 'package:tool_protocol/tool_protocol.dart';
 
 const double defaultCompactionRatio = 0.85;
 
+double? _decodeSpeechSpeed(Object? raw) => switch (raw) {
+  final num speed
+      when speed >= SpeechOutput.minimumSpeed &&
+          speed <= SpeechOutput.maximumSpeed =>
+    speed.toDouble(),
+  _ => null,
+};
+
 @model
 final class ChatConfigKeys {
   const ChatConfigKeys({
     required this.systemPrompt,
     required this.voice,
+    required this.speechSpeed,
     required this.memoryCompactionRatio,
     required this.maxToolCallCharacters,
     required this.sampling,
@@ -38,6 +47,23 @@ final class ChatConfigKeys {
             description: 'The voice for the next spoken reply.',
             options: () => SpeechVoice.values,
             optionLabel: (voice) => voice.label,
+          ),
+        ),
+        speechSpeed: ConfigKey<double>(
+          id: 'speech.speed',
+          path: const ['speech', 'speed'],
+          codec: ConfigCodec(
+            decode: _decodeSpeechSpeed,
+            encode: ConfigCodecs.doubles.encode,
+          ),
+          defaultValue: () => SpeechOutput.normalSpeed,
+          field: const NumericField(
+            label: 'Speaking speed (×)',
+            description:
+                'How fast the next reply is spoken. 1 is normal speed.',
+            min: SpeechOutput.minimumSpeed,
+            max: SpeechOutput.maximumSpeed,
+            step: 0.05,
           ),
         ),
         memoryCompactionRatio: ConfigKey<double>(
@@ -73,6 +99,7 @@ final class ChatConfigKeys {
 
   final ConfigKey<String> systemPrompt;
   final ConfigKey<SpeechVoice> voice;
+  final ConfigKey<double> speechSpeed;
   final ConfigKey<double> memoryCompactionRatio;
 
   /// Ceiling on what one tool result may put into the conversation.

@@ -19,6 +19,7 @@ void main() {
     subscription = session.events.listen(received.add);
   }
 
+  const grub = SpeechOutput(voice: 'grub', speed: 1.5);
   const models = SpeechModels(
     asr: 'asr',
     tts: 'tts',
@@ -45,7 +46,7 @@ void main() {
       ),
     ).thenAnswer((_) async => const MuteApplied());
     when(
-      () => client.speak(any(), any(), voice: any(named: 'voice')),
+      () => client.speak(any(), any(), output: grub),
     ).thenAnswer((_) async => const SpeechQueued());
     when(client.close).thenAnswer((_) async => const SpeechClosed());
     repository = SpeechRepository(client);
@@ -75,7 +76,7 @@ void main() {
     'closed handles cannot command a replacement session',
     () async {
       expect(await session.setMuted(muted: false), isA<MuteFailed>());
-      expect(await session.speak(1, 'hi', voice: 'grub'), isA<SpeakFailed>());
+      expect(await session.speak(1, 'hi', output: grub), isA<SpeakFailed>());
       expect(await session.open(models), isA<SpeechOpened>());
       expect(await session.open(models), isA<SpeechOpenFailed>());
       expect(repository.acquire(), isA<SpeechRefused>());
@@ -89,7 +90,7 @@ void main() {
       acquire();
       await session.open(models);
       expect(await stale.open(models), isA<SpeechOpenFailed>());
-      expect(await stale.speak(1, 'stale', voice: 'grub'), isA<SpeakFailed>());
+      expect(await stale.speak(1, 'stale', output: grub), isA<SpeakFailed>());
       expect(await stale.setMuted(muted: true), isA<MuteFailed>());
       expect(stale.close(), same(closing));
       await stale.interrupt(1);
@@ -204,8 +205,8 @@ void main() {
     'playback can progress while muted, keeping only the latest reply',
     () async {
       await session.open(models, muted: true);
-      await session.speak(1, 'first', voice: 'grub');
-      await session.speak(2, 'second', voice: 'grub');
+      await session.speak(1, 'first', output: grub);
+      await session.speak(2, 'second', output: grub);
       const started = PlaybackStarted(1, 2);
       const finished = PlaybackFinished(1, 2);
       input
@@ -224,7 +225,7 @@ void main() {
         () => client.interrupt(3),
       ).thenAnswer((_) async => const PlaybackStopped());
       await session.open(models);
-      await session.speak(3, 'hi', voice: 'grub');
+      await session.speak(3, 'hi', output: grub);
       await session.interrupt(2);
       await session.interrupt(3);
       await session.interrupt(3);
@@ -237,10 +238,10 @@ void main() {
 
   test('a failed synthesis leaves no current reply', () async {
     when(
-      () => client.speak(1, 'hi', voice: 'grub'),
+      () => client.speak(1, 'hi', output: grub),
     ).thenAnswer((_) async => const SpeakFailed('failed'));
     await session.open(models);
-    expect(await session.speak(1, 'hi', voice: 'grub'), isA<SpeakFailed>());
+    expect(await session.speak(1, 'hi', output: grub), isA<SpeakFailed>());
     input.add(const PlaybackStarted(1, 1));
     expect(received, isEmpty);
   });
@@ -250,14 +251,14 @@ void main() {
     () async {
       final pending = Completer<SpeakResult>();
       when(
-        () => client.speak(1, 'old', voice: 'grub'),
+        () => client.speak(1, 'old', output: grub),
       ).thenAnswer((_) => pending.future);
       await session.open(models);
-      final old = session.speak(1, 'old', voice: 'grub');
+      final old = session.speak(1, 'old', output: grub);
       await session.close();
       acquire();
       await session.open(models);
-      await session.speak(1, 'new', voice: 'grub');
+      await session.speak(1, 'new', output: grub);
       pending.complete(const SpeakFailed('lost device'));
       expect(await old, isA<SpeakFailed>());
       const fresh = PlaybackStarted(2, 1);

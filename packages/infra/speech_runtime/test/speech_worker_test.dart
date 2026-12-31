@@ -229,7 +229,7 @@ void main() {
         StateError('speech failed'),
       );
       expect(
-        await runtime.speak(3, 'hello', voice: 'tilly'),
+        await runtime.speak(3, 'hello', output: tilly),
         isA<SpeakFailed>(),
       );
       expect(await runtime.interrupt(3), isA<PlaybackStopped>());
@@ -266,7 +266,7 @@ void main() {
           isA<MuteApplied>(),
         );
         expect(
-          await runtime.speak(2, 'hello', voice: 'tilly'),
+          await runtime.speak(2, 'hello', output: tilly),
           isA<SpeechQueued>(),
         );
         expect(await runtime.interrupt(2), isA<PlaybackStopped>());
@@ -318,7 +318,7 @@ void main() {
         await runtime.setMuted(muted: true, generation: 4),
         isA<MuteFailed>(),
       );
-      expect(await runtime.speak(1, 'hi', voice: 'tilly'), isA<SpeakFailed>());
+      expect(await runtime.speak(1, 'hi', output: tilly), isA<SpeakFailed>());
       expect(await runtime.interrupt(1), isA<InterruptFailed>());
       await runtime.open(configuration);
       when(
@@ -337,7 +337,7 @@ void main() {
         final unavailable = await lost as SpeechUnavailable;
         expect(unavailable.sessionId, configuration.sessionId);
         expect(
-          await runtime.speak(1, 'late', voice: 'tilly'),
+          await runtime.speak(1, 'late', output: tilly),
           isA<SpeakFailed>(),
         );
         expect(await runtime.close(), isA<SpeechClosed>());

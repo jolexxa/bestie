@@ -1734,7 +1734,7 @@ void main() {
       expect(useCase.voiceState.active, isFalse);
       expect(
         useCase.commands.map((c) => c.id),
-        isNot(contains('voice.choose')),
+        isNot(contains(startsWith('voice.'))),
       );
       expect(await useCase.voiceNotices.isEmpty, isTrue);
       expect(await useCase.voiceChanges.isEmpty, isTrue);
@@ -1823,7 +1823,10 @@ void main() {
         final notices = <String>[];
         final updates = interactive.voiceNotices.listen(notices.add);
         addTearDown(updates.cancel);
-        expect(interactive.commands.map((c) => c.id), contains('voice.choose'));
+        expect(
+          interactive.commands.map((c) => c.id),
+          containsAll(['voice.choose', 'voice.speed']),
+        );
         final call = interactive.commands.firstWhere(
           (c) => c.id == 'voice.call',
         );
@@ -3044,6 +3047,7 @@ ChatConfigKeys _testConfigKeys() {
   return ChatConfigKeys(
     systemPrompt: _globalString('prompt.system'),
     voice: ChatConfigKeys.defaults(defaultSystemPrompt: '').voice,
+    speechSpeed: ChatConfigKeys.defaults(defaultSystemPrompt: '').speechSpeed,
     memoryCompactionRatio: _globalDouble('memory.compaction_ratio'),
     maxToolCallCharacters: _globalInt('tools.max_call_characters'),
     sampling: ChatSamplingConfigKeys.defaults(),

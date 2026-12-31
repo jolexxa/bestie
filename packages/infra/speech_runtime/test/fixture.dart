@@ -8,6 +8,8 @@ const libraries = SpeechLibraries(
 );
 
 /// Model paths for a synthetic round trip.
+const tilly = SpeechOutput(voice: 'tilly');
+
 const modelPaths = SpeechModels(
   asr: 'asr',
   tts: 'tts',

@@ -88,6 +88,19 @@ final class VoiceCommands {
       body: CommandPane(_VoicePicker(_selection)),
     ),
     Command(
+      id: 'voice.speed',
+      title: 'Speaking speed',
+      group: 'Voice',
+      glyph: '»',
+      description: 'Change how fast VOICE speaks starting with the next reply',
+      keywords: 'speech playback speed pace rate faster slower',
+      availability: alwaysAvailable(),
+      status: _selection.speedChanges.map(
+        (speed) => CommandStatus([PaneSpan(speed.speedLabel)]),
+      ),
+      body: CommandPane(_SpeedPicker(_selection)),
+    ),
+    Command(
       id: 'voice.models',
       title: 'Download voice models',
       group: 'Voice',

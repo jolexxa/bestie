@@ -228,7 +228,7 @@ void main() {
 
   group('browsing', () {
     test(
-      'the App voice row stages, saves and resets the speech preference',
+      'App stages, saves and resets voice and speed independently',
       () async {
         final schema = buildConfigSchema(
           defaultSystemPrompt: '',
@@ -238,6 +238,7 @@ void main() {
         final session = SessionConfigStub();
         addTearDown(session.dispose);
         final voice = schema.keys.chat.voice;
+        final speed = schema.keys.chat.speechSpeed;
         final cubit = ConfigCubit(
           configUseCase: session.useCase,
           layout: ConfigLayout(
@@ -262,7 +263,14 @@ void main() {
           await key(tester, LogicalKey.arrowLeft);
           expect(screenText(tester), contains('The Thing Under the Stairs'));
           expect(session.store.user.read(voice.path), isNull);
+          await key(tester, LogicalKey.arrowDown);
+          expect(cubit.state.selectedAddress, speed.global);
+          expect(screenText(tester), contains('Speaking speed'));
+          await key(tester, LogicalKey.arrowRight);
+          expect(screenText(tester), contains('1.05'));
+          expect(session.store.user.read(speed.path), isNull);
           cubit.closeSession();
+          expect(session.store.user.read(['speech', 'speed']), 1.05);
           expect(
             session.store.user.read(['speech', 'voice']),
             'theThingUnderTheStairs',
@@ -271,6 +279,17 @@ void main() {
           cubit.openSession(toolCount: 0);
           await settle(tester);
           expect(screenText(tester), contains('The Thing Under the Stairs'));
+          expect(screenText(tester), contains('1.05'));
+          await key(tester, LogicalKey.keyR);
+          expect(screenText(tester), contains('1.00'));
+          expect(screenText(tester), contains('The Thing Under the Stairs'));
+          cubit.closeSession();
+          expect(session.store.user.read(speed.path), isNull);
+          expect(session.store.user.read(voice.path), 'theThingUnderTheStairs');
+
+          cubit.openSession(toolCount: 0);
+          await settle(tester);
+          await key(tester, LogicalKey.arrowUp);
           await key(tester, LogicalKey.keyR);
           expect(screenText(tester), contains('Tilly'));
           cubit.closeSession();
