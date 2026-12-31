@@ -96,6 +96,26 @@ final class WorkerArchived extends WorkerView {
   const WorkerArchived();
 }
 
+/// Reserves a worker's identity until startup succeeds or its late lease
+/// has been returned. A stop cannot cancel the runtime's open request.
+@PartOf(AgentRepository)
+final class WorkerReservation {
+  WorkerReservation(this.id, this.parent, this.name);
+
+  final AgentSessionId id;
+  final AgentSessionId parent;
+  final AgentName name;
+  final _released = Completer<void>();
+  bool _stopped = false;
+  bool get stopped => _stopped;
+
+  AgentStopResult _stop() {
+    if (_stopped) return const AgentNotRunning();
+    _stopped = true;
+    return const AgentStopping();
+  }
+}
+
 /// Abandoned work gives up its name immediately and settles silently.
 enum _WorkerPhase {
   starting,
@@ -113,7 +133,7 @@ final class TaskWorker extends Subagent {
     : super(session, name, SessionRole.worker);
 
   final AgentSessionId parent;
-  late final Future<void> run;
+  final _released = Completer<void>();
   _WorkerPhase _phase = _WorkerPhase.starting;
 
   @override
@@ -211,6 +231,8 @@ final class VoiceParticipant extends Subagent {
 @PartOf(AgentRepository)
 final class SubagentRoster {
   final Map<AgentSessionId, Subagent> _subagents = {};
+  final _starting = <AgentSessionId, WorkerReservation>{};
+  final _retiring = <TaskWorker, Future<void>>{};
   final _controller = StreamController<List<SubagentSummary>>.broadcast();
 
   /// Emits the roster each time it changes.
@@ -223,16 +245,60 @@ final class SubagentRoster {
 
   bool get hasRunning => _tasks.any((agent) => agent.isRunning);
 
+  /// A settled worker no longer accepts messages, but its lease is still
+  /// outstanding until the runtime acknowledges disposal.
+  bool get hasOutstandingWork =>
+      _starting.isNotEmpty ||
+      _tasks.any((worker) => !worker._released.isCompleted) ||
+      _retiring.isNotEmpty;
+
+  bool hasWorkFor(AgentSessionId parent) =>
+      _starting.values.any(
+        (start) => start.parent == parent && !start.stopped,
+      ) ||
+      _tasks.any((worker) => worker.parent == parent && worker.acceptsMessages);
+
+  bool reserves(AgentName name) =>
+      _starting.values.any((start) => start.name == name);
+
+  WorkerReservation reserve(
+    AgentSessionId id,
+    AgentSessionId parent,
+    AgentName name,
+  ) {
+    final start = WorkerReservation(id, parent, name);
+    _starting[id] = start;
+    return start;
+  }
+
+  void finishStart(WorkerReservation start) {
+    _starting.remove(start.id);
+    start._released.complete();
+  }
+
+  void cancelStarts() {
+    for (final start in _starting.values) {
+      start._stop();
+    }
+  }
+
+  void released(TaskWorker worker) {
+    worker._released.complete();
+    _emit();
+  }
+
   Iterable<TaskWorker> get _tasks => _subagents.values.whereType<TaskWorker>();
 
   Iterable<AgentSessionId> get ids => _subagents.keys;
 
   Subagent? operator [](AgentSessionId id) => _subagents[id];
 
-  bool owns(AgentSessionId id) => switch (_subagents[id]) {
-    null || TaskWorker(leaving: true) => false,
-    _ => true,
-  };
+  bool owns(AgentSessionId id) =>
+      _starting.containsKey(id) ||
+      switch (_subagents[id]) {
+        null || TaskWorker(leaving: true) => false,
+        _ => true,
+      };
 
   WorkerView workerView(AgentSessionId id) => switch (_subagents[id]) {
     TaskWorker(:final view) => view,
@@ -271,11 +337,14 @@ final class SubagentRoster {
 
   /// Cancels a running subagent's turn, and drops what it has waiting, so its
   /// run settles as stopped.
-  AgentStopResult stop(AgentSessionId id) => _stop(_subagents[id]);
+  AgentStopResult stop(AgentSessionId id) =>
+      _starting[id]?._stop() ?? _stop(_subagents[id]);
 
   /// Stops every subagent [parent] started that is still running.
   AgentStopResult stopStartedBy(AgentSessionId parent) {
     final stopping = [
+      for (final start in _starting.values)
+        if (start.parent == parent) start._stop(),
       for (final subagent in _tasks)
         if (subagent.parent == parent) _stop(subagent),
     ].whereType<AgentStopping>();
@@ -296,11 +365,20 @@ final class SubagentRoster {
         in ids.map((id) => _subagents[id]).whereType<TaskWorker>()) {
       if (subagent.leaving) continue;
       subagent._abandon();
-      unawaited(subagent.run.then((_) => _forget(subagent)));
+      unawaited(_retire(subagent));
     }
   }
 
-  Future<void> _forget(Subagent subagent) async {
+  /// A history change may allow a new worker to reuse the ID before the
+  /// abandoned worker has stopped. Each worker owns its own cleanup.
+  Future<void> _retire(TaskWorker worker) =>
+      _retiring[worker] ??= _forget(worker).whenComplete(() {
+        unawaited(_retiring.remove(worker));
+        _emit();
+      });
+
+  Future<void> _forget(TaskWorker subagent) async {
+    await subagent._released.future;
     if (identical(_subagents[subagent.id], subagent)) {
       _subagents.remove(subagent.id);
       _emit();
@@ -317,29 +395,23 @@ final class SubagentRoster {
   /// is never pulled out from under anyone.
   Future<void> clearSettled() async {
     if (hasRunning) return;
-    final leaving = _tasks.toList();
-    if (leaving.isEmpty) return;
-    for (final sub in leaving) {
-      _subagents.remove(sub.id);
-    }
-    _emit();
-    await Future.wait(leaving.map((sub) => sub.run));
-    await _disposeSessions(leaving);
+    await Future.wait(_tasks.map(_retire));
   }
 
-  /// Stops every subagent, waits for each run to settle, then empties the
-  /// roster.
+  /// Immediately remove old workers' authority and wait for their journals.
+  Future<void> abandonAll() async {
+    forgetWhenSettled(ids);
+    await Future.wait(_retiring.values);
+  }
+
+  /// Wait for every worker lease, including late starts and workers already
+  /// leaving the roster.
   Future<void> drain() async {
-    if (_subagents.isEmpty) return;
-    _tasks.forEach(_stop);
-    await Future.wait([for (final worker in _tasks) worker.run]);
-    await _clear();
-  }
-
-  Future<void> _clear() async {
-    final leaving = _takeAll();
-    _emit();
-    await _disposeSessions(leaving);
+    cancelStarts();
+    await Future.wait([
+      for (final start in _starting.values) start._released.future,
+      abandonAll(),
+    ]);
   }
 
   /// Disposes every session and closes the stream. Idempotent.

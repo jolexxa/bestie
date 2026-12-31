@@ -152,10 +152,7 @@ class AgentRepository implements ToolRequester {
   /// while a runtime is bound and detaches when that runtime goes.
   AgentSession get primary => _primary.session;
 
-  final _startingSubagents = <AgentSessionId, AgentName>{};
-
-  bool get hasOutstandingWork =>
-      _startingSubagents.isNotEmpty || _roster.hasRunning;
+  bool get hasOutstandingWork => _roster.hasOutstandingWork;
 
   bool get canSwitchModels =>
       primary.conversationPhase == ConversationPhase.idle &&
@@ -554,15 +551,15 @@ class AgentRepository implements ToolRequester {
   void _loadIntoPrimary(AgentJournal journal) {
     _watches.reset();
     unawaited(closeVoice());
+    _roster.cancelStarts();
     final previous = primary.journal;
-    if (!identical(previous, journal) && _roster.hasRunning) {
-      _roster.forgetWhenSettled(_roster.ids);
-    }
+    final settled = identical(previous, journal)
+        ? _roster.clearSettled()
+        : _roster.abandonAll();
     primary.loadJournal(
       journal,
       _pendingToolCallsFor(journal),
     );
-    final settled = _roster.clearSettled();
     _history = Future.wait([_history, previous.flush(), settled]).then((_) {});
   }
 
@@ -716,12 +713,11 @@ class AgentRepository implements ToolRequester {
       return SubagentRejected('$name is reserved; pick another name.');
     }
     if (!TaskWorker.allowsId(id) ||
-        _startingSubagents.containsKey(id) ||
         _watches.workerJobs(id) != null ||
         _roster.owns(id)) {
       return const SubagentRejected('Agent ID is reserved or already in use.');
     }
-    if (agentNamed(name) != null || _startingSubagents.containsValue(name)) {
+    if (agentNamed(name) != null || _roster.reserves(name)) {
       return SubagentRejected('$name is taken; pick another name.');
     }
     final runtime = _runtime;
@@ -730,8 +726,7 @@ class AgentRepository implements ToolRequester {
         'No model is loaded; cannot start an agent.',
       );
     }
-    final generation = _watches.generation;
-    _startingSubagents[id] = name;
+    final start = _roster.reserve(id, parent, name);
     try {
       return switch (await runtime.startSubagent(
         config: _subagentConfig(),
@@ -741,7 +736,7 @@ class AgentRepository implements ToolRequester {
           _rejectionMessage(reason),
         ),
         StartSubagentStarted(:final agent)
-            when _isStale(runtime) || generation != _watches.generation =>
+            when start.stopped || _isStale(runtime) =>
           await _discardLateStart(runtime, agent),
         StartSubagentStarted(:final agent) => _enrol(
           TaskWorker(
@@ -760,7 +755,7 @@ class AgentRepository implements ToolRequester {
         ),
       };
     } finally {
-      _startingSubagents.remove(id);
+      _roster.finishStart(start);
     }
   }
 
@@ -805,13 +800,14 @@ class AgentRepository implements ToolRequester {
   }) {
     _roster.add(sub);
     _watches.workerStarted(sub.id, sub.name);
-    sub.run = _runDetached(
-      sub: sub,
-      agent: agent,
-      runtime: runtime,
-      prompt: prompt,
+    unawaited(
+      _runDetached(
+        sub: sub,
+        agent: agent,
+        runtime: runtime,
+        prompt: prompt,
+      ).whenComplete(() => _roster.released(sub)),
     );
-    unawaited(sub.run);
     return SubagentStarted(sub.id);
   }
 
@@ -918,8 +914,7 @@ class AgentRepository implements ToolRequester {
       _roster.stopStartedBy(parent);
 
   /// Whether [parent] has a subagent still at work.
-  bool hasRunningSubagents(AgentSessionId parent) =>
-      _roster.runningOf(parent).isNotEmpty;
+  bool hasRunningSubagents(AgentSessionId parent) => _roster.hasWorkFor(parent);
 
   /// Drops every subagent from the roster once none are still running. A
   /// no-op while any subagent is in flight.

@@ -78,6 +78,206 @@ void main() {
     await events.close();
   });
 
+  group('pending worker ownership', () {
+    late Completer<StartSubagentResult> opening;
+    late MockAgent worker;
+
+    setUp(() async {
+      await repository.bindRuntime(runtime);
+      final workerEvents = StreamController<AgentRuntimeEvent>.broadcast();
+      addTearDown(workerEvents.close);
+      worker = _subagentMock(runtime, workerEvents);
+      opening = Completer();
+      when(
+        () => runtime.startSubagent(
+          config: any(named: 'config'),
+          label: const AgentName('SUB'),
+        ),
+      ).thenAnswer((_) => opening.future);
+      addTearDown(() {
+        if (!opening.isCompleted) {
+          opening.complete(StartSubagentStarted(worker));
+        }
+      });
+    });
+
+    test(
+      'stopping by ID rejects a pending start without opening a turn',
+      () async {
+        final starting = _spawn(repository);
+        expect(repository.endSubagent('other'), isA<AgentNotRunning>());
+        expect(repository.endSubagent('call'), isA<AgentStopping>());
+        expect(repository.endSubagent('call'), isA<AgentNotRunning>());
+        expect(repository.hasOutstandingWork, isTrue);
+        opening.complete(StartSubagentStarted(worker));
+        expect(await starting, isA<SubagentRejected>());
+        expect(repository.hasOutstandingWork, isFalse);
+        verifyNever(() => worker.events);
+        verify(() => runtime.disposeAgent(worker)).called(1);
+      },
+    );
+
+    test(
+      'bulk stop includes starts owned by this parent and leaves VOICE',
+      () async {
+        final voiceEvents = StreamController<AgentRuntimeEvent>.broadcast();
+        addTearDown(voiceEvents.close);
+        final voice = MockAgent();
+        when(() => voice.events).thenAnswer((_) => voiceEvents.stream);
+        when(
+          () => runtime.disposeAgent(voice),
+        ).thenAnswer((_) async => const DisposeAgentDisposed());
+        when(
+          () => runtime.startSubagent(
+            config: any(named: 'config'),
+            label: voiceAgentName,
+          ),
+        ).thenAnswer((_) async => StartSubagentStarted(voice));
+        final connected =
+            await repository.openVoice(
+                  systemPrompt: 'Voice.',
+                  tools: offering(),
+                )
+                as SubagentStarted;
+        final starting = _spawn(repository);
+        expect(repository.hasRunningSubagents(primaryAgentSessionId), isTrue);
+        expect(repository.endSubagentsOf(connected.id), isA<AgentNotRunning>());
+        expect(
+          repository.endSubagentsOf(primaryAgentSessionId),
+          isA<AgentStopping>(),
+        );
+        expect(
+          repository.endSubagentsOf(primaryAgentSessionId),
+          isA<AgentNotRunning>(),
+        );
+        expect(repository.hasRunningSubagents(primaryAgentSessionId), isFalse);
+        opening.complete(StartSubagentStarted(worker));
+        expect(await starting, isA<SubagentRejected>());
+        expect(repository.subagents.single.id, connected.id);
+        expect(repository.primary.followUps.isEmpty, isTrue);
+        verifyNever(() => runtime.disposeAgent(voice));
+        verify(() => runtime.disposeAgent(worker)).called(1);
+      },
+    );
+
+    test('disposal waits for a reservation cancelled by clear', () async {
+      final starting = _spawn(repository);
+      repository.clear();
+      final closing = repository.dispose();
+      await pump();
+      verifyNever(() => runtime.disposeAgent(primary));
+      opening.complete(StartSubagentStarted(worker));
+      await closing;
+      expect(await starting, isA<SubagentRejected>());
+      verifyInOrder([
+        () => runtime.disposeAgent(worker),
+        () => runtime.disposeAgent(primary),
+      ]);
+      verifyNever(() => worker.events);
+    });
+  });
+
+  group('worker retirement', () {
+    late StreamController<AgentRuntimeEvent> workerEvents;
+    late MockAgent worker;
+    late Completer<DisposeAgentResult> gate;
+    late Completer<void> disposing;
+
+    setUp(() async {
+      await repository.bindRuntime(runtime);
+      workerEvents = StreamController<AgentRuntimeEvent>.broadcast();
+      addTearDown(workerEvents.close);
+      worker = _subagentMock(runtime, workerEvents);
+      disposing = Completer();
+      gate = Completer();
+      addTearDown(() {
+        if (!gate.isCompleted) gate.complete(const DisposeAgentDisposed());
+      });
+      when(() => runtime.disposeAgent(worker)).thenAnswer((_) {
+        disposing.complete();
+        return gate.future;
+      });
+      await _spawn(repository);
+      workerEvents
+        ..add(started(agent: subagentHandle))
+        ..add(_completed());
+      await disposing.future;
+    });
+
+    test(
+      'retiring a worker keeps its identity and blocks model replacement',
+      () async {
+        final clearing = repository.clearSettledSubagents();
+        expect(repository.hasOutstandingWork, isTrue);
+        expect(repository.canSwitchModels, isFalse);
+        expect(repository.hasRunningSubagents(primaryAgentSessionId), isFalse);
+        expect(repository.agentNamed(const AgentName('SUB')), 'call');
+        expect(await _spawn(repository), isA<SubagentRejected>());
+        expect(
+          await repository.startSubagent(
+            parent: primaryAgentSessionId,
+            id: 'different',
+            name: const AgentName('SUB'),
+            prompt: 'do something else',
+          ),
+          isA<SubagentRejected>(),
+        );
+        expect(
+          repository.send(
+            from: primaryAgentSessionId,
+            to: 'call',
+            body: const TextBody('too late'),
+          ),
+          isA<AgentSettled>(),
+        );
+        final heard = _heard(repository);
+        gate.complete(const DisposeAgentDisposed());
+        await clearing;
+        expect((await heard).body, isA<SettledBody>());
+        expect(repository.hasOutstandingWork, isFalse);
+        expect(repository.subagents, isEmpty);
+      },
+    );
+
+    test(
+      'release joins settled cleanup without sending a stale report',
+      () async {
+        final clearing = repository.clearSettledSubagents();
+        final releasing = repository.bindRuntime(null);
+        await pump();
+        verifyNever(() => runtime.disposeAgent(primary));
+        gate.complete(const DisposeAgentDisposed());
+        await clearing;
+        expect(await releasing, isA<RuntimeDetached>());
+        expect(repository.primary.followUps.isEmpty, isTrue);
+        expect(repository.subagents, isEmpty);
+        verify(() => runtime.disposeAgent(worker)).called(1);
+        verify(() => runtime.disposeAgent(primary)).called(1);
+      },
+    );
+
+    test(
+      'release waits for both workers when new history reuses an ID',
+      () async {
+        repository.clear();
+        final replacementEvents =
+            StreamController<AgentRuntimeEvent>.broadcast();
+        addTearDown(replacementEvents.close);
+        final replacement = _subagentMock(runtime, replacementEvents);
+        expect(await _spawn(repository), isA<SubagentStarted>());
+        final releasing = repository.bindRuntime(null);
+        await pump();
+        verifyNever(() => runtime.disposeAgent(primary));
+        gate.complete(const DisposeAgentDisposed());
+        expect(await releasing, isA<RuntimeDetached>());
+        expect(repository.primary.followUps.isEmpty, isTrue);
+        expect(repository.subagents, isEmpty);
+        verify(() => runtime.disposeAgent(worker)).called(1);
+        verify(() => runtime.disposeAgent(replacement)).called(1);
+      },
+    );
+  });
+
   group('persistent participant', () {
     late StreamController<AgentRuntimeEvent> speech;
     late MockAgent voice;

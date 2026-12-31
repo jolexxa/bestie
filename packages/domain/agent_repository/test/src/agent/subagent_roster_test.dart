@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:agent_repository/agent_repository.dart';
 import 'package:agent_repository/src/agent/subagent_roster.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
@@ -43,8 +41,6 @@ void main() {
   test(
     'abandoning hides activity immediately and suppresses late events',
     () async {
-      final draining = Completer<void>();
-      worker.run = draining.future;
       roster.forgetWhenSettled(['task']);
       expect(roster.workerView('task'), isA<WorkerUnavailable>());
       expect(roster.hasRunning, isTrue);
@@ -52,8 +48,10 @@ void main() {
       expect(roster.workerView('task'), isA<WorkerUnavailable>());
       expect(roster.advance(worker, ConversationPhase.idle), isNull);
       expect(roster.hasRunning, isFalse);
-      draining.complete();
+      expect(roster.hasOutstandingWork, isTrue);
+      roster.released(worker);
       await pumpEventQueue();
+      expect(roster.hasOutstandingWork, isFalse);
       expect(roster['task'], isNull);
       verify(session.dispose).called(1);
     },

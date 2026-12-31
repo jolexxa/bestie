@@ -22,6 +22,8 @@ package "bestie" {
     AgentRepository +-- TaskWorker
     class WatchRegistry << repository >>
     AgentRepository +-- WatchRegistry
+    class WorkerReservation << repository >>
+    AgentRepository +-- WorkerReservation
   }
   package "AgentsUseCase" as _AgentsUseCase {
     class AgentsUseCase << useCase >>
@@ -544,6 +546,7 @@ package "bestie" {
   StatusBarLogic --> SandboxUseCase
   SubagentRoster --> Subagent
   SubagentRoster --> TaskWorker
+  SubagentRoster --> WorkerReservation
   ToolCommandHandler --> Toolbox
   ToolRecordCubit --> ToolRecordLogic
   ToolRecordIndex --> ToolRecordRepository

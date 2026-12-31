@@ -1248,10 +1248,11 @@ void main() {
       },
     );
 
-    test('a subagent admitted after detachment releases its claim', () async {
+    test('detachment waits for late worker admission and disposal', () async {
       await repo.bindRuntime(runtime);
       final pending = Completer<StartSubagentResult>();
       final child = MockAgent();
+      final disposed = Completer<DisposeAgentResult>();
       when(
         () => runtime.startSubagent(
           config: any(named: 'config'),
@@ -1260,7 +1261,7 @@ void main() {
       ).thenAnswer((_) => pending.future);
       when(
         () => runtime.disposeAgent(child),
-      ).thenAnswer((_) async => const DisposeAgentDisposed());
+      ).thenAnswer((_) => disposed.future);
       final starting = repo.startSubagent(
         parent: primaryAgentSessionId,
         id: 'call',
@@ -1268,11 +1269,22 @@ void main() {
         prompt: 'Investigate',
       );
       expect(repo.canSwitchModels, isFalse);
-      await repo.bindRuntime(null);
+      final detaching = repo.bindRuntime(null);
+      await pump();
+      verifyNever(() => runtime.disposeAgent(agent));
       pending.complete(StartSubagentStarted(child));
+      await pump();
+      verifyNever(() => runtime.disposeAgent(agent));
+      expect(repo.hasOutstandingWork, isTrue);
+      disposed.complete(const DisposeAgentDisposed());
       expect(await starting, isA<SubagentRejected>());
+      expect(await detaching, isA<RuntimeDetached>());
       expect(repo.subagents, isEmpty);
-      verify(() => runtime.disposeAgent(child)).called(1);
+      verifyInOrder([
+        () => runtime.disposeAgent(child),
+        () => runtime.disposeAgent(agent),
+      ]);
+      verifyNever(() => child.events);
     });
 
     test('a late primary is released without attachment', () async {
