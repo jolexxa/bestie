@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import 'package:server_lifecycle/server_lifecycle.dart';
 
 import 'src/helpers.dart';
+import 'src/mixer_fixture.dart';
 import 'src/speech_build.dart';
 import 'src/speech_notices.dart';
 import 'src/voice_inventory.dart';
@@ -41,6 +42,7 @@ Future<void> main(List<String> arguments) async {
     if (extract != 0) throw StateError('Could not extract ${archive.path}');
     final root = repoRoot().path;
     verifyVoiceInventory(root, bundle.path, target);
+    verifyMixer(release: bundle.path);
     for (final doc in [
       'CREDITS.md',
       'LICENSE.md',

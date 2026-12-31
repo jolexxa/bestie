@@ -180,13 +180,17 @@ melos:
       description: Format, lint, and test bestie's Rust crates.
       run: dart tool/check_crates.dart
 
+    checks:audio:
+      description: Verify the mixer and bundled effects without opening a device.
+      run: dart tool/verify_audio_runtime.dart
+
     checks:test:
-      description: Run the Dart tests and the Rust crate checks.
-      run: dart run melos run test --no-select && dart run melos run checks:rust
+      description: Run the Dart tests, Rust crate checks, and audio verification.
+      run: dart run melos run test --no-select && dart run melos run checks:rust && dart run melos run checks:audio
 
     checks:
       description: Run the CI checks plus local 100% coverage.
-      run: dart run melos run checks:static && dart run melos run coverage --no-select && dart run melos run checks:rust
+      run: dart run melos run checks:static && dart run melos run coverage --no-select && dart run melos run checks:rust && dart run melos run checks:audio
 
     clean:
       description: Remove all .dart_tool directories (clears platform-specific caches that break across OSes).

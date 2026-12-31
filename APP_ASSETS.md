@@ -54,9 +54,10 @@ directories, and `melos run setup` regenerates them.
 | `spawner` (PTY helper)                               | `packages/ffi/posix_spawner`         | `tool/build_spawner.dart` (Rust, POSIX only)            |
 | `shell/bin` (brush, coreutils, rg, find, xargs, sed) | `packages/infra/agent_shell`         | `tool/build_sidecar.dart --all` (or one name at a time) |
 | `bestie_edit` (the `create` and `edit` tools)        | `packages/infra/bestie_edit`         | `tool/build_sidecar.dart edit` (Rust, in-repo crate)    |
-| `bestie_miniaudio` and the device callback | `packages/ffi/miniaudio_dart` | `tool/build_speech_assets.dart` |
+| `bestie_miniaudio` mixer and device callback | `packages/ffi/miniaudio_dart` | `tool/build_speech_assets.dart` |
 | `bestie_webrtc_apm` and Sonora AEC3 | `packages/ffi/webrtc_audio_processing_dart` | `tool/build_speech_assets.dart` |
 | `nemo_speech_adapter` and NeMo CPU runtime | `packages/ffi/nemo_speech_dart` | `tool/build_speech_assets.dart` |
+| `ptts_adapter` and Phonon synthesis | `packages/ffi/ptts_dart` | `tool/build_speech_assets.dart` |
 
 The llama.cpp libraries come from the hobbyfarm-ai/llama.cpp release pinned in
 `packages/ffi/llama_cpp_dart/llama_release.txt`, alongside the header snapshot
@@ -71,7 +72,12 @@ libraries ship with the `bestie_server` executable rather than the app, so
 bestie's app-asset manifest does not declare them one by one: they reach the
 bundle through `bestie_server`'s own `dart build cli`.
 
-### Local speech engines
+### Local audio and speech engines
+
+`AudioAssets` groups the miniaudio library and sound effects directory.
+`SpeechAssets` groups Sonora, NeMo, ptts and the speech pack metadata.
+Each platform resolves them independently so sound effects work before the
+user installs a speech pack.
 
 Run `dart run melos run assets:speech` on the target machine. Setup, local
 builds and Actions all call the same script. It needs Rust, CMake 3.21 or
@@ -105,6 +111,9 @@ never touches this directory, and nothing under `packages/**/assets/` should
 ever be committed — if you find yourself writing a `.gitignore` negation to keep
 a file there, it belongs here instead.
 
+- [`assets/sounds/`](assets/sounds/README.md) supplies the four call cues for
+  `share/sounds/`. The asset guide lists the file names and WAV format.
+  Bestie skips any unavailable cue.
 - `assets/speech/` supplies the model manifest and notices for
   `share/speech/`. Keep its reviewed hashes in sync with the installer and
   `tool/src/speech_notices.dart`. The pinned pack is fetched only by an
@@ -185,6 +194,11 @@ there is no hand-maintained copy list to drift. It builds two resolvers (a sourc
 one and a bundled one), copies per each asset's `bundleUnit`, then verifies every
 declared asset actually landed and fails loudly listing any that didn't.
 
+The bundler and archive check require all four cues in `share/sounds/`,
+compare them with the source files and reject unexpected files.
+On a matching host they decode each WAV with the bundled
+miniaudio library without opening an audio device.
+
 `bestie_server` is the one `ownerCliBundle` asset. `dart build cli` wipes its
 output and builds one entry point per run, so the server can't share bestie's
 build. The bundler builds it into a sibling directory
@@ -217,6 +231,7 @@ bundle/
     spawner
     bestie_edit
     shell/bin/...
+  share/sounds/... (asset guide and four call cues)
   share/speech/manifest.json
   share/speech/... (model terms and notices)
   CREDITS.md
@@ -246,10 +261,16 @@ audio and repeats alongside the packaged local server. Add
 run synthesis and recognition twice. Release jobs require this additional
 check. The profile is removed on exit. Normal CI tests use no model weights.
 
-Live hands-free delivery is gated during hardware qualification. To test continuous
-capture and barge-in from the repository root, run
-`dart run -DBESTIE_HANDS_FREE=true packages/bestie/bin/bestie.dart`. Check physical speakers, headphones and split devices under
-inference load on each release platform before enabling it by default.
+Run `dart run melos run checks:audio` to verify the mixer and bundled WAVs
+without opening a microphone or speaker. This check runs in CI on each
+supported platform and against the extracted release. Use
+`dart tool/verify_audio_runtime.dart --benchmark` to time the callback
+with two, four and eight simultaneous sources.
+
+To check live audio, run `dart run packages/bestie/bin/bestie.dart` and
+start a call. Hands-free capture requires active echo cancellation.
+Check cue playback, recognition and interruption under inference load on
+speakers, headphones and separate input and output devices.
 
 ## Adding a new asset
 
