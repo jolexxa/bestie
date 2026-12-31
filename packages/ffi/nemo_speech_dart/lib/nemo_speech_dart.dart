@@ -21,6 +21,7 @@ DynamicLibrary openNemoLibrary(String path) {
   _validatePath(path);
   if (!Platform.isWindows) return DynamicLibrary.open(path);
 
+  final adapter = File(path.replaceAll('/', r'\')).absolute;
   final kernel = DynamicLibrary.open('kernel32.dll');
   try {
     final load = kernel
@@ -33,21 +34,38 @@ DynamicLibrary openNemoLibrary(String path) {
           Int32 Function(Pointer<Void>),
           int Function(Pointer<Void>)
         >('FreeLibrary');
+    final getModule = kernel
+        .lookupFunction<
+          Int32 Function(Uint32, Pointer<Utf16>, Pointer<Pointer<Void>>),
+          int Function(int, Pointer<Utf16>, Pointer<Pointer<Void>>)
+        >('GetModuleHandleExW');
     const dllLoadDir = 0x100;
     const system32 = 0x800;
-    final module = using(
-      (arena) => load(
-        path.toNativeUtf16(allocator: arena),
+    return using((arena) {
+      final module = load(
+        adapter.path.toNativeUtf16(allocator: arena),
         nullptr,
         dllLoadDir | system32,
-      ),
-    );
-    if (module == nullptr) throw StateError('NeMo SDK or dependency missing');
-    try {
-      return DynamicLibrary.open(path);
-    } finally {
-      release(module);
-    }
+      );
+      if (module == nullptr) throw StateError('NeMo SDK or dependency missing');
+      try {
+        // The ggml termination handler lives for the entire process.
+        // Reloading its code between calls can abort the second open.
+        const pin = 0x1;
+        final base = '${adapter.parent.path}\\ggml-base.dll';
+        if (getModule(
+              pin,
+              base.toNativeUtf16(allocator: arena),
+              arena<Pointer<Void>>(),
+            ) ==
+            0) {
+          throw StateError('Could not keep the NeMo runtime loaded.');
+        }
+        return DynamicLibrary.open(adapter.path);
+      } finally {
+        release(module);
+      }
+    });
   } finally {
     kernel.close();
   }

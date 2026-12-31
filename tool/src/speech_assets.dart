@@ -35,6 +35,10 @@ void _check(String package, String filename) {
   } finally {
     library.close();
   }
+  // A second call must be able to load the SDK in the same process.
+  if (package == _nemo && Platform.isWindows) {
+    openNemoLibrary(p.absolute(filename)).close();
+  }
 }
 
 Future<void> stageSpeechAssets(String os, String arch, Set<String> hits) async {
