@@ -154,7 +154,7 @@ final class _Levels {
   double _peak = 0;
   int _loudFrames = 0;
   int _quietFrames = 0;
-  int _silentFrames = 0;
+  int _silentFrames = _endpointTailFrames;
   int _voicedFrames = 0;
   double _renderEnvelope = 0;
 
@@ -165,9 +165,9 @@ final class _Levels {
   bool get paused => _quietFrames >= 56;
   // Two seconds of consecutive 10 ms frames allow for normal speech pauses.
   bool get quiet => _quietFrames >= 200;
-  // Feed trailing silence for endpointing. Even the quietest nonzero
-  // sample resumes recognition immediately.
-  bool get digitalSilence => _silentFrames > 200;
+  // A fresh stream has no words to finalize. Even the quietest nonzero
+  // sample starts recognition and earns a full tail of silence.
+  bool get digitalSilence => _silentFrames > _endpointTailFrames;
 
   /// Report the loudest frame in each 100 ms window.
   double? measure(
@@ -216,7 +216,7 @@ final class _Levels {
   void reset() {
     _peak = 0;
     _meterFrames = 0;
-    _silentFrames = 0;
+    _silentFrames = _endpointTailFrames;
     resetActivity();
   }
 }

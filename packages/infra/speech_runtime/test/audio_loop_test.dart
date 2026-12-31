@@ -190,12 +190,12 @@ void main() {
     expect(samples.skip(38).take(2), everyElement(closeTo(.002, .00001)));
     expect(samples.last, closeTo(.003, .00001));
     probability = 0;
-    captureFrames(144, .0003);
-    expect(samples, hasLength(184));
+    captureFrames(201, .0003);
+    expect(samples, hasLength(241));
     verifyNever(synthesizer.cancel);
     loop.interrupt(1);
     captureFrames(1, .004);
-    expect(samples, hasLength(186));
+    expect(samples, hasLength(243));
     expect(samples.last, closeTo(.004, .00001));
   });
 
@@ -208,9 +208,8 @@ void main() {
     probability = .9;
     captureFrames(8, .002);
     probability = 0;
-    // Recognition can need lookahead beyond the last 960 ms of silence.
-    captureFrames(120, 0);
-    verify(() => recognizer.feed(any(), 480)).called(186);
+    captureFrames(160, 0);
+    verify(() => recognizer.feed(any(), 480)).called(226);
     verifyNever(synthesizer.cancel);
     verifyNever(() => events.emit(any(that: isA<UtteranceEvent>())));
     final words = <Recognition?>[
@@ -453,6 +452,7 @@ void main() {
       isA<SpeakFailed>(),
     );
     available = 1;
+    amplitude = .05;
     when(recognizer.next).thenReturn(const Recognition('ok', complete: true));
     loop
       ..tick()
@@ -989,16 +989,34 @@ void main() {
     ).called(1);
   });
 
-  test(
-    'digital silence retains an endpointing tail and skips idle inference',
-    () {
-      captureFrames(300, 0);
-      verify(() => recognizer.feed(any(), 480)).called(200);
-      verify(() => events.emit(any(that: isA<MicLevel>()))).called(30);
-      captureFrames(1, .000001);
-      verify(() => recognizer.feed(any(), 480)).called(1);
-    },
-  );
+  test('initial silence costs no inference and keeps the meter live', () {
+    captureFrames(300, 0);
+    verifyNever(() => recognizer.feed(any(), 480));
+    verify(() => events.emit(any(that: isA<MicLevel>()))).called(30);
+    expect(echoFrames, 300);
+    captureFrames(1, .000001);
+    verify(() => recognizer.feed(any(), 480)).called(1);
+  });
+
+  test('silence preserves endpointing and the next faint onset', () {
+    captureFrames(1, .02);
+    captureFrames(300, 0);
+    verify(() => recognizer.feed(any(), 480)).called(201);
+    captureFrames(1, .000001);
+    verify(() => recognizer.feed(any(), 480)).called(1);
+  });
+
+  test('unmuting never forwards a previous endpointing tail', () {
+    captureFrames(1, .02);
+    verify(() => recognizer.feed(any(), 480)).called(1);
+    loop
+      ..mute(const Mute(muted: true, generation: 3))
+      ..mute(const Mute(muted: false, generation: 4));
+    captureFrames(100, 0);
+    verifyNever(() => recognizer.feed(any(), 480));
+    captureFrames(1, .000001);
+    verify(() => recognizer.feed(any(), 480)).called(1);
+  });
 
   test('manual Talk recovers without enabling hands-free capture', () {
     loop.dispose();

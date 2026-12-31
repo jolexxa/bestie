@@ -36,13 +36,24 @@ pub struct Recognizer {
     stream: *mut nemo_speech_asr_stream,
 }
 
+fn streaming() -> nemo_speech_asr_streaming_config {
+    nemo_speech_asr_streaming_config {
+        size: size_of::<nemo_speech_asr_streaming_config>(),
+        chunk_size: 0.16,
+        ctc_left_padding: 1.92,
+        ctc_right_padding: 0.32,
+        // Seven 80 ms frames per encoder pass amortize CPU scheduling
+        // overhead when other processes are competing for cores.
+        rnnt_right_context: 6,
+    }
+}
+
 fn endpointing() -> nemo_speech_asr_endpointing_config {
     nemo_speech_asr_endpointing_config {
         size: size_of::<nemo_speech_asr_endpointing_config>(),
         enable: true,
         vad_based: false,
-        // A half-second breath can span five blank 160 ms decoder steps.
-        // Wait for the sixth before committing the transcript.
+        // Leave room for a breath and a quiet syllable between words.
         stop_history_eou_ms: 960,
     }
 }
@@ -64,13 +75,7 @@ impl Recognizer {
             size: size_of::<nemo_speech_asr_backend_config>(),
             gpu: -1,
         };
-        let streaming = nemo_speech_asr_streaming_config {
-            size: size_of::<nemo_speech_asr_streaming_config>(),
-            chunk_size: 0.16,
-            ctc_left_padding: 1.92,
-            ctc_right_padding: 0.32,
-            rnnt_right_context: 1,
-        };
+        let streaming = streaming();
         let endpoint = endpointing();
         let config = nemo_speech_asr_recognizer_config {
             size: size_of::<nemo_speech_asr_recognizer_config>(),
@@ -163,12 +168,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_breath_can_span_five_blank_steps_before_the_sixth_ends_the_turn() {
-        const STEP_MS: i32 = 160;
+    fn a_breath_can_span_one_full_encoder_pass_without_ending_the_turn() {
+        let step_ms = (streaming().rnnt_right_context + 1) * 80;
         let endpoint = endpointing();
         assert!(endpoint.enable);
         assert!(!endpoint.vad_based);
-        assert!(endpoint.stop_history_eou_ms > 5 * STEP_MS);
-        assert!(endpoint.stop_history_eou_ms <= 6 * STEP_MS);
+        assert!(step_ms <= 560);
+        assert!(endpoint.stop_history_eou_ms >= 960);
+        assert!(endpoint.stop_history_eou_ms > step_ms);
+        assert!(endpoint.stop_history_eou_ms <= 2 * step_ms);
     }
 }

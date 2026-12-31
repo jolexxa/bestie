@@ -9,10 +9,8 @@ final class _RecognitionInput {
     : frame = arena<Float>(_frame),
       _history = arena<Float>(_capacity * _frame);
 
-  // Each frame is 10 ms. Keep the preceding 400 ms and allow 960 ms of
-  // blank history plus 480 ms for decoder lookahead and frame alignment.
+  // Keep the preceding 400 ms, including syllables below the wake threshold.
   static const _capacity = 40;
-  static const _tail = 144;
   final Pointer<Float> frame;
   final Pointer<Float> _history;
   late final Float32List _current = frame.asTypedList(_frame);
@@ -30,12 +28,14 @@ final class _RecognitionInput {
       case _RecognitionMode.streaming:
         _remaining = 0;
       case _RecognitionMode.monitoring:
-        if (speech) _remaining = _tail;
-        if (_remaining == 0) {
+        if (speech) {
+          _remaining = _endpointTailFrames;
+        } else if (_remaining > 0) {
+          _remaining--;
+        } else {
           _remember();
           return true;
         }
-        _remaining--;
     }
     while (_count > 0) {
       final oldest = (_next - _count) % _capacity;

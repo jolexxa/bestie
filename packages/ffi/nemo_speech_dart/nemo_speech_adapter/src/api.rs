@@ -7,6 +7,10 @@ use std::ffi::{c_char, CStr, CString};
 use std::ptr::{null, null_mut};
 use std::slice;
 
+// Twelve seconds of 10 ms microphone blocks absorb short CPU spikes
+// during builds. A stalled recognizer still has a bounded inbox.
+const CAPTURE_BLOCKS: usize = 1200;
+
 pub struct Adapter {
     capture: Worker<Vec<f32>, Text>,
     message: CString,
@@ -14,7 +18,9 @@ pub struct Adapter {
 
 impl Adapter {
     fn start(asr: CString) -> Result<Self> {
-        let (capture, _) = Worker::start("speech recognition", 300, move || Recognizer::load(asr))?;
+        let (capture, _) = Worker::start("speech recognition", CAPTURE_BLOCKS, move || {
+            Recognizer::load(asr)
+        })?;
         Ok(Self {
             capture,
             message: CString::default(),

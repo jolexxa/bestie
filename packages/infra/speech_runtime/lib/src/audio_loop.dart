@@ -19,6 +19,10 @@ part 'recognition_input.dart';
 
 const _frame = 480;
 
+// Two seconds of 10 ms frames cover 960 ms of endpoint silence, the next
+// 560 ms decoder boundary and a quiet trailing syllable.
+const _endpointTailFrames = 200;
+
 /// Capture and playback advance independently on the same device clock.
 class AudioLoop {
   /// Prepare the transfer buffers before enabling capture on the endpoint.
