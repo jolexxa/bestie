@@ -8,15 +8,16 @@ import 'package:path/path.dart' as p;
 
 /// Each bundled clip can be used by any number of independent tracks.
 @model
-enum SoundEffect {
-  callStart('call_start.wav'),
-  callRing('call_ring.wav'),
-  callReady('call_ready.wav'),
-  callEnd('call_end.wav');
+enum SoundEffect { callStart, callRing, callReady, callEnd }
 
-  const SoundEffect(this.fileName);
-
-  final String fileName;
+/// File names belong to the asset boundary.
+extension SoundAssetName on SoundEffect {
+  String get fileName => switch (this) {
+    SoundEffect.callStart => 'call_start.wav',
+    SoundEffect.callRing => 'call_ring.wav',
+    SoundEffect.callReady => 'call_ready.wav',
+    SoundEffect.callEnd => 'call_end.wav',
+  };
 }
 
 @dataSource
