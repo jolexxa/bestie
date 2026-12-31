@@ -326,6 +326,41 @@ void main() {
     verify(() => recognizer.feed(any(), 480)).called(408);
   });
 
+  test('only a draining speech backlog reports progress', () {
+    when(() => recognizer.pending).thenReturn(150);
+    captureFrames(10, .1);
+    captureFrames(200, 0);
+    when(() => recognizer.pending).thenReturn(165);
+    captureFrames(10, 0);
+    verifyNever(() => events.emit(any(that: isA<SpeechProgress>())));
+
+    when(() => recognizer.pending).thenReturn(80);
+    captureFrames(10, 0);
+    final progress =
+        verify(
+              () => events.emit(captureAny(that: isA<SpeechProgress>())),
+            ).captured.single
+            as SpeechProgress;
+    expect(progress.sessionId, configuration.sessionId);
+    expect(progress.generation, configuration.generation);
+    expect(progress.utteranceId, 1);
+
+    when(() => recognizer.pending).thenReturn(0);
+    captureFrames(10, 0);
+    verifyNever(() => events.emit(any(that: isA<SpeechProgress>())));
+  });
+
+  test('a new utterance never inherits progress from a muted one', () {
+    when(() => recognizer.pending).thenReturn(150);
+    captureFrames(10, .1);
+    loop
+      ..mute(const Mute(muted: true, generation: 3))
+      ..mute(const Mute(muted: false, generation: 4));
+    when(() => recognizer.pending).thenReturn(0);
+    captureFrames(10, .1);
+    verifyNever(() => events.emit(any(that: isA<SpeechProgress>())));
+  });
+
   test('a delayed transcript keeps its onset across extended quiet', () {
     captureFrames(3, 0.1);
     captureFrames(240, 0);

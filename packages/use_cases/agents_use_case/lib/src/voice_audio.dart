@@ -224,6 +224,8 @@ final class _VoiceAudio {
         if (_silence == null) _agents.holdVoiceUpdates(_id, hold: true);
         _armSilence();
         unawaited(interrupt());
+      case SpeechProgress():
+        if (_silence != null) _armSilence();
       case SpeechPartial(:final text):
         if (_silence != null) _armSilence();
         _publish(state.update(partial: text));

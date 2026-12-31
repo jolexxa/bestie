@@ -1218,6 +1218,30 @@ void main() {
     },
   );
 
+  test('draining speech keeps watch updates behind the spoken turn', () {
+    fakeAsync((clock) {
+      unawaited(call.open());
+      clock.flushMicrotasks();
+      audio.add(const SpeechOnset(1, 1, 1));
+      clock.elapse(const Duration(seconds: 7));
+      audio.add(const SpeechProgress(1, 1, 1));
+      clock.elapse(const Duration(seconds: 4));
+      verifyNever(() => agents.holdVoiceUpdates(id, hold: false));
+      audio.add(const SpeechFinal(1, 1, 1, 'Please say hello'));
+      verifyInOrder([
+        () => agents.holdVoiceUpdates(id, hold: true),
+        () => agents.submitTo(
+          id,
+          'Please say hello',
+          origin: MessageOrigin.spoken,
+        ),
+        () => agents.holdVoiceUpdates(id, hold: false),
+      ]);
+      clock.elapse(const Duration(seconds: 8));
+      verifyNever(() => agents.holdVoiceUpdates(id, hold: false));
+    });
+  });
+
   test(
     'a stalled utterance releases watches and queues only the final answer',
     () {

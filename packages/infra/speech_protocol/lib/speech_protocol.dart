@@ -116,6 +116,11 @@ final class SpeechOnset extends UtteranceEvent {
   const SpeechOnset(super.sessionId, super.generation, super.utteranceId);
 }
 
+/// Buffered speech is being processed, but no new words are available yet.
+final class SpeechProgress extends UtteranceEvent {
+  const SpeechProgress(super.sessionId, super.generation, super.utteranceId);
+}
+
 final class SpeechPartial extends UtteranceEvent {
   const SpeechPartial(
     super.sessionId,

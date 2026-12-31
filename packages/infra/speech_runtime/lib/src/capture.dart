@@ -34,6 +34,7 @@ final class _Capture {
   int _generation;
   int _utterance = 0;
   int _lostFrames = 0;
+  int _previousPending = 0;
 
   bool get allowsPlayback => echo.handsFree || _phase == _CapturePhase.muted;
 
@@ -82,6 +83,10 @@ final class _Capture {
     final level = _levels.measure(_input.frame, _render, probability);
     if (level != null) {
       _events.emit(MicLevel(_session, _generation, level));
+      if (_phase == _CapturePhase.speaking ||
+          _phase == _CapturePhase.awaitingFinal) {
+        _reportProgress();
+      }
     }
     if (_phase == _CapturePhase.recovering) {
       // Wait for a pause so the next phrase starts at a clean boundary.
@@ -111,6 +116,16 @@ final class _Capture {
     }
   }
 
+  void _reportProgress() {
+    // A full second of queued audio can outlast an ordinary speech pause.
+    // A stalled or growing queue cannot establish forward progress.
+    final pending = _recognizer.pending;
+    if (_previousPending >= 100 && pending < _previousPending) {
+      _events.emit(SpeechProgress(_session, _generation, _utterance));
+    }
+    _previousPending = pending;
+  }
+
   void _recover() {
     _input.clear();
     _levels.reset();
@@ -124,6 +139,7 @@ final class _Capture {
 
   void _beginUtterance() {
     _phase = _CapturePhase.speaking;
+    _previousPending = 0;
     _levels.resetActivity();
     _events.emit(SpeechOnset(_session, _generation, ++_utterance));
     _interrupt();
