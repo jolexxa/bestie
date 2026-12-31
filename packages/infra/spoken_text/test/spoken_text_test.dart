@@ -154,6 +154,34 @@ void main() {
       );
     });
 
+    test('preserves names with spaces, accents and source positions', () {
+      expect(
+        spokenText(
+          r'Open `C:\Program Files\Bestie\my tests.dart:3:2` '
+          'and `/Library/Application Support/Projects/café.dart`.',
+        ),
+        'Open my tests dart, line three, column two and café dart.',
+      );
+      expect(
+        spokenText('See `main.dart:4:5` or `test/файл.dart`.'),
+        'See main dart, line four, column five or файл dart.',
+      );
+      expect(
+        spokenText('Run `dart test test/voice_test.dart` at `10:30`.'),
+        'Run dart test voice test dart at ten:thirty.',
+      );
+    });
+
+    test('distinguishes dot directories, home and the filesystem root', () {
+      expect(
+        spokenText(
+          'Use `./file.rs`, `../file.rs`, `~/file.rs` or `/file.rs`.',
+        ),
+        'Use file rs in current folder, file rs in parent folder, '
+        'file rs in home or file rs in root.',
+      );
+    });
+
     test('keeps ordinary slashes and paths with different depths', () {
       expect(
         spokenText('Read 3/4 or A/B.'),

@@ -53,7 +53,7 @@ String _read(md.Node node) {
     case 'img':
       return node.attributes['alt'] ?? '';
     case 'code':
-      return node.textContent.replaceAllMapped(
+      return inlinePath(node.textContent).replaceAllMapped(
         _token,
         (word) => _word(word[0]!, code: true),
       );
@@ -65,13 +65,20 @@ String _read(md.Node node) {
 final _token = RegExp(r'\S+');
 final _url = RegExp(r'^(?:https?://|www\.)', caseSensitive: false);
 final _extension = RegExp(r'\.(?=[a-zA-Z])');
-final _lineNumber = RegExp(r':(?=\d)');
+final _location = RegExp(r'(\.[a-zA-Z][a-zA-Z0-9]*):(\d+)(?::(\d+))?$');
 
 String _word(String text, {bool code = false}) {
   if (_url.hasMatch(text)) return 'link';
   if (!code || text.contains('/') || text.contains(r'\')) return text;
   return text
+      .replaceAllMapped(_location, (match) {
+        final column = match[3];
+        return [
+          match[1]!,
+          'line ${match[2]}',
+          if (column != null) 'column $column',
+        ].join(', ');
+      })
       .replaceAll('_', ' ')
-      .replaceAll(_extension, ' ')
-      .replaceAll(_lineNumber, ', line ');
+      .replaceAll(_extension, ' ');
 }

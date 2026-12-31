@@ -1,12 +1,27 @@
 final _separator = RegExp(r'[/\\]');
 final _delimiters = RegExp('[._-]+');
-final _root = RegExp(r'^(?:[a-zA-Z]:|~|\.\.?)?[/\\]');
+const _rootPattern = r'(?:[a-zA-Z]:|~|\.\.?)?[/\\]';
+const _letters = r'\p{L}\p{M}\p{N}_';
+final _root = RegExp('^$_rootPattern');
+final _inlineFile = RegExp(
+  '^$_rootPattern'
+  '[$_letters .~@+/\\\\-]+'
+  r'\.[a-zA-Z][a-zA-Z0-9]*(?::\d+(?::\d+)?)?$',
+  unicode: true,
+);
 final _reference = RegExp(
   r'''(?<![^\s("'‘“\[])'''
-  r'(?<path>(?:[a-zA-Z]:)?(?:[\w.~@+-]*[/\\])+[\w.@+-]*[\w+-])'
+  '(?<path>(?:[a-zA-Z]:)?(?:[$_letters.~@+-]*[/\\\\])+'
+  '[$_letters.@+-]*[$_letters+-])'
   r'(?::(?<line>\d+)(?::(?<column>\d+))?)?'
   r'''(?=$|[\s.,;!?)"’”'\]])''',
+  unicode: true,
 );
+
+/// A code span can delimit a single file with spaces in its name. Keep it
+/// together using the same word separator as an underscored file name.
+String inlinePath(String code) =>
+    _inlineFile.hasMatch(code) ? code.replaceAll(' ', '_') : code;
 
 /// Use the shortest distinguishing name for each file in this reply.
 /// Repeated mentions of the same file at different lines share a name.
@@ -30,7 +45,7 @@ String speakPaths(String text) {
         paths.values.any((other) => _sharesName(parts, other, depth))) {
       depth++;
     }
-    final parents = parts.sublist(1, depth).reversed;
+    final parents = parts.sublist(1, depth).reversed.map(_directory);
     final name = [
       parts.first,
       if (parents.isNotEmpty) parents.join(' '),
@@ -50,6 +65,14 @@ String speakPaths(String text) {
     ].join(', ');
   });
 }
+
+String _directory(String part) => switch (part) {
+  '.' => 'current folder',
+  '..' => 'parent folder',
+  '~' => 'home',
+  '' => 'root',
+  _ => part,
+};
 
 bool _sharesName(List<String> parts, List<String> other, int depth) {
   if (identical(parts, other) || other.length < depth) return false;
