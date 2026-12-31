@@ -41,6 +41,7 @@ part 'session_lifecycle.dart';
 part 'voice_audio.dart';
 part 'voice_call.dart';
 part 'voice_commands.dart';
+part 'voice_replies.dart';
 part 'voice_support.dart';
 
 /// Feature-aggregate use case for the chat surface.

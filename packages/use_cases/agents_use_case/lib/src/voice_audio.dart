@@ -1,5 +1,38 @@
 part of 'agents_use_case.dart';
 
+@model
+sealed class _MicrophoneState {
+  const _MicrophoneState();
+
+  bool get muted;
+}
+
+@model
+final class _Muted extends _MicrophoneState {
+  const _Muted();
+
+  @override
+  bool get muted => true;
+}
+
+@model
+final class _Listening extends _MicrophoneState {
+  const _Listening();
+
+  @override
+  bool get muted => false;
+}
+
+/// The intent changes immediately. Only a matching acknowledgement opens
+/// capture or allows Talk mode to play the next reply.
+@model
+final class _SwitchingMicrophone extends _MicrophoneState {
+  const _SwitchingMicrophone({required this.muted});
+
+  @override
+  final bool muted;
+}
+
 /// A single device connection. Each retry gets its own subscriptions, pending
 /// controls and reply queue. Closing seals the connection before any await.
 @PartOf(AgentsUseCase)
@@ -7,29 +40,31 @@ final class _VoiceAudio {
   _VoiceAudio({
     required AgentSessionId id,
     required AgentRepository agents,
+    required AgentSession participant,
     required SpeechSession speech,
     required Sink<VoiceCallState> states,
-    required this.muted,
+    required bool muted,
   }) : _agents = agents,
+       _participant = participant,
+       _microphone = muted ? const _Muted() : const _Listening(),
+       _replies = _VoiceReplies(participant.turnSequence),
        _speech = speech,
        _states = states,
        _id = id,
        state = VoiceCallState(phase: VoicePhase.connecting, id: id);
 
   final AgentRepository _agents;
+  final AgentSession _participant;
   final SpeechSession _speech;
   final AgentSessionId _id;
   final Sink<VoiceCallState> _states;
   VoiceCallState state;
-  bool muted;
+  _MicrophoneState _microphone;
+  bool get muted => _microphone.muted;
   StreamSubscription<SpeechEvent>? _audio;
-  StreamSubscription<TurnEvent>? _turn;
+  StreamSubscription<SessionTurnEvent>? _turn;
   Future<SpeechCloseResult>? _closing;
-  int _control = 0;
-  int _nextReply = 0;
-  int? _playing;
-  final _replies = Queue<String>();
-  StringBuffer? _text = StringBuffer();
+  final _VoiceReplies _replies;
   Timer? _silence;
 
   void _publish(VoiceCallState next) {
@@ -38,11 +73,13 @@ final class _VoiceAudio {
     _states.add(next);
   }
 
-  Future<void> connect(Stream<TurnEvent> turns, VerifiedSpeechPack pack) async {
+  Future<void> connect(VerifiedSpeechPack pack) async {
     _publish(state);
     try {
-      _turn = turns.listen((event) {
-        if (_closing == null) _onTurn(event);
+      _turn = _participant.sequencedEvents.listen((item) {
+        if (_closing != null || !state.canMute) return;
+        _replies.add(item);
+        _playNext();
       });
       _audio = _speech.events.listen((event) {
         if (_closing == null) _onAudio(event);
@@ -59,7 +96,7 @@ final class _VoiceAudio {
       if (_closing != null) return;
       switch (result) {
         case SpeechOpened(:final handsFree):
-          muted = muted || !handsFree;
+          if (!handsFree) _microphone = const _Muted();
           _publish(
             VoiceCallState(
               id: _id,
@@ -84,44 +121,24 @@ final class _VoiceAudio {
     unawaited(close());
   }
 
-  void _onTurn(TurnEvent event) {
-    switch (event) {
-      case TurnText(:final text):
-        _text?.write(text);
-      case TurnCall():
-        _text?.clear();
-      case TurnEnded():
-        final text = _text?.toString().trim() ?? '';
-        _text = StringBuffer();
-        if (event is TurnFinished && text.isNotEmpty && state.canMute) {
-          _replies.add(text);
-          _playNext();
-        }
-      default:
-        break;
-    }
+  void _playNext() {
+    if (_closing != null || !state.canMute) return;
+    if (_silence != null) return;
+    if (!state.handsFree && _microphone is! _Muted) return;
+    final reply = _replies.startNext();
+    if (reply != null) unawaited(_speak(reply));
   }
 
-  void _playNext() {
-    if (_closing != null ||
-        (!state.handsFree && !state.muted) ||
-        _playing != null ||
-        _silence != null ||
-        _replies.isEmpty ||
-        !state.canMute) {
-      return;
-    }
-    final id = ++_nextReply;
-    _playing = id;
-    unawaited(
-      _speech.speak(id, _replies.removeFirst()).then((result) {
-        if (id == _playing && result is SpeakFailed) _degrade(result.reason);
-      }),
-    );
+  Future<void> _speak(_SpokenReply reply) async {
+    final result = await _speech.speak(reply.id, reply.text);
+    if (!_replies.isCurrent(reply.id)) return;
+    if (result is SpeakFailed) _degrade(result.reason);
   }
 
   void _onAudio(SpeechEvent event) {
-    if (event is CaptureEvent && (muted || !state.canMute)) return;
+    if (event is CaptureEvent) {
+      if (_microphone is! _Listening || !state.canMute) return;
+    }
     switch (event) {
       case MicLevel(:final level):
         _publish(state.update(level: level));
@@ -144,11 +161,10 @@ final class _VoiceAudio {
         if (!state.handsFree && !state.muted) unawaited(toggleMicrophone());
         _playNext();
       case PlaybackStarted(:final replyId):
-        if (_playing == replyId) _publish(state.update(speaking: true));
+        if (_replies.isCurrent(replyId)) _publish(state.update(speaking: true));
       case PlaybackFinished(:final replyId) ||
           PlaybackInterrupted(:final replyId):
-        if (_playing != replyId) return;
-        _playing = null;
+        if (!_replies.finish(replyId)) return;
         _publish(state.update(speaking: false));
         _playNext();
       case SpeechUnavailable(:final reason):
@@ -173,42 +189,43 @@ final class _VoiceAudio {
 
   Future<void> interrupt() async {
     if (_closing != null || !state.canMute) return;
-    final playing = _playing;
-    _playing = null;
-    _replies.clear();
+    final playing = _replies.interruptThrough(_participant.turnSequence);
     _publish(state.update(speaking: false));
-    if (_text?.isNotEmpty ?? false) {
-      _text = null;
-      if (playing == null) _agents.cancelTurn(_id);
-    }
-    if (playing != null) {
-      final stopped = await _speech.interrupt(playing);
-      if (stopped is InterruptFailed) {
-        _degrade(stopped.reason);
+    if (playing == null) {
+      if (_participant.conversationPhase == ConversationPhase.turnInFlight) {
+        _agents.cancelTurn(_id);
       }
+      return;
     }
+    final stopped = await _speech.interrupt(playing.id);
+    if (stopped is InterruptFailed) _degrade(stopped.reason);
   }
 
   Future<void> toggleMicrophone() async {
     if (_closing != null || !state.canMute) return;
-    final control = ++_control;
-    final mute = muted = !muted;
-    if (mute) _releaseUpdates();
-    if (!state.handsFree && !mute) await interrupt();
-    if (_closing != null || control != _control) return;
-    _publish(
-      state.update(
-        phase: mute ? VoicePhase.muted : VoicePhase.listening,
-        partial: '',
-        level: 0,
-      ),
-    );
-    final result = await _speech.setMuted(muted: mute);
-    if (_closing != null || control != _control) return;
-    if (result is MuteFailed) {
-      _degrade(result.reason);
-    } else if (mute) {
-      _playNext();
+    final request = _SwitchingMicrophone(muted: !muted);
+    _microphone = request;
+    if (request.muted) {
+      _releaseUpdates();
+    } else if (!state.handsFree) {
+      await interrupt();
+      if (_closing != null || _microphone != request) return;
+    }
+
+    _publish(state.update(phase: VoicePhase.muted, partial: '', level: 0));
+    final result = await _speech.setMuted(muted: request.muted);
+    if (_closing != null || _microphone != request) return;
+    switch (result) {
+      case MuteFailed(:final reason):
+        _degrade(reason);
+      case MuteApplied():
+        if (request.muted) {
+          _microphone = const _Muted();
+          _playNext();
+        } else {
+          _microphone = const _Listening();
+          _publish(state.update(phase: VoicePhase.listening));
+        }
     }
   }
 
@@ -218,8 +235,6 @@ final class _VoiceAudio {
     _silence?.cancel();
     _silence = null;
     _replies.clear();
-    _text?.clear();
-    _playing = null;
     try {
       late SpeechCloseResult stopped;
       await Future.wait<void>([

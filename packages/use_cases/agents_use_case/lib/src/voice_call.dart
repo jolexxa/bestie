@@ -213,11 +213,12 @@ final class VoiceCallCoordinator {
     final audio = _audio = _VoiceAudio(
       id: id,
       agents: _agents,
+      participant: participant,
       speech: (acquired as SpeechAcquired).session,
       states: _state.sink,
       muted: muted,
     );
-    await audio.connect(participant.turnEvents, pack);
+    await audio.connect(pack);
   }
 
   Future<SpeechPackState> removePack() async {

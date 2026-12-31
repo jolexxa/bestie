@@ -1701,8 +1701,12 @@ void main() {
           ),
         ).thenAnswer((_) async => const SubagentStarted(id));
         when(() => agents.sessionFor(id)).thenReturn(participant);
+        when(() => participant.turnSequence).thenReturn(0);
         when(
-          () => participant.turnEvents,
+          () => participant.conversationPhase,
+        ).thenReturn(ConversationPhase.idle);
+        when(
+          () => participant.sequencedEvents,
         ).thenAnswer((_) => const Stream.empty());
         when(() => speech.events).thenAnswer((_) => const Stream.empty());
         registerFallbackValue(models);

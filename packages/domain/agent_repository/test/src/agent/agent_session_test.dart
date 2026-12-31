@@ -129,6 +129,35 @@ void main() {
     return accepted;
   }
 
+  test('queued turn output keeps its identity across cancellation', () async {
+    final session = live();
+    addTearDown(session.dispose);
+    final output = <SessionTurnEvent>[];
+    final sub = session.sequencedEvents.listen(output.add);
+    addTearDown(sub.cancel);
+    await begin(session);
+    final first = session.turnSequence;
+    events
+      ..add(started(transcript: handedToRun))
+      ..add(text('before'));
+    await pump();
+    sub.pause();
+    session.cancel();
+    await pump();
+    await begin(session, message: 'after');
+    final second = session.turnSequence;
+    expect(second, greaterThan(first));
+    events
+      ..add(started(transcript: handedToRun))
+      ..add(text('after'));
+    await pump();
+    sub.resume();
+    await pump();
+    expect(output.map((item) => item.sequence), [first, first, second]);
+    expect(output[1].event, isA<TurnStopped>());
+    expect((output.last.event as TurnText).text, 'after');
+  });
+
   test('scopes reads and publishes one notice per unavailable image', () async {
     final history = journal();
     final session = live(history: history);
@@ -783,10 +812,81 @@ void main() {
       await begin(session);
       final state = session.state as ConversationIdle;
       expect(state.failure?.reason, AgentRunFailureReason.loopFailed);
+      expect(events.hasListener, isFalse);
     });
   });
 
   group('turn admission', () {
+    test(
+      'buffered events from a cancelled turn cannot end its successor',
+      () async {
+        final session = live();
+        addTearDown(session.dispose);
+        final output = <TurnEvent>[];
+        final subscription = session.turnEvents.listen(output.add);
+        addTearDown(subscription.cancel);
+        await begin(session, message: 'old question');
+        final previous = handedToRun!;
+        session.submit('new question');
+        when(agent.cancel).thenAnswer((_) async {
+          events.add(
+            AgentCancelled(
+              timestamp: DateTime.utc(2025),
+              agent: agentHandle,
+              transcript: previous,
+            ),
+          );
+          return const CancelAccepted();
+        });
+        events
+          ..add(started(transcript: previous))
+          ..add(text('old answer'))
+          ..add(text(' still queued'));
+        session.cancel();
+        await pump();
+
+        expect(textOf(handedToRun!.entries.last), 'new question');
+        expect(session.conversationPhase, ConversationPhase.turnInFlight);
+        expect(output, [isA<TurnStopped>()]);
+        events
+          ..add(started(transcript: handedToRun))
+          ..add(text('new answer'));
+        await pump();
+        expect(output.whereType<TurnText>().single.text, 'new answer');
+        await session.detach();
+        expect(events.hasListener, isFalse);
+      },
+    );
+
+    test('a follow-up receives only the events of its own run', () async {
+      final session = live();
+      addTearDown(session.dispose);
+      final output = <SessionTurnEvent>[];
+      final subscription = session.sequencedEvents.listen(output.add);
+      addTearDown(subscription.cancel);
+      await begin(session);
+      final first = session.turnSequence;
+      session.submit('follow-up');
+      AgentCompleted completed() => AgentCompleted(
+        timestamp: DateTime.utc(2025),
+        agent: agentHandle,
+        transcript: handedToRun!,
+      );
+      events
+        ..add(completed())
+        ..add(text('left over'));
+      await pump();
+      final second = session.turnSequence;
+      expect(second, greaterThan(first));
+      events
+        ..add(text('new reply'))
+        ..add(completed());
+      await pump();
+      expect(output.map((item) => item.sequence), [first, second, second]);
+      expect((output[1].event as TurnText).text, 'new reply');
+      expect(events.hasListener, isFalse);
+    });
+
     test('holding defers the whole batch until one release', () async {
       final session = live();
       addTearDown(session.dispose);

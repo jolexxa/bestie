@@ -48,7 +48,9 @@ void main() {
   late _Speech speech;
   late _SpeechRepository repository;
   late StreamController<SpeechEvent> audio;
-  late StreamController<TurnEvent> turns;
+  late StreamController<SessionTurnEvent> turns;
+  late _Session participant;
+  late int sequence;
   late BehaviorSubject<SpeechPackState> packs;
   late VoiceCallCoordinator call;
   late VoiceCallSlot slot;
@@ -72,10 +74,26 @@ void main() {
     reasoningMode: 'auto',
   );
 
+  void startReply() {
+    sequence++;
+    when(
+      () => participant.conversationPhase,
+    ).thenReturn(ConversationPhase.turnInFlight);
+  }
+
+  void emit(TurnEvent event) {
+    turns.add(SessionTurnEvent(sequence, event));
+    if (event is TurnEnded) {
+      when(
+        () => participant.conversationPhase,
+      ).thenReturn(ConversationPhase.idle);
+    }
+  }
+
   void reply(String text) {
-    turns
-      ..add(TurnText(text))
-      ..add(const TurnFinished());
+    startReply();
+    emit(TurnText(text));
+    emit(const TurnFinished());
   }
 
   setUpAll(() {
@@ -101,7 +119,12 @@ void main() {
     audio = StreamController.broadcast(sync: true);
     packs = BehaviorSubject.seeded(pack);
     slot = VoiceCallSlot();
-    final session = _Session();
+    sequence = 0;
+    participant = _Session();
+    when(() => participant.turnSequence).thenAnswer((_) => sequence);
+    when(
+      () => participant.conversationPhase,
+    ).thenReturn(ConversationPhase.idle);
     when(
       () => providers.statusStream,
     ).thenAnswer((_) => Stream.value(providers.status));
@@ -122,8 +145,8 @@ void main() {
     when(() => downloads.speechPacks).thenAnswer((_) => packs.stream);
     when(downloads.refreshSpeechPack).thenAnswer((_) async => packs.value);
     when(launch).thenAnswer((_) async => const SubagentStarted(id));
-    when(() => agents.sessionFor(id)).thenReturn(session);
-    when(() => session.turnEvents).thenAnswer((_) => turns.stream);
+    when(() => agents.sessionFor(id)).thenReturn(participant);
+    when(() => participant.sequencedEvents).thenAnswer((_) => turns.stream);
     when(agents.closeVoice).thenAnswer((_) async {});
     when(() => agents.submitTo(id, any())).thenReturn(true);
     when(() => speech.events).thenAnswer((_) => audio.stream);
@@ -292,10 +315,11 @@ void main() {
     'generation stops without synthesizing its interrupted prefix',
     () async {
       await call.open();
-      turns.add(const TurnText('prefix'));
+      startReply();
+      emit(const TurnText('prefix'));
       audio.add(const SpeechOnset(1, 1, 1));
       verify(() => agents.cancelTurn(id)).called(1);
-      turns.add(const TurnStopped());
+      emit(const TurnStopped());
       verifyNever(() => speech.speak(any(), any()));
     },
   );
@@ -462,9 +486,11 @@ void main() {
     () async {
       await call.open();
       reply('First');
-      turns.add(const TurnText('Meanwhile'));
+      startReply();
+      emit(const TurnText('Meanwhile'));
       audio.add(const SpeechOnset(1, 1, 1));
-      reply(' a job finished.');
+      emit(const TurnText(' a job finished.'));
+      emit(const TurnFinished());
       audio.add(const SpeechFinal(1, 1, 1, 'Next'));
       verifyNever(() => agents.cancelTurn(id));
       verifyNever(() => speech.speak(2, any()));
@@ -506,14 +532,15 @@ void main() {
         unawaited(call.open());
         clock.flushMicrotasks();
         audio.add(const SpeechOnset(1, 1, 1));
-        turns
-          ..add(const TurnText('Checking'))
-          ..add(
-            const TurnCall(
-              ToolCallDefault(id: '1', name: 'agent_read', arguments: {}),
-            ),
-          );
-        reply('Finished');
+        startReply();
+        emit(const TurnText('Checking'));
+        emit(
+          const TurnCall(
+            ToolCallDefault(id: '1', name: 'agent_read', arguments: {}),
+          ),
+        );
+        emit(const TurnText('Finished'));
+        emit(const TurnFinished());
         clock.elapse(const Duration(seconds: 7));
         verifyNever(() => speech.speak(any(), any()));
         clock.elapse(const Duration(seconds: 1));
@@ -570,6 +597,43 @@ void main() {
       expect(call.state.phase, VoicePhase.textOnly);
       expect(call.state.message, 'device');
       verifyNever(agents.closeVoice);
+    },
+  );
+
+  test(
+    'barge-in during prefill rejects old output that arrives after a final',
+    () async {
+      await call.open();
+      startReply();
+      audio.add(const SpeechOnset(1, 1, 1));
+      verify(() => agents.cancelTurn(id)).called(1);
+      audio.add(const SpeechFinal(1, 1, 1, 'next'));
+      emit(const TurnText('late'));
+      emit(const TurnFinished());
+      verifyNever(() => speech.speak(any(), any()));
+      reply('new answer');
+      verify(() => speech.speak(1, 'new answer')).called(1);
+    },
+  );
+
+  test(
+    'talk mode waits for device acknowledgement before draining replies',
+    () async {
+      when(
+        () => speech.open(any()),
+      ).thenAnswer((_) async => const SpeechOpened(handsFree: false));
+      final pending = Completer<MuteResult>();
+      when(
+        () => speech.setMuted(muted: true),
+      ).thenAnswer((_) => pending.future);
+      await call.open();
+      await call.toggleMicrophone();
+      reply('news');
+      audio.add(const SpeechFinal(1, 1, 1, 'next'));
+      verifyNever(() => speech.speak(any(), any()));
+      pending.complete(const MuteApplied());
+      await pumpEventQueue();
+      verify(() => speech.speak(1, 'news')).called(1);
     },
   );
 }

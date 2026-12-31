@@ -6,6 +6,7 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
 import 'package:agents_use_case/agents_use_case.dart';
 import 'package:asset_download_repository/asset_download_repository.dart';
 import 'package:command_protocol/command_protocol.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
@@ -112,7 +113,9 @@ void main() {
     ).thenAnswer((_) async => const SubagentStarted('voice'));
     when(agents.closeVoice).thenAnswer((_) async {});
     when(() => agents.sessionFor('voice')).thenReturn(session);
-    when(() => session.turnEvents).thenAnswer((_) => const Stream.empty());
+    when(() => session.turnSequence).thenReturn(0);
+    when(() => session.conversationPhase).thenReturn(ConversationPhase.idle);
+    when(() => session.sequencedEvents).thenAnswer((_) => const Stream.empty());
     when(() => speech.events).thenAnswer((_) => const Stream.empty());
     when(speech.close).thenAnswer((_) async => const SpeechClosed());
     slot = VoiceCallSlot();

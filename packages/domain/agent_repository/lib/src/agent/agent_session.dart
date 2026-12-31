@@ -19,6 +19,16 @@ import 'package:prompt_builder/prompt_builder.dart'
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:uuid/uuid.dart';
 
+/// A session-local sequence survives rewind and failed or cancelled turns.
+/// Consumers can drop already queued output without guessing from its text.
+@model
+final class SessionTurnEvent {
+  const SessionTurnEvent(this.sequence, this.event);
+
+  final int sequence;
+  final TurnEvent event;
+}
+
 /// A stateful, reactive owner of one conversation, projecting it as a
 /// [ConversationState] stream that higher layers subscribe to directly.
 ///
@@ -63,8 +73,15 @@ class AgentSession {
   ModelCardTimelineItem? _liveModelStatus;
   bool _disposed = false;
 
-  final _turnEvents = StreamController<TurnEvent>.broadcast();
-  Stream<TurnEvent> get turnEvents => _turnEvents.stream;
+  int _turnSequence = 0;
+  int get turnSequence => _turnSequence;
+  final _turnEvents = StreamController<SessionTurnEvent>.broadcast();
+  Stream<SessionTurnEvent> get sequencedEvents => _turnEvents.stream;
+  Stream<TurnEvent> get turnEvents => sequencedEvents.map((item) => item.event);
+
+  void _emitTurn(_OpenTurn turn, TurnEvent event) {
+    _turnEvents.add(SessionTurnEvent(turn.sequence, event));
+  }
 
   final _stateController = StreamController<ConversationState>.broadcast();
   late ConversationState _lastState;
@@ -198,7 +215,6 @@ class AgentSession {
         toolDefinitions: toolDefinitions,
         compactionPromptContentBuilder: compactionPromptContentBuilder,
         runningSubagents: runningSubagents,
-        events: agent.events.listen(_onEvent),
       ),
     );
     emitState();
@@ -210,6 +226,7 @@ class AgentSession {
   /// [attach]. No-op without an agent.
   Future<void> detach({bool awaitCancellation = false}) async {
     Future<void>? stopping;
+    Future<void>? unsubscribed;
     if (_phase case _Settling(:final cancelling)) stopping = cancelling;
     final driver = _phase.driver;
     if (driver == null) return;
@@ -219,10 +236,10 @@ class AgentSession {
       stopping = driver.agent.cancel();
       _tools.abortTurn();
       _commit(phase, cancelled: true);
-      _closeTurn(phase.turn, const TurnStopped());
+      unsubscribed = _closeTurn(phase.turn, const TurnStopped());
     }
     _phase = const _Detached();
-    await driver.events.cancel();
+    await unsubscribed;
     if (awaitCancellation) await stopping;
     _failure = null;
     _refreshCommitted();
@@ -413,6 +430,8 @@ class AgentSession {
     final phase = _InTurn(
       ready,
       _OpenTurn(
+        sequence: ++_turnSequence,
+        events: driver.agent.events.listen(_onEvent),
         startedAt: DateTime.now(),
         projector: TurnProjector(responseId: responseId, base: base.entries),
       ),
@@ -469,8 +488,11 @@ class AgentSession {
       final cancelling = phase.driver.agent.cancel();
       _tools.abortTurn();
       _commit(phase, cancelled: true);
-      _closeTurn(phase.turn, const TurnStopped());
-      final settling = _Settling(phase.next, cancelling);
+      final unsubscribed = _closeTurn(phase.turn, const TurnStopped());
+      final settling = _Settling(
+        phase.next,
+        Future.wait<void>([cancelling, unsubscribed]),
+      );
       _phase = settling;
       _refreshCommitted();
       emitState();
@@ -629,19 +651,19 @@ class AgentSession {
     if (_phase case final _InTurn phase) {
       switch (phase.turn.projector.apply(event)) {
         case TurnProgressed(:final output):
-          if (output != null) _turnEvents.add(output);
+          if (output != null) _emitTurn(phase.turn, output);
           if (output is TurnReply) observer?.replied(id, output.response);
           emitState();
         case TurnToolCallEmitted(:final toolCall):
           observer?.invoked(id, toolCall);
-          _turnEvents.add(TurnCall(toolCall));
+          _emitTurn(phase.turn, TurnCall(toolCall));
           _tools.start(
             toolCall,
             definitions: phase.driver.toolDefinitions,
             onProgress: (update) {
               if (!identical(_phase, phase) || _disposed) return;
               phase.turn.projector.toolProgress[toolCall.id] = update;
-              _turnEvents.add(TurnToolProgress(toolCall.id, update));
+              _emitTurn(phase.turn, TurnToolProgress(toolCall.id, update));
               emitState();
             },
             maxOutputChars: maxOutputChars,
@@ -717,7 +739,7 @@ class AgentSession {
   }
 
   void _returnToRest(_InTurn phase, TurnEnded result) {
-    _closeTurn(phase.turn, result);
+    unawaited(_closeTurn(phase.turn, result));
     _phase = phase.next;
     _refreshCommitted();
     emitState();
@@ -734,9 +756,12 @@ class AgentSession {
 
   /// Frees whoever waits on [turn]'s cancellation and files the jobs its
   /// commit did not get to, so the turn can be let go of.
-  void _closeTurn(_OpenTurn turn, TurnEnded result) {
+  Future<void> _closeTurn(_OpenTurn turn, TurnEnded result) {
+    // Cancelling the broadcast subscription drops its buffered events before
+    // the next turn can receive a stale delta or terminal event.
+    final unsubscribed = turn.events.cancel();
     observer?.ended(id, result);
-    _turnEvents.add(result);
+    _emitTurn(turn, result);
     if (!turn.cancelled.isCompleted) turn.cancelled.complete();
     for (final job in turn.jobs) {
       _journal.append(
@@ -748,6 +773,7 @@ class AgentSession {
       );
     }
     turn.jobs.clear();
+    return unsubscribed;
   }
 
   void _commit(_InTurn phase, {required bool cancelled}) {
@@ -765,7 +791,7 @@ class AgentSession {
 
     for (final entry in entries.skip(streamed.length)) {
       for (final block in entry.toolResponseBlocks) {
-        _turnEvents.add(TurnReply(block.response));
+        _emitTurn(turn, TurnReply(block.response));
       }
     }
 
@@ -1157,7 +1183,15 @@ final class _InTurn extends _Busy {
 
 /// What a session holds for one turn, from its start until it is committed.
 final class _OpenTurn {
-  _OpenTurn({required this.startedAt, required this.projector});
+  _OpenTurn({
+    required this.sequence,
+    required this.events,
+    required this.startedAt,
+    required this.projector,
+  });
+
+  final int sequence;
+  final StreamSubscription<AgentRuntimeEvent> events;
 
   final DateTime startedAt;
   final TurnProjector projector;
@@ -1208,7 +1242,6 @@ final class _AttachedAgent {
     required this.toolDefinitions,
     required this.compactionPromptContentBuilder,
     required this.runningSubagents,
-    required this.events,
   });
 
   final Agent agent;
@@ -1225,8 +1258,6 @@ final class _AttachedAgent {
   /// What turns run under, remembered from the last submission so a turn
   /// started by a report alone runs the same way.
   TurnOptions options;
-
-  final StreamSubscription<AgentRuntimeEvent> events;
 }
 
 /// Max characters shown in the live reasoning snippet before eliding.
