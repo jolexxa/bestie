@@ -29,7 +29,9 @@ import 'package:tool_worker_pool/tool_worker_pool.dart';
 
 import '../helpers/platform.dart';
 
-class _Speech extends Mock implements SpeechRepository {}
+class _Speech extends Mock implements SpeechSession {}
+
+class _SpeechRepository extends Mock implements SpeechRepository {}
 
 class _Downloads extends Mock implements AssetDownloadRepository {}
 
@@ -1527,6 +1529,8 @@ void main() {
           tokenizer: 'tokens',
         );
         final speech = _Speech();
+        final repository = _SpeechRepository();
+        when(repository.acquire).thenReturn(SpeechAcquired(speech));
         final downloads = _Downloads();
         final participant = _MockAgentSession();
         final closed = Completer<SpeechCloseResult>();
@@ -1556,7 +1560,7 @@ void main() {
         when(speech.close).thenAnswer((_) => closed.future);
         final interactive = AgentsUseCase(
           voice: VoiceSupport.interactive(
-            speech: speech,
+            speech: repository,
             downloads: downloads,
             prompt: 'talk',
             tools: voiceAgentToolDefinitions,
@@ -1576,7 +1580,9 @@ void main() {
           if (!closed.isCompleted) closed.complete(const SpeechClosed());
           await interactive.dispose();
         });
-        expect(await interactive.voiceNotices.isEmpty, isTrue);
+        final notices = <String>[];
+        final updates = interactive.voiceNotices.listen(notices.add);
+        addTearDown(updates.cancel);
         final call = interactive.commands.firstWhere(
           (c) => c.id == 'voice.call',
         );
@@ -1607,6 +1613,8 @@ void main() {
         verify(agents.clear).called(1);
         expect(interactive.viewedSessionId, primaryAgentSessionId);
         expect(interactive.voiceState.active, isFalse);
+        await interactive.closeVoice();
+        expect(notices, isEmpty);
       },
     );
 

@@ -7,7 +7,7 @@ final class _VoiceAudio {
   _VoiceAudio({
     required AgentSessionId id,
     required AgentRepository agents,
-    required SpeechRepository speech,
+    required SpeechSession speech,
     required Sink<VoiceCallState> states,
     required this.muted,
   }) : _agents = agents,
@@ -17,7 +17,7 @@ final class _VoiceAudio {
        state = VoiceCallState(phase: VoicePhase.connecting, id: id);
 
   final AgentRepository _agents;
-  final SpeechRepository _speech;
+  final SpeechSession _speech;
   final AgentSessionId _id;
   final Sink<VoiceCallState> _states;
   VoiceCallState state;

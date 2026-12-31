@@ -19,7 +19,9 @@ class _Providers extends Mock implements ProviderRepository {}
 
 class _Runtime extends Mock implements AgentRuntime {}
 
-class _Speech extends Mock implements SpeechRepository {}
+class _Speech extends Mock implements SpeechSession {}
+
+class _SpeechRepository extends Mock implements SpeechRepository {}
 
 class _Session extends Mock implements AgentSession {}
 
@@ -92,6 +94,8 @@ void main() {
     final session = _Session();
     final provider = _Providers();
     speech = _Speech();
+    final repository = _SpeechRepository();
+    when(repository.acquire).thenReturn(SpeechAcquired(speech));
     downloads = _Downloads();
     providers = BehaviorSubject.seeded(_model('local', 'Chat'));
     packs = BehaviorSubject.seeded(_empty);
@@ -113,7 +117,7 @@ void main() {
     when(speech.close).thenAnswer((_) async => const SpeechClosed());
     slot = VoiceCallSlot();
     call = VoiceSupport.interactive(
-      speech: speech,
+      speech: repository,
       downloads: downloads,
       slot: slot,
       prompt: 'prompt',

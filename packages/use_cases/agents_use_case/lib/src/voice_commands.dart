@@ -25,21 +25,31 @@ final class VoiceCommands {
         VoiceRejected(:final reason) => CommandRejected(reason),
       };
 
-  Stream<String> get notices async* {
-    var downloading = false;
-    await for (final pack in downloads.speechPacks) {
-      if (downloading && pack.status != SpeechPackStatus.active) {
-        yield switch (pack.status) {
+  Stream<String> get notices => Rx.merge([
+    _downloadNotices,
+    call.changes
+        .skip(1)
+        .where((state) => !state.active)
+        .map((state) => state.message)
+        .whereNotNull(),
+  ]);
+
+  Stream<String> get _downloadNotices => downloads.speechPacks
+      .pairwise()
+      .where(
+        (pair) =>
+            pair.first.status == SpeechPackStatus.active &&
+            pair.last.status != SpeechPackStatus.active,
+      )
+      .map(
+        (pair) => switch (pair.last.status) {
           SpeechPackStatus.ready when state.phase == VoicePhase.textOnly =>
             'Voice is ready. Ctrl+P → Retry voice audio',
           SpeechPackStatus.ready => 'Voice is ready. Ctrl+P → Call VOICE',
           SpeechPackStatus.paused => 'Voice download paused.',
-          _ => pack.reason ?? 'Check Download voice models for details.',
-        };
-      }
-      downloading = pack.status == SpeechPackStatus.active;
-    }
-  }
+          _ => pair.last.reason ?? 'Check Download voice models for details.',
+        },
+      );
 
   List<Command> get commands => [
     Command(

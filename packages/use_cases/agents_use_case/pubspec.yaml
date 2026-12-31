@@ -48,6 +48,7 @@ dependencies:
   tool_worker_pool:
     path: ../../infra/tool_worker_pool
 dev_dependencies:
+  fake_async: ^1.3.2
   mocktail: ^1.0.4
   process_host:
     path: ../../infra/process_host

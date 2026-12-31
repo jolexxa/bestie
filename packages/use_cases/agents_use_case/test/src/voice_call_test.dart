@@ -7,12 +7,14 @@ import 'package:agents_use_case/agents_use_case.dart';
 import 'package:asset_download_repository/asset_download_repository.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:speech_repository/speech_repository.dart';
 import 'package:test/test.dart';
+import 'package:tool_protocol/tool_protocol.dart';
 
 class _Agents extends Mock implements AgentRepository {}
 
@@ -20,7 +22,9 @@ class _Providers extends Mock implements ProviderRepository {}
 
 class _Runtime extends Mock implements AgentRuntime {}
 
-class _Speech extends Mock implements SpeechRepository {}
+class _Speech extends Mock implements SpeechSession {}
+
+class _SpeechRepository extends Mock implements SpeechRepository {}
 
 class _Session extends Mock implements AgentSession {}
 
@@ -42,6 +46,7 @@ void main() {
   late _Providers providers;
   late _Downloads downloads;
   late _Speech speech;
+  late _SpeechRepository repository;
   late StreamController<SpeechEvent> audio;
   late StreamController<TurnEvent> turns;
   late BehaviorSubject<SpeechPackState> packs;
@@ -51,7 +56,7 @@ void main() {
   const id = 'voice1';
   VoiceCallCoordinator coordinator() {
     final call = VoiceSupport.interactive(
-      speech: speech,
+      speech: repository,
       downloads: downloads,
       slot: slot,
       prompt: 'talk',
@@ -90,6 +95,8 @@ void main() {
     providers = _Providers();
     downloads = _Downloads();
     speech = _Speech();
+    repository = _SpeechRepository();
+    when(repository.acquire).thenReturn(SpeechAcquired(speech));
     turns = StreamController.broadcast(sync: true);
     audio = StreamController.broadcast(sync: true);
     packs = BehaviorSubject.seeded(pack);
@@ -447,4 +454,93 @@ void main() {
     await first;
     expect(call.state.phase, VoicePhase.listening);
   });
+
+  test(
+    'device contention leaves VOICE available by text and retryable',
+    () async {
+      when(repository.acquire).thenReturn(const SpeechRefused('in use'));
+      expect(await call.open(), isA<VoiceOpened>());
+      expect(call.state.phase, VoicePhase.textOnly);
+      expect(call.state.message, 'in use');
+      verifyNever(speech.close);
+      when(repository.acquire).thenReturn(SpeechAcquired(speech));
+      await call.retryAudio();
+      expect(call.state.phase, VoicePhase.listening);
+      verify(launch).called(1);
+    },
+  );
+
+  test(
+    'a stalled utterance releases watches and queues only the final answer',
+    () {
+      fakeAsync((clock) {
+        unawaited(call.open());
+        clock.flushMicrotasks();
+        audio.add(const SpeechOnset(1, 1, 1));
+        turns
+          ..add(const TurnText('Checking'))
+          ..add(
+            const TurnCall(
+              ToolCallDefault(id: '1', name: 'agent_read', arguments: {}),
+            ),
+          );
+        reply('Finished');
+        clock.elapse(const Duration(seconds: 7));
+        verifyNever(() => speech.speak(any(), any()));
+        clock.elapse(const Duration(seconds: 1));
+        verify(() => agents.holdVoiceUpdates(id, hold: false)).called(1);
+        verify(() => speech.speak(1, 'Finished')).called(1);
+      });
+    },
+  );
+
+  test(
+    'retry explains missing models, inspection failure and a departed agent',
+    () async {
+      await call.retryAudio();
+      verifyNever(downloads.refreshSpeechPack);
+      await call.open(VoiceMode.text);
+      packs.add(const SpeechPackState(status: SpeechPackStatus.absent));
+      await call.retryAudio();
+      expect(call.state.message, contains('Download voice models'));
+      packs.add(pack);
+      when(() => agents.sessionFor(id)).thenReturn(null);
+      await call.retryAudio();
+      expect(call.state.message, contains('disconnected'));
+      when(downloads.refreshSpeechPack).thenThrow(StateError('storage'));
+      await call.retryAudio();
+      expect(call.state.message, contains('storage'));
+      verifyNever(repository.acquire);
+    },
+  );
+
+  test(
+    'a failed startup stays in text and refuses to overlap a failed shutdown',
+    () async {
+      when(() => speech.open(any())).thenThrow(StateError('speaker'));
+      when(speech.close).thenThrow(StateError('cleanup'));
+      await call.open();
+      expect(call.state.message, contains('speaker'));
+      await call.retryAudio();
+      expect(call.state.message, contains('cleanup'));
+      verify(repository.acquire).called(1);
+      final notice = VoiceCommands(call, providers).notices.first;
+      await call.close();
+      expect(await notice, contains('cleanup'));
+    },
+  );
+
+  test(
+    'a microphone control failure keeps the agent available by text',
+    () async {
+      await call.open();
+      when(
+        () => speech.setMuted(muted: true),
+      ).thenAnswer((_) async => const MuteFailed('device'));
+      await call.toggleMicrophone();
+      expect(call.state.phase, VoicePhase.textOnly);
+      expect(call.state.message, 'device');
+      verifyNever(agents.closeVoice);
+    },
+  );
 }

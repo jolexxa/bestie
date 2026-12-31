@@ -183,10 +183,17 @@ final class VoiceCallCoordinator {
     VerifiedSpeechPack pack, {
     required bool muted,
   }) async {
+    final acquired = _support.speech.acquire();
+    if (acquired case SpeechRefused(:final reason)) {
+      _state.add(
+        VoiceCallState(phase: VoicePhase.textOnly, id: id, message: reason),
+      );
+      return;
+    }
     final audio = _audio = _VoiceAudio(
       id: id,
       agents: _agents,
-      speech: _support.speech,
+      speech: (acquired as SpeechAcquired).session,
       states: _state.sink,
       muted: muted,
     );

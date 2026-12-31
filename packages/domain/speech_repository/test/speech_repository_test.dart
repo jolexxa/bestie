@@ -10,9 +10,15 @@ class _Client extends Mock implements SpeechClient {}
 void main() {
   late _Client client;
   late SpeechRepository repository;
+  late SpeechSession session;
   late StreamController<SpeechEvent> input;
   late List<SpeechEvent> received;
   late StreamSubscription<SpeechEvent> subscription;
+  void acquire() {
+    session = (repository.acquire() as SpeechAcquired).session;
+    subscription = session.events.listen(received.add);
+  }
+
   const models = SpeechModels(
     asr: 'asr',
     tts: 'tts',
@@ -44,7 +50,7 @@ void main() {
     ).thenAnswer((_) async => const SpeechQueued());
     when(client.close).thenAnswer((_) async => const SpeechClosed());
     repository = SpeechRepository(client);
-    subscription = repository.events.listen(received.add);
+    acquire();
   });
   tearDown(() async {
     await subscription.cancel();
@@ -57,7 +63,7 @@ void main() {
     const failed = SpeechVerificationFailed('cannot load models');
     when(() => client.verify(null)).thenAnswer((_) async => passed);
     when(() => client.verify(models)).thenAnswer((_) async => failed);
-    await repository.open(models);
+    await session.open(models);
     expect(await repository.verify(null), same(passed));
     expect(await repository.verify(models), same(failed));
     const heard = SpeechFinal(1, 1, 1, 'still listening');
@@ -67,21 +73,32 @@ void main() {
   });
 
   test(
-    'one owner, session invalidation, and listeners survive reopening',
+    'closed handles cannot command a replacement session',
     () async {
-      expect(await repository.setMuted(muted: false), isA<MuteFailed>());
-      expect(await repository.speak(1, 'hi'), isA<SpeakFailed>());
-      expect(await repository.open(models), isA<SpeechOpened>());
-      expect(await repository.open(models), isA<SpeechOpenFailed>());
-      final closing = repository.close();
-      expect(repository.close(), same(closing));
+      expect(await session.setMuted(muted: false), isA<MuteFailed>());
+      expect(await session.speak(1, 'hi'), isA<SpeakFailed>());
+      expect(await session.open(models), isA<SpeechOpened>());
+      expect(await session.open(models), isA<SpeechOpenFailed>());
+      expect(repository.acquire(), isA<SpeechRefused>());
+      final stale = session;
+      final closing = session.close();
+      expect(repository.acquire(), isA<SpeechRefused>());
+      expect(session.close(), same(closing));
       expect(await closing, isA<SpeechClosed>());
       verify(client.close).called(1);
       expect(input.hasListener, isFalse);
-      await repository.open(models);
-      const fresh = SpeechFinal(3, 3, 1, 'new');
+      acquire();
+      await session.open(models);
+      expect(await stale.open(models), isA<SpeechOpenFailed>());
+      expect(await stale.speak(1, 'stale'), isA<SpeakFailed>());
+      expect(await stale.setMuted(muted: true), isA<MuteFailed>());
+      expect(stale.close(), same(closing));
+      await stale.interrupt(1);
+      verifyNever(() => client.interrupt(any()));
+      verifyNever(client.close);
+      const fresh = SpeechFinal(2, 1, 1, 'new');
       input
-        ..add(const SpeechFinal(1, 3, 2, 'old'))
+        ..add(const SpeechFinal(1, 1, 2, 'old'))
         ..add(fresh);
       expect(received, [fresh]);
     },
@@ -90,7 +107,7 @@ void main() {
   test(
     'only non-empty finals and live partials pass, in utterance order',
     () async {
-      await repository.open(models);
+      await session.open(models);
       const onset = SpeechOnset(1, 1, 1);
       const partial = SpeechPartial(1, 1, 1, 'h');
       const first = SpeechFinal(1, 1, 1, 'hi');
@@ -113,10 +130,10 @@ void main() {
     when(
       () => client.setMuted(muted: true, generation: 2),
     ).thenAnswer((_) => gate.future);
-    await repository.open(models);
-    final muted = repository.setMuted(muted: true);
+    await session.open(models);
+    final muted = session.setMuted(muted: true);
     input.add(const SpeechFinal(1, 1, 1, 'late'));
-    final listening = repository.setMuted(muted: false);
+    final listening = session.setMuted(muted: false);
     await Future<void>.value();
     verifyNever(() => client.setMuted(muted: false, generation: 3));
     input.add(const SpeechFinal(1, 3, 1, 'too early'));
@@ -136,11 +153,11 @@ void main() {
       when(
         () => client.setMuted(muted: false, generation: 2),
       ).thenAnswer((_) async => const MuteFailed('no mic'));
-      await repository.open(models, muted: true);
+      await session.open(models, muted: true);
       input.add(const SpeechFinal(1, 1, 1, 'muted'));
-      expect(await repository.setMuted(muted: false), isA<MuteFailed>());
+      expect(await session.setMuted(muted: false), isA<MuteFailed>());
       input.add(const SpeechFinal(1, 2, 1, 'failed'));
-      await repository.setMuted(muted: false);
+      await session.setMuted(muted: false);
       const unavailable = SpeechUnavailable(1, 'disconnected');
       input
         ..add(unavailable)
@@ -155,9 +172,9 @@ void main() {
       when(
         () => client.open(models, sessionId: 1, generation: 1, muted: false),
       ).thenAnswer((_) async => const SpeechOpened(handsFree: false));
-      await repository.open(models);
+      await session.open(models);
       input.add(const SpeechFinal(1, 1, 1, 'echo'));
-      await repository.setMuted(muted: false);
+      await session.setMuted(muted: false);
       const requested = SpeechFinal(1, 2, 1, 'requested');
       input.add(requested);
       expect(received, [requested]);
@@ -167,9 +184,9 @@ void main() {
   test(
     'playback can progress while muted, keeping only the latest reply',
     () async {
-      await repository.open(models, muted: true);
-      await repository.speak(1, 'first');
-      await repository.speak(2, 'second');
+      await session.open(models, muted: true);
+      await session.speak(1, 'first');
+      await session.speak(2, 'second');
       const started = PlaybackStarted(1, 2);
       const finished = PlaybackFinished(1, 2);
       input
@@ -187,11 +204,11 @@ void main() {
       when(
         () => client.interrupt(3),
       ).thenAnswer((_) async => const PlaybackStopped());
-      await repository.open(models);
-      await repository.speak(3, 'hi');
-      await repository.interrupt(2);
-      await repository.interrupt(3);
-      await repository.interrupt(3);
+      await session.open(models);
+      await session.speak(3, 'hi');
+      await session.interrupt(2);
+      await session.interrupt(3);
+      await session.interrupt(3);
       input.add(const PlaybackFinished(1, 3));
       verifyNever(() => client.interrupt(2));
       verify(() => client.interrupt(3)).called(1);
@@ -203,8 +220,8 @@ void main() {
     when(
       () => client.speak(1, 'hi'),
     ).thenAnswer((_) async => const SpeakFailed('failed'));
-    await repository.open(models);
-    expect(await repository.speak(1, 'hi'), isA<SpeakFailed>());
+    await session.open(models);
+    expect(await session.speak(1, 'hi'), isA<SpeakFailed>());
     input.add(const PlaybackStarted(1, 1));
     expect(received, isEmpty);
   });
@@ -214,14 +231,15 @@ void main() {
     () async {
       final pending = Completer<SpeakResult>();
       when(() => client.speak(1, 'old')).thenAnswer((_) => pending.future);
-      await repository.open(models);
-      final old = repository.speak(1, 'old');
-      await repository.close();
-      await repository.open(models);
-      await repository.speak(1, 'new');
+      await session.open(models);
+      final old = session.speak(1, 'old');
+      await session.close();
+      acquire();
+      await session.open(models);
+      await session.speak(1, 'new');
       pending.complete(const SpeakFailed('lost device'));
       expect(await old, isA<SpeakFailed>());
-      const fresh = PlaybackStarted(3, 1);
+      const fresh = PlaybackStarted(2, 1);
       input
         ..add(const PlaybackFinished(1, 1))
         ..add(fresh);
@@ -236,13 +254,14 @@ void main() {
       when(
         () => client.open(models, sessionId: 1, generation: 1, muted: false),
       ).thenAnswer((_) => pending.future);
-      final opening = expectLater(repository.open(models), throwsStateError);
-      final closing = repository.close();
+      final opening = session.open(models);
+      final closing = session.close();
       pending.completeError(StateError('transport closed'));
-      await opening;
-      expect(await closing, isA<SpeechCloseFailed>());
+      expect((await opening as SpeechOpenFailed).reason, contains('transport'));
+      expect(await closing, isA<SpeechClosed>());
       verify(client.close).called(1);
-      expect(await repository.open(models), isA<SpeechOpened>());
+      acquire();
+      expect(await session.open(models), isA<SpeechOpened>());
     },
   );
 
@@ -251,14 +270,105 @@ void main() {
     when(
       () => client.open(models, sessionId: 1, generation: 1, muted: false),
     ).thenAnswer((_) => gate.future);
-    final opening = repository.open(models);
-    final mute = repository.setMuted(muted: true);
-    final closing = repository.close();
+    final opening = session.open(models);
+    final mute = session.setMuted(muted: true);
+    final closing = session.close();
     expect(await mute, isA<MuteFailed>());
     verifyNever(client.close);
     gate.complete(const SpeechOpened());
     expect(await opening, isA<SpeechOpenFailed>());
     expect(await closing, isA<SpeechClosed>());
+    verify(client.close).called(1);
+  });
+
+  test('microphone transitions and shutdown are observable in order', () async {
+    expect(session.state, SpeechSessionState.reserved);
+    final phases = session.stream.toList();
+    final started = session.open(models);
+    expect(session.state, SpeechSessionState.opening);
+    await started;
+    await session.setMuted(muted: true);
+    await session.setMuted(muted: false);
+    input.add(const SpeechUnavailable(1, 'unplugged'));
+    expect(session.state, SpeechSessionState.unavailable);
+    expect(await session.setMuted(muted: false), isA<MuteFailed>());
+    await repository.dispose();
+    expect(session.state, SpeechSessionState.closed);
+    expect(repository.acquire(), isA<SpeechRefused>());
+    expect(await phases, [
+      SpeechSessionState.opening,
+      SpeechSessionState.listening,
+      SpeechSessionState.changingMicrophone,
+      SpeechSessionState.muted,
+      SpeechSessionState.changingMicrophone,
+      SpeechSessionState.listening,
+      SpeechSessionState.unavailable,
+      SpeechSessionState.closing,
+      SpeechSessionState.closed,
+    ]);
+  });
+
+  test('an unused reservation never touches the device', () async {
+    final events = session.events.toList();
+    await session.close();
+    expect(await events, isEmpty);
+    expect(input.hasListener, isFalse);
+    verifyNever(client.close);
+    acquire();
+    expect(await session.open(models), isA<SpeechOpened>());
+  });
+
+  test('refused startup keeps ownership until cleanup completes', () async {
+    when(
+      () => client.open(models, sessionId: 1, generation: 1, muted: false),
+    ).thenAnswer((_) async => const SpeechOpenFailed('offline'));
+    expect(await session.open(models), isA<SpeechOpenFailed>());
+    expect(session.state, SpeechSessionState.unavailable);
+    expect(repository.acquire(), isA<SpeechRefused>());
+    when(client.close).thenThrow(StateError('disconnected'));
+    expect(await session.close(), isA<SpeechCloseFailed>());
+    expect(session.state, SpeechSessionState.closed);
+    acquire();
+  });
+
+  test(
+    'loss during startup drains the worker before releasing ownership',
+    () async {
+      final gate = Completer<SpeechOpenResult>();
+      when(
+        () => client.open(models, sessionId: 1, generation: 1, muted: false),
+      ).thenAnswer((_) => gate.future);
+      final opening = session.open(models);
+      input.add(const SpeechUnavailable(1, 'gone'));
+      final closing = session.close();
+      await Future<void>.delayed(Duration.zero);
+      verifyNever(client.close);
+      gate.complete(const SpeechOpened());
+      expect(await opening, isA<SpeechOpenFailed>());
+      await closing;
+      verify(client.close).called(1);
+    },
+  );
+
+  test('close discards a queued microphone change', () async {
+    await session.open(models);
+    final changing = session.setMuted(muted: true);
+    await session.close();
+    expect(await changing, isA<MuteFailed>());
+    verifyNever(() => client.setMuted(muted: true, generation: 2));
+  });
+
+  test('a listener cancellation failure still shuts down the device', () async {
+    await session.close();
+    final broken = StreamController<SpeechEvent>(
+      onCancel: () => throw StateError('listener'),
+    );
+    addTearDown(broken.close);
+    when(() => client.events).thenAnswer((_) => broken.stream);
+    acquire();
+    await session.open(models);
+    final result = await session.close();
+    expect((result as SpeechCloseFailed).reason, contains('listener'));
     verify(client.close).called(1);
   });
 }
