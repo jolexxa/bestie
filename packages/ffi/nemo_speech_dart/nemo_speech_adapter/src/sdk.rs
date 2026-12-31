@@ -1,5 +1,6 @@
 //! A model and all its borrowed handles stay on their owning thread.
 use crate::pcm;
+use crate::synthesis::SynthesisThreads;
 use crate::worker::{Model, Output, Result};
 use std::{
     ffi::{c_char, CStr, CString},
@@ -163,8 +164,12 @@ impl Synthesizer {
             if seed >= 0 {
                 runtime.seed = seed;
             }
-            runtime.threads = 6;
-            runtime.codec_threads = 2;
+            let available = std::thread::available_parallelism().map_or(4, |count| count.get());
+            let threads = SynthesisThreads::new(available);
+            runtime.threads = threads.decoder;
+            runtime.codec_threads = threads.codec;
+            // Choose the most likely audio token at each step for faithful readback.
+            runtime.top_k = 1;
             let config = nemo_speech_tts_synthesizer_config {
                 size: size_of::<nemo_speech_tts_synthesizer_config>(),
                 model: &model,

@@ -4,6 +4,8 @@ mod api;
 #[cfg(feature = "native")]
 mod sdk;
 #[cfg(any(feature = "native", test))]
+mod synthesis;
+#[cfg(any(feature = "native", test))]
 mod worker;
 
 #[cfg(any(feature = "native", test))]
