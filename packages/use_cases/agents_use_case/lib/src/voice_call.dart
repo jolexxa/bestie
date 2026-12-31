@@ -1,20 +1,6 @@
 part of 'agents_use_case.dart';
 
-/// Held through startup and teardown, even when audio has degraded to text.
 @model
-final class VoiceCallSlot {
-  Object? _owner;
-  bool acquire(Object owner) {
-    if (_owner != null) return false;
-    _owner = owner;
-    return true;
-  }
-
-  void release(Object owner) {
-    if (identical(owner, _owner)) _owner = null;
-  }
-}
-
 enum VoicePhase { idle, connecting, listening, muted, textOnly, ending }
 
 @model
@@ -59,366 +45,256 @@ final class VoiceCallState {
   );
 }
 
+/// Each transition owns its completion so concurrent callers join the same
+/// operation. A completed operation can only advance its own lifecycle.
+@model
+sealed class _Call {
+  const _Call();
+}
+
+@model
+final class _Idle extends _Call {
+  const _Idle();
+}
+
+@model
+sealed class _Owned extends _Call {
+  const _Owned(this.lease);
+  final VoiceLease lease;
+}
+
+@model
+final class _Opening extends _Owned {
+  _Opening(super.lease);
+  final result = Completer<VoiceOpenResult>();
+}
+
+@model
+final class _Connected extends _Owned {
+  const _Connected(super.lease, this.id);
+  final AgentSessionId id;
+}
+
+@model
+final class _Ending extends _Call {
+  _Ending();
+  final done = Completer<void>();
+}
+
 @PartOf(AgentsUseCase)
 final class VoiceCallCoordinator {
-  VoiceCallCoordinator(
-    this._agents,
-    this._providers,
-    this._canOpen,
-    this._view,
-    this._viewed,
-    this._speech,
-    this.downloads,
-    this._slot,
-    this._prompt,
-    this._tools,
-  );
+  VoiceCallCoordinator._(this._agents, this._providers, this._support);
 
   final AgentRepository _agents;
   final ProviderRepository _providers;
-  final bool Function() _canOpen;
-  final void Function(AgentSessionId) _view;
-  final AgentSessionId Function() _viewed;
-  final SpeechRepository _speech;
-  final AssetDownloadRepository downloads;
-  final VoiceCallSlot _slot;
-  final String _prompt;
-  final ToolDefinitions _tools;
-  final Object _token = Object();
-  final BehaviorSubject<VoiceCallState> _state = BehaviorSubject.seeded(
-    const VoiceCallState(),
-  );
+  final _InteractiveVoice _support;
+  final _state = BehaviorSubject<VoiceCallState>.seeded(const VoiceCallState());
+  final _navigation = StreamController<VoiceNavigation>.broadcast(sync: true);
+
   VoiceCallState get state => _state.value;
   Stream<VoiceCallState> get changes => _state.stream;
-  Stream<String> get notices async* {
-    var downloading = false;
-    await for (final pack in downloads.speechPacks) {
-      if (downloading && pack.status != SpeechPackStatus.active) {
-        yield switch (pack.status) {
-          SpeechPackStatus.ready => 'Voice is ready. Ctrl+P → Call VOICE',
-          SpeechPackStatus.paused => 'Voice download paused.',
-          _ => pack.reason ?? 'Check Download voice models for details.',
-        };
-      }
-      downloading = pack.status == SpeechPackStatus.active;
+  Stream<VoiceNavigation> get navigation => _navigation.stream;
+  AssetDownloadRepository get downloads => _support.downloads;
+
+  _Call _call = const _Idle();
+  SessionAvailability _availability = SessionAvailability.available;
+  _VoiceAudio? _audio;
+  Future<void>? _retry;
+
+  Future<void> sessionChanged(SessionAvailability next) {
+    if (_availability != SessionAvailability.closing) _availability = next;
+    return _availability == SessionAvailability.available
+        ? Future.value()
+        : close();
+  }
+
+  void show() {
+    if (_call case _Connected(:final id)) _navigation.add(ShowVoice(id));
+  }
+
+  Future<VoiceOpenResult> open([VoiceMode mode = VoiceMode.audio]) {
+    if (_availability != SessionAvailability.available) {
+      return Future.value(const VoiceRejected('The conversation is changing.'));
+    }
+    switch (_call) {
+      case _Ending():
+        return Future.value(const VoiceBusy());
+      case _Opening(:final result):
+        return result.future;
+      case _Connected():
+        show();
+        return Future.value(const VoiceOpened());
+      case _Idle():
+        final lease = _support.slot.acquire();
+        if (lease == null) return Future.value(const VoiceBusy());
+        final opening = _Opening(lease);
+        _call = opening;
+        opening.result.complete(_start(opening, mode));
+        return opening.result.future;
     }
   }
 
-  StreamSubscription<SpeechEvent>? _audio;
-  StreamSubscription<TurnEvent>? _turn;
-  Future<CommandResult>? _opening;
-  Future<void>? _closing;
-  Future<void>? _retrying;
-  bool _muted = false;
-  int _epoch = 0;
-  int _nextReply = 0;
-  int? _playing;
-  final _replies = Queue<String>();
-  final _text = StringBuffer();
-  Timer? _silence;
-  bool _userSpeaking = false;
-
-  Future<CommandResult> open({bool textOnly = false}) {
-    if (_opening case final pending?) return pending;
-    if (!_canOpen() || _closing != null || state.active) {
-      return Future.value(
-        const CommandRejected('Call already active or ending.'),
-      );
-    }
-    return _opening = _open(
-      ++_epoch,
-      textOnly: textOnly,
-    ).whenComplete(() => _opening = null);
-  }
-
-  Future<CommandResult> _open(int epoch, {required bool textOnly}) async {
-    final pack = textOnly ? null : (await downloads.refreshSpeechPack()).pack;
-    if (epoch != _epoch) return const CommandRejected('Call ended.');
-    if (!textOnly && pack == null) return CommandShowPane(_VoiceSetup(this));
-    final ready = _providers.status;
-    if (ready is! ProviderStatusReady) {
-      return const CommandRejected('Select a chat model first.');
-    }
-    if (!_canOpen()) {
-      return const CommandRejected('The conversation is changing.');
-    }
-    if (!_slot.acquire(_token)) {
-      return const CommandRejected('Another session is using VOICE.');
-    }
-    _muted = false;
-    _state.add(const VoiceCallState(phase: VoicePhase.connecting));
+  Future<VoiceOpenResult> _start(_Opening opening, VoiceMode mode) async {
+    const ended = VoiceRejected('Call ended.');
     try {
+      final pack = mode == VoiceMode.text
+          ? null
+          : (await downloads.refreshSpeechPack()).pack;
+      if (_call != opening) return ended;
+      if (mode == VoiceMode.audio && pack == null) {
+        return const VoiceSetupRequired();
+      }
+      final ready = _providers.status;
+      if (ready is! ProviderStatusReady) {
+        return const VoiceRejected('Select a chat model first.');
+      }
+      _state.add(const VoiceCallState(phase: VoicePhase.connecting));
       final started = await _agents.openVoice(
-        systemPrompt: _prompt,
-        tools: _tools,
+        systemPrompt: _support.prompt,
+        tools: _support.tools,
         reasoningMode: ready.reasoningModes.contains('off') ? 'off' : 'auto',
       );
-      if (epoch != _epoch) return const CommandRejected('Call ended.');
-      if (started is SubagentRejected) return await _rejected(started.reason);
+      if (_call != opening) return ended;
+      if (started is SubagentRejected) return VoiceRejected(started.reason);
       final id = (started as SubagentStarted).id;
-      final session = _agents.sessionFor(id);
-      if (session == null) return await _rejected('VOICE disconnected.');
-      _turn = session.turnEvents.listen((event) {
-        if (epoch == _epoch) _onTurn(event);
-      });
+      final participant = _agents.sessionFor(id);
+      if (participant == null) {
+        return const VoiceRejected('VOICE disconnected.');
+      }
       if (pack == null) {
         _state.add(VoiceCallState(phase: VoicePhase.textOnly, id: id));
-        _view(id);
       } else {
-        await _connect(epoch, id, pack);
+        await _connect(id, participant, pack, muted: false);
       }
-      return epoch == _epoch
-          ? const CommandRan()
-          : const CommandRejected('Call ended.');
+      if (_call != opening) return ended;
+      _call = _Connected(opening.lease, id);
+      if (mode == VoiceMode.text) show();
+      return const VoiceOpened();
     } on Object catch (error) {
-      if (epoch != _epoch) return const CommandRejected('Call ended.');
-      return _rejected('Could not start VOICE: $error');
+      return VoiceRejected('Could not start VOICE: $error');
+    } finally {
+      if (_call == opening) await _finish(opening);
     }
-  }
-
-  Future<CommandResult> _rejected(String reason) async {
-    await _release();
-    return CommandRejected(reason);
   }
 
   Future<void> _connect(
-    int epoch,
     AgentSessionId id,
-    VerifiedSpeechPack pack,
-  ) async {
-    _state.add(VoiceCallState(phase: VoicePhase.connecting, id: id));
-    _audio = _speech.events.listen((event) {
-      if (epoch == _epoch && state.phase != VoicePhase.textOnly) {
-        _onAudio(id, event);
-      }
-    });
-    final result = await _speech.open(
-      SpeechModels(
-        asr: pack.asr,
-        tts: pack.tts,
-        codec: pack.codec,
-        tokenizer: pack.tokenizer,
-      ),
-      muted: _muted,
+    AgentSession participant,
+    VerifiedSpeechPack pack, {
+    required bool muted,
+  }) async {
+    final audio = _audio = _VoiceAudio(
+      id: id,
+      agents: _agents,
+      speech: _support.speech,
+      states: _state.sink,
+      muted: muted,
     );
-    if (epoch != _epoch || state.phase != VoicePhase.connecting) return;
-    switch (result) {
-      case SpeechOpened(:final handsFree):
-        _state.add(
-          VoiceCallState(
-            id: id,
-            handsFree: handsFree,
-            phase: handsFree && !_muted
-                ? VoicePhase.listening
-                : VoicePhase.muted,
-          ),
-        );
-      case SpeechOpenFailed(:final reason):
-        _degrade(reason);
-    }
+    await audio.connect(participant.turnEvents, pack);
   }
 
-  Future<void> retryAudio() =>
-      _retrying ??= _retryAudio().whenComplete(() => _retrying = null);
-
-  Future<void> _retryAudio() async {
-    if (state.phase != VoicePhase.textOnly || _opening != null) return;
-    final epoch = _epoch;
-    final id = state.id!;
-    final pack = (await downloads.refreshSpeechPack()).pack;
-    if (_epoch != epoch || state.phase != VoicePhase.textOnly) return;
-    if (pack == null) {
-      _state.add(state.update(message: 'Download voice models first.'));
-      return;
-    }
-    await _audio?.cancel();
-    await _speech.close();
-    if (_epoch != epoch) return;
-    await _connect(epoch, id, pack);
-  }
-
-  void _degrade(String reason) {
-    _replies.clear();
-    _playing = null;
-    _releaseUpdates();
-    _state.add(
-      VoiceCallState(
-        phase: VoicePhase.textOnly,
-        id: state.id,
-        message: reason,
-      ),
+  Future<SpeechPackState> removePack() async {
+    const busy = SpeechPackState(
+      status: SpeechPackStatus.busy,
+      reason: 'Hang up first.',
     );
-    unawaited(_speech.close());
-  }
-
-  void _onTurn(TurnEvent event) {
-    switch (event) {
-      case TurnText(:final text):
-        _text.write(text);
-      case TurnCall():
-        _text.clear();
-      case TurnEnded():
-        final text = _text.toString().trim();
-        _text.clear();
-        if (event is TurnFinished && text.isNotEmpty && state.canMute) {
-          _replies.add(text);
-          _playNext();
-        }
-      default:
-        break;
-    }
-  }
-
-  void _playNext() {
-    if ((!state.handsFree && !state.muted) ||
-        _playing != null ||
-        _userSpeaking ||
-        _replies.isEmpty ||
-        !state.canMute) {
-      return;
-    }
-    final id = ++_nextReply;
-    _playing = id;
-    unawaited(
-      _speech.speak(id, _replies.removeFirst()).then((result) {
-        if (id == _playing && result is SpeakFailed) _degrade(result.reason);
-      }),
-    );
-  }
-
-  void _onAudio(AgentSessionId id, SpeechEvent event) {
-    switch (event) {
-      case MicLevel(:final level):
-        if (!state.muted) _state.add(state.update(level: level));
-      case SpeechOnset():
-        _userSpeaking = true;
-        _agents.holdVoiceUpdates(id, hold: true);
-        _armSilence();
-        unawaited(interrupt());
-      case SpeechPartial(:final text):
-        _armSilence();
-        _state.add(state.update(partial: text));
-      case SpeechFinal(:final text):
-        final accepted = _agents.submitTo(id, text.trim());
-        _state.add(
-          state.update(
-            partial: accepted ? '' : text,
-            message: accepted ? null : 'VOICE could not accept this message.',
-          ),
-        );
-        _releaseUpdates();
-        if (!state.handsFree && !state.muted) unawaited(toggleMicrophone());
-        _playNext();
-      case PlaybackStarted(:final replyId):
-        if (_playing == replyId) _state.add(state.update(speaking: true));
-      case PlaybackFinished(:final replyId) ||
-          PlaybackInterrupted(:final replyId):
-        if (_playing != replyId) return;
-        _playing = null;
-        _state.add(state.update(speaking: false));
-        _playNext();
-      case SpeechUnavailable(:final reason):
-        _degrade(reason);
-    }
-  }
-
-  void _armSilence() {
-    _silence?.cancel();
-    _silence = Timer(const Duration(seconds: 8), () {
-      _releaseUpdates();
-      _playNext();
-    });
-  }
-
-  void _releaseUpdates() {
-    _silence?.cancel();
-    if (!_userSpeaking) return;
-    _userSpeaking = false;
-    if (state.id case final id?) _agents.holdVoiceUpdates(id, hold: false);
-  }
-
-  Future<void> interrupt() async {
-    final id = state.id;
-    if (id == null || !state.canMute) return;
-    final playing = _playing;
-    _playing = null;
-    _replies.clear();
-    _state.add(state.update(speaking: false));
-    if (playing != null) {
-      final epoch = _epoch;
-      final stopped = await _speech.interrupt(playing);
-      if (stopped is InterruptFailed && epoch == _epoch) {
-        _degrade(stopped.reason);
-      }
-    } else if (_text.isNotEmpty) {
-      _agents.cancelTurn(id);
-    }
-  }
-
-  Future<void> toggleMicrophone() async {
-    if (!state.canMute) return;
-    final epoch = _epoch;
-    final mute = !state.muted;
-    _muted = mute;
-    if (mute) _releaseUpdates();
-    if (!state.handsFree && !mute) await interrupt();
-    if (_epoch != epoch || !state.canMute) return;
-    _state.add(
-      state.update(
-        phase: mute ? VoicePhase.muted : VoicePhase.listening,
-        partial: '',
-        level: 0,
-      ),
-    );
-    final result = await _speech.setMuted(muted: mute);
-    if (epoch != _epoch || mute != _muted) return;
-    if (result is MuteFailed) {
-      _degrade(result.reason);
-    } else if (mute) {
-      _playNext();
-    }
-  }
-
-  Future<void> close() {
-    if (_opening == null && !state.active) return Future.value();
-    return _closing ??= _end().whenComplete(() => _closing = null);
-  }
-
-  Future<void> _end() async {
-    _epoch++;
-    final opening = _opening;
-    if (state.active) _state.add(state.update(phase: VoicePhase.ending));
-    await opening;
-    await _retrying;
-    if (state.active) await _release();
-  }
-
-  Future<void> _release() async {
-    _silence?.cancel();
-    _userSpeaking = false;
-    _replies.clear();
-    _text.clear();
-    _playing = null;
-    if (state.id != null && _viewed() == state.id) {
-      _view(primaryAgentSessionId);
-    }
-    await _audio?.cancel();
-    _audio = null;
-    await _turn?.cancel();
-    _turn = null;
+    if (_availability != SessionAvailability.available) return busy;
+    final lease = _support.slot.acquire();
+    if (lease == null) return busy;
     try {
-      await Future.wait([
-        _speech.close().then<void>((_) {}),
-        _agents.closeVoice(),
-      ]);
+      return await downloads.removeSpeechPack();
     } finally {
-      _slot.release(_token);
-      _state.add(const VoiceCallState());
+      lease.release();
+    }
+  }
+
+  Future<void> retryAudio() {
+    final call = _call;
+    if (call is! _Connected || state.phase != VoicePhase.textOnly) {
+      return Future.value();
+    }
+    return _retry ??= _retryAudio(call).whenComplete(() => _retry = null);
+  }
+
+  Future<void> _retryAudio(_Connected call) async {
+    try {
+      final pack = (await downloads.refreshSpeechPack()).pack;
+      if (_call != call) return;
+      if (pack == null) {
+        _state.add(state.update(message: 'Download voice models first.'));
+        return;
+      }
+      final previous = _audio;
+      final stopped = await previous?.close();
+      if (_call != call) return;
+      if (stopped case SpeechCloseFailed(:final reason)) {
+        _state.add(state.update(message: reason));
+        return;
+      }
+      final participant = _agents.sessionFor(call.id);
+      if (participant == null) {
+        _state.add(state.update(message: 'VOICE disconnected.'));
+        return;
+      }
+      await _connect(
+        call.id,
+        participant,
+        pack,
+        muted: previous?.muted ?? false,
+      );
+    } on Object catch (error) {
+      if (_call == call) {
+        _state.add(
+          state.update(message: 'Could not retry voice audio: $error'),
+        );
+      }
+    }
+  }
+
+  Future<void> toggleMicrophone() async => _audio?.toggleMicrophone();
+  Future<void> interrupt() async => _audio?.interrupt();
+
+  Future<void> close() => switch (_call) {
+    _Idle() => Future.value(),
+    _Ending(:final done) => done.future,
+    final _Opening call => _finish(call, opening: call.result.future),
+    final _Connected call => _finish(call),
+  };
+
+  Future<void> _finish(_Owned owned, {Future<void>? opening}) {
+    final ending = _Ending();
+    _call = ending;
+    if (state.active) _state.add(state.update(phase: VoicePhase.ending));
+    if (state.id case final id?) _navigation.add(VoiceEnding(id));
+    ending.done.complete(_release(owned.lease, opening));
+    return ending.done.future;
+  }
+
+  Future<void> _release(VoiceLease lease, Future<void>? opening) async {
+    String? failure;
+    try {
+      await Future.wait<void>([
+        ?opening,
+        ?_retry,
+        if (state.active) Future.sync(_agents.closeVoice),
+        if (_audio case final audio?)
+          audio.close().then((result) {
+            if (result case SpeechCloseFailed(:final reason)) failure = reason;
+          }),
+      ]);
+    } on Object catch (error) {
+      failure = 'Could not close VOICE: $error';
+    } finally {
+      _audio = null;
+      _state.add(VoiceCallState(message: failure));
+      _call = const _Idle();
+      lease.release();
     }
   }
 
   Future<void> dispose() async {
-    await close();
+    await sessionChanged(SessionAvailability.closing);
+    await _navigation.close();
     await _state.close();
   }
 }

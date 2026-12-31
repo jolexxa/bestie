@@ -142,6 +142,7 @@ final class TuiContext {
   final AppSession session;
 
   Future<void> dispose() async {
+    await session.agentsUseCase.beginShutdown();
     await mcpConfigUseCase.dispose();
     await commandsUseCase.dispose();
     await builtInServerUseCase.dispose();
@@ -167,7 +168,7 @@ final class TuiContext {
         app,
         workingDirectory: app.platform.workingDirectory,
         launch: mcp.launch(app.hostPlatform.environment),
-        mode: McpStartupMode.interactive,
+        mode: AppSessionMode.interactive,
         cancelled: cancelled,
       )) {
         final AppSession session => session,

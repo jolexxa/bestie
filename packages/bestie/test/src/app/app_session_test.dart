@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ffi';
 
 import 'package:acp_dart/acp_dart.dart' as acp;
@@ -285,6 +286,40 @@ void main() {
     await host.close();
   });
 
+  test(
+    'ACP disconnect stops provider startup without waiting for a model',
+    () async {
+      final providers = _Providers();
+      const model = ProviderModelRef(providerId: 'local', modelId: 'loading');
+      final statuses = StreamController<ProviderStatus>();
+      addTearDown(statuses.close);
+      when(
+        () => providers.status,
+      ).thenReturn(const ProviderStatusConnecting(model: model));
+      when(() => providers.statusStream).thenAnswer((_) => statuses.stream);
+      when(providers.dispose).thenAnswer((_) async {});
+      final app = await withServer(_Server(), providers: providers);
+      addTearDown(app.dispose);
+      final host = AcpHost(app, model.qualified);
+      final opening = host.open(await host.prepare('/work', null), []);
+      await pumpEventQueue();
+      expect(statuses.hasListener, isTrue);
+      host.disconnect();
+      await expectLater(
+        opening,
+        throwsA(
+          isA<acp.RequestError>().having(
+            (e) => e.message,
+            'reason',
+            contains('disconnected'),
+          ),
+        ),
+      );
+      verify(providers.stop).called(1);
+      await host.close();
+    },
+  );
+
   test('a failed load reports the provider error before startup', () async {
     final providers = _Providers();
     const model = ProviderModelRef(providerId: 'local', modelId: 'busy');
@@ -373,6 +408,7 @@ void main() {
         final session =
             await AppSession.open(
                   app,
+                  mode: AppSessionMode.acp,
                   workingDirectory: '/work',
                   launch: McpLaunch(const [], const {}),
                 )
@@ -392,6 +428,7 @@ void main() {
     expect(
       await AppSession.open(
         app,
+        mode: AppSessionMode.acp,
         workingDirectory: '/work',
         launch: empty,
         cancelled: Future<void>.value(),
@@ -401,6 +438,7 @@ void main() {
     expect(
       await AppSession.open(
         app,
+        mode: AppSessionMode.acp,
         workingDirectory: '/work',
         launch: McpLaunch(const [], const {'notes': McpRejected('missing')}),
       ),

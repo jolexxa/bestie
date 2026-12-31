@@ -1,0 +1,364 @@
+import 'dart:async';
+
+import 'package:agent_repository/agent_repository.dart';
+import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
+    show AgentRuntime;
+import 'package:agents_use_case/agents_use_case.dart';
+import 'package:asset_download_repository/asset_download_repository.dart';
+import 'package:command_protocol/command_protocol.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:provider_protocol/provider_protocol.dart';
+import 'package:provider_repository/provider_repository.dart';
+import 'package:rxdart/rxdart.dart';
+import 'package:speech_repository/speech_repository.dart';
+import 'package:test/test.dart';
+
+class _Agents extends Mock implements AgentRepository {}
+
+class _Providers extends Mock implements ProviderRepository {}
+
+class _Runtime extends Mock implements AgentRuntime {}
+
+class _Speech extends Mock implements SpeechRepository {}
+
+class _Session extends Mock implements AgentSession {}
+
+class _Downloads extends Mock implements AssetDownloadRepository {}
+
+const _ready = SpeechPackState(
+  status: SpeechPackStatus.ready,
+  pack: VerifiedSpeechPack(
+    directory: 'pack',
+    asr: 'asr',
+    tts: 'tts',
+    codec: 'codec',
+    tokenizer: 'tokens',
+  ),
+);
+const _empty = SpeechPackState(status: SpeechPackStatus.absent);
+
+ProviderStatus _model(String provider, String name) => ProviderStatusReady(
+  model: ResolvedModel(
+    ref: ProviderModelRef(providerId: provider, modelId: 'model'),
+    name: name,
+    providerName: provider,
+    contextWindow: 4096,
+    supportsTools: true,
+  ),
+  runtime: _Runtime(),
+  maxAgents: 3,
+  deviceBytes: null,
+);
+
+extension on PaneContent {
+  List<String> get notes => [
+    for (final section in sections)
+      for (final note in section.notes) note.spans.map((s) => s.text).join(),
+  ];
+  List<String> get labels => rows.map((row) => row.label).toList();
+  Future<PaneActionResult> choose(String label) =>
+      rows.singleWhere((row) => row.label == label).actions.single.invoke();
+}
+
+void main() {
+  late _Downloads downloads;
+  late _Speech speech;
+  late BehaviorSubject<SpeechPackState> packs;
+  late BehaviorSubject<ProviderStatus> providers;
+  late VoiceCallCoordinator call;
+  late VoiceCommands adapter;
+  late Pane setup;
+  late List<Command> commands;
+  late VoiceCallSlot slot;
+  Command command(String name) =>
+      commands.singleWhere((item) => item.id == 'voice.$name');
+  Future<CommandResult> run(String name) =>
+      (command(name).body as CommandFlow).invoke(const Answers.empty());
+  Future<PaneContent> content() => setup.content('').first;
+
+  setUpAll(() {
+    registerFallbackValue(
+      const SpeechModels(
+        asr: 'asr',
+        tts: 'tts',
+        codec: 'codec',
+        tokenizer: 'tokens',
+      ),
+    );
+  });
+
+  setUp(() {
+    final agents = _Agents();
+    final session = _Session();
+    final provider = _Providers();
+    speech = _Speech();
+    downloads = _Downloads();
+    providers = BehaviorSubject.seeded(_model('local', 'Chat'));
+    packs = BehaviorSubject.seeded(_empty);
+    when(() => provider.statusStream).thenAnswer((_) => providers.stream);
+    when(() => provider.status).thenAnswer((_) => providers.value);
+    when(() => downloads.speechPacks).thenAnswer((_) => packs.stream);
+    when(downloads.refreshSpeechPack).thenAnswer((_) async => packs.value);
+    when(
+      () => agents.openVoice(
+        systemPrompt: 'prompt',
+        tools: voiceAgentToolDefinitions,
+        reasoningMode: 'auto',
+      ),
+    ).thenAnswer((_) async => const SubagentStarted('voice'));
+    when(agents.closeVoice).thenAnswer((_) async {});
+    when(() => agents.sessionFor('voice')).thenReturn(session);
+    when(() => session.turnEvents).thenAnswer((_) => const Stream.empty());
+    when(() => speech.events).thenAnswer((_) => const Stream.empty());
+    when(speech.close).thenAnswer((_) async => const SpeechClosed());
+    slot = VoiceCallSlot();
+    call = VoiceSupport.interactive(
+      speech: speech,
+      downloads: downloads,
+      slot: slot,
+      prompt: 'prompt',
+      tools: voiceAgentToolDefinitions,
+    ).attach(agents, provider)!;
+    adapter = VoiceCommands(call, provider);
+    commands = adapter.commands;
+    setup = (command('models').body as CommandPane).pane;
+  });
+
+  tearDown(() async {
+    await call.dispose();
+    await packs.close();
+    await providers.close();
+  });
+
+  test(
+    'the open pane identifies hosted text recipients and follows model changes',
+    () async {
+      packs.add(
+        const SpeechPackState(
+          status: SpeechPackStatus.absent,
+          totalBytes: 1380000000,
+          installedBytes: 1370000000,
+        ),
+      );
+      expect(setup.title, contains('voice'));
+      expect(setup.filter, PaneFilter.none);
+      final live = StreamIterator(setup.content(''));
+      addTearDown(live.cancel);
+      expect(await live.moveNext(), isTrue);
+      expect(live.current.notes, contains('Local model · Chat'));
+      expect(
+        live.current.notes,
+        contains('1.38 GB to download • 1.37 GB installed'),
+      );
+      final name = 'long-model-' * 8;
+      providers.add(_model('remote', name));
+      expect(await live.moveNext(), isTrue);
+      expect(live.current.notes, contains(startsWith('Hosted model')));
+      expect(
+        live.current.notes,
+        everyElement(hasLength(lessThanOrEqualTo(52))),
+      );
+      expect(live.current.notes.join(), contains(name));
+      providers.add(const ProviderStatusUnconfigured());
+      expect(await live.moveNext(), isTrue);
+      expect(live.current.notes, contains('No chat model selected'));
+      expect(
+        await live.current.choose('Chat with VOICE by text'),
+        isA<PaneRejected>(),
+      );
+      verifyNever(downloads.downloadSpeechPack);
+    },
+  );
+
+  test('source URLs and long license lines are readable across rows', () async {
+    final url = 'https://example.com/${"x" * 120}';
+    packs.add(
+      SpeechPackState(
+        status: SpeechPackStatus.absent,
+        notices: 'Terms\n\n$url',
+      ),
+    );
+    final result =
+        await (await content()).choose('Sources and terms') as PanePush;
+    expect(result.pane.title, contains('terms'));
+    final rows = (await result.pane.content('').first).labels;
+    expect(rows.take(2), ['Terms', '']);
+    expect(rows.skip(2).join(), url);
+    expect(rows, everyElement(hasLength(lessThanOrEqualTo(52))));
+  });
+
+  test('a failed transfer reports its reason outside the setup pane', () async {
+    packs.add(const SpeechPackState(status: SpeechPackStatus.active));
+    final notice = adapter.notices.first;
+    await Future<void>.delayed(Duration.zero);
+    packs.add(
+      const SpeechPackState(
+        status: SpeechPackStatus.failed,
+        reason: 'Network unreachable',
+      ),
+    );
+    expect(await notice, 'Network unreachable');
+  });
+
+  test(
+    'downloads need consent and show verified progress separately',
+    () async {
+      when(downloads.downloadSpeechPack).thenAnswer((_) async => packs.value);
+      when(downloads.pauseSpeechPack).thenAnswer((_) async => packs.value);
+      expect(await run('call'), isA<CommandShowPane>());
+      verifyNever(downloads.downloadSpeechPack);
+      expect(
+        await (await content()).choose('Download and install'),
+        isA<PaneStay>(),
+      );
+      verify(downloads.downloadSpeechPack).called(1);
+      packs.add(
+        const SpeechPackState(
+          status: SpeechPackStatus.active,
+          totalBytes: 10000000,
+          transferredBytes: 7000000,
+          verifiedBytes: 4000000,
+        ),
+      );
+      final downloading = await content();
+      final row = downloading.rows.first;
+      expect(row.label, contains('7 MB transferred'));
+      expect(row.progress!.label, '4 MB verified');
+      expect((row.progress! as PaneFraction).value, .7);
+      final notice = adapter.notices.first;
+      await Future<void>.delayed(Duration.zero);
+      expect(await downloading.choose('Pause'), isA<PaneStay>());
+      verify(downloads.pauseSpeechPack).called(1);
+      packs.add(const SpeechPackState(status: SpeechPackStatus.paused));
+      expect(await notice, contains('paused'));
+      expect(
+        (await content()).labels,
+        containsAll(['Resume download', 'Remove partial files']),
+      );
+      packs.add(
+        const SpeechPackState(
+          status: SpeechPackStatus.failed,
+          reason: 'Out of space',
+        ),
+      );
+      final failed = await content();
+      expect(failed.labels, contains('Retry download'));
+      expect(failed.notes, contains('Out of space'));
+      packs.add(const SpeechPackState(status: SpeechPackStatus.busy));
+      final busy = await content();
+      expect(busy.labels, isNot(contains('Remove partial files')));
+      expect(await busy.choose('Refresh'), isA<PaneStay>());
+      verifyNever(downloads.downloadSpeechPack);
+    },
+  );
+
+  test(
+    'removal only dismisses confirmation after the pack is absent',
+    () async {
+      packs.add(_ready);
+      final remove =
+          await (await content()).choose('Remove voice models') as PanePush;
+      expect(remove.pane.title, contains('Remove'));
+      final pane = await remove.pane.content('').first;
+      expect(await pane.choose('Keep files'), isA<PanePop>());
+      verifyNever(downloads.removeSpeechPack);
+      when(downloads.removeSpeechPack).thenAnswer(
+        (_) async => const SpeechPackState(
+          status: SpeechPackStatus.failed,
+          reason: 'Read-only storage',
+        ),
+      );
+      final failure = await pane.choose('Remove files') as PaneRejected;
+      expect(failure.reason, 'Read-only storage');
+      when(downloads.removeSpeechPack).thenAnswer((_) async => _empty);
+      expect(await pane.choose('Remove files'), isA<PanePop>());
+    },
+  );
+
+  test(
+    'download completion offers audio retry without opening the mic',
+    () async {
+      packs.add(const SpeechPackState(status: SpeechPackStatus.active));
+      expect(
+        await (await content()).choose('Chat with VOICE by text'),
+        isA<PaneClose>(),
+      );
+      final notice = adapter.notices.first;
+      await Future<void>.delayed(Duration.zero);
+      packs.add(_ready);
+      expect(await notice, contains('Retry voice audio'));
+      final ready = await content();
+      expect(ready.labels, contains('Retry voice audio'));
+      expect(ready.labels, isNot(contains('Call VOICE')));
+      expect(ready.labels, isNot(contains('Remove voice models')));
+      verifyNever(() => speech.open(any()));
+      when(
+        () => speech.open(any()),
+      ).thenAnswer((_) async => const SpeechOpenFailed('Microphone denied'));
+      final failure = await ready.choose('Retry voice audio') as PaneRejected;
+      expect(failure.reason, contains('Microphone denied'));
+      when(
+        () => speech.open(any()),
+      ).thenAnswer((_) async => const SpeechOpened());
+      expect(await ready.choose('Retry voice audio'), isA<PaneClose>());
+      expect(call.state.phase, VoicePhase.listening);
+      verify(() => speech.open(any())).called(2);
+    },
+  );
+
+  test('microphone levels do not refresh palette commands', () async {
+    packs.add(_ready);
+    final audio = StreamController<SpeechEvent>.broadcast(sync: true);
+    addTearDown(audio.close);
+    when(() => speech.events).thenAnswer((_) => audio.stream);
+    when(
+      () => speech.open(any()),
+    ).thenAnswer((_) async => const SpeechOpened());
+    expect(await run('call'), isA<CommandRan>());
+    final updates = <VoiceCallState>[];
+    final subscription = adapter.changes.listen(updates.add);
+    addTearDown(subscription.cancel);
+    audio.add(const MicLevel(1, 1, 0.5));
+    await Future<void>.delayed(Duration.zero);
+    expect(call.state.level, 0.5);
+    expect(updates, hasLength(1));
+  });
+
+  test(
+    'controls recheck call state and stale setup actions cannot start audio',
+    () async {
+      packs.add(_ready);
+      final action = await content();
+      final lease = slot.acquire()!;
+      expect(await run('call'), isA<CommandRejected>());
+      lease.release();
+      packs.add(_empty);
+      expect(await action.choose('Call VOICE'), isA<PaneStay>());
+      verifyNever(() => speech.open(any()));
+      packs.add(_ready);
+      when(
+        () => speech.open(any()),
+      ).thenAnswer((_) async => const SpeechOpened());
+      when(
+        () => speech.setMuted(muted: true),
+      ).thenAnswer((_) async => const MuteApplied());
+      expect(await command('call').availability.first, isA<Available>());
+      expect(await command('mute').availability.first, isA<Unavailable>());
+      final enabled = command('mute').availability.firstWhere(
+        (value) => value is Available,
+      );
+      expect(await run('call'), isA<CommandRan>());
+      expect(await enabled, isA<Available>());
+      expect(await command('mute').availability.first, isA<Available>());
+      expect(await command('stop').availability.first, isA<Unavailable>());
+      expect(await command('show').availability.first, isA<Available>());
+      expect(await command('end').availability.first, isA<Available>());
+      expect(await command('retry').availability.first, isA<Unavailable>());
+      expect(await run('show'), isA<CommandRan>());
+      expect(await run('mute'), isA<CommandRan>());
+      expect(call.state.muted, isTrue);
+      expect(await run('end'), isA<CommandRan>());
+      expect(await run('mute'), isA<CommandRejected>());
+    },
+  );
+}

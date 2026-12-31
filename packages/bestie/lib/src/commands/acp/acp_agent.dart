@@ -1,13 +1,15 @@
 import 'dart:async';
 
 import 'package:acp_dart/acp_dart.dart' as acp;
+import 'package:acp_repository/acp_repository.dart';
+import 'package:acp_use_case/acp_use_case.dart';
 import 'package:agents_use_case/agents_use_case.dart';
 import 'package:bestie/src/app/models/app_metadata.dart';
+import 'package:bestie/src/commands/command_host.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:mcp_client/mcp_client.dart';
 import 'package:path/path.dart' as p;
-import 'package:rxdart/rxdart.dart';
 import 'package:sandbox_use_case/sandbox_use_case.dart';
 
 @model
@@ -25,150 +27,64 @@ abstract interface class AcpSessions {
     List<McpServer> servers,
   );
   Future<void> close();
+  void disconnect();
 }
 
-@viewModel
+/// Borrows the application session until all protocol listeners are detached.
+@PartOf(CommandHost)
 class AcpConversation {
   AcpConversation(
     this.agents,
     this.sandbox, {
     this.allowUnsandboxedRequests = false,
   });
-  final bool allowUnsandboxedRequests;
 
   final AgentsUseCase agents;
   final SandboxUseCase sandbox;
-
+  final bool allowUnsandboxedRequests;
   String get id => agents.conversationId;
-  Completer<void>? _permission;
-  String? _pendingId;
 
-  void _withdraw({bool cancel = false}) {
-    final requestId = _pendingId;
-    _pendingId = null;
-    if (cancel && requestId != null) sandbox.withdrawApproval(requestId);
-    if (_permission case final pending? when !pending.isCompleted) {
-      pending.complete();
-    }
-    _permission = null;
-  }
+  late final AcpUseCase _messages;
+  StreamSubscription<ApprovalRequest?>? _permissions;
 
-  Future<void> _ask(acp.AppContext client, ApprovalRequest ask) async {
-    if (ask is CommandApproval && !allowUnsandboxedRequests) {
-      sandbox.approvalUnavailable(ask.id);
-      return;
-    }
-    _pendingId = ask.id;
-    final cancelled = _permission = Completer<void>();
-    final timer = Timer(const Duration(minutes: 2), () {
-      if (!cancelled.isCompleted) cancelled.complete();
-    });
-    bool? allow;
-    try {
-      final allowId = ask is CommandApproval ? 'once-${ask.id}' : 'session';
-      final title = switch (ask) {
-        CommandApproval() =>
-          '${ask.prompt}\nRequested by ${ask.agentId}\nReason: ${ask.reason}',
-        FilesystemApproval() =>
-          '${ask.create ? "Create directory and " : ""}Allow agents to '
-              '${ask.rights} ${ask.path}\nRequested by ${ask.agentId}\n'
-              'Reason: ${ask.reason}',
-      };
-      final params = acp.RequestPermissionRequest(
-        sessionId: id,
-        toolCall: acp.ToolCallUpdate(
-          toolCallId: ask.callId ?? ask.id,
-          title: approvalText(title),
-          status: acp.ToolCallStatus.pending,
-        ),
-        options: [
-          acp.PermissionOption(
-            optionId: allowId,
-            name: switch (ask) {
-              CommandApproval() => 'Allow once outside the sandbox',
-              FilesystemApproval() =>
-                'Allow all agents to ${ask.rights} '
-                    '${approvalText(ask.path)} for this session',
-            },
-            kind: ask is CommandApproval
-                ? acp.PermissionOptionKind.allowOnce
-                : acp.PermissionOptionKind.allowAlways,
-          ),
-          acp.PermissionOption(
-            optionId: 'deny',
-            name: 'Deny this request',
-            kind: acp.PermissionOptionKind.rejectOnce,
-          ),
-        ],
-      );
-      final response = await client.request<Map<String, dynamic>>(
-        'session/request_permission',
-        params: params.toJson(),
-        cancellation: cancelled.future,
-        stopWaitingOnCancel: true,
-      );
-      allow = switch (acp.RequestPermissionResponse.fromJson(
-        response,
-      ).outcome) {
-        acp.SelectedOutcome(:final optionId) when optionId == allowId => true,
-        acp.SelectedOutcome(optionId: 'deny') => false,
-        _ => null,
-      };
-    } on Object {
-      allow = null;
-    } finally {
-      timer.cancel();
-      if (identical(_permission, cancelled)) {
-        _permission = null;
-        _pendingId = null;
-        if (cancelled.isCompleted || allow == null) {
-          sandbox.approvalUnavailable(ask.id);
-        } else {
-          sandbox.answerApproval(ask.id, allow: allow);
-        }
-      }
-    }
-  }
-
-  late final StreamSubscription<TurnEvent> _events;
-  late final StreamSubscription<ApprovalRequest?> _permissions;
-  Future<void> _writes = Future.value();
-
-  void listen(acp.AppContext client) {
-    _events = agents.turnEvents.listen((event) {
-      if (event is TurnEnded) return;
-      _writes = _writes
-          .then((_) => publish(client, event))
-          .catchError(
-            (Object error) => client.close(error),
-          );
-    });
+  Future<void> connect(acp.AppContext client, {required bool replay}) async {
+    _messages = AcpUseCase(
+      AcpRepository(client, sessionId: id),
+      allowUnsandboxedRequests: allowUnsandboxedRequests,
+    );
+    if (replay) await _messages.replay(agents.history);
+    _messages.listen(agents.turnEvents);
     _permissions = sandbox.pendingApproval.listen((ask) {
-      _withdraw();
-      if (ask != null) unawaited(_ask(client, ask));
+      if (ask == null) {
+        _messages.withdraw();
+      } else {
+        unawaited(_ask(ask));
+      }
     });
   }
 
-  Future<void> dispose() async {
-    _withdraw(cancel: true);
-    await _permissions.cancel();
-    await _events.cancel();
-    await _writes;
+  Future<void> _ask(ApprovalRequest ask) async {
+    final answer = await _messages.ask(ask);
+    if (_permissions == null) return;
+    switch (answer) {
+      case ApprovalAnswer.allowed:
+        sandbox.answerApproval(ask.id, allow: true);
+      case ApprovalAnswer.declined:
+        sandbox.answerApproval(ask.id, allow: false);
+      case ApprovalAnswer.unavailable:
+        sandbox.approvalUnavailable(ask.id);
+      case ApprovalAnswer.withdrawn:
+        return;
+    }
   }
 
   Future<acp.PromptResponse> run(String message) async {
-    // Only a turn admitted after this request can finish its prompt.
-    final endings = StreamIterator(agents.turnEvents.whereType<TurnEnded>());
+    final ending = _messages.expectTurn();
     try {
-      final next = endings.moveNext();
       if (!await agents.prompt(message)) {
         throw acp.RequestError(-32000, 'The agent is busy or unavailable.');
       }
-      if (!await next) {
-        throw acp.RequestError(-32000, 'Conversation closed during prompt.');
-      }
-      await _writes;
-      return switch (endings.current) {
+      return switch (await ending) {
         TurnFinished() => acp.PromptResponse(
           stopReason: acp.StopReason.endTurn,
         ),
@@ -179,92 +95,38 @@ class AcpConversation {
           -32000,
           failure.summary,
         ),
+        null => throw acp.RequestError(
+          -32000,
+          'Conversation closed during prompt.',
+        ),
       };
     } finally {
-      await endings.cancel();
+      await _messages.abandonTurn();
     }
   }
 
-  Future<void> replay(acp.AppContext client) async {
-    for (final entry in agents.history) {
-      for (final block in entry.blocks) {
-        switch (block) {
-          case TranscriptParagraphBlock(:final text)
-              when entry.role == Role.user:
-            await _notify(
-              client,
-              acp.UserMessageChunkSessionUpdate(
-                content: acp.TextContentBlock(text: text),
-              ),
-            );
-          case TranscriptParagraphBlock(:final text)
-              when entry.role == Role.assistant:
-            await publish(client, TurnText(text));
-          case TranscriptToolCallBlock(:final toolCall):
-            await publish(client, TurnCall(toolCall));
-          case TranscriptToolCallResponseBlock(:final response):
-            await publish(client, TurnReply(response));
-          default:
-            continue;
-        }
-      }
-    }
-  }
-
-  Future<void> publish(acp.AppContext client, TurnEvent event) {
-    final update = switch (event) {
-      TurnText(:final text) => acp.AgentMessageChunkSessionUpdate(
-        content: acp.TextContentBlock(text: text),
-      ),
-      TurnCall(:final call) => acp.ToolCallSessionUpdate(
-        toolCallId: call.id,
-        title: call.name,
-        status: acp.ToolCallStatus.inProgress,
-        rawInput: call.arguments,
-      ),
-      TurnToolProgress(:final callId, :final update) =>
-        acp.ToolCallUpdateSessionUpdate(
-          toolCallId: callId,
-          status: acp.ToolCallStatus.inProgress,
-          title: switch (update.fraction) {
-            final fraction? => '${update.label} ${(fraction * 100).floor()}%',
-            null => update.label,
-          },
-        ),
-      TurnReply(:final response) => acp.ToolCallUpdateSessionUpdate(
-        toolCallId: response.callId,
-        status: response is ToolCallSucceeded
-            ? acp.ToolCallStatus.completed
-            : acp.ToolCallStatus.failed,
-        rawOutput: response.modelText,
-        content: [
-          acp.ContentToolCallContent(
-            content: acp.TextContentBlock(text: response.modelText),
-          ),
-        ],
-      ),
-      TurnEnded() => throw StateError('Terminal events finish the prompt.'),
-    };
-    return _notify(client, update);
-  }
-
-  Future<void> _notify(acp.AppContext client, acp.SessionUpdate update) {
-    return client.notify(
-      'session/update',
-      acp.SessionNotification(
-        sessionId: id,
-        update: update,
-      ).toJson(),
-    );
+  void _withdraw() {
+    if (_messages.withdraw() case final id?) sandbox.withdrawApproval(id);
   }
 
   void cancel() {
-    _withdraw(cancel: true);
+    _withdraw();
     agents.cancel();
+  }
+
+  Future<void> dispose() async {
+    final cancel = _permissions?.cancel();
+    _permissions = null;
+    _withdraw();
+    try {
+      await _messages.dispose();
+    } finally {
+      await cancel;
+    }
   }
 }
 
-@view
+@PartOf(CommandHost)
 class AcpAgent {
   AcpAgent(this.sessions);
 
@@ -272,6 +134,7 @@ class AcpAgent {
   AcpConversation? _active;
   Future<void>? _opening;
   Future<acp.PromptResponse>? _turn;
+  Future<void>? _closing;
 
   acp.AppContext connect(acp.AcpStream transport) =>
       (acp.agent()
@@ -402,14 +265,20 @@ class AcpAgent {
     String? sessionId,
   ) async {
     final plan = await sessions.prepare(cwd, sessionId);
+    _checkConnected();
     await _close();
+    _checkConnected();
     final session = await sessions.open(plan, servers);
+    _checkConnected();
     try {
-      if (sessionId != null) await session.replay(client);
-      session.listen(client);
+      await session.connect(client, replay: sessionId != null);
       _active = session;
     } on Object {
-      await sessions.close();
+      try {
+        await session.dispose();
+      } finally {
+        await sessions.close();
+      }
       rethrow;
     }
   }
@@ -441,13 +310,23 @@ class AcpAgent {
     }
   }
 
+  void _checkConnected() {
+    if (_closing != null) {
+      throw acp.RequestError(-32000, 'Client disconnected.');
+    }
+  }
+
   void _checkIdle() {
+    _checkConnected();
     if (_opening != null || _turn != null) {
       throw acp.RequestError(-32000, 'Bestie is busy.');
     }
   }
 
-  Future<void> dispose() async {
+  Future<void> dispose() => _closing ??= _dispose();
+
+  Future<void> _dispose() async {
+    sessions.disconnect();
     try {
       await _opening;
     } on Object {

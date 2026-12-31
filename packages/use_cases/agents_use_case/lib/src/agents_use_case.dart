@@ -35,8 +35,10 @@ import 'package:tool_protocol/tool_protocol.dart'
     show Job, ToolCallInvocation, ToolDefinitions, ToolResponder;
 import 'package:tool_worker_pool/tool_worker_pool.dart';
 
+part 'voice_audio.dart';
 part 'voice_call.dart';
 part 'voice_commands.dart';
+part 'voice_support.dart';
 
 /// Feature-aggregate use case for the chat surface.
 @useCase
@@ -51,11 +53,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     required ChatConfigKeys configKeys,
     required String dynamicSystemPrompt,
     required UserPaths paths,
-    SpeechRepository? speech,
-    AssetDownloadRepository? downloads,
-    VoiceCallSlot? voiceSlot,
-    String? voicePrompt,
-    ToolDefinitions? voiceTools,
+    required VoiceSupport voice,
     ValueStream<ApprovalRequest?>? approvals,
     Stream<ModelResume> resumes = const Stream.empty(),
   }) : _workers = workers,
@@ -66,25 +64,13 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
        _config = config,
        _configKeys = configKeys,
        _dynamicSystemPrompt = dynamicSystemPrompt,
-       _paths = paths {
-    if (speech != null &&
-        voiceSlot != null &&
-        downloads != null &&
-        voiceTools != null &&
-        voicePrompt != null) {
-      _voice = VoiceCallCoordinator(
-        _agents,
-        _providers,
-        () => !_closing && !_changingHistory && _detaching == null,
-        viewSession,
-        () => viewedSessionId,
-        speech,
-        downloads,
-        voiceSlot,
-        voicePrompt,
-        voiceTools,
-      );
-    }
+       _paths = paths,
+       _voice = voice.attach(agentRepository, providerRepository) {
+    _navigation = _voice?.navigation.listen(_onVoiceNavigation);
+    _voiceCommands = switch (_voice) {
+      final call? => VoiceCommands(call, providerRepository),
+      null => null,
+    };
     _approvalSub = approvals?.listen((request) {
       if (approvals.value != request) return;
       _agents.approvalChanged(
@@ -119,7 +105,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
         .watch(_configKeys.maxToolCallCharacters.global)
         .listen((_) => _agents.configuration = _agentConfiguration);
     commands = List.unmodifiable([
-      if (_voice case final voice?) ...voice.commands,
+      if (_voiceCommands case final voice?) ...voice.commands,
       Command(
         id: 'chat.stop',
         title: 'Stop generation',
@@ -282,18 +268,28 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   /// The session driving turns and mutations — always the primary.
   AgentSession get _primary => _agents.primary;
 
-  VoiceCallCoordinator? _voice;
+  final VoiceCallCoordinator? _voice;
+  late final VoiceCommands? _voiceCommands;
+  late final StreamSubscription<VoiceNavigation>? _navigation;
+
+  void _onVoiceNavigation(VoiceNavigation event) {
+    switch (event) {
+      case ShowVoice(:final id):
+        _viewedSession.add(id);
+      case VoiceEnding(:final id):
+        if (viewedSessionId == id) viewSession(primaryAgentSessionId);
+    }
+  }
 
   VoiceCallState get voiceState => _voice?.state ?? const VoiceCallState();
-  Stream<String> get voiceNotices => _voice?.notices ?? const Stream.empty();
+  Stream<String> get voiceNotices =>
+      _voiceCommands?.notices ?? const Stream.empty();
   Stream<VoiceCallState> get voiceChanges =>
       _voice?.changes ?? const Stream.empty();
   Future<void> closeVoice() async => _voice?.close();
   Future<void> toggleMicrophone() async => _voice?.toggleMicrophone();
   Future<void> stopVoiceReply() async => _voice?.interrupt();
-  void showVoice() {
-    if (voiceState.id case final id?) viewSession(id);
-  }
+  void showVoice() => _voice?.show();
 
   void _onResume(ModelResume event) {
     final status = _providers.status;
@@ -463,9 +459,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
       _primary.transcript.hasFoldableHistory;
 
   bool get _runnable =>
-      !_closing &&
-      !_changingHistory &&
-      _detaching == null &&
+      _availability == SessionAvailability.available &&
       _modelReady &&
       _primary.canRunTurns;
 
@@ -478,21 +472,33 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   /// Every saved conversation, as the picker sees them.
   Future<List<ConversationSummary>> conversations() => _agents.conversations();
 
-  int _historyChanges = 0;
-  bool get _changingHistory => _historyChanges > 0;
+  final _barriers = <Object>{};
+  SessionAvailability _availability = SessionAvailability.available;
 
-  Future<T> _replaceHistory<T>(FutureOr<T> Function() replace) async {
-    _historyChanges++;
+  Future<void> _transition(SessionAvailability next) {
+    if (_availability != SessionAvailability.closing) _availability = next;
+    return _voice?.sessionChanged(_availability) ?? Future.value();
+  }
+
+  /// Stops admissions synchronously, before any session resources unwind.
+  Future<void> beginShutdown() => _transition(SessionAvailability.closing);
+
+  Future<T> _suspend<T>(FutureOr<T> Function() operation) async {
+    final token = Object();
+    _barriers.add(token);
     try {
-      await closeVoice();
-      return await replace();
+      await _transition(SessionAvailability.suspended);
+      return await operation();
     } finally {
-      _historyChanges--;
+      _barriers.remove(token);
+      if (_barriers.isEmpty && _availability == SessionAvailability.suspended) {
+        await _transition(SessionAvailability.available);
+      }
     }
   }
 
   /// Swap the saved conversation [id] in for the current one.
-  Future<LoadConversationResult> load(String id) => _replaceHistory(() async {
+  Future<LoadConversationResult> load(String id) => _suspend(() async {
     final result = await _agents.load(id);
     if (result is ConversationLoaded) _announceLoaded();
     return result;
@@ -514,7 +520,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   }
 
   /// Cut the history back to just before the user message [entryId].
-  Future<RewindResult> rewindTo(String entryId) => _replaceHistory(() {
+  Future<RewindResult> rewindTo(String entryId) => _suspend(() {
     final result = _agents.rewindTo(entryId);
     if (result case Rewound(:final message)) {
       _replacementController.add(RewoundToMessage(message: message));
@@ -526,6 +532,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   Future<RuntimeBinding> get binding => _binding;
 
   void _attachIfReady(ProviderStatus status) {
+    if (_availability == SessionAvailability.closing) return;
     if (status case final ProviderStatusReady ready) _binding = _attach(ready);
   }
 
@@ -535,7 +542,8 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   Future<RuntimeBinding> _attach(ProviderStatusReady ready) async {
     if (_detaching case final drain?) {
       await drain;
-      if (_closing || _providers.status.runtime != ready.runtime) {
+      if (_availability == SessionAvailability.closing ||
+          _providers.status.runtime != ready.runtime) {
         return const RuntimeDetached();
       }
     }
@@ -730,7 +738,11 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
           :final remaining,
           activity: final activity?,
         ) =>
-          Job.done('$text\n\n$activity\n[$remaining more. Cursor: $next]'),
+          Job.done(
+            next == null
+                ? '$text\n\n$activity'
+                : '$text\n\n$activity\n[$remaining more. Cursor: $next]',
+          ),
         SubagentReadPage(:final text, :final next, :final remaining) =>
           Job.done(
             next == null
@@ -788,7 +800,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   void clearSettledSubagents() => unawaited(_agents.clearSettledSubagents());
 
   /// Wipe the conversation and re-seed with just the loaded model card.
-  Future<void> clear() => _replaceHistory(() {
+  Future<void> clear() => _suspend(() {
     final card = _readyModelCard();
     if (card == null) return;
     _agents.clear();
@@ -1146,10 +1158,9 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   /// Detaches the live runtime before a reconnect tears it down. The fresh
   /// runtime is rebound when the provider reaches ready.
   Future<RuntimeBinding>? _detaching;
-  bool _closing = false;
 
   void _prepareForReload(RuntimeRelease release) {
-    final drain = _detaching ??= _detach().whenComplete(
+    final drain = _detaching ??= _suspend(_detach).whenComplete(
       () => _detaching = null,
     );
     _binding = drain;
@@ -1157,7 +1168,6 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   }
 
   Future<RuntimeBinding> _detach() async {
-    await closeVoice();
     _attachedRuntime = null;
     return _agents.bindRuntime(null);
   }
@@ -1166,7 +1176,8 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   /// [ProviderRepository] and [AgentRepository] are owned by the
   /// bootstrap layer and are NOT disposed here.
   Future<void> dispose() async {
-    _closing = true;
+    await beginShutdown();
+    await _navigation?.cancel();
     await _voice?.dispose();
     await _detaching;
     await _approvalSub?.cancel();

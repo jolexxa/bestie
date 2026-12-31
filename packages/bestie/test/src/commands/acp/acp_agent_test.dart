@@ -523,7 +523,8 @@ void main() {
           'outcome': {'outcome': 'selected', 'optionId': 'session'},
         },
       );
-      final nested = AcpConversation(agents, inner)..listen(client);
+      final nested = AcpConversation(agents, inner);
+      await nested.connect(client, replay: false);
       addTearDown(pending.close);
       addTearDown(nested.dispose);
       await pumpEventQueue();
@@ -692,6 +693,60 @@ void main() {
     await pumpEventQueue();
     expect(events.hasListener, isFalse);
     expect(asks.hasListener, isFalse);
+  });
+
+  test('disconnect during preparation never starts a replacement', () async {
+    await start();
+    clearInteractions(sessions);
+    final plan = Completer<AcpSessionPlan>();
+    when(() => sessions.prepare(any(), any())).thenAnswer((_) => plan.future);
+    send(3, 'session/new', {'cwd': cwd, 'mcpServers': <Object>[]});
+    await pumpEventQueue();
+    await input.close();
+    await connection.closed;
+    final stopping = agent.dispose();
+    expect(agent.dispose(), same(stopping));
+    verify(sessions.disconnect).called(1);
+    plan.complete(AcpSessionPlan(cwd));
+    await stopping;
+    verifyNever(() => sessions.open(any(), any()));
+    verifyInOrder([agents.cancel, sessions.close]);
+    expect(events.hasListener, isFalse);
+    expect(asks.hasListener, isFalse);
+  });
+
+  test('a late session cannot subscribe after disconnect', () async {
+    await start();
+    final opening = Completer<AcpConversation>();
+    when(() => sessions.open(any(), any())).thenAnswer((_) => opening.future);
+    send(3, 'session/new', {'cwd': cwd, 'mcpServers': <Object>[]});
+    await pumpEventQueue();
+    expect(events.hasListener, isFalse);
+    clearInteractions(sessions);
+    await input.close();
+    await connection.closed;
+    final stopping = agent.dispose();
+    final lateAgents = _Agents();
+    opening.complete(AcpConversation(lateAgents, sandbox));
+    await stopping;
+    verifyNever(() => lateAgents.turnEvents);
+    verifyInOrder([sessions.disconnect, sessions.close]);
+    expect(asks.hasListener, isFalse);
+  });
+
+  test('failed replay closes the new session before retrying', () async {
+    await start();
+    when(() => agents.history).thenThrow(StateError('failed history'));
+    send(3, 'session/load', {
+      'sessionId': '123',
+      'cwd': cwd,
+      'mcpServers': <Object>[],
+    });
+    expect(await read(), contains('error'));
+    expect(events.hasListener, isFalse);
+    expect(asks.hasListener, isFalse);
+    send(4, 'session/new', {'cwd': cwd, 'mcpServers': <Object>[]});
+    expect((await read())['result'], containsPair('sessionId', 'chat'));
   });
 
   test('rejects session replacement during a turn', () async {

@@ -203,6 +203,7 @@ void main() {
 
       resumes = StreamController<ModelResume>.broadcast(sync: true);
       useCase = AgentsUseCase(
+        voice: const VoiceSupport.headless(),
         approvals: approvals.stream,
         resumes: resumes.stream,
         workers: workers,
@@ -682,6 +683,33 @@ void main() {
           'message\n\nActivity: executingTools\n[0 more. Cursor: cursor]',
         ),
       );
+    });
+
+    test('finished work with live jobs omits a missing cursor', () async {
+      when(
+        () => agents.readSubagent(
+          from: 'call',
+          id: primaryAgentSessionId,
+          wholeTranscript: false,
+          maxChars: any(named: 'maxChars'),
+        ),
+      ).thenAnswer(
+        (_) async => const SubagentReadPage(
+          text: 'message',
+          activity: 'Job running',
+          next: null,
+          remaining: 0,
+        ),
+      );
+      final result = await answer(
+        invocation(
+          agentReadName,
+          caller: 'call',
+          arguments: const {'name': 'BESTIE'},
+        ),
+      );
+      expect(result, contains('message\n\nJob running'));
+      expect(result, isNot(contains('Cursor')));
     });
 
     test('lets subagents message peers and inspect images', () {
@@ -1527,11 +1555,13 @@ void main() {
         ).thenAnswer((_) async => const MuteApplied());
         when(speech.close).thenAnswer((_) => closed.future);
         final interactive = AgentsUseCase(
-          speech: speech,
-          downloads: downloads,
-          voicePrompt: 'talk',
-          voiceTools: voiceAgentToolDefinitions,
-          voiceSlot: VoiceCallSlot(),
+          voice: VoiceSupport.interactive(
+            speech: speech,
+            downloads: downloads,
+            prompt: 'talk',
+            tools: voiceAgentToolDefinitions,
+            slot: VoiceCallSlot(),
+          ),
           workers: workers,
           workspacePaths: paths,
           sandboxes: sandboxes,
@@ -1566,6 +1596,12 @@ void main() {
         final clearing = interactive.clear();
         await Future<void>.delayed(Duration.zero);
         verifyNever(agents.clear);
+        expect(interactive.canSubmit, isFalse);
+        expect(interactive.viewedSessionId, primaryAgentSessionId);
+        expect(
+          await call.flow.invoke(const Answers.empty()),
+          isNot(isA<CommandRan>()),
+        );
         closed.complete(const SpeechClosed());
         await clearing;
         verify(agents.clear).called(1);
@@ -1953,6 +1989,7 @@ void main() {
       final ready = stubReadyPrimary();
 
       final built = AgentsUseCase(
+        voice: const VoiceSupport.headless(),
         workers: workers,
         workspacePaths: paths,
         sandboxes: sandboxes,

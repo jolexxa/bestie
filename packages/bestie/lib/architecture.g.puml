@@ -1,9 +1,13 @@
 @startuml
 
 package "bestie" {
-  class AcpAgent << view >>
   class AcpCommand << view >>
-  class AcpConversation << viewModel >>
+  class AcpRepository << repository >>
+  package "AcpUseCase" as _AcpUseCase {
+    class AcpUseCase << useCase >>
+    class _Permission << useCase >>
+    AcpUseCase +-- _Permission
+  }
   package "AgentRepository" as _AgentRepository {
     class AgentRepository << repository >>
     class AgentJournal << repository >>
@@ -17,6 +21,14 @@ package "bestie" {
     AgentsUseCase +-- ImageCommandHandler
     class VoiceCallCoordinator << useCase >>
     AgentsUseCase +-- VoiceCallCoordinator
+    class VoiceCommands << useCase >>
+    AgentsUseCase +-- VoiceCommands
+    class VoiceSupport << useCase >>
+    AgentsUseCase +-- VoiceSupport
+    class _InteractiveVoice << useCase >>
+    AgentsUseCase +-- _InteractiveVoice
+    class _VoiceAudio << useCase >>
+    AgentsUseCase +-- _VoiceAudio
   }
   class AppTerminalEnvironmentUseCase << useCase >>
   class AppUseCase << useCase >>
@@ -89,6 +101,10 @@ package "bestie" {
   class ClipboardDataSource << dataSource >>
   package "CommandHost" as _CommandHost {
     class CommandHost << viewModel >>
+    class AcpAgent << viewModel >>
+    CommandHost +-- AcpAgent
+    class AcpConversation << viewModel >>
+    CommandHost +-- AcpConversation
     class VoiceSelfTestHost << viewModel >>
     CommandHost +-- VoiceSelfTestHost
   }
@@ -309,18 +325,21 @@ package "bestie" {
 
   AcpAgent --> AcpConversation
   AcpCommand --> CommandHost
+  AcpConversation --> AcpUseCase
   AcpConversation --> AgentsUseCase
   AcpConversation --> SandboxUseCase
+  AcpUseCase --> AcpRepository
+  AcpUseCase --> _Permission
   AgentJournal --> ConversationStore
   AgentRepository --> ConversationStore
   AgentRepository --> WatchRegistry
   AgentsUseCase --> AgentRepository
-  AgentsUseCase --> AssetDownloadRepository
   AgentsUseCase --> ConfigRepository
   AgentsUseCase --> ProviderRepository
   AgentsUseCase --> SandboxRepository
-  AgentsUseCase --> SpeechRepository
   AgentsUseCase --> VoiceCallCoordinator
+  AgentsUseCase --> VoiceCommands
+  AgentsUseCase --> VoiceSupport
   AgentsUseCase --> WorkspacePaths
   AppTerminalEnvironmentUseCase --> OSPlatformRepository
   AppUseCase --> UiStateRepository
@@ -540,11 +559,17 @@ package "bestie" {
   VoiceCallCoordinator --> AgentRepository
   VoiceCallCoordinator --> AssetDownloadRepository
   VoiceCallCoordinator --> ProviderRepository
-  VoiceCallCoordinator --> SpeechRepository
+  VoiceCallCoordinator --> _InteractiveVoice
+  VoiceCallCoordinator --> _VoiceAudio
+  VoiceCommands --> AssetDownloadRepository
+  VoiceCommands --> ProviderRepository
+  VoiceCommands --> VoiceCallCoordinator
   VoiceSelfTestCommand --> CommandHost
   VoiceSelfTestHost --> VoiceSelfTestUseCase
   VoiceSelfTestUseCase --> AssetDownloadRepository
   VoiceSelfTestUseCase --> SpeechRepository
+  VoiceSupport --> AssetDownloadRepository
+  VoiceSupport --> SpeechRepository
   WebFetchTools --> FilesDataSource
   WebFetchTools --> WebPageClient
   WebSearchTools --> FilesDataSource

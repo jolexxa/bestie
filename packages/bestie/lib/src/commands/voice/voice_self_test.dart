@@ -1,6 +1,5 @@
 import 'package:agents_use_case/agents_use_case.dart';
 import 'package:bestie/src/app/app_context.dart';
-import 'package:bestie/src/app/tools/mcp_connections.dart';
 import 'package:bestie/src/commands/command_host.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:intentions/intentions.dart';
@@ -21,7 +20,7 @@ class VoiceSelfTestHost {
       app,
       workingDirectory: app.platform.workingDirectory,
       launch: McpLaunch(const [], const {}),
-      mode: McpStartupMode.interactive,
+      mode: AppSessionMode.interactive,
     );
     if (session is! AppSession) {
       return const VoiceSelfTestFailed('Cannot start chat.');

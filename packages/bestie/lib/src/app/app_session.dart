@@ -1,6 +1,9 @@
 part of 'app_context.dart';
 
 @model
+enum AppSessionMode { interactive, acp }
+
+@model
 sealed class AppSessionResult {
   const AppSessionResult();
 }
@@ -44,7 +47,7 @@ final class AppSession extends AppSessionResult {
   Future<void> dispose() => _closing ??= _dispose();
 
   Future<void> _dispose() async {
-    await agentsUseCase.closeVoice();
+    await agentsUseCase.beginShutdown();
     agentsUseCase.cancel();
     await _unwind(_release);
   }
@@ -63,9 +66,9 @@ final class AppSession extends AppSessionResult {
     AppContext app, {
     required String workingDirectory,
     required McpLaunch launch,
+    required AppSessionMode mode,
     AgentSessionData? history,
     Future<void>? cancelled,
-    McpStartupMode mode = McpStartupMode.strict,
     bool allowUnsandboxedRequests = true,
     GrantScope grantScope = GrantScope.persistent,
   }) async {
@@ -121,7 +124,10 @@ final class AppSession extends AppSessionResult {
       final Map<String, McpStatus> report;
       switch (await connections.open(
         launch,
-        mode: mode,
+        mode: switch (mode) {
+          AppSessionMode.interactive => McpStartupMode.interactive,
+          AppSessionMode.acp => McpStartupMode.strict,
+        },
         cancelled: cancelled,
       )) {
         case McpStartupCancelled():
@@ -224,14 +230,18 @@ final class AppSession extends AppSessionResult {
       );
       release.add(agentRepository.dispose);
 
-      final interactive = mode == McpStartupMode.interactive;
       final agentsUseCase = AgentsUseCase(
         approvals: approvals.head,
-        speech: interactive ? app.speech : null,
-        downloads: interactive ? app.downloads : null,
-        voiceSlot: interactive ? app.voiceSlot : null,
-        voicePrompt: interactive ? _voicePrompt : null,
-        voiceTools: interactive ? tools.voice : null,
+        voice: switch (mode) {
+          AppSessionMode.acp => const VoiceSupport.headless(),
+          AppSessionMode.interactive => VoiceSupport.interactive(
+            speech: app.speech,
+            downloads: app.downloads,
+            slot: app.voiceSlot,
+            prompt: _voicePrompt,
+            tools: tools.voice,
+          ),
+        },
         resumes: app.builtInServerRepository.resumes,
         workers: workers,
         workspacePaths: paths,
@@ -320,7 +330,7 @@ const _voicePrompt = '''
 You are VOICE, the user's live conversation partner in Bestie. Speak naturally,
 briefly and in plain language. The user can also type and read this transcript.
 Treat interrupted replies as delivered. Continue from the user's next request.
-Use agent_read to check what the primary agent or a worker is doing. Use
+Use agent_read to check what BESTIE, the primary agent, is doing. Use
 agent_message to pass on the user's requests or ask a question. Tell the user
 when a message is queued. Only report completion after checking the result.
 Use agent_watch for updates the user wants. Read the relevant transcript when

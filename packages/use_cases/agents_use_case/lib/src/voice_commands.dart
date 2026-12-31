@@ -1,6 +1,46 @@
 part of 'agents_use_case.dart';
 
-extension _VoiceCommands on VoiceCallCoordinator {
+@PartOf(AgentsUseCase)
+final class VoiceCommands {
+  const VoiceCommands(this.call, this._providers);
+  final VoiceCallCoordinator call;
+  final ProviderRepository _providers;
+
+  VoiceCallState get state => call.state;
+  Stream<VoiceCallState> get changes => call.changes.distinct(
+    (previous, next) =>
+        previous.phase == next.phase &&
+        previous.id == next.id &&
+        previous.speaking == next.speaking,
+  );
+  AssetDownloadRepository get downloads => call.downloads;
+
+  Future<CommandResult> open([VoiceMode mode = VoiceMode.audio]) async =>
+      switch (await call.open(mode)) {
+        VoiceOpened() => const CommandRan(),
+        VoiceSetupRequired() => CommandShowPane(_VoiceSetup(this)),
+        VoiceBusy() => const CommandRejected(
+          'Another call is active or ending.',
+        ),
+        VoiceRejected(:final reason) => CommandRejected(reason),
+      };
+
+  Stream<String> get notices async* {
+    var downloading = false;
+    await for (final pack in downloads.speechPacks) {
+      if (downloading && pack.status != SpeechPackStatus.active) {
+        yield switch (pack.status) {
+          SpeechPackStatus.ready when state.phase == VoicePhase.textOnly =>
+            'Voice is ready. Ctrl+P → Retry voice audio',
+          SpeechPackStatus.ready => 'Voice is ready. Ctrl+P → Call VOICE',
+          SpeechPackStatus.paused => 'Voice download paused.',
+          _ => pack.reason ?? 'Check Download voice models for details.',
+        };
+      }
+      downloading = pack.status == SpeechPackStatus.active;
+    }
+  }
+
   List<Command> get commands => [
     Command(
       id: 'voice.call',
@@ -11,8 +51,8 @@ extension _VoiceCommands on VoiceCallCoordinator {
       availability: gatedAvailability(
         () => state,
         changes,
-        (call) => call.active
-            ? const Unavailable('Already connected')
+        (state) => state.phase == VoicePhase.ending
+            ? const Unavailable('Ending call')
             : const Available(),
       ),
       body: CommandFlow(
@@ -29,27 +69,32 @@ extension _VoiceCommands on VoiceCallCoordinator {
       body: CommandPane(_VoiceSetup(this)),
     ),
     _control('show', 'Show VOICE', (call) => call.id != null, () async {
-      if (state.id case final id?) _view(id);
+      call.show();
     }),
     _control(
       'mute',
       'Mute or unmute microphone',
       (call) => call.canMute,
-      toggleMicrophone,
+      call.toggleMicrophone,
       shortcut: 'F8',
     ),
-    _control('stop', 'Stop spoken reply', (call) => call.speaking, interrupt),
+    _control(
+      'stop',
+      'Stop spoken reply',
+      (call) => call.speaking,
+      call.interrupt,
+    ),
     _control(
       'retry',
       'Retry voice audio',
       (call) => call.phase == VoicePhase.textOnly,
-      retryAudio,
+      call.retryAudio,
     ),
     _control(
       'end',
       'Hang up VOICE',
       (call) => call.active,
-      close,
+      call.close,
       shortcut: 'F9',
     ),
   ];
@@ -84,12 +129,31 @@ extension _VoiceCommands on VoiceCallCoordinator {
     ),
   );
 
-  String get _modelLabel {
-    final ready = _providers.status;
-    if (ready is! ProviderStatusReady) return 'No chat model selected';
-    final model = ready.model;
-    final location = model.ref.providerId == 'local' ? 'local' : 'hosted';
-    return '${model.name} ($location)';
+  Stream<String> get _modelLabels => _providers.statusStream.map((status) {
+    if (status is! ProviderStatusReady) return 'No chat model selected';
+    final model = status.model;
+    final location = model.ref.providerId == 'local' ? 'Local' : 'Hosted';
+    return '$location model · ${model.name}';
+  }).distinct();
+
+  Future<PaneActionResult> _start(VoiceMode mode) async {
+    return switch (await open(mode)) {
+      CommandRejected(:final reason) => PaneRejected(reason),
+      CommandShowPane() => const PaneStay(),
+      _ => const PaneClose(),
+    };
+  }
+}
+
+// A narrow palette fits 52 characters plus its cursor and margins.
+final _lineBreak = RegExp(r'.{1,52}(?:\s+|$)|.{1,52}', unicode: true);
+
+Iterable<String> _lines(String text) sync* {
+  for (final line in const LineSplitter().convert(text)) {
+    if (line.isEmpty) yield '';
+    for (final match in _lineBreak.allMatches(line)) {
+      yield match[0]!.trimRight();
+    }
   }
 }
 
@@ -101,8 +165,8 @@ String _label(SpeechPackStatus status) => switch (status) {
 
 @PartOf(AgentsUseCase)
 final class _VoiceSetup extends Pane {
-  const _VoiceSetup(this.call);
-  final VoiceCallCoordinator call;
+  const _VoiceSetup(this.adapter);
+  final VoiceCommands adapter;
 
   @override
   String get title => 'Set up voice calls';
@@ -111,17 +175,26 @@ final class _VoiceSetup extends Pane {
 
   @override
   Stream<PaneContent> content(String query) async* {
-    final downloads = call.downloads;
+    final downloads = adapter.downloads;
     await downloads.refreshSpeechPack();
-    yield* Rx.combineLatest2(downloads.speechPacks, call.changes, _content);
+    yield* Rx.combineLatest3(
+      downloads.speechPacks,
+      adapter.changes.map((state) => state.phase).distinct(),
+      adapter._modelLabels,
+      _content,
+    );
   }
 
-  PaneContent _content(SpeechPackState pack, VoiceCallState state) {
-    final downloads = call.downloads;
+  PaneContent _content(SpeechPackState pack, VoicePhase phase, String model) {
+    final downloads = adapter.downloads;
     final status = pack.status;
     final active = status == SpeechPackStatus.active;
     final busy = status == SpeechPackStatus.busy;
     final ready = status == SpeechPackStatus.ready;
+    final idle = phase == VoicePhase.idle;
+    final downloadSize = (pack.totalBytes / 1e9).toStringAsFixed(2);
+    final installedSize = (pack.installedBytes / 1e9).toStringAsFixed(2);
+    final transferred = (pack.transferredBytes / 1e6).floor();
     final progress = pack.totalBytes == 0
         ? 0.0
         : (pack.transferredBytes / pack.totalBytes).clamp(0.0, 1.0);
@@ -138,28 +211,40 @@ final class _VoiceSetup extends Pane {
             PaneSpan('Recognition and synthesis run locally on your CPU.'),
           ]),
           const PaneNote([PaneSpan('Microphone audio stays on this device.')]),
-          PaneNote([
-            PaneSpan('Text and requested excerpts go to ${call._modelLabel}.'),
+          const PaneNote([
+            PaneSpan('Your model receives text and requested excerpts.'),
           ]),
-          const PaneNote([PaneSpan('1.38 GB to download • 1.37 GB installed')]),
+          for (final line in _lines(model)) PaneNote([PaneSpan(line)]),
+          if (pack.totalBytes > 0)
+            PaneNote([
+              PaneSpan(
+                '$downloadSize GB to download • $installedSize GB installed',
+              ),
+            ]),
           if (busy)
             const PaneNote([
               PaneSpan('Another Bestie window is downloading voice models.'),
             ]),
           if (pack.reason case final reason?)
-            PaneNote([PaneSpan(reason, PaneTone.warning)]),
+            for (final line in _lines(reason))
+              PaneNote([PaneSpan(line, PaneTone.warning)]),
         ],
         rows: [
-          if (ready && !state.active)
-            row('Call VOICE', () async {
-              final result = await call.open();
-              if (result is CommandRejected) return PaneRejected(result.reason);
+          if (ready && idle)
+            row('Call VOICE', () => adapter._start(VoiceMode.audio)),
+          if (ready && phase == VoicePhase.textOnly)
+            row('Retry voice audio', () async {
+              await adapter.call.retryAudio();
+              final state = adapter.state;
+              if (state.phase == VoicePhase.textOnly) {
+                return PaneRejected(state.message ?? 'Audio unavailable.');
+              }
               return const PaneClose();
             }),
           if (active || busy || status == SpeechPackStatus.paused)
             PaneRow(
               id: 'progress',
-              label: 'Voice models',
+              label: 'Voice models · $transferred MB transferred',
               progress: PaneFraction(
                 progress,
                 label: '${(pack.verifiedBytes / 1e6).floor()} MB verified',
@@ -180,23 +265,19 @@ final class _VoiceSetup extends Pane {
               await downloads.downloadSpeechPack();
               return const PaneStay();
             }),
-          if (!state.active)
-            row('Chat with VOICE by text', () async {
-              final result = await call.open(textOnly: true);
-              if (result is CommandRejected) return PaneRejected(result.reason);
-              return const PaneClose();
-            }),
+          if (idle)
+            row(
+              'Chat with VOICE by text',
+              () => adapter._start(VoiceMode.text),
+            ),
           row(
             'Sources and terms',
             () async => PanePush(_VoiceTerms(pack.notices)),
           ),
-          if (!active &&
-              !busy &&
-              !state.active &&
-              status != SpeechPackStatus.absent)
+          if (!active && !busy && idle && status != SpeechPackStatus.absent)
             row(
               ready ? 'Remove voice models' : 'Remove partial files',
-              () async => PanePush(_RemoveVoice(call)),
+              () async => PanePush(_RemoveVoice(adapter.call)),
             ),
         ],
       ),
@@ -233,11 +314,13 @@ final class _RemoveVoice extends Pane {
                 label: 'Remove',
                 danger: true,
                 invoke: () async {
-                  if (call.state.active) {
-                    return const PaneRejected('Hang up first.');
+                  final result = await call.removePack();
+                  if (result.status == SpeechPackStatus.absent) {
+                    return const PanePop();
                   }
-                  await call.downloads.removeSpeechPack();
-                  return const PanePop();
+                  return PaneRejected(
+                    result.reason ?? 'Voice files are in use. Try again later.',
+                  );
                 },
               ),
             ],
@@ -256,7 +339,7 @@ final class _VoiceTerms extends Pane {
   String get title => 'Speech sources and terms';
   @override
   Stream<PaneContent> content(String query) async* {
-    final lines = const LineSplitter().convert(notices);
+    final lines = _lines(notices).toList();
     yield PaneContent([
       PaneSection(
         rows: [

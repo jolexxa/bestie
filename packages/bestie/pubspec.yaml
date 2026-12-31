@@ -10,6 +10,10 @@ environment:
 
 dependencies:
   acp_dart: ^0.6.1
+  acp_repository:
+    path: ../domain/acp_repository
+  acp_use_case:
+    path: ../use_cases/acp_use_case
   agent_repository:
     path: ../domain/agent_repository
   agentic_terminal:

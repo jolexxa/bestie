@@ -5,6 +5,7 @@ import 'package:acp_dart/acp_dart.dart' as acp;
 import 'package:agent_repository/agent_repository.dart';
 import 'package:bestie/src/app/app_context.dart';
 import 'package:bestie/src/commands/acp/acp_agent.dart';
+import 'package:bestie/src/commands/command_host.dart';
 import 'package:intentions/intentions.dart';
 import 'package:mcp_client/mcp_client.dart';
 import 'package:mcp_use_case/mcp_use_case.dart';
@@ -12,7 +13,7 @@ import 'package:provider_repository/provider_repository.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:sandbox_use_case/sandbox_use_case.dart';
 
-@model
+@PartOf(CommandHost)
 final class AcpHost implements AcpSessions {
   AcpHost(this.app, this.model, {this.allowUnsandboxedRequests = false});
   final bool allowUnsandboxedRequests;
@@ -23,6 +24,7 @@ final class AcpHost implements AcpSessions {
   Completer<void>? _startup;
   bool _disconnected = false;
 
+  @override
   void disconnect() {
     if (_disconnected) return;
     _disconnected = true;
@@ -36,6 +38,7 @@ final class AcpHost implements AcpSessions {
 
   @override
   Future<AcpSessionPlan> prepare(String directory, String? sessionId) async {
+    _checkConnection();
     if (!app.fileSystem.directory(directory).existsSync()) {
       throw acp.RequestError.invalidParams('Working directory does not exist.');
     }
@@ -91,20 +94,24 @@ final class AcpHost implements AcpSessions {
     List<McpServer> servers,
   ) async {
     _checkConnection();
-    final status = await app.providerSession.select(model);
-    _checkConnection();
-    switch (status) {
-      case ProviderStatusReady():
-        break;
-      case ProviderStatusFailed(:final failure):
-        throw acp.RequestError(-32000, failure.message);
-      default:
-        throw acp.RequestError(-32000, 'No valid provider:model selected.');
-    }
     final startup = _startup = Completer<void>();
     try {
+      final status = await Future.any([
+        app.providerSession.select(model),
+        startup.future.then((_) => const ProviderStatusUnconfigured()),
+      ]);
+      _checkConnection();
+      switch (status) {
+        case ProviderStatusReady():
+          break;
+        case ProviderStatusFailed(:final failure):
+          throw acp.RequestError(-32000, failure.message);
+        default:
+          throw acp.RequestError(-32000, 'No valid provider:model selected.');
+      }
       final session = _session = switch (await AppSession.open(
         app,
+        mode: AppSessionMode.acp,
         cancelled: startup.future,
         workingDirectory: plan.directory,
         history: plan.history,
@@ -173,10 +180,12 @@ Future<void> serveAcp(
   try {
     await client.closed;
   } finally {
-    host.disconnect();
-    for (final signal in signals) {
-      await signal.cancel();
+    try {
+      await agent.dispose();
+    } finally {
+      for (final signal in signals) {
+        await signal.cancel();
+      }
     }
-    await agent.dispose();
   }
 }

@@ -47,21 +47,19 @@ void main() {
   late BehaviorSubject<SpeechPackState> packs;
   late VoiceCallCoordinator call;
   late VoiceCallSlot slot;
-  late AgentSessionId focus;
-  late bool available;
+  late List<VoiceNavigation> navigation;
   const id = 'voice1';
-  VoiceCallCoordinator coordinator() => VoiceCallCoordinator(
-    agents,
-    providers,
-    () => available,
-    (target) => focus = target,
-    () => focus,
-    speech,
-    downloads,
-    slot,
-    'talk',
-    voiceAgentToolDefinitions,
-  );
+  VoiceCallCoordinator coordinator() {
+    final call = VoiceSupport.interactive(
+      speech: speech,
+      downloads: downloads,
+      slot: slot,
+      prompt: 'talk',
+      tools: voiceAgentToolDefinitions,
+    ).attach(agents, providers)!;
+    call.navigation.listen(navigation.add);
+    return call;
+  }
 
   Future<SubagentStartResult> launch() => agents.openVoice(
     systemPrompt: 'talk',
@@ -87,8 +85,7 @@ void main() {
   });
 
   setUp(() {
-    focus = primaryAgentSessionId;
-    available = true;
+    navigation = [];
     agents = _Agents();
     providers = _Providers();
     downloads = _Downloads();
@@ -98,6 +95,9 @@ void main() {
     packs = BehaviorSubject.seeded(pack);
     slot = VoiceCallSlot();
     final session = _Session();
+    when(
+      () => providers.statusStream,
+    ).thenAnswer((_) => Stream.value(providers.status));
     when(() => providers.status).thenReturn(
       ProviderStatusReady(
         model: const ResolvedModel(
@@ -145,7 +145,8 @@ void main() {
 
   test('first call offers setup without opening a session or device', () async {
     packs.add(const SpeechPackState(status: SpeechPackStatus.absent));
-    final setup = await call.open() as CommandShowPane;
+    final setup =
+        await VoiceCommands(call, providers).open() as CommandShowPane;
     final content = await setup.pane.content('').first;
     expect(content.rows.first.label, 'Download and install');
     expect(content.rows.map((r) => r.label), contains('Sources and terms'));
@@ -157,7 +158,7 @@ void main() {
 
   test('completion is a notification and never opens the microphone', () async {
     packs.add(const SpeechPackState(status: SpeechPackStatus.active));
-    final notice = call.notices.first;
+    final notice = VoiceCommands(call, providers).notices.first;
     await Future<void>.delayed(Duration.zero);
     packs.add(pack);
     expect(await notice, contains('Call VOICE'));
@@ -167,16 +168,21 @@ void main() {
 
   test('one voice participant across sessions, even in text mode', () async {
     final other = coordinator();
-    final opening = call.open(textOnly: true);
+    final opening = call.open(VoiceMode.text);
     expect(call.open(), same(opening));
-    expect(await opening, isA<CommandRan>());
-    expect(focus, id);
-    expect(await call.open(), isA<CommandRejected>());
-    expect(await other.open(), isA<CommandRejected>());
+    expect(await opening, isA<VoiceOpened>());
+    expect(navigation.single, isA<ShowVoice>());
+    expect(await call.open(), isA<VoiceOpened>());
+    expect(navigation.whereType<ShowVoice>().map((event) => event.id), [
+      id,
+      id,
+    ]);
+    verify(launch).called(1);
+    expect(await other.open(), isA<VoiceBusy>());
     verifyNever(() => speech.open(any()));
     await call.close();
-    expect(focus, primaryAgentSessionId);
-    expect(await other.open(), isA<CommandRan>());
+    expect(navigation.last, isA<VoiceEnding>());
+    expect(await other.open(), isA<VoiceOpened>());
     await other.dispose();
   });
 
@@ -195,10 +201,10 @@ void main() {
       expect(call.close(), same(closing));
       expect(call.state.phase, VoicePhase.ending);
       final other = coordinator();
-      expect(await other.open(), isA<CommandRejected>());
+      expect(await other.open(), isA<VoiceBusy>());
       device.complete(const SpeechOpened());
       await closing;
-      expect(await opening, isA<CommandRejected>());
+      expect(await opening, isA<VoiceRejected>());
       verify(agents.closeVoice).called(1);
       verify(speech.close).called(1);
       expect(call.state.active, isFalse);
@@ -207,14 +213,14 @@ void main() {
   );
 
   test('capacity rejection and replacement leave no call behind', () async {
-    available = false;
-    expect(await call.open(), isA<CommandRejected>());
-    available = true;
+    await call.sessionChanged(SessionAvailability.suspended);
+    expect(await call.open(), isA<VoiceRejected>());
+    await call.sessionChanged(SessionAvailability.available);
     when(launch).thenAnswer((_) async => const SubagentRejected('Full'));
-    expect((await call.open() as CommandRejected).reason, 'Full');
+    expect((await call.open() as VoiceRejected).reason, 'Full');
     expect(call.state.active, isFalse);
     verifyNever(() => speech.open(any()));
-    expect(slot.acquire(Object()), isTrue);
+    expect(slot.acquire(), isNotNull);
   });
 
   test('voice transcripts and updates never steal typing focus', () async {
@@ -224,7 +230,7 @@ void main() {
       ..add(const SpeechOnset(1, 1, 1))
       ..add(const SpeechPartial(1, 1, 1, 'Hi'));
     expect(call.state.partial, 'Hi');
-    focus = 'worker';
+    expect(navigation, isEmpty);
     audio.add(const SpeechFinal(1, 1, 1, ' Hi there '));
     verifyInOrder([
       () => agents.holdVoiceUpdates(id, hold: true),
@@ -233,7 +239,7 @@ void main() {
     ]);
     expect(call.state.partial, isEmpty);
     await call.close();
-    expect(focus, 'worker');
+    expect(navigation.single, isA<VoiceEnding>());
   });
 
   test(
@@ -322,4 +328,123 @@ void main() {
       verify(() => speech.speak(1, 'News')).called(1);
     },
   );
+
+  test(
+    'pack checks and removals retain exclusive access until settled',
+    () async {
+      final checking = Completer<SpeechPackState>();
+      when(downloads.refreshSpeechPack).thenAnswer((_) => checking.future);
+      final opening = call.open();
+      final closing = call.close();
+      expect(await call.open(), isA<VoiceBusy>());
+      expect((await call.removePack()).status, SpeechPackStatus.busy);
+      checking.complete(pack);
+      await closing;
+      expect(await opening, isA<VoiceRejected>());
+      verifyNever(launch);
+      verifyNever(agents.closeVoice);
+      final removing = Completer<SpeechPackState>();
+      when(downloads.removeSpeechPack).thenAnswer((_) => removing.future);
+      final removed = call.removePack();
+      expect(await call.open(), isA<VoiceBusy>());
+      removing.complete(const SpeechPackState(status: SpeechPackStatus.absent));
+      expect((await removed).status, SpeechPackStatus.absent);
+      final previous = slot.acquire()!..release();
+      final current = slot.acquire()!;
+      previous.release();
+      expect(slot.acquire(), isNull);
+      current.release();
+      await call.sessionChanged(SessionAvailability.closing);
+      await call.sessionChanged(SessionAvailability.available);
+      expect(await call.open(), isA<VoiceRejected>());
+      expect((await call.removePack()).status, SpeechPackStatus.busy);
+    },
+  );
+
+  test('a failed start or close cannot strand the call slot', () async {
+    when(downloads.refreshSpeechPack).thenThrow(StateError('pack'));
+    expect(await call.open(), isA<VoiceRejected>());
+    when(downloads.refreshSpeechPack).thenAnswer((_) async => pack);
+    when(
+      speech.close,
+    ).thenAnswer((_) async => const SpeechCloseFailed('device'));
+    expect(await call.open(), isA<VoiceOpened>());
+    await call.close();
+    expect(call.state.message, 'device');
+    when(agents.closeVoice).thenThrow(StateError('agent'));
+    expect(await call.open(VoiceMode.text), isA<VoiceOpened>());
+    await call.close();
+    expect(call.state.message, contains('agent'));
+    expect(slot.acquire(), isNotNull);
+  });
+
+  test(
+    'hanging up drains a shared retry before allowing another call',
+    () async {
+      await call.open(VoiceMode.text);
+      final checking = Completer<SpeechPackState>();
+      when(downloads.refreshSpeechPack).thenAnswer((_) => checking.future);
+      final retry = call.retryAudio();
+      expect(call.retryAudio(), same(retry));
+      final closing = call.close();
+      expect(slot.acquire(), isNull);
+      checking.complete(pack);
+      await closing;
+      verifyNever(() => speech.open(any()));
+      expect(slot.acquire(), isNotNull);
+    },
+  );
+
+  test('hangup discards held watches without starting inference', () async {
+    await call.open();
+    audio.add(const SpeechOnset(1, 1, 1));
+    await call.close();
+    verify(() => agents.holdVoiceUpdates(id, hold: true)).called(1);
+    verifyNever(() => agents.holdVoiceUpdates(id, hold: false));
+  });
+
+  test(
+    'falling back to text releases held watches and ignores a late interrupt',
+    () async {
+      final pending = Completer<InterruptResult>();
+      when(() => speech.interrupt(1)).thenAnswer((_) => pending.future);
+      await call.open();
+      reply('First');
+      audio
+        ..add(const SpeechOnset(1, 1, 1))
+        ..add(const SpeechUnavailable(1, 'device'));
+      verify(() => agents.holdVoiceUpdates(id, hold: false)).called(1);
+      await call.retryAudio();
+      pending.complete(const InterruptFailed('old device'));
+      await Future<void>.delayed(Duration.zero);
+      expect(call.state.phase, VoicePhase.listening);
+    },
+  );
+
+  test(
+    'barge-in skips the overlapping draft without stopping a different turn',
+    () async {
+      await call.open();
+      reply('First');
+      turns.add(const TurnText('Meanwhile'));
+      audio.add(const SpeechOnset(1, 1, 1));
+      reply(' a job finished.');
+      audio.add(const SpeechFinal(1, 1, 1, 'Next'));
+      verifyNever(() => agents.cancelTurn(id));
+      verifyNever(() => speech.speak(2, any()));
+      reply('Fresh');
+      verify(() => speech.speak(2, 'Fresh')).called(1);
+    },
+  );
+
+  test('a superseded mute failure cannot silence a newer request', () async {
+    await call.open();
+    final pending = Completer<MuteResult>();
+    when(() => speech.setMuted(muted: true)).thenAnswer((_) => pending.future);
+    final first = call.toggleMicrophone();
+    await call.toggleMicrophone();
+    pending.complete(const MuteFailed('stale'));
+    await first;
+    expect(call.state.phase, VoicePhase.listening);
+  });
 }
