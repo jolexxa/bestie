@@ -657,6 +657,10 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
         to: id,
         body: TextBody(text),
       )) {
+        Sent(notice: ReplyNotice.turnEnded) => Job.done(
+          'Sent to $name. You will be notified when the turn handling '
+          'this message ends. No separate watch needed.',
+        ),
         Sent() => Job.done('Sent to $name.'),
         NoSuchAgent() => Job.failed('No agent named $name.'),
         AgentSettled() => Job.failed('Agent $name is no longer running.'),

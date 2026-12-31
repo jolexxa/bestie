@@ -94,6 +94,10 @@ final class FollowUpQueueState with FollowUpQueueStateMappable {
   final List<FollowUp> waiting;
   final String? draft;
 
+  Iterable<AgentSessionId> get senders => waiting
+      .whereType<AgentMessageFollowUp>()
+      .map((input) => input.message.from);
+
   bool get isEmpty => waiting.isEmpty && draft == null;
 }
 

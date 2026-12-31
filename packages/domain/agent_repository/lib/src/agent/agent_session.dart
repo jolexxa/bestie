@@ -361,6 +361,7 @@ class AgentSession {
         base: _journal.transcript,
         responseId: responseId,
         goal: TurnGoal.respond,
+        senders: batch.senders,
       ),
     );
   }
@@ -422,6 +423,7 @@ class AgentSession {
     required Transcript base,
     required int responseId,
     required TurnGoal goal,
+    Iterable<AgentSessionId> senders = const [],
   }) async {
     _failure = null;
     _tools.reset();
@@ -437,7 +439,7 @@ class AgentSession {
       ),
     );
     _phase = phase;
-    observer?.started(id);
+    observer?.started(id, senders);
     emitState();
 
     final config = driver.options.toAgentConfig(
@@ -723,6 +725,7 @@ class AgentSession {
     for (final followUp in delivered) {
       turn.deliveries[followUp.entry.id] = followUp.entry;
     }
+    observer?.received(id, batch.senders);
     return [for (final followUp in delivered) followUp.transcriptEntry];
   }
 

@@ -1,6 +1,7 @@
 import 'package:agent_repository/src/agent/agent_repository.dart';
 import 'package:agent_repository/src/agent/agent_session.dart';
 import 'package:agent_repository/src/agent/follow_up_queue.dart';
+import 'package:agent_repository/src/agent/send_result.dart';
 import 'package:agent_repository/src/agent/session_role.dart';
 import 'package:agent_repository/src/agent/watch_event.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
@@ -50,7 +51,8 @@ final class WatchDenied extends WatchResult {
 /// Synchronous transitions let registration observe a consistent snapshot,
 /// even when a tool finishes before a transcript reader subscribes.
 abstract interface class TurnObserver {
-  void started(AgentSessionId id);
+  void started(AgentSessionId id, Iterable<AgentSessionId> senders);
+  void received(AgentSessionId id, Iterable<AgentSessionId> senders);
   void invoked(AgentSessionId id, ToolCall call);
   void replied(AgentSessionId id, ToolCallResponse response);
   void ended(AgentSessionId id, TurnEnded outcome);
@@ -119,6 +121,7 @@ final class WatchRegistry implements TurnObserver {
   final _watches = <String, _Watch>{};
   final _recent = <String>[];
   _PendingApproval? _approval;
+  AgentSession? _awaitingTurn;
 
   String _issue() => '$generation.${++_issued}';
 
@@ -165,13 +168,33 @@ final class WatchRegistry implements TurnObserver {
     _finish(target, outcome.status, deliveredTo: primaryAgentSessionId);
   }
 
+  /// A call can have several messages in the same pending batch. They
+  /// will all be received in the same turn and need one notification.
+  Sent followReply(AgentSession voice) {
+    _awaitingTurn = voice;
+    return const Sent(notice: ReplyNotice.turnEnded);
+  }
+
   @override
-  void started(AgentSessionId id) {
+  void started(AgentSessionId id, Iterable<AgentSessionId> senders) {
     final agent = _agents[id];
     if (agent == null) return;
     _turns[id] = _offer(id, agent.role, '${agent.label} turn', {
       WatchEvent.turn,
     });
+    received(id, senders);
+  }
+
+  /// The receiving turn is only known once a batch leaves the queue.
+  @override
+  void received(AgentSessionId id, Iterable<AgentSessionId> senders) {
+    if (id != primaryAgentSessionId) return;
+    final voice = _awaitingTurn;
+    if (voice == null || !senders.contains(voice.id)) return;
+    _awaitingTurn = null;
+    final turn = _turns[id];
+    if (turn == null) return;
+    register(voice, SessionRole.voice, turn.ref, WatchEvent.turn);
   }
 
   @override
@@ -336,6 +359,7 @@ final class WatchRegistry implements TurnObserver {
   }
 
   void cancelAll(AgentSessionId id) {
+    if (_awaitingTurn?.id == id) _awaitingTurn = null;
     _watches.removeWhere((_, watch) => watch.watcher.id == id);
     _approval?.deliveries.removeWhere((_, watcher) => watcher.id == id);
   }
@@ -386,6 +410,7 @@ final class WatchRegistry implements TurnObserver {
   }
 
   void reset() {
+    _awaitingTurn = null;
     generation = const Uuid().v7();
     _targets.clear();
     _agents.clear();

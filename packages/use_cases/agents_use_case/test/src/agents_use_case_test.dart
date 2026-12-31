@@ -910,6 +910,20 @@ void main() {
         ),
       ).thenReturn(result);
 
+      test(
+        'a tracked request tells the caller the notification is automatic',
+        () async {
+          sending(const Sent(notice: ReplyNotice.turnEnded));
+          final job = await messaging({
+            'to': 'bestie',
+            'text': 'please check',
+          }, from: 'voice');
+          final result = await job.settled as JobSucceeded;
+          expect(result.content, contains('Sent to BESTIE.'));
+          expect(result.content, contains('No separate watch needed.'));
+        },
+      );
+
       test('sends the text from the caller to the agent it names', () async {
         sending(const Sent());
 

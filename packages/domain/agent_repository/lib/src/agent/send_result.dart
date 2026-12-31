@@ -6,11 +6,17 @@ sealed class SendResult {
   const SendResult();
 }
 
+/// The notice promised to the sender when a message is admitted.
+@model
+enum ReplyNotice { none, turnEnded }
+
 /// The message waits in the recipient's queue for its next breakpoint, or
 /// starts a turn when the recipient is at rest.
 @model
 final class Sent extends SendResult {
-  const Sent();
+  const Sent({this.notice = ReplyNotice.none});
+
+  final ReplyNotice notice;
 }
 
 /// No agent in this app goes by that id.

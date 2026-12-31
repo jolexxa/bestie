@@ -280,12 +280,16 @@ class AgentRepository implements ToolRequester {
       return const NoSuchAgent();
     }
     if (!receiver.acceptsMessages) return const AgentSettled();
+    final receipt = switch (sender) {
+      VoiceParticipant() => _watches.followReply(sender.session),
+      PrimaryMember() || TaskWorker() => const Sent(),
+    };
     receiver.session.deliver(
       AgentMessageFollowUp(
         AgentMessage(from: from, name: sender.name, body: body),
       ),
     );
-    return const Sent();
+    return receipt;
   }
 
   /// What the agent [id] is called, or null when no agent here has that id.

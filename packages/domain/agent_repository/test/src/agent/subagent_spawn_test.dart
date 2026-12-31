@@ -865,6 +865,164 @@ void main() {
       },
     );
 
+    Sent askBestie(String from, String text) =>
+        repository.send(
+              from: from,
+              to: primaryAgentSessionId,
+              body: TextBody(text),
+            )
+            as Sent;
+
+    test(
+      'a request from VOICE follows the receiving turn without polling',
+      () async {
+        final id = await connect();
+        final participant = repository.sessionFor(id)!;
+        expect(askBestie(id, 'check the tests').notice, ReplyNotice.turnEnded);
+        expect(participant.isAtRest, isTrue);
+        events.add(
+          AgentCompleted(
+            agent: agentHandle,
+            timestamp: DateTime.utc(2026),
+            transcript: ts([
+              ...repository.primary.journal.transcript.entries,
+              asstTE('The tests passed.'),
+            ]),
+          ),
+        );
+        await pump();
+        final notice = participant.transcript.entries
+            .whereType<AgentMessageEntry>()
+            .single
+            .messages
+            .single;
+        expect(notice.name, WatchFollowUp.sender);
+        expect(notice.body.text, contains('BESTIE turn succeeded'));
+        expect(notice.body.text, isNot(contains('The tests passed.')));
+        expect((await page(id)).text, contains('The tests passed.'));
+        expect(participant.turnSequence, 1);
+      },
+    );
+
+    test(
+      'a busy primary finishing unrelated work cannot fire the notice',
+      () async {
+        final id = await connect();
+        final voice = repository.sessionFor(id)!;
+        repository.primary.submit('unrelated work');
+        repository.submitTo(id, 'mid-response');
+        final first = ref((await page(id)).activity!, 'BESTIE turn');
+        askBestie(id, 'do this next');
+        expect(repository.primary.followUps.isEmpty, isFalse);
+        events.add(_completed());
+        await pump();
+        expect(voice.followUps.isEmpty, isTrue);
+        expect(voice.turnSequence, 1);
+        final receiving = ref((await page(id)).activity!, 'BESTIE turn');
+        expect(receiving, isNot(first));
+        events.add(_completed());
+        await pump();
+        final notice = voice.followUps.state.waiting.single as WatchFollowUp;
+        expect(notice.target, receiving);
+        expect(notice.events, [WatchEvent.turn.key]);
+        expect(voice.turnSequence, 1);
+        speech.add(_completed());
+        await pump();
+        expect(voice.followUps.isEmpty, isTrue);
+        expect(voice.turnSequence, 2);
+      },
+    );
+
+    test(
+      'multiple deliveries at a tool step share an explicit watch',
+      () async {
+        final id = await connect();
+        final voice = repository.sessionFor(id)!;
+        when(
+          () => primary.submitToolResults(any(), any()),
+        ).thenAnswer((_) async => const SubmitToolResultsAccepted());
+        repository.primary.submit('already coding');
+        final target = ref((await page(id)).activity!, 'BESTIE turn');
+        repository.holdVoiceUpdates(id, hold: true);
+        askBestie(id, 'also run tests');
+        askBestie(id, 'include the integration tests');
+        events.add(
+          AgentAtBreakpoint(
+            agent: agentHandle,
+            timestamp: DateTime.utc(2026),
+            entry: null,
+            toolCalls: const [],
+          ),
+        );
+        await pump();
+        verify(() => primary.submitToolResults(any(), any())).called(1);
+        expect(repository.primary.followUps.isEmpty, isTrue);
+        final manual =
+            repository.watch(from: id, target: target, event: WatchEvent.turn)
+                as WatchRegistered;
+        repository.primary.cancel();
+        await pump();
+        final notice = voice.followUps.state.waiting.single as WatchFollowUp;
+        expect(notice.target, target);
+        expect(notice.ids, [manual.id]);
+        expect(notice.outcome, 'cancelled');
+        expect(voice.turnSequence, 0);
+        repository.holdVoiceUpdates(id, hold: false);
+        await pump();
+        expect(voice.turnSequence, 1);
+      },
+    );
+
+    test('a message accepted at a tool step tracks that very turn', () async {
+      final id = await connect();
+      final voice = repository.sessionFor(id)!;
+      when(
+        () => primary.submitToolResults(any(), any()),
+      ).thenAnswer((_) async => const SubmitToolResultsAccepted());
+      repository.primary.submit('already working');
+      final target = ref((await page(id)).activity!, 'BESTIE turn');
+      repository.holdVoiceUpdates(id, hold: true);
+      askBestie(id, 'status?');
+      events.add(
+        AgentAtBreakpoint(
+          agent: agentHandle,
+          timestamp: DateTime.utc(2026),
+          entry: null,
+          toolCalls: const [],
+        ),
+      );
+      await pump();
+      events.add(_completed());
+      await pump();
+      final notice = voice.followUps.state.waiting.single as WatchFollowUp;
+      expect(notice.target, target);
+      expect(notice.outcome, 'succeeded');
+    });
+
+    test(
+      'neither an armed nor a queued request can follow a later call',
+      () async {
+        final first = await connect();
+        askBestie(first, 'first task');
+        askBestie(first, 'also check one thing');
+        await repository.closeVoice();
+        final second = await connect();
+        events.add(_completed());
+        await pump();
+        events.add(_completed());
+        await pump();
+        for (final id in [first, second]) {
+          final session = repository.sessionFor(id)!;
+          expect(session.turnSequence, 0);
+          expect(session.followUps.isEmpty, isTrue);
+          expect(
+            session.transcript.entries.whereType<AgentMessageEntry>(),
+            isEmpty,
+          );
+        }
+      },
+    );
+
     test(
       'deduplicates and cancels a turn watch, then consumes it exactly once',
       () async {
