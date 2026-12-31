@@ -180,6 +180,7 @@ Future<void> _roundTrip(
     models,
     (render, capture, _) => echo.process(render, capture, 40),
     allowHandsFree: true,
+    watchdog: Stopwatch(),
   );
   arena.onReleaseAll(loop.dispose);
   const capacity = 1500;

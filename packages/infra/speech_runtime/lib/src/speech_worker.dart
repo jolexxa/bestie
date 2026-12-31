@@ -155,9 +155,11 @@ final class SpeechHandler {
       models,
       echo?.process,
       allowHandsFree: allowHandsFree,
+      watchdog: Stopwatch(),
     );
     final error = device.start();
     if (error != 0) {
+      loop.dispose();
       throw StateError(
         'Could not start audio ($error). '
         'Check your microphone permission and devices.',

@@ -30,9 +30,11 @@ void main() {
   late _Events events;
   late bestie_ma_levels levels;
   late AudioLoop loop;
+  late _Watchdog watchdog;
   var available = 0;
   var echoFrames = 0;
   var amplitude = 0.0;
+  var speaker = 0.0;
 
   setUpAll(() => registerFallbackValue(nullptr.cast<Float>()));
   setUp(() {
@@ -41,9 +43,12 @@ void main() {
     device = _Device();
     converter = _Resampler();
     events = _Events();
+    watchdog = _Watchdog();
+    when(() => watchdog.elapsed).thenReturn(Duration.zero);
     levels = arena<bestie_ma_levels>().ref..delay_ms = 30;
     available = 0;
     amplitude = 0.0;
+    speaker = 0.0;
     echoFrames = 0;
     when(device.refresh).thenReturn(true);
     when(() => device.status).thenReturn(levels);
@@ -56,18 +61,25 @@ void main() {
       if (available <= 0) return false;
       available--;
       final capture = invocation.positionalArguments.first as Pointer<Float>;
+      final render = invocation.positionalArguments[1] as Pointer<Float>;
       capture.asTypedList(480).fillRange(0, 480, amplitude);
+      render.asTypedList(480).fillRange(0, 480, speaker);
       return true;
     });
-    loop = AudioLoop(configuration, arena, events, device, models, (
-      render,
-      capture,
-      delay,
-    ) {
-      expect(delay, 30);
-      echoFrames++;
-      return true;
-    }, allowHandsFree: true);
+    loop = AudioLoop(
+      configuration,
+      arena,
+      events,
+      device,
+      models,
+      (render, capture, delay) {
+        expect(delay, 30);
+        echoFrames++;
+        return true;
+      },
+      allowHandsFree: true,
+      watchdog: watchdog,
+    );
   });
   tearDown(() {
     loop.dispose();
@@ -125,6 +137,51 @@ void main() {
     expect((emitted.last as PlaybackInterrupted).replyId, 5);
   });
 
+  test('capture starts a fresh onset window after each mute generation', () {
+    amplitude = 0.1;
+    available = 2;
+    loop
+      ..tick()
+      ..mute(const Mute(muted: true, generation: 3))
+      ..mute(const Mute(muted: false, generation: 4));
+    available = 2;
+    loop.tick();
+    verifyNever(() => events.emit(any()));
+    available = 6;
+    loop.tick();
+    final onset =
+        verify(() => events.emit(captureAny())).captured.single as SpeechOnset;
+    expect(onset.generation, 4);
+    expect(onset.utteranceId, 1);
+    available = 2;
+    loop.tick();
+    verify(() => events.emit(any(that: isA<MicLevel>()))).called(1);
+  });
+
+  test(
+    'speaker energy raises the onset threshold while playback continues',
+    () {
+      speaker = 0.5;
+      amplitude = 0.1;
+      available = 6;
+      loop
+        ..speak(const Speak(4, 'playing'))
+        ..tick();
+      amplitude = 0.25;
+      available = 4;
+      loop.tick();
+      verifyNever(() => events.emit(any(that: isA<SpeechOnset>())));
+      verifyNever(models.cancel);
+      available = 1;
+      loop.tick();
+      verifyInOrder([
+        () => events.emit(any(that: isA<SpeechOnset>())),
+        models.cancel,
+        () => events.emit(any(that: isA<PlaybackInterrupted>())),
+      ]);
+    },
+  );
+
   test('uses one utterance id through partial and final, then advances', () {
     final words = <Recognition?>[
       const Recognition(' one', complete: false),
@@ -152,6 +209,7 @@ void main() {
       models,
       null,
       allowHandsFree: true,
+      watchdog: watchdog,
     );
     expect(loop.handsFree, isFalse);
     available = 1;
@@ -195,6 +253,77 @@ void main() {
     verify(converter.dispose).called(1);
   });
 
+  test('a short reply starts and finishes on the first device advance', () {
+    final chunks = [100, -1];
+    when(() => models.read(any())).thenAnswer((_) => chunks.removeAt(0));
+    when(() => converter.convert(any(), 100, any(), 8192)).thenReturn(200);
+    when(() => device.write(any(), 200)).thenReturn(200);
+    loop
+      ..speak(const Speak(9, 'hi'))
+      ..tick();
+    levels.queued = 200;
+    loop.tick();
+    verifyNever(() => events.emit(any()));
+    levels
+      ..position = 480
+      ..queued = 0;
+    loop
+      ..tick()
+      ..tick()
+      ..interrupt(9);
+    final emitted = verify(() => events.emit(captureAny())).captured;
+    expect(emitted, [isA<PlaybackStarted>(), isA<PlaybackFinished>()]);
+    expect(emitted.cast<PlaybackEvent>().map((e) => e.replyId), [9, 9]);
+    verifyNever(models.cancel);
+    verify(converter.dispose).called(1);
+  });
+
+  test('empty synthesis finishes without reporting audible playback', () {
+    when(() => models.read(any())).thenReturn(-1);
+    loop
+      ..speak(const Speak(4, 'hi'))
+      ..tick()
+      ..tick();
+    expect(verify(() => events.emit(captureAny())).captured, [
+      isA<PlaybackFinished>(),
+    ]);
+    verify(converter.dispose).called(1);
+  });
+
+  test('interruption during drain cannot finish or restart the old reply', () {
+    final chunks = [100, -1];
+    when(() => models.read(any())).thenAnswer((_) => chunks.removeAt(0));
+    when(() => converter.convert(any(), 100, any(), 8192)).thenReturn(200);
+    when(() => device.write(any(), 200)).thenReturn(200);
+    loop
+      ..speak(const Speak(4, 'old'))
+      ..tick();
+    levels.queued = 200;
+    loop
+      ..tick()
+      ..interrupt(4);
+    levels
+      ..position = 480
+      ..queued = 0;
+    loop.tick();
+    expect(verify(() => events.emit(captureAny())).captured, [
+      isA<PlaybackInterrupted>(),
+    ]);
+    verify(device.flush).called(1);
+    verify(converter.dispose).called(1);
+  });
+
+  test('a failed resampler is released on shutdown', () {
+    when(() => models.read(any())).thenReturn(100);
+    when(() => converter.convert(any(), 100, any(), 8192)).thenReturn(-1);
+    loop.speak(const Speak(4, 'hi'));
+    expect(loop.tick, throwsStateError);
+    loop.dispose();
+    verify(converter.dispose).called(1);
+    verify(models.cancel).called(1);
+    verifyNever(() => device.write(any(), any()));
+  });
+
   test('cancel flushes the matching output once', () {
     loop
       ..speak(const Speak(5, 'hi'))
@@ -226,23 +355,16 @@ void main() {
   });
 
   test('stalled callbacks fail even if the device reports started', () {
-    final clock = _Watchdog();
-    when(() => clock.elapsed).thenReturn(const Duration(seconds: 3));
-    loop.dispose();
-    loop = AudioLoop(
-      configuration,
-      arena,
-      events,
-      device,
-      models,
-      null,
-      allowHandsFree: false,
-      watchdog: clock,
-    );
+    when(() => watchdog.elapsed).thenReturn(const Duration(seconds: 3));
     levels.timestamp_ns = 1000;
     loop.tick();
-    verify(clock.reset).called(1);
+    levels.timestamp_ns = 1100;
+    loop.tick();
+    verify(watchdog.start).called(1);
+    verify(watchdog.reset).called(2);
     expect(loop.tick, throwsStateError);
+    loop.dispose();
+    verify(watchdog.stop).called(1);
   });
 
   test('an echo processing error blocks raw microphone delivery', () {
@@ -255,6 +377,7 @@ void main() {
       models,
       (_, _, _) => false,
       allowHandsFree: true,
+      watchdog: watchdog,
     );
     available = 1;
     expect(loop.tick, throwsStateError);
@@ -263,10 +386,19 @@ void main() {
 
   test('Talk mode runs echo cancellation but requires explicit capture', () {
     loop.dispose();
-    loop = AudioLoop(configuration, arena, events, device, models, (_, _, _) {
-      echoFrames++;
-      return true;
-    }, allowHandsFree: false);
+    loop = AudioLoop(
+      configuration,
+      arena,
+      events,
+      device,
+      models,
+      (_, _, _) {
+        echoFrames++;
+        return true;
+      },
+      allowHandsFree: false,
+      watchdog: watchdog,
+    );
     expect(loop.handsFree, isFalse);
     available = 1;
     loop.tick();
