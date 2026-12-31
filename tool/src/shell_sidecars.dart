@@ -68,7 +68,7 @@ final class LocalSidecar extends Sidecar {
 const brushSidecar = CratesIOSidecar(
   name: 'brush',
   crate: 'brush-shell',
-  version: '0.4.0',
+  version: '0.5.0',
   noticeName: 'brush',
   binaries: ['brush'],
 );
