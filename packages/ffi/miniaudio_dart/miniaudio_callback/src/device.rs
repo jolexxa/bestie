@@ -63,7 +63,7 @@ impl Render {
 
 struct Hardware {
     device: Box<MaybeUninit<ma_device>>,
-    _render: Box<Render>,
+    render: Box<Render>,
     input_name: Option<CString>,
     output_name: Option<CString>,
 }
@@ -244,7 +244,7 @@ unsafe fn start(handle: *mut Device, duplex: bool) -> i32 {
     }
     owner.hardware = Some(Hardware {
         device,
-        _render: render,
+        render,
         input_name,
         output_name,
     });
@@ -387,9 +387,13 @@ pub unsafe extern "C" fn bestie_ma_status(handle: *const Device, levels: *mut Le
         delay_ms: stream.delay.load(Ordering::Acquire),
         ..stream.queues.levels()
     });
-    (*handle)
-        .hardware()
-        .is_none_or(|h| ma_device_is_started(h.device.as_ptr()) != 0)
+    let Some(hardware) = (*handle).hardware() else {
+        return true;
+    };
+    if hardware.render.stream.is_none() {
+        (*levels).position = ma_engine_get_time_in_pcm_frames(hardware.render.engine);
+    }
+    ma_device_is_started(hardware.device.as_ptr()) != 0
 }
 
 #[no_mangle]

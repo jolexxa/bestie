@@ -22,6 +22,16 @@ void main() {
     when(() => api.bestie_ma_create(true)).thenReturn(device);
   });
 
+  test('incomplete adapters cannot start a route they cannot release', () {
+    expect(NativeMixer.supportedBy((_) => true), isTrue);
+    for (final missing in ['idle', 'close', 'share', 'attach', 'retire']) {
+      expect(
+        NativeMixer.supportedBy((name) => name != 'bestie_ma_$missing'),
+        isFalse,
+      );
+    }
+  });
+
   test(
     'warmup does not open hardware and only the owner can issue a token',
     () {

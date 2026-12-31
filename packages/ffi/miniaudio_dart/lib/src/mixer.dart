@@ -30,6 +30,44 @@ class NativeMixer {
     : device = DuplexDevice(_api, arena, muted: true),
       _info = arena<bestie_ma_track_info>();
 
+  /// Check the live adapter before any device is acquired. Function addresses
+  /// would otherwise be resolved lazily, including during shutdown.
+  static bool supportedBy(bool Function(String) providesSymbol) {
+    const required = [
+      'bestie_ma_create',
+      'bestie_ma_microphone_blocked',
+      'bestie_ma_start',
+      'bestie_ma_input_name',
+      'bestie_ma_output_name',
+      'bestie_ma_status',
+      'bestie_ma_close',
+      'bestie_ma_mute',
+      'bestie_ma_flush',
+      'bestie_ma_discard_capture',
+      'bestie_ma_read',
+      'bestie_ma_write',
+      'bestie_ma_resampler',
+      'bestie_ma_convert',
+      'bestie_ma_free_resampler',
+      'bestie_ma_output_only',
+      'bestie_ma_idle',
+      'bestie_ma_share',
+      'bestie_ma_attach',
+      'bestie_ma_suppressed',
+      'bestie_ma_clip',
+      'bestie_ma_free_clip',
+      'bestie_ma_play',
+      'bestie_ma_track',
+      'bestie_ma_pause',
+      'bestie_ma_resume',
+      'bestie_ma_seek',
+      'bestie_ma_gain',
+      'bestie_ma_stop',
+      'bestie_ma_retire',
+    ];
+    return required.every(providesSymbol);
+  }
+
   final MiniaudioBindings _api;
   final Pointer<bestie_ma_track_info> _info;
 
