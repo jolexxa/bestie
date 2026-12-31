@@ -43,6 +43,8 @@ dependencies:
     path: ../../domain/sandbox_repository
   speech_repository:
     path: ../../domain/speech_repository
+  spoken_text:
+    path: ../../infra/spoken_text
   tool_protocol:
     path: ../../infra/tool_protocol
   tool_worker_pool:

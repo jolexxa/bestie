@@ -396,6 +396,30 @@ void main() {
     expect(call.state.message, isNull);
   });
 
+  test('VOICE speaks formatted numbers without changing the reply', () async {
+    await call.open();
+    const original = 'PR #6 passed **98.5%** of the tests.';
+    const answer = TurnText(original);
+    startReply();
+    emit(answer);
+    emit(const TurnFinished());
+    verify(
+      () => speech.speak(
+        1,
+        'P R number six passed ninety eight point five percent of the tests.',
+      ),
+    ).called(1);
+    expect(answer.text, original);
+  });
+
+  test('a code-only reply does not block the next spoken answer', () async {
+    await call.open();
+    reply('~~~dart\nprint(42);\n~~~');
+    verifyNever(() => speech.speak(any(), any()));
+    reply('Finished.');
+    verify(() => speech.speak(1, 'Finished.')).called(1);
+  });
+
   test('a silent microphone has a recoverable signal hint', () async {
     await call.open();
     for (var i = 0; i < 29; i++) {

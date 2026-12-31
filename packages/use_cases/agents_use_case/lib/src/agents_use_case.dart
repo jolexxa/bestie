@@ -32,6 +32,7 @@ import 'package:provider_repository/provider_repository.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:speech_repository/speech_repository.dart';
+import 'package:spoken_text/spoken_text.dart';
 import 'package:tool_protocol/tool_protocol.dart'
     show Job, ToolCallInvocation, ToolDefinitions, ToolResponder;
 import 'package:tool_worker_pool/tool_worker_pool.dart';

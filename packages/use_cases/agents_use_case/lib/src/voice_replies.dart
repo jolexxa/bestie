@@ -27,10 +27,11 @@ final class _VoiceReplies {
       case TurnCall():
         _draft.clear();
       case TurnEnded():
-        final answer = _draft.toString().trim();
+        final answer = _draft.toString();
         _draft.clear();
-        if (item.event is TurnFinished && answer.isNotEmpty) {
-          _waiting.add(answer);
+        if (item.event is TurnFinished) {
+          final spoken = spokenText(answer);
+          if (spoken.isNotEmpty) _waiting.add(spoken);
         }
       default:
         break;

@@ -1,0 +1,17 @@
+name: spoken_text
+description: Prepare Markdown for English speech synthesis.
+version: 0.0.0
+publish_to: none
+
+resolution: workspace
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  humanizer: ^3.0.1
+  markdown: ^7.3.1
+
+dev_dependencies:
+  test: ^1.31.1
+  very_good_analysis: ^10.2.0
