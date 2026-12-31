@@ -128,9 +128,9 @@ const ToolDefinition agentMessageDefinition = ToolDefinition(
 const ToolDefinition agentWatchDefinition = ToolDefinition(
   name: agentWatchName,
   description:
-      'Register one notification for a visible work reference from '
-      'agent_read. Use event and target together, or cancel by watch ID. '
-      'Returns immediately. Approvals always require the user.',
+      'Watch one future event. Use the corresponding agent, turn, tool '
+      'or job reference from agent_read. Approval watches use the agent '
+      'reference. Cancel by watch ID. Returns immediately.',
   parameters: {
     'type': 'object',
     'properties': {
@@ -144,7 +144,10 @@ const ToolDefinition agentWatchDefinition = ToolDefinition(
           'approval_requested',
         ],
       },
-      'target': {'type': 'string'},
+      'target': {
+        'type': 'string',
+        'description': 'Copy the ID inside brackets from agent_read.',
+      },
       'cancel': {'type': 'string'},
     },
     'additionalProperties': false,

@@ -629,6 +629,20 @@ void main() {
         }
       });
 
+      test('gives the right recovery for a target versus a watch ID', () async {
+        when(watch).thenReturn(const WatchUnknown());
+        expect(await answer(request), contains('ID inside brackets'));
+        when(
+          () => agents.cancelWatch(from: 'call', id: 'old'),
+        ).thenReturn(const WatchUnknown());
+        final cancel = invocation(
+          agentWatchName,
+          caller: 'call',
+          arguments: const {'cancel': 'old'},
+        );
+        expect(await answer(cancel), contains('expired watch ID'));
+      });
+
       test('cancel is exclusive and tied to the caller', () async {
         when(
           () => agents.cancelWatch(from: 'call', id: 'a'),

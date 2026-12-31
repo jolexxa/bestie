@@ -567,7 +567,13 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
       WatchRegistered(:final id) => Job.done('Watching. ID $id'),
       WatchSatisfied(:final summary) => Job.done(summary),
       WatchCancelled() => Job.done('Watch cancelled. The work continues.'),
-      WatchUnknown() => Job.failed('Unknown or expired reference. Read again.'),
+      WatchUnknown() when cancel.isNotEmpty => Job.failed(
+        'Unknown or expired watch ID.',
+      ),
+      WatchUnknown() => Job.failed(
+        'Unknown or expired reference. Use agent_read and copy the ID '
+        'inside brackets for the target.',
+      ),
       WatchStale() => Job.failed('Stale reference. Read again.'),
       WatchDenied() => Job.failed('Watch unavailable for this agent or event.'),
     };

@@ -620,7 +620,7 @@ void main() {
       expect(
         repository.watch(
           from: 'call',
-          target: ref((await page(id)).activity!, 'agent_completed'),
+          target: ref((await page(id)).activity!, 'Agent SUB'),
           event: WatchEvent.agent,
         ),
         isA<WatchDenied>(),
@@ -844,7 +844,7 @@ void main() {
         await pump();
         final view = await page(id, after: empty.next);
         expect(view.text, '[YOU] check tests');
-        expect(view.activity, contains('turn_completed'));
+        expect(view.activity, contains('BESTIE turn'));
         expect(view.activity, isNot(contains('private reasoning')));
         expect(view.next, isNotNull);
         expect((await page(id, after: view.next)).text, isEmpty);
@@ -870,7 +870,7 @@ void main() {
       () async {
         final id = await connect();
         repository.primary.submit('work');
-        final target = ref((await page(id)).activity!, 'turn_completed');
+        final target = ref((await page(id)).activity!, 'BESTIE turn');
         WatchResult watch(String watcher) => repository.watch(
           from: watcher,
           target: target,
@@ -932,7 +932,7 @@ void main() {
         await pump();
         final activity = (await page(id)).activity!;
         expect(activity, isNot(contains('private command')));
-        final target = ref(activity, 'tool_completed');
+        final target = ref(activity, 'Tool ');
         WatchResult watch(WatchEvent event) => repository.watch(
           from: id,
           target: target,
@@ -1122,7 +1122,7 @@ void main() {
           ),
         );
         await pump();
-        final target = ref((await page(id)).activity!, 'tool_completed');
+        final target = ref((await page(id)).activity!, 'Tool ');
         events.add(
           resultApplied(
             const ToolCallSucceeded(
@@ -1178,7 +1178,7 @@ void main() {
           toolName: 'test',
         ),
       );
-      return ref(repository.visibleActivity('call')!, 'job_completed');
+      return ref(repository.visibleActivity('call')!, 'Job ');
     }
 
     void finishWorkerChecks(JobOutcome outcome) => repository.deliverReport(
@@ -1244,8 +1244,8 @@ void main() {
         await pump();
 
         final activity = repository.visibleActivity('call')!;
-        expect(ref(activity, 'job_completed'), target);
-        expect(activity, isNot(contains('agent_completed')));
+        expect(ref(activity, 'Job '), target);
+        expect(activity, isNot(contains('Agent SUB')));
         expect((await page(id)).activity, isNot(contains(target)));
         await repository.clearSettledSubagents();
         expect(repository.sessionFor('call'), isNull);
@@ -1273,7 +1273,7 @@ void main() {
         expect(
           repository.watch(
             from: primaryAgentSessionId,
-            target: ref(result.activity!, 'job_completed'),
+            target: ref(result.activity!, 'Job '),
             event: WatchEvent.job,
           ),
           isA<WatchRegistered>(),
@@ -1379,9 +1379,40 @@ void main() {
       },
     );
 
+    test(
+      'visible work is separate from actual requests for approval',
+      () async {
+        final id = await connect();
+        repository.primary.submit('just thinking');
+        final thinking = (await page(id)).activity!;
+        expect(thinking, contains('Approval: none'));
+        expect(thinking, contains('Watch targets (future events only)'));
+        expect(thinking, contains('Agent BESTIE ['));
+        expect(thinking, contains('BESTIE turn ['));
+        expect(thinking, isNot(contains('approval_requested')));
+        expect(thinking, isNot(contains('turn_completed')));
+        repository.approvalChanged(
+          agentId: primaryAgentSessionId,
+          requestId: 'a',
+        );
+        final pending = (await page(id)).activity!;
+        expect(pending, contains('Approval: pending in Bestie'));
+        expect(pending, isNot(contains('approval_requested')));
+        repository.approvalChanged();
+        expect((await page(id)).activity, thinking);
+        events.add(_completed());
+        await pump();
+        final idle = (await page(id)).activity!;
+        expect(idle, contains('Activity: idle'));
+        expect(idle, contains('Approval: none'));
+        expect(idle, isNot(contains('BESTIE turn')));
+        expect(idle, isNot(contains('approval_requested')));
+      },
+    );
+
     test('drops queued notices about resolved approvals', () async {
       final id = await connect();
-      final target = ref((await page(id)).activity!, 'approval_requested');
+      final target = ref((await page(id)).activity!, 'Agent BESTIE');
       WatchResult watch() => repository.watch(
         from: id,
         target: target,
@@ -1408,7 +1439,7 @@ void main() {
       await _spawn(repository);
       final target = ref(
         repository.visibleActivity('call')!,
-        'approval_requested',
+        'Agent SUB',
       );
       expect(
         repository.watch(
@@ -1444,8 +1475,8 @@ void main() {
                   maxChars: 2000,
                 )
                 as SubagentReadBusy;
-        final target = ref(view.activity!, 'agent_completed');
-        expect(ref((await page(id)).activity!, 'agent_completed'), target);
+        final target = ref(view.activity!, 'Agent SUB');
+        expect(ref((await page(id)).activity!, 'Agent SUB'), target);
         expect(
           repository.watch(from: id, target: target, event: WatchEvent.agent),
           isA<WatchRegistered>(),
