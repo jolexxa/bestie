@@ -10,12 +10,13 @@ import 'package:app_use_case/app_use_case.dart';
 import 'package:asset_download_repository/asset_download_repository.dart';
 import 'package:bestie/src/app/assets/app_assets.dart';
 import 'package:bestie/src/app/assets/credits_loader.dart';
-import 'package:bestie/src/app/models/agent_defaults.dart';
 import 'package:bestie/src/app/models/app_metadata.dart';
 import 'package:bestie/src/app/prompts/compaction_prompt_content_builder.dart';
 import 'package:bestie/src/app/prompts/dynamic_system_prompt.dart';
+import 'package:bestie/src/app/prompts/primary_system_prompt.dart';
 import 'package:bestie/src/app/prompts/sandbox_notification.dart';
 import 'package:bestie/src/app/prompts/subagent_system_prompt_builder.dart';
+import 'package:bestie/src/app/prompts/voice_system_prompt.dart';
 import 'package:bestie/src/app/provider_session_use_case.dart';
 import 'package:bestie/src/app/providers.dart';
 import 'package:bestie/src/app/tools/mcp_connections.dart';
@@ -366,7 +367,7 @@ final class AppContext {
     final configSchema = buildConfigSchema(
       hasEnvironmentToken:
           hostEnvironment['HF_TOKEN']?.trim().isNotEmpty ?? false,
-      defaultSystemPrompt: systemPrompt,
+      defaultSystemPrompt: primarySystemPrompt,
       defaultTheme: appThemeDefault.name,
       availableThemes: appThemes.keys.toList(),
     );
