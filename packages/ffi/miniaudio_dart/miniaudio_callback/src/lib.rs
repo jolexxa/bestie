@@ -5,6 +5,9 @@
 mod device;
 
 #[cfg(any(test, feature = "native"))]
+mod permission;
+
+#[cfg(any(test, feature = "native"))]
 mod audio {
     use std::sync::atomic::{
         AtomicU64, AtomicUsize,

@@ -18,6 +18,25 @@ void main() {
     when(() => api.bestie_ma_create(true)).thenReturn(device);
   });
 
+  test('authorization checks do not start the microphone', () {
+    using((arena) {
+      final session = DuplexDevice(api, arena, muted: true);
+      when(api.bestie_ma_microphone_blocked).thenReturn(true);
+      expect(session.microphoneBlocked, isTrue);
+      when(api.bestie_ma_microphone_blocked).thenReturn(false);
+      expect(session.microphoneBlocked, isFalse);
+      verifyNever(() => api.bestie_ma_start(device));
+    });
+  });
+
+  test('startup preserves the access denied result', () {
+    using((arena) {
+      final session = DuplexDevice(api, arena, muted: true);
+      when(() => api.bestie_ma_start(device)).thenReturn(-6);
+      expect(session.start(), DuplexDevice.accessDenied);
+    });
+  });
+
   test('queues remain offline until start and release their handle once', () {
     using((arena) {
       final session = DuplexDevice(api, arena, muted: true);

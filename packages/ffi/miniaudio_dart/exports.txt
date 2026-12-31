@@ -1,5 +1,6 @@
 bestie_ma_data_callback
 bestie_ma_create
+bestie_ma_microphone_blocked
 bestie_ma_start
 bestie_ma_status
 bestie_ma_close

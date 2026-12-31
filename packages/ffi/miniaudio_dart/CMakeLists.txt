@@ -22,7 +22,9 @@ if(MSVC)
     target_link_libraries(bestie_miniaudio PRIVATE ws2_32 bcrypt advapi32 userenv ntdll synchronization ole32)
 elseif(APPLE)
     set_target_properties(bestie_miniaudio PROPERTIES INSTALL_NAME_DIR "@rpath" BUILD_WITH_INSTALL_NAME_DIR ON)
-    target_link_libraries(bestie_miniaudio PRIVATE "-framework CoreFoundation" "-framework CoreAudio" "-framework AudioToolbox" "-framework Security")
+    target_link_libraries(bestie_miniaudio PRIVATE
+        "-framework CoreFoundation" "-framework CoreAudio" "-framework AudioToolbox"
+        "-framework Security" "-framework AVFoundation" objc)
 else()
     target_link_libraries(bestie_miniaudio PRIVATE m pthread dl)
 endif()

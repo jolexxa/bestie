@@ -12,6 +12,7 @@ typedef struct bestie_ma_levels {
 
 // Create has no device side effects. Start explicitly requests the microphone.
 void* bestie_ma_create(bool muted);
+bool bestie_ma_microphone_blocked(void);
 int32_t bestie_ma_start(void* handle);
 bool bestie_ma_status(const void* handle, bestie_ma_levels* levels);
 void bestie_ma_close(void* handle);

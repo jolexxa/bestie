@@ -38,6 +38,17 @@ class MiniaudioBindings {
   late final _bestie_ma_create = _bestie_ma_createPtr
       .asFunction<ffi.Pointer<ffi.Void> Function(bool)>();
 
+  bool bestie_ma_microphone_blocked() {
+    return _bestie_ma_microphone_blocked();
+  }
+
+  late final _bestie_ma_microphone_blockedPtr =
+      _lookup<ffi.NativeFunction<ffi.Bool Function()>>(
+        'bestie_ma_microphone_blocked',
+      );
+  late final _bestie_ma_microphone_blocked = _bestie_ma_microphone_blockedPtr
+      .asFunction<bool Function()>();
+
   int bestie_ma_start(
     ffi.Pointer<ffi.Void> handle,
   ) {

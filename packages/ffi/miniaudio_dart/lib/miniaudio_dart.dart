@@ -27,9 +27,16 @@ class DuplexDevice {
 
   // coverage:ignore-end
 
+  /// miniaudio's MA_ACCESS_DENIED device startup result.
+  static const int accessDenied = -6;
+
   final MiniaudioBindings _api;
   final Pointer<Void> _state;
   final Pointer<bestie_ma_levels> _levels;
+
+  /// True only when the host has explicitly restricted or denied capture.
+  /// Reading the status never opens the microphone or requests permission.
+  bool get microphoneBlocked => _api.bestie_ma_microphone_blocked();
 
   /// Start hardware I/O. Zero indicates success.
   int start() => _api.bestie_ma_start(_state);
