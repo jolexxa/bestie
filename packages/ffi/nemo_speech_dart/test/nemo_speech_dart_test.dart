@@ -26,7 +26,7 @@ void main() {
     api = _Nemo();
     arena = Arena();
     when(
-      () => api.nemo_adapter_open(any(), any(), any(), any(), any(), 2048),
+      () => api.nemo_adapter_open(any(), any(), any(), any(), any(), 2048, -1),
     ).thenAnswer((call) {
       final paths = call.positionalArguments.take(4).cast<Pointer<Char>>();
       expect(paths.map((s) => s.cast<Utf8>().toDartString()), [
@@ -40,9 +40,27 @@ void main() {
   });
   tearDown(() => arena.releaseAll());
 
+  test('diagnostic sessions can pin the synthesizer seed', () {
+    when(
+      () => api.nemo_adapter_open(any(), any(), any(), any(), any(), 2048, 42),
+    ).thenReturn(handle);
+    SpeechModels(
+      api,
+      arena,
+      asr: 'asr',
+      tts: 'tts',
+      codec: 'codec',
+      tokenizer: 'tokenizer',
+      synthesisSeed: 42,
+    );
+    verify(
+      () => api.nemo_adapter_open(any(), any(), any(), any(), any(), 2048, 42),
+    ).called(1);
+  });
+
   test('initialization failure propagates without releasing a null handle', () {
     when(
-      () => api.nemo_adapter_open(any(), any(), any(), any(), any(), 2048),
+      () => api.nemo_adapter_open(any(), any(), any(), any(), any(), 2048, -1),
     ).thenAnswer((call) {
       final error = call.positionalArguments[4] as Pointer<Char>;
       error[0] = 65;

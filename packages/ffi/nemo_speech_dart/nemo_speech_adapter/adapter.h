@@ -3,7 +3,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-void* nemo_adapter_open(const char* asr, const char* tts, const char* codec, const char* tokenizer, char* error, size_t capacity);
+// Pass -1 to use the default synthesis seed.
+void* nemo_adapter_open(const char* asr, const char* tts, const char* codec, const char* tokenizer, char* error, size_t capacity, int32_t seed);
 int32_t nemo_adapter_rate(const void* state);
 bool nemo_adapter_feed(const void* state, const float* input, size_t count);
 void nemo_adapter_reset(const void* state);

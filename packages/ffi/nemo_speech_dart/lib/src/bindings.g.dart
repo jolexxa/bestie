@@ -30,6 +30,7 @@ class NemoSpeechBindings {
     ffi.Pointer<ffi.Char> tokenizer,
     ffi.Pointer<ffi.Char> error,
     int capacity,
+    int seed,
   ) {
     return _nemo_adapter_open(
       asr,
@@ -38,6 +39,7 @@ class NemoSpeechBindings {
       tokenizer,
       error,
       capacity,
+      seed,
     );
   }
 
@@ -51,6 +53,7 @@ class NemoSpeechBindings {
             ffi.Pointer<ffi.Char>,
             ffi.Pointer<ffi.Char>,
             ffi.Size,
+            ffi.Int32,
           )
         >
       >('nemo_adapter_open');
@@ -62,6 +65,7 @@ class NemoSpeechBindings {
           ffi.Pointer<ffi.Char>,
           ffi.Pointer<ffi.Char>,
           ffi.Pointer<ffi.Char>,
+          int,
           int,
         )
       >();

@@ -14,10 +14,16 @@ pub struct Adapter {
 }
 
 impl Adapter {
-    fn start(asr: CString, tts: CString, codec: CString, tokenizer: CString) -> Result<Self> {
+    fn start(
+        asr: CString,
+        tts: CString,
+        codec: CString,
+        tokenizer: CString,
+        seed: i32,
+    ) -> Result<Self> {
         let (capture, _) = Worker::start("speech recognition", 300, move || Recognizer::load(asr))?;
         let (playback, rate) = Worker::start("speech synthesis", 4, move || {
-            Synthesizer::load(tts, codec, tokenizer)
+            Synthesizer::load(tts, codec, tokenizer, seed)
         })?;
         Ok(Self {
             capture,
@@ -36,13 +42,14 @@ pub unsafe extern "C" fn nemo_adapter_open(
     tokenizer: *const c_char,
     error: *mut c_char,
     size: usize,
+    seed: i32,
 ) -> *mut Adapter {
     if [asr, tts, codec, tokenizer].iter().any(|ptr| ptr.is_null()) {
         return std::ptr::null_mut();
     }
     let [asr, tts, codec, tokenizer] =
         [asr, tts, codec, tokenizer].map(|path| CStr::from_ptr(path).to_owned());
-    match Adapter::start(asr, tts, codec, tokenizer) {
+    match Adapter::start(asr, tts, codec, tokenizer, seed) {
         Ok(state) => Box::into_raw(Box::new(state)),
         Err(reason) => {
             if size > 0 && !error.is_null() {

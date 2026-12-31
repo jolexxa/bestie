@@ -167,7 +167,8 @@ Future<void> _roundTrip(
   SpeechConfiguration config,
   NativeSpeech native,
 ) => using((arena) async {
-  final models = native.models(config, arena);
+  // Keep the overlap between the two synthesized voices reproducible.
+  final models = native.models(config, arena, synthesisSeed: 42);
   final device = native.device(config.libraries.miniaudio, arena, muted: true);
   final echo = native.echo(config.libraries.webrtc, arena);
   final events = _FixtureEvents();
@@ -271,7 +272,7 @@ Future<void> _roundTrip(
     }
     if (tail >= 300 || (tail > 0 && events.transcript.contains('dog'))) {
       if (!silentAfterInterrupt ||
-          !events.transcript.contains('quick brown fox') ||
+          !events.transcript.startsWith('the quick brown fox') ||
           !events.transcript.contains('dog')) {
         throw StateError(
           'Unexpected round trip "${events.transcript}" '

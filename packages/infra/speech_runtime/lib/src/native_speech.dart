@@ -63,14 +63,18 @@ class NativeSpeech {
   }
 
   /// Load the speech pack into the two inference threads.
-  SpeechModels models(SpeechConfiguration config, Arena arena) =>
-      SpeechModels.open(
-        config.libraries.nemo,
-        arena,
-        asr: config.models.asr,
-        tts: config.models.tts,
-        codec: config.models.codec,
-        tokenizer: config.models.tokenizer,
-      );
+  SpeechModels models(
+    SpeechConfiguration config,
+    Arena arena, {
+    int? synthesisSeed,
+  }) => SpeechModels.open(
+    config.libraries.nemo,
+    arena,
+    asr: config.models.asr,
+    tts: config.models.tts,
+    codec: config.models.codec,
+    tokenizer: config.models.tokenizer,
+    synthesisSeed: synthesisSeed,
+  );
   // coverage:ignore-end
 }

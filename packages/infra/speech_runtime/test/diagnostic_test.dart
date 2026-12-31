@@ -60,6 +60,9 @@ void main() {
     handler = SpeechHandler(native: native);
     when(() => native.models(any(), any())).thenReturn(models);
     when(
+      () => native.models(any(), any(), synthesisSeed: 42),
+    ).thenReturn(models);
+    when(
       () => native.device('', any(), muted: any(named: 'muted')),
     ).thenReturn(device);
     when(
@@ -124,7 +127,13 @@ void main() {
     when(() => device.write(any(), 480)).thenReturn(0);
     await expectLater(handler.handle(request, context), throwsStateError);
     verifyNever(device.start);
-    verifyNever(() => native.models(any(), any()));
+    verifyNever(
+      () => native.models(
+        any(),
+        any(),
+        synthesisSeed: any(named: 'synthesisSeed'),
+      ),
+    );
   });
 
   group('synthetic duplex', () {
@@ -205,7 +214,13 @@ void main() {
         );
         expect(await handler.handle(request, context), isA<SpeechVerified>());
         verifyNever(device.start);
-        verifyNever(() => native.models(any(), any()));
+        verifyNever(
+          () => native.models(
+            any(),
+            any(),
+            synthesisSeed: any(named: 'synthesisSeed'),
+          ),
+        );
       },
     );
 
@@ -278,7 +293,9 @@ void main() {
           if (!interrupted || recognized) return null;
           recognized = true;
           return Recognition(
-            fault == _Fault.shortTranscript ? 'dog' : 'quick brown fox dog',
+            fault == _Fault.shortTranscript
+                ? 'brown fox jumps over the lazy dog'
+                : 'the quick brown fox jumps over the lazy dog',
             complete: true,
           );
         });

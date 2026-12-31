@@ -145,7 +145,12 @@ impl Drop for Recognizer {
 
 pub struct Synthesizer(*mut nemo_speech_tts_synthesizer);
 impl Synthesizer {
-    pub fn load(tts: CString, codec: CString, tokenizer: CString) -> Result<(Self, i32)> {
+    pub fn load(
+        tts: CString,
+        codec: CString,
+        tokenizer: CString,
+        seed: i32,
+    ) -> Result<(Self, i32)> {
         let model = nemo_speech_tts_model_config {
             size: size_of::<nemo_speech_tts_model_config>(),
             magpie_model: tts.as_ptr(),
@@ -155,6 +160,9 @@ impl Synthesizer {
         };
         unsafe {
             let mut runtime = nemo_speech_tts_runtime_config_default();
+            if seed >= 0 {
+                runtime.seed = seed;
+            }
             runtime.threads = 6;
             runtime.codec_threads = 2;
             let config = nemo_speech_tts_synthesizer_config {

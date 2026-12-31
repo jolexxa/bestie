@@ -58,6 +58,7 @@ class SpeechModels {
     required String tts,
     required String codec,
     required String tokenizer,
+    int? synthesisSeed,
   }) {
     _state = using((args) {
       const capacity = 2048;
@@ -71,6 +72,7 @@ class SpeechModels {
         path(tokenizer),
         error,
         capacity,
+        synthesisSeed ?? -1,
       );
       if (state == nullptr) throw StateError(error.cast<Utf8>().toDartString());
       return state;
@@ -87,6 +89,7 @@ class SpeechModels {
     required String tts,
     required String codec,
     required String tokenizer,
+    int? synthesisSeed,
   }) {
     final library = openNemoLibrary(path);
     arena.onReleaseAll(library.close);
@@ -97,6 +100,7 @@ class SpeechModels {
       tts: tts,
       codec: codec,
       tokenizer: tokenizer,
+      synthesisSeed: synthesisSeed,
     );
   }
 
