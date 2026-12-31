@@ -47,7 +47,7 @@ final class _Playback {
   void tick(bestie_ma_levels status) {
     final reply = _state;
     if (reply is! _Reply) return;
-    if (reply.advance(status.position)) {
+    if (reply.advance(status.queued)) {
       _events.emit(PlaybackStarted(_session, reply.id));
     }
     if (reply.draining) {
@@ -77,7 +77,7 @@ final class _Playback {
       }
       final written = _device.write(_output + reply.offset, reply.remaining);
       if (written == 0) return;
-      reply.wrote(written, status.position);
+      reply.wrote(written);
       if (reply.remaining > 0) return;
     }
   }
@@ -101,25 +101,27 @@ final class _Reply extends _PlaybackState {
   int offset = 0;
   int remaining = 0;
   _ReplyPhase _phase = _ReplyPhase.synthesizing;
-  late int _firstWrite;
+  int _written = 0;
 
   bool get draining =>
       _phase == _ReplyPhase.draining || _phase == _ReplyPhase.queuedTail;
 
-  void wrote(int count, int position) {
+  void wrote(int count) {
     if (_phase == _ReplyPhase.synthesizing) {
-      _firstWrite = position;
       _phase = _ReplyPhase.queued;
     }
+    _written += count;
     offset += count;
     remaining -= count;
   }
 
-  bool advance(int position) {
+  bool advance(int queued) {
     if (_phase != _ReplyPhase.queued && _phase != _ReplyPhase.queuedTail) {
       return false;
     }
-    if (position <= _firstWrite) return false;
+    // This reply occupies the end of the queue. Silence and discarded
+    // frames from an interrupted reply never count as progress.
+    if (queued >= _written) return false;
     _phase = _phase == _ReplyPhase.queuedTail
         ? _ReplyPhase.draining
         : _ReplyPhase.playing;

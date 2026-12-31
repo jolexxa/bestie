@@ -253,7 +253,7 @@ void main() {
     verify(converter.dispose).called(1);
   });
 
-  test('a short reply starts and finishes on the first device advance', () {
+  test('a short reply drains before the device clock is published', () {
     final chunks = [100, -1];
     when(() => models.read(any())).thenAnswer((_) => chunks.removeAt(0));
     when(() => converter.convert(any(), 100, any(), 8192)).thenReturn(200);
@@ -264,9 +264,7 @@ void main() {
     levels.queued = 200;
     loop.tick();
     verifyNever(() => events.emit(any()));
-    levels
-      ..position = 480
-      ..queued = 0;
+    levels.queued = 0;
     loop
       ..tick()
       ..tick()
@@ -276,6 +274,37 @@ void main() {
     expect(emitted.cast<PlaybackEvent>().map((e) => e.replyId), [9, 9]);
     verifyNever(models.cancel);
     verify(converter.dispose).called(1);
+  });
+
+  test('silence and a prior flush cannot start the replacement reply', () {
+    final chunks = [100, -1, 100, 100, -1];
+    when(() => models.read(any())).thenAnswer((_) => chunks.removeAt(0));
+    when(() => converter.convert(any(), 100, any(), 8192)).thenReturn(200);
+    when(() => device.write(any(), 200)).thenReturn(200);
+    loop
+      ..speak(const Speak(4, 'old'))
+      ..tick()
+      ..speak(const Speak(5, 'new'))
+      ..tick();
+    levels
+      ..position = 480
+      ..queued = 600;
+    loop.tick();
+    levels
+      ..position = 960
+      ..queued = 400;
+    loop.tick();
+    expect(verify(() => events.emit(captureAny())).captured, [
+      isA<PlaybackInterrupted>().having((e) => e.replyId, 'reply', 4),
+    ]);
+    levels.queued = 399;
+    loop.tick();
+    levels.queued = 0;
+    loop.tick();
+    expect(verify(() => events.emit(captureAny())).captured, [
+      isA<PlaybackStarted>().having((e) => e.replyId, 'reply', 5),
+      isA<PlaybackFinished>().having((e) => e.replyId, 'reply', 5),
+    ]);
   });
 
   test('empty synthesis finishes without reporting audible playback', () {

@@ -144,15 +144,17 @@ mod audio {
 
         pub fn process(&self, mic: &[f32], out: &mut [f32]) {
             let epoch = self.capture_epoch.load(Acquire);
+            // Acquiring a replacement reply also acquires the flush that
+            // preceded it. A later flush can only shrink this batch.
+            let end = self.output.head.load(Acquire);
+            self.render(mic, out, epoch, end);
+        }
+
+        fn render(&self, mic: &[f32], out: &mut [f32], epoch: u64, end: usize) {
             let discard = self.discard_until.load(Acquire);
             let old = self.output.tail.load(Relaxed);
             let tail = old.max(discard);
-            let play = self
-                .output
-                .head
-                .load(Acquire)
-                .saturating_sub(tail)
-                .min(out.len());
+            let play = end.saturating_sub(tail).min(out.len());
             let head = self.input.head.load(Relaxed);
             let save = out.len().min(self.input.space());
             for (i, output) in out.iter_mut().enumerate() {
@@ -233,6 +235,27 @@ mod audio {
             assert_eq!(&out[..20], &[0.1; 20]);
             assert_eq!(&out[20..], &[0.; 108]);
             assert_eq!(d.levels().queued, 0);
+        }
+
+        #[test]
+        fn flush_during_callback_keeps_the_replacement_for_the_next_batch() {
+            let d = Duplex::new(false);
+            d.write(&[0.7; 2]);
+            let end = d.output.head.load(Acquire);
+            d.write(&[0.8; 2]);
+            d.flush();
+            d.write(&[0.1; 3]);
+
+            let mut out = [1.; 4];
+            d.render(&[], &mut out, 0, end);
+            assert_eq!(out, [0.; 4]);
+            assert_eq!(d.levels().queued, 3);
+            d.process(&[], &mut out);
+            assert_eq!(out, [0.1, 0.1, 0.1, 0.]);
+            assert_eq!(d.levels().queued, 0);
+            let mut reference = [1.; 8];
+            assert!(d.read(&mut [0.; 8], &mut reference));
+            assert_eq!(reference, [0., 0., 0., 0., 0.1, 0.1, 0.1, 0.]);
         }
 
         #[test]
