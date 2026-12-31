@@ -132,6 +132,17 @@ void main() {
     expect(active.reasoningSnippet, 'thinking');
   });
 
+  test('a past call keeps its number without renaming the agent', () {
+    const past = VoiceSummary(
+      id: 'earlier',
+      status: VoiceStatus.ended,
+      callNumber: 2,
+    );
+    expect(past.name, voiceAgentName);
+    expect(past.callNumber, 2);
+    expect(past.status, VoiceStatus.ended);
+  });
+
   test('keeps subagent and turn failure summaries explicit', () {
     const subagent = WorkerSummary(
       id: 'agent',
