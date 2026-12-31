@@ -1,8 +1,5 @@
 part of 'agents_use_case.dart';
 
-@model
-enum SessionAvailability { available, suspended, closing }
-
 /// The app owns one slot. Its token never retains a session or device.
 @model
 final class VoiceCallSlot {

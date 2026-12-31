@@ -12,6 +12,14 @@ package "bestie" {
     class AgentRepository << repository >>
     class AgentJournal << repository >>
     AgentRepository +-- AgentJournal
+    class PrimaryMember << repository >>
+    AgentRepository +-- PrimaryMember
+    class Subagent << repository >>
+    AgentRepository +-- Subagent
+    class SubagentRoster << repository >>
+    AgentRepository +-- SubagentRoster
+    class TaskWorker << repository >>
+    AgentRepository +-- TaskWorker
     class WatchRegistry << repository >>
     AgentRepository +-- WatchRegistry
   }
@@ -27,6 +35,8 @@ package "bestie" {
     AgentsUseCase +-- VoiceSupport
     class _InteractiveVoice << useCase >>
     AgentsUseCase +-- _InteractiveVoice
+    class _SessionLifecycle << useCase >>
+    AgentsUseCase +-- _SessionLifecycle
     class _VoiceAudio << useCase >>
     AgentsUseCase +-- _VoiceAudio
   }
@@ -332,6 +342,8 @@ package "bestie" {
   AcpUseCase --> _Permission
   AgentJournal --> ConversationStore
   AgentRepository --> ConversationStore
+  AgentRepository --> PrimaryMember
+  AgentRepository --> SubagentRoster
   AgentRepository --> WatchRegistry
   AgentsUseCase --> AgentRepository
   AgentsUseCase --> ConfigRepository
@@ -341,6 +353,7 @@ package "bestie" {
   AgentsUseCase --> VoiceCommands
   AgentsUseCase --> VoiceSupport
   AgentsUseCase --> WorkspacePaths
+  AgentsUseCase --> _SessionLifecycle
   AppTerminalEnvironmentUseCase --> OSPlatformRepository
   AppUseCase --> UiStateRepository
   ArxivTools --> ArxivSearchClient
@@ -529,6 +542,8 @@ package "bestie" {
   StatusBarLogic --> ConfigUseCase
   StatusBarLogic --> ProviderUseCase
   StatusBarLogic --> SandboxUseCase
+  SubagentRoster --> Subagent
+  SubagentRoster --> TaskWorker
   ToolCommandHandler --> Toolbox
   ToolRecordCubit --> ToolRecordLogic
   ToolRecordIndex --> ToolRecordRepository

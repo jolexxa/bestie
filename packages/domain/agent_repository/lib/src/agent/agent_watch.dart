@@ -1,22 +1,14 @@
 import 'package:agent_repository/src/agent/agent_repository.dart';
 import 'package:agent_repository/src/agent/agent_session.dart';
 import 'package:agent_repository/src/agent/follow_up_queue.dart';
+import 'package:agent_repository/src/agent/session_role.dart';
+import 'package:agent_repository/src/agent/watch_event.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:uuid/uuid.dart';
 
-@model
-enum WatchEvent {
-  turn('turn_completed'),
-  tool('tool_completed'),
-  job('job_completed'),
-  agent('agent_completed'),
-  approval('approval_requested');
-
-  const WatchEvent(this.key);
-  final String key;
-}
+export 'package:agent_repository/src/agent/watch_event.dart';
 
 @model
 sealed class WatchResult {
@@ -65,9 +57,17 @@ abstract interface class TurnObserver {
 }
 
 final class _Target {
-  _Target(this.owner, this.label, this.events, this.ref, {this.callId});
+  _Target(
+    this.owner,
+    this.role,
+    this.label,
+    this.events,
+    this.ref, {
+    this.callId,
+  });
 
   final AgentSessionId owner;
+  final SessionRole role;
   final String label;
   final Set<WatchEvent> events;
   final String ref;
@@ -89,6 +89,10 @@ final class _Watch {
 /// for a bounded time so a registration racing completion can answer inline.
 @PartOf(AgentRepository)
 final class WatchRegistry implements TurnObserver {
+  WatchRegistry() {
+    _trackPrimary();
+  }
+
   String generation = const Uuid().v7();
   int _issued = 0;
   final _targets = <String, _Target>{};
@@ -105,25 +109,37 @@ final class WatchRegistry implements TurnObserver {
 
   _Target _offer(
     AgentSessionId owner,
+    SessionRole role,
     String label,
     Set<WatchEvent> events, {
     String? callId,
   }) {
-    final target = _Target(owner, label, events, _issue(), callId: callId);
+    final target = _Target(
+      owner,
+      role,
+      label,
+      events,
+      _issue(),
+      callId: callId,
+    );
     _targets[target.ref] = target;
     return target;
   }
 
-  _Target _agent(AgentSessionId id) => _agents.putIfAbsent(
-    id,
-    () => _offer(id, primaryAgentName, {WatchEvent.approval}),
-  );
-
-  bool _tracked(AgentSessionId id) =>
-      id == primaryAgentSessionId || _agents.containsKey(id);
+  void _trackPrimary() {
+    _agents[primaryAgentSessionId] = _offer(
+      primaryAgentSessionId,
+      SessionRole.primary,
+      primaryAgentName,
+      {WatchEvent.approval},
+    );
+  }
 
   void workerStarted(AgentSessionId id, AgentName name) {
-    _agents[id] = _offer(id, name, {WatchEvent.agent, WatchEvent.approval});
+    _agents[id] = _offer(id, SessionRole.worker, name, {
+      WatchEvent.agent,
+      WatchEvent.approval,
+    });
   }
 
   void workerEnded(AgentSessionId id, RunOutcome outcome) {
@@ -136,15 +152,19 @@ final class WatchRegistry implements TurnObserver {
 
   @override
   void started(AgentSessionId id) {
-    if (!_tracked(id)) return;
-    _turns[id] = _offer(id, '${_agent(id).label} turn', {WatchEvent.turn});
+    final agent = _agents[id];
+    if (agent == null) return;
+    _turns[id] = _offer(id, agent.role, '${agent.label} turn', {
+      WatchEvent.turn,
+    });
   }
 
   @override
   void invoked(AgentSessionId id, ToolCall call) {
-    if (!_tracked(id)) return;
+    final agent = _agents[id];
+    if (agent == null) return;
     final calls = _calls.putIfAbsent(id, () => {});
-    calls[call.id] = _offer(id, '${_agent(id).label} ${call.name}', {
+    calls[call.id] = _offer(id, agent.role, '${agent.label} ${call.name}', {
       WatchEvent.tool,
     }, callId: call.id);
   }
@@ -177,13 +197,15 @@ final class WatchRegistry implements TurnObserver {
   }
 
   void background(JobRunningInBackground job) {
-    if (!_tracked(job.agentId)) return;
+    final agent = _agents[job.agentId];
+    if (agent == null) return;
     final calls = _calls.putIfAbsent(job.agentId, () => {});
     final target = calls.putIfAbsent(
       job.callId,
       () => _offer(
         job.agentId,
-        '${_agent(job.agentId).label} ${job.toolName}',
+        agent.role,
+        '${agent.label} ${job.toolName}',
         {WatchEvent.tool},
         callId: job.callId,
       ),
@@ -209,9 +231,10 @@ final class WatchRegistry implements TurnObserver {
     _approvalDeliveries.clear();
     _approvalId = request;
     _approvalAgent = agent;
-    if (agent == null || !_tracked(agent) || request == null) return;
+    final target = _agents[agent];
+    if (target == null || request == null) return;
     _notify(
-      _agent(agent),
+      target,
       'approval pending in the user interface',
       event: WatchEvent.approval,
     );
@@ -222,12 +245,13 @@ final class WatchRegistry implements TurnObserver {
       TurnInProgress(:final activity) => activity.name,
       ConversationIdle() => 'idle',
     };
+    final target = _agents[id];
     return [
       'Activity: $phase',
-      _agent(id).description,
-      if (id == primaryAgentSessionId)
+      ?target?.description,
+      if (target?.role == SessionRole.primary)
         for (final worker in _agents.values)
-          if (worker.owner != primaryAgentSessionId)
+          if (worker.role == SessionRole.worker)
             '${worker.label} [${worker.ref}] ${WatchEvent.agent.key}',
       if (_turns[id] case final turn?) turn.description,
       for (final call in _calls[id]?.values ?? const <_Target>[])
@@ -237,23 +261,26 @@ final class WatchRegistry implements TurnObserver {
 
   /// A worker may finish its answer while its tools still have work to do.
   String? workerJobs(AgentSessionId id) {
-    if (id == primaryAgentSessionId) return null;
     final calls = _calls[id]?.values;
     if (calls == null) return null;
     final jobs = [
       for (final call in calls)
-        if (call.events.contains(WatchEvent.job)) call.description,
+        if (call.role == SessionRole.worker &&
+            call.events.contains(WatchEvent.job))
+          call.description,
     ];
     return jobs.isEmpty ? null : 'Background work:\n${jobs.join('\n')}';
   }
 
-  WatchResult register(AgentSession watcher, String ref, WatchEvent event) {
+  WatchResult register(
+    AgentSession watcher,
+    SessionRole role,
+    String ref,
+    WatchEvent event,
+  ) {
     final target = _targets[ref];
     if (target == null) return _missing(ref);
-    final allowed = watcher.id == primaryAgentSessionId
-        ? target.owner != primaryAgentSessionId
-        : target.owner == primaryAgentSessionId || event == WatchEvent.agent;
-    if (!allowed || !target.events.contains(event)) {
+    if (!role.canWatch(target.role, event) || !target.events.contains(event)) {
       return const WatchDenied();
     }
     if (event == WatchEvent.approval) {
@@ -347,6 +374,7 @@ final class WatchRegistry implements TurnObserver {
     generation = const Uuid().v7();
     _targets.clear();
     _agents.clear();
+    _trackPrimary();
     _calls.clear();
     _turns.clear();
     _recent.clear();

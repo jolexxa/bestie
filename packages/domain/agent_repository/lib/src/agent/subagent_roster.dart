@@ -3,44 +3,37 @@ import 'dart:async';
 import 'package:agent_repository/src/agent/agent_repository.dart';
 import 'package:agent_repository/src/agent/agent_session.dart';
 import 'package:agent_repository/src/agent/agent_stop_result.dart';
+import 'package:agent_repository/src/agent/session_role.dart';
+import 'package:agent_repository/src/agent/subagent_read.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:prompt_builder/prompt_builder.dart';
+import 'package:uuid/uuid.dart';
 
-/// How a run that ended this way leaves its subagent.
-extension RunOutcomeStatus on RunOutcome {
-  SubagentStatus get subagentStatus => switch (this) {
-    RunFinished() => SubagentStatus.completed,
-    RunFailed() || RunStopped() => SubagentStatus.failed,
-  };
-}
-
-/// One subagent on the roster: its session, name, live status, and whether
-/// it was stopped.
-@model
+/// An address on the current roster. A historical sender has no session.
 @PartOf(AgentRepository)
-class Subagent {
-  Subagent({
-    required this.id,
-    required this.parent,
-    required this.session,
-    required this.name,
-    this.persistent = false,
-  });
+sealed class SessionMember {
+  SessionMember(this.session, this.name, this.role);
 
-  final AgentSessionId id;
-
-  /// The agent that started this one, which hears how its run ended.
-  final AgentSessionId parent;
   final AgentSession session;
   final AgentName name;
-  final bool persistent;
-  SubagentStatus status = SubagentStatus.running;
-  bool stopped = false;
+  final SessionRole role;
 
-  /// Whether it leaves the roster once its run is over, giving up its name
-  /// right away.
-  bool leaving = false;
+  AgentSessionId get id => session.id;
+  bool get acceptsMessages => true;
+}
+
+@PartOf(AgentRepository)
+final class PrimaryMember extends SessionMember {
+  PrimaryMember(AgentSession session)
+    : super(session, primaryAgentName, SessionRole.primary);
+}
+
+@PartOf(AgentRepository)
+sealed class Subagent extends SessionMember {
+  Subagent(super.session, super.name, super.role);
+
+  SubagentStatus get status;
 
   /// What [summary] says it is up to.
   String? headline;
@@ -65,36 +58,158 @@ class Subagent {
     await session.dispose();
   }
 
-  /// The detached run driving this subagent to settlement.
-  late final Future<void> run;
-  late final _disconnected = Completer<void>();
-  Future<void> get disconnected => _disconnected.future;
-
-  void disconnect() {
-    leaving = true;
-    stopped = true;
-    session.followUps.clear();
-    _disconnected.complete();
-  }
-
-  bool get isRunning => status == SubagentStatus.running;
-
-  bool get acceptsMessages => isRunning && !stopped && !leaving;
-
   SubagentSummary get summary => SubagentSummary(
     id: id,
     name: name,
     status: status,
     headline: headline,
-    persistent: persistent,
+    persistent: this is VoiceParticipant,
   );
+}
+
+/// A running worker offers activity only. A finished worker offers committed
+/// history and any jobs still running on its behalf.
+@model
+sealed class WorkerView {
+  const WorkerView();
+}
+
+@model
+final class WorkerUnavailable extends WorkerView {
+  const WorkerUnavailable();
+}
+
+@model
+final class WorkerActive extends WorkerView {
+  const WorkerActive(this.state);
+  final ConversationState state;
+}
+
+@model
+final class WorkerSettled extends WorkerView {
+  const WorkerSettled(this.entries);
+  final List<ConversationEntry> entries;
+}
+
+@model
+final class WorkerArchived extends WorkerView {
+  const WorkerArchived();
+}
+
+/// Abandoned work gives up its name immediately and settles silently.
+enum _WorkerPhase {
+  starting,
+  running,
+  stopping,
+  abandoning,
+  completed,
+  failed,
+  abandoned,
+}
+
+@PartOf(AgentRepository)
+final class TaskWorker extends Subagent {
+  TaskWorker(AgentSession session, AgentName name, this.parent)
+    : super(session, name, SessionRole.worker);
+
+  final AgentSessionId parent;
+  late final Future<void> run;
+  _WorkerPhase _phase = _WorkerPhase.starting;
+
+  @override
+  SubagentStatus get status => switch (_phase) {
+    _WorkerPhase.starting ||
+    _WorkerPhase.running ||
+    _WorkerPhase.stopping ||
+    _WorkerPhase.abandoning => SubagentStatus.running,
+    _WorkerPhase.completed => SubagentStatus.completed,
+    _WorkerPhase.failed || _WorkerPhase.abandoned => SubagentStatus.failed,
+  };
+
+  bool get isRunning => status == SubagentStatus.running;
+
+  bool get leaving =>
+      _phase == _WorkerPhase.abandoning || _phase == _WorkerPhase.abandoned;
+
+  @override
+  bool get acceptsMessages =>
+      _phase == _WorkerPhase.starting || _phase == _WorkerPhase.running;
+
+  WorkerView get view => switch (_phase) {
+    _WorkerPhase.starting ||
+    _WorkerPhase.running ||
+    _WorkerPhase.stopping => WorkerActive(session.state),
+    _WorkerPhase.completed ||
+    _WorkerPhase.failed => WorkerSettled(session.transcript.entries),
+    _WorkerPhase.abandoning ||
+    _WorkerPhase.abandoned => const WorkerUnavailable(),
+  };
+
+  void _stop() {
+    _phase = _WorkerPhase.stopping;
+    session
+      ..holdUpdates(hold: true)
+      ..followUps.clear()
+      ..cancel();
+  }
+
+  void _abandon() {
+    if (acceptsMessages) _stop();
+    _phase = isRunning ? _WorkerPhase.abandoning : _WorkerPhase.abandoned;
+  }
+
+  /// The opening message may publish idle before the first turn. Stopping
+  /// during startup must still settle, even without an active event.
+  RunOutcome? _advance(ConversationPhase phase) {
+    switch (_phase) {
+      case _WorkerPhase.starting:
+        if (phase == ConversationPhase.turnInFlight) {
+          _phase = _WorkerPhase.running;
+        }
+        return null;
+      case _WorkerPhase.running:
+        if (phase != ConversationPhase.idle || !session.isAtRest) return null;
+        if (session.failure case final failure?) {
+          _phase = _WorkerPhase.failed;
+          return RunFailed(summary: failure.summary);
+        }
+        _phase = _WorkerPhase.completed;
+        return RunFinished(
+          tokens: SubagentReadView.answer(session.transcript.entries).tokens,
+        );
+      case _WorkerPhase.stopping:
+      case _WorkerPhase.abandoning:
+        if (phase != ConversationPhase.idle) return null;
+        _phase = leaving ? _WorkerPhase.abandoned : _WorkerPhase.failed;
+        return const RunStopped();
+      case _WorkerPhase.completed:
+      case _WorkerPhase.failed:
+      case _WorkerPhase.abandoned:
+        return null;
+    }
+  }
+
+  /// Participant journals stay private even when the roster is gone.
+  static bool allowsId(AgentSessionId id) =>
+      id != primaryAgentSessionId && !id.startsWith(VoiceParticipant._prefix);
+}
+
+@PartOf(AgentRepository)
+final class VoiceParticipant extends Subagent {
+  VoiceParticipant(AgentSession session)
+    : super(session, voiceAgentName, SessionRole.voice);
+
+  static const _prefix = 'voice-';
+  static AgentSessionId newId() => '$_prefix${const Uuid().v7()}';
+
+  @override
+  SubagentStatus get status => SubagentStatus.running;
 }
 
 /// The subagents alive in this app, keyed by id, and their lifecycle from
 /// joining to leaving.
-@model
 @PartOf(AgentRepository)
-class SubagentRoster {
+final class SubagentRoster {
   final Map<AgentSessionId, Subagent> _subagents = {};
   final _controller = StreamController<List<SubagentSummary>>.broadcast();
 
@@ -108,17 +223,28 @@ class SubagentRoster {
 
   bool get hasRunning => _tasks.any((agent) => agent.isRunning);
 
-  Iterable<Subagent> get _tasks =>
-      _subagents.values.where((sub) => !sub.persistent);
+  Iterable<TaskWorker> get _tasks => _subagents.values.whereType<TaskWorker>();
 
   Iterable<AgentSessionId> get ids => _subagents.keys;
 
   Subagent? operator [](AgentSessionId id) => _subagents[id];
 
+  bool owns(AgentSessionId id) => switch (_subagents[id]) {
+    null || TaskWorker(leaving: true) => false,
+    _ => true,
+  };
+
+  WorkerView workerView(AgentSessionId id) => switch (_subagents[id]) {
+    TaskWorker(:final view) => view,
+    null when TaskWorker.allowsId(id) => const WorkerArchived(),
+    _ => const WorkerUnavailable(),
+  };
+
   /// The subagent called [name], if one is on the roster.
   Subagent? named(AgentName name) {
     for (final subagent in _subagents.values) {
-      if (subagent.name == name && !subagent.leaving) return subagent;
+      if (subagent is TaskWorker && subagent.leaving) continue;
+      if (subagent.name == name) return subagent;
     }
     return null;
   }
@@ -136,10 +262,11 @@ class SubagentRoster {
     _emit();
   }
 
-  /// Records how [subagent]'s run ended.
-  void settle(Subagent subagent, SubagentStatus status) {
-    subagent.status = status;
-    _emit();
+  /// Close admission and publish settlement in the same event delivery.
+  RunOutcome? advance(TaskWorker worker, ConversationPhase phase) {
+    final result = worker._advance(phase);
+    if (result != null) _emit();
+    return result;
   }
 
   /// Cancels a running subagent's turn, and drops what it has waiting, so its
@@ -149,32 +276,26 @@ class SubagentRoster {
   /// Stops every subagent [parent] started that is still running.
   AgentStopResult stopStartedBy(AgentSessionId parent) {
     final stopping = [
-      for (final subagent in _subagents.values)
+      for (final subagent in _tasks)
         if (subagent.parent == parent) _stop(subagent),
     ].whereType<AgentStopping>();
     return stopping.isEmpty ? const AgentNotRunning() : const AgentStopping();
   }
 
   AgentStopResult _stop(Subagent? subagent) {
-    if (subagent == null ||
-        subagent.persistent ||
-        !subagent.isRunning ||
-        subagent.stopped) {
+    if (subagent is! TaskWorker || !subagent.acceptsMessages) {
       return const AgentNotRunning();
     }
-    subagent.stopped = true;
-    subagent.session
-      ..holdUpdates(hold: true)
-      ..followUps.clear()
-      ..cancel();
+    subagent._stop();
     return const AgentStopping();
   }
 
   /// Each of [ids] on the roster leaves it once its run is over.
   void forgetWhenSettled(Iterable<AgentSessionId> ids) {
-    for (final subagent in ids.map((id) => _subagents[id]).nonNulls) {
-      if (subagent.persistent || subagent.leaving) continue;
-      subagent.leaving = true;
+    for (final subagent
+        in ids.map((id) => _subagents[id]).whereType<TaskWorker>()) {
+      if (subagent.leaving) continue;
+      subagent._abandon();
       unawaited(subagent.run.then((_) => _forget(subagent)));
     }
   }
@@ -187,7 +308,10 @@ class SubagentRoster {
     await subagent.dispose();
   }
 
-  Future<void> removeParticipant(Subagent subagent) => _forget(subagent);
+  void withdraw(VoiceParticipant participant) {
+    _subagents.remove(participant.id);
+    _emit();
+  }
 
   /// Empties the roster once nothing on it is still running, so a live roster
   /// is never pulled out from under anyone.
@@ -207,8 +331,8 @@ class SubagentRoster {
   /// roster.
   Future<void> drain() async {
     if (_subagents.isEmpty) return;
-    _subagents.values.forEach(_stop);
-    await Future.wait([for (final subagent in _subagents.values) subagent.run]);
+    _tasks.forEach(_stop);
+    await Future.wait([for (final worker in _tasks) worker.run]);
     await _clear();
   }
 

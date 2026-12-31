@@ -195,6 +195,63 @@ void main() {
       },
     );
 
+    test('only authenticated live roles can interact with a call', () async {
+      final id = await connect();
+      final workerEvents = StreamController<AgentRuntimeEvent>.broadcast();
+      addTearDown(workerEvents.close);
+      _subagentMock(runtime, workerEvents);
+      await _spawn(repository);
+      expect(repository.visibleActivity(id), isNull);
+      expect(repository.visibleActivity(primaryAgentSessionId), isNull);
+      expect(repository.capabilitiesOf('call'), SessionCapabilities.observer);
+      expect(repository.submitTo('call', 'user draft'), isFalse);
+      expect(repository.submitTo('missing', 'user draft'), isFalse);
+      expect(
+        repository.send(from: id, to: 'call', body: const TextBody('x')),
+        isA<NoSuchAgent>(),
+      );
+      expect(
+        repository.send(from: id, to: id, body: const TextBody('x')),
+        isA<NoSuchAgent>(),
+      );
+      expect(
+        repository.watch(
+          from: 'call',
+          target: ref((await page(id)).activity!, 'agent_completed'),
+          event: WatchEvent.agent,
+        ),
+        isA<WatchDenied>(),
+      );
+      expect(
+        await repository.readSubagent(
+          from: id,
+          id: 'call',
+          wholeTranscript: true,
+          maxChars: 2000,
+        ),
+        isA<SubagentReadUnknown>(),
+      );
+      expect(
+        await repository.readSubagent(
+          id: id,
+          wholeTranscript: true,
+          maxChars: 2000,
+        ),
+        isA<SubagentReadUnknown>(),
+      );
+      final closing = repository.closeVoice();
+      expect(repository.allowsTool(invocation(id, 'agent_read')), isFalse);
+      expect(repository.capabilitiesOf(id), SessionCapabilities.observer);
+      expect(repository.visibleActivity(id), isNull);
+      await closing;
+      final replacement = await connect();
+      expect(replacement, isNot(id));
+      expect(await read(id), isA<SubagentReadUnknown>());
+      verifyNever(() => store.load(any(), agentId: id));
+      workerEvents.add(_completed());
+      await pump();
+    });
+
     test(
       'pending worker reservations are exclusive and expire with history',
       () async {

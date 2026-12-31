@@ -24,6 +24,7 @@ import 'package:config_repository/config_repository.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:fs_tools/fs_tools.dart';
 import 'package:intentions/intentions.dart';
+import 'package:logic_blocks/logic_blocks.dart';
 import 'package:path_plus/path_plus.dart';
 import 'package:provider_protocol/provider_protocol.dart'
     show ProviderModelLoading, ProviderModelMeasuring;
@@ -35,6 +36,8 @@ import 'package:tool_protocol/tool_protocol.dart'
     show Job, ToolCallInvocation, ToolDefinitions, ToolResponder;
 import 'package:tool_worker_pool/tool_worker_pool.dart';
 
+part 'runtime_logic.dart';
+part 'session_lifecycle.dart';
 part 'voice_audio.dart';
 part 'voice_call.dart';
 part 'voice_commands.dart';
@@ -79,8 +82,11 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
       );
     });
     _resumeSub = resumes.listen(_onResume);
-    _reloadsStartingSub = _providers.reloadsStarting.listen(
-      _prepareForReload,
+    _lifecycle = _SessionLifecycle(
+      _agents,
+      _providers,
+      _voice,
+      _reasoningMode.sink,
     );
     _sessionSub = _primary.stream.listen(_conversationController.add);
     _conversationController.add(_primary.state);
@@ -227,16 +233,13 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   final UserPaths _paths;
   late final StreamSubscription<ModelResume> _resumeSub;
   StreamSubscription<ApprovalRequest?>? _approvalSub;
-  late final StreamSubscription<RuntimeRelease> _reloadsStartingSub;
+  late final _SessionLifecycle _lifecycle;
   late final StreamSubscription<ProviderStatus> _providerStatusSub;
   late final StreamSubscription<ContextPoolSnapshot> _poolSub;
   late final StreamSubscription<List<SubagentSummary>> _subagentsSub;
   late final StreamSubscription<double> _compactionSub;
   late final StreamSubscription<int> _toolCharsSub;
   late final StreamSubscription<ConversationState> _sessionSub;
-
-  /// The runtime whose model card the conversation already carries.
-  AgentRuntime? _attachedRuntime;
 
   /// Which session the chat shows, as the view sets it.
   final _viewedSession = BehaviorSubject<AgentSessionId>.seeded(
@@ -459,9 +462,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
       _primary.transcript.hasFoldableHistory;
 
   bool get _runnable =>
-      _availability == SessionAvailability.available &&
-      _modelReady &&
-      _primary.canRunTurns;
+      _lifecycle.available && _modelReady && _primary.canRunTurns;
 
   /// True when the history may be cut back to an earlier user message right
   /// now.
@@ -472,37 +473,15 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   /// Every saved conversation, as the picker sees them.
   Future<List<ConversationSummary>> conversations() => _agents.conversations();
 
-  final _barriers = <Object>{};
-  SessionAvailability _availability = SessionAvailability.available;
-
-  Future<void> _transition(SessionAvailability next) {
-    if (_availability != SessionAvailability.closing) _availability = next;
-    return _voice?.sessionChanged(_availability) ?? Future.value();
-  }
-
-  /// Stops admissions synchronously, before any session resources unwind.
-  Future<void> beginShutdown() => _transition(SessionAvailability.closing);
-
-  Future<T> _suspend<T>(FutureOr<T> Function() operation) async {
-    final token = Object();
-    _barriers.add(token);
-    try {
-      await _transition(SessionAvailability.suspended);
-      return await operation();
-    } finally {
-      _barriers.remove(token);
-      if (_barriers.isEmpty && _availability == SessionAvailability.suspended) {
-        await _transition(SessionAvailability.available);
-      }
-    }
-  }
+  Future<void> beginShutdown() => _lifecycle.beginShutdown();
 
   /// Swap the saved conversation [id] in for the current one.
-  Future<LoadConversationResult> load(String id) => _suspend(() async {
-    final result = await _agents.load(id);
-    if (result is ConversationLoaded) _announceLoaded();
-    return result;
-  });
+  Future<LoadConversationResult> load(String id) =>
+      _lifecycle.suspend(() async {
+        final result = await _agents.load(id);
+        if (result is ConversationLoaded) _announceLoaded();
+        return result;
+      });
 
   /// Re-seeds the loaded model card, says what happened, and flags a change
   /// of working directory so the history and the tools are not silently at
@@ -520,7 +499,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   }
 
   /// Cut the history back to just before the user message [entryId].
-  Future<RewindResult> rewindTo(String entryId) => _suspend(() {
+  Future<RewindResult> rewindTo(String entryId) => _lifecycle.suspend(() {
     final result = _agents.rewindTo(entryId);
     if (result case Rewound(:final message)) {
       _replacementController.add(RewoundToMessage(message: message));
@@ -528,51 +507,18 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     return result;
   });
 
-  Future<RuntimeBinding> _binding = Future.value(const RuntimeDetached());
-  Future<RuntimeBinding> get binding => _binding;
+  Future<RuntimeBinding> get binding => _lifecycle.binding;
 
   void _attachIfReady(ProviderStatus status) {
-    if (_availability == SessionAvailability.closing) return;
-    if (status case final ProviderStatusReady ready) _binding = _attach(ready);
-  }
-
-  /// Hands the ready runtime to the repository, which spawns the primary and
-  /// swaps in a live session. A runtime seen for the first time also stamps
-  /// its model card into the conversation and resets the reasoning mode.
-  Future<RuntimeBinding> _attach(ProviderStatusReady ready) async {
-    if (_detaching case final drain?) {
-      await drain;
-      if (_availability == SessionAvailability.closing ||
-          _providers.status.runtime != ready.runtime) {
-        return const RuntimeDetached();
-      }
+    if (status is ProviderStatusReady) {
+      _lifecycle.select(status, _resolveSystemPrompt(status));
     }
-    final runtime = ready.runtime;
-    final result = await _agents.bindRuntime(
-      runtime,
-      contextSize: ready.contextWindow,
-      systemPrompt: _resolveSystemPrompt(ready),
-      modelIdentity: _identity(ready),
-    );
-    if (result is! RuntimeBound ||
-        _reasoningMode.isClosed ||
-        identical(_attachedRuntime, runtime)) {
-      return result;
-    }
-    _attachedRuntime = runtime;
-    final card = _readyModelCard();
-    if (card != null) _primary.recordModelChange(card);
-    _reasoningMode.add(ready.defaultReasoningMode);
-    return result;
   }
-
-  String _identity(ProviderStatusReady status) =>
-      '\n\nYour model is ${jsonEncode(status.model.ref.qualified)}.';
 
   String _resolveSystemPrompt(ProviderStatusReady status) =>
       _config.resolve(_configKeys.systemPrompt.global) +
       _dynamicSystemPrompt +
-      _identity(status);
+      status.identity;
 
   @override
   ToolDefinitions get definitions => primaryAgentToolDefinitions;
@@ -800,7 +746,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   void clearSettledSubagents() => unawaited(_agents.clearSettledSubagents());
 
   /// Wipe the conversation and re-seed with just the loaded model card.
-  Future<void> clear() => _suspend(() {
+  Future<void> clear() => _lifecycle.suspend(() {
     final card = _readyModelCard();
     if (card == null) return;
     _agents.clear();
@@ -810,13 +756,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
 
   ModelSnapshot? _readyModelCard() {
     final status = _providers.status;
-    if (status is! ProviderStatusReady) return null;
-    return ModelSnapshot.remote(
-      modelId: status.model.id,
-      displayName: status.model.name,
-      contextSize: status.contextWindow,
-      provider: status.providerName,
-    );
+    return status is ProviderStatusReady ? status.card : null;
   }
 
   // ── Commands: turn execution ─────────────────────────────
@@ -1153,37 +1093,17 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     return const CommandRan();
   }
 
-  // ── Commands: reload pipeline ────────────────────────────
-
-  /// Detaches the live runtime before a reconnect tears it down. The fresh
-  /// runtime is rebound when the provider reaches ready.
-  Future<RuntimeBinding>? _detaching;
-
-  void _prepareForReload(RuntimeRelease release) {
-    final drain = _detaching ??= _suspend(_detach).whenComplete(
-      () => _detaching = null,
-    );
-    _binding = drain;
-    release.waitFor(drain);
-  }
-
-  Future<RuntimeBinding> _detach() async {
-    _attachedRuntime = null;
-    return _agents.bindRuntime(null);
-  }
-
   /// Releases resources owned by this use case. The upstream
   /// [ProviderRepository] and [AgentRepository] are owned by the
   /// bootstrap layer and are NOT disposed here.
   Future<void> dispose() async {
     await beginShutdown();
     await _navigation?.cancel();
-    await _voice?.dispose();
-    await _detaching;
-    await _approvalSub?.cancel();
-    await _reloadsStartingSub.cancel();
-    await _resumeSub.cancel();
     await _providerStatusSub.cancel();
+    await _lifecycle.dispose();
+    await _voice?.dispose();
+    await _approvalSub?.cancel();
+    await _resumeSub.cancel();
     await _poolSub.cancel();
     await _subagentsSub.cancel();
     await _compactionSub.cancel();

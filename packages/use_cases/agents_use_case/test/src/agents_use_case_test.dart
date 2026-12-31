@@ -5,6 +5,7 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
     show
         AgentRunFailureReason,
         AgentRuntime,
+        AgentRuntimeRejectionReason,
         ContextPoolSnapshot,
         InterruptionAccepted,
         SamplingOptions;
@@ -1497,6 +1498,160 @@ void main() {
         verifyNever(() => agents.bindRuntime(stale.runtime));
       },
     );
+
+    group('runtime handoff', () {
+      Future<RuntimeBinding> bind(ProviderStatusReady ready) =>
+          agents.bindRuntime(
+            ready.runtime,
+            contextSize: any(named: 'contextSize'),
+            systemPrompt: any(named: 'systemPrompt'),
+            modelIdentity: any(named: 'modelIdentity'),
+          );
+
+      test(
+        'a delayed bind cannot stamp a different model or change reasoning',
+        () async {
+          final stale = stubReadyPrimary(supportsReasoning: true);
+          final pending = Completer<RuntimeBinding>();
+          when(() => bind(stale)).thenAnswer((_) => pending.future);
+          statusController.add(stale);
+          await pumpEventQueue();
+          final first = useCase.binding;
+          useCase.cycleReasoning();
+          expect(useCase.reasoningMode.value, 'off');
+          final fresh = stubReadyPrimary();
+          pending.complete(const RuntimeBound());
+          expect(await first, isA<RuntimeDetached>());
+          verifyNever(() => session.recordModelChange(any()));
+          expect(useCase.reasoningMode.value, 'off');
+          statusController.add(fresh);
+          await pumpEventQueue();
+          expect(await useCase.binding, isA<RuntimeBound>());
+          verify(() => session.recordModelChange(any())).called(1);
+          expect(useCase.reasoningMode.value, 'auto');
+        },
+      );
+
+      test(
+        'an old completion cannot replace a newer in-flight binding',
+        () async {
+          final first = stubReadyPrimary();
+          final pending = Completer<RuntimeBinding>();
+          when(() => bind(first)).thenAnswer((_) => pending.future);
+          statusController.add(first);
+          await pumpEventQueue();
+          final stale = useCase.binding;
+          final next = stubReadyPrimary();
+          final fresh = Completer<RuntimeBinding>();
+          when(() => bind(next)).thenAnswer((_) => fresh.future);
+          statusController.add(next);
+          await pumpEventQueue();
+          pending.complete(const RuntimeBound());
+          expect(await stale, isA<RuntimeDetached>());
+          verifyNever(() => session.recordModelChange(any()));
+          fresh.complete(const RuntimeBound());
+          expect(await useCase.binding, isA<RuntimeBound>());
+          verify(() => session.recordModelChange(any())).called(1);
+        },
+      );
+
+      test('the latest selection waits for one shared release', () async {
+        final pending = Completer<RuntimeBinding>();
+        when(() => agents.bindRuntime(null)).thenAnswer((_) => pending.future);
+        reloadsStartingController.add(RuntimeRelease());
+        final first = stubReadyPrimary();
+        statusController.add(first);
+        await pumpEventQueue();
+        final waiting = useCase.binding;
+        reloadsStartingController.add(RuntimeRelease());
+        final next = stubReadyPrimary();
+        statusController.add(next);
+        await pumpEventQueue();
+        verify(() => agents.bindRuntime(null)).called(1);
+        verifyNever(() => bind(next));
+        pending.complete(const RuntimeDetached());
+        expect(await waiting, isA<RuntimeBound>());
+        verifyNever(() => bind(first));
+        verify(() => bind(next)).called(1);
+      });
+
+      test('a failed release bars the queued replacement', () async {
+        final pending = Completer<RuntimeBinding>();
+        when(() => agents.bindRuntime(null)).thenAnswer((_) => pending.future);
+        reloadsStartingController.add(RuntimeRelease());
+        final ready = stubReadyPrimary();
+        statusController.add(ready);
+        await pumpEventQueue();
+        pending.complete(
+          const RuntimeBindingFailed(AgentRuntimeRejectionReason.busy),
+        );
+        expect(await useCase.binding, isA<RuntimeBindingFailed>());
+        verifyNever(() => bind(ready));
+      });
+
+      test(
+        'shutdown during release is terminal even with a ready successor',
+        () async {
+          final pending = Completer<RuntimeBinding>();
+          when(
+            () => agents.bindRuntime(null),
+          ).thenAnswer((_) => pending.future);
+          reloadsStartingController.add(RuntimeRelease());
+          final ready = stubReadyPrimary();
+          statusController.add(ready);
+          await pumpEventQueue();
+          await useCase.beginShutdown();
+          pending.complete(const RuntimeDetached());
+          expect(await useCase.binding, isA<RuntimeDetached>());
+          statusController.add(ready);
+          await pumpEventQueue();
+          verifyNever(() => bind(ready));
+          expect(useCase.canSubmit, isFalse);
+        },
+      );
+
+      test(
+        'a release after shutdown drains once without allowing a rebind',
+        () async {
+          await useCase.beginShutdown();
+          reloadsStartingController
+            ..add(RuntimeRelease())
+            ..add(RuntimeRelease());
+          final ready = stubReadyPrimary();
+          statusController.add(ready);
+          await pumpEventQueue();
+          await useCase.binding;
+          verify(() => agents.bindRuntime(null)).called(1);
+          verifyNever(() => bind(ready));
+          expect(useCase.canSubmit, isFalse);
+        },
+      );
+
+      test('a shutdown during attachment discards a late success', () async {
+        final ready = stubReadyPrimary();
+        final pending = Completer<RuntimeBinding>();
+        when(() => bind(ready)).thenAnswer((_) => pending.future);
+        statusController.add(ready);
+        await pumpEventQueue();
+        await useCase.beginShutdown();
+        pending.complete(const RuntimeBound());
+        expect(await useCase.binding, isA<RuntimeDetached>());
+        verifyNever(() => session.recordModelChange(any()));
+      });
+
+      test('history and reload each keep submissions suspended', () async {
+        final history = Completer<LoadConversationResult>();
+        when(() => agents.load('saved')).thenAnswer((_) => history.future);
+        final loading = useCase.load('saved');
+        reloadsStartingController.add(RuntimeRelease());
+        await pumpEventQueue();
+        await useCase.binding;
+        expect(useCase.canSubmit, isFalse);
+        history.complete(const ConversationNotFound());
+        await loading;
+        expect(useCase.canSubmit, isTrue);
+      });
+    });
 
     test('headless sessions have no call or audio controls', () async {
       expect(useCase.voiceState.active, isFalse);
