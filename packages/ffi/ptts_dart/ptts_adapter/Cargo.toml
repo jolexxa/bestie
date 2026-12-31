@@ -1,0 +1,15 @@
+[package]
+name = "ptts_adapter"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MPL-2.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+ptts = { version = "=0.10.2", default-features = false, features = ["hf"] }
+speech_worker = { path = "../../speech_worker" }
+tokenizers = { version = "=0.23.2", default-features = false }
+xn = "=0.2.16"

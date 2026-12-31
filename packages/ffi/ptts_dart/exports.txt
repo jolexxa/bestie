@@ -1,0 +1,7 @@
+ptts_adapter_open
+ptts_adapter_rate
+ptts_adapter_speak
+ptts_adapter_cancel
+ptts_adapter_read
+ptts_adapter_message
+ptts_adapter_close

@@ -1,0 +1,17 @@
+name: ptts_dart
+description: Dart bindings for streaming speech synthesis with Phonon.
+version: 0.0.0
+publish_to: none
+resolution: workspace
+environment:
+  sdk: ^3.11.0
+dependencies:
+  code_assets: '>=1.0.0 <3.0.0'
+  ffi: ^2.1.0
+  hooks: '>=1.0.0 <3.0.0'
+  path: ^1.9.1
+dev_dependencies:
+  ffigen: ^18.0.0
+  mocktail: ^1.0.4
+  test: ^1.31.1
+  very_good_analysis: ^10.2.0
