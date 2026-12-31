@@ -161,10 +161,16 @@ sealed class SpeechOpenResult {
 }
 
 final class SpeechOpened extends SpeechOpenResult {
-  const SpeechOpened({this.handsFree = true});
+  const SpeechOpened({this.handsFree = true, this.inputName, this.outputName});
 
   /// When false, capture must stay muted until explicitly requested.
   final bool handsFree;
+
+  /// Capture endpoint at startup, when identified by the audio backend.
+  final String? inputName;
+
+  /// Playback endpoint at startup, when identified by the audio backend.
+  final String? outputName;
 }
 
 final class SpeechOpenFailed extends SpeechOpenResult {

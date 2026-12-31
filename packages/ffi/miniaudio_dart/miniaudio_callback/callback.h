@@ -14,6 +14,9 @@ typedef struct bestie_ma_levels {
 void* bestie_ma_create(bool muted);
 bool bestie_ma_microphone_blocked(void);
 int32_t bestie_ma_start(void* handle);
+// Borrowed until close. NULL when no name is available.
+const char* bestie_ma_input_name(const void* handle);
+const char* bestie_ma_output_name(const void* handle);
 bool bestie_ma_status(const void* handle, bestie_ma_levels* levels);
 void bestie_ma_close(void* handle);
 void bestie_ma_mute(const void* handle, bool muted);

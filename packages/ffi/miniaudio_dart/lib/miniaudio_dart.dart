@@ -41,6 +41,39 @@ class DuplexDevice {
   /// Start hardware I/O. Zero indicates success.
   int start() => _api.bestie_ma_start(_state);
 
+  /// Capture device selected at startup, when identified by the backend.
+  String? get inputName => _name(_api.bestie_ma_input_name);
+
+  /// Playback device selected at startup, when identified by the backend.
+  String? get outputName => _name(_api.bestie_ma_output_name);
+
+  static final _controls = RegExp(
+    r'[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]',
+  );
+
+  String? _name(Pointer<Char> Function(Pointer<Void>) read) {
+    try {
+      final pointer = read(_state);
+      if (pointer == nullptr) return null;
+      final name = pointer.cast<Utf8>().toDartString();
+      if (_controls.hasMatch(name)) return null;
+      final label = name.trim();
+      return switch (label.toLowerCase()) {
+        '' ||
+        'unknown' ||
+        'unknown device' ||
+        'capture device' ||
+        'playback device' ||
+        'default capture device' ||
+        'default playback device' => null,
+        _ => label,
+      };
+    } on Object {
+      // Missing symbols and invalid UTF-8 must never block audio.
+      return null;
+    }
+  }
+
   /// Refresh device status and report whether the stream is still live.
   bool refresh() => _api.bestie_ma_status(_state, _levels);
 

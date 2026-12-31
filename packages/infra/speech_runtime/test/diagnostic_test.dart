@@ -89,9 +89,18 @@ void main() {
 
   test('a working echo filter starts capture on an explicit call', () {
     when(device.start).thenReturn(0);
+    when(() => device.inputName).thenReturn('USB Mic');
+    when(() => device.outputName).thenReturn('Headphones');
     final opened =
         handler.handle(const Open(configuration), context) as SpeechOpened;
     expect(opened.handsFree, isTrue);
+    expect(opened.inputName, 'USB Mic');
+    expect(opened.outputName, 'Headphones');
+    verifyInOrder([
+      device.start,
+      () => device.inputName,
+      () => device.outputName,
+    ]);
     verify(() => native.device('', any(), muted: false)).called(1);
     expect(handler.handle(const Close(), context), isA<SpeechClosed>());
   });
@@ -102,6 +111,8 @@ void main() {
         handler.handle(const Open(configuration), context) as SpeechOpenFailed;
     expect(failure.reason, contains('terminal or editor'));
     verifyNever(device.start);
+    verifyNever(() => device.inputName);
+    verifyNever(() => device.outputName);
     when(() => device.microphoneBlocked).thenReturn(false);
     when(device.start).thenReturn(0);
     expect(
@@ -116,6 +127,8 @@ void main() {
     final failure =
         handler.handle(const Open(configuration), context) as SpeechOpenFailed;
     expect(failure.reason, contains('terminal or editor'));
+    verifyNever(() => device.inputName);
+    verifyNever(() => device.outputName);
   });
 
   test('a device startup failure suggests checking permission', () {
@@ -130,9 +143,12 @@ void main() {
   test('a missing echo filter always opens muted in Talk mode', () {
     when(() => native.echo('', any())).thenThrow(StateError('missing'));
     when(device.start).thenReturn(0);
+    when(() => device.outputName).thenReturn('Monitor');
     final opened =
         handler.handle(const Open(configuration), context) as SpeechOpened;
     expect(opened.handsFree, isFalse);
+    expect(opened.inputName, isNull);
+    expect(opened.outputName, 'Monitor');
     verify(() => native.device('', any(), muted: true)).called(1);
     expect(handler.handle(const Close(), context), isA<SpeechClosed>());
   });

@@ -107,7 +107,11 @@ final class _DeviceMonitor {
     if (_device.microphoneBlocked) return denied;
     final error = _device.start();
     return switch (error) {
-      0 => SpeechOpened(handsFree: handsFree),
+      0 => SpeechOpened(
+        handsFree: handsFree,
+        inputName: _device.inputName,
+        outputName: _device.outputName,
+      ),
       DuplexDevice.accessDenied => denied,
       _ => SpeechOpenFailed(
         'Could not start audio ($error). '

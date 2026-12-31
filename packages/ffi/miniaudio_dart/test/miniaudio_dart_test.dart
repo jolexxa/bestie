@@ -37,6 +37,64 @@ void main() {
     });
   });
 
+  test('copies distinct UTF-8 endpoint names into Dart strings', () {
+    using((arena) {
+      final session = DuplexDevice(api, arena, muted: true);
+      final input = '  USB マイク  '.toNativeUtf8(allocator: arena);
+      final output = 'Haut-parleur 🎧'.toNativeUtf8(allocator: arena);
+      when(() => api.bestie_ma_input_name(device)).thenReturn(input.cast());
+      when(() => api.bestie_ma_output_name(device)).thenReturn(output.cast());
+      final mic = session.inputName;
+      final speakers = session.outputName;
+      input.cast<Uint8>()[0] = 0;
+      output.cast<Uint8>()[0] = 0;
+      expect(mic, 'USB マイク');
+      expect(speakers, 'Haut-parleur 🎧');
+    });
+  });
+
+  test('missing or malformed names do not hide the other endpoint', () {
+    using((arena) {
+      final session = DuplexDevice(api, arena, muted: true);
+      final speakers = 'Studio'.toNativeUtf8(allocator: arena);
+      when(() => api.bestie_ma_output_name(device)).thenReturn(speakers.cast());
+      when(() => api.bestie_ma_input_name(device)).thenReturn(nullptr);
+      expect(session.inputName, isNull);
+      final invalid = arena<Uint8>(2)..[0] = 0xff;
+      when(() => api.bestie_ma_input_name(device)).thenReturn(invalid.cast());
+      expect(session.inputName, isNull);
+      when(() => api.bestie_ma_input_name(device)).thenThrow(
+        ArgumentError('missing symbol'),
+      );
+      expect(session.inputName, isNull);
+      expect(session.outputName, 'Studio');
+    });
+  });
+
+  test('unknown labels and terminal controls are unavailable', () {
+    using((arena) {
+      final session = DuplexDevice(api, arena, muted: true);
+      for (final text in [
+        '',
+        '   ',
+        'Unknown',
+        'Unknown Device',
+        'Default Capture Device',
+        'Default Playback Device',
+        'Playback Device',
+        'Capture Device',
+        'mic\nother',
+        'mic\x1b[31m',
+        'mic\u009b31m',
+        'mic\u202ereversed',
+      ]) {
+        final name = text.toNativeUtf8(allocator: arena);
+        when(() => api.bestie_ma_output_name(device)).thenReturn(name.cast());
+        expect(session.outputName, isNull);
+      }
+    });
+  });
+
   test('queues remain offline until start and release their handle once', () {
     using((arena) {
       final session = DuplexDevice(api, arena, muted: true);

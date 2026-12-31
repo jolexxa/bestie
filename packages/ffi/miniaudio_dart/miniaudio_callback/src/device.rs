@@ -2,7 +2,7 @@
 //! borrows the queues concurrently, until ma_device_uninit returns.
 #![allow(clippy::missing_safety_doc)]
 use super::audio::{Duplex, Levels};
-use std::ffi::c_void;
+use std::ffi::{c_char, c_void, CStr, CString};
 use std::mem::MaybeUninit;
 use std::ptr::{null, null_mut};
 use std::slice;
@@ -22,7 +22,16 @@ use ffi::*;
 pub struct Device {
     queues: Box<Duplex>,
     device: Option<Box<MaybeUninit<ma_device>>>,
+    input_name: Option<CString>,
+    output_name: Option<CString>,
     delay: u32,
+}
+
+fn snapshot_name(name: &[c_char]) -> Option<CString> {
+    // C char has the same byte layout on both signed and unsigned targets.
+    let bytes = unsafe { slice::from_raw_parts(name.as_ptr().cast(), name.len()) };
+    let text = CStr::from_bytes_until_nul(bytes).ok()?;
+    (!text.is_empty()).then(|| text.to_owned())
 }
 
 #[no_mangle]
@@ -30,6 +39,8 @@ pub extern "C" fn bestie_ma_create(muted: bool) -> *mut Device {
     Box::into_raw(Box::new(Device {
         queues: Box::new(Duplex::new(muted)),
         device: None,
+        input_name: None,
+        output_name: None,
         delay: 0,
     }))
 }
@@ -66,6 +77,10 @@ pub unsafe extern "C" fn bestie_ma_start(handle: *mut Device) -> i32 {
     let stream = device.as_ptr();
     let capture = &(*stream).capture;
     let playback = &(*stream).playback;
+    // Initialization has already resolved both endpoints. Copy their names
+    // before callbacks start so a later route change cannot mutate them.
+    let input_name = snapshot_name(&capture.name);
+    let output_name = snapshot_name(&playback.name);
     state.delay = delay(
         capture.internalPeriodSizeInFrames,
         capture.internalPeriods,
@@ -81,7 +96,25 @@ pub unsafe extern "C" fn bestie_ma_start(handle: *mut Device) -> i32 {
         return status;
     }
     state.device = Some(device);
+    state.input_name = input_name;
+    state.output_name = output_name;
     0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bestie_ma_input_name(handle: *const Device) -> *const c_char {
+    handle
+        .as_ref()
+        .and_then(|state| state.input_name.as_ref())
+        .map_or(null(), |name| name.as_ptr())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bestie_ma_output_name(handle: *const Device) -> *const c_char {
+    handle
+        .as_ref()
+        .and_then(|state| state.output_name.as_ref())
+        .map_or(null(), |name| name.as_ptr())
 }
 
 #[no_mangle]
@@ -236,5 +269,32 @@ pub unsafe extern "C" fn bestie_ma_free_resampler(handle: *mut ma_resampler) {
     if !handle.is_null() {
         ma_resampler_uninit(handle, null());
         drop(Box::from_raw(handle.cast::<MaybeUninit<ma_resampler>>()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn endpoint_labels_are_bounded_and_owned() {
+        assert!(snapshot_name(&[0; 256]).is_none());
+        assert!(snapshot_name(&[1; 256]).is_none());
+        let mut label = [1, 0, 2];
+        let snapshot = snapshot_name(&label).unwrap();
+        label.fill(0);
+        assert_eq!(snapshot.as_bytes(), &[1]);
+    }
+
+    #[test]
+    fn offline_queues_have_no_endpoints() {
+        let handle = bestie_ma_create(true);
+        unsafe {
+            assert!(bestie_ma_input_name(null()).is_null());
+            assert!(bestie_ma_output_name(null()).is_null());
+            assert!(bestie_ma_input_name(handle).is_null());
+            assert!(bestie_ma_output_name(handle).is_null());
+            drop(Box::from_raw(handle));
+        }
     }
 }

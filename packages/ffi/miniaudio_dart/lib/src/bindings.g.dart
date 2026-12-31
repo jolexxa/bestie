@@ -64,6 +64,40 @@ class MiniaudioBindings {
   late final _bestie_ma_start = _bestie_ma_startPtr
       .asFunction<int Function(ffi.Pointer<ffi.Void>)>();
 
+  ffi.Pointer<ffi.Char> bestie_ma_input_name(
+    ffi.Pointer<ffi.Void> handle,
+  ) {
+    return _bestie_ma_input_name(
+      handle,
+    );
+  }
+
+  late final _bestie_ma_input_namePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Void>)
+        >
+      >('bestie_ma_input_name');
+  late final _bestie_ma_input_name = _bestie_ma_input_namePtr
+      .asFunction<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Void>)>();
+
+  ffi.Pointer<ffi.Char> bestie_ma_output_name(
+    ffi.Pointer<ffi.Void> handle,
+  ) {
+    return _bestie_ma_output_name(
+      handle,
+    );
+  }
+
+  late final _bestie_ma_output_namePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Void>)
+        >
+      >('bestie_ma_output_name');
+  late final _bestie_ma_output_name = _bestie_ma_output_namePtr
+      .asFunction<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Void>)>();
+
   bool bestie_ma_status(
     ffi.Pointer<ffi.Void> handle,
     ffi.Pointer<bestie_ma_levels> levels,
