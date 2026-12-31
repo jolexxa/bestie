@@ -1,0 +1,22 @@
+name: sound_effects_repository
+description: Sound assets, playback and effects preference.
+version: 0.0.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  audio_protocol:
+    path: ../../infra/audio_protocol
+  cancellation:
+    path: ../../infra/cancellation
+  intentions: ^0.1.0
+  sound_effects_client:
+    path: ../../data/sound_effects_client
+
+dev_dependencies:
+  mocktail: ^1.0.4
+  test: ^1.26.3
+  very_good_analysis: ^10.0.0

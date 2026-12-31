@@ -1,0 +1,21 @@
+name: sound_effects_client
+description: Bundled sound playback.
+version: 0.0.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  audio_protocol:
+    path: ../../infra/audio_protocol
+  cancellation:
+    path: ../../infra/cancellation
+  intentions: ^0.1.0
+  path: ^1.9.1
+
+dev_dependencies:
+  mocktail: ^1.0.4
+  test: ^1.26.3
+  very_good_analysis: ^10.0.0
