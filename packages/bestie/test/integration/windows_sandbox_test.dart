@@ -5,10 +5,14 @@ library;
 
 import 'dart:io';
 
+import 'package:agent_repository/agent_repository.dart';
+import 'package:agentic_terminal/agentic_terminal.dart';
 import 'package:bestie/src/app/prompts/sandbox_notification.dart';
 import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
 import 'package:config_repository/testing.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:file/local.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:path/path.dart' as p;
 import 'package:process_host/process_host.dart';
 import 'package:process_host_windows/process_host_windows.dart';
@@ -17,10 +21,21 @@ import 'package:sandbox_grant_store/sandbox_grant_store.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:sandbox_use_case/sandbox_use_case.dart';
 import 'package:sandbox_windows/sandbox_windows.dart';
+import 'package:shell_history_store/shell_history_store.dart';
+import 'package:shell_repository/shell_repository.dart';
+import 'package:shell_use_case/shell_use_case.dart';
 import 'package:test/test.dart';
+import 'package:tool_protocol/tool_protocol.dart';
+import 'package:tools_use_case/tools_use_case.dart';
+import 'package:win32_dart/test_support.dart';
 import 'package:win32_dart/win32_dart.dart';
 
+class _Primary extends Mock implements AgentSession {}
+
+class _Transcript extends Mock implements AgentTranscript {}
+
 void main() {
+  late ApprovalRepository approvals;
   late Directory root;
   late Directory home;
   late Directory workspace;
@@ -70,7 +85,7 @@ void main() {
       targets: const SandboxTargets(windowsFileIdentity),
     );
     return SandboxUseCase(
-      approvals: ApprovalRepository(),
+      approvals: approvals,
       sandboxes: repository,
       config: config,
       configKeys: keys,
@@ -91,6 +106,8 @@ void main() {
     config = FakeConfigRepository()
       ..set(keys.sandboxNetworkTier.global, NetworkTier.none);
     addTearDown(config.dispose);
+    approvals = ApprovalRepository();
+    addTearDown(approvals.dispose);
     session = await open();
     addTearDown(close);
     expect(await session.startup, isA<SandboxAwaitingInitialization>());
@@ -114,6 +131,97 @@ void main() {
     if (result is ProcessCaptureNotStarted) fail('${result.failure}');
     return result as ProcessCaptureCompleted;
   }
+
+  test(
+    'one approved Dart script leaves concurrent commands confined',
+    () async {
+      session.answerSetup(SandboxSetupAction.initialize);
+      expect(await session.startup, isA<SandboxReady>());
+      final console = await const RepoConsoleHostLocator().locate();
+      expect(console, isNotNull);
+      final primary = _Primary();
+      final transcript = _Transcript();
+      when(() => primary.transcript).thenReturn(transcript);
+      when(() => primary.stream).thenAnswer((_) => const Stream.empty());
+      when(() => transcript.conversationId).thenReturn('chat');
+      when(() => transcript.transcript).thenReturn(
+        Transcript(
+          id: TranscriptId.v7(),
+          revision: 1,
+          entries: const [],
+        ),
+      );
+      final shells = ShellRepository(
+        host: ProcessHostTerminalHost(
+          WindowsProcessHost(conptyLibraryPath: console!),
+        ),
+        history: ShellHistoryStore(fileSystem: const LocalFileSystem()),
+      );
+      addTearDown(shells.dispose);
+      final shell = ShellUseCase(
+        repository: shells,
+        config: config,
+        approvals: approvals,
+        allowUnsandboxedRequests: true,
+        sandboxes: session.sandboxes,
+        configKeys: ShellConfigKeys.defaults(
+          inspectorHistory: ToolsConfigKeys.defaults().inspectorHistory,
+        ),
+        primary: primary,
+        layout: ConversationLayout(
+          conversationsDir: root.path,
+          path: p.windows,
+        ),
+        environment: ShellEnvironment(
+          workingDirectory: workspace.path,
+          homeDir: home.path,
+          hostEnvironment: Platform.environment,
+          userland: const ShellUserland(
+            binDir: r'C:\Windows\System32',
+            shellPath:
+                r'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe',
+            executables: ShellExecutables.windows,
+          ),
+        ),
+      );
+      addTearDown(shell.dispose);
+      final marker = File(p.join(root.path, 'outside.txt'));
+      File(p.join(workspace.path, 'one.dart')).writeAsStringSync(
+        "import 'dart:io'; void main() { "
+        "File(r'${marker.path}').writeAsStringSync('ok'); }",
+      );
+      final command = "& '${Platform.resolvedExecutable}' 'one.dart'";
+      final launch = shell.prepare(
+        ToolCallInvocation(
+          conversationId: 'chat',
+          agentId: primaryAgentSessionId,
+          callId: 'outside',
+          toolName: bashName,
+          outputPath: p.join(root.path, 'history'),
+          maxOutputChars: 2048,
+          arguments: {
+            'command': command,
+            'reason': 'runtime',
+            'unsandboxed': true,
+          },
+        ),
+      )!;
+      final pending = launch.authorize();
+      final request = session.pendingApproval.value! as CommandApproval;
+      expect(request.command, command);
+      expect(marker.existsSync(), isFalse);
+      session.answerApproval(request.id, allow: true);
+      expect(await pending, isNull);
+      final job = await launch.launch();
+      final other = File(p.join(root.path, 'denied.txt'));
+      await run('echo bad > "${other.path}"');
+      expect(other.existsSync(), isFalse);
+      expect(await job.settled, isA<JobSucceeded>());
+      expect(marker.readAsStringSync(), 'ok');
+      expect(await (await launch.launch()).settled, isA<JobFailed>());
+      expect(await session.sandboxes.confine(), isA<Confined>());
+    },
+  );
 
   test(
     'skip, retry and disable during setup affect the next command',
@@ -164,7 +272,15 @@ void main() {
               as SidSucceeded;
       addTearDown(result.sid.close);
       final helper = SandboxAncestorGrant(capabilitySid: result.sid.asString());
-      expect(helper.run([parent.path]), SandboxAncestorGrant.applied);
+      final id = windowsFileIdentity(parent.path)!;
+      expect(
+        helper.runVerified(['add', parent.path, 'wrong']),
+        SandboxAncestorGrant.failed,
+      );
+      expect(
+        helper.runVerified(['add', parent.path, id]),
+        SandboxAncestorGrant.applied,
+      );
 
       DaclInspection inspect(Directory directory) => Dacls(win32).holds(
         path: directory.path,
@@ -176,6 +292,15 @@ void main() {
 
       expect(inspect(parent), isA<DaclHeld>());
       expect(inspect(child), isA<DaclMissing>());
+      expect(
+        helper.runVerified(['remove', parent.path, id]),
+        SandboxAncestorGrant.applied,
+      );
+      expect(inspect(parent), isA<DaclMissing>());
+      expect(
+        helper.runVerified(['remove', parent.path, id]),
+        SandboxAncestorGrant.applied,
+      );
     },
   );
 
