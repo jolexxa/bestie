@@ -144,7 +144,7 @@ final class SubagentReadView {
           }
         case JobReportEntry(:final reports):
           for (final report in reports) {
-            append(report.toolName, report.succeeded ? 'succeeded' : 'failed');
+            append(report.toolName, report.status.name);
           }
         default:
           break;

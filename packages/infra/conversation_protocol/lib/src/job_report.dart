@@ -4,6 +4,16 @@ import 'package:tool_protocol/tool_protocol.dart';
 
 part 'job_report.mapper.dart';
 
+@model
+enum DeliveredJobStatus {
+  succeeded('success'),
+  failed('failure'),
+  cancelled('cancelled');
+
+  const DeliveredJobStatus(this.label);
+  final String label;
+}
+
 /// Persistable projection of a router-produced [JobReport].
 @model
 @MappableClass()
@@ -11,13 +21,18 @@ final class DeliveredJobReport with DeliveredJobReportMappable {
   const DeliveredJobReport({
     required this.callId,
     required this.toolName,
-    required this.succeeded,
+    required bool succeeded,
     required this.body,
     required this.outstanding,
+    bool cancelled = false,
     this.contribution,
     this.labelTemplate = '',
     this.labelArguments = const {},
-  });
+  }) : status = cancelled
+           ? DeliveredJobStatus.cancelled
+           : succeeded
+           ? DeliveredJobStatus.succeeded
+           : DeliveredJobStatus.failed;
 
   /// Stamps [report] with the label [definition] gives a settled job, keeping
   /// only the arguments that label substitutes. Stamping denormalizes the
@@ -36,6 +51,7 @@ final class DeliveredJobReport with DeliveredJobReportMappable {
       callId: report.callId,
       toolName: report.toolName,
       succeeded: succeeded,
+      cancelled: report.outcome is JobCanceled,
       body: switch (report.outcome) {
         JobSucceeded(:final content) => content,
 
@@ -51,7 +67,12 @@ final class DeliveredJobReport with DeliveredJobReportMappable {
 
   final String callId;
   final String toolName;
-  final bool succeeded;
+  final DeliveredJobStatus status;
+
+  /// Preserve the journal fields used by older clients.
+  bool get succeeded => status == DeliveredJobStatus.succeeded;
+  bool get cancelled => status == DeliveredJobStatus.cancelled;
+
   final String body;
 
   /// What the job produced besides [body], shown to the user only.
@@ -74,7 +95,7 @@ String composeJobReportText(List<DeliveredJobReport> reports) {
   for (final report in reports) {
     buffer
       ..write('\n\n<job id="${report.callId}" tool="${report.toolName}" ')
-      ..write('status="${report.succeeded ? 'success' : 'failure'}">\n')
+      ..write('status="${report.status.label}">\n')
       ..write(report.body)
       ..write('\n</job>');
   }

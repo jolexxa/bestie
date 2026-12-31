@@ -48,6 +48,13 @@ class DeliveredJobReportMapper extends ClassMapperBase<DeliveredJobReport> {
     'outstanding',
     _$outstanding,
   );
+  static bool _$cancelled(DeliveredJobReport v) => v.cancelled;
+  static const Field<DeliveredJobReport, bool> _f$cancelled = Field(
+    'cancelled',
+    _$cancelled,
+    opt: true,
+    def: false,
+  );
   static Contribution? _$contribution(DeliveredJobReport v) => v.contribution;
   static const Field<DeliveredJobReport, Contribution> _f$contribution = Field(
     'contribution',
@@ -70,6 +77,12 @@ class DeliveredJobReportMapper extends ClassMapperBase<DeliveredJobReport> {
     opt: true,
     def: const {},
   );
+  static DeliveredJobStatus _$status(DeliveredJobReport v) => v.status;
+  static const Field<DeliveredJobReport, DeliveredJobStatus> _f$status = Field(
+    'status',
+    _$status,
+    mode: FieldMode.member,
+  );
 
   @override
   final MappableFields<DeliveredJobReport> fields = const {
@@ -78,9 +91,11 @@ class DeliveredJobReportMapper extends ClassMapperBase<DeliveredJobReport> {
     #succeeded: _f$succeeded,
     #body: _f$body,
     #outstanding: _f$outstanding,
+    #cancelled: _f$cancelled,
     #contribution: _f$contribution,
     #labelTemplate: _f$labelTemplate,
     #labelArguments: _f$labelArguments,
+    #status: _f$status,
   };
 
   static DeliveredJobReport _instantiate(DecodingData data) {
@@ -90,6 +105,7 @@ class DeliveredJobReportMapper extends ClassMapperBase<DeliveredJobReport> {
       succeeded: data.dec(_f$succeeded),
       body: data.dec(_f$body),
       outstanding: data.dec(_f$outstanding),
+      cancelled: data.dec(_f$cancelled),
       contribution: data.dec(_f$contribution),
       labelTemplate: data.dec(_f$labelTemplate),
       labelArguments: data.dec(_f$labelArguments),
@@ -176,6 +192,7 @@ abstract class DeliveredJobReportCopyWith<
     bool? succeeded,
     String? body,
     int? outstanding,
+    bool? cancelled,
     Contribution? contribution,
     String? labelTemplate,
     Map<String, Object?>? labelArguments,
@@ -210,6 +227,7 @@ class _DeliveredJobReportCopyWithImpl<$R, $Out>
     bool? succeeded,
     String? body,
     int? outstanding,
+    bool? cancelled,
     Object? contribution = $none,
     String? labelTemplate,
     Map<String, Object?>? labelArguments,
@@ -220,6 +238,7 @@ class _DeliveredJobReportCopyWithImpl<$R, $Out>
       if (succeeded != null) #succeeded: succeeded,
       if (body != null) #body: body,
       if (outstanding != null) #outstanding: outstanding,
+      if (cancelled != null) #cancelled: cancelled,
       if (contribution != $none) #contribution: contribution,
       if (labelTemplate != null) #labelTemplate: labelTemplate,
       if (labelArguments != null) #labelArguments: labelArguments,
@@ -232,6 +251,7 @@ class _DeliveredJobReportCopyWithImpl<$R, $Out>
     succeeded: data.get(#succeeded, or: $value.succeeded),
     body: data.get(#body, or: $value.body),
     outstanding: data.get(#outstanding, or: $value.outstanding),
+    cancelled: data.get(#cancelled, or: $value.cancelled),
     contribution: data.get(#contribution, or: $value.contribution),
     labelTemplate: data.get(#labelTemplate, or: $value.labelTemplate),
     labelArguments: data.get(#labelArguments, or: $value.labelArguments),

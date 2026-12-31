@@ -39,6 +39,43 @@ void main() {
     expect(failing(const JobFailed('could not start')).body, 'could not start');
   });
 
+  test('a cancelled job retains its status when a journal is restored', () {
+    final entry = JobReportEntry(
+      id: '0199d1a0-0000-7000-8000-000000000001',
+      timestamp: DateTime.utc(2025),
+      responseId: 3,
+      reports: [failing(const JobCanceled('stopped', content: 'partial'))],
+    );
+    final restored =
+        ConversationEntryMapper.fromJson(entry.toJson()) as JobReportEntry;
+    final report = restored.reports.single;
+    expect(report.cancelled, isTrue);
+    expect(report.succeeded, isFalse);
+    expect(report.body, 'stopped\n\npartial');
+    expect(
+      composeJobReportText(restored.reports),
+      contains('status="cancelled"'),
+    );
+  });
+
+  test('older reports retain their success and failure meanings', () {
+    for (final succeeded in [true, false]) {
+      final report = DeliveredJobReportMapper.fromMap({
+        'callId': 'call',
+        'toolName': 'shell',
+        'succeeded': succeeded,
+        'body': 'cancelled',
+        'outstanding': 0,
+      });
+      expect(report.succeeded, succeeded);
+      expect(report.cancelled, isFalse);
+      expect(
+        composeJobReportText([report]),
+        contains(succeeded ? 'status="success"' : 'status="failure"'),
+      );
+    }
+  });
+
   test('keeps what the job produced for the user, however it ended', () {
     const exit = ExitContribution(status: ExitedWithCode(1));
 

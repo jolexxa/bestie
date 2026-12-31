@@ -513,7 +513,17 @@ void main() {
               id: nextEid(),
               timestamp: time,
               responseId: 2,
-              reports: [deliveredReport('job')],
+              reports: [
+                deliveredReport('job'),
+                const DeliveredJobReport(
+                  callId: 'stopped',
+                  toolName: 'test',
+                  succeeded: false,
+                  cancelled: true,
+                  body: 'hidden output',
+                  outstanding: 0,
+                ),
+              ],
             ),
           )
           ..append(
@@ -561,6 +571,7 @@ void main() {
             contains('[VOICE] decision'),
             contains('[WORK] stopped'),
             contains('[bash] succeeded'),
+            contains('[test] cancelled'),
             contains('[run] succeeded'),
             contains('[read] failed'),
             contains('[edit] cancelled'),
