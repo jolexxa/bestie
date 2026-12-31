@@ -1,0 +1,16 @@
+name: audio_protocol
+description: Playback and duplex audio contracts.
+version: 0.0.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  cancellation:
+    path: ../cancellation
+
+dev_dependencies:
+  test: ^1.26.3
+  very_good_analysis: ^10.0.0
