@@ -2,6 +2,7 @@ part of 'audio_loop.dart';
 
 const _outputCapacity = 8192;
 const int _reserve = 32 * _frame;
+const int _slowReserve = 4 * _reserve;
 const int _sentenceCapacity = 1000 * _frame;
 
 final class _Playback {
@@ -87,10 +88,10 @@ final class _Playback {
       if (count == -1) {
         sentence.finish();
       } else {
-        sentence.append(reply.converter, _source, count, status.position);
+        sentence.append(reply.converter, _source, count);
       }
     }
-    reply.write(_device);
+    reply.write(_device, status.position);
   }
 }
 
@@ -102,7 +103,7 @@ final class _Idle extends _PlaybackState {
   const _Idle();
 }
 
-enum _Delivery { waiting, audible }
+enum _Delivery { priming, queued, audible, recovering }
 
 final class _Reply extends _PlaybackState {
   _Reply(
@@ -121,7 +122,8 @@ final class _Reply extends _PlaybackState {
   final Queue<Pointer<Float>> _free;
   final _sentences = Queue<_Sentence>();
   String? _next;
-  _Delivery _delivery = _Delivery.waiting;
+  _Delivery _delivery = _Delivery.priming;
+  int? _firstChunkAt;
   int _written = 0;
 
   bool get draining => _next == null && _sentences.isEmpty;
@@ -148,7 +150,39 @@ final class _Reply extends _PlaybackState {
     return last != null && last.accepting ? last : null;
   }
 
-  void write(DuplexEndpoint device) {
+  // A full buffer or the end of the script must always be allowed to drain.
+  bool get _canBuffer => rendering != null || canSubmit;
+
+  bool _hasReserve(int position) {
+    var buffered = 0;
+    for (final sentence in _sentences) {
+      buffered += sentence.remaining;
+    }
+    if (buffered == 0) return false;
+    _firstChunkAt ??= position;
+    if (buffered < _reserve) return false;
+
+    final elapsed = position - _firstChunkAt!;
+    if (elapsed * 2 <= buffered) return true;
+    // Keep more speech ready when synthesis is close to real time. If it
+    // falls behind, also finish the first sentence before starting it.
+    if (buffered < _slowReserve) return false;
+    return elapsed <= buffered || _sentences.first.finished;
+  }
+
+  void write(DuplexEndpoint device, int position) {
+    // Prime once per reply. Holding back a fresh reserve at every sentence
+    // can leave the device silent with playable samples already available.
+    switch (_delivery) {
+      case _Delivery.priming:
+        if (_canBuffer && !_hasReserve(position)) return;
+        _delivery = _Delivery.queued;
+      case _Delivery.recovering:
+        if (_canBuffer && !_sentences.first.finished) return;
+        _delivery = _Delivery.audible;
+      case _Delivery.queued || _Delivery.audible:
+        break;
+    }
     while (_sentences.isNotEmpty) {
       final first = _sentences.first;
       _written += first.write(device);
@@ -159,27 +193,28 @@ final class _Reply extends _PlaybackState {
   }
 
   bool advance(int queued) {
-    if (queued == 0) _sentences.firstOrNull?.starved();
     // This reply occupies the end of the queue. Silence and discarded
     // frames from an interrupted reply never count as progress.
-    if (_delivery == _Delivery.audible || queued >= _written) return false;
-    _delivery = _Delivery.audible;
-    return true;
+    final started = _delivery == _Delivery.queued && queued < _written;
+    if (started) _delivery = _Delivery.audible;
+    if (_delivery == _Delivery.audible &&
+        queued == 0 &&
+        _sentences.firstOrNull?.remaining == 0) {
+      _delivery = _Delivery.recovering;
+    }
+    return started;
   }
 }
-
-enum _BufferPhase { buffering, streaming, renderingToEnd, finished }
 
 final class _Sentence {
   _Sentence(this.samples);
 
   final Pointer<Float> samples;
-  _BufferPhase _phase = _BufferPhase.buffering;
-  int? _firstChunkAt;
+  bool finished = false;
   int _start = 0;
   int _end = 0;
 
-  bool get finished => _phase == _BufferPhase.finished;
+  int get remaining => _end - _start;
   bool get accepting => !finished && _end < _sentenceCapacity;
   bool get drained => finished && _start == _end;
 
@@ -187,7 +222,6 @@ final class _Sentence {
     Resampler converter,
     Pointer<Float> source,
     int count,
-    int position,
   ) {
     final added = converter.convert(
       source,
@@ -197,33 +231,13 @@ final class _Sentence {
     );
     if (added < 0) throw StateError('Speech conversion failed.');
     _end += added;
-    _firstChunkAt ??= position;
-    // At the memory limit, stream even an unusually long sentence in parts.
-    if (_end >= _sentenceCapacity) {
-      _phase = _BufferPhase.streaming;
-    } else if (_phase == _BufferPhase.buffering && _end >= _reserve) {
-      // Start streaming when the reserve filled at twice playback speed.
-      // On slower machines, hold this sentence until it finishes rendering.
-      final elapsed = position - _firstChunkAt!;
-      _phase = elapsed * 2 <= _end
-          ? _BufferPhase.streaming
-          : _BufferPhase.renderingToEnd;
-    }
   }
 
-  void starved() {
-    if (_phase == _BufferPhase.streaming && _start == _end) {
-      _phase = _BufferPhase.renderingToEnd;
-    }
-  }
-
-  void finish() => _phase = _BufferPhase.finished;
+  void finish() => finished = true;
 
   int write(DuplexEndpoint device) {
-    if (_start == _end || !finished && _phase != _BufferPhase.streaming) {
-      return 0;
-    }
-    final written = device.write(samples + _start, _end - _start);
+    if (remaining == 0) return 0;
+    final written = device.write(samples + _start, remaining);
     _start += written;
     if (_start == _end) {
       _start = 0;

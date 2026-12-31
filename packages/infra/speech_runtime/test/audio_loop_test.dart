@@ -576,6 +576,83 @@ void main() {
     expect(messages, [isA<PlaybackStarted>(), isA<PlaybackFinished>()]);
   });
 
+  test('a new sentence keeps feeding a playing reply immediately', () {
+    final chunks = [100, 100, -1, 0, 100, 0, 100, -1];
+    when(() => synthesizer.read(any())).thenAnswer((_) => chunks.removeAt(0));
+    when(() => converter.convert(any(), 100, any(), 8192)).thenReturn(7680);
+    when(() => device.write(any(), any())).thenAnswer(
+      (call) => call.positionalArguments[1] as int,
+    );
+    loop
+      ..speak(const Speak(5, 'One. Two.', output: tilly))
+      ..tick();
+    verify(() => device.write(any(), 15360)).called(1);
+
+    levels
+      ..position = 14400
+      ..queued = 960;
+    loop.tick();
+    verify(() => device.write(any(), 7680)).called(1);
+
+    levels
+      ..position = 22560
+      ..queued = 480;
+    loop.tick();
+    verify(() => device.write(any(), 7680)).called(1);
+    levels.queued = 0;
+    loop.tick();
+    expect(verify(() => events.emit(captureAny())).captured, [
+      isA<PlaybackStarted>(),
+      isA<PlaybackFinished>(),
+    ]);
+  });
+
+  test('a slow start builds a reserve across sentence boundaries', () {
+    final chunks = [
+      100,
+      0,
+      100,
+      -1,
+      100,
+      0,
+      100,
+      100,
+      100,
+      100,
+      100,
+      0,
+      -1,
+    ];
+    when(() => synthesizer.read(any())).thenAnswer((_) => chunks.removeAt(0));
+    when(() => converter.convert(any(), 100, any(), 8192)).thenReturn(7680);
+    when(() => device.write(any(), any())).thenAnswer(
+      (call) => call.positionalArguments[1] as int,
+    );
+    loop
+      ..speak(const Speak(6, 'One. Two.', output: tilly))
+      ..tick();
+    levels.position = 24000;
+    loop.tick();
+    verifyNever(() => device.write(any(), any()));
+
+    levels.position = 48000;
+    loop.tick();
+    verifyNever(() => device.write(any(), any()));
+    levels.position = 57600;
+    loop.tick();
+    verifyInOrder([
+      () => device.write(any(), 15360),
+      () => device.write(any(), 46080),
+    ]);
+    loop
+      ..tick()
+      ..tick();
+    expect(verify(() => events.emit(captureAny())).captured, [
+      isA<PlaybackStarted>(),
+      isA<PlaybackFinished>(),
+    ]);
+  });
+
   test('renders one sentence ahead without reordering or restarting', () {
     final chunks = [1, -1, 2, -1, 3, -1];
     when(() => synthesizer.read(any())).thenAnswer((_) => chunks.removeAt(0));
