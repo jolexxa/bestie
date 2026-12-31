@@ -1,0 +1,59 @@
+import 'dart:io';
+
+import 'package:args/args.dart';
+import 'package:path/path.dart' as p;
+import 'package:speech_runtime/speech_runtime.dart';
+
+import 'src/helpers.dart';
+
+/// Exercise synthetic speech, resampling and paired audio buffers offline.
+/// This verifier never requests a microphone or playback device.
+Future<void> main(List<String> arguments) async {
+  final parser = ArgParser();
+  const models = ['asr', 'tts', 'codec', 'tokenizer'];
+  for (final path in ['release', 'miniaudio', 'webrtc', 'nemo', ...models]) {
+    parser.addOption(path);
+  }
+  final args = parser.parse(arguments);
+  final release = args.option('release');
+  String resolve(String option, String stem) {
+    final override = args.option(option);
+    if (override != null) return p.absolute(override);
+    final name = Platform.isWindows
+        ? '$stem.dll'
+        : Platform.isMacOS
+        ? 'lib$stem.dylib'
+        : 'lib$stem.so';
+    if (release == null) {
+      final package = switch (option) {
+        'miniaudio' => 'miniaudio_dart',
+        'webrtc' => 'webrtc_audio_processing_dart',
+        'nemo' => 'nemo_speech_dart',
+        _ => throw ArgumentError(option),
+      };
+      return p.join(
+        repoRoot().path,
+        'packages',
+        'ffi',
+        package,
+        'assets',
+        'native',
+        hostAssetSubdir(),
+        name,
+      );
+    }
+    final directory = option == 'nemo' ? 'lib/speech/nemo' : 'lib';
+    return p.absolute(release, directory, name);
+  }
+
+  await verifySpeechRuntime(
+    miniaudio: resolve('miniaudio', 'bestie_miniaudio'),
+    webrtc: resolve('webrtc', 'bestie_webrtc_apm'),
+    nemo: resolve('nemo', 'nemo_speech_adapter'),
+    asr: args.option('asr'),
+    tts: args.option('tts'),
+    codec: args.option('codec'),
+    tokenizer: args.option('tokenizer'),
+  );
+  stdout.writeln('Verified local duplex, AEC3 and NeMo speech runtime.');
+}

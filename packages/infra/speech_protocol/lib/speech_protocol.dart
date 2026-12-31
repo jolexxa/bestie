@@ -1,0 +1,175 @@
+/// Local duplex speech independent of agent and audio device implementations.
+library;
+
+abstract interface class SpeechRuntime {
+  Stream<SpeechEvent> get events;
+  Future<SpeechOpenResult> open(SpeechConfiguration configuration);
+  Future<MuteResult> setMuted({required bool muted, required int generation});
+  Future<SpeakResult> speak(int replyId, String text);
+  Future<InterruptResult> interrupt(int replyId);
+  Future<SpeechCloseResult> close();
+}
+
+final class SpeechConfiguration {
+  const SpeechConfiguration({
+    required this.sessionId,
+    required this.generation,
+    required this.muted,
+    required this.miniaudio,
+    required this.webrtc,
+    required this.nemo,
+    required this.asr,
+    required this.tts,
+    required this.codec,
+    required this.tokenizer,
+  });
+
+  final int sessionId;
+  final int generation;
+  final bool muted;
+  final String miniaudio;
+  final String webrtc;
+  final String nemo;
+  final String asr;
+  final String tts;
+  final String codec;
+  final String tokenizer;
+}
+
+sealed class SpeechEvent {
+  const SpeechEvent(this.sessionId);
+  final int sessionId;
+}
+
+sealed class CaptureEvent extends SpeechEvent {
+  const CaptureEvent(super.sessionId, this.generation);
+  final int generation;
+}
+
+final class MicLevel extends CaptureEvent {
+  const MicLevel(super.sessionId, super.generation, this.level);
+
+  /// Normalized amplitude in [0, 1].
+  final double level;
+}
+
+sealed class UtteranceEvent extends CaptureEvent {
+  const UtteranceEvent(super.sessionId, super.generation, this.utteranceId);
+
+  /// Monotonically increasing within a capture generation.
+  final int utteranceId;
+}
+
+final class SpeechOnset extends UtteranceEvent {
+  const SpeechOnset(super.sessionId, super.generation, super.utteranceId);
+}
+
+final class SpeechPartial extends UtteranceEvent {
+  const SpeechPartial(
+    super.sessionId,
+    super.generation,
+    super.utteranceId,
+    this.text,
+  );
+  final String text;
+}
+
+final class SpeechFinal extends UtteranceEvent {
+  const SpeechFinal(
+    super.sessionId,
+    super.generation,
+    super.utteranceId,
+    this.text,
+  );
+  final String text;
+}
+
+sealed class PlaybackEvent extends SpeechEvent {
+  const PlaybackEvent(super.sessionId, this.replyId);
+  final int replyId;
+}
+
+final class PlaybackStarted extends PlaybackEvent {
+  const PlaybackStarted(super.sessionId, super.replyId);
+}
+
+final class PlaybackFinished extends PlaybackEvent {
+  const PlaybackFinished(super.sessionId, super.replyId);
+}
+
+final class PlaybackInterrupted extends PlaybackEvent {
+  const PlaybackInterrupted(super.sessionId, super.replyId);
+}
+
+final class SpeechUnavailable extends SpeechEvent {
+  const SpeechUnavailable(super.sessionId, this.reason);
+  final String reason;
+}
+
+sealed class SpeechOpenResult {
+  const SpeechOpenResult();
+}
+
+final class SpeechOpened extends SpeechOpenResult {
+  const SpeechOpened({this.handsFree = true});
+
+  /// When false, capture must stay muted until explicitly requested.
+  final bool handsFree;
+}
+
+final class SpeechOpenFailed extends SpeechOpenResult {
+  const SpeechOpenFailed(this.reason);
+  final String reason;
+}
+
+sealed class MuteResult {
+  const MuteResult();
+}
+
+final class MuteApplied extends MuteResult {
+  const MuteApplied();
+}
+
+final class MuteFailed extends MuteResult {
+  const MuteFailed(this.reason);
+  final String reason;
+}
+
+sealed class SpeakResult {
+  const SpeakResult();
+}
+
+final class SpeechQueued extends SpeakResult {
+  const SpeechQueued();
+}
+
+final class SpeakFailed extends SpeakResult {
+  const SpeakFailed(this.reason);
+  final String reason;
+}
+
+sealed class InterruptResult {
+  const InterruptResult();
+}
+
+final class PlaybackStopped extends InterruptResult {
+  const PlaybackStopped();
+}
+
+final class InterruptFailed extends InterruptResult {
+  const InterruptFailed(this.reason);
+  final String reason;
+}
+
+sealed class SpeechCloseResult {
+  const SpeechCloseResult();
+}
+
+final class SpeechClosed extends SpeechCloseResult {
+  const SpeechClosed();
+}
+
+final class SpeechCloseFailed extends SpeechCloseResult {
+  const SpeechCloseFailed(this.reason);
+  final String reason;
+}

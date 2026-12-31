@@ -1,0 +1,88 @@
+import 'package:mocktail/mocktail.dart';
+import 'package:speech_client/speech_client.dart';
+import 'package:speech_protocol/speech_protocol.dart';
+import 'package:test/test.dart';
+
+class _Runtime extends Mock implements SpeechRuntime {}
+
+void main() {
+  late _Runtime runtime;
+  late SpeechClient client;
+  const models = SpeechModels(
+    asr: 'recognizer',
+    tts: 'speaker',
+    codec: 'codec',
+    tokenizer: 'tokens',
+  );
+
+  setUpAll(
+    () => registerFallbackValue(
+      const SpeechConfiguration(
+        asr: '',
+        tts: '',
+        tokenizer: '',
+        codec: '',
+        miniaudio: '',
+        nemo: '',
+        webrtc: '',
+        sessionId: 0,
+        generation: 0,
+        muted: false,
+      ),
+    ),
+  );
+  setUp(() {
+    runtime = _Runtime();
+    client = SpeechClient(
+      runtime: runtime,
+      miniaudio: 'audio',
+      webrtc: 'echo',
+      nemo: 'adapter',
+    );
+  });
+
+  test(
+    'pairs the verified model paths with the selected native libraries',
+    () async {
+      const opened = SpeechOpened(handsFree: false);
+      when(() => runtime.open(any())).thenAnswer((_) async => opened);
+      expect(
+        await client.open(models, sessionId: 7, generation: 3, muted: true),
+        same(opened),
+      );
+      final config =
+          verify(() => runtime.open(captureAny())).captured.single
+              as SpeechConfiguration;
+      expect(config.sessionId, 7);
+      expect(config.generation, 3);
+      expect(config.muted, isTrue);
+      expect(config.miniaudio, 'audio');
+      expect(config.webrtc, 'echo');
+      expect(config.nemo, 'adapter');
+      expect(config.asr, 'recognizer');
+      expect(config.tts, 'speaker');
+      expect(config.codec, 'codec');
+      expect(config.tokenizer, 'tokens');
+    },
+  );
+
+  test('keeps the runtime event stream and control results intact', () async {
+    const muted = MuteFailed('device lost');
+    const spoken = SpeakFailed('busy');
+    const stopped = InterruptFailed('stopped');
+    const closed = SpeechCloseFailed('gone');
+    final events = Stream<SpeechEvent>.value(const PlaybackFinished(5, 9));
+    when(() => runtime.events).thenAnswer((_) => events);
+    when(
+      () => runtime.setMuted(muted: false, generation: 8),
+    ).thenAnswer((_) async => muted);
+    when(() => runtime.speak(13, 'hi')).thenAnswer((_) async => spoken);
+    when(() => runtime.interrupt(13)).thenAnswer((_) async => stopped);
+    when(runtime.close).thenAnswer((_) async => closed);
+    expect(client.events, same(events));
+    expect(await client.setMuted(muted: false, generation: 8), same(muted));
+    expect(await client.speak(13, 'hi'), same(spoken));
+    expect(await client.interrupt(13), same(stopped));
+    expect(await client.close(), same(closed));
+  });
+}

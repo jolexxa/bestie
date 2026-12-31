@@ -1,0 +1,10 @@
+name: speech_protocol
+description: Typed requests and events for a local speech session.
+version: 0.0.0
+publish_to: none
+resolution: workspace
+environment:
+  sdk: ^3.11.0
+dev_dependencies:
+  test: ^1.31.1
+  very_good_analysis: ^10.2.0

@@ -1,0 +1,291 @@
+import 'dart:ffi';
+
+import 'package:ffi/ffi.dart';
+import 'package:isolate_worker/isolate_worker.dart';
+import 'package:miniaudio_dart/miniaudio_dart.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:nemo_speech_dart/nemo_speech_dart.dart';
+import 'package:speech_protocol/speech_protocol.dart';
+import 'package:speech_runtime/src/audio_loop.dart';
+import 'package:speech_runtime/src/requests.dart';
+import 'package:test/test.dart';
+
+import 'fixture.dart';
+
+class _Watchdog extends Mock implements Stopwatch {}
+
+class _Models extends Mock implements SpeechModels {}
+
+class _Device extends Mock implements DuplexDevice {}
+
+class _Events extends Mock implements IsolateEventSink {}
+
+class _Resampler extends Mock implements Resampler {}
+
+void main() {
+  late Arena arena;
+  late _Models models;
+  late _Device device;
+  late _Resampler converter;
+  late _Events events;
+  late bestie_ma_levels levels;
+  late AudioLoop loop;
+  var available = 0;
+  var echoFrames = 0;
+  var amplitude = 0.0;
+
+  setUpAll(() => registerFallbackValue(nullptr.cast<Float>()));
+  setUp(() {
+    arena = Arena();
+    models = _Models();
+    device = _Device();
+    converter = _Resampler();
+    events = _Events();
+    levels = arena<bestie_ma_levels>().ref..delay_ms = 30;
+    available = 0;
+    amplitude = 0.0;
+    echoFrames = 0;
+    when(device.refresh).thenReturn(true);
+    when(() => device.status).thenReturn(levels);
+    when(() => device.converter(22050)).thenReturn(converter);
+    when(() => models.rate).thenReturn(22050);
+    when(() => models.speak(any())).thenReturn(true);
+    when(() => models.read(any())).thenReturn(0);
+    when(() => models.feed(any(), 480)).thenReturn(true);
+    when(() => device.read(any(), any(), 480)).thenAnswer((invocation) {
+      if (available <= 0) return false;
+      available--;
+      final capture = invocation.positionalArguments.first as Pointer<Float>;
+      capture.asTypedList(480).fillRange(0, 480, amplitude);
+      return true;
+    });
+    loop = AudioLoop(configuration, arena, events, device, models, (
+      render,
+      capture,
+      delay,
+    ) {
+      expect(delay, 30);
+      echoFrames++;
+      return true;
+    }, allowHandsFree: true);
+  });
+  tearDown(() {
+    loop.dispose();
+    arena.releaseAll();
+  });
+
+  test('bounded batches still feed echo while muted', () {
+    expect(
+      loop.mute(const Mute(muted: true, generation: 3)),
+      isA<MuteApplied>(),
+    );
+    verify(() => device.setMuted(muted: true)).called(1);
+    verify(models.reset).called(1);
+    expect(
+      loop.mute(const Mute(muted: false, generation: 2)),
+      isA<MuteFailed>(),
+    );
+    available = 10;
+    loop.tick();
+    expect(echoFrames, 8);
+    loop.tick();
+    expect(echoFrames, 10);
+    verifyNever(() => models.feed(any(), any()));
+    verifyNever(models.next);
+  });
+
+  test('meter uses cleaned input and the current capture generation', () {
+    loop.mute(const Mute(muted: false, generation: 4));
+    available = 10;
+    amplitude = 0.25;
+    loop
+      ..tick()
+      ..tick();
+    verify(() => models.feed(any(), 480)).called(10);
+    final meter =
+        verify(
+              () => events.emit(captureAny(that: isA<MicLevel>())),
+            ).captured.single
+            as MicLevel;
+    expect(meter.level, 0.25);
+    expect(meter.sessionId, 7);
+    expect(meter.generation, 4);
+  });
+
+  test('onset stops current playback before recognition completes', () {
+    expect(loop.speak(const Speak(5, 'hello')), isA<SpeechQueued>());
+    available = 3;
+    amplitude = 0.1;
+    loop.tick();
+    verify(device.flush).called(1);
+    verify(models.cancel).called(1);
+    verify(converter.dispose).called(1);
+    final emitted = verify(() => events.emit(captureAny())).captured;
+    expect(emitted, [isA<SpeechOnset>(), isA<PlaybackInterrupted>()]);
+    expect((emitted.last as PlaybackInterrupted).replyId, 5);
+  });
+
+  test('uses one utterance id through partial and final, then advances', () {
+    final words = <Recognition?>[
+      const Recognition(' one', complete: false),
+      const Recognition(' one ', complete: true),
+      const Recognition('  ', complete: true),
+      const Recognition('two', complete: true),
+      null,
+    ];
+    when(models.next).thenAnswer((_) => words.removeAt(0));
+    loop.tick();
+    final emitted = verify(
+      () => events.emit(captureAny()),
+    ).captured.cast<UtteranceEvent>();
+    expect(emitted.map((event) => event.utteranceId), [1, 1, 1, 2, 2]);
+    expect(emitted.whereType<SpeechFinal>().map((e) => e.text), ['one', 'two']);
+  });
+
+  test('without echo cancellation capture is explicit and ends on final', () {
+    loop.dispose();
+    loop = AudioLoop(
+      configuration,
+      arena,
+      events,
+      device,
+      models,
+      null,
+      allowHandsFree: true,
+    );
+    expect(loop.handsFree, isFalse);
+    available = 1;
+    loop.tick();
+    verifyNever(models.next);
+    loop
+      ..speak(const Speak(4, 'hi'))
+      ..mute(const Mute(muted: false, generation: 3));
+    verify(models.cancel).called(1);
+    expect(loop.speak(const Speak(5, 'hi')), isA<SpeakFailed>());
+    when(models.next).thenReturn(const Recognition('ok', complete: true));
+    loop
+      ..tick()
+      ..tick();
+    verify(() => device.setMuted(muted: true)).called(1);
+    verify(models.next).called(1);
+  });
+
+  test('waits for device drain and retains a partially written buffer', () {
+    final chunks = [100, -1];
+    when(() => models.read(any())).thenAnswer((_) => chunks.removeAt(0));
+    when(() => converter.convert(any(), 100, any(), 8192)).thenReturn(200);
+    when(() => device.write(any(), 200)).thenReturn(120);
+    when(() => device.write(any(), 80)).thenReturn(80);
+    loop
+      ..speak(const Speak(4, 'hi'))
+      ..interrupt(3)
+      ..tick();
+    verifyNever(() => events.emit(any()));
+    levels
+      ..position = 480
+      ..queued = 80;
+    loop.tick();
+    verify(() => events.emit(any(that: isA<PlaybackStarted>()))).called(1);
+    verify(() => device.write(any(), 80)).called(1);
+    loop.tick();
+    verifyNever(converter.dispose);
+    levels.queued = 0;
+    loop.tick();
+    verify(() => events.emit(any(that: isA<PlaybackFinished>()))).called(1);
+    verify(converter.dispose).called(1);
+  });
+
+  test('cancel flushes the matching output once', () {
+    loop
+      ..speak(const Speak(5, 'hi'))
+      ..interrupt(5)
+      ..interrupt(5);
+    verify(models.cancel).called(1);
+    verify(device.flush).called(1);
+  });
+
+  test('rejects empty and backpressured requests without leaking', () {
+    expect(loop.speak(const Speak(2, ' ')), isA<SpeakFailed>());
+    when(() => models.speak('hi')).thenReturn(false);
+    expect(loop.speak(const Speak(3, 'hi')), isA<SpeakFailed>());
+    verify(converter.dispose).called(1);
+  });
+
+  test('reference loss halts delivery before a pending final can escape', () {
+    levels.lost_frames = 1;
+    expect(loop.tick, throwsStateError);
+    verifyNever(models.next);
+    when(device.refresh).thenReturn(false);
+    expect(loop.tick, throwsStateError);
+  });
+
+  test('recognition backpressure fails closed', () {
+    available = 1;
+    when(() => models.feed(any(), 480)).thenReturn(false);
+    expect(loop.tick, throwsStateError);
+  });
+
+  test('stalled callbacks fail even if the device reports started', () {
+    final clock = _Watchdog();
+    when(() => clock.elapsed).thenReturn(const Duration(seconds: 3));
+    loop.dispose();
+    loop = AudioLoop(
+      configuration,
+      arena,
+      events,
+      device,
+      models,
+      null,
+      allowHandsFree: false,
+      watchdog: clock,
+    );
+    levels.timestamp_ns = 1000;
+    loop.tick();
+    verify(clock.reset).called(1);
+    expect(loop.tick, throwsStateError);
+  });
+
+  test('an echo processing error blocks raw microphone delivery', () {
+    loop.dispose();
+    loop = AudioLoop(
+      configuration,
+      arena,
+      events,
+      device,
+      models,
+      (_, _, _) => false,
+      allowHandsFree: true,
+    );
+    available = 1;
+    expect(loop.tick, throwsStateError);
+    verifyNever(() => models.feed(any(), any()));
+  });
+
+  test('Talk mode runs echo cancellation but requires explicit capture', () {
+    loop.dispose();
+    loop = AudioLoop(configuration, arena, events, device, models, (_, _, _) {
+      echoFrames++;
+      return true;
+    }, allowHandsFree: false);
+    expect(loop.handsFree, isFalse);
+    available = 1;
+    loop.tick();
+    verifyNever(() => models.feed(any(), any()));
+    loop.mute(const Mute(muted: false, generation: 3));
+    available = 1;
+    final responses = <Recognition?>[
+      const Recognition('part', complete: false),
+      null,
+      const Recognition('complete', complete: true),
+    ];
+    when(models.next).thenAnswer((_) => responses.removeAt(0));
+    loop.tick();
+    verifyNever(() => device.setMuted(muted: true));
+    expect(loop.speak(const Speak(2, 'unsafe')), isA<SpeakFailed>());
+    available = 1;
+    loop.tick();
+    expect(echoFrames, 3);
+    verify(() => device.setMuted(muted: true)).called(1);
+    expect(loop.speak(const Speak(3, 'safe')), isA<SpeechQueued>());
+  });
+}

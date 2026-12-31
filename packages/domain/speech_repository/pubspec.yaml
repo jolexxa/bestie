@@ -1,0 +1,17 @@
+name: speech_repository
+description: Local speech session support for Bestie.
+version: 0.0.0
+publish_to: none
+resolution: workspace
+environment:
+  sdk: ^3.11.0
+dependencies:
+  intentions: ^0.1.0
+  speech_client:
+    path: ../../data/speech_client
+  speech_protocol:
+    path: ../../infra/speech_protocol
+dev_dependencies:
+  mocktail: ^1.0.4
+  test: ^1.31.1
+  very_good_analysis: ^10.2.0
