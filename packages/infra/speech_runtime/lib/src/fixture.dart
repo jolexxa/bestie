@@ -154,6 +154,36 @@ enum _Phase {
   complete,
 }
 
+/// Count simulated audio time separately from waits for recognition.
+final class _Progress {
+  static const _limit = 12000;
+  _Phase _phase = _Phase.recording;
+  int _frames = 0;
+  int _pending = 0;
+  int _waiting = 0;
+
+  bool ready(_Phase phase, int pending) {
+    if (pending > 64) {
+      if (pending < _pending) _waiting = 0;
+      _pending = pending;
+      _check(phase, ++_waiting);
+      return false;
+    }
+    _waiting = 0;
+    if (phase != _phase) _frames = 0;
+    _phase = phase;
+    _check(phase, ++_frames);
+    return true;
+  }
+
+  void _check(_Phase phase, int ticks) {
+    if (ticks <= _limit) return;
+    throw StateError(
+      'Synthetic speech round trip timed out while ${phase.name}.',
+    );
+  }
+}
+
 final class _FixtureEvents implements IsolateEventSink {
   _Phase phase = _Phase.recording;
   String transcript = '';
@@ -232,8 +262,8 @@ Future<void> _roundTrip(
   final input = arena<Float>(_frame);
   final output = arena<Float>(_frame);
   final room = _Room();
+  final progress = _Progress();
   var previousSilence = 0;
-  var elapsed = 0;
 
   void speak(int id, String text) {
     final result = loop.speak(Speak(id, text, voice: config.models.voice));
@@ -244,11 +274,8 @@ Future<void> _roundTrip(
     // Stretch only the synthetic clock under CPU contention. The live
     // callback never waits for the recognizer.
     do {
-      if (++elapsed > 12000) {
-        throw StateError('Synthetic speech round trip timed out.');
-      }
       await Future<void>.delayed(const Duration(milliseconds: 10));
-    } while (recognizer.pending > 64);
+    } while (!progress.ready(events.phase, recognizer.pending));
     room.microphone(input, near: near, speakerGain: 0.5);
     if (!device.transfer(input, output, _frame)) {
       throw StateError('Synthetic duplex transfer failed.');

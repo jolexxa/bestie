@@ -33,16 +33,23 @@ class _Device extends Mock implements DuplexDevice {}
 
 class _Converter extends Mock implements Resampler {}
 
-enum _Fault {
-  none,
-  transfer,
-  selfTrigger,
-  lateOutput,
-  shortTranscript,
-  missingWord,
-  silentAnswer,
-  overflow,
-  timeout,
+enum _Scenario {
+  ready,
+  slowRecognition,
+  slowSynthesis,
+  transfer('Synthetic duplex transfer failed'),
+  selfTrigger('self-interruption'),
+  lateOutput('Late output'),
+  shortTranscript('Unexpected round trip'),
+  missingWord('Unexpected round trip'),
+  silentAnswer('No audible answer'),
+  overflow('Recording buffer full'),
+  stalledSynthesis('timed out while answering'),
+  stalledRecognition('timed out while recording');
+
+  const _Scenario([this.failure]);
+
+  final String? failure;
 }
 
 void main() {
@@ -326,8 +333,8 @@ void main() {
       },
     );
 
-    for (final fault in _Fault.values) {
-      test('headless duplex with model pack, ${fault.name}', () {
+    for (final scenario in _Scenario.values) {
+      test('headless duplex with model pack, ${scenario.name}', () {
         final playback = _Device();
         final converter = _Converter();
         final status = arena<bestie_ma_levels>().ref;
@@ -356,18 +363,24 @@ void main() {
         when(playback.refresh).thenReturn(true);
         when(() => playback.transfer(any(), any(), 480)).thenAnswer((call) {
           final out = call.positionalArguments[1] as Pointer<Float>;
-          final audible = response == 4 && fault != _Fault.silentAnswer;
-          final leaked = interrupted && fault == _Fault.lateOutput;
+          final audible =
+              response == 4 &&
+              written > 0 &&
+              scenario != _Scenario.silentAnswer;
+          final leaked = interrupted && scenario == _Scenario.lateOutput;
           out.asTypedList(480).fillRange(0, 480, audible || leaked ? 0.1 : 0);
-          status.position += 480;
+          status
+            ..position += 480
+            ..timestamp_ns += 10000000;
+          if (written == 0) status.silence_frames += 480;
           transferred = true;
-          return fault != _Fault.transfer;
+          return scenario != _Scenario.transfer;
         });
         when(() => playback.read(any(), any(), 480)).thenAnswer((call) {
           if (!transferred) return false;
           transferred = false;
           final mic = call.positionalArguments.first as Pointer<Float>;
-          final trigger = fault == _Fault.selfTrigger || written >= 152;
+          final trigger = scenario == _Scenario.selfTrigger || written >= 152;
           mic
               .asTypedList(480)
               .fillRange(
@@ -377,9 +390,18 @@ void main() {
               );
           return true;
         });
-        when(
-          () => recognizer.pending,
-        ).thenReturn(fault == _Fault.timeout ? 65 : 0);
+        var polls = 0;
+        when(() => recognizer.pending).thenAnswer((_) {
+          if (scenario == _Scenario.stalledRecognition) return 65;
+          if (scenario == _Scenario.stalledSynthesis) return ++polls % 2;
+          if (scenario != _Scenario.slowRecognition) return 0;
+          // The worker drains a chunk every 65 seconds.
+          return switch (++polls) {
+            <= 6500 => 66,
+            <= 13000 => 65,
+            _ => 0,
+          };
+        });
         when(
           () => synthesizer.speak(any(), voice: any(named: 'voice')),
         ).thenAnswer((_) {
@@ -388,9 +410,21 @@ void main() {
           return true;
         });
         var chunks = 0;
+        var delays = 0;
         when(() => synthesizer.read(any())).thenAnswer((_) {
-          if (response != 3 && ++chunks >= 21 && fault != _Fault.overflow) {
+          if (scenario == _Scenario.stalledSynthesis && response == 4) {
+            return 0;
+          }
+          // Each clip fits the deadline, but their combined time exceeds it.
+          if (scenario == _Scenario.slowSynthesis &&
+              (response == 1 || response == 4)) {
+            if (delays++ < 6500) return 0;
+          }
+          if (response != 3 &&
+              ++chunks >= 21 &&
+              scenario != _Scenario.overflow) {
             chunks = 0;
+            delays = 0;
             return -1;
           }
           return 480;
@@ -411,10 +445,10 @@ void main() {
           if (!interrupted || recognized) return null;
           recognized = true;
           return Recognition(
-            switch (fault) {
-              _Fault.shortTranscript =>
+            switch (scenario) {
+              _Scenario.shortTranscript =>
                 'the quick brown fox jumps over the lazy dog',
-              _Fault.missingWord =>
+              _Scenario.missingWord =>
                 'the brown fox jumps over the lazy dog '
                     'what did the fox jump over',
               _ =>
@@ -441,7 +475,16 @@ void main() {
             ),
           );
           time.elapse(const Duration(minutes: 3));
-          if (fault == _Fault.none) {
+          if (scenario.failure case final message?) {
+            expect(
+              outcome,
+              isA<StateError>().having(
+                (e) => e.message,
+                'reason',
+                contains(message),
+              ),
+            );
+          } else {
             expect(outcome, isA<SpeechVerified>());
             expect(interrupted, isTrue);
             verify(
@@ -450,25 +493,6 @@ void main() {
                 voice: modelPaths.voice,
               ),
             ).called(1);
-          } else {
-            const messages = {
-              _Fault.transfer: 'Synthetic duplex transfer failed',
-              _Fault.selfTrigger: 'self-interruption',
-              _Fault.lateOutput: 'Late output',
-              _Fault.shortTranscript: 'Unexpected round trip',
-              _Fault.missingWord: 'Unexpected round trip',
-              _Fault.silentAnswer: 'No audible answer',
-              _Fault.overflow: 'Recording buffer full',
-              _Fault.timeout: 'timed out',
-            };
-            expect(
-              outcome,
-              isA<StateError>().having(
-                (e) => e.message,
-                'reason',
-                contains(messages[fault]),
-              ),
-            );
           }
           verifyNever(playback.start);
         });
