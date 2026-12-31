@@ -16,7 +16,7 @@ final class _Muted extends _MicrophoneState {
 }
 
 @model
-enum _Signal { live, transcribing, confirmed, recovering, resumed }
+enum _Signal { live, detected, transcribing, confirmed, recovering, resumed }
 
 @model
 final class _Listening extends _MicrophoneState {
@@ -31,7 +31,7 @@ final class _Listening extends _MicrophoneState {
 
   String? get hint => switch (signal) {
     _Signal.recovering => 'Missed audio. Pause to resume.',
-    _Signal.transcribing => _readings >= 10 ? 'Transcribing…' : null,
+    _Signal.transcribing => 'Transcribing…',
     _ when _silentReadings >= 30 =>
       'No mic signal. Check terminal or editor mic access and mute.',
     _Signal.resumed when _readings < 50 => 'Listening again. Please repeat.',
@@ -220,8 +220,12 @@ final class _VoiceAudio {
       case CaptureResumed():
         _signal(_Signal.resumed);
       case SpeechOnset():
-        _signal(_Signal.transcribing);
+        _signal(_Signal.detected);
         _holdUpdates();
+      case SpeechDelayed():
+        if (microphone.signal != _Signal.detected) return;
+        _signal(_Signal.transcribing);
+        _armSilence();
       case SpeechConfirmed():
         _microphone = _Listening(_Signal.confirmed);
         _holdUpdates();
@@ -263,7 +267,13 @@ final class _VoiceAudio {
 
   void _armSilence() {
     _silence?.cancel();
-    _silence = Timer(const Duration(seconds: 8), () {
+    // Give a likely speaker priority over watch updates for one short pause.
+    // Allow extra time only for recognized speech or a measured backlog.
+    final timeout = switch (_microphone) {
+      _Listening(signal: _Signal.detected) => const Duration(seconds: 2),
+      _ => const Duration(seconds: 8),
+    };
+    _silence = Timer(timeout, () {
       _signal(_Signal.live);
       _releaseUpdates();
       _playNext();

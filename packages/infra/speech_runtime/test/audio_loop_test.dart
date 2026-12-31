@@ -401,6 +401,14 @@ void main() {
     captureFrames(200, 0);
     when(() => recognizer.pending).thenReturn(165);
     captureFrames(10, 0);
+    final delayed =
+        verify(
+              () => events.emit(captureAny(that: isA<SpeechDelayed>())),
+            ).captured.single
+            as SpeechDelayed;
+    expect(delayed.sessionId, configuration.sessionId);
+    expect(delayed.generation, configuration.generation);
+    expect(delayed.utteranceId, 1);
     verifyNever(() => events.emit(any(that: isA<SpeechProgress>())));
 
     when(() => recognizer.pending).thenReturn(80);

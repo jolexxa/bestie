@@ -126,10 +126,12 @@ final class _Capture {
   }
 
   void _reportProgress() {
-    // A full second of queued audio can outlast an ordinary speech pause.
-    // A stalled or growing queue cannot establish forward progress.
+    // Signal the start of a backlog once. Only actual progress can extend it.
+    const lag = 100;
     final pending = _recognizer.pending;
-    if (_previousPending >= 100 && pending < _previousPending) {
+    if (_previousPending < lag && pending >= lag) {
+      _events.emit(SpeechDelayed(_session, _generation, _utterance));
+    } else if (_previousPending >= lag && pending < _previousPending) {
       _events.emit(SpeechProgress(_session, _generation, _utterance));
     }
     _previousPending = pending;

@@ -883,19 +883,48 @@ void main() {
   );
 
   test(
+    'noise alone shows no transcript hint and releases watches promptly',
+    () {
+      fakeAsync((clock) {
+        unawaited(call.open());
+        clock.flushMicrotasks();
+        audio.add(const SpeechOnset(1, 1, 1));
+        for (var i = 0; i < 20; i++) {
+          audio.add(const MicLevel(1, 1, .04));
+          clock.elapse(const Duration(milliseconds: 100));
+          expect(call.state.message, isNull);
+        }
+        verifyInOrder([
+          () => agents.holdVoiceUpdates(id, hold: true),
+          () => agents.holdVoiceUpdates(id, hold: false),
+        ]);
+        audio.add(const SpeechDelayed(1, 1, 1));
+        expect(call.state.message, isNull);
+        verifyNever(() => agents.holdVoiceUpdates(id, hold: true));
+        verifyNever(() => agents.cancelTurn(any()));
+      });
+    },
+  );
+
+  test(
     'a delayed first word shows progress instead of a mic warning',
     () async {
       await call.open();
       audio.add(const SpeechOnset(1, 1, 1));
-      for (var i = 0; i < 9; i++) {
+      for (var i = 0; i < 10; i++) {
         audio.add(const MicLevel(1, 1, 0));
       }
       expect(call.state.message, isNull);
+      audio.add(const SpeechDelayed(1, 1, 1));
+      expect(call.state.message, 'Transcribing…');
       for (var i = 0; i < 30; i++) {
         audio.add(const MicLevel(1, 1, 0));
         expect(call.state.message, 'Transcribing…');
       }
-      audio.add(const SpeechPartial(1, 1, 1, 'Please'));
+      audio
+        ..add(const SpeechConfirmed(1, 1, 1))
+        ..add(const SpeechPartial(1, 1, 1, 'Please'))
+        ..add(const SpeechDelayed(1, 1, 1));
       expect(call.state.partial, 'Please');
       expect(call.state.message, isNull);
       audio.add(const MicLevel(1, 1, 0));
@@ -1294,6 +1323,8 @@ void main() {
       unawaited(call.open());
       clock.flushMicrotasks();
       audio.add(const SpeechOnset(1, 1, 1));
+      clock.elapse(const Duration(seconds: 1));
+      audio.add(const SpeechDelayed(1, 1, 1));
       clock.elapse(const Duration(seconds: 7));
       audio.add(const SpeechProgress(1, 1, 1));
       clock.elapse(const Duration(seconds: 4));
@@ -1325,6 +1356,7 @@ void main() {
         for (var i = 0; i < 10; i++) {
           audio.add(const MicLevel(1, 1, 0));
         }
+        audio.add(const SpeechDelayed(1, 1, 1));
         expect(call.state.message, 'Transcribing…');
         audio
           ..add(const SpeechConfirmed(1, 1, 1))

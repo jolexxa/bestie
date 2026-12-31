@@ -122,6 +122,11 @@ final class SpeechConfirmed extends UtteranceEvent {
   const SpeechConfirmed(super.sessionId, super.generation, super.utteranceId);
 }
 
+/// Recognition has fallen behind real time by at least a second.
+final class SpeechDelayed extends UtteranceEvent {
+  const SpeechDelayed(super.sessionId, super.generation, super.utteranceId);
+}
+
 /// Buffered speech is being processed, but no new words are available yet.
 final class SpeechProgress extends UtteranceEvent {
   const SpeechProgress(super.sessionId, super.generation, super.utteranceId);
