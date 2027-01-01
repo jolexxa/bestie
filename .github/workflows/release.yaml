@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       bump:
-        description: "Version bump type"
+        description: "Version bump or verify only (no tag or release)"
         required: true
         default: patch
         type: choice
@@ -12,6 +12,7 @@ on:
           - patch
           - minor
           - major
+          - verify
   push:
     tags:
       - "v*"
@@ -37,6 +38,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [ "${{ inputs.bump }}" = "verify" ]; then
+            echo "tag=v0.0.0-preflight" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           latest=$(git tag -l 'v*' --sort=-v:refname | head -n1)
           if [ -z "$latest" ]; then
             latest="v0.0.0"
@@ -50,6 +55,7 @@ jobs:
             major) major=$((major + 1)); minor=0; patch=0 ;;
             minor) minor=$((minor + 1)); patch=0 ;;
             patch) patch=$((patch + 1)) ;;
+            *) exit 1 ;;
           esac
 
           tag="v${major}.${minor}.${patch}"
@@ -57,6 +63,7 @@ jobs:
           echo "Bumping ${latest} -> ${tag}"
 
       - name: Create and push tag
+        if: inputs.bump != 'verify'
         run: |
           git tag "${{ steps.bump.outputs.tag }}"
           git push origin "${{ steps.bump.outputs.tag }}"
@@ -187,20 +194,25 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Create GitHub Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Check release artifacts
         run: |
           set -euo pipefail
-          tag="${{ needs.version.outputs.tag || github.ref_name }}"
           artifacts=(
             dist/bestie-macos_arm64.zip
             dist/bestie-linux_x64.tar.gz
             dist/bestie-windows_x64.zip
           )
-          test "$(find dist -type f | wc -l)" -eq 3
+          test "$(find dist -mindepth 1 | wc -l)" -eq 3
           for file in "${artifacts[@]}"; do test -s "$file"; done
-          gh release create "$tag" "${artifacts[@]}" \
+
+      - name: Create GitHub Release
+        if: inputs.bump != 'verify'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${{ needs.version.outputs.tag || github.ref_name }}"
+          gh release create "$tag" dist/bestie-* --verify-tag \
             --repo "${{ github.repository }}" \
             --notes 'Open **Ctrl+P → Call VOICE** to install the optional English speech pack (about 775 MB, or 76 MB if Bestie can reuse your recognizer). Recognition and synthesis run locally on your CPU. Choose **Call VOICE** again to start listening. **F8** toggles the microphone and **F9** hangs up. Use **Ctrl+P → Choose voice** to switch from Tilly (UK) to another voice.' \
             --generate-notes
