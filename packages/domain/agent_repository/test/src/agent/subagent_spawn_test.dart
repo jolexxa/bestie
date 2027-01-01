@@ -437,6 +437,67 @@ void main() {
       await repository.bindRuntime(runtime, modelIdentity: ' identity');
     });
 
+    test('live read and watch references expire independently', () async {
+      final id = await connect();
+      repository.primary.submit('work');
+      repository.submitTo(id, 'check progress');
+      await pump();
+      final context = contextOf(voice);
+      final reader = invocation(id, 'agent_read').identity;
+      final read =
+          await repository.readSubagent(
+                reader: reader,
+                from: id,
+                id: primaryAgentSessionId,
+                wholeTranscript: true,
+                maxChars: 2000,
+              )
+              as SubagentReadPage;
+      final turn = ref(read.activity!, 'BESTIE turn');
+      final watch =
+          repository.watch(
+                from: id,
+                target: turn,
+                event: WatchEvent.turn,
+                caller: ToolCallIdentity(
+                  conversationId: reader.conversationId,
+                  agentId: id,
+                  responseId: 'response',
+                  callId: 'watch',
+                ),
+              )
+              as WatchRegistered;
+      final window = [
+        for (final call in [reader.callId, 'watch'])
+          TranscriptEntry(
+            id: TranscriptEntryId.v7(),
+            role: Role.tool,
+            blocks: [
+              TranscriptToolCallResponseBlock(
+                id: TranscriptBlockId.v7(),
+                response: ToolCallSucceeded(
+                  callId: call,
+                  toolName: call == 'watch' ? 'agent_watch' : 'agent_read',
+                  content: 'done',
+                ),
+              ),
+            ],
+          ),
+      ];
+      final before = context.requirements(window);
+      expect(before.messages, hasLength(2));
+      expect(before.messages.join(), contains(watch.id));
+      expect(read.next, isNotNull);
+      expect(before.messages.join(), contains(read.next));
+      repository.cancelWatch(from: id, id: watch.id);
+      expect(before.current, isFalse);
+      final after = context.requirements(window);
+      expect(after.messages.single, contains(turn));
+      expect(after.messages.single, isNot(contains(watch.id)));
+      expect(context.requirements(const []).messages, isEmpty);
+      expect(after.current, isFalse);
+    });
+
     test(
       'voice startup, speech and resource release each gate model changes',
       () async {

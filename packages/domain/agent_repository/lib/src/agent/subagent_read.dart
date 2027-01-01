@@ -263,9 +263,6 @@ final class SubagentReadView {
   }
 
   static SubagentReadBlock? _rendered(Role role, TranscriptBlock block) {
-    bool operational(String name) =>
-        name.startsWith('agent_') || name == 'subagent';
-
     SubagentReadBlock? render(String label, String text) => text.trim().isEmpty
         ? null
         : SubagentReadBlock.fromTranscriptBlock(block, '[$label] $text');
@@ -276,15 +273,11 @@ final class SubagentReadView {
       TranscriptToolOutputBlock(:final text) => render('tool output', text),
       TranscriptToolCallBlock(:final toolCall) => render(
         'tool call',
-        operational(toolCall.name)
-            ? toolCall.name
-            : '${toolCall.name} ${toolCall.arguments}',
+        '${toolCall.name} ${toolCall.arguments}',
       ),
       TranscriptToolCallResponseBlock(:final response) => render(
         'tool result',
-        operational(response.toolName)
-            ? toolOutcome(response)
-            : response.modelText,
+        response.modelText,
       ),
     };
   }

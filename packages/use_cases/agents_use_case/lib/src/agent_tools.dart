@@ -67,6 +67,7 @@ const ToolDefinition agentStartDefinition = ToolDefinition(
 /// Stops a running subagent.
 const ToolDefinition agentEndDefinition = ToolDefinition(
   name: agentEndName,
+  liveArguments: {'target'},
   description: 'Stop an assignment by target. A message follows once it stops.',
   parameters: <String, Object?>{
     'type': 'object',
@@ -83,6 +84,7 @@ const ToolDefinition agentEndDefinition = ToolDefinition(
 /// Reads a finished subagent's output from the transcripts the domain keeps.
 const ToolDefinition agentReadDefinition = ToolDefinition(
   name: agentReadName,
+  liveArguments: {'target', 'after'},
   description:
       'Use an assignment target to read its answer or transcript, or '
       'visible activity and watch references while it runs. VOICE may '
@@ -110,6 +112,7 @@ const ToolDefinition agentReadDefinition = ToolDefinition(
 
 const ToolDefinition agentMessageDefinition = ToolDefinition(
   name: agentMessageName,
+  liveArguments: {'target'},
   description:
       'Use lookup with name first. Then send with target and text. '
       'BESTIE can wake with an idle wake target and a task as text.',
@@ -134,6 +137,7 @@ const ToolDefinition agentMessageDefinition = ToolDefinition(
 
 const ToolDefinition agentWatchDefinition = ToolDefinition(
   name: agentWatchName,
+  liveArguments: {'target', 'cancel'},
   description:
       'Watch one future event. Use the corresponding agent, turn, tool '
       'or job reference from agent_read. Approval watches use the agent '

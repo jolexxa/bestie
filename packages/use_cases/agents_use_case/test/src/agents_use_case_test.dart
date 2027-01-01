@@ -96,6 +96,34 @@ const _systemPrompt = 'prompt [dyn]$_identity';
 class _Dispatch extends Mock implements ToolDispatch {}
 
 void main() {
+  test('agent history preserves the action and expires routing fields', () {
+    for (final definition in [
+      agentReadDefinition,
+      agentMessageDefinition,
+      agentEndDefinition,
+      agentWatchDefinition,
+    ]) {
+      final call = ToolCallDefault(
+        id: 'request',
+        name: definition.name,
+        arguments: {
+          'target': 'route',
+          if (definition == agentReadDefinition) 'after': 'page',
+          if (definition == agentWatchDefinition) 'cancel': 'subscription',
+          if (definition == agentMessageDefinition) 'text': 'hello',
+        },
+      );
+      final history = definition.historical(call);
+      expect(history.id, call.id);
+      expect(history.name, call.name);
+      expect(history.arguments, {
+        for (final key in call.arguments.keys)
+          key: key == 'text' ? 'hello' : '[expired]',
+      });
+      expect(call.arguments['target'], 'route');
+    }
+  });
+
   final permit = _Dispatch();
   setUpAll(() {
     registerSoundFallbacks();
@@ -547,6 +575,7 @@ void main() {
     test('a busy worker reveals only bounded activity', () async {
       when(
         () => agents.readSubagent(
+          reader: any(named: 'reader'),
           id: 'sub-1',
           wholeTranscript: false,
           maxChars: any(named: 'maxChars'),
@@ -558,7 +587,7 @@ void main() {
         await answer(
           invocation(agentReadName, arguments: const {'target': 'sub-1'}),
         ),
-        'ready to watch',
+        isNot(contains('ready to watch')),
       );
       expect(
         await answer(
@@ -732,7 +761,7 @@ void main() {
 
       test('identifies the watcher by authenticated caller', () async {
         when(watch).thenReturn(const WatchRegistered('watch-1'));
-        expect(await answer(request), contains('watch-1'));
+        expect(await answer(request), isNot(contains('watch-1')));
         when(watch).thenReturn(const WatchSatisfied('job complete'));
         expect(await answer(request), 'job complete');
         for (final result in [
@@ -793,9 +822,10 @@ void main() {
       });
     });
 
-    test('a live read exposes separate activity and tail cursor', () async {
+    test('a saved read excludes current activity and tail cursor', () async {
       when(
         () => agents.readSubagent(
+          reader: any(named: 'reader'),
           from: 'call',
           id: primaryAgentSessionId,
           wholeTranscript: false,
@@ -817,15 +847,14 @@ void main() {
             arguments: const {'target': 'open'},
           ),
         ),
-        contains(
-          'message\n\nActivity: executingTools\n[0 more. Cursor: cursor]',
-        ),
+        'message',
       );
     });
 
     test('finished work with live jobs omits a missing cursor', () async {
       when(
         () => agents.readSubagent(
+          reader: any(named: 'reader'),
           from: 'call',
           id: primaryAgentSessionId,
           wholeTranscript: false,
@@ -846,7 +875,7 @@ void main() {
           arguments: const {'target': 'open'},
         ),
       );
-      expect(result, contains('message\n\nJob running'));
+      expect(result, 'message');
       expect(result, isNot(contains('Cursor')));
     });
 
@@ -1042,7 +1071,7 @@ void main() {
         );
         final lookup = await messaging({'action': 'lookup', 'name': 'sub1'});
         final result = await lookup.settled as JobSucceeded;
-        expect(result.content, allOf(contains('assignment'), contains('once')));
+        expect(result.content, 'Looked up SUB1.');
         when(
           () => agents.wakeSubagent(
             caller: any(named: 'caller'),
@@ -1061,7 +1090,7 @@ void main() {
       });
 
       test(
-        'lookup refuses missing and invalid names and returns a live target',
+        'lookup records the permitted name without a live target',
         () async {
           when(() => agents.lookupAgent(any(), any())).thenReturn(null);
           when(
@@ -1073,7 +1102,7 @@ void main() {
           expect(await lookup('GHOST'), isA<JobFailed>());
           expect(
             (await lookup('BESTIE') as JobSucceeded).content,
-            contains('target open'),
+            'Looked up BESTIE.',
           );
         },
       );
@@ -1217,6 +1246,7 @@ void main() {
     test('asks for the transcript view only when told to', () async {
       when(
         () => agents.readSubagent(
+          reader: any(named: 'reader'),
           id: any(named: 'id'),
           wholeTranscript: any(named: 'wholeTranscript'),
           maxChars: any(named: 'maxChars'),
@@ -1236,6 +1266,7 @@ void main() {
 
       final asked = verify(
         () => agents.readSubagent(
+          reader: any(named: 'reader'),
           id: 'sub-1',
           wholeTranscript: captureAny(named: 'wholeTranscript'),
           maxChars: any(named: 'maxChars'),
@@ -1248,6 +1279,7 @@ void main() {
     test('leaves the read room for the trailer it appends', () async {
       when(
         () => agents.readSubagent(
+          reader: any(named: 'reader'),
           id: any(named: 'id'),
           wholeTranscript: any(named: 'wholeTranscript'),
           maxChars: any(named: 'maxChars'),
@@ -1266,6 +1298,7 @@ void main() {
       final asked =
           verify(
                 () => agents.readSubagent(
+                  reader: any(named: 'reader'),
                   id: any(named: 'id'),
                   wholeTranscript: any(named: 'wholeTranscript'),
                   maxChars: captureAny(named: 'maxChars'),
@@ -1276,9 +1309,10 @@ void main() {
       expect(asked, lessThan(1000));
     });
 
-    test('trails a partial page with the cursor to resume from', () async {
+    test('keeps a continuation out of the replayable page', () async {
       when(
         () => agents.readSubagent(
+          reader: any(named: 'reader'),
           id: any(named: 'id'),
           wholeTranscript: any(named: 'wholeTranscript'),
           maxChars: any(named: 'maxChars'),
@@ -1296,13 +1330,14 @@ void main() {
         await answer(
           invocation(agentReadName, arguments: {'target': 'sub-1'}),
         ),
-        'part one\n\n[3 more — agent_read(target: "sub-1", after: "cursor-9")]',
+        'part one',
       );
     });
 
     test('hands back a whole page bare', () async {
       when(
         () => agents.readSubagent(
+          reader: any(named: 'reader'),
           id: any(named: 'id'),
           wholeTranscript: any(named: 'wholeTranscript'),
           maxChars: any(named: 'maxChars'),
@@ -1321,9 +1356,10 @@ void main() {
       );
     });
 
-    test('tells a reader of a busy subagent to wait, not retry', () async {
+    test('records the absence of a settled answer at read time', () async {
       when(
         () => agents.readSubagent(
+          reader: any(named: 'reader'),
           id: any(named: 'id'),
           wholeTranscript: any(named: 'wholeTranscript'),
           maxChars: any(named: 'maxChars'),
@@ -1337,12 +1373,16 @@ void main() {
       );
 
       expect(await job.settled, isA<JobSucceeded>());
-      expect((job.outcome! as JobSucceeded).content, contains('wait for'));
+      expect(
+        (job.outcome! as JobSucceeded).content,
+        contains('No settled answer'),
+      );
     });
 
     test('distinguishes the end of a read from an empty one', () async {
       when(
         () => agents.readSubagent(
+          reader: any(named: 'reader'),
           id: any(named: 'id'),
           wholeTranscript: any(named: 'wholeTranscript'),
           maxChars: any(named: 'maxChars'),
@@ -1379,6 +1419,7 @@ void main() {
         for (final entry in cases.entries) {
           when(
             () => agents.readSubagent(
+              reader: any(named: 'reader'),
               id: any(named: 'id'),
               wholeTranscript: any(named: 'wholeTranscript'),
               maxChars: any(named: 'maxChars'),

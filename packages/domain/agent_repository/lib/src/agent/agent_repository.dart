@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:agent_repository/src/agent/agent_configuration.dart';
+import 'package:agent_repository/src/agent/agent_references.dart';
 import 'package:agent_repository/src/agent/agent_stop_result.dart';
 import 'package:agent_repository/src/agent/agent_watch.dart';
 import 'package:agent_repository/src/agent/runtime_binding.dart';
@@ -920,6 +921,7 @@ class AgentRepository implements ToolRequester {
       target,
       event,
       registrationId: _revision.positions[from]?.id,
+      callId: caller?.callId,
     );
   }
 
@@ -973,7 +975,7 @@ class AgentRepository implements ToolRequester {
     }
     final start = _revision.workers[id];
     _history.observe(caller, {?start?.id, ?_revision.positions[id]?.id});
-    return switch (receiver) {
+    final address = switch (receiver) {
       PrimaryMember() => AgentAddress(name: name, target: openId),
       VoiceParticipant() => AgentAddress(name: name, target: id),
       TaskWorker(:final assignmentId) => AgentAddress(
@@ -989,6 +991,19 @@ class AgentRepository implements ToolRequester {
       ),
       _ => null,
     };
+    if (address != null) {
+      sender.session.bindContext(
+        LookupContext(
+          caller.callId,
+          address,
+          id,
+          _roster,
+          _wakes,
+          voice: receiver is VoiceParticipant,
+        ),
+      );
+    }
+    return address;
   }
 
   Future<SubagentStartResult> wakeSubagent({
@@ -1209,6 +1224,7 @@ class AgentRepository implements ToolRequester {
     required int maxChars,
     AgentSessionId from = primaryAgentSessionId,
     String? after,
+    ToolCallIdentity? reader,
   }) async {
     final caller = _live(from);
     final assignment = _revision.assignments[id];
@@ -1217,17 +1233,52 @@ class AgentRepository implements ToolRequester {
     if (caller == null || !caller.role.canRead(role)) {
       return const SubagentReadUnknown();
     }
-    if (role == SessionRole.primary) {
-      return SubagentReadView.visible(
-        primary.transcript.entries,
-        scope: '$openId.${_watches.generation}.${caller.id}',
-      ).recent(
-        maxChars: maxChars,
-        after: after,
-        activity: _watches.activity(id, primary.state),
+    final page = role == SessionRole.primary
+        ? SubagentReadView.visible(
+            primary.transcript.entries,
+            scope: '$openId.${_watches.generation}.$from',
+          ).recent(
+            maxChars: maxChars,
+            after: after,
+            activity: _watches.activity(id, primary.state),
+          )
+        : _workerPage(
+            id,
+            assignment: assignment,
+            wholeTranscript: wholeTranscript,
+            maxChars: maxChars,
+            after: after,
+          );
+    if (reader != null &&
+        reader.agentId == from &&
+        reader.conversationId == conversationId &&
+        (page is SubagentReadPage || page is SubagentReadBusy)) {
+      final result = page is SubagentReadPage ? page : null;
+      caller.session.bindContext(
+        ReadContext(
+          callId: reader.callId,
+          target: role == SessionRole.primary ? openId : id,
+          recipient: workerId,
+          watches: _watches,
+          roster: _roster,
+          primary: primary.snapshot,
+          selected: _history.selected,
+          cursor: result?.next,
+          remaining: result?.remaining ?? 0,
+        ),
       );
     }
+    return page;
+  }
 
+  SubagentRead _workerPage(
+    String id, {
+    required MessageDelivery? assignment,
+    required bool wholeTranscript,
+    required int maxChars,
+    required String? after,
+  }) {
+    final workerId = assignment?.recipientId ?? id;
     final current =
         assignment == null || _revision.workers[workerId] == assignment;
     final worker = _roster.workerView(workerId);

@@ -323,7 +323,7 @@ void main() {
               toolCall: const ToolCallDefault(
                 id: 'agent',
                 name: 'agent_watch',
-                arguments: {'target': 'live-reference'},
+                arguments: {'target': '[expired]'},
               ),
             ),
             TranscriptToolCallResponseBlock(
@@ -331,7 +331,7 @@ void main() {
               response: const ToolCallSucceeded(
                 callId: 'agent',
                 toolName: 'agent_watch',
-                content: 'Watching. ID live-subscription',
+                content: 'Registered watch.',
               ),
             ),
             TranscriptToolCallBlock(
@@ -369,10 +369,8 @@ void main() {
 
     expect(page.text, contains('[user] Investigate'));
     expect(page.text, isNot(contains('private deliberation')));
-    expect(page.text, isNot(contains('live-reference')));
-    expect(page.text, isNot(contains('live-subscription')));
-    expect(page.text, contains('[tool call] agent_watch'));
-    expect(page.text, contains('[tool result] succeeded'));
+    expect(page.text, contains('[tool call] agent_watch {target: [expired]}'));
+    expect(page.text, contains('[tool result] Registered watch.'));
     expect(page.text, contains('[tool call] read_file'));
     expect(page.text, contains('[tool result] void main() {}'));
     expect(page.text, contains('[assistant] It is a main function.'));

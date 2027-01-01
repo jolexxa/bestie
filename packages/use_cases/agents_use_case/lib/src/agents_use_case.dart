@@ -595,7 +595,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
       return Job.failed('Supply event and target, or cancel with a watch ID.');
     }
     return switch (result) {
-      WatchRegistered(:final id) => Job.done('Watching. ID $id'),
+      WatchRegistered() => Job.done('Registered watch.'),
       WatchSatisfied(:final summary) => Job.done(summary),
       WatchCancelled() => Job.done('Watch cancelled. The work continues.'),
       WatchUnknown() when cancel.isNotEmpty => Job.failed(
@@ -696,12 +696,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
       final name = (parsed as AgentNameAccepted).name;
       final address = _agents.lookupAgent(invocation.identity, name);
       if (address == null) return Job.failed('No permitted agent named $name.');
-      final wake = address.wake;
-      return Job.done(
-        wake == null
-            ? '$name target ${address.target}'
-            : '$name assignment ${address.target}. Wake target $wake.',
-      );
+      return Job.done('Looked up $name.');
     }
     final text = invocation.text('text');
     if (text.isEmpty) {
@@ -747,12 +742,12 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     if (address == null) return Job.failed(_expired);
     final name = address.name;
     final id = address.target;
-    final target = invocation.text('target');
     final after = invocation.arguments['after'];
     if (after != null && after is! String) {
       return Job.failed('Expected a cursor string.');
     }
     final read = await _agents.readSubagent(
+      reader: invocation.identity,
       from: invocation.agentId,
       id: id,
       wholeTranscript: invocation.arguments['include'] == agentTranscriptView,
@@ -761,32 +756,17 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     );
 
     return switch (read) {
-      SubagentReadBusy(activity: final activity?) =>
-        activity.length <= invocation.maxOutputChars
-            ? Job.done(activity)
-            : Job.failed('Too much active work for this read.'),
+      SubagentReadBusy(:final activity)
+          when (activity?.length ?? 0) > invocation.maxOutputChars =>
+        Job.failed('Too much active work for this read.'),
       SubagentReadBusy() => Job.done(
-        'Agent $name is still running; wait for its message.',
+        'No settled answer from $name at this read.',
       ),
       SubagentReadUnknown() => Job.failed(
         'Agent $name left nothing to read.',
       ),
-      SubagentReadPage(
-        :final text,
-        :final next,
-        :final remaining,
-        activity: final activity?,
-      ) =>
-        Job.done(
-          next == null
-              ? '$text\n\n$activity'
-              : '$text\n\n$activity\n[$remaining more. Cursor: $next]',
-        ),
-      SubagentReadPage(:final text, :final next, :final remaining) => Job.done(
-        next == null
-            ? text
-            : '$text\n\n[$remaining more — '
-                  '$agentReadName(target: "$target", after: "$next")]',
+      SubagentReadPage(:final text) => Job.done(
+        text.isEmpty ? 'No new messages from $name at this read.' : text,
       ),
       SubagentReadEnd() when after != null => Job.done('Fully read.'),
       SubagentReadEnd() => Job.done('Agent $name produced nothing.'),

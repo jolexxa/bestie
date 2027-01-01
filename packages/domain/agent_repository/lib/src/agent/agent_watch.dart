@@ -125,6 +125,35 @@ final class _PendingApproval {
   }
 }
 
+final class _WatchContext implements CallContext {
+  _WatchContext(this.callId, this.id, this.registry);
+
+  @override
+  final String callId;
+  final String id;
+  final WatchRegistry registry;
+
+  @override
+  String? get text => registry._watches.containsKey(id)
+      ? 'Watch $callId: cancel with ID $id.'
+      : null;
+}
+
+final class _PendingContext implements CallContext {
+  _PendingContext(this.callId, this.registry, this.request);
+
+  final WatchRegistry registry;
+  @override
+  final String callId;
+  final LiveApproval request;
+
+  @override
+  String? get text =>
+      identical(registry._approval?.request, request) && request.current
+      ? 'Watch $callId: approval pending in Bestie.'
+      : null;
+}
+
 final class _Watch {
   _Watch(this.watcher, this.target, this.event, this.registrationId);
   final String? registrationId;
@@ -370,6 +399,7 @@ final class WatchRegistry implements TurnObserver {
     String ref,
     WatchEvent event, {
     String? registrationId,
+    String? callId,
   }) {
     final target = _targets[ref];
     if (target == null) return _missing(ref);
@@ -379,9 +409,12 @@ final class WatchRegistry implements TurnObserver {
     if (event == WatchEvent.approval) {
       if (target.outcome != null) return const WatchStale();
       if (_awaitingApproval == target) {
-        return WatchSatisfied(
-          '${target.label} has a pending approval in the user interface.',
-        );
+        if (callId != null) {
+          watcher.bindContext(
+            _PendingContext(callId, this, _approval!.request),
+          );
+        }
+        return WatchSatisfied('Checked approval for ${target.label}.');
       }
     }
     if (target.outcome case final outcome?) {
@@ -392,11 +425,16 @@ final class WatchRegistry implements TurnObserver {
       if (watch.watcher == watcher &&
           watch.target == target &&
           watch.event == event) {
-        return WatchRegistered(entry.key);
+        return _registered(watcher, callId, entry.key);
       }
     }
     final id = _issue();
     _watches[id] = _Watch(watcher, target, event, registrationId);
+    return _registered(watcher, callId, id);
+  }
+
+  WatchRegistered _registered(AgentSession watcher, String? callId, String id) {
+    if (callId != null) watcher.bindContext(_WatchContext(callId, id, this));
     return WatchRegistered(id);
   }
 
