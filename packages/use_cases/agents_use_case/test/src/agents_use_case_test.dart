@@ -1460,7 +1460,7 @@ void main() {
         final sub = useCase.conversationReplacements.listen(replacements.add);
         addTearDown(sub.cancel);
 
-        final result = await useCase.rewindTo('entry');
+        final result = useCase.rewindTo('entry');
 
         expect(result, isA<Rewound>());
         await Future<void>.delayed(Duration.zero);
@@ -1468,6 +1468,41 @@ void main() {
           replacements.single,
           isA<RewoundToMessage>().having((r) => r.message, 'message', 'again'),
         );
+      });
+
+      test(
+        'a running primary cannot be rewound after the picker opens',
+        () {
+          when(
+            () => session.conversationPhase,
+          ).thenReturn(ConversationPhase.turnInFlight);
+          expect(useCase.rewindTo('entry'), isA<RewindUnavailable>());
+          verifyNever(() => agents.rewindTo('entry'));
+        },
+      );
+
+      test('passes a warning back before replacing the conversation', () async {
+        const warning = RewindConfirmation(
+          conversationId: '101',
+          entryId: 'entry',
+          workers: {'worker'},
+        );
+        when(() => agents.rewindTo('entry')).thenReturn(warning);
+        when(() => agents.rewindTo('entry', confirmed: warning)).thenReturn(
+          const Rewound(message: 'edited'),
+        );
+        final changes = <ConversationReplacement>[];
+        final sub = useCase.conversationReplacements.listen(changes.add);
+        addTearDown(sub.cancel);
+        expect(useCase.rewindTo('entry'), same(warning));
+        await pumpEventQueue();
+        expect(changes, isEmpty);
+        expect(
+          useCase.rewindTo('entry', confirmed: warning),
+          isA<Rewound>(),
+        );
+        await pumpEventQueue();
+        expect(changes.single, isA<RewoundToMessage>());
       });
 
       test('a missing target changes nothing', () async {
@@ -1478,7 +1513,7 @@ void main() {
         final sub = useCase.conversationReplacements.listen(replacements.add);
         addTearDown(sub.cancel);
 
-        expect(await useCase.rewindTo('entry'), isA<RewindTargetNotFound>());
+        expect(useCase.rewindTo('entry'), isA<RewindTargetNotFound>());
 
         await Future<void>.delayed(Duration.zero);
         expect(replacements, isEmpty);
@@ -1506,7 +1541,7 @@ void main() {
         expect(useCase.canRewind, isFalse);
       });
 
-      test('is false while a subagent runs', () {
+      test('allows previewing a cut while a subagent runs', () {
         when(() => agents.hasOutstandingWork).thenReturn(true);
         when(() => agents.subagents).thenReturn(const [
           WorkerSummary(
@@ -1516,7 +1551,7 @@ void main() {
           ),
         ]);
 
-        expect(useCase.canRewind, isFalse);
+        expect(useCase.canRewind, isTrue);
       });
     });
 
@@ -1842,6 +1877,11 @@ void main() {
         expect(interactive.viewedSessionId, id);
         interactive.viewSession(primaryAgentSessionId);
         expect(interactive.viewedSessionId, primaryAgentSessionId);
+        when(
+          () => agents.rewindTo('entry'),
+        ).thenReturn(const Rewound(message: 'edit'));
+        expect(interactive.rewindTo('entry'), isA<Rewound>());
+        expect(interactive.voiceState.active, isTrue);
         interactive.showVoice();
         expect(interactive.viewedSessionId, id);
         access.complete(

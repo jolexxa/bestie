@@ -5,6 +5,7 @@ import 'package:agent_repository/src/agent/agent_watch.dart';
 import 'package:agent_repository/src/agent/follow_up_queue.dart';
 import 'package:agent_repository/src/agent/model_notification_queue.dart';
 import 'package:agent_repository/src/conversation/agent_journal.dart';
+import 'package:agent_repository/src/conversation/rewind_result.dart';
 import 'package:agent_repository/src/turn/interrupted_tool_reconciler.dart';
 import 'package:agent_repository/src/turn/pending_tool_calls.dart';
 import 'package:agent_repository/src/turn/tool_label_denormalizer.dart';
@@ -302,8 +303,7 @@ class AgentSession {
 
   /// Queues [followUp] the same way.
   void deliver(FollowUp followUp) {
-    followUps.add(followUp);
-    _admitTurn();
+    if (followUps.add(followUp)) _admitTurn();
   }
 
   /// Offers a Bestie update on the next ordinary submission without starting
@@ -574,13 +574,17 @@ class AgentSession {
     emitState();
   }
 
-  /// Swaps in a different journal (resume / clear), along with [tools] scoped
-  /// to it.
+  /// Refresh history and pending calls, keeping uncut deliveries on rewind.
   void loadJournal(
     AgentJournal journal,
-    PendingToolCalls tools,
-  ) {
-    followUps.clear();
+    PendingToolCalls tools, {
+    RewindPreview? cut,
+  }) {
+    if (cut == null) {
+      followUps.clear();
+    } else {
+      followUps.rewind(cut.toolCallIds, cut.followUps);
+    }
     _notifications.clear();
     cancel();
     _journal = journal;

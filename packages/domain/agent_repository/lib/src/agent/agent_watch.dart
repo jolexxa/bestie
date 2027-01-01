@@ -72,7 +72,7 @@ final class _Target {
   final SessionRole role;
   final String label;
   final Set<WatchEvent> events;
-  final String ref;
+  String ref;
   final String? callId;
   String? outcome;
 
@@ -114,8 +114,7 @@ final class _Watch {
   final WatchEvent event;
 }
 
-/// Holds visible work metadata only. A completed target remains addressable
-/// for a bounded time so a registration racing completion can answer inline.
+/// Watches agents.
 @PartOf(AgentRepository)
 final class WatchRegistry implements TurnObserver {
   WatchRegistry() {
@@ -419,17 +418,70 @@ final class WatchRegistry implements TurnObserver {
     }
   }
 
+  /// Jobs owned by a removed call or by a worker it spawned.
+  Map<AgentSessionId, Set<String>> jobsInCut(Set<String> removed) {
+    final jobs = <AgentSessionId, Set<String>>{};
+    for (final owner in _calls.entries) {
+      for (final call in owner.value.entries) {
+        if (!call.value.events.contains(WatchEvent.job)) continue;
+        if (owner.key == primaryAgentSessionId
+            ? removed.contains(call.key)
+            : removed.contains(owner.key)) {
+          jobs.putIfAbsent(owner.key, () => {}).add(call.key);
+        }
+      }
+    }
+    return jobs;
+  }
+
+  /// Invalidate old references, then publish fresh ones for surviving work.
+  void rewind(Set<String> removed) {
+    for (final id in removed) {
+      if (id == primaryAgentSessionId) continue;
+      _agents.remove(id);
+      _turns.remove(id);
+      _calls.remove(id);
+    }
+    _calls[primaryAgentSessionId]?.removeWhere((id, _) => removed.contains(id));
+    _refreshTargets();
+  }
+
   void reset() {
+    _calls.clear();
+    releaseRuntime();
+  }
+
+  /// Background jobs belong to the conversation across model changes.
+  void releaseRuntime() {
+    _agents.clear();
+    _turns.clear();
+    for (final calls in _calls.values) {
+      calls.removeWhere((_, call) => !call.events.contains(WatchEvent.job));
+    }
+    _calls.removeWhere((_, calls) => calls.isEmpty);
+    _refreshTargets();
+    _trackPrimary();
+  }
+
+  void _refreshTargets() {
+    final pending = _approval;
     _awaitingTurn = null;
     generation = const Uuid().v7();
     _targets.clear();
-    _agents.clear();
-    _trackPrimary();
-    _calls.clear();
-    _turns.clear();
     _recent.clear();
     _watches.clear();
     approvalChanged(null, null);
+    for (final target in [
+      ..._agents.values,
+      ..._turns.values,
+      for (final calls in _calls.values) ...calls.values,
+    ]) {
+      target.ref = _issue();
+      _targets[target.ref] = target;
+    }
+    if (pending != null && _agents.containsValue(pending.target)) {
+      approvalChanged(pending.target.owner, pending.requestId);
+    }
   }
 }
 

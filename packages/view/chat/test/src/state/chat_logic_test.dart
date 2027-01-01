@@ -22,6 +22,7 @@ import 'package:bestie_chat_view/src/state/models/escape_stop.dart';
 import 'package:bestie_chat_view/src/state/selection/selection.dart';
 import 'package:clock/clock.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:logic_blocks/logic_blocks.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider_protocol/provider_protocol.dart';
@@ -402,6 +403,19 @@ void main() {
         expect(data.escapeArmedAt, isNull);
       });
 
+      test('entering rewind never stops work on the first Escape', () {
+        when(() => useCase.hasRunningSubagents(any())).thenReturn(true);
+        fakeAsync((time) {
+          press(Duration.zero);
+          expect(
+            press(const Duration(milliseconds: 100)).stateType,
+            RewindingState,
+          );
+          time.elapse(escapeChordWindow);
+          verifyNever(() => useCase.endSubagentsOf(any()));
+        });
+      });
+
       test('a second Escape past the window only re-arms', () {
         press(Duration.zero);
         final late = escapeChordWindow + const Duration(milliseconds: 1);
@@ -422,7 +436,11 @@ void main() {
         );
 
         expect(state.escapeStop, isA<StopsJobs>());
-        press(Duration.zero);
+        fakeAsync((time) {
+          press(Duration.zero);
+          verifyNever(() => tools.stopJobsOf(any()));
+          time.elapse(escapeChordWindow);
+        });
 
         verify(() => tools.stopJobsOf(primaryAgentSessionId)).called(1);
         verifyNever(() => useCase.endSubagentsOf(any()));
@@ -435,10 +453,21 @@ void main() {
         ).thenReturn(true);
 
         expect(state.escapeStop, isA<StopsSubagents>());
-        press(Duration.zero);
+        fakeAsync((time) {
+          press(Duration.zero);
+          time.elapse(escapeChordWindow);
+        });
 
         verify(() => useCase.endSubagentsOf(primaryAgentSessionId)).called(1);
         verifyNever(() => tools.stopJobsOf(any()));
+      });
+
+      test('Escape with no work and no rewind target stays idle', () {
+        when(() => useCase.canRewind).thenReturn(false);
+        expect(press(Duration.zero).stateType, ReadyState);
+        expect(data.escapeArmedAt, isNull);
+        verifyNever(() => tools.stopJobsOf(any()));
+        verifyNever(() => useCase.endSubagentsOf(any()));
       });
 
       test('stops nothing with nothing of the viewed agent running', () {
@@ -544,8 +573,8 @@ void main() {
         state = RewindingState();
         ctx = contextFor(state);
         selectionLogic.input(const SelectItem(2));
-        when(() => useCase.rewindTo(any())).thenAnswer(
-          (_) async => const Rewound(message: 'again'),
+        when(() => useCase.rewindTo(any())).thenReturn(
+          const Rewound(message: 'again'),
         );
       });
 
@@ -669,6 +698,20 @@ void main() {
         state.handleInput(const ConfirmRewind());
 
         verifyNever(() => useCase.rewindTo(any()));
+      });
+
+      test('clicking a message twice cannot confirm stopping a worker', () {
+        const warning = RewindConfirmation(
+          entryId: 'm1',
+          conversationId: '101',
+          workers: {'call'},
+        );
+        when(() => useCase.rewindTo('m1')).thenReturn(warning);
+        state
+          ..handleInput(const SelectTimelineItem(0))
+          ..handleInput(const SelectTimelineItem(0));
+        expect(state.composer.confirmation, same(warning));
+        verifyNever(() => useCase.rewindTo('m1', confirmed: warning));
       });
 
       test('a click cuts back to the clicked message', () {

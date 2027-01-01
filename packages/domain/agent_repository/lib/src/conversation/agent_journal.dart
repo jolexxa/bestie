@@ -226,7 +226,6 @@ final class AgentJournal implements AgentTranscript, SnapshotReader {
   /// the chain must stay usable.
   Future<void> _write() async {
     _writeQueued = false;
-    if (_entries.isEmpty) return;
     try {
       await _store.save(toSessionData());
     } on Object catch (error) {

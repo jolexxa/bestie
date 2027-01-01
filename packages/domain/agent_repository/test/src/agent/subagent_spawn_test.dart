@@ -110,6 +110,17 @@ void main() {
       });
     });
 
+    test('a cut waits for consent before cancelling a pending start', () async {
+      final opener = _recordSpawn(repository);
+      final starting = _spawn(repository);
+      final prompt = repository.rewindTo(opener) as RewindConfirmation;
+      expect(prompt.workers, {'call'});
+      expect(repository.rewindTo(opener, confirmed: prompt), isA<Rewound>());
+      opening.complete(StartSubagentStarted(worker));
+      expect(await starting, isA<SubagentRejected>());
+      verifyNever(() => worker.events);
+    });
+
     test(
       'stopping by ID rejects a pending start without opening a turn',
       () async {
@@ -347,6 +358,17 @@ void main() {
       ]);
       await repository.bindRuntime(runtime, modelIdentity: ' identity');
     });
+
+    test(
+      'rewinding the primary keeps a voice call in the conversation',
+      () async {
+        final id = await connect();
+        final opener = _recordSpawn(repository);
+        expect(repository.rewindTo(opener), isA<Rewound>());
+        expect(repository.voiceSessionId, id);
+        expect(repository.subagents.single.status, VoiceStatus.active);
+      },
+    );
 
     test(
       'shares startup, stays idle between turns and releases once',
@@ -2755,6 +2777,8 @@ void main() {
         ..add(_completed());
       await heard;
       expect(repository.subagents.single.status, WorkerStatus.completed);
+      events.add(_completed());
+      await pump();
 
       expect(repository.rewindTo(opener), isA<Rewound>());
       await pump();
@@ -2763,6 +2787,61 @@ void main() {
       expect(rosters.last, isEmpty);
     });
 
+    test(
+      'a retained worker still delivers its settlement after rewind',
+      () async {
+        await _spawn(repository);
+        await pump();
+        subagentEvents.add(started(agent: subagentHandle));
+        await pump();
+        final later = msgUser('later', responseId: 2);
+        repository.primary.journal.append(later);
+        repository.approvalChanged(agentId: 'call', requestId: 'permission');
+        expect(repository.rewindTo(later.id), isA<Rewound>());
+        expect(
+          repository.visibleActivity('call'),
+          contains('Approval: pending'),
+        );
+        expect(repository.subagents.single.status, WorkerStatus.running);
+        final heard = _heard(repository);
+        subagentEvents.add(_completed());
+        expect((await heard).from, 'call');
+      },
+    );
+
+    test(
+      'a warning is refreshed when a worker adds a background job',
+      () async {
+        await _spawn(repository);
+        await pump();
+        final first = repository.rewindTo(opener) as RewindConfirmation;
+        repository.noteRunningInBackground(
+          JobRunningInBackground(
+            conversationId: repository.primary.transcript.conversationId,
+            agentId: 'call',
+            callId: 'child-job',
+            toolName: 'bash',
+          ),
+        );
+        final updated =
+            repository.rewindTo(opener, confirmed: first) as RewindConfirmation;
+        expect(updated.workers, {'call'});
+        expect(updated.jobs, {
+          'call': {'child-job'},
+        });
+        final stopped = repository.abandonedCalls.take(2).toList();
+        expect(repository.rewindTo(opener, confirmed: updated), isA<Rewound>());
+        final abandoned = await stopped;
+        expect(
+          {for (final event in abandoned) event.agentId: event.callIds},
+          {
+            primaryAgentSessionId: ['call'],
+            'call': ['child-job'],
+          },
+        );
+      },
+    );
+
     test('stops a running subagent, drops it once its run is over, and '
         'never tells the parent', () async {
       await _spawn(repository);
@@ -2770,7 +2849,11 @@ void main() {
       subagentEvents.add(started(agent: subagentHandle));
       await pump();
 
-      expect(repository.rewindTo(opener), isA<Rewound>());
+      final prompt = repository.rewindTo(opener) as RewindConfirmation;
+      expect(prompt.workers, {'call'});
+      expect(repository.subagents.single.status, WorkerStatus.running);
+      expect(repository.primary.transcript.entries, hasLength(2));
+      expect(repository.rewindTo(opener, confirmed: prompt), isA<Rewound>());
       await pump();
 
       expect((await repository.abandonedCalls.first).callIds, ['call']);
@@ -2784,7 +2867,8 @@ void main() {
       await pump();
       subagentEvents.add(started(agent: subagentHandle));
       await pump();
-      repository.rewindTo(opener);
+      final prompt = repository.rewindTo(opener) as RewindConfirmation;
+      repository.rewindTo(opener, confirmed: prompt);
 
       final replacementEvents = StreamController<AgentRuntimeEvent>.broadcast();
       addTearDown(replacementEvents.close);
@@ -2796,6 +2880,9 @@ void main() {
       await pump();
 
       expect(repository.subagents.single.status, WorkerStatus.running);
+      final heard = _heard(repository);
+      replacementEvents.add(_completed());
+      expect((await heard).from, 'call');
     });
   });
 }

@@ -269,6 +269,13 @@ final class SubagentRoster {
       ) ||
       _tasks.any((worker) => worker.parent == parent && worker.acceptsMessages);
 
+  Set<AgentSessionId> get activeWorkerIds => {
+    for (final start in _starting.values)
+      if (!start.stopped) start.id,
+    for (final worker in _tasks)
+      if (worker.acceptsMessages) worker.id,
+  };
+
   bool reserves(AgentName name) =>
       _starting.values.any((start) => start.name == name);
 
@@ -372,9 +379,10 @@ final class SubagentRoster {
 
   /// Each of [ids] on the roster leaves it once its run is over.
   void forgetWhenSettled(Iterable<AgentSessionId> ids) {
-    for (final subagent
-        in ids.map((id) => _subagents[id]).whereType<TaskWorker>()) {
-      if (subagent.leaving) continue;
+    for (final id in ids) {
+      _starting[id]?._stop();
+      final subagent = _subagents[id];
+      if (subagent is! TaskWorker || subagent.leaving) continue;
       subagent._abandon();
       unawaited(_retire(subagent));
     }

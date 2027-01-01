@@ -406,7 +406,7 @@ class _Page {
     when(() => chat.viewSession(any())).thenReturn(null);
     when(
       () => chat.rewindTo(any()),
-    ).thenAnswer((_) async => const RewindTargetNotFound());
+    ).thenReturn(const RewindTargetNotFound());
     when(chat.cycleReasoning).thenReturn(null);
     when(chat.toggleDebugView).thenReturn(null);
     when(chat.clear).thenAnswer((_) async {});
@@ -3047,6 +3047,53 @@ void main() {
         await tester.pumpComponent(const SizedBox());
       });
     });
+
+    test(
+      'rewind warns before stopping work and Esc leaves it intact',
+      () async {
+        await page.dispose();
+        page = _Page(timeline: _twoExchanges, canRewind: true);
+        const warning = RewindConfirmation(
+          entryId: 'm-3',
+          conversationId: '101',
+          workers: {'a', 'b'},
+          jobs: {
+            primaryAgentSessionId: {'job'},
+          },
+        );
+        when(() => page.chat.rewindTo('m-3')).thenReturn(warning);
+        when(
+          () => page.chat.rewindTo('m-3', confirmed: warning),
+        ).thenReturn(const Rewound(message: 'edited'));
+        await testNocterm('rewind warning', size: _single, (tester) async {
+          await tester.pumpComponent(page.mounted(split: false));
+          await _settle();
+          await tester.pump();
+          page.cubit.enterRewind();
+          await _settle();
+          await tester.pump();
+          await _key(tester, LogicalKey.enter);
+          verify(() => page.chat.rewindTo('m-3')).called(1);
+          expect(screenText(tester), contains('Stops 2 agents and 1 job'));
+          expect(screenText(tester), contains('Enter Confirm'));
+          await _key(tester, LogicalKey.escape);
+          expect(page.cubit.state.rewinding, isFalse);
+          verifyNever(() => page.chat.rewindTo('m-3', confirmed: warning));
+          page.cubit.enterRewind();
+          await _settle();
+          await tester.pump();
+          await _key(tester, LogicalKey.enter);
+          await _key(tester, LogicalKey.arrowUp);
+          expect(screenText(tester), isNot(contains('Stops 2 agents')));
+          await _key(tester, LogicalKey.arrowDown);
+          await _key(tester, LogicalKey.enter);
+          verifyNever(() => page.chat.rewindTo('m-3', confirmed: warning));
+          await _key(tester, LogicalKey.enter);
+          verify(() => page.chat.rewindTo('m-3', confirmed: warning)).called(1);
+          await tester.pumpComponent(const SizedBox());
+        });
+      },
+    );
 
     test('↓ off the input browses the subagents, and Esc stops the one '
         'picked', () async {

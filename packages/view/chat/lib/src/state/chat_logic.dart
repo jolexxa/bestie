@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:agent_repository/agent_repository.dart' show FollowUpQueueState;
+import 'package:agent_repository/agent_repository.dart'
+    show FollowUpQueueState, RewindConfirmation, Rewound;
 import 'package:agents_use_case/agents_use_case.dart';
 import 'package:bestie_chat_view/src/state/agents_zone/agents_zone.dart';
 import 'package:bestie_chat_view/src/state/chat_cubit.dart';
@@ -222,7 +223,6 @@ sealed class ChatState extends StateLogic<ChatState> {
 
   /// What the composer slot shows.
   ComposerMode get composer {
-    if (rewinding) return const RewindingComposer();
     final asked = pendingApproval;
     if (asked != null) return ApprovalPrompt(asked);
     if (readonly) return const ReadOnlyComposer();
@@ -589,6 +589,7 @@ base mixin ConversationSwitching on ChatState {
 
   /// A replaced history is the primary's, so the view returns there.
   Transition onConversationReplaced(ConversationReplaced input) {
+    data.escapeArmedAt = null;
     _zone.input(const ExitZone());
     useCase.viewSession(primaryAgentSessionId);
     _selection.input(const ResetSelection());
@@ -598,12 +599,34 @@ base mixin ConversationSwitching on ChatState {
     return to<ReadyState>();
   }
 
-  /// A bare Escape stops what [escapeStop] says, and arms the rewind chord;
-  /// a second one inside [escapeChordWindow] completes it.
+  Timer? _pendingStop;
+
+  void listenForConversationSwitches() {
+    on<Clear>(onClear);
+    on<ConversationReplaced>(onConversationReplaced);
+    on<EscapePressed>(onEscapePressed);
+    on<EnterRewind>(onEnterRewind);
+    onExit(() {
+      _pendingStop?.cancel();
+      data.escapeArmedAt = null;
+    });
+  }
+
+  /// Give a second Escape a chance to enter rewind before stopping work.
   Transition onEscapePressed(EscapePressed _) {
-    _stopForEscape();
-    if (!_escapeChordCompletes()) return toSelf();
-    return onEnterRewind(const EnterRewind());
+    if (!canRewind || rewindTargetIndices.isEmpty) {
+      _stopForEscape();
+      return toSelf();
+    }
+    _pendingStop?.cancel();
+    if (_escapeChordCompletes()) return onEnterRewind(const EnterRewind());
+    final stop = escapeStop;
+    if (stop is! PassesEscape) {
+      _pendingStop = Timer(escapeChordWindow, () {
+        if (data.escapeArmedAt != null && escapeStop == stop) _stopForEscape();
+      });
+    }
+    return toSelf();
   }
 
   /// Enter rewind on the primary with the cursor on the latest user message.
@@ -640,10 +663,7 @@ sealed class InitializedChatState extends ChatState {
 @model
 final class ReadyState extends InitializedChatState with ConversationSwitching {
   ReadyState() {
-    on<Clear>(onClear);
-    on<ConversationReplaced>(onConversationReplaced);
-    on<EscapePressed>(onEscapePressed);
-    on<EnterRewind>(onEnterRewind);
+    listenForConversationSwitches();
 
     on<Cancel>((input) {
       if (generating && capabilities.canInterrupt) return _cancelViewed(input);
@@ -676,10 +696,15 @@ final class RewindingState extends InitializedChatState
     on<ConversationReplaced>(onConversationReplaced);
     on<RewindMoveUp>((_) => _step(toward: -1));
     on<RewindMoveDown>((_) => _step(toward: 1));
-    on<ConfirmRewind>((_) => _confirm(effectiveSelectedIndex));
+    on<ConfirmRewind>(
+      (_) => _confirm(effectiveSelectedIndex, composer.confirmation),
+    );
     on<CancelRewind>(_onCancel);
     on<ProviderStatusChanged>(_stayWhileProviderReady);
-    onExit(() => data.cursorBeforeRewind = null);
+    onExit(() {
+      data.cursorBeforeRewind = null;
+      composer = const RewindingComposer();
+    });
   }
 
   @override
@@ -688,7 +713,9 @@ final class RewindingState extends InitializedChatState
   @override
   ChatPhase get phase => ChatPhase.rewinding;
 
-  /// A click confirms the clicked message instead of merely selecting it.
+  @override
+  RewindingComposer composer = const RewindingComposer();
+
   @override
   Transition _onSelectTimelineItem(SelectTimelineItem input) =>
       _confirm(input.itemIndex);
@@ -707,19 +734,28 @@ final class RewindingState extends InitializedChatState
         ? targets.where((index) => index < current).lastOrNull
         : targets.where((index) => index > current).firstOrNull;
     if (next == null) return toSelf();
-    _select(next);
+    return _pick(next);
+  }
+
+  Transition _pick(int index, [RewindConfirmation? warning]) {
+    composer = RewindingComposer(warning);
+    _select(index);
     output(CursorMoved(_selection.value.position));
     output(const StateUpdated());
     return toSelf();
   }
 
-  Transition _confirm(int index) {
+  Transition _confirm(int index, [RewindConfirmation? confirmed]) {
     if (!capabilities.canRewind) return to<ReadyState>();
     final timeline = this.timeline;
     if (index < 0 || index >= timeline.length) return toSelf();
     if (!timeline.opensTurn(index)) return toSelf();
-    async(useCase.rewindTo(timeline.items[index].id));
-    return toSelf();
+    final id = timeline.items[index].id;
+    return switch (useCase.rewindTo(id, confirmed: confirmed)) {
+      final RewindConfirmation warning => _pick(index, warning),
+      Rewound() => toSelf(),
+      _ => to<ReadyState>(),
+    };
   }
 
   Transition _onCancel(CancelRewind _) {
@@ -838,10 +874,7 @@ final class FailedState extends ChatState with ConversationSwitching {
   FailedState() {
     onEnter(_observeTimelineShape);
 
-    on<Clear>(onClear);
-    on<ConversationReplaced>(onConversationReplaced);
-    on<EscapePressed>(onEscapePressed);
-    on<EnterRewind>(onEnterRewind);
+    listenForConversationSwitches();
 
     on<ProviderStatusChanged>((input) {
       final status = input.status;

@@ -1,3 +1,4 @@
+import 'package:agent_repository/agent_repository.dart' show RewindConfirmation;
 import 'package:intentions/intentions.dart';
 import 'package:sandbox_use_case/sandbox_use_case.dart';
 
@@ -22,7 +23,9 @@ final class ReadOnlyComposer extends ComposerMode {
 /// The rewind hint: the user is picking a message to cut back to.
 @model
 final class RewindingComposer extends ComposerMode {
-  const RewindingComposer();
+  const RewindingComposer([this.confirmation]);
+
+  final RewindConfirmation? confirmation;
 }
 
 /// The approval prompt: an agent asks to write under a directory and

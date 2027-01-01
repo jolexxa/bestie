@@ -132,15 +132,19 @@ class FollowUpQueue {
 
   bool get isEmpty => _state.isEmpty;
 
-  /// Ignored when its source was discarded.
-  void add(FollowUp followUp) {
-    if (_discarded.contains(followUp.source)) return;
+  /// A new worker or job can reuse an id from discarded history.
+  void acceptSource(String id) => _discarded.remove(id);
+
+  /// True if the delivery was queued.
+  bool add(FollowUp followUp) {
+    if (_discarded.contains(followUp.source)) return false;
     _set(
       FollowUpQueueState(
         waiting: [..._state.waiting, followUp],
         drafts: _state.drafts,
       ),
     );
+    return true;
   }
 
   /// Drops what [sources] send, waiting now or arriving later.
@@ -151,6 +155,22 @@ class FollowUpQueue {
         waiting: [
           for (final followUp in _state.waiting)
             if (!_discarded.contains(followUp.source)) followUp,
+        ],
+        drafts: _state.drafts,
+      ),
+    );
+  }
+
+  /// Replay retained deliveries before anything still waiting. Watch notices
+  /// refer to positions in the previous history.
+  void rewind(Iterable<String> removed, List<FollowUp> replay) {
+    _discarded.addAll(removed);
+    _set(
+      FollowUpQueueState(
+        waiting: [
+          for (final item in replay.followedBy(_state.waiting))
+            if (item is! WatchFollowUp && !_discarded.contains(item.source))
+              item,
         ],
         drafts: _state.drafts,
       ),

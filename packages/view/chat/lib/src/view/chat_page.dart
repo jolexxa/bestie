@@ -1110,6 +1110,13 @@ class _ChatPageState extends State<ChatPage> {
         rows: rows.extentOf(ScreenPart.queue) ?? 0,
       ),
       composer: (column, fit) => switch (state.composer) {
+        RewindingComposer(confirmation: final impact?) => padded(
+          RewindWarning(
+            impact: impact,
+            onConfirm: _chatCubit.confirmRewind,
+            onCancel: _chatCubit.cancelRewind,
+          ),
+        ),
         RewindingComposer() => padded(const RewindHintRow()),
         ReadOnlyComposer() => const SizedBox.shrink(),
         ApprovalPrompt(:final request) => padded(

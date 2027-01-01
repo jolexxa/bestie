@@ -475,7 +475,8 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
 
   /// True when the history may be cut back to an earlier user message right
   /// now.
-  bool get canRewind => _historySwapGate(rewind: true) is Available;
+  bool get canRewind =>
+      _lifecycle.available && _historySwapGate(rewind: true) is Available;
 
   // ── Commands: lifecycle ──────────────────────────────────
 
@@ -513,13 +514,14 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   }
 
   /// Cut the history back to just before the user message [entryId].
-  Future<RewindResult> rewindTo(String entryId) => _lifecycle.suspend(() {
-    final result = _agents.rewindTo(entryId);
+  RewindResult rewindTo(String entryId, {RewindConfirmation? confirmed}) {
+    if (!canRewind) return const RewindUnavailable();
+    final result = _agents.rewindTo(entryId, confirmed: confirmed);
     if (result case Rewound(:final message)) {
       _replaced(RewoundToMessage(message: message));
     }
     return result;
-  });
+  }
 
   Future<RuntimeBinding> get binding => _lifecycle.binding;
 
@@ -950,7 +952,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     if (_primary.conversationPhase != ConversationPhase.idle) {
       return const Unavailable('turn in progress');
     }
-    if (_agents.hasOutstandingWork) {
+    if (!rewind && _agents.hasOutstandingWork) {
       return const Unavailable('subagents still running');
     }
     return const Available();

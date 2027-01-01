@@ -237,6 +237,7 @@ class AgentRepository implements ToolRequester {
         session.transcript.conversationId != job.conversationId) {
       return;
     }
+    session.followUps.acceptSource(job.callId);
     _watches.background(job);
     session.noteRunningInBackground(job);
   }
@@ -396,7 +397,7 @@ class AgentRepository implements ToolRequester {
     final runtime = _runtime;
     if (runtime == null) return const RuntimeDetached();
     _runtime = null;
-    _watches.reset();
+    _watches.releaseRuntime();
     final queue = primary.followUps;
     final notices = queue.state.waiting.whereType<WatchFollowUp>();
     if (notices.isNotEmpty) {
@@ -533,55 +534,48 @@ class AgentRepository implements ToolRequester {
   RewindPreview? previewRewind(String entryId) =>
       primary.journal.previewRewind(entryId);
 
-  /// Cuts the primary's history back to just before the user message
-  /// [entryId], handing its text back for editing.
-  RewindResult rewindTo(String entryId) {
-    final journal = primary.journal;
-    final cut = journal.previewRewind(entryId);
+  /// Check and cut in one step so new work always needs fresh consent.
+  RewindResult rewindTo(String entryId, {RewindConfirmation? confirmed}) {
+    if (_disposed || primary.conversationPhase != ConversationPhase.idle) {
+      return const RewindUnavailable();
+    }
+    final cut = previewRewind(entryId);
     if (cut == null) return const RewindTargetNotFound();
+    final journal = primary.journal;
+    final removed = cut.toolCallIds.toSet();
+    final impact = RewindConfirmation(
+      entryId: entryId,
+      conversationId: journal.conversationId,
+      workers: _roster.activeWorkerIds.intersection(removed),
+      jobs: _watches.jobsInCut(removed),
+    );
+    if (impact.stopsWork && !(confirmed?.covers(impact) ?? false)) {
+      return impact;
+    }
+
     _historyRevision++;
     journal.truncateBefore(entryId);
-    // A conversation rewound past its first message has no history left to
-    // name, so it gives way to a fresh one and its file goes.
-    if (journal.isEmpty) {
-      _loadIntoPrimary(_freshPrimaryJournal());
-      unawaited(_withHistory(() => _discard(journal)));
-    } else {
-      _loadIntoPrimary(journal);
-    }
-    primary.followUps.discard(cut.toolCallIds);
-    cut.followUps.forEach(primary.followUps.add);
-    _abandon(journal.conversationId, cut.toolCallIds);
-    return Rewound(message: cut.message);
-  }
+    _watches.rewind(removed);
+    _roster.forgetWhenSettled(removed);
+    primary.loadJournal(journal, _pendingToolCallsFor(journal), cut: cut);
+    _history = Future.wait([
+      _history,
+      journal.flush(),
+      _roster.clearSettled(),
+    ]).then((_) {});
 
-  /// Gives up the primary's calls [callIds]: the tool system stops their jobs,
-  /// and any subagent among them stops and leaves the roster once its run is
-  /// over.
-  void _abandon(String conversationId, List<String> callIds) {
-    if (callIds.isEmpty) return;
-    _abandoned.add(
-      ToolCallsAbandoned(
-        conversationId: conversationId,
-        agentId: primaryAgentSessionId,
-        callIds: callIds,
-      ),
-    );
-    _roster.forgetWhenSettled(callIds);
-  }
-
-  /// Drops [journal]'s conversation from disk once its own writes have
-  /// settled, so a queued save cannot put the file back.
-  Future<void> _discard(AgentJournal journal) async {
-    await journal.flush();
-    try {
-      await _conversationStore.delete(journal.conversationId);
-    } on Object catch (error) {
-      Diagnostics.log(
-        'agent',
-        'could not remove ${journal.conversationId}: $error',
+    final abandoned = {...impact.jobs, primaryAgentSessionId: removed};
+    for (final owner in abandoned.entries) {
+      if (owner.value.isEmpty) continue;
+      _abandoned.add(
+        ToolCallsAbandoned(
+          conversationId: journal.conversationId,
+          agentId: owner.key,
+          callIds: owner.value.toList(),
+        ),
       );
     }
+    return Rewound(message: cut.message);
   }
 
   AgentJournal _freshPrimaryJournal() => AgentJournal.fresh(
@@ -595,13 +589,8 @@ class AgentRepository implements ToolRequester {
     final calls = _roster.clearCalls(closeVoice());
     _roster.cancelStarts();
     final previous = primary.journal;
-    final settled = identical(previous, journal)
-        ? _roster.clearSettled()
-        : _roster.abandonAll();
-    primary.loadJournal(
-      journal,
-      _pendingToolCallsFor(journal),
-    );
+    final settled = _roster.abandonAll();
+    primary.loadJournal(journal, _pendingToolCallsFor(journal));
     _history = Future.wait([
       _history,
       previous.flush(),
@@ -653,7 +642,6 @@ class AgentRepository implements ToolRequester {
     if (runtime == null || !primary.canRunTurns) {
       return const SubagentRejected('No model is loaded.');
     }
-    final generation = _watches.generation;
     final options = TurnOptions(
       systemPrompt: prompt + _modelIdentity,
       sampling: const SamplingOptions(seed: 0),
@@ -671,9 +659,7 @@ class AgentRepository implements ToolRequester {
       case StartSubagentRejected(:final reason):
         return SubagentRejected(_rejectionMessage(reason));
       case StartSubagentStarted(:final agent):
-        if (_isStale(runtime) ||
-            _call is! _Opening ||
-            _watches.generation != generation) {
+        if (_isStale(runtime) || _call is! _Opening) {
           return _discardLateStart(runtime, agent);
         }
         final id = VoiceParticipant.newId();
@@ -862,6 +848,7 @@ class AgentRepository implements ToolRequester {
     required AgentRuntime runtime,
     required String prompt,
   }) {
+    primary.followUps.acceptSource(sub.id);
     _roster.add(sub);
     _watches.workerStarted(sub.id, sub.name);
     unawaited(
@@ -950,7 +937,6 @@ class AgentRepository implements ToolRequester {
     required AgentRuntime runtime,
     required String prompt,
   }) async {
-    final generation = _watches.generation;
     final outcome = await _driveToSettle(
       sub,
       AgentMessage(
@@ -961,7 +947,7 @@ class AgentRepository implements ToolRequester {
     );
     await sub.session.detach(awaitCancellation: true);
     await runtime.disposeAgent(agent);
-    if (_disposed || sub.leaving || generation != _watches.generation) return;
+    if (_disposed || sub.leaving) return;
     _live(sub.parent)?.session.deliver(
       AgentMessageFollowUp(
         AgentMessage(from: sub.id, name: sub.name, body: SettledBody(outcome)),

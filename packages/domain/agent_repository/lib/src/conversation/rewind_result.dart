@@ -46,3 +46,38 @@ final class Rewound extends RewindResult {
 final class RewindTargetNotFound extends RewindResult {
   const RewindTargetNotFound();
 }
+
+/// Work that would stop if this particular cut were made.
+@model
+final class RewindConfirmation extends RewindResult {
+  const RewindConfirmation({
+    required this.entryId,
+    required this.conversationId,
+    this.workers = const {},
+    this.jobs = const {},
+  });
+
+  final String entryId;
+  final String conversationId;
+  final Set<String> workers;
+  final Map<String, Set<String>> jobs;
+
+  int get jobCount => jobs.values.fold(0, (total, ids) => total + ids.length);
+
+  bool get stopsWork => workers.isNotEmpty || jobs.isNotEmpty;
+
+  /// Finishing work needs no second warning. New work does.
+  bool covers(RewindConfirmation current) =>
+      entryId == current.entryId &&
+      conversationId == current.conversationId &&
+      workers.containsAll(current.workers) &&
+      current.jobs.entries.every(
+        (entry) => jobs[entry.key]?.containsAll(entry.value) ?? false,
+      );
+}
+
+/// The primary is no longer ready to rewind.
+@model
+final class RewindUnavailable extends RewindResult {
+  const RewindUnavailable();
+}

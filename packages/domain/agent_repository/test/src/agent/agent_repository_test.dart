@@ -636,6 +636,15 @@ void main() {
       clearInteractions(store);
     });
 
+    test('a running primary cannot be truncated', () async {
+      await repo.bindRuntime(runtime);
+      repo.primary.submit('one more thing');
+      await pump();
+      final before = repo.primary.transcript.entries;
+      expect(repo.rewindTo(first.id), isA<RewindUnavailable>());
+      expect(repo.primary.transcript.entries, before);
+    });
+
     test(
       'a late reload cannot undo a rewind within the same journal',
       () async {
@@ -688,13 +697,18 @@ void main() {
       expect(saved.entries, hasLength(2));
     });
 
-    test('removes the conversation when nothing is left', () async {
+    test('persists an empty rewind under the same conversation id', () async {
       repo.rewindTo(first.id);
       await pump();
 
       expect(repo.primary.timeline.items, isEmpty);
-      verify(() => store.delete('101')).called(1);
-      verifyNever(() => store.save(any()));
+      expect(repo.primary.transcript.conversationId, '101');
+      final saved =
+          verify(() => store.save(captureAny())).captured.single
+              as AgentSessionData;
+      expect(saved.conversationId, '101');
+      expect(saved.entries, isEmpty);
+      verifyNever(() => store.delete(any()));
     });
 
     test('survives a failed write', () async {
@@ -706,14 +720,25 @@ void main() {
       expect(rowsOf(repo.primary.timeline.items), hasLength(2));
     });
 
-    test('survives a delete that fails', () async {
-      when(() => store.delete(any())).thenThrow(Exception('read only'));
-
-      repo.rewindTo(first.id);
-      await pump();
-
-      expect(repo.primary.timeline.items, isEmpty);
-    });
+    test(
+      'a new prompt after an empty rewind cannot be deleted by a late write',
+      () async {
+        final writing = Completer<void>();
+        when(() => store.save(any())).thenAnswer((_) => writing.future);
+        repo.rewindTo(first.id);
+        await pump();
+        repo.primary.journal.append(msgUser('edited'));
+        writing.complete();
+        await repo.primary.journal.flush();
+        final saves = verify(
+          () => store.save(captureAny()),
+        ).captured.cast<AgentSessionData>();
+        expect(saves.map((save) => save.conversationId), ['101', '101']);
+        expect(saves.first.entries, isEmpty);
+        expect(saves.last.entries, hasLength(1));
+        verifyNever(() => store.delete(any()));
+      },
+    );
 
     test('refuses an assistant message and keeps the history', () {
       final reply = repo.primary.transcript.entries[1];
@@ -818,6 +843,58 @@ void main() {
         expect(repo.primary.transcript.entries, hasLength(8));
       });
 
+      JobRunningInBackground job(String callId) => JobRunningInBackground(
+        conversationId: '103',
+        agentId: primaryAgentSessionId,
+        callId: callId,
+        toolName: 'bash',
+      );
+
+      test('only live jobs removed by this cut require confirmation', () async {
+        repo
+          ..noteRunningInBackground(job('kept'))
+          ..noteRunningInBackground(job('cut'));
+        final before = repo.primary.transcript.entries;
+        final prompt = repo.rewindTo(second.id) as RewindConfirmation;
+        expect(prompt.jobs, {
+          primaryAgentSessionId: {'cut'},
+        });
+        expect(prompt.jobCount, 1);
+        expect(repo.primary.transcript.entries, before);
+        expect(
+          repo.rewindTo(first.id, confirmed: prompt),
+          isA<RewindConfirmation>(),
+        );
+        expect(repo.rewindTo(second.id, confirmed: prompt), isA<Rewound>());
+        expect((await repo.abandonedCalls.first).callIds, ['cut']);
+        expect((repo.rewindTo(first.id) as RewindConfirmation).jobs, {
+          primaryAgentSessionId: {'kept'},
+        });
+      });
+
+      test('a model reload keeps jobs in the rewind warning', () async {
+        await repo.bindRuntime(runtime);
+        repo.noteRunningInBackground(job('cut'));
+        await repo.bindRuntime(null);
+        await repo.bindRuntime(runtime);
+
+        final warning = repo.rewindTo(second.id) as RewindConfirmation;
+        expect(warning.jobs, {
+          primaryAgentSessionId: {'cut'},
+        });
+      });
+
+      test('a queued result from an earlier call survives a rewind', () {
+        repo.primary.followUps.add(
+          JobReportFollowUp(deliveredReport('earlier')),
+        );
+        repo.rewindTo(second.id);
+        expect(
+          repo.primary.followUps.state.waiting.map((item) => item.source),
+          ['kept', 'kept', 'earlier'],
+        );
+      });
+
       test('puts reports and messages back in the queue when their call '
           'survives', () {
         repo.rewindTo(second.id);
@@ -860,7 +937,9 @@ void main() {
 
       test('what is put back waits for the next message', () async {
         await repo.bindRuntime(runtime, contextSize: 2048);
-        repo.rewindTo(second.id);
+        repo
+          ..rewindTo(second.id)
+          ..deliverReport(jobReport('cut'));
         await pump();
 
         verifyNever(
