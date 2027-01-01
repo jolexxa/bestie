@@ -324,7 +324,13 @@ Future<void> _roundTrip(
   // Interrupt 1.5 seconds into audible playback with a -20 dBFS talker.
   loop.mute(const Mute(muted: false, generation: 2));
   events.phase = _Phase.waiting;
-  speak(2, 'I will read a longer sentence while you start talking over me.');
+  // Both talkers use the same voice. This line leaves the first two words
+  // of the question audible through echo cancellation during the overlap.
+  speak(
+    2,
+    'I have the latest test results and I can go through each one '
+    'while you take a look at the changes.',
+  );
   var playback = 0;
   while (playback < 150 * _frame) {
     final played = await transfer();
