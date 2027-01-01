@@ -23,7 +23,8 @@ final class AgentTurnLogic extends LogicBlock<AgentTurnState> {
     set(AwaitingAdmissionState());
     set(AcknowledgingSubmissionState());
     set(StreamingState());
-    set(AtBreakpointState());
+    set(AwaitingToolsState());
+    set(AwaitingCheckpointState());
     set(AwaitingCompactionPromptState());
     set(SummarizingState());
     set(CompletedState());
@@ -130,20 +131,19 @@ sealed class ActiveState extends AgentTurnState {
     return to<PlanningSubmissionState>();
   }
 
-  /// Pauses for tool results and follow-up messages.
-  Transition breakpoint({
-    required TranscriptEntry? entry,
-    required List<ToolCall> toolCalls,
-  }) {
+  Transition checkpoint(TranscriptEntryId id, {TranscriptEntry? entry}) {
+    data
+      ..step = null
+      ..checkpointId = id;
     output(
-      AgentAtBreakpoint(
+      AgentCheckpointRequested(
         timestamp: stamp,
         agent: data.handle,
+        stepId: id,
         entry: entry,
-        toolCalls: toolCalls,
       ),
     );
-    return to<AtBreakpointState>();
+    return to<AwaitingCheckpointState>();
   }
 
   Transition complete() {
@@ -253,22 +253,26 @@ final class PreparingStepState extends ActiveState {
   }
 }
 
-sealed class PreparingSubmissionState extends ActiveState {
-  PreparingSubmissionState() {
+sealed class PreparingState extends ActiveState {
+  PreparingState() {
     on<SubmissionPreparationFailed>(
       (_) => fail(
         AgentRunFailureReason.loopFailed,
         'Could not prepare the submission.',
       ),
     );
+  }
+}
+
+sealed class PreparingSubmissionState extends PreparingState {
+  PreparingSubmissionState() {
     on<InterruptRequested>((_) {
-      data.step = null;
-      return breakpoint(entry: null, toolCalls: const []);
+      return checkpoint(data.step!.entryId);
     });
   }
 }
 
-final class AdmittingStepState extends PreparingSubmissionState {
+final class AdmittingStepState extends PreparingState {
   AdmittingStepState() {
     on<StepAdmissionResolved>((input) {
       if (input.stepId != data.step!.entryId) return toSelf();
@@ -430,8 +434,7 @@ final class StreamingState extends ReceivingState {
   Transition _interrupt() {
     final entry = step.interrupted;
     if (entry != null) data.append([entry]);
-    data.step = null;
-    return breakpoint(entry: entry, toolCalls: const []);
+    return checkpoint(step.entryId, entry: entry);
   }
 
   @override
@@ -569,10 +572,15 @@ final class StreamingState extends ReceivingState {
           ),
         );
       }
-      return breakpoint(
-        entry: entry,
-        toolCalls: List.unmodifiable(frame.toolCalls),
+      output(
+        AgentToolsRequested(
+          timestamp: stamp,
+          agent: data.handle,
+          entry: entry,
+          toolCalls: frame.toolCalls,
+        ),
       );
+      return to<AwaitingToolsState>();
     }
     data.report = frame.report;
     return complete();
@@ -583,9 +591,19 @@ final class StreamingState extends ReceivingState {
       fail(AgentRunFailureReason.loopFailed, error.toString());
 }
 
-/// Paused for tool results and follow-up messages.
-final class AtBreakpointState extends ActiveState {
-  AtBreakpointState() {
+final class AwaitingCheckpointState extends ActiveState {
+  AwaitingCheckpointState() {
+    on<CheckpointAcknowledged>(
+      (_) => switch (data.goal) {
+        TurnGoal.respond => startStep(opening: false),
+        TurnGoal.compact => complete(),
+      },
+    );
+  }
+}
+
+final class AwaitingToolsState extends ActiveState {
+  AwaitingToolsState() {
     on<ToolResultsSubmitted>((input) {
       data.append(input.entries);
       output(
@@ -710,14 +728,16 @@ final class SummarizingState extends ReceivingState {
     final at = stamp;
     final tokensAfter = frame.summaryUsage?.completionTokens ?? 0;
     final usage = AgentUsage(promptTokens: tokensAfter, completionTokens: 0);
+    final id = TranscriptEntryId.v7();
     data
       ..append([
         TranscriptEntry(
-          id: TranscriptEntryId.v7(),
+          id: id,
           role: Role.system,
           blocks: [
             TranscriptSummaryBlock(
-              id: TranscriptBlockId.v7(),
+              id: TranscriptBlockId(id.value),
+              tokensBefore: frame.tokensBefore,
               text: summary,
               retainedEntries: data.retainedEntries,
               stat: BlockStat(startedAt: at, endedAt: at),
@@ -745,10 +765,8 @@ final class SummarizingState extends ReceivingState {
         transcript: data.transcript,
       ),
     );
-    return switch (data.goal) {
-      TurnGoal.respond => breakpoint(entry: null, toolCalls: const []),
-      TurnGoal.compact => complete(),
-    };
+    final entry = data.transcript.entries.last;
+    return checkpoint(entry.id, entry: entry);
   }
 
   /// The prefill seeds the buffer, so a model that echoes it back is

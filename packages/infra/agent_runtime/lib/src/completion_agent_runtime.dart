@@ -324,15 +324,36 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
   }
 
   @override
+  Future<bool> acknowledgeCheckpoint(
+    AgentHandle handle,
+    TranscriptEntryId stepId,
+  ) async {
+    if (_submitRejection<AwaitingCheckpointState>(handle) != null) return false;
+    final logic = _records[handle]!.turn!.logic;
+    if (logic.value.data.checkpointId != stepId) return false;
+    logic.input(const CheckpointAcknowledged());
+    return true;
+  }
+
+  @override
   Future<SubmitToolResultsResult> submitToolResults(
     AgentHandle handle,
-    List<ToolReply> replies,
-  ) async {
-    final rejection = _submitRejection<AtBreakpointState>(handle);
+    List<ToolReply> replies, {
+    required TranscriptEntryId stepId,
+  }) async {
+    final rejection = _submitRejection<AwaitingToolsState>(handle);
     if (rejection != null) {
       return SubmitToolResultsRejected(reason: rejection);
     }
     final record = _records[handle]!;
+    final step = record.turn!.logic.value.data.transcript.entries.last;
+    final pending = step.toolCallBlocks;
+    if (step.id != stepId ||
+        !_paired(pending.map((block) => block.toolCall), replies)) {
+      return const SubmitToolResultsRejected(
+        reason: AgentRuntimeRejectionReason.invalidConfig,
+      );
+    }
     final entries = <TranscriptEntry>[];
     for (final ToolReply(:entryId, :blockId, :response) in replies) {
       record.events.add(
@@ -361,6 +382,19 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
     return const SubmitToolResultsAccepted();
   }
 
+  static bool _paired(Iterable<ToolCall> calls, List<ToolReply> replies) {
+    final remaining = calls.iterator;
+    for (final reply in replies) {
+      if (!remaining.moveNext()) return false;
+      final call = remaining.current;
+      if (call.id != reply.response.callId ||
+          call.name != reply.response.toolName) {
+        return false;
+      }
+    }
+    return !remaining.moveNext();
+  }
+
   @override
   Future<InterruptionResult> interrupt(AgentHandle handle) async {
     if (_disposed) {
@@ -384,6 +418,11 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
     if (state is AwaitingCompactionPromptState || state is SummarizingState) {
       return const InterruptionRejected(
         reason: AgentRuntimeRejectionReason.compacting,
+      );
+    }
+    if (state is AdmittingStepState) {
+      return const InterruptionRejected(
+        reason: AgentRuntimeRejectionReason.busy,
       );
     }
     if (state is StreamingState || state is PreparingSubmissionState) {

@@ -60,6 +60,10 @@ final class CompletionStreamErrored extends AgentTurnInput {
   final Object error;
 }
 
+final class CheckpointAcknowledged extends AgentTurnInput {
+  const CheckpointAcknowledged();
+}
+
 final class ToolResultsSubmitted extends AgentTurnInput {
   const ToolResultsSubmitted({required this.entries});
 

@@ -1408,11 +1408,12 @@ void main() {
         final id = await connect();
         repository.primary.submit('run tests');
         await pump();
+        final emitted = TranscriptEntryId.v7();
         events.add(
           AgentToolCallEmitted(
             timestamp: DateTime.utc(2026),
             agent: agentHandle,
-            entryId: TranscriptEntryId.v7(),
+            entryId: emitted,
             blockId: TranscriptBlockId.v7(),
             toolCall: const ToolCallDefault(
               id: 'tool',
@@ -1436,7 +1437,7 @@ void main() {
           repository,
           events,
           agent: agentHandle,
-          emitted: true,
+          emitted: emitted,
           call: const ToolCallDefault(
             id: 'tool',
             name: 'bash',

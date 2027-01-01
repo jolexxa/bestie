@@ -19,7 +19,6 @@ final class TurnRows {
   final DateTime startedAt;
   final _resumes = <_ResumeMarker>[];
   final _jobs = <JobRunningInBackground>[];
-  final _compactions = <CompactionEntry>[];
   final _deliveries = <String, ConversationEntry>{};
 
   void resume(ModelChangeEntry entry) =>
@@ -33,13 +32,11 @@ final class TurnRows {
     }
   }
 
-  void compact(CompactionEntry entry) => _compactions.add(entry);
-
   ConversationTimeline timeline(
     ConversationTimeline prefix,
     ModelCardTimelineItem? status,
   ) => foldTimeline(
-    _ordered(startedAt, trailing: true).toList(),
+    _ordered(startedAt).toList(),
     prefix: prefix,
     trailing: [..._frontierRow(projector, startedAt), ?status],
     live: true,
@@ -48,12 +45,11 @@ final class TurnRows {
   );
 
   List<ConversationEntry> remaining(
-    Map<String, ConversationEntry> existing, {
-    bool complete = false,
-  }) {
+    Map<String, ConversationEntry> existing,
+  ) {
     const lexer = TranscriptBlockLexer();
     return [
-      for (final row in _ordered(clock.now(), trailing: complete))
+      for (final row in _ordered(clock.now()))
         if (!existing.containsKey(row.id))
           if (row is! MessageEntry)
             row
@@ -63,9 +59,8 @@ final class TurnRows {
   }
 
   Iterable<ConversationEntry> _ordered(
-    DateTime timestamp, {
-    required bool trailing,
-  }) sync* {
+    DateTime timestamp,
+  ) sync* {
     final entries = labelTurnEntries(
       projector.turnEntries,
       tools.definitionFor,
@@ -74,7 +69,6 @@ final class TurnRows {
     final waiting = {..._deliveries};
     final awaiting = <String>{};
     var resume = 0;
-    var fold = 0;
     for (var index = 0; index < entries.length; index++) {
       final entry = entries[index];
       while (resume < _resumes.length &&
@@ -87,15 +81,12 @@ final class TurnRows {
           .whereType<TranscriptSummaryBlock>()
           .firstOrNull;
       if (entry.role == Role.system && summary != null) {
-        final cost = fold < _compactions.length
-            ? _compactions[fold++].tokensBefore
-            : 0;
         yield CompactionEntry(
           id: key,
           timestamp: timestamp,
           summary: summary.text,
           retainedEntries: summary.retainedEntries,
-          tokensBefore: cost,
+          tokensBefore: summary.tokensBefore,
         );
         continue;
       }
@@ -118,7 +109,6 @@ final class TurnRows {
     for (final marker in _resumes.skip(resume)) {
       yield marker.entry;
     }
-    if (trailing) yield* _compactions.skip(fold);
     for (final job in pending.values) {
       yield jobEntry(job, timestamp);
     }

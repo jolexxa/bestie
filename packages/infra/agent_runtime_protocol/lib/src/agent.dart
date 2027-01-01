@@ -96,7 +96,13 @@ abstract interface class Agent {
   });
 
   /// Paired replies in the order of the sealed tool calls.
-  Future<SubmitToolResultsResult> submitToolResults(List<ToolReply> replies);
+  Future<SubmitToolResultsResult> submitToolResults(
+    List<ToolReply> replies, {
+    required TranscriptEntryId stepId,
+  });
+
+  /// Continue only when the acknowledged checkpoint is still outstanding.
+  Future<bool> acknowledgeCheckpoint(TranscriptEntryId stepId);
 
   /// Cuts the step being streamed short and pauses at a breakpoint.
   Future<InterruptionResult> interrupt();

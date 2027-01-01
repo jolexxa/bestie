@@ -25,7 +25,11 @@ dependencies:
   uuid:
 
 dev_dependencies:
+  agent_runtime:
+    path: ../agent_runtime
   build_runner:
+  completion_protocol:
+    path: ../completion_protocol
   dart_mappable_builder:
   fake_async:
   mocktail:

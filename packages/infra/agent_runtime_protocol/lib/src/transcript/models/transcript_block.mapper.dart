@@ -1062,6 +1062,13 @@ class TranscriptSummaryBlockMapper
     opt: true,
     def: 0,
   );
+  static int _$tokensBefore(TranscriptSummaryBlock v) => v.tokensBefore;
+  static const Field<TranscriptSummaryBlock, int> _f$tokensBefore = Field(
+    'tokensBefore',
+    _$tokensBefore,
+    opt: true,
+    def: 0,
+  );
   static BlockStat? _$stat(TranscriptSummaryBlock v) => v.stat;
   static const Field<TranscriptSummaryBlock, BlockStat> _f$stat = Field(
     'stat',
@@ -1074,6 +1081,7 @@ class TranscriptSummaryBlockMapper
     #id: _f$id,
     #text: _f$text,
     #retainedEntries: _f$retainedEntries,
+    #tokensBefore: _f$tokensBefore,
     #stat: _f$stat,
   };
 
@@ -1090,6 +1098,7 @@ class TranscriptSummaryBlockMapper
       id: data.dec(_f$id),
       text: data.dec(_f$text),
       retainedEntries: data.dec(_f$retainedEntries),
+      tokensBefore: data.dec(_f$tokensBefore),
       stat: data.dec(_f$stat),
     );
   }
@@ -1173,6 +1182,7 @@ abstract class TranscriptSummaryBlockCopyWith<
     TranscriptBlockId? id,
     String? text,
     int? retainedEntries,
+    int? tokensBefore,
     BlockStat? stat,
   });
   TranscriptSummaryBlockCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
@@ -1200,12 +1210,14 @@ class _TranscriptSummaryBlockCopyWithImpl<$R, $Out>
     TranscriptBlockId? id,
     String? text,
     int? retainedEntries,
+    int? tokensBefore,
     Object? stat = $none,
   }) => $apply(
     FieldCopyWithData({
       if (id != null) #id: id,
       if (text != null) #text: text,
       if (retainedEntries != null) #retainedEntries: retainedEntries,
+      if (tokensBefore != null) #tokensBefore: tokensBefore,
       if (stat != $none) #stat: stat,
     }),
   );
@@ -1214,6 +1226,7 @@ class _TranscriptSummaryBlockCopyWithImpl<$R, $Out>
     id: data.get(#id, or: $value.id),
     text: data.get(#text, or: $value.text),
     retainedEntries: data.get(#retainedEntries, or: $value.retainedEntries),
+    tokensBefore: data.get(#tokensBefore, or: $value.tokensBefore),
     stat: data.get(#stat, or: $value.stat),
   );
 

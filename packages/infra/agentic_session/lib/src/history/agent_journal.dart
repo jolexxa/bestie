@@ -117,6 +117,7 @@ final class AgentJournal implements AgentTranscript {
           id: TranscriptBlockId(key),
           text: checkpoint.summary,
           retainedEntries: checkpoint.retainedEntries,
+          tokensBefore: checkpoint.tokensBefore,
         ),
       ],
     );

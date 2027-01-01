@@ -52,7 +52,7 @@ void main() {
       return const RunAccepted();
     });
     when(
-      () => agent.submitToolResults(any()),
+      () => agent.submitToolResults(any(), stepId: any(named: 'stepId')),
     ).thenAnswer((_) async {
       final decision = await context!.admit(TranscriptEntryId.v7());
       followUpMessages = (decision as StepAdmitted).entries;
@@ -333,7 +333,7 @@ void main() {
         ),
       )
       ..add(
-        AgentAtBreakpoint(
+        AgentToolsRequested(
           timestamp: DateTime.utc(2025),
           agent: agentHandle,
           entry: entry,
@@ -2202,7 +2202,10 @@ void main() {
       await session.beginCompactionTurn(options);
 
       final base = [userTE('earlier'), asstTE('a')];
-      final folded = ts([...base, summaryTE('Summary of earlier.')]);
+      final folded = ts([
+        ...base,
+        summaryTE('Summary of earlier.', tokensBefore: 640),
+      ]);
       events
         ..add(
           AgentStarted(
@@ -2645,7 +2648,9 @@ void main() {
     test(
       'a refused tool reply ends the turn and preserves its result',
       () async {
-        when(() => agent.submitToolResults(any())).thenAnswer(
+        when(
+          () => agent.submitToolResults(any(), stepId: any(named: 'stepId')),
+        ).thenAnswer(
           (_) async => const SubmitToolResultsRejected(
             reason: AgentRuntimeRejectionReason.busy,
           ),
@@ -2668,7 +2673,7 @@ void main() {
       events
         ..add(started(transcript: handedToRun))
         ..add(
-          AgentAtBreakpoint(
+          AgentToolsRequested(
             timestamp: DateTime.utc(2025),
             agent: agentHandle,
             entry: toolCallTE('original'),
@@ -2721,7 +2726,9 @@ void main() {
         );
         events.add(started(transcript: handedToRun));
         await runTool();
-        verifyNever(() => agent.submitToolResults(any()));
+        verifyNever(
+          () => agent.submitToolResults(any(), stepId: any(named: 'stepId')),
+        );
         expect((session.state as ConversationIdle).failure, isNotNull);
       },
     );
@@ -2801,7 +2808,7 @@ void main() {
         );
 
         events.add(
-          AgentAtBreakpoint(
+          AgentToolsRequested(
             timestamp: DateTime.utc(2025),
             agent: agentHandle,
             entry: TranscriptEntry(
@@ -2835,7 +2842,10 @@ void main() {
 
         final replies =
             verify(
-                  () => agent.submitToolResults(captureAny()),
+                  () => agent.submitToolResults(
+                    captureAny(),
+                    stepId: any(named: 'stepId'),
+                  ),
                 ).captured.single
                 as List<ToolReply>;
         expect(replies.single.response, result);
@@ -3148,7 +3158,11 @@ void main() {
         AgentCompleted(
           timestamp: DateTime.utc(2025),
           agent: agentHandle,
-          transcript: ts([userTE('q'), asstTE('a'), summaryTE('the summary')]),
+          transcript: ts([
+            userTE('q'),
+            asstTE('a'),
+            summaryTE('the summary', tokensBefore: 512),
+          ]),
         ),
       );
       await pump();
@@ -3181,7 +3195,11 @@ void main() {
         AgentUpdated(
           timestamp: DateTime.utc(2025),
           agent: agentHandle,
-          transcript: ts([userTE('q'), summaryTE('folded'), asstTE('a')]),
+          transcript: ts([
+            userTE('q'),
+            summaryTE('folded', tokensBefore: 512),
+            asstTE('a'),
+          ]),
         ),
       );
       await pump();
@@ -3228,9 +3246,9 @@ void main() {
           agent: agentHandle,
           transcript: ts([
             userTE('q'),
-            summaryTE('first'),
+            summaryTE('first', tokensBefore: 3600),
             asstTE('a'),
-            summaryTE('second'),
+            summaryTE('second', tokensBefore: 1500),
           ]),
         ),
       );
@@ -3243,8 +3261,53 @@ void main() {
       expect(markers.map((m) => m.tokensBefore), [3600, 1500]);
     });
 
+    test('a refused checkpoint cannot continue the runtime', () async {
+      await begin(session);
+      final id = TranscriptEntryId.v7();
+      when(
+        () => agent.acknowledgeCheckpoint(id),
+      ).thenAnswer((_) async => false);
+      events
+        ..add(started(transcript: handedToRun))
+        ..add(
+          AgentCheckpointRequested(
+            timestamp: DateTime.utc(2026),
+            agent: agentHandle,
+            stepId: id,
+          ),
+        );
+      await pump();
+      expect(session.failure?.message, contains('rejected the checkpoint'));
+      verify(() => agent.cancel()).called(1);
+    });
+
+    test('a displaced checkpoint never authorizes continuation', () async {
+      await begin(session);
+      final checkpoint = asstTE('partial');
+      when(
+        () => store.commit(any()),
+      ).thenAnswer((_) async => const WriteConflict());
+      events
+        ..add(started(transcript: handedToRun))
+        ..add(
+          AgentCheckpointRequested(
+            timestamp: DateTime.utc(2026),
+            agent: agentHandle,
+            stepId: checkpoint.id,
+            entry: checkpoint,
+          ),
+        );
+      await pump();
+      verifyNever(() => agent.acknowledgeCheckpoint(any()));
+      verify(() => agent.cancel()).called(1);
+    });
+
     test('a compaction whose checkpoint folds away still persists', () async {
       await begin(session, message: 'q');
+      final checkpoint = summaryTE('folded', tokensBefore: 900);
+      when(
+        () => agent.acknowledgeCheckpoint(checkpoint.id),
+      ).thenAnswer((_) async => true);
       events
         ..add(started(transcript: handedToRun))
         ..add(compactionStarted(tokensBefore: 900))
@@ -3253,6 +3316,14 @@ void main() {
             timestamp: DateTime.utc(2025),
             agent: agentHandle,
             outcome: compaction('folded'),
+          ),
+        )
+        ..add(
+          AgentCheckpointRequested(
+            timestamp: DateTime.utc(2025),
+            agent: agentHandle,
+            stepId: checkpoint.id,
+            entry: checkpoint,
           ),
         );
       await pump();

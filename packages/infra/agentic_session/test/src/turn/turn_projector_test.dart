@@ -2,7 +2,6 @@ import 'dart:collection';
 
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
     show
-        AgentAtBreakpoint,
         AgentCancelled,
         AgentCompactionCompleted,
         AgentCompactionFailed,
@@ -17,6 +16,7 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
         AgentToolCallEmitted,
         AgentToolCallStarted,
         AgentToolResponseApplied,
+        AgentToolsRequested,
         AgentUpdated,
         BlockStat,
         Role,
@@ -285,7 +285,7 @@ void main() {
         ],
       );
       final projection = projector.apply(
-        AgentAtBreakpoint(
+        AgentToolsRequested(
           timestamp: DateTime.utc(2025),
           agent: _agent,
           entry: finalized,
@@ -293,7 +293,7 @@ void main() {
         ),
       );
 
-      expect(projection, isA<TurnAtBreakpoint>());
+      expect(projection, isA<TurnToolsRequested>());
       final entries = projector.turnEntries.where((e) => e.id == _entryId);
       expect(entries, hasLength(1));
       expect(entries.single.blocks, hasLength(2));
@@ -317,7 +317,7 @@ void main() {
       );
       final projector = _begun()
         ..apply(
-          AgentAtBreakpoint(
+          AgentToolsRequested(
             timestamp: DateTime.utc(2025),
             agent: _agent,
             entry: entry,

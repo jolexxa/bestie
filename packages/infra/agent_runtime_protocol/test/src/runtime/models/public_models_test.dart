@@ -60,7 +60,7 @@ void main() {
           blockId: blockId,
           toolCall: call,
         ),
-        AgentAtBreakpoint(
+        AgentToolsRequested(
           timestamp: at,
           agent: handle,
           entry: TranscriptEntry(

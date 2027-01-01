@@ -15,11 +15,11 @@ final class _Requirements extends Mock implements SubmissionRequirements {}
 
 final class _MockContext extends Mock implements SubmissionContext {}
 
-ToolReply _reply() => ToolReply(
+ToolReply _reply(String callId) => ToolReply(
   entryId: TranscriptEntryId.v7(),
   blockId: TranscriptBlockId.v7(),
-  response: const ToolCallSucceeded(
-    callId: 'call_a',
+  response: ToolCallSucceeded(
+    callId: callId,
     toolName: 'echo',
     content: 'ok',
   ),
@@ -217,6 +217,11 @@ final class _Started {
   }
 
   final Agent agent;
+  AgentToolsRequested get tools => events.whereType<AgentToolsRequested>().last;
+  ToolReply get reply => _reply(tools.toolCalls.single.id);
+  Future<bool> acknowledge() => agent.acknowledgeCheckpoint(
+    events.whereType<AgentCheckpointRequested>().last.stepId,
+  );
   final List<AgentRuntimeEvent> events = [];
 
   List<Type> get eventTypes =>
@@ -360,7 +365,7 @@ void main() {
             ],
             switch (stop) {
               'cancel' => AgentCancelled,
-              'interrupt' => AgentAtBreakpoint,
+              'interrupt' => AgentCheckpointRequested,
               _ => AgentFailed,
             },
           ]);
@@ -513,7 +518,9 @@ void main() {
         when(() => context.admit(any())).thenAnswer(
           (_) async => StepAdmitted([userEntry('also')]),
         );
-        await started.agent.submitToolResults([_reply()]);
+        await started.agent.submitToolResults([
+          started.reply,
+        ], stepId: started.tools.entry.id);
         await pumpEventQueue();
         expect(measured, hasLength(2));
         expect(harness.requests.last, same(measured.last));
@@ -665,7 +672,7 @@ void main() {
         );
         verify(() => context.pending(any())).called(1);
         verifyNever(() => context.accept(any()));
-        expect(started.eventTypes.last, AgentAtBreakpoint);
+        expect(started.eventTypes.last, AgentCheckpointRequested);
       },
     );
 
@@ -710,7 +717,9 @@ void main() {
           context: context,
         );
         await pumpEventQueue();
-        await started.agent.submitToolResults([_reply()]);
+        await started.agent.submitToolResults([
+          started.reply,
+        ], stepId: started.tools.entry.id);
         await pumpEventQueue();
         expect(started.eventTypes.last, AgentNeedsCompactionPrompt);
         await started.agent.submitCompactionPrompt(compactionContent);
@@ -718,8 +727,8 @@ void main() {
         expect(windows, hasLength(2));
         expect(windows.last, containsAll([old.id, question.id]));
         expect(windows.last, isNot(contains(extra.id)));
-        expect(started.eventTypes.last, AgentAtBreakpoint);
-        await started.agent.submitToolResults(const []);
+        expect(started.eventTypes.last, AgentCheckpointRequested);
+        await started.acknowledge();
         await pumpEventQueue();
         expect(windows, hasLength(3));
         expect(windows.last, isNot(contains(old.id)));
@@ -843,7 +852,7 @@ void main() {
         verifyZeroInteractions(harness.client);
         verifyNever(() => context.accept(any()));
         expect(started.eventTypes.last, switch (stop) {
-          'interrupt' => AgentAtBreakpoint,
+          'interrupt' => AgentCheckpointRequested,
           'cancel' => AgentCancelled,
           _ => AgentEnded,
         });
@@ -1137,7 +1146,7 @@ void main() {
           if (interrupt) {
             await started.agent.interrupt();
             await pumpEventQueue();
-            expect(started.eventTypes.last, AgentAtBreakpoint);
+            expect(started.eventTypes.last, AgentCheckpointRequested);
           }
           await started.agent.cancel();
           await started.agent.run(transcriptOf([userEntry('fresh')]));
@@ -1488,7 +1497,11 @@ void main() {
           _rejected<RunRejected>(AgentRuntimeRejectionReason.disposed),
         );
         expect(
-          await harness.runtime.submitToolResults(primaryHandle, const []),
+          await harness.runtime.submitToolResults(
+            primaryHandle,
+            const [],
+            stepId: TranscriptEntryId.v7(),
+          ),
           _rejected<SubmitToolResultsRejected>(
             AgentRuntimeRejectionReason.disposed,
           ),
@@ -1689,9 +1702,15 @@ void main() {
         );
         await pumpEventQueue();
         verifyNever(() => context.admit(any()));
-        await started.agent.submitToolResults([_reply()]);
+        await started.agent.submitToolResults([
+          started.reply,
+        ], stepId: started.tools.entry.id);
         await pumpEventQueue();
         verify(() => context.admit(any())).called(1);
+        expect(
+          await started.agent.interrupt(),
+          _rejected<InterruptionRejected>(AgentRuntimeRejectionReason.busy),
+        );
         expect(started.eventTypes.last, AgentUpdated);
         expect(harness.requests, hasLength(1));
         answer.complete(const StepRefused('No longer authorized.'));
@@ -1714,7 +1733,9 @@ void main() {
           context: context,
         );
         await pumpEventQueue();
-        await started.agent.submitToolResults([_reply()]);
+        await started.agent.submitToolResults([
+          started.reply,
+        ], stepId: started.tools.entry.id);
         await pumpEventQueue();
         await started.agent.cancel();
         await pumpEventQueue();
@@ -1736,10 +1757,32 @@ void main() {
         );
         await started.agent.run(transcriptOf([userEntry('hi')]));
         await pumpEventQueue();
-        expect(started.events.last, isA<AgentAtBreakpoint>());
+        expect(started.events.last, isA<AgentToolsRequested>());
 
-        final reply = _reply();
-        final result = await started.agent.submitToolResults([reply]);
+        final reply = started.reply;
+        expect(
+          await started.agent.submitToolResults([
+            reply,
+          ], stepId: TranscriptEntryId.v7()),
+          isA<SubmitToolResultsRejected>(),
+        );
+        for (final group in [
+          <ToolReply>[],
+          [reply, reply],
+          [_reply('wrong')],
+        ]) {
+          expect(
+            await started.agent.submitToolResults(
+              group,
+              stepId: started.tools.entry.id,
+            ),
+            isA<SubmitToolResultsRejected>(),
+          );
+        }
+        expect(started.events.whereType<AgentToolResponseApplied>(), isEmpty);
+        final result = await started.agent.submitToolResults([
+          reply,
+        ], stepId: started.tools.entry.id);
         await pumpEventQueue();
 
         expect(result, const SubmitToolResultsAccepted());
@@ -1748,7 +1791,7 @@ void main() {
           AgentStepStarted,
           AgentTelemetryUpdated,
           AgentToolCallEmitted,
-          AgentAtBreakpoint,
+          AgentToolsRequested,
           AgentToolResponseApplied,
           AgentUpdated,
           AgentStepStarted,
@@ -1784,7 +1827,9 @@ void main() {
         );
         await pumpEventQueue();
 
-        final result = await started.agent.submitToolResults([_reply()]);
+        final result = await started.agent.submitToolResults([
+          started.reply,
+        ], stepId: started.tools.entry.id);
         await pumpEventQueue();
 
         expect(result, const SubmitToolResultsAccepted());
@@ -1806,13 +1851,20 @@ void main() {
         final started = await harness.startPrimary();
 
         expect(
-          await started.agent.submitToolResults(const []),
+          await started.agent.submitToolResults(
+            const [],
+            stepId: TranscriptEntryId.v7(),
+          ),
           _rejected<SubmitToolResultsRejected>(
             AgentRuntimeRejectionReason.agentNotRunning,
           ),
         );
         expect(
-          await harness.runtime.submitToolResults(subagentHandle, const []),
+          await harness.runtime.submitToolResults(
+            subagentHandle,
+            const [],
+            stepId: TranscriptEntryId.v7(),
+          ),
           _rejected<SubmitToolResultsRejected>(
             AgentRuntimeRejectionReason.unknownAgent,
           ),
@@ -1821,7 +1873,10 @@ void main() {
         await started.agent.run(transcriptOf([]));
 
         expect(
-          await started.agent.submitToolResults(const []),
+          await started.agent.submitToolResults(
+            const [],
+            stepId: TranscriptEntryId.v7(),
+          ),
           _rejected<SubmitToolResultsRejected>(
             AgentRuntimeRejectionReason.busy,
           ),
@@ -1874,15 +1929,14 @@ void main() {
           AgentSummaryDelta,
           AgentCompactionCompleted,
           AgentUpdated,
-          AgentAtBreakpoint,
+          AgentCheckpointRequested,
         ]);
 
-        final resumed = await started.agent.submitToolResults(const []);
+        final resumed = await started.acknowledge();
         await pumpEventQueue();
 
-        expect(resumed, const SubmitToolResultsAccepted());
+        expect(resumed, isTrue);
         expect(started.eventTypes.sublist(8), [
-          AgentUpdated,
           AgentStepStarted,
           AgentTextDelta,
           AgentTelemetryUpdated,
@@ -1944,6 +1998,13 @@ void main() {
 
         await started.agent.submitCompactionPrompt(compactionContent);
         await pumpEventQueue();
+        expect(
+          await started.agent.acknowledgeCheckpoint(TranscriptEntryId.v7()),
+          isFalse,
+        );
+        expect(await started.acknowledge(), isTrue);
+        expect(await started.acknowledge(), isFalse);
+        await pumpEventQueue();
 
         expect(started.eventTypes, [
           AgentStarted,
@@ -1953,6 +2014,7 @@ void main() {
           AgentSummaryDelta,
           AgentCompactionCompleted,
           AgentUpdated,
+          AgentCheckpointRequested,
           AgentCompleted,
         ]);
         expect(harness.requests, hasLength(1));
@@ -2020,19 +2082,18 @@ void main() {
           AgentStarted,
           AgentStepStarted,
           AgentTextDelta,
-          AgentAtBreakpoint,
+          AgentCheckpointRequested,
         ]);
-        final paused = started.events.last as AgentAtBreakpoint;
+        final paused = started.events.last as AgentCheckpointRequested;
         expect(
           (paused.entry!.blocks.single as TranscriptParagraphBlock).text,
           'part',
         );
-        expect(paused.toolCalls, isEmpty);
 
-        final resumed = await started.agent.submitToolResults(const []);
+        final resumed = await started.acknowledge();
         await pumpEventQueue();
 
-        expect(resumed, const SubmitToolResultsAccepted());
+        expect(resumed, isTrue);
         expect(started.completed, isTrue);
         final messages = harness.requests.last.messages;
         expect(
@@ -2050,7 +2111,7 @@ void main() {
         await started.agent.run(transcriptOf([userEntry('hi')]));
         await pumpEventQueue();
         final eventCount = started.events.length;
-        expect(started.events.last, isA<AgentAtBreakpoint>());
+        expect(started.events.last, isA<AgentToolsRequested>());
 
         expect(await started.agent.interrupt(), const InterruptionAccepted());
         await pumpEventQueue();

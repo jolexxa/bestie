@@ -48,7 +48,7 @@ final class FixedCompactionPromptContentBuilder
 class MockAgent extends Mock implements Agent {
   MockAgent() {
     when(
-      () => submitToolResults(any()),
+      () => submitToolResults(any(), stepId: any(named: 'stepId')),
     ).thenAnswer((_) async => const SubmitToolResultsAccepted());
   }
 }
@@ -83,6 +83,7 @@ final testLayout = ConversationLayout(
 void registerFallbacks() {
   registerFallbackValue(emptyTranscript());
   registerFallbackValue(agentHandle);
+  registerFallbackValue(TranscriptEntryId.v7());
   registerFallbackValue(
     const AgentConfig(
       systemPrompt: '',
@@ -170,25 +171,39 @@ Future<ToolCallIdentity> backgroundCall(
   StreamController<AgentRuntimeEvent> events, {
   required AgentHandle agent,
   required ToolCall call,
-  bool emitted = false,
+  TranscriptEntryId? emitted,
 }) async {
   final offered = owner.toolRequests.first;
-  if (!emitted) {
+  final entryId = emitted ?? TranscriptEntryId.v7();
+  if (emitted == null) {
     events.add(
       AgentToolCallEmitted(
         timestamp: DateTime.utc(2026),
         agent: agent,
-        entryId: TranscriptEntryId.v7(),
+        entryId: entryId,
         blockId: TranscriptBlockId.v7(),
         toolCall: call,
       ),
     );
   }
   events.add(
-    AgentAtBreakpoint(
+    AgentToolsRequested(
       timestamp: DateTime.utc(2026),
       agent: agent,
-      entry: null,
+      entry: TranscriptEntry(
+        id: entryId,
+        role: Role.assistant,
+        blocks: [
+          TranscriptToolCallBlock(
+            id: TranscriptBlockId.v7(),
+            toolCall: call,
+            stat: BlockStat(
+              startedAt: DateTime.utc(2026),
+              endedAt: DateTime.utc(2026),
+            ),
+          ),
+        ],
+      ),
       toolCalls: [call],
     ),
   );

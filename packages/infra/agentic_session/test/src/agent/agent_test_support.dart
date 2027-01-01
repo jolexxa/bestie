@@ -44,6 +44,7 @@ class MockSnapshotReader extends Mock implements SnapshotReader {}
 void registerFallbacks() {
   registerFallbackValue(emptyTranscript());
   registerFallbackValue(agentHandle);
+  registerFallbackValue(TranscriptEntryId.v7());
   registerFallbackValue(
     const AgentConfig(
       systemPrompt: '',
@@ -76,11 +77,18 @@ void registerFallbacks() {
   registerFallbackValue(const <JobRunningInBackground>[]);
 }
 
-TranscriptEntry summaryTE(String text) => TranscriptEntry(
-  id: TranscriptEntryId.v7(),
-  role: Role.system,
-  blocks: [TranscriptSummaryBlock(id: TranscriptBlockId.v7(), text: text)],
-);
+TranscriptEntry summaryTE(String text, {int tokensBefore = 0}) =>
+    TranscriptEntry(
+      id: TranscriptEntryId.v7(),
+      role: Role.system,
+      blocks: [
+        TranscriptSummaryBlock(
+          id: TranscriptBlockId.v7(),
+          text: text,
+          tokensBefore: tokensBefore,
+        ),
+      ],
+    );
 
 // ── Persisted entry builders ──────────────────────────────
 

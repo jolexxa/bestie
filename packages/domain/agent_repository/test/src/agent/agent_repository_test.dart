@@ -293,21 +293,22 @@ void main() {
       name: 'view_image',
       arguments: {},
     );
+    final entry = toolCallTE(imageCall.id, name: imageCall.name);
     events
       ..add(
         AgentToolCallEmitted(
           timestamp: DateTime.utc(2026),
           agent: agentHandle,
-          entryId: TranscriptEntryId.v7(),
+          entryId: entry.id,
           blockId: TranscriptBlockId.v7(),
           toolCall: imageCall,
         ),
       )
       ..add(
-        AgentAtBreakpoint(
+        AgentToolsRequested(
           timestamp: DateTime.utc(2026),
           agent: agentHandle,
-          entry: null,
+          entry: entry,
           toolCalls: const [imageCall],
         ),
       );

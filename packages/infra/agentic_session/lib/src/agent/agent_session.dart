@@ -870,20 +870,12 @@ class AgentSession {
           observer?.invoked(id, toolCall);
           _emitTurn(phase.turn, TurnCall(toolCall));
           emitState();
-        case TurnAtBreakpoint(:final toolCalls):
-          phase.turn.dispatch = _submitTools(phase, toolCalls);
+        case TurnToolsRequested(:final request):
+          phase.turn.dispatch = _submitTools(phase, request);
+        case TurnCheckpointRequested(:final stepId):
+          phase.turn.dispatch = _adoptCheckpoint(phase, stepId);
         case TurnNeedsCompactionPrompt():
           phase.turn.dispatch = _submitCompaction(phase);
-        case CompactionCommitted(:final summary, :final tokensBefore):
-          phase.turn.rows.compact(
-            CompactionEntry(
-              timestamp: clock.now(),
-              id: _nextEntryId(),
-              summary: summary,
-              tokensBefore: tokensBefore,
-            ),
-          );
-          emitState();
         case TurnCompletedProjection():
           _finishTurn(phase);
         case TurnCancelledProjection():
@@ -916,9 +908,23 @@ class AgentSession {
     }
   }
 
-  Future<void> _submitTools(_InTurn phase, List<ToolCall> calls) async {
+  Future<void> _adoptCheckpoint(_InTurn phase, TranscriptEntryId stepId) async {
+    final rows = _remaining(phase);
+    if (rows.isNotEmpty &&
+        await phase.turn.attempt.seal(rows).settledWrite() is! Committed) {
+      _refused(phase, 'Unable to save the checkpoint.');
+      return;
+    }
+    await _session.resumed;
+    if (!phase.submission.active) return;
+    if (!await phase.driver.agent.acknowledgeCheckpoint(stepId)) {
+      _refused(phase, 'The runtime rejected the checkpoint.');
+    }
+  }
+
+  Future<void> _submitTools(_InTurn phase, AgentToolsRequested request) async {
     final step = _ToolStep(phase, _tools, maxOutputChars);
-    final result = await step.submit(_remaining(phase), calls);
+    final result = await step.submit(_remaining(phase), request);
     if (result != null) _refused(phase, result.message);
   }
 
@@ -1027,10 +1033,7 @@ class AgentSession {
       final saved = await attempt
           .finish(
             outcome,
-            entries: _remaining(
-              phase,
-              complete: outcome == HistoryOutcome.completed,
-            ),
+            entries: _remaining(phase),
           )
           .settledWrite();
       if (saved is! Committed) {
@@ -1073,11 +1076,8 @@ class AgentSession {
     _finishTurn(phase, stopping: stopping);
   }
 
-  List<ConversationEntry> _remaining(_InTurn phase, {bool complete = false}) =>
-      phase.turn.rows.remaining(
-        _session.selected.value.entries,
-        complete: complete,
-      );
+  List<ConversationEntry> _remaining(_InTurn phase) =>
+      phase.turn.rows.remaining(_session.selected.value.entries);
 
   /// Appends the UI-only row for a call whose work carried on past it, or
   /// holds it until the turn it belongs to ends.

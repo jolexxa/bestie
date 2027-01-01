@@ -23,8 +23,9 @@ final class _ToolStep {
 
   Future<_ToolFailure?> submit(
     List<ConversationEntry> rows,
-    List<ToolCall> calls,
+    AgentToolsRequested request,
   ) async {
+    final calls = request.toolCalls;
     final sealed = await attempt.seal(rows).settledWrite();
     if (sealed is! Committed) return _ToolFailure.request;
     await phase.owner._session.resumed;
@@ -48,7 +49,10 @@ final class _ToolStep {
       return _ToolFailure.replies;
     }
     if (!active) return null;
-    return switch (await phase.driver.agent.submitToolResults(_replies)) {
+    return switch (await phase.driver.agent.submitToolResults(
+      _replies,
+      stepId: request.entry.id,
+    )) {
       SubmitToolResultsRejected() => _ToolFailure.rejected,
       SubmitToolResultsAccepted() => null,
     };

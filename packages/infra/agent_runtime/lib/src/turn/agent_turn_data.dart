@@ -271,6 +271,7 @@ final class AgentTurnData {
   int completionId = 0;
   int generatedTokensTotal = 0;
   StepFrame? step;
+  late TranscriptEntryId checkpointId;
   CompactionFrame? compaction;
   String? report;
 

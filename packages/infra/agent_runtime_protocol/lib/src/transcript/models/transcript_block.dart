@@ -92,11 +92,13 @@ final class TranscriptSummaryBlock extends TranscriptBlock
     required super.id,
     required this.text,
     this.retainedEntries = 0,
+    this.tokensBefore = 0,
     super.stat,
   });
 
   /// Trailing messages before the checkpoint that still need an answer.
   final int retainedEntries;
+  final int tokensBefore;
 
   final String text;
 }

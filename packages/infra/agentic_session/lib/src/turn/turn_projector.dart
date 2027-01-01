@@ -1,12 +1,9 @@
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
     show
-        AgentAtBreakpoint,
         AgentCancelled,
+        AgentCheckpointRequested,
         AgentCompactionCompleted,
-        AgentCompactionFailed,
-        AgentCompactionOutcome,
         AgentCompactionStarted,
-        AgentCompactionSucceeded,
         AgentCompleted,
         AgentFailed,
         AgentHandle,
@@ -23,6 +20,7 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
         AgentToolCallEmitted,
         AgentToolCallStarted,
         AgentToolResponseApplied,
+        AgentToolsRequested,
         AgentUpdated,
         BlockStat,
         ImageStage,
@@ -58,11 +56,14 @@ final class TurnToolCallEmitted extends TurnProjection {
   final ToolCall toolCall;
 }
 
-/// The agent paused for tool results and follow-up messages.
-final class TurnAtBreakpoint extends TurnProjection {
-  const TurnAtBreakpoint(this.agent, this.toolCalls);
-  final AgentHandle agent;
-  final List<ToolCall> toolCalls;
+final class TurnToolsRequested extends TurnProjection {
+  const TurnToolsRequested(this.request);
+  final AgentToolsRequested request;
+}
+
+final class TurnCheckpointRequested extends TurnProjection {
+  const TurnCheckpointRequested(this.stepId);
+  final TranscriptEntryId stepId;
 }
 
 /// The agent's compaction is paused waiting for summarizer prompt content.
@@ -86,14 +87,6 @@ final class TurnFailedProjection extends TurnProjection {
   const TurnFailedProjection(this.reason, this.message);
   final AgentRunFailureReason reason;
   final String? message;
-}
-
-/// An in-isolate compaction pass produced a rolling [summary], folding
-/// [tokensBefore] tokens of prefix into rolling memory.
-final class CompactionCommitted extends TurnProjection {
-  const CompactionCommitted(this.summary, this.tokensBefore);
-  final String summary;
-  final int tokensBefore;
 }
 
 /// The event has no bearing on chat state.
@@ -228,11 +221,14 @@ final class TurnProjector {
         _activity = TurnActivity.compacting;
         _compactionTokensBefore = tokensBefore;
         return const TurnProgressed();
-      case AgentCompactionCompleted(:final outcome):
-        return _onCompaction(outcome);
-      case AgentAtBreakpoint(:final agent, :final entry, :final toolCalls):
+      case AgentCompactionCompleted():
+        return _onCompaction();
+      case AgentToolsRequested():
+        _upsertEntry(event.entry);
+        return TurnToolsRequested(event);
+      case AgentCheckpointRequested(:final entry, :final stepId):
         if (entry != null) _upsertEntry(entry);
-        return TurnAtBreakpoint(agent, toolCalls);
+        return TurnCheckpointRequested(stepId);
       case AgentNeedsCompactionPrompt(:final agent):
         return TurnNeedsCompactionPrompt(agent);
       case AgentToolResponseApplied(
@@ -337,19 +333,12 @@ final class TurnProjector {
     );
   }
 
-  TurnProjection _onCompaction(AgentCompactionOutcome outcome) {
-    final tokensBefore = _compactionTokensBefore ?? 0;
+  TurnProjection _onCompaction() {
     _liveSummary = null;
     _liveSummaryReasoning = null;
     _activity = TurnActivity.thinking;
     _compactionTokensBefore = null;
     _clearPrefill();
-    return switch (outcome) {
-      AgentCompactionSucceeded(:final summary) => CompactionCommitted(
-        summary,
-        tokensBefore,
-      ),
-      AgentCompactionFailed() => const TurnProgressed(),
-    };
+    return const TurnProgressed();
   }
 }

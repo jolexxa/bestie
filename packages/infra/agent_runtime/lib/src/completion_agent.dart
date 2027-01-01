@@ -13,7 +13,13 @@ abstract interface class AgentRuntimeHost {
 
   Future<SubmitToolResultsResult> submitToolResults(
     AgentHandle handle,
-    List<ToolReply> replies,
+    List<ToolReply> replies, {
+    required TranscriptEntryId stepId,
+  });
+
+  Future<bool> acknowledgeCheckpoint(
+    AgentHandle handle,
+    TranscriptEntryId stepId,
   );
 
   Future<SubmitCompactionPromptResult> submitCompactionPrompt(
@@ -66,8 +72,13 @@ final class CompletionAgent implements Agent {
 
   @override
   Future<SubmitToolResultsResult> submitToolResults(
-    List<ToolReply> replies,
-  ) => _host.submitToolResults(handle, replies);
+    List<ToolReply> replies, {
+    required TranscriptEntryId stepId,
+  }) => _host.submitToolResults(handle, replies, stepId: stepId);
+
+  @override
+  Future<bool> acknowledgeCheckpoint(TranscriptEntryId stepId) =>
+      _host.acknowledgeCheckpoint(handle, stepId);
 
   @override
   Future<SubmitCompactionPromptResult> submitCompactionPrompt(

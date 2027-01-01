@@ -206,7 +206,7 @@ void main() {
         ..streamText('memory')
         ..drain();
       harness.logic.input(
-        const ToolResultsSubmitted(entries: []),
+        const CheckpointAcknowledged(),
       );
       harness.admit();
       final retry = harness.drain().whereType<PlanSubmission>().single.request;
@@ -471,9 +471,9 @@ void main() {
 
       final entry = harness
           .drain()
-          .whereType<AgentAtBreakpoint>()
+          .whereType<AgentToolsRequested>()
           .single
-          .entry!;
+          .entry;
       final tokens = [for (final block in entry.blocks) block.stat!.tokenCount];
       expect(tokens, [10, 7, 3]);
     });
@@ -520,9 +520,9 @@ void main() {
 
       final entry = harness
           .drain()
-          .whereType<AgentAtBreakpoint>()
+          .whereType<AgentToolsRequested>()
           .single
-          .entry!;
+          .entry;
       expect(
         [for (final block in entry.blocks) block.stat!.tokenCount],
         [4, 5, 6],
@@ -563,9 +563,9 @@ void main() {
           ..streamEnded();
         final entry = harness
             .drain()
-            .whereType<AgentAtBreakpoint>()
+            .whereType<AgentToolsRequested>()
             .single
-            .entry!;
+            .entry;
         return [for (final block in entry.blocks) block.stat!.tokenCount];
       }
 
@@ -610,9 +610,9 @@ void main() {
 
         final entry = harness
             .drain()
-            .whereType<AgentAtBreakpoint>()
+            .whereType<AgentToolsRequested>()
             .single
-            .entry!;
+            .entry;
 
         expect(
           entry.blocks[1].stat,
@@ -702,7 +702,7 @@ void main() {
           isEmpty,
           reason: '$tail',
         );
-        expect(outputs.whereType<AgentAtBreakpoint>(), isEmpty);
+        expect(outputs.whereType<AgentToolsRequested>(), isEmpty);
         expect(outputs.last, isA<AgentFailed>());
         expect(harness.data.transcript.entries, hasLength(1));
       }
@@ -731,7 +731,7 @@ void main() {
         ..streamEnded();
       expect(harness.drain(), [
         isA<AgentToolCallEmitted>(),
-        isA<AgentAtBreakpoint>(),
+        isA<AgentToolsRequested>(),
       ]);
     });
 
@@ -762,7 +762,7 @@ void main() {
       final text = outputs[2] as AgentTextDelta;
       final toolCall = outputs[4] as AgentToolCallEmitted;
       final after = outputs[3] as AgentTextDelta;
-      final needsTools = outputs[5] as AgentAtBreakpoint;
+      final needsTools = outputs[5] as AgentToolsRequested;
       expect(reasoningAgain.blockId, reasoning.blockId);
       expect(text.blockId, isNot(reasoning.blockId));
       expect(after.blockId, isNot(text.blockId));
@@ -770,17 +770,17 @@ void main() {
       expect(toolCall.toolCall.id, matches(RegExp(r'^[0-9a-f-]{36}_0$')));
       expect(toolCall.toolCall.arguments, {'text': 'hi'});
       expect(needsTools.toolCalls, [toolCall.toolCall]);
-      expect(needsTools.entry!.blocks.map((block) => block.runtimeType), [
+      expect(needsTools.entry.blocks.map((block) => block.runtimeType), [
         TranscriptReasoningBlock,
         TranscriptParagraphBlock,
         TranscriptToolCallBlock,
         TranscriptParagraphBlock,
       ]);
       expect(
-        (needsTools.entry!.blocks[0] as TranscriptReasoningBlock).text,
+        (needsTools.entry.blocks[0] as TranscriptReasoningBlock).text,
         'think more',
       );
-      expect(harness.logic.value, isA<AtBreakpointState>());
+      expect(harness.logic.value, isA<AwaitingToolsState>());
     });
 
     test('qualifies a reused wire ID with the new response', () {
@@ -835,7 +835,7 @@ void main() {
             ..streamEnded(completionId: 1)
             ..streamErrored(StateError('late'), completionId: 1);
       expect(harness.drain(), isEmpty);
-      expect(harness.logic.value, isA<AtBreakpointState>());
+      expect(harness.logic.value, isA<AwaitingToolsState>());
 
       harness.logic.input(
         ToolResultsSubmitted(
@@ -1032,11 +1032,11 @@ void main() {
           )
           ..event(const CompletionFinished(CompletionStopReason.stop))
           ..streamEnded();
-        expect(harness.drain().last, isA<AgentAtBreakpoint>());
+        expect(harness.drain().last, isA<AgentCheckpointRequested>());
         expect(harness.data.transcript.entries.last.role, Role.system);
 
         harness.logic.input(
-          const ToolResultsSubmitted(entries: []),
+          const CheckpointAcknowledged(),
         );
         expect(harness.logic.value, isA<AdmittingStepState>());
         harness.logic.input(
@@ -1048,13 +1048,13 @@ void main() {
         expect(harness.logic.value, isA<AdmittingStepState>());
         harness.admit([userEntry('also')]);
         final stepped = harness.drain();
-        expect(stepped, hasLength(4));
-        final landed = stepped[1] as AgentUpdated;
+        expect(stepped, hasLength(3));
+        final landed = stepped[0] as AgentUpdated;
         final entries = landed.transcript.entries;
         expect(entries[entries.length - 2].role, Role.system);
         expect(entries.last.role, Role.user);
-        expect(stepped[2], isA<AgentStepStarted>());
-        expect(stepped[3], isA<PlanSubmission>());
+        expect(stepped[1], isA<AgentStepStarted>());
+        expect(stepped[2], isA<PlanSubmission>());
 
         expect(harness.logic.value, isA<PlanningSubmissionState>());
       });
@@ -1078,25 +1078,23 @@ void main() {
               ..drain()
               ..logic.input(const InterruptRequested());
 
-        final paused = harness.drain().single as AgentAtBreakpoint;
+        final paused = harness.drain().single as AgentCheckpointRequested;
         expect(paused.entry!.blocks.map((block) => block.runtimeType), [
           TranscriptParagraphBlock,
         ]);
-        expect(paused.toolCalls, isEmpty);
         expect(harness.data.step, isNull);
         expect(harness.data.transcript.entries, hasLength(2));
-        expect(harness.logic.value, isA<AtBreakpointState>());
+        expect(harness.logic.value, isA<AwaitingCheckpointState>());
       });
 
       test('before admission pauses with nothing to answer', () {
         final harness = _Harness.awaitingAdmission()
           ..logic.input(const InterruptRequested());
 
-        final paused = harness.drain().single as AgentAtBreakpoint;
+        final paused = harness.drain().single as AgentCheckpointRequested;
         expect(paused.entry, isNull);
-        expect(paused.toolCalls, isEmpty);
         expect(harness.data.transcript.entries, hasLength(1));
-        expect(harness.logic.value, isA<AtBreakpointState>());
+        expect(harness.logic.value, isA<AwaitingCheckpointState>());
       });
 
       test('resumes with only follow-up messages', () {
@@ -1105,12 +1103,12 @@ void main() {
           ..logic.input(const InterruptRequested())
           ..drain()
           ..logic.input(
-            const ToolResultsSubmitted(entries: []),
+            const CheckpointAcknowledged(),
           )
           ..admit([userEntry('now')]);
         final outputs = harness.drain();
-        expect(outputs, hasLength(4));
-        final planning = outputs[3] as PlanSubmission;
+        expect(outputs, hasLength(3));
+        final planning = outputs[2] as PlanSubmission;
         final messages = planning.request.messages;
         expect(
           messages[messages.length - 2],
@@ -1342,22 +1340,23 @@ void main() {
           );
           expect(
             folded[3],
-            isA<AgentAtBreakpoint>()
-                .having((event) => event.entry, 'entry', isNull)
-                .having((event) => event.toolCalls, 'toolCalls', isEmpty),
+            isA<AgentCheckpointRequested>().having(
+              (event) => event.stepId,
+              'step',
+              checkpoint.id,
+            ),
           );
-          expect(harness.logic.value, isA<AtBreakpointState>());
+          expect(harness.logic.value, isA<AwaitingCheckpointState>());
           expect(harness.data.compaction, isNull);
 
           harness.logic.input(
-            const ToolResultsSubmitted(entries: []),
+            const CheckpointAcknowledged(),
           );
           harness.admit();
           final stepped = harness.drain();
-          expect(stepped, hasLength(3));
-          expect(stepped[0], isA<AgentUpdated>());
-          expect(stepped[1], isA<AgentStepStarted>());
-          final step = stepped[2] as PlanSubmission;
+          expect(stepped, hasLength(2));
+          expect(stepped[0], isA<AgentStepStarted>());
+          final step = stepped[1] as PlanSubmission;
           expect(step.request.messages, hasLength(2));
           expect(
             (step.request.messages[1] as CompletionUserMessage).text,
@@ -1704,8 +1703,10 @@ void main() {
         final updated = folded[2] as AgentUpdated;
         expect(updated.transcript.entries, hasLength(4));
         expect(updated.transcript.priorSummary, 'Summary: user said hi');
+        expect(folded[3], isA<AgentCheckpointRequested>());
+        harness.logic.input(const CheckpointAcknowledged());
         expect(
-          folded[3],
+          harness.drain().single,
           isA<AgentCompleted>()
               .having((event) => event.report, 'report', isNull)
               .having(

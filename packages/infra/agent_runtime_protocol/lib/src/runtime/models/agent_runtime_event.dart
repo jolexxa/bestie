@@ -124,17 +124,32 @@ final class AgentToolCallEmitted extends AgentDeltaEvent {
   final ToolCall toolCall;
 }
 
-/// The agent is paused and waiting for tool results and follow-up messages.
-final class AgentAtBreakpoint extends AgentRuntimeEvent {
-  const AgentAtBreakpoint({
+/// The runtime awaits adoption of retained output before admitting more input.
+final class AgentCheckpointRequested extends AgentRuntimeEvent {
+  const AgentCheckpointRequested({
+    required super.timestamp,
+    required this.agent,
+    required this.stepId,
+    this.entry,
+  });
+  @override
+  final AgentHandle agent;
+  final TranscriptEntryId stepId;
+  final TranscriptEntry? entry;
+}
+
+/// A complete nonempty group awaiting ordered replies.
+final class AgentToolsRequested extends AgentRuntimeEvent {
+  AgentToolsRequested({
     required super.timestamp,
     required this.agent,
     required this.entry,
-    required this.toolCalls,
-  });
+    required List<ToolCall> toolCalls,
+  }) : assert(toolCalls.isNotEmpty, 'A tool request needs at least one call.'),
+       toolCalls = List.unmodifiable(toolCalls);
 
   final AgentHandle agent;
-  final TranscriptEntry? entry;
+  final TranscriptEntry entry;
   final List<ToolCall> toolCalls;
 }
 

@@ -33,7 +33,7 @@ void main() {
       ),
     );
     expect(
-      await agent.submitToolResults([reply]),
+      await agent.submitToolResults([reply], stepId: TranscriptEntryId.v7()),
       isA<SubmitToolResultsAccepted>(),
     );
     expect(await agent.cancel(), isA<CancelAccepted>());
@@ -201,9 +201,13 @@ final class _FakeAgent implements Agent {
   }
 
   @override
+  Future<bool> acknowledgeCheckpoint(TranscriptEntryId stepId) async => true;
+
+  @override
   Future<SubmitToolResultsResult> submitToolResults(
-    List<ToolReply> replies,
-  ) async {
+    List<ToolReply> replies, {
+    required TranscriptEntryId stepId,
+  }) async {
     return const SubmitToolResultsAccepted();
   }
 
