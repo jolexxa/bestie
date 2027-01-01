@@ -61,6 +61,24 @@ final class MessageEntry extends ConversationEntry with MessageEntryMappable {
   final int responseId;
 }
 
+extension AnswerEntries on List<ConversationEntry> {
+  Iterable<TranscriptParagraphBlock> get answerParagraphs {
+    for (final row in reversed) {
+      if (row is MessageEntry && row.entry.role == Role.assistant) {
+        return row.entry.blocks.whereType<TranscriptParagraphBlock>().where(
+          (block) => block.text.trim().isNotEmpty,
+        );
+      }
+    }
+    return const [];
+  }
+}
+
+extension ReadableBlock on TranscriptBlock {
+  int tokensIn(String text) =>
+      stat?.tokenCount ?? text.length ~/ estimatedCharactersPerToken;
+}
+
 /// A UI-only system notice (welcome / reset lines).
 @model
 @MappableClass(discriminatorValue: 'notice')

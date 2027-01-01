@@ -385,7 +385,7 @@ void main() {
       when(() => useCase.hasRunningSubagents(any())).thenReturn(false);
       when(
         () => useCase.endSubagentsOf(any()),
-      ).thenReturn(const AgentStopping());
+      ).thenAnswer((_) async => const AgentStopping());
       when(() => tools.stopJobsOf(any())).thenReturn(const JobsStopping());
     });
 
@@ -2221,7 +2221,7 @@ void main() {
         });
         when(
           () => useCase.endSubagent(any()),
-        ).thenReturn(const AgentStopping());
+        ).thenAnswer((_) async => const AgentStopping());
         when(() => tools.stopJob(job)).thenReturn(const JobsStopping());
         logic =
             ChatLogic(

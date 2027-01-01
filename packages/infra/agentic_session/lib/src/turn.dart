@@ -266,6 +266,20 @@ final class Turn {
 
   bool get canLaunch => current && _session.canDispatch;
 
+  /// Validate the complete group before exposing its first request.
+  bool dispatchGroup(List<ToolCall> calls) {
+    if (!canLaunch || !pendingCalls) return false;
+    final sealed = lastEntries
+        .whereType<MessageEntry>()
+        .expand((entry) => entry.entry.toolCallBlocks)
+        .map((block) => block.toolCall)
+        .iterator;
+    for (final call in calls) {
+      if (!sealed.moveNext() || sealed.current != call) return false;
+    }
+    return !sealed.moveNext() && calls.every(dispatch);
+  }
+
   bool dispatch(ToolCall call) =>
       canLaunch && _session._outputs.started(this, call);
 
@@ -380,7 +394,13 @@ final class Turn {
         )) {
       return Future.value(const WriteConflict());
     }
-    return _advance(entries, outcome: outcome, deliveries: deliveries);
+    final stopId = _session._writer.stopId(assignmentId);
+    return _advance(
+      entries,
+      outcome: stopId == null ? outcome : HistoryOutcome.stopped,
+      dependencies: {?stopId},
+      deliveries: deliveries,
+    );
   }
 
   Future<CommitResult> _advance(

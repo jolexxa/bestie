@@ -94,13 +94,46 @@ DeliveredJobReport deliveredReport(String callId) =>
 
 SessionRestored restoredSession({
   List<ConversationEntry> entries = const [],
+  List<String> handoffs = const [],
   String id = '101',
   String agentId = primaryAgentSessionId,
   String directory = '/work',
 }) {
   final positions = <PositionChanged>[];
   final created = DateTime.utc(2025);
-  if (entries.isEmpty && agentId != primaryAgentSessionId) {
+  final operations = <HistoryOperation>[];
+  if (handoffs.isNotEmpty) {
+    final step = PositionChanged(
+      id: nextEid(),
+      previousId: null,
+      agentId: agentId,
+      responseId: 'r',
+      calls: handoffs,
+    );
+    operations.addAll([
+      step,
+      for (final callId in handoffs)
+        CallEvidence(
+          id: nextEid(),
+          agentId: agentId,
+          stepId: step.id,
+          response: ToolCallInBackground(
+            callId: callId,
+            toolName: 'bash',
+            content: 'running',
+          ),
+        ),
+    ]);
+    positions.add(
+      PositionChanged(
+        id: nextEid(),
+        previousId: step.id,
+        agentId: agentId,
+        responseId: step.responseId,
+        outcome: HistoryOutcome.completed,
+      ),
+    );
+  } else if (entries.isEmpty && agentId != primaryAgentSessionId) {
     positions.add(
       PositionChanged(
         id: nextEid(),
@@ -145,7 +178,7 @@ SessionRestored restoredSession({
       id: 'initial',
       version: positions.length,
       primaryId: primaryAgentSessionId,
-      operations: positions,
+      operations: [...operations, ...positions],
     ),
     updatedAt: created,
     entries: {for (final row in entries) row.id: row},

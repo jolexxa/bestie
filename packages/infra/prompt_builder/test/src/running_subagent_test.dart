@@ -2,10 +2,10 @@ import 'package:prompt_builder/prompt_builder.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('goes without a headline until it has said something', () {
-    const subagent = RunningSubagent(name: 'SCOUT');
+  test('carries the original assignment for compaction', () {
+    const subagent = RunningSubagent(name: 'SCOUT', task: 'Review the docs');
 
     expect(subagent.name, 'SCOUT');
-    expect(subagent.headline, isNull);
+    expect(subagent.task, 'Review the docs');
   });
 }

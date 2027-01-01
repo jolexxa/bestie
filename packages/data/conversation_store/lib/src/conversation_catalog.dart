@@ -44,22 +44,11 @@ class ConversationCatalog {
     SessionIdentity session, {
     required String primaryId,
     required String revisionId,
-  }) => _open(
-    session.id,
-    create: session,
-    primaryId: primaryId,
-    revisionId: revisionId,
-  );
+  }) => _open(session.id, _Create(session, primaryId, revisionId));
 
-  Future<OpenConversationResult> open(String id) => _open(id, recover: true);
+  Future<OpenConversationResult> open(String id) => _open(id, _Read.resume);
 
-  Future<OpenConversationResult> _open(
-    String id, {
-    bool recover = false,
-    SessionIdentity? create,
-    String? primaryId,
-    String? revisionId,
-  }) async {
+  Future<OpenConversationResult> _open(String id, _Opening request) async {
     if (!validSessionId(id)) {
       return const ConversationUnavailable('Invalid session ID.');
     }
@@ -85,45 +74,44 @@ class ConversationCatalog {
       }
       final directory = _root.childDirectory(id);
       final type = _type(directory);
-      if (create == null && type == FileSystemEntityType.notFound) {
+      if (request is _Read && type == FileSystemEntityType.notFound) {
         return owner.release(const ConversationAbsent());
       }
-      if (type !=
-          (create == null
-              ? FileSystemEntityType.directory
-              : FileSystemEntityType.notFound)) {
+      if (type != request.expectedDirectory) {
         return owner.release(
           const ConversationUnavailable('Session path is already in use.'),
         );
       }
-      if (create != null) directory.createSync();
+      if (request is _Create) directory.createSync();
       final file = directory.childFile('session.db');
       if (!_regularDatabase(file)) {
         return owner.release(
           const ConversationUnavailable('Invalid database path.'),
         );
       }
-      if (create == null && _type(file) == FileSystemEntityType.notFound) {
+      if (request is _Read && _type(file) == FileSystemEntityType.notFound) {
         return owner.release(const ConversationAbsent());
       }
       final db = owner.db = _sqlite.open(
         file.path,
-        mode: create == null ? OpenMode.readWrite : OpenMode.readWriteCreate,
+        mode: request.mode,
       );
-      if (create == null && !_recognized(db, id)) {
+      if (request is _Read && !_recognized(db, id)) {
         return owner.release(
           const ConversationUnavailable('Unrecognized session format or ID.'),
         );
       }
       final store = await _initialize(db, id);
-      final loaded = create == null
-          ? await store.read()
-          : await store.create(
-              session: create,
-              rootId: revisionId!,
-              primaryId: primaryId!,
-            );
-      final result = recover && loaded is SessionRestored
+      final loaded = switch (request) {
+        _Read() => await store.read(),
+        _Create(:final session, :final primaryId, :final revisionId) =>
+          await store.create(
+            session: session,
+            rootId: revisionId,
+            primaryId: primaryId,
+          ),
+      };
+      final result = request == _Read.resume && loaded is SessionRestored
           ? await _Recovery(loaded, _ids).apply(store)
           : loaded;
       return switch (result) {
@@ -175,7 +163,7 @@ class ConversationCatalog {
   }
 
   Future<ClearConversationResult> clear(String id) async {
-    final result = await _open(id);
+    final result = await _open(id, _Read.inspect);
     if (result is ConversationOpenFailure) return result;
     final owner = (result as ConversationOpened)._owner;
     try {
@@ -234,7 +222,7 @@ class ConversationCatalog {
     ConversationUnavailable? failure;
     try {
       for (final id in _storedIds()) {
-        switch (await _open(id)) {
+        switch (await _open(id, _Read.inspect)) {
           case final ConversationOpenFailure problem:
             issues[id] = problem;
           case final ConversationOpened session:
@@ -275,6 +263,34 @@ class ConversationCatalog {
     }
     return ConversationClearance(cleared, issues, failure);
   }
+}
+
+sealed class _Opening {
+  OpenMode get mode;
+  FileSystemEntityType get expectedDirectory;
+}
+
+enum _Read implements _Opening {
+  inspect,
+  resume;
+
+  @override
+  OpenMode get mode => OpenMode.readWrite;
+  @override
+  FileSystemEntityType get expectedDirectory => FileSystemEntityType.directory;
+}
+
+final class _Create implements _Opening {
+  const _Create(this.session, this.primaryId, this.revisionId);
+
+  final SessionIdentity session;
+  final String primaryId;
+  final String revisionId;
+
+  @override
+  OpenMode get mode => OpenMode.readWriteCreate;
+  @override
+  FileSystemEntityType get expectedDirectory => FileSystemEntityType.notFound;
 }
 
 final class _Owner {

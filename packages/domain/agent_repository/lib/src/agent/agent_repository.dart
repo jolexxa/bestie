@@ -126,21 +126,6 @@ class AgentRepository implements ToolRequester {
   ToolOutputAccess get outputs => _history.outputs;
   String get conversationId => _history.id;
   String get openId => _history.openId;
-  final _workers = <String, String>{};
-
-  String? _reserve(String agentId, {String? assignmentId}) {
-    final operation = _history.selected.value.revision.positions[agentId]?.id;
-    final work = LiveReservation(
-      id: const Uuid().v7(),
-      assignmentId: assignmentId,
-      dependencies: {?operation},
-    );
-    return _history.register(work) ? work.id : null;
-  }
-
-  void _releaseWork(String? work) {
-    if (work != null) _history.release(work);
-  }
 
   /// Where every session's files land.
   final ConversationLayout _layout;
@@ -361,7 +346,7 @@ class AgentRepository implements ToolRequester {
             wake: _roster[report.agentId]?.acceptsMessages ?? true,
           );
     if (result is! Committed) return const JobSaveFailed();
-    _watches.report(report);
+    _watches.report(report, originId: _history.reportOrigin(report.identity));
     return const JobRecorded();
   }
 
@@ -576,7 +561,7 @@ class AgentRepository implements ToolRequester {
     _runtimeContextSize = null;
     _bindPool(null);
     _bindSpend(null);
-    await primary.detach(awaitCancellation: true);
+    await primary.detach();
   }
 
   Future<List<ConversationSummary>> conversations() async {
@@ -633,7 +618,7 @@ class AgentRepository implements ToolRequester {
   ComposerDraft? get draft => primary.snapshot.value.draft;
 
   Future<bool> discardDraft(String id) async {
-    if (await _history.discardDraft(id) is! Committed) return false;
+    if (await _history.discardDraft(id).receipt is! Committed) return false;
     primary.selectionChanged();
     return true;
   }
@@ -657,14 +642,23 @@ class AgentRepository implements ToolRequester {
     _wakes.clear();
     final removed = <String>{
       ...result.removedCalls,
-      for (final worker in _workers.entries)
-        if (result.revoked.contains(worker.value)) worker.key,
+      ...result.removedParticipants,
     };
+    for (final worker in _roster.tasks) {
+      final id = worker.id;
+      final assignment = _revision.workers[id]?.opens?.id;
+      if (assignment != worker.assignmentId ||
+          _revision.positions[id]?.outcome == HistoryOutcome.interrupted) {
+        removed.add(id);
+      } else if (!removed.contains(id)) {
+        worker.session.refreshWaiting();
+      }
+    }
     final abandoned = _history.displacedCalls(result.revoked);
     for (final agentId in abandoned.map((call) => call.agentId).toSet()) {
       _jobOwner(agentId)?.updateJobs(_history.runningJobs(agentId));
     }
-    _watches.rewind(removed);
+    _watches.rewind(removed, _revision);
     _roster.forgetWhenSettled(removed);
     primary.selectionChanged();
     if (abandoned.isNotEmpty) {
@@ -858,7 +852,7 @@ class AgentRepository implements ToolRequester {
 
   Future<void> _releaseParticipant(_Connected active) async {
     final session = active.participant.session;
-    await session.detach(awaitCancellation: true);
+    await session.detach();
     await _disposeLease(active.runtime, active.agent);
   }
 
@@ -884,10 +878,20 @@ class AgentRepository implements ToolRequester {
     required AgentSessionId from,
     required String target,
     required WatchEvent event,
+    ToolCallIdentity? caller,
   }) {
     final watcher = _live(from);
     if (watcher == null || watcher is TaskWorker) return const WatchDenied();
-    return _watches.register(watcher.session, watcher.role, target, event);
+    if (caller != null) {
+      _history.observe(caller, {?_watches.origin(target)});
+    }
+    return _watches.register(
+      watcher.session,
+      watcher.role,
+      target,
+      event,
+      registrationId: _revision.positions[from]?.id,
+    );
   }
 
   WatchResult cancelWatch({required AgentSessionId from, required String id}) =>
@@ -902,29 +906,25 @@ class AgentRepository implements ToolRequester {
     final sender = _live(caller.agentId);
     if (sender == null) return null;
     final start = _revision.assignments[target];
-    final id =
-        start?.recipientId ??
-        (target == openId ? primaryAgentSessionId : voiceSessionId);
-    if (id == null || start == null && target != openId && target != id) {
-      return null;
+    if (start == null) {
+      final participant = switch (target) {
+        _ when target == openId => _primary,
+        _ when target == voiceSessionId => _live(target),
+        _ => null,
+      };
+      if (participant == null || !sender.role.canMessage(participant.role)) {
+        return null;
+      }
+      _history.observe(caller, {?_revision.positions[participant.id]?.id});
+      return AgentAddress(name: participant.name, target: participant.id);
     }
-    final member = _member(id);
-    final role = member?.role ?? SessionRole.worker;
-    if (!sender.role.canMessage(role) && !sender.role.canRead(role)) {
-      return null;
-    }
-    final position = start == null || _revision.workers[id] == start
-        ? _revision.positions[id]?.id
-        : _revision.operations
-              .whereType<PositionChanged>()
-              .where((step) => step.assignmentId == target)
-              .lastOrNull
-              ?.id;
-    _history.observe(caller, {?start?.id, ?position});
-    return AgentAddress(
-      name: start?.opens?.name ?? member!.name,
-      target: start?.opens?.id ?? id,
-    );
+    if (!sender.role.canMessage(SessionRole.worker)) return null;
+    final position = _revision.operations
+        .whereType<PositionChanged>()
+        .where((step) => step.assignmentId == target)
+        .lastOrNull;
+    _history.observe(caller, {start.id, ?position?.id});
+    return AgentAddress(name: start.opens!.name, target: target);
   }
 
   AgentAddress? lookupAgent(ToolCallIdentity caller, AgentName name) {
@@ -1037,11 +1037,16 @@ class AgentRepository implements ToolRequester {
         'No model is loaded; cannot start an agent.',
       );
     }
-    final reservation = _reserve(parent, assignmentId: assignmentId);
-    if (reservation == null) {
+    final reservation = const Uuid().v7();
+    final work = LiveReservation(
+      id: reservation,
+      participantId: id,
+      assignmentId: assignmentId,
+      dependencies: {?origin},
+    );
+    if (!_history.register(work)) {
       return const SubagentRejected('Session is changing.');
     }
-    _workers[id] = reservation;
     final start = _roster.reserve(id, parent, name, assignmentId: assignmentId);
     try {
       if (_roster[id] != null) await _roster.retirePrevious(id);
@@ -1089,11 +1094,17 @@ class AgentRepository implements ToolRequester {
         ),
         name,
         parent,
+        task: prompt,
       );
-      return _enrol(worker, agent: agent, runtime: runtime);
+      return _enrol(
+        worker,
+        agent: agent,
+        runtime: runtime,
+        reservation: reservation,
+      );
     } finally {
       _roster.finishStart(start);
-      if (_roster[id] == null) _releaseWork(_workers.remove(id));
+      if (_roster[id] == null) _history.release(reservation);
     }
   }
 
@@ -1136,6 +1147,7 @@ class AgentRepository implements ToolRequester {
   /// Puts [sub] on the roster and sets its run going.
   SubagentStarted _enrol(
     TaskWorker sub, {
+    required String reservation,
     required Agent agent,
     required AgentRuntime runtime,
   }) {
@@ -1143,14 +1155,18 @@ class AgentRepository implements ToolRequester {
     _context.values.forEach(sub.session.updateContext);
 
     _roster.add(sub);
-    _watches.workerStarted(sub.id, sub.name);
+    _watches.workerStarted(
+      sub.id,
+      sub.name,
+      originId: _revision.assignments[sub.assignmentId]!.id,
+    );
     unawaited(
       _runDetached(
         sub: sub,
         agent: agent,
         runtime: runtime,
       ).whenComplete(() {
-        _releaseWork(_workers.remove(sub.id));
+        _history.release(reservation);
         _roster.released(sub);
       }),
     );
@@ -1175,7 +1191,7 @@ class AgentRepository implements ToolRequester {
     if (role == SessionRole.primary) {
       return SubagentReadView.visible(
         primary.transcript.entries,
-        scope: '${primary.transcript.conversationId}.${_watches.generation}',
+        scope: '$openId.${_watches.generation}.${caller.id}',
       ).recent(
         maxChars: maxChars,
         after: after,
@@ -1218,7 +1234,7 @@ class AgentRepository implements ToolRequester {
     required AgentRuntime runtime,
   }) async {
     final outcome = await _driveToSettle(sub);
-    await sub.session.detach(awaitCancellation: true);
+    await sub.session.detach();
     await _disposeLease(runtime, agent);
     await _history.resumed;
     if (_disposed || sub.leaving) return;
@@ -1231,16 +1247,28 @@ class AgentRepository implements ToolRequester {
       ),
     );
     if (saved is Committed && !sub.leaving) {
-      _watches.workerEnded(sub.id, outcome);
+      final settlement = _revision.operations
+          .whereType<MessageDelivery>()
+          .where(
+            (delivery) =>
+                delivery.agentId == sub.id &&
+                delivery.message.assignmentId == sub.assignmentId &&
+                delivery.message.body is SettledBody,
+          )
+          .lastOrNull;
+      _watches.workerEnded(sub.id, outcome, originId: settlement?.id);
     }
   }
 
   /// Ends a running subagent: cancels its turn so its run settles as stopped,
   /// which its parent hears by message.
-  AgentStopResult endSubagent(AgentSessionId id) => _roster.stop(id);
+  Future<AgentStopResult> endSubagent(
+    String assignmentId, {
+    ToolCallIdentity? caller,
+  }) => _roster.stop(assignmentId, caller: caller);
 
   /// Ends every subagent [parent] started that is still running.
-  AgentStopResult endSubagentsOf(AgentSessionId parent) =>
+  Future<AgentStopResult> endSubagentsOf(AgentSessionId parent) =>
       _roster.stopStartedBy(parent);
 
   /// Whether [parent] has a subagent still at work.
@@ -1251,13 +1279,12 @@ class AgentRepository implements ToolRequester {
   Future<void> clearSettledSubagents() => _roster.clearSettled();
 
   Future<RunOutcome> _driveToSettle(TaskWorker worker) {
-    final settled = worker.session.stream
-        .map(
-          (state) => _roster.advance(worker, state.conversationPhase),
-        )
+    final session = worker.session;
+    final settled = session.activityChanges
+        .map((_) => _roster.advance(worker, session.conversationPhase))
         .whereNotNull()
         .first;
-    worker.session.selectionChanged(wake: true);
+    session.selectionChanged(wake: true);
     return settled;
   }
 

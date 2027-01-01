@@ -117,6 +117,20 @@ final class _Ending extends _Call {
   final done = Completer<void>();
 }
 
+@model
+final class VoiceNavigation {
+  const VoiceNavigation.show(this.target) : _leaving = null;
+  const VoiceNavigation.leave(AgentSessionId call)
+    : target = primaryAgentSessionId,
+      _leaving = call;
+
+  final AgentSessionId target;
+  final AgentSessionId? _leaving;
+
+  bool appliesTo(AgentSessionId viewed) =>
+      _leaving == null || _leaving == viewed;
+}
+
 @PartOf(AgentsUseCase)
 final class VoiceCallCoordinator {
   VoiceCallCoordinator._(
@@ -128,7 +142,7 @@ final class VoiceCallCoordinator {
     _revocations = _agents.revokedVoice.listen((id) {
       if (state.id != id || _call is! _Owned) return;
       unawaited(close());
-      _navigation.add(primaryAgentSessionId);
+      _navigation.add(VoiceNavigation.leave(id));
     });
   }
 
@@ -139,11 +153,11 @@ final class VoiceCallCoordinator {
   final VoiceSelection _selection;
   late final _VoiceCues _cues = _VoiceCues(_support.effects);
   final _state = BehaviorSubject<VoiceCallState>.seeded(const VoiceCallState());
-  final _navigation = StreamController<AgentSessionId>.broadcast(sync: true);
+  final _navigation = StreamController<VoiceNavigation>.broadcast(sync: true);
 
   VoiceCallState get state => _state.value;
   Stream<VoiceCallState> get changes => _state.stream;
-  Stream<AgentSessionId> get navigation => _navigation.stream;
+  Stream<VoiceNavigation> get navigation => _navigation.stream;
   AssetDownloadRepository get downloads => _support.downloads;
 
   _Call _call = const _Idle();
@@ -161,7 +175,9 @@ final class VoiceCallCoordinator {
 
   void show() {
     if (_call is! _Owned) return;
-    if (state.id case final id?) _navigation.add(id);
+    if (state.id case final id? when _agents.voiceSessionId == id) {
+      _navigation.add(VoiceNavigation.show(id));
+    }
   }
 
   Future<VoiceOpenResult> open([VoiceMode mode = VoiceMode.audio]) =>
@@ -239,7 +255,7 @@ final class VoiceCallCoordinator {
         return await _reject(opening, 'VOICE disconnected.');
       }
       if (_call != opening) return ended;
-      _navigation.add(id);
+      _navigation.add(VoiceNavigation.show(id));
       if (_call != opening) return ended;
       if (mode == VoiceMode.text) {
         _agents.addVoiceNotice(id, ChatStrings.textCall);

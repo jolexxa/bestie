@@ -451,6 +451,13 @@ void main() {
     await expectLater(host.close(next: reuse), invalidPlan);
     verify(current.close).called(1);
     await expectLater(host.open(reuse, []), invalidPlan);
+
+    final reopened = await host.open(await host.prepare('/work', null), []);
+    final retiring = created.last;
+    final abandoned = await host.prepare('/work', reopened.id);
+    await host.close();
+    verify(retiring.close).called(1);
+    await expectLater(host.open(abandoned, []), invalidPlan);
     when(
       () => runtime.startPrimary(config: any(named: 'config')),
     ).thenAnswer(
@@ -621,6 +628,11 @@ void main() {
       final after = tui.sessions.value as TuiSession;
       expect(after.session.agentRepository.conversationId, 'saved');
       expect(after.openId, isNot(before.openId));
+      expect(
+        await tui.load(before.openId, 'late'),
+        isA<ConversationSuperseded>(),
+      );
+      verifyNever(() => catalog.open('late'));
       expect(after.providerUseCase, isNot(same(before.providerUseCase)));
       expect(after.commandsUseCase, isNot(same(before.commandsUseCase)));
       verify(original.close).called(1);
@@ -703,6 +715,28 @@ void main() {
       verify(original.close).called(1);
       expect(tui.sessions.value, isA<TuiSession>());
       expect(created.last, isNot(same(released)));
+    },
+  );
+
+  test(
+    'closing after a failed handoff leaves no graph to release twice',
+    () async {
+      final terminal = _Terminal();
+      when(() => terminal.commands).thenReturn([]);
+      when(terminal.dispose).thenAnswer((_) async {});
+      when(terminal.restore).thenAnswer((_) async {});
+      final app = await withServer(_Server());
+      final tui = (await TuiContext.open(app, terminal))!;
+      final graph = tui.sessions.value as TuiSession;
+      when(() => terminal.commands).thenThrow(StateError('unavailable'));
+      expect(await tui.clear(graph.openId), isA<ConversationUnreadable>());
+      expect(tui.sessions.value, isA<TuiUnavailable>());
+      expect(await tui.dispose(), isA<RuntimeDetached>());
+      expect(created, hasLength(2));
+      for (final opening in created) {
+        verify(opening.close).called(1);
+      }
+      verify(terminal.restore).called(1);
     },
   );
 

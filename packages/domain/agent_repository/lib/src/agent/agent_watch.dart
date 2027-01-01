@@ -62,6 +62,7 @@ final class _Target {
   final Set<WatchEvent> events;
   String ref;
   final String? callId;
+  String? originId;
   String? outcome;
 
   String get reference =>
@@ -112,9 +113,12 @@ final class _PendingApproval {
   final LiveApproval request;
   final deliveries = <_ApprovalAlert>[];
 
-  void withdraw([AgentSessionId? watcher]) {
+  void withdraw({AgentSessionId? watcher, Set<String>? retained}) {
     deliveries.removeWhere((alert) {
       if (watcher != null && alert.recipient.id != watcher) return false;
+      if (retained != null && alert.notice.origins.every(retained.contains)) {
+        return false;
+      }
       alert.withdraw();
       return true;
     });
@@ -122,7 +126,8 @@ final class _PendingApproval {
 }
 
 final class _Watch {
-  _Watch(this.watcher, this.target, this.event);
+  _Watch(this.watcher, this.target, this.event, this.registrationId);
+  final String? registrationId;
   final AgentSession watcher;
   final _Target target;
   final WatchEvent event;
@@ -176,19 +181,32 @@ final class WatchRegistry implements TurnObserver {
     );
   }
 
-  void workerStarted(AgentSessionId id, AgentName name) {
+  void workerStarted(
+    AgentSessionId id,
+    AgentName name, {
+    required String originId,
+  }) {
     _agents[id] = _offer(id, SessionRole.worker, name, {
       WatchEvent.agent,
       WatchEvent.approval,
-    });
+    })..originId = originId;
   }
 
-  void workerEnded(AgentSessionId id, RunOutcome outcome) {
+  void workerEnded(
+    AgentSessionId id,
+    RunOutcome outcome, {
+    required String? originId,
+  }) {
     final target = _agents.remove(id);
     if (target == null) return;
     if (_approval?.target == target) approvalChanged(null);
     // The primary receives the worker's ordinary settlement message.
-    _finish(target, outcome.status, deliveredTo: primaryAgentSessionId);
+    _finish(
+      target,
+      outcome.status,
+      deliveredTo: primaryAgentSessionId,
+      originId: originId,
+    );
   }
 
   @override
@@ -223,15 +241,20 @@ final class WatchRegistry implements TurnObserver {
   }
 
   @override
-  void replied(AgentSessionId id, ToolCallResponse response) {
+  void replied(
+    AgentSessionId id,
+    ToolCallResponse response, {
+    required String? originId,
+  }) {
     final target = _calls[id]?[response.callId];
     if (target == null) return;
     if (response is ToolCallInBackground ||
         target.events.contains(WatchEvent.job)) {
+      target.originId = originId;
       target.events.add(WatchEvent.job);
       return;
     }
-    _finish(target, toolOutcome(response));
+    _finish(target, toolOutcome(response), originId: originId);
   }
 
   @override
@@ -248,7 +271,9 @@ final class WatchRegistry implements TurnObserver {
       TurnFinished() => 'succeeded',
     };
     for (final target in [...?_calls[id]?.values]) {
-      if (!target.events.contains(WatchEvent.job)) _finish(target, result);
+      if (!target.events.contains(WatchEvent.job)) {
+        _finish(target, result, originId: originId);
+      }
     }
     _finish(turn, result, originId: originId);
   }
@@ -270,14 +295,19 @@ final class WatchRegistry implements TurnObserver {
     target.events.add(WatchEvent.job);
   }
 
-  void report(JobReport report) {
+  void report(JobReport report, {required String? originId}) {
     final target = _calls[report.agentId]?[report.callId];
     if (target == null || !target.events.contains(WatchEvent.job)) return;
-    _finish(target, switch (report.outcome) {
-      JobSucceeded() => 'succeeded',
-      JobCanceled() => 'cancelled',
-      JobFailed() => 'failed',
-    }, deliveredTo: report.agentId);
+    _finish(
+      target,
+      switch (report.outcome) {
+        JobSucceeded() => 'succeeded',
+        JobCanceled() => 'cancelled',
+        JobFailed() => 'failed',
+      },
+      deliveredTo: report.agentId,
+      originId: originId,
+    );
   }
 
   _Target? get _awaitingApproval =>
@@ -332,12 +362,15 @@ final class WatchRegistry implements TurnObserver {
     return jobs.isEmpty ? null : 'Background work:\n${jobs.join('\n')}';
   }
 
+  String? origin(String ref) => _targets[ref]?.originId;
+
   WatchResult register(
     AgentSession watcher,
     SessionRole role,
     String ref,
-    WatchEvent event,
-  ) {
+    WatchEvent event, {
+    String? registrationId,
+  }) {
     final target = _targets[ref];
     if (target == null) return _missing(ref);
     if (!role.canWatch(target.role, event) || !target.events.contains(event)) {
@@ -363,7 +396,7 @@ final class WatchRegistry implements TurnObserver {
       }
     }
     final id = _issue();
-    _watches[id] = _Watch(watcher, target, event);
+    _watches[id] = _Watch(watcher, target, event, registrationId);
     return WatchRegistered(id);
   }
 
@@ -383,16 +416,18 @@ final class WatchRegistry implements TurnObserver {
   void cancelAll(AgentSessionId id) {
     if (voice?.id == id) voice = null;
     _watches.removeWhere((_, watch) => watch.watcher.id == id);
-    _approval?.withdraw(id);
+    _approval?.withdraw(watcher: id);
   }
 
   void _finish(
     _Target target,
     String outcome, {
+    required String? originId,
     AgentSessionId? deliveredTo,
-    String? originId,
   }) {
-    target.outcome = outcome;
+    target
+      ..originId = originId
+      ..outcome = outcome;
     if (target.callId case final id?) {
       final calls = _calls[target.owner]!..remove(id);
       if (calls.isEmpty) _calls.remove(target.owner);
@@ -409,26 +444,27 @@ final class WatchRegistry implements TurnObserver {
     AgentSessionId? deliveredTo,
     String? originId,
   }) {
-    final deliveries = <AgentSession, List<String>>{};
-    final kinds = <WatchEvent>{};
+    final deliveries = <AgentSession, Map<String, _Watch>>{};
     _watches.removeWhere((id, watch) {
       if (watch.target != target || event != null && event != watch.event) {
         return false;
       }
       if (watch.watcher.id != deliveredTo) {
-        deliveries.putIfAbsent(watch.watcher, () => []).add(id);
-        kinds.add(watch.event);
+        (deliveries[watch.watcher] ??= {})[id] = watch;
       }
       return true;
     });
     for (final entry in deliveries.entries) {
       final notice = WatchFollowUp(
-        ids: entry.value,
+        ids: entry.value.keys.toList(),
+        registrations: {
+          for (final watch in entry.value.values) ?watch.registrationId,
+        },
         transient: event == WatchEvent.approval,
         originId: originId,
         target: target.ref,
         agent: target.owner,
-        events: kinds.map((e) => e.key).toList(),
+        events: entry.value.values.map((watch) => watch.event.key).toList(),
         outcome: outcome,
         summary: target.summary(outcome),
       );
@@ -442,19 +478,58 @@ final class WatchRegistry implements TurnObserver {
     }
   }
 
-  /// Invalidate old references, then publish fresh ones for surviving work.
-  void rewind(Set<String> removed) {
-    for (final id in removed) {
-      if (id == primaryAgentSessionId) continue;
-      _agents.remove(id);
-      _turns.remove(id);
-      _calls.remove(id);
+  /// Only live subscriptions cross a selection change. A job belongs to its
+  /// handoff and can outlive the worker assignment which started it.
+  void rewind(Set<String> removed, SessionRevision selection) {
+    generation = const Uuid().v7();
+    final retained = <String>{};
+    final handoffs = <String, CallEvidence>{};
+    for (final operation in selection.operations) {
+      retained.add(operation.id);
+      if (operation is CallEvidence && operation.handoff) {
+        handoffs[operation.callId] = operation;
+      }
     }
-    if (removed.contains(_approval?.request.identity.callId)) {
-      approvalChanged(null);
+    _agents.removeWhere((id, _) => removed.contains(id));
+    _turns.removeWhere((id, _) => removed.contains(id));
+    for (final calls in _calls.values) {
+      calls.removeWhere((id, target) {
+        final handoff = handoffs[id];
+        if (handoff != null && handoff.agentId == target.owner) {
+          target.originId = handoff.id;
+          return false;
+        }
+        return removed.contains(id) ||
+            removed.contains(target.owner) ||
+            target.originId != null && !retained.contains(target.originId);
+      });
     }
-    _calls[primaryAgentSessionId]?.removeWhere((id, _) => removed.contains(id));
-    _refreshTargets();
+    _calls.removeWhere((_, calls) => calls.isEmpty);
+    _recent.removeWhere((ref) => !retained.contains(origin(ref)));
+    final current = {
+      ..._recent,
+      for (final agent in _agents.values) agent.ref,
+      for (final turn in _turns.values) turn.ref,
+      for (final calls in _calls.values)
+        for (final call in calls.values) call.ref,
+    };
+    _targets.removeWhere((ref, _) => !current.contains(ref));
+    _watches.removeWhere(
+      (_, watch) =>
+          !current.contains(watch.target.ref) ||
+          removed.contains(watch.watcher.id) ||
+          watch.registrationId != null &&
+              !retained.contains(watch.registrationId),
+    );
+
+    if (_approval case final pending?) {
+      if (!current.contains(pending.target.ref) ||
+          removed.contains(pending.request.identity.callId)) {
+        approvalChanged(null);
+      } else {
+        pending.withdraw(retained: retained);
+      }
+    }
   }
 
   /// Background jobs belong to the conversation across model changes.
@@ -470,7 +545,6 @@ final class WatchRegistry implements TurnObserver {
   }
 
   void _refreshTargets() {
-    final pending = _approval;
     generation = const Uuid().v7();
     _targets.clear();
     _recent.clear();
@@ -483,9 +557,6 @@ final class WatchRegistry implements TurnObserver {
     ]) {
       target.ref = _issue();
       _targets[target.ref] = target;
-    }
-    if (pending != null && _agents.containsValue(pending.target)) {
-      approvalChanged(pending.request);
     }
   }
 }

@@ -346,11 +346,237 @@ void main() {
     expect(opened.close(), isA<ConversationClosed>());
   });
 
+  group('assignment recovery', () {
+    MessageDelivery opening(String id) => MessageDelivery(
+      id: 'opening-$id',
+      agentId: 'primary',
+      producerId: 'ask',
+      recipientId: 'worker',
+      targetAssignmentId: id,
+      opens: WorkerAssignment(id: id, name: 'ALICE'),
+      message: const AgentMessage(
+        from: 'primary',
+        name: primaryAgentName,
+        body: TextBody('Investigate'),
+      ),
+    );
+
+    PositionChanged start(
+      String id, {
+      HistoryOutcome? outcome,
+      String? previous,
+    }) => PositionChanged(
+      id: 'position-$id',
+      agentId: 'worker',
+      assignmentId: id,
+      previousId: previous,
+      responseId: 'response-$id',
+      outcome: outcome,
+      admission: Admission(preRevisionId: 'root', consumed: {'opening-$id'}),
+    );
+
+    Future<SessionRevision> recover(
+      List<HistoryOperation> steps, {
+      Map<String, ConversationEntry> entries = const {},
+    }) async {
+      prepare();
+      final state = _restored(
+        revision: _root.append(
+          id: 'active',
+          operations: [
+            PositionChanged(
+              id: 'ask',
+              agentId: 'primary',
+              previousId: null,
+              outcome: HistoryOutcome.completed,
+            ),
+            ...steps,
+          ],
+        ),
+        entries: entries,
+      );
+      when(store.read).thenAnswer((_) async => state);
+      when(
+        () => store.commit(any()),
+      ).thenAnswer((_) async => const Committed());
+      final opened = await catalog.open('saved') as ConversationOpened;
+      expect(opened.close(), isA<ConversationClosed>());
+      final restored = opened.restored;
+      when(store.read).thenAnswer((_) async => restored);
+      final reopened = await catalog.open('saved') as ConversationOpened;
+      expect(reopened.restored, same(restored));
+      expect(reopened.close(), isA<ConversationClosed>());
+      return restored.revision;
+    }
+
+    RunOutcome result(SessionRevision selected, String id) {
+      final notice = selected.waiting('primary').single as MessageDelivery;
+      expect(notice.agentId, 'worker');
+      expect(notice.message.from, 'worker');
+      expect(notice.message.name, 'ALICE');
+      expect(notice.message.assignmentId, id);
+      expect(notice.dependencies, contains('opening-$id'));
+      expect(notice.producerId, selected.positions['worker']!.id);
+      verify(() => store.commit(any())).called(1);
+      return (notice.message.body as SettledBody).outcome;
+    }
+
+    test(
+      'a closed assignment sends its last answer once after a crash',
+      () async {
+        final revision = await recover(
+          [
+            opening('a'),
+            start('a'),
+            PositionChanged(
+              id: 'answer',
+              agentId: 'worker',
+              assignmentId: 'a',
+              previousId: 'position-a',
+              responseId: 'response-a',
+              entries: const [HistoryEntry(id: 'answer-row', parentId: null)],
+              outcome: HistoryOutcome.completed,
+            ),
+          ],
+          entries: {
+            'answer-row': _message(
+              'answer-row',
+              'abcdefgh',
+              role: Role.assistant,
+            ),
+          },
+        );
+        expect(result(revision, 'a'), const RunFinished(tokens: 2));
+        expect(revision.changes, hasLength(1));
+      },
+    );
+
+    test(
+      'a never-admitted opening is closed as failed without a launch',
+      () async {
+        final revision = await recover([opening('a')]);
+        expect(result(revision, 'a'), isA<RunFailed>());
+        final closure = revision.changes.whereType<PositionChanged>().single;
+        expect(closure.assignmentId, 'a');
+        expect(closure.outcome, HistoryOutcome.failed);
+        expect(closure.entries, isEmpty);
+        expect(closure.dependencies, {'opening-a'});
+      },
+    );
+
+    test('a pending stop closes the assignment with its exact cause', () async {
+      final revision = await recover([
+        opening('a'),
+        start('a'),
+        AssignmentStop(
+          id: 'stop',
+          agentId: 'worker',
+          assignmentId: 'a',
+          dependencies: {'opening-a'},
+        ),
+      ]);
+      expect(result(revision, 'a'), const RunStopped());
+      final terminal = revision.changes.whereType<PositionChanged>().single;
+      expect(terminal.outcome, HistoryOutcome.stopped);
+      expect(terminal.dependencies, {'stop'});
+    });
+
+    test(
+      'an interrupted attempt reports failure without claiming success',
+      () async {
+        final revision = await recover([opening('a'), start('a')]);
+        expect(result(revision, 'a'), isA<RunFailed>());
+        expect(
+          revision.positions['worker']!.outcome,
+          HistoryOutcome.interrupted,
+        );
+      },
+    );
+
+    test('a selected interruption remains silent', () async {
+      final revision = await recover([
+        opening('a'),
+        start('a', outcome: HistoryOutcome.interrupted),
+      ]);
+      expect(revision.waiting('primary'), isEmpty);
+      verifyNever(() => store.commit(any()));
+    });
+
+    test('a prior consumed settlement cannot hide a failed wake', () async {
+      final revision = await recover([
+        opening('a'),
+        start('a', outcome: HistoryOutcome.stopped),
+        MessageDelivery(
+          id: 'settled',
+          agentId: 'worker',
+          recipientId: 'primary',
+          producerId: 'position-a',
+          message: const AgentMessage(
+            from: 'worker',
+            name: AgentName('ALICE'),
+            assignmentId: 'a',
+            body: SettledBody(RunStopped()),
+          ),
+        ),
+        PositionChanged(
+          id: 'consumption',
+          agentId: 'primary',
+          previousId: 'ask',
+          outcome: HistoryOutcome.completed,
+          admission: Admission(
+            preRevisionId: 'previous',
+            consumed: {'settled'},
+          ),
+        ),
+        opening('b'),
+        start('b', previous: 'position-a', outcome: HistoryOutcome.failed),
+      ]);
+      expect(result(revision, 'b'), isA<RunFailed>());
+      expect(revision.changes, hasLength(1));
+    });
+  });
+
   test('malformed steps and partial joins cannot fabricate outcomes', () async {
     prepare();
     for (final bad in [
+      _interrupted(
+        extra: [
+          ReportDelivery(
+            id: 'misdirected',
+            agentId: 'primary',
+            recipientId: 'worker',
+            producerId: 'job',
+            report: const DeliveredJobReport(
+              identity: ToolCallIdentity(
+                conversationId: 'saved',
+                agentId: 'primary',
+                responseId: 'attempt',
+                callId: 'C',
+              ),
+              toolName: 'shell',
+              succeeded: true,
+              body: 'finished',
+            ),
+          ),
+        ],
+      ),
       _interrupted(calls: ['A', 'C']),
       _interrupted(calls: ['missing']),
+      _interrupted(responseId: null),
+      _interrupted(
+        extra: [
+          CallEvidence(
+            id: 'duplicate',
+            stepId: 'step',
+            agentId: 'primary',
+            response: const ToolCallSucceeded(
+              callId: 'C',
+              toolName: 'shell',
+              content: 'duplicate',
+            ),
+          ),
+        ],
+      ),
       _interrupted(
         extra: [
           PositionChanged(
@@ -368,7 +594,7 @@ void main() {
       expect(await catalog.open('saved'), isA<ConversationUnavailable>());
     }
     verifyNever(() => store.commit(any()));
-    verify(lock.close).called(3);
+    verify(lock.close).called(6);
   });
 
   test('failed recovery releases ownership without publishing a tip', () async {
@@ -543,6 +769,7 @@ MessageEntry _message(String id, String text, {Role role = Role.user}) =>
     );
 
 SessionRestored _interrupted({
+  String? responseId = 'attempt',
   List<String> calls = const ['A', 'B', 'C'],
   List<HistoryOperation> extra = const [],
 }) => _restored(
@@ -553,7 +780,7 @@ SessionRestored _interrupted({
         id: 'step',
         agentId: 'primary',
         previousId: null,
-        responseId: 'attempt',
+        responseId: responseId,
         entries: const [HistoryEntry(id: 'assistant', parentId: null)],
         calls: calls,
       ),

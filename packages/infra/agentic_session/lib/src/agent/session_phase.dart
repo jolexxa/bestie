@@ -71,47 +71,63 @@ final class _Settling extends _Busy {
   final Future<void> cancelling;
 }
 
-/// A turn is in flight.
-final class _InTurn extends _Busy implements SubmissionContext {
-  _InTurn(super.next, this._owner, this.turn);
+final class _InTurn extends _Busy {
+  _InTurn(super.next, this.owner, this.turn);
 
-  AgentSession? _owner;
+  final AgentSession owner;
   final _OpenTurn turn;
+  late final submission = _Submission(this);
+
+  void revoke() {
+    owner._notifications.withdrawOffer();
+    submission.revoke();
+  }
+}
+
+/// The runtime may keep the context after the turn. Revocation releases the
+/// session, runtime driver, history and previous admissions together.
+final class _Submission implements SubmissionContext {
+  _Submission(this._phase);
+
+  _InTurn? _phase;
+  bool get active => _phase != null;
   final _admissions = <TranscriptEntryId, Future<StepAdmission>>{};
 
   void revoke() {
-    _owner?._notifications.withdrawOffer();
-    _owner = null;
+    _phase = null;
     _admissions.clear();
   }
 
   @override
   Future<StepAdmission> admit(TranscriptEntryId stepId) {
-    final owner = _owner;
-    if (owner == null) return Future.value(const StepRefused('Turn closed.'));
-    return _admissions.putIfAbsent(stepId, () => owner._admitStep(this));
+    final phase = _phase;
+    if (phase == null) return Future.value(const StepRefused('Turn closed.'));
+    return _admissions.putIfAbsent(stepId, () => phase.owner._admitStep(phase));
   }
 
   @override
   SubmissionRequirements get requirements =>
-      RequiredInputs(_owner?._required ?? const {});
+      RequiredInputs(_phase?.owner._required ?? const {});
 
   @override
   List<TranscriptEntry> pending(Iterable<TranscriptEntryId> activeIds) =>
-      _owner?._notifications.pending(activeIds) ?? const [];
+      _phase?.owner._notifications.pending(activeIds) ?? const [];
 
   @override
-  bool launch(List<TranscriptEntry> entries) =>
-      turn.attempt.canLaunch &&
-      (_owner?._notifications.isCurrent(entries) ?? false);
+  bool launch(List<TranscriptEntry> entries) {
+    final phase = _phase;
+    return phase != null &&
+        phase.turn.attempt.canLaunch &&
+        phase.owner._notifications.isCurrent(entries);
+  }
 
   @override
   Future<bool> accept(List<TranscriptEntry> entries) async {
-    final owner = _owner;
-    if (owner == null) return false;
-    await owner._session.resumed;
-    if (_owner == null || !turn.attempt.canLaunch) return false;
-    return owner._notifications.accept(entries).length == entries.length;
+    final phase = _phase;
+    if (phase == null) return false;
+    await phase.owner._session.resumed;
+    if (_phase == null || !phase.turn.attempt.canLaunch) return false;
+    return phase.owner._notifications.accept(entries).length == entries.length;
   }
 }
 

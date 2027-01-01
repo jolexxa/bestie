@@ -227,6 +227,7 @@ class HistoryOperationMapper extends ClassMapperBase<HistoryOperation> {
       PositionChangedMapper.ensureInitialized();
       CallEvidenceMapper.ensureInitialized();
       DeliveryMapper.ensureInitialized();
+      AssignmentStopMapper.ensureInitialized();
       HistoryEffectMapper.ensureInitialized();
     }
     return _instance!;
@@ -877,6 +878,99 @@ mixin ReportDeliveryMappable {
   Map<String, dynamic> toMap() {
     return ReportDeliveryMapper.ensureInitialized().encodeMap<ReportDelivery>(
       this as ReportDelivery,
+    );
+  }
+}
+
+class AssignmentStopMapper extends SubClassMapperBase<AssignmentStop> {
+  AssignmentStopMapper._();
+
+  static AssignmentStopMapper? _instance;
+  static AssignmentStopMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = AssignmentStopMapper._());
+      HistoryOperationMapper.ensureInitialized().addSubMapper(_instance!);
+      ToolCallIdentityMapper.ensureInitialized();
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'AssignmentStop';
+
+  static String _$id(AssignmentStop v) => v.id;
+  static const Field<AssignmentStop, String> _f$id = Field('id', _$id);
+  static String _$agentId(AssignmentStop v) => v.agentId;
+  static const Field<AssignmentStop, String> _f$agentId = Field(
+    'agentId',
+    _$agentId,
+  );
+  static String _$assignmentId(AssignmentStop v) => v.assignmentId;
+  static const Field<AssignmentStop, String> _f$assignmentId = Field(
+    'assignmentId',
+    _$assignmentId,
+  );
+  static Set<String> _$dependencies(AssignmentStop v) => v.dependencies;
+  static const Field<AssignmentStop, Set<String>> _f$dependencies = Field(
+    'dependencies',
+    _$dependencies,
+  );
+  static ToolCallIdentity? _$caller(AssignmentStop v) => v.caller;
+  static const Field<AssignmentStop, ToolCallIdentity> _f$caller = Field(
+    'caller',
+    _$caller,
+    opt: true,
+  );
+
+  @override
+  final MappableFields<AssignmentStop> fields = const {
+    #id: _f$id,
+    #agentId: _f$agentId,
+    #assignmentId: _f$assignmentId,
+    #dependencies: _f$dependencies,
+    #caller: _f$caller,
+  };
+
+  @override
+  final String discriminatorKey = 'kind';
+  @override
+  final dynamic discriminatorValue = 'stop';
+  @override
+  late final ClassMapperBase superMapper =
+      HistoryOperationMapper.ensureInitialized();
+
+  static AssignmentStop _instantiate(DecodingData data) {
+    return AssignmentStop(
+      id: data.dec(_f$id),
+      agentId: data.dec(_f$agentId),
+      assignmentId: data.dec(_f$assignmentId),
+      dependencies: data.dec(_f$dependencies),
+      caller: data.dec(_f$caller),
+    );
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+
+  static AssignmentStop fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<AssignmentStop>(map);
+  }
+
+  static AssignmentStop fromJson(String json) {
+    return ensureInitialized().decodeJson<AssignmentStop>(json);
+  }
+}
+
+mixin AssignmentStopMappable {
+  String toJson() {
+    return AssignmentStopMapper.ensureInitialized().encodeJson<AssignmentStop>(
+      this as AssignmentStop,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return AssignmentStopMapper.ensureInitialized().encodeMap<AssignmentStop>(
+      this as AssignmentStop,
     );
   }
 }

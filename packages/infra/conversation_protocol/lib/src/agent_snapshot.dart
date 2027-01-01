@@ -18,6 +18,7 @@ sealed class AgentSnapshot {
   final String openId;
   final AgentSessionId agentId;
 
+  String? get headline;
   ConversationState? get conversation;
   FollowUpQueueState? get followUps;
   ComposerDraft? get draft;
@@ -34,8 +35,11 @@ final class AgentAvailable extends AgentSnapshot {
     required this.conversation,
     required this.followUps,
     this.draft,
+    this.headline,
   });
   final AgentTranscript committed;
+  @override
+  final String? headline;
   final String? positionId;
   @override
   final ConversationState conversation;
@@ -48,6 +52,8 @@ final class AgentAvailable extends AgentSnapshot {
 @model
 final class AgentUnavailable extends AgentSnapshot {
   const AgentUnavailable({required super.openId, required super.agentId});
+  @override
+  String? get headline => null;
   @override
   ConversationState? get conversation => null;
   @override

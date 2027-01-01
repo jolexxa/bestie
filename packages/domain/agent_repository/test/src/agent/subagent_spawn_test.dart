@@ -11,6 +11,8 @@ import 'package:tool_protocol/tool_protocol.dart';
 
 import 'agent_test_support.dart';
 
+class _LiveContext extends Mock implements LiveContext {}
+
 class _Approval extends Mock implements LiveApproval {}
 
 void main() {
@@ -192,9 +194,9 @@ void main() {
       'stopping by ID rejects a pending start without opening a turn',
       () async {
         final starting = _spawn(repository);
-        expect(repository.endSubagent('other'), isA<AgentNotRunning>());
-        expect(repository.endSubagent('call'), isA<AgentStopping>());
-        expect(repository.endSubagent('call'), isA<AgentNotRunning>());
+        expect(await repository.endSubagent('other'), isA<AgentNotRunning>());
+        expect(await repository.endSubagent('call'), isA<AgentStopping>());
+        expect(await repository.endSubagent('call'), isA<AgentNotRunning>());
         expect(repository.hasOutstandingWork, isTrue);
         opening.complete(StartSubagentStarted(worker));
         expect(await starting, isA<SubagentRejected>());
@@ -228,13 +230,16 @@ void main() {
                 as SubagentStarted;
         final starting = _spawn(repository);
         expect(repository.hasRunningSubagents(primaryAgentSessionId), isTrue);
-        expect(repository.endSubagentsOf(connected.id), isA<AgentNotRunning>());
         expect(
-          repository.endSubagentsOf(primaryAgentSessionId),
+          await repository.endSubagentsOf(connected.id),
+          isA<AgentNotRunning>(),
+        );
+        expect(
+          await repository.endSubagentsOf(primaryAgentSessionId),
           isA<AgentStopping>(),
         );
         expect(
-          repository.endSubagentsOf(primaryAgentSessionId),
+          await repository.endSubagentsOf(primaryAgentSessionId),
           isA<AgentNotRunning>(),
         );
         expect(repository.hasRunningSubagents(primaryAgentSessionId), isFalse);
@@ -539,6 +544,24 @@ void main() {
       expect(repository.voiceFeed(id), isNull);
     });
 
+    test('a voice call cannot start partway through a rewind', () async {
+      final opener = await _recordSpawn(state);
+      final saved = Completer<CommitResult>();
+      when(() => store.commit(any())).thenAnswer((_) => saved.future);
+      final changing = repository.rewindTo(opener);
+      final rejected = await open();
+      saved.complete(const Committed());
+      expect(await changing, isA<Rewound>());
+      expect(rejected, isA<SubagentRejected>());
+      expect(repository.voiceReservationId, isNull);
+      verifyNever(
+        () => runtime.startSubagent(
+          config: any(named: 'config'),
+          label: voiceAgentName,
+        ),
+      );
+    });
+
     test(
       'shares startup, stays idle between turns and releases once',
       () async {
@@ -555,9 +578,9 @@ void main() {
         expect(repository.hasOutstandingWork, isFalse);
         expect(repository.canSwitchModels, isTrue);
         expect(repository.hasRunningSubagents(primaryAgentSessionId), isFalse);
-        expect(repository.endSubagent(id), isA<AgentNotRunning>());
+        expect(await repository.endSubagent(id), isA<AgentNotRunning>());
         expect(
-          repository.endSubagentsOf(primaryAgentSessionId),
+          await repository.endSubagentsOf(primaryAgentSessionId),
           isA<AgentNotRunning>(),
         );
         await repository.clearSettledSubagents();
@@ -1088,6 +1111,16 @@ void main() {
         expect(updated.text, isNot(contains('check tests')));
         expect(await read(id, budget: 3), isA<SubagentReadBlockTooWide>());
         await repository.closeVoice();
+        final nextCall = await connect();
+        expect(
+          await read(nextCall, after: empty.next),
+          isA<SubagentReadCursorLost>(),
+        );
+        expect(
+          await read(nextCall, after: updated.next),
+          isA<SubagentReadCursorLost>(),
+        );
+        await repository.closeVoice();
         await repository.dispose();
         repository = build();
         await repository.bindRuntime(runtime);
@@ -1476,6 +1509,11 @@ void main() {
                 name: AgentName('WORK'),
                 body: SettledBody(RunStopped()),
               ),
+              const AgentMessage(
+                from: 'watch-old',
+                name: WatchFollowUp.sender,
+                body: TextBody('Completed.\nWatch hidden handle'),
+              ),
             ],
           ),
         );
@@ -1555,6 +1593,7 @@ void main() {
           ),
         );
         expect(view.text, isNot(contains('hidden')));
+        expect(view.text, contains('[SYSTEM] Completed.'));
         expect(
           await read(id, budget: view.activity!.length + 1),
           isA<SubagentReadBlockTooWide>(),
@@ -1564,7 +1603,7 @@ void main() {
         );
         expect(
           (transcript.page(maxChars: 2000) as SubagentReadPage).text,
-          contains('hidden reasoning'),
+          isNot(contains('hidden reasoning')),
         );
       },
     );
@@ -1659,6 +1698,120 @@ void main() {
             outcome: outcome,
           ),
         );
+    for (final retained in [true, false]) {
+      test(
+        'a job watch follows its registration (retained: $retained)',
+        () async {
+          await _recordSpawn(state);
+          final workerEvents = StreamController<AgentRuntimeEvent>.broadcast();
+          addTearDown(workerEvents.close);
+          _subagentMock(runtime, workerEvents);
+          await _spawn(repository);
+          await pump();
+          final target = await startWorkerChecks(workerEvents);
+          WatchRegistered listen() =>
+              repository.watch(
+                    from: primaryAgentSessionId,
+                    target: target,
+                    event: WatchEvent.job,
+                  )
+                  as WatchRegistered;
+          final first = listen();
+          final later = msgUser('later', responseId: 2);
+          final next =
+              await state.beginTurn(
+                    agentId: primaryAgentSessionId,
+                    messages: [later],
+                  )
+                  as TurnAdmitted;
+          await next.turn.finish(HistoryOutcome.completed);
+          if (!retained) {
+            expect(
+              repository.cancelWatch(from: primaryAgentSessionId, id: first.id),
+              isA<WatchCancelled>(),
+            );
+            expect(listen().id, isNot(first.id));
+          }
+          final input = repository.rewindTargets.singleWhere(
+            (entry) => entry.entryId == later.id,
+          );
+          expect(await repository.rewindTo(input), isA<Rewound>());
+          expect(repository.visibleActivity('call'), contains(target));
+          if (retained) expect(listen().id, first.id);
+          expect(
+            await finishWorkerChecks(const JobSucceeded('private')),
+            isA<JobRecorded>(),
+          );
+          await pump();
+          final queue = repository.primary.followUps.state.waiting
+              .whereType<WatchFollowUp>();
+          if (retained) {
+            expect(queue.single.ids, [first.id]);
+            expect(
+              queue.single.origins,
+              contains(
+                state.selected.value.revision.operations
+                    .whereType<ReportDelivery>()
+                    .single
+                    .id,
+              ),
+            );
+          } else {
+            expect(queue, isEmpty);
+          }
+          expect(
+            repository.watch(
+              from: primaryAgentSessionId,
+              target: target,
+              event: WatchEvent.job,
+            ),
+            isA<WatchSatisfied>(),
+          );
+        },
+      );
+    }
+
+    test(
+      'a fired worker notice disappears with the settlement it reports',
+      () async {
+        final id = await connect();
+        final voiceSession = repository.sessionFor(id)!
+          ..submit('still speaking');
+        await pump();
+        final opener = await _recordSpawn(state);
+        final workerEvents = StreamController<AgentRuntimeEvent>.broadcast();
+        addTearDown(workerEvents.close);
+        _subagentMock(runtime, workerEvents);
+        await _spawn(repository);
+        await pump();
+        final target = ref((await page(id)).activity!, 'Agent SUB');
+        WatchResult watch() => repository.watch(
+          from: id,
+          caller: invocation(id, 'agent_watch').identity,
+          target: target,
+          event: WatchEvent.agent,
+        );
+        expect(watch(), isA<WatchRegistered>());
+        workerEvents.add(_completed());
+        await pump();
+        final queue = voiceSession.followUps;
+        final notice = queue.state.waiting.single as WatchFollowUp;
+        expect(
+          notice.originId,
+          state.selected.value.revision.operations
+              .whereType<MessageDelivery>()
+              .last
+              .id,
+        );
+        expect(watch(), isA<WatchSatisfied>());
+        events.add(_completed());
+        await pump();
+        expect(await repository.rewindTo(opener), isA<Rewound>());
+        expect(queue.isEmpty, isTrue);
+        expect(watch(), isA<WatchStale>());
+      },
+    );
+
     test(
       'worker job watches survive hangup without giving away job output',
       () async {
@@ -1883,6 +2036,36 @@ void main() {
       },
     );
 
+    test(
+      'withdrawal revokes a sampled watch before observer delivery',
+      () async {
+        final id = await connect();
+        final target = ref((await page(id)).activity!, 'Agent BESTIE');
+        expect(
+          repository.watch(
+            from: id,
+            target: target,
+            event: WatchEvent.approval,
+          ),
+          isA<WatchRegistered>(),
+        );
+        final active = approval(primaryAgentSessionId, 'a');
+        repository.approvalChanged(active);
+        await pump();
+        final context = contextOf(voice);
+        final sample = context.requirements;
+        expect(sample.messages.single, contains('approval pending'));
+        expect(sample.current, isTrue);
+        expect(repository.sessionFor(id)!.transcript.entries, isEmpty);
+        when(() => active.current).thenReturn(false);
+        expect(sample.current, isFalse);
+        expect(context.requirements.messages, isEmpty);
+        expect((await page(id)).activity, contains('Approval: none'));
+        repository.approvalChanged();
+        expect(context.requirements.messages, isEmpty);
+      },
+    );
+
     test('drops queued notices about resolved approvals', () async {
       final id = await connect();
       final target = ref((await page(id)).activity!, 'Agent BESTIE');
@@ -2009,6 +2192,9 @@ void main() {
 
   group('starting', () {
     test('each agent receives live status independently', () async {
+      final policy = _LiveContext();
+      when(() => policy.text).thenReturn('current policy');
+      repository.bindContext(policy);
       final subagentEvents = StreamController<AgentRuntimeEvent>.broadcast();
       addTearDown(subagentEvents.close);
       final subagent = _subagentMock(runtime, subagentEvents);
@@ -2023,6 +2209,8 @@ void main() {
       await _spawn(repository);
       await pump();
       final child = contextOf(subagent);
+      expect(child.requirements.messages.single, contains('current policy'));
+      expect(parent.requirements.messages, child.requirements.messages);
       final initialChild = child.pending(const []);
       expect(child.launch(initialChild), isTrue);
       expect(await child.accept(initialChild), isTrue);
@@ -2237,6 +2425,66 @@ void main() {
 
     tearDown(() => subagentEvents.close());
 
+    test('the runtime lease is returned if delegation cannot commit', () async {
+      when(
+        () => store.commit(any()),
+      ).thenAnswer((_) async => const WriteConflict());
+      expect(await _spawn(repository), isA<SubagentRejected>());
+      expect(repository.subagents, isEmpty);
+      verify(() => runtime.disposeAgent(subagent)).called(1);
+    });
+
+    test('closing waits for the final reservation to return', () async {
+      expect(
+        state.register(LiveReservation(id: 'busy', dependencies: {})),
+        isTrue,
+      );
+      expect(await repository.dispose(), isA<RuntimeBindingFailed>());
+      state.release('busy');
+      expect(await repository.dispose(), isNot(isA<RuntimeBindingFailed>()));
+    });
+
+    test('rewinding a later assignment restores the original worker', () async {
+      repository.primary.holdUpdates(hold: true);
+      const name = AgentName('SCOUT');
+      await _spawn(repository, name: name);
+      await pump();
+      subagentEvents
+        ..add(started(agent: subagentHandle))
+        ..add(_completed());
+      await pump();
+      final target = await _recordSpawn(state, callId: 'second');
+      final caller = ToolCallIdentity(
+        conversationId: state.id,
+        agentId: primaryAgentSessionId,
+        responseId: 'response',
+        callId: 'second',
+      );
+      final wake = repository.lookupAgent(caller, name)!.wake!;
+      expect(
+        await repository.wakeSubagent(
+          caller: caller,
+          target: wake,
+          prompt: 'Explain',
+        ),
+        isA<SubagentStarted>(),
+      );
+      await pump();
+      subagentEvents
+        ..add(started(agent: subagentHandle))
+        ..add(_completed());
+      await pump();
+      expect(repository.resolveAgent(caller, 'second')?.name, name);
+      expect(await repository.rewindTo(target), isA<Rewound>());
+      await pump();
+      expect(repository.subagents, isEmpty);
+      expect(repository.resolveAgent(caller, 'second'), isNull);
+      final selected = repository.lookupAgent(caller, name)!;
+      expect(selected.target, 'call');
+      expect(selected.wake, isNotNull);
+      expect(selected.wake, isNot(wake));
+    });
+
     test(
       'reopen preserves a worker but only an explicit wake starts it',
       () async {
@@ -2274,6 +2522,11 @@ void main() {
           responseId: 'response',
           callId: 'second',
         );
+        expect(
+          repository.lookupAgent(caller, const AgentName('GHOST')),
+          isNull,
+        );
+        expect(repository.resolveAgent(caller, repository.openId), isNull);
         final old = repository.lookupAgent(caller, name)!;
         expect(old.target, 'call');
         expect(old.wake, isNotNull);
@@ -2293,11 +2546,23 @@ void main() {
         expect(await wake(fresh.wake!), isA<SubagentRejected>());
         final opened = await opening as SubagentStarted;
         expect(opened.id, 'call');
+        expect(repository.resolveAgent(caller, 'call')?.name, name);
+        expect(repository.resolveAgent(caller, 'second')?.target, 'second');
+        final peer = ToolCallIdentity(
+          conversationId: state.id,
+          agentId: 'call',
+          responseId: 'work',
+          callId: 'ask',
+        );
+        expect(
+          repository.resolveAgent(peer, repository.openId)?.target,
+          primaryAgentSessionId,
+        );
         expect(opened.assignmentId, 'second');
         await pump();
         expect(runs, hasLength(2));
         expect(runs.last.entries, hasLength(3));
-        expect(repository.endSubagent('call'), isA<AgentNotRunning>());
+        expect(await repository.endSubagent('call'), isA<AgentNotRunning>());
         expect(
           await repository.send(
             from: primaryAgentSessionId,
@@ -2552,9 +2817,11 @@ void main() {
   group('ending', () {
     late StreamController<AgentRuntimeEvent> subagentEvents;
 
+    late MockAgent worker;
+
     setUp(() async {
       subagentEvents = StreamController<AgentRuntimeEvent>.broadcast();
-      _subagentMock(runtime, subagentEvents);
+      worker = _subagentMock(runtime, subagentEvents);
       await repository.bindRuntime(runtime, contextSize: 1024);
       await _spawn(repository);
       await pump();
@@ -2564,10 +2831,160 @@ void main() {
 
     tearDown(() => subagentEvents.close());
 
+    test('failed stop save reserves cancellation until retry', () async {
+      when(() => store.commit(any())).thenAnswer(
+        (_) async => const RolledBack('disk full'),
+      );
+      final stop = repository.endSubagent('call');
+      await pump();
+      verifyNever(worker.cancel);
+      expect(await repository.endSubagent('call'), isA<AgentNotRunning>());
+      when(
+        () => store.commit(any()),
+      ).thenAnswer((_) async => const Committed());
+      expect(await state.retryPending(), isTrue);
+      expect(await stop, isA<AgentStopping>());
+      await pump();
+      verify(worker.cancel).called(1);
+      expect(
+        state.selected.value.revision.operations.whereType<AssignmentStop>(),
+        hasLength(1),
+      );
+    });
+
+    test('an expired caller cannot cancel a live worker', () async {
+      final result = await repository.endSubagent(
+        'call',
+        caller: ToolCallIdentity(
+          conversationId: state.id,
+          agentId: primaryAgentSessionId,
+          responseId: 'expired',
+          callId: 'expired',
+        ),
+      );
+      expect(result, isA<AgentNotRunning>());
+      verifyNever(worker.cancel);
+      expect(repository.hasRunningSubagents(primaryAgentSessionId), isTrue);
+    });
+
+    test('a direct user stop survives an unrelated prompt rewind', () async {
+      repository.primary.holdUpdates(hold: true);
+      final input =
+          await state.beginTurn(
+                agentId: primaryAgentSessionId,
+                messages: [msgUser('independent')],
+              )
+              as TurnAdmitted;
+      await input.turn.finish(HistoryOutcome.completed);
+      expect(await repository.endSubagent('call'), isA<AgentStopping>());
+      await pump();
+      expect(
+        await repository.rewindTo(state.targets.single),
+        isA<Rewound>(),
+      );
+      final revision = state.selected.value.revision;
+      expect(revision.positions['call']!.outcome, HistoryOutcome.stopped);
+      expect(
+        revision.waiting(primaryAgentSessionId).single,
+        isA<MessageDelivery>(),
+      );
+    });
+
+    for (final draining in [true, false]) {
+      test(
+        'rewinding agent_end interrupts its retained worker '
+        '(draining: $draining)',
+        () async {
+          repository.primary.holdUpdates(hold: true);
+          final cancelled = Completer<CancelResult>();
+          when(worker.cancel).thenAnswer((_) => cancelled.future);
+          final admission =
+              await state.beginTurn(
+                    agentId: primaryAgentSessionId,
+                    messages: [msgUser('end the assignment')],
+                  )
+                  as TurnAdmitted;
+          final turn = admission.turn;
+          final entry = toolCallTE('end', name: 'agent_end');
+          await turn.seal([
+            MessageEntry(
+              id: nextEid(),
+              timestamp: DateTime.utc(2026),
+              responseId: 1,
+              entry: entry,
+            ),
+          ]);
+          expect(turn.dispatch(entry.toolCallBlocks.single.toolCall), isTrue);
+          final caller = ToolCallIdentity(
+            conversationId: state.id,
+            agentId: primaryAgentSessionId,
+            responseId: turn.responseId,
+            callId: 'end',
+          );
+          final target = repository.resolveAgent(caller, 'call')!;
+          try {
+            expect(
+              await repository.endSubagent(target.target, caller: caller),
+              isA<AgentStopping>(),
+            );
+            final saved = state.selected.value.revision;
+            final stop = saved.operations.whereType<AssignmentStop>().single;
+            expect(stop.caller, caller);
+            expect(
+              stop.dependencies,
+              containsAll([turn.stepId, saved.assignments['call']!.id]),
+            );
+            verify(worker.cancel).called(1);
+            await turn.acknowledge(
+              const ToolCallSucceeded(
+                callId: 'end',
+                toolName: 'agent_end',
+                content: 'stopping',
+              ),
+            );
+            await turn.join();
+            await turn.finish(HistoryOutcome.completed);
+            final input = state.targets.single;
+            if (draining) {
+              final approval =
+                  await repository.rewindTo(input) as RewindConfirmation;
+              expect(
+                await repository.rewindTo(input, confirmed: approval),
+                isA<Rewound>(),
+              );
+            } else {
+              cancelled.complete(const CancelAccepted());
+              await pump();
+              final revision = state.selected.value.revision;
+              expect(
+                revision.positions['call']!.outcome,
+                HistoryOutcome.stopped,
+              );
+              expect(revision.waiting(primaryAgentSessionId), hasLength(1));
+              expect(await repository.rewindTo(input), isA<Rewound>());
+            }
+          } finally {
+            if (!cancelled.isCompleted) {
+              cancelled.complete(const CancelAccepted());
+            }
+          }
+          await pump();
+          final selected = state.selected.value.revision;
+          expect(selected.operations.whereType<AssignmentStop>(), isEmpty);
+          expect(
+            selected.positions['call']!.outcome,
+            HistoryOutcome.interrupted,
+          );
+          expect(selected.waiting(primaryAgentSessionId), isEmpty);
+          verify(() => runtime.disposeAgent(worker)).called(1);
+        },
+      );
+    }
+
     test('stops a running subagent, and its parent hears it stopped', () async {
       final heard = _heard(repository);
 
-      expect(repository.endSubagent('call'), isA<AgentStopping>());
+      expect(await repository.endSubagent('call'), isA<AgentStopping>());
 
       expect(
         (await heard).body,
@@ -2581,22 +2998,22 @@ void main() {
     });
 
     test('says when there is nothing running to end', () async {
-      expect(repository.endSubagent('nobody'), isA<AgentNotRunning>());
-      repository.endSubagent('call');
-      expect(repository.endSubagent('call'), isA<AgentNotRunning>());
+      expect(await repository.endSubagent('nobody'), isA<AgentNotRunning>());
+      await repository.endSubagent('call');
+      expect(await repository.endSubagent('call'), isA<AgentNotRunning>());
     });
 
     test('stops every running subagent a parent started, and only '
         'theirs', () async {
       expect(repository.hasRunningSubagents(primaryAgentSessionId), isTrue);
-      expect(repository.endSubagentsOf('call'), isA<AgentNotRunning>());
+      expect(await repository.endSubagentsOf('call'), isA<AgentNotRunning>());
 
       expect(
-        repository.endSubagentsOf(primaryAgentSessionId),
+        await repository.endSubagentsOf(primaryAgentSessionId),
         isA<AgentStopping>(),
       );
       expect(
-        repository.endSubagentsOf(primaryAgentSessionId),
+        await repository.endSubagentsOf(primaryAgentSessionId),
         isA<AgentNotRunning>(),
       );
       await _heard(repository);
@@ -2846,7 +3263,7 @@ void main() {
       final cancelled = Completer<CancelResult>();
       when(subagent.cancel).thenAnswer((_) => cancelled.future);
       try {
-        repository.endSubagent('call');
+        await repository.endSubagent('call');
         await repository.deliverReport(
           JobReport(
             identity: identity,
@@ -2889,7 +3306,7 @@ void main() {
         'waiting', () async {
       await spawnRunning();
       await send();
-      repository.endSubagent('call');
+      await repository.endSubagent('call');
 
       expect(repository.sessionFor('call')!.followUps.isEmpty, isTrue);
       expect(await send(), isA<AgentSettled>());
@@ -3030,7 +3447,9 @@ void main() {
       await repository.bindRuntime(runtime, contextSize: 1024);
       await _spawn(repository, name: const AgentName('SCOUT'));
       await pump();
-      scoutEvents.add(started(agent: subagentHandle));
+      scoutEvents
+        ..add(started(agent: subagentHandle))
+        ..add(text('private draft', agent: subagentHandle));
       final doneEvents = StreamController<AgentRuntimeEvent>.broadcast();
       addTearDown(doneEvents.close);
       _subagentMock(runtime, doneEvents);
@@ -3058,7 +3477,7 @@ void main() {
 
       final running = runningAsked();
       expect(running.map((subagent) => subagent.name), ['SCOUT']);
-      expect(running.single.headline, 'Investigate');
+      expect(running.single.task, 'Investigate');
     });
 
     test('a subagent has none of its own to carry', () async {

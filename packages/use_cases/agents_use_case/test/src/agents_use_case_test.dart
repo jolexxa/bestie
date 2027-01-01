@@ -709,6 +709,7 @@ void main() {
         arguments: const {'event': 'job_completed', 'target': 'ref'},
       );
       WatchResult watch() => agents.watch(
+        caller: request.identity,
         from: 'call',
         target: 'ref',
         event: WatchEvent.job,
@@ -871,7 +872,9 @@ void main() {
         await answer(invocation(agentEndName)),
         contains('expired target'),
       );
-      verifyNever(() => agents.endSubagent(any()));
+      verifyNever(
+        () => agents.endSubagent(any(), caller: any(named: 'caller')),
+      );
     });
 
     group(agentStartName, () {
@@ -973,8 +976,11 @@ void main() {
     group(agentEndName, () {
       test('answers at once that the subagent is stopping', () async {
         when(
-          () => agents.endSubagent('sub-1'),
-        ).thenReturn(const AgentStopping());
+          () => agents.endSubagent(
+            'sub-1',
+            caller: invocation(agentEndName).identity,
+          ),
+        ).thenAnswer((_) async => const AgentStopping());
 
         expect(
           await answer(
@@ -986,8 +992,11 @@ void main() {
 
       test('fails when that agent is not running', () async {
         when(
-          () => agents.endSubagent('sub-1'),
-        ).thenReturn(const AgentNotRunning());
+          () => agents.endSubagent(
+            'sub-1',
+            caller: invocation(agentEndName).identity,
+          ),
+        ).thenAnswer((_) async => const AgentNotRunning());
 
         final job = await useCase.respond(
           invocation(agentEndName, arguments: {'target': 'sub-1'}),
@@ -1040,6 +1049,40 @@ void main() {
           'text': 'explain',
         });
         expect((await wake.settled as JobSucceeded).content, contains('next'));
+      });
+
+      test(
+        'lookup refuses missing and invalid names and returns a live target',
+        () async {
+          when(() => agents.lookupAgent(any(), any())).thenReturn(null);
+          when(
+            () => agents.lookupAgent(any(), primaryAgentName),
+          ).thenReturn(const AgentAddress(name: 'BESTIE', target: 'open'));
+          Future<JobOutcome> lookup(String name) async =>
+              (await messaging({'action': 'lookup', 'name': name})).settled;
+          expect(await lookup('not a name'), isA<JobFailed>());
+          expect(await lookup('GHOST'), isA<JobFailed>());
+          expect(
+            (await lookup('BESTIE') as JobSucceeded).content,
+            contains('target open'),
+          );
+        },
+      );
+
+      test('a failed wake reports the refusal without sending', () async {
+        when(
+          () => agents.wakeSubagent(
+            caller: any(named: 'caller'),
+            target: 'expired',
+            prompt: 'task',
+          ),
+        ).thenAnswer((_) async => const SubagentRejected('Stale.'));
+        final result = await messaging({
+          'action': 'wake',
+          'target': 'expired',
+          'text': 'task',
+        });
+        expect((await result.settled as JobFailed).message, 'Stale.');
       });
 
       void sending(SendResult result) => when(
@@ -1969,6 +2012,7 @@ void main() {
         observe(snapshot(id: id));
         when(() => agents.revokedVoice).thenAnswer((_) => const Stream.empty());
         when(() => agents.voiceReservationId).thenReturn(id);
+        when(() => agents.voiceSessionId).thenReturn(id);
         when(() => agents.voiceReady(id)).thenAnswer((_) async => true);
         when(() => agents.voiceFeed(id)).thenReturn(
           const VoiceTurnFeed(0, Stream.empty(), inTurn: false),
@@ -2563,22 +2607,22 @@ void main() {
       expect(useCase.nameOf('sub-1'), 'SCOUT');
     });
 
-    test('endSubagent answers with what the repo did', () {
+    test('endSubagent answers with what the repo did', () async {
       when(
         () => agents.endSubagent(any()),
-      ).thenReturn(const AgentStopping());
+      ).thenAnswer((_) async => const AgentStopping());
 
-      expect(useCase.endSubagent('subagent:0'), isA<AgentStopping>());
+      expect(await useCase.endSubagent('subagent:0'), isA<AgentStopping>());
       verify(() => agents.endSubagent('subagent:0')).called(1);
     });
 
-    test('endSubagentsOf answers with what the repo did', () {
+    test('endSubagentsOf answers with what the repo did', () async {
       when(
         () => agents.endSubagentsOf(primaryAgentSessionId),
-      ).thenReturn(const AgentNotRunning());
+      ).thenAnswer((_) async => const AgentNotRunning());
 
       expect(
-        useCase.endSubagentsOf(primaryAgentSessionId),
+        await useCase.endSubagentsOf(primaryAgentSessionId),
         isA<AgentNotRunning>(),
       );
     });

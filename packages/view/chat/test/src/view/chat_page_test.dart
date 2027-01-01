@@ -425,10 +425,10 @@ class _Page {
     when(chat.clear).thenAnswer((_) async => const ConversationLoaded());
     when(
       () => chat.endSubagent(any()),
-    ).thenReturn(const AgentStopping());
+    ).thenAnswer((_) async => const AgentStopping());
     when(
       () => chat.endSubagentsOf(any()),
-    ).thenReturn(const AgentStopping());
+    ).thenAnswer((_) async => const AgentStopping());
     when(
       () => chat.hasRunningSubagents(any()),
     ).thenReturn(subagentsRunning);

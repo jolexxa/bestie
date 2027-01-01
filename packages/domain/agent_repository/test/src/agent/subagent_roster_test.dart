@@ -21,7 +21,9 @@ void main() {
     session = _Session();
     final queue = _Queue();
     when(() => session.id).thenReturn('task');
-    when(() => session.stream).thenAnswer((_) => const Stream.empty());
+    when(() => session.busy).thenReturn(false);
+    when(() => session.requestStop()).thenAnswer((_) async => true);
+    when(() => session.headlines).thenAnswer((_) => const Stream.empty());
     when(() => session.followUps).thenReturn(queue);
     when(session.dispose).thenAnswer((_) async {});
     when(() => session.state).thenReturn(
@@ -34,6 +36,7 @@ void main() {
       session,
       const AgentName('SCOUT'),
       primaryAgentSessionId,
+      task: 'Investigate',
     );
     roster.add(worker);
   });
@@ -41,7 +44,9 @@ void main() {
   test(
     'abandoning hides activity immediately and suppresses late events',
     () async {
+      expect(roster.owns('task'), isTrue);
       roster.forgetWhenSettled(['task']);
+      expect(roster.owns('task'), isFalse);
       expect(roster.workerView('task'), isA<WorkerUnavailable>());
       expect(roster.hasRunning, isTrue);
       expect(roster.advance(worker, ConversationPhase.idle), isA<RunStopped>());
@@ -75,28 +80,28 @@ void main() {
     },
   );
 
-  test('stopping before an active event settles once without a turn', () {
+  test('stopping before an active event settles once without a turn', () async {
     expect(roster.workerView('task'), isA<WorkerActive>());
-    expect(roster.stop('task'), isA<AgentStopping>());
-    expect(roster.stop('task'), isA<AgentNotRunning>());
+    expect(await roster.stop('task'), isA<AgentStopping>());
+    expect(await roster.stop('task'), isA<AgentNotRunning>());
     expect(worker.acceptsMessages, isFalse);
     expect(roster.workerView('task'), isA<WorkerActive>());
     expect(roster.advance(worker, ConversationPhase.idle), isA<RunStopped>());
     expect(roster.advance(worker, ConversationPhase.idle), isNull);
     expect(roster.hasRunning, isFalse);
-    verify(session.cancel).called(1);
+    verify(() => session.requestStop()).called(1);
   });
 
   test(
     'an initial idle event and an idle event with queued work are provisional',
-    () {
+    () async {
       expect(roster.advance(worker, ConversationPhase.idle), isNull);
       expect(roster.advance(worker, ConversationPhase.turnInFlight), isNull);
       when(() => session.isAtRest).thenReturn(false);
       expect(roster.advance(worker, ConversationPhase.idle), isNull);
       expect(roster.hasRunning, isTrue);
       expect(worker.acceptsMessages, isTrue);
-      expect(roster.stop('task'), isA<AgentStopping>());
+      expect(await roster.stop('task'), isA<AgentStopping>());
       expect(roster.advance(worker, ConversationPhase.turnInFlight), isNull);
       expect(roster.advance(worker, ConversationPhase.idle), isA<RunStopped>());
       expect(roster.hasRunning, isFalse);

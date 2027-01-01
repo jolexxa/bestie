@@ -91,7 +91,9 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     _primarySnapshot = _agents.observe(primaryAgentSessionId);
     _viewed = BehaviorSubject.seeded(_primarySnapshot.value, sync: true);
     _observeSelection(_primarySnapshot);
-    _navigation = _voice?.navigation.listen((id) {
+    _navigation = _voice?.navigation.listen((request) {
+      if (!request.appliesTo(viewedSessionId)) return;
+      final id = request.target;
       if (id == viewedSessionId && _viewed.value is AgentAvailable) {
         _viewed.add(_viewed.value);
       } else {
@@ -301,7 +303,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
 
   late final VoiceCallCoordinator? _voice;
   late final VoiceCommands? _voiceCommands;
-  late final StreamSubscription<AgentSessionId>? _navigation;
+  late final StreamSubscription<VoiceNavigation>? _navigation;
 
   VoiceCallState get voiceState => _voice?.state ?? const VoiceCallState();
   Stream<String> get voiceNotices =>
@@ -582,6 +584,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     } else if (cancel.isEmpty && target.isNotEmpty && event != null) {
       result = _agents.watch(
         from: invocation.agentId,
+        caller: invocation.identity,
         target: target,
         event: event,
       );
@@ -665,7 +668,10 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   Future<Job> _endAgent(ToolCallInvocation invocation) async {
     final address = _target(invocation);
     if (address == null) return Job.failed(_expired);
-    return switch (_agents.endSubagent(address.target)) {
+    return switch (await _agents.endSubagent(
+      address.target,
+      caller: invocation.identity,
+    )) {
       AgentStopping() => Job.done(
         'Ending agent ${address.name}. A message follows once it has stopped.',
       ),
@@ -795,10 +801,11 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   AgentName? nameOf(AgentSessionId id) => _agents.nameOf(id);
 
   /// Stop a running subagent; its parent hears it stopped by message.
-  AgentStopResult endSubagent(AgentSessionId id) => _agents.endSubagent(id);
+  Future<AgentStopResult> endSubagent(String assignmentId) =>
+      _agents.endSubagent(assignmentId);
 
   /// Stop every subagent [parent] started that is still running.
-  AgentStopResult endSubagentsOf(AgentSessionId parent) =>
+  Future<AgentStopResult> endSubagentsOf(AgentSessionId parent) =>
       _agents.endSubagentsOf(parent);
 
   /// Whether [parent] has a subagent still at work.

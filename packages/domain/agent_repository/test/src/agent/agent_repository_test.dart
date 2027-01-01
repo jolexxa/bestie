@@ -945,7 +945,7 @@ void main() {
       ),
     );
     expect(result, isA<JobDisplaced>());
-    repo.endSubagent('missing');
+    await repo.endSubagent('missing');
 
     expect(repo.subagents, isEmpty);
   });

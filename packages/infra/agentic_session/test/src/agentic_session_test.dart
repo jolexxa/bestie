@@ -81,6 +81,54 @@ void main() {
   Future<Rewound> rewind() async =>
       await session.rewindTo(session.targets.last) as Rewound;
 
+  test('the exact stop call governs a worker with a pending join', () async {
+    await session.deliver(
+      'alice',
+      message: const AgentMessage(
+        from: 'p',
+        name: primaryAgentName,
+        body: TextBody('go'),
+      ),
+      opens: const WorkerAssignment(id: 'task', name: 'ALICE'),
+    );
+    final worker = await begin('act', agent: 'alice', assignment: 'task');
+    expect(worker.consumedSenders, ['p']);
+    await worker.seal([
+      _calls(['shell']),
+    ]);
+    final parent = await begin('stop alice');
+    final stop = _calls(['end']);
+    await parent.seal([stop]);
+    expect(parent.dispatch(stop.entry.toolCallBlocks.single.toolCall), isTrue);
+    final caller = session.outputs.lookup('p', 'end')!.identity;
+    expect(
+      await session.stopAssignment('alice', 'other'),
+      isA<WriteConflict>(),
+    );
+    expect(
+      await session.stopAssignment('alice', 'task', caller: caller),
+      isA<Committed>(),
+    );
+    expect(await session.stopAssignment('alice', 'task'), isA<WriteConflict>());
+    final accepted = writes.last.revision.changes.single as AssignmentStop;
+    final decoded =
+        HistoryOperationMapper.fromMap(accepted.toMap()) as AssignmentStop;
+    expect(decoded.caller, caller);
+    expect(decoded.dependencies, contains(parent.stepId));
+    await parent.acknowledge(_answer('end'));
+    await parent.join();
+    await parent.finish(HistoryOutcome.completed);
+    await worker.acknowledge(_answer('shell'));
+    await worker.join();
+    await worker.finish(HistoryOutcome.completed);
+    expect(history('alice').position!.outcome, HistoryOutcome.stopped);
+    final head = history('alice').position!.headId;
+    await rewind();
+    expect(history('alice').position!.outcome, HistoryOutcome.interrupted);
+    expect(history('alice').position!.headId, head);
+    expect(history('alice').entries.last.id, head);
+  });
+
   test('output rights follow live dispatch and selected evidence', () async {
     final access = session.outputs;
     final turn = await begin('run a command');
@@ -202,6 +250,44 @@ void main() {
     },
   );
 
+  test('a handed-off command survives loss of a foreground sibling', () async {
+    final worker = await begin('work', agent: 'alice', assignment: 'A');
+    final row = _calls(['command', 'peer']);
+    await worker.seal([row]);
+    for (final block in row.entry.toolCallBlocks) {
+      expect(worker.dispatch(block.toolCall), isTrue);
+    }
+    final command = session.outputs.lookup('alice', 'command')!.identity;
+    final peer = session.outputs.lookup('alice', 'peer')!.identity;
+    final registration = session.claim(command)!;
+    addTearDown(registration.release);
+    final other = session.claim(peer)!;
+    addTearDown(other.release);
+    final job = JobRunningInBackground(identity: command, toolName: 'shell');
+    expect(session.background(job), isTrue);
+    await worker.acknowledge(
+      const ToolCallInBackground(
+        callId: 'command',
+        toolName: 'shell',
+        content: 'working',
+      ),
+      readableBytes: 12,
+    );
+    expect(session.outputs.lookup('alice', 'command')!.readableBytes, isNull);
+    final primary = await begin('later');
+    await primary.finish(HistoryOutcome.completed);
+    session.observe(peer, [primary.stepId]);
+    final target = session.targets.single;
+    final warning = await session.rewindTo(target) as RewindConfirmation;
+    expect(warning.jobs, 1);
+    expect(await session.rewindTo(target, confirmed: warning), isA<Rewound>());
+    expect(registration.current, isTrue);
+    expect(other.current, isFalse);
+    expect(session.runningJobs('alice'), [job]);
+    expect(session.jobEnded(command), isTrue);
+    expect(session.outputs.lookup('alice', 'command')!.readableBytes, 12);
+  });
+
   test(
     'a job reporting before handoff waits for its durable evidence',
     () async {
@@ -252,8 +338,32 @@ void main() {
         await session.saveReport(report.copyWith(toolName: 'other')),
         isA<WriteConflict>(),
       );
+      when(
+        () => store.commit(any()),
+      ).thenAnswer((_) async => const RolledBack('full'));
+      final delayed = await session.saveReport(report);
+      expect(delayed, isA<RolledBack>());
+      expect(session.reportOrigin(identity), isNull);
+      expect(await session.saveReport(report), isA<WriteConflict>());
+      when(
+        () => store.commit(any()),
+      ).thenAnswer((_) async => const Committed());
+      expect(await session.retryPending(), isTrue);
+      expect(await delayed.recovery, isA<Committed>());
       expect(await session.saveReport(report), isA<Committed>());
-      expect(await session.saveReport(report), isA<Committed>());
+      final selected = session.selected.value.revision.operations;
+      expect(
+        session.reportOrigin(identity),
+        selected.whereType<ReportDelivery>().single.id,
+      );
+      expect(
+        session.resultOrigin(identity.callId),
+        selected.whereType<CallEvidence>().single.id,
+      );
+      expect(
+        await session.saveReport(report.copyWith(body: 'different')),
+        isA<WriteConflict>(),
+      );
       final delivery = session.selected.value.revision.operations
           .whereType<ReportDelivery>()
           .single;
@@ -361,20 +471,60 @@ void main() {
         dependencies: {start},
       );
       final a1 = history('alice').position!.id!;
+      await primary.seal([
+        _calls(['job']),
+      ]);
+      await primary.acknowledge(
+        const ToolCallInBackground(
+          callId: 'job',
+          toolName: 'shell',
+          content: 'started',
+        ),
+      );
+      await primary.join();
       await primary.finish(HistoryOutcome.completed);
-      await session.record(_messageDelivery('M1', a1));
+      final prefix = history().entries.length;
+      await session.deliver('p', message: _ready, producerId: a1);
       final patch = await begin('Patch it\n');
-      final batch = history().entries.skip(1).map((e) => e.id).toList();
-      expect(history().entries[1], isA<AgentMessageEntry>());
+      final batch = history().entries.skip(prefix).map((e) => e.id).toList();
+      expect(history().entries[prefix], isA<AgentMessageEntry>());
       await patch.finish(HistoryOutcome.completed);
       final cut = await rewind();
-      await session.record(_report('receipt', a1));
+      final report = DeliveredJobReport(
+        identity: ToolCallIdentity(
+          conversationId: session.id,
+          agentId: 'p',
+          responseId: primary.responseId,
+          callId: 'job',
+        ),
+        toolName: 'shell',
+        succeeded: true,
+        body: 'done',
+      );
+      final unknown = DeliveredJobReport(
+        identity: report.identity,
+        toolName: report.toolName,
+        succeeded: false,
+        unknown: true,
+        body: 'No proof of release',
+      );
+      expect(await session.saveReport(unknown), isA<Committed>());
+      final receipts = await Future.wait([
+        session.saveReport(report),
+        session.saveReport(report),
+      ]);
+      expect(receipts, everyElement(isA<Committed>()));
       await alice.finish(HistoryOutcome.completed);
       final retry = await begin('Patch it\n', draft: cut.draft.id);
       expect(retry.retry, isTrue);
-      expect(history().entries.skip(1).map((e) => e.id), batch);
+      expect(retry.consumedSenders, ['alice']);
+      expect(history().entries.skip(prefix).map((e) => e.id), batch);
       expect(await retry.admit([]), isA<Committed>());
-      expect(session.selected.value.revision.waiting('p').single.id, 'receipt');
+      expect(
+        (session.selected.value.revision.waiting('p').single as ReportDelivery)
+            .report,
+        report,
+      );
       await retry.admit([_message('steer')]);
       expect(session.targets, hasLength(2));
       await retry.finish(HistoryOutcome.completed);
@@ -536,7 +686,7 @@ void main() {
       final worker = await begin('work', agent: 'alice', assignment: 'A');
       final start = history('alice').position!.id!;
       await worker.finish(HistoryOutcome.completed);
-      await session.record(_report('receipt', start));
+      await session.deliver('p', message: _ready, producerId: start);
       final active = await session.beginTurn(agentId: 'p') as TurnAdmitted;
       final turn = active.turn;
       await turn.seal([
@@ -571,7 +721,7 @@ void main() {
       final row = history().entries.last as MessageEntry;
       expect(
         row.responseId,
-        isNot((prefix.entries.first as JobReportEntry).responseId),
+        isNot((prefix.entries.first as AgentMessageEntry).responseId),
       );
       expect(_responses(history()), hasLength(1));
     },
@@ -650,11 +800,6 @@ void main() {
       ),
       isA<Committed>(),
     );
-    for (final operation in session.selected.value.revision.operations) {
-      if (operation is PositionChanged || operation is CallEvidence) {
-        expect(await session.record(operation), isA<WriteConflict>());
-      }
-    }
   });
 
   test('consent covers a subset and excludes a replacement job', () async {
@@ -726,7 +871,7 @@ void main() {
     expect(await session.close(), isFalse);
     expect(await session.discardDraft('bogus'), isA<WriteConflict>());
     expect(
-      await session.record(_messageDelivery('late', 'bad')),
+      await session.deliver('p', message: _ready, producerId: 'bad'),
       isA<WriteConflict>(),
     );
     when(
@@ -935,32 +1080,8 @@ List<ToolCallResponse> _responses(AgentJournal journal) => [
     for (final block in entry.toolResponseBlocks) block.response,
 ];
 
-MessageDelivery _messageDelivery(String id, String producer) => MessageDelivery(
-  id: id,
-  agentId: 'alice',
-  producerId: producer,
-  recipientId: 'p',
-  message: const AgentMessage(
-    from: 'alice',
-    name: AgentName('ALICE'),
-    body: TextBody('Ready'),
-  ),
-);
-
-ReportDelivery _report(String id, String producer) => ReportDelivery(
-  id: id,
-  agentId: 'alice',
-  producerId: producer,
-  recipientId: 'p',
-  report: const DeliveredJobReport(
-    identity: ToolCallIdentity(
-      conversationId: 'conversation',
-      agentId: 'agent',
-      responseId: 'r',
-      callId: 'job',
-    ),
-    toolName: 'shell',
-    succeeded: true,
-    body: 'done',
-  ),
+const _ready = AgentMessage(
+  from: 'alice',
+  name: AgentName('ALICE'),
+  body: TextBody('Ready'),
 );

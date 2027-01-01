@@ -23,6 +23,14 @@ void main() {
       );
     });
 
+    test('reports the assignment separately from the worker identity', () {
+      final current = finished.copyWith(assignmentId: 'next');
+      final message = AgentMessageMapper.fromMap(current.toMap());
+      final text = composeAgentMessageText([message]);
+      expect(text, contains('assignment="next"'));
+      expect(text, isNot(contains('call-1')));
+    });
+
     test('names the sender, never its session id', () {
       expect(composeAgentMessageText([finished]), isNot(contains('call-1')));
     });

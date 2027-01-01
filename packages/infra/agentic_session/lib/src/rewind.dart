@@ -27,8 +27,14 @@ final class RewindConfirmation extends RewindResult {
 }
 
 final class Rewound extends RewindResult {
-  const Rewound(this.draft, this.revoked, {this.removedCalls = const {}});
+  const Rewound(
+    this.draft,
+    this.revoked, {
+    this.removedCalls = const {},
+    this.removedParticipants = const {},
+  });
   final Set<String> removedCalls;
+  final Set<String> removedParticipants;
   final RewindDraft draft;
   final Set<String> revoked;
 }
@@ -98,6 +104,9 @@ extension SessionRewind on AgenticSession {
         selected.value.draft!,
         plan.displacedWork,
         removedCalls: plan.removedCalls,
+        removedParticipants: Set.unmodifiable({
+          for (final id in plan.displacedWork) ?_live[id]?.participantId,
+        }),
       );
       _rewinds.add(rewind);
       return rewind;

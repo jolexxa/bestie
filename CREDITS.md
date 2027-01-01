@@ -111,6 +111,10 @@ Copyright Microsoft Corporation.
 | [petitparser](https://github.com/petitparser/dart-petitparser) | Lukas Renggli |
 | [posix](https://github.com/onepub-dev/dart_posix) | Brett Sutton |
 | [quectocolors](https://github.com/timmaffett/quectocolors) | Tim Maffett |
+| [raindrop](https://github.com/wolfenrain/raindrop/tree/main/packages/raindrop) | Jochum van der Ploeg |
+| [raindrop_sqlite](https://github.com/wolfenrain/raindrop/tree/main/packages/raindrop_sqlite) | Jochum van der Ploeg |
+| [rfc_6901](https://pub.dev/packages/rfc_6901) | The Конь |
+| [sqlite3](https://github.com/simolus3/sqlite3.dart/tree/main/sqlite3) | Simon Binder |
 | [stringr](https://github.com/Chinmay-KB/stringr) | Chinmay Kabi |
 | [termunicode](https://github.com/kascote/termkit/tree/main/packages/termunicode) | nelson fernandez |
 | [time](https://github.com/jogboms/time.dart) | Jeremiah Ogbomo |
@@ -177,6 +181,7 @@ Copyright 2011 The WebRTC Project Authors, 2016 Arun Raghavan and contributors, 
 | [matcher](https://github.com/dart-lang/test/tree/master/pkgs/matcher) | the Dart project authors |
 | [meta](https://github.com/dart-lang/sdk/tree/main/pkg/meta) | the Dart project authors |
 | [mime](https://github.com/dart-lang/tools/tree/main/pkgs/mime) | the Dart project authors |
+| [native_toolchain_c](https://github.com/dart-lang/native/tree/main/pkgs/native_toolchain_c) | the Dart project authors |
 | [package_config](https://github.com/dart-lang/tools/tree/main/pkgs/package_config) | the Dart project authors |
 | [path](https://github.com/dart-lang/core/tree/main/pkgs/path) | the Dart project authors |
 | [platform](https://github.com/dart-lang/core/tree/main/pkgs/platform) | the Dart project authors |
@@ -193,6 +198,7 @@ Copyright 2011 The WebRTC Project Authors, 2016 Arun Raghavan and contributors, 
 | [term_glyph](https://github.com/dart-lang/tools/tree/main/pkgs/term_glyph) | the Dart project authors |
 | [test_api](https://github.com/dart-lang/test/tree/master/pkgs/test_api) | the Dart project authors |
 | [typed_data](https://github.com/dart-lang/core/tree/main/pkgs/typed_data) | the Dart project authors |
+| [uri](https://github.com/google/uri.dart) | the Dart project authors |
 | [val_highlight](https://github.com/useval/highlight/tree/main/val_highlight) | Plusfinity AI, Inc |
 | [vm_service](https://github.com/dart-lang/sdk/tree/main/pkg/vm_service) | the Dart project authors |
 | [watcher](https://github.com/dart-lang/tools/tree/main/pkgs/watcher) | the Dart project authors |
@@ -274,6 +280,14 @@ The following components are licensed under the [Zlib](https://opensource.org/li
 | Package | Copyright |
 |---------|-----------|
 | [zlib](https://github.com/madler/zlib) | Jean-loup Gailly and Mark Adler |
+
+## BSL-1.0
+
+The following components are licensed under the [BSL-1.0](https://www.boost.org/LICENSE_1_0.txt).
+
+| Package | Copyright |
+|---------|-----------|
+| [json_schema](https://github.com/workiva/json_schema) | Workiva Inc |
 
 ## curl
 

@@ -1,6 +1,7 @@
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:dart_mappable/dart_mappable.dart';
-import 'package:tool_protocol/tool_protocol.dart' show ToolCallResponseMapper;
+import 'package:tool_protocol/tool_protocol.dart'
+    show ToolCallIdentityMapper, ToolCallResponseMapper;
 
 part 'history_operation.mapper.dart';
 
@@ -175,6 +176,26 @@ final class ReportDelivery extends Delivery with ReportDeliveryMappable {
     super.dependencies,
   });
   final DeliveredJobReport report;
+}
+
+/// Records cancellation without replacing the open step. Pending tools
+/// can still settle against their original IDs.
+@MappableClass(discriminatorValue: 'stop', generateMethods: _codec)
+final class AssignmentStop extends HistoryOperation
+    with AssignmentStopMappable {
+  AssignmentStop({
+    required super.id,
+    required super.agentId,
+    required this.assignmentId,
+    required super.dependencies,
+    this.caller,
+  });
+
+  final String assignmentId;
+  final ToolCallIdentity? caller;
+
+  @override
+  Iterable<String> get references => dependencies;
 }
 
 /// A separately observed effect such as a dispatch, receipt or interaction.

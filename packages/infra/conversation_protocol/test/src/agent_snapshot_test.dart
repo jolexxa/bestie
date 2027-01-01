@@ -64,8 +64,9 @@ void main() {
     expect(snapshot.followUps.waiting.clear, throwsUnsupportedError);
   });
 
-  test('losing a selection clears all three projections', () {
+  test('losing a selection clears the displayed agent', () {
     const unavailable = AgentUnavailable(openId: 'open', agentId: 'Alice');
+    expect(unavailable.headline, isNull);
     expect(unavailable.conversation, isNull);
     expect(unavailable.followUps, isNull);
     expect(unavailable.draft, isNull);

@@ -61,8 +61,10 @@ final class WatchFollowUp extends AgentMessageFollowUp {
     required this.outcome,
     required this.summary,
     this.originId,
+    Set<String> registrations = const {},
     this.transient = false,
-  }) : ids = List.unmodifiable(ids),
+  }) : origins = Set.unmodifiable({...registrations, ?originId}),
+       ids = List.unmodifiable(ids),
        events = List.unmodifiable(events),
        super(
          AgentMessage(
@@ -85,6 +87,7 @@ final class WatchFollowUp extends AgentMessageFollowUp {
   final String outcome;
   final String summary;
   final String? originId;
+  final Set<String> origins;
   final bool transient;
 }
 
@@ -130,7 +133,7 @@ final class FollowUpQueueState with FollowUpQueueStateMappable {
 
   Set<String> get noticeOrigins => {
     for (final notice in waiting.whereType<WatchFollowUp>())
-      if (!notice.transient) ?notice.originId,
+      if (!notice.transient) ...notice.origins,
   };
 
   Iterable<AgentSessionId> get senders => waiting

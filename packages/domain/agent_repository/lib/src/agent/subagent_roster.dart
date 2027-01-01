@@ -38,19 +38,7 @@ sealed class Subagent extends SessionMember {
   /// What [summary] says it is up to.
   String? headline;
 
-  StreamSubscription<void>? _watching;
-
-  /// Keeps [headline] in step with the session, calling [onMoved] each time
-  /// it changes.
-  void followHeadline(void Function() onMoved) {
-    headline = session.headline;
-    _watching = session.stream.listen((_) {
-      final latest = session.headline;
-      if (latest == headline) return;
-      headline = latest;
-      onMoved();
-    });
-  }
+  StreamSubscription<String?>? _watching;
 
   /// Stops following the session, then disposes it.
   Future<void> dispose() async {
@@ -123,10 +111,15 @@ enum _WorkerPhase {
 
 @PartOf(AgentRepository)
 final class TaskWorker extends Subagent {
-  TaskWorker(AgentSession session, AgentName name, this.parent)
-    : super(session, name, SessionRole.worker);
+  TaskWorker(
+    AgentSession session,
+    AgentName name,
+    this.parent, {
+    required this.task,
+  }) : super(session, name, SessionRole.worker);
 
   final AgentSessionId parent;
+  final String task;
   String get assignmentId => session.assignmentId ?? id;
 
   final _released = Completer<void>();
@@ -169,17 +162,22 @@ final class TaskWorker extends Subagent {
     _WorkerPhase.abandoned => const WorkerUnavailable(),
   };
 
-  void _stop() {
+  Future<AgentStopResult> _stop(ToolCallIdentity? caller) async {
+    final previous = _phase;
     _phase = _WorkerPhase.stopping;
-    session
-      ..holdUpdates(hold: true)
-      ..followUps.clear()
-      ..cancel();
+    if (await session.requestStop(caller: caller)) return const AgentStopping();
+    if (_phase == _WorkerPhase.stopping) _phase = previous;
+    return const AgentNotRunning();
   }
 
   void _abandon() {
-    if (acceptsMessages) _stop();
-    _phase = isRunning ? _WorkerPhase.abandoning : _WorkerPhase.abandoned;
+    if (isRunning) {
+      _phase = _WorkerPhase.abandoning;
+      session.freeze();
+      session.followUps.clear();
+    } else {
+      _phase = _WorkerPhase.abandoned;
+    }
   }
 
   /// The opening message may publish idle before the first turn. Stopping
@@ -192,18 +190,19 @@ final class TaskWorker extends Subagent {
         }
         return null;
       case _WorkerPhase.running:
-        if (phase != ConversationPhase.idle || !session.isAtRest) return null;
+        if (phase != ConversationPhase.idle || session.busy) return null;
         if (session.failure case final failure?) {
           _phase = _WorkerPhase.failed;
           return RunFailed(summary: failure.summary);
         }
+        if (!session.isAtRest) return null;
         _phase = _WorkerPhase.completed;
         return RunFinished(
           tokens: SubagentReadView.answer(session.answerEntries).tokens,
         );
       case _WorkerPhase.stopping:
       case _WorkerPhase.abandoning:
-        if (phase != ConversationPhase.idle) return null;
+        if (phase != ConversationPhase.idle || session.busy) return null;
         _phase = leaving ? _WorkerPhase.abandoned : _WorkerPhase.failed;
         return const RunStopped();
       case _WorkerPhase.completed:
@@ -260,13 +259,13 @@ final class SubagentRoster {
     _subagents.values.map((subagent) => subagent.summary),
   );
 
-  bool get hasRunning => _tasks.any((agent) => agent.isRunning);
+  bool get hasRunning => tasks.any((agent) => agent.isRunning);
 
   /// A settled worker no longer accepts messages, but its lease is still
   /// outstanding until the runtime acknowledges disposal.
   bool get hasOutstandingWork =>
       _starting.isNotEmpty ||
-      _tasks.any((worker) => !worker._released.isCompleted) ||
+      tasks.any((worker) => !worker._released.isCompleted) ||
       _retiring.isNotEmpty;
 
   /// Includes starts and releases without a visible roster change.
@@ -276,7 +275,7 @@ final class SubagentRoster {
       _starting.values.any(
         (start) => start.parent == parent && !start.stopped,
       ) ||
-      _tasks.any((worker) => worker.parent == parent && worker.acceptsMessages);
+      tasks.any((worker) => worker.parent == parent && worker.acceptsMessages);
 
   bool canWake(String id) {
     if (_starting.containsKey(id)) return false;
@@ -324,7 +323,7 @@ final class SubagentRoster {
     _emit();
   }
 
-  Iterable<TaskWorker> get _tasks => _subagents.values.whereType<TaskWorker>();
+  Iterable<TaskWorker> get tasks => _subagents.values.whereType<TaskWorker>();
 
   Iterable<AgentSessionId> get ids => _subagents.keys;
 
@@ -354,14 +353,19 @@ final class SubagentRoster {
 
   /// The subagents [parent] started that are still at work, staying behind.
   List<RunningSubagent> runningOf(AgentSessionId parent) => [
-    for (final subagent in _tasks)
+    for (final subagent in tasks)
       if (subagent.parent == parent && subagent.isRunning && !subagent.leaving)
-        RunningSubagent(name: subagent.name, headline: subagent.headline),
+        RunningSubagent(name: subagent.name, task: subagent.task),
   ];
 
   void add(Subagent subagent) {
     _subagents[subagent.id] = subagent;
-    subagent.followHeadline(_emit);
+    subagent
+      ..headline = subagent.session.headline
+      .._watching = subagent.session.headlines.listen((headline) {
+        subagent.headline = headline;
+        _emit();
+      });
     _emit();
   }
 
@@ -372,35 +376,36 @@ final class SubagentRoster {
     return result;
   }
 
-  /// Cancels a running subagent's turn, and drops what it has waiting, so its
-  /// run settles as stopped.
-  AgentStopResult stop(String assignmentId) {
+  Future<AgentStopResult> stop(
+    String assignmentId, {
+    ToolCallIdentity? caller,
+  }) async {
     for (final start in _starting.values) {
-      if (start.assignmentId == assignmentId) return start._stop();
+      if (start.assignmentId == assignmentId && caller == null) {
+        return start._stop();
+      }
     }
-    for (final task in _tasks) {
-      if (task.assignmentId == assignmentId) return _stop(task);
+    for (final worker in tasks) {
+      if (worker.assignmentId != assignmentId || !worker.acceptsMessages) {
+        continue;
+      }
+      return worker._stop(caller);
     }
     return const AgentNotRunning();
   }
 
-  /// Stops every subagent [parent] started that is still running.
-  AgentStopResult stopStartedBy(AgentSessionId parent) {
-    final stopping = [
+  /// Capture assignment IDs before any asynchronous stop can change the roster.
+  Future<AgentStopResult> stopStartedBy(AgentSessionId parent) async {
+    final assignments = [
       for (final start in _starting.values)
-        if (start.parent == parent) start._stop(),
-      for (final subagent in _tasks)
-        if (subagent.parent == parent) _stop(subagent),
-    ].whereType<AgentStopping>();
-    return stopping.isEmpty ? const AgentNotRunning() : const AgentStopping();
-  }
-
-  AgentStopResult _stop(Subagent? subagent) {
-    if (subagent is! TaskWorker || !subagent.acceptsMessages) {
-      return const AgentNotRunning();
-    }
-    subagent._stop();
-    return const AgentStopping();
+        if (start.parent == parent) start.assignmentId,
+      for (final worker in tasks)
+        if (worker.parent == parent) worker.assignmentId,
+    ];
+    final results = await Future.wait(assignments.map(stop));
+    return results.whereType<AgentStopping>().isEmpty
+        ? const AgentNotRunning()
+        : const AgentStopping();
   }
 
   /// Each of [ids] on the roster leaves it once its run is over.
@@ -466,7 +471,7 @@ final class SubagentRoster {
   /// is never pulled out from under anyone.
   Future<void> clearSettled() async {
     if (hasRunning) return;
-    await Future.wait(_tasks.map(_retire));
+    await Future.wait(tasks.map(_retire));
   }
 
   /// Immediately remove old workers' authority and wait for their journals.

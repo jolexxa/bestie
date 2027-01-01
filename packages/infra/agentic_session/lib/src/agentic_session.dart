@@ -123,18 +123,8 @@ final class AgenticSession {
   /// A live result always belongs to its selected handoff, even after a pause.
   Future<CommitResult> saveReport(DeliveredJobReport report) {
     final identity = report.identity;
-    final evidence = _writer.result(identity.callId);
-    if (identity.conversationId != id ||
-        evidence == null ||
-        !evidence.handoff ||
-        evidence.response.toolName != report.toolName ||
-        evidence.agentId != identity.agentId ||
-        _writer.step(evidence.stepId).responseId != identity.responseId) {
-      return Future.value(const WriteConflict());
-    }
-    if (_writer.report(identity.callId)?.report == report) {
-      return Future.value(const Committed());
-    }
+    final evidence = _outputs.handoff(identity, report.toolName);
+    if (evidence == null) return Future.value(const WriteConflict());
     return _append(
       operations: [
         ReportDelivery(
@@ -148,23 +138,46 @@ final class AgenticSession {
     );
   }
 
-  Future<CommitResult> deliver(
-    String recipient, {
-    AgentMessage? message,
-    WorkerAssignment? opens,
-    String? targetAssignmentId,
-    DeliveredJobReport? report,
-    String? producerId,
+  Future<CommitResult> stopAssignment(
+    String agentId,
+    String assignmentId, {
+    ToolCallIdentity? caller,
   }) {
-    final sender = message?.from ?? recipient;
-    final producer =
-        producerId ??
-        (report == null ? null : _writer.result(report.callId)?.id) ??
-        _revision.positions[sender]?.id ??
-        _revision.positions[recipient]?.id;
-    if (!canDispatch || (message == null) == (report == null)) {
+    final start = _revision.workers[agentId];
+    if (!canDispatch || start == null || start.opens!.id != assignmentId) {
       return Future.value(const WriteConflict());
     }
+    final dependencies = {start.id};
+    if (caller != null) {
+      final cause = _outputs.foreground(caller);
+      if (caller.agentId != primaryId || cause == null) {
+        return Future.value(const WriteConflict());
+      }
+      dependencies.addAll(cause.dependencies);
+    }
+    final stop = AssignmentStop(
+      id: _newId(),
+      agentId: agentId,
+      assignmentId: assignmentId,
+      caller: caller,
+      dependencies: dependencies,
+    );
+    return _writer.append(id: _newId(), operations: [stop]);
+  }
+
+  Future<CommitResult> deliver(
+    String recipient, {
+    required AgentMessage message,
+    WorkerAssignment? opens,
+    String? targetAssignmentId,
+    String? producerId,
+  }) {
+    if (!canDispatch) return Future.value(const WriteConflict());
+    final sender = message.from;
+    final producer =
+        producerId ??
+        _revision.positions[sender]?.id ??
+        _revision.positions[recipient]?.id;
     final operations = <HistoryOperation>[];
     final origin = producer ?? _newId();
     if (producer == null) {
@@ -178,28 +191,20 @@ final class AgenticSession {
       );
     }
     operations.add(
-      message != null
-          ? MessageDelivery(
-              id: _newId(),
-              agentId: sender,
-              producerId: origin,
-              recipientId: recipient,
-              message: message,
-              opens: opens,
-              targetAssignmentId: targetAssignmentId,
-              dependencies: {
-                if (opens != null) ?_revision.positions[recipient]?.id,
-                if (targetAssignmentId != null && opens == null)
-                  ?_revision.assignments[targetAssignmentId]?.id,
-              },
-            )
-          : ReportDelivery(
-              id: _newId(),
-              agentId: sender,
-              producerId: origin,
-              recipientId: recipient,
-              report: report!,
-            ),
+      MessageDelivery(
+        id: _newId(),
+        agentId: sender,
+        producerId: origin,
+        recipientId: recipient,
+        message: message,
+        opens: opens,
+        targetAssignmentId: targetAssignmentId,
+        dependencies: {
+          if (opens != null) ?_revision.positions[recipient]?.id,
+          if (targetAssignmentId != null && opens == null)
+            ?_revision.assignments[targetAssignmentId]?.id,
+        },
+      ),
     );
     return _writer.append(id: _newId(), operations: operations);
   }
@@ -217,6 +222,13 @@ final class AgenticSession {
   }
 
   bool selectedOperation(String id) => _writer.contains(id);
+
+  String? resultOrigin(String callId) => _writer.result(callId)?.id;
+
+  String? reportOrigin(ToolCallIdentity identity) {
+    final delivery = _writer.report(identity.callId);
+    return delivery?.report.identity == identity ? delivery?.id : null;
+  }
 
   bool authorized(String reservationId) =>
       canDispatch &&
@@ -237,19 +249,10 @@ final class AgenticSession {
     return result;
   }
 
-  Future<CommitResult> record(HistoryOperation operation) {
-    if (!canDispatch ||
-        operation is PositionChanged ||
-        operation is CallEvidence) {
-      return Future.value(const WriteConflict());
-    }
-    return _writer.append(id: _newId(), operations: [operation]);
-  }
-
   Future<bool> close() async {
-    _closed = true;
     await _writer.settled;
     if (hasOutstandingWrites || _live.isNotEmpty) return false;
+    _closed = true;
     await _rewinds.close();
     await _outputs.dispose();
     await _writer.dispose();

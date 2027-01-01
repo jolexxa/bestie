@@ -310,6 +310,30 @@ void main() {
           id: TranscriptEntryId.v7(),
           role: Role.assistant,
           blocks: [
+            TranscriptReasoningBlock(
+              id: TranscriptBlockId.v7(),
+              text: 'private deliberation',
+            ),
+            TranscriptToolCallBlock(
+              id: TranscriptBlockId.v7(),
+              stat: BlockStat(
+                startedAt: DateTime.utc(2026),
+                endedAt: DateTime.utc(2026),
+              ),
+              toolCall: const ToolCallDefault(
+                id: 'agent',
+                name: 'agent_watch',
+                arguments: {'target': 'live-reference'},
+              ),
+            ),
+            TranscriptToolCallResponseBlock(
+              id: TranscriptBlockId.v7(),
+              response: const ToolCallSucceeded(
+                callId: 'agent',
+                toolName: 'agent_watch',
+                content: 'Watching. ID live-subscription',
+              ),
+            ),
             TranscriptToolCallBlock(
               id: TranscriptBlockId.v7(),
               stat: BlockStat(
@@ -344,6 +368,11 @@ void main() {
     final page = pageOf(await read(wholeTranscript: true));
 
     expect(page.text, contains('[user] Investigate'));
+    expect(page.text, isNot(contains('private deliberation')));
+    expect(page.text, isNot(contains('live-reference')));
+    expect(page.text, isNot(contains('live-subscription')));
+    expect(page.text, contains('[tool call] agent_watch'));
+    expect(page.text, contains('[tool result] succeeded'));
     expect(page.text, contains('[tool call] read_file'));
     expect(page.text, contains('[tool result] void main() {}'));
     expect(page.text, contains('[assistant] It is a main function.'));

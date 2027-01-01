@@ -37,6 +37,7 @@ final class SessionWriter {
     _ => null,
   };
   ReportDelivery? report(String callId) => _index._reports[callId];
+  String? stopId(String? assignmentId) => _index._stops[assignmentId];
   CallEvidence? result(String callId) => _index._results[callId];
   Set<String> get failedWriteIds => Set.unmodifiable(_failed.keys);
   Future<void> get settled => _tail;
@@ -126,6 +127,22 @@ final class SessionWriter {
       final state = selected.value;
       if (resolvingDraft != null && state.draft?.id != resolvingDraft) {
         return const WriteConflict();
+      }
+      if (batch case [ReportDelivery(:final report)]) {
+        final previous = _index._reports[report.callId];
+        if (previous != null) {
+          if (previous.report == report) return const Committed();
+          if (!previous.report.unknown || report.unknown) {
+            return const WriteConflict();
+          }
+        }
+        for (final pending in _failed.values) {
+          if (pending.revision.changes case [
+            ReportDelivery(report: final other),
+          ] when other.callId == report.callId) {
+            return const WriteConflict();
+          }
+        }
       }
       if (_failed.containsKey(id) || !_canAppend(batch)) {
         return const WriteConflict();

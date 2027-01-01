@@ -54,15 +54,16 @@ final class _Outputs implements ToolOutputAccess {
     if (entry == null || !entry.claimed) return false;
     await entry.receipt.future;
     await entry.resumed;
-    final evidence = _owner._writer.result(identity.callId);
     return entry.retained &&
-        evidence != null &&
-        evidence.handoff &&
-        evidence.response.toolName == toolName &&
-        evidence.agentId == identity.agentId &&
-        _owner._writer.step(evidence.stepId).responseId ==
-            identity.responseId &&
+        handoff(identity, toolName) != null &&
         _owner._writer.report(identity.callId) == null;
+  }
+
+  CallEvidence? handoff(ToolCallIdentity identity, String toolName) {
+    final evidence = _owner._writer.result(identity.callId);
+    if (evidence == null || !evidence.handoff) return null;
+    if (evidence.response.toolName != toolName) return null;
+    return _identity(evidence) == identity ? evidence : null;
   }
 
   bool started(Turn turn, ToolCall call) {
@@ -97,6 +98,16 @@ final class _Outputs implements ToolOutputAccess {
     );
     _updated.add(_updated.value + 1);
     return true;
+  }
+
+  LiveReservation? foreground(ToolCallIdentity caller) {
+    final registration = _registrations[caller];
+    if (_active[caller.callId]?.identity != caller ||
+        registration == null ||
+        !registration.current) {
+      return null;
+    }
+    return _owner._live[registration.id];
   }
 
   void observe(ToolCallIdentity reader, Iterable<String> witnesses) {
@@ -153,16 +164,21 @@ final class _Outputs implements ToolOutputAccess {
     }
   }
 
-  ToolOutput? _settled(CallEvidence evidence) {
+  ToolCallIdentity? _identity(CallEvidence evidence) {
     final step = _owner._writer.step(evidence.stepId);
     final response = step.responseId;
-    if (response == null) return null;
-    final identity = ToolCallIdentity(
+    if (response == null || step.agentId != evidence.agentId) return null;
+    return ToolCallIdentity(
       conversationId: _owner.id,
       agentId: step.agentId,
       responseId: response,
       callId: evidence.callId,
     );
+  }
+
+  ToolOutput? _settled(CallEvidence evidence) {
+    final identity = _identity(evidence);
+    if (identity == null) return null;
     final latest = _owner._writer.report(evidence.callId);
     final report = latest?.report.identity == identity ? latest : null;
     final bytes = report?.report.readableBytes ?? evidence.readableBytes;

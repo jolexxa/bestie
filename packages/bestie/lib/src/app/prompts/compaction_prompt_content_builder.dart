@@ -76,8 +76,7 @@ final class BestieCompactionPromptContentBuilder
   String _runningSubagentsSection(List<RunningSubagent> subagents) {
     if (subagents.isEmpty) return '';
     final lines = [
-      for (final RunningSubagent(:name, :headline) in subagents)
-        if (headline == null) '- $name\n' else '- $name: $headline\n',
+      for (final RunningSubagent(:name, :task) in subagents) '- $name: $task\n',
     ];
     return '$_runningSubagentsIntro${lines.join()}\n';
   }

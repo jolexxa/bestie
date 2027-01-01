@@ -284,7 +284,7 @@ sealed class ChatState extends StateLogic<ChatState> {
 
   void _stopForEscape() => switch (escapeStop) {
     StopsJobs() => tools.stopJobsOf(viewedSessionId),
-    StopsSubagents() => useCase.endSubagentsOf(viewedSessionId),
+    StopsSubagents() => unawaited(useCase.endSubagentsOf(viewedSessionId)),
     PassesEscape() => null,
   };
 
@@ -485,7 +485,7 @@ sealed class ChatState extends StateLogic<ChatState> {
   Transition _onZoneStop(ZoneStop _) {
     switch (zone.escape) {
       case StopsSubagent(:final id):
-        useCase.endSubagent(id);
+        unawaited(useCase.endSubagent(id));
       case StopsJob(:final job):
         tools.stopJob(job);
       case NothingToStop():

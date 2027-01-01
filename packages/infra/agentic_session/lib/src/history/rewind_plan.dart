@@ -211,6 +211,7 @@ final class _Selection {
   final _oldReplies = <String, HistoryEntry>{};
   final removedCalls = <String>{};
   final _cuts = <String>{};
+  final _truncated = <String>{};
   final interruptedAssignments = <String>{};
   final prefix = <HistoryOperation>[];
   final suffix = <HistoryOperation>[];
@@ -232,11 +233,14 @@ final class _Selection {
       case PositionChanged(:final previousId, :final entries):
         removedCalls.addAll(operation.calls);
         if (previousId != null) _cuts.add(previousId);
+        if (operation.assignmentId case final id?) _truncated.add(id);
         for (final entry in entries) {
           if (entry.callId case final call?) _oldReplies[call] = entry;
         }
       case CallEvidence(:final stepId):
         _cuts.add(stepId);
+      case AssignmentStop(:final assignmentId):
+        _truncated.add(assignmentId);
       case Delivery() || HistoryEffect():
         break;
     }
@@ -264,9 +268,11 @@ final class _Selection {
   ) {
     final changes = <HistoryOperation>[];
     for (final position in positions.values) {
-      if (!_cuts.contains(position.id)) continue;
-      if (position.outcome != null &&
-          position.outcome != HistoryOutcome.stopping) {
+      final unfinished =
+          position.outcome == null ||
+          position.outcome == HistoryOutcome.stopping;
+      if (!_truncated.contains(position.assignmentId) &&
+          !(unfinished && _cuts.contains(position.id))) {
         continue;
       }
       final step = _retained[position.id]! as PositionChanged;

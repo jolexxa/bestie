@@ -131,7 +131,7 @@ void main() {
     when(() => useCase.viewSession(any())).thenReturn(null);
     when(
       () => useCase.endSubagent(any()),
-    ).thenReturn(const AgentStopping());
+    ).thenAnswer((_) async => const AgentStopping());
     final snapshots = _seeded<AgentSnapshot>(observed());
     when(() => useCase.viewedSnapshot).thenAnswer((_) => snapshots);
     when(() => provider.status).thenReturn(const ProviderStatusUnconfigured());

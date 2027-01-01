@@ -2,8 +2,6 @@ import 'package:agent_repository/src/agent/agent_watch.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
-import 'package:tool_protocol/tool_protocol.dart'
-    show estimatedCharactersPerToken;
 
 /// One unit of a subagent read: what a page may stop between, and the cursor
 /// naming it.
@@ -15,8 +13,7 @@ final class SubagentReadBlock {
   /// recorded one.
   SubagentReadBlock.fromTranscriptBlock(TranscriptBlock block, this.text)
     : cursor = block.id.value.uuid,
-      tokens =
-          block.stat?.tokenCount ?? text.length ~/ estimatedCharactersPerToken;
+      tokens = block.tokensIn(text);
 
   /// The persisted block id, in the string form a follow-up read passes back.
   final String cursor;
@@ -138,6 +135,8 @@ final class SubagentReadView {
         case AgentMessageEntry(:final messages):
           for (final message in messages) {
             append(message.name, switch (message.body) {
+              TextBody(:final text) when message.name == WatchFollowUp.sender =>
+                text.split('\n').first,
               TextBody(:final text) => text,
               SettledBody(:final outcome) => outcome.status,
             });
@@ -154,19 +153,11 @@ final class SubagentReadView {
   }
 
   /// The final assistant message of [entries], block by block.
-  factory SubagentReadView.answer(List<ConversationEntry> entries) {
-    for (final entry in entries.reversed) {
-      if (entry is! MessageEntry || entry.entry.role != Role.assistant) {
-        continue;
-      }
-      return SubagentReadView([
-        for (final block in entry.entry.blocks)
-          if (block is TranscriptParagraphBlock && block.text.trim().isNotEmpty)
-            SubagentReadBlock.fromTranscriptBlock(block, block.text),
+  factory SubagentReadView.answer(List<ConversationEntry> entries) =>
+      SubagentReadView([
+        for (final block in entries.answerParagraphs)
+          SubagentReadBlock.fromTranscriptBlock(block, block.text),
       ]);
-    }
-    return const SubagentReadView([]);
-  }
 
   /// Every persisted message of [entries], rendered block by block.
   factory SubagentReadView.transcript(List<ConversationEntry> entries) =>
@@ -272,24 +263,28 @@ final class SubagentReadView {
   }
 
   static SubagentReadBlock? _rendered(Role role, TranscriptBlock block) {
+    bool operational(String name) =>
+        name.startsWith('agent_') || name == 'subagent';
+
     SubagentReadBlock? render(String label, String text) => text.trim().isEmpty
         ? null
         : SubagentReadBlock.fromTranscriptBlock(block, '[$label] $text');
     return switch (block) {
       TranscriptParagraphBlock(:final text) => render(role.name, text),
-      TranscriptReasoningBlock(:final text) => render(
-        '${role.name} thinking',
-        text,
-      ),
+      TranscriptReasoningBlock() => null,
       TranscriptSummaryBlock(:final text) => render('summary', text),
       TranscriptToolOutputBlock(:final text) => render('tool output', text),
       TranscriptToolCallBlock(:final toolCall) => render(
         'tool call',
-        '${toolCall.name} ${toolCall.arguments}',
+        operational(toolCall.name)
+            ? toolCall.name
+            : '${toolCall.name} ${toolCall.arguments}',
       ),
       TranscriptToolCallResponseBlock(:final response) => render(
         'tool result',
-        response.modelText,
+        operational(response.toolName)
+            ? toolOutcome(response)
+            : response.modelText,
       ),
     };
   }

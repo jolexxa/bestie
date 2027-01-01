@@ -9,6 +9,7 @@ final class _SelectionIndex {
   final _operations = <String, HistoryOperation>{};
   final _results = <String, CallEvidence>{};
   final _reports = <String, ReportDelivery>{};
+  final _stops = <String, String>{};
   final _calls = <String>{};
   final _consumed = <String>{};
 
@@ -23,6 +24,8 @@ final class _SelectionIndex {
           _results[callId] = op;
         case ReportDelivery(:final report):
           _reports[report.callId] = op;
+        case AssignmentStop(:final assignmentId):
+          _stops[assignmentId] = op.id;
         case MessageDelivery() || HistoryEffect():
           break;
       }
@@ -75,6 +78,12 @@ final class _SelectionIndex {
               !step.calls.contains(callId) ||
               _results.containsKey(callId) ||
               !answers.add(callId)) {
+            return false;
+          }
+        case AssignmentStop(:final assignmentId):
+          if (tip?.assignmentId != assignmentId ||
+              tip?.outcome != null ||
+              _stops.containsKey(assignmentId)) {
             return false;
           }
         case Delivery() || HistoryEffect():

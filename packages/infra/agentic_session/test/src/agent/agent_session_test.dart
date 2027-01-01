@@ -98,8 +98,20 @@ void main() {
     if (!events.isClosed) await events.close();
   });
 
-  AgenticSession journal({List<ConversationEntry> entries = const []}) =>
-      openTestSession(store, initial: restoredSession(entries: entries));
+  AgenticSession journal({
+    List<ConversationEntry> entries = const [],
+    List<String> handoffs = const [],
+  }) => openTestSession(
+    store,
+    initial: restoredSession(
+      id: 'conversation',
+      entries: entries,
+      handoffs: handoffs,
+    ),
+  );
+
+  AgenticSession withJobs([List<String> ids = const ['call']]) =>
+      journal(handoffs: ids);
 
   AgentSession detached({
     AgenticSession? history,
@@ -145,6 +157,55 @@ void main() {
     await pump();
     return accepted;
   }
+
+  test('worker stop refuses stale causes and seals the selected one', () async {
+    final history = journal();
+    await history.deliver(
+      'alice',
+      message: const AgentMessage(
+        from: primaryAgentSessionId,
+        name: primaryAgentName,
+        body: TextBody('investigate'),
+      ),
+      opens: const WorkerAssignment(id: 'task', name: 'ALICE'),
+      targetAssignmentId: 'task',
+    );
+    final worker = AgentSession(
+      id: 'alice',
+      assignmentId: 'task',
+      compactionRatio: testCompactionRatio,
+      maxOutputChars: testMaxToolCallCharacters,
+      session: history,
+      snapshots: snapshots,
+      tools: toolOrchestrator,
+    );
+    addTearDown(worker.dispose);
+    expect(await worker.requestStop(), isFalse);
+    attach(worker);
+    worker.selectionChanged(wake: true);
+    await pump();
+    expect(
+      await worker.requestStop(
+        caller: const ToolCallIdentity(
+          conversationId: 'conversation',
+          agentId: primaryAgentSessionId,
+          responseId: 'old',
+          callId: 'stop',
+        ),
+      ),
+      isFalse,
+    );
+    verifyNever(agent.cancel);
+    expect(await worker.requestStop(), isTrue);
+    await pump();
+    verify(agent.cancel).called(1);
+    final revision = history.selected.value.revision;
+    final stop = revision.operations.whereType<AssignmentStop>().single;
+    final terminal = revision.operations.whereType<PositionChanged>().last;
+    expect(terminal.dependencies, contains(stop.id));
+    expect(terminal.outcome, HistoryOutcome.stopped);
+    expect(await worker.requestStop(), isFalse);
+  });
 
   test(
     'joining a turn replays live output and pending input together',
@@ -372,6 +433,107 @@ void main() {
     },
   );
 
+  test(
+    'an assignment consumes only messages addressed to its own lifetime',
+    () async {
+      final history = journal();
+      addTearDown(history.close);
+      const worker = 'worker';
+      const opening = AgentMessage(
+        from: primaryAgentSessionId,
+        name: primaryAgentName,
+        body: TextBody('begin'),
+      );
+      for (final assignment in ['old', 'new']) {
+        final saved = await history.deliver(
+          worker,
+          message: opening,
+          opens: WorkerAssignment(id: assignment, name: 'ALICE'),
+          targetAssignmentId: assignment,
+        );
+        expect(saved, isA<Committed>());
+      }
+      final session = AgentSession(
+        id: worker,
+        assignmentId: 'new',
+        session: history,
+        compactionRatio: testCompactionRatio,
+        maxOutputChars: testMaxToolCallCharacters,
+        snapshots: snapshots,
+        tools: toolOrchestrator,
+      );
+      addTearDown(session.dispose);
+      expect(session.followUps.state.waiting, hasLength(1));
+      attach(session);
+      await pump();
+      expect(handedToRun, isNull);
+      session.selectionChanged(wake: true);
+      await pump();
+      expect(handedToRun!.entries, hasLength(1));
+      expect(history.selected.value.revision.waiting(worker), isEmpty);
+      expect(session.answerEntries, isEmpty);
+      expect(await session.acceptMessage(opening), isA<Committed>());
+      await admitStep();
+      expect(followUpMessages, hasLength(1));
+      events.add(
+        AgentCompleted(
+          timestamp: DateTime.utc(2025),
+          agent: agentHandle,
+          transcript: ts([
+            ...handedToRun!.entries,
+            ...followUpMessages,
+            asstTE('ready'),
+          ]),
+        ),
+      );
+      await pump();
+      expect(session.answerEntries.whereType<MessageEntry>(), hasLength(1));
+      expect(history.journal(worker).assignmentEntries('old'), isEmpty);
+    },
+  );
+
+  test('an uncommitted tool event has no selected evidence', () async {
+    final observer = _Observer();
+    final session = detached(observer: observer);
+    attach(session);
+    addTearDown(session.dispose);
+    await begin(session);
+    const reply = ToolCallSucceeded(
+      callId: 'tc1',
+      toolName: 'search',
+      content: 'found',
+    );
+    events
+      ..add(started(transcript: handedToRun))
+      ..add(resultApplied(reply));
+    await pump();
+    verify(
+      () => observer.replied(primaryAgentSessionId, reply, originId: null),
+    ).called(1);
+  });
+
+  test(
+    'selection drops watches whose observation is no longer visible',
+    () async {
+      final session = detached();
+      addTearDown(session.dispose);
+      session.deliver(
+        WatchFollowUp(
+          ids: const ['watch'],
+          agent: 'worker',
+          events: const ['agent'],
+          target: 'target',
+          outcome: 'finished',
+          summary: 'done',
+          originId: 'displaced',
+        ),
+      );
+      expect(session.followUps.isEmpty, isFalse);
+      session.refreshWaiting();
+      expect(session.followUps.isEmpty, isTrue);
+    },
+  );
+
   test('an approval wake is required only while its prompt is live', () async {
     final source = _LiveContext();
     when(() => source.text).thenReturn('awaiting consent');
@@ -561,20 +723,22 @@ void main() {
     });
 
     for (final trigger in [
-      const AgentMessageFollowUp(
-        AgentMessage(
-          from: 'sub',
-          name: AgentName('SUB'),
-          body: TextBody('done'),
-        ),
+      const AgentMessage(
+        from: 'sub',
+        name: AgentName('SUB'),
+        body: TextBody('done'),
       ),
-      JobReportFollowUp(deliveredReport('call')),
+      deliveredReport('call'),
     ]) {
       test('can accompany a ${trigger.runtimeType} turn', () async {
-        final session = live()
-          ..notifyModel(key: 'status', text: 'ready')
-          ..deliver(trigger);
+        final session = live(history: withJobs())
+          ..notifyModel(key: 'status', text: 'ready');
         addTearDown(session.dispose);
+        if (trigger is AgentMessage) {
+          await session.acceptMessage(trigger);
+        } else {
+          await session.acceptReport(trigger as DeliveredJobReport, wake: true);
+        }
         await pump();
         expect(handedToRun!.entries, hasLength(1));
         expect(textOf(context!.pending(const []).single), contains('ready'));
@@ -676,7 +840,7 @@ void main() {
     late AgentSession session;
 
     setUp(() {
-      session = detached();
+      session = detached(history: withJobs());
     });
 
     tearDown(() => session.dispose());
@@ -697,7 +861,7 @@ void main() {
       expect(session.options, isNull);
 
       attach(session);
-      session.deliver(JobReportFollowUp(deliveredReport('call')));
+      await session.acceptReport(deliveredReport('call'), wake: true);
       await pump();
 
       expect(capturedConfig().systemPrompt, 'baseline prompt');
@@ -719,7 +883,7 @@ void main() {
     });
 
     test('a report waits for an agent, then starts its turn', () async {
-      session.deliver(JobReportFollowUp(deliveredReport('call')));
+      await session.acceptReport(deliveredReport('call'), wake: true);
       await pump();
       expect(session.followUps.state.waiting, hasLength(1));
       expect(session.transcript.entries, isEmpty);
@@ -1127,6 +1291,49 @@ void main() {
     );
 
     test(
+      'live arrivals wait through retry breakpoints and wake after settlement',
+      () async {
+        final state = withJobs();
+        final session = live(history: state);
+        addTearDown(session.dispose);
+        void finish() => events.add(
+          AgentCompleted(
+            agent: agentHandle,
+            timestamp: DateTime.utc(2026),
+            transcript: ts([...handedToRun!.entries, asstTE('done')]),
+          ),
+        );
+        await begin(session);
+        finish();
+        await pump();
+        final result = await state.rewindTo(state.targets.single) as Rewound;
+        session.selectionChanged();
+        final saved = await session.acceptReport(
+          deliveredReport('call'),
+          wake: true,
+        );
+        expect(saved, isA<Committed>());
+        expect(session.followUps.state.waiting, hasLength(1));
+        expect(session.busy, isFalse);
+        expect(
+          await session.submitInput('hello', options, draftId: result.draft.id),
+          isTrue,
+        );
+        expect(
+          state.selected.value.revision.waiting(primaryAgentSessionId),
+          hasLength(1),
+        );
+        await admitStep();
+        expect(followUpMessages, isEmpty);
+        expect(session.followUps.state.waiting, hasLength(1));
+        finish();
+        await pump();
+        expect(textOf(handedToRun!.entries.last), contains('<job id="call"'));
+        expect(session.followUps.isEmpty, isTrue);
+      },
+    );
+
+    test(
       'a prompt rejected by storage cannot start a turn or queue a retry',
       () async {
         when(
@@ -1187,13 +1394,41 @@ void main() {
       },
     );
 
+    test(
+      'freezing keeps incoming reports durable without admitting a turn',
+      () async {
+        final history = withJobs();
+        final session = live(history: history);
+        addTearDown(session.dispose);
+        session
+          ..freeze()
+          ..freeze()
+          ..holdUpdates(hold: false);
+        expect(
+          await session.acceptReport(deliveredReport('call'), wake: true),
+          isA<Committed>(),
+        );
+        expect(session.submit('late'), isFalse);
+        await pump();
+        expect(handedToRun, isNull);
+        expect(session.followUps.state.waiting, hasLength(1));
+        expect(
+          history.selected.value.revision.operations
+              .whereType<ReportDelivery>()
+              .single
+              .report,
+          deliveredReport('call'),
+        );
+      },
+    );
+
     test('a failed delivery never becomes visible input', () async {
-      final session = live();
+      final session = live(history: withJobs());
       addTearDown(session.dispose);
       when(
         () => store.commit(any()),
       ).thenAnswer((_) async => const WriteConflict());
-      session.deliver(JobReportFollowUp(deliveredReport('call')));
+      await session.acceptReport(deliveredReport('call'), wake: true);
       await pump();
       expect(session.followUps.isEmpty, isTrue);
       expect(handedToRun, isNull);
@@ -1258,7 +1493,11 @@ void main() {
         expect(
           await state.deliver(
             primaryAgentSessionId,
-            report: deliveredReport('stale'),
+            message: const AgentMessage(
+              from: 'sub',
+              name: AgentName('SUB'),
+              body: TextBody('stale'),
+            ),
           ),
           isA<WriteConflict>(),
         );
@@ -1368,11 +1607,11 @@ void main() {
     });
 
     test('holding defers the whole batch until one release', () async {
-      final session = live();
+      final session = live(history: withJobs(['first']));
       addTearDown(session.dispose);
+      session.holdUpdates(hold: true);
+      unawaited(session.acceptReport(deliveredReport('first'), wake: true));
       session
-        ..holdUpdates(hold: true)
-        ..deliver(JobReportFollowUp(deliveredReport('first')))
         ..holdUpdates(hold: true)
         ..submit('question');
 
@@ -1473,13 +1712,12 @@ void main() {
     });
 
     test('a detached driver cannot hold its replacement', () async {
-      final session = live();
+      final session = live(history: withJobs(['late']));
       addTearDown(session.dispose);
       session.holdUpdates(hold: true);
       await session.detach();
-      session
-        ..holdUpdates(hold: true)
-        ..deliver(JobReportFollowUp(deliveredReport('late')));
+      session.holdUpdates(hold: true);
+      unawaited(session.acceptReport(deliveredReport('late'), wake: true));
       expect(handedToRun, isNull);
 
       attach(session);
@@ -1491,6 +1729,7 @@ void main() {
   group('follow-ups', () {
     test('a report while idle starts a turn after prior replies', () async {
       final transcript = journal(
+        handoffs: ['call'],
         entries: [
           msgAsst('earlier', responseId: 4),
           NoticeEntry(
@@ -1509,7 +1748,7 @@ void main() {
       final session = live(history: transcript);
       addTearDown(session.dispose);
 
-      session.deliver(JobReportFollowUp(deliveredReport('call')));
+      await session.acceptReport(deliveredReport('call'), wake: true);
       await pump();
 
       final submitted =
@@ -1525,17 +1764,17 @@ void main() {
               as Transcript;
       expect(submitted.entries, hasLength(3));
       final report = session.transcript.entries.last as JobReportEntry;
-      expect(report.responseId, 2);
+      expect(report.responseId, 3);
       expect(submitted.entries.last.id.value.uuid, report.id);
     });
 
     test(
       "runs under the session's initial options before any user turn",
       () async {
-        final session = live();
+        final session = live(history: withJobs());
         addTearDown(session.dispose);
 
-        session.deliver(JobReportFollowUp(deliveredReport('call')));
+        await session.acceptReport(deliveredReport('call'), wake: true);
         await pump();
 
         final config = capturedConfig();
@@ -1547,7 +1786,7 @@ void main() {
     );
 
     test('runs under the options last set', () async {
-      final session = live();
+      final session = live(history: withJobs());
       addTearDown(session.dispose);
       await begin(session);
       session.options = const TurnOptions(
@@ -1569,7 +1808,7 @@ void main() {
       await pump();
       clearInteractions(agent);
 
-      session.deliver(JobReportFollowUp(deliveredReport('call')));
+      await session.acceptReport(deliveredReport('call'), wake: true);
       await pump();
 
       final config = capturedConfig();
@@ -1580,16 +1819,15 @@ void main() {
 
     test('queued mid-turn, reports then the draft go in at the next '
         'breakpoint', () async {
-      final session = live();
+      final session = live(history: withJobs());
       addTearDown(session.dispose);
       await begin(session);
       events.add(started(transcript: handedToRun));
       await pump();
 
-      session
-        ..submit('one more thing')
-        ..deliver(JobReportFollowUp(deliveredReport('call')))
-        ..submit('and another');
+      session.submit('one more thing');
+      unawaited(session.acceptReport(deliveredReport('call'), wake: true));
+      session.submit('and another');
       await pump();
       expect(session.transcript.entries, hasLength(1));
       expect(session.followUps.state.waiting, hasLength(1));
@@ -1606,25 +1844,22 @@ void main() {
     });
 
     test('consecutive deliveries of one kind are grouped in order', () async {
-      AgentMessageFollowUp message(String text) => AgentMessageFollowUp(
-        AgentMessage(
-          from: 'sub',
-          name: const AgentName('SUB'),
-          body: TextBody(text),
-        ),
+      AgentMessage message(String text) => AgentMessage(
+        from: 'sub',
+        name: const AgentName('SUB'),
+        body: TextBody(text),
       );
-      final session = live();
+      final session = live(history: withJobs(['a', 'b', 'c']));
       addTearDown(session.dispose);
       await begin(session);
       events.add(started(transcript: handedToRun));
       await pump();
 
-      session
-        ..deliver(JobReportFollowUp(deliveredReport('a')))
-        ..deliver(JobReportFollowUp(deliveredReport('b')))
-        ..deliver(message('first'))
-        ..deliver(message('second'))
-        ..deliver(JobReportFollowUp(deliveredReport('c')));
+      unawaited(session.acceptReport(deliveredReport('a'), wake: true));
+      unawaited(session.acceptReport(deliveredReport('b'), wake: true));
+      unawaited(session.acceptMessage(message('first')));
+      unawaited(session.acceptMessage(message('second')));
+      unawaited(session.acceptReport(deliveredReport('c'), wake: true));
       await admitStep();
       await pump();
 
@@ -1644,13 +1879,11 @@ void main() {
       final session = live();
       addTearDown(session.dispose);
 
-      session.deliver(
-        const AgentMessageFollowUp(
-          AgentMessage(
-            from: 'sub',
-            name: AgentName('SUB'),
-            body: SettledBody(RunStopped()),
-          ),
+      await session.acceptMessage(
+        const AgentMessage(
+          from: 'sub',
+          name: AgentName('SUB'),
+          body: SettledBody(RunStopped()),
         ),
       );
       await pump();
@@ -1669,11 +1902,11 @@ void main() {
     });
 
     test('is at rest only with no turn running and nothing waiting', () async {
-      final session = detached();
+      final session = detached(history: withJobs());
       addTearDown(session.dispose);
       expect(session.isAtRest, isTrue);
 
-      session.deliver(JobReportFollowUp(deliveredReport('call')));
+      unawaited(session.acceptReport(deliveredReport('call'), wake: true));
       expect(session.isAtRest, isFalse);
 
       attach(session);
@@ -1684,14 +1917,13 @@ void main() {
 
     test('a delivered follow-up shows at once and commits where it '
         'landed', () async {
-      final session = live();
+      final session = live(history: withJobs());
       addTearDown(session.dispose);
       await begin(session);
       events.add(started(transcript: handedToRun));
       await pump();
-      session
-        ..deliver(JobReportFollowUp(deliveredReport('call')))
-        ..submit('go on');
+      unawaited(session.acceptReport(deliveredReport('call'), wake: true));
+      session.submit('go on');
       await admitStep();
       await pump();
       final delivered = followUpMessages;
@@ -1786,14 +2018,13 @@ void main() {
     test('a report arriving after a cancel waits for it to settle', () async {
       final cancelled = Completer<CancelResult>();
       when(() => agent.cancel()).thenAnswer((_) => cancelled.future);
-      final session = live();
+      final session = live(history: withJobs());
       addTearDown(session.dispose);
       await begin(session);
       events.add(started(transcript: handedToRun));
       await pump();
-      session
-        ..cancel()
-        ..deliver(JobReportFollowUp(deliveredReport('call')));
+      session.cancel();
+      unawaited(session.acceptReport(deliveredReport('call'), wake: true));
       await pump();
 
       verify(
@@ -2352,7 +2583,7 @@ void main() {
           runningSubagents: any(named: 'runningSubagents'),
         ),
       ).thenReturn(testCompactionPromptContent);
-      const scout = RunningSubagent(name: 'SCOUT', headline: 'Reading docs');
+      const scout = RunningSubagent(name: 'SCOUT', task: 'Reading docs');
       final session = detached(history: history)
         ..attach(
           agent,
@@ -2390,6 +2621,72 @@ void main() {
       verify(
         () => agent.submitCompactionPrompt(testCompactionPromptContent),
       ).called(1);
+    });
+
+    test('a refused compaction releases the waiting runtime', () async {
+      when(() => agent.submitCompactionPrompt(any())).thenAnswer(
+        (_) async => const SubmitCompactionPromptRejected(
+          reason: AgentRuntimeRejectionReason.busy,
+        ),
+      );
+      await begin(session);
+      events.add(
+        AgentNeedsCompactionPrompt(
+          timestamp: DateTime.utc(2025),
+          agent: agentHandle,
+        ),
+      );
+      await pump();
+      expect(session.failure, isNotNull);
+      expect(session.busy, isFalse);
+      verify(agent.cancel).called(1);
+    });
+
+    test(
+      'a refused tool reply ends the turn and preserves its result',
+      () async {
+        when(() => agent.submitToolResults(any())).thenAnswer(
+          (_) async => const SubmitToolResultsRejected(
+            reason: AgentRuntimeRejectionReason.busy,
+          ),
+        );
+        await begin(session);
+        events.add(started(transcript: handedToRun));
+        await runTool();
+        expect(session.failure, isNotNull);
+        expect(session.busy, isFalse);
+        verify(agent.cancel).called(1);
+        final replies = session.transcript.entries
+            .whereType<MessageEntry>()
+            .expand((row) => row.entry.toolResponseBlocks);
+        expect(replies.single.response.callId, 'tc1');
+      },
+    );
+
+    test('a changed call at dispatch cannot start the sealed group', () async {
+      await begin(session);
+      events
+        ..add(started(transcript: handedToRun))
+        ..add(
+          AgentAtBreakpoint(
+            timestamp: DateTime.utc(2025),
+            agent: agentHandle,
+            entry: toolCallTE('original'),
+            toolCalls: const [
+              ToolCallDefault(id: 'different', name: 'bash', arguments: {}),
+            ],
+          ),
+        );
+      await pump();
+      expect(session.failure, isNotNull);
+      verifyNever(
+        () => toolOrchestrator.start(
+          any(),
+          responseId: any(named: 'responseId'),
+          definitions: toolDefinitions,
+          maxOutputChars: any(named: 'maxOutputChars'),
+        ),
+      );
     });
 
     test('a rejected tool group launches nothing', () async {
@@ -3132,9 +3429,8 @@ void main() {
   });
 
   group('headline', () {
-    AgentMessageFollowUp told(MessageBody body) => AgentMessageFollowUp(
-      AgentMessage(from: 'primary', name: primaryAgentName, body: body),
-    );
+    AgentMessage told(MessageBody body) =>
+        AgentMessage(from: 'primary', name: primaryAgentName, body: body);
 
     test('is null before anything is said', () {
       final session = live();
@@ -3143,11 +3439,30 @@ void main() {
       expect(session.headline, isNull);
     });
 
+    test('reports only distinct changes from the observed snapshot', () async {
+      final session = live();
+      addTearDown(session.dispose);
+      final changes = <String?>[];
+      final sub = session.headlines.listen(changes.add);
+      addTearDown(sub.cancel);
+      await begin(session);
+      events
+        ..add(started(transcript: handedToRun))
+        ..add(text('Looking'))
+        ..add(text(' '))
+        ..add(text('around'));
+      await pump();
+      expect(changes, ['Looking', 'Looking around']);
+      expect(session.snapshot.value.headline, changes.last);
+    });
+
     test('reads what the agent was told until it says anything', () async {
       final session = live();
       addTearDown(session.dispose);
 
-      session.deliver(told(const TextBody('  Find the\nflaky test.  ')));
+      await session.acceptMessage(
+        told(const TextBody('  Find the\nflaky test.  ')),
+      );
       await pump();
 
       expect(session.headline, 'Find the flaky test.');
@@ -3157,7 +3472,7 @@ void main() {
       final session = live();
       addTearDown(session.dispose);
 
-      session.deliver(told(const SettledBody(RunStopped())));
+      await session.acceptMessage(told(const SettledBody(RunStopped())));
       await pump();
 
       expect(session.headline, isNull);
@@ -3174,7 +3489,7 @@ void main() {
     test('follows the live turn, its latest thought then its words', () async {
       final session = live();
       addTearDown(session.dispose);
-      session.deliver(told(const TextBody('Find the flaky test.')));
+      await session.acceptMessage(told(const TextBody('Find the flaky test.')));
       await pump();
       events.add(started(transcript: handedToRun));
       await pump();

@@ -3,6 +3,45 @@ import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test(
+    'independent dictation survives while a dependent read displaces a call',
+    () {
+      final session = _revision([
+        _input,
+        PositionChanged(
+          id: 'dictated',
+          agentId: 'voice',
+          previousId: null,
+          outcome: HistoryOutcome.completed,
+        ),
+      ]);
+      final participant = LiveReservation(
+        id: 'call',
+        participantId: 'voice',
+        dependencies: {},
+      );
+      final retained = _rewind(session, [participant]);
+      expect(retained.displacedWork, isEmpty);
+      expect(retained.revision.positions['voice']!.id, 'dictated');
+
+      final updated = session.append(
+        id: 'after-reading',
+        operations: [
+          PositionChanged(
+            id: 'read',
+            agentId: 'voice',
+            previousId: 'dictated',
+            dependencies: {'input'},
+            outcome: HistoryOutcome.completed,
+          ),
+        ],
+      );
+      final displaced = _rewind(updated, [participant]);
+      expect(displaced.displacedWork, {'call'});
+      expect(displaced.revision.positions['voice']!.id, 'dictated');
+    },
+  );
+
   for (final reverse in [false, true]) {
     test('repairs only changed placements, reverse callbacks: $reverse', () {
       final refusal = CallEvidence(
@@ -272,6 +311,48 @@ void main() {
       );
       expect(selected.positions.containsKey('bob'), !consumed);
     });
+  }
+
+  for (final continuation in [true, false]) {
+    test(
+      'cuts interrupt only the same assignment: $continuation',
+      () {
+        final source = _revision([
+          _worker,
+          PositionChanged(
+            id: 'first',
+            agentId: 'alice',
+            previousId: 'start',
+            assignmentId: 'assignment',
+            outcome: HistoryOutcome.completed,
+          ),
+          _input,
+          PositionChanged(
+            id: 'next',
+            agentId: 'alice',
+            previousId: 'first',
+            assignmentId: continuation ? 'assignment' : 'other',
+            dependencies: {'input'},
+          ),
+        ]);
+        final plan = _rewind(source, [
+          LiveReservation(
+            id: 'run',
+            assignmentId: 'assignment',
+            dependencies: {'start'},
+          ),
+        ]);
+        expect(
+          plan.revision.positions['alice']!.outcome,
+          continuation ? HistoryOutcome.interrupted : HistoryOutcome.completed,
+        );
+        expect(
+          plan.interruptedAssignments,
+          continuation ? {'assignment'} : isEmpty,
+        );
+        expect(plan.displacedWork, continuation ? {'run'} : isEmpty);
+      },
+    );
   }
 
   for (final released in [false, true]) {

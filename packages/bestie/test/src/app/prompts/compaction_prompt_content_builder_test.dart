@@ -61,8 +61,8 @@ void main() {
     final content = builder.build(
       runningJobs: [job('call-1')],
       runningSubagents: const [
-        RunningSubagent(name: 'SCOUT', headline: 'Reading the docs'),
-        RunningSubagent(name: 'QUIET'),
+        RunningSubagent(name: 'SCOUT', task: 'Read the docs'),
+        RunningSubagent(name: 'QUIET', task: 'Investigate'),
       ],
     );
 
@@ -75,8 +75,8 @@ void main() {
         'These are still running. Carry each one into Critical Context by '
         'name and task so that the next assistant can recognize its message '
         'when it lands.\n'
-        '- SCOUT: Reading the docs\n'
-        '- QUIET\n'
+        '- SCOUT: Read the docs\n'
+        '- QUIET: Investigate\n'
         '\n'
         'Use this format:\n',
       ),

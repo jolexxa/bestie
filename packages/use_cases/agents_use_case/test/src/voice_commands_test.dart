@@ -135,6 +135,7 @@ void main() {
     ).thenAnswer((_) async {});
     when(() => agents.revokedVoice).thenAnswer((_) => const Stream.empty());
     when(() => agents.voiceReservationId).thenReturn('voice');
+    when(() => agents.voiceSessionId).thenReturn('voice');
     when(() => agents.voiceReady('voice')).thenAnswer((_) async => true);
     when(() => agents.voiceFeed('voice')).thenReturn(
       const VoiceTurnFeed(0, Stream.empty(), inTurn: false),

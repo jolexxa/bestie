@@ -69,7 +69,7 @@ void main() {
       prompt: 'talk',
       tools: voiceAgentToolDefinitions,
     ).attach(agents, providers, selection)!;
-    call.navigation.listen(navigation.add);
+    call.navigation.map((request) => request.target).listen(navigation.add);
     return call;
   }
 
@@ -135,6 +135,7 @@ void main() {
     addTearDown(revocations.close);
     when(() => agents.revokedVoice).thenAnswer((_) => revocations.stream);
     when(() => agents.voiceReservationId).thenReturn(id);
+    when(() => agents.voiceSessionId).thenReturn(id);
     when(() => agents.voiceReady(id)).thenAnswer((_) async => true);
     when(() => agents.voiceFeed(id)).thenAnswer(
       (_) => VoiceTurnFeed(sequence, turns.stream, inTurn: inTurn),
@@ -652,6 +653,8 @@ void main() {
     expect(call.state.id, id);
     expect(call.start(), same(start));
     expect(call.open(), same(start.opened));
+    when(() => agents.voiceSessionId).thenReturn(null);
+    call.show();
     expect(navigation, isEmpty);
     verifyNever(downloads.acquireSpeechPack);
     participant.complete(const SubagentRejected('At capacity'));
@@ -679,7 +682,11 @@ void main() {
     audio.add(const SpeechOnset(1, 1, 1));
     revocations.add('previous-call');
     expect(call.state.phase, VoicePhase.listening);
+    final navigationRequest = call.navigation.first;
     revocations.add(id);
+    final request = await navigationRequest;
+    expect(request.appliesTo('worker'), isFalse);
+    expect(request.appliesTo(id), isTrue);
     expect(call.state.phase, VoicePhase.ending);
     expect(navigation, [id, primaryAgentSessionId]);
     expect(slot.acquire(), isNull);
