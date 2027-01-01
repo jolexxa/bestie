@@ -16,19 +16,19 @@ import 'asset_owner.dart' hide main;
 void main() {
   late Directory root;
   late Probe observer;
-  late Process owner;
-  var running = false;
+  Process? owner;
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('bestie-ownership-');
     observer = Probe(root.path);
-    running = false;
   });
-  Future<void> stop() async {
-    if (!running) return;
-    owner.kill();
-    await owner.exitCode;
-    running = false;
+  Future<int?> stop() async {
+    final process = owner;
+    if (process == null) return null;
+    owner = null;
+    // On Windows the launcher and the process holding the locks can differ.
+    await process.stdin.close();
+    return process.exitCode;
   }
 
   tearDown(() async {
@@ -44,15 +44,15 @@ void main() {
       ),
     );
     final config = await Isolate.packageConfig;
-    owner = await Process.start(Platform.resolvedExecutable, [
+    final process = await Process.start(Platform.resolvedExecutable, [
       if (config != null) '--packages=${config.toFilePath()}',
       package!.resolve('../test/integration/asset_owner.dart').toFilePath(),
       root.path,
       mode,
     ]);
-    running = true;
-    final errors = owner.stderr.transform(utf8.decoder).join();
-    final ready = await owner.stdout
+    owner = process;
+    final errors = process.stderr.transform(utf8.decoder).join();
+    final ready = await process.stdout
         .transform(utf8.decoder)
         .transform(const LineSplitter())
         .take(1)
@@ -98,7 +98,7 @@ void main() {
       expect(await downloads.download(other), isA<DownloadAccepted>());
       await pumpEventQueue();
       expect(observer.runs, hasLength(1));
-      await stop();
+      expect(await stop(), interruptedExitCode);
       await downloads.restore();
       expect(observer.runs, hasLength(1));
       final read = await observer.ledger.read() as StoreLoaded<DownloadLedger>;
@@ -124,7 +124,7 @@ void main() {
     await lease.release();
     expect((await downloads.removeSpeechPack()).status, SpeechPackStatus.busy);
     expect(observer.installed, isTrue);
-    await stop();
+    expect(await stop(), 0);
     expect(
       (await downloads.refreshSpeechPack()).status,
       SpeechPackStatus.ready,
@@ -146,7 +146,7 @@ void main() {
       (await downloads.downloadSpeechPack()).status,
       SpeechPackStatus.busy,
     );
-    await stop();
+    expect(await stop(), interruptedExitCode);
     final status = await downloads.refreshSpeechPack();
     expect(status.status, SpeechPackStatus.paused);
     expect(observer.runs, isEmpty);

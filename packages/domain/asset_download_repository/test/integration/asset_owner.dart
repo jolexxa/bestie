@@ -11,6 +11,8 @@ import 'package:path/path.dart' as p;
 
 import '../src/support/download_fixtures.dart';
 
+const interruptedExitCode = 23;
+
 class _Transport extends Mock implements ModelDownloader {}
 
 class _Space extends Mock implements DiskSpaceDataSource {}
@@ -116,7 +118,8 @@ Future<void> main(List<String> args) async {
     stdout.writeln('reading');
     await stdin.drain<void>();
     await lease.release();
-    return;
+    await downloads.dispose();
+    exit(0);
   }
   if (args.last == 'bundle') {
     final result = await downloads.downloadBundle(quant('model'), projector);
@@ -133,4 +136,6 @@ Future<void> main(List<String> args) async {
   }
   stdout.writeln('owned ${probe.runs.length}');
   await stdin.drain<void>();
+  // Exit with the transfer and its file locks still outstanding.
+  exit(interruptedExitCode);
 }
