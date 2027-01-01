@@ -514,6 +514,25 @@ void main() {
       await session.hangUp();
     });
 
+    test(
+      'holds off a successor until failed cleanup retires the model',
+      () async {
+        await loadModel();
+        final session = await openSession();
+        await session.nextJson();
+        final pending = Completer<AgentCloseOutcome>();
+        when(runtime.closeAll).thenAnswer((_) => pending.future);
+        await session.hangUp();
+        await untilCalled(runtime.closeAll);
+        expect(owners.authorizes('token-1'), isFalse);
+        expect(owners.claim(pid: 87), isA<OwnerRefused>());
+        pending.complete(const AgentCloseFailed(message: 'busy'));
+        await untilCalled(model.unload);
+        await pumpEventQueue();
+        expect(owners.owner, isNull);
+      },
+    );
+
     test('hanging up releases every lease and frees the session', () async {
       await loadModel();
       final session = await openSession();

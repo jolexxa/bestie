@@ -863,6 +863,35 @@ void main() {
       expect(snapshots.every((snapshot) => snapshot.agents.isEmpty), isTrue);
     });
 
+    test('length truncation invalidates even a complete call prefix', () async {
+      final stack = _Stack(
+        replies: {
+          1: [_toolCallReply],
+        },
+      );
+      addTearDown(stack.runtime.dispose);
+      await stack.runtime.openPrimary('primary:1');
+      final events = await stack
+          .start(
+            [const PromptUserMessage('read')],
+            agentId: 'primary:1',
+            maxTokens: _toolCallReply.length,
+            tools: [
+              const PromptTool(
+                name: 'read',
+                description: 'Read',
+                parameters: {'type': 'object'},
+              ),
+            ],
+          )
+          .toList();
+      expect(events.whereType<EngineCompletionToolCalled>(), isEmpty);
+      expect(
+        (events.last as EngineCompletionFailed).failure,
+        EngineCompletionFailure.invalidToolCall,
+      );
+    });
+
     test(
       'rejects the entire local group after a malformed or truncated sibling',
       () async {

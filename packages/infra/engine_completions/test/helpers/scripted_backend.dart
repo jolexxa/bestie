@@ -238,7 +238,12 @@ final class ByteTokenizer implements Detokenizer {
 
   @override
   DetokenizeResult detokenize(DetokenizeRequest request) =>
-      DetokenizeSucceeded(Uint8List.fromList([request.token]));
+      request.token == endOfGeneration
+      ? const DetokenizeFailed(
+          message: 'End of generation has no byte.',
+          stackTrace: '',
+        )
+      : DetokenizeSucceeded(Uint8List.fromList([request.token]));
 }
 
 sealed class BackendOperation {

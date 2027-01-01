@@ -19,6 +19,12 @@ void main() {
   );
 
   group('AgentHandle', () {
+    test('allocates a distinct key each time a worker is attached', () {
+      final first = AgentHandle.allocate(AgentKind.subagent, 'Alice');
+      final next = AgentHandle.allocate(AgentKind.subagent, 'Alice');
+      expect(first.id, isNot(next.id));
+      expect(next.label, first.label);
+    });
     test('compares by id and kind', () {
       const same = AgentHandle(id: 'a', kind: AgentKind.primary, label: 'x');
       const other = AgentHandle(id: 'a', kind: AgentKind.subagent);

@@ -2,7 +2,27 @@ import 'package:completion_protocol/completion_protocol.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('bulk release retains failures and queued work until confirmed', () {
+    const failed = AgentCloseFailed(message: 'busy');
+    const pending = AgentClosePending();
+    const absent = AgentLeaseUnknown();
+    const closed = AgentLeaseClosed();
+    expect(absent.combine(closed).confirmed, isTrue);
+    expect(closed.combine(pending), same(pending));
+    expect(pending.combine(closed), same(pending));
+    expect(pending.combine(failed), same(failed));
+    expect(failed.combine(absent).confirmed, isFalse);
+  });
+
   group('CompletionToolCall', () {
+    test('invalid JSON cannot become a zero-argument call', () {
+      const invalid = CompletionToolCall(
+        id: 'bad',
+        name: 'read',
+        rawArguments: '{',
+      );
+      expect(invalid.arguments, isNull);
+    });
     test('compares by id, name and raw arguments', () {
       const call = CompletionToolCall(
         id: 'call_1',
