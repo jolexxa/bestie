@@ -31,14 +31,13 @@ final class _Write {
       .toString();
 
   Future<CommitResult> verify(_Transaction tx) async {
-    final result = await tx.execute(
-      'SELECT digest FROM revisions WHERE id = ?',
-      [revision.id],
-    );
-    if (result.rows.isEmpty) return const RolledBack('No matching revision.');
-    return result.rows.single.single == _digest
-        ? const Committed()
-        : const WriteConflict();
+    final table = schema.revisions;
+    final result = await tx
+        .select(table.digest)
+        .from(table)
+        .where(table.id.equals(revision.id));
+    if (result.isEmpty) return const RolledBack('No matching revision.');
+    return result.single == _digest ? const Committed() : const WriteConflict();
   }
 
   Future<CommitResult> apply(_Transaction tx) async {
@@ -50,64 +49,68 @@ final class _Write {
         return const WriteConflict();
       }
     }
-    final current = await tx.execute(
-      'SELECT s.id, s.primary_agent, s.selected, r.version '
-      'FROM session s JOIN revisions r ON r.id = s.selected',
-    );
-    if (current.rows.isEmpty) {
-      if (expected != null || revision.version != 0) {
+    final root = schema.session;
+    final current = await tx.select().from(root);
+    if (current.isEmpty) {
+      if (expected != null || revision.version != 0 || change.draft != null) {
         return const WriteConflict();
       }
     } else {
-      final row = current.rows.single;
-      if (row[0] != session.id || row[1] != revision.primaryId) {
+      final row = current.single;
+      if (row.id != session.id || row.primaryAgent != revision.primaryId) {
         return const WriteConflict();
       }
-      if (row[2] == revision.id) return verify(tx);
-      if (row[2] != expected || row[3] != revision.version - 1) {
-        return const WriteConflict();
-      }
+      if (row.selected == revision.id) return verify(tx);
+      if (row.selected != expected) return const WriteConflict();
+      final table = schema.revisions;
+      final version = await tx
+          .select(table.version)
+          .from(table)
+          .where(table.id.equals(row.selected));
+      if (version.single != revision.version - 1) return const WriteConflict();
     }
-    await tx.execute(
-      'INSERT INTO revisions(id, version, parent, source, digest) '
-      'VALUES(?,?,?,?,?)',
-      [
-        revision.id,
-        revision.version,
-        revision.parentId,
-        revision.sourceId,
-        _digest,
-      ],
-    );
+    await tx.insert(into: schema.revisions).values([
+      schema.RevisionRow(
+        id: revision.id,
+        version: revision.version,
+        parent: revision.parentId,
+        source: revision.sourceId,
+        digest: _digest,
+      ),
+    ]);
     var index = 0;
     for (final operation in revision.changes) {
       await _place(tx, index++, operation);
     }
-    final values = [
-      change.updatedAt.microsecondsSinceEpoch,
-      revision.id,
-      change.draft?.id,
-      change.draft?.original.id,
-    ];
-    final result = expected == null
-        ? await tx.execute(
-            'INSERT INTO session(updated, selected, draft_id, draft_admission, '
-            'id, directory, primary_agent, created, singleton) '
-            'VALUES(?,?,?,?,?,?,?,?,1)',
-            [
-              ...values,
-              session.id,
-              session.workingDirectory,
-              revision.primaryId,
-              session.createdAt.microsecondsSinceEpoch,
-            ],
+    final updated = change.updatedAt.microsecondsSinceEpoch;
+    final draft = change.draft;
+    if (expected == null) {
+      await tx.insert(into: root).values([
+        schema.SessionRow(
+          singleton: 1,
+          id: session.id,
+          directory: session.workingDirectory,
+          primaryAgent: revision.primaryId,
+          created: session.createdAt.microsecondsSinceEpoch,
+          updated: updated,
+          selected: revision.id,
+          draftId: null,
+          draftAdmission: null,
+        ),
+      ]);
+    } else {
+      final result = await tx
+          .update(root)
+          .set(
+            root.updated.to(updated),
+            root.selected.to(revision.id),
+            root.draftId.to(draft?.id),
+            root.draftAdmission.to(draft?.original.id),
           )
-        : await tx.execute(
-            'UPDATE session SET updated=?, selected=?, draft_id=?, '
-            'draft_admission=? WHERE selected=?',
-            [...values, expected],
-          );
-    if (result.rowsAffected != 1) await tx.delegate.rollback();
+          .where(root.selected.equals(expected!))
+          .returning();
+      if (result.length != 1) await tx.delegate.rollback();
+    }
     return const Committed();
   }
 
@@ -117,21 +120,32 @@ final class _Write {
     HistoryOperation operation,
   ) async {
     final body = operation.toJson();
-    final inserted = await tx.execute(
-      'INSERT INTO operations(id, agent, body) VALUES(?,?,?) '
-      'ON CONFLICT(id) DO NOTHING',
-      [operation.id, operation.agentId, body],
-    );
-    await tx.execute(
-      'INSERT INTO changes(revision, ordinal, operation) VALUES(?,?,?)',
-      [revision.id, index, operation.id],
-    );
-    if (inserted.rowsAffected == 0) {
-      final saved = await tx.execute(
-        'SELECT body FROM operations WHERE id=?',
-        [operation.id],
-      );
-      if (revision.sourceId == null || saved.rows.single.single != body) {
+    final table = schema.operations;
+    final inserted = await tx
+        .insert(into: table)
+        .values([
+          schema.OperationRow(
+            id: operation.id,
+            agent: operation.agentId,
+            body: body,
+          ),
+        ])
+        .onConflict([table.id])
+        .doNothing()
+        .returning();
+    await tx.insert(into: schema.changes).values([
+      schema.ChangeRow(
+        revision: revision.id,
+        ordinal: index,
+        operation: operation.id,
+      ),
+    ]);
+    if (inserted.isEmpty) {
+      final saved = await tx
+          .select(table.body)
+          .from(table)
+          .where(table.id.equals(operation.id));
+      if (revision.sourceId == null || saved.single != body) {
         await tx.delegate.rollback();
       }
       return;
@@ -141,17 +155,15 @@ final class _Write {
     for (final entry in operation.entries) {
       final payload = change.entries[entry.id];
       if (payload != null) {
-        await tx.execute(
-          'INSERT INTO entries(agent,id,parent,evidence,body) '
-          'VALUES(?,?,?,?,?)',
-          [
-            operation.agentId,
-            entry.id,
-            entry.parentId,
-            entry.evidenceId,
-            payload.toJson(),
-          ],
-        );
+        await tx.insert(into: schema.entries).values([
+          schema.EntryRow(
+            agent: operation.agentId,
+            id: entry.id,
+            parent: entry.parentId,
+            evidence: entry.evidenceId,
+            body: payload.toJson(),
+          ),
+        ]);
       }
       final result = await tx.execute(
         'INSERT INTO placements(operation,ordinal,entry) '

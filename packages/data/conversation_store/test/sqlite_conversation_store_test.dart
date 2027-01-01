@@ -1,8 +1,10 @@
 import 'package:agentic_session/agentic_session.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:conversation_store/conversation_store.dart';
+import 'package:conversation_store/src/schema/tables.dart' as schema;
 import 'package:mocktail/mocktail.dart';
 import 'package:raindrop/raindrop.dart';
+import 'package:raindrop_sqlite/raindrop_sqlite.dart' show SQLiteDialect;
 import 'package:sqlite3/common.dart';
 import 'package:test/test.dart';
 
@@ -12,10 +14,25 @@ class _Statement extends Mock implements CommonPreparedStatement {}
 
 class _Database extends Mock implements Raindrop {}
 
-class _Transaction extends Mock
-    implements RaindropExecutor<TransactionDelegate> {}
-
 class _Delegate extends Mock implements TransactionDelegate {}
+
+/// Keep the SQL builders intact while mocking the transaction boundary.
+final class _Driver extends TransactionDelegate {
+  const _Driver(this.mock) : super(const SQLiteDialect());
+
+  final TransactionDelegate mock;
+
+  @override
+  Future<DatabaseResult> execute(String query, List<Object?> values) =>
+      mock.execute(query, values);
+
+  @override
+  Future<void> rollback() => mock.rollback();
+
+  @override
+  Future<T> transaction<T>(Future<T> Function(TransactionDelegate) action) =>
+      mock.transaction(action);
+}
 
 final _session = SessionIdentity(
   id: 's',
@@ -58,30 +75,30 @@ DatabaseResult _result([
 );
 
 void main() {
-  final tx = _Transaction();
   final delegate = _Delegate();
+  final tx = RaindropExecutor<TransactionDelegate>(
+    _Driver(delegate),
+    logger: const NoopLogger(),
+  );
   final db = _Database();
   final store = SqliteConversationStore(db, 's');
   final next = _root.append(id: 'next', operations: [_position]);
-  final tip = ['s', 'p', 'root', 0];
-  final header = [
-    's',
-    '/folder',
-    'p',
-    0,
-    0,
-    'next',
-    null,
-    null,
-    1,
-    'root',
-    null,
-  ];
+  List<Object?> sessionRow(
+    String selected, {
+    String id = 's',
+    String? draft,
+    String? original,
+  }) => [1, id, '/folder', 'p', 0, 0, selected, draft, original];
+  final tip = sessionRow('root');
+  final header = sessionRow('next');
+  final head = _result([
+    ['next', 1, 'root', null, 'proof'],
+  ]);
   final selected = [_position.id, _position.toJson()];
   final payload = [_entry.id, _entry.toJson()];
   void replies(List<DatabaseResult> results) {
     final iterator = results.iterator;
-    when(() => tx.execute(any(), any())).thenAnswer((_) async {
+    when(() => delegate.execute(any(), any())).thenAnswer((_) async {
       if (!iterator.moveNext()) fail('Unexpected query');
       return iterator.current;
     });
@@ -100,13 +117,48 @@ void main() {
   }
 
   setUp(() {
-    reset(tx);
     reset(delegate);
     run<CommitResult>();
     run<ReadSessionResult>();
-    when(() => tx.delegate).thenReturn(delegate);
     when(delegate.rollback).thenThrow(const TransactionRollback());
   });
+
+  test(
+    'decodes parent and receipt identities without conflating order',
+    () async {
+      replies([
+        _result([
+          ['branch', 7, 'step'],
+        ]),
+        _result([
+          ['step', 2, 'e'],
+        ]),
+        _result([
+          ['worker', 'e', 'parent', 'proof', '{}'],
+        ]),
+        _result(),
+      ]);
+      final change = (await tx.select().from(schema.changes)).single;
+      final placement = (await tx.select().from(schema.placements)).single;
+      final entry = (await tx.select().from(schema.entries)).single;
+      expect(change.revision, 'branch');
+      expect(change.ordinal, 7);
+      expect(placement.operation, change.operation);
+      expect(placement.ordinal, 2);
+      expect(placement.entry, entry.id);
+      expect(entry.agent, 'worker');
+      expect(entry.parent, 'parent');
+      expect(entry.evidence, 'proof');
+      expect(entry.body, '{}');
+      await tx.insert(into: schema.placements).values([placement]);
+      verify(
+        () => delegate.execute(
+          any(that: startsWith('INSERT INTO "placements"')),
+          ['step', 2, 'e'],
+        ),
+      ).called(1);
+    },
+  );
 
   test('enables foreign keys and migrates the borrowed connection', () async {
     final connection = _Connection();
@@ -131,7 +183,7 @@ void main() {
     expect(opened.id, 's');
     verify(() => connection.execute('PRAGMA foreign_keys = ON')).called(1);
     verify(
-      () => connection.prepare(any(that: contains('CREATE TABLE revisions'))),
+      () => connection.prepare(any(that: contains('CREATE TABLE "revisions"'))),
     ).called(1);
     verifyNever(connection.close);
   });
@@ -152,20 +204,22 @@ void main() {
       ],
     );
     expect(await store.commit(_change(invalid)), isA<WriteConflict>());
-    verifyNever(() => tx.execute(any(), any()));
+    verifyNever(() => delegate.execute(any(), any()));
     for (final current in [
       _result(),
       _result([
-        ['other', 'p', 'root', 0],
+        sessionRow('root', id: 'other'),
       ]),
       _result([
-        ['s', 'p', 'old', 0],
+        sessionRow('old'),
       ]),
     ]) {
       replies([current]);
-      expect(await store.commit(_change(next)), isA<WriteConflict>());
+      final observed = await store.commit(_change(next));
+      if (observed is CommitUnknown) fail(observed.reason);
+      expect(observed, isA<WriteConflict>());
     }
-    verify(() => tx.execute(any(), any())).called(3);
+    verify(() => delegate.execute(any(), any())).called(3);
   });
 
   test('resolves a lost acknowledgement by exact contents', () async {
@@ -173,8 +227,8 @@ void main() {
     expect(await store.commit(_change(_root)), isA<Committed>());
     final args =
         verify(
-              () => tx.execute(
-                any(that: startsWith('INSERT INTO revisions')),
+              () => delegate.execute(
+                any(that: startsWith('INSERT INTO "revisions"')),
                 captureAny(),
               ),
             ).captured.single
@@ -200,11 +254,26 @@ void main() {
   test(
     'uses the transaction executor and rolls back every late refusal',
     () async {
-      for (final failure in [2, 5, 6, null]) {
+      for (final failure in ['duplicate', 'parent', 'selection', null]) {
         replies([
           _result([tip]),
+          _result([
+            [0],
+          ]),
           _result(),
-          for (var i = 2; i <= 6; i++) _result([], i == failure ? 0 : 1),
+          _result([
+            if (failure != 'duplicate') [_position.id, 'p', _position.toJson()],
+          ]),
+          _result(),
+          if (failure == 'duplicate')
+            _result([
+              ['different'],
+            ])
+          else ...[
+            _result(),
+            _result([], failure == 'parent' ? 0 : 1),
+            _result([if (failure != 'selection') header]),
+          ],
         ]);
         final result = await store.commit(_change(next));
         expect(result, failure == null ? isA<Committed>() : isA<RolledBack>());
@@ -215,7 +284,7 @@ void main() {
   );
 
   test('storage errors leave the outcome unknown', () async {
-    when(() => tx.execute(any(), any())).thenThrow(StateError('offline'));
+    when(() => delegate.execute(any(), any())).thenThrow(StateError('offline'));
     expect(await store.commit(_change(next)), isA<CommitUnknown>());
     expect(await store.reconcile(_change(next)), isA<CommitUnknown>());
     expect(await store.read(), isA<SessionUnreadable>());
@@ -236,13 +305,12 @@ void main() {
     );
     replies([
       _result([
-        [...header]
-          ..[6] = 'draft'
-          ..[7] = 'a',
+        sessionRow('next', draft: 'draft', original: 'a'),
       ]),
+      head,
       _result([selected]),
       _result([
-        ['a', original.toJson()],
+        ['a', 'p', original.toJson()],
       ]),
       _result([
         payload,
@@ -273,15 +341,17 @@ void main() {
     for (final sequence in [
       [
         _result([
-          ['other'],
+          sessionRow('next', id: 'other'),
         ]),
       ],
       [
         _result([header]),
+        head,
         _result([selected, selected]),
       ],
       [
         _result([header]),
+        head,
         _result([
           selected,
           [foreign.id, foreign.toJson()],
@@ -289,23 +359,27 @@ void main() {
       ],
       [
         _result([header]),
+        head,
         _result([
           [broken.id, broken.toJson()],
         ]),
       ],
       [
         _result([header]),
+        head,
         _result([selected]),
         _result(),
       ],
       [
         _result([header]),
+        head,
         _result([
           ['wrong', selected.last],
         ]),
       ],
       [
         _result([header]),
+        head,
         _result([selected]),
         _result([
           ['wrong', payload.last],
@@ -313,12 +387,13 @@ void main() {
       ],
       [
         _result([
-          [...header]
-            ..[6] = 'd'
-            ..[7] = 'first',
+          sessionRow('next', draft: 'd', original: 'first'),
         ]),
+        head,
         _result(),
-        _result([selected]),
+        _result([
+          [_position.id, 'p', _position.toJson()],
+        ]),
       ],
     ]) {
       replies(sequence);

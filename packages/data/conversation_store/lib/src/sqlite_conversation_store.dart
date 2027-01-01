@@ -4,6 +4,7 @@ import 'package:agentic_session/agentic_session.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:conversation_store/src/conversation_catalog.dart';
 import 'package:conversation_store/src/migrations.dart';
+import 'package:conversation_store/src/schema/tables.dart' as schema;
 import 'package:crypto/crypto.dart';
 import 'package:intentions/intentions.dart';
 import 'package:raindrop/raindrop.dart';

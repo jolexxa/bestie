@@ -1,10 +1,328 @@
 {
   "version": "1",
-  "id": "7396fc61-f773-44f2-9620-36bdf2a3b281",
+  "id": "62100efa-abc0-4180-8114-72be63a10ffb",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "schema": {
     "dialect": "sqlite",
-    "tables": {},
-    "indexes": {}
+    "tables": {
+      "revisions": {
+        "name": "revisions",
+        "columns": {
+          "id": {
+            "name": "id",
+            "type": "TEXT",
+            "primaryKey": true,
+            "isNullable": false
+          },
+          "version": {
+            "name": "version",
+            "type": "INTEGER",
+            "primaryKey": false,
+            "isNullable": false
+          },
+          "parent": {
+            "name": "parent",
+            "type": "TEXT",
+            "primaryKey": false,
+            "isNullable": true,
+            "foreignKey": {
+              "referencedTable": "revisions",
+              "referencedColumn": "id"
+            }
+          },
+          "source": {
+            "name": "source",
+            "type": "TEXT",
+            "primaryKey": false,
+            "isNullable": true,
+            "foreignKey": {
+              "referencedTable": "revisions",
+              "referencedColumn": "id"
+            }
+          },
+          "digest": {
+            "name": "digest",
+            "type": "TEXT",
+            "primaryKey": false,
+            "isNullable": false
+          }
+        },
+        "checks": {
+          "version_range": "\"version\" >= 0",
+          "root_version": "(parent IS NULL) = (version = 0)"
+        }
+      },
+      "operations": {
+        "name": "operations",
+        "columns": {
+          "id": {
+            "name": "id",
+            "type": "TEXT",
+            "primaryKey": true,
+            "isNullable": false
+          },
+          "agent": {
+            "name": "agent",
+            "type": "TEXT",
+            "primaryKey": false,
+            "isNullable": false
+          },
+          "body": {
+            "name": "body",
+            "type": "TEXT",
+            "primaryKey": false,
+            "isNullable": false
+          }
+        },
+        "checks": {
+          "valid_operation": "json_valid(body)"
+        }
+      },
+      "changes": {
+        "name": "changes",
+        "columns": {
+          "revision": {
+            "name": "revision",
+            "type": "TEXT",
+            "primaryKey": false,
+            "isNullable": false,
+            "foreignKey": {
+              "referencedTable": "revisions",
+              "referencedColumn": "id"
+            }
+          },
+          "ordinal": {
+            "name": "ordinal",
+            "type": "INTEGER",
+            "primaryKey": false,
+            "isNullable": false
+          },
+          "operation": {
+            "name": "operation",
+            "type": "TEXT",
+            "primaryKey": false,
+            "isNullable": false,
+            "foreignKey": {
+              "referencedTable": "operations",
+              "referencedColumn": "id"
+            }
+          }
+        },
+        "checks": {
+          "change_ordinal": "\"ordinal\" >= 0"
+        }
+      },
+      "entries": {
+        "name": "entries",
+        "columns": {
+          "agent": {
+            "name": "agent",
+            "type": "TEXT",
+            "primaryKey": false,
+            "isNullable": false
+          },
+          "id": {
+            "name": "id",
+            "type": "TEXT",
+            "primaryKey": true,
+            "isNullable": false
+          },
+          "parent": {
+            "name": "parent",
+            "type": "TEXT",
+            "primaryKey": false,
+            "isNullable": true
+          },
+          "evidence": {
+            "name": "evidence",
+            "type": "TEXT",
+            "primaryKey": false,
+            "isNullable": true,
+            "foreignKey": {
+              "referencedTable": "operations",
+              "referencedColumn": "id"
+            }
+          },
+          "body": {
+            "name": "body",
+            "type": "TEXT",
+            "primaryKey": false,
+            "isNullable": false
+          }
+        },
+        "checks": {
+          "valid_entry": "json_valid(body)"
+        }
+      },
+      "placements": {
+        "name": "placements",
+        "columns": {
+          "operation": {
+            "name": "operation",
+            "type": "TEXT",
+            "primaryKey": false,
+            "isNullable": false,
+            "foreignKey": {
+              "referencedTable": "operations",
+              "referencedColumn": "id"
+            }
+          },
+          "ordinal": {
+            "name": "ordinal",
+            "type": "INTEGER",
+            "primaryKey": false,
+            "isNullable": false
+          },
+          "entry": {
+            "name": "entry",
+            "type": "TEXT",
+            "primaryKey": false,
+            "isNullable": false,
+            "foreignKey": {
+              "referencedTable": "entries",
+              "referencedColumn": "id"
+            }
+          }
+        },
+        "checks": {
+          "placement_ordinal": "\"ordinal\" >= 0"
+        }
+      },
+      "session": {
+        "name": "session",
+        "columns": {
+          "singleton": {
+            "name": "singleton",
+            "type": "INTEGER",
+            "primaryKey": true,
+            "isNullable": false
+          },
+          "id": {
+            "name": "id",
+            "type": "TEXT",
+            "primaryKey": false,
+            "isNullable": false
+          },
+          "directory": {
+            "name": "directory",
+            "type": "TEXT",
+            "primaryKey": false,
+            "isNullable": false
+          },
+          "primary_agent": {
+            "name": "primary_agent",
+            "type": "TEXT",
+            "primaryKey": false,
+            "isNullable": false
+          },
+          "created": {
+            "name": "created",
+            "type": "INTEGER",
+            "primaryKey": false,
+            "isNullable": false
+          },
+          "updated": {
+            "name": "updated",
+            "type": "INTEGER",
+            "primaryKey": false,
+            "isNullable": false
+          },
+          "selected": {
+            "name": "selected",
+            "type": "TEXT",
+            "primaryKey": false,
+            "isNullable": false,
+            "foreignKey": {
+              "referencedTable": "revisions",
+              "referencedColumn": "id"
+            }
+          },
+          "draft_id": {
+            "name": "draft_id",
+            "type": "TEXT",
+            "primaryKey": false,
+            "isNullable": true
+          },
+          "draft_admission": {
+            "name": "draft_admission",
+            "type": "TEXT",
+            "primaryKey": false,
+            "isNullable": true,
+            "foreignKey": {
+              "referencedTable": "operations",
+              "referencedColumn": "id"
+            }
+          }
+        },
+        "checks": {
+          "one_session": "\"singleton\" = 1",
+          "draft_pair": "(draft_id IS NULL) = (draft_admission IS NULL)"
+        }
+      }
+    },
+    "indexes": {
+      "revision_version": {
+        "name": "revision_version",
+        "tableName": "revisions",
+        "columns": [
+          "version"
+        ],
+        "isUnique": true
+      },
+      "change_order": {
+        "name": "change_order",
+        "tableName": "changes",
+        "columns": [
+          "revision",
+          "ordinal"
+        ],
+        "isUnique": true
+      },
+      "change_once": {
+        "name": "change_once",
+        "tableName": "changes",
+        "columns": [
+          "revision",
+          "operation"
+        ],
+        "isUnique": true
+      },
+      "agent_entry": {
+        "name": "agent_entry",
+        "tableName": "entries",
+        "columns": [
+          "agent",
+          "id"
+        ],
+        "isUnique": true
+      },
+      "children": {
+        "name": "children",
+        "tableName": "entries",
+        "columns": [
+          "agent",
+          "parent"
+        ],
+        "isUnique": false
+      },
+      "placement_order": {
+        "name": "placement_order",
+        "tableName": "placements",
+        "columns": [
+          "operation",
+          "ordinal"
+        ],
+        "isUnique": true
+      },
+      "placement_once": {
+        "name": "placement_once",
+        "tableName": "placements",
+        "columns": [
+          "operation",
+          "entry"
+        ],
+        "isUnique": true
+      }
+    }
   }
 }

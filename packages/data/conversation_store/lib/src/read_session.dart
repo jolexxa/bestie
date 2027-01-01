@@ -17,16 +17,15 @@ final class _Reader {
   final _Transaction tx;
 
   Future<ReadSessionResult> load(String id) async {
-    final result = await tx.execute(
-      'SELECT s.id, s.directory, s.primary_agent, s.created, s.updated, '
-      's.selected, s.draft_id, s.draft_admission, r.version, '
-      'r.parent, r.source '
-      'FROM session s JOIN revisions r ON s.selected = r.id',
-    );
-    if (result.rows.isEmpty) return const SessionMissing();
-    final row = result.rows.single;
-    if (row[0] != id) return const SessionUnreadable('Session ID mismatch.');
-    final selected = row[5]! as String;
+    final result = await tx.select().from(schema.session);
+    if (result.isEmpty) return const SessionMissing();
+    final row = result.single;
+    if (row.id != id) return const SessionUnreadable('Session ID mismatch.');
+    final selected = row.selected;
+    final revisions = schema.revisions;
+    final revision =
+        (await tx.select().from(revisions).where(revisions.id.equals(selected)))
+            .single;
     final changes = await tx.execute(
       '${_selected}SELECT o.id, o.body FROM selected s '
       'JOIN operations o ON o.id=s.operation ORDER BY s.version, s.ordinal',
@@ -57,7 +56,7 @@ final class _Reader {
       }
       operations.add(operation);
     }
-    final draft = await _draft(row[6] as String?, row[7] as String?);
+    final draft = await _draft(row.draftId, row.draftAdmission);
     final entries = await _entries(selected, draft);
     for (final position in [
       ...operations,
@@ -70,16 +69,16 @@ final class _Reader {
     return SessionRestored(
       session: SessionIdentity(
         id: id,
-        workingDirectory: row[1]! as String,
-        createdAt: DateTime.fromMicrosecondsSinceEpoch(row[3]! as int),
+        workingDirectory: row.directory,
+        createdAt: DateTime.fromMicrosecondsSinceEpoch(row.created),
       ),
-      updatedAt: DateTime.fromMicrosecondsSinceEpoch(row[4]! as int),
+      updatedAt: DateTime.fromMicrosecondsSinceEpoch(row.updated),
       revision: SessionRevision(
         id: selected,
-        primaryId: row[2]! as String,
-        version: row[8]! as int,
-        parentId: row[9] as String?,
-        sourceId: row[10] as String?,
+        primaryId: row.primaryAgent,
+        version: revision.version,
+        parentId: revision.parent,
+        sourceId: revision.source,
         operations: operations,
       ),
       draft: draft,
@@ -97,11 +96,13 @@ final class _Reader {
 
   Future<RewindDraft?> _draft(String? id, String? original) async {
     if (id == null) return null;
-    final rows = await tx.execute(
-      'SELECT id, body FROM operations WHERE id = ?',
-      [original],
-    );
-    final admission = _decode(rows.rows.single) as PositionChanged;
+    final table = schema.operations;
+    final rows = await tx
+        .select()
+        .from(table)
+        .where(table.id.equals(original!));
+    final row = rows.single;
+    final admission = _decode([row.id, row.body]) as PositionChanged;
     if (admission.admission?.userEntryId == null) {
       throw const FormatException('Missing original prompt.');
     }
