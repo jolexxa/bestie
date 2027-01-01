@@ -89,12 +89,12 @@ void main() {
     expect(queue.takeDraft(), isNull);
   });
 
-  test('drains everything at once', () {
+  test('successful admission retires only the reserved batch', () {
     queue
       ..add(report('a'))
       ..appendDraft('go');
 
-    final batch = queue.drain();
+    final batch = queue.reserve();
 
     expect(
       batch,
@@ -103,8 +103,14 @@ void main() {
         drafts: const [UserDraft('go')],
       ),
     );
-    expect(queue.isEmpty, isTrue);
-    expect(queue.drain(), FollowUpQueueState.empty);
+    expect(queue.state, batch);
+    expect(queue.takeDraft(), isNull);
+    queue
+      ..appendDraft('after')
+      ..add(report('b'))
+      ..settle(batch, admitted: true);
+    expect(queue.state.draft, 'after');
+    expect(queue.state.waiting, [report('b')]);
   });
 
   test('drops what discarded sources send, waiting or arriving later', () {
@@ -122,16 +128,58 @@ void main() {
     expect(queue.state.draft, 'still here');
   });
 
-  test('keeps discarded sources in mind across a drain', () {
+  test('keeps discarded sources in mind across an admission', () {
     queue
       ..discard(['a'])
-      ..drain()
+      ..settle(queue.reserve(), admitted: true)
       ..add(report('a'));
 
     expect(queue.isEmpty, isTrue);
     queue.acceptSource('a');
     expect(queue.add(report('a')), isTrue);
     expect(queue.state.waiting, [report('a')]);
+  });
+
+  test('release retains order without reviving a withdrawn notice', () {
+    queue
+      ..appendDraft('one')
+      ..add(report('a'));
+    final batch = queue.reserve();
+    queue
+      ..appendDraft('two')
+      ..discard(['a'])
+      ..add(report('b'));
+    expect(queue.takeDraft(), 'two');
+    queue
+      ..appendDraft('three')
+      ..settle(batch, admitted: false);
+    expect(queue.state.waiting, [report('b')]);
+    expect(queue.state.draft, 'one\nthree');
+  });
+
+  test('a late acknowledgement cannot retire the next reservation', () {
+    queue.appendDraft('first');
+    final first = queue.reserve();
+    queue
+      ..clear()
+      ..appendDraft('second');
+    final second = queue.reserve();
+    queue.settle(first, admitted: true);
+    expect(queue.state.draft, 'second');
+    queue.settle(second, admitted: true);
+    expect(queue.state.isEmpty, isTrue);
+  });
+
+  test('only still-selected arrivals can wake a waiting agent', () {
+    final first = report('a');
+    final second = report('b');
+    queue.project({'a': first});
+    expect(queue.canWake, isFalse);
+    queue.project({'a': first, 'b': second}, waitingBefore: {'a'});
+    expect(queue.canWake, isTrue);
+    queue.project({'a': first});
+    expect(queue.canWake, isFalse);
+    expect(queue.state.waiting, [first]);
   });
 
   test('forgets discarded sources when cleared', () {

@@ -29,23 +29,14 @@ sealed class _AtRest extends _Phase {
     _Holding() when !hold => _Ready(driver),
     _ => this,
   };
-
-  FollowUpQueueState? take(FollowUpQueue queue);
 }
 
 final class _Ready extends _AtRest {
   const _Ready(super.driver);
-
-  @override
-  FollowUpQueueState? take(FollowUpQueue queue) =>
-      queue.isEmpty ? null : queue.drain();
 }
 
 final class _Holding extends _AtRest {
   const _Holding(super.driver);
-
-  @override
-  FollowUpQueueState? take(FollowUpQueue queue) => null;
 }
 
 /// Changing admission leaves the current operation's identity intact.
@@ -77,6 +68,13 @@ final class _InTurn extends _Busy {
   final AgentSession owner;
   final _OpenTurn turn;
   late final submission = _Submission(this);
+  final _admissions = <TranscriptEntryId, Future<StepAdmission>>{};
+
+  Future<StepAdmission> admit(TranscriptEntryId stepId) =>
+      _admissions.putIfAbsent(stepId, () => owner._admitStep(this));
+
+  Future<void> get settled =>
+      Future.wait<void>([?turn.dispatch, ..._admissions.values]);
 
   void revoke() {
     owner._notifications.withdrawOffer();
@@ -91,19 +89,12 @@ final class _Submission implements SubmissionContext {
 
   _InTurn? _phase;
   bool get active => _phase != null;
-  final _admissions = <TranscriptEntryId, Future<StepAdmission>>{};
 
-  void revoke() {
-    _phase = null;
-    _admissions.clear();
-  }
+  void revoke() => _phase = null;
 
   @override
-  Future<StepAdmission> admit(TranscriptEntryId stepId) {
-    final phase = _phase;
-    if (phase == null) return Future.value(const StepRefused('Turn closed.'));
-    return _admissions.putIfAbsent(stepId, () => phase.owner._admitStep(phase));
-  }
+  Future<StepAdmission> admit(TranscriptEntryId stepId) =>
+      _phase?.admit(stepId) ?? Future.value(const StepRefused('Turn closed.'));
 
   @override
   SubmissionRequirements requirements(List<TranscriptEntry> window) =>

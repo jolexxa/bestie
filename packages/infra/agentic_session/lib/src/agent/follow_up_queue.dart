@@ -11,12 +11,23 @@ export 'package:conversation_protocol/conversation_protocol.dart'
         UserDraft,
         WatchFollowUp;
 
-/// Follow-ups waiting for a session's next breakpoint, or for it to come to
-/// rest. A value holder: the session alone decides when it drains.
+/// The agent reserves one immutable batch while a write is outstanding.
+/// Later arrivals stay editable, and a refusal consumes nothing.
 class FollowUpQueue {
   final _controller = StreamController<FollowUpQueueState>.broadcast();
   final _discarded = <String>{};
   FollowUpQueueState _state = FollowUpQueueState.empty;
+  FollowUpQueueState? _reserved;
+  final _arrivals = <String>{};
+
+  /// Restored deliveries wait until live work or user input wakes this agent.
+  bool get canWake =>
+      _arrivals.isNotEmpty ||
+      _state.drafts.isNotEmpty ||
+      _state.waiting.any((item) => item is WatchFollowUp);
+
+  int get _reservedDrafts => _reserved?.drafts.length ?? 0;
+  bool get reserved => _reserved != null;
 
   Stream<FollowUpQueueState> get stream => _controller.stream;
 
@@ -53,22 +64,19 @@ class FollowUpQueue {
     );
   }
 
-  void restoreDrafts(List<UserDraft> drafts) {
+  void project(Map<String, FollowUp> deliveries, {Set<String>? waitingBefore}) {
+    _arrivals.retainAll(deliveries.keys);
+    if (waitingBefore != null) {
+      _arrivals.addAll(
+        deliveries.keys.where((id) => !waitingBefore.contains(id)),
+      );
+    }
     _set(
       FollowUpQueueState(
-        waiting: _state.waiting,
-        drafts: [...drafts, ..._state.drafts],
-      ),
-    );
-  }
-
-  void project(Iterable<FollowUp> waiting) {
-    _set(
-      FollowUpQueueState(
-        waiting: List.unmodifiable([
-          ...waiting,
+        waiting: [
+          ...deliveries.values,
           ..._state.waiting.whereType<WatchFollowUp>(),
-        ]),
+        ],
         drafts: _state.drafts,
       ),
     );
@@ -80,7 +88,7 @@ class FollowUpQueue {
   }) {
     final drafts = [..._state.drafts];
     var combined = text;
-    if (drafts.lastOrNull?.origin == origin) {
+    if (drafts.length > _reservedDrafts && drafts.last.origin == origin) {
       final previous = drafts.removeLast();
       combined = '${previous.text}\n$text';
     }
@@ -90,21 +98,46 @@ class FollowUpQueue {
 
   /// Hands the draft back for editing, leaving the follow-ups waiting.
   String? takeDraft() {
-    final draft = _state.draft;
-    if (draft != null) _set(FollowUpQueueState(waiting: _state.waiting));
+    if (_state.drafts.length <= _reservedDrafts) return null;
+    final draft = _state.drafts
+        .skip(_reservedDrafts)
+        .map((d) => d.text)
+        .join('\n');
+    _set(
+      FollowUpQueueState(
+        waiting: _state.waiting,
+        drafts: _state.drafts.take(_reservedDrafts).toList(),
+      ),
+    );
     return draft;
   }
 
-  /// Everything waiting, in delivery order, leaving the queue empty.
-  FollowUpQueueState drain() {
-    final batch = _state;
-    _set(FollowUpQueueState.empty);
-    return batch;
+  FollowUpQueueState reserve({bool draftsOnly = false}) {
+    assert(_reserved == null, 'Only one admission may be in progress.');
+    return _reserved = FollowUpQueueState(
+      waiting: draftsOnly ? const [] : _state.waiting,
+      drafts: _state.drafts,
+    );
+  }
+
+  void settle(FollowUpQueueState batch, {required bool admitted}) {
+    if (!identical(_reserved, batch)) return;
+    _reserved = null;
+    if (!admitted) return;
+    final used = Set<FollowUp>.identity()..addAll(batch.waiting);
+    _set(
+      FollowUpQueueState(
+        waiting: _state.waiting.where((item) => !used.contains(item)).toList(),
+        drafts: _state.drafts.skip(batch.drafts.length).toList(),
+      ),
+    );
   }
 
   /// Empties the queue and forgets which sources were discarded.
   void clear() {
     _discarded.clear();
+    _arrivals.clear();
+    _reserved = null;
     _set(FollowUpQueueState.empty);
   }
 

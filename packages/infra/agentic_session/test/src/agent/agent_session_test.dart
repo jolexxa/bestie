@@ -1349,8 +1349,64 @@ void main() {
       },
     );
 
+    test('an admission owns only the offered draft until commit', () async {
+      final session = live();
+      addTearDown(session.dispose);
+      await begin(session);
+      final gate = Completer<CommitResult>();
+      addTearDown(() {
+        if (!gate.isCompleted) gate.complete(const Committed());
+      });
+      when(() => store.commit(any())).thenAnswer((_) => gate.future);
+      session.submit('first');
+      final step = TranscriptEntryId.v7();
+      final admission = context!.admit(step);
+      expect(context!.admit(step), same(admission));
+      await pump();
+      session.submit('later');
+      expect(session.followUps.state.draft, 'first\nlater');
+      expect(await context!.admit(TranscriptEntryId.v7()), isA<StepRefused>());
+      gate.complete(const Committed());
+      final accepted = await admission as StepAdmitted;
+      expect(accepted.entries.map(textOf), ['first']);
+      expect(session.followUps.state.draft, 'later');
+      await admitStep();
+      expect(followUpMessages.map(textOf), ['later']);
+      expect(session.followUps.isEmpty, isTrue);
+    });
+
+    test('stop waits for an uncertain admission before sealing', () async {
+      final state = journal();
+      final session = live(history: state);
+      addTearDown(session.dispose);
+      await begin(session);
+      when(
+        () => store.commit(any()),
+      ).thenAnswer((_) async => const CommitUnknown('interrupted'));
+      session.submit('first');
+      final admission = context!.admit(TranscriptEntryId.v7());
+      await state.needsSave.firstWhere((pending) => pending);
+      session.cancel();
+      await pump();
+      expect(session.busy, isTrue);
+      when(
+        () => store.reconcile(any()),
+      ).thenAnswer((_) async => const Committed());
+      when(
+        () => store.commit(any()),
+      ).thenAnswer((_) async => const Committed());
+      expect(await state.retryPending(), isTrue);
+      expect(await admission, isA<StepRefused>());
+      await pump();
+      expect(session.followUps.isEmpty, isTrue);
+      expect(session.isAtRest, isTrue);
+      final committed = session.transcript as AgentJournal;
+      expect(committed.position!.outcome, HistoryOutcome.stopped);
+      expect(textOf(committed.transcript.entries.last), 'first');
+    });
+
     test(
-      'failed steering restores the draft and a pending watch exactly once',
+      'failed steering preserves the draft and a pending watch exactly once',
       () async {
         final observer = _Observer();
         final session = detached(observer: observer);

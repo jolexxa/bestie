@@ -120,39 +120,37 @@ class AgentSession {
   final _notices = <NoticeEntry>[];
   int _pending = 0;
 
-  // Only a live arrival may initiate work. A restored inbox waits for input.
-  bool _wakePending = false;
+  Iterable<Delivery> get _waiting => _session.selected.value.revision.waiting(
+    id,
+    assignmentId: assignmentId,
+  );
 
-  void _projectWaiting() {
-    followUps.project([
-      for (final delivery in _session.selected.value.revision.waiting(
-        id,
-        assignmentId: assignmentId,
-      ))
-        switch (delivery) {
+  void _projectWaiting({Set<String>? waitingBefore}) {
+    followUps.project({
+      for (final delivery in _waiting)
+        delivery.id: switch (delivery) {
           MessageDelivery(:final message) => AgentMessageFollowUp(message),
           ReportDelivery(:final report) => JobReportFollowUp(report),
         },
-    ]);
+    }, waitingBefore: waitingBefore);
   }
 
-  void refreshWaiting() {
+  void refreshWaiting({bool wake = false}) {
     final waiting = followUps.state.waiting.whereType<WatchFollowUp>();
     followUps.discard([
       for (final notice in waiting)
         if (!notice.origins.every(_session.selectedOperation)) notice.source,
     ]);
-    _projectWaiting();
+    _projectWaiting(waitingBefore: wake ? const {} : null);
   }
 
   void selectionChanged({bool wake = false}) {
     _notifications.clear();
     _notices.clear();
     _failure = null;
-    refreshWaiting();
+    refreshWaiting(wake: wake);
     _refreshCommitted();
     emitState();
-    if (wake) _wakePending = true;
     _admitTurn();
   }
 
@@ -363,8 +361,7 @@ class AgentSession {
     final ready = _phase;
     if (ready is! _Ready ||
         busy ||
-        _wakePending ||
-        followUps.state.drafts.isNotEmpty ||
+        followUps.canWake ||
         !_session.canDispatch ||
         text.trim().isEmpty ||
         _session.selected.value.draft != null) {
@@ -380,15 +377,16 @@ class AgentSession {
 
   PromptReserved _reserve(_Ready ready, String text, {String? draftId}) {
     final admitted = Completer<bool>();
+    final unchanged = _draft?.text == text;
     unawaited(
       _start(
         ready,
-        FollowUpQueueState(
-          waiting: followUps.drain().waiting,
-          drafts: [UserDraft(text)],
-        ),
+        followUps.reserve(draftsOnly: unchanged),
         TurnGoal.respond,
         admitted: admitted,
+        prompt: unchanged
+            ? _projection.original
+            : [_userMessage(UserDraft(text), clock.now(), 0)],
         draftId: draftId,
       ),
     );
@@ -430,7 +428,7 @@ class AgentSession {
   }
 
   void deliver(WatchFollowUp notice) {
-    if (!_disposed && followUps.add(notice)) _wake();
+    if (!_disposed && followUps.add(notice)) _admitTurn();
   }
 
   Future<CommitResult> acceptMessage(
@@ -446,11 +444,6 @@ class AgentSession {
     wake: true,
   );
 
-  void _wake() {
-    _wakePending = true;
-    _admitTurn();
-  }
-
   Future<CommitResult> acceptReport(
     DeliveredJobReport report, {
     required bool wake,
@@ -460,15 +453,15 @@ class AgentSession {
     Future<CommitResult> write, {
     bool wake = false,
   }) async {
+    final waitingBefore = wake ? {for (final item in _waiting) item.id} : null;
     _pending++;
     _activity.add(null);
     final result = await write.settledWrite();
     _pending--;
     if (_disposed) return result;
     if (result is Committed) {
-      _projectWaiting();
+      _projectWaiting(waitingBefore: waitingBefore);
       if (_phase is! _InTurn) _refreshCommitted();
-      if (wake) _wakePending = true;
       _admitTurn();
     } else {
       _failure = const TurnFailure(
@@ -522,9 +515,8 @@ class AgentSession {
     if (id == _session.primaryId && _session.selected.value.draft != null) {
       return;
     }
-    if (!_wakePending && followUps.state.drafts.isEmpty) return;
-    final batch = ready.take(followUps);
-    if (batch != null) unawaited(_start(ready, batch, TurnGoal.respond));
+    if (!followUps.canWake) return;
+    unawaited(_start(ready, followUps.reserve(), TurnGoal.respond));
   }
 
   Future<bool> _start(
@@ -532,19 +524,20 @@ class AgentSession {
     FollowUpQueueState batch,
     TurnGoal goal, {
     Completer<bool>? admitted,
+    List<MessageEntry>? prompt,
     String? draftId,
   }) async {
-    final pending = _wakePending;
-    _wakePending = false;
     final sequence = ++_turnSequence;
     final opening = _Admitting(ready);
     _phase = opening;
     _activity.add(null);
     emitState();
     final now = clock.now();
-    final messages = _draft != null && _draft!.text == batch.draft
-        ? _projection.original
-        : [for (final draft in batch.drafts) _userMessage(draft, now, 0)];
+    final messages =
+        prompt ??
+        [
+          for (final draft in batch.drafts) _userMessage(draft, now, 0),
+        ];
     final result = await _session.beginTurn(
       agentId: id,
       messages: messages,
@@ -558,13 +551,8 @@ class AgentSession {
       compact: goal == TurnGoal.compact,
     );
     try {
+      _settleInputs(batch, admitted: result is TurnAdmitted);
       if (result is! TurnAdmitted) {
-        _wakePending |= pending;
-        if (!_disposed) {
-          if (admitted == null) followUps.restoreDrafts(batch.drafts);
-          batch.waiting.whereType<WatchFollowUp>().forEach(followUps.add);
-          _projectWaiting();
-        }
         if (identical(_phase, opening)) {
           _phase = opening.next;
           _failure = const TurnFailure(
@@ -577,7 +565,6 @@ class AgentSession {
         return false;
       }
       final turn = result.turn;
-      if (turn.retry || goal == TurnGoal.compact) _wakePending |= pending;
       if (_disposed || !identical(_phase, opening) || opening.cancelled) {
         await turn.finish(HistoryOutcome.stopped);
         if (identical(_phase, opening)) {
@@ -590,10 +577,6 @@ class AgentSession {
         return false;
       }
       admitted?.complete(true);
-      if (turn.retry) {
-        batch.waiting.whereType<WatchFollowUp>().forEach(followUps.add);
-      }
-      _projectWaiting();
       _refreshCommitted();
       final journal = _committed;
       return await _runTurn(
@@ -938,12 +921,22 @@ class AgentSession {
     );
   }
 
+  void _settleInputs(FollowUpQueueState batch, {required bool admitted}) {
+    if (_disposed) return;
+    followUps.settle(batch, admitted: admitted);
+    _projectWaiting();
+  }
+
   Future<StepAdmission> _admitStep(_InTurn phase) async {
     final turn = phase.turn;
-    final batch = phase.next.take(followUps);
-    if (batch == null) return StepAdmitted(const []);
+    if (followUps.reserved) {
+      return const StepRefused('Another step is admitting queued messages.');
+    }
+    if (phase.next is _Holding || followUps.isEmpty) {
+      return StepAdmitted(const []);
+    }
     final attempt = turn.attempt;
-    if (!attempt.retry) _wakePending = false;
+    final batch = followUps.reserve(draftsOnly: attempt.retry);
     final previous = attempt.stepId;
     final result = await attempt
         .admit(
@@ -957,15 +950,7 @@ class AgentSession {
           ),
         )
         .settledWrite();
-    if (result is! Committed && !_disposed) {
-      followUps.restoreDrafts(batch.drafts);
-    }
-    if (!_disposed) {
-      if (attempt.retry || result is! Committed) {
-        batch.waiting.whereType<WatchFollowUp>().forEach(followUps.add);
-      }
-      _projectWaiting();
-    }
+    _settleInputs(batch, admitted: result is Committed);
     if (result is! Committed || !identical(_phase, phase)) {
       return const StepRefused('Could not admit the queued messages.');
     }
@@ -1002,7 +987,7 @@ class AgentSession {
     final turn = phase.turn;
     final attempt = turn.attempt;
     await turn.events.cancel();
-    await turn.dispatch;
+    await phase.settled;
     await stopping;
     if (await _stop is Committed) result = const TurnStopped();
     await _session.settled;
