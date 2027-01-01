@@ -116,7 +116,7 @@ impl Track {
         if ma_sound_init_from_data_source(
             engine,
             buffer.as_mut_ptr().cast(),
-            flags,
+            flags as ma_uint32,
             null_mut(),
             sound.as_mut_ptr(),
         ) != 0
