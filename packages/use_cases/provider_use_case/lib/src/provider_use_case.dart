@@ -398,8 +398,7 @@ class ProviderUseCase implements CommandContribution, ConfigCollectionEditor {
 
   Stream<Availability> _idleAvailability() => gatedAvailabilityOn([
     statusStream,
-    _agents.primaryConversationStream,
-    _agents.subagentsStream,
+    _agents.modelSwitchAvailability,
   ], _idleGate);
 
   Future<CommandResult> _refreshCreditsInvoke(Answers answers) async {

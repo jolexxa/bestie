@@ -33,7 +33,10 @@ final class AgentSessionInsufficientClaim extends AgentSessionResult {
 
 /// The endpoint could not be asked, or answered with something unexpected.
 final class AgentSessionFailed extends AgentSessionResult {
-  const AgentSessionFailed({required this.message});
+  const AgentSessionFailed({required this.message, this.uncertain = false});
+
+  /// The request may have reached the allocator despite the missing answer.
+  final bool uncertain;
 
   final String message;
 }

@@ -85,9 +85,12 @@ sealed class ServerConnectionState extends StateLogic<ServerConnectionState> {
     return toSelf();
   }
 
-  /// Nothing is held, so nothing is left to close.
   Transition onLeaseClose(LeaseCloseRequested input) {
-    input.reply.complete();
+    input.reply.complete(
+      data.ownerTerminated
+          ? const AgentLeaseUnknown()
+          : const AgentCloseFailed(message: notAttached),
+    );
     return toSelf();
   }
 
@@ -114,6 +117,7 @@ sealed class ServerConnectionState extends StateLogic<ServerConnectionState> {
   /// Settles the lost session on [cause] and tells everyone who follows;
   /// attaches asked for meanwhile take a new session next.
   Transition disconnect(DisconnectCause cause) {
+    data.ownerTerminated = cause is ServerExited;
     data.settleDetached(cause);
     output(ConnectionChanged(BuiltInServerDisconnected(cause: cause)));
     if (data.attachWaiters.isNotEmpty) return to<AttachingState>();
@@ -159,6 +163,7 @@ final class AttachingState extends ServerConnectionState {
       switch (input.outcome) {
         case final AttachHeld held:
           data
+            ..ownerTerminated = false
             ..holding = held
             ..measurements = MeasurementEndpoint(held.attached)
             ..leases = SessionLeases(api: api, owner: held.attached);

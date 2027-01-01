@@ -39,8 +39,7 @@ class BuiltInServerUseCase implements CommandContribution {
         availability: gatedAvailabilityOn([
           _server.statusStream,
           _server.gpuBusyChanges,
-          _agents.primaryConversationStream,
-          _agents.subagentsStream,
+          _agents.modelSwitchAvailability,
         ], _stopGate),
         status: _server.statusStream
             .throttleTime(statusInterval, trailing: true)
@@ -58,8 +57,7 @@ class BuiltInServerUseCase implements CommandContribution {
         group: group,
         availability: gatedAvailabilityOn([
           _server.gpuBusyChanges,
-          _agents.primaryConversationStream,
-          _agents.subagentsStream,
+          _agents.modelSwitchAvailability,
         ], _idleGate),
         body: CommandFlow(
           invoke: _restartInvoke,

@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:clock/clock.dart';
 import 'package:config_repository/config_repository.dart';
-import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:local_models_repository/local_models_repository.dart';
 import 'package:local_models_use_case/src/local_models_operations.dart';
@@ -134,7 +133,7 @@ void main() {
           const DisabledProjector(),
         );
         verifyNever(repositories.providers.reconnect);
-        repositories.phase = ConversationPhase.turnInFlight;
+        repositories.canSwitch = false;
         pending.complete(published);
         await selection;
         verifyNever(repositories.providers.reconnect);
@@ -142,7 +141,7 @@ void main() {
           await ops.selectProjector(model.id, const DisabledProjector()),
           isA<PreferenceRejected>(),
         );
-        repositories.phase = ConversationPhase.idle;
+        repositories.canSwitch = true;
         await ops.selectProjector(model.id, const DisabledProjector());
         verify(repositories.providers.reconnect).called(1);
       },
@@ -569,7 +568,7 @@ void main() {
     });
 
     test('refuses while a turn is running', () async {
-      repositories.phase = ConversationPhase.turnInFlight;
+      repositories.canSwitch = false;
       final operations = operationsWith();
       expect(operations.idle, isFalse);
       expect(

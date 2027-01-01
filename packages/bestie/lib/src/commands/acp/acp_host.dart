@@ -156,8 +156,13 @@ final class AcpHost implements AcpSessions {
   @override
   Future<void> close() async {
     final session = _session;
-    _session = null;
-    await session?.dispose();
+    if (await session?.dispose() case RuntimeBindingFailed(:final reason)) {
+      throw acp.RequestError(
+        -32000,
+        'Agent release failed: ${reason.name}. Retry closing this session.',
+      );
+    }
+    if (identical(_session, session)) _session = null;
   }
 }
 

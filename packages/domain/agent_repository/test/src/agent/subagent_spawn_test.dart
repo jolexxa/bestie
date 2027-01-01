@@ -125,6 +125,25 @@ void main() {
       });
     });
 
+    test(
+      'a pending worker blocks model switching before any roster row exists',
+      () async {
+        final changes = <bool>[];
+        final sub = repository.modelSwitchAvailability.listen(changes.add);
+        addTearDown(sub.cancel);
+        final starting = _spawn(repository);
+        expect(repository.subagents, isEmpty);
+        expect(repository.canSwitchModels, isFalse);
+        opening.complete(
+          const StartSubagentRejected(reason: AgentRuntimeRejectionReason.busy),
+        );
+        expect(await starting, isA<SubagentRejected>());
+        await pump();
+        expect(repository.canSwitchModels, isTrue);
+        expect(changes, [true, false, true]);
+      },
+    );
+
     test('a cut waits for consent before cancelling a pending start', () async {
       final opener = _recordSpawn(repository);
       final starting = _spawn(repository);
@@ -373,6 +392,35 @@ void main() {
       ]);
       await repository.bindRuntime(runtime, modelIdentity: ' identity');
     });
+
+    test(
+      'voice startup, speech and resource release each gate model changes',
+      () async {
+        final changes = <bool>[];
+        final sub = repository.modelSwitchAvailability.listen(changes.add);
+        addTearDown(sub.cancel);
+        final starting = connect();
+        expect(repository.canSwitchModels, isFalse);
+        final id = await starting;
+        expect(repository.canSwitchModels, isTrue);
+        expect(
+          repository.submitTo(id, 'hello', origin: MessageOrigin.spoken),
+          isTrue,
+        );
+        expect(repository.canSwitchModels, isFalse);
+        repository.cancelTurn(id);
+        await pump();
+        expect(repository.canSwitchModels, isTrue);
+        final releasing = Completer<void>();
+        final closing = repository.closeVoice(releasing: releasing.future);
+        await pump();
+        expect(repository.canSwitchModels, isFalse);
+        releasing.complete();
+        await closing;
+        await pump();
+        expect(changes, [true, false, true, false, true, false, true]);
+      },
+    );
 
     test(
       'rewinding the primary keeps a voice call in the conversation',

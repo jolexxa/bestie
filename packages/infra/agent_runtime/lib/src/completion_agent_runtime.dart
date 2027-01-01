@@ -22,6 +22,7 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
     required AgentSessions sessions,
     required this.options,
     required this.planner,
+    this.allocateHandle = AgentHandle.allocate,
   }) : _sessions = sessions {
     _reports = sessions.pool.listen(_onReport);
   }
@@ -54,7 +55,9 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
   late final StreamSubscription<AgentPoolReport> _reports;
   AgentPoolReport? _report;
   ContextPoolSnapshot? _lastSnapshot;
-  var _nextAgentNumber = 1;
+  final AgentHandle Function(AgentKind kind, String? label) allocateHandle;
+  final _opening = <AgentHandle, Completer<void>>{};
+  Future<DisposeRuntimeResult>? _disposal;
   var _disposed = false;
 
   int get contextWindow => options.contextWindow;
@@ -80,7 +83,12 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
     required AgentConfig config,
   }) async => switch (await _start(AgentKind.primary, config, null)) {
     _StartAdmitted(:final agent) => StartPrimaryStarted(agent),
-    _StartRefused(:final reason) => StartPrimaryRejected(reason: reason),
+    _StartRefused(:final reason, :final pendingRelease, :final message) =>
+      StartPrimaryRejected(
+        reason: reason,
+        pendingRelease: pendingRelease,
+        message: message,
+      ),
   };
 
   @override
@@ -89,7 +97,12 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
     String? label,
   }) async => switch (await _start(AgentKind.subagent, config, label)) {
     _StartAdmitted(:final agent) => StartSubagentStarted(agent),
-    _StartRefused(:final reason) => StartSubagentRejected(reason: reason),
+    _StartRefused(:final reason, :final pendingRelease, :final message) =>
+      StartSubagentRejected(
+        reason: reason,
+        pendingRelease: pendingRelease,
+        message: message,
+      ),
   };
 
   Future<_StartOutcome> _start(
@@ -99,32 +112,41 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
   ) async {
     final rejection = _startRejection(config, kind);
     if (rejection != null) return _StartRefused(rejection);
-    final handle = AgentHandle(
-      id: '${kind.name}:${_nextAgentNumber++}',
-      kind: kind,
-      label: label,
-    );
-    return switch (await _sessions.open(toAgentIdentity(handle))) {
-      AgentSessionOpened() => _admit(handle, config),
-      AgentSessionNoCapacity() => const _StartRefused(
-        AgentRuntimeRejectionReason.noSequenceCapacity,
-      ),
-      AgentSessionInsufficientClaim() => const _StartRefused(
-        AgentRuntimeRejectionReason.insufficientClaimSpace,
-      ),
-      AgentSessionFailed() => const _StartRefused(
-        AgentRuntimeRejectionReason.schedulerFailure,
-      ),
-    };
-  }
-
-  /// Checks again once the session is held, because the runtime may have
-  /// been disposed or filled up while the endpoint was answering.
-  Future<_StartOutcome> _admit(AgentHandle handle, AgentConfig config) async {
-    final rejection = _startRejection(config, handle.kind);
-    if (rejection == null) return _StartAdmitted(_register(handle, config));
-    await _sessions.close(toAgentIdentity(handle));
-    return _StartRefused(rejection);
+    final handle = allocateHandle(kind, label);
+    final opening = _opening[handle] = Completer<void>();
+    try {
+      final result = await _sessions.open(toAgentIdentity(handle));
+      switch (result) {
+        case AgentSessionOpened():
+          final agent = _register(handle, config);
+          return _disposed
+              ? const _StartRefused(AgentRuntimeRejectionReason.disposed)
+              : _StartAdmitted(agent);
+        case AgentSessionNoCapacity():
+          return const _StartRefused(
+            AgentRuntimeRejectionReason.noSequenceCapacity,
+          );
+        case AgentSessionInsufficientClaim():
+          return const _StartRefused(
+            AgentRuntimeRejectionReason.insufficientClaimSpace,
+          );
+        case AgentSessionFailed(:final message, :final uncertain):
+          CompletionAgent? pending;
+          if (uncertain) {
+            final agent = _register(handle, config);
+            final release = await _retire(_records[handle]!);
+            if (!release.confirmed) pending = agent;
+          }
+          return _StartRefused(
+            AgentRuntimeRejectionReason.schedulerFailure,
+            message: message,
+            pendingRelease: pending,
+          );
+      }
+    } finally {
+      _opening.remove(handle);
+      opening.complete();
+    }
   }
 
   AgentRuntimeRejectionReason? _startRejection(
@@ -133,14 +155,17 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
   ) {
     if (_disposed) return AgentRuntimeRejectionReason.disposed;
     if (!config.isValid) return AgentRuntimeRejectionReason.invalidConfig;
-    final hasPrimary = _primary != null;
-    if (kind == AgentKind.primary && hasPrimary) {
+    final primary = _primary;
+    if (kind == AgentKind.primary &&
+        (primary != null ||
+            _opening.keys.any((h) => h.kind == AgentKind.primary))) {
       return AgentRuntimeRejectionReason.primaryAgentAlreadyCreated;
     }
-    if (kind == AgentKind.subagent && !hasPrimary) {
+    if (kind == AgentKind.subagent &&
+        (primary == null || _records[primary]!.retiring)) {
       return AgentRuntimeRejectionReason.primaryAgentRequired;
     }
-    if (_records.length >= maxAgents) {
+    if (_records.length + _opening.length >= maxAgents) {
       return AgentRuntimeRejectionReason.agentCapacityReached;
     }
     return null;
@@ -170,32 +195,70 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
         reason: AgentRuntimeRejectionReason.unknownAgent,
       );
     }
-    if (record.isRunning) {
+    if (record.isRunning ||
+        (record.handle.kind == AgentKind.primary &&
+            (_opening.isNotEmpty || _records.length > 1))) {
       return const DisposeAgentRejected(
         reason: AgentRuntimeRejectionReason.busy,
       );
     }
-    _records.remove(agent.handle);
+    return switch (await _retire(record)) {
+      AgentLeaseClosed() || AgentLeaseUnknown() => const DisposeAgentDisposed(),
+      AgentClosePending() => const DisposeAgentRejected(
+        reason: AgentRuntimeRejectionReason.busy,
+        message: 'Lease release pending.',
+      ),
+      AgentCloseFailed(:final message) => DisposeAgentRejected(
+        reason: AgentRuntimeRejectionReason.schedulerFailure,
+        message: message,
+      ),
+    };
+  }
+
+  Future<AgentCloseOutcome> _retire(_AgentRecord record) =>
+      record.closing ??= _release(record);
+
+  Future<AgentCloseOutcome> _release(_AgentRecord record) async {
+    record.retiring = true;
+    final result = await _sessions.close(toAgentIdentity(record.handle));
+    if (!result.confirmed) {
+      record.closing = null;
+      return result;
+    }
     await _closeRecord(record);
-    await _sessions.close(toAgentIdentity(agent.handle));
-    return const DisposeAgentDisposed();
+    _records.remove(record.handle);
+    return result;
   }
 
   @override
-  Future<DisposeRuntimeResult> dispose() async {
-    if (_disposed) return const DisposeRuntimeSucceeded();
+  Future<DisposeRuntimeResult> dispose() => _disposal ??= _dispose();
+
+  Future<DisposeRuntimeResult> _dispose() async {
     _disposed = true;
-    final records = _records.values.toList();
-    _records.clear();
-    for (final record in records) {
+    for (final record in _records.values) {
       if (record.isRunning) _cancelTurn(record);
     }
-    await _reports.cancel();
-    for (final record in records) {
-      await _closeRecord(record);
-      await _sessions.close(toAgentIdentity(record.handle));
+    await Future.wait(_opening.values.map((pending) => pending.future));
+    AgentCloseOutcome result = const AgentLeaseClosed();
+    for (final kind in [AgentKind.subagent, AgentKind.primary]) {
+      final records = _records.values
+          .where((r) => r.handle.kind == kind)
+          .toList();
+      for (final record in records) {
+        result = result.combine(await _retire(record));
+      }
+      if (!result.confirmed) break;
     }
-    await _sessions.dispose();
+    if (result.confirmed) result = await _sessions.dispose();
+    if (!result.confirmed) {
+      _disposal = null;
+      return DisposeRuntimeFailed(
+        message: result is AgentCloseFailed
+            ? result.message
+            : 'Lease release pending.',
+      );
+    }
+    await _reports.cancel();
     await _pool.close();
     await _spend.close();
     return const DisposeRuntimeSucceeded();
@@ -219,7 +282,7 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
         reason: AgentRuntimeRejectionReason.unknownAgent,
       );
     }
-    if (record.isRunning) {
+    if (record.retiring || record.isRunning) {
       return const RunRejected(reason: AgentRuntimeRejectionReason.busy);
     }
     if (config != null) {
@@ -509,7 +572,10 @@ final class _StartAdmitted extends _StartOutcome {
 }
 
 final class _StartRefused extends _StartOutcome {
-  const _StartRefused(this.reason);
+  const _StartRefused(this.reason, {this.pendingRelease, this.message});
+
+  final Agent? pendingRelease;
+  final String? message;
 
   final AgentRuntimeRejectionReason reason;
 }
@@ -523,6 +589,8 @@ final class _AgentRecord {
   AgentConfig config;
   AgentUsage? usage;
   _Turn? turn;
+  bool retiring = false;
+  Future<AgentCloseOutcome>? closing;
 
   bool get isRunning {
     final current = turn;

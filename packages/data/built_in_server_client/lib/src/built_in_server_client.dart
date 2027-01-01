@@ -208,14 +208,14 @@ class BuiltInServerClient implements ProviderClient, BuiltInServerLink {
 
   @override
   @internal
-  Future<void> closeLease(Object holder, String agentId) => _ask(
+  Future<AgentCloseOutcome> closeLease(Object holder, String agentId) => _ask(
     (reply) =>
         LeaseCloseRequested(holder: holder, agentId: agentId, reply: reply),
   );
 
   @override
   @internal
-  Future<void> releaseLeases(Object holder) => _ask(
+  Future<AgentCloseOutcome> releaseLeases(Object holder) => _ask(
     (reply) => LeaseCloseRequested(holder: holder, reply: reply),
   );
 

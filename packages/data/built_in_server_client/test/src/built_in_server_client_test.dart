@@ -1060,18 +1060,90 @@ void main() {
       expect(server.callsTo(primaryPath), ['POST $primaryPath']);
     });
 
-    test('taken over by another holder are closed first', () async {
+    test('refuse takeover of a live allocation', () async {
       await loaded();
       await connection.openLease(holder, primary);
 
-      await connection.openLease(other, primary);
-      await connection.closeLease(holder, primary.id);
+      expect(
+        await connection.openLease(other, primary),
+        isA<AgentSessionFailed>(),
+      );
+      expect(
+        await connection.closeLease(holder, primary.id),
+        isA<AgentLeaseClosed>(),
+      );
 
       expect(server.callsTo(primaryPath), [
         'POST $primaryPath',
         'DELETE $primaryPath',
-        'POST $primaryPath',
       ]);
+    });
+
+    test('retry a lost DELETE without touching the successor', () async {
+      await loaded();
+      await connection.openLease(holder, primary);
+      server.closeAnswer = (_) => throw http.ClientException('lost');
+      expect(
+        await connection.closeLease(holder, primary.id),
+        isA<AgentCloseFailed>(),
+      );
+      expect(
+        await connection.openLease(holder, primary),
+        isA<AgentSessionFailed>(),
+      );
+      server.closeAnswer = (_) =>
+          http.Response('{"error":{"code":"agent_not_found"}}', 404);
+      expect(
+        await connection.closeLease(holder, primary.id),
+        isA<AgentLeaseUnknown>(),
+      );
+      const next = AgentIdentity(id: 'next', kind: AgentIdentityKind.primary);
+      await connection.openLease(other, next);
+      await connection.closeLease(holder, primary.id);
+      expect(server.callsTo(primaryPath), [
+        'POST $primaryPath',
+        'DELETE $primaryPath',
+        'DELETE $primaryPath',
+      ]);
+      final nextPath = bestieAgentPath(next.id);
+      expect(server.callsTo(nextPath), ['POST $nextPath']);
+    });
+
+    test('reconcile an uncertain open before accepting absence', () async {
+      await loaded();
+      server.leaseAnswer = (_) => throw http.ClientException('lost');
+      final open =
+          await connection.openLease(holder, primary) as AgentSessionFailed;
+      expect(open.uncertain, isTrue);
+      server.closeAnswer = (_) =>
+          http.Response('{"error":{"code":"no_route"}}', 404);
+      expect(await connection.releaseLeases(holder), isA<AgentCloseFailed>());
+      server.closeAnswer = null;
+      expect(await connection.releaseLeases(holder), isA<AgentLeaseClosed>());
+      expect(server.callsTo(primaryPath), [
+        'POST $primaryPath',
+        'DELETE $primaryPath',
+        'DELETE $primaryPath',
+      ]);
+    });
+
+    test('wait for workers before closing their primary', () async {
+      await loaded();
+      await connection.openLease(holder, primary);
+      final opening = connection.openLease(holder, subagent);
+      server.closeAnswer = (_) => http.Response('', 202);
+      final closing = connection.releaseLeases(holder);
+      await opening;
+      expect(await closing, isA<AgentClosePending>());
+      expect(server.callsTo(primaryPath), ['POST $primaryPath']);
+      server.closeAnswer = null;
+      expect(await connection.releaseLeases(holder), isA<AgentLeaseClosed>());
+      expect(server.callsTo(subagentPath), [
+        'POST $subagentPath',
+        'DELETE $subagentPath',
+        'DELETE $subagentPath',
+      ]);
+      expect(server.callsTo(primaryPath).last, 'DELETE $primaryPath');
     });
 
     test('reopened by the same holder are not closed first', () async {

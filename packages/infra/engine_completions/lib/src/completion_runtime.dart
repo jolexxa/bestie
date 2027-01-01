@@ -30,7 +30,7 @@ abstract interface class EngineCompletionRuntime {
   Future<AgentCloseOutcome> close(String agentId);
 
   /// Closes every agent's lease, subagents first.
-  Future<void> closeAll();
+  Future<AgentCloseOutcome> closeAll();
 
   /// Counts the formatted prompt without claiming space or starting a turn.
   Future<EnginePromptMeasurement> measure(EngineCompletionRequest request);
@@ -91,6 +91,7 @@ final class ScheduledEngineCompletionRuntime
   var _disposed = false;
   Completer<void>? _drain;
   final _closing = <String>{};
+  final _resumeFailures = <String, AgentCloseFailed>{};
 
   /// Stop admission synchronously. Already accepted work runs to the end of
   /// its completion, including any outstanding native encoder calls.
@@ -115,10 +116,7 @@ final class ScheduledEngineCompletionRuntime
     _tokenizer = tokenizer;
     _preparer = preparer;
     _drain = null;
-    for (final id in _closing) {
-      _release(_sessions[id]!);
-    }
-    _closing.clear();
+    _releaseClosing(resuming: true);
     _publishPool();
   }
 
@@ -178,6 +176,9 @@ final class ScheduledEngineCompletionRuntime
     if (_drain != null) {
       return const AgentLeaseFailed(message: 'Inference paused.');
     }
+    if (_closing.contains(agentId)) {
+      return const AgentLeaseFailed(message: 'Lease release is unfinished.');
+    }
     final existing = _sessions[agentId];
     return existing == null
         ? null
@@ -199,34 +200,51 @@ final class ScheduledEngineCompletionRuntime
   Future<AgentCloseOutcome> close(String agentId) async {
     final session = _sessions[agentId];
     if (session == null) return const AgentLeaseUnknown();
-    if (_drain?.isCompleted ?? false) {
-      _closing.add(agentId);
-      return const AgentLeaseClosed();
-    }
-    final outcome = _release(session);
+    _closing.add(agentId);
+    if (_drain?.isCompleted ?? false) return const AgentClosePending();
+    final outcome = _resumeFailures.remove(agentId) ?? _release(session);
     _checkDrained();
     _publishPool();
     return outcome;
   }
 
   @override
-  Future<void> closeAll() async {
+  Future<AgentCloseOutcome> closeAll() async {
+    _closing.addAll(_sessions.keys);
     if (_drain?.isCompleted ?? false) {
-      _closing.addAll(_sessions.keys);
-      return;
+      return _closing.isEmpty
+          ? const AgentLeaseClosed()
+          : const AgentClosePending();
     }
-    [
-      ..._sessions.values.where((session) => session.isSubagent),
-      ..._sessions.values.where((session) => !session.isSubagent),
-    ].forEach(_release);
+    final result = _releaseClosing(resuming: false);
     _checkDrained();
     for (final session in _borrowed.toList()) {
       if (session.turn == null) _settle(session);
     }
     _publishPool();
+    return result;
+  }
+
+  AgentCloseOutcome _releaseClosing({required bool resuming}) {
+    AgentCloseOutcome result = const AgentLeaseClosed();
+    final closing = _sessions.values.where((s) => _closing.contains(s.id));
+    for (final session in [
+      ...closing.where((s) => s.isSubagent),
+      ...closing.where((s) => !s.isSubagent),
+    ]) {
+      final outcome = _resumeFailures.remove(session.id) ?? _release(session);
+      if (resuming && outcome is AgentCloseFailed) {
+        _resumeFailures[session.id] = outcome;
+      }
+      result = result.combine(outcome);
+    }
+    return result;
   }
 
   AgentCloseOutcome _release(AgentSequenceSession session) {
+    if (!session.isSubagent && _sessions.values.any((s) => s.isSubagent)) {
+      return const AgentClosePending();
+    }
     if (session.turn case final turn?) {
       _turns.remove(turn);
       turn.fail(
@@ -242,6 +260,7 @@ final class ScheduledEngineCompletionRuntime
         message: 'Could not release sequence: ${reason.name}.',
       );
     }
+    _closing.remove(session.id);
     _sessions.remove(session.id);
     return const AgentLeaseClosed();
   }
@@ -259,7 +278,8 @@ final class ScheduledEngineCompletionRuntime
         message: 'Inference paused.',
       );
     }
-    if (agentId != null && !_sessions.containsKey(agentId)) {
+    if (agentId != null &&
+        (!_sessions.containsKey(agentId) || _closing.contains(agentId))) {
       return EngineCompletionRejected(
         reason: EngineCompletionRejection.unknownAgent,
         message: 'No lease is open for agent $agentId.',

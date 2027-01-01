@@ -12,6 +12,8 @@ environment:
 
 dependencies:
   clock: ^1.1.1
+  completion_protocol:
+    path: ../completion_protocol
   engine_protocol:
     path: ../engine_protocol
   engine_scheduler:

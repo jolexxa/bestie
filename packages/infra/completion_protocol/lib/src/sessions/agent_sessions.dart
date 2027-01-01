@@ -1,4 +1,5 @@
 import 'package:completion_protocol/src/models/agent_identity.dart';
+import 'package:completion_protocol/src/sessions/agent_close_outcome.dart';
 import 'package:completion_protocol/src/sessions/agent_pool_report.dart';
 import 'package:completion_protocol/src/sessions/agent_session_result.dart';
 
@@ -9,11 +10,11 @@ abstract interface class AgentSessions {
   Future<AgentSessionResult> open(AgentIdentity agent);
 
   /// Releases the session held for [agent].
-  Future<void> close(AgentIdentity agent);
+  Future<AgentCloseOutcome> close(AgentIdentity agent);
 
   /// How the endpoint divides its context, reported whenever that changes.
   Stream<AgentPoolReport> get pool;
 
   /// Releases everything the sessions hold and ends [pool].
-  Future<void> dispose();
+  Future<AgentCloseOutcome> dispose();
 }

@@ -1,7 +1,15 @@
+import 'package:uuid/uuid.dart';
+
 enum AgentKind { primary, subagent }
 
 final class AgentHandle {
   const AgentHandle({required this.id, required this.kind, this.label});
+
+  factory AgentHandle.allocate(AgentKind kind, String? label) => AgentHandle(
+    id: '${kind.name}:${const Uuid().v7()}',
+    kind: kind,
+    label: label,
+  );
 
   final String id;
   final AgentKind kind;

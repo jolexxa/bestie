@@ -155,6 +155,32 @@ void main() {
     await runtime.dispose();
   });
 
+  test(
+    'resume preserves a failed queued release until the owner retries',
+    () async {
+      await runtime.openPrimary('primary:1');
+      await runtime.pause();
+      expect(await runtime.close('primary:1'), isA<AgentClosePending>());
+      verifyNever(() => scheduler.release(_lease));
+      when(() => scheduler.release(_lease)).thenReturn(
+        const ReleaseLeaseFailed(
+          reason: ReleaseLeaseFailureReason.schedulerFailure,
+        ),
+      );
+      runtime.resume(tokenizer: tokenizer, preparer: null);
+      expect(runtime.pool.agents.single.id, 'primary:1');
+      expect(await runtime.close('primary:1'), isA<AgentCloseFailed>());
+      verify(() => scheduler.release(_lease)).called(1);
+      when(
+        () => scheduler.release(_lease),
+      ).thenReturn(const ReleaseLeaseSucceeded());
+      expect(await runtime.close('primary:1'), isA<AgentLeaseClosed>());
+      verify(() => scheduler.release(_lease)).called(1);
+      expect(runtime.pool.agents, isEmpty);
+      await runtime.dispose();
+    },
+  );
+
   test('a refused close keeps the lease charged and can be retried', () async {
     await runtime.openPrimary('primary:1');
     when(() => scheduler.release(_lease)).thenReturn(

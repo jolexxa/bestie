@@ -296,7 +296,7 @@ void main() {
         ),
       );
       expect(await runtime.close('sub:1'), isA<AgentLeaseClosed>());
-      await runtime.closeAll();
+      expect(await runtime.closeAll(), isA<AgentLeaseClosed>());
       verify(innerRuntime.closeAll).called(1);
     });
 
@@ -351,7 +351,7 @@ void main() {
           EngineCompletionRejection.engineFailed,
         ),
       );
-      await runtime.closeAll();
+      expect(await runtime.closeAll(), isA<AgentCloseFailed>());
     });
 
     test('mirrors the pool as the engine publishes it', () async {
@@ -661,7 +661,7 @@ void main() {
         ),
       ]);
       expect(await runtime.close('x'), isA<AgentCloseFailed>());
-      await runtime.closeAll();
+      expect(await runtime.closeAll(), isA<AgentCloseFailed>());
       await runtime.dispose();
       await model.unload();
       verifyNever(innerModel.unload);

@@ -72,6 +72,7 @@ final class FakeServer {
   /// How many session requests in a row find the server shutting down.
   int sessionsShuttingDown = 0;
   FutureOr<http.Response> Function(http.Request request)? loadAnswer;
+  FutureOr<http.Response> Function(http.Request request)? closeAnswer;
   AgentOpenResult Function(String agentId) leaseAnswer = (_) =>
       const AgentOpened(claimedTokens: 0);
 
@@ -182,7 +183,7 @@ final class FakeServer {
     final agentId = Uri.decodeComponent(path.split('/').last);
     return request.method == 'POST'
         ? http.Response(leaseAnswer(agentId).toJson(), 200)
-        : http.Response('', 204);
+        : closeAnswer?.call(request) ?? http.Response('', 204);
   }
 
   FutureOr<http.Response> _load(http.Request request) {

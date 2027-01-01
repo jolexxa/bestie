@@ -19,13 +19,12 @@ abstract interface class BuiltInServerLink {
   /// [generation]th has started since, which then owns it.
   Future<void> unload(int generation);
 
-  /// Opens a lease for [agent] on behalf of [holder]. A lease another
-  /// holder still has under the same id is closed first.
+  /// Opens a lease for [agent] exclusively on behalf of [holder].
   Future<AgentSessionResult> openLease(Object holder, AgentIdentity agent);
 
   /// Closes the lease of [agentId] if [holder] is the one holding it.
-  Future<void> closeLease(Object holder, String agentId);
+  Future<AgentCloseOutcome> closeLease(Object holder, String agentId);
 
   /// Closes every lease [holder] still has.
-  Future<void> releaseLeases(Object holder);
+  Future<AgentCloseOutcome> releaseLeases(Object holder);
 }

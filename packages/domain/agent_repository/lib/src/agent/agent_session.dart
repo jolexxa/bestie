@@ -87,6 +87,11 @@ class AgentSession {
   late ConversationState _lastState;
 
   _Phase _phase = const _Detached();
+  final _activity = StreamController<void>.broadcast(sync: true);
+
+  /// Includes cancellation until the runtime acknowledges it.
+  bool get busy => _phase is _Busy;
+  Stream<void> get activityChanges => _activity.stream;
 
   final TranscriptBlockLexer _lexer = const TranscriptBlockLexer();
 
@@ -237,6 +242,7 @@ class AgentSession {
       unsubscribed = _closeTurn(phase.turn, const TurnStopped());
     }
     _phase = const _Detached();
+    _activity.add(null);
     await unsubscribed;
     if (awaitCancellation) await stopping;
     _failure = null;
@@ -445,6 +451,7 @@ class AgentSession {
       ),
     );
     _phase = phase;
+    _activity.add(null);
     observer?.started(id, senders);
     emitState();
 
@@ -510,6 +517,7 @@ class AgentSession {
     if (!identical(_phase, settling)) return;
     _phase = settling.next;
     _admitTurn();
+    _activity.add(null);
   }
 
   // ── Conversation content ──────────────────────────────
@@ -606,6 +614,7 @@ class AgentSession {
     _notifications.clear();
     await followUps.dispose();
     await _turnEvents.close();
+    await _activity.close();
     await _stateController.close();
     await _journal.flush();
   }
@@ -758,6 +767,7 @@ class AgentSession {
     _refreshCommitted();
     emitState();
     _admitTurn();
+    _activity.add(null);
   }
 
   void _failTurn(_InTurn phase, AgentRunFailureReason reason, String? message) {

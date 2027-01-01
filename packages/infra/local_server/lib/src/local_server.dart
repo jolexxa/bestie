@@ -288,10 +288,15 @@ final class LocalServer {
       await connection.closed;
     } finally {
       await forwarding.cancel();
-      _owners.release(owner);
+      await owner.revoke();
       await _host.ownerLeft();
-      await _host.hosted?.model.runtime.closeAll();
-      _log.info('Owner session closed; every lease was released.');
+      final released = await _host.hosted?.model.runtime.closeAll();
+      if (released != null && !released.confirmed) {
+        _log.error('Lease cleanup incomplete. Unloading the model.');
+        await _host.unload();
+      }
+      _owners.release(owner);
+      _log.info('Owner session closed.');
     }
   }
 
@@ -440,11 +445,26 @@ final class LocalServer {
       return _invalidBody(request, error.message);
     }
     final agentId = _agentIdOf(request);
+    final owner = _owners.owner!;
+    if (!owner.beginOpen(agentId)) {
+      return replyError(
+        request,
+        status: HttpStatus.conflict,
+        code: 'allocation_unavailable',
+        message: 'Allocation is retiring or already opening.',
+      );
+    }
+    final AgentOpenOutcome outcome;
+    try {
+      outcome = await switch (open.kind) {
+        AgentLeaseKind.primary => runtime.openPrimary(agentId),
+        AgentLeaseKind.subagent => runtime.openSubagent(agentId),
+      };
+    } finally {
+      owner.finishOpen(agentId);
+    }
     final AgentOpenResult result;
-    switch (await switch (open.kind) {
-      AgentLeaseKind.primary => runtime.openPrimary(agentId),
-      AgentLeaseKind.subagent => runtime.openSubagent(agentId),
-    }) {
+    switch (outcome) {
       case AgentLeaseOpened(:final claimedTokens):
         result = AgentOpened(claimedTokens: claimedTokens);
       case AgentLeaseNoCapacity():
@@ -467,7 +487,11 @@ final class LocalServer {
     final runtime = _host.hosted?.model.runtime;
     if (runtime == null) return _modelNotLoaded(request);
     final agentId = _agentIdOf(request);
+    await _owners.owner!.retire(agentId);
     switch (await runtime.close(agentId)) {
+      case AgentClosePending():
+        request.response.statusCode = HttpStatus.accepted;
+        await request.response.close();
       case AgentCloseFailed(:final message):
         await replyError(
           request,

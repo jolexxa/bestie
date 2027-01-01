@@ -7,7 +7,6 @@ import 'package:bestie_config/bestie_config.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:config_repository/testing.dart';
-import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
@@ -23,8 +22,6 @@ final class _MockUiStateRepository extends Mock implements UiStateRepository {}
 final class _MockAgentRuntime extends Mock implements AgentRuntime {}
 
 final class _MockAgentRepository extends Mock implements AgentRepository {}
-
-final class _MockAgentSession extends Mock implements AgentSession {}
 
 const _modelRef = ProviderModelRef(
   providerId: 'openrouter',
@@ -117,16 +114,11 @@ final class _Harness {
       () => repository.rosterStream,
     ).thenAnswer((_) => rosterController.stream);
     when(repository.modelsStream).thenAnswer((_) => Stream.value(_emptyList));
-    when(() => agents.primary).thenReturn(primarySession);
     when(
-      () => agents.primaryConversationStream,
-    ).thenAnswer((_) => conversationController.stream);
+      () => agents.modelSwitchAvailability,
+    ).thenAnswer((_) => switchChanges.stream);
+    when(() => agents.canSwitchModels).thenAnswer((_) => canSwitch);
     when(() => agents.spendStream).thenAnswer((_) => spendController.stream);
-    when(() => agents.subagentsStream).thenAnswer((_) => const Stream.empty());
-    when(
-      () => agents.canSwitchModels,
-    ).thenAnswer((_) => phase == ConversationPhase.idle);
-    when(() => primarySession.conversationPhase).thenAnswer((_) => phase);
     when(() => uiState.current).thenReturn(const UiState());
     when(
       () => uiState.rememberModelPickerFilter(any()),
@@ -143,40 +135,22 @@ final class _Harness {
   final repository = _MockProviderRepository();
   final agents = _MockAgentRepository();
   final uiState = _MockUiStateRepository();
-  final primarySession = _MockAgentSession();
   final configKeys = ProviderConfigKeys.defaults();
   final statusController = StreamController<ProviderStatus>.broadcast();
   final rosterController =
       StreamController<List<ProviderRosterEntry>>.broadcast();
   List<ProviderRosterEntry> roster = _roster;
-  final conversationController =
-      StreamController<ConversationState>.broadcast();
+  final switchChanges = StreamController<bool>.broadcast();
   final spendController = StreamController<double>.broadcast();
   late final ConfigRepository config;
   late final FakeConfigRepository? fake;
   late final ProviderUseCase useCase;
   ProviderStatus status = const ProviderStatusUnconfigured();
-  ConversationPhase phase = ConversationPhase.idle;
+  bool canSwitch = true;
 
-  void beginTurn() {
-    phase = ConversationPhase.turnInFlight;
-    conversationController.add(
-      const TurnInProgress(
-        timeline: ConversationTimeline.empty,
-        conversationPhase: ConversationPhase.turnInFlight,
-        activity: TurnActivity.thinking,
-      ),
-    );
-  }
-
-  void endTurn() {
-    phase = ConversationPhase.idle;
-    conversationController.add(
-      const ConversationIdle(
-        timeline: ConversationTimeline.empty,
-        conversationPhase: ConversationPhase.idle,
-      ),
-    );
+  void allowSwitch({required bool available}) {
+    canSwitch = available;
+    switchChanges.add(available);
   }
 
   void becomeReady() {
@@ -733,7 +707,7 @@ void main() {
     });
 
     group('select model command', () {
-      test('waits for the primary turn to finish', () async {
+      test('waits for the repository to allow model changes', () async {
         final harness = _Harness()..becomeReady();
         final command = harness.command('provider.select_model');
         final availability = <Availability>[];
@@ -741,7 +715,7 @@ void main() {
         addTearDown(subscription.cancel);
         await pumpEventQueue();
 
-        harness.beginTurn();
+        harness.allowSwitch(available: false);
         await pumpEventQueue();
 
         expect(
@@ -762,7 +736,7 @@ void main() {
           isNot('openrouter:other/model'),
         );
 
-        harness.endTurn();
+        harness.allowSwitch(available: true);
         await pumpEventQueue();
 
         expect(availability.last, isA<Available>());
@@ -869,7 +843,7 @@ void main() {
       test('will not reconnect underneath a running turn', () async {
         final harness = _Harness()
           ..becomeReady()
-          ..beginTurn();
+          ..allowSwitch(available: false);
         final command = harness.command('provider.reconnect');
 
         expect(

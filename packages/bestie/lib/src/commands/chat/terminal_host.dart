@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ffi';
 import 'dart:io' hide Platform;
 
+import 'package:agent_repository/agent_repository.dart';
 import 'package:app_terminal_environment_use_case/app_terminal_environment_use_case.dart';
 import 'package:bestie/src/app/app.dart';
 import 'package:bestie/src/app/app_context.dart';
@@ -119,8 +120,13 @@ Future<void> runChat({
         'terminal output': terminal.drainOutput,
         'terminal backend': terminal.dispose,
       },
-      'TUI': context.dispose,
     });
+    final shutdown = await context.dispose();
+    if (shutdown is RuntimeBindingFailed &&
+        await context.dispose() is RuntimeBindingFailed) {
+      stderr.writeln('Agent release failed: ${shutdown.reason.name}.');
+      code = ExitCode.software.code;
+    }
   }
 
   if (fatalError != null) {

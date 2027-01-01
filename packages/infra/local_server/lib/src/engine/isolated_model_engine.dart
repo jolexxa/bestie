@@ -267,9 +267,9 @@ final class _IsolatedRuntime implements EngineCompletionRuntime {
   );
 
   @override
-  Future<void> closeAll() => _engine._call<void>(
+  Future<AgentCloseOutcome> closeAll() => _engine._call(
     (callId) => CloseAllAgentsCall(callId: callId, modelId: _modelId),
-    failed: (_) {},
+    failed: (message) => AgentCloseFailed(message: message),
   );
 
   @override

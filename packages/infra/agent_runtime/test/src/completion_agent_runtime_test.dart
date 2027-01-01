@@ -85,7 +85,7 @@ final class _Harness {
     registerFallbackValue(const CompletionRequest(model: '', messages: []));
     registerFallbackValue(_primaryIdentity);
     registerFallbackValue(CancellationToken.none);
-    when(sessions.dispose).thenAnswer((_) async {});
+    when(sessions.dispose).thenAnswer((_) async => const AgentLeaseClosed());
     when(() => sessions.pool).thenAnswer((_) => reports.stream);
     when(() => sessions.open(any())).thenAnswer((invocation) async {
       final agent = invocation.positionalArguments.single as AgentIdentity;
@@ -96,8 +96,10 @@ final class _Harness {
     when(() => sessions.close(any())).thenAnswer((invocation) async {
       openSessions.remove(invocation.positionalArguments.single);
       reportOpenSessions();
+      return const AgentLeaseClosed();
     });
     runtime = CompletionAgentRuntime(
+      allocateHandle: _allocate,
       client: client,
       sessions: sessions,
       planner: planner,
@@ -111,6 +113,13 @@ final class _Harness {
     );
     runtime.pool.listen(snapshots.add);
   }
+
+  var _nextAgent = 1;
+  AgentHandle _allocate(AgentKind kind, String? label) => AgentHandle(
+    id: '${kind.name}:${_nextAgent++}',
+    kind: kind,
+    label: label,
+  );
 
   final int _contextWindow;
 
@@ -1118,8 +1127,9 @@ void main() {
           ).thenAnswer((_) => opened.future);
 
           final pending = harness.runtime.startPrimary(config: config());
-          await harness.runtime.dispose();
+          final disposing = harness.runtime.dispose();
           opened.complete(const AgentSessionOpened(claimedTokens: 0));
+          expect(await disposing, isA<DisposeRuntimeSucceeded>());
 
           expect(
             await pending,
@@ -1146,14 +1156,8 @@ void main() {
             AgentRuntimeRejectionReason.primaryAgentAlreadyCreated,
           ),
         );
-        verify(
-          () => harness.sessions.close(
-            const AgentIdentity(
-              id: 'primary:2',
-              kind: AgentIdentityKind.primary,
-            ),
-          ),
-        ).called(1);
+        verify(() => harness.sessions.open(any())).called(1);
+        verifyNever(() => harness.sessions.close(any()));
       });
 
       test('emits a pool snapshot each time the pool changes', () async {
@@ -1946,6 +1950,79 @@ void main() {
     });
 
     group('disposeAgent', () {
+      test('retains a non-runnable handle for an unreconciled open', () async {
+        final harness = _Harness();
+        when(() => harness.sessions.open(any())).thenAnswer(
+          (_) async =>
+              const AgentSessionFailed(message: 'lost open', uncertain: true),
+        );
+        when(() => harness.sessions.close(any())).thenAnswer(
+          (_) async => const AgentCloseFailed(message: 'lost close'),
+        );
+        final start =
+            await harness.runtime.startPrimary(config: config())
+                as StartPrimaryRejected;
+        expect(start.message, 'lost open');
+        final held = start.pendingRelease!;
+        expect(
+          await held.run(transcriptOf([])),
+          _rejected<RunRejected>(AgentRuntimeRejectionReason.busy),
+        );
+        expect(
+          await harness.runtime.startSubagent(config: config()),
+          isA<StartSubagentRejected>(),
+        );
+        when(
+          () => harness.sessions.close(_primaryIdentity),
+        ).thenAnswer((_) async => const AgentLeaseUnknown());
+        expect(
+          await harness.runtime.disposeAgent(held),
+          isA<DisposeAgentDisposed>(),
+        );
+        verify(() => harness.sessions.close(_primaryIdentity)).called(2);
+      });
+
+      test(
+        'keeps the allocation until a coalesced retry confirms release',
+        () async {
+          final harness = _Harness();
+          final primary = await harness.startPrimary();
+          final close = Completer<AgentCloseOutcome>();
+          when(
+            () => harness.sessions.close(_primaryIdentity),
+          ).thenAnswer((_) => close.future);
+          final first = harness.runtime.disposeAgent(primary.agent);
+          final second = harness.runtime.disposeAgent(primary.agent);
+          close.complete(const AgentClosePending());
+          expect(
+            await first,
+            _rejected<DisposeAgentRejected>(AgentRuntimeRejectionReason.busy),
+          );
+          expect(await second, isA<DisposeAgentRejected>());
+          verify(() => harness.sessions.close(_primaryIdentity)).called(1);
+          expect(primary.events, isEmpty);
+          expect(
+            await harness.runtime.startPrimary(config: config()),
+            isA<StartPrimaryRejected>(),
+          );
+          when(
+            () => harness.sessions.close(_primaryIdentity),
+          ).thenAnswer((_) async => const AgentCloseFailed(message: 'refused'));
+          final refused =
+              await harness.runtime.disposeAgent(primary.agent)
+                  as DisposeAgentRejected;
+          expect(refused.message, 'refused');
+          when(
+            () => harness.sessions.close(_primaryIdentity),
+          ).thenAnswer((_) async => const AgentLeaseClosed());
+          expect(
+            await harness.runtime.disposeAgent(primary.agent),
+            isA<DisposeAgentDisposed>(),
+          );
+          expect(primary.eventTypes, [AgentEnded]);
+        },
+      );
+
       test('ends the agent and updates the pool', () async {
         final harness = _Harness();
         final started = await harness.startPrimary();
@@ -1996,6 +2073,81 @@ void main() {
     });
 
     group('dispose', () {
+      test(
+        'retries only failed workers before releasing the primary',
+        () async {
+          final harness = _Harness();
+          final primary = await harness.startPrimary();
+          await harness.startSubagent();
+          await harness.startSubagent();
+          expect(
+            await harness.runtime.disposeAgent(primary.agent),
+            isA<DisposeAgentRejected>(),
+          );
+          when(() => harness.sessions.close(_helperIdentity)).thenAnswer(
+            (_) async => const AgentCloseFailed(message: 'worker refused'),
+          );
+          final first = harness.runtime.dispose();
+          expect(harness.runtime.dispose(), same(first));
+          expect(
+            (await first as DisposeRuntimeFailed).message,
+            'worker refused',
+          );
+          verifyNever(() => harness.sessions.close(_primaryIdentity));
+          verifyNever(harness.sessions.dispose);
+          when(
+            () => harness.sessions.close(_helperIdentity),
+          ).thenAnswer((_) async => const AgentLeaseClosed());
+          when(
+            harness.sessions.dispose,
+          ).thenAnswer((_) async => const AgentClosePending());
+          expect(await harness.runtime.dispose(), isA<DisposeRuntimeFailed>());
+          when(
+            harness.sessions.dispose,
+          ).thenAnswer((_) async => const AgentLeaseClosed());
+          expect(
+            await harness.runtime.dispose(),
+            isA<DisposeRuntimeSucceeded>(),
+          );
+          verify(() => harness.sessions.close(_primaryIdentity)).called(1);
+          verify(() => harness.sessions.close(_helperIdentity)).called(2);
+          verify(
+            () => harness.sessions.close(
+              const AgentIdentity(
+                id: 'subagent:3',
+                kind: AgentIdentityKind.subagent,
+              ),
+            ),
+          ).called(1);
+        },
+      );
+
+      test('gives separate runtime instances distinct allocations', () async {
+        CompletionAgentRuntime create() =>
+            CompletionAgentRuntime.perAgentWindow(
+              client: _MockCompletionClient(),
+              options: const AgentRuntimeOptions(
+                modelId: 'test/model',
+                contextWindow: 1000,
+                maxAgents: 2,
+              ),
+              planner: const SubmissionPlanner.unmeasured(),
+            );
+        final first = create();
+        final next = create();
+        final oldAgent =
+            (await first.startPrimary(config: config()) as StartPrimaryStarted)
+                .agent;
+        await first.dispose();
+        final newAgent =
+            (await next.startPrimary(config: config()) as StartPrimaryStarted)
+                .agent;
+        expect(newAgent.handle.id, isNot(oldAgent.handle.id));
+        expect(await next.disposeAgent(oldAgent), isA<DisposeAgentRejected>());
+        expect(await next.disposeAgent(newAgent), isA<DisposeAgentDisposed>());
+        await next.dispose();
+      });
+
       test('cancels live turns, ends agents, and releases sessions', () async {
         final harness = _Harness()
           ..serve([StreamController<CompletionEvent>().stream]);

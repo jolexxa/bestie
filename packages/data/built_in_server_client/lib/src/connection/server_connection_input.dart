@@ -96,7 +96,7 @@ final class LeaseCloseRequested extends ServerConnectionInput {
 
   final String? agentId;
 
-  final Completer<void> reply;
+  final Completer<AgentCloseOutcome> reply;
 }
 
 /// The attempt to hold the session numbered [attempt] ended.

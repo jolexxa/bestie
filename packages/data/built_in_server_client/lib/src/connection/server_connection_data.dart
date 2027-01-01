@@ -35,6 +35,7 @@ final class ServerConnectionData {
 
   /// The leases held over [holding] while attached.
   late SessionLeases leases;
+  bool ownerTerminated = false;
 
   /// The load [holding] last served, which a repeat of need not reload.
   ModelLoadRequest? lastLoad;

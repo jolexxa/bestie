@@ -257,12 +257,13 @@ void main() {
       expect(requests.single.headers[bestieOwnerHeader], 'token');
     });
 
-    test('shrugs off an unreachable server', () async {
+    test('retains the failure when the server cannot be reached', () async {
       final api = apiAnswering(
         (_) => throw http.ClientException('refused'),
       );
 
-      await expectLater(api.closeLease(owner, 'subagent:2'), completes);
+      final result = await api.closeLease(owner, 'subagent:2');
+      expect((result as AgentCloseFailed).message, 'refused');
     });
   });
 }

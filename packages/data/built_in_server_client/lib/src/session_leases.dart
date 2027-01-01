@@ -4,11 +4,8 @@ import 'package:built_in_server_client/src/server_api.dart';
 import 'package:completion_protocol/completion_protocol.dart';
 import 'package:intentions/intentions.dart';
 
-/// The agent leases held over one owner session, and which holder holds
-/// each. They go with the session, since the server frees every lease when
-/// it ends. Requests reach the server in the order they were made, so a
-/// lease handed from one holder to another is closed before it is opened
-/// again.
+/// Leases held over one owner session. Serializing requests keeps an opening
+/// allocation reachable when its holder concurrently requests cleanup.
 @PartOf(BuiltInServerClient)
 final class SessionLeases {
   SessionLeases({required ServerApi api, required BuiltInServerAttached owner})
@@ -17,42 +14,74 @@ final class SessionLeases {
 
   final ServerApi _api;
   final BuiltInServerAttached _owner;
-  final Map<String, Object> _holders = {};
+  final _holders = <String, _Allocation>{};
   Future<void> _requests = Future.value();
 
-  /// Opens a lease for [agent] on behalf of [holder], first closing one
-  /// another holder still has under the same id.
   Future<AgentSessionResult> open(Object holder, AgentIdentity agent) =>
       _inOrder(() async {
-        if (_holders[agent.id] case final other?
-            when !identical(other, holder)) {
-          await _api.closeLease(_owner, agent.id);
+        final existing = _holders[agent.id];
+        if (existing != null &&
+            (!identical(existing.holder, holder) || existing.retiring)) {
+          return const AgentSessionFailed(
+            message: 'Allocation is already in use.',
+          );
         }
         final opened = await _api.openLease(_owner, agent);
         if (opened is AgentSessionOpened) {
-          _holders[agent.id] = holder;
-        } else {
-          _holders.remove(agent.id);
+          _holders[agent.id] = _Allocation(holder, agent);
+        } else if (opened is AgentSessionFailed && opened.uncertain) {
+          _holders[agent.id] = _Allocation(holder, agent)..retiring = true;
         }
         return opened;
       });
 
-  /// Closes the lease of [agentId] if [holder] is the one holding it.
-  Future<void> close(Object holder, String agentId) => _inOrder(() async {
-    if (!identical(_holders[agentId], holder)) return;
-    _holders.remove(agentId);
-    await _api.closeLease(_owner, agentId);
-  });
+  Future<AgentCloseOutcome> close(Object holder, String agentId) =>
+      _inOrder(() async {
+        final lease = _holders[agentId];
+        if (lease == null) return const AgentLeaseUnknown();
+        if (!identical(lease.holder, holder)) {
+          return const AgentCloseFailed(
+            message: 'Allocation belongs to another holder.',
+          );
+        }
+        return _close(lease);
+      });
 
-  /// Closes every lease [holder] still has.
-  Future<void> closeAll(Object holder) => Future.wait([
-    for (final MapEntry(key: agentId, value: held) in _holders.entries)
-      if (identical(held, holder)) close(holder, agentId),
-  ]);
+  Future<AgentCloseOutcome> _close(_Allocation lease) async {
+    lease.retiring = true;
+    final result = await _api.closeLease(_owner, lease.agent.id);
+    if (result.confirmed) _holders.remove(lease.agent.id);
+    return result;
+  }
+
+  Future<AgentCloseOutcome> closeAll(Object holder) => _inOrder(() async {
+    final held = _holders.values
+        .where((lease) => identical(lease.holder, holder))
+        .toList();
+    AgentCloseOutcome result = const AgentLeaseClosed();
+    for (final kind in [
+      AgentIdentityKind.subagent,
+      AgentIdentityKind.primary,
+    ]) {
+      for (final lease in held.where((lease) => lease.agent.kind == kind)) {
+        result = result.combine(await _close(lease));
+      }
+      if (!result.confirmed) break;
+    }
+    return result;
+  });
 
   Future<T> _inOrder<T>(Future<T> Function() request) {
     final result = _requests.then((_) => request());
     _requests = result.then((_) {}, onError: (Object _) {});
     return result;
   }
+}
+
+final class _Allocation {
+  _Allocation(this.holder, this.agent);
+
+  final Object holder;
+  final AgentIdentity agent;
+  bool retiring = false;
 }

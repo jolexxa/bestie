@@ -103,7 +103,10 @@ final class ServerApi {
         body: AgentOpenRequest(kind: _leaseKindOf(agent.kind)).toJson(),
       );
       if (response.statusCode != 200) {
-        return AgentSessionFailed(message: _reasonIn(response));
+        return AgentSessionFailed(
+          message: _reasonIn(response),
+          uncertain: response.statusCode >= 500,
+        );
       }
       return switch (AgentOpenResultMapper.fromJson(response.body)) {
         AgentOpened(:final claimedTokens) => AgentSessionOpened(
@@ -113,20 +116,34 @@ final class ServerApi {
         AgentInsufficientClaim() => const AgentSessionInsufficientClaim(),
       };
     } on Object catch (error) {
-      return AgentSessionFailed(message: _describe(error));
+      return AgentSessionFailed(message: _describe(error), uncertain: true);
     }
   }
 
-  /// Releases the lease; an unknown agent or an unreachable server leaves
-  /// nothing to release.
-  Future<void> closeLease(BuiltInServerAttached owner, String agentId) async {
+  Future<AgentCloseOutcome> closeLease(
+    BuiltInServerAttached owner,
+    String agentId,
+  ) async {
     try {
-      await _client.delete(
+      final response = await _client.delete(
         loopbackUri(owner.port, bestieAgentPath(agentId)),
         headers: _owned(owner),
       );
-    } on Object {
-      return;
+      switch (response.statusCode) {
+        case 204:
+          return const AgentLeaseClosed();
+        case 202:
+          return const AgentClosePending();
+        case 404:
+          if (jsonDecode(response.body) case {
+            'error': {'code': 'agent_not_found'},
+          }) {
+            return const AgentLeaseUnknown();
+          }
+      }
+      return AgentCloseFailed(message: _reasonIn(response));
+    } on Object catch (error) {
+      return AgentCloseFailed(message: _describe(error));
     }
   }
 

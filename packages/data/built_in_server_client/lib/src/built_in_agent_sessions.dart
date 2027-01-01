@@ -17,6 +17,7 @@ final class BuiltInAgentSessions implements AgentSessions {
   }
 
   final BuiltInServerLink _link;
+  var _closing = false;
   final _reports = StreamController<AgentPoolReport>.broadcast();
   late final StreamSubscription<PoolSnapshotEvent> _snapshots;
 
@@ -24,17 +25,23 @@ final class BuiltInAgentSessions implements AgentSessions {
   Stream<AgentPoolReport> get pool => _reports.stream;
 
   @override
-  Future<AgentSessionResult> open(AgentIdentity agent) =>
-      _link.openLease(this, agent);
+  Future<AgentSessionResult> open(AgentIdentity agent) => _closing
+      ? Future.value(const AgentSessionFailed(message: 'Sessions are closing.'))
+      : _link.openLease(this, agent);
 
   @override
-  Future<void> close(AgentIdentity agent) => _link.closeLease(this, agent.id);
+  Future<AgentCloseOutcome> close(AgentIdentity agent) =>
+      _link.closeLease(this, agent.id);
 
   @override
-  Future<void> dispose() async {
-    await _snapshots.cancel();
-    await _link.releaseLeases(this);
-    await _reports.close();
+  Future<AgentCloseOutcome> dispose() async {
+    _closing = true;
+    final result = await _link.releaseLeases(this);
+    if (result.confirmed) {
+      await _snapshots.cancel();
+      await _reports.close();
+    }
+    return result;
   }
 
   /// The pool as the provider reads it: subagent and borrowed claims are what

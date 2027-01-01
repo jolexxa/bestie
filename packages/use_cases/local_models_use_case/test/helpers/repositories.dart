@@ -7,7 +7,6 @@ import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
 import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:config_protocol/config_protocol.dart';
 import 'package:config_repository/testing.dart';
-import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:local_models_repository/local_models_repository.dart';
 import 'package:local_models_use_case/local_models_use_case.dart';
 import 'package:mocktail/mocktail.dart';
@@ -29,8 +28,6 @@ final class MockProviderRepository extends Mock implements ProviderRepository {}
 
 final class MockBuiltInServerRepository extends Mock
     implements BuiltInServerRepository {}
-
-final class MockAgentSession extends Mock implements AgentSession {}
 
 final class MockOSPlatformRepository extends Mock
     implements OSPlatformRepository {}
@@ -65,12 +62,7 @@ final class Repositories {
     when(
       () => providers.statusStream,
     ).thenAnswer((_) => providerChanges.stream.startWith(providerStatus));
-    when(() => agents.primary).thenReturn(primary);
-    when(() => agents.subagentsStream).thenAnswer((_) => const Stream.empty());
-    when(
-      () => agents.canSwitchModels,
-    ).thenAnswer((_) => phase == ConversationPhase.idle);
-    when(() => primary.conversationPhase).thenAnswer((_) => phase);
+    when(() => agents.canSwitchModels).thenAnswer((_) => canSwitch);
     when(() => platform.platform).thenReturn(linuxPlatform);
     when(platform.readSystemInfo).thenReturn(
       const SystemInfoSnapshot(
@@ -89,14 +81,13 @@ final class Repositories {
   final config = FakeConfigRepository();
   final configKeys = LocalModelsConfigKeys.defaults();
   final agents = MockAgentRepository();
-  final primary = MockAgentSession();
   final platform = MockOSPlatformRepository();
   final libraryChanges = StreamController<ModelLibrary>.broadcast();
   final serverChanges = StreamController<BuiltInServerStatus>.broadcast();
   final providerChanges = StreamController<ProviderStatus>.broadcast();
   BuiltInServerStatus serverStatus = const ServerOffline();
   ProviderStatus providerStatus = const ProviderStatusUnconfigured();
-  ConversationPhase phase = ConversationPhase.idle;
+  bool canSwitch = true;
 
   void setFolders(List<String> folders) =>
       config[configKeys.paths.id] = folders;

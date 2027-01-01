@@ -44,7 +44,7 @@ final class MockLoadedModel extends Mock implements LoadedModel {
       (_) => poolChanges?.stream ?? const Stream.empty(),
     );
     when(runtime.dispose).thenAnswer((_) async {});
-    when(runtime.closeAll).thenAnswer((_) async {});
+    when(runtime.closeAll).thenAnswer((_) async => const AgentLeaseClosed());
     final model = MockLoadedModel._();
     when(() => model.runtime).thenReturn(runtime);
     when(() => model.deviceBytes).thenReturn(1234);

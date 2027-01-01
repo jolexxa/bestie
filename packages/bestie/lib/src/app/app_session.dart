@@ -22,7 +22,8 @@ final class AppSessionFailed extends AppSessionResult {
 @model
 final class AppSession extends AppSessionResult {
   AppSession._(
-    this._release, {
+    this._release,
+    this._producers, {
     required this.agentRepository,
     required this.agentsUseCase,
     required this.sandboxUseCase,
@@ -41,13 +42,26 @@ final class AppSession extends AppSessionResult {
   final Map<String, McpStatus> mcpStatus;
 
   final List<Future<void> Function()> _release;
-  Future<void>? _closing;
-  Future<void> dispose() => _closing ??= _dispose();
+  final List<Future<void> Function()> _producers;
+  Future<void>? _stopping;
+  Future<RuntimeBinding>? _closing;
+  Future<RuntimeBinding> dispose() => _closing ??= _dispose();
 
-  Future<void> _dispose() async {
+  Future<RuntimeBinding> _dispose() async {
+    await (_stopping ??= _stopProducers());
+    final result = await agentRepository.dispose();
+    if (result is RuntimeBindingFailed) {
+      _closing = null;
+      return result;
+    }
+    await _unwind(_release);
+    return result;
+  }
+
+  Future<void> _stopProducers() async {
     await agentsUseCase.beginShutdown();
     agentsUseCase.cancel();
-    await _unwind(_release);
+    await _unwind(_producers);
   }
 
   static Future<void> _unwind(List<Future<void> Function()> release) async {
@@ -91,6 +105,8 @@ final class AppSession extends AppSessionResult {
     );
 
     final release = <Future<void> Function()>[];
+    final producers = <Future<void> Function()>[];
+    AgentRepository? initializing;
     AppSession? opened;
     try {
       final connections = McpConnections(
@@ -223,12 +239,12 @@ final class AppSession extends AppSessionResult {
         compactionPromptContentBuilder:
             const BestieCompactionPromptContentBuilder(),
       );
-      release.add(agentRepository.dispose);
+      initializing = agentRepository;
 
       final sandboxUpdates = sandboxContext(
         sandboxRepository.readiness,
       ).listen(agentRepository.updateContext);
-      release.add(sandboxUpdates.cancel);
+      producers.add(sandboxUpdates.cancel);
 
       final agentsUseCase = AgentsUseCase(
         approvals: approvals.head,
@@ -254,7 +270,7 @@ final class AppSession extends AppSessionResult {
         dynamicSystemPrompt: dynamicSystemPrompt,
         paths: platform.paths,
       );
-      release.add(agentsUseCase.dispose);
+      producers.add(agentsUseCase.dispose);
 
       final shellRepository = ShellRepository(
         host: terminalHost,
@@ -263,7 +279,7 @@ final class AppSession extends AppSessionResult {
           workingDirectory: workingDirectory,
         ),
       );
-      release.add(shellRepository.dispose);
+      producers.add(shellRepository.dispose);
 
       final shellEnvironment = ShellEnvironment(
         userland: shellUserland,
@@ -283,7 +299,7 @@ final class AppSession extends AppSessionResult {
         primary: agentRepository.primary,
         layout: conversationLayout,
       );
-      release.add(shellUseCase.dispose);
+      producers.add(shellUseCase.dispose);
 
       final Map<String, ToolResponder> routes;
       switch (tools.bind([
@@ -308,10 +324,11 @@ final class AppSession extends AppSessionResult {
         config: configUseCase,
         configKeys: parameters.tools,
       );
-      release.add(toolsUseCase.dispose);
+      producers.add(toolsUseCase.dispose);
 
       return opened = AppSession._(
         release,
+        producers,
         mcpStatus: report,
         agentRepository: agentRepository,
         agentsUseCase: agentsUseCase,
@@ -321,7 +338,11 @@ final class AppSession extends AppSessionResult {
         workingDirectory: workingDirectory,
       );
     } finally {
-      if (opened == null) await _unwind(release);
+      if (opened == null) {
+        await _unwind(producers);
+        await initializing?.dispose();
+        await _unwind(release);
+      }
     }
   }
 }

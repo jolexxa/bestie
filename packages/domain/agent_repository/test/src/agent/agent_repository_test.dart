@@ -104,6 +104,55 @@ void main() {
     },
   );
 
+  test(
+    'switch availability spans binding and shutdown, including queued binds',
+    () async {
+      final changes = <bool>[];
+      final sub = repo.modelSwitchAvailability.listen(changes.add);
+      addTearDown(sub.cancel);
+      final release = Completer<DisposeAgentResult>();
+      when(() => runtime.disposeAgent(agent)).thenAnswer((_) => release.future);
+      final first = repo.bindRuntime(runtime);
+      final second = repo.bindRuntime(null);
+      expect(repo.canSwitchModels, isFalse);
+      await first;
+      expect(repo.canSwitchModels, isFalse);
+      release.complete(const DisposeAgentDisposed());
+      await second;
+      expect(repo.canSwitchModels, isTrue);
+      final closing = repo.dispose();
+      expect(repo.canSwitchModels, isFalse);
+      await closing;
+      expect(changes, [true, false, true, false]);
+    },
+  );
+
+  test(
+    'a cancelled turn blocks switching until the runtime acknowledges it',
+    () async {
+      await repo.bindRuntime(runtime);
+      final cancelled = Completer<CancelResult>();
+      when(() => agent.cancel()).thenAnswer((_) => cancelled.future);
+      final changes = <bool>[];
+      final sub = repo.modelSwitchAvailability.listen(changes.add);
+      addTearDown(sub.cancel);
+      repo.primary.submit('hello');
+      events
+        ..add(text('one'))
+        ..add(text(' two'));
+      await pump();
+      expect(repo.canSwitchModels, isFalse);
+      repo.primary.cancel();
+      expect(repo.primary.conversationPhase, ConversationPhase.idle);
+      expect(repo.canSwitchModels, isFalse);
+      expect(await repo.modelSwitchAvailability.first, isFalse);
+      cancelled.complete(const CancelAccepted());
+      await pump();
+      expect(repo.canSwitchModels, isTrue);
+      expect(changes, [true, false, true]);
+    },
+  );
+
   test('only the exact pending request can accept its image', () async {
     await repo.dispose();
     toolDefinitions = offering(const [
@@ -1538,6 +1587,89 @@ void main() {
       await closing;
       verify(() => runtime.disposeAgent(agent)).called(1);
     });
+
+    test('a failed shutdown keeps its lease for a shared retry', () async {
+      await repo.bindRuntime(runtime);
+      when(() => runtime.disposeAgent(agent)).thenAnswer(
+        (_) async => const DisposeAgentRejected(
+          reason: AgentRuntimeRejectionReason.schedulerFailure,
+        ),
+      );
+      final first = repo.dispose();
+      expect(repo.dispose(), same(first));
+      expect(await first, isA<RuntimeBindingFailed>());
+      when(
+        () => runtime.disposeAgent(agent),
+      ).thenAnswer((_) async => const DisposeAgentDisposed());
+      expect(await repo.dispose(), isA<RuntimeDetached>());
+      expect(await repo.dispose(), isA<RuntimeDetached>());
+      verify(() => runtime.disposeAgent(agent)).called(2);
+    });
+
+    test(
+      'an uncertain primary open prevents rebinding until reconciled',
+      () async {
+        when(
+          () => runtime.startPrimary(config: any(named: 'config')),
+        ).thenAnswer(
+          (_) async => StartPrimaryRejected(
+            reason: AgentRuntimeRejectionReason.schedulerFailure,
+            pendingRelease: agent,
+          ),
+        );
+        expect(await repo.bindRuntime(runtime), isA<RuntimeBindingFailed>());
+        expect(repo.canSwitchModels, isFalse);
+        expect(await repo.bindRuntime(null), isA<RuntimeDetached>());
+        expect(repo.canSwitchModels, isTrue);
+        verify(() => runtime.disposeAgent(agent)).called(1);
+      },
+    );
+
+    test(
+      'worker cleanup must complete before the primary can detach',
+      () async {
+        await repo.bindRuntime(runtime);
+        final child = MockAgent();
+        when(
+          () => runtime.startSubagent(
+            config: any(named: 'config'),
+            label: any(named: 'label'),
+          ),
+        ).thenAnswer(
+          (_) async => StartSubagentRejected(
+            reason: AgentRuntimeRejectionReason.schedulerFailure,
+            pendingRelease: child,
+          ),
+        );
+        when(() => runtime.disposeAgent(child)).thenAnswer(
+          (_) async => const DisposeAgentRejected(
+            reason: AgentRuntimeRejectionReason.schedulerFailure,
+          ),
+        );
+        expect(
+          await repo.startSubagent(
+            parent: primaryAgentSessionId,
+            id: 'call',
+            name: const AgentName('SUB'),
+            prompt: 'Investigate',
+          ),
+          isA<SubagentRejected>(),
+        );
+        expect(repo.canSwitchModels, isFalse);
+        expect(await repo.bindRuntime(null), isA<RuntimeBindingFailed>());
+        verifyNever(() => runtime.disposeAgent(agent));
+        when(
+          () => runtime.disposeAgent(child),
+        ).thenAnswer((_) async => const DisposeAgentDisposed());
+        expect(await repo.bindRuntime(null), isA<RuntimeDetached>());
+        verifyInOrder([
+          () => runtime.disposeAgent(child),
+          () => runtime.disposeAgent(child),
+          () => runtime.disposeAgent(agent),
+        ]);
+        expect(repo.canSwitchModels, isTrue);
+      },
+    );
 
     test('a busy lease blocks replacement until release succeeds', () async {
       await repo.bindRuntime(runtime);

@@ -13,8 +13,15 @@ final class StartSubagentStarted extends StartSubagentResult {
 }
 
 final class StartSubagentRejected extends StartSubagentResult {
-  const StartSubagentRejected({required this.reason, this.message});
+  const StartSubagentRejected({
+    required this.reason,
+    this.message,
+    this.pendingRelease,
+  });
 
   final AgentRuntimeRejectionReason reason;
   final String? message;
+
+  /// A possibly opened allocation that can only be released.
+  final Agent? pendingRelease;
 }

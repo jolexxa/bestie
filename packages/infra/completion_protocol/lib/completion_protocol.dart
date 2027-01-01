@@ -49,6 +49,13 @@ export 'src/prompt_measurer.dart'
         PromptMeasurement,
         PromptMeasurer,
         PromptTokenCount;
+export 'src/sessions/agent_close_outcome.dart'
+    show
+        AgentCloseFailed,
+        AgentCloseOutcome,
+        AgentClosePending,
+        AgentLeaseClosed,
+        AgentLeaseUnknown;
 export 'src/sessions/agent_pool_report.dart'
     show AgentPoolEntry, AgentPoolReport;
 export 'src/sessions/agent_session_result.dart'

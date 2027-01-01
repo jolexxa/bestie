@@ -141,22 +141,40 @@ final class TuiContext {
   final AppContext app;
   final AppSession session;
 
-  Future<void>? _closing;
-  Future<void> dispose() => _closing ??= _dispose();
+  Future<void>? _stopping;
+  Future<void>? _terminalRestored;
+  Future<RuntimeBinding>? _closing;
+  Future<RuntimeBinding> dispose() => _closing ??= _dispose();
 
-  Future<void> _dispose() async {
-    await releaseResources({
-      'agent shutdown': session.agentsUseCase.beginShutdown,
-      'MCP configuration': mcpConfigUseCase.dispose,
-      'commands': commandsUseCase.dispose,
-      'built-in server': builtInServerUseCase.dispose,
-      'provider': providerUseCase.dispose,
-      'local model controls': localModelsUseCase.dispose,
-      'session': session.dispose,
-      'application state': appUseCase.dispose,
-    });
-    await releaseApplication(app, appTerminalEnvironmentUseCase);
+  Future<RuntimeBinding> _dispose() async {
+    try {
+      await (_stopping ??= _stopControls());
+      final result = await session.dispose();
+      if (result is RuntimeBindingFailed) {
+        _closing = null;
+        return result;
+      }
+      await releaseResources({
+        'application state': appUseCase.dispose,
+        'application': app.dispose,
+      });
+      return result;
+    } finally {
+      await (_terminalRestored ??= releaseApplication(
+        null,
+        appTerminalEnvironmentUseCase,
+      ));
+    }
   }
+
+  Future<void> _stopControls() => releaseResources({
+    'agent shutdown': session.agentsUseCase.beginShutdown,
+    'MCP configuration': mcpConfigUseCase.dispose,
+    'commands': commandsUseCase.dispose,
+    'built-in server': builtInServerUseCase.dispose,
+    'provider': providerUseCase.dispose,
+    'local model controls': localModelsUseCase.dispose,
+  });
 
   /// Startup can end after taking over the terminal but before creating an app.
   static Future<void> releaseApplication(

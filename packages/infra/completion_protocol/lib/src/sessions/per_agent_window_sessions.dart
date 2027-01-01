@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:completion_protocol/src/models/agent_identity.dart';
+import 'package:completion_protocol/src/sessions/agent_close_outcome.dart';
 import 'package:completion_protocol/src/sessions/agent_pool_report.dart';
 import 'package:completion_protocol/src/sessions/agent_session_result.dart';
 import 'package:completion_protocol/src/sessions/agent_sessions.dart';
@@ -27,15 +28,17 @@ final class PerAgentWindowSessions implements AgentSessions {
   }
 
   @override
-  Future<void> close(AgentIdentity agent) async {
+  Future<AgentCloseOutcome> close(AgentIdentity agent) async {
     _open.remove(agent.id);
     _report();
+    return const AgentLeaseClosed();
   }
 
   @override
-  Future<void> dispose() async {
+  Future<AgentCloseOutcome> dispose() async {
     _open.clear();
     await _reports.close();
+    return const AgentLeaseClosed();
   }
 
   int _claimFor(AgentIdentity agent) => switch (agent.kind) {

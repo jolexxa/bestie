@@ -244,6 +244,7 @@ final class SubagentRoster {
   final _starting = <AgentSessionId, WorkerReservation>{};
   final _retiring = <TaskWorker, Future<void>>{};
   final _controller = StreamController<List<SubagentSummary>>.broadcast();
+  final _work = StreamController<void>.broadcast(sync: true);
   int _callCount = 0;
 
   /// Emits the roster each time it changes.
@@ -262,6 +263,9 @@ final class SubagentRoster {
       _starting.isNotEmpty ||
       _tasks.any((worker) => !worker._released.isCompleted) ||
       _retiring.isNotEmpty;
+
+  /// Includes starts and releases without a visible roster change.
+  Stream<void> get workChanges => _work.stream;
 
   bool hasWorkFor(AgentSessionId parent) =>
       _starting.values.any(
@@ -286,12 +290,14 @@ final class SubagentRoster {
   ) {
     final start = WorkerReservation(id, parent, name);
     _starting[id] = start;
+    _work.add(null);
     return start;
   }
 
   void finishStart(WorkerReservation start) {
     _starting.remove(start.id);
     start._released.complete();
+    _work.add(null);
   }
 
   void cancelStarts() {
@@ -302,6 +308,7 @@ final class SubagentRoster {
 
   void released(TaskWorker worker) {
     worker._released.complete();
+    _work.add(null);
     _emit();
   }
 
@@ -390,11 +397,15 @@ final class SubagentRoster {
 
   /// A history change may allow a new worker to reuse the ID before the
   /// abandoned worker has stopped. Each worker owns its own cleanup.
-  Future<void> _retire(TaskWorker worker) =>
-      _retiring[worker] ??= _forget(worker).whenComplete(() {
-        unawaited(_retiring.remove(worker));
-        _emit();
-      });
+  Future<void> _retire(TaskWorker worker) {
+    final retired = _retiring[worker] ??= _forget(worker).whenComplete(() {
+      unawaited(_retiring.remove(worker));
+      _work.add(null);
+      _emit();
+    });
+    _work.add(null);
+    return retired;
+  }
 
   Future<void> _forget(TaskWorker subagent) async {
     await subagent._released.future;
@@ -471,6 +482,7 @@ final class SubagentRoster {
   Future<void> dispose() async {
     if (_controller.isClosed) return;
     await _disposeSessions(_takeAll());
+    await _work.close();
     await _controller.close();
   }
 

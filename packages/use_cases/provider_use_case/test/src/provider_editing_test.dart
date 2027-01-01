@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:agent_repository/agent_repository.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:config_repository/testing.dart';
-import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
@@ -14,8 +13,6 @@ import 'package:ui_state_repository/ui_state_repository.dart';
 final class _MockProviders extends Mock implements ProviderRepository {}
 
 final class _MockAgents extends Mock implements AgentRepository {}
-
-final class _MockSession extends Mock implements AgentSession {}
 
 final class _MockUiState extends Mock implements UiStateRepository {}
 
@@ -33,13 +30,10 @@ final class _Harness {
     when(
       () => providers.statusStream,
     ).thenAnswer((_) => const Stream<ProviderStatus>.empty());
-    when(() => agents.primary).thenReturn(session);
-    when(() => agents.subagentsStream).thenAnswer((_) => const Stream.empty());
-    when(() => agents.canSwitchModels).thenAnswer((_) => true);
-    when(() => session.conversationPhase).thenReturn(ConversationPhase.idle);
     when(
-      () => agents.primaryConversationStream,
-    ).thenAnswer((_) => const Stream<ConversationState>.empty());
+      () => agents.modelSwitchAvailability,
+    ).thenAnswer((_) => const Stream.empty());
+    when(() => agents.canSwitchModels).thenReturn(true);
     when(
       () => agents.spendStream,
     ).thenAnswer((_) => const Stream<double>.empty());
@@ -59,7 +53,6 @@ final class _Harness {
   final keys = ProviderConfigKeys.defaults();
   final providers = _MockProviders();
   final agents = _MockAgents();
-  final session = _MockSession();
   final uiState = _MockUiState();
   final rosterChanges = StreamController<List<ProviderRosterEntry>>.broadcast();
   final List<ProviderRosterEntry> roster;

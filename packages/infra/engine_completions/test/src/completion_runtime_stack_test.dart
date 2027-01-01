@@ -138,7 +138,7 @@ void main() {
       final saved = runtime.pool;
       expect(saved.borrowedTokens, 0);
       expect(saved.agents, hasLength(2));
-      expect(await runtime.close('b'), isA<AgentLeaseClosed>());
+      expect(await runtime.close('b'), isA<AgentClosePending>());
       expect(runtime.pool.agents, hasLength(2));
       stack.allocator.rebind(
         ScriptedContext(
@@ -157,7 +157,7 @@ void main() {
         'beta',
       );
       await runtime.pause();
-      await runtime.closeAll();
+      expect(await runtime.closeAll(), isA<AgentClosePending>());
       runtime.resume(tokenizer: const ByteTokenizer(), preparer: null);
       expect(runtime.pool.agents, isEmpty);
     },
@@ -533,9 +533,31 @@ void main() {
           stackTrace: '',
         );
         expect(await stack.runtime.close('primary:1'), isA<AgentCloseFailed>());
+        expect(
+          await stack.runtime.complete(request),
+          isA<EngineCompletionRejected>(),
+        );
+        expect(
+          await stack.runtime.openPrimary('primary:1'),
+          isA<AgentLeaseFailed>(),
+        );
         stack.backend.releaseFailure = null;
+        expect(await stack.runtime.close('primary:1'), isA<AgentLeaseClosed>());
+        await stack.runtime.openPrimary('primary:2');
+        expect(
+          await stack.runtime.close('primary:1'),
+          isA<AgentLeaseUnknown>(),
+        );
         final next =
-            await stack.runtime.complete(request) as EngineCompletionStarted;
+            await stack.runtime.complete(
+                  EngineCompletionRequest(
+                    agentId: 'primary:2',
+                    messages: request.messages,
+                    reasoningMode: 'off',
+                    sampling: _sampling,
+                  ),
+                )
+                as EngineCompletionStarted;
         expect(await first.events.last, isA<EngineCompletionFailed>());
         final events = StreamIterator(next.events);
         addTearDown(events.cancel);

@@ -13,8 +13,15 @@ final class StartPrimaryStarted extends StartPrimaryResult {
 }
 
 final class StartPrimaryRejected extends StartPrimaryResult {
-  const StartPrimaryRejected({required this.reason, this.message});
+  const StartPrimaryRejected({
+    required this.reason,
+    this.message,
+    this.pendingRelease,
+  });
 
   final AgentRuntimeRejectionReason reason;
   final String? message;
+
+  /// A possibly opened allocation that can only be released.
+  final Agent? pendingRelease;
 }

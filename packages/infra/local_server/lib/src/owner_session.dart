@@ -11,6 +11,28 @@ final class Owner {
 
   final int pid;
 
+  final _retired = <String>{};
+  final _opening = <String, Completer<void>>{};
+
+  bool beginOpen(String id) {
+    if (_retired.contains(id) || _opening.containsKey(id)) return false;
+    _opening[id] = Completer<void>();
+    return true;
+  }
+
+  void finishOpen(String id) => _opening.remove(id)!.complete();
+
+  /// A late POST cannot recreate the allocation after DELETE confirmed absence.
+  Future<void> retire(String id) async {
+    _retired.add(id);
+    await _opening[id]?.future;
+  }
+
+  Future<void> revoke() async {
+    _end();
+    await Future.wait(_opening.values.map((open) => open.future));
+  }
+
   final _events = StreamController<SessionEvent>();
 
   Stream<SessionEvent> get events => _events.stream;
@@ -41,7 +63,8 @@ final class OwnerSessions {
   }
 
   /// Whether [token] is the current owner's.
-  bool authorizes(String? token) => token != null && token == _owner?.token;
+  bool authorizes(String? token) =>
+      token != null && token == _owner?.token && !_owner!._events.isClosed;
 
   void send(SessionEvent event) => _owner?.send(event);
 

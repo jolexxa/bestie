@@ -7,7 +7,6 @@ import 'package:built_in_server_use_case/built_in_server_use_case.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_protocol/config_protocol.dart';
 import 'package:config_repository/testing.dart';
-import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider_protocol/provider_protocol.dart' show ProviderModelRef;
@@ -21,8 +20,6 @@ final class _MockProviderRepository extends Mock
     implements ProviderRepository {}
 
 final class _MockAgentRepository extends Mock implements AgentRepository {}
-
-final class _MockAgentSession extends Mock implements AgentSession {}
 
 const _localModel = ProviderSettings(
   model: ProviderModelRef(providerId: 'local', modelId: 'qwen3-8b'),
@@ -49,15 +46,10 @@ final class _Harness {
     when(server.restart).thenAnswer((_) async {});
     when(() => providers.settings).thenAnswer((_) => settings);
     when(providers.reconnect).thenReturn(null);
-    when(() => agents.primary).thenReturn(primary);
     when(
-      () => agents.primaryConversationStream,
-    ).thenAnswer((_) => conversationChanges.stream);
-    when(() => agents.subagentsStream).thenAnswer((_) => const Stream.empty());
-    when(
-      () => agents.canSwitchModels,
-    ).thenAnswer((_) => phase == ConversationPhase.idle);
-    when(() => primary.conversationPhase).thenAnswer((_) => phase);
+      () => agents.modelSwitchAvailability,
+    ).thenAnswer((_) => switchChanges.stream);
+    when(() => agents.canSwitchModels).thenAnswer((_) => canSwitch);
     useCase = BuiltInServerUseCase(
       config: config,
       configKeys: BuiltInServerConfigKeys.defaults(),
@@ -71,31 +63,24 @@ final class _Harness {
   final server = _MockServerRepository();
   final providers = _MockProviderRepository();
   final agents = _MockAgentRepository();
-  final primary = _MockAgentSession();
   final gpuChanges = StreamController<bool>.broadcast();
   bool gpuBusy = false;
   final serverChanges = StreamController<BuiltInServerStatus>.broadcast();
-  final conversationChanges = StreamController<ConversationState>.broadcast();
+  final switchChanges = StreamController<bool>.broadcast();
   late final FakeConfigRepository config;
   late final BuiltInServerUseCase useCase;
   BuiltInServerStatus serverStatus = const ServerOffline();
   ProviderSettings? settings;
-  ConversationPhase phase = ConversationPhase.idle;
+  bool canSwitch = true;
 
   void report(BuiltInServerStatus status) {
     serverStatus = status;
     serverChanges.add(status);
   }
 
-  void beginTurn() {
-    phase = ConversationPhase.turnInFlight;
-    conversationChanges.add(
-      const TurnInProgress(
-        timeline: ConversationTimeline.empty,
-        conversationPhase: ConversationPhase.turnInFlight,
-        activity: TurnActivity.thinking,
-      ),
-    );
+  void allowSwitch({required bool available}) {
+    canSwitch = available;
+    switchChanges.add(available);
   }
 
   Command command(String id) =>
@@ -217,7 +202,7 @@ void main() {
     });
 
     group('stop', () {
-      test('follows the server and the primary turn', () async {
+      test('follows the server and model switch availability', () async {
         final harness = _Harness();
         final availability = <Availability>[];
         final subscription = harness
@@ -234,7 +219,7 @@ void main() {
         await pumpEventQueue();
         expect(availability.last, isA<Available>());
 
-        harness.beginTurn();
+        harness.allowSwitch(available: false);
         await pumpEventQueue();
         expect((availability.last as Unavailable).reason, 'turn in progress');
         await subscription.cancel();
@@ -274,7 +259,7 @@ void main() {
       test('refuses under a running turn', () async {
         final harness = _Harness()
           ..serverStatus = const ServerIdle()
-          ..phase = ConversationPhase.turnInFlight;
+          ..canSwitch = false;
 
         expect(
           await harness.invoke('server.stop'),
@@ -341,7 +326,7 @@ void main() {
     });
 
     group('restart', () {
-      test('waits for the primary turn', () async {
+      test('waits for the repository to allow model changes', () async {
         final harness = _Harness();
         final availability = <Availability>[];
         final subscription = harness
@@ -351,7 +336,7 @@ void main() {
         await pumpEventQueue();
         expect(availability.last, isA<Available>());
 
-        harness.beginTurn();
+        harness.allowSwitch(available: false);
         await pumpEventQueue();
         expect((availability.last as Unavailable).reason, 'turn in progress');
         expect(

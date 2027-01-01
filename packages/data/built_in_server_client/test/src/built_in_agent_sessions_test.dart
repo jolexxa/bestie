@@ -1,6 +1,7 @@
 import 'package:built_in_server_client/src/built_in_agent_sessions.dart';
 import 'package:built_in_server_client/src/built_in_server_client.dart';
 import 'package:completion_protocol/completion_protocol.dart';
+import 'package:http/http.dart' as http;
 import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:test/test.dart';
@@ -97,6 +98,19 @@ void main() {
       (await reports).map((report) => report.reservedTokens),
       [3072],
     );
+  });
+
+  test('pending disposal remains observable and rejects new opens', () async {
+    final sessions = BuiltInAgentSessions(link: client);
+    await sessions.open(primary);
+    server.closeAnswer = (_) => http.Response('', 202);
+    expect(await sessions.dispose(), isA<AgentClosePending>());
+    expect(await sessions.open(subagent), isA<AgentSessionFailed>());
+    final observed = sessions.pool.first;
+    server.emit(snapshot);
+    expect((await observed).reservedTokens, 3072);
+    server.closeAnswer = null;
+    expect(await sessions.dispose(), isA<AgentLeaseClosed>());
   });
 
   test('opens and closes leases on the server', () async {

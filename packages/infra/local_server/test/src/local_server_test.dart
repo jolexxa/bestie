@@ -854,6 +854,9 @@ void main() {
       when(() => runtime.close('primary:1')).thenAnswer(
         (_) async => const AgentLeaseClosed(),
       );
+      when(() => runtime.close('queued')).thenAnswer(
+        (_) async => const AgentClosePending(),
+      );
       when(() => runtime.close('ghost')).thenAnswer(
         (_) async => const AgentLeaseUnknown(),
       );
@@ -881,6 +884,14 @@ void main() {
       expect(closed.status, HttpStatus.noContent);
       expect(unknown.status, HttpStatus.notFound);
       expect(unknown.errorCode, 'agent_not_found');
+      final queued = await client.send(
+        'DELETE',
+        bestieAgentPath('queued'),
+        headers: _owner,
+      );
+      expect(queued.status, HttpStatus.accepted);
+      expect((await openAgent('ghost')).status, HttpStatus.conflict);
+      verifyNever(() => runtime.openSubagent('ghost'));
       expect(lost.status, HttpStatus.internalServerError);
       expect(lost.errorCode, 'lease_failed');
     });

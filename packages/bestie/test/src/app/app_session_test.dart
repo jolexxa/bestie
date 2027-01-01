@@ -297,6 +297,16 @@ void main() {
     );
     context.accept(pending);
     expect(context.pending([pending.single.id]), isEmpty);
+    when(() => runtime.disposeAgent(agent)).thenAnswer(
+      (_) async => const DisposeAgentRejected(
+        reason: AgentRuntimeRejectionReason.schedulerFailure,
+      ),
+    );
+    await expectLater(host.close(), throwsA(isA<acp.RequestError>()));
+    verify(() => runtime.disposeAgent(agent)).called(greaterThanOrEqualTo(1));
+    when(
+      () => runtime.disposeAgent(agent),
+    ).thenAnswer((_) async => const DisposeAgentDisposed());
     await host.close();
     expect(context.pending(const []), isEmpty);
     verify(() => runtime.disposeAgent(agent)).called(1);

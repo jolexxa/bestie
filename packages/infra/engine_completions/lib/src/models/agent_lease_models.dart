@@ -1,3 +1,11 @@
+export 'package:completion_protocol/completion_protocol.dart'
+    show
+        AgentCloseFailed,
+        AgentCloseOutcome,
+        AgentClosePending,
+        AgentLeaseClosed,
+        AgentLeaseUnknown;
+
 /// The answer to a request to lease a sequence for an agent.
 sealed class AgentOpenOutcome {
   const AgentOpenOutcome();
@@ -27,27 +35,6 @@ final class AgentLeaseInsufficientClaim extends AgentOpenOutcome {
 /// The backend refused the sequence.
 final class AgentLeaseFailed extends AgentOpenOutcome {
   const AgentLeaseFailed({required this.message});
-
-  final String message;
-}
-
-/// The answer to a request to give an agent's sequence back.
-sealed class AgentCloseOutcome {
-  const AgentCloseOutcome();
-}
-
-final class AgentLeaseClosed extends AgentCloseOutcome {
-  const AgentLeaseClosed();
-}
-
-/// No agent with that id holds a lease.
-final class AgentLeaseUnknown extends AgentCloseOutcome {
-  const AgentLeaseUnknown();
-}
-
-/// The runtime could not be reached to give the sequence back.
-final class AgentCloseFailed extends AgentCloseOutcome {
-  const AgentCloseFailed({required this.message});
 
   final String message;
 }
