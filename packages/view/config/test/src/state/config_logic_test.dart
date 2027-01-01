@@ -58,6 +58,7 @@ void main() {
     final binding = logic.bind()
       ..onOutput<ConfigStateUpdated>(outputs.add)
       ..onOutput<ConfigEditStarted>(outputs.add)
+      ..onOutput<CloseRequested>(outputs.add)
       ..onOutput<PageChanged>(outputs.add);
     addTearDown(() {
       binding.dispose();
@@ -77,6 +78,11 @@ void main() {
   });
 
   tearDown(() => changes.close());
+
+  test('back at the collection root requests closing settings', () {
+    start().input(const CollectionBack());
+    expect(outputs.whereType<CloseRequested>(), hasLength(1));
+  });
 
   test('starts editing from the value the setting holds', () {
     final logic = start();

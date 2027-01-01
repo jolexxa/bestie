@@ -393,27 +393,22 @@ final class CollectionDetailsState extends CollectionState {
     on<RequestClose>((_) => _leave());
     on<CollectionActivate>((_) {
       data.actionError = null;
-      switch (selected.action) {
-        case CollectionAction.edit:
-          final field = (selected as CollectionField).key.field;
-          if (field is OrderedTextField || field is KeyValueField) {
-            data.detailIndex = data.selectedIndex;
-            data.selectedIndex = 0;
-            return to<CollectionValuesState>();
-          }
-          if (!field.customEditable) return _adjust(1);
-          return to<CollectionEditingState>();
-        case CollectionAction.save:
-          return _save();
-        case CollectionAction.command:
-          return _leave(command: true);
-        case CollectionAction.delete:
-          data.detailIndex = data.selectedIndex;
-          data.selectedIndex = 0;
-          return to<CollectionDeleteState>();
-        case _:
-          return toSelf();
+      final item = selected;
+      if (item.action == CollectionAction.save) return _save();
+      if (item.action == CollectionAction.command) return _leave(command: true);
+      if (item.action == CollectionAction.delete) {
+        data.detailIndex = data.selectedIndex;
+        data.selectedIndex = 0;
+        return to<CollectionDeleteState>();
       }
+      final field = (item as CollectionField).key.field;
+      if (field is OrderedTextField || field is KeyValueField) {
+        data.detailIndex = data.selectedIndex;
+        data.selectedIndex = 0;
+        return to<CollectionValuesState>();
+      }
+      if (!field.customEditable) return _adjust(1);
+      return to<CollectionEditingState>();
     });
   }
 

@@ -82,6 +82,46 @@ void main() {
     expect(logic.value.selected.action, CollectionAction.create);
   });
 
+  test('a scalar draft rejects malformed input without changing its value', () {
+    final size = ConfigKey<double>(
+      id: 'size',
+      path: const ['size'],
+      codec: ConfigCodecs.doubles,
+      defaultValue: () => 1,
+      field: const NumericField<double>(
+        label: 'Size',
+        description: '',
+        min: 0,
+        max: 10,
+        step: 0.5,
+      ),
+    );
+    final form = CollectionLogic(
+      section: ConfigCollectionSection(
+        heading: 'Notes',
+        collection: section.collection,
+        entryLabel: 'note',
+        addLabel: 'Add',
+        addDescription: '',
+        fields: [size],
+      ),
+      editor: editor,
+      config: MockConfigUseCase(),
+    )..start();
+    addTearDown(form.stop);
+    form
+      ..input(down)
+      ..input(enter)
+      ..input(enter)
+      ..input(const ConfirmEdit('not numeric'));
+    expect(form.value.editing, isTrue);
+    expect(form.value.data.editError, 'Invalid value');
+    expect(form.value.data.draft!.read(size), 1);
+    expect(form.value.data.values, isEmpty);
+    form.input(const ConfirmEdit('2.5'));
+    expect(form.value.data.draft!.read(size), 2.5);
+  });
+
   test('an entry removed just before opening stays on the roster', () {
     when(() => editor.loadDraft('Draft')).thenReturn(null);
     logic.input(enter);
