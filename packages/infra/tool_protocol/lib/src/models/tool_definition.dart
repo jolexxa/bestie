@@ -1,4 +1,5 @@
 import 'package:dart_mappable/dart_mappable.dart';
+import 'package:tool_protocol/src/models/tool_call.dart';
 
 part 'tool_definition.mapper.dart';
 
@@ -16,6 +17,7 @@ final class ToolDefinition with ToolDefinitionMappable {
     required this.onSuccess,
     required this.onError,
     this.requirements = const {},
+    this.liveArguments = const {},
     this.onRunningInBackground = '',
     this.onJobSuccess = '',
     this.onJobError = '',
@@ -25,6 +27,23 @@ final class ToolDefinition with ToolDefinitionMappable {
   /// the tool and the key the registry dispatches on.
   final String name;
   final Set<ToolRequirement> requirements;
+
+  /// Arguments whose values are valid only for the original execution.
+  final Set<String> liveArguments;
+
+  ToolCall historical(ToolCall call) {
+    if (liveArguments.isEmpty) return call;
+    final arguments = Map<String, Object?>.unmodifiable({
+      for (final field in call.arguments.entries)
+        field.key: liveArguments.contains(field.key)
+            ? '[expired]'
+            : field.value,
+    });
+    return switch (call) {
+      ToolCallDefault() => call.copyWith(arguments: arguments),
+      ToolCallReasoning() => call.copyWith(arguments: arguments),
+    };
+  }
 
   /// Natural-language explanation of what the tool does, shown to the model so
   /// it can decide whether and how to call the tool.

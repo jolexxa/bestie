@@ -94,6 +94,13 @@ class ToolDefinitionMapper extends ClassMapperBase<ToolDefinition> {
       v.requirements;
   static const Field<ToolDefinition, Set<ToolRequirement>> _f$requirements =
       Field('requirements', _$requirements, opt: true, def: const {});
+  static Set<String> _$liveArguments(ToolDefinition v) => v.liveArguments;
+  static const Field<ToolDefinition, Set<String>> _f$liveArguments = Field(
+    'liveArguments',
+    _$liveArguments,
+    opt: true,
+    def: const {},
+  );
   static String _$onRunningInBackground(ToolDefinition v) =>
       v.onRunningInBackground;
   static const Field<ToolDefinition, String> _f$onRunningInBackground = Field(
@@ -126,6 +133,7 @@ class ToolDefinitionMapper extends ClassMapperBase<ToolDefinition> {
     #onSuccess: _f$onSuccess,
     #onError: _f$onError,
     #requirements: _f$requirements,
+    #liveArguments: _f$liveArguments,
     #onRunningInBackground: _f$onRunningInBackground,
     #onJobSuccess: _f$onJobSuccess,
     #onJobError: _f$onJobError,
@@ -140,6 +148,7 @@ class ToolDefinitionMapper extends ClassMapperBase<ToolDefinition> {
       onSuccess: data.dec(_f$onSuccess),
       onError: data.dec(_f$onError),
       requirements: data.dec(_f$requirements),
+      liveArguments: data.dec(_f$liveArguments),
       onRunningInBackground: data.dec(_f$onRunningInBackground),
       onJobSuccess: data.dec(_f$onJobSuccess),
       onJobError: data.dec(_f$onJobError),
@@ -218,6 +227,7 @@ abstract class ToolDefinitionCopyWith<$R, $In extends ToolDefinition, $Out>
     String? onSuccess,
     String? onError,
     Set<ToolRequirement>? requirements,
+    Set<String>? liveArguments,
     String? onRunningInBackground,
     String? onJobSuccess,
     String? onJobError,
@@ -251,6 +261,7 @@ class _ToolDefinitionCopyWithImpl<$R, $Out>
     String? onSuccess,
     String? onError,
     Set<ToolRequirement>? requirements,
+    Set<String>? liveArguments,
     String? onRunningInBackground,
     String? onJobSuccess,
     String? onJobError,
@@ -263,6 +274,7 @@ class _ToolDefinitionCopyWithImpl<$R, $Out>
       if (onSuccess != null) #onSuccess: onSuccess,
       if (onError != null) #onError: onError,
       if (requirements != null) #requirements: requirements,
+      if (liveArguments != null) #liveArguments: liveArguments,
       if (onRunningInBackground != null)
         #onRunningInBackground: onRunningInBackground,
       if (onJobSuccess != null) #onJobSuccess: onJobSuccess,
@@ -278,6 +290,7 @@ class _ToolDefinitionCopyWithImpl<$R, $Out>
     onSuccess: data.get(#onSuccess, or: $value.onSuccess),
     onError: data.get(#onError, or: $value.onError),
     requirements: data.get(#requirements, or: $value.requirements),
+    liveArguments: data.get(#liveArguments, or: $value.liveArguments),
     onRunningInBackground: data.get(
       #onRunningInBackground,
       or: $value.onRunningInBackground,

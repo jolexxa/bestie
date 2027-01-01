@@ -20,6 +20,23 @@ const _spawn = ToolDefinition(
 );
 
 void main() {
+  test('only the historical copy loses live values', () {
+    final tool = _search.copyWith(liveArguments: {'cursor'});
+    final restored = ToolDefinitionMapper.fromJson(tool.toJson());
+    const input = {'cursor': 'scoped', 'query': 'hello'};
+    for (final call in const <ToolCall>[
+      ToolCallDefault(id: '1', name: 'search', arguments: input),
+      ToolCallReasoning(id: '2', name: 'search', arguments: input),
+    ]) {
+      final saved = restored.historical(call);
+      expect(saved.id, call.id);
+      expect(saved.runtimeType, call.runtimeType);
+      expect(saved.arguments, {'cursor': '[expired]', 'query': 'hello'});
+      expect(call.arguments, input);
+      expect(_search.historical(call), same(call));
+    }
+  });
+
   test('filters the advertised list and lookup together', () {
     final image = _search.copyWith(requirements: {ToolRequirement.imageInput});
     final catalog = ToolDefinitions([image, _spawn]);
