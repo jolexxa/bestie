@@ -47,4 +47,6 @@ dev_dependencies:
   process_host_posix:
     path: ../../infra/process_host_posix
   test:
+  tool_protocol:
+    path: ../../infra/tool_protocol
   very_good_analysis:

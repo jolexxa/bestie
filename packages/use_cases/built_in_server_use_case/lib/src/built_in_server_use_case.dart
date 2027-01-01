@@ -70,6 +70,21 @@ class BuiltInServerUseCase implements CommandContribution {
     _configSub = _config.changes.listen(_onConfigChange);
   }
 
+  /// A headless owner must inspect the current hold before acting on the
+  /// operator's confirmation from an earlier run.
+  static Future<GpuRecovery> recoverGpu(
+    BuiltInServerRepository server,
+    String? confirmation,
+  ) async {
+    final current = await server.inspectGpu();
+    if (confirmation == null || current is GpuRecoveryFailed) return current;
+    if (current is GpuVerificationNeeded &&
+        current.hold.token == confirmation) {
+      return server.recoverGpu(current);
+    }
+    return const GpuRecoveryFailed('Reservation changed. Check it again.');
+  }
+
   /// The palette group the commands list under.
   static const group = 'Built-in server';
 

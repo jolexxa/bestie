@@ -16,6 +16,7 @@ final class OwnerSession {
   OwnerSession._({
     required http.Client client,
     required this.ownerToken,
+    required this.gpuBlock,
     required StreamIterator<SessionEvent> events,
   }) : _client = client,
        _events = events;
@@ -67,11 +68,15 @@ final class OwnerSession {
       }
       final events = StreamIterator(_eventsIn(response.stream));
       if (await events.moveNext()) {
-        if (events.current case SessionOpened(:final ownerToken)) {
+        if (events.current case SessionOpened(
+          :final ownerToken,
+          :final gpuBlock,
+        )) {
           return OwnerSessionOpened(
             OwnerSession._(
               client: client,
               ownerToken: ownerToken,
+              gpuBlock: gpuBlock,
               events: events,
             ),
           );
@@ -92,6 +97,7 @@ final class OwnerSession {
   final StreamIterator<SessionEvent> _events;
 
   final String ownerToken;
+  final GpuBlock? gpuBlock;
 
   /// Every event after the opening one, until the session ends.
   Stream<SessionEvent> get events async* {

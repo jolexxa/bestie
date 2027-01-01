@@ -92,7 +92,11 @@ void main() {
       ]),
     );
     final index = ModelIndexReader(fileSystem: fileSystem, path: _indexPath);
-    host = ModelHost(engine: engine, index: index);
+    host = ModelHost(
+      gpu: GpuLedger(fileSystem.file('/gpu'), () => 'token'),
+      engine: engine,
+      index: index,
+    );
     var tokens = 0;
     var completions = 0;
     owners = OwnerSessions(mintToken: () => 'token-${++tokens}');

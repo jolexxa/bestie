@@ -15,6 +15,12 @@ class _Child extends Mock implements Job {}
 class _Registration extends Mock implements ToolRegistration {}
 
 void main() {
+  const identity = ToolCallIdentity(
+    conversationId: 'test',
+    agentId: 'p',
+    responseId: 'r',
+    callId: '1',
+  );
   final grant = _Registration();
   when(() => grant.current).thenReturn(true);
   when(() => grant.resumed).thenAnswer((_) async {});
@@ -27,7 +33,7 @@ void main() {
     when(plan.launch).thenAnswer((_) async => child);
     when(() => child.inBackground).thenAnswer((_) async => 'running');
     when(() => child.settled).thenAnswer((_) => end.future);
-    final job = LaunchJob(plan, registration: grant);
+    final job = LaunchJob(plan, identity: identity, registration: grant);
     final pending = job.start(exclusive: false);
     expect(await job.inBackground, 'running');
     expect(job.outcome, isNull);
@@ -44,7 +50,7 @@ void main() {
     final registration = _Registration();
     when(() => registration.resumed).thenAnswer((_) => gate.future);
     when(() => registration.current).thenReturn(false);
-    final job = LaunchJob(plan, registration: registration);
+    final job = LaunchJob(plan, identity: identity, registration: registration);
     final pending = job.start(exclusive: false);
     expect(job.outcome, isNull);
     gate.complete();
@@ -63,7 +69,7 @@ void main() {
       when(() => registration.current).thenReturn(false);
       return null;
     });
-    final job = LaunchJob(plan, registration: registration);
+    final job = LaunchJob(plan, identity: identity, registration: registration);
     await job.start(exclusive: false);
     expect(await job.settled, isA<JobFailed>());
     verifyNever(plan.launch);
@@ -72,7 +78,7 @@ void main() {
   test('refuses an exclusive launch with no scheduler', () async {
     final plan = _Plan();
     when(plan.authorize).thenAnswer((_) async => null);
-    final job = LaunchJob(plan, registration: grant);
+    final job = LaunchJob(plan, identity: identity, registration: grant);
     await job.start(exclusive: true);
     expect(await job.settled, isA<JobFailed>());
     verifyNever(plan.launch);
@@ -88,7 +94,7 @@ void main() {
           return null;
         });
         when(plan.launch).thenThrow(StateError('lost'));
-        final job = LaunchJob(plan, registration: grant);
+        final job = LaunchJob(plan, identity: identity, registration: grant);
         await job.start(exclusive: false);
         expect(
           await job.settled,
@@ -104,28 +110,27 @@ void main() {
     final decision = Completer<JobFailed?>();
     final generation = Completer<void>();
     when(plan.authorize).thenAnswer((_) => decision.future);
-    registerFallbackValue(plan.launch);
-    when(() => queue.submit(any())).thenReturn(Job.done('ok'));
-    final job = LaunchJob(plan, registration: grant);
+    final job = LaunchJob(plan, identity: identity, registration: grant);
+    when(() => queue.submit(job)).thenReturn(Job.done('ok'));
     final pending = job.start(
       exclusive: true,
       generation: generation.future,
       gpu: queue,
     );
-    verifyNever(() => queue.submit(any()));
+    verifyNever(() => queue.submit(job));
     decision.complete(null);
     await pumpEventQueue();
-    verifyNever(() => queue.submit(any()));
+    verifyNever(() => queue.submit(job));
     generation.complete();
     await pending;
-    verify(() => queue.submit(any())).called(1);
+    verify(() => queue.submit(job)).called(1);
   });
 
   test('stop while waiting for permission prevents launch', () async {
     final decision = Completer<JobFailed?>();
     final plan = _Plan();
     when(plan.authorize).thenAnswer((_) => decision.future);
-    final job = LaunchJob(plan, registration: grant);
+    final job = LaunchJob(plan, identity: identity, registration: grant);
     final done = job.start(exclusive: false);
     job.stop();
     expect(await job.settled, isA<JobCanceled>());
@@ -138,7 +143,7 @@ void main() {
     final plan = _Plan();
     const denied = JobFailed('no');
     when(plan.authorize).thenAnswer((_) async => denied);
-    final job = LaunchJob(plan, registration: grant);
+    final job = LaunchJob(plan, identity: identity, registration: grant);
     await job.start(exclusive: true);
     expect(await job.settled, same(denied));
     verifyNever(plan.launch);

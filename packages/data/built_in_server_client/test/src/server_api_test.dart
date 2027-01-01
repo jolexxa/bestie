@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:test/test.dart';
+import 'package:tool_protocol/tool_protocol.dart' show ToolCallIdentity;
 
 void main() {
   const owner = BuiltInServerAttached(ownerToken: 'token', port: 4100, pid: 42);
@@ -83,6 +84,48 @@ void main() {
       }
     },
   );
+
+  test('GPU acknowledgements must match call and operation', () async {
+    const call = ToolCallIdentity(
+      conversationId: 'one',
+      agentId: 'worker',
+      responseId: 'r',
+      callId: 'c',
+    );
+    const bind = BindGpuCall(id: 1, identity: call);
+    const release = ReleaseGpuCall(id: 1, identity: call);
+    const bound = GpuCallRecorded(id: 1, identity: call, released: false);
+    const released = GpuCallRecorded(id: 1, identity: call, released: true);
+    Future<GpuReply> send(GpuCommand command, GpuReply reply) => apiAnswering(
+      (_) => http.Response(reply.toJson(), 200),
+    ).controlGpu(owner, command);
+    expect(await send(bind, bound), bound);
+    expect(await send(release, released), released);
+    expect(await send(bind, released), isA<GpuRecoveryRequired>());
+    expect(await send(release, bound), isA<GpuRecoveryRequired>());
+    expect(
+      await send(
+        release,
+        released.copyWith(identity: call.copyWith(conversationId: 'other')),
+      ),
+      isA<GpuRecoveryRequired>(),
+    );
+    expect(
+      await send(const ReturnGpu(id: 1), released),
+      isA<GpuRecoveryRequired>(),
+    );
+    expect(
+      await send(
+        const RecoverGpu(id: 1, token: 'token'),
+        const GpuReturned(id: 1),
+      ),
+      isA<GpuReturned>(),
+    );
+    expect(
+      await send(release, const GpuRefused(id: 1, message: 'failed')),
+      isA<GpuRefused>(),
+    );
+  });
 
   group('load', () {
     test('rejects a ready response for another revision', () async {

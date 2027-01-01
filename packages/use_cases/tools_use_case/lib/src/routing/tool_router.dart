@@ -122,6 +122,7 @@ final class ToolRouter {
           ? responder.prepare(invocation, registration)
           : null;
       final job = LaunchJob(
+        identity: request.identity,
         prepared ?? _DirectInvocation(responder, invocation, registration),
         registration: registration,
       );

@@ -7,11 +7,17 @@ import 'package:platform_repository/platform_repository.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tools_use_case/src/tools_use_case.dart';
 
+@PartOf(ToolsUseCase)
+abstract interface class GpuLaunch {
+  ToolCallIdentity get identity;
+  Future<Job> launch();
+}
+
 /// Serializes GPU users across all agents. A foreground response waits for
 /// the entire batch so a follow-up cannot race a still-running sibling.
 @PartOf(ToolsUseCase)
 abstract interface class GpuScheduler {
-  Job submit(Future<Job> Function() start);
+  Job submit(GpuLaunch start);
   Future<void> close();
 }
 
@@ -25,7 +31,7 @@ final class GpuQueue implements GpuScheduler {
   bool _closed = false;
 
   @override
-  Job submit(Future<Job> Function() start) {
+  Job submit(GpuLaunch start) {
     if (_closed) return Job.failed('GPU queue closed.');
     final job = _GpuJob(start);
     _waiting.add(job);
@@ -59,7 +65,7 @@ final class GpuQueue implements GpuScheduler {
       while (_waiting.isNotEmpty) {
         final job = _waiting.removeFirst();
         batch.add(job);
-        await job.run();
+        await job.run(_server, access as GpuAcquired);
         if (!job.released) break;
       }
       final release = await _server
@@ -97,7 +103,7 @@ final class GpuQueue implements GpuScheduler {
 @PartOf(ToolsUseCase)
 final class _GpuJob implements Job {
   _GpuJob(this._start);
-  final Future<Job> Function() _start;
+  final GpuLaunch _start;
   final _done = Completer<JobOutcome>();
   Job? _active;
   bool stopped = false;
@@ -118,29 +124,44 @@ final class _GpuJob implements Job {
     _active?.stop();
   }
 
-  Future<void> run() async {
+  Future<void> run(
+    BuiltInServerRepository server,
+    GpuAcquired reservation,
+  ) async {
     if (stopped) {
       _result = const JobCanceled('GPU job cancelled.');
       return;
     }
+    final identity = _start.identity;
+    if (!await server.bindGpuCall(reservation, identity)) {
+      _result = const JobReleaseUnknown('Could not confirm GPU reservation.');
+      return;
+    }
     try {
-      final job = _active = await _start();
-      if (stopped) job.stop();
-      _result = await job.settled;
+      if (stopped) {
+        _result = const JobCanceled('GPU job cancelled.');
+      } else {
+        final job = _active = await _start.launch();
+        if (stopped) job.stop();
+        _result = await job.settled;
+      }
     } on Object catch (error) {
-      _result = _active == null
-          ? JobFailed('GPU tool failed: $error')
-          : JobReleaseUnknown('Lost GPU job: $error');
+      _result = JobReleaseUnknown('Lost GPU job: $error');
     } finally {
       _active = null;
     }
+    if (released && !await server.releaseGpuCall(reservation, identity)) {
+      _result = const JobReleaseUnknown('Could not confirm GPU release.');
+    }
   }
 
+  // The server already holds the call on disk before launch. Loss of
+  // contact stops the batch, but recovery outlives this conversation.
   void finish(GpuRelease release) => _complete(switch (release) {
     GpuReleased() => _result,
-    GpuReleaseFailed(:final message) => JobReleaseUnknown(
-      'Local inference could not resume. $message '
-      'The tool may have completed. Verify before retrying.',
+    GpuReleaseFailed(:final message) => JobFailed(
+      'GPU recovery required. $message '
+      'Verify the outcome before retrying. Run bestie gpu recover.',
     ),
   });
 

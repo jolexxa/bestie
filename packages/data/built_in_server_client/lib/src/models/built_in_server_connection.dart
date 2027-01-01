@@ -1,5 +1,6 @@
 import 'package:built_in_server_client/src/models/disconnect_cause.dart';
 import 'package:intentions/intentions.dart';
+import 'package:local_server_protocol/local_server_protocol.dart';
 
 /// Where this bestie stands with the local inference server.
 @model
@@ -28,10 +29,12 @@ final class BuiltInServerAttached extends BuiltInServerConnection {
     required this.ownerToken,
     required this.port,
     required this.pid,
+    this.gpuBlock,
   });
 
   /// Authorizes this bestie's lease, model, and agent completion requests.
   final String ownerToken;
+  final GpuBlock? gpuBlock;
 
   /// The loopback port the server listens on.
   final int port;

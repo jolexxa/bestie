@@ -281,7 +281,12 @@ final class LocalServer {
     );
     try {
       owner
-        ..send(SessionOpened(ownerToken: owner.token))
+        ..send(
+          SessionOpened(
+            ownerToken: owner.token,
+            gpuBlock: _host.gpuBlock,
+          ),
+        )
         ..send(ModelStatusEvent(status: _host.status));
       final runtime = _host.hosted?.model.runtime;
       if (runtime != null) owner.send(_poolEvent(runtime.pool));

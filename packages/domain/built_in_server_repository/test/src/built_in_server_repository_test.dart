@@ -5,6 +5,7 @@ import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
+import 'package:tool_protocol/tool_protocol.dart';
 
 final class _MockBuiltInServerClient extends Mock
     implements BuiltInServerClient {}
@@ -100,7 +101,99 @@ void main() {
   });
 
   group('gpu', () {
-    test('protects the server until the return settles', () async {
+    const call = ToolCallIdentity(
+      conversationId: 'one',
+      agentId: 'worker',
+      responseId: 'r1',
+      callId: 'a',
+    );
+    const abandoned = BuiltInServerAttached(
+      ownerToken: 'second',
+      port: 4242,
+      pid: 42,
+      gpuBlock: GpuHold(token: 'reservation', identity: call),
+    );
+
+    test('an unreadable reservation cannot be cleared', () async {
+      when(client.attach).thenAnswer(
+        (_) async => const BuiltInServerAttached(
+          ownerToken: 'token',
+          pid: 42,
+          port: 4242,
+          gpuBlock: GpuStateUnreadable('corrupt'),
+        ),
+      );
+      expect(await repository.inspectGpu(), isA<GpuRecoveryFailed>());
+    });
+
+    test('a new owner invalidates an outstanding grant', () async {
+      final answer = Completer<GpuReply>();
+      when(
+        () => client.controlGpu(const ReserveGpu(id: 1, maxSnapshotBytes: 1)),
+      ).thenAnswer((_) => answer.future);
+      final grant = repository.reserveGpu(maxSnapshotBytes: 1);
+      connections.add(abandoned);
+      await pumpEventQueue();
+      answer.complete(const GpuReserved(id: 1, snapshotBytes: 0));
+      expect(await grant, isA<GpuUnavailable>());
+      expect(repository.gpuBusy, isTrue);
+    });
+
+    test('only the current grant can record a call', () async {
+      when(
+        () => client.controlGpu(const ReserveGpu(id: 1, maxSnapshotBytes: 1)),
+      ).thenAnswer((_) async => const GpuReserved(id: 1, snapshotBytes: 0));
+      when(
+        () => client.controlGpu(const BindGpuCall(id: 1, identity: call)),
+      ).thenAnswer(
+        (_) async =>
+            const GpuCallRecorded(id: 1, identity: call, released: false),
+      );
+      when(
+        () => client.controlGpu(const ReleaseGpuCall(id: 1, identity: call)),
+      ).thenAnswer(
+        (_) async =>
+            const GpuCallRecorded(id: 1, identity: call, released: true),
+      );
+      final grant =
+          await repository.reserveGpu(maxSnapshotBytes: 1) as GpuAcquired;
+      expect(await repository.bindGpuCall(grant, call), isTrue);
+      expect(await repository.releaseGpuCall(grant, call), isTrue);
+      connections.add(abandoned);
+      await pumpEventQueue();
+      expect(await repository.bindGpuCall(grant, call), isFalse);
+      expect(repository.gpuBusy, isTrue);
+    });
+
+    test('requires exact confirmation of abandoned work', () async {
+      expect(await repository.inspectGpu(), isA<GpuRecoveryComplete>());
+      when(
+        client.attach,
+      ).thenAnswer((_) async => const BuiltInServerDisconnected());
+      expect(await repository.inspectGpu(), isA<GpuRecoveryFailed>());
+      when(client.attach).thenAnswer((_) async => abandoned);
+      connections.add(abandoned);
+      final hold = await repository.inspectGpu() as GpuVerificationNeeded;
+      await pumpEventQueue();
+      when(
+        () => client.controlGpu(const RecoverGpu(id: 1, token: 'reservation')),
+      ).thenAnswer((_) async => const GpuRefused(id: 1, message: 'busy'));
+      expect(
+        await repository.recoverGpu(hold),
+        isA<GpuRecoveryFailed>(),
+      );
+      expect(repository.gpuBusy, isTrue);
+      when(
+        () => client.controlGpu(const RecoverGpu(id: 2, token: 'reservation')),
+      ).thenAnswer((_) async => const GpuReturned(id: 2));
+      expect(
+        await repository.recoverGpu(hold),
+        isA<GpuRecoveryComplete>(),
+      );
+      expect(repository.gpuBusy, isFalse);
+    });
+
+    test('protects the server until confirmed clean on reconnect', () async {
       final changes = <bool>[];
       final sub = repository.gpuBusyChanges.listen(changes.add);
       when(
@@ -118,6 +211,9 @@ void main() {
       final returning = repository.returnGpu(await pending as GpuAcquired);
       expect(repository.gpuBusy, isTrue);
       expect(await returning, isA<GpuReleaseFailed>());
+      expect(repository.gpuBusy, isTrue);
+      connections.add(_attached);
+      await pumpEventQueue();
       expect(repository.gpuBusy, isFalse);
       await pumpEventQueue();
       expect(changes, [false, true, false]);
@@ -129,7 +225,7 @@ void main() {
         await repository.reserveGpu(maxSnapshotBytes: 1),
         isA<GpuUnavailable>(),
       );
-      expect(repository.gpuBusy, isFalse);
+      expect(repository.gpuBusy, isTrue);
     });
     test('only reports resume when a model actually returns', () async {
       final events = <ModelResume>[];
@@ -157,6 +253,8 @@ void main() {
         const GpuRecoveryRequired(id: 2, message: 'unknown'),
         const GpuReturned(id: 3),
       ]) {
+        connections.add(_attached);
+        await pumpEventQueue();
         when(
           () =>
               client.controlGpu(ReserveGpu(id: reply.id, maxSnapshotBytes: 1)),
@@ -167,15 +265,33 @@ void main() {
         );
       }
       for (final reply in <GpuReply>[
-        const GpuRefused(id: 1, message: 'busy'),
-        const GpuRecoveryRequired(id: 2, message: 'unknown'),
-        const GpuReserved(id: 3, snapshotBytes: 123),
+        const GpuRefused(id: 4, message: 'busy'),
+        const GpuRecoveryRequired(id: 5, message: 'unknown'),
+        const GpuReserved(id: 6, snapshotBytes: 123),
       ]) {
+        connections.add(_attached);
+        await pumpEventQueue();
+        when(
+          () =>
+              client.controlGpu(ReserveGpu(id: reply.id, maxSnapshotBytes: 1)),
+        ).thenAnswer(
+          (_) async => GpuReserved(id: reply.id, snapshotBytes: 123),
+        );
+        final held =
+            await repository.reserveGpu(maxSnapshotBytes: 1) as GpuAcquired;
+        expect(
+          await repository.reserveGpu(maxSnapshotBytes: 1),
+          isA<GpuUnavailable>(),
+        );
         when(
           () => client.controlGpu(ReturnGpu(id: reply.id)),
         ).thenAnswer((_) async => reply);
         expect(
           await repository.returnGpu(GpuAcquired(reply.id, evicted: true)),
+          isA<GpuReleaseFailed>(),
+        );
+        expect(
+          await repository.returnGpu(held),
           isA<GpuReleaseFailed>(),
         );
       }

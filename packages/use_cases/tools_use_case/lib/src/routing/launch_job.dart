@@ -21,8 +21,14 @@ final class _Finished implements _Phase {
 
 /// The same entry owns authorization, resource acquisition and execution.
 @PartOf(ToolsUseCase)
-final class LaunchJob implements ProgressJob, StagedJob {
-  LaunchJob(this._prepared, {required this.registration});
+final class LaunchJob implements ProgressJob, StagedJob, GpuLaunch {
+  LaunchJob(
+    this._prepared, {
+    required this.identity,
+    required this.registration,
+  });
+  @override
+  final ToolCallIdentity identity;
   final ToolRegistration registration;
   final PreparedInvocation _prepared;
   final _done = Completer<JobOutcome>();
@@ -46,7 +52,8 @@ final class LaunchJob implements ProgressJob, StagedJob {
     );
   }
 
-  Future<Job> _launch() async {
+  @override
+  Future<Job> launch() async {
     await Future.any([registration.resumed, _stop.future]);
     if (_stop.isCompleted || !registration.current) {
       return Job.failed('Launch permission expired.');
@@ -116,7 +123,7 @@ final class LaunchJob implements ProgressJob, StagedJob {
         if (_stop.isCompleted) return;
       }
       _phase = _Pending.launching;
-      final job = exclusive ? gpu!.submit(_launch) : await _launch();
+      final job = exclusive ? gpu!.submit(this) : await launch();
       _phase = _Running(job);
       if (_stop.isCompleted) job.stop();
       if (job.outcome case final result?) return _finish(result);

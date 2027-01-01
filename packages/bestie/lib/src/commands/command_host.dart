@@ -3,6 +3,8 @@ import 'package:bestie/src/app/platform_composition.dart';
 import 'package:bestie/src/commands/acp/acp_host.dart';
 import 'package:bestie/src/commands/chat/terminal_host.dart';
 import 'package:bestie/src/commands/voice/voice_self_test.dart';
+import 'package:built_in_server_repository/built_in_server_repository.dart';
+import 'package:built_in_server_use_case/built_in_server_use_case.dart';
 import 'package:file/file.dart';
 import 'package:intentions/intentions.dart';
 import 'package:platform/platform.dart';
@@ -43,6 +45,13 @@ class CommandHost {
       allowUnsandboxedRequests: allowUnsandboxedRequests,
     );
   });
+
+  Future<GpuRecovery> recoverGpu(String? confirmation) => _headless(
+    (app) => BuiltInServerUseCase.recoverGpu(
+      app.builtInServerRepository,
+      confirmation,
+    ),
+  );
 
   Future<VoiceSelfTestResult> verifyVoice(VoiceTestMode mode) => _headless(
     (app) => VoiceSelfTestHost(

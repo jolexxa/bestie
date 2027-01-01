@@ -8,6 +8,328 @@
 
 part of 'gpu_reservation.dart';
 
+class GpuBlockMapper extends ClassMapperBase<GpuBlock> {
+  GpuBlockMapper._();
+
+  static GpuBlockMapper? _instance;
+  static GpuBlockMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = GpuBlockMapper._());
+      GpuStateUnreadableMapper.ensureInitialized();
+      GpuHoldMapper.ensureInitialized();
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'GpuBlock';
+
+  @override
+  final MappableFields<GpuBlock> fields = const {};
+
+  static GpuBlock _instantiate(DecodingData data) {
+    throw MapperException.missingSubclass(
+      'GpuBlock',
+      'state',
+      '${data.value['state']}',
+    );
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+
+  static GpuBlock fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<GpuBlock>(map);
+  }
+
+  static GpuBlock fromJson(String json) {
+    return ensureInitialized().decodeJson<GpuBlock>(json);
+  }
+}
+
+mixin GpuBlockMappable {
+  String toJson();
+  Map<String, dynamic> toMap();
+  GpuBlockCopyWith<GpuBlock, GpuBlock, GpuBlock> get copyWith;
+}
+
+abstract class GpuBlockCopyWith<$R, $In extends GpuBlock, $Out>
+    implements ClassCopyWith<$R, $In, $Out> {
+  $R call();
+  GpuBlockCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
+}
+
+class GpuStateUnreadableMapper extends SubClassMapperBase<GpuStateUnreadable> {
+  GpuStateUnreadableMapper._();
+
+  static GpuStateUnreadableMapper? _instance;
+  static GpuStateUnreadableMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = GpuStateUnreadableMapper._());
+      GpuBlockMapper.ensureInitialized().addSubMapper(_instance!);
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'GpuStateUnreadable';
+
+  static String _$message(GpuStateUnreadable v) => v.message;
+  static const Field<GpuStateUnreadable, String> _f$message = Field(
+    'message',
+    _$message,
+  );
+
+  @override
+  final MappableFields<GpuStateUnreadable> fields = const {
+    #message: _f$message,
+  };
+
+  @override
+  final String discriminatorKey = 'state';
+  @override
+  final dynamic discriminatorValue = 'unreadable';
+  @override
+  late final ClassMapperBase superMapper = GpuBlockMapper.ensureInitialized();
+
+  static GpuStateUnreadable _instantiate(DecodingData data) {
+    return GpuStateUnreadable(data.dec(_f$message));
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+
+  static GpuStateUnreadable fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<GpuStateUnreadable>(map);
+  }
+
+  static GpuStateUnreadable fromJson(String json) {
+    return ensureInitialized().decodeJson<GpuStateUnreadable>(json);
+  }
+}
+
+mixin GpuStateUnreadableMappable {
+  String toJson() {
+    return GpuStateUnreadableMapper.ensureInitialized()
+        .encodeJson<GpuStateUnreadable>(this as GpuStateUnreadable);
+  }
+
+  Map<String, dynamic> toMap() {
+    return GpuStateUnreadableMapper.ensureInitialized()
+        .encodeMap<GpuStateUnreadable>(this as GpuStateUnreadable);
+  }
+
+  GpuStateUnreadableCopyWith<
+    GpuStateUnreadable,
+    GpuStateUnreadable,
+    GpuStateUnreadable
+  >
+  get copyWith =>
+      _GpuStateUnreadableCopyWithImpl<GpuStateUnreadable, GpuStateUnreadable>(
+        this as GpuStateUnreadable,
+        $identity,
+        $identity,
+      );
+  @override
+  String toString() {
+    return GpuStateUnreadableMapper.ensureInitialized().stringifyValue(
+      this as GpuStateUnreadable,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return GpuStateUnreadableMapper.ensureInitialized().equalsValue(
+      this as GpuStateUnreadable,
+      other,
+    );
+  }
+
+  @override
+  int get hashCode {
+    return GpuStateUnreadableMapper.ensureInitialized().hashValue(
+      this as GpuStateUnreadable,
+    );
+  }
+}
+
+extension GpuStateUnreadableValueCopy<$R, $Out>
+    on ObjectCopyWith<$R, GpuStateUnreadable, $Out> {
+  GpuStateUnreadableCopyWith<$R, GpuStateUnreadable, $Out>
+  get $asGpuStateUnreadable => $base.as(
+    (v, t, t2) => _GpuStateUnreadableCopyWithImpl<$R, $Out>(v, t, t2),
+  );
+}
+
+abstract class GpuStateUnreadableCopyWith<
+  $R,
+  $In extends GpuStateUnreadable,
+  $Out
+>
+    implements GpuBlockCopyWith<$R, $In, $Out> {
+  @override
+  $R call({String? message});
+  GpuStateUnreadableCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  );
+}
+
+class _GpuStateUnreadableCopyWithImpl<$R, $Out>
+    extends ClassCopyWithBase<$R, GpuStateUnreadable, $Out>
+    implements GpuStateUnreadableCopyWith<$R, GpuStateUnreadable, $Out> {
+  _GpuStateUnreadableCopyWithImpl(super.value, super.then, super.then2);
+
+  @override
+  late final ClassMapperBase<GpuStateUnreadable> $mapper =
+      GpuStateUnreadableMapper.ensureInitialized();
+  @override
+  $R call({String? message}) =>
+      $apply(FieldCopyWithData({if (message != null) #message: message}));
+  @override
+  GpuStateUnreadable $make(CopyWithData data) =>
+      GpuStateUnreadable(data.get(#message, or: $value.message));
+
+  @override
+  GpuStateUnreadableCopyWith<$R2, GpuStateUnreadable, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  ) => _GpuStateUnreadableCopyWithImpl<$R2, $Out2>($value, $cast, t);
+}
+
+class GpuHoldMapper extends SubClassMapperBase<GpuHold> {
+  GpuHoldMapper._();
+
+  static GpuHoldMapper? _instance;
+  static GpuHoldMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = GpuHoldMapper._());
+      GpuBlockMapper.ensureInitialized().addSubMapper(_instance!);
+      ToolCallIdentityMapper.ensureInitialized();
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'GpuHold';
+
+  static String _$token(GpuHold v) => v.token;
+  static const Field<GpuHold, String> _f$token = Field('token', _$token);
+  static ToolCallIdentity? _$identity(GpuHold v) => v.identity;
+  static const Field<GpuHold, ToolCallIdentity> _f$identity = Field(
+    'identity',
+    _$identity,
+    opt: true,
+  );
+
+  @override
+  final MappableFields<GpuHold> fields = const {
+    #token: _f$token,
+    #identity: _f$identity,
+  };
+
+  @override
+  final String discriminatorKey = 'state';
+  @override
+  final dynamic discriminatorValue = 'reserved';
+  @override
+  late final ClassMapperBase superMapper = GpuBlockMapper.ensureInitialized();
+
+  static GpuHold _instantiate(DecodingData data) {
+    return GpuHold(token: data.dec(_f$token), identity: data.dec(_f$identity));
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+
+  static GpuHold fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<GpuHold>(map);
+  }
+
+  static GpuHold fromJson(String json) {
+    return ensureInitialized().decodeJson<GpuHold>(json);
+  }
+}
+
+mixin GpuHoldMappable {
+  String toJson() {
+    return GpuHoldMapper.ensureInitialized().encodeJson<GpuHold>(
+      this as GpuHold,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return GpuHoldMapper.ensureInitialized().encodeMap<GpuHold>(
+      this as GpuHold,
+    );
+  }
+
+  GpuHoldCopyWith<GpuHold, GpuHold, GpuHold> get copyWith =>
+      _GpuHoldCopyWithImpl<GpuHold, GpuHold>(
+        this as GpuHold,
+        $identity,
+        $identity,
+      );
+  @override
+  String toString() {
+    return GpuHoldMapper.ensureInitialized().stringifyValue(this as GpuHold);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return GpuHoldMapper.ensureInitialized().equalsValue(
+      this as GpuHold,
+      other,
+    );
+  }
+
+  @override
+  int get hashCode {
+    return GpuHoldMapper.ensureInitialized().hashValue(this as GpuHold);
+  }
+}
+
+extension GpuHoldValueCopy<$R, $Out> on ObjectCopyWith<$R, GpuHold, $Out> {
+  GpuHoldCopyWith<$R, GpuHold, $Out> get $asGpuHold =>
+      $base.as((v, t, t2) => _GpuHoldCopyWithImpl<$R, $Out>(v, t, t2));
+}
+
+abstract class GpuHoldCopyWith<$R, $In extends GpuHold, $Out>
+    implements GpuBlockCopyWith<$R, $In, $Out> {
+  ToolCallIdentityCopyWith<$R, ToolCallIdentity, ToolCallIdentity>?
+  get identity;
+  @override
+  $R call({String? token, ToolCallIdentity? identity});
+  GpuHoldCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
+}
+
+class _GpuHoldCopyWithImpl<$R, $Out>
+    extends ClassCopyWithBase<$R, GpuHold, $Out>
+    implements GpuHoldCopyWith<$R, GpuHold, $Out> {
+  _GpuHoldCopyWithImpl(super.value, super.then, super.then2);
+
+  @override
+  late final ClassMapperBase<GpuHold> $mapper =
+      GpuHoldMapper.ensureInitialized();
+  @override
+  ToolCallIdentityCopyWith<$R, ToolCallIdentity, ToolCallIdentity>?
+  get identity => $value.identity?.copyWith.$chain((v) => call(identity: v));
+  @override
+  $R call({String? token, Object? identity = $none}) => $apply(
+    FieldCopyWithData({
+      if (token != null) #token: token,
+      if (identity != $none) #identity: identity,
+    }),
+  );
+  @override
+  GpuHold $make(CopyWithData data) => GpuHold(
+    token: data.get(#token, or: $value.token),
+    identity: data.get(#identity, or: $value.identity),
+  );
+
+  @override
+  GpuHoldCopyWith<$R2, GpuHold, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t) =>
+      _GpuHoldCopyWithImpl<$R2, $Out2>($value, $cast, t);
+}
+
 class GpuCommandMapper extends ClassMapperBase<GpuCommand> {
   GpuCommandMapper._();
 
@@ -16,6 +338,9 @@ class GpuCommandMapper extends ClassMapperBase<GpuCommand> {
     if (_instance == null) {
       MapperContainer.globals.use(_instance = GpuCommandMapper._());
       ReserveGpuMapper.ensureInitialized();
+      BindGpuCallMapper.ensureInitialized();
+      ReleaseGpuCallMapper.ensureInitialized();
+      RecoverGpuMapper.ensureInitialized();
       ReturnGpuMapper.ensureInitialized();
     }
     return _instance!;
@@ -198,6 +523,413 @@ class _ReserveGpuCopyWithImpl<$R, $Out>
   ) => _ReserveGpuCopyWithImpl<$R2, $Out2>($value, $cast, t);
 }
 
+class BindGpuCallMapper extends SubClassMapperBase<BindGpuCall> {
+  BindGpuCallMapper._();
+
+  static BindGpuCallMapper? _instance;
+  static BindGpuCallMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = BindGpuCallMapper._());
+      GpuCommandMapper.ensureInitialized().addSubMapper(_instance!);
+      ToolCallIdentityMapper.ensureInitialized();
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'BindGpuCall';
+
+  static int _$id(BindGpuCall v) => v.id;
+  static const Field<BindGpuCall, int> _f$id = Field('id', _$id);
+  static ToolCallIdentity _$identity(BindGpuCall v) => v.identity;
+  static const Field<BindGpuCall, ToolCallIdentity> _f$identity = Field(
+    'identity',
+    _$identity,
+  );
+
+  @override
+  final MappableFields<BindGpuCall> fields = const {
+    #id: _f$id,
+    #identity: _f$identity,
+  };
+
+  @override
+  final String discriminatorKey = 'action';
+  @override
+  final dynamic discriminatorValue = 'bind';
+  @override
+  late final ClassMapperBase superMapper = GpuCommandMapper.ensureInitialized();
+
+  static BindGpuCall _instantiate(DecodingData data) {
+    return BindGpuCall(id: data.dec(_f$id), identity: data.dec(_f$identity));
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+
+  static BindGpuCall fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<BindGpuCall>(map);
+  }
+
+  static BindGpuCall fromJson(String json) {
+    return ensureInitialized().decodeJson<BindGpuCall>(json);
+  }
+}
+
+mixin BindGpuCallMappable {
+  String toJson() {
+    return BindGpuCallMapper.ensureInitialized().encodeJson<BindGpuCall>(
+      this as BindGpuCall,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return BindGpuCallMapper.ensureInitialized().encodeMap<BindGpuCall>(
+      this as BindGpuCall,
+    );
+  }
+
+  BindGpuCallCopyWith<BindGpuCall, BindGpuCall, BindGpuCall> get copyWith =>
+      _BindGpuCallCopyWithImpl<BindGpuCall, BindGpuCall>(
+        this as BindGpuCall,
+        $identity,
+        $identity,
+      );
+  @override
+  String toString() {
+    return BindGpuCallMapper.ensureInitialized().stringifyValue(
+      this as BindGpuCall,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return BindGpuCallMapper.ensureInitialized().equalsValue(
+      this as BindGpuCall,
+      other,
+    );
+  }
+
+  @override
+  int get hashCode {
+    return BindGpuCallMapper.ensureInitialized().hashValue(this as BindGpuCall);
+  }
+}
+
+extension BindGpuCallValueCopy<$R, $Out>
+    on ObjectCopyWith<$R, BindGpuCall, $Out> {
+  BindGpuCallCopyWith<$R, BindGpuCall, $Out> get $asBindGpuCall =>
+      $base.as((v, t, t2) => _BindGpuCallCopyWithImpl<$R, $Out>(v, t, t2));
+}
+
+abstract class BindGpuCallCopyWith<$R, $In extends BindGpuCall, $Out>
+    implements GpuCommandCopyWith<$R, $In, $Out> {
+  ToolCallIdentityCopyWith<$R, ToolCallIdentity, ToolCallIdentity> get identity;
+  @override
+  $R call({int? id, ToolCallIdentity? identity});
+  BindGpuCallCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
+}
+
+class _BindGpuCallCopyWithImpl<$R, $Out>
+    extends ClassCopyWithBase<$R, BindGpuCall, $Out>
+    implements BindGpuCallCopyWith<$R, BindGpuCall, $Out> {
+  _BindGpuCallCopyWithImpl(super.value, super.then, super.then2);
+
+  @override
+  late final ClassMapperBase<BindGpuCall> $mapper =
+      BindGpuCallMapper.ensureInitialized();
+  @override
+  ToolCallIdentityCopyWith<$R, ToolCallIdentity, ToolCallIdentity>
+  get identity => $value.identity.copyWith.$chain((v) => call(identity: v));
+  @override
+  $R call({int? id, ToolCallIdentity? identity}) => $apply(
+    FieldCopyWithData({
+      if (id != null) #id: id,
+      if (identity != null) #identity: identity,
+    }),
+  );
+  @override
+  BindGpuCall $make(CopyWithData data) => BindGpuCall(
+    id: data.get(#id, or: $value.id),
+    identity: data.get(#identity, or: $value.identity),
+  );
+
+  @override
+  BindGpuCallCopyWith<$R2, BindGpuCall, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  ) => _BindGpuCallCopyWithImpl<$R2, $Out2>($value, $cast, t);
+}
+
+class ReleaseGpuCallMapper extends SubClassMapperBase<ReleaseGpuCall> {
+  ReleaseGpuCallMapper._();
+
+  static ReleaseGpuCallMapper? _instance;
+  static ReleaseGpuCallMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = ReleaseGpuCallMapper._());
+      GpuCommandMapper.ensureInitialized().addSubMapper(_instance!);
+      ToolCallIdentityMapper.ensureInitialized();
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'ReleaseGpuCall';
+
+  static int _$id(ReleaseGpuCall v) => v.id;
+  static const Field<ReleaseGpuCall, int> _f$id = Field('id', _$id);
+  static ToolCallIdentity _$identity(ReleaseGpuCall v) => v.identity;
+  static const Field<ReleaseGpuCall, ToolCallIdentity> _f$identity = Field(
+    'identity',
+    _$identity,
+  );
+
+  @override
+  final MappableFields<ReleaseGpuCall> fields = const {
+    #id: _f$id,
+    #identity: _f$identity,
+  };
+
+  @override
+  final String discriminatorKey = 'action';
+  @override
+  final dynamic discriminatorValue = 'release';
+  @override
+  late final ClassMapperBase superMapper = GpuCommandMapper.ensureInitialized();
+
+  static ReleaseGpuCall _instantiate(DecodingData data) {
+    return ReleaseGpuCall(id: data.dec(_f$id), identity: data.dec(_f$identity));
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+
+  static ReleaseGpuCall fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<ReleaseGpuCall>(map);
+  }
+
+  static ReleaseGpuCall fromJson(String json) {
+    return ensureInitialized().decodeJson<ReleaseGpuCall>(json);
+  }
+}
+
+mixin ReleaseGpuCallMappable {
+  String toJson() {
+    return ReleaseGpuCallMapper.ensureInitialized().encodeJson<ReleaseGpuCall>(
+      this as ReleaseGpuCall,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return ReleaseGpuCallMapper.ensureInitialized().encodeMap<ReleaseGpuCall>(
+      this as ReleaseGpuCall,
+    );
+  }
+
+  ReleaseGpuCallCopyWith<ReleaseGpuCall, ReleaseGpuCall, ReleaseGpuCall>
+  get copyWith => _ReleaseGpuCallCopyWithImpl<ReleaseGpuCall, ReleaseGpuCall>(
+    this as ReleaseGpuCall,
+    $identity,
+    $identity,
+  );
+  @override
+  String toString() {
+    return ReleaseGpuCallMapper.ensureInitialized().stringifyValue(
+      this as ReleaseGpuCall,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return ReleaseGpuCallMapper.ensureInitialized().equalsValue(
+      this as ReleaseGpuCall,
+      other,
+    );
+  }
+
+  @override
+  int get hashCode {
+    return ReleaseGpuCallMapper.ensureInitialized().hashValue(
+      this as ReleaseGpuCall,
+    );
+  }
+}
+
+extension ReleaseGpuCallValueCopy<$R, $Out>
+    on ObjectCopyWith<$R, ReleaseGpuCall, $Out> {
+  ReleaseGpuCallCopyWith<$R, ReleaseGpuCall, $Out> get $asReleaseGpuCall =>
+      $base.as((v, t, t2) => _ReleaseGpuCallCopyWithImpl<$R, $Out>(v, t, t2));
+}
+
+abstract class ReleaseGpuCallCopyWith<$R, $In extends ReleaseGpuCall, $Out>
+    implements GpuCommandCopyWith<$R, $In, $Out> {
+  ToolCallIdentityCopyWith<$R, ToolCallIdentity, ToolCallIdentity> get identity;
+  @override
+  $R call({int? id, ToolCallIdentity? identity});
+  ReleaseGpuCallCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  );
+}
+
+class _ReleaseGpuCallCopyWithImpl<$R, $Out>
+    extends ClassCopyWithBase<$R, ReleaseGpuCall, $Out>
+    implements ReleaseGpuCallCopyWith<$R, ReleaseGpuCall, $Out> {
+  _ReleaseGpuCallCopyWithImpl(super.value, super.then, super.then2);
+
+  @override
+  late final ClassMapperBase<ReleaseGpuCall> $mapper =
+      ReleaseGpuCallMapper.ensureInitialized();
+  @override
+  ToolCallIdentityCopyWith<$R, ToolCallIdentity, ToolCallIdentity>
+  get identity => $value.identity.copyWith.$chain((v) => call(identity: v));
+  @override
+  $R call({int? id, ToolCallIdentity? identity}) => $apply(
+    FieldCopyWithData({
+      if (id != null) #id: id,
+      if (identity != null) #identity: identity,
+    }),
+  );
+  @override
+  ReleaseGpuCall $make(CopyWithData data) => ReleaseGpuCall(
+    id: data.get(#id, or: $value.id),
+    identity: data.get(#identity, or: $value.identity),
+  );
+
+  @override
+  ReleaseGpuCallCopyWith<$R2, ReleaseGpuCall, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  ) => _ReleaseGpuCallCopyWithImpl<$R2, $Out2>($value, $cast, t);
+}
+
+class RecoverGpuMapper extends SubClassMapperBase<RecoverGpu> {
+  RecoverGpuMapper._();
+
+  static RecoverGpuMapper? _instance;
+  static RecoverGpuMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = RecoverGpuMapper._());
+      GpuCommandMapper.ensureInitialized().addSubMapper(_instance!);
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'RecoverGpu';
+
+  static int _$id(RecoverGpu v) => v.id;
+  static const Field<RecoverGpu, int> _f$id = Field('id', _$id);
+  static String _$token(RecoverGpu v) => v.token;
+  static const Field<RecoverGpu, String> _f$token = Field('token', _$token);
+
+  @override
+  final MappableFields<RecoverGpu> fields = const {
+    #id: _f$id,
+    #token: _f$token,
+  };
+
+  @override
+  final String discriminatorKey = 'action';
+  @override
+  final dynamic discriminatorValue = 'recover';
+  @override
+  late final ClassMapperBase superMapper = GpuCommandMapper.ensureInitialized();
+
+  static RecoverGpu _instantiate(DecodingData data) {
+    return RecoverGpu(id: data.dec(_f$id), token: data.dec(_f$token));
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+
+  static RecoverGpu fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<RecoverGpu>(map);
+  }
+
+  static RecoverGpu fromJson(String json) {
+    return ensureInitialized().decodeJson<RecoverGpu>(json);
+  }
+}
+
+mixin RecoverGpuMappable {
+  String toJson() {
+    return RecoverGpuMapper.ensureInitialized().encodeJson<RecoverGpu>(
+      this as RecoverGpu,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return RecoverGpuMapper.ensureInitialized().encodeMap<RecoverGpu>(
+      this as RecoverGpu,
+    );
+  }
+
+  RecoverGpuCopyWith<RecoverGpu, RecoverGpu, RecoverGpu> get copyWith =>
+      _RecoverGpuCopyWithImpl<RecoverGpu, RecoverGpu>(
+        this as RecoverGpu,
+        $identity,
+        $identity,
+      );
+  @override
+  String toString() {
+    return RecoverGpuMapper.ensureInitialized().stringifyValue(
+      this as RecoverGpu,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return RecoverGpuMapper.ensureInitialized().equalsValue(
+      this as RecoverGpu,
+      other,
+    );
+  }
+
+  @override
+  int get hashCode {
+    return RecoverGpuMapper.ensureInitialized().hashValue(this as RecoverGpu);
+  }
+}
+
+extension RecoverGpuValueCopy<$R, $Out>
+    on ObjectCopyWith<$R, RecoverGpu, $Out> {
+  RecoverGpuCopyWith<$R, RecoverGpu, $Out> get $asRecoverGpu =>
+      $base.as((v, t, t2) => _RecoverGpuCopyWithImpl<$R, $Out>(v, t, t2));
+}
+
+abstract class RecoverGpuCopyWith<$R, $In extends RecoverGpu, $Out>
+    implements GpuCommandCopyWith<$R, $In, $Out> {
+  @override
+  $R call({int? id, String? token});
+  RecoverGpuCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
+}
+
+class _RecoverGpuCopyWithImpl<$R, $Out>
+    extends ClassCopyWithBase<$R, RecoverGpu, $Out>
+    implements RecoverGpuCopyWith<$R, RecoverGpu, $Out> {
+  _RecoverGpuCopyWithImpl(super.value, super.then, super.then2);
+
+  @override
+  late final ClassMapperBase<RecoverGpu> $mapper =
+      RecoverGpuMapper.ensureInitialized();
+  @override
+  $R call({int? id, String? token}) => $apply(
+    FieldCopyWithData({
+      if (id != null) #id: id,
+      if (token != null) #token: token,
+    }),
+  );
+  @override
+  RecoverGpu $make(CopyWithData data) => RecoverGpu(
+    id: data.get(#id, or: $value.id),
+    token: data.get(#token, or: $value.token),
+  );
+
+  @override
+  RecoverGpuCopyWith<$R2, RecoverGpu, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  ) => _RecoverGpuCopyWithImpl<$R2, $Out2>($value, $cast, t);
+}
+
 class ReturnGpuMapper extends SubClassMapperBase<ReturnGpu> {
   ReturnGpuMapper._();
 
@@ -342,6 +1074,7 @@ class GpuReplyMapper extends ClassMapperBase<GpuReply> {
       GpuReturnedMapper.ensureInitialized();
       GpuRefusedMapper.ensureInitialized();
       GpuRecoveryRequiredMapper.ensureInitialized();
+      GpuCallRecordedMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -918,5 +1651,158 @@ class _GpuRecoveryRequiredCopyWithImpl<$R, $Out>
   GpuRecoveryRequiredCopyWith<$R2, GpuRecoveryRequired, $Out2>
   $chain<$R2, $Out2>(Then<$Out2, $R2> t) =>
       _GpuRecoveryRequiredCopyWithImpl<$R2, $Out2>($value, $cast, t);
+}
+
+class GpuCallRecordedMapper extends SubClassMapperBase<GpuCallRecorded> {
+  GpuCallRecordedMapper._();
+
+  static GpuCallRecordedMapper? _instance;
+  static GpuCallRecordedMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = GpuCallRecordedMapper._());
+      GpuReplyMapper.ensureInitialized().addSubMapper(_instance!);
+      ToolCallIdentityMapper.ensureInitialized();
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'GpuCallRecorded';
+
+  static int _$id(GpuCallRecorded v) => v.id;
+  static const Field<GpuCallRecorded, int> _f$id = Field('id', _$id);
+  static ToolCallIdentity _$identity(GpuCallRecorded v) => v.identity;
+  static const Field<GpuCallRecorded, ToolCallIdentity> _f$identity = Field(
+    'identity',
+    _$identity,
+  );
+  static bool _$released(GpuCallRecorded v) => v.released;
+  static const Field<GpuCallRecorded, bool> _f$released = Field(
+    'released',
+    _$released,
+  );
+
+  @override
+  final MappableFields<GpuCallRecorded> fields = const {
+    #id: _f$id,
+    #identity: _f$identity,
+    #released: _f$released,
+  };
+
+  @override
+  final String discriminatorKey = 'result';
+  @override
+  final dynamic discriminatorValue = 'recorded';
+  @override
+  late final ClassMapperBase superMapper = GpuReplyMapper.ensureInitialized();
+
+  static GpuCallRecorded _instantiate(DecodingData data) {
+    return GpuCallRecorded(
+      id: data.dec(_f$id),
+      identity: data.dec(_f$identity),
+      released: data.dec(_f$released),
+    );
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+
+  static GpuCallRecorded fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<GpuCallRecorded>(map);
+  }
+
+  static GpuCallRecorded fromJson(String json) {
+    return ensureInitialized().decodeJson<GpuCallRecorded>(json);
+  }
+}
+
+mixin GpuCallRecordedMappable {
+  String toJson() {
+    return GpuCallRecordedMapper.ensureInitialized()
+        .encodeJson<GpuCallRecorded>(this as GpuCallRecorded);
+  }
+
+  Map<String, dynamic> toMap() {
+    return GpuCallRecordedMapper.ensureInitialized().encodeMap<GpuCallRecorded>(
+      this as GpuCallRecorded,
+    );
+  }
+
+  GpuCallRecordedCopyWith<GpuCallRecorded, GpuCallRecorded, GpuCallRecorded>
+  get copyWith =>
+      _GpuCallRecordedCopyWithImpl<GpuCallRecorded, GpuCallRecorded>(
+        this as GpuCallRecorded,
+        $identity,
+        $identity,
+      );
+  @override
+  String toString() {
+    return GpuCallRecordedMapper.ensureInitialized().stringifyValue(
+      this as GpuCallRecorded,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return GpuCallRecordedMapper.ensureInitialized().equalsValue(
+      this as GpuCallRecorded,
+      other,
+    );
+  }
+
+  @override
+  int get hashCode {
+    return GpuCallRecordedMapper.ensureInitialized().hashValue(
+      this as GpuCallRecorded,
+    );
+  }
+}
+
+extension GpuCallRecordedValueCopy<$R, $Out>
+    on ObjectCopyWith<$R, GpuCallRecorded, $Out> {
+  GpuCallRecordedCopyWith<$R, GpuCallRecorded, $Out> get $asGpuCallRecorded =>
+      $base.as((v, t, t2) => _GpuCallRecordedCopyWithImpl<$R, $Out>(v, t, t2));
+}
+
+abstract class GpuCallRecordedCopyWith<$R, $In extends GpuCallRecorded, $Out>
+    implements GpuReplyCopyWith<$R, $In, $Out> {
+  ToolCallIdentityCopyWith<$R, ToolCallIdentity, ToolCallIdentity> get identity;
+  @override
+  $R call({int? id, ToolCallIdentity? identity, bool? released});
+  GpuCallRecordedCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  );
+}
+
+class _GpuCallRecordedCopyWithImpl<$R, $Out>
+    extends ClassCopyWithBase<$R, GpuCallRecorded, $Out>
+    implements GpuCallRecordedCopyWith<$R, GpuCallRecorded, $Out> {
+  _GpuCallRecordedCopyWithImpl(super.value, super.then, super.then2);
+
+  @override
+  late final ClassMapperBase<GpuCallRecorded> $mapper =
+      GpuCallRecordedMapper.ensureInitialized();
+  @override
+  ToolCallIdentityCopyWith<$R, ToolCallIdentity, ToolCallIdentity>
+  get identity => $value.identity.copyWith.$chain((v) => call(identity: v));
+  @override
+  $R call({int? id, ToolCallIdentity? identity, bool? released}) => $apply(
+    FieldCopyWithData({
+      if (id != null) #id: id,
+      if (identity != null) #identity: identity,
+      if (released != null) #released: released,
+    }),
+  );
+  @override
+  GpuCallRecorded $make(CopyWithData data) => GpuCallRecorded(
+    id: data.get(#id, or: $value.id),
+    identity: data.get(#identity, or: $value.identity),
+    released: data.get(#released, or: $value.released),
+  );
+
+  @override
+  GpuCallRecordedCopyWith<$R2, GpuCallRecorded, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  ) => _GpuCallRecordedCopyWithImpl<$R2, $Out2>($value, $cast, t);
 }
 

@@ -1,5 +1,6 @@
 import 'package:dart_mappable/dart_mappable.dart';
 import 'package:local_server_protocol/src/models/agent_lease.dart';
+import 'package:local_server_protocol/src/models/gpu_reservation.dart';
 import 'package:local_server_protocol/src/models/model_status.dart';
 import 'package:server_lifecycle/server_lifecycle.dart';
 
@@ -18,7 +19,8 @@ sealed class SessionEvent with SessionEventMappable {
   discriminatorValue: 'session_opened',
 )
 final class SessionOpened extends SessionEvent with SessionOpenedMappable {
-  const SessionOpened({required this.ownerToken});
+  const SessionOpened({required this.ownerToken, this.gpuBlock});
+  final GpuBlock? gpuBlock;
 
   final String ownerToken;
 }

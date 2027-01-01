@@ -1,4 +1,5 @@
 import 'package:intentions/intentions.dart';
+import 'package:local_server_protocol/local_server_protocol.dart';
 
 @model
 sealed class GpuAccess {
@@ -49,4 +50,27 @@ final class ModelResumeStarted extends ModelResume {
 final class ModelResumeFinished extends ModelResume {
   const ModelResumeFinished(super.id, this.result);
   final GpuRelease result;
+}
+
+@model
+sealed class GpuRecovery {
+  const GpuRecovery();
+}
+
+@model
+final class GpuVerificationNeeded extends GpuRecovery {
+  const GpuVerificationNeeded(this.hold);
+  final GpuHold hold;
+}
+
+@model
+final class GpuRecoveryComplete extends GpuRecovery {
+  const GpuRecoveryComplete(this.message);
+  final String message;
+}
+
+@model
+final class GpuRecoveryFailed extends GpuRecovery {
+  const GpuRecoveryFailed(this.message);
+  final String message;
 }

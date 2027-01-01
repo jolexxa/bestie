@@ -52,6 +52,7 @@ final class ServerAttacher {
                 session: session,
                 attached: BuiltInServerAttached(
                   ownerToken: session.ownerToken,
+                  gpuBlock: session.gpuBlock,
                   port: port,
                   pid: health.pid,
                 ),

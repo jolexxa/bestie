@@ -8,6 +8,7 @@ import 'package:command_protocol/command_protocol.dart';
 import 'package:config_protocol/config_protocol.dart';
 import 'package:config_repository/testing.dart';
 import 'package:fake_async/fake_async.dart';
+import 'package:local_server_protocol/local_server_protocol.dart' show GpuHold;
 import 'package:mocktail/mocktail.dart';
 import 'package:provider_protocol/provider_protocol.dart' show ProviderModelRef;
 import 'package:provider_repository/provider_repository.dart';
@@ -97,6 +98,26 @@ final class _Harness {
 }
 
 void main() {
+  test('headless recovery requires fresh matching confirmation', () async {
+    final server = _MockServerRepository();
+    const check = GpuVerificationNeeded(GpuHold(token: 'current'));
+    const complete = GpuRecoveryComplete('cleared');
+    Future<GpuRecovery> recover(String? token) =>
+        BuiltInServerUseCase.recoverGpu(server, token);
+    when(server.inspectGpu).thenAnswer((_) async => check);
+    expect(await recover(null), check);
+    expect(await recover('old'), isA<GpuRecoveryFailed>());
+    verifyNever(() => server.recoverGpu(check));
+    when(() => server.recoverGpu(check)).thenAnswer((_) async => complete);
+    expect(await recover('current'), complete);
+    when(server.inspectGpu).thenAnswer((_) async => complete);
+    expect(await recover('current'), isA<GpuRecoveryFailed>());
+    when(
+      server.inspectGpu,
+    ).thenAnswer((_) async => const GpuRecoveryFailed('busy'));
+    expect(await recover('current'), isA<GpuRecoveryFailed>());
+    verify(() => server.recoverGpu(check)).called(1);
+  });
   setUpAll(() => registerFallbackValue(ModelLoadOptions.defaults));
 
   group('BuiltInServerConfigKeys', () {

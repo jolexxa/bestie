@@ -1,8 +1,12 @@
 import 'dart:async';
 
+import 'package:file/file.dart';
 import 'package:local_server/src/model_engine.dart';
 import 'package:local_server/src/model_index_reader.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
+import 'package:tool_protocol/tool_protocol.dart';
+
+part 'gpu_ledger.dart';
 
 /// The model currently serving completions, with the index entry it was
 /// loaded from.
@@ -19,9 +23,16 @@ final class HostedModel {
 /// model first so two never share memory. One that fails never holds up
 /// the ones behind it.
 final class ModelHost {
-  ModelHost({required ModelEngine engine, required ModelIndexReader index})
-    : _engine = engine,
-      _index = index;
+  ModelHost({
+    required ModelEngine engine,
+    required ModelIndexReader index,
+    required GpuLedger gpu,
+  }) : _engine = engine,
+       _index = index,
+       _gpu = gpu;
+
+  final GpuLedger _gpu;
+  GpuBlock? get gpuBlock => _reservation == null ? _gpu._block : null;
 
   final ModelEngine _engine;
   final ModelIndexReader _index;
@@ -68,8 +79,41 @@ final class ModelHost {
     return switch (command) {
       ReserveGpu() => _reserve(command),
       ReturnGpu() => _return(command),
+      BindGpuCall() || ReleaseGpuCall() => _record(command),
+      RecoverGpu(:final id, :final token) => switch (gpuBlock) {
+        GpuHold(token: final key) when key == token && _gpu._release() =>
+          GpuReturned(
+            id: id,
+          ),
+        _ => GpuRefused(
+          id: id,
+          message: 'No matching abandoned reservation could be cleared.',
+        ),
+      },
     };
   });
+
+  GpuReply _record(GpuCommand command) {
+    final id = command.id;
+    final held = _reservation;
+    if (held == null || held.id != id || held.ready.isCompleted) {
+      return GpuRefused(id: id, message: 'No active reservation.');
+    }
+    final active = _gpu._reservation.identity;
+    switch (command) {
+      case BindGpuCall(:final identity) when active == null:
+        if (_gpu._record(identity)) {
+          return GpuCallRecorded(id: id, identity: identity, released: false);
+        }
+      case ReleaseGpuCall(:final identity) when active == identity:
+        if (_gpu._record(null)) {
+          return GpuCallRecorded(id: id, identity: identity, released: true);
+        }
+      default:
+        return GpuRefused(id: id, message: 'GPU call mismatch.');
+    }
+    return held.failed('Could not persist GPU work.');
+  }
 
   Future<GpuReply> _reserve(ReserveGpu command) async {
     final id = command.id;
@@ -78,6 +122,12 @@ final class ModelHost {
         id: id,
         message: 'GPU busy or no snapshot memory available.',
       );
+    }
+    if (_gpu._blocked case final reason?) {
+      return GpuRecoveryRequired(id: id, message: reason);
+    }
+    if (!_gpu._reserve()) {
+      return GpuRefused(id: id, message: 'Could not save GPU reservation.');
     }
     final model = hosted?.model;
     final held = _reservation = _Reservation(id);
@@ -99,10 +149,10 @@ final class ModelHost {
     if (held == null || held.id != id) {
       return GpuRefused(id: id, message: 'No matching GPU reservation.');
     }
-    if (!command.confirmed) {
+    if (!command.confirmed || _gpu._reservation.identity != null) {
       return held.failed(
         'GPU work may still be running. '
-        'Check the job before restarting the local server.',
+        'Verify the job before running bestie gpu recover.',
       );
     }
     if (hosted case final current?) {
@@ -113,14 +163,22 @@ final class ModelHost {
         return held.failed(message);
       }
     }
-    _finishReservation(ready: true);
+    if (!_finishReservation(ready: true)) {
+      return GpuRecoveryRequired(
+        id: id,
+        message: 'Could not clear the GPU reservation.',
+      );
+    }
     return GpuReturned(id: id);
   }
 
-  void _finishReservation({required bool ready}) {
+  bool _finishReservation({required bool ready}) {
     final held = _reservation;
     _reservation = null;
-    if (held != null && !held.ready.isCompleted) held.ready.complete(ready);
+    if (held == null) return true;
+    final released = _gpu._reservation.identity == null && _gpu._release();
+    if (!held.ready.isCompleted) held.ready.complete(ready);
+    return released;
   }
 
   /// Abandons a load in flight, unloads the model, and stops reporting
@@ -143,6 +201,7 @@ final class ModelHost {
     if (_reservation != null) {
       return _invalid('The GPU is reserved.');
     }
+    if (_gpu._blocked case final reason?) return _invalid(reason);
     if (request.maxAgents < 1) {
       return _invalid('max_agents must be at least 1.');
     }

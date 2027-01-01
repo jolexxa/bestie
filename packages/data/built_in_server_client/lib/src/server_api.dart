@@ -36,9 +36,17 @@ final class ServerApi {
         );
       }
       final reply = GpuReplyMapper.fromJson(response.body);
-      if (reply.id != command.id ||
-          command is ReserveGpu && reply is GpuReturned ||
-          command is ReturnGpu && reply is GpuReserved) {
+      final matches = switch (reply) {
+        GpuReserved() => command is ReserveGpu,
+        GpuReturned() => command is ReturnGpu || command is RecoverGpu,
+        GpuCallRecorded(:final identity, :final released) => switch (command) {
+          BindGpuCall() => !released && command.identity == identity,
+          ReleaseGpuCall() => released && command.identity == identity,
+          _ => false,
+        },
+        GpuRecoveryRequired() || GpuRefused() => true,
+      };
+      if (reply.id != command.id || !matches) {
         return GpuRecoveryRequired(
           id: command.id,
           message: 'Mismatched GPU acknowledgement.',

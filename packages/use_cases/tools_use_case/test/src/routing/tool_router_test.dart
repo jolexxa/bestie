@@ -12,6 +12,7 @@ import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tools_use_case/src/records/tool_record_index.dart';
 import 'package:tools_use_case/src/routing/gpu_queue.dart';
+import 'package:tools_use_case/src/routing/job_drain.dart';
 import 'package:tools_use_case/src/routing/job_manager.dart';
 import 'package:tools_use_case/src/routing/tool_router.dart';
 
@@ -31,6 +32,8 @@ class _Preparing extends Mock implements PreparingResponder {}
 class _Plan extends Mock implements PreparedInvocation {}
 
 class _Progress extends Mock implements ProgressJob, StagedJob {}
+
+class _Launch extends Mock implements GpuLaunch {}
 
 class _Server extends Mock implements BuiltInServerRepository {}
 
@@ -53,6 +56,14 @@ void main() {
     late _Platform platform;
     late GpuQueue queue;
     const held = GpuAcquired(1, evicted: true);
+    Job submit(Future<Job> Function() launch) {
+      final work = _Launch();
+      when(() => work.identity).thenReturn(_request().identity);
+      when(work.launch).thenAnswer((_) => launch());
+      return queue.submit(work);
+    }
+
+    setUpAll(() => registerFallbackValue(_request().identity));
 
     setUp(() {
       server = _Server();
@@ -71,6 +82,10 @@ void main() {
       when(
         () => server.returnGpu(held),
       ).thenAnswer((_) async => const GpuReleased());
+      when(() => server.bindGpuCall(held, any())).thenAnswer((_) async => true);
+      when(
+        () => server.releaseGpuCall(held, any()),
+      ).thenAnswer((_) async => true);
       queue = GpuQueue(server, platform);
     });
     tearDown(() => queue.close());
@@ -112,6 +127,12 @@ void main() {
         expect(await a.response, isA<ToolCallSucceeded>());
         expect(await b.response, isA<ToolCallSucceeded>());
         expect(starts, ['a', 'b']);
+        verifyInOrder([
+          () => server.bindGpuCall(held, a.identity),
+          () => server.releaseGpuCall(held, a.identity),
+          () => server.bindGpuCall(held, b.identity),
+          () => server.releaseGpuCall(held, b.identity),
+        ]);
         verify(() => server.reserveGpu(maxSnapshotBytes: 60)).called(1);
         verify(() => server.returnGpu(held)).called(1);
         await router.dispose();
@@ -132,13 +153,71 @@ void main() {
       await requests.close();
     });
 
+    test('a durable GPU hold survives local drain', () async {
+      when(
+        () => server.returnGpu(held, confirmed: false),
+      ).thenAnswer((_) async => const GpuReleaseFailed('unknown'));
+      final requests = StreamController<ToolCallRequest>();
+      final lost = _DeferredJob()..complete(const JobReleaseUnknown('lost'));
+      final router = ToolRouter(
+        gpu: queue,
+        requester: _requesterFor(requests),
+        records: _MockToolRecordIndex(),
+        responders: {'search': _Exclusive((_) async => lost)},
+      );
+      final request = _request();
+      requests.add(request);
+      expect(
+        (await request.response as ToolCallFailed).message,
+        contains('bestie gpu recover'),
+      );
+      expect(await router.drain(), isA<JobsDrained>());
+      verify(() => server.bindGpuCall(held, request.identity)).called(1);
+      verifyNever(() => server.releaseGpuCall(held, request.identity));
+      verify(() => server.returnGpu(held, confirmed: false)).called(1);
+      await router.dispose();
+      await requests.close();
+    });
+
+    test('untransferred unknown work still blocks shutdown', () async {
+      final requests = StreamController<ToolCallRequest>();
+      final lost = _DeferredJob()..complete(const JobReleaseUnknown('lost'));
+      final router = ToolRouter(
+        gpu: queue,
+        requester: _requesterFor(requests),
+        records: _MockToolRecordIndex(),
+        responders: {'search': _Responder((_) async => lost)},
+      );
+      final request = _request();
+      requests.add(request);
+      expect(await request.response, isA<ToolCallFailed>());
+      expect((await router.drain() as JobsUnresolved).calls, {
+        request.identity,
+      });
+      await router.dispose();
+      await requests.close();
+    });
+
+    test('cancellation during binding relinquishes the launch', () async {
+      final bind = Completer<bool>();
+      when(
+        () => server.bindGpuCall(held, any()),
+      ).thenAnswer((_) => bind.future);
+      final job = submit(() async => fail('started'));
+      await pumpEventQueue();
+      job.stop();
+      bind.complete(true);
+      expect(await job.settled, isA<JobCanceled>());
+      verify(() => server.releaseGpuCall(held, any())).called(1);
+    });
+
     test('does not hand an unconfirmed device to the next caller', () async {
       when(
         () => server.returnGpu(held, confirmed: false),
       ).thenAnswer((_) async => const GpuReleaseFailed('unknown'));
       final lost = _DeferredJob();
-      final first = queue.submit(() async => lost);
-      final second = queue.submit(() async => fail('started'));
+      final first = submit(() async => lost);
+      final second = submit(() async => fail('started'));
       lost.complete(const JobReleaseUnknown('connection lost'));
       expect(await first.settled, isA<JobFailed>());
       expect(await second.settled, isA<JobFailed>());
@@ -151,14 +230,14 @@ void main() {
       ).thenAnswer((_) async => const GpuReleaseFailed('unknown'));
       final job = _Progress();
       when(() => job.settled).thenAnswer((_) async => throw StateError('gone'));
-      expect(await queue.submit(() async => job).settled, isA<JobFailed>());
+      expect(await submit(() async => job).settled, isA<JobFailed>());
       verify(() => server.returnGpu(held, confirmed: false)).called(1);
     });
     test('holds through cancellation until the process exits', () async {
       final active = _DeferredJob();
-      final job = queue.submit(() async => active);
+      final job = submit(() async => active);
       await pumpEventQueue();
-      final skip = queue.submit(() async => fail('started'))..stop();
+      final skip = submit(() async => fail('started'))..stop();
       job
         ..stop()
         ..stop();
@@ -170,11 +249,11 @@ void main() {
       verify(() => server.returnGpu(held)).called(1);
     });
     test('skips stopped work and refuses submissions after close', () async {
-      final job = queue.submit(() async => fail('started'))..stop();
+      final job = submit(() async => fail('started'))..stop();
       expect(await job.settled, isA<JobCanceled>());
       await queue.close();
       expect(
-        queue.submit(() async => fail('closed')).outcome,
+        submit(() async => fail('closed')).outcome,
         isA<JobFailed>(),
       );
       verifyNever(platform.readSystemInfo);
@@ -185,7 +264,7 @@ void main() {
         () => server.reserveGpu(maxSnapshotBytes: 60),
       ).thenAnswer((_) => grant.future);
       var started = false;
-      final job = queue.submit(() async {
+      final job = submit(() async {
         started = true;
         return Job.done('unexpected');
       });
@@ -198,33 +277,70 @@ void main() {
       expect(started, isFalse);
       verify(() => server.returnGpu(held)).called(1);
     });
+    test('never launches an unrecorded call', () async {
+      when(
+        () => server.bindGpuCall(held, any()),
+      ).thenAnswer((_) async => false);
+      when(
+        () => server.returnGpu(held, confirmed: false),
+      ).thenAnswer((_) async => const GpuReleaseFailed('unknown'));
+      expect(
+        await submit(() async => fail('unrecorded')).settled,
+        isA<JobFailed>(),
+      );
+      verifyNever(() => server.releaseGpuCall(held, any()));
+    });
+
+    test('a missing release acknowledgement blocks the next call', () async {
+      when(
+        () => server.releaseGpuCall(held, any()),
+      ).thenAnswer((_) async => false);
+      when(
+        () => server.returnGpu(held, confirmed: false),
+      ).thenAnswer((_) async => const GpuReleaseFailed('unknown'));
+      final first = submit(() async => Job.done('done'));
+      final second = submit(() async => fail('unverified release'));
+      expect(await first.settled, isA<JobFailed>());
+      expect(await second.settled, isA<JobFailed>());
+      verify(() => server.bindGpuCall(held, any())).called(1);
+    });
+
     test('never starts work without a grant', () async {
       when(
         () => server.reserveGpu(maxSnapshotBytes: 60),
       ).thenAnswer((_) async => const GpuUnavailable('busy'));
       expect(
-        await queue.submit(() async => fail('busy')).settled,
+        await submit(() async => fail('busy')).settled,
         isA<JobFailed>(),
       );
       when(platform.readSystemInfo).thenThrow(StateError('unavailable'));
       expect(
-        await queue.submit(() async => fail('no memory')).settled,
+        await submit(() async => fail('no memory')).settled,
         isA<JobFailed>(),
       );
     });
     test(
-      'restores even after a responder throws and reports recovery failures',
+      'a throwing responder cannot prove the device is free',
       () async {
+        when(
+          () => server.returnGpu(held, confirmed: false),
+        ).thenAnswer((_) async => const GpuReleaseFailed('unknown'));
         expect(
-          await queue.submit(() async => throw StateError('oops')).settled,
+          await submit(() async => throw StateError('oops')).settled,
           isA<JobFailed>(),
         );
-        verify(() => server.returnGpu(held)).called(1);
+        verifyNever(() => server.releaseGpuCall(held, any()));
+        verify(() => server.returnGpu(held, confirmed: false)).called(1);
+      },
+    );
+    test(
+      'reports recovery failures',
+      () async {
         when(
           () => server.returnGpu(held),
         ).thenAnswer((_) async => const GpuReleaseFailed('oom'));
         expect(
-          await queue.submit(() async => Job.done('done')).settled,
+          await submit(() async => Job.done('done')).settled,
           isA<JobFailed>().having((r) => r.message, 'reason', contains('oom')),
         );
       },

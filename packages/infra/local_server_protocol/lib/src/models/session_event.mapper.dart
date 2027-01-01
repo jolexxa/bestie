@@ -69,6 +69,7 @@ class SessionOpenedMapper extends SubClassMapperBase<SessionOpened> {
     if (_instance == null) {
       MapperContainer.globals.use(_instance = SessionOpenedMapper._());
       SessionEventMapper.ensureInitialized().addSubMapper(_instance!);
+      GpuBlockMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -82,10 +83,18 @@ class SessionOpenedMapper extends SubClassMapperBase<SessionOpened> {
     _$ownerToken,
     key: r'owner_token',
   );
+  static GpuBlock? _$gpuBlock(SessionOpened v) => v.gpuBlock;
+  static const Field<SessionOpened, GpuBlock> _f$gpuBlock = Field(
+    'gpuBlock',
+    _$gpuBlock,
+    key: r'gpu_block',
+    opt: true,
+  );
 
   @override
   final MappableFields<SessionOpened> fields = const {
     #ownerToken: _f$ownerToken,
+    #gpuBlock: _f$gpuBlock,
   };
 
   @override
@@ -97,7 +106,10 @@ class SessionOpenedMapper extends SubClassMapperBase<SessionOpened> {
       SessionEventMapper.ensureInitialized();
 
   static SessionOpened _instantiate(DecodingData data) {
-    return SessionOpened(ownerToken: data.dec(_f$ownerToken));
+    return SessionOpened(
+      ownerToken: data.dec(_f$ownerToken),
+      gpuBlock: data.dec(_f$gpuBlock),
+    );
   }
 
   @override
@@ -162,8 +174,9 @@ extension SessionOpenedValueCopy<$R, $Out>
 
 abstract class SessionOpenedCopyWith<$R, $In extends SessionOpened, $Out>
     implements SessionEventCopyWith<$R, $In, $Out> {
+  GpuBlockCopyWith<$R, GpuBlock, GpuBlock>? get gpuBlock;
   @override
-  $R call({String? ownerToken});
+  $R call({String? ownerToken, GpuBlock? gpuBlock});
   SessionOpenedCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
 
@@ -176,12 +189,20 @@ class _SessionOpenedCopyWithImpl<$R, $Out>
   late final ClassMapperBase<SessionOpened> $mapper =
       SessionOpenedMapper.ensureInitialized();
   @override
-  $R call({String? ownerToken}) => $apply(
-    FieldCopyWithData({if (ownerToken != null) #ownerToken: ownerToken}),
+  GpuBlockCopyWith<$R, GpuBlock, GpuBlock>? get gpuBlock =>
+      $value.gpuBlock?.copyWith.$chain((v) => call(gpuBlock: v));
+  @override
+  $R call({String? ownerToken, Object? gpuBlock = $none}) => $apply(
+    FieldCopyWithData({
+      if (ownerToken != null) #ownerToken: ownerToken,
+      if (gpuBlock != $none) #gpuBlock: gpuBlock,
+    }),
   );
   @override
-  SessionOpened $make(CopyWithData data) =>
-      SessionOpened(ownerToken: data.get(#ownerToken, or: $value.ownerToken));
+  SessionOpened $make(CopyWithData data) => SessionOpened(
+    ownerToken: data.get(#ownerToken, or: $value.ownerToken),
+    gpuBlock: data.get(#gpuBlock, or: $value.gpuBlock),
+  );
 
   @override
   SessionOpenedCopyWith<$R2, SessionOpened, $Out2> $chain<$R2, $Out2>(

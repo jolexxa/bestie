@@ -3,11 +3,14 @@ import 'dart:async';
 import 'package:args/command_runner.dart';
 import 'package:bestie/src/commands/bestie_command_runner.dart';
 import 'package:bestie/src/commands/command_host.dart';
+import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:io/io.dart';
+import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:sandbox_windows/sandbox_windows.dart'
     show grantSandboxAncestorsFlag;
 import 'package:test/test.dart';
+import 'package:tool_protocol/tool_protocol.dart';
 import 'package:voice_self_test_use_case/voice_self_test_use_case.dart';
 
 class _Host extends Mock implements CommandHost {}
@@ -33,6 +36,40 @@ void main() {
     output = StringBuffer();
     errors = StringBuffer();
     runner = create();
+  });
+
+  test('GPU recovery identifies work before accepting confirmation', () async {
+    const hold = GpuHold(
+      token: 'abc',
+      identity: ToolCallIdentity(
+        conversationId: 'session-4',
+        agentId: 'worker-2',
+        responseId: 'r1',
+        callId: 'c3',
+      ),
+    );
+    when(
+      () => host.recoverGpu(null),
+    ).thenAnswer((_) async => const GpuVerificationNeeded(hold));
+    expect(await runner.run(['gpu', 'recover']), 0);
+    expect(output.toString(), contains('session-4'));
+    expect(output.toString(), contains('worker-2'));
+    expect(output.toString(), contains('r1'));
+    expect(output.toString(), contains('c3'));
+    expect(output.toString(), contains('bestie gpu recover --confirm abc'));
+    when(
+      () => host.recoverGpu('abc'),
+    ).thenAnswer((_) async => const GpuRecoveryComplete('released'));
+    expect(await runner.run(['gpu', 'recover', '--confirm', 'abc']), 0);
+    expect(output.toString(), contains('released'));
+    when(
+      () => host.recoverGpu('stale'),
+    ).thenAnswer((_) async => const GpuRecoveryFailed('changed'));
+    expect(
+      await runner.run(['gpu', 'recover', '--confirm', 'stale']),
+      ExitCode.software.code,
+    );
+    expect(errors.toString(), contains('changed'));
   });
 
   test('no arguments and explicit chat both open interactive chat', () async {

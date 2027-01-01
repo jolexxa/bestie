@@ -104,7 +104,14 @@ final class LocalServerStarter implements ServerStarter {
             lifetime: lifetime,
             log: log,
             server: LocalServer(
-              host: ModelHost(engine: engine, index: index),
+              host: ModelHost(
+                engine: engine,
+                index: index,
+                gpu: GpuLedger(
+                  _fileSystem.file(p.join(bestieDir, 'gpu-reservation.json')),
+                  _mintId,
+                ),
+              ),
               index: index,
               owners: OwnerSessions(mintToken: _mintId),
               lifetime: lifetime,

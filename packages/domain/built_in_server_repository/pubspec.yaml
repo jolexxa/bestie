@@ -17,6 +17,8 @@ dependencies:
   local_server_protocol:
     path: ../../infra/local_server_protocol
   rxdart: ^0.28.0
+  tool_protocol:
+    path: ../../infra/tool_protocol
 
 dev_dependencies:
   coverage: ^1.15.0

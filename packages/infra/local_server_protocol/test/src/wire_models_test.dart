@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:local_server_protocol/src/models/model_reasoning.dart';
 import 'package:test/test.dart';
+import 'package:tool_protocol/tool_protocol.dart';
 
 Map<String, Object?> _wire(String json) =>
     jsonDecode(json) as Map<String, Object?>;
@@ -42,13 +43,30 @@ const _entry = ModelIndexEntry(
 
 void main() {
   test('GPU commands and acknowledgements round trip with operation IDs', () {
+    const call = ToolCallIdentity(
+      conversationId: 'session',
+      agentId: 'worker',
+      responseId: 'response',
+      callId: 'call',
+    );
+    for (final block in <GpuBlock>[
+      const GpuStateUnreadable('corrupt'),
+      const GpuHold(token: 'reservation', identity: call),
+    ]) {
+      final opening = SessionOpened(ownerToken: 'session', gpuBlock: block);
+      expect(SessionEventMapper.fromJson(opening.toJson()), opening);
+    }
     for (final command in <GpuCommand>[
+      const BindGpuCall(id: 42, identity: call),
+      const ReleaseGpuCall(id: 42, identity: call),
+      const RecoverGpu(id: 42, token: 'token'),
       const ReserveGpu(id: 42, maxSnapshotBytes: 1024),
       const ReturnGpu(id: 42),
     ]) {
       expect(GpuCommandMapper.fromJson(command.toJson()), command);
     }
     for (final reply in <GpuReply>[
+      const GpuCallRecorded(id: 42, identity: call, released: true),
       const GpuReserved(id: 42, snapshotBytes: 123),
       const GpuReturned(id: 42),
       const GpuRefused(id: 42, message: 'busy'),
@@ -101,7 +119,7 @@ void main() {
 
   group('routes', () {
     test('name the bestie extensions', () {
-      expect(bestieProtocolVersion, 5);
+      expect(bestieProtocolVersion, 6);
       expect(bestieAgentHeader, 'X-Bestie-Agent');
       expect(bestieOwnerHeader, 'X-Bestie-Owner');
       expect(bestieOwnerPidHeader, 'X-Bestie-Pid');

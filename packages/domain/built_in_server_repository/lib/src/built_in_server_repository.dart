@@ -6,6 +6,7 @@ import 'package:built_in_server_repository/src/models/gpu_access.dart';
 import 'package:intentions/intentions.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:rxdart/rxdart.dart';
+import 'package:tool_protocol/tool_protocol.dart';
 
 /// Owns this bestie's hold on the built-in inference server: starts and
 /// stops it, says how it loads models, and reports what it is doing.
@@ -18,6 +19,11 @@ class BuiltInServerRepository {
     _statusController = BehaviorSubject.seeded(_project());
     _subscriptions = [
       client.connectionChanges.listen((connection) {
+        if (connection case BuiltInServerAttached(:final gpuBlock)) {
+          _reservation.add(
+            gpuBlock == null ? null : const GpuUnavailable(_recover),
+          );
+        }
         _connection = connection;
         _publish();
       }),
@@ -51,58 +57,120 @@ class BuiltInServerRepository {
   BuiltInServerStatus get status => _statusController.value;
 
   int _nextReservation = 0;
-  final _reservation = BehaviorSubject<int?>.seeded(null);
+  static const _recover = 'Verify the previous job and run bestie gpu recover.';
+  final _reservation = BehaviorSubject<GpuAccess?>.seeded(null);
 
   /// Includes requests still awaiting a grant or a return acknowledgement.
   bool get gpuBusy => _reservation.value != null;
-  Stream<bool> get gpuBusyChanges => _reservation.map((id) => id != null);
+  Stream<bool> get gpuBusyChanges =>
+      _reservation.map((state) => state != null).distinct();
 
   final _resumes = StreamController<ModelResume>.broadcast(sync: true);
   Stream<ModelResume> get resumes => _resumes.stream;
 
+  Future<GpuReply> _control(GpuCommand command) => _client
+      .controlGpu(command)
+      .onError(
+        (error, _) => GpuRecoveryRequired(id: command.id, message: '$error'),
+      );
+
   Future<GpuAccess> reserveGpu({required int maxSnapshotBytes}) async {
-    if (gpuBusy) return const GpuUnavailable('GPU reservation in progress.');
+    if (_reservation.value case final pending?) {
+      return pending is GpuUnavailable
+          ? pending
+          : const GpuUnavailable('The GPU is in use.');
+    }
     final id = ++_nextReservation;
-    _reservation.add(id);
-    final reply = await _client
-        .controlGpu(
-          ReserveGpu(id: id, maxSnapshotBytes: maxSnapshotBytes),
-        )
-        .onError((error, _) => GpuRecoveryRequired(id: id, message: '$error'));
-    if (reply is! GpuReserved) _reservation.add(null);
-    return switch (reply) {
+    final busy = GpuUnavailable('GPU reservation $id in progress.');
+    _reservation.add(busy);
+    final reply = await _control(
+      ReserveGpu(id: id, maxSnapshotBytes: maxSnapshotBytes),
+    );
+    if (!identical(_reservation.value, busy)) {
+      return const GpuUnavailable('Server changed during reservation.');
+    }
+    final result = switch (reply) {
       GpuReserved(:final snapshotBytes) => GpuAcquired(
         id,
         evicted: snapshotBytes > 0,
       ),
       GpuRefused(:final message) => GpuUnavailable(message),
       GpuRecoveryRequired(:final message) => GpuUnavailable(
-        'GPU reservation unconfirmed. Reload the local server. $message',
+        '$message $_recover',
       ),
-      GpuReturned() => const GpuUnavailable('The GPU was not reserved.'),
+      _ => const GpuUnavailable('The GPU was not reserved.'),
     };
+    _reservation.add(reply is GpuRefused ? null : result);
+    return result;
   }
+
+  Future<bool> bindGpuCall(
+    GpuAcquired reservation,
+    ToolCallIdentity identity,
+  ) =>
+      _record(reservation, BindGpuCall(id: reservation.id, identity: identity));
+
+  Future<bool> releaseGpuCall(
+    GpuAcquired reservation,
+    ToolCallIdentity identity,
+  ) => _record(
+    reservation,
+    ReleaseGpuCall(id: reservation.id, identity: identity),
+  );
+
+  Future<bool> _record(GpuAcquired reservation, GpuCommand command) async =>
+      identical(_reservation.value, reservation) &&
+      await _control(command) is GpuCallRecorded &&
+      identical(_reservation.value, reservation);
 
   Future<GpuRelease> returnGpu(
     GpuAcquired reservation, {
     bool confirmed = true,
   }) async {
     final id = reservation.id;
+    if (!identical(_reservation.value, reservation)) {
+      return const GpuReleaseFailed('No matching GPU reservation.');
+    }
     if (reservation.evicted && confirmed) _resumes.add(ModelResumeStarted(id));
-    final reply = await _client
-        .controlGpu(
-          ReturnGpu(id: id, confirmed: confirmed),
-        )
-        .onError((error, _) => GpuRecoveryRequired(id: id, message: '$error'));
-    if (id == _reservation.value) _reservation.add(null);
+    final reply = await _control(ReturnGpu(id: id, confirmed: confirmed));
     final result = switch (reply) {
-      GpuReturned() => const GpuReleased(),
+      GpuReturned() when confirmed => const GpuReleased(),
       GpuRefused(:final message) ||
       GpuRecoveryRequired(:final message) => GpuReleaseFailed(message),
-      GpuReserved() => const GpuReleaseFailed('The GPU was not returned.'),
+      _ => const GpuReleaseFailed('The GPU was not returned.'),
     };
+    if (identical(_reservation.value, reservation)) {
+      _reservation.add(
+        result is GpuReleased ? null : const GpuUnavailable(_recover),
+      );
+    }
     if (reservation.evicted) _resumes.add(ModelResumeFinished(id, result));
     return result;
+  }
+
+  Future<GpuRecovery> inspectGpu() async => switch (await _client.attach()) {
+    BuiltInServerAttached(gpuBlock: final GpuHold hold) =>
+      GpuVerificationNeeded(hold),
+    BuiltInServerAttached(gpuBlock: GpuStateUnreadable(:final message)) =>
+      GpuRecoveryFailed(message),
+    BuiltInServerAttached() => const GpuRecoveryComplete(
+      'No abandoned GPU reservation.',
+    ),
+    _ => const GpuRecoveryFailed(
+      'Close other Bestie instances and check the local server.',
+    ),
+  };
+
+  Future<GpuRecovery> recoverGpu(GpuVerificationNeeded verified) async {
+    final current = _reservation.value;
+    final reply = await _control(
+      RecoverGpu(id: ++_nextReservation, token: verified.hold.token),
+    );
+    if (reply is! GpuReturned || !identical(_reservation.value, current)) {
+      return const GpuRecoveryFailed('Could not confirm release.');
+    }
+    _reservation.add(null);
+    return const GpuRecoveryComplete('GPU reservation released.');
   }
 
   /// Takes the server, finding or starting it first; the status says how

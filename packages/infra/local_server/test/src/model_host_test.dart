@@ -5,6 +5,7 @@ import 'package:local_server/local_server.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
+import 'package:tool_protocol/tool_protocol.dart';
 
 import '../helpers/index.dart';
 import '../helpers/mocks.dart';
@@ -32,6 +33,7 @@ void main() {
     writeIndex(fileSystem, _indexPath, [qwenEntry, gemmaEntry]);
     engine = MockModelEngine();
     host = ModelHost(
+      gpu: GpuLedger(fileSystem.file('/gpu'), () => 'token'),
       engine: engine,
       index: ModelIndexReader(fileSystem: fileSystem, path: _indexPath),
     );
@@ -48,6 +50,108 @@ void main() {
   group('GPU reservations', () {
     const reserve = ReserveGpu(id: 1, maxSnapshotBytes: 1024);
     const release = ReturnGpu(id: 1);
+    const first = ToolCallIdentity(
+      conversationId: 'one',
+      agentId: 'worker',
+      responseId: 'r1',
+      callId: 'a',
+    );
+    const second = ToolCallIdentity(
+      conversationId: 'two',
+      agentId: 'worker',
+      responseId: 'r1',
+      callId: 'a',
+    );
+    ModelHost restart() => ModelHost(
+      gpu: GpuLedger(fileSystem.file('/gpu'), () => 'new-token'),
+      engine: engine,
+      index: ModelIndexReader(fileSystem: fileSystem, path: _indexPath),
+    );
+
+    test(
+      'a crash during call two blocks conflicting use across restarts',
+      () async {
+        const bind = BindGpuCall(id: 1, identity: first);
+        const unbind = ReleaseGpuCall(id: 1, identity: first);
+        const next = BindGpuCall(id: 1, identity: second);
+        const recover = RecoverGpu(id: 2, token: 'token');
+        expect(await host.control(bind), isA<GpuRefused>());
+        expect(await host.control(reserve), isA<GpuReserved>());
+        expect(await host.control(bind), isA<GpuCallRecorded>());
+        expect(await host.control(next), isA<GpuRefused>());
+        expect(await host.control(unbind), isA<GpuCallRecorded>());
+        expect(await host.control(next), isA<GpuCallRecorded>());
+        expect(await host.control(unbind), isA<GpuRefused>());
+        expect(await host.control(recover), isA<GpuRefused>());
+        expect(await host.control(release), isA<GpuRecoveryRequired>());
+        await host.ownerLeft();
+        expect((host.gpuBlock! as GpuHold).identity, second);
+        expect(await host.unload(), isTrue);
+        expect(await host.control(reserve), isA<GpuRecoveryRequired>());
+        final fresh = restart();
+        expect(
+          fresh.gpuBlock,
+          const GpuHold(token: 'token', identity: second),
+        );
+        expect(
+          await fresh.load(
+            ModelLoadRequest(identity: qwenEntry.identity, maxAgents: 1),
+          ),
+          isA<ModelLoadRejected>(),
+        );
+        expect(await fresh.control(reserve), isA<GpuRecoveryRequired>());
+        expect(
+          await fresh.control(const RecoverGpu(id: 2, token: 'stale')),
+          isA<GpuRefused>(),
+        );
+        expect(await fresh.control(recover), isA<GpuReturned>());
+        expect(await fresh.control(reserve), isA<GpuReserved>());
+        expect(await fresh.control(next), isA<GpuCallRecorded>());
+        expect(await restart().control(recover), isA<GpuRefused>());
+      },
+    );
+
+    test('cannot launch a call until binding persists', () async {
+      expect(await host.control(reserve), isA<GpuReserved>());
+      fileSystem.directory('/gpu.token').createSync();
+      expect(
+        await host.control(const BindGpuCall(id: 1, identity: first)),
+        isA<GpuRecoveryRequired>(),
+      );
+      expect(await host.admission!, isFalse);
+    });
+
+    test('a failed return stays blocked', () async {
+      expect(await host.control(reserve), isA<GpuReserved>());
+      fileSystem.file('/gpu').deleteSync();
+      expect(await host.control(release), isA<GpuRecoveryRequired>());
+      expect(await host.control(reserve), isA<GpuRecoveryRequired>());
+    });
+
+    test('a restart between calls has no outstanding work', () async {
+      await host.control(reserve);
+      expect(await restart().control(reserve), isA<GpuReserved>());
+    });
+
+    test(
+      'failed writes and unreadable records keep admission closed',
+      () async {
+        fileSystem.directory('/gpu.token').createSync();
+        expect(await host.control(reserve), isA<GpuRefused>());
+        fileSystem.file('/gpu').writeAsStringSync('torn');
+        expect(await restart().control(reserve), isA<GpuRecoveryRequired>());
+        fileSystem
+            .file('/gpu')
+            .writeAsStringSync(
+              const GpuHold(token: ';bad', identity: first).toJson(),
+            );
+        expect(restart().gpuBlock, isA<GpuStateUnreadable>());
+        fileSystem.file('/gpu').deleteSync();
+        fileSystem.directory('/gpu').createSync();
+        expect(await restart().control(reserve), isA<GpuRecoveryRequired>());
+      },
+    );
+
     late MockLoadedModel model;
     Future<void> serve() async {
       model = MockLoadedModel.serving(contextSize: 8192, maxAgents: 3);
