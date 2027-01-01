@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:agent_repository/agent_repository.dart';
 import 'package:agent_repository/src/conversation/agent_journal.dart';
@@ -1680,6 +1681,63 @@ void main() {
     bool hasRunningThinking(ConversationState state) => state.timelineItems
         .whereType<ReasoningStubTimelineItem>()
         .any((r) => r.running);
+
+    test(
+      'streaming shares settled rows without reading or saving history',
+      () async {
+        var reads = 0;
+        final block = TranscriptParagraphBlock(
+          id: TranscriptBlockId.v7(),
+          text: 'earlier',
+        );
+        session.loadJournal(
+          journal(
+            entries: [
+              for (var i = 0; i < 100; i++)
+                MessageEntry(
+                  id: nextEid(),
+                  timestamp: DateTime.utc(2025),
+                  responseId: i,
+                  entry: TranscriptEntry(
+                    id: TranscriptEntryId.v7(),
+                    role: Role.assistant,
+                    blocks: UnmodifiableListView(
+                      Iterable.generate(1, (_) {
+                        reads++;
+                        return block;
+                      }),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          toolOrchestrator,
+        );
+        await begin(session);
+        events.add(started(transcript: handedToRun));
+        await pump();
+        final initial = session.state.timeline;
+        expect(reads, greaterThan(0));
+        reads = 0;
+        clearInteractions(store);
+        expect(session.headline, 'earlier');
+        events.add(text('one'));
+        await pump();
+        final first = session.state.timeline;
+        events.add(text(' two'));
+        await pump();
+        final second = session.state.timeline;
+        expect(first.turns.first, same(initial.turns.first));
+        expect(second.spans.first, same(initial.spans.first));
+        expect(second.items.first, same(initial.items.first));
+        expect((first.items.last as MessageTimelineItem).text, 'one');
+        expect((second.items.last as MessageTimelineItem).text, 'one two');
+        expect(second.live?.promptIndex, initial.live?.promptIndex);
+        expect(session.headline, 'one two');
+        expect(reads, 0);
+        verifyNever(() => store.save(any()));
+      },
+    );
 
     test(
       'text and reasoning deltas accumulate into the assistant message',

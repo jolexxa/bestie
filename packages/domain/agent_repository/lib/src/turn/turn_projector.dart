@@ -113,20 +113,16 @@ final class TurnProjectionIgnored extends TurnProjection {
   const TurnProjectionIgnored();
 }
 
-/// Mirrors one agent's transcript across a single in-progress turn, opened
-/// over the history the turn answers so that only generations after it count
-/// as the turn's.
+/// Projects the unfinished part of one turn. Committed entries stay in the
+/// journal, even when the runtime sends a complete transcript.
 @PartOf(AgentSession)
 final class TurnProjector {
-  TurnProjector({
-    required this.responseId,
-    required List<TranscriptEntry> base,
-  }) : _entries = [...base],
-       _turnStart = base.length;
+  TurnProjector({required this.responseId, required this.committedLength});
 
   final int responseId;
-  final List<TranscriptEntry> _entries;
-  final int _turnStart;
+  final int committedLength;
+  final _entries = <TranscriptEntryId, TranscriptEntry>{};
+  List<TranscriptEntry>? _snapshot;
   final List<String> _alerts = [];
   final toolProgress = <String, JobProgress>{};
   String? _liveSummary;
@@ -160,14 +156,9 @@ final class TurnProjector {
   /// reprocessing the prompt with nothing to stream yet.
   double? get prefillFraction => _prefillFraction;
 
-  /// This turn's entries: everything the agent has streamed or handed back
-  /// since the history the turn started from.
-  ///
-  /// A mirror that came back shorter than that history reads as having
-  /// produced nothing rather than throwing — the turn's seed is committed
-  /// before the turn runs, so there is nothing here left to rescue.
+  /// An immutable snapshot of just this turn, in transcript order.
   List<TranscriptEntry> get turnEntries =>
-      _entries.sublist(_turnStart.clamp(0, _entries.length));
+      _snapshot ??= List.unmodifiable(_entries.values);
 
   /// Appends a system alert string to the turn.
   void addAlert(String text) => _alerts.add(text);
@@ -175,7 +166,7 @@ final class TurnProjector {
   TurnProjection apply(AgentRuntimeEvent event) {
     switch (event) {
       case AgentStarted(:final transcript):
-        _replaceMirror(transcript);
+        _replaceSuffix(transcript);
         return const TurnProgressed();
       case AgentTextDelta(
             :final timestamp,
@@ -266,14 +257,14 @@ final class TurnProjector {
         _applyToolResponse(entryId, blockId, response);
         return TurnProgressed(TurnReply(response));
       case AgentUpdated(:final transcript):
-        _replaceMirror(transcript);
+        _replaceSuffix(transcript);
         _activity = TurnActivity.thinking;
         return const TurnProgressed();
       case AgentCompleted(:final transcript):
-        _replaceMirror(transcript);
+        _replaceSuffix(transcript);
         return const TurnCompletedProjection();
       case AgentCancelled(:final transcript):
-        _replaceMirror(transcript);
+        _replaceSuffix(transcript);
         return const TurnCancelledProjection();
       case AgentFailed(:final reason, :final message):
         return TurnFailedProjection(reason, message);
@@ -282,51 +273,42 @@ final class TurnProjector {
     }
   }
 
-  // ── Mirror maintenance ────────────────────────────────
-
-  void _replaceMirror(Transcript transcript) {
-    _entries
-      ..clear()
-      ..addAll(transcript.entries);
-  }
-
-  void _upsertEntry(TranscriptEntry entry) {
-    final index = _entries.indexWhere((e) => e.id == entry.id);
-    if (index >= 0) {
-      _entries[index] = entry;
-    } else {
-      _entries.add(entry);
+  void _replaceSuffix(Transcript transcript) {
+    _snapshot = null;
+    _entries.clear();
+    final entries = transcript.entries;
+    for (var index = committedLength; index < entries.length; index++) {
+      final entry = entries[index];
+      _entries[entry.id] = entry;
     }
   }
 
-  TranscriptEntry _ensureEntry(TranscriptEntryId entryId, Role role) {
-    final index = _entries.indexWhere((e) => e.id == entryId);
-    if (index >= 0) return _entries[index];
-    final entry = TranscriptEntry(id: entryId, role: role, blocks: const []);
-    _entries.add(entry);
-    return entry;
+  void _upsertEntry(TranscriptEntry entry) {
+    _snapshot = null;
+    _entries[entry.id] = entry;
   }
 
-  void _replaceEntry(TranscriptEntry entry, List<TranscriptBlock> blocks) {
-    final index = _entries.indexWhere((e) => e.id == entry.id);
-    _entries[index] = TranscriptEntry(
-      id: entry.id,
-      role: entry.role,
-      name: entry.name,
-      blocks: blocks,
-    );
-  }
-
-  void _putBlock(TranscriptEntryId entryId, TranscriptBlock block) {
-    final entry = _ensureEntry(entryId, Role.assistant);
-    final blocks = List.of(entry.blocks);
+  void _putBlock(
+    TranscriptEntryId entryId,
+    TranscriptBlock block, {
+    String? toolName,
+  }) {
+    final entry = _entries[entryId];
+    final blocks = [...?entry?.blocks];
     final index = blocks.indexWhere((b) => b.id == block.id);
     if (index >= 0) {
       blocks[index] = block;
     } else {
       blocks.add(block);
     }
-    _replaceEntry(entry, blocks);
+    _upsertEntry(
+      TranscriptEntry(
+        id: entryId,
+        role: entry?.role ?? (toolName == null ? Role.assistant : Role.tool),
+        name: entry?.name ?? toolName,
+        blocks: blocks,
+      ),
+    );
   }
 
   void _patchText(
@@ -336,9 +318,7 @@ final class TurnProjector {
     required DateTime at,
     required bool reasoning,
   }) {
-    final entry = _ensureEntry(entryId, Role.assistant);
-    final existing = entry.blocks
-        .whereType<TranscriptBlock>()
+    final existing = _entries[entryId]?.blocks
         .where((b) => b.id == blockId)
         .firstOrNull;
     final text = switch (existing) {
@@ -363,24 +343,11 @@ final class TurnProjector {
     TranscriptBlockId blockId,
     ToolCallResponse response,
   ) {
-    final index = _entries.indexWhere((e) => e.id == entryId);
-    if (index < 0) {
-      _entries.add(
-        TranscriptEntry(
-          id: entryId,
-          role: Role.tool,
-          name: response.toolName,
-          blocks: [
-            TranscriptToolCallResponseBlock(id: blockId, response: response),
-          ],
-        ),
-      );
-    } else {
-      _putBlock(
-        entryId,
-        TranscriptToolCallResponseBlock(id: blockId, response: response),
-      );
-    }
+    _putBlock(
+      entryId,
+      TranscriptToolCallResponseBlock(id: blockId, response: response),
+      toolName: response.toolName,
+    );
   }
 
   TurnProjection _onCompaction(AgentCompactionOutcome outcome) {

@@ -39,6 +39,41 @@ List<TimelineItem> _fold(
 }) => foldTimeline(entries, live: live, tailOpen: tailOpen).items;
 
 void main() {
+  test(
+    'groups streaming rows and trailing activity with the committed prompt',
+    () {
+      final history = foldTimeline([_entry('prompt', [], role: Role.user)]);
+      final activity = CompactionMarkerTimelineItem(
+        id: 'active',
+        timestamp: _time,
+        summary: '',
+        tokensBefore: 100,
+        running: true,
+      );
+      final timeline = foldTimeline(
+        [
+          _entry('reply', [
+            TranscriptParagraphBlock(
+              id: TranscriptBlockId.v7(),
+              text: 'answer',
+            ),
+          ]),
+        ],
+        prefix: history,
+        trailing: [activity],
+        live: true,
+        tailOpen: false,
+      );
+      expect(timeline.items.first, same(history.items.single));
+      expect(timeline.items.last, same(activity));
+      expect(timeline.turns.single.promptIndex, 0);
+      expect(timeline.live?.replyIndex, 1);
+      expect(timeline.live?.stepIndices, [2]);
+      expect(timeline.spans.last.running, isFalse);
+      expect(history.live, isNull);
+    },
+  );
+
   test('splits reasoning, tool activity, and answer in prompt order', () {
     final items = _fold([
       _entry('assistant', [

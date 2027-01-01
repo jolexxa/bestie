@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
@@ -94,6 +96,103 @@ JobReportTimelineItem _report(String id, {int? turn}) => JobReportTimelineItem(
 );
 
 void main() {
+  group('streaming suffix', () {
+    test('preserves every grouping at each possible split', () {
+      final rows = [
+        _card('seed'),
+        _message('p1', Role.user, turn: 1),
+        _thought('think', turn: 1),
+        _message('r1', Role.assistant, turn: 1),
+        _compaction('checkpoint'),
+        _notice('note'),
+        _tool('grep', turn: 1),
+        _message('r2', Role.assistant, turn: 1),
+        _notice('outside'),
+        _report('report', turn: 2),
+        _message('answer', Role.assistant, turn: 2),
+        _message('joined', Role.user, turn: 2),
+        _card('card'),
+        _compaction('live', running: true),
+        _notice('trailing'),
+        _message('p3', Role.user, turn: 3),
+        _tool('job', turn: 3, running: true),
+        _tool('done', turn: 3),
+        _tool('next', turn: 4),
+        _message('r4', Role.assistant, turn: 4, running: true),
+      ];
+      final expected = ConversationTimeline.of(rows);
+      for (var split = 0; split <= rows.length; split++) {
+        final prefix = ConversationTimeline.of(rows.sublist(0, split));
+        final timeline = prefix.withSuffix(rows.sublist(split));
+        expect(timeline.items, rows);
+        expect(timeline.live, same(timeline.turns.last));
+        expect(timeline.turns, hasLength(expected.turns.length));
+        expect(timeline.spans, hasLength(expected.spans.length));
+        for (var i = 0; i < rows.length; i++) {
+          final turn = timeline.turnOf(i);
+          final target = expected.turnOf(i);
+          expect(turn?.responseId, target?.responseId);
+          expect(turn?.firstIndex, target?.firstIndex);
+          expect(turn?.lastIndex, target?.lastIndex);
+          expect(turn?.running, target?.running);
+          expect(turn?.stepIndices, target?.stepIndices);
+          expect(turn?.replyIndex, target?.replyIndex);
+          expect(timeline.opensTurn(i), expected.opensTurn(i));
+          final span = timeline.spanOf(i);
+          final role = expected.spanOf(i);
+          expect(span?.role, role?.role);
+          expect(span?.firstIndex, role?.firstIndex);
+          expect(span?.lastIndex, role?.lastIndex);
+          expect(span?.running, role?.running);
+          expect(timeline.sharesSpan(i, i - 1), expected.sharesSpan(i, i - 1));
+        }
+      }
+    });
+
+    test('shares settled groups and never rereads the earlier answers', () {
+      var reads = 0;
+      final blocks = UnmodifiableListView(
+        Iterable.generate(1, (_) {
+          reads++;
+          return TranscriptParagraphBlock(
+            id: TranscriptBlockId.v7(),
+            text: 'ok',
+          );
+        }),
+      );
+      final history = <TimelineItem>[
+        for (var i = 0; i < 100; i++)
+          MessageTimelineItem(
+            id: 'reply-$i',
+            role: Role.assistant,
+            timestamp: _when,
+            responseId: i,
+            blocks: blocks,
+          ),
+        _message('prompt', Role.user, turn: 100),
+        _message('first reply', Role.assistant, turn: 100),
+      ];
+      final prefix = ConversationTimeline.of(history);
+      expect(reads, greaterThan(0));
+      reads = 0;
+      history.clear();
+      expect(prefix.withSuffix(const []), same(prefix));
+      final live = [_message('new', Role.assistant, turn: 100, running: true)];
+      final timeline = prefix.withSuffix(live);
+      live.clear();
+      expect(timeline.turns.first, same(prefix.turns.first));
+      expect(timeline.spans.first, same(prefix.spans.first));
+      expect(timeline.items.first, same(prefix.items.first));
+      expect(timeline.items.last.id, 'new');
+      expect(timeline.live?.stepIndices, [101]);
+      expect(prefix.turns.last.stepIndices, isEmpty);
+      expect(prefix.live, isNull);
+      expect(reads, 0);
+      expect(timeline.items.clear, throwsUnsupportedError);
+      expect(timeline.live!.stepIndices.clear, throwsUnsupportedError);
+    });
+  });
+
   group('turns', () {
     test('an empty timeline has none', () {
       final timeline = ConversationTimeline.of(const []);

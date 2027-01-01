@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart' show Role;
 import 'package:conversation_protocol/src/timeline_item.dart';
 import 'package:conversation_protocol/src/timeline_role.dart';
@@ -58,12 +60,11 @@ final class RoleSpan {
   final bool running;
 }
 
-/// Chat rows with the turns they fall into and the spans they draw as, built
-/// in one pass so nothing above re-derives either.
+/// Chat rows grouped by turn and by consecutive roles.
 @model
 final class ConversationTimeline {
   factory ConversationTimeline.of(List<TimelineItem> items) =>
-      _TimelineBuilder(items).build();
+      empty.withSuffix(items);
 
   const ConversationTimeline._({
     required this.items,
@@ -97,10 +98,17 @@ final class ConversationTimeline {
 
   int get length => items.length;
 
+  /// Groups just the new rows, sharing the committed rows and their indices.
+  /// Each streaming update attaches to the same committed timeline.
+  ConversationTimeline withSuffix(List<TimelineItem> rows) =>
+      rows.isEmpty ? this : _TimelineBuilder(this, List.of(rows)).build();
+
   /// The turn the row at [index] belongs to, if any.
   ConversationTurn? turnOf(int index) {
     final at = _turnIndices[index];
-    return at < 0 ? null : turns[at];
+    if (at < 0) return null;
+    final turn = turns[at];
+    return index <= turn.lastIndex ? turn : null;
   }
 
   /// The span the row at [index] belongs to, if any.
@@ -124,14 +132,30 @@ final class ConversationTimeline {
       turns.isNotEmpty && turns.last.running ? turns.last : null;
 }
 
-/// Walks the rows once, closing a turn where the `responseId` changes and a
-/// span where the role does.
+/// Shares the prefix up to the last group that may have changed.
+List<T> _join<T>(List<T> prefix, List<T> suffix, {int? retain}) {
+  if (suffix.isEmpty) return prefix;
+  final length = retain ?? prefix.length;
+  if (length == 0) return UnmodifiableListView(suffix);
+  return UnmodifiableListView(
+    Iterable.generate(
+      length + suffix.length,
+      (index) => index < length ? prefix[index] : suffix[index - length],
+    ),
+  );
+}
+
 final class _TimelineBuilder {
-  _TimelineBuilder(this.items)
-    : turnIndices = List.filled(items.length, -1),
+  _TimelineBuilder(this.prefix, this.items)
+    : retainedTurns = prefix.turns.length,
+      retainedSpans = prefix.spans.length,
+      turnIndices = List.filled(items.length, -1),
       spanIndices = List.filled(items.length, -1);
 
+  final ConversationTimeline prefix;
   final List<TimelineItem> items;
+  int retainedTurns;
+  int retainedSpans;
   final List<ConversationTurn> turns = [];
   final List<RoleSpan> spans = [];
   final List<int> turnIndices;
@@ -141,60 +165,46 @@ final class _TimelineBuilder {
     _foldTurns();
     _foldSpans();
     return ConversationTimeline._(
-      items: items,
-      turns: turns,
-      spans: spans,
-      turnIndices: turnIndices,
-      spanIndices: spanIndices,
+      items: _join(prefix.items, items),
+      turns: _join(prefix.turns, turns, retain: retainedTurns),
+      spans: _join(prefix.spans, spans, retain: retainedSpans),
+      turnIndices: _join(prefix._turnIndices, turnIndices),
+      spanIndices: _join(prefix._spanIndices, spanIndices),
     );
   }
 
   void _foldTurns() {
-    _OpenTurn? open;
-    for (var index = 0; index < items.length; index++) {
-      final item = items[index];
+    final previous = prefix.turns.lastOrNull;
+    var open = previous == null ? null : _OpenTurn.resume(previous);
+    var turnIndex = retainedTurns - 1;
+    for (var offset = 0; offset < items.length; offset++) {
+      final index = prefix.length + offset;
+      final item = items[offset];
       final responseId = item.responseId;
-      if (responseId == null) {
-        open?.trailing.add(index);
-        continue;
+      if (responseId != null && open?.responseId != responseId) {
+        if (open != null) _closeTurn(open);
+        open = _OpenTurn(responseId, index);
+        turnIndex++;
       }
-      if (open != null && open.responseId != responseId) {
-        _closeTurn(open);
-        open = null;
-      }
-      open ??= _OpenTurn(responseId);
+      if (open == null) continue;
+      // A trailing marker belongs only if the turn is live or resumes later.
+      // Keep its candidate index so a resumed turn can extend over it.
+      turnIndices[offset] = turnIndex;
       open.add(index, item);
     }
     if (open != null) _closeTurn(open);
   }
 
-  /// A marker after the turn's last keyed row belongs to it only while the
-  /// turn is still going; once settled, what follows is between turns.
   void _closeTurn(_OpenTurn open) {
-    final running = [
-      ...open.members,
-      ...open.trailing,
-    ].any((index) => items[index].live);
-    final members = [...open.members, if (running) ...open.trailing];
-    final turn = ConversationTurn(
-      responseId: open.responseId,
-      firstIndex: members.first,
-      lastIndex: members.last,
-      promptIndex: open.promptIndex,
-      stepIndices: [
-        for (final index in members)
-          if (index != open.promptIndex && index != open.replyIndex) index,
-      ],
-      replyIndex: open.replyIndex,
-      running: running,
-    );
-    for (final index in members) {
-      turnIndices[index] = turns.length;
+    if (open.firstIndex < prefix.length) {
+      if (open.lastIndex == prefix.turns.last.lastIndex) return;
+      retainedTurns--;
     }
-    turns.add(turn);
+    turns.add(open.finish());
   }
 
   void _foldSpans() {
+    final previous = prefix.spans.lastOrNull;
     var start = 0;
     while (start < items.length) {
       final role = items[start].timelineRole;
@@ -202,48 +212,59 @@ final class _TimelineBuilder {
         start++;
         continue;
       }
-      var end = start;
-      while (end + 1 < items.length && items[end + 1].timelineRole == role) {
+      var firstIndex = prefix.length + start;
+      var running = items[start].live;
+      if (start == 0 &&
+          previous != null &&
+          previous.role == role &&
+          previous.lastIndex == prefix.length - 1) {
+        firstIndex = previous.firstIndex;
+        running |= previous.running;
+        retainedSpans--;
+      }
+      var end = start + 1;
+      while (end < items.length && items[end].timelineRole == role) {
+        running |= items[end].live;
         end++;
       }
-      final running = items.getRange(start, end + 1).any((item) => item.live);
-      for (var index = start; index <= end; index++) {
-        spanIndices[index] = spans.length;
-      }
+      spanIndices.fillRange(start, end, retainedSpans + spans.length);
       spans.add(
         RoleSpan(
           role: role,
-          firstIndex: start,
-          lastIndex: end,
+          firstIndex: firstIndex,
+          lastIndex: prefix.length + end - 1,
           running: running,
         ),
       );
-      start = end + 1;
+      start = end;
     }
   }
 }
 
-/// A turn still taking rows.
 final class _OpenTurn {
-  _OpenTurn(this.responseId);
+  _OpenTurn(this.responseId, this.firstIndex)
+    : lastIndex = firstIndex,
+      running = false;
+
+  _OpenTurn.resume(ConversationTurn turn)
+    : responseId = turn.responseId,
+      firstIndex = turn.firstIndex,
+      lastIndex = turn.lastIndex,
+      promptIndex = turn.promptIndex,
+      replyIndex = turn.replyIndex,
+      running = turn.running;
 
   final int responseId;
-
-  /// Rows taken so far, in order.
-  final List<int> members = [];
-
-  /// Markers after the last keyed row, not yet known to be the turn's.
-  final List<int> trailing = [];
-
+  final int firstIndex;
+  int lastIndex;
   int? promptIndex;
   int? replyIndex;
+  bool running;
 
   void add(int index, TimelineItem item) {
-    members
-      ..addAll(trailing)
-      ..add(index);
-    trailing.clear();
-    if (item is! MessageTimelineItem) return;
+    running |= item.live;
+    if (item.responseId != null || running) lastIndex = index;
+    if (item.responseId == null || item is! MessageTimelineItem) return;
     switch (item.role) {
       case Role.user:
         promptIndex ??= index;
@@ -252,5 +273,27 @@ final class _OpenTurn {
       case Role.assistant || Role.system || Role.tool:
         break;
     }
+  }
+
+  ConversationTurn finish() {
+    final first = firstIndex;
+    final skipped = <int>[?promptIndex, ?replyIndex]..sort();
+    return ConversationTurn(
+      responseId: responseId,
+      firstIndex: first,
+      lastIndex: lastIndex,
+      promptIndex: promptIndex,
+      replyIndex: replyIndex,
+      running: running,
+      stepIndices: UnmodifiableListView(
+        Iterable.generate(lastIndex - first + 1 - skipped.length, (offset) {
+          var index = first + offset;
+          for (final skip in skipped) {
+            if (index >= skip) index++;
+          }
+          return index;
+        }),
+      ),
+    );
   }
 }

@@ -28,8 +28,13 @@ import 'package:tool_protocol/tool_protocol.dart'
 /// running. Pass [tailOpen] `false` when something the fold cannot see — a
 /// tool call still being drafted — already follows the last block, so the
 /// trailing reasoning run and answer read as settled.
+///
+/// When streaming, pass only new entries and [trailing] activity rows. The
+/// [prefix] keeps the committed rows and grouping up to their shared boundary.
 ConversationTimeline foldTimeline(
   Iterable<ConversationEntry> entries, {
+  ConversationTimeline prefix = ConversationTimeline.empty,
+  List<TimelineItem> trailing = const [],
   bool live = false,
   Map<String, JobProgress> toolProgress = const {},
   bool tailOpen = true,
@@ -150,7 +155,8 @@ ConversationTimeline foldTimeline(
     }
   }
   flush();
-  return ConversationTimeline.of(items);
+  items.addAll(trailing);
+  return prefix.withSuffix(items);
 }
 
 /// Splits a burst's blocks into ordered stub items, appending to [into].

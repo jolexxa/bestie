@@ -69,6 +69,7 @@ class AgentSession {
 
   AgentJournal _journal;
   ConversationTimeline _committedTimeline = ConversationTimeline.empty;
+  String? _committedHeadline;
   ModelCardTimelineItem? _liveModelStatus;
   bool _disposed = false;
 
@@ -157,20 +158,17 @@ class AgentSession {
   /// One line on what the agent is up to: its latest thought or words, or
   /// failing those, the latest it was told.
   String? get headline {
-    for (final text in _latestTexts) {
-      if (_snippetOf(text) case final snippet?) return snippet;
-    }
-    return null;
-  }
-
-  /// The texts [headline] reads, newest first, the live turn before the
-  /// journal so a streaming turn never walks the history.
-  Iterable<String> get _latestTexts sync* {
     if (_phase case _InTurn(:final turn)) {
       for (final entry in turn.projector.turnEntries.reversed) {
-        yield* _spokenBy(entry);
+        for (final text in _spokenBy(entry)) {
+          if (_snippetOf(text) case final snippet?) return snippet;
+        }
       }
     }
+    return _committedHeadline;
+  }
+
+  Iterable<String> get _committedTexts sync* {
     for (final entry in _journal.newestFirst) {
       switch (entry) {
         case MessageEntry(:final entry):
@@ -440,7 +438,10 @@ class AgentSession {
         sequence: ++_turnSequence,
         events: driver.agent.events.listen(_onEvent),
         startedAt: DateTime.now(),
-        projector: TurnProjector(responseId: responseId, base: base.entries),
+        projector: TurnProjector(
+          responseId: responseId,
+          committedLength: base.entries.length,
+        ),
       ),
     );
     _phase = phase;
@@ -615,20 +616,13 @@ class AgentSession {
 
   void _refreshCommitted() {
     _committedTimeline = _journal.timeline;
+    _committedHeadline = _committedTexts.map(_snippetOf).nonNulls.firstOrNull;
   }
 
-  /// Committed history, any in-flight turn rows, then the live model card,
-  /// regrouped only when there is something past the committed rows.
-  ConversationTimeline _currentTimeline() {
-    final live = _liveTurnRows();
-    final status = _liveModelStatus;
-    if (live.isEmpty && status == null) return _committedTimeline;
-    return ConversationTimeline.of([
-      ..._committedTimeline.items,
-      ...live,
-      ?status,
-    ]);
-  }
+  ConversationTimeline _currentTimeline() => switch (_phase) {
+    final _InTurn phase => _turnTimeline(phase),
+    _ => _committedTimeline.withSuffix([?_liveModelStatus]),
+  };
 
   ConversationIdle _buildIdleState() => ConversationIdle(
     timeline: _currentTimeline(),
@@ -998,13 +992,7 @@ class AgentSession {
     return taken;
   }
 
-  /// In-flight turn rows; empty unless a live turn is streaming.
-  List<TimelineItem> _liveTurnRows() => switch (_phase) {
-    final _InTurn phase => _turnRows(phase),
-    _ => const [],
-  };
-
-  List<TimelineItem> _turnRows(_InTurn phase) {
+  ConversationTimeline _turnTimeline(_InTurn phase) {
     final turn = phase.turn;
     final timestamp = turn.startedAt;
     final projector = turn.projector;
@@ -1032,16 +1020,14 @@ class AgentSession {
           _EntrySlot(:final entry) => entry,
         },
     ];
-    final activity = projector.activity;
-    return [
-      ...foldTimeline(
-        live,
-        live: true,
-        toolProgress: projector.toolProgress,
-        tailOpen: activity != TurnActivity.draftingToolCall,
-      ).items,
-      ..._frontierRow(projector, timestamp),
-    ];
+    return foldTimeline(
+      live,
+      prefix: _committedTimeline,
+      trailing: [..._frontierRow(projector, timestamp), ?_liveModelStatus],
+      live: true,
+      toolProgress: projector.toolProgress,
+      tailOpen: projector.activity != TurnActivity.draftingToolCall,
+    );
   }
 
   JobRunningInBackgroundEntry _liveJobEntry(

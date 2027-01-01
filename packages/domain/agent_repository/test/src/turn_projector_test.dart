@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:agent_repository/src/turn/turn_projector.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
     show
@@ -55,7 +57,7 @@ Transcript _ts(List<TranscriptEntry> entries) => Transcript(
 /// A projector mid-turn over [base] — the history the turn answers, which is
 /// already committed before it starts.
 TurnProjector _begun({List<TranscriptEntry> base = const []}) =>
-    TurnProjector(responseId: 1, base: base);
+    TurnProjector(responseId: 1, committedLength: base.length);
 
 AgentTextDelta _text(String text, {AgentHandle agent = _agent, DateTime? at}) =>
     AgentTextDelta(
@@ -95,6 +97,42 @@ void main() {
         );
 
       expect(projector.turnEntries, isEmpty);
+    });
+
+    test('reads only the suffix and keeps earlier projections immutable', () {
+      const committed = 1000;
+      final first = _userTE('joined');
+      var reads = 0;
+      final entries = UnmodifiableListView(
+        Iterable.generate(committed + 1, (index) {
+          if (index < committed) reads++;
+          return first;
+        }),
+      );
+      final projector = TurnProjector(responseId: 1, committedLength: committed)
+        ..apply(
+          AgentStarted(
+            timestamp: DateTime.utc(2025),
+            agent: _agent,
+            transcript: _ts(entries),
+          ),
+        )
+        ..apply(_text('first'));
+      final before = projector.turnEntries;
+      expect(before, same(projector.turnEntries));
+      projector.apply(_text(' token'));
+      final after = projector.turnEntries;
+      expect(reads, 0);
+      expect(after.first, same(before.first));
+      expect(
+        (before.last.blocks.single as TranscriptParagraphBlock).text,
+        'first',
+      );
+      expect(
+        (after.last.blocks.single as TranscriptParagraphBlock).text,
+        'first token',
+      );
+      expect(after.clear, throwsUnsupportedError);
     });
 
     test('text and reasoning deltas coalesce into stable blocks', () {
