@@ -633,7 +633,10 @@ void main() {
     when(lock.close).thenAnswer((_) {
       expect(fs.file(path).existsSync(), isFalse);
     });
-    final result = await catalog.clearAll();
+    final active = fs.file('/sessions/active/session.db')
+      ..createSync(recursive: true);
+    final result = await catalog.clearAll(activeId: 'active');
+    expect(active.existsSync(), isTrue);
     expect(result.cleared, {'saved'});
     expect(result.issues, isEmpty);
     expect(fs.directory('/sessions/.locks').existsSync(), isTrue);
@@ -664,7 +667,7 @@ void main() {
     );
     final cleared = await catalog.clearAll(activeId: 'active');
     expect(cleared.cleared, isEmpty);
-    expect(cleared.issues.keys, unorderedEquals(['saved', 'active']));
+    expect(cleared.issues.keys, ['saved']);
     expect(cleared.issues.values, everyElement(isA<ConversationBusy>()));
     expect(fs.file('/sessions/legacy/old.json').existsSync(), isTrue);
     expect(fs.file('/sessions/active/session.db').existsSync(), isTrue);

@@ -248,13 +248,11 @@ class ConversationCatalog {
     ConversationUnavailable? failure;
     try {
       for (final id in _storedIds()) {
-        final result = id == activeId
-            ? const ConversationBusy()
-            : await clear(id);
-        switch (result) {
+        if (id == activeId) continue;
+        switch (await clear(id)) {
           case ConversationCleared():
             cleared.add(id);
-          case ConversationOpenFailure():
+          case final ConversationOpenFailure result:
             issues[id] = result;
         }
       }
