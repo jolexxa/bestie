@@ -1,3 +1,5 @@
+import 'package:agent_repository/agent_repository.dart'
+    show agentTranscriptView;
 import 'package:tool_protocol/tool_protocol.dart'
     show ToolDefinition, ToolDefinitions, ToolRequirement;
 
@@ -34,9 +36,6 @@ const String agentReadName = 'agent_read';
 /// The tool name an agent calls to tell another agent something.
 const String agentMessageName = 'agent_message';
 const String agentWatchName = 'agent_watch';
-
-/// The `include` argument selecting a subagent's working history.
-const String agentTranscriptView = 'transcript';
 
 /// Starts a subagent. Answered by the use case, since starting one needs the
 /// agent runtime and the roster.

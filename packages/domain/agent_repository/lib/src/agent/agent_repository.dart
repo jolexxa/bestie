@@ -1233,13 +1233,11 @@ class AgentRepository implements ToolRequester {
       return const SubagentReadUnknown();
     }
     final page = role == SessionRole.primary
-        ? SubagentReadView.visible(
-            primary.transcript.entries,
-            scope: '$openId.${_watches.generation}.$from',
-          ).recent(
+        ? _primaryPage(
+            from,
+            reader: reader,
             maxChars: maxChars,
             after: after,
-            activity: _watches.activity(id, primary.state),
           )
         : _workerPage(
             id,
@@ -1262,12 +1260,43 @@ class AgentRepository implements ToolRequester {
           roster: _roster,
           primary: primary.snapshot,
           selected: _history.selected,
+          observed: page is SubagentReadBusy ? page.activity : result?.activity,
+          wholeTranscript: wholeTranscript,
           cursor: result?.next,
           remaining: result?.remaining ?? 0,
         ),
       );
     }
     return page;
+  }
+
+  SubagentRead _primaryPage(
+    String from, {
+    required ToolCallIdentity? reader,
+    required int maxChars,
+    required String? after,
+  }) {
+    final entries = primary.transcript.entries;
+    final verified = <ToolCallIdentity, DeliveredJobReport>{
+      for (final report in entries.reportsByCall.values)
+        if (report.unknown) report.identity: ?settledReport(report.identity),
+    };
+    if (reader != null) {
+      _history.observe(reader, {
+        ?_revision.positions[primaryAgentSessionId]?.id,
+        ..._watches.workerOrigins,
+        for (final key in verified.keys) ?_history.reportOrigin(key),
+      });
+    }
+    return SubagentReadView.visible(
+      entries,
+      scope: '$openId.${_watches.generation}.$from',
+      verified: verified,
+    ).recent(
+      maxChars: maxChars,
+      after: after,
+      activity: _watches.activity(primaryAgentSessionId, primary.state),
+    );
   }
 
   SubagentRead _workerPage(

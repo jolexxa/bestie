@@ -1,6 +1,7 @@
 import 'package:agent_repository/src/agent/agent_repository.dart';
 import 'package:agent_repository/src/agent/agent_watch.dart';
 import 'package:agent_repository/src/agent/send_result.dart';
+import 'package:agent_repository/src/agent/subagent_read.dart';
 import 'package:agent_repository/src/agent/subagent_roster.dart';
 import 'package:agentic_session/agentic_session.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
@@ -43,8 +44,7 @@ final class LookupContext implements CallContext {
   }
 }
 
-/// Recompute activity at handoff and keep the cursor pinned to the page
-/// actually read. Older assignments cannot observe a successor's work.
+/// A read may lose stale activity. Only a new read can observe later work.
 @PartOf(AgentRepository)
 final class ReadContext implements CallContext {
   ReadContext({
@@ -55,6 +55,8 @@ final class ReadContext implements CallContext {
     required this.roster,
     required this.primary,
     required this.selected,
+    required this.observed,
+    required this.wholeTranscript,
     this.cursor,
     this.remaining = 0,
   }) : generation = watches.generation;
@@ -68,6 +70,8 @@ final class ReadContext implements CallContext {
   final ValueStream<AgentSnapshot> primary;
   final ValueStream<SessionRestored> selected;
   final String generation;
+  final String? observed;
+  final bool wholeTranscript;
   final String? cursor;
   final int remaining;
 
@@ -80,21 +84,21 @@ final class ReadContext implements CallContext {
     }
     return switch (roster.workerView(recipient)) {
       WorkerActive(:final state) => watches.activity(recipient, state),
-      WorkerSettled() || WorkerArchived() => watches.workerJobs(recipient),
-      WorkerUnavailable() => null,
+      _ => watches.workerJobs(recipient),
     };
   }
 
   @override
   String? get text {
     if (generation != watches.generation) return null;
-    final activity = _activity;
+    final activity = observed == _activity ? observed : null;
+    final include = wholeTranscript ? ', include: "$agentTranscriptView"' : '';
     if (activity == null && cursor == null) return null;
     return [
       'Read $callId: target $target.',
       ?activity,
       if (cursor != null)
-        '$remaining more. agent_read(target: "$target", after: "$cursor")',
+        '$remaining more. agent_read(target:"$target",after:"$cursor"$include)',
     ].join('\n');
   }
 }

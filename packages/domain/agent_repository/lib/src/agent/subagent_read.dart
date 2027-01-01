@@ -3,6 +3,9 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 
+/// The `include` argument selecting a subagent's working history.
+const String agentTranscriptView = 'transcript';
+
 /// One unit of a subagent read: what a page may stop between, and the cursor
 /// naming it.
 @model
@@ -94,6 +97,7 @@ final class SubagentReadView {
   factory SubagentReadView.visible(
     List<ConversationEntry> entries, {
     required String scope,
+    Map<ToolCallIdentity, DeliveredJobReport> verified = const {},
   }) {
     final blocks = <SubagentReadBlock>[];
     void append(String label, String body) {
@@ -143,7 +147,8 @@ final class SubagentReadView {
           }
         case JobReportEntry(:final reports):
           for (final report in reports) {
-            append(report.toolName, report.status.name);
+            final current = verified[report.identity] ?? report;
+            append(report.toolName, current.status.name);
           }
         default:
           break;

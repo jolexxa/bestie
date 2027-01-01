@@ -12,8 +12,12 @@ package "bestie" {
   }
   package "AgentRepository" as _AgentRepository {
     class AgentRepository << repository >>
+    class LookupContext << repository >>
+    AgentRepository +-- LookupContext
     class PrimaryMember << repository >>
     AgentRepository +-- PrimaryMember
+    class ReadContext << repository >>
+    AgentRepository +-- ReadContext
     class Subagent << repository >>
     AgentRepository +-- Subagent
     class SubagentRoster << repository >>
@@ -164,6 +168,7 @@ package "bestie" {
   class FsTools << repository >>
   class GgufReader << dataSource >>
   class GgufWriter << dataSource >>
+  class GpuCommand << view >>
   class HubClient << dataSource >>
   class InteractiveTerminalView << view >>
   package "LocalModelsRepository" as _LocalModelsRepository {
@@ -431,6 +436,7 @@ package "bestie" {
   FireworksUseCase --> FireworksRepository
   FsTools --> EditDataSource
   FsTools --> FilesDataSource
+  GpuCommand --> CommandHost
   GpuQueue --> BuiltInServerRepository
   GpuQueue --> OSPlatformRepository
   GpuQueue --> _GpuJob
@@ -463,6 +469,7 @@ package "bestie" {
   LocalModelsUseCase --> LocalModelsRepository
   LocalModelsUseCase --> OSPlatformRepository
   LocalModelsUseCase --> ProviderRepository
+  LookupContext --> SubagentRoster
   MascotUseCase --> ConfigRepository
   McpConfigUseCase --> ConfigRepository
   McpRepository --> BestieMcpClient
@@ -500,6 +507,8 @@ package "bestie" {
   ProviderUseCase --> ProviderRepository
   ProviderUseCase --> UiStateRepository
   QuantPane --> LocalModelsOperations
+  ReadContext --> SubagentRoster
+  ReadContext --> WatchRegistry
   RepoResolver --> HubClient
   RepoSearcher --> HubClient
   RouterCubit --> AppUseCase

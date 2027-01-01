@@ -391,6 +391,11 @@ final class WatchRegistry implements TurnObserver {
     return jobs.isEmpty ? null : 'Background work:\n${jobs.join('\n')}';
   }
 
+  Iterable<String> get workerOrigins => _agents.values
+      .where((target) => target.role == SessionRole.worker)
+      .map((target) => target.originId)
+      .nonNulls;
+
   String? origin(String ref) => _targets[ref]?.originId;
 
   WatchResult register(

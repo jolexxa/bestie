@@ -526,8 +526,15 @@ void main() {
       final after = context.requirements(window);
       expect(after.messages.single, contains(turn));
       expect(after.messages.single, isNot(contains(watch.id)));
-      expect(context.requirements(const []).messages, isEmpty);
+      expect(after.messages.single, contains('include: "transcript"'));
+      events.add(_completed());
+      await pump();
       expect(after.current, isFalse);
+      final changed = context.requirements(window);
+      expect(changed.messages.single, contains(read.next));
+      expect(changed.messages.single, isNot(contains('Activity:')));
+      expect(context.requirements(const []).messages, isEmpty);
+      expect(changed.current, isFalse);
     });
 
     test(
