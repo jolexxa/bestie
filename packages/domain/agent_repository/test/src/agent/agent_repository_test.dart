@@ -851,6 +851,76 @@ void main() {
     return identity;
   }
 
+  for (final consumed in [false, true]) {
+    test('recover a verified job once, consumed=$consumed', () async {
+      await repo.dispose();
+      final report = jobReport('job');
+      final saved = restoredSession(
+        id: report.identity.conversationId,
+        handoffs: ['job'],
+      );
+      final handoff = saved.revision.operations
+          .whereType<CallEvidence>()
+          .single;
+      final history = openTestSession(store, initial: saved);
+      final unknown = DeliveredJobReport(
+        identity: report.identity,
+        toolName: 'bash',
+        succeeded: false,
+        unknown: true,
+        body: 'Interrupted',
+      );
+      expect(await history.saveReport(unknown), isA<Committed>());
+      if (consumed) {
+        final admitted = await history.beginTurn(
+          agentId: primaryAgentSessionId,
+        );
+        final turn = (admitted as TurnAdmitted).turn;
+        expect(await turn.finish(HistoryOutcome.completed), isA<Committed>());
+      }
+      final snapshot = history.selected.value;
+      await history.close();
+      repo = buildRepository(history: snapshot);
+      clearInteractions(store);
+      expect(repo.settledReport(report.identity), unknown);
+      expect(await repo.deliverReport(report), isA<JobDisplaced>());
+      expect(
+        await repo.recoverReport(report, handoffId: 'wrong'),
+        isA<JobDisplaced>(),
+      );
+      expect(
+        await repo.recoverReport(
+          JobReport(
+            identity: report.identity,
+            toolName: 'bash',
+            arguments: const {},
+            outcome: const JobReleaseUnknown('Still lost'),
+          ),
+          handoffId: handoff.id,
+        ),
+        isA<JobDisplaced>(),
+      );
+      for (var attempt = 0; attempt < 2; attempt++) {
+        expect(
+          await repo.recoverReport(report, handoffId: handoff.id),
+          isA<JobRecorded>(),
+        );
+      }
+      verify(() => store.commit(any())).called(1);
+      expect(repo.settledReport(report.identity)!.succeeded, isTrue);
+      final waiting = repo.primary.followUps.state.waiting;
+      final entries = repo.primary.transcript.entries
+          .whereType<JobReportEntry>();
+      if (consumed) {
+        expect(waiting, isEmpty);
+        expect(entries.single.reports.single, unknown);
+      } else {
+        expect(entries, isEmpty);
+        expect((waiting.single as JobReportFollowUp).report.succeeded, isTrue);
+      }
+    });
+  }
+
   test('delivers a settled report to the live primary', () async {
     final identity = await handoff();
     clearInteractions(agent);

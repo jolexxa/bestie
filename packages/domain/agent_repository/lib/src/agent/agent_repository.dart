@@ -331,13 +331,7 @@ class AgentRepository implements ToolRequester {
     if (!await _history.settledJob(report.identity, report.toolName)) {
       return const JobDisplaced();
     }
-    final definitions = report.agentId == primaryAgentSessionId
-        ? _toolDefinitions
-        : _subagentToolDefinitions;
-    final delivery = DeliveredJobReport.fromJobReport(
-      report,
-      definition: definitions.definitionFor(report.toolName),
-    );
+    final delivery = _delivery(report);
     final session = _jobOwner(report.agentId);
     final result = session == null
         ? await _history.saveReport(delivery).settledWrite()
@@ -347,6 +341,38 @@ class AgentRepository implements ToolRequester {
           );
     if (result is! Committed) return const JobSaveFailed();
     _watches.report(report, originId: _history.reportOrigin(report.identity));
+    return const JobRecorded();
+  }
+
+  DeliveredJobReport _delivery(JobReport report) {
+    final definitions = report.agentId == primaryAgentSessionId
+        ? _toolDefinitions
+        : _subagentToolDefinitions;
+    return DeliveredJobReport.fromJobReport(
+      report,
+      definition: definitions.definitionFor(report.toolName),
+    );
+  }
+
+  DeliveredJobReport? settledReport(ToolCallIdentity identity) =>
+      _history.report(identity)?.report;
+
+  /// Accept a backend-verified outcome for a previously recorded handoff.
+  /// Recovery updates unread status without initiating another turn.
+  Future<JobAcknowledgement> recoverReport(
+    JobReport report, {
+    required String handoffId,
+  }) async {
+    final previous = _history.report(report.identity);
+    if (_disposed ||
+        previous?.producerId != handoffId ||
+        report.outcome is JobReleaseUnknown) {
+      return const JobDisplaced();
+    }
+    final result = await _history.saveReport(_delivery(report)).settledWrite();
+    if (result is WriteConflict) return const JobDisplaced();
+    if (result is! Committed) return const JobSaveFailed();
+    _jobOwner(report.agentId)?.refreshWaiting();
     return const JobRecorded();
   }
 
