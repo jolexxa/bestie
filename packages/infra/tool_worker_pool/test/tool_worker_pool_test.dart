@@ -82,6 +82,9 @@ final class _NoIsolates implements IsolateSpawner {
 JobOutcome _answer(ToolWorkRequest request, IsolateRequestContext context) =>
     JobSucceeded(request.invocation.callId);
 
+JobOutcome _throwing(ToolWorkRequest request, IsolateRequestContext context) =>
+    throw StateError('worker failed');
+
 ToolWorkRequest? _oldRequest;
 JobOutcome _report(ToolWorkRequest request, IsolateRequestContext context) {
   _oldRequest?.report(context, const JobProgress('stale'));
@@ -145,6 +148,21 @@ void main() {
       expect(await updates, ['current']);
     }
   });
+  test('a handler error reaches the caller as a failed job', () async {
+    final result = await ToolIsolateWorker.spawn(handler: _throwing);
+    final worker = (result as ToolWorkerCreated).worker;
+    addTearDown(worker.terminate);
+    final outcome = await worker.run(ToolWork(_readied('job').request, _grant));
+    expect(
+      outcome,
+      isA<JobFailed>().having(
+        (r) => r.message,
+        'message',
+        contains('worker failed'),
+      ),
+    );
+  });
+
   test('adapter reports spawn errors, answers and worker shutdown', () async {
     final failed = await ToolIsolateWorker.spawn(
       handler: _answer,
