@@ -8,7 +8,6 @@ export 'package:agentic_session/agentic_session.dart'
         JobReportFollowUp,
         LiveContext,
         ModelContextUpdate,
-        PendingSaves,
         PendingToolCalls,
         PromptRejected,
         PromptReserved,

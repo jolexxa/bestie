@@ -5,6 +5,8 @@ import 'package:acp_dart/acp_dart.dart' as acp;
 import 'package:agent_repository/agent_repository.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
 import 'package:agentic_session/agentic_session.dart' as history;
+import 'package:agentic_session/testing.dart'
+    show agentHandle, asstTE, emptyTranscript, ts;
 import 'package:agentic_terminal/agentic_terminal.dart';
 import 'package:app_terminal_environment_use_case/app_terminal_environment_use_case.dart';
 import 'package:asset_download_repository/asset_download_repository.dart';
@@ -38,6 +40,8 @@ import 'package:speech_repository/speech_repository.dart';
 import 'package:test/test.dart';
 
 class _Catalog extends Mock implements saved.ConversationCatalog {}
+
+class _AcpClient extends Mock implements acp.AppContext {}
 
 class _Opening extends Mock implements saved.ConversationOpened {}
 
@@ -486,6 +490,102 @@ void main() {
     );
     await host.close();
   });
+
+  test(
+    'ACP opening rejects an unsaved model card and keeps the lock',
+    () async {
+      final app = await acpApp(_Providers(), _Runtime(), _Agent());
+      final host = AcpHost(app, acpModel.qualified);
+      final plan = await host.prepare('/work', null);
+      final held = created.single;
+      final store = held.store;
+      var full = true;
+      when(
+        () => store.commit(any(that: predicate((_) => full))),
+      ).thenAnswer((_) async => const history.RolledBack('disk full'));
+      await expectLater(host.open(plan, []), throwsA(isA<acp.RequestError>()));
+      verifyNever(held.close);
+      full = false;
+      await host.close();
+      verify(held.close).called(1);
+    },
+  );
+
+  test(
+    'ACP reload saves the original answer without rerunning inference',
+    () async {
+      final agent = _Agent();
+      final app = await acpApp(_Providers(), _Runtime(), agent);
+      final host = AcpHost(app, acpModel.qualified);
+      final client = _AcpClient();
+      when(
+        () => client.notify('session/update', any<Object?>()),
+      ).thenAnswer((_) async {});
+      final events = StreamController<AgentRuntimeEvent>.broadcast();
+      addTearDown(events.close);
+      when(() => agent.events).thenAnswer((_) => events.stream);
+      when(() => agent.handle).thenReturn(agentHandle);
+      when(agent.cancel).thenAnswer((_) async => const CancelAccepted());
+      registerFallbackValue(emptyTranscript());
+      final launched = Completer<Transcript>();
+      when(
+        () => agent.run(
+          any(),
+          config: any(named: 'config'),
+          snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
+        ),
+      ).thenAnswer((invocation) async {
+        launched.complete(invocation.positionalArguments.single as Transcript);
+        return const RunAccepted();
+      });
+      final conversation = await host.open(
+        await host.prepare('/work', null),
+        [],
+      );
+      await conversation.connect(client, replay: false);
+      final result = expectLater(
+        conversation.run('hello'),
+        throwsA(
+          isA<acp.RequestError>().having(
+            (e) => e.message,
+            'hint',
+            contains('Reload'),
+          ),
+        ),
+      );
+      final input = await launched.future;
+      final store = created.single.store;
+      var full = true;
+      when(
+        () => store.commit(any(that: predicate((_) => full))),
+      ).thenAnswer((_) async => const history.RolledBack('disk full'));
+      final answer = asstTE('saved answer');
+      events.add(
+        AgentCompleted(
+          agent: agentHandle,
+          timestamp: DateTime.utc(2026),
+          transcript: ts([...input.entries, answer]),
+        ),
+      );
+      await result;
+      full = false;
+      final plan = await host.prepare('/work', conversation.id);
+      await conversation.dispose();
+      await host.close(next: plan);
+      final restored = await host.open(plan, []);
+      expect(restored.agents.history.last, answer);
+      verify(
+        () => agent.run(
+          any(),
+          config: any(named: 'config'),
+          snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
+        ),
+      ).called(1);
+      await host.close();
+    },
+  );
 
   test('application retries ACP release before closing the runtime', () async {
     final providers = _Providers();

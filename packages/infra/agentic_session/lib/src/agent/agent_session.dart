@@ -357,16 +357,36 @@ class AgentSession {
     }
   }
 
-  PromptResult prompt(String text, TurnOptions options) {
+  Stream<void> get saveFailures =>
+      _session.pendingSaves.where((pending) => pending.affects(id)).map((_) {});
+
+  /// An attachment can still be publishing its initial model card. Wait for
+  /// that write or a save failure, without queueing behind a running turn.
+  Future<bool> get promptReady async {
+    if (_pending > 0 && _phase is _Ready) {
+      await Rx.merge<void>([
+        activityChanges.where((_) => _pending == 0),
+        saveFailures,
+      ]).first;
+    }
+    return _promptTarget != null;
+  }
+
+  _Ready? get _promptTarget {
     final ready = _phase;
     if (ready is! _Ready ||
         busy ||
         followUps.canWake ||
         !_session.canDispatch ||
-        text.trim().isEmpty ||
         _session.selected.value.draft != null) {
-      return const PromptRejected();
+      return null;
     }
+    return ready;
+  }
+
+  PromptResult prompt(String text, TurnOptions options) {
+    final ready = _promptTarget;
+    if (ready == null || text.trim().isEmpty) return const PromptRejected();
     ready.driver.options = options;
     return _reserve(ready, text);
   }

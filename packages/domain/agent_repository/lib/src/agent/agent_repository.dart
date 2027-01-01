@@ -635,7 +635,6 @@ class AgentRepository implements ToolRequester {
   void cancelPrompt(int sequence) => primary.cancelPrompt(sequence);
   Stream<SessionTurnEvent> get sequencedEvents => primary.sequencedEvents;
 
-  ValueStream<PendingSaves> get pendingSaves => _history.pendingSaves;
   ValueStream<bool> get needsSave => _history.needsSave;
   Future<bool> retrySave() => _history.retryPending();
 

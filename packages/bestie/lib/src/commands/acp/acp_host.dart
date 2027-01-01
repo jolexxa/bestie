@@ -178,12 +178,12 @@ final class AcpHost implements AcpSessions {
       _checkConnection();
       await Future.any([checkSandbox(session.sandboxUseCase), cancelled]);
       _checkConnection();
-      final binding = await Future.any<Object?>([
-        session.agentsUseCase.binding,
-        cancelled.then((_) => null),
+      final ready = await Future.any([
+        session.agentsUseCase.promptReady,
+        cancelled.then((_) => false),
       ]);
       _checkConnection();
-      if (binding is! RuntimeBound) {
+      if (!ready) {
         throw acp.RequestError(-32000, 'Could not start the primary agent.');
       }
       return AcpConversation(
