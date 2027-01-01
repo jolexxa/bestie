@@ -110,7 +110,6 @@ final class ToolRouter {
     var transferred = false;
     try {
       final invocation = ToolCallInvocation(
-        dispatch: registration,
         identity: request.identity,
         toolName: request.call.name,
         outputPath: request.outputPath,
@@ -120,10 +119,10 @@ final class ToolRouter {
       final exclusive =
           responder is GpuToolResponder && responder.requiresGpu(invocation);
       final prepared = responder is PreparingResponder
-          ? responder.prepare(invocation)
+          ? responder.prepare(invocation, registration)
           : null;
       final job = LaunchJob(
-        prepared ?? _DirectInvocation(responder, invocation),
+        prepared ?? _DirectInvocation(responder, invocation, registration),
         registration: registration,
       );
       final entry = JobEntry(
@@ -223,7 +222,8 @@ final class ToolRouter {
 
 @PartOf(ToolsUseCase)
 final class _DirectInvocation implements PreparedInvocation {
-  _DirectInvocation(this.responder, this.invocation);
+  _DirectInvocation(this.responder, this.invocation, this.dispatch);
+  final ToolDispatch dispatch;
 
   final ToolResponder responder;
   final ToolCallInvocation invocation;
@@ -235,5 +235,5 @@ final class _DirectInvocation implements PreparedInvocation {
   void cancel() {}
 
   @override
-  Future<Job> launch() => responder.respond(invocation);
+  Future<Job> launch() => responder.respond(invocation, dispatch);
 }

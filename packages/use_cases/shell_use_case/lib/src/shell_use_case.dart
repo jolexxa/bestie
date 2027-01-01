@@ -87,19 +87,31 @@ class ShellUseCase implements PreparingResponder {
       invocation.arguments['gpu'] == 'exclusive';
 
   @override
-  PreparedInvocation? prepare(ToolCallInvocation invocation) =>
-      invocation.toolName == bashName ? _ShellLaunch(this, invocation) : null;
+  PreparedInvocation? prepare(
+    ToolCallInvocation invocation,
+    ToolDispatch dispatch,
+  ) => invocation.toolName == bashName
+      ? _ShellLaunch(this, invocation, dispatch)
+      : null;
 
   @override
-  Future<Job> respond(ToolCallInvocation invocation) async {
-    if (invocation.toolName == bashReadName) return _readBack(invocation);
-    final plan = _ShellLaunch(this, invocation);
+  Future<Job> respond(
+    ToolCallInvocation invocation,
+    ToolDispatch dispatch,
+  ) async {
+    if (invocation.toolName == bashReadName) {
+      return _readBack(invocation, dispatch);
+    }
+    final plan = _ShellLaunch(this, invocation, dispatch);
     final error = await plan.authorize();
     return error == null ? plan.launch() : Job.failed(error.message);
   }
 
   /// Answers a `bash_read` call with a page of what a command printed.
-  Future<Job> _readBack(ToolCallInvocation invocation) async {
+  Future<Job> _readBack(
+    ToolCallInvocation invocation,
+    ToolDispatch dispatch,
+  ) async {
     final id = (invocation.arguments['id'] as String?)?.trim() ?? '';
     if (id.isEmpty) {
       return Job.failed('$bashReadName requires a non-empty "id".');
@@ -107,6 +119,7 @@ class ShellUseCase implements PreparingResponder {
     final page = await _calls.read(
       invocation,
       id,
+      dispatch,
       at: _whole(invocation.arguments['offset']) ?? 0,
     );
     if (page == null) return Job.failed('No $bashName call "$id" here.');
@@ -368,14 +381,14 @@ class ShellUseCase implements PreparingResponder {
 
 @PartOf(ShellUseCase)
 final class _ShellLaunch implements PreparedInvocation {
-  _ShellLaunch(this.owner, this.invocation);
+  _ShellLaunch(this.owner, this.invocation, this.dispatch);
+  final ToolDispatch dispatch;
   final ShellUseCase owner;
   final ToolCallInvocation invocation;
   _Permission _permission = _Stage.fresh;
 
-  Future<void> get resumed => invocation.dispatch?.resumed ?? Future.value();
-  bool get current =>
-      _permission == _Stage.launching && (invocation.dispatch?.current ?? true);
+  Future<void> get resumed => dispatch.resumed;
+  bool get current => _permission == _Stage.launching && dispatch.current;
 
   @override
   Future<JobFailed?> authorize() async {
@@ -427,7 +440,7 @@ final class _ShellLaunch implements PreparedInvocation {
           reason: reason,
           exclusiveGpu: owner.requiresGpu(invocation),
         ),
-        dispatch: invocation.dispatch,
+        dispatch: dispatch,
       );
       if (_permission is! _AwaitingApproval ||
           answer != ApprovalAnswer.allowed) {

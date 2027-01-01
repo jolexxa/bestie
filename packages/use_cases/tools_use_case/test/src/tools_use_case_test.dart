@@ -51,6 +51,7 @@ class _Registration extends Mock implements ToolRegistration {}
 class _Preparing extends Mock implements PreparingResponder {}
 
 void main() {
+  registerFallbackValue(_Registration());
   setUpAll(() => registerFallbackValue(_request(_read)));
 
   final configKeys = ToolsConfigKeys.defaults();
@@ -232,7 +233,9 @@ void main() {
       final responder = _Preparing();
       when(() => responder.definitions).thenReturn(ToolDefinitions([_search]));
       when(() => responder.requiresGpu(any())).thenReturn(false);
-      when(() => responder.prepare(any())).thenThrow(StateError('unavailable'));
+      when(
+        () => responder.prepare(any(), any()),
+      ).thenThrow(StateError('unavailable'));
       final host = useCaseWith([responder]);
       final claim = _Registration();
       when(() => agents.claim(request)).thenReturn(claim);
@@ -240,7 +243,7 @@ void main() {
       expect(await request.response, isA<ToolCallFailed>());
       expect(await host.drain(), isA<JobsDrained>());
       verify(claim.release).called(1);
-      verifyNever(() => responder.respond(any()));
+      verifyNever(() => responder.respond(any(), any()));
     },
   );
 
@@ -459,7 +462,7 @@ final class _Responder implements ToolResponder {
   ToolDefinitions get definitions => ToolDefinitions([_definition]);
 
   @override
-  Future<Job> respond(ToolCallInvocation invocation) {
+  Future<Job> respond(ToolCallInvocation invocation, ToolDispatch dispatch) {
     calls++;
     return _respond(invocation);
   }

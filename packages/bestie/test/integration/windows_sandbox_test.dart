@@ -32,6 +32,13 @@ import 'package:tools_use_case/tools_use_case.dart';
 import 'package:win32_dart/test_support.dart';
 import 'package:win32_dart/win32_dart.dart';
 
+class _Dispatch extends Mock implements ToolDispatch {
+  @override
+  bool get current => true;
+  @override
+  Future<void> get resumed async {}
+}
+
 class _Outputs extends Mock implements ToolOutputAccess {}
 
 String describe(JobOutcome outcome) => switch (outcome) {
@@ -222,6 +229,7 @@ void main() {
             'unsandboxed': true,
           },
         ),
+        _Dispatch(),
       )!;
       final pending = launch.authorize();
       final request = session.pendingApproval.value! as CommandApproval;
@@ -247,6 +255,7 @@ void main() {
                 "pwd; echo ok > inside.txt && echo bad > '${other.path}'",
           },
         ),
+        _Dispatch(),
       );
       final approved = await job.settled;
       expect(approved, isA<JobSucceeded>(), reason: describe(approved));

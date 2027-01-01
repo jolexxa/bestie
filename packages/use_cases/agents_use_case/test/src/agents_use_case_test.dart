@@ -93,13 +93,16 @@ extension on Command {
 const _identity = '\n\nYour model is "openrouter:openai/gpt-4o-mini".';
 const _systemPrompt = 'prompt [dyn]$_identity';
 
+class _Dispatch extends Mock implements ToolDispatch {}
+
 void main() {
+  final permit = _Dispatch();
   setUpAll(() {
     registerSoundFallbacks();
     registerFallbackValue(_FakeAgentRuntime());
     registerFallbackValue(
-      const ToolCallInvocation(
-        identity: ToolCallIdentity(
+      ToolCallInvocation(
+        identity: const ToolCallIdentity(
           conversationId: 'c-1',
           agentId: primaryAgentSessionId,
           responseId: 'r',
@@ -520,7 +523,7 @@ void main() {
     );
 
     Future<String> answer(ToolCallInvocation call) async =>
-        switch (await (await useCase.respond(call)).settled) {
+        switch (await (await useCase.respond(call, permit)).settled) {
           JobSucceeded(:final content) => content,
           JobFailed(:final message) => message,
         };
@@ -627,6 +630,7 @@ void main() {
               lane: target,
               staging: any(named: 'staging'),
               beforeRun: any(named: 'beforeRun'),
+              dispatch: permit,
             ),
           ).thenAnswer((call) {
             start =
@@ -636,6 +640,7 @@ void main() {
           });
           await useCase.respond(
             invocation(viewImageName, arguments: {'path': 'file.png'}),
+            permit,
           );
           verify(
             () => workers.run(
@@ -643,6 +648,7 @@ void main() {
               lane: target,
               staging: any(named: 'staging'),
               beforeRun: any(named: 'beforeRun'),
+              dispatch: permit,
             ),
           ).called(1);
           pending.complete(decision);
@@ -736,7 +742,7 @@ void main() {
         ]) {
           when(watch).thenReturn(result);
           expect(
-            await (await useCase.respond(request)).settled,
+            await (await useCase.respond(request, permit)).settled,
             isA<JobFailed>(),
           );
         }
@@ -920,6 +926,7 @@ void main() {
             agentStartName,
             arguments: {'prompt': 'Investigate', 'name': 'scout'},
           ),
+          permit,
         );
 
         expect(
@@ -1000,6 +1007,7 @@ void main() {
 
         final job = await useCase.respond(
           invocation(agentEndName, arguments: {'target': 'sub-1'}),
+          permit,
         );
 
         expect(await job.settled, isA<JobFailed>());
@@ -1023,6 +1031,7 @@ void main() {
           maxOutputChars: defaultMaxToolCallCharacters,
           arguments: arguments,
         ),
+        permit,
       );
 
       test('lookup and wake use separate references', () async {
@@ -1324,6 +1333,7 @@ void main() {
 
       final job = await useCase.respond(
         invocation(agentReadName, arguments: {'target': 'sub-1'}),
+        permit,
       );
 
       expect(await job.settled, isA<JobSucceeded>());

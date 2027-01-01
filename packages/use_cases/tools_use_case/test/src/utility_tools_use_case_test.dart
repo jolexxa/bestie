@@ -55,11 +55,16 @@ _Queued _queued(_MockToolWorkerPool pool) => _Queued(
       captureAny(),
       lane: captureAny(named: 'lane'),
       beforeRun: captureAny(named: 'beforeRun'),
+      dispatch: any(named: 'dispatch'),
     ),
   ).captured,
 );
 
+class _Dispatch extends Mock implements ToolDispatch {}
+
 void main() {
+  final permit = _Dispatch();
+  registerFallbackValue(permit);
   late _MockToolWorkerPool pool;
   late _MockSandboxRepository sandboxes;
   late _MockWorkspacePaths workspacePaths;
@@ -88,6 +93,7 @@ void main() {
         any(),
         lane: any(named: 'lane'),
         beforeRun: any(named: 'beforeRun'),
+        dispatch: any(named: 'dispatch'),
       ),
     ).thenReturn(Job.done('done'));
     when(
@@ -121,7 +127,7 @@ void main() {
       () async {
         final invocation = _invocation('web_search');
 
-        await useCaseWith().respond(invocation);
+        await useCaseWith().respond(invocation, permit);
 
         final queued = _queued(pool);
         final request = await queued.request;
@@ -139,6 +145,7 @@ void main() {
 
       await useCaseWith().respond(
         _invocation('edit', arguments: {'path': 'a.md'}),
+        permit,
       );
 
       verifyNever(() => sandboxes.confine());
@@ -153,7 +160,7 @@ void main() {
         () => sandboxes.confine(),
       ).thenAnswer((_) async => Confined(sandbox));
 
-      await useCaseWith().respond(_invocation('edit'));
+      await useCaseWith().respond(_invocation('edit'), permit);
 
       expect((await _queued(pool).request).sandbox, sandbox);
     });
@@ -164,13 +171,13 @@ void main() {
         () => sandboxes.confine(),
       ).thenAnswer((_) async => Confined(sandbox));
 
-      await useCaseWith().respond(_invocation('create'));
+      await useCaseWith().respond(_invocation('create'), permit);
 
       expect((await _queued(pool).request).sandbox, sandbox);
     });
 
     test('sends an edit unconfined when the sandbox says so', () async {
-      await useCaseWith().respond(_invocation('edit'));
+      await useCaseWith().respond(_invocation('edit'), permit);
 
       expect((await _queued(pool).request).sandbox, isNull);
       verify(() => sandboxes.confine()).called(1);
@@ -182,7 +189,7 @@ void main() {
           () => sandboxes.confine(),
         ).thenAnswer((_) async => const ConfinementRefused('no seatbelt'));
 
-        await useCaseWith().respond(_invocation(toolName));
+        await useCaseWith().respond(_invocation(toolName), permit);
 
         final start = await _queued(pool).start;
         expect(
@@ -205,6 +212,7 @@ void main() {
               'new_string': 'y',
             },
           ),
+          permit,
         );
 
         final queued = _queued(pool);
@@ -229,7 +237,7 @@ void main() {
         test('is left as $arguments for the tool to reject', () async {
           final invocation = _invocation('create', arguments: arguments);
 
-          await useCaseWith().respond(invocation);
+          await useCaseWith().respond(invocation, permit);
 
           final queued = _queued(pool);
           expect(queued.lane, isNull);
@@ -241,6 +249,7 @@ void main() {
       test('is never looked up for a tool that does not write', () async {
         await useCaseWith().respond(
           _invocation('web_fetch', arguments: {'path': 'a.md'}),
+          permit,
         );
 
         verifyNever(() => workspacePaths.targetOf(any()));
@@ -248,7 +257,7 @@ void main() {
     });
 
     test('answers a tool it does not offer without taking a slot', () async {
-      final job = await useCaseWith().respond(_invocation('missing'));
+      final job = await useCaseWith().respond(_invocation('missing'), permit);
 
       expect(
         (await job.settled as JobFailed).message,
@@ -259,6 +268,7 @@ void main() {
           any(),
           lane: any(named: 'lane'),
           beforeRun: any(named: 'beforeRun'),
+          dispatch: any(named: 'dispatch'),
         ),
       );
     });

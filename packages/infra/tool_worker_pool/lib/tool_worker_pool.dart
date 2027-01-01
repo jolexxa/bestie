@@ -25,20 +25,25 @@ final class _Update {
   final JobProgress progress;
 }
 
-/// Only the tagged request crosses the isolate boundary.
-final class _ObservedRequest extends ToolWorkRequest {
-  _ObservedRequest(ToolWorkRequest request, this.reportTo)
-    : super(request.invocation, sandbox: request.sandbox);
-  final void Function(JobProgress) reportTo;
+/// Owned by the host through the final handoff, including the wait for a slot.
+final class ToolWork {
+  const ToolWork(this.request, this.dispatch, {this.progress});
+  final ToolWorkRequest request;
+  final ToolDispatch dispatch;
+  final StreamController<JobProgress>? progress;
+
+  void report(JobProgress event) {
+    if (progress case final sink? when !sink.isClosed) sink.add(event);
+  }
 }
 
 typedef ToolWorkStart = WorkStart<ToolWorkRequest>;
 typedef ToolWorkReady = WorkReady<ToolWorkRequest>;
 typedef ToolWorkRefused = WorkRefused<ToolWorkRequest>;
-typedef ToolWorker = Worker<ToolWorkRequest, JobOutcome>;
-typedef ToolWorkerCreateResult = WorkerStart<ToolWorkRequest, JobOutcome>;
-typedef ToolWorkerCreated = WorkerReady<ToolWorkRequest, JobOutcome>;
-typedef ToolWorkerCreateFailed = WorkerUnavailable<ToolWorkRequest, JobOutcome>;
+typedef ToolWorker = Worker<ToolWork, JobOutcome>;
+typedef ToolWorkerCreateResult = WorkerStart<ToolWork, JobOutcome>;
+typedef ToolWorkerCreated = WorkerReady<ToolWork, JobOutcome>;
+typedef ToolWorkerCreateFailed = WorkerUnavailable<ToolWork, JobOutcome>;
 
 /// Limits the number of results in flight, including publication after a
 /// worker has returned to the pool.
@@ -58,29 +63,28 @@ class ToolWorkerPool {
          cancelled: const JobCanceled('Tool call stopped.'),
        );
 
-  final WorkerPool<ToolWorkRequest, JobOutcome> _pool;
+  final WorkerPool<ToolWork, JobOutcome> _pool;
 
   int get size => _pool.size;
   set size(int value) => _pool.size = value;
   Job run(
     Future<ToolWorkStart> start, {
+    required ToolDispatch dispatch,
     String? lane,
     ResultSlots? staging,
     Future<ToolWorkStart> Function()? beforeRun,
   }) {
     final slot = staging?._slots.request();
     final updates = StreamController<JobProgress>.broadcast();
-    ToolWorkStart observe(ToolWorkStart result) => switch (result) {
-      ToolWorkReady(:final request) => ToolWorkReady(
-        _ObservedRequest(request, (progress) {
-          if (!updates.isClosed) updates.add(progress);
-        }),
+    WorkStart<ToolWork> observe(ToolWorkStart result) => switch (result) {
+      ToolWorkReady(:final request) => WorkReady(
+        ToolWork(request, dispatch, progress: updates),
       ),
-      ToolWorkRefused() => result,
+      ToolWorkRefused(:final message) => WorkRefused(message),
     };
     final prepared = start.then((result) async {
       await slot;
-      return beforeRun == null ? observe(result) : result;
+      return observe(result);
     });
     final work = _pool.run(
       prepared,
@@ -126,6 +130,7 @@ final class ToolIsolateWorker implements ToolWorker {
   final IsolateWorker<ToolWorkRequest, JobOutcome> _worker;
   IsolateRequestRun<JobOutcome>? _active;
   int _ticket = 0;
+  bool _closed = false;
 
   static Future<ToolWorkerCreateResult> spawn({
     required IsolateCommandHandler<ToolWorkRequest, JobOutcome> handler,
@@ -145,18 +150,20 @@ final class ToolIsolateWorker implements ToolWorker {
   }
 
   @override
-  Future<JobOutcome> run(ToolWorkRequest request) async {
+  Future<JobOutcome> run(ToolWork work) async {
+    await work.dispatch.resumed;
+    if (_closed || !work.dispatch.current) {
+      return const JobCanceled('Launch permission expired.');
+    }
     final ticket = ++_ticket;
     final updates = _worker.events.listen((event) {
-      if (request is _ObservedRequest &&
-          event is _Update &&
-          event.ticket == ticket) {
-        request.reportTo(event.progress);
+      if (event is _Update && event.ticket == ticket) {
+        work.report(event.progress);
       }
     });
     try {
       final active = _active = _worker.sendCancellable(
-        ToolWorkRequest._tagged(request, ticket),
+        ToolWorkRequest._tagged(work.request, ticket),
       );
       return switch (await active.result) {
         IsolateSucceeded(:final value) => value,
@@ -170,6 +177,7 @@ final class ToolIsolateWorker implements ToolWorker {
 
   @override
   Future<void> terminate() async {
+    _closed = true;
     _active?.cancel();
     await _worker.close();
   }

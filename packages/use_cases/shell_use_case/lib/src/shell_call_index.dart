@@ -58,12 +58,13 @@ final class ShellCallIndex
 
   Future<ShellHistoryPage?> read(
     ToolCallInvocation invocation,
-    String callId, {
+    String callId,
+    ToolDispatch dispatch, {
     required int at,
   }) async {
     final reader = invocation.identity;
-    final dispatch = invocation.dispatch;
-    if (dispatch != null) await dispatch.resumed;
+    await dispatch.resumed;
+    if (!dispatch.current) return null;
     final key = _readable(reader.agentId, callId, reader: reader);
     if (key == null) return null;
     final page = await _repository.readHistory(
@@ -72,7 +73,8 @@ final class ShellCallIndex
       length: invocation.maxOutputChars,
       at: at,
     );
-    if (dispatch != null) await dispatch.resumed;
+    await dispatch.resumed;
+    if (!dispatch.current) return null;
     return _readable(reader.agentId, callId, reader: reader) == key
         ? page
         : null;

@@ -263,6 +263,7 @@ Future<void> _liveConfig(
         maxOutputChars: 1000,
         arguments: {'path': cache.path, 'reason': 'cache'},
       ),
+      _Dispatch(),
     );
     final request = session.pendingApproval.value!;
     _check(
@@ -523,3 +524,10 @@ else:
         raise RuntimeError('unexpected route')
 print('NETWORK_OK')
 ''';
+
+final class _Dispatch implements ToolDispatch {
+  @override
+  bool get current => true;
+  @override
+  Future<void> get resumed async {}
+}

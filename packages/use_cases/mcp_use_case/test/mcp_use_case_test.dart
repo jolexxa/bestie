@@ -8,9 +8,12 @@ import 'package:tool_protocol/tool_protocol.dart';
 
 class _Repository extends Mock implements McpRepository {}
 
+class _Dispatch extends Mock implements ToolDispatch {}
+
 void main() {
-  const call = ToolCallInvocation(
-    identity: ToolCallIdentity(
+  final permit = _Dispatch();
+  final call = ToolCallInvocation(
+    identity: const ToolCallIdentity(
       conversationId: 'chat',
       agentId: 'primary',
       responseId: 'r',
@@ -43,7 +46,7 @@ void main() {
       );
       final responder = McpUseCase(repository);
       expect(responder.requiresGpu(call), isTrue);
-      final job = await responder.respond(call);
+      final job = await responder.respond(call, permit);
       job.stop();
       expect(job.outcome, isNull);
       answer.complete(const McpFailed('transport closed', confirmed: false));
@@ -54,8 +57,8 @@ void main() {
   test('only tool metadata can reserve the GPU', () {
     final repository = _Repository();
     when(() => repository.tools).thenReturn(tools);
-    const invocation = ToolCallInvocation(
-      identity: ToolCallIdentity(
+    final invocation = ToolCallInvocation(
+      identity: const ToolCallIdentity(
         conversationId: 'chat',
         agentId: 'primary',
         responseId: 'r',
@@ -81,7 +84,7 @@ void main() {
     expect(responder.definitions.definitionFor('notes')?.parameters, {
       'type': 'object',
     });
-    final job = await responder.respond(call);
+    final job = await responder.respond(call, permit);
     job
       ..stop()
       ..stop();
@@ -97,7 +100,7 @@ void main() {
     when(
       () => repository.invoke('notes', any()),
     ).thenReturn(McpInvocation(Future.value(const McpOutcomeUnknown()), () {}));
-    final job = await McpUseCase(repository).respond(call);
+    final job = await McpUseCase(repository).respond(call, permit);
     expect(
       (await job.settled as JobFailed).message,
       contains('before retrying'),
@@ -112,7 +115,7 @@ void main() {
     ).thenReturn(
       McpInvocation(Future.value(const McpFailed('missing')), () {}),
     );
-    final job = await McpUseCase(repository).respond(call);
+    final job = await McpUseCase(repository).respond(call, permit);
     expect((await job.settled as JobFailed).message, 'missing');
   });
 }

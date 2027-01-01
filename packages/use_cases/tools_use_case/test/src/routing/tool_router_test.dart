@@ -45,6 +45,7 @@ final class _Exclusive extends _Responder implements GpuToolResponder {
 class _Registration extends Mock implements ToolRegistration {}
 
 void main() {
+  registerFallbackValue(_Registration());
   setUpAll(() => registerFallbackValue(_request()));
 
   group('exclusive GPU calls', () {
@@ -306,8 +307,8 @@ void main() {
     final responder = _Preparing();
     final plan = _Plan();
     registerFallbackValue(
-      const ToolCallInvocation(
-        identity: ToolCallIdentity(
+      ToolCallInvocation(
+        identity: const ToolCallIdentity(
           conversationId: 'chat',
           agentId: 'a',
           responseId: 'r',
@@ -320,7 +321,7 @@ void main() {
       ),
     );
     final decision = Completer<JobFailed?>();
-    when(() => responder.prepare(any())).thenReturn(plan);
+    when(() => responder.prepare(any(), any())).thenReturn(plan);
     when(() => responder.requiresGpu(any())).thenReturn(false);
     when(plan.authorize).thenAnswer((_) => decision.future);
     final router = ToolRouter(
@@ -534,7 +535,7 @@ void main() {
       requests.add(request);
       await request.response;
 
-      expect(seen!.arguments, same(request.call.arguments));
+      expect(seen!.arguments, request.call.arguments);
       expect(seen!.callId, 'call-1');
     },
   );
@@ -1251,7 +1252,8 @@ final class _Responder implements ToolResponder {
   ToolDefinitions get definitions => ToolDefinitions([_definition]);
 
   @override
-  Future<Job> respond(ToolCallInvocation invocation) => _respond(invocation);
+  Future<Job> respond(ToolCallInvocation invocation, ToolDispatch dispatch) =>
+      _respond(invocation);
 }
 
 final class _DeferredJob implements Job {

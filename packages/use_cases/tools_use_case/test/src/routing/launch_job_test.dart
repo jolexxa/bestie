@@ -15,6 +15,10 @@ class _Child extends Mock implements Job {}
 class _Registration extends Mock implements ToolRegistration {}
 
 void main() {
+  final grant = _Registration();
+  when(() => grant.current).thenReturn(true);
+  when(() => grant.resumed).thenAnswer((_) async {});
+
   test('reports handoff and settles only when the child settles', () async {
     final plan = _Plan();
     final child = _Child();
@@ -23,7 +27,7 @@ void main() {
     when(plan.launch).thenAnswer((_) async => child);
     when(() => child.inBackground).thenAnswer((_) async => 'running');
     when(() => child.settled).thenAnswer((_) => end.future);
-    final job = LaunchJob(plan);
+    final job = LaunchJob(plan, registration: grant);
     final pending = job.start(exclusive: false);
     expect(await job.inBackground, 'running');
     expect(job.outcome, isNull);
@@ -68,7 +72,7 @@ void main() {
   test('refuses an exclusive launch with no scheduler', () async {
     final plan = _Plan();
     when(plan.authorize).thenAnswer((_) async => null);
-    final job = LaunchJob(plan);
+    final job = LaunchJob(plan, registration: grant);
     await job.start(exclusive: true);
     expect(await job.settled, isA<JobFailed>());
     verifyNever(plan.launch);
@@ -84,7 +88,7 @@ void main() {
           return null;
         });
         when(plan.launch).thenThrow(StateError('lost'));
-        final job = LaunchJob(plan);
+        final job = LaunchJob(plan, registration: grant);
         await job.start(exclusive: false);
         expect(
           await job.settled,
@@ -102,7 +106,7 @@ void main() {
     when(plan.authorize).thenAnswer((_) => decision.future);
     registerFallbackValue(plan.launch);
     when(() => queue.submit(any())).thenReturn(Job.done('ok'));
-    final job = LaunchJob(plan);
+    final job = LaunchJob(plan, registration: grant);
     final pending = job.start(
       exclusive: true,
       generation: generation.future,
@@ -121,7 +125,7 @@ void main() {
     final decision = Completer<JobFailed?>();
     final plan = _Plan();
     when(plan.authorize).thenAnswer((_) => decision.future);
-    final job = LaunchJob(plan);
+    final job = LaunchJob(plan, registration: grant);
     final done = job.start(exclusive: false);
     job.stop();
     expect(await job.settled, isA<JobCanceled>());
@@ -134,7 +138,7 @@ void main() {
     final plan = _Plan();
     const denied = JobFailed('no');
     when(plan.authorize).thenAnswer((_) async => denied);
-    final job = LaunchJob(plan);
+    final job = LaunchJob(plan, registration: grant);
     await job.start(exclusive: true);
     expect(await job.settled, same(denied));
     verifyNever(plan.launch);

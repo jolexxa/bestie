@@ -123,6 +123,9 @@ extension on Command {
 class _Recording extends Mock implements ShellRecording {}
 
 void main() {
+  final permit = _Dispatch();
+  when(() => permit.current).thenReturn(true);
+  when(() => permit.resumed).thenAnswer((_) async {});
   registerFallbackValue(_Recording());
   const environment = ShellEnvironment(
     workingDirectory: '/home/cow',
@@ -487,7 +490,7 @@ void main() {
     test('gives an agent shell the same history as the user', () async {
       final shell = liveShell();
 
-      await useCaseWith(scrollbackMbValue: 42).respond(_invocation());
+      await useCaseWith(scrollbackMbValue: 42).respond(_invocation(), permit);
       shell.exiting.complete(const ProcessExited(0));
 
       expect(agentRequestUsed().scrollbackBytes, 42 << 20);
@@ -609,7 +612,7 @@ void main() {
     fakeAsync((async) {
       final shell = liveShell();
       unawaited(
-        useCaseWith().respond(_invocation()).then((job) {
+        useCaseWith().respond(_invocation(), permit).then((job) {
           unawaited(job.settled.then((got) => reported = got));
         }),
       );
@@ -625,7 +628,7 @@ void main() {
   Future<ShellUseCase> afterACall() async {
     final shell = liveShell();
     final useCase = useCaseWith();
-    final job = await useCase.respond(_invocation());
+    final job = await useCase.respond(_invocation(), permit);
     shell.exiting.complete(const ProcessExited(0));
     await job.settled;
     return useCase;
@@ -649,6 +652,7 @@ void main() {
         exclusive: true,
         options: {'unsandboxed': true, 'reason': 'test runtime'},
       ),
+      permit,
     )!;
     setUp(() {
       when(() => sandboxes.commandContext(directory)).thenReturn(context);
@@ -660,7 +664,10 @@ void main() {
         {'unsandboxed': 1},
         {'unsandboxed': true, 'reason': ' '},
       ]) {
-        final plan = useCaseWith().prepare(_invocation(options: options))!;
+        final plan = useCaseWith().prepare(
+          _invocation(options: options),
+          permit,
+        )!;
         expect(await plan.authorize(), isA<JobFailed>());
         expect(approvals.head.value, isNull);
       }
@@ -684,7 +691,7 @@ void main() {
     test(
       'cancellation while waiting for confinement releases the recording',
       () async {
-        final plan = useCaseWith().prepare(_invocation())!;
+        final plan = useCaseWith().prepare(_invocation(), permit)!;
         expect(await plan.authorize(), isNull);
         when(sandboxes.confine).thenAnswer((_) async {
           plan.cancel();
@@ -698,7 +705,7 @@ void main() {
       final grant = _Dispatch();
       when(() => grant.resumed).thenAnswer((_) async {});
       when(() => grant.current).thenReturn(true);
-      final plan = useCaseWith().prepare(_invocation(dispatch: grant))!;
+      final plan = useCaseWith().prepare(_invocation(), grant)!;
       expect(await plan.authorize(), isNull);
       when(sandboxes.confine).thenAnswer((_) async {
         when(() => grant.current).thenReturn(false);
@@ -801,7 +808,7 @@ void main() {
       stubStored('hello');
       final shell = liveShell();
       final useCase = useCaseWith();
-      final job = await useCase.respond(_invocation());
+      final job = await useCase.respond(_invocation(), permit);
       shell.exiting.complete(const ProcessExited(0));
       await job.settled;
 
@@ -826,10 +833,13 @@ void main() {
       stubStored('kept');
       final first = liveShell();
       final useCase = useCaseWith();
-      await useCase.respond(_invocation(agentId: 'sub-1'));
+      await useCase.respond(_invocation(agentId: 'sub-1'), permit);
       await first.session.dispose();
       final second = liveShell(id: 'shell:1');
-      await useCase.respond(_invocation(callId: 'call-2', agentId: 'primary'));
+      await useCase.respond(
+        _invocation(callId: 'call-2', agentId: 'primary'),
+        permit,
+      );
       await second.session.dispose();
 
       expect(await _replayOf(useCase, 'call-1', agentId: 'sub-1'), _recorded);
@@ -840,7 +850,7 @@ void main() {
       stubStored('kept');
       final first = liveShell();
       final useCase = useCaseWith();
-      await useCase.respond(_invocation());
+      await useCase.respond(_invocation(), permit);
       await first.session.dispose();
       expect(await _replayOf(useCase, 'call-1'), _recorded);
       expect(parses(), 1);
@@ -899,7 +909,7 @@ void main() {
       stubStored('');
       final shell = liveShell();
       final useCase = useCaseWith();
-      await useCase.respond(_invocation());
+      await useCase.respond(_invocation(), permit);
       await shell.session.dispose();
       await _settle();
 
@@ -926,7 +936,10 @@ void main() {
     });
 
     test('refuses a call with no command', () async {
-      final job = await useCaseWith().respond(_invocation(command: '   '));
+      final job = await useCaseWith().respond(
+        _invocation(command: '   '),
+        permit,
+      );
 
       expect(job.outcome, _failed(message: contains('non-empty')));
       verifyNever(
@@ -941,7 +954,7 @@ void main() {
     test('runs the command it was asked to run', () async {
       final shell = liveShell();
 
-      await useCaseWith().respond(_invocation(command: '  ls -la\n'));
+      await useCaseWith().respond(_invocation(command: '  ls -la\n'), permit);
 
       expect(agentRequestUsed().arguments, ['-c', '  ls -la\n']);
       await shell.session.dispose();
@@ -949,7 +962,7 @@ void main() {
 
     test('answers with what the command printed when it exits well', () async {
       final shell = liveShell();
-      final job = await useCaseWith().respond(_invocation());
+      final job = await useCaseWith().respond(_invocation(), permit);
 
       shell.exiting.complete(const ProcessExited(0));
 
@@ -962,7 +975,7 @@ void main() {
       // Recording starts as the shell opens, atomically — there is no window
       // in which output could arrive before the history is keeping it.
       final shell = liveShell();
-      final job = await useCaseWith().respond(_invocation());
+      final job = await useCaseWith().respond(_invocation(), permit);
 
       shell.exiting.complete(const ProcessExited(0));
       await job.settled;
@@ -983,7 +996,7 @@ void main() {
       // reap handed back, so tearing the session down afterward changes
       // nothing.
       final shell = liveShell();
-      final job = await useCaseWith().respond(_invocation());
+      final job = await useCaseWith().respond(_invocation(), permit);
 
       shell.exiting.complete(const ProcessExited(0));
       final outcome = await job.settled;
@@ -998,6 +1011,7 @@ void main() {
       final shell = liveShell();
       final job = await useCaseWith().respond(
         _invocation(maxOutputChars: 5000),
+        permit,
       );
 
       shell.exiting.complete(const ProcessExited(0));
@@ -1022,6 +1036,7 @@ void main() {
       final shell = liveShell();
       final job = await useCaseWith().respond(
         _invocation(maxOutputChars: 300),
+        permit,
       );
 
       shell.exiting.complete(const ProcessExited(2));
@@ -1036,7 +1051,7 @@ void main() {
 
     test('reports a non-zero exit as a failure, output and all', () async {
       final shell = liveShell();
-      final job = await useCaseWith().respond(_invocation());
+      final job = await useCaseWith().respond(_invocation(), permit);
 
       shell.exiting.complete(const ProcessExited(2));
 
@@ -1047,7 +1062,7 @@ void main() {
 
     test('reports the signal that killed the command', () async {
       final shell = liveShell();
-      final job = await useCaseWith().respond(_invocation());
+      final job = await useCaseWith().respond(_invocation(), permit);
 
       shell.exiting.complete(const ProcessSignaled(9));
 
@@ -1058,7 +1073,7 @@ void main() {
 
     test('reports a shell that ended without saying how', () async {
       final shell = liveShell();
-      final job = await useCaseWith().respond(_invocation());
+      final job = await useCaseWith().respond(_invocation(), permit);
 
       shell.exiting.complete(const ProcessSupervisorLost());
 
@@ -1069,7 +1084,7 @@ void main() {
 
     test('keeps an undecodable exit status as one it cannot report', () async {
       final shell = liveShell();
-      final job = await useCaseWith().respond(_invocation());
+      final job = await useCaseWith().respond(_invocation(), permit);
 
       shell.exiting.complete(const ProcessUnknown());
 
@@ -1079,7 +1094,7 @@ void main() {
     test('reports a refused spawn rather than waiting on it', () async {
       refusedShell();
 
-      final job = await useCaseWith().respond(_invocation());
+      final job = await useCaseWith().respond(_invocation(), permit);
 
       final outcome = await job.settled;
       expect(
@@ -1095,7 +1110,7 @@ void main() {
       await _settle();
       expect(shell.session.state.exited, isTrue);
 
-      final job = await useCaseWith().respond(_invocation());
+      final job = await useCaseWith().respond(_invocation(), permit);
 
       expect(await job.settled, isA<JobSucceeded>());
     });
@@ -1103,7 +1118,7 @@ void main() {
     test('says so plainly when nothing was printed', () async {
       final shell = liveShell();
       stubHistory(_stored(''));
-      final job = await useCaseWith().respond(_invocation());
+      final job = await useCaseWith().respond(_invocation(), permit);
 
       shell.exiting.complete(const ProcessExited(0));
 
@@ -1118,7 +1133,7 @@ void main() {
           totalLines: 300,
         ),
       );
-      final job = await useCaseWith().respond(_invocation());
+      final job = await useCaseWith().respond(_invocation(), permit);
 
       shell.exiting.complete(const ProcessExited(0));
 
@@ -1141,6 +1156,7 @@ void main() {
 
       final job = await useCaseWith().respond(
         _invocation(callId: 'one-too-many'),
+        permit,
       );
 
       expect(job.outcome, _failed(message: contains('as many as')));
@@ -1149,7 +1165,10 @@ void main() {
     test('runs another while there is room for one', () async {
       final shell = liveShell();
 
-      final next = await useCaseWith().respond(_invocation(callId: 'call-2'));
+      final next = await useCaseWith().respond(
+        _invocation(callId: 'call-2'),
+        permit,
+      );
 
       expect(next.outcome, isNull);
       await shell.session.dispose();
@@ -1163,7 +1182,7 @@ void main() {
         ).thenAnswer((_) async => Confined(confinement));
         final shell = liveShell();
 
-        await useCaseWith().respond(_invocation());
+        await useCaseWith().respond(_invocation(), permit);
 
         expect(agentRequestUsed().sandbox, same(confinement));
         await shell.session.dispose();
@@ -1180,7 +1199,7 @@ void main() {
           ).thenAnswer((_) async => Confined(sandbox));
           stubHistory(_stored('Permission denied'));
           final shell = liveShell();
-          final job = await useCaseWith().respond(_invocation());
+          final job = await useCaseWith().respond(_invocation(), permit);
           shell.exiting.complete(exit);
           expect(
             await job.settled,
@@ -1201,7 +1220,7 @@ void main() {
         ).thenAnswer((_) async => Confined(_FakeConfinedSandbox()));
         stubHistory(_stored('touch: /work/secret/key: Permission denied'));
         final shell = liveShell();
-        final job = await useCaseWith().respond(_invocation());
+        final job = await useCaseWith().respond(_invocation(), permit);
         shell.exiting.complete(const ProcessExited(1));
         expect(await job.settled, _failed(message: contains('protected')));
       });
@@ -1217,7 +1236,7 @@ void main() {
           final shell = liveShell();
           final job = await useCaseWith(
             allowOutside: false,
-          ).respond(_invocation());
+          ).respond(_invocation(), permit);
           shell.exiting.complete(const ProcessExited(1));
           expect(
             await job.settled,
@@ -1237,7 +1256,7 @@ void main() {
           ),
         );
         final shell = liveShell();
-        final job = await useCaseWith().respond(_invocation());
+        final job = await useCaseWith().respond(_invocation(), permit);
 
         shell.exiting.complete(const ProcessExited(1));
 
@@ -1264,7 +1283,7 @@ void main() {
           ).thenAnswer((_) async => Confined(_FakeConfinedSandbox()));
           stubHistory(_stored('tests failed'));
           final shell = liveShell();
-          final job = await useCaseWith().respond(_invocation());
+          final job = await useCaseWith().respond(_invocation(), permit);
 
           shell.exiting.complete(const ProcessExited(1));
 
@@ -1280,7 +1299,7 @@ void main() {
           () => sandboxes.confine(),
         ).thenAnswer((_) async => const ConfinementRefused('no seatbelt'));
 
-        final job = await useCaseWith().respond(_invocation());
+        final job = await useCaseWith().respond(_invocation(), permit);
 
         expect(
           job.outcome,
@@ -1310,7 +1329,7 @@ void main() {
         Job? job;
         String? handoff;
         unawaited(
-          useCase.respond(_invocation()).then((made) {
+          useCase.respond(_invocation(), permit).then((made) {
             job = made;
             unawaited(made.inBackground.then((text) => handoff = text));
           }),
@@ -1336,7 +1355,7 @@ void main() {
       when(
         () => repository.close(shell.session.id),
       ).thenThrow(StateError('transport lost'));
-      final job = await useCaseWith().respond(_invocation());
+      final job = await useCaseWith().respond(_invocation(), permit);
       job.stop();
       expect(await job.settled, isA<JobReleaseUnknown>());
       shell.exiting.complete(const ProcessExited(1));
@@ -1344,14 +1363,20 @@ void main() {
 
     test('unverified teardown never reports a successful release', () async {
       final shell = liveShell(released: false);
-      final job = await useCaseWith().respond(_invocation(exclusive: true));
+      final job = await useCaseWith().respond(
+        _invocation(exclusive: true),
+        permit,
+      );
       shell.exiting.complete(const ProcessExited(0));
       expect(await job.settled, isA<JobReleaseUnknown>());
     });
 
     test('a rejected termination leaves the GPU release unknown', () async {
       final shell = liveShell();
-      final job = await useCaseWith().respond(_invocation(exclusive: true));
+      final job = await useCaseWith().respond(
+        _invocation(exclusive: true),
+        permit,
+      );
       await pumpEventQueue();
       when(shell.session.state.terminal!.kill).thenAnswer((_) async => false);
       job.stop();
@@ -1361,7 +1386,10 @@ void main() {
 
     test('lost supervision does not release an exclusive GPU', () async {
       final shell = liveShell();
-      final job = await useCaseWith().respond(_invocation(exclusive: true));
+      final job = await useCaseWith().respond(
+        _invocation(exclusive: true),
+        permit,
+      );
       shell.exiting.complete(const ProcessSupervisorLost());
       expect(await job.settled, isA<JobReleaseUnknown>());
     });
@@ -1370,7 +1398,10 @@ void main() {
       'cancelling an exclusive command waits for a confirmed exit',
       () async {
         final shell = liveShell();
-        final job = await useCaseWith().respond(_invocation(exclusive: true));
+        final job = await useCaseWith().respond(
+          _invocation(exclusive: true),
+          permit,
+        );
         job.stop();
         await _settle();
         expect(job.outcome, isNull);
@@ -1382,7 +1413,10 @@ void main() {
 
     test('termination failure leaves the release uncertain', () async {
       final shell = liveShell();
-      final job = await useCaseWith().respond(_invocation(exclusive: true));
+      final job = await useCaseWith().respond(
+        _invocation(exclusive: true),
+        permit,
+      );
       await _settle();
       when(shell.session.state.terminal!.kill).thenThrow(StateError('lost'));
       job.stop();
@@ -1396,7 +1430,9 @@ void main() {
         String? handoff;
         JobOutcome? result;
         unawaited(
-          useCaseWith().respond(_invocation(exclusive: true)).then((job) {
+          useCaseWith().respond(_invocation(exclusive: true), permit).then((
+            job,
+          ) {
             unawaited(job.inBackground.then((text) => handoff = text));
             unawaited(job.settled.then((value) => result = value));
           }),
@@ -1418,7 +1454,7 @@ void main() {
         stubHistory(_stored('working'));
         String? handoff;
         unawaited(
-          useCaseWith().respond(_invocation()).then((job) {
+          useCaseWith().respond(_invocation(), permit).then((job) {
             unawaited(job.inBackground.then((text) => handoff = text));
           }),
         );
@@ -1436,7 +1472,7 @@ void main() {
       // command goes on to say.
       fakeAsync((async) {
         liveShell();
-        unawaited(useCaseWith().respond(_invocation()));
+        unawaited(useCaseWith().respond(_invocation(), permit));
         async.elapse(agentShellYieldWindow + const Duration(seconds: 1));
 
         verifyNever(() => repository.close(any()));
@@ -1488,7 +1524,7 @@ void main() {
         JobOutcome? outcome;
 
         unawaited(
-          useCaseWith().respond(_invocation()).then((job) {
+          useCaseWith().respond(_invocation(), permit).then((job) {
             unawaited(job.inBackground.then((_) => handedOff = true));
             unawaited(job.settled.then((got) => outcome = got));
           }),
@@ -1509,7 +1545,7 @@ void main() {
       liveShell();
       stubHistory(_stored('half done'));
 
-      final job = await useCaseWith().respond(_invocation());
+      final job = await useCaseWith().respond(_invocation(), permit);
       job.stop();
 
       final outcome = await job.settled;
@@ -1532,7 +1568,7 @@ void main() {
       // than left waiting.
       expect(seen, [isA<ShellCallNone>()]);
 
-      final job = await useCase.respond(_invocation());
+      final job = await useCase.respond(_invocation(), permit);
       await _settle();
       expect(seen.last, _liveOn(shell.session));
 
@@ -1556,7 +1592,7 @@ void main() {
     test('tells a late watcher what the call already holds', () async {
       final shell = liveShell();
       final useCase = useCaseWith();
-      await useCase.respond(_invocation());
+      await useCase.respond(_invocation(), permit);
 
       final seen = <ShellCallAttachment>[];
       final sub = useCase
@@ -1610,7 +1646,7 @@ void main() {
     Future<ShellUseCase> replayedCall() async {
       final shell = liveShell();
       final useCase = useCaseWith();
-      await useCase.respond(_invocation());
+      await useCase.respond(_invocation(), permit);
       await shell.session.dispose();
       await _replayOf(useCase, 'call-1');
       await _settle();
@@ -1629,7 +1665,7 @@ void main() {
           .listen(seen.add);
       await _settle();
 
-      final job = await useCase.respond(_invocation());
+      final job = await useCase.respond(_invocation(), permit);
       shell.exiting.complete(const ProcessExited(0));
       await job.settled;
       await _settle();
@@ -1648,7 +1684,7 @@ void main() {
       final replay = _surfaceOf('late');
       final shell = liveShell(handover: replay);
       final useCase = useCaseWith();
-      final job = await useCase.respond(_invocation());
+      final job = await useCase.respond(_invocation(), permit);
       enter('conversation-2');
       await _settle();
 
@@ -1675,7 +1711,7 @@ void main() {
       final parsing = stubParsing();
       final shell = liveShell();
       final useCase = useCaseWith();
-      await useCase.respond(_invocation());
+      await useCase.respond(_invocation(), permit);
       await shell.session.dispose();
       final sub = useCase
           .watchShell('call-1', agentId: 'agent-1')
@@ -1697,7 +1733,7 @@ void main() {
       stubStored('hello');
       final shell = liveShell();
       final useCase = useCaseWith();
-      await useCase.respond(_invocation());
+      await useCase.respond(_invocation(), permit);
       await shell.session.dispose();
 
       final loading = await useCase
@@ -1718,7 +1754,7 @@ void main() {
       final parsing = stubParsing();
       final shell = liveShell();
       final useCase = useCaseWith();
-      await useCase.respond(_invocation());
+      await useCase.respond(_invocation(), permit);
       await shell.session.dispose();
       final seen = <ShellCallAttachment>[];
       final sub = useCase
@@ -1740,7 +1776,7 @@ void main() {
       final parsing = stubParsing();
       final shell = liveShell();
       final useCase = useCaseWith();
-      await useCase.respond(_invocation());
+      await useCase.respond(_invocation(), permit);
       await shell.session.dispose();
       final seen = <ShellCallAttachment>[];
       final sub = useCase
@@ -1759,7 +1795,7 @@ void main() {
       stubStored('kept');
       final shell = liveShell();
       final useCase = useCaseWith(inspectorHistoryValue: 0);
-      await useCase.respond(_invocation());
+      await useCase.respond(_invocation(), permit);
       await shell.session.dispose();
       await _replayOf(useCase, 'call-1');
       await _settle();
@@ -1774,7 +1810,7 @@ void main() {
     test("a subagent's call is warmed under its own path", () async {
       final shell = liveShell(handover: _surfaceOf('mine'));
       final useCase = useCaseWith();
-      await useCase.respond(_invocation(agentId: 'sub-1'));
+      await useCase.respond(_invocation(agentId: 'sub-1'), permit);
       await shell.session.dispose();
       await _settle();
 
@@ -1827,7 +1863,7 @@ void main() {
       stubStored('kept');
       final shell = liveShell();
       final useCase = useCaseWith();
-      await useCase.respond(_invocation());
+      await useCase.respond(_invocation(), permit);
 
       expect(
         await useCase.watchShell('call-1', agentId: 'agent-1').first,
@@ -1889,7 +1925,8 @@ void main() {
       final useCase = useCaseWith();
       final grant = _Dispatch();
       when(() => grant.resumed).thenAnswer((_) async {});
-      final reader = _reading(arguments: {'offset': 9}, dispatch: grant);
+      when(() => grant.current).thenReturn(true);
+      final reader = _reading(arguments: {'offset': 9});
       ToolOutput? lookup() => outputs.lookup(
         'agent-1',
         'call-1',
@@ -1913,7 +1950,7 @@ void main() {
           at: 9,
         ),
       ).thenAnswer((_) => pending.future);
-      final result = useCase.respond(reader);
+      final result = useCase.respond(reader, grant);
       await _settle();
       when(lookup).thenReturn(null);
       pending.complete(
@@ -1930,7 +1967,7 @@ void main() {
 
     test('does not probe files after access is refused', () async {
       final reader = _reading();
-      final job = await useCaseWith().respond(reader);
+      final job = await useCaseWith().respond(reader, permit);
       expect(job.outcome, _failed(message: contains('No bash')));
       verifyNever(
         () => repository.readHistory(
@@ -1945,7 +1982,7 @@ void main() {
     test('answers with the lines it read and nothing else', () async {
       final useCase = await afterACall();
 
-      final job = await useCase.respond(_reading());
+      final job = await useCase.respond(_reading(), permit);
 
       expect(job.outcome, _succeeded('one\ntwo\n'));
     });
@@ -1955,7 +1992,7 @@ void main() {
       // nothing outside this can read, and the id is what a report names.
       final useCase = await afterACall();
 
-      await useCase.respond(_reading());
+      await useCase.respond(_reading(), permit);
 
       expect(readAs().path, _outputPath('call-1'));
     });
@@ -1963,7 +2000,7 @@ void main() {
     test('refuses an id no call of this conversation answers to', () async {
       final useCase = await afterACall();
 
-      final job = await useCase.respond(_reading(id: 'call-9'));
+      final job = await useCase.respond(_reading(id: 'call-9'), permit);
 
       expect(
         job.outcome,
@@ -1975,7 +2012,7 @@ void main() {
     });
 
     test('refuses a call with no id to read', () async {
-      final job = await useCaseWith().respond(_reading(id: '   '));
+      final job = await useCaseWith().respond(_reading(id: '   '), permit);
 
       expect(job.outcome, _failed(message: contains('non-empty')));
       verifyNever(
@@ -1987,7 +2024,7 @@ void main() {
       final useCase = await afterACall();
       clearInteractions(repository);
 
-      await useCase.respond(_reading());
+      await useCase.respond(_reading(), permit);
 
       verifyNever(() => repository.open(any()));
     });
@@ -1995,7 +2032,7 @@ void main() {
     test('starts where it was asked to', () async {
       final useCase = await afterACall();
 
-      await useCase.respond(_reading(arguments: {'offset': 40}));
+      await useCase.respond(_reading(arguments: {'offset': 40}), permit);
 
       expect(readAs().at, 40);
     });
@@ -2005,7 +2042,7 @@ void main() {
       () async {
         final useCase = await afterACall();
 
-        await useCase.respond(_reading());
+        await useCase.respond(_reading(), permit);
 
         expect(readAs().at, 0);
       },
@@ -2015,7 +2052,7 @@ void main() {
       // Models routinely answer an integer parameter with "40".
       final useCase = await afterACall();
 
-      await useCase.respond(_reading(arguments: {'offset': '40'}));
+      await useCase.respond(_reading(arguments: {'offset': '40'}), permit);
 
       expect(readAs().at, 40);
     });
@@ -2023,7 +2060,7 @@ void main() {
     test('takes a place that arrived as a whole double', () async {
       final useCase = await afterACall();
 
-      await useCase.respond(_reading(arguments: {'offset': 40.0}));
+      await useCase.respond(_reading(arguments: {'offset': 40.0}), permit);
 
       expect(readAs().at, 40);
     });
@@ -2035,7 +2072,10 @@ void main() {
         // is a better answer than a failure the model has to recover from.
         final useCase = await afterACall();
 
-        await useCase.respond(_reading(arguments: {'offset': 'banana'}));
+        await useCase.respond(
+          _reading(arguments: {'offset': 'banana'}),
+          permit,
+        );
 
         expect(readAs().at, 0);
       },
@@ -2044,7 +2084,7 @@ void main() {
     test('asks for the whole allowance and fits the page to it', () async {
       final useCase = await afterACall();
 
-      await useCase.respond(_reading(maxOutputChars: 5000));
+      await useCase.respond(_reading(maxOutputChars: 5000), permit);
 
       expect(readAs().length, 5000);
     });
@@ -2060,7 +2100,7 @@ void main() {
       );
       final useCase = await afterACall();
 
-      final job = await useCase.respond(_reading());
+      final job = await useCase.respond(_reading(), permit);
 
       expect(
         job.outcome,
@@ -2084,7 +2124,7 @@ void main() {
       );
       final useCase = await afterACall();
 
-      final job = await useCase.respond(_reading());
+      final job = await useCase.respond(_reading(), permit);
 
       expect(job.outcome, _succeeded('the end'));
     });
@@ -2095,7 +2135,7 @@ void main() {
       );
       final useCase = await afterACall();
 
-      final job = await useCase.respond(_reading());
+      final job = await useCase.respond(_reading(), permit);
 
       expect(job.outcome, _succeeded('[no output]'));
     });
@@ -2109,7 +2149,10 @@ void main() {
 
       final useCase = await afterACall();
 
-      final job = await useCase.respond(_reading(arguments: {'offset': 900}));
+      final job = await useCase.respond(
+        _reading(arguments: {'offset': 900}),
+        permit,
+      );
 
       expect(
         job.outcome,
@@ -2163,7 +2206,6 @@ final _agentRequest = ShellSessionRequest.agentShell(
 );
 
 ToolCallInvocation _invocation({
-  ToolDispatch? dispatch,
   Map<String, Object?> options = const {},
   bool exclusive = false,
   String command = 'ls',
@@ -2179,7 +2221,6 @@ ToolCallInvocation _invocation({
     responseId: 'r',
     callId: callId,
   ),
-  dispatch: dispatch,
   toolName: bashName,
   outputPath:
       outputPath ??
@@ -2193,7 +2234,6 @@ ToolCallInvocation _invocation({
 );
 
 ToolCallInvocation _reading({
-  ToolDispatch? dispatch,
   String id = 'call-1',
   Map<String, Object?> arguments = const {},
   int maxOutputChars = 4000,
@@ -2204,7 +2244,6 @@ ToolCallInvocation _reading({
     responseId: 'r',
     callId: 'call-2',
   ),
-  dispatch: dispatch,
   toolName: bashReadName,
   outputPath: _outputPath('call-2'),
   maxOutputChars: maxOutputChars,

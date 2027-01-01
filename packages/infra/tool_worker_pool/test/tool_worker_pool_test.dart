@@ -5,6 +5,15 @@ import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tool_worker_pool/tool_worker_pool.dart';
 
+final class _Grant implements ToolDispatch {
+  @override
+  Future<void> get resumed async {}
+  @override
+  bool current = true;
+}
+
+final _grant = _Grant();
+
 /// A worker whose calls settle only when the test says so.
 final class _FakeWorker implements ToolWorker {
   _FakeWorker(this.label);
@@ -15,8 +24,8 @@ final class _FakeWorker implements ToolWorker {
   bool terminated = false;
 
   @override
-  Future<JobOutcome> run(ToolWorkRequest request) {
-    ran.add(request.invocation);
+  Future<JobOutcome> run(ToolWork request) {
+    ran.add(request.request.invocation);
     final answer = Completer<JobOutcome>();
     answers.add(answer);
     return answer.future;
@@ -59,7 +68,7 @@ Future<void> settle() => Future<void>.delayed(Duration.zero);
 /// Starts a call whose job the test does not need — it is only there to take
 /// up a slot or a place in the queue.
 void occupy(ToolWorkerPool pool, String callId, {String? lane}) =>
-    pool.run(_ready(callId), lane: lane);
+    pool.run(_ready(callId), lane: lane, dispatch: _grant);
 
 final class _NoIsolates implements IsolateSpawner {
   @override
@@ -82,6 +91,47 @@ JobOutcome _report(ToolWorkRequest request, IsolateRequestContext context) {
 }
 
 void main() {
+  test(
+    'a withdrawn grant stops work even after successful preparation',
+    () async {
+      final grant = _Grant();
+      final pool = ToolWorkerPool(
+        spawnWorker: () => ToolIsolateWorker.spawn(handler: _answer),
+        size: 1,
+      );
+      addTearDown(pool.close);
+      final job = pool.run(
+        _ready('expired'),
+        dispatch: grant,
+        beforeRun: () {
+          grant.current = false;
+          return _ready('expired');
+        },
+      );
+      expect(await job.settled, isA<JobCanceled>());
+    },
+  );
+  test('work snapshots nested JSON and rejects host objects', () {
+    ToolCallInvocation make(Object? argument) => ToolCallInvocation(
+      identity: _readied('snapshot').request.invocation.identity,
+      toolName: 'test',
+      outputPath: 'out',
+      maxOutputChars: 20,
+      arguments: {'arg': argument},
+    );
+    final fields = {'text': 'first'};
+    final values = [fields];
+    final snapshot = make(values);
+    fields['text'] = 'updated';
+    values.clear();
+    final nested = snapshot.arguments['arg']! as List<Object?>;
+    expect(nested, [
+      {'text': 'first'},
+    ]);
+    expect(nested.clear, throwsUnsupportedError);
+    expect(() => make(_grant), throwsArgumentError);
+  });
+
   test('reusing the call id never delivers a late worker update', () async {
     final pool = ToolWorkerPool(
       spawnWorker: () => ToolIsolateWorker.spawn(handler: _report),
@@ -89,7 +139,7 @@ void main() {
     );
     addTearDown(pool.close);
     for (var i = 0; i < 2; i++) {
-      final job = pool.run(_ready('repeat')) as ProgressJob;
+      final job = pool.run(_ready('repeat'), dispatch: _grant) as ProgressJob;
       final updates = job.progress.map((event) => event.label).toList();
       await job.settled;
       expect(await updates, ['current']);
@@ -104,9 +154,12 @@ void main() {
     final result = await ToolIsolateWorker.spawn(handler: _answer);
     final worker = (result as ToolWorkerCreated).worker;
     final input = _readied('first').request;
-    expect((await worker.run(input) as JobSucceeded).content, 'first');
+    expect(
+      (await worker.run(ToolWork(input, _grant)) as JobSucceeded).content,
+      'first',
+    );
     await worker.terminate();
-    expect(await worker.run(input), isA<JobFailed>());
+    expect(await worker.run(ToolWork(input, _grant)), isA<JobCanceled>());
   });
 
   late List<_FakeWorker> spawned;
@@ -138,11 +191,16 @@ void main() {
     final pool = poolOf(3);
     addTearDown(pool.close);
     final slots = ResultSlots(1);
-    final first = pool.run(_ready('first'), staging: slots) as StagedJob;
-    final stopped = pool.run(_ready('stopped'), staging: slots) as StagedJob;
+    final first =
+        pool.run(_ready('first'), staging: slots, dispatch: _grant)
+            as StagedJob;
+    final stopped =
+        pool.run(_ready('stopped'), staging: slots, dispatch: _grant)
+            as StagedJob;
     final second =
-        pool.run(_ready('read'), lane: 'path', staging: slots) as StagedJob;
-    final write = pool.run(_ready('write'), lane: 'path');
+        pool.run(_ready('read'), lane: 'path', staging: slots, dispatch: _grant)
+            as StagedJob;
+    final write = pool.run(_ready('write'), lane: 'path', dispatch: _grant);
     stopped
       ..stop()
       ..release();
@@ -169,7 +227,7 @@ void main() {
     test('settles the job with what the worker answered', () async {
       final pool = poolOf(2);
 
-      final job = pool.run(_ready('a'));
+      final job = pool.run(_ready('a'), dispatch: _grant);
       await settle();
       spawned.single.answer(const JobSucceeded('found it'));
 
@@ -181,12 +239,12 @@ void main() {
     test('reuses a warm worker rather than spawning another', () async {
       final pool = poolOf(2);
 
-      final first = pool.run(_ready('a'));
+      final first = pool.run(_ready('a'), dispatch: _grant);
       await settle();
       spawned.single.answer(const JobSucceeded('one'));
       await first.settled;
 
-      final second = pool.run(_ready('b'));
+      final second = pool.run(_ready('b'), dispatch: _grant);
       await settle();
       spawned.single.answer(const JobSucceeded('two'));
       await second.settled;
@@ -209,7 +267,7 @@ void main() {
       final pool = poolOf(1);
       spawnFailure = 'no isolates left';
 
-      final job = pool.run(_ready('a'));
+      final job = pool.run(_ready('a'), dispatch: _grant);
 
       expect(
         (await job.settled as JobFailed).message,
@@ -222,8 +280,8 @@ void main() {
     test('holds calls beyond the size until a slot frees', () async {
       final pool = poolOf(1);
 
-      final first = pool.run(_ready('a'));
-      final queued = pool.run(_ready('b'));
+      final first = pool.run(_ready('a'), dispatch: _grant);
+      final queued = pool.run(_ready('b'), dispatch: _grant);
       await settle();
 
       expect(spawnCount, 1);
@@ -275,8 +333,8 @@ void main() {
     test('releases warm workers it is no longer allowed to hold', () async {
       final pool = poolOf(2);
 
-      final first = pool.run(_ready('a'));
-      final second = pool.run(_ready('b'));
+      final first = pool.run(_ready('a'), dispatch: _grant);
+      final second = pool.run(_ready('b'), dispatch: _grant);
       await settle();
       for (final worker in spawned) {
         worker.answer(const JobSucceeded('done'));
@@ -293,7 +351,7 @@ void main() {
     test('never interrupts work already running', () async {
       final pool = poolOf(2);
 
-      final first = pool.run(_ready('a'));
+      final first = pool.run(_ready('a'), dispatch: _grant);
       occupy(pool, 'b');
       await settle();
 
@@ -311,7 +369,7 @@ void main() {
     test('retires a worker returning into a pool that shrank', () async {
       final pool = poolOf(2);
 
-      final first = pool.run(_ready('a'));
+      final first = pool.run(_ready('a'), dispatch: _grant);
       occupy(pool, 'b');
       await settle();
       pool.size = 1;
@@ -335,7 +393,7 @@ void main() {
       final pool = poolOf(1);
 
       occupy(pool, 'a');
-      final queued = pool.run(_ready('b'));
+      final queued = pool.run(_ready('b'), dispatch: _grant);
       await settle();
 
       queued.stop();
@@ -349,7 +407,7 @@ void main() {
     test('abandons the worker running a stopped call', () async {
       final pool = poolOf(1);
 
-      final job = pool.run(_ready('a'));
+      final job = pool.run(_ready('a'), dispatch: _grant);
       await settle();
 
       job.stop();
@@ -361,7 +419,7 @@ void main() {
     test('keeps the answer it already gave when the worker replies', () async {
       final pool = poolOf(1);
 
-      final job = pool.run(_ready('a'));
+      final job = pool.run(_ready('a'), dispatch: _grant);
       await settle();
       job.stop();
       spawned.single.answer(const JobSucceeded('too late'));
@@ -373,7 +431,7 @@ void main() {
     test('replaces the worker it abandoned', () async {
       final pool = poolOf(1);
 
-      final job = pool.run(_ready('a'));
+      final job = pool.run(_ready('a'), dispatch: _grant);
       await settle();
       job.stop();
       occupy(pool, 'b');
@@ -387,7 +445,7 @@ void main() {
       final pool = poolOf(1);
       spawnGate = Completer<void>();
 
-      final job = pool.run(_ready('a'));
+      final job = pool.run(_ready('a'), dispatch: _grant);
       await settle();
       job.stop();
       spawnGate!.complete();
@@ -402,7 +460,7 @@ void main() {
     test('does nothing the second time it is asked', () async {
       final pool = poolOf(1);
 
-      final job = pool.run(_ready('a'));
+      final job = pool.run(_ready('a'), dispatch: _grant);
       await settle();
       job
         ..stop()
@@ -414,7 +472,7 @@ void main() {
     test('leaves a job that already settled alone', () async {
       final pool = poolOf(1);
 
-      final job = pool.run(_ready('a'));
+      final job = pool.run(_ready('a'), dispatch: _grant);
       await settle();
       spawned.single.answer(const JobSucceeded('done'));
       await job.settled;
@@ -427,7 +485,7 @@ void main() {
     test('never hands the call back to run on in the background', () async {
       final pool = poolOf(1);
 
-      final job = pool.run(_ready('a'));
+      final job = pool.run(_ready('a'), dispatch: _grant);
 
       expect(
         job.inBackground.timeout(
@@ -443,8 +501,8 @@ void main() {
     test('cancels everything queued and running', () async {
       final pool = poolOf(1);
 
-      final running = pool.run(_ready('a'));
-      final queued = pool.run(_ready('b'));
+      final running = pool.run(_ready('a'), dispatch: _grant);
+      final queued = pool.run(_ready('b'), dispatch: _grant);
       await settle();
 
       await pool.close();
@@ -469,7 +527,7 @@ void main() {
       final pool = poolOf(1);
       await pool.close();
 
-      final job = pool.run(_ready('a'));
+      final job = pool.run(_ready('a'), dispatch: _grant);
 
       expect(
         (await job.settled as JobFailed).message,
@@ -517,13 +575,14 @@ void main() {
       'a queued call sees a revocation before reaching the worker',
       () async {
         final pool = poolOf(1);
-        final first = pool.run(_ready('a'), lane: 'same');
+        final first = pool.run(_ready('a'), lane: 'same', dispatch: _grant);
         var allowed = true;
         final second = pool.run(
           _ready('b'),
           lane: 'same',
           beforeRun: () async =>
               allowed ? _readied('b') : const ToolWorkRefused('revoked'),
+          dispatch: _grant,
         );
         await settle();
         expect(ran(), ['a']);
@@ -539,8 +598,12 @@ void main() {
     test('runs a call only once the one ahead in its lane answers', () async {
       final pool = poolOf(2);
 
-      final first = pool.run(_ready('a'), lane: '/work/a.md');
-      final second = pool.run(_ready('b'), lane: '/work/a.md');
+      final first = pool.run(_ready('a'), lane: '/work/a.md', dispatch: _grant);
+      final second = pool.run(
+        _ready('b'),
+        lane: '/work/a.md',
+        dispatch: _grant,
+      );
       await settle();
 
       expect(ran(), ['a']);
@@ -598,7 +661,11 @@ void main() {
       final pool = poolOf(3);
       final preparing = Completer<ToolWorkStart>();
 
-      final first = pool.run(preparing.future, lane: '/work/a.md');
+      final first = pool.run(
+        preparing.future,
+        lane: '/work/a.md',
+        dispatch: _grant,
+      );
       occupy(pool, 'b', lane: '/work/a.md');
       occupy(pool, 'c', lane: '/work/c.md');
       await settle();
@@ -621,6 +688,7 @@ void main() {
       final refused = pool.run(
         Future.value(const ToolWorkRefused('no seatbelt')),
         lane: '/work/a.md',
+        dispatch: _grant,
       );
       occupy(pool, 'b', lane: '/work/a.md');
 
@@ -636,6 +704,7 @@ void main() {
       final broken = pool.run(
         Future.error(StateError('sandbox exploded')),
         lane: '/work/a.md',
+        dispatch: _grant,
       );
       occupy(pool, 'b', lane: '/work/a.md');
 
@@ -650,7 +719,7 @@ void main() {
     test('frees the lane when the running call ahead is stopped', () async {
       final pool = poolOf(2);
 
-      final first = pool.run(_ready('a'), lane: '/work/a.md');
+      final first = pool.run(_ready('a'), lane: '/work/a.md', dispatch: _grant);
       occupy(pool, 'b', lane: '/work/a.md');
       await settle();
 
@@ -663,8 +732,12 @@ void main() {
     test('lets the lane skip a queued call that was stopped', () async {
       final pool = poolOf(2);
 
-      final first = pool.run(_ready('a'), lane: '/work/a.md');
-      final skipped = pool.run(_ready('b'), lane: '/work/a.md');
+      final first = pool.run(_ready('a'), lane: '/work/a.md', dispatch: _grant);
+      final skipped = pool.run(
+        _ready('b'),
+        lane: '/work/a.md',
+        dispatch: _grant,
+      );
       occupy(pool, 'c', lane: '/work/a.md');
       await settle();
 
@@ -696,7 +769,7 @@ void main() {
       spawnGate = Completer<void>();
       spawnFailure = 'no isolates left';
 
-      final first = pool.run(_ready('a'), lane: '/work/a.md');
+      final first = pool.run(_ready('a'), lane: '/work/a.md', dispatch: _grant);
       occupy(pool, 'b', lane: '/work/a.md');
       await settle();
       spawnFailure = null;
@@ -716,7 +789,7 @@ void main() {
         final pool = poolOf(1);
         final preparing = Completer<ToolWorkStart>();
 
-        pool.run(preparing.future, lane: '/work/a.md').stop();
+        pool.run(preparing.future, lane: '/work/a.md', dispatch: _grant).stop();
         preparing.complete(_readied('a'));
         await settle();
 
@@ -728,7 +801,11 @@ void main() {
       final pool = poolOf(1);
       final preparing = Completer<ToolWorkStart>();
 
-      final job = pool.run(preparing.future, lane: '/work/a.md');
+      final job = pool.run(
+        preparing.future,
+        lane: '/work/a.md',
+        dispatch: _grant,
+      );
       await pool.close();
       preparing.complete(_readied('a'));
       await settle();

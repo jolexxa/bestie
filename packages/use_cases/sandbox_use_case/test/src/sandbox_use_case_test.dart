@@ -23,6 +23,9 @@ extension on Command {
 }
 
 void main() {
+  final permit = _Dispatch();
+  when(() => permit.current).thenReturn(true);
+  when(() => permit.resumed).thenAnswer((_) async {});
   setUpAll(() {
     registerFallbackValue(const SandboxSpec(workspaceRoot: '/'));
     registerFallbackValue(const SandboxOff());
@@ -239,9 +242,7 @@ void main() {
       String tool = requestWriteAccessName,
       String reason = 'dart pub get keeps packages there',
       String agentId = 'primary',
-      ToolDispatch? dispatch,
     }) => ToolCallInvocation(
-      dispatch: dispatch,
       identity: ToolCallIdentity(
         conversationId: 'c',
         agentId: agentId,
@@ -261,7 +262,7 @@ void main() {
       String path, {
       required bool allow,
     }) async {
-      final pending = useCase.respond(invocation(path));
+      final pending = useCase.respond(invocation(path), permit);
       await pumpEventQueue();
       final request = useCase.pendingApproval.value!;
       expect(request.reason, 'dart pub get keeps packages there');
@@ -282,7 +283,7 @@ void main() {
             verify(() => sandboxes.configure(captureAny())).captured.single
                 as SandboxPolicy;
         expect(policy.scope, GrantScope.session);
-        final job = await useCase.respond(invocation('/shared'));
+        final job = await useCase.respond(invocation('/shared'), permit);
         final request = useCase.pendingApproval.value!;
         expect(request.identity, invocation('/shared').identity);
         useCase.answerApproval(request.id, allow: true);
@@ -309,6 +310,7 @@ void main() {
         config.set(useCase.configKeys.sandboxReadGrants.global, [previous]);
         final job = await useCase.respond(
           invocation(path, tool: requestReadAccessName, agentId: 'child'),
+          permit,
         );
         final ask = useCase.pendingApproval.value! as FilesystemApproval;
         expect(ask.agentId, 'child');
@@ -337,7 +339,10 @@ void main() {
         invocation('/one', reason: ' '),
         invocation('/one', tool: 'unknown'),
       ]) {
-        expect(await (await useCase.respond(call)).settled, isA<JobFailed>());
+        expect(
+          await (await useCase.respond(call, permit)).settled,
+          isA<JobFailed>(),
+        );
       }
       expect(useCase.pendingApproval.value, isNull);
     });
@@ -352,7 +357,7 @@ void main() {
           useCase.approvalUnavailable,
           useCase.withdrawApproval,
         ]) {
-          final job = await useCase.respond(invocation('/outside'));
+          final job = await useCase.respond(invocation('/outside'), permit);
           end(useCase.pendingApproval.value!.id);
           expect(await job.settled, isA<JobFailed>());
         }
@@ -368,6 +373,7 @@ void main() {
       ).thenReturn(const AlreadyAllowed('/one'));
       final job = await useCase.respond(
         invocation('/one', tool: requestReadAccessName),
+        permit,
       );
       expect(await job.settled, isA<JobSucceeded>());
       expect(useCase.pendingApproval.value, isNull);
@@ -376,8 +382,8 @@ void main() {
     test('disposal withdraws every unanswered job', () async {
       final useCase = useCaseWith(scope: GrantScope.session);
       setup(useCase);
-      final first = await useCase.respond(invocation('/shared'));
-      final second = await useCase.respond(invocation('/other'));
+      final first = await useCase.respond(invocation('/shared'), permit);
+      final second = await useCase.respond(invocation('/other'), permit);
       final id = useCase.pendingApproval.value!.id;
       await useCase.dispose();
       useCase.answerApproval(id, allow: true);
@@ -391,7 +397,7 @@ void main() {
     test('turning confinement off withdraws outstanding requests', () async {
       final useCase = useCaseWith();
       setup(useCase);
-      final job = await useCase.respond(invocation('/shared'));
+      final job = await useCase.respond(invocation('/shared'), permit);
       config['app.sandbox_agent_shell'] = false;
       expect(await job.settled, isA<JobFailed>());
       expect(useCase.pendingApproval.value, isNull);
@@ -405,7 +411,7 @@ void main() {
     test('an approval racing with disable cannot persist a grant', () async {
       final useCase = useCaseWith();
       setup(useCase);
-      final job = await useCase.respond(invocation('/shared'));
+      final job = await useCase.respond(invocation('/shared'), permit);
       useCase.answerApproval(
         useCase.pendingApproval.value!.id,
         allow: true,
@@ -422,7 +428,7 @@ void main() {
     test('a rapid disable and re-enable invalidates pending consent', () async {
       final useCase = useCaseWith();
       setup(useCase);
-      final job = await useCase.respond(invocation('/cache'));
+      final job = await useCase.respond(invocation('/cache'), permit);
       useCase.answerApproval(
         useCase.pendingApproval.value!.id,
         allow: true,
@@ -439,8 +445,8 @@ void main() {
       setup(useCase);
 
       final job = await useCase.respond(
-        const ToolCallInvocation(
-          identity: ToolCallIdentity(
+        ToolCallInvocation(
+          identity: const ToolCallIdentity(
             conversationId: 'c',
             agentId: 'primary',
             responseId: 'r',
@@ -451,6 +457,7 @@ void main() {
           maxOutputChars: 4000,
           arguments: {'reason': 'because'},
         ),
+        permit,
       );
 
       expect(await job.settled, isA<JobFailed>());
@@ -463,7 +470,7 @@ void main() {
       when(
         () => sandboxes.evaluate(any()),
       ).thenReturn(const AlreadyAllowed('~/.pub-cache'));
-      final job = await useCase.respond(invocation('~/.pub-cache'));
+      final job = await useCase.respond(invocation('~/.pub-cache'), permit);
 
       expect(
         await job.settled,
@@ -483,7 +490,7 @@ void main() {
       when(
         () => sandboxes.evaluate(any()),
       ).thenReturn(const AlreadyAllowed('/work/build'));
-      final job = await useCase.respond(invocation('/work/build'));
+      final job = await useCase.respond(invocation('/work/build'), permit);
 
       expect(await job.settled, isA<JobSucceeded>());
       expect(useCase.pendingApproval.value, isNull);
@@ -493,7 +500,7 @@ void main() {
       final useCase = useCaseWith();
       setup(useCase);
 
-      final pending = useCase.respond(invocation('~/.pub-cache/'));
+      final pending = useCase.respond(invocation('~/.pub-cache/'), permit);
       await pumpEventQueue();
 
       expect(
@@ -516,7 +523,7 @@ void main() {
       final useCase = useCaseWith();
       setup(useCase);
 
-      final pending = useCase.respond(invocation('../shared/cache'));
+      final pending = useCase.respond(invocation('../shared/cache'), permit);
       await pumpEventQueue();
 
       expect(
@@ -542,7 +549,7 @@ void main() {
         when(
           () => sandboxes.evaluate(path),
         ).thenReturn(AccessDenied(path, 'protected'));
-        final job = await useCase.respond(invocation(path));
+        final job = await useCase.respond(invocation(path), permit);
         expect(
           await job.settled,
           isA<JobFailed>().having(
@@ -671,7 +678,7 @@ void main() {
       when(() => sandboxes.evaluate('~/.pub-cache')).thenReturn(
         const AccessDenied('/home/cow/.pub-cache', 'denied by sandbox policy'),
       );
-      final again = await useCase.respond(invocation('~/.pub-cache'));
+      final again = await useCase.respond(invocation('~/.pub-cache'), permit);
 
       expect(
         first,
@@ -702,9 +709,7 @@ void main() {
       setup(useCase);
       final dispatch = _Dispatch();
       when(() => dispatch.current).thenReturn(true);
-      final job = await useCase.respond(
-        invocation('/outside', dispatch: dispatch),
-      );
+      final job = await useCase.respond(invocation('/outside'), dispatch);
       final id = useCase.pendingApproval.value!.id;
       when(() => dispatch.current).thenReturn(false);
       useCase.answerApproval(id, allow: false);
@@ -726,7 +731,7 @@ void main() {
         when(
           () => sandboxes.finishGrant(any(), any()),
         ).thenAnswer((_) => restore.future);
-        final job = await useCase.respond(invocation('/outside'));
+        final job = await useCase.respond(invocation('/outside'), permit);
         useCase.answerApproval(useCase.pendingApproval.value!.id, allow: true);
         await pumpEventQueue();
         job.stop();
@@ -757,9 +762,7 @@ void main() {
         (_) => ++calls == 1 ? Future<void>.value() : checkout.future,
       );
       when(() => dispatch.current).thenReturn(true);
-      final job = await useCase.respond(
-        invocation('/outside', dispatch: dispatch),
-      );
+      final job = await useCase.respond(invocation('/outside'), dispatch);
       useCase.answerApproval(useCase.pendingApproval.value!.id, allow: true);
       await pumpEventQueue();
       verify(() => sandboxes.prepareGrant(any())).called(1);
@@ -781,7 +784,7 @@ void main() {
       when(
         () => sandboxes.finishGrant(any(), any()),
       ).thenAnswer((_) => finish.future);
-      final job = await useCase.respond(invocation('/outside'));
+      final job = await useCase.respond(invocation('/outside'), permit);
       useCase.answerApproval(useCase.pendingApproval.value!.id, allow: true);
       await pumpEventQueue();
       expect(config[_grantsKey], ['/outside']);
@@ -812,9 +815,7 @@ void main() {
       final dispatch = _Dispatch();
       when(() => dispatch.resumed).thenAnswer((_) => Completer<void>().future);
       when(() => dispatch.current).thenReturn(true);
-      final job = await useCase.respond(
-        invocation('/outside', dispatch: dispatch),
-      );
+      final job = await useCase.respond(invocation('/outside'), dispatch);
       final id = useCase.pendingApproval.value!.id;
       useCase.answerApproval(id, allow: true);
       await pumpEventQueue();
@@ -842,14 +843,14 @@ void main() {
       final useCase = useCaseWith();
       setup(useCase);
 
-      final job = await useCase.respond(invocation('~/.pub-cache'));
+      final job = await useCase.respond(invocation('~/.pub-cache'), permit);
       job.stop();
       await pumpEventQueue();
 
       expect(job.outcome, isA<JobCanceled>());
       expect(useCase.pendingApproval.value, isNull);
 
-      final again = useCase.respond(invocation('~/.pub-cache'));
+      final again = useCase.respond(invocation('~/.pub-cache'), permit);
       await pumpEventQueue();
       expect(useCase.pendingApproval.value, isNotNull);
       useCase.answerApproval(
@@ -867,8 +868,8 @@ void main() {
           .map((request) => (request as FilesystemApproval?)?.path)
           .listen(seen.add);
 
-      final first = useCase.respond(invocation('~/.pub-cache'));
-      final second = useCase.respond(invocation('~/.cargo'));
+      final first = useCase.respond(invocation('~/.pub-cache'), permit);
+      final second = useCase.respond(invocation('~/.cargo'), permit);
       await pumpEventQueue();
       useCase.answerApproval(
         useCase.pendingApproval.value!.id,

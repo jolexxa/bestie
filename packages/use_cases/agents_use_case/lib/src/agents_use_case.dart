@@ -37,7 +37,7 @@ import 'package:sound_effects_repository/sound_effects_repository.dart';
 import 'package:speech_repository/speech_repository.dart';
 import 'package:spoken_text/spoken_text.dart';
 import 'package:tool_protocol/tool_protocol.dart'
-    show Job, ToolCallInvocation, ToolDefinitions, ToolResponder;
+    show Job, ToolCallInvocation, ToolDefinitions, ToolDispatch, ToolResponder;
 import 'package:tool_worker_pool/tool_worker_pool.dart';
 
 part 'runtime_logic.dart';
@@ -558,12 +558,15 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   ToolDefinitions get definitions => primaryAgentToolDefinitions;
 
   @override
-  Future<Job> respond(ToolCallInvocation invocation) async {
+  Future<Job> respond(
+    ToolCallInvocation invocation,
+    ToolDispatch dispatch,
+  ) async {
     if (!_agents.allowsTool(invocation)) {
       return Job.failed('Agent tool unavailable.');
     }
     return switch (invocation.toolName) {
-      viewImageName => _viewImage(invocation),
+      viewImageName => _viewImage(invocation, dispatch),
       agentEndName => _endAgent(invocation),
       agentReadName => _readAgent(invocation),
       agentMessageName => _messageAgent(invocation),
@@ -612,7 +615,10 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   final WorkspacePaths _workspacePaths;
   final SandboxRepository _sandboxes;
 
-  Future<Job> _viewImage(ToolCallInvocation invocation) async {
+  Future<Job> _viewImage(
+    ToolCallInvocation invocation,
+    ToolDispatch dispatch,
+  ) async {
     final path = invocation.arguments['path'];
     if (path is! String || path.isEmpty || path.contains('\x00')) {
       return Job.failed('Expected a local image path.');
@@ -622,6 +628,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     return _workers.run(
       Future.value(ToolWorkReady(ToolWorkRequest(call))),
       beforeRun: () => _prepareRead(call),
+      dispatch: dispatch,
       lane: target,
       staging: _imageSlots,
     );

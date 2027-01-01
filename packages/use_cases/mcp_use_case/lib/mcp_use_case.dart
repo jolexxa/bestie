@@ -31,7 +31,10 @@ class McpUseCase implements GpuToolResponder {
       _repository.tools[invocation.toolName]?.meta?['gpu'] == 'exclusive';
 
   @override
-  Future<Job> respond(ToolCallInvocation invocation) async => _McpJob(
+  Future<Job> respond(
+    ToolCallInvocation invocation,
+    ToolDispatch dispatch,
+  ) async => _McpJob(
     _repository.invoke(invocation.toolName, invocation.arguments),
     exclusive: requiresGpu(invocation),
   );

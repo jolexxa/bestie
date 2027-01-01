@@ -28,7 +28,10 @@ class UtilityToolsUseCase implements ToolResponder {
   /// Queues the call before anything is awaited, so calls reach the pool in
   /// the order they were made.
   @override
-  Future<Job> respond(ToolCallInvocation invocation) async {
+  Future<Job> respond(
+    ToolCallInvocation invocation,
+    ToolDispatch dispatch,
+  ) async {
     // Answered here rather than on a worker: a name this feature never offered
     // should not wait behind real work for a slot it has no use for.
     if (definitions.definitionFor(invocation.toolName) == null) {
@@ -37,6 +40,7 @@ class UtilityToolsUseCase implements ToolResponder {
     if (!_confined.contains(invocation.toolName)) {
       return _pool.run(
         Future.value(ToolWorkReady(ToolWorkRequest(invocation))),
+        dispatch: dispatch,
       );
     }
     final lane = _laneFor(invocation);
@@ -45,6 +49,7 @@ class UtilityToolsUseCase implements ToolResponder {
       Future.value(ToolWorkReady(ToolWorkRequest(resolved))),
       lane: lane,
       beforeRun: () => _confine(resolved),
+      dispatch: dispatch,
     );
   }
 

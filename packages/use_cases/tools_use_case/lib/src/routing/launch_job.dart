@@ -22,8 +22,8 @@ final class _Finished implements _Phase {
 /// The same entry owns authorization, resource acquisition and execution.
 @PartOf(ToolsUseCase)
 final class LaunchJob implements ProgressJob, StagedJob {
-  LaunchJob(this._prepared, {this.registration});
-  final ToolRegistration? registration;
+  LaunchJob(this._prepared, {required this.registration});
+  final ToolRegistration registration;
   final PreparedInvocation _prepared;
   final _done = Completer<JobOutcome>();
   final _background = Completer<String>();
@@ -47,11 +47,9 @@ final class LaunchJob implements ProgressJob, StagedJob {
   }
 
   Future<Job> _launch() async {
-    if (registration case final grant?) {
-      await Future.any([grant.resumed, _stop.future]);
-      if (_stop.isCompleted || !grant.current) {
-        return Job.failed('Launch permission expired.');
-      }
+    await Future.any([registration.resumed, _stop.future]);
+    if (_stop.isCompleted || !registration.current) {
+      return Job.failed('Launch permission expired.');
     }
     final job = await _prepared.launch();
     if (job is StagedJob) _staged = job;
@@ -102,12 +100,10 @@ final class LaunchJob implements ProgressJob, StagedJob {
     if (_phase != _Pending.created) return;
     _phase = _Pending.preparing;
     try {
-      if (registration case final grant?) {
-        await Future.any([grant.resumed, _stop.future]);
-        if (_stop.isCompleted) return;
-        if (!grant.current) {
-          return _finish(const JobCanceled('Launch permission expired.'));
-        }
+      await Future.any([registration.resumed, _stop.future]);
+      if (_stop.isCompleted) return;
+      if (!registration.current) {
+        return _finish(const JobCanceled('Launch permission expired.'));
       }
       final refusal = await _prepared.authorize();
       if (_stop.isCompleted) return;

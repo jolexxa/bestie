@@ -63,22 +63,26 @@ final _config = ToolWorkerConfig(
   paths: linuxPlatform.paths,
 );
 
-ToolWorkRequest _request({
+ToolWork _request({
+  required ToolDispatch dispatch,
   required String toolName,
   Map<String, Object?> arguments = const {},
-}) => ToolWorkRequest(
-  ToolCallInvocation(
-    identity: const ToolCallIdentity(
-      conversationId: 'conversation',
-      agentId: 'agent',
-      responseId: 'r',
-      callId: 'call-1',
+}) => ToolWork(
+  ToolWorkRequest(
+    ToolCallInvocation(
+      identity: const ToolCallIdentity(
+        conversationId: 'conversation',
+        agentId: 'agent',
+        responseId: 'r',
+        callId: 'call-1',
+      ),
+      toolName: toolName,
+      outputPath: 'output',
+      maxOutputChars: 4000,
+      arguments: arguments,
     ),
-    toolName: toolName,
-    outputPath: 'output',
-    maxOutputChars: 4000,
-    arguments: arguments,
   ),
+  dispatch,
 );
 
 Future<ToolWorker> spawnWorker() async {
@@ -91,7 +95,13 @@ Future<ToolWorker> spawnWorker() async {
   return (result as ToolWorkerCreated).worker;
 }
 
+class _Dispatch extends Mock implements ToolDispatch {}
+
 void main() {
+  final dispatch = _Dispatch();
+  when(() => dispatch.current).thenReturn(true);
+  when(() => dispatch.resumed).thenAnswer((_) async {});
+
   group('spawning', () {
     test('reports why no worker could be started', () async {
       final result = await ToolIsolateWorker.spawn(
@@ -116,6 +126,7 @@ void main() {
 
       final outcome = await worker.run(
         _request(
+          dispatch: dispatch,
           toolName: 'calculator',
           arguments: const {'expression': '2 + 40'},
         ),
@@ -130,12 +141,14 @@ void main() {
 
       final first = await worker.run(
         _request(
+          dispatch: dispatch,
           toolName: 'calculator',
           arguments: const {'expression': '1 + 1'},
         ),
       );
       final second = await worker.run(
         _request(
+          dispatch: dispatch,
           toolName: 'calculator',
           arguments: const {'expression': '3 * 3'},
         ),
@@ -149,7 +162,9 @@ void main() {
       final worker = await spawnWorker();
       addTearDown(worker.terminate);
 
-      final outcome = await worker.run(_request(toolName: 'nonesuch'));
+      final outcome = await worker.run(
+        _request(dispatch: dispatch, toolName: 'nonesuch'),
+      );
 
       expect((outcome as JobFailed).message, contains('No such tool'));
     });
@@ -160,6 +175,7 @@ void main() {
 
       final outcome = await worker.run(
         _request(
+          dispatch: dispatch,
           toolName: 'calculator',
           arguments: const {'expression': '1 + 1'},
         ),

@@ -149,7 +149,10 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   }
 
   @override
-  Future<Job> respond(ToolCallInvocation invocation) async {
+  Future<Job> respond(
+    ToolCallInvocation invocation,
+    ToolDispatch dispatch,
+  ) async {
     final tool = invocation.toolName;
     final mode = switch (tool) {
       requestReadAccessName => AccessMode.read,
@@ -170,6 +173,7 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
       _requestAccess(
         job.id,
         invocation,
+        dispatch,
         path,
         reason,
         mode,
@@ -193,6 +197,7 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   Future<FilesystemAccessOutcome> _requestAccess(
     String id,
     ToolCallInvocation invocation,
+    ToolDispatch dispatch,
     String raw,
     String reason,
     AccessMode mode,
@@ -215,7 +220,6 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
           shownPath: shownPath,
           create: target.needsCreation,
         );
-        final dispatch = invocation.dispatch;
         switch (await _queue.enqueue(request, dispatch: dispatch)) {
           case ApprovalAnswer.declined:
             return FilesystemAccessDeclined(target.path);
