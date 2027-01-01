@@ -43,12 +43,21 @@ final class AppSession extends AppSessionResult {
   final _SessionResources _resources;
   saved.ConversationOpened get opening => _resources.opening;
   Future<RuntimeBinding>? _closing;
-  Future<RuntimeBinding> dispose({bool retainOpening = false}) =>
-      _closing ??= _dispose(retainOpening: retainOpening);
+  Future<RuntimeBinding> dispose() => _closing ??= _finish(_resources.close());
 
-  Future<RuntimeBinding> _dispose({required bool retainOpening}) async {
-    final result = await _resources.close(retainOpening: retainOpening);
+  /// On success the next session owns the still-open conversation.
+  Future<RuntimeBinding> releaseForReload() =>
+      _closing ??= _finish(_resources.drain());
+
+  Future<RuntimeBinding> _finish(Future<RuntimeBinding> release) async {
+    final result = await release;
     if (result is RuntimeBindingFailed) _closing = null;
+    return result;
+  }
+
+  Future<RuntimeBinding> _retire(AppContext app) async {
+    final result = await dispose();
+    if (result is RuntimeBindingFailed) app._pendingCleanup.add(_resources);
     return result;
   }
 
@@ -59,39 +68,61 @@ final class AppSession extends AppSessionResult {
     required AppSessionMode mode,
     saved.ConversationOpened? reservation,
     SessionRestored? revision,
-    SessionReplacement? replacement,
     Future<void>? cancelled,
     bool allowUnsandboxedRequests = true,
     GrantScope grantScope = GrantScope.persistent,
   }) async {
-    final platform = app.platform;
-    final fileSystem = app.fileSystem;
-    final configRepository = app.configRepository;
-    final configUseCase = app.configUseCase;
-    final providerRepository = app.providerRepository;
-    final sandboxModel = app.sandboxModel;
-    final processHostLocation = app.processHostLocation;
-    final editorPath = app.editorPath;
-    final hostPlatform = app.hostPlatform;
-    final clock = app.clock;
-
-    final parameters = app.configKeys;
-    final hostEnvironment = hostPlatform.environment;
-    final files = FilesDataSource(
-      fileSystem: fileSystem,
-      workingDirectory: workingDirectory,
-    );
-
     final opening =
         reservation ?? await app.reserveConversation(workingDirectory, null);
     if (opening is! saved.ConversationOpened) {
       return const AppSessionFailed('Could not reserve a new conversation.');
     }
-    final resources = _SessionResources(opening);
+    return _start(
+      app,
+      _SessionResources(opening),
+      workingDirectory: workingDirectory,
+      launch: launch,
+      mode: mode,
+      cancelled: cancelled,
+      revision: revision ?? opening.restored,
+      grantScope: grantScope,
+      allowUnsandboxedRequests: allowUnsandboxedRequests,
+    );
+  }
+
+  static Future<AppSessionResult> _start(
+    AppContext app,
+    _SessionResources resources, {
+    required String workingDirectory,
+    required McpLaunch launch,
+    required AppSessionMode mode,
+    required SessionRestored revision,
+    SessionReplacement? replacement,
+    Future<void>? cancelled,
+    bool allowUnsandboxedRequests = true,
+    GrantScope grantScope = GrantScope.persistent,
+  }) async {
     final release = resources.release;
     final producers = resources.producers;
-    AppSession? opened;
     try {
+      final platform = app.platform;
+      final fileSystem = app.fileSystem;
+      final configRepository = app.configRepository;
+      final configUseCase = app.configUseCase;
+      final providerRepository = app.providerRepository;
+      final sandboxModel = app.sandboxModel;
+      final processHostLocation = app.processHostLocation;
+      final editorPath = app.editorPath;
+      final hostPlatform = app.hostPlatform;
+      final clock = app.clock;
+
+      final parameters = app.configKeys;
+      final hostEnvironment = hostPlatform.environment;
+      final files = FilesDataSource(
+        fileSystem: fileSystem,
+        workingDirectory: workingDirectory,
+      );
+
       final connections = McpConnections(
         (spec) => McpRepository(
           spec.name,
@@ -128,9 +159,9 @@ final class AppSession extends AppSessionResult {
         cancelled: cancelled,
       )) {
         case McpStartupCancelled():
-          return const AppSessionCancelled();
+          return await resources.abort(app, const AppSessionCancelled());
         case McpStartupFailed(:final reason):
-          return AppSessionFailed(reason);
+          return await resources.abort(app, AppSessionFailed(reason));
         case McpStarted(tools: final catalog, :final status):
           tools = catalog;
           report = status;
@@ -152,7 +183,9 @@ final class AppSession extends AppSessionResult {
           Diagnostics.log('sandbox', reason);
         }
       });
-      if (connections.cancelled) return const AppSessionCancelled();
+      if (connections.cancelled) {
+        return await resources.abort(app, const AppSessionCancelled());
+      }
       final approvals = ApprovalRepository();
       release.add(approvals.dispose);
       final sandboxUseCase = SandboxUseCase(
@@ -213,8 +246,8 @@ final class AppSession extends AppSessionResult {
         toolDefinitions: tools.primary,
         subagentToolDefinitions: tools.subagent,
         session: AgenticSession(
-          store: opening.store,
-          initial: revision ?? opening.restored,
+          store: resources.opening.store,
+          initial: revision,
         ),
         images: app.conversationImages,
         catalog: app.conversationCatalog,
@@ -284,7 +317,7 @@ final class AppSession extends AppSessionResult {
         case ToolsBound(routes: final routesByName):
           routes = routesByName;
         case ToolBindingFailed(:final reason):
-          return AppSessionFailed(reason);
+          return await resources.abort(app, AppSessionFailed(reason));
       }
       final toolsUseCase = ToolsUseCase(
         server: app.builtInServerRepository,
@@ -300,7 +333,7 @@ final class AppSession extends AppSessionResult {
       resources.tools = toolsUseCase;
       producers.add(toolsUseCase.dispose);
 
-      return opened = AppSession._(
+      return AppSession._(
         resources,
         mcpStatus: report,
         agentRepository: agentRepository,
@@ -310,10 +343,9 @@ final class AppSession extends AppSessionResult {
         toolsUseCase: toolsUseCase,
         workingDirectory: workingDirectory,
       );
-    } finally {
-      if (opened == null && await resources.close() is RuntimeBindingFailed) {
-        app._pendingCleanup.add(resources);
-      }
+    } on Object {
+      await resources.abandon(app);
+      rethrow;
     }
   }
 }
@@ -330,7 +362,30 @@ final class _SessionResources {
   AgentsUseCase? admission;
   ToolsUseCase? tools;
 
-  Future<RuntimeBinding> close({bool retainOpening = false}) async {
+  Future<AppSessionResult> abort(
+    AppContext app,
+    AppSessionResult result,
+  ) async {
+    await abandon(app);
+    return result;
+  }
+
+  Future<void> abandon(AppContext app) async {
+    if (await close() is RuntimeBindingFailed) {
+      app._pendingCleanup.add(this);
+    }
+  }
+
+  Future<RuntimeBinding> close() async {
+    final result = await drain();
+    if (result is RuntimeBindingFailed) return result;
+    if (opening.close() is saved.ConversationCloseFailed) {
+      return const RuntimeBindingFailed(AgentRuntimeRejectionReason.busy);
+    }
+    return result;
+  }
+
+  Future<RuntimeBinding> drain() async {
     try {
       repository?.freeze();
       tools?.freeze();
@@ -365,9 +420,6 @@ final class _SessionResources {
       if (result is RuntimeBindingFailed) return result;
       repository = null;
       await _drain(release);
-      if (!retainOpening && opening.close() is saved.ConversationCloseFailed) {
-        return const RuntimeBindingFailed(AgentRuntimeRejectionReason.busy);
-      }
       return const RuntimeDetached();
     } on Object catch (error) {
       Diagnostics.log('session', 'cleanup failed: ${error.runtimeType}');

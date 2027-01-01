@@ -125,6 +125,16 @@ void main() {
   late _Catalog catalog;
   late List<_Opening> created;
   setUpAll(() {
+    registerFallbackValue(
+      const AgentConfig(
+        systemPrompt: '',
+        sampling: SamplingOptions(seed: 0),
+        reasoningMode: 'auto',
+        compactionReasoningMode: 'auto',
+        compactionRatio: 0.85,
+        tools: [],
+      ),
+    );
     final identity = _identity('fallback');
     registerFallbackValue(identity);
     registerFallbackValue(
@@ -285,16 +295,6 @@ void main() {
   }
 
   test('ACP binds tools and session-only permissions to its runtime', () async {
-    registerFallbackValue(
-      const AgentConfig(
-        systemPrompt: '',
-        sampling: SamplingOptions(seed: 0),
-        reasoningMode: 'auto',
-        compactionReasoningMode: 'auto',
-        compactionRatio: 0.85,
-        tools: [],
-      ),
-    );
     final providers = _Providers();
     final runtime = _Runtime();
     final agent = _Agent();
@@ -359,7 +359,11 @@ void main() {
     final locked = created.last;
     files.directory('/other').createSync();
     final next = await host.prepare('/other', initial.id);
+    final invalidPlan = throwsA(isA<acp.RequestError>());
+    await expectLater(host.open(next, []), invalidPlan);
+    await expectLater(host.prepare('/work', null), invalidPlan);
     await host.close(next: next);
+    await expectLater(host.open(plan, []), invalidPlan);
     verifyNever(locked.close);
     final conversation = await host.open(next, []);
     expect(conversation.id, initial.id);
@@ -414,7 +418,12 @@ void main() {
         reason: AgentRuntimeRejectionReason.schedulerFailure,
       ),
     );
-    await expectLater(host.close(), throwsA(isA<acp.RequestError>()));
+    final replacement = await host.prepare('/work', null);
+    final unused = created.last;
+    await expectLater(host.close(next: replacement), invalidPlan);
+    verify(unused.close).called(1);
+    await expectLater(host.open(replacement, []), invalidPlan);
+    await expectLater(host.prepare('/work', initial.id), invalidPlan);
     verifyNever(locked.close);
     verify(() => runtime.disposeAgent(agent)).called(greaterThanOrEqualTo(1));
     when(
@@ -425,6 +434,23 @@ void main() {
     expect(context.pending(const []), isEmpty);
     expect(context.launch(const []), isFalse);
     verify(() => runtime.disposeAgent(agent)).called(1);
+
+    await host.open(await host.prepare('/work', null), []);
+    final previous = created.last;
+    final successor = await host.prepare('/other', null);
+    final current = created.last;
+    await host.close(next: successor);
+    verify(previous.close).called(1);
+    verifyNever(current.close);
+    final active = await host.open(successor, []);
+    final reuse = await host.prepare('/work', active.id);
+    final activeStore = current.store;
+    when(
+      activeStore.read,
+    ).thenAnswer((_) async => const history.SessionMissing());
+    await expectLater(host.close(next: reuse), invalidPlan);
+    verify(current.close).called(1);
+    await expectLater(host.open(reuse, []), invalidPlan);
     when(
       () => runtime.startPrimary(config: any(named: 'config')),
     ).thenAnswer(
@@ -442,6 +468,25 @@ void main() {
       ),
     );
     await host.close();
+  });
+
+  test('a disconnected ACP preparation returns a late lock once', () async {
+    final app = await boot();
+    addTearDown(app.dispose);
+    final pending = Completer<saved.ConversationOpened>();
+    when(() => catalog.open('late')).thenAnswer((_) => pending.future);
+    final host = AcpHost(app, null);
+    final preparing = host.prepare('/work', 'late');
+    final rejected = expectLater(preparing, throwsA(isA<acp.RequestError>()));
+    await pumpEventQueue();
+    host.disconnect();
+    final closing = host.close();
+    final late = _opening(_identity('late'));
+    pending.complete(late);
+    await rejected;
+    await closing;
+    await host.close();
+    verify(late.close).called(1);
   });
 
   test(
@@ -601,6 +646,63 @@ void main() {
       verifyNever(editor.close);
       await tui.dispose();
       verify(editor.close).called(1);
+    },
+  );
+
+  test(
+    'a blocked TUI replacement returns the reservation and retries release',
+    () async {
+      final terminal = _Terminal();
+      when(() => terminal.commands).thenReturn([]);
+      when(terminal.dispose).thenAnswer((_) async {});
+      when(terminal.restore).thenAnswer((_) async {});
+      final app = await withServer(_Server());
+      final tui = (await TuiContext.open(app, terminal))!;
+      addTearDown(tui.dispose);
+      final graph = tui.sessions.value as TuiSession;
+      final original = created.single;
+      await pumpEventQueue();
+      final runtime = _Runtime();
+      final agent = _Agent();
+      final pending = Completer<StartPrimaryResult>();
+      when(() => runtime.supportsImages).thenReturn(true);
+      when(() => runtime.pool).thenAnswer((_) => const Stream.empty());
+      when(() => runtime.spend).thenAnswer((_) => const Stream.empty());
+      when(() => agent.events).thenAnswer((_) => const Stream.empty());
+      when(
+        () => runtime.startPrimary(config: any(named: 'config')),
+      ).thenAnswer((_) => pending.future);
+      when(() => runtime.disposeAgent(agent)).thenAnswer(
+        (_) async => const DisposeAgentRejected(
+          reason: AgentRuntimeRejectionReason.schedulerFailure,
+        ),
+      );
+      final binding = graph.session.agentRepository.bindRuntime(runtime);
+      final rejected = await tui.clear(graph.openId);
+      pending.complete(StartPrimaryStarted(agent));
+      await binding;
+      expect(rejected, isA<ConversationBusy>());
+      expect(tui.sessions.value, same(graph));
+      final refused = created.last;
+      verify(refused.close).called(1);
+      verifyNever(original.close);
+
+      expect(await tui.clear(graph.openId), isA<ConversationBusy>());
+      final retry = tui.sessions.value as TuiUnavailable;
+      final released = created.last;
+      expect(released, isNot(same(refused)));
+      verify(released.close).called(1);
+      verifyNever(original.close);
+      expect(await tui.retry(retry), isA<ConversationBusy>());
+      expect(created.last, same(released));
+
+      when(() => runtime.disposeAgent(agent)).thenAnswer(
+        (_) async => const DisposeAgentDisposed(),
+      );
+      expect(await tui.retry(retry), isA<ConversationLoaded>());
+      verify(original.close).called(1);
+      expect(tui.sessions.value, isA<TuiSession>());
+      expect(created.last, isNot(same(released)));
     },
   );
 

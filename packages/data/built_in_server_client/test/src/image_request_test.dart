@@ -9,7 +9,10 @@ import 'package:completion_protocol/completion_protocol.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
+
+class _Authority extends Mock implements LaunchAuthority {}
 
 const _ready = ModelReady(
   identity: LocalLoadIdentity(
@@ -134,24 +137,27 @@ void main() {
         }),
         timeout: const Duration(seconds: 3),
       );
-      var authorized = true;
-      final revoked = LaunchPermit(() {
-        trace.add('check');
-        return authorized;
-      });
+      final authority = _Authority();
+      when(() => authority.current).thenReturn(true);
+      final revoked = LaunchPermit(authority);
       final count = counter.measure(
         request,
         cancellationToken: CancellationToken.none,
         permit: revoked,
       );
-      authorized = false;
+      verifyNever(() => authority.current);
+      when(() => authority.current).thenAnswer((_) {
+        trace.add('check');
+        return false;
+      });
       expect(await count, isA<MeasurementUnavailable>());
       expect(trace, ['check']);
       expect(revoked.refused, isTrue);
-      final fresh = LaunchPermit(() {
+      when(() => authority.current).thenAnswer((_) {
         trace.add('fresh');
         return true;
       });
+      final fresh = LaunchPermit(authority);
       expect(
         await counter.measure(
           request,

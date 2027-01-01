@@ -9,7 +9,7 @@ sealed class FilesystemAccessOutcome {
   final String path;
 }
 
-/// The user allowed it: the grant is saved and the next program runs under it.
+/// The approved grant is active.
 @model
 final class FilesystemAccessGranted extends FilesystemAccessOutcome {
   const FilesystemAccessGranted(super.path);
@@ -27,13 +27,13 @@ final class FilesystemAccessDeclined extends FilesystemAccessOutcome {
   const FilesystemAccessDeclined(super.path);
 }
 
-/// Nothing to ask: the sandbox is off or already lets programs write there.
+/// The requested access needs no additional grant.
 @model
 final class FilesystemAccessAlreadyAllowed extends FilesystemAccessOutcome {
   const FilesystemAccessAlreadyAllowed(super.path);
 }
 
-/// Never put to the user: the directory is not one the sandbox will open.
+/// Sandbox policy forbids access to this directory.
 @model
 final class FilesystemAccessRefused extends FilesystemAccessOutcome {
   const FilesystemAccessRefused(super.path, this.reason);

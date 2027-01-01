@@ -107,6 +107,7 @@ import 'package:win32_dart/win32_dart.dart'
         windowsFileIdentity;
 
 part 'app_session.dart';
+part 'session_transitions.dart';
 part 'tui_context.dart';
 
 /// Cleanup runs in dependency order. A failed release must neither skip the

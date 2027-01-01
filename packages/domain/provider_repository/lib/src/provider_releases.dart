@@ -18,8 +18,7 @@ final class RuntimeRelease {
 final class ProviderReleases {
   final _notifications = StreamController<RuntimeRelease>.broadcast(sync: true);
   final _pending = Queue<Future<DisposeRuntimeResult> Function()>();
-  Future<DisposeRuntimeResult>? _active;
-  DisposeRuntimeFailed? _failure;
+  Completer<DisposeRuntimeResult>? _attempt;
 
   Stream<RuntimeRelease> get starting => _notifications.stream;
 
@@ -36,20 +35,19 @@ final class ProviderReleases {
   }
 
   void retry() {
-    if (_failure == null) return;
-    _failure = null;
+    if (_attempt?.isCompleted != true) return;
+    _attempt = null;
     _start();
   }
 
   void _start() {
-    if (_failure != null || _active != null) return;
-    final active = Completer<DisposeRuntimeResult>();
-    _active = active.future;
-    active.complete(_drain());
+    if (_attempt != null) return;
+    final attempt = _attempt = Completer<DisposeRuntimeResult>();
+    unawaited(_drain(attempt));
   }
 
   Future<DisposeRuntimeResult> get settled =>
-      _active ?? Future.value(_failure ?? const DisposeRuntimeSucceeded());
+      _attempt?.future ?? Future.value(const DisposeRuntimeSucceeded());
 
   Future<DisposeRuntimeResult> _detach() async {
     final notice = RuntimeRelease();
@@ -59,16 +57,25 @@ final class ProviderReleases {
         const DisposeRuntimeSucceeded();
   }
 
-  Future<DisposeRuntimeResult> _drain() async {
+  /// Keep the head until its owner confirms release, including on retry.
+  Future<void> _drain(Completer<DisposeRuntimeResult> attempt) async {
     try {
       while (_pending.isNotEmpty) {
         final result = await _pending.first();
-        if (result is DisposeRuntimeFailed) return _failure = result;
+        if (result is DisposeRuntimeFailed) {
+          attempt.complete(result);
+          return;
+        }
         _pending.removeFirst();
       }
-      return const DisposeRuntimeSucceeded();
-    } finally {
-      _active = null;
+      _attempt = null;
+      attempt.complete(const DisposeRuntimeSucceeded());
+    } on Object {
+      attempt.complete(
+        const DisposeRuntimeFailed(
+          message: 'Unable to confirm provider release.',
+        ),
+      );
     }
   }
 

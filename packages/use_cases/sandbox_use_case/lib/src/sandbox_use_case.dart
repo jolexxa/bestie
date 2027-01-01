@@ -136,9 +136,11 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
     return sandboxes.reset();
   }
 
-  /// The user's answer to the ask [id]; ignored for an ask no longer waiting.
+  /// Cancels an unanswered request or a grant still being prepared.
   void withdrawApproval(String id) => _queue.withdraw(id);
+
   void approvalUnavailable(String id) => _queue.unavailable(id);
+
   void answerApproval(String id, {required bool allow}) {
     final request = _queue.answer(id, allow: allow);
     if (!allow && request is FilesystemApproval) {
@@ -223,7 +225,7 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
             return FilesystemAccessWithdrawn(target.path);
           case ApprovalAnswer.allowed:
             try {
-              return await _grant(id, evaluation, dispatch);
+              return await _grant(id, evaluation);
             } finally {
               _queue.withdraw(id);
             }
@@ -234,22 +236,19 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   Future<FilesystemAccessOutcome> _grant(
     String id,
     NeedsConsent request,
-    ToolDispatch? dispatch,
   ) async {
     final path = request.target.path;
-    final withdrawal = _queue.withdrawal(id);
-    if (withdrawal == null) return FilesystemAccessWithdrawn(path);
-    if (dispatch != null) await Future.any([dispatch.resumed, withdrawal]);
-    if (_queue.withdrawal(id) == null || dispatch?.current == false) {
-      return FilesystemAccessWithdrawn(path);
-    }
+    final grant = _queue.authorization(id);
+    if (grant == null) return FilesystemAccessWithdrawn(path);
+    await grant.resumed;
+    if (!grant.current) return FilesystemAccessWithdrawn(path);
     final prepared = await sandboxes.prepareGrant(request);
     final PolicyChange outcome;
     if (prepared is GrantCandidate) {
       PolicyChange result;
       try {
-        if (dispatch != null) await Future.any([dispatch.resumed, withdrawal]);
-        if (_queue.withdrawal(id) == null || dispatch?.current == false) {
+        await grant.resumed;
+        if (!grant.current) {
           await sandboxes.finishGrant(
             prepared,
             const PolicyRejected('Approval withdrawn.'),

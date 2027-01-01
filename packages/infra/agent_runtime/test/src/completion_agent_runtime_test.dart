@@ -796,6 +796,7 @@ void main() {
         final harness = _Harness(planner: planner);
         final pending = Completer<SubmissionPlanningResult>();
         late CancellationToken token;
+        late LaunchPermit permit;
         late CompletionRequest request;
         when(
           () => planner.plan(
@@ -808,6 +809,7 @@ void main() {
           ),
         ).thenAnswer((call) {
           token = call.namedArguments[#cancellationToken] as CancellationToken;
+          permit = call.namedArguments[#permit] as LaunchPermit;
           request = call.positionalArguments.single as CompletionRequest;
           return pending.future;
         });
@@ -826,6 +828,8 @@ void main() {
             await harness.runtime.dispose();
         }
         expect(token.isCancellationRequested, isTrue);
+        expect(permit.consume(), isFalse);
+        verifyNever(() => context.launch(any()));
         pending.complete(
           SubmissionPlan(
             request: request,
@@ -2288,6 +2292,32 @@ void main() {
     });
 
     group('dispose', () {
+      test('unexpected close errors retain ownership through retry', () async {
+        final harness = _Harness();
+        final primary = await harness.startPrimary();
+        when(
+          () => harness.sessions.close(_primaryIdentity),
+        ).thenThrow(StateError('lost response'));
+        expect(
+          await harness.runtime.disposeAgent(primary.agent),
+          isA<DisposeAgentRejected>(),
+        );
+        expect(
+          await primary.agent.run(transcriptOf([userEntry('wait')])),
+          isA<RunRejected>(),
+        );
+        when(
+          () => harness.sessions.close(_primaryIdentity),
+        ).thenAnswer((_) async => const AgentLeaseUnknown());
+        when(harness.sessions.dispose).thenThrow(StateError('lost response'));
+        expect(await harness.runtime.dispose(), isA<DisposeRuntimeFailed>());
+        when(
+          harness.sessions.dispose,
+        ).thenAnswer((_) async => const AgentLeaseClosed());
+        expect(await harness.runtime.dispose(), isA<DisposeRuntimeSucceeded>());
+        verify(() => harness.sessions.close(_primaryIdentity)).called(2);
+      });
+
       test(
         'retries only failed workers before releasing the primary',
         () async {

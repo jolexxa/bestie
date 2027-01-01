@@ -99,14 +99,13 @@ final class ApprovalRepository {
   String nextId() => 'approval-$_session-${++_issued}';
 
   final List<_Pending> _pending = [];
-  final _authorized = <String, Completer<void>>{};
+  final _authorized = <String, _Pending>{};
 
-  /// A file approval remains revocable until its publication gate.
-  Future<void>? withdrawal(String id) => _authorized[id]?.future;
+  /// A file approval remains revocable until policy publication.
+  ToolDispatch? authorization(String id) => _authorized[id];
 
   final BehaviorSubject<ApprovalRequest?> _head = BehaviorSubject.seeded(
     null,
-    sync: true,
   );
 
   /// The ask in front of the user, or null when there is none, as it moves.
@@ -132,14 +131,14 @@ final class ApprovalRepository {
   ApprovalRequest? answer(String id, {required bool allow}) {
     final pending = _pending.firstOrNull;
     if (pending == null || pending.request.id != id) return null;
-    if (pending.dispatch?.current == false) {
+    if (!pending.current) {
       withdraw(id);
       return null;
     }
     final request = _pending.removeAt(0).request;
     if (request is FilesystemApproval) {
       if (allow) {
-        _authorized[id] = Completer<void>();
+        _authorized[id] = pending;
       } else {
         _pending.removeWhere((other) {
           final ask = other.request;
@@ -164,7 +163,7 @@ final class ApprovalRepository {
   void unavailable(String id) => _settle(id, ApprovalAnswer.unavailable);
 
   void withdraw(String id) {
-    _authorized.remove(id)?.complete();
+    _authorized.remove(id)?.withdrawn.complete();
     _settle(id, ApprovalAnswer.withdrawn);
   }
 
@@ -179,7 +178,7 @@ final class ApprovalRepository {
 
   void withdrawAll() {
     for (final authorization in _authorized.values) {
-      authorization.complete();
+      authorization.withdrawn.complete();
     }
     _authorized.clear();
     for (final pending in _pending) {
@@ -210,10 +209,20 @@ final class ApprovalRepository {
   }
 }
 
-final class _Pending {
+final class _Pending implements ToolDispatch {
   _Pending(this.request, this.dispatch);
 
   final ToolDispatch? dispatch;
+  final withdrawn = Completer<void>();
+
+  @override
+  Future<void> get resumed => switch (dispatch) {
+    final gate? => Future.any([gate.resumed, withdrawn.future]),
+    null => Future.value(),
+  };
+
+  @override
+  bool get current => !withdrawn.isCompleted && (dispatch?.current ?? true);
 
   final ApprovalRequest request;
   final Completer<ApprovalAnswer> answer = Completer<ApprovalAnswer>();

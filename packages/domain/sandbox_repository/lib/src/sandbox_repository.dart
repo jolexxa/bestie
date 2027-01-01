@@ -7,6 +7,7 @@ import 'package:rxdart/rxdart.dart';
 import 'package:sandbox/sandbox.dart';
 import 'package:sandbox_repository/src/host_preparation.dart';
 import 'package:sandbox_repository/src/policy_validation.dart';
+import 'package:sandbox_repository/src/readiness/sandbox_readiness_data.dart';
 import 'package:sandbox_repository/src/readiness/sandbox_readiness_host.dart';
 import 'package:sandbox_repository/src/readiness/sandbox_readiness_input.dart';
 import 'package:sandbox_repository/src/readiness/sandbox_readiness_logic.dart';
@@ -25,8 +26,8 @@ final class SandboxStatus {
 
   SandboxReadiness? get current =>
       !_readiness.isClosed && _readiness.isLastEventValue
-          ? _readiness.value
-          : null;
+      ? _readiness.value
+      : null;
 }
 
 /// Owns the process sandbox across a session: it provisions a confinement
@@ -67,8 +68,7 @@ class SandboxRepository {
   ValueStream<SandboxReadiness> get readiness => _readiness.stream;
   late final status = SandboxStatus(_readiness);
 
-  /// What was decided about confinement for this session: off until a plan
-  /// is adopted, then the policy every program runs under, as last widened.
+  /// The last published confinement policy.
   SandboxPlan get plan => _plan;
 
   int _revision = 0;
@@ -104,7 +104,6 @@ class SandboxRepository {
   final _known = <String, AccessTarget>{};
   Future<void>? _changes;
   String? _blocked;
-  _Stage? _stage;
   final _declined = <AccessMode, Set<String>>{};
 
   /// The active policy remembers a refusal independently of the asking turn.
@@ -186,8 +185,9 @@ class SandboxRepository {
     final barrier = Completer<void>();
     _changes = barrier.future;
     await prior;
-    await _logic.task;
+    final data = _logic.value.data;
     try {
+      await _logic.task;
       final current = _validation;
       if (current == null || _closing != null) return _stale;
       if (_logic.value is! SandboxReadyState || _blocked != null) {
@@ -196,17 +196,16 @@ class SandboxRepository {
       final candidate = _prepare(current, request);
       if (candidate is PolicyChange) return candidate;
       candidate as GrantCandidate;
-      _logic.value.data.candidate = candidate;
+      data.stage = GrantStage(_plan as SandboxPlanned, candidate, barrier);
       _logic.input(WarmUp(candidate.spec));
       await _logic.task;
-      _stage = _Stage(current, barrier);
       return candidate;
     } on Object catch (error) {
-      _logic.value.data.candidate = null;
+      data.stage = null;
       _blocked = 'Unable to verify sandbox changes: $error';
       return PolicyRejected(_blocked!);
     } finally {
-      if (_stage == null) _releaseBarrier(barrier);
+      if (data.stage == null) _releaseBarrier(barrier);
     }
   }
 
@@ -243,11 +242,11 @@ class SandboxRepository {
   /// Rechecks the exact policy, host enforcement and approved path immediately
   /// before publication. No permission survives a change of identity.
   PolicyRejected? validateGrant(GrantCandidate candidate) {
-    final current = _stage?.previous;
     final data = _logic.value.data;
+    final current = _validation;
     if (current == null ||
         !identical(data.candidate, candidate) ||
-        !identical(current, _validation) ||
+        !identical(data.stage?.previous, _plan) ||
         _closing != null ||
         _declined[candidate.mode]?.contains(candidate.target.path) == true) {
       return _stale;
@@ -287,47 +286,52 @@ class SandboxRepository {
     PolicyChange publication,
   ) async {
     final data = _logic.value.data;
-    final stage = _stage;
+    final stage = data.stage;
     if (stage == null || !identical(data.candidate, candidate)) return _stale;
-    _stage = null;
-    final current = stage.previous;
+    final current = _validation;
     try {
       if (publication is PolicyApplied) {
-        if (current.policy.scope == GrantScope.session) {
+        if (identical(stage.previous, _plan) &&
+            current?.policy.scope == GrantScope.session) {
           final target = candidate.target;
-          (candidate.mode == AccessMode.read
-                  ? _sessionReads
-                  : _session)[target.path] =
-              target;
-          configure(current.policy);
+          final grants = candidate.mode == AccessMode.read
+              ? _sessionReads
+              : _session;
+          grants[target.path] = target;
+          configure(current!.policy);
         }
         if (data.verified == candidate.spec &&
             _validation?.spec == data.verified) {
           return publication;
         }
-        _blocked = 'The published sandbox policy could not be verified';
-        return PublicationUnknown(_blocked!);
+        return _unknown('The published sandbox policy could not be verified');
       }
-      data.candidate = null;
-      if (identical(current, _validation) || _validation == null) {
-        _logic.input(WarmUp(current.spec));
+      data.stage = null;
+      if (identical(stage.previous, _plan) || _validation == null) {
+        _logic.input(WarmUp(stage.previous.spec));
       }
       await _logic.task;
       if (publication is PublicationUnknown) {
-        _blocked = publication.reason;
-      } else if (_validation != null && _logic.value is! SandboxReadyState) {
+        return _unknown(publication.reason);
+      }
+      if (_validation != null && _logic.value is! SandboxReadyState) {
         _blocked =
             'Unable to restore the previous sandbox: ${_logic.value.refusal}';
         return PolicyRejected(_blocked!);
       }
       return publication;
     } on Object catch (error) {
-      _blocked = 'Unable to verify sandbox changes: $error';
-      return PublicationUnknown(_blocked!);
+      return _unknown('Unable to verify sandbox changes: $error');
     } finally {
-      data.candidate = null;
+      data.stage = null;
       _releaseBarrier(stage.barrier);
     }
+  }
+
+  PublicationUnknown _unknown(String reason) {
+    _blocked = reason;
+    _readiness.add(SandboxInitializationFailed(reason));
+    return PublicationUnknown(reason);
   }
 
   Future<PolicyChange> forget({AccessMode mode = AccessMode.write}) async {
@@ -635,12 +639,6 @@ class _ReadinessHost implements SandboxReadinessHost {
 
   @override
   Future<PolicyChange> resetSession() => _repository._resetSession();
-}
-
-final class _Stage {
-  const _Stage(this.previous, this.barrier);
-  final PolicyValidation previous;
-  final Completer<void> barrier;
 }
 
 /// One provisioned (or provisioning) confinement, keyed by the policy that

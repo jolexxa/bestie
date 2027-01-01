@@ -575,6 +575,7 @@ void main() {
         persist: (_) => const PublicationUnknown('disk failure'),
       );
       expect(result, isA<PublicationUnknown>());
+      expect(repository.status.current, isA<SandboxInitializationFailed>());
       expect(specs.last, specs.first);
       expect(await repository.confine(), isA<ConfinementRefused>());
       expect(repository.evaluate('/cache'), isA<AccessDenied>());

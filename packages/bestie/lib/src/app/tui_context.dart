@@ -10,16 +10,32 @@ final class TuiOpening extends TuiSessionState {
   const TuiOpening();
 }
 
+enum _Handoff { ready, busy, failed, cancelled }
+
+sealed class _Replaceable extends TuiSessionState {
+  const _Replaceable();
+
+  bool _shows(String? savedId) => false;
+
+  Future<_Handoff> _yield(AppContext app, Sink<TuiSessionState> states);
+}
+
 @model
-final class TuiUnavailable extends TuiSessionState {
+final class TuiUnavailable extends _Replaceable {
   const TuiUnavailable(this.savedId, this.reason);
 
   final String? savedId;
   final String reason;
+
+  @override
+  Future<_Handoff> _yield(AppContext app, Sink<TuiSessionState> states) async {
+    states.add(const TuiOpening());
+    return _Handoff.ready;
+  }
 }
 
 @model
-final class TuiSession extends TuiSessionState {
+final class TuiSession extends _Replaceable {
   const TuiSession({
     required this.session,
     required this.providerUseCase,
@@ -32,6 +48,18 @@ final class TuiSession extends TuiSessionState {
   final McpConfigUseCase mcpConfigUseCase;
   final CommandsUseCase commandsUseCase;
   String get openId => session.agentRepository.openId;
+
+  @override
+  bool _shows(String? savedId) =>
+      savedId == session.agentRepository.conversationId;
+
+  @override
+  Future<_Handoff> _yield(AppContext app, Sink<TuiSessionState> states) async {
+    if (!session.agentRepository.canSwitchModels) return _Handoff.busy;
+    states.add(const TuiOpening());
+    final result = await session._retire(app);
+    return result is RuntimeBindingFailed ? _Handoff.failed : _Handoff.ready;
+  }
 }
 
 /// Serializes changes to the active conversation while retaining the workspace.
@@ -71,47 +99,41 @@ final class TuiContext implements SessionReplacement {
 
   final _current = BehaviorSubject<TuiSessionState>.seeded(const TuiOpening());
   ValueStream<TuiSessionState> get sessions => _current.stream;
-  AppSession? _attached;
-  Future<void> _last = Future.value();
-  Completer<void>? _startup;
+  final _transitions = SessionTransitions();
   Future<void>? _workspaceClosed;
   Future<void>? _terminalRestored;
   Future<RuntimeBinding>? _closing;
 
   @override
   Future<LoadConversationResult> load(String openId, String savedId) =>
-      _enqueue(openId, savedId);
+      _replaceCurrent(openId, savedId);
 
   @override
-  Future<LoadConversationResult> clear(String openId) => _enqueue(openId, null);
+  Future<LoadConversationResult> clear(String openId) =>
+      _replaceCurrent(openId, null);
 
-  Future<LoadConversationResult> retry(TuiUnavailable failure) =>
-      _enqueue(null, failure.savedId, retry: failure);
-
-  Future<LoadConversationResult> _enqueue(
-    String? openId,
-    String? savedId, {
-    TuiUnavailable? retry,
-  }) {
-    final result = _last.then((_) => _replace(openId, savedId, retry));
-    _last = result.then((_) {}, onError: (Object _) {});
-    return result;
+  Future<LoadConversationResult> _replaceCurrent(
+    String openId,
+    String? savedId,
+  ) {
+    final view = _current.value;
+    if (view is! TuiSession || view.openId != openId) {
+      return Future.value(const ConversationSuperseded());
+    }
+    return _transitions.run(() => _replace(view, savedId));
   }
 
+  Future<LoadConversationResult> retry(TuiUnavailable failure) =>
+      _transitions.run(() => _replace(failure, failure.savedId));
+
   Future<LoadConversationResult> _replace(
-    String? openId,
+    _Replaceable previous,
     String? savedId,
-    TuiUnavailable? retry,
   ) async {
-    final previous = _current.value;
-    if (_closing != null ||
-        !(previous is TuiSession && previous.openId == openId ||
-            identical(previous, retry))) {
+    if (_transitions.stopping || !identical(previous, _current.value)) {
       return const ConversationSuperseded();
     }
-    final active = _attached;
-    if (previous is TuiSession &&
-        savedId == previous.session.agentRepository.conversationId) {
+    if (previous._shows(savedId)) {
       return const ConversationLoaded();
     }
     final reservation = await app.reserveConversation(
@@ -128,36 +150,39 @@ final class TuiContext implements SessionReplacement {
       case saved.ConversationOpened():
         break;
     }
-    if (_closing != null ||
-        previous is TuiSession &&
-            !previous.session.agentRepository.canSwitchModels) {
-      app.releaseOpening(reservation);
-      return _closing != null
-          ? const ConversationSuperseded()
-          : const ConversationBusy();
+    final handoff = _transitions.stopping
+        ? _Handoff.cancelled
+        : await previous._yield(app, _current.sink);
+    switch (handoff) {
+      case _Handoff.ready when !_transitions.stopping:
+        return _bind(reservation, savedId);
+      case _Handoff.failed:
+        _current.add(
+          TuiUnavailable(savedId, 'The previous session could not close.'),
+        );
+      case _Handoff.ready || _Handoff.cancelled || _Handoff.busy:
+        break;
     }
-    _current.add(const TuiOpening());
-    if (await active?.dispose() is RuntimeBindingFailed) {
-      app.releaseOpening(reservation);
-      _current.add(
-        TuiUnavailable(savedId, 'The previous session could not close.'),
-      );
-      return const ConversationBusy();
-    }
-    _attached = null;
-    if (_closing != null) {
-      app.releaseOpening(reservation);
-      return const ConversationSuperseded();
-    }
+    app.releaseOpening(reservation);
+    if (_transitions.stopping) return const ConversationSuperseded();
+    return const ConversationBusy();
+  }
+
+  Future<LoadConversationResult> _bind(
+    saved.ConversationOpened reservation,
+    String? savedId,
+  ) async {
     try {
-      final startup = _startup = Completer<void>();
       final next = await _openSession(
-        cancelled: startup.future,
+        cancelled: _transitions.cancelled,
         reservation: reservation,
-        loading: savedId != null,
       );
-      if (_closing != null) return const ConversationSuperseded();
+      if (_transitions.stopping) {
+        await next?.session._retire(app);
+        return const ConversationSuperseded();
+      }
       if (next != null) {
+        if (savedId != null) next.session.agentsUseCase.announceLoaded();
         _current.add(next);
         return const ConversationLoaded();
       }
@@ -166,8 +191,6 @@ final class TuiContext implements SessionReplacement {
         'session',
         'Could not bind session: ${error.runtimeType}',
       );
-    } finally {
-      _startup = null;
     }
     _current.add(TuiUnavailable(savedId, 'The conversation could not open.'));
     return const ConversationUnreadable();
@@ -175,45 +198,48 @@ final class TuiContext implements SessionReplacement {
 
   Future<TuiSession?> _openSession({
     saved.ConversationOpened? reservation,
-    bool loading = false,
     Future<void>? cancelled,
   }) async {
-    McpConfigUseCase? mcp;
-    var pending = reservation;
-    AppSession? opened;
-    TuiSession? graph;
+    final directory = app.platform.workingDirectory;
+    final opening =
+        reservation ?? await app.reserveConversation(directory, null);
+    if (opening is! saved.ConversationOpened) {
+      throw StateError('Could not reserve a new conversation.');
+    }
+    final resources = _SessionResources(opening);
+    final McpConfigUseCase mcp;
+    final McpLaunch launch;
     try {
       mcp = McpConfigUseCase(app.configRepository, app.configKeys.mcp);
-      final launch = mcp.launch(app.hostPlatform.environment);
-      pending = null;
-      final session = opened = switch (await AppSession.open(
-        app,
-        workingDirectory: app.platform.workingDirectory,
-        launch: launch,
-        mode: AppSessionMode.interactive,
-        cancelled: cancelled,
-        reservation: reservation,
-        replacement: this,
-      )) {
-        final AppSession session => session,
-        AppSessionCancelled() => null,
-        AppSessionFailed(:final reason) => throw StateError(reason),
-      };
-      if (session == null) return null;
-      session._resources.producers.add(mcp.dispose);
-      mcp.recordStartup(session.mcpStatus);
-      final bound = await _compose(session, mcp, initial: reservation == null);
-      if (loading) session.agentsUseCase.announceLoaded();
-      _attached = session;
-      return graph = bound;
-    } finally {
-      if (opened == null) {
-        if (pending != null) app.releaseOpening(pending);
-        await mcp?.dispose();
-      } else if (graph == null &&
-          await opened.dispose() is RuntimeBindingFailed) {
-        app._pendingCleanup.add(opened._resources);
-      }
+      resources.producers.add(mcp.dispose);
+      launch = mcp.launch(app.hostPlatform.environment);
+    } on Object {
+      await resources.abandon(app);
+      rethrow;
+    }
+    final result = await AppSession._start(
+      app,
+      resources,
+      workingDirectory: directory,
+      launch: launch,
+      mode: AppSessionMode.interactive,
+      cancelled: cancelled,
+      revision: opening.restored,
+      replacement: this,
+    );
+    switch (result) {
+      case AppSessionCancelled():
+        return null;
+      case AppSessionFailed(:final reason):
+        throw StateError(reason);
+      case final AppSession session:
+        try {
+          mcp.recordStartup(session.mcpStatus);
+          return await _compose(session, mcp, initial: reservation == null);
+        } on Object {
+          await session._retire(app);
+          rethrow;
+        }
     }
   }
 
@@ -293,25 +319,27 @@ final class TuiContext implements SessionReplacement {
     );
   }
 
-  Future<RuntimeBinding> dispose() => _closing ??= _dispose();
+  Future<RuntimeBinding> dispose() => _closing ??= _dispose().then((result) {
+    if (result is RuntimeBindingFailed) _closing = null;
+    return result;
+  });
 
   Future<RuntimeBinding> _dispose() async {
+    const pending = RuntimeBindingFailed(AgentRuntimeRejectionReason.busy);
     try {
-      _startup?.complete();
-      await _last;
-      final result = await _attached?.dispose();
-      if (result is RuntimeBindingFailed || !await app.retryCleanup()) {
-        _closing = null;
-        return result is RuntimeBindingFailed
-            ? result
-            : const RuntimeBindingFailed(AgentRuntimeRejectionReason.busy);
-      }
+      _transitions.stop();
+      await _transitions.settled;
+      final result = switch (_current.value) {
+        TuiSession(:final session) => await session.dispose(),
+        TuiOpening() || TuiUnavailable() => const RuntimeDetached(),
+      };
+      if (result is RuntimeBindingFailed) return result;
+      if (!await app.retryCleanup()) return pending;
       await (_workspaceClosed ??= _disposeWorkspace());
-      if (await app.dispose() == AppClose.pending) {
-        _closing = null;
-        return const RuntimeBindingFailed(AgentRuntimeRejectionReason.busy);
-      }
-      return const RuntimeDetached();
+      return switch (await app.dispose()) {
+        AppClose.closed => const RuntimeDetached(),
+        AppClose.pending => pending,
+      };
     } finally {
       await (_terminalRestored ??= releaseApplication(
         null,

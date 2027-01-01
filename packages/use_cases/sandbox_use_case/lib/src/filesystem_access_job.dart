@@ -5,8 +5,7 @@ import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:sandbox_use_case/src/sandbox_use_case.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
-/// A filesystem access call as its job: open while the user is being asked,
-/// settled by their answer, or canceled when the call is stopped first.
+/// Stopping withdraws the request. Settlement waits for any rollback.
 @PartOf(SandboxUseCase)
 final class FilesystemAccessJob implements Job {
   FilesystemAccessJob(this._approvals, this.id);
@@ -22,11 +21,10 @@ final class FilesystemAccessJob implements Job {
   @override
   Future<JobOutcome> get settled => _settled.future;
 
-  /// Never: the user's answer is the call's answer.
+  /// Access decisions stay in the foreground.
   @override
   Future<String> get inBackground => Completer<String>().future;
 
-  /// Settles with [outcome]; later outcomes are dropped.
   void complete(JobOutcome outcome) {
     if (_settled.isCompleted) return;
     _outcome = outcome;

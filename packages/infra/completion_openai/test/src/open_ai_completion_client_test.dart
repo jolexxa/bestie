@@ -11,6 +11,8 @@ import 'package:test/test.dart';
 
 class MockHttpClient extends Mock implements http.Client {}
 
+class _Authority extends Mock implements LaunchAuthority {}
+
 class _ImageDialect extends Mock implements OpenAiDialect, OpenAiImageDialect {}
 
 class _ErrorDialect extends Mock implements OpenAiDialect, OpenAiErrorDialect {}
@@ -164,8 +166,7 @@ void main() {
     when(
       () => dialect.extensionsFor(request),
     ).thenReturn(const OpenAiExtensions());
-    var active = true;
-    var checks = 0;
+    final authority = _Authority();
     final transport = MockHttpClient();
     final client = OpenAiCompletionClient(
       baseUrl: baseUrl,
@@ -177,26 +178,20 @@ void main() {
       when(
         () => dialect.encodeImages(request, any()),
       ).thenAnswer((_) => encoding.future);
-      active = true;
+      when(() => authority.current).thenReturn(true);
       final sent = client
-          .complete(
-            request,
-            permit: LaunchPermit(() {
-              checks++;
-              return active;
-            }),
-          )
+          .complete(request, permit: LaunchPermit(authority))
           .single;
       await pumpEventQueue();
-      expect(checks, attempt);
-      active = false;
+      verifyNever(() => authority.current);
+      when(() => authority.current).thenReturn(false);
       encoding.complete(OpenAiImageBody(utf8.encode('{}')));
       expect(
         ((await sent) as CompletionFailed).failure.kind,
         CompletionFailureKind.cancelled,
       );
       verifyNever(() => transport.send(any()));
-      expect(checks, attempt + 1);
+      verify(() => authority.current).called(1);
     }
   });
 
@@ -204,10 +199,12 @@ void main() {
     'handoff consumes permission before sending and forbids replay',
     () async {
       final trace = <String>[];
-      final permit = LaunchPermit(() {
+      final authority = _Authority();
+      when(() => authority.current).thenAnswer((_) {
         trace.add('authorized');
         return true;
       });
+      final permit = LaunchPermit(authority);
       final client = OpenAiCompletionClient(
         baseUrl: baseUrl,
         clientFactory: () => MockClient((sent) async {

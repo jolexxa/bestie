@@ -522,6 +522,23 @@ void main() {
       },
     );
 
+    test('a thrown detachment failure leaves a retryable release', () async {
+      final harness = _Harness()..repository.configure(_settings);
+      await pumpEventQueue();
+      final model = harness.loaded.single;
+      final blocked = harness.repository.reloadsStarting.listen((event) {
+        event.waitFor(Future.error(StateError('detachment failed')));
+      });
+      expect(await harness.repository.dispose(), isA<DisposeRuntimeFailed>());
+      verifyNever(model.release);
+      await blocked.cancel();
+      expect(
+        await harness.repository.dispose(),
+        isA<DisposeRuntimeSucceeded>(),
+      );
+      verify(model.release).called(1);
+    });
+
     test(
       'close shares active release and retries only unfinished obligations',
       () async {

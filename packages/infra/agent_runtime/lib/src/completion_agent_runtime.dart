@@ -215,19 +215,32 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
     };
   }
 
-  Future<AgentCloseOutcome> _retire(_AgentRecord record) =>
-      record.closing ??= _release(record);
+  Future<AgentCloseOutcome> _retire(_AgentRecord record) {
+    final active = record.closing;
+    if (active != null && !active.isCompleted) return active.future;
+    final attempt = record.closing = Completer<AgentCloseOutcome>();
+    unawaited(_release(record, attempt));
+    return attempt.future;
+  }
 
-  Future<AgentCloseOutcome> _release(_AgentRecord record) async {
-    record.retiring = true;
-    final result = await _sessions.close(toAgentIdentity(record.handle));
-    if (!result.confirmed) {
-      record.closing = null;
-      return result;
+  Future<void> _release(
+    _AgentRecord record,
+    Completer<AgentCloseOutcome> attempt,
+  ) async {
+    final AgentCloseOutcome result;
+    try {
+      result = await _sessions.close(toAgentIdentity(record.handle));
+    } on Object {
+      attempt.complete(
+        const AgentCloseFailed(message: 'Agent release unconfirmed.'),
+      );
+      return;
     }
-    await _closeRecord(record);
-    _records.remove(record.handle);
-    return result;
+    if (result.confirmed) {
+      await _closeRecord(record);
+      _records.remove(record.handle);
+    }
+    attempt.complete(result);
   }
 
   @override
@@ -249,7 +262,15 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
       }
       if (!result.confirmed) break;
     }
-    if (result.confirmed) result = await _sessions.dispose();
+    if (result.confirmed) {
+      try {
+        result = await _sessions.dispose();
+      } on Object {
+        result = const AgentCloseFailed(
+          message: 'Runtime release unconfirmed.',
+        );
+      }
+    }
     if (!result.confirmed) {
       _disposal = null;
       return DisposeRuntimeFailed(
@@ -481,11 +502,7 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
             cancellationToken: token,
             optionalEntries: entries,
             requirements: required,
-            permit: LaunchPermit(
-              () =>
-                  (required?.current ?? true) &&
-                  (context?.launch(entries) ?? true),
-            ),
+            permit: turn.permit(context, required, entries),
           );
           return SubmissionPlanned(result);
         }),
@@ -518,11 +535,7 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
         .complete(
           work.request.withRequirements(required),
           cancellationToken: token,
-          permit: LaunchPermit(
-            () =>
-                (required?.current ?? true) &&
-                (context?.launch(work.entries) ?? true),
-          ),
+          permit: turn.permit(context, required, work.entries),
         )
         .listen(
           (event) => turn.logic.input(
@@ -549,9 +562,7 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
       ..logic.input(const CancelRequested());
   }
 
-  /// A terminal state is announced while the logic block is still
-  /// processing the input that reached it, and `stop()` is a no-op then, so
-  /// teardown waits for the current input to finish.
+  /// Stopping inside a transition would leave the logic block running.
   void _scheduleTeardown(_AgentRecord record, _Turn turn) {
     scheduleMicrotask(() {
       turn.dispose();
@@ -614,13 +625,26 @@ final class _AgentRecord {
   AgentConfig config;
   AgentUsage? usage;
   _Turn? turn;
-  bool retiring = false;
-  Future<AgentCloseOutcome>? closing;
+  Completer<AgentCloseOutcome>? closing;
+
+  bool get retiring => closing != null;
 
   bool get isRunning {
     final current = turn;
     return current != null && current.logic.value is! TerminalState;
   }
+}
+
+final class _SubmissionGate implements LaunchAuthority {
+  const _SubmissionGate(this.context, this.requirements, this.entries);
+
+  final SubmissionContext? context;
+  final SubmissionRequirements? requirements;
+  final List<TranscriptEntry> entries;
+
+  @override
+  bool get current =>
+      (requirements?.current ?? true) && (context?.launch(entries) ?? true);
 }
 
 final class _Turn {
@@ -630,6 +654,13 @@ final class _Turn {
   final LogicBlockBinding<AgentTurnState> binding;
   StreamSubscription<CompletionEvent>? subscription;
   CancellationTokenSource? cancellation;
+  LaunchPermit? _permit;
+
+  LaunchPermit permit(
+    SubmissionContext? context,
+    SubmissionRequirements? requirements,
+    List<TranscriptEntry> entries,
+  ) => _permit = LaunchPermit(_SubmissionGate(context, requirements, entries));
   var _disposed = false;
 
   CancellationToken beginWork() {
@@ -673,6 +704,7 @@ final class _Turn {
   }
 
   void abortWork() {
+    _permit?.expire();
     cancellation?.cancel();
     unawaited(subscription?.cancel());
     subscription = null;

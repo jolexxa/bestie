@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:mocktail/mocktail.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:test/test.dart';
@@ -122,15 +124,36 @@ void main() {
     },
   );
 
+  test(
+    'withdrawal wakes a suspended authorization without waiting on checkout',
+    () async {
+      final dispatch = _Dispatch();
+      final checkout = Completer<void>();
+      when(() => dispatch.current).thenReturn(true);
+      when(() => dispatch.resumed).thenAnswer((_) => checkout.future);
+      final answer = queue.enqueue(_request('a'), dispatch: dispatch);
+      queue.answer('a', allow: true);
+      expect(await answer, ApprovalAnswer.allowed);
+      final grant = queue.authorization('a')!;
+      final resumed = grant.resumed;
+      queue.withdrawAll();
+      await resumed;
+      expect(grant.current, isFalse);
+      expect(checkout.isCompleted, isFalse);
+    },
+  );
+
   test('a grant stays revocable after the prompt closes', () async {
     final ask = queue.enqueue(_request('a'));
     queue.answer('a', allow: true);
     expect(await ask, ApprovalAnswer.allowed);
     expect(queue.head.value, isNull);
-    final withdrawn = queue.withdrawal('a')!;
+    final grant = queue.authorization('a')!;
+    expect(grant.current, isTrue);
+    await grant.resumed;
     queue.withdraw('a');
-    await withdrawn;
-    expect(queue.withdrawal('a'), isNull);
+    expect(grant.current, isFalse);
+    expect(queue.authorization('a'), isNull);
   });
 
   test('a no withdraws duplicate prompts for that path and mode', () async {

@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:intentions/intentions.dart';
 import 'package:sandbox/sandbox.dart';
 import 'package:sandbox_repository/src/host_preparation.dart';
 import 'package:sandbox_repository/src/readiness/sandbox_readiness_host.dart';
 import 'package:sandbox_repository/src/readiness/sandbox_readiness_input.dart';
+import 'package:sandbox_repository/src/sandbox_plan.dart';
 import 'package:sandbox_repository/src/sandbox_policy.dart';
 
 /// Mutable state shared across the readiness states.
@@ -23,7 +26,8 @@ final class SandboxReadinessData {
   SandboxAcquisition? result;
   PolicyChange? resetResult;
   SandboxSpec? verified;
-  GrantCandidate? candidate;
+  GrantStage? stage;
+  GrantCandidate? get candidate => stage?.candidate;
 
   /// Latest request received while a host operation is in flight.
   WarmUp? pending;
@@ -31,4 +35,14 @@ final class SandboxReadinessData {
   /// Why the last initialization failed, while it stands failed.
   String failure = '';
   String? setupNotice;
+}
+
+/// One provisional grant owns the launch barrier until publication or rollback.
+@model
+final class GrantStage {
+  const GrantStage(this.previous, this.candidate, this.barrier);
+
+  final SandboxPlanned previous;
+  final GrantCandidate candidate;
+  final Completer<void> barrier;
 }

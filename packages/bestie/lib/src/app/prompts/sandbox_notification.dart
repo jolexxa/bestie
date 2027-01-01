@@ -1,7 +1,9 @@
 import 'package:agent_repository/agent_repository.dart';
+import 'package:intentions/intentions.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 
 /// Sample the current readiness directly, even when the event stream lags.
+@model
 final class SandboxContext implements LiveContext {
   const SandboxContext(this._status);
 

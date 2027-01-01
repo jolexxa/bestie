@@ -256,7 +256,11 @@ package "bestie" {
     SandboxRepositoryForWindows +-- WindowsSession
   }
   class SandboxTargets << dataSource >>
-  class SandboxUseCase << useCase >>
+  package "SandboxUseCase" as _SandboxUseCase {
+    class SandboxUseCase << useCase >>
+    class FilesystemAccessJob << useCase >>
+    SandboxUseCase +-- FilesystemAccessJob
+  }
   package "ShellCallCubit" as _ShellCallCubit {
     class ShellCallCubit << viewModel >>
     class ShellCallLogic << viewModel >>
@@ -421,6 +425,7 @@ package "bestie" {
   DownloadQueue --> LedgerWriter
   DownloadQueue --> ModelInstaller
   DownloadState --> AssetTransfers
+  FilesystemAccessJob --> ApprovalRepository
   FireworksRepository --> FireworksClient
   FireworksUseCase --> ConfigRepository
   FireworksUseCase --> FireworksRepository

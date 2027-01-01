@@ -22,37 +22,47 @@ final class AcpHost implements AcpSessions {
 
   final AppContext app;
   final String? model;
-  AppSession? _session;
-  _Prepared? _prepared;
-  Completer<void>? _startup;
-  bool _disconnected = false;
+  final _transitions = SessionTransitions();
+  _Session _state = const _Vacant();
 
   @override
   void disconnect() {
-    if (_disconnected) return;
-    _disconnected = true;
-    _startup?.complete();
+    if (_transitions.stopping) return;
+    _transitions.stop();
     app.providerSession.cancelStartup();
   }
 
   void _checkConnection() {
-    if (_disconnected) throw acp.RequestError(-32000, 'Client disconnected.');
+    if (_transitions.stopping) {
+      throw acp.RequestError(-32000, 'Client disconnected.');
+    }
   }
 
   @override
-  Future<AcpSessionPlan> prepare(String directory, String? sessionId) async {
+  Future<AcpSessionPlan> prepare(String directory, String? sessionId) =>
+      _transitions.run(() => _prepare(directory, sessionId));
+
+  Future<AcpSessionPlan> _prepare(String directory, String? sessionId) async {
     _checkConnection();
     if (!app.fileSystem.directory(directory).existsSync()) {
       throw acp.RequestError.invalidParams('Working directory does not exist.');
     }
-    if (_prepared != null) throw acp.RequestError(-32000, 'Session opening.');
-    final active = _session;
-    final reuse =
-        active != null && active.agentsUseCase.conversationId == sessionId;
-    final result = reuse
-        ? active.opening
-        : await app.reserveConversation(directory, sessionId);
-    final opening = switch (result) {
+    final current = _state;
+    if (current is _Pending) throw acp.RequestError(-32000, 'Session opening.');
+    if (current is _ReleasePending) {
+      throw acp.RequestError(-32000, 'Session cleanup is pending.');
+    }
+    final plan = AcpSessionPlan(directory);
+    if (current is _Active && current.id == sessionId) {
+      final head = await _readHead(current.session.opening);
+      _validate(head);
+      _state = _Reload(current, plan);
+      return plan;
+    }
+    final opening = switch (await app.reserveConversation(
+      directory,
+      sessionId,
+    )) {
       final saved.ConversationOpened opening => opening,
       saved.ConversationAbsent() => throw acp.RequestError.sessionNotFound(
         sessionId!,
@@ -67,20 +77,23 @@ final class AcpHost implements AcpSessions {
       ),
     };
     try {
-      final head = reuse ? await _readHead(opening) : opening.restored;
-      _checkConnection();
-      if (head.draft != null) {
-        throw acp.RequestError(
-          -32000,
-          'Resolve the rewind draft in Bestie before opening.',
-        );
-      }
-      final plan = AcpSessionPlan(directory);
-      _prepared = _Prepared(plan, opening, reuse: reuse);
+      _validate(opening.restored);
+      final ready = _Ready(plan, opening, opening.restored);
+      _state = current is _Active ? _Switch(current, ready) : ready;
       return plan;
     } on Object {
-      if (!reuse) app.releaseOpening(opening);
+      app.releaseOpening(opening);
       rethrow;
+    }
+  }
+
+  void _validate(SessionRestored head) {
+    _checkConnection();
+    if (head.draft != null) {
+      throw acp.RequestError(
+        -32000,
+        'Resolve the rewind draft in Bestie before opening.',
+      );
     }
   }
 
@@ -116,23 +129,22 @@ final class AcpHost implements AcpSessions {
   Future<AcpConversation> open(
     AcpSessionPlan plan,
     List<McpServer> servers,
+  ) => _transitions.run(() => _open(plan, servers));
+
+  Future<AcpConversation> _open(
+    AcpSessionPlan plan,
+    List<McpServer> servers,
   ) async {
     _checkConnection();
-    final prepared = _prepared;
-    if (prepared == null ||
-        !identical(prepared.plan, plan) ||
-        _session != null) {
+    final prepared = _state;
+    if (prepared is! _Ready || !prepared.matches(plan)) {
       throw acp.RequestError(-32000, 'Session opening is no longer current.');
     }
-    final startup = _startup = Completer<void>();
+    final cancelled = _transitions.cancelled;
     try {
-      final revision = prepared.reuse
-          ? await _readHead(prepared.opening)
-          : prepared.opening.restored;
-      _checkConnection();
       final status = await Future.any([
         app.providerSession.select(model),
-        startup.future.then((_) => const ProviderStatusUnconfigured()),
+        cancelled.then((_) => const ProviderStatusUnconfigured()),
       ]);
       _checkConnection();
       switch (status) {
@@ -143,14 +155,14 @@ final class AcpHost implements AcpSessions {
         default:
           throw acp.RequestError(-32000, 'No valid provider:model selected.');
       }
-      _prepared = null;
-      final session = _session = switch (await AppSession.open(
+      _state = const _Vacant();
+      final session = switch (await AppSession.open(
         app,
         mode: AppSessionMode.acp,
-        cancelled: startup.future,
+        cancelled: cancelled,
         workingDirectory: plan.directory,
         reservation: prepared.opening,
-        revision: revision,
+        revision: prepared.revision,
         grantScope: GrantScope.session,
         allowUnsandboxedRequests: allowUnsandboxedRequests,
         launch: McpLaunch(servers, const {}),
@@ -165,12 +177,13 @@ final class AcpHost implements AcpSessions {
           reason,
         ),
       };
+      _state = _Active(session);
       _checkConnection();
-      await Future.any([checkSandbox(session.sandboxUseCase), startup.future]);
+      await Future.any([checkSandbox(session.sandboxUseCase), cancelled]);
       _checkConnection();
       final binding = await Future.any<Object?>([
         session.agentsUseCase.binding,
-        startup.future.then((_) => null),
+        cancelled.then((_) => null),
       ]);
       _checkConnection();
       if (binding is! RuntimeBound) {
@@ -182,46 +195,122 @@ final class AcpHost implements AcpSessions {
         allowUnsandboxedRequests: allowUnsandboxedRequests,
       );
     } on Object {
-      await close();
+      await _close(null);
       rethrow;
-    } finally {
-      _startup = null;
     }
   }
 
   @override
-  Future<void> close({AcpSessionPlan? next}) async {
-    final session = _session;
-    final prepared = _prepared;
-    final continuing =
-        !_disconnected && next != null && identical(next, prepared?.plan);
-    final same =
-        prepared != null && identical(prepared.opening, session?.opening);
-    if (await session?.dispose(retainOpening: continuing && same)
-        case RuntimeBindingFailed(:final reason)) {
-      _prepared = null;
-      if (prepared != null && !same) app.releaseOpening(prepared.opening);
-      throw acp.RequestError(
-        -32000,
-        'Agent release failed: ${reason.name}. Retry closing this session.',
-      );
-    }
-    if (identical(_session, session)) _session = null;
-    if (prepared != null && !continuing) {
-      _prepared = null;
-      if (!same) app.releaseOpening(prepared.opening);
+  Future<void> close({AcpSessionPlan? next}) =>
+      _transitions.run(() => _close(next));
+
+  Future<void> _close(AcpSessionPlan? next) async {
+    final current = _state;
+    final successor = _transitions.stopping ? null : next;
+    switch (current) {
+      case _Vacant():
+        break;
+      case _Active(:final session) || _ReleasePending(:final session):
+        await _retire(session);
+      case _Ready():
+        if (!current.matches(successor)) {
+          _state = const _Vacant();
+          app.releaseOpening(current.opening);
+        }
+      case _Switch(:final active, :final ready):
+        try {
+          await _retire(active.session);
+        } finally {
+          if (_state is _Vacant &&
+              !_transitions.stopping &&
+              ready.matches(successor)) {
+            _state = ready;
+          } else {
+            app.releaseOpening(ready.opening);
+          }
+        }
+      case _Reload(:final active, :final plan):
+        if (!current.matches(successor)) {
+          await _retire(active.session);
+          break;
+        }
+        final opening = active.session.opening;
+        _state = _ReleasePending(active.session);
+        _requireRelease(await active.session.releaseForReload());
+        _state = const _Vacant();
+        try {
+          final head = await _readHead(opening);
+          _validate(head);
+          _state = _Ready(plan, opening, head);
+        } on Object {
+          app.releaseOpening(opening);
+          rethrow;
+        }
     }
     if (!await app.retryCleanup()) {
       throw acp.RequestError(-32000, 'Session cleanup is pending.');
     }
   }
+
+  Future<void> _retire(AppSession session) async {
+    _state = _ReleasePending(session);
+    _requireRelease(await session.dispose());
+    _state = const _Vacant();
+  }
+
+  void _requireRelease(RuntimeBinding result) {
+    if (result case RuntimeBindingFailed(:final reason)) {
+      throw acp.RequestError(
+        -32000,
+        'Agent release failed: ${reason.name}. Retry closing this session.',
+      );
+    }
+  }
 }
 
-final class _Prepared {
-  const _Prepared(this.plan, this.opening, {required this.reuse});
+sealed class _Session {
+  const _Session();
+}
+
+final class _Vacant extends _Session {
+  const _Vacant();
+}
+
+final class _Active extends _Session {
+  const _Active(this.session);
+  final AppSession session;
+  String get id => session.agentsUseCase.conversationId;
+}
+
+final class _ReleasePending extends _Session {
+  const _ReleasePending(this.session);
+  final AppSession session;
+}
+
+sealed class _Pending extends _Session {
+  const _Pending(this.plan);
   final AcpSessionPlan plan;
+
+  bool matches(AcpSessionPlan? next) => identical(next, plan);
+}
+
+/// A separate opening is owned while the prior graph drains.
+final class _Switch extends _Pending {
+  _Switch(this.active, this.ready) : super(ready.plan);
+  final _Active active;
+  final _Ready ready;
+}
+
+/// Only the active session owns the lock until its runtime has drained.
+final class _Reload extends _Pending {
+  const _Reload(this.active, super.plan);
+  final _Active active;
+}
+
+final class _Ready extends _Pending {
+  const _Ready(super.plan, this.opening, this.revision);
   final saved.ConversationOpened opening;
-  final bool reuse;
+  final SessionRestored revision;
 }
 
 Future<void> serveAcp(

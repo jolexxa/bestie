@@ -382,7 +382,7 @@ final class OpenAiCompletionClient implements CompletionClient {
 /// Covers both stream routes. The SDK may prepare the body asynchronously.
 final class _SendingClient extends http.BaseClient {
   _SendingClient(this._wire, this._cancellation, LaunchPermit? permit)
-    : _permit = permit ?? LaunchPermit(() => true);
+    : _permit = permit ?? LaunchPermit.unrestricted();
 
   final http.Client _wire;
   final CancellationToken _cancellation;
