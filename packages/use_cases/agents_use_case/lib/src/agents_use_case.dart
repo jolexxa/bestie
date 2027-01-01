@@ -844,6 +844,10 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
 
   Stream<SessionTurnEvent> get sequencedEvents => _agents.sequencedEvents;
 
+  Stream<void> get promptSaveFailures => _agents.pendingSaves
+      .where((pending) => pending.affects(primaryAgentSessionId))
+      .map((_) {});
+
   void cancelPrompt(int sequence) => _agents.cancelPrompt(sequence);
 
   PromptResult prompt(String message) {

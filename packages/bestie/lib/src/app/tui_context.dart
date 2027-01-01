@@ -57,7 +57,7 @@ final class TuiSession extends _Replaceable {
   Future<_Handoff> _yield(AppContext app, Sink<TuiSessionState> states) async {
     if (!session.agentRepository.canSwitchModels) return _Handoff.busy;
     states.add(const TuiOpening());
-    final result = await session._retire(app);
+    final result = await session.dispose();
     return result is RuntimeBindingFailed ? _Handoff.failed : _Handoff.ready;
   }
 }
@@ -178,7 +178,7 @@ final class TuiContext implements SessionReplacement {
         reservation: reservation,
       );
       if (_transitions.stopping) {
-        await next?.session._retire(app);
+        await next?.session.dispose();
         return const ConversationSuperseded();
       }
       if (next != null) {
@@ -206,7 +206,7 @@ final class TuiContext implements SessionReplacement {
     if (opening is! saved.ConversationOpened) {
       throw StateError('Could not reserve a new conversation.');
     }
-    final resources = _SessionResources(opening);
+    final resources = _SessionResources(opening, app._retirements);
     final McpConfigUseCase mcp;
     final McpLaunch launch;
     try {
@@ -214,7 +214,7 @@ final class TuiContext implements SessionReplacement {
       resources.producers.add(mcp.dispose);
       launch = mcp.launch(app.hostPlatform.environment);
     } on Object {
-      await resources.abandon(app);
+      await resources.close();
       rethrow;
     }
     final result = await AppSession._start(
@@ -237,7 +237,7 @@ final class TuiContext implements SessionReplacement {
           mcp.recordStartup(session.mcpStatus);
           return await _compose(session, mcp, initial: reservation == null);
         } on Object {
-          await session._retire(app);
+          await session.dispose();
           rethrow;
         }
     }

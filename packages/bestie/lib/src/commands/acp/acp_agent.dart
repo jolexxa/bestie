@@ -85,14 +85,25 @@ class AcpConversation {
     }
     final sequence = _prompt = reserved.sequence;
     final ending = _messages.expectTurn(sequence);
+    final blocked = Completer<Never>();
+    final saves = agents.promptSaveFailures.listen((_) {
+      if (blocked.isCompleted) return;
+      blocked.completeError(
+        acp.RequestError(
+          -32000,
+          'Save pending. Reload the session to retry saving.',
+        ),
+      );
+      cancel();
+    });
     try {
-      if (!await reserved.accepted) {
+      if (!await Future.any([reserved.accepted, blocked.future])) {
         if (_prompt == null) {
           return acp.PromptResponse(stopReason: acp.StopReason.cancelled);
         }
         throw acp.RequestError(-32000, 'Could not save the prompt.');
       }
-      return switch (await ending) {
+      return switch (await Future.any([ending, blocked.future])) {
         TurnFinished() => acp.PromptResponse(
           stopReason: acp.StopReason.endTurn,
         ),
@@ -111,6 +122,7 @@ class AcpConversation {
     } finally {
       _prompt = null;
       _messages.abandonTurn(sequence);
+      await saves.cancel();
     }
   }
 
@@ -335,7 +347,11 @@ class AcpAgent {
     }
   }
 
-  Future<void> dispose() => _closing ??= _dispose();
+  Future<void> dispose() =>
+      _closing ??= _dispose().onError<Object>((error, stack) {
+        _closing = null;
+        Error.throwWithStackTrace(error, stack);
+      });
 
   Future<void> _dispose() async {
     sessions.disconnect();

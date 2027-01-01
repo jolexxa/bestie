@@ -100,6 +100,9 @@ void main() {
     asks = BehaviorSubject.seeded(null);
     when(() => sandbox.pendingApproval).thenAnswer((_) => asks.stream);
     events = StreamController<TurnEvent>.broadcast();
+    when(
+      () => agents.promptSaveFailures,
+    ).thenAnswer((_) => const Stream.empty());
     when(() => agents.conversationId).thenReturn('chat');
     when(() => agents.sequencedEvents).thenAnswer(
       (_) => events.stream.map((event) => SessionTurnEvent(1, event)),
@@ -205,6 +208,56 @@ void main() {
     send(null, 'session/cancel', {'sessionId': 'chat'});
     await pumpEventQueue();
     verifyNever(() => agents.cancelPrompt(any()));
+  });
+
+  for (final accepted in [false, true]) {
+    test(
+      'save failure ends the pending prompt once (admitted $accepted)',
+      () async {
+        final failure = StreamController<void>.broadcast();
+        addTearDown(failure.close);
+        final admission = Completer<bool>();
+        if (accepted) admission.complete(true);
+        when(() => agents.promptSaveFailures).thenAnswer((_) => failure.stream);
+        when(
+          () => agents.prompt('hello'),
+        ).thenReturn(PromptReserved(1, admission.future));
+        await start();
+        prompt(3);
+        await pumpEventQueue();
+        failure
+          ..add(null)
+          ..add(null);
+        final problem = await read();
+        expect(problem['id'], 3);
+        expect(problem['error'], containsPair('message', contains('Reload')));
+        expect(failure.hasListener, isFalse);
+        if (!accepted) admission.complete(true);
+        events.add(const TurnFinished());
+        when(() => agents.history).thenReturn([]);
+        send(4, 'session/load', {
+          'sessionId': 'chat',
+          'cwd': cwd,
+          'mcpServers': <Object>[],
+        });
+        expect((await read())['id'], 4);
+        verify(() => agents.prompt('hello')).called(1);
+        verify(() => agents.cancelPrompt(1)).called(1);
+      },
+    );
+  }
+
+  test('a failed shared disconnect can be retried', () async {
+    await start();
+    var attempts = 0;
+    when(() => sessions.close(next: any(named: 'next'))).thenAnswer((_) async {
+      if (++attempts == 1) throw acp.RequestError(-32000, 'busy');
+    });
+    final close = agent.dispose();
+    expect(agent.dispose(), same(close));
+    await expectLater(close, throwsA(isA<acp.RequestError>()));
+    await agent.dispose();
+    expect(attempts, 2);
   });
 
   test('cancellation targets only the pending admission', () async {

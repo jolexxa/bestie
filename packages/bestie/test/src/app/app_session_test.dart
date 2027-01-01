@@ -294,14 +294,16 @@ void main() {
     return app;
   }
 
-  test('ACP binds tools and session-only permissions to its runtime', () async {
-    final providers = _Providers();
-    final runtime = _Runtime();
-    final agent = _Agent();
-    const model = ProviderModelRef(providerId: 'local', modelId: 'test');
+  const acpModel = ProviderModelRef(providerId: 'local', modelId: 'test');
+
+  Future<AppContext> acpApp(
+    _Providers providers,
+    _Runtime runtime,
+    _Agent agent,
+  ) async {
     final ready = ProviderStatusReady(
       model: const ResolvedModel(
-        ref: model,
+        ref: acpModel,
         name: 'test',
         providerName: 'Local',
         contextWindow: 4096,
@@ -336,7 +338,15 @@ void main() {
         false,
       ),
     });
-    final host = AcpHost(app, model.qualified);
+    return app;
+  }
+
+  test('ACP binds tools and session-only permissions to its runtime', () async {
+    final providers = _Providers();
+    final runtime = _Runtime();
+    final agent = _Agent();
+    final app = await acpApp(providers, runtime, agent);
+    final host = AcpHost(app, acpModel.qualified);
     final plan = await host.prepare('/work', null);
     final denied = MockClient((_) async => http.Response('', 403));
     await expectLater(
@@ -381,7 +391,7 @@ void main() {
             as AgentConfig;
     expect(config.systemPrompt, contains('/other'));
     expect(config.tools.map((t) => t.name), contains('view_image'));
-    expect(config.systemPrompt, contains(model.qualified));
+    expect(config.systemPrompt, contains(acpModel.qualified));
     registerFallbackValue(
       Transcript(id: TranscriptId.v7(), revision: 0, entries: const []),
     );
@@ -406,13 +416,13 @@ void main() {
       isTrue,
     );
     await pumpEventQueue();
-    final required = context.requirements;
+    final required = context.requirements(const []);
     expect(required.messages.single, contains('sandbox is disabled'));
     expect(required.current, isTrue);
     expect(context.pending(const []), isEmpty);
     expect(context.launch(const []), isTrue);
     expect(await context.accept(const []), isTrue);
-    expect(context.requirements.messages, required.messages);
+    expect(context.requirements(const []).messages, required.messages);
     when(() => runtime.disposeAgent(agent)).thenAnswer(
       (_) async => const DisposeAgentRejected(
         reason: AgentRuntimeRejectionReason.schedulerFailure,
@@ -475,6 +485,32 @@ void main() {
       ),
     );
     await host.close();
+  });
+
+  test('application retries ACP release before closing the runtime', () async {
+    final providers = _Providers();
+    final runtime = _Runtime();
+    final agent = _Agent();
+    final app = await acpApp(providers, runtime, agent);
+    final host = AcpHost(app, acpModel.qualified);
+    await host.open(await host.prepare('/work', null), []);
+    final held = created.single;
+    when(() => runtime.disposeAgent(agent)).thenAnswer(
+      (_) async => const DisposeAgentRejected(
+        reason: AgentRuntimeRejectionReason.schedulerFailure,
+      ),
+    );
+    host.disconnect();
+    await expectLater(host.close(), throwsA(isA<acp.RequestError>()));
+    expect(await app.dispose(), AppClose.pending);
+    verifyNever(held.close);
+    verifyNever(providers.dispose);
+    when(
+      () => runtime.disposeAgent(agent),
+    ).thenAnswer((_) async => const DisposeAgentDisposed());
+    expect(await app.dispose(), AppClose.closed);
+    verifyInOrder([held.close, providers.dispose]);
+    verifyNever(held.close);
   });
 
   test('a disconnected ACP preparation returns a late lock once', () async {

@@ -182,14 +182,11 @@ final class AppContext {
     fileSystem: fileSystem,
   );
 
-  final _pendingCleanup = <_SessionResources>{};
+  final _retirements = _Retirements();
   final _failedCloses = <saved.ConversationCloseFailed>{};
 
   Future<bool> retryCleanup() async {
-    for (final resources in _pendingCleanup.toList()) {
-      if (await resources.close() is RuntimeBindingFailed) return false;
-      _pendingCleanup.remove(resources);
-    }
+    if (!await _retirements.retry()) return false;
     for (final failed in _failedCloses.toList()) {
       if (failed.retry() is saved.ConversationCloseFailed) return false;
       _failedCloses.remove(failed);

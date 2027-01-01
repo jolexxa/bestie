@@ -49,9 +49,6 @@ final class AcpHost implements AcpSessions {
     }
     final current = _state;
     if (current is _Pending) throw acp.RequestError(-32000, 'Session opening.');
-    if (current is _ReleasePending) {
-      throw acp.RequestError(-32000, 'Session cleanup is pending.');
-    }
     final plan = AcpSessionPlan(directory);
     if (current is _Active && current.id == sessionId) {
       final head = await _readHead(current.session.opening);
@@ -210,7 +207,7 @@ final class AcpHost implements AcpSessions {
     switch (current) {
       case _Vacant():
         break;
-      case _Active(:final session) || _ReleasePending(:final session):
+      case _Active(:final session):
         await _retire(session);
       case _Ready():
         if (!current.matches(successor)) {
@@ -220,14 +217,14 @@ final class AcpHost implements AcpSessions {
       case _Switch(:final active, :final ready):
         try {
           await _retire(active.session);
-        } finally {
-          if (_state is _Vacant &&
-              !_transitions.stopping &&
-              ready.matches(successor)) {
-            _state = ready;
-          } else {
-            app.releaseOpening(ready.opening);
-          }
+        } on Object {
+          app.releaseOpening(ready.opening);
+          rethrow;
+        }
+        if (!_transitions.stopping && ready.matches(successor)) {
+          _state = ready;
+        } else {
+          app.releaseOpening(ready.opening);
         }
       case _Reload(:final active, :final plan):
         if (!current.matches(successor)) {
@@ -235,9 +232,8 @@ final class AcpHost implements AcpSessions {
           break;
         }
         final opening = active.session.opening;
-        _state = _ReleasePending(active.session);
-        _requireRelease(await active.session.releaseForReload());
         _state = const _Vacant();
+        _requireRelease(await active.session.releaseForReload());
         try {
           final head = await _readHead(opening);
           _validate(head);
@@ -253,9 +249,8 @@ final class AcpHost implements AcpSessions {
   }
 
   Future<void> _retire(AppSession session) async {
-    _state = _ReleasePending(session);
-    _requireRelease(await session.dispose());
     _state = const _Vacant();
+    _requireRelease(await session.dispose());
   }
 
   void _requireRelease(RuntimeBinding result) {
@@ -280,11 +275,6 @@ final class _Active extends _Session {
   const _Active(this.session);
   final AppSession session;
   String get id => session.agentsUseCase.conversationId;
-}
-
-final class _ReleasePending extends _Session {
-  const _ReleasePending(this.session);
-  final AppSession session;
 }
 
 sealed class _Pending extends _Session {

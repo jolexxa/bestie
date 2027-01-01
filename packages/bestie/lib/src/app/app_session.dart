@@ -42,24 +42,10 @@ final class AppSession extends AppSessionResult {
 
   final _SessionResources _resources;
   saved.ConversationOpened get opening => _resources.opening;
-  Future<RuntimeBinding>? _closing;
-  Future<RuntimeBinding> dispose() => _closing ??= _finish(_resources.close());
+  Future<RuntimeBinding> dispose() => _resources.close();
 
   /// On success the next session owns the still-open conversation.
-  Future<RuntimeBinding> releaseForReload() =>
-      _closing ??= _finish(_resources.drain());
-
-  Future<RuntimeBinding> _finish(Future<RuntimeBinding> release) async {
-    final result = await release;
-    if (result is RuntimeBindingFailed) _closing = null;
-    return result;
-  }
-
-  Future<RuntimeBinding> _retire(AppContext app) async {
-    final result = await dispose();
-    if (result is RuntimeBindingFailed) app._pendingCleanup.add(_resources);
-    return result;
-  }
+  Future<RuntimeBinding> releaseForReload() => _resources.close(reload: true);
 
   static Future<AppSessionResult> open(
     AppContext app, {
@@ -79,7 +65,7 @@ final class AppSession extends AppSessionResult {
     }
     return _start(
       app,
-      _SessionResources(opening),
+      _SessionResources(opening, app._retirements),
       workingDirectory: workingDirectory,
       launch: launch,
       mode: mode,
@@ -159,9 +145,9 @@ final class AppSession extends AppSessionResult {
         cancelled: cancelled,
       )) {
         case McpStartupCancelled():
-          return await resources.abort(app, const AppSessionCancelled());
+          return await resources.abort(const AppSessionCancelled());
         case McpStartupFailed(:final reason):
-          return await resources.abort(app, AppSessionFailed(reason));
+          return await resources.abort(AppSessionFailed(reason));
         case McpStarted(tools: final catalog, :final status):
           tools = catalog;
           report = status;
@@ -184,7 +170,7 @@ final class AppSession extends AppSessionResult {
         }
       });
       if (connections.cancelled) {
-        return await resources.abort(app, const AppSessionCancelled());
+        return await resources.abort(const AppSessionCancelled());
       }
       final approvals = ApprovalRepository();
       release.add(approvals.dispose);
@@ -317,7 +303,7 @@ final class AppSession extends AppSessionResult {
         case ToolsBound(routes: final routesByName):
           routes = routesByName;
         case ToolBindingFailed(:final reason):
-          return await resources.abort(app, AppSessionFailed(reason));
+          return await resources.abort(AppSessionFailed(reason));
       }
       final toolsUseCase = ToolsUseCase(
         server: app.builtInServerRepository,
@@ -344,16 +330,45 @@ final class AppSession extends AppSessionResult {
         workingDirectory: workingDirectory,
       );
     } on Object {
-      await resources.abandon(app);
+      await resources.close();
       rethrow;
     }
+  }
+}
+
+/// Application ownership continues even when the last client disconnects.
+final class _Retirements {
+  final _pending = <_SessionResources>{};
+
+  Future<bool> retry() async {
+    for (final resources in _pending.toList()) {
+      if (await resources.close() is RuntimeBindingFailed) return false;
+    }
+    return true;
+  }
+
+  Future<RuntimeBinding> retire(
+    _SessionResources resources, {
+    required bool reload,
+  }) async {
+    _pending.add(resources);
+    final result = await resources.drain();
+    if (result is RuntimeBindingFailed) return result;
+    if (!reload && resources.opening.close() is saved.ConversationCloseFailed) {
+      return const RuntimeBindingFailed(AgentRuntimeRejectionReason.busy);
+    }
+    _pending.remove(resources);
+    return result;
   }
 }
 
 /// Retains each obligation until its producer acknowledges release. A retry
 /// resumes at the unfinished operation, also for a partially started session.
 final class _SessionResources {
-  _SessionResources(this.opening);
+  _SessionResources(this.opening, this._retirements);
+
+  final _Retirements _retirements;
+  Future<RuntimeBinding>? _closing;
 
   final saved.ConversationOpened opening;
   final producers = <Future<void> Function()>[];
@@ -362,28 +377,16 @@ final class _SessionResources {
   AgentsUseCase? admission;
   ToolsUseCase? tools;
 
-  Future<AppSessionResult> abort(
-    AppContext app,
-    AppSessionResult result,
-  ) async {
-    await abandon(app);
+  Future<AppSessionResult> abort(AppSessionResult result) async {
+    await close();
     return result;
   }
 
-  Future<void> abandon(AppContext app) async {
-    if (await close() is RuntimeBindingFailed) {
-      app._pendingCleanup.add(this);
-    }
-  }
-
-  Future<RuntimeBinding> close() async {
-    final result = await drain();
-    if (result is RuntimeBindingFailed) return result;
-    if (opening.close() is saved.ConversationCloseFailed) {
-      return const RuntimeBindingFailed(AgentRuntimeRejectionReason.busy);
-    }
-    return result;
-  }
+  Future<RuntimeBinding> close({bool reload = false}) =>
+      _closing ??= _retirements.retire(this, reload: reload).then((result) {
+        if (result is RuntimeBindingFailed) _closing = null;
+        return result;
+      });
 
   Future<RuntimeBinding> drain() async {
     try {
