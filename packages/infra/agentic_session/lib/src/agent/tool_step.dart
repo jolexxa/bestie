@@ -25,7 +25,7 @@ final class _ToolStep {
     List<ConversationEntry> rows,
     List<ToolCall> calls,
   ) async {
-    final sealed = await attempt.seal(rows).receipt;
+    final sealed = await attempt.seal(rows).settledWrite();
     if (sealed is! Committed) return _ToolFailure.request;
     await phase.owner._session.resumed;
     if (!active || !attempt.dispatchGroup(calls)) return _ToolFailure.displaced;
@@ -44,7 +44,9 @@ final class _ToolStep {
     if (results.any((result) => result is! Committed)) {
       return _ToolFailure.replies;
     }
-    if (await attempt.join().receipt is! Committed) return _ToolFailure.replies;
+    if (await attempt.join().settledWrite() is! Committed) {
+      return _ToolFailure.replies;
+    }
     if (!active) return null;
     return switch (await phase.driver.agent.submitToolResults(_replies)) {
       SubmitToolResultsRejected() => _ToolFailure.rejected,
@@ -61,7 +63,7 @@ final class _ToolStep {
           artifact: artifact?.outputPath,
           readableBytes: artifact?.readableBytes,
         )
-        .receipt;
+        .settledWrite();
   }
 
   List<ToolReply> get _replies => [

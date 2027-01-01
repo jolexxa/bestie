@@ -80,6 +80,7 @@ final class AgenticSession {
 
   Future<void> get settled => _writer.settled;
 
+  ValueStream<PendingSaves> get pendingSaves => _writer.pendingSaves;
   ValueStream<bool> get needsSave => _writer.blocked;
 
   Future<void> get resumed => _checkout?.future ?? _writer.resumed;

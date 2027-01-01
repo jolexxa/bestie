@@ -358,10 +358,10 @@ final class Turn {
           toolName: call.name,
           message: 'The tool call was interrupted.',
         ),
-      ).receipt;
+      ).settledWrite();
       if (result is! Committed) return result;
     }
-    return join().receipt;
+    return join().settledWrite();
   }
 
   Future<CommitResult> join() {

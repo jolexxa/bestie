@@ -462,7 +462,7 @@ class AgentSession {
   }) async {
     _pending++;
     _activity.add(null);
-    final result = await write.receipt;
+    final result = await write.settledWrite();
     _pending--;
     if (_disposed) return result;
     if (result is Committed) {
@@ -700,7 +700,7 @@ class AgentSession {
     }
     final stop = _stop = _session
         .stopAssignment(id, assignment, caller: caller)
-        .receipt;
+        .settledWrite();
     if (await stop is! Committed) {
       _stop = null;
       return false;
@@ -950,7 +950,7 @@ class AgentSession {
             (notice) => notice.transient,
           ),
         )
-        .receipt;
+        .settledWrite();
     if (result is! Committed && !_disposed) {
       followUps.restoreDrafts(batch.drafts);
     }
@@ -1005,7 +1005,7 @@ class AgentSession {
       if (remaining.whereType<MessageEntry>().any(
         (m) => m.entry.toolCallBlocks.isNotEmpty,
       )) {
-        await attempt.seal(remaining).receipt;
+        await attempt.seal(remaining).settledWrite();
       }
     }
     if (attempt.pendingCalls) {
@@ -1032,7 +1032,7 @@ class AgentSession {
               complete: outcome == HistoryOutcome.completed,
             ),
           )
-          .receipt;
+          .settledWrite();
       if (saved is! Committed) {
         _failure = const TurnFailure(
           reason: AgentRunFailureReason.loopFailed,

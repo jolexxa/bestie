@@ -340,7 +340,7 @@ class AgentRepository implements ToolRequester {
     );
     final session = _jobOwner(report.agentId);
     final result = session == null
-        ? await _history.saveReport(delivery).receipt
+        ? await _history.saveReport(delivery).settledWrite()
         : await session.acceptReport(
             delivery,
             wake: _roster[report.agentId]?.acceptsMessages ?? true,
@@ -608,6 +608,7 @@ class AgentRepository implements ToolRequester {
   void cancelPrompt(int sequence) => primary.cancelPrompt(sequence);
   Stream<SessionTurnEvent> get sequencedEvents => primary.sequencedEvents;
 
+  ValueStream<PendingSaves> get pendingSaves => _history.pendingSaves;
   ValueStream<bool> get needsSave => _history.needsSave;
   Future<bool> retrySave() => _history.retryPending();
 
@@ -618,7 +619,9 @@ class AgentRepository implements ToolRequester {
   ComposerDraft? get draft => primary.snapshot.value.draft;
 
   Future<bool> discardDraft(String id) async {
-    if (await _history.discardDraft(id).receipt is! Committed) return false;
+    if (await _history.discardDraft(id).settledWrite() is! Committed) {
+      return false;
+    }
     primary.selectionChanged();
     return true;
   }
@@ -1077,7 +1080,7 @@ class AgentRepository implements ToolRequester {
             targetAssignmentId: assignmentId,
             opens: WorkerAssignment(id: assignmentId, name: name),
           )
-          .receipt;
+          .settledWrite();
       if (saved is! Committed ||
           start.stopped ||
           !_history.authorized(reservation) ||

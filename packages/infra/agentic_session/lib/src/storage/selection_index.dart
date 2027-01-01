@@ -32,13 +32,41 @@ final class _SelectionIndex {
     }
   }
 
-  bool accepts(List<HistoryOperation> batch, SessionRevision revision) {
+  bool accepts(
+    List<HistoryOperation> batch,
+    SessionRevision revision,
+    Iterable<HistoryOperation> held,
+  ) {
     final seen = <String, HistoryOperation>{};
     final last = <String, String?>{};
     final parents = <String, String?>{};
     final calls = <String>{};
     final answers = <String>{};
     final consumed = <String>{};
+    final positions = <String>{};
+    final settlements = <String>{};
+    final stops = <String>{};
+    for (final pending in held) {
+      switch (pending) {
+        case PositionChanged(
+          :final agentId,
+          :final assignmentId,
+          :final outcome,
+        ):
+          positions.add(agentId);
+          calls.addAll(pending.calls);
+          if (assignmentId != null && outcome != null) {
+            settlements.add(assignmentId);
+          }
+        case CallEvidence(:final callId):
+          answers.add(callId);
+          positions.add(pending.agentId);
+        case AssignmentStop(:final assignmentId):
+          stops.add(assignmentId);
+        case Delivery() || HistoryEffect():
+          break;
+      }
+    }
     for (final op in batch) {
       if (_operations.containsKey(op.id) || seen.containsKey(op.id)) {
         return false;
@@ -51,7 +79,9 @@ final class _SelectionIndex {
       final previous = last[agent] ?? tip?.id;
       switch (op) {
         case PositionChanged():
-          if (op.previousId != previous) return false;
+          if (positions.contains(agent) || op.previousId != previous) {
+            return false;
+          }
           last[agent] = op.id;
           for (final entry in op.entries) {
             if (entry.parentId != (parents[agent] ?? tip?.headId)) return false;
@@ -81,9 +111,16 @@ final class _SelectionIndex {
             return false;
           }
         case AssignmentStop(:final assignmentId):
-          if (tip?.assignmentId != assignmentId ||
+          if (settlements.contains(assignmentId) ||
+              !stops.add(assignmentId) ||
+              tip?.assignmentId != assignmentId ||
               tip?.outcome != null ||
               _stops.containsKey(assignmentId)) {
+            return false;
+          }
+        case MessageDelivery(:final targetAssignmentId?):
+          if (settlements.contains(targetAssignmentId) ||
+              stops.contains(targetAssignmentId)) {
             return false;
           }
         case Delivery() || HistoryEffect():

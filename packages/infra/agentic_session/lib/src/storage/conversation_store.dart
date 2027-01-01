@@ -99,8 +99,9 @@ final class CommitUnknown extends CommitResult {
   final String reason;
 }
 
-extension WriteReceipt on Future<CommitResult> {
-  Future<CommitResult> get receipt async {
+extension WriteSettlement on Future<CommitResult> {
+  /// Wait across retries only while holding ownership of the operation.
+  Future<CommitResult> settledWrite() async {
     final result = await this;
     return result.recovery ?? result;
   }

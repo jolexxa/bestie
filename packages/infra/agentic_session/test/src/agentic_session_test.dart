@@ -327,6 +327,9 @@ void main() {
       expect(await gate, isTrue);
       expect(await session.settledJob(identity, 'other'), isFalse);
 
+      expect(await turn.join(), isA<Committed>());
+      expect(await turn.finish(HistoryOutcome.completed), isA<Committed>());
+      final next = await begin('second prompt');
       final report = DeliveredJobReport(
         identity: identity,
         toolName: 'shell',
@@ -348,7 +351,18 @@ void main() {
       when(
         () => store.commit(any()),
       ).thenAnswer((_) async => const Committed());
+      final answer = _message('second answer', role: Role.assistant);
+      expect(
+        await next.finish(HistoryOutcome.completed, entries: [answer]),
+        isA<Committed>(),
+      );
       expect(await session.retryPending(), isTrue);
+      expect(
+        history().entries.where((entry) => entry.id == answer.id),
+        hasLength(1),
+      );
+      final followUp = await begin('third prompt');
+      expect(await followUp.finish(HistoryOutcome.completed), isA<Committed>());
       expect(await delayed.recovery, isA<Committed>());
       expect(await session.saveReport(report), isA<Committed>());
       final selected = session.selected.value.revision.operations;
@@ -913,8 +927,8 @@ void main() {
       when(
         () => store.commit(any()),
       ).thenAnswer((_) async => const RolledBack('disk'));
-      final first = turn.acknowledge(_answer('left')).receipt;
-      final second = turn.acknowledge(_answer('right')).receipt;
+      final first = turn.acknowledge(_answer('left')).settledWrite();
+      final second = turn.acknowledge(_answer('right')).settledWrite();
       await session.settled;
       final pending = session.failedWriteIds.toList();
       expect(pending, hasLength(2));
@@ -943,8 +957,8 @@ void main() {
     when(
       () => store.commit(any()),
     ).thenAnswer((_) async => const CommitUnknown('lost'));
-    final first = turn.acknowledge(_answer('left')).receipt;
-    final second = turn.acknowledge(_answer('right')).receipt;
+    final first = turn.acknowledge(_answer('left')).settledWrite();
+    final second = turn.acknowledge(_answer('right')).settledWrite();
     await session.settled;
     expect(turn.canLaunch, isFalse);
     when(
