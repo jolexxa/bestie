@@ -316,7 +316,9 @@ void main() {
     when(
       () => providers.reloadsStarting,
     ).thenAnswer((_) => const Stream.empty());
-    when(providers.dispose).thenAnswer((_) async {});
+    when(
+      providers.dispose,
+    ).thenAnswer((_) async => const DisposeRuntimeSucceeded());
     when(() => runtime.supportsImages).thenReturn(true);
     when(() => runtime.pool).thenAnswer((_) => const Stream.empty());
     when(() => runtime.spend).thenAnswer((_) => const Stream.empty());
@@ -454,7 +456,9 @@ void main() {
         () => providers.status,
       ).thenReturn(const ProviderStatusConnecting(model: model));
       when(() => providers.statusStream).thenAnswer((_) => statuses.stream);
-      when(providers.dispose).thenAnswer((_) async {});
+      when(
+        providers.dispose,
+      ).thenAnswer((_) async => const DisposeRuntimeSucceeded());
       final app = await withServer(_Server(), providers: providers);
       addTearDown(app.dispose);
       final host = AcpHost(app, model.qualified);
@@ -485,7 +489,9 @@ void main() {
       failure: ProviderUnreachable('server busy'),
     );
     when(() => providers.statusStream).thenAnswer((_) => Stream.value(failed));
-    when(providers.dispose).thenAnswer((_) async {});
+    when(
+      providers.dispose,
+    ).thenAnswer((_) async => const DisposeRuntimeSucceeded());
     final app = await withServer(_Server(), providers: providers);
     addTearDown(app.dispose);
     final host = AcpHost(app, model.qualified);
@@ -686,6 +692,28 @@ void main() {
     }, throwsA(same(failure)));
     verifyInOrder([terminal.dispose, terminal.restore]);
   });
+
+  test(
+    'a provider lease still pending keeps application resources for retry',
+    () async {
+      final providers = _Providers();
+      final server = _Server();
+      final app = await withServer(server, providers: providers);
+      when(
+        providers.dispose,
+      ).thenAnswer((_) async => const DisposeRuntimeFailed(message: 'busy'));
+      final closing = app.dispose();
+      expect(app.dispose(), same(closing));
+      expect(await closing, AppClose.pending);
+      verifyNever(server.dispose);
+      verifyNever(app.localModelsRepository.dispose);
+      when(
+        providers.dispose,
+      ).thenAnswer((_) async => const DisposeRuntimeSucceeded());
+      expect(await app.dispose(), AppClose.closed);
+      verifyInOrder([server.dispose, app.localModelsRepository.dispose]);
+    },
+  );
 
   test('failed disposers cannot strand audio or the terminal', () async {
     final terminal = _Terminal();

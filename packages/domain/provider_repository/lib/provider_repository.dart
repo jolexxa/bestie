@@ -14,4 +14,5 @@ export 'src/models/provider_status.dart'
         ProviderStatusReady,
         ProviderStatusUnconfigured;
 export 'src/models/resolved_model.dart' show ResolvedModel;
-export 'src/provider_repository.dart' show ProviderRepository, RuntimeRelease;
+export 'src/provider_releases.dart' show RuntimeRelease;
+export 'src/provider_repository.dart' show ProviderRepository;

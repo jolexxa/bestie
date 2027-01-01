@@ -61,8 +61,9 @@ final class BuiltInServerModel implements ProviderModel {
   /// Frees the model's memory, keeping the server, unless a newer load
   /// already took it over.
   @override
-  Future<void> release() async {
-    await runtime.dispose();
-    await _link.unload(_generation);
+  Future<DisposeRuntimeResult> release() async {
+    final result = await runtime.dispose();
+    if (result is DisposeRuntimeSucceeded) await _link.unload(_generation);
+    return result;
   }
 }

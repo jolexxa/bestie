@@ -1,3 +1,5 @@
+import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
+    show DisposeRuntimeFailed;
 import 'package:intentions/intentions.dart';
 import 'package:logic_blocks/logic_blocks.dart';
 import 'package:provider_protocol/provider_protocol.dart';
@@ -16,7 +18,10 @@ sealed class ProviderSessionState extends StateLogic<ProviderSessionState> {
     on<ReconnectProvider>(onReconnect);
     on<StopProvider>(onStop);
     on<ClientReconfigured>(onClientReconfigured);
-    on<LoadCompleted>(onLoadCompleted);
+    on<LoadCompleted>((input) {
+      data.outstandingLoads.remove(input.attempt);
+      return onLoadCompleted(input);
+    });
   }
 
   ProviderSessionData get data => get<ProviderSessionData>();
@@ -65,6 +70,7 @@ sealed class ProviderSessionState extends StateLogic<ProviderSessionState> {
 
   /// Adopts [settings], letting go of whatever ran under the last ones.
   void apply(ProviderSettings settings) {
+    data.releases.retry();
     releaseRuntime();
     data
       ..settings = settings
@@ -187,9 +193,20 @@ final class StartingState extends RunningState {
         providerName: client.displayName,
       ),
     };
-    async(resolving).input(
+    async(_whenReleased(resolving)).input(
       (resolution) => ModelResolved(attempt: attempt, resolution: resolution),
     );
+  }
+
+  Future<ModelResolution> _whenReleased(
+    Future<ModelResolution> resolving,
+  ) async {
+    final releases = data.releases;
+    final resolution = await resolving;
+    if (await releases.settled case DisposeRuntimeFailed(:final message)) {
+      return ModelUnresolved(ProviderOccupied(message));
+    }
+    return resolution;
   }
 
   void load() {
@@ -202,6 +219,7 @@ final class StartingState extends RunningState {
         maxAgents: data.settings!.maxAgents,
       ),
     );
+    data.outstandingLoads.add(attempt);
     releaseLoaded();
     output(LoadStarted(attempt: attempt, progress: loading.progress));
     async(loading.result).input(

@@ -56,10 +56,18 @@ class CommandHost {
       fileSystem: fileSystem,
       bundled: bundled,
     );
+    final T result;
+    final bool released;
     try {
-      return await run(app);
+      result = await run(app);
     } finally {
-      await app.dispose(leaveSharedModelRunning: true);
+      released =
+          await app.dispose(leaveSharedModelRunning: true) == AppClose.closed ||
+          await app.dispose(leaveSharedModelRunning: true) == AppClose.closed;
     }
+    if (!released) {
+      throw StateError('Provider or session release is still pending.');
+    }
+    return result;
   }
 }

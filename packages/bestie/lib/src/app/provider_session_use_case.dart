@@ -1,6 +1,9 @@
+import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
+    show DisposeRuntimeResult, DisposeRuntimeSucceeded;
 import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:built_in_server_use_case/built_in_server_use_case.dart';
 import 'package:config_repository/config_repository.dart';
+import 'package:diagnostics/diagnostics.dart';
 import 'package:intentions/intentions.dart';
 import 'package:local_models_repository/local_models_repository.dart';
 import 'package:provider_protocol/provider_protocol.dart';
@@ -82,15 +85,23 @@ class ProviderSessionUseCase {
     if (_providers.status is ProviderStatusConnecting) _providers.stop();
   }
 
-  Future<void> dispose({required bool leaveSharedModelRunning}) async {
+  Future<DisposeRuntimeResult> dispose({
+    required bool leaveSharedModelRunning,
+  }) async {
     ++_generation;
-    // Disconnect first so other clients can keep using the model.
-    if (leaveSharedModelRunning) {
-      await _server.dispose();
-      await _providers.dispose();
-    } else {
-      await _providers.dispose();
-      await _server.dispose();
+    final result = leaveSharedModelRunning
+        ? await _providers.dispose(unload: false)
+        : await _providers.dispose();
+    if (result is DisposeRuntimeSucceeded) {
+      try {
+        await _server.dispose();
+      } on Object catch (error, stack) {
+        Diagnostics.log(
+          'shutdown',
+          'Server cleanup failed: ${error.runtimeType}\n$stack',
+        );
+      }
     }
+    return result;
   }
 }

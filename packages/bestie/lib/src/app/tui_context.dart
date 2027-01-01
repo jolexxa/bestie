@@ -74,6 +74,7 @@ final class TuiContext implements SessionReplacement {
   AppSession? _attached;
   Future<void> _last = Future.value();
   Completer<void>? _startup;
+  Future<void>? _workspaceClosed;
   Future<void>? _terminalRestored;
   Future<RuntimeBinding>? _closing;
 
@@ -305,8 +306,11 @@ final class TuiContext implements SessionReplacement {
             ? result
             : const RuntimeBindingFailed(AgentRuntimeRejectionReason.busy);
       }
-      await _disposeWorkspace();
-      await app.dispose();
+      await (_workspaceClosed ??= _disposeWorkspace());
+      if (await app.dispose() == AppClose.pending) {
+        _closing = null;
+        return const RuntimeBindingFailed(AgentRuntimeRejectionReason.busy);
+      }
       return const RuntimeDetached();
     } finally {
       await (_terminalRestored ??= releaseApplication(

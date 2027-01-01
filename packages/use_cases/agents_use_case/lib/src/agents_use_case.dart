@@ -8,6 +8,9 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
         AgentRuntime,
         AgentRuntimeRejectionReason,
         ContextPoolSnapshot,
+        DisposeRuntimeFailed,
+        DisposeRuntimeResult,
+        DisposeRuntimeSucceeded,
         InterruptionRejected,
         InterruptionResult,
         SamplingOptions;

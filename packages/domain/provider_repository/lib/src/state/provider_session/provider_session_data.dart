@@ -10,17 +10,21 @@ import 'package:provider_protocol/provider_protocol.dart'
         ProviderModelLoadProgress;
 import 'package:provider_repository/src/models/provider_settings.dart';
 import 'package:provider_repository/src/models/resolved_model.dart';
+import 'package:provider_repository/src/provider_releases.dart';
 
 /// Mutable data shared by the provider session states.
 @model
 final class ProviderSessionData {
   ProviderSessionData();
 
+  final releases = ProviderReleases();
+
   ProviderSettings? settings;
 
   /// Bumped whenever the session starts over, so that work begun before is
   /// ignored when it lands.
   int attempt = 0;
+  final outstandingLoads = <int>{};
 
   /// Every provider's client, keyed by provider id.
   Map<String, ProviderClient> clients = {};

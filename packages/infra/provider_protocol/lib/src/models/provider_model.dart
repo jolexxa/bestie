@@ -23,7 +23,7 @@ abstract interface class ProviderModel {
   Future<ProviderFailure> get lost;
 
   /// Lets go of whatever loading the model held, its runtime included.
-  Future<void> release();
+  Future<DisposeRuntimeResult> release();
 }
 
 /// A model served on demand by a hosted endpoint: nothing was loaded and it
@@ -51,7 +51,5 @@ final class HostedProviderModel implements ProviderModel {
   Future<ProviderFailure> get lost => Completer<ProviderFailure>().future;
 
   @override
-  Future<void> release() async {
-    await runtime.dispose();
-  }
+  Future<DisposeRuntimeResult> release() => runtime.dispose();
 }

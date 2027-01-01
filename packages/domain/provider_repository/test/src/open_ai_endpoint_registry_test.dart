@@ -299,7 +299,9 @@ void main() {
       when(() => model.lost).thenAnswer(
         (_) => Completer<ProviderFailure>().future,
       );
-      when(model.release).thenAnswer((_) async {});
+      when(
+        model.release,
+      ).thenAnswer((_) async => const DisposeRuntimeSucceeded());
       final original = harness.clients;
       harness.repository.configureOpenAiEndpoints([_definition('alpha')]);
       when(

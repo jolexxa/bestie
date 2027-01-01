@@ -882,6 +882,27 @@ void main() {
       expect(lost, isFalse);
     });
 
+    test('refuses to unload until a pending agent release succeeds', () async {
+      final model = await loaded();
+      final opened = await model.runtime.startPrimary(
+        config: const AgentConfig(
+          systemPrompt: 'test',
+          sampling: SamplingOptions(seed: 7),
+          reasoningMode: 'off',
+          compactionReasoningMode: 'off',
+          compactionRatio: 0.8,
+          tools: [],
+        ),
+      );
+      expect(opened, isA<StartPrimaryStarted>());
+      server.closeAnswer = (_) => throw http.ClientException('lost');
+      expect(await model.release(), isA<DisposeRuntimeFailed>());
+      expect(server.callsTo(bestieModelPath), ['POST $bestieModelPath']);
+      server.closeAnswer = null;
+      expect(await model.release(), isA<DisposeRuntimeSucceeded>());
+      expect(server.callsTo(bestieModelPath).last, 'DELETE $bestieModelPath');
+    });
+
     test('leaves the model to a newer load when released', () async {
       final first = await loaded();
       final second = await loaded(
@@ -910,6 +931,17 @@ void main() {
         'POST $bestieModelPath',
       ]);
     });
+
+    test(
+      'an unload after confirmed runtime disposal and disconnect is inert',
+      () async {
+        final model = await loaded();
+        expect(await model.runtime.dispose(), isA<DisposeRuntimeSucceeded>());
+        await connection.close();
+        expect(await model.release(), isA<DisposeRuntimeSucceeded>());
+        expect(server.callsTo(bestieModelPath), ['POST $bestieModelPath']);
+      },
+    );
 
     test('closing the owner leaves other server requests running', () async {
       final model = await loaded();

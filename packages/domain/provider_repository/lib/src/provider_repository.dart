@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
-    show AgentRuntime;
+    show DisposeRuntimeFailed, DisposeRuntimeResult;
 import 'package:clock/clock.dart';
 import 'package:http/http.dart' as http;
 import 'package:intentions/intentions.dart';
@@ -14,6 +14,7 @@ import 'package:provider_repository/src/models/provider_settings.dart';
 import 'package:provider_repository/src/models/provider_status.dart';
 import 'package:provider_repository/src/open_ai_endpoint_client_factory.dart';
 import 'package:provider_repository/src/open_ai_endpoint_registry.dart';
+import 'package:provider_repository/src/provider_releases.dart';
 import 'package:provider_repository/src/state/provider_session/provider_session_data.dart';
 import 'package:provider_repository/src/state/provider_session/provider_session_input.dart';
 import 'package:provider_repository/src/state/provider_session/provider_session_logic.dart';
@@ -43,10 +44,12 @@ class ProviderRepository {
     _binding = _logic.bind()
       ..onState<ProviderSessionState>((_) => _publish())
       ..onOutput<ProviderSessionChanged>((_) => _publish())
-      ..onOutput<RuntimeReleased>((released) => _release(released.runtime))
-      ..onOutput<ModelReleased>((released) {
-        _releasing = _releasing.then((_) => released.model.release());
-      })
+      ..onOutput<RuntimeReleased>(
+        (released) => _data.releases.detach(released.runtime),
+      )
+      ..onOutput<ModelReleased>(
+        (released) => _data.releases.release(released.model, unload: _unload),
+      )
       ..onOutput<LoadStarted>(_followLoad);
     clients.forEach(_subscribeToClient);
     _endpointRegistry = OpenAiEndpointRegistry(
@@ -75,20 +78,6 @@ class ProviderRepository {
   _reconfigurations = {};
   final _rosterController = BehaviorSubject<List<ProviderRosterEntry>>.seeded(
     const [],
-  );
-  Future<void> _releasing = Future.value();
-
-  void _release(AgentRuntime runtime) {
-    final release = RuntimeRelease();
-    _reloadsStartingController.add(release);
-    _releasing = Future.wait<void>([
-      _releasing,
-      ...release._pending,
-    ]).then((_) => runtime.dispose());
-  }
-
-  final _reloadsStartingController = StreamController<RuntimeRelease>.broadcast(
-    sync: true,
   );
   StreamSubscription<ProviderModelLoadProgress>? _loadProgress;
 
@@ -124,6 +113,7 @@ class ProviderRepository {
   void configureOpenAiEndpoints(
     Iterable<OpenAiEndpointDefinition> definitions,
   ) {
+    if (_shutdown != null) return;
     final fixedIds = _fixedClients.map((client) => client.id).toSet();
     final seen = <String>{};
     _endpointRegistry.configure(
@@ -141,17 +131,18 @@ class ProviderRepository {
 
   /// Emits immediately before a live agent runtime is torn down, so
   /// listeners can detach from it first.
-  Stream<RuntimeRelease> get reloadsStarting =>
-      _reloadsStartingController.stream;
+  Stream<RuntimeRelease> get reloadsStarting => _data.releases.starting;
 
   /// Adopt [settings]; a no-op when nothing changed.
   void configure(ProviderSettings settings) {
-    if (settings == _data.settings) return;
+    if (_shutdown != null || settings == _data.settings) return;
     _logic.input(ConfigureProvider(settings));
   }
 
   /// Retry the current settings.
-  void reconnect() => _logic.input(const ReconnectProvider());
+  void reconnect() {
+    if (_shutdown == null) _logic.input(const ReconnectProvider());
+  }
 
   /// Stops running the chosen model and lets it go, until the settings
   /// change or a reconnect.
@@ -210,26 +201,46 @@ class ProviderRepository {
     yield listed;
   }
 
-  /// Lets go of the running model and closes every stream.
-  Future<void> dispose() async {
-    final runtime = _data.runtime;
-    final loaded = _data.loaded;
-    for (final reconfiguration in _reconfigurations.values) {
-      await reconfiguration.cancel();
+  bool _unload = true;
+  Future<void>? _shutdown;
+  Future<void> _freeze() {
+    stop();
+    return Future.wait([
+      for (final subscription in _reconfigurations.values)
+        subscription.cancel(),
+      ?_loadProgress?.cancel(),
+    ]);
+  }
+
+  Future<DisposeRuntimeResult>? _closing;
+  Future<DisposeRuntimeResult> dispose({bool unload = true}) =>
+      _closing ??= _dispose(unload: unload);
+
+  Future<DisposeRuntimeResult> _dispose({required bool unload}) async {
+    _unload = unload;
+    final releases = _data.releases..retry();
+    await (_shutdown ??= _freeze());
+    final result = await releases.settled;
+    if (result is DisposeRuntimeFailed) {
+      _closing = null;
+      return result;
+    }
+    if (_data.outstandingLoads.isNotEmpty) {
+      _closing = null;
+      return const DisposeRuntimeFailed(
+        message: 'Model loading is still in progress.',
+      );
     }
     await _endpointRegistry.dispose();
     _openAiEndpointFactory.close();
-    await _loadProgress?.cancel();
     _binding.dispose();
     _logic
       ..stop()
       ..dispose();
-    if (runtime != null) _release(runtime);
-    await _releasing;
-    await loaded?.release();
     await _statusController.close();
     await _rosterController.close();
-    await _reloadsStartingController.close();
+    await releases.close();
+    return result;
   }
 
   void _adoptClient(ProviderClient client) {
@@ -385,13 +396,4 @@ class ProviderRepository {
   ProviderStatus _project() => ProviderStatus.fromState(_logic.value, _data);
 
   void _publish() => _statusController.add(_project());
-}
-
-/// Session owners register their pending detachment during this notification.
-/// The runtime stays alive until every registered session has drained.
-@model
-final class RuntimeRelease {
-  final _pending = <Future<void>>[];
-
-  void waitFor(Future<void> detached) => _pending.add(detached);
 }

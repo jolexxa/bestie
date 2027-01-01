@@ -4,7 +4,7 @@ import 'dart:io' show pid;
 
 import 'package:agent_repository/agent_repository.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
-    show AgentRuntimeRejectionReason;
+    show AgentRuntimeRejectionReason, DisposeRuntimeFailed;
 import 'package:agentic_session/agentic_session.dart'
     show AgenticSession, SessionIdentity, SessionRestored;
 import 'package:agentic_terminal/agentic_terminal.dart';
@@ -125,6 +125,9 @@ Future<void> releaseResources(
     }
   }
 }
+
+@model
+enum AppClose { closed, pending }
 
 @model
 final class AppContext {
@@ -349,22 +352,27 @@ final class AppContext {
     );
   }
 
-  Future<void>? _closing;
-  Future<void> dispose({bool leaveSharedModelRunning = false}) =>
+  Future<AppClose>? _closing;
+  Future<AppClose> dispose({bool leaveSharedModelRunning = false}) =>
       _closing ??= _dispose(leaveSharedModelRunning: leaveSharedModelRunning);
 
-  Future<void> _dispose({required bool leaveSharedModelRunning}) async {
+  Future<AppClose> _dispose({required bool leaveSharedModelRunning}) async {
     if (!await retryCleanup()) {
       _closing = null;
-      throw StateError('Session cleanup is still pending.');
+      return AppClose.pending;
+    }
+    final provider = await providerSession.dispose(
+      leaveSharedModelRunning: leaveSharedModelRunning,
+    );
+    if (provider case DisposeRuntimeFailed(:final message)) {
+      _closing = null;
+      Diagnostics.log('shutdown', message);
+      return AppClose.pending;
     }
     await releaseResources({
       'OpenAI endpoints': openAiEndpointUseCase.dispose,
       'OpenRouter': openRouterUseCase.dispose,
       'Fireworks': fireworksUseCase.dispose,
-      'provider session': () => providerSession.dispose(
-        leaveSharedModelRunning: leaveSharedModelRunning,
-      ),
       'local models': localModelsRepository.dispose,
       'speech': speech.dispose,
       'sound effects': effects.dispose,
@@ -373,6 +381,7 @@ final class AppContext {
       'HTTP client': httpClient.close,
       'configuration': configUseCase.dispose,
     });
+    return AppClose.closed;
   }
 
   static Future<AppContext> initialize({

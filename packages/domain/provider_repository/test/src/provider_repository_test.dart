@@ -1,7 +1,11 @@
 import 'dart:async';
 
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
-    show AgentRuntime, DisposeRuntimeSucceeded;
+    show
+        AgentRuntime,
+        DisposeRuntimeFailed,
+        DisposeRuntimeResult,
+        DisposeRuntimeSucceeded;
 import 'package:clock/clock.dart';
 import 'package:file/memory.dart';
 import 'package:mocktail/mocktail.dart';
@@ -165,7 +169,9 @@ final class _Harness {
     when(
       () => model.lost,
     ).thenAnswer((_) => lost ?? Completer<ProviderFailure>().future);
-    when(model.release).thenAnswer((_) async {});
+    when(
+      model.release,
+    ).thenAnswer((_) async => const DisposeRuntimeSucceeded());
     loaded.add(model);
     return model;
   }
@@ -438,8 +444,8 @@ void main() {
     test('awaits every retained session before releasing a runtime', () async {
       final harness = _Harness()..repository.configure(_settings);
       await pumpEventQueue();
-      final first = Completer<void>();
-      final second = Completer<void>();
+      final first = Completer<DisposeRuntimeResult>();
+      final second = Completer<DisposeRuntimeResult>();
       harness.repository.reloadsStarting.listen(
         (release) => release.waitFor(first.future),
       );
@@ -449,14 +455,103 @@ void main() {
       final model = harness.loaded.single;
       final runtime = model.runtime;
       harness.repository.configure(_settingsFor(model: null));
-      first.complete();
+      first.complete(const DisposeRuntimeSucceeded());
       await pumpEventQueue();
       verifyNever(runtime.dispose);
       verifyNever(model.release);
-      second.complete();
+      second.complete(const DisposeRuntimeSucceeded());
       await pumpEventQueue();
       verifyInOrder([runtime.dispose, model.release]);
     });
+
+    test(
+      'a model load waits for confirmed agent and runtime release',
+      () async {
+        final harness = _Harness()..repository.configure(_settings);
+        await pumpEventQueue();
+        final previous = harness.loaded.single;
+        final detached = Completer<DisposeRuntimeResult>();
+        final released = Completer<DisposeRuntimeResult>();
+        harness.repository.reloadsStarting.listen(
+          (event) => event.waitFor(detached.future),
+        );
+        final runtime = previous.runtime;
+        when(runtime.dispose).thenAnswer((_) => released.future);
+        harness.repository.configure(_settingsFor(model: _plainRef));
+        await pumpEventQueue();
+        expect(harness.requests, hasLength(1));
+        verifyNever(runtime.dispose);
+        detached.complete(const DisposeRuntimeSucceeded());
+        await pumpEventQueue();
+        expect(harness.requests, hasLength(1));
+        verifyNever(previous.release);
+        released.complete(const DisposeRuntimeSucceeded());
+        await pumpEventQueue();
+        expect(harness.requests, hasLength(2));
+        verify(previous.release).called(1);
+      },
+    );
+
+    test(
+      'a failed session drain prevents disposal and retries on reconnect',
+      () async {
+        final harness = _Harness()..repository.configure(_settings);
+        await pumpEventQueue();
+        final previous = harness.loaded.single;
+        final runtime = previous.runtime;
+        final blocked = harness.repository.reloadsStarting.listen((event) {
+          event.waitFor(
+            Future.value(const DisposeRuntimeFailed(message: 'busy')),
+          );
+        });
+        harness.repository.configure(_settingsFor(model: _plainRef));
+        await pumpEventQueue();
+        expect(harness.requests, hasLength(1));
+        expect(
+          (harness.repository.status as ProviderStatusFailed).failure,
+          const ProviderOccupied('busy'),
+        );
+        verifyNever(runtime.dispose);
+        verifyNever(previous.release);
+        await blocked.cancel();
+        harness.repository.reconnect();
+        await pumpEventQueue();
+        expect(harness.requests, hasLength(2));
+        verifyInOrder([runtime.dispose, previous.release]);
+        expect(harness.repository.status, isA<ProviderStatusReady>());
+      },
+    );
+
+    test(
+      'close shares active release and retries only unfinished obligations',
+      () async {
+        final harness = _Harness()..repository.configure(_settings);
+        await pumpEventQueue();
+        final model = harness.loaded.single;
+        final runtime = model.runtime;
+        const blocked = DisposeRuntimeFailed(message: 'release pending');
+        when(runtime.dispose).thenAnswer((_) async => blocked);
+        final close = harness.repository.dispose();
+        expect(harness.repository.dispose(), same(close));
+        expect(await close, blocked);
+        verifyNever(model.release);
+        when(
+          runtime.dispose,
+        ).thenAnswer((_) async => const DisposeRuntimeSucceeded());
+        when(model.release).thenAnswer((_) async => blocked);
+        expect(await harness.repository.dispose(), blocked);
+        when(
+          model.release,
+        ).thenAnswer((_) async => const DisposeRuntimeSucceeded());
+        expect(
+          await harness.repository.dispose(),
+          isA<DisposeRuntimeSucceeded>(),
+        );
+        expect(harness.reloads, 1);
+        verify(runtime.dispose).called(2);
+        verify(model.release).called(2);
+      },
+    );
 
     test('lets go of the model when none is chosen any more', () async {
       final harness = _Harness()..repository.configure(_settings);
@@ -1302,6 +1397,22 @@ void main() {
       });
     });
 
+    test(
+      'disconnecting retires runtime leases without unloading the shared model',
+      () async {
+        final harness = _Harness()..repository.configure(_settings);
+        await pumpEventQueue();
+        final model = harness.loaded.single;
+        final runtime = model.runtime;
+        expect(
+          await harness.repository.dispose(unload: false),
+          isA<DisposeRuntimeSucceeded>(),
+        );
+        verify(runtime.dispose).called(greaterThan(0));
+        verifyNever(model.release);
+      },
+    );
+
     test('dispose lets go of the model and stops following clients', () async {
       final harness = _Harness()..repository.configure(_settings);
       await pumpEventQueue();
@@ -1317,21 +1428,37 @@ void main() {
       expect(harness.requests, hasLength(1));
     });
 
-    test('dispose stops following a load under way', () async {
-      final harness = _Harness();
-      final progress = StreamController<ProviderModelLoadProgress>.broadcast();
-      harness.onLoad = (_) => ProviderModelLoad(
-        progress: progress.stream,
-        result: Completer<ProviderModelLoadResult>().future,
-      );
-      harness.repository.configure(_settings);
-      await pumpEventQueue();
+    test(
+      'closing owns a late model until release, without allowing new loads',
+      () async {
+        final harness = _Harness();
+        final progress =
+            StreamController<ProviderModelLoadProgress>.broadcast();
+        final loading = Completer<ProviderModelLoadResult>();
+        harness.onLoad = (_) => ProviderModelLoad(
+          progress: progress.stream,
+          result: loading.future,
+        );
+        harness.repository.configure(_settings);
+        await pumpEventQueue();
 
-      await harness.repository.dispose();
-
-      expect(progress.hasListener, isFalse);
-      await progress.close();
-    });
+        expect(await harness.repository.dispose(), isA<DisposeRuntimeFailed>());
+        expect(progress.hasListener, isFalse);
+        final late = harness.stageModel();
+        harness.repository
+          ..configure(_settingsFor(model: _plainRef))
+          ..reconnect();
+        loading.complete(ProviderModelLoaded(late));
+        await pumpEventQueue();
+        expect(
+          await harness.repository.dispose(),
+          isA<DisposeRuntimeSucceeded>(),
+        );
+        verify(late.release).called(1);
+        expect(harness.requests, hasLength(1));
+        await progress.close();
+      },
+    );
   });
 }
 

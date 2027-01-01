@@ -48,6 +48,13 @@ final class _BindingSettled {
 @model
 final class _Drain {
   final done = Completer<RuntimeBinding>();
+
+  Future<DisposeRuntimeResult> get release async => switch (await done.future) {
+    RuntimeBindingFailed(:final reason) => DisposeRuntimeFailed(
+      message: 'Could not detach this conversation (${reason.name}).',
+    ),
+    _ => const DisposeRuntimeSucceeded(),
+  };
 }
 
 @model
@@ -90,7 +97,7 @@ sealed class _Selectable extends _Live {
     on<_Selection>(bind);
     on<RuntimeRelease>((release) {
       final drain = get<_Releasing>().drain = startDrain();
-      release.waitFor(drain.done.future);
+      release.waitFor(drain.release);
       return to<_Releasing>();
     });
   }
@@ -140,7 +147,7 @@ final class _Releasing extends _Live {
     });
     on<RuntimeRelease>((release) {
       _next = null;
-      release.waitFor(drain.done.future);
+      release.waitFor(drain.release);
       return toSelf();
     });
     on<_Drained>((event) {
@@ -168,7 +175,7 @@ final class _ShutDown extends _Connection {
       }
     });
     on<RuntimeRelease>((release) {
-      release.waitFor(_drain.done.future);
+      release.waitFor(_drain.release);
       return toSelf();
     });
   }

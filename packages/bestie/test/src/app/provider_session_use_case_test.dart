@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
+    show DisposeRuntimeFailed, DisposeRuntimeSucceeded;
 import 'package:bestie/src/app/provider_session_use_case.dart';
 import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:built_in_server_use_case/built_in_server_use_case.dart';
@@ -55,7 +57,9 @@ void main() {
       providers: providers,
       server: server,
     );
-    when(providers.dispose).thenAnswer((_) async {});
+    when(
+      providers.dispose,
+    ).thenAnswer((_) async => const DisposeRuntimeSucceeded());
     when(server.dispose).thenAnswer((_) async {});
     when(() => providers.statusStream).thenAnswer((_) => Stream.value(failed));
   });
@@ -163,10 +167,34 @@ void main() {
     verify(providers.stop).called(1);
   });
 
-  test('disconnects before model release for shared inference', () async {
-    await session.dispose(leaveSharedModelRunning: true);
-    verifyInOrder([server.dispose, providers.dispose]);
-  });
+  test(
+    'shared inference keeps the model loaded until all leases release',
+    () async {
+      when(
+        () => providers.dispose(unload: false),
+      ).thenAnswer((_) async => const DisposeRuntimeSucceeded());
+      await session.dispose(leaveSharedModelRunning: true);
+      verifyInOrder([() => providers.dispose(unload: false), server.dispose]);
+    },
+  );
+
+  test(
+    'an unconfirmed provider release keeps the server alive for retry',
+    () async {
+      const blocked = DisposeRuntimeFailed(message: 'busy');
+      when(providers.dispose).thenAnswer((_) async => blocked);
+      expect(await session.dispose(leaveSharedModelRunning: false), blocked);
+      verifyNever(server.dispose);
+      when(
+        providers.dispose,
+      ).thenAnswer((_) async => const DisposeRuntimeSucceeded());
+      expect(
+        await session.dispose(leaveSharedModelRunning: false),
+        isA<DisposeRuntimeSucceeded>(),
+      );
+      verify(server.dispose).called(1);
+    },
+  );
 
   test('interactive shutdown releases the model first', () async {
     await session.dispose(leaveSharedModelRunning: false);
